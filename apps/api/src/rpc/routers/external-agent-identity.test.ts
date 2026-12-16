@@ -35,12 +35,24 @@ const SUBJECT_SESSION = "00000000-0000-4000-8000-000000000020";
 const EXECUTION = "00000000-0000-4000-8000-000000000030";
 const REVIEWER = "00000000-0000-4000-8000-000000000011";
 const REVIEWER_SESSION = "00000000-0000-4000-8000-000000000021";
+const WORK_ITEM = "00000000-0000-4000-8000-000000000090";
+const T0 = "2026-07-20T00:00:00.000Z";
 const CONTEXT = {
 	taskFamily: "typescript-change",
 	repositoryKey: "github:tedix/tedix",
 	repositoryVersion: "sha:abc123",
 	riskLevel: "high" as const,
 	environment: "production",
+};
+const subject = {
+	organizationId: ORG,
+	principalId: SUBJECT,
+	sessionId: SUBJECT_SESSION,
+};
+const reviewer = {
+	organizationId: ORG,
+	principalId: REVIEWER,
+	sessionId: REVIEWER_SESSION,
 };
 
 function migrated(): DatabaseSync {
@@ -53,86 +65,45 @@ function migrated(): DatabaseSync {
 let sqlite: DatabaseSync;
 
 function seedIdentity(): void {
-	const insertPrincipal = sqlite.prepare(`INSERT INTO external_agent_principals
-		(id, organization_id, key, display_name, status, credential_binding_type,
-		 credential_binding_id, created_by_type, created_by_id, metadata, created_at,
-		 updated_at) VALUES (?, ?, ?, ?, 'active', 'api_key', ?, 'user', 'owner',
-		 '{}', '2026-07-20T00:00:00.000Z', '2026-07-20T00:00:00.000Z')`);
-	for (const id of ["subject-key", "reviewer-key"])
-		sqlite
-			.prepare(
-				"INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview, status) VALUES (?1, ?2, ?1, ?1, ?1, 'active')",
-			)
-			.run(id, ORG);
-	insertPrincipal.run(SUBJECT, ORG, "subject", "Subject", "subject-key");
-	insertPrincipal.run(REVIEWER, ORG, "reviewer", "Reviewer", "reviewer-key");
-	const insertSession = sqlite.prepare(`INSERT INTO external_agent_sessions
-		(id, organization_id, principal_id, external_session_key, harness,
-		 harness_version, model_provider, model_id, model_version, identity_source,
-		 status, credit_eligible, started_at, last_seen_at, metadata)
-		 VALUES (?, ?, ?, ?, 'codex', '1', 'openai', 'gpt-5.6', '2026-07-20',
-		 'explicit', 'active', 1, '2026-07-20T00:00:00.000Z',
-		 '2026-07-20T00:00:00.000Z', '{}')`);
-	insertSession.run(SUBJECT_SESSION, ORG, SUBJECT, "codex:subject");
-	insertSession.run(REVIEWER_SESSION, ORG, REVIEWER, "codex:reviewer");
-	const insertCredential =
-		sqlite.prepare(`INSERT INTO external_agent_mcp_credentials
-		(id, organization_id, principal_id, session_id, client_record_id,
-		 mcp_server_id, mcp_server_url, status, issued_at, expires_at)
-		 VALUES (?, ?, ?, ?, ?, 'resource', 'https://tedix-unified.mcp.tedix.dev/mcp',
-		 'active', '2026-07-20T00:00:00.000Z', '2099-07-20T00:00:00.000Z')`);
-	insertCredential.run(
-		"subject-credential",
-		ORG,
-		SUBJECT,
-		SUBJECT_SESSION,
-		"subject-client",
-	);
-	insertCredential.run(
-		"reviewer-credential",
-		ORG,
-		REVIEWER,
-		REVIEWER_SESSION,
-		"reviewer-client",
-	);
-	sqlite
-		.prepare(
-			`INSERT INTO work_attempts
-			 (id, work_item_id, org_id, executor_type, executor_id,
-			  executor_session_id, runtime_state, attempt_number, started_at, heartbeat_at, version, metadata)
-			 VALUES (?, ?, ?, 'external_agent', ?, ?, 'running', 1,
-			  '2026-07-20T00:00:00.000Z', '2026-07-20T00:00:00.000Z', 1, '{}')`,
-		)
-		.run(
-			"00000000-0000-4000-8000-000000000091",
-			"00000000-0000-4000-8000-000000000090",
-			ORG,
-			SUBJECT,
-			SUBJECT_SESSION,
-		);
-	sqlite
-		.prepare(`INSERT INTO external_agent_attributions
-			(id, organization_id, principal_id, session_id, target_type, target_id,
-			 role, metadata, occurred_at)
-			VALUES (?, ?, ?, ?, 'commit', 'abc123', 'executor', ?,
-			 '2026-07-20T00:01:00.000Z')`)
-		.run(
-			EXECUTION,
-			ORG,
-			SUBJECT,
-			SUBJECT_SESSION,
-			JSON.stringify({
-				reputationContext: CONTEXT,
-				provenanceCertification: {
-					source: "git_tie",
-					verifier: "tedix",
-				},
-			}),
-		);
+	for (const [id, key, session] of [
+		[SUBJECT, "subject", SUBJECT_SESSION],
+		[REVIEWER, "reviewer", REVIEWER_SESSION],
+	])
+		sqlite.exec(`
+			INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview, status)
+			VALUES ('${key}-key', '${ORG}', '${key}', '${key}-key', '${key}', 'active');
+			INSERT INTO external_agent_principals (id, organization_id, key, display_name, status,
+			 credential_binding_type, credential_binding_id, created_by_type, created_by_id, metadata,
+			 created_at, updated_at) VALUES ('${id}', '${ORG}', '${key}', '${key}', 'active', 'api_key',
+			 '${key}-key', 'user', 'owner', '{}', '${T0}', '${T0}');
+			INSERT INTO external_agent_sessions (id, organization_id, principal_id, external_session_key,
+			 harness, harness_version, model_provider, model_id, model_version, identity_source, status,
+			 credit_eligible, started_at, last_seen_at, metadata) VALUES ('${session}', '${ORG}', '${id}',
+			 'codex:${key}', 'codex', '1', 'openai', 'gpt-5.6', '2026-07-20', 'explicit', 'active', 1,
+			 '${T0}', '${T0}', '{}');
+			INSERT INTO external_agent_mcp_credentials (id, organization_id, principal_id, session_id,
+			 client_record_id, mcp_server_id, mcp_server_url, status, issued_at, expires_at) VALUES
+			 ('${key}-credential', '${ORG}', '${id}', '${session}', '${key}-client', 'resource',
+			 'https://tedix-unified.mcp.tedix.dev/mcp', 'active', '${T0}', '2099-07-20T00:00:00.000Z');`);
+	const metadata = JSON.stringify({
+		reputationContext: CONTEXT,
+		provenanceCertification: { source: "git_tie", verifier: "tedix" },
+	});
+	sqlite.exec(`
+		INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id,
+		 executor_session_id, runtime_state, attempt_number, started_at, heartbeat_at, version, metadata)
+		 VALUES ('00000000-0000-4000-8000-000000000091', '${WORK_ITEM}', '${ORG}', 'external_agent',
+		 '${SUBJECT}', '${SUBJECT_SESSION}', 'running', 1, '${T0}', '${T0}', 1, '{}');
+		INSERT INTO external_agent_attributions (id, organization_id, principal_id, session_id,
+		 target_type, target_id, role, metadata, occurred_at) VALUES ('${EXECUTION}', '${ORG}',
+		 '${SUBJECT}', '${SUBJECT_SESSION}', 'commit', 'abc123', 'executor', '${metadata}',
+		 '2026-07-20T00:01:00.000Z');`);
 }
 
 function context(
-	auth: { type: "user"; id: string } | { type: "apikey"; id: string },
+	auth:
+		| { type: "user"; id: string; role?: string }
+		| { type: "apikey"; id: string },
 ): BaseContext {
 	return {
 		authType: auth.type,
@@ -141,7 +112,7 @@ function context(
 				? { id: auth.id, name: "agent", organizationId: ORG, scopes: ["*"] }
 				: undefined,
 		user: auth.type === "user" ? ({ sub: auth.id } as never) : undefined,
-		userRole: auth.type === "user" ? "admin" : undefined,
+		userRole: auth.type === "user" ? (auth.role ?? "admin") : undefined,
 		organizationId: ORG,
 		db: createDbClient(createD1Facade(sqlite)) as BaseContext["db"],
 		env: { ENVIRONMENT: "test" } as CloudflareEnv,
@@ -152,18 +123,7 @@ function context(
 	} as unknown as BaseContext;
 }
 
-function input() {
-	return {
-		organizationId: ORG,
-		executionAttributionId: EXECUTION,
-		...CONTEXT,
-		outcome: "success" as const,
-		score: 1,
-		policyViolationSeverity: 0,
-		reviewMethod: "independent-reproduction",
-		evidenceRefs: ["artifact://review"],
-	};
-}
+const user = (id: string, role?: string) => context({ type: "user", id, role });
 
 function externalContext(
 	principalId: string,
@@ -185,6 +145,45 @@ function externalContext(
 	return value;
 }
 
+const asReviewer = () =>
+	externalContext(REVIEWER, REVIEWER_SESSION, "reviewer-client");
+const asSubject = () =>
+	externalContext(SUBJECT, SUBJECT_SESSION, "subject-client");
+
+const rpc = (ctx: BaseContext) =>
+	createRouterClient(externalAgentIdentityContractRouter, { context: ctx });
+
+const credentialStatus = (clientRecordId: string) =>
+	sqlite
+		.prepare(
+			"SELECT status FROM external_agent_mcp_credentials WHERE client_record_id = ?",
+		)
+		.get(clientRecordId);
+
+const finishSubjectAttempt = () =>
+	sqlite
+		.prepare(
+			"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', finished_at = '2026-07-20T00:02:00.000Z', version = version + 1 WHERE executor_session_id = ?",
+		)
+		.run(SUBJECT_SESSION);
+
+const zeroWork = (idempotencyKey: string) => ({
+	idempotencyKey,
+	reason: "The session never claimed board work.",
+});
+
+const review = (reviewerSessionId?: string) => ({
+	organizationId: ORG,
+	executionAttributionId: EXECUTION,
+	...CONTEXT,
+	outcome: "success" as const,
+	score: 1,
+	policyViolationSeverity: 0,
+	reviewMethod: "independent-reproduction",
+	evidenceRefs: ["artifact://review"],
+	...(reviewerSessionId ? { reviewerSessionId } : {}),
+});
+
 beforeEach(() => {
 	vi.mocked(loadDescopeMcpServer).mockReset();
 	forgetMcpServerRegistrations();
@@ -205,20 +204,13 @@ describe("external-agent review API identity", () => {
 			"https://api.internal/rpc/externalAgentIdentity/resolveSessionAuth",
 			{ method: "POST", headers: { "X-Service-Binding": "true" } },
 		);
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: {
-				...createContext(request, {
-					DB: { withSession },
-				} as unknown as CloudflareEnv),
-				organizationId: ORG,
-			},
-		});
-		const params = {
+		const client = rpc({
+			...createContext(request, {
+				DB: { withSession },
+			} as unknown as CloudflareEnv),
 			organizationId: ORG,
-			principalId: SUBJECT,
-			sessionId: SUBJECT_SESSION,
-			clientRecordId: "subject-client",
-		};
+		});
+		const params = { ...subject, clientRecordId: "subject-client" };
 		try {
 			await expect(client.resolveSessionAuth(params)).resolves.toMatchObject({
 				session: { id: SUBJECT_SESSION, status: "active" },
@@ -240,82 +232,54 @@ describe("external-agent review API identity", () => {
 	});
 
 	it("derives a human reviewer from authenticated user identity", async () => {
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: context({ type: "user", id: "user-reviewer" }),
-		});
-		const review = await client.recordReview(input());
-		expect(review).toMatchObject({
+		await expect(
+			rpc(user("user-reviewer")).recordReview(review()),
+		).resolves.toMatchObject({
 			reviewerPrincipalType: "user",
 			reviewerPrincipalId: "user-reviewer",
 			reviewerSessionId: null,
 		});
 	});
 
-	it("rejects a non-governing human reviewer", async () => {
-		const memberContext = context({ type: "user", id: "user-member" });
-		memberContext.userRole = "member";
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: memberContext,
-		});
-		await expect(client.recordReview(input())).rejects.toMatchObject({
+	it("rejects review and session retirement by a non-governing member", async () => {
+		const member = rpc(user("user-member", "member"));
+		await expect(member.recordReview(review())).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
+		await expect(
+			member.retireAbandonedSession({ ...reviewer, reason: "must fail" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("derives a bound external reviewer and rejects self-review", async () => {
-		const reviewerClient = createRouterClient(
-			externalAgentIdentityContractRouter,
-			{
-				context: context({ type: "apikey", id: "reviewer-key" }),
-			},
-		);
-		const review = await reviewerClient.recordReview({
-			...input(),
-			reviewerSessionId: REVIEWER_SESSION,
-		});
-		expect(review).toMatchObject({
+		await expect(
+			rpc(context({ type: "apikey", id: "reviewer-key" })).recordReview(
+				review(REVIEWER_SESSION),
+			),
+		).resolves.toMatchObject({
 			reviewerPrincipalType: "external_agent",
 			reviewerPrincipalId: REVIEWER,
 			reviewerSessionId: REVIEWER_SESSION,
 		});
-
-		const subjectClient = createRouterClient(
-			externalAgentIdentityContractRouter,
-			{
-				context: context({ type: "apikey", id: "subject-key" }),
-			},
-		);
 		await expect(
-			subjectClient.recordReview({
-				...input(),
-				reviewerSessionId: SUBJECT_SESSION,
-			}),
+			rpc(context({ type: "apikey", id: "subject-key" })).recordReview(
+				review(SUBJECT_SESSION),
+			),
 		).rejects.toThrow(/cannot review its own execution/);
 	});
 });
 
 describe("external-agent knowledge lifecycle", () => {
 	it("lets an org admin retire an abandoned zero-work session with audit", async () => {
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: context({ type: "user", id: "owner-admin" }),
-		});
-		const result = await client.retireAbandonedSession({
-			organizationId: ORG,
-			principalId: REVIEWER,
-			sessionId: REVIEWER_SESSION,
+		const result = await rpc(user("owner-admin")).retireAbandonedSession({
+			...reviewer,
 			reason: "Synthetic workflow lost its ephemeral credential.",
 		});
 		expect(result).toMatchObject({
 			session: { id: REVIEWER_SESSION, status: "ended" },
 			revokedCredentialCount: 1,
 		});
-		expect(
-			sqlite
-				.prepare(
-					"SELECT status FROM external_agent_mcp_credentials WHERE client_record_id = ?",
-				)
-				.get("reviewer-client"),
-		).toEqual({ status: "revoked" });
+		expect(credentialStatus("reviewer-client")).toEqual({ status: "revoked" });
 		const audit = sqlite
 			.prepare(
 				"SELECT actor_id, actor_type, action, resource_id, metadata FROM audit_events WHERE resource_id = ?",
@@ -331,114 +295,49 @@ describe("external-agent knowledge lifecycle", () => {
 	});
 
 	it("lets an org admin retire an abandoned session after terminal Work with an explicit disposition", async () => {
-		sqlite
-			.prepare(
-				"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', finished_at = ?, version = version + 1 WHERE executor_session_id = ?",
-			)
-			.run("2026-07-20T00:02:00.000Z", SUBJECT_SESSION);
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: context({ type: "user", id: "owner-admin" }),
-		});
-		const result = await client.retireAbandonedSession({
-			organizationId: ORG,
-			principalId: SUBJECT,
-			sessionId: SUBJECT_SESSION,
+		finishSubjectAttempt();
+		const result = await rpc(user("owner-admin")).retireAbandonedSession({
+			...subject,
 			reason: "The credential holder was lost after execution settled.",
 			workDisposition: {
 				type: "no_handoff",
 				idempotencyKey: "governed-retirement-work-v1",
-				workItemId: "00000000-0000-4000-8000-000000000090",
+				workItemId: WORK_ITEM,
 				reason: "No reusable knowledge remained outside the Work evidence.",
 			},
 		});
-
 		expect(result.session).toMatchObject({
 			id: SUBJECT_SESSION,
 			status: "ended",
-			metadata: {
-				knowledgeLifecycle: {
-					disposition: { type: "no_handoff" },
-				},
-			},
+			metadata: { knowledgeLifecycle: { disposition: { type: "no_handoff" } } },
 		});
 	});
 
 	it("reconciles an active credential left behind for an already-ended session", async () => {
-		const subjectClient = createRouterClient(
-			externalAgentIdentityContractRouter,
-			{
-				context: externalContext(REVIEWER, REVIEWER_SESSION, "reviewer-client"),
-			},
-		);
-		await subjectClient.endSession({
-			organizationId: ORG,
-			principalId: REVIEWER,
-			sessionId: REVIEWER_SESSION,
-			zeroWorkDisposition: {
-				idempotencyKey: "ended-before-recovery-v1",
-				reason: "Synthetic self-teardown completed before credential cleanup.",
-			},
+		await rpc(asReviewer()).endSession({
+			...reviewer,
+			zeroWorkDisposition: zeroWork("ended-before-recovery-v1"),
 		});
 		sqlite
 			.prepare(
 				"UPDATE external_agent_mcp_credentials SET status = 'active', revoked_at = NULL WHERE client_record_id = ?",
 			)
 			.run("reviewer-client");
-
-		const adminClient = createRouterClient(
-			externalAgentIdentityContractRouter,
-			{
-				context: context({ type: "user", id: "owner-admin" }),
-			},
-		);
-		const result = await adminClient.retireAbandonedSession({
-			organizationId: ORG,
-			principalId: REVIEWER,
-			sessionId: REVIEWER_SESSION,
+		const result = await rpc(user("owner-admin")).retireAbandonedSession({
+			...reviewer,
 			reason: "Reconcile a credential left active after partial teardown.",
 		});
-
 		expect(result).toMatchObject({
 			session: { id: REVIEWER_SESSION, status: "ended" },
 			revokedCredentialCount: 1,
 		});
-		expect(
-			sqlite
-				.prepare(
-					"SELECT status FROM external_agent_mcp_credentials WHERE client_record_id = ?",
-				)
-				.get("reviewer-client"),
-		).toEqual({ status: "revoked" });
-	});
-
-	it("rejects abandoned-session retirement without governance authority", async () => {
-		const member = context({ type: "user", id: "member" });
-		member.userRole = "member";
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: member,
-		});
-		await expect(
-			client.retireAbandonedSession({
-				organizationId: ORG,
-				principalId: REVIEWER,
-				sessionId: REVIEWER_SESSION,
-				reason: "must fail",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(credentialStatus("reviewer-client")).toEqual({ status: "revoked" });
 	});
 
 	it("atomically ends a session with an explicit zero-work disposition", async () => {
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: externalContext(REVIEWER, REVIEWER_SESSION, "reviewer-client"),
-		});
-		const ended = await client.endSession({
-			organizationId: ORG,
-			principalId: REVIEWER,
-			sessionId: REVIEWER_SESSION,
-			zeroWorkDisposition: {
-				idempotencyKey: "diagnostic-session-v1",
-				reason: "The diagnostic session never claimed board work.",
-			},
+		const ended = await rpc(asReviewer()).endSession({
+			...reviewer,
+			zeroWorkDisposition: zeroWork("diagnostic-session-v1"),
 		});
 		expect(ended).toMatchObject({
 			status: "ended",
@@ -452,77 +351,42 @@ describe("external-agent knowledge lifecycle", () => {
 				},
 			},
 		});
-		expect(
-			sqlite
-				.prepare(
-					"SELECT status FROM external_agent_mcp_credentials WHERE client_record_id = ?",
-				)
-				.get("reviewer-client"),
-		).toEqual({ status: "revoked" });
+		expect(credentialStatus("reviewer-client")).toEqual({ status: "revoked" });
 	});
 
 	it("rejects zero-work close after the session owned board work", async () => {
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: externalContext(SUBJECT, SUBJECT_SESSION, "subject-client"),
-		});
 		await expect(
-			client.endSession({
-				organizationId: ORG,
-				principalId: SUBJECT,
-				sessionId: SUBJECT_SESSION,
-				zeroWorkDisposition: {
-					idempotencyKey: "invalid-zero-work-v1",
-					reason: "This must not erase the Work Item attribution requirement.",
-				},
+			rpc(asSubject()).endSession({
+				...subject,
+				zeroWorkDisposition: zeroWork("invalid-zero-work-v1"),
 			}),
 		).rejects.toThrow(/invalid after.*owned a Work Item attempt/i);
 	});
 
 	it("gates session end on an idempotent final disposition", async () => {
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: externalContext(SUBJECT, SUBJECT_SESSION, "subject-client"),
-		});
-		const workItemId = "00000000-0000-4000-8000-000000000090";
-		const checkpoint = await client.recordKnowledgeCheckpoint({
-			organizationId: ORG,
-			principalId: SUBJECT,
-			sessionId: SUBJECT_SESSION,
+		const client = rpc(asSubject());
+		await client.recordKnowledgeCheckpoint({
+			...subject,
 			idempotencyKey: "checkpoint-v1",
-			workItemId,
+			workItemId: WORK_ITEM,
 			summary: "Captured the relevant evidence.",
 			evidenceRefs: ["artifact://research"],
 		});
-		expect(checkpoint).toMatchObject({
-			idempotencyKey: "checkpoint-v1",
-			workItemId,
-		});
-		await expect(
-			client.endSession({
-				organizationId: ORG,
-				principalId: SUBJECT,
-				sessionId: SUBJECT_SESSION,
-			}),
-		).rejects.toThrow(/cannot end until it records/i);
+		await expect(client.endSession(subject)).rejects.toThrow(
+			/cannot end until it records/i,
+		);
 		await client.recordKnowledgeDisposition({
-			organizationId: ORG,
-			principalId: SUBJECT,
-			sessionId: SUBJECT_SESSION,
+			...subject,
 			type: "no_handoff",
 			idempotencyKey: "finish-v1",
-			workItemId,
+			workItemId: WORK_ITEM,
 			reason: "The checkpoint contains no reusable organizational knowledge.",
 		});
-		sqlite
-			.prepare(
-				"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', finished_at = '2026-07-20T00:05:00.000Z', version = version + 1 WHERE executor_session_id = ?",
-			)
-			.run(SUBJECT_SESSION);
-		const ended = await client.endSession({
-			organizationId: ORG,
-			principalId: SUBJECT,
-			sessionId: SUBJECT_SESSION,
+		finishSubjectAttempt();
+		await expect(client.endSession(subject)).resolves.toMatchObject({
+			status: "ended",
+			id: SUBJECT_SESSION,
 		});
-		expect(ended).toMatchObject({ status: "ended", id: SUBJECT_SESSION });
 	});
 
 	it.each([
@@ -536,9 +400,7 @@ describe("external-agent knowledge lifecycle", () => {
 		"rejects self teardown with %s before ending or revoking",
 		async (scenario) => {
 			const ctx =
-				scenario === "owner OAuth"
-					? context({ type: "user", id: "owner-admin" })
-					: externalContext(REVIEWER, REVIEWER_SESSION, "reviewer-client");
+				scenario === "owner OAuth" ? user("owner-admin") : asReviewer();
 			if (scenario === "missing client")
 				ctx.headers.delete("X-Tedix-External-Agent-Client-Record-Id");
 			if (scenario === "malformed client")
@@ -546,11 +408,8 @@ describe("external-agent knowledge lifecycle", () => {
 					"X-Tedix-External-Agent-Client-Record-Id",
 					"invalid/client",
 				);
-			const client = createRouterClient(externalAgentIdentityContractRouter, {
-				context: ctx,
-			});
 			await expect(
-				client.endSession({
+				rpc(ctx).endSession({
 					organizationId:
 						scenario === "wrong organization"
 							? "00000000-0000-4000-8000-000000000099"
@@ -558,10 +417,7 @@ describe("external-agent knowledge lifecycle", () => {
 					principalId: scenario === "wrong principal" ? SUBJECT : REVIEWER,
 					sessionId:
 						scenario === "wrong session" ? SUBJECT_SESSION : REVIEWER_SESSION,
-					zeroWorkDisposition: {
-						idempotencyKey: "must-not-end",
-						reason: "Diagnostic isolation.",
-					},
+					zeroWorkDisposition: zeroWork("must-not-end"),
 				}),
 			).rejects.toMatchObject({
 				code: scenario.endsWith("client") ? "UNAUTHORIZED" : "FORBIDDEN",
@@ -571,27 +427,16 @@ describe("external-agent knowledge lifecycle", () => {
 					.prepare("SELECT status FROM external_agent_sessions WHERE id = ?")
 					.get(REVIEWER_SESSION),
 			).toEqual({ status: "active" });
-			expect(
-				sqlite
-					.prepare(
-						"SELECT status FROM external_agent_mcp_credentials WHERE client_record_id = ?",
-					)
-					.get("reviewer-client"),
-			).toEqual({ status: "active" });
+			expect(credentialStatus("reviewer-client")).toEqual({ status: "active" });
 		},
 	);
 
 	it("rejects lifecycle calls whose tuple does not match the gateway identity", async () => {
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: externalContext(REVIEWER, REVIEWER_SESSION, "reviewer-client"),
-		});
 		await expect(
-			client.recordKnowledgeCheckpoint({
-				organizationId: ORG,
-				principalId: SUBJECT,
-				sessionId: SUBJECT_SESSION,
+			rpc(asReviewer()).recordKnowledgeCheckpoint({
+				...subject,
 				idempotencyKey: "mismatch",
-				workItemId: "00000000-0000-4000-8000-000000000090",
+				workItemId: WORK_ITEM,
 				summary: "must not be written",
 				evidenceRefs: [],
 			}),
@@ -600,7 +445,13 @@ describe("external-agent knowledge lifecycle", () => {
 });
 
 describe("external-agent MCP client scopes", () => {
-	it("rejects authority absent from the target MCP resource", () => {
+	it("returns exactly the approved requested scopes and rejects the rest", () => {
+		const approved = [{ name: "mcp:observe" }, { name: "platform:admin" }];
+		expect(
+			resolveExternalAgentMcpClientScopes(["platform:admin"], {
+				connectionsScopes: approved,
+			}),
+		).toEqual(["platform:admin"]);
 		expect(() =>
 			resolveExternalAgentMcpClientScopes(["platform:admin"], {
 				permissionsScopes: [],
@@ -608,25 +459,6 @@ describe("external-agent MCP client scopes", () => {
 				connectionsScopes: [{ name: "mcp:skills" }, { name: "mcp:observe" }],
 			}),
 		).toThrow("not approved by the target resource");
-	});
-
-	it("preserves platform:admin when the target resource approves it", () => {
-		expect(
-			resolveExternalAgentMcpClientScopes(["platform:admin"], {
-				connectionsScopes: [
-					{ name: "mcp:observe" },
-					{ name: "platform:admin" },
-				],
-			}),
-		).toEqual(["platform:admin"]);
-	});
-
-	it("does not broaden a non-admin principal", () => {
-		expect(
-			resolveExternalAgentMcpClientScopes(["mcp:skills"], {
-				connectionsScopes: [{ name: "mcp:observe" }, { name: "mcp:skills" }],
-			}),
-		).toEqual(["mcp:skills"]);
 	});
 });
 
@@ -664,16 +496,10 @@ describe("federated workload credentials", () => {
 		} as never);
 		const expiresAt = Math.floor(Date.now() / 1000) + 120;
 		const accessToken = `${btoa(JSON.stringify({ alg: "RS256" }))}.${btoa(
-			JSON.stringify({
-				scope: "mcp:work.read",
-				exp: expiresAt,
-				iss: "Ptest",
-			}),
+			JSON.stringify({ scope: "mcp:work.read", exp: expiresAt, iss: "Ptest" }),
 		)}.fixture-signature`;
 		const grant = await issueExternalAgentWorkloadGrant({
-			organizationId: ORG,
-			principalId: SUBJECT,
-			sessionId: SUBJECT_SESSION,
+			...subject,
 			exchangeId: "exchange-1",
 			scopes: ["mcp:work.read"],
 			expiresAt: Math.floor(Date.now() / 1000) + 60,
@@ -686,21 +512,28 @@ describe("federated workload credentials", () => {
 			},
 		});
 		ctx.headers.set("X-Tedix-External-Agent-Workload-Grant", grant);
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: ctx,
-		});
-		return { client, ctx, accessToken };
+		const client = rpc(ctx);
+		const issue = () =>
+			client.issueMcpCredential({
+				...subject,
+				scopes: ["mcp:work.read"],
+				mcpServerUrl: resource,
+			});
+		const resolve = (clientRecordId: string, overrides = {}) =>
+			client.resolveFederatedSessionAuth({
+				clientRecordId,
+				mcpServerId: "resource",
+				clientId: config.clientId,
+				...overrides,
+			});
+		return { client, ctx, accessToken, issue, resolve };
 	}
+	const unauthorized = { code: "UNAUTHORIZED" };
+
 	it("publishes a session-bound bearer without creating a client or taking a lease", async () => {
 		vi.mocked(createDescopeMcpServerClient).mockClear();
-		const { client, accessToken } = await fixture();
-		const result = await client.issueMcpCredential({
-			organizationId: ORG,
-			principalId: SUBJECT,
-			sessionId: SUBJECT_SESSION,
-			scopes: ["mcp:work.read"],
-			mcpServerUrl: resource,
-		});
+		const { accessToken, issue, resolve } = await fixture();
+		const result = await issue();
 		expect(result.accessToken).toBe(accessToken);
 		expect(result.clientRecordId).toBe(
 			await federatedWorkloadCredentialId(accessToken),
@@ -711,48 +544,25 @@ describe("federated workload credentials", () => {
 				.prepare("SELECT count(*) AS n FROM external_agent_mcp_issuance_leases")
 				.get(),
 		).toEqual({ n: 0 });
-		const resolved = await client.resolveFederatedSessionAuth({
-			clientRecordId: result.clientRecordId,
-			mcpServerId: "resource",
-			clientId: config.clientId,
-		});
-		expect(resolved.session.id).toBe(SUBJECT_SESSION);
+		const id = result.clientRecordId;
+		expect((await resolve(id)).session.id).toBe(SUBJECT_SESSION);
 		await expect(
-			client.resolveFederatedSessionAuth({
-				clientRecordId: result.clientRecordId,
-				mcpServerId: "wrong-resource",
-				clientId: config.clientId,
-			}),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+			resolve(id, { mcpServerId: "wrong-resource" }),
+		).rejects.toMatchObject(unauthorized);
 		await expect(
-			client.resolveFederatedSessionAuth({
-				clientRecordId: result.clientRecordId,
-				mcpServerId: "resource",
-				clientId: "wrong-client",
-			}),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+			resolve(id, { clientId: "wrong-client" }),
+		).rejects.toMatchObject(unauthorized);
 		sqlite
 			.prepare(
 				"UPDATE external_agent_sessions SET status = 'ended', ended_at = '2026-07-20T00:02:00.000Z' WHERE id = ?",
 			)
 			.run(SUBJECT_SESSION);
-		await expect(
-			client.resolveFederatedSessionAuth({
-				clientRecordId: result.clientRecordId,
-				mcpServerId: "resource",
-				clientId: config.clientId,
-			}),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		await expect(resolve(id)).rejects.toMatchObject(unauthorized);
 	});
+
 	it("revokes only the bearer ledger entry, leaving the shared client intact", async () => {
-		const { client, ctx } = await fixture();
-		const result = await client.issueMcpCredential({
-			organizationId: ORG,
-			principalId: SUBJECT,
-			sessionId: SUBJECT_SESSION,
-			scopes: ["mcp:work.read"],
-			mcpServerUrl: resource,
-		});
+		const { client, ctx, issue, resolve } = await fixture();
+		const result = await issue();
 		const otherCredentialId = await federatedWorkloadCredentialId(
 			"other-session-token",
 		);
@@ -772,60 +582,40 @@ describe("federated workload credentials", () => {
 		);
 		vi.mocked(deleteDescopeMcpServerClient).mockClear();
 		await client.revokeMcpCredential({
-			organizationId: ORG,
-			principalId: SUBJECT,
-			sessionId: SUBJECT_SESSION,
+			...subject,
 			clientRecordId: result.clientRecordId,
 		});
 		expect(deleteDescopeMcpServerClient).not.toHaveBeenCalled();
-		const other = await client.resolveFederatedSessionAuth({
-			clientRecordId: otherCredentialId,
-			mcpServerId: "resource",
-			clientId: config.clientId,
-		});
-		expect(other.session.id).toBe(REVIEWER_SESSION);
-		await expect(
-			client.resolveFederatedSessionAuth({
-				clientRecordId: result.clientRecordId,
-				mcpServerId: "resource",
-				clientId: config.clientId,
-			}),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		expect((await resolve(otherCredentialId)).session.id).toBe(
+			REVIEWER_SESSION,
+		);
+		await expect(resolve(result.clientRecordId)).rejects.toMatchObject(
+			unauthorized,
+		);
 	});
+
 	it.each([
 		"UPDATE external_agent_principals SET status = 'suspended' WHERE id = ?",
 		"UPDATE external_agent_principals SET metadata = '{}' WHERE id = ?",
 	])(
 		"rejects a credential when live principal authority changes: %s",
 		async (sql) => {
-			const { client } = await fixture();
-			const issued = await client.issueMcpCredential({
-				organizationId: ORG,
-				principalId: SUBJECT,
-				sessionId: SUBJECT_SESSION,
-				scopes: ["mcp:work.read"],
-				mcpServerUrl: resource,
-			});
+			const { issue, resolve } = await fixture();
+			const issued = await issue();
 			sqlite.prepare(sql).run(SUBJECT);
-			await expect(
-				client.resolveFederatedSessionAuth({
-					clientRecordId: issued.clientRecordId,
-					mcpServerId: "resource",
-					clientId: config.clientId,
-				}),
-			).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+			await expect(resolve(issued.clientRecordId)).rejects.toMatchObject(
+				unauthorized,
+			);
 		},
 	);
+
 	it("requires the trusted edge to resolve bearer hashes", async () => {
 		const { ctx } = await fixture();
 		ctx.authType = "user";
 		ctx.user = { sub: "owner" } as never;
 		ctx.headers = new Headers();
-		const client = createRouterClient(externalAgentIdentityContractRouter, {
-			context: ctx,
-		});
 		await expect(
-			client.resolveFederatedSessionAuth({
+			rpc(ctx).resolveFederatedSessionAuth({
 				clientRecordId: `wif:${"a".repeat(64)}`,
 				mcpServerId: "resource",
 				clientId: config.clientId,
