@@ -42,7 +42,7 @@ import {
 import {
 	nextReplyDraftAttempt,
 	REPLY_DRAFT_OWNER_TIMEOUT_S,
-} from "./agent-turn-reply-draft-dispatch";
+} from "./reply-draft-scheduling";
 import { agentTurnTriageContractRouter } from "./agent-turn-triage";
 
 // Descope's AIH clients on the unified gateway, which may narrow a tedi's scopes.

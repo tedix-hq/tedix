@@ -18,82 +18,51 @@
  * The drafting prompt is the versioned `replyDraft` block of the D1 publication.
  */
 
-import { decideAutoApproval } from "@tedix/api-contract/utils/approval-policy";
-import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { organizationModelEnv } from "../../services/unrouted-model-egress";
-import { needsHumanWorkAttention } from "@tedix/api-contract/utils/human-only-ask";
-import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { learningAutoReadiness } from "@tedix/api-contract/utils/decision-learning";
-import {
-	readDecisionLearning,
-	readDraftPreferences,
-} from "../../services/decision-learning";
 import { implement } from "@orpc/server";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
-import {
-	AGENT_REPLY_STEER_TURN_TYPE,
-	type AgentReplyDeliveryGateResult,
-	type AgentReplyDraftDelivery,
-	type AgentReplyDraftIneligibleReason,
-	type AgentTurnTriagePolicy,
-	type AgentTurnSteeringPolicy,
-} from "@tedix/api-contract/schemas/agent-turn-triage";
-import {
-	type AutomationEvent,
-	AutomationEventSchema,
-} from "@tedix/api-contract/schemas/automation-events";
+import { AGENT_REPLY_STEER_TURN_TYPE } from "@tedix/api-contract/schemas/agent-turn-triage";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { getChatDispatchMappingByIdempotencyKey } from "@tedix/db/queries/kernel-runtime-events";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
-import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
-import { learnedClassDelivery } from "@tedix/api-contract/utils/decision-class-policy";
-import { listWorkAgentSessions } from "@tedix/db/queries/work-agent-sessions";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
-import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import {
-	countConsecutiveAutoReplies,
 	getLatestReplyDraft,
 	getReplyDraftAcceptance,
 	getReplyDraftLeaderboard,
 	insertReplyDraft,
 } from "@tedix/db/queries/work-items/reply-drafts";
-import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
 import { readReplyDraftLevels } from "../../services/reply-draft-career";
-import { evaluateReplyDraftGate } from "../../services/reply-draft-gate";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-defaults";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import { rethrowWorkControlError } from "./work-items/policy-helpers";
 import {
-	askedAttention,
-	attentionKindOf,
-	DECISION_CAPTURE_SCHEMA,
-	type InteractionRow,
 	isOffTrack,
-	oneLine,
 	readPolicyStateFor,
-	recordedAskProbability,
-	recordedLabel,
 	steeringOf,
 	steeringVerdict,
 } from "./agent-turn-attention";
 import {
-	replyDraftBoard,
-	replyDraftExamples,
-	replyDraftSkill,
-	renderReplyDraftPrompt,
-} from "./agent-turn-reply-draft-prompt";
+	acknowledgeFyiQuestion,
+	activeDraftingTedi,
+	isFyiTurn,
+	replyDraftQuestionIneligibility,
+} from "./reply-draft-eligibility";
+import {
+	decideReplyDraftDelivery,
+	requireInteraction,
+} from "./reply-draft-delivery";
+import {
+	dispatchReplyDraftTurn,
+	nextReplyDraftAttempt,
+	REPLY_DRAFT_WRITE_SCOPE,
+	replyDraftDispatches,
+	replyDraftDispatchKey,
+} from "./reply-draft-scheduling";
+import { buildReplyDraftTurnEvent } from "./reply-draft-turn-event";
 
 const os = implement(agentTurnTriageContract).$context<BaseContext>();
 const readOs = os.use(withAuth).use(AUTHZ.messagingRead);
 
-/** The scope a tedi needs to store a reply draft (`proposeReplyDraft`). */
-const REPLY_DRAFT_WRITE_SCOPE = "mcp:messaging.write";
 const draftWriteOs = os.use(withAuth).use(
 	withAuthorization(
 		{
@@ -103,530 +72,6 @@ const draftWriteOs = os.use(withAuth).use(
 		REPLY_DRAFT_WRITE_SCOPE,
 	),
 );
-
-const REPLY_DRAFT_SOURCE = "reply-draft";
-/** Drafting turns per question: the first plus two re-requests. */
-export const REPLY_DRAFT_MAX_ATTEMPTS = 3;
-/** A re-request may start a new attempt once the previous dispatch is this old. */
-export const REPLY_DRAFT_RETRY_AFTER_MS = 2 * 60_000;
-/**
- * A question routed to its owning tedi is drafted by the configured drafter
- * instead when the owner has stored no draft this long after the request.
- * The owner drafts on the drafter's fast model, so this rarely fires.
- */
-export const REPLY_DRAFT_OWNER_TIMEOUT_S = 25;
-/**
- * The owner classifier's pick drafts the reply at or above this probability.
- * Lower than lesson routing's ROUTE_THRESHOLD: a wrong owner here only drafts
- * a reply the user still reviews or the gate checks, while a wrong lesson
- * owner writes into that tedi's memory. "No owner" is one of the options, so
- * a tedi picked over it with a majority is a fair owner.
- */
-export const REPLY_DRAFT_ROUTE_THRESHOLD = 0.5;
-
-/** The tedi that drafts first: the classifier's pick, when sure enough. */
-function replyDraftOwnerFrom(routing: {
-	choiceTediId: string | null;
-	probability: number | null;
-}): string | null {
-	return routing.choiceTediId &&
-		(routing.probability ?? 0) >= REPLY_DRAFT_ROUTE_THRESHOLD
-		? routing.choiceTediId
-		: null;
-}
-
-/**
- * Why a question cannot be drafted, from the question alone. Mirrors the
- * migration's insert guard: a draft is only ever proposed for an open,
- * user-targeted decision-capture question whose triage succeeded as `later`
- * with no urgent labels. Untriaged or unavailable triage is never drafted.
- */
-function replyDraftQuestionIneligibility(
-	row: InteractionRow,
-	observedAt: string,
-): AgentReplyDraftIneligibleReason | null {
-	if (
-		row.status !== "open" ||
-		(row.expiresAt !== null && row.expiresAt <= observedAt)
-	)
-		return "not_open";
-	if (row.kind !== "question" || row.targetType !== "user")
-		return "not_question";
-	const metadata = row.metadata as Record<string, unknown>;
-	if (metadata.schema !== DECISION_CAPTURE_SCHEMA)
-		return "not_decision_capture";
-	const triage = metadata.triage;
-	if (!isRecord(triage) || triage.status !== "ok") return "untriaged";
-	if (triage.urgency !== "later" || needsHumanWorkAttention(row))
-		return "urgent";
-	if (
-		triage.urgentLabels !== undefined &&
-		(!Array.isArray(triage.urgentLabels) || triage.urgentLabels.length > 0)
-	)
-		return "urgent";
-	return null;
-}
-
-/** Answer metadata `source` of a question triage closed as acknowledged. */
-const TRIAGE_FYI_SOURCE = "triage-fyi";
-const TRIAGE_FYI_BODY =
-	"Acknowledged (fyi): a status update that asks nothing; closed by triage.";
-
-/**
- * True for a quiet question whose captured turn asked the user for nothing:
- * triage recorded an `asks_user` probability below the needs-you threshold
- * and no policy label (blocker, human-only step, risky action) reached its
- * urgent threshold. `scoreTriage` reports such a turn `later` with no urgent
- * labels whatever the other labels said, so they are read again here: a
- * flagged turn keeps its draft. A turn without a recorded ask is not FYI.
- */
-function isFyiTurn(
-	policy: AgentTurnTriagePolicy,
-	metadata: unknown,
-	defaults: AgentTurnDefaults,
-): boolean {
-	const asks = recordedAskProbability(metadata, defaults);
-	if (asks === null || attentionKindOf(asks, defaults) !== "fyi") return false;
-	return policy.questions.every(
-		(question) =>
-			(recordedLabel(metadata, question.id) ?? 0) < question.urgentWhen.gte,
-	);
-}
-
-/**
- * Close an FYI question at once as acknowledged, in the asked user's name
- * (the response insert guard admits only the target user, or a tedi's auto
- * draft) and traced to triage (`source: "triage-fyi"`). The answer carries
- * `delivery: "none"`, so it is ledgered as settled with no channel: the
- * asking session is never woken for it and it never reaches the inbox.
- * Not a draft: the leaderboard and acceptance counts never see it. False
- * when the question was answered or closed meanwhile.
- */
-async function acknowledgeFyiQuestion(
-	context: BaseContext,
-	actor: { type: "user"; id: string },
-	request: InteractionRow,
-	now: string,
-): Promise<boolean> {
-	const metadata = request.metadata as Record<string, unknown>;
-	try {
-		const response = await respondToWorkInteraction(context.db, {
-			id: crypto.randomUUID(),
-			orgId: request.orgId,
-			interactionId: request.id,
-			expectedVersion: request.version,
-			responder: actor,
-			responseKind: "answer",
-			body: TRIAGE_FYI_BODY,
-			resolvesRequest: true,
-			metadata: {
-				source: TRIAGE_FYI_SOURCE,
-				delivery: "none",
-				...(typeof metadata.sessionId === "string"
-					? { sessionId: metadata.sessionId }
-					: {}),
-				...(typeof metadata.host === "string" ? { host: metadata.host } : {}),
-			},
-			now,
-		});
-		await publishMcpInteractionResponse(context.env, {
-			organizationId: request.orgId,
-			requestId: request.id,
-			responseId: response.id,
-			respondedAt: response.respondedAt,
-		});
-		return true;
-	} catch (error) {
-		console.warn("triage-fyi acknowledge skipped", {
-			requestId: request.id,
-			exception: safeExceptionTopology(error),
-		});
-		return false;
-	}
-}
-
-async function activeDraftingTedi(
-	context: BaseContext,
-	policy: AgentTurnTriagePolicy,
-	organizationId: string,
-) {
-	const tediId = policy.drafting.tediId;
-	if (!tediId) return null;
-	const tedi = await getTediByIdForOrganization(
-		context.db,
-		tediId,
-		organizationId,
-	);
-	return tedi && tedi.status === "active" && tedi.retiredAt === null
-		? tedi
-		: null;
-}
-
-/** The drafter's own model for an owner's drafting turn; null keeps the owner's. */
-async function drafterTurnModel(
-	context: BaseContext,
-	drafter: NonNullable<Awaited<ReturnType<typeof activeDraftingTedi>>>,
-) {
-	try {
-		const { tediChatTurnModel } =
-			await import("../../lib/tedi-model-overrides");
-		return await tediChatTurnModel(context.db, drafter);
-	} catch (error) {
-		console.warn("reply-draft drafter model unavailable", {
-			tediId: drafter.id,
-			exception: safeExceptionTopology(error),
-		});
-		return null;
-	}
-}
-
-/** Seconds until the owner timeout, counted from the request; at least 1. */
-function replyDraftFallbackDelaySeconds(
-	requestedAtMs: number,
-	nowMs: number,
-): number {
-	const elapsed = Math.max(0, nowMs - requestedAtMs) / 1000;
-	return Math.max(1, Math.ceil(REPLY_DRAFT_OWNER_TIMEOUT_S - elapsed));
-}
-
-/** Dispatch key of a question's drafting attempt; attempt 1 keeps the original key. */
-function replyDraftDispatchKey(requestId: string, attempt: number) {
-	return attempt <= 1
-		? `reply-draft:${requestId}`
-		: `reply-draft:${requestId}:${attempt}`;
-}
-
-/** D1 `CURRENT_TIMESTAMP` has no zone; it is UTC. */
-function parseLedgerTime(value: string): number {
-	const iso = value.includes("T") ? value : `${value.replace(" ", "T")}Z`;
-	return Date.parse(iso);
-}
-
-/**
- * What a draft request does next, from the question's earlier dispatches
- * (`createdAt` of each attempt's dispatch-ledger row, null when absent) and
- * whether a draft exists. An attempt without a ledger row was never
- * dispatched, so it is (re)sent under the same key; the runtime dedupes a
- * key it already ran. A recent dispatch is in flight; an old one that left no
- * draft failed, so the next attempt starts, up to
- * {@link REPLY_DRAFT_MAX_ATTEMPTS}.
- */
-export function nextReplyDraftAttempt(params: {
-	hasDraft: boolean;
-	dispatchedAt: ReadonlyArray<string | null>;
-	nowMs: number;
-}):
-	| { action: "dispatch"; attempt: number }
-	| { action: "pending" }
-	| { action: "exhausted" } {
-	if (params.hasDraft) return { action: "pending" };
-	let latest = 0;
-	params.dispatchedAt.forEach((at, index) => {
-		if (at) latest = index + 1;
-	});
-	if (latest === 0) return { action: "dispatch", attempt: 1 };
-	const at = parseLedgerTime(params.dispatchedAt[latest - 1] as string);
-	if (Number.isFinite(at) && params.nowMs - at < REPLY_DRAFT_RETRY_AFTER_MS)
-		return { action: "pending" };
-	if (latest >= REPLY_DRAFT_MAX_ATTEMPTS) return { action: "exhausted" };
-	return { action: "dispatch", attempt: latest + 1 };
-}
-
-/** The dispatch-ledger row of each drafting attempt, null when absent. */
-async function replyDraftDispatches(context: BaseContext, requestId: string) {
-	return Promise.all(
-		Array.from(
-			{ length: REPLY_DRAFT_MAX_ATTEMPTS },
-			async (_, index) =>
-				(await getChatDispatchMappingByIdempotencyKey(
-					context.db,
-					replyDraftDispatchKey(requestId, index + 1),
-				)) ?? null,
-		),
-	);
-}
-
-/**
- * Tedis whose gateway credential cannot store a reply draft, so are never its
- * owner. Empty, admitting every tedi, when Descope is unconfigured or fails:
- * the drafter fallback still covers an owner that cannot propose.
- */
-async function tedisDeniedReplyDraftWrite(
-	context: BaseContext,
-	orgId: string,
-): Promise<Set<string>> {
-	const { DESCOPE_PROJECT_ID, DESCOPE_MANAGEMENT_KEY, DESCOPE_BASE_URL } =
-		context.env;
-	if (!DESCOPE_PROJECT_ID || !DESCOPE_MANAGEMENT_KEY) return new Set();
-	try {
-		const { tedisDeniedUnifiedGatewayScope } =
-			await import("../../lib/tedi-aih-client-sync");
-		return await tedisDeniedUnifiedGatewayScope({
-			env: { DESCOPE_PROJECT_ID, DESCOPE_MANAGEMENT_KEY, DESCOPE_BASE_URL },
-			db: context.db,
-			organizationId: orgId,
-			scope: REPLY_DRAFT_WRITE_SCOPE,
-		});
-	} catch (error) {
-		console.warn("reply-draft owner scope check unavailable", {
-			orgId,
-			exception: safeExceptionTopology(error),
-		});
-		return new Set();
-	}
-}
-
-/**
- * The tedi that owns a question's subject (CTO for code and deploys, CMO for
- * go-to-market, ...), chosen from the organization's own tedis by the same
- * Clef classifier that routes lessons into tedi brains, at the lower
- * REPLY_DRAFT_ROUTE_THRESHOLD. Null when no tedi owns it, routing failed, or
- * the owner is the drafter: the configured drafter then drafts.
- */
-async function owningDraftTediId(
-	context: BaseContext,
-	params: {
-		orgId: string;
-		targetUserId: string;
-		drafterTediId: string;
-		request: InteractionRow;
-	},
-): Promise<{
-	tediId: string | null;
-	probability: number | null;
-	choiceTediId: string | null;
-}> {
-	try {
-		const { routeCandidates, routeToOwningTedi } =
-			await import("../../services/learning-feed-routing");
-		const [tedis, denied] = await Promise.all([
-			getTedisByOrganization(context.db, params.orgId),
-			tedisDeniedReplyDraftWrite(context, params.orgId),
-		]);
-		const candidates = routeCandidates(
-			tedis.filter(
-				(tedi) =>
-					tedi.status === "active" &&
-					tedi.id !== params.drafterTediId &&
-					!denied.has(tedi.id),
-			),
-			params.orgId,
-			params.targetUserId,
-		);
-		if (candidates.length === 0)
-			return { tediId: null, probability: null, choiceTediId: null };
-		const metadata = params.request.metadata as Record<string, unknown>;
-		const routing = await routeToOwningTedi(
-			organizationModelEnv(context.env, context.db, params.orgId),
-			{
-				tedis: candidates,
-				instructions:
-					"An operator's coding agent asked them this question during a work session. Which AI worker's area of responsibility (for example engineering and deploys, marketing and go-to-market, finance) does the subject clearly belong to? Choose the worker that owns and does that work, not one that only reviews, validates or benchmarks it. Choose none unless one worker plainly owns it.",
-				state: {
-					subject: oneLine(params.request.subject, 300),
-					agentMessage: oneLine(params.request.prompt, 2_000),
-					projectId: params.request.projectId,
-					...(typeof metadata.repository === "string"
-						? { repository: metadata.repository }
-						: {}),
-				},
-				surface: "reply-draft-routing",
-			},
-		);
-		return {
-			tediId: replyDraftOwnerFrom(routing),
-			probability: routing.probability,
-			choiceTediId: routing.choiceTediId,
-		};
-	} catch (error) {
-		console.warn("reply-draft routing unavailable", {
-			requestId: params.request.id,
-			exception: safeExceptionTopology(error),
-		});
-		return { tediId: null, probability: null, choiceTediId: null };
-	}
-}
-
-/**
- * Start a drafting turn whose event is built by `build` (every prompt read).
- * With a request lifetime to borrow, the build and the dispatch both run
- * after the response, so a caller with a short budget (the CLI hook) never
- * cancels the request before the turn is registered; the dispatch is the
- * queue consumer's own (so the idempotency ledger behaves the same) and the
- * queue is the fallback when it fails. The queue adds its batch wait and a
- * cold consumer to every draft.
- */
-async function dispatchReplyDraftTurn(
-	context: Pick<BaseContext, "env" | "waitUntil">,
-	queue: Queue,
-	build: () => Promise<AutomationEvent>,
-): Promise<void> {
-	const waitUntil = context.waitUntil;
-	if (!waitUntil) {
-		await queue.send(await build());
-		return;
-	}
-	let event: AutomationEvent | undefined;
-	const direct = async () => {
-		event = await build();
-		const { handleAutomationEventMessage } =
-			await import("../../jobs/automation-events");
-		const outcome = await handleAutomationEventMessage(context.env, event, {
-			waitUntil,
-		});
-		if (outcome === "retry") await queue.send(event);
-	};
-	waitUntil(
-		direct().catch(async (error) => {
-			console.warn("reply-draft direct dispatch failed; queueing", {
-				idempotencyKey:
-					event?.kind === "tedi_turn" ? event.idempotencyKey : undefined,
-				exception: safeExceptionTopology(error),
-			});
-			try {
-				await queue.send(event ?? (await build()));
-			} catch (sendError) {
-				console.error("reply-draft queue fallback failed", {
-					exception: safeExceptionTopology(sendError),
-				});
-			}
-		}),
-	);
-}
-
-async function requireInteraction(
-	context: BaseContext,
-	orgId: string,
-	requestId: string,
-): Promise<InteractionRow> {
-	const request = await getWorkInteraction(context.db, {
-		orgId,
-		interactionId: requestId,
-	});
-	if (!request)
-		throw createError(ErrorCodes.NOT_FOUND, "Work interaction not found");
-	return request;
-}
-
-/**
- * Delivery of a proposed draft. `auto` only when every guardrail holds:
- * policy `autoSend.enabled`, the drafter asserted `reversible`, the question
- * is quiet (checked by the caller and the DB insert guard), it carries a
- * `metadata.sessionId`, fewer than `autoSend.maxConsecutive` of that
- * session's earlier questions were auto-answered since the user last replied
- * there, and every Clef `deliveryGate` check passes over the question's
- * prompt and the draft body. Anything else, including a gate model failure,
- * is `review`. `gate` is the gate audit, null when the gate was not reached.
- */
-async function decideReplyDraftDelivery(
-	context: Pick<BaseContext, "db" | "env">,
-	params: {
-		policy: AgentTurnTriagePolicy;
-		defaults: AgentTurnDefaults;
-		reversible: boolean;
-		body: string;
-		request: InteractionRow;
-		targetUserId: string;
-		/** Set for a steering draft: its `gateSkips` checks are not asked. */
-		steering?: AgentTurnSteeringPolicy | null;
-	},
-): Promise<{
-	delivery: AgentReplyDraftDelivery;
-	gate: AgentReplyDeliveryGateResult | null;
-}> {
-	const review = { delivery: "review", gate: null } as const;
-	const { autoSend } = params.policy;
-	if (!autoSend.enabled || params.reversible !== true) return review;
-	if (autoSend.maxConsecutive <= 0) return review;
-	const metadata = params.request.metadata as Record<string, unknown>;
-	if (metadata.decisionDeck || params.policy.classPolicies) {
-		const events = await listLearningInteractions(context.db, {
-			organizationId: params.request.orgId,
-			personalScopeId: params.targetUserId,
-			scopeKind: "personal",
-			scopeId: params.targetUserId,
-			surfaces: ["decision_capture"],
-			limit: 200,
-		});
-		if (
-			learnedClassDelivery({
-				metadata,
-				policies: params.policy.classPolicies ?? {},
-				events,
-				userId: params.targetUserId,
-				sample: crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32,
-			}) !== "auto"
-		)
-			return review;
-	}
-	const sessionId = metadata.sessionId;
-	if (typeof sessionId !== "string" || sessionId.length === 0) return review;
-	let learningReceipt: AgentReplyDeliveryGateResult["learningReceipt"];
-	try {
-		const learned = await readDecisionLearning(
-			context.db,
-			params.request.orgId,
-			params.targetUserId,
-		);
-		if (learned.config.enabled) {
-			const decision = DecisionEnvelopeSchema.safeParse(metadata.decisionDeck);
-			const classId = decision.success
-				? decision.data.classId
-				: typeof metadata.decisionClass === "string"
-					? metadata.decisionClass
-					: params.request.kind;
-			const readiness = learningAutoReadiness(
-				{ id: params.request.id, classId, protected: !params.reversible },
-				learned,
-			);
-			const approval = decideAutoApproval({
-				kind: "learned_class",
-				classId,
-				autoApproveClasses: learned.config.autoApproveClasses,
-				ready: readiness.ready,
-			});
-			if (!approval.autoApprove) return review;
-			learningReceipt = {
-				approvalReason: approval.reason,
-				classId,
-				unchanged: readiness.unchanged,
-				threshold: learned.config.unchangedThreshold,
-				sampled: readiness.sampled,
-				evidenceIds: readiness.evidenceIds,
-			};
-		}
-	} catch {
-		return review;
-	}
-	const consecutive = await countConsecutiveAutoReplies(context.db, {
-		orgId: params.request.orgId,
-		interactionId: params.request.id,
-		targetUserId: params.targetUserId,
-		sessionId,
-		createdAt: params.request.createdAt,
-		limit: autoSend.maxConsecutive,
-	});
-	if (consecutive >= autoSend.maxConsecutive) return review;
-	const fullGate =
-		params.policy.deliveryGate ?? params.defaults.policy.deliveryGate;
-	if (!fullGate) return review;
-	const skips = params.steering?.gateSkips ?? [];
-	const questions = fullGate.questions.filter(
-		(question) => !skips.includes(question.id),
-	);
-	const gate = await evaluateReplyDraftGate(
-		organizationModelEnv(context.env, context.db, params.request.orgId),
-		{
-			gate: questions.length > 0 ? { ...fullGate, questions } : fullGate,
-			agentMessage: params.request.prompt,
-			draftReply: params.body,
-		},
-	);
-	return {
-		delivery: gate.status === "pass" ? "auto" : "review",
-		gate: learningReceipt ? { ...gate, learningReceipt } : gate,
-	};
-}
 
 export const requestReplyDraft = draftWriteOs.requestReplyDraft.handler(
 	async ({ input, context }) => {
@@ -667,7 +112,6 @@ export const requestReplyDraft = draftWriteOs.requestReplyDraft.handler(
 			return { status: "ineligible", reason: "drafting_disabled" };
 		const drafter = await activeDraftingTedi(context, policy, orgId);
 		if (!drafter) return { status: "ineligible", reason: "no_drafting_tedi" };
-		const tediId = drafter.id;
 		if (steer === "escalate")
 			return { status: "ineligible", reason: "steering_repeated" };
 
@@ -693,114 +137,19 @@ export const requestReplyDraft = draftWriteOs.requestReplyDraft.handler(
 		if (next.action === "exhausted")
 			return { status: "ineligible", reason: "attempts_exhausted" };
 		const key = replyDraftDispatchKey(request.id, next.attempt);
-		// The first attempt goes to the tedi that owns the question's subject;
-		// a re-request, or no clear owner, goes to the configured drafter.
-		const build = async (): Promise<AutomationEvent> => {
-			const [
-				owner,
-				ownerTurnModel,
-				sessions,
-				examples,
-				board,
-				skill,
-				preferences,
-			] = await Promise.all([
-				next.attempt === 1
-					? owningDraftTediId(context, {
-							orgId,
-							targetUserId: actor.id,
-							drafterTediId: tediId,
-							request,
-						})
-					: Promise.resolve({
-							tediId: null,
-							probability: null,
-							choiceTediId: null,
-						}),
-				next.attempt === 1
-					? drafterTurnModel(context, drafter)
-					: Promise.resolve(null),
-				listWorkAgentSessions(context.db, {
-					organizationId: orgId,
-					userId: actor.id,
-					includeEnded: false,
-					now: observedAt,
-				}),
-				replyDraftExamples(context, policy, {
-					orgId,
-					targetUserId: actor.id,
-					request,
-				}),
-				replyDraftBoard(context, orgId, request),
-				replyDraftSkill(context, orgId, {
-					slug: policy.drafting.skillSlug,
-					tediId,
-				}),
-				readDraftPreferences(context.db, orgId, actor.id),
-			]);
-			const source = `${REPLY_DRAFT_SOURCE}:v${defaults.replyDraft.promptVersion}`;
-			console.log("reply-draft route", {
-				requestId: request.id,
+		const build = () =>
+			buildReplyDraftTurnEvent(context, queue, {
+				orgId,
+				targetUserId: actor.id,
+				request,
+				observedAt,
+				policy,
+				defaults,
+				steer,
 				attempt: next.attempt,
-				tediId: owner.tediId ?? tediId,
-				routed: owner.tediId !== null,
-				probability: owner.probability,
-				// The classifier's pick before the threshold: a tedi id, or none.
-				choice: owner.choiceTediId ?? "none",
+				drafter,
+				key,
 			});
-			// The owner keeps its memory, persona and tools but drafts on the
-			// drafter's fast model for this one turn.
-			const turnModel = owner.tediId ? ownerTurnModel : null;
-			const event = AutomationEventSchema.parse({
-				kind: "tedi_turn",
-				organizationId: orgId,
-				tediId: owner.tediId ?? tediId,
-				...(turnModel ? { turnModel } : {}),
-				content: renderReplyDraftPrompt(defaults, {
-					request,
-					sessions,
-					skillSlug: policy.drafting.skillSlug,
-					skillContent: skill,
-					board,
-					turnTypeChoices: policy.turnTypeChoices,
-					examples: [examples, preferences].filter(Boolean).join("\n"),
-					attention: askedAttention(request.metadata, defaults),
-					steer: steer === "steer" ? steeringOf(policy, defaults)?.draft : null,
-				}),
-				// One drafting turn per attempt: the dispatch ledger makes
-				// redelivery and repeat requests of the same attempt no-ops.
-				idempotencyKey: key,
-				// A fresh conversation per attempt: a draft never queues behind, or
-				// inherits the state of, the tedi's main conversation or a failed
-				// earlier attempt.
-				conversationId: key,
-				source: owner.tediId ? `${source}:owner` : source,
-			});
-			if (owner.tediId && event.kind === "tedi_turn") {
-				// The owner's draft is not guaranteed in time: the drafter takes the
-				// next attempt unless a draft has landed by then. The timer counts
-				// from the request, not from the end of this build.
-				const fallbackKey = replyDraftDispatchKey(request.id, 2);
-				await queue.send(
-					{
-						...event,
-						tediId,
-						turnModel: undefined,
-						idempotencyKey: fallbackKey,
-						conversationId: fallbackKey,
-						source: `${source}:owner-timeout`,
-						skipIfReplyDraftFor: request.id,
-					},
-					{
-						delaySeconds: replyDraftFallbackDelaySeconds(
-							Date.parse(observedAt),
-							Date.now(),
-						),
-					},
-				);
-			}
-			return event;
-		};
 		await dispatchReplyDraftTurn(context, queue, build);
 		return { status: "queued" };
 	},
