@@ -6,6 +6,10 @@ import {
 	type WorkspaceAppSession,
 } from "@tedix/auth/workspace-app-session";
 import type { WorkspaceAppHostDO } from "../../src/workspace-app-host-do";
+import {
+	handleWorkspaceAppCall,
+	handleWorkspaceAppStorage,
+} from "../../src/workspace-app-route";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
 
 /**
@@ -341,6 +345,61 @@ describe("hostile app code in the workspace app host", () => {
 					headers: { "X-Service-Binding": "true" },
 					body: JSON.stringify({ session: token }),
 				})
+			).status,
+		).toBe(403);
+	});
+
+	it("tells a bad body or a missing signing key apart from a bad token", async () => {
+		const path = "/__internal/workspace-app/";
+		const post = (route: string, body: string) =>
+			new Request(`https://tedi-runtime${path}${route}`, {
+				method: "POST",
+				headers: { "X-Service-Binding": "true" },
+				body,
+			});
+		const routeEnv = {
+			SECRETS_MASTER_KEY: key,
+			WORKSPACE_APP_HOST: namespace,
+		};
+		expect(
+			(await handleWorkspaceAppCall(post("call", "not json"), routeEnv)).status,
+		).toBe(400);
+		expect(
+			(
+				await handleWorkspaceAppCall(post("call", "{}"), {
+					...routeEnv,
+					SECRETS_MASTER_KEY: "",
+				})
+			).status,
+		).toBe(503);
+		expect(
+			(
+				await handleWorkspaceAppStorage(
+					post(
+						"storage",
+						JSON.stringify({ operation: "list", session: "x", limit: 1 }),
+					),
+					{ ...routeEnv, SECRETS_MASTER_KEY: "" },
+				)
+			).status,
+		).toBe(503);
+		expect(
+			(
+				await handleWorkspaceAppCall(
+					post("call", JSON.stringify({ session: "not-a-token" })),
+					routeEnv,
+				)
+			).status,
+		).toBe(403);
+		expect(
+			(
+				await handleWorkspaceAppStorage(
+					post(
+						"storage",
+						JSON.stringify({ operation: "list", session: "x", limit: 1 }),
+					),
+					routeEnv,
+				)
 			).status,
 		).toBe(403);
 	});

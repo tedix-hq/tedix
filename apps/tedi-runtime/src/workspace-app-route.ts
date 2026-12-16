@@ -66,10 +66,16 @@ export async function handleWorkspaceAppCall(
 		return new Response("Method not allowed", { status: 405 });
 	if (!env.WORKSPACE_APP_HOST)
 		return new Response("App runtime unavailable", { status: 503 });
+	if (!env.SECRETS_MASTER_KEY)
+		return new Response("App session signing unavailable", { status: 503 });
 	let input: Parameters<WorkspaceAppHostDO["call"]>[0];
-	let session;
 	try {
 		input = await request.json();
+	} catch {
+		return new Response("Invalid app call", { status: 400 });
+	}
+	let session;
+	try {
 		session = await verifyWorkspaceAppSession(
 			env.SECRETS_MASTER_KEY,
 			input.session,
@@ -132,6 +138,8 @@ export async function handleWorkspaceAppStorage(
 		return new Response("Method not allowed", { status: 405 });
 	if (!env.WORKSPACE_APP_HOST)
 		return new Response("App runtime unavailable", { status: 503 });
+	if (!env.SECRETS_MASTER_KEY)
+		return new Response("App session signing unavailable", { status: 503 });
 	const parsed = StorageRequestSchema.safeParse(
 		await request.json().catch(() => null),
 	);
