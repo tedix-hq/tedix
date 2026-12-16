@@ -631,6 +631,8 @@
 		"./queries/work-items/lapsed-check-settlement": "./src/queries/work-items/lapsed-check-settlement.ts",
 		"./queries/work-items/production-verification": "./src/queries/work-items/production-verification.ts",
 		"./queries/work-items/run-block": "./src/queries/work-items/run-block.ts",
+		"./queries/work-items/run-block-questions": "./src/queries/work-items/run-block-questions.ts",
+		"./queries/work-items/run-block-deploy": "./src/queries/work-items/run-block-deploy.ts",
 		"./queries/work-items/attempt-expiry": "./src/queries/work-items/attempt-expiry.ts",
 		"./queries/work-items/expired-attempt-cost": "./src/queries/work-items/expired-attempt-cost.ts",
 		"./queries/work-items/attempt-reads": "./src/queries/work-items/attempt-reads.ts",

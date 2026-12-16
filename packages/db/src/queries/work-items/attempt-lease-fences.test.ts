@@ -40,13 +40,15 @@ import { completeWorkItem } from "./crud";
 import { readWorkItemReadiness } from "./readiness";
 import { respondToWorkInteraction } from "./interaction-responses";
 import { submitWorkItemEvidence } from "./evidence";
+import { getWorkRunBlockWait } from "./run-block";
 import {
-	getWorkRunBlockWait,
 	listOpenWorkDeployBlockCommits,
-	reconcileUnassignedRunQuestions,
 	releaseWorkDeployBlocks,
+} from "./run-block-deploy";
+import {
+	reconcileUnassignedRunQuestions,
 	rerouteOwnerRunQuestions,
-} from "./run-block";
+} from "./run-block-questions";
 import {
 	completeLandedWork,
 	completeWorkWaitingOnUnrequiredChecks,

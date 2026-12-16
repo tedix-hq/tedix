@@ -3,7 +3,7 @@ import { getCmsSiteById } from "@tedix/db/queries/cms-sites";
 import {
 	listOpenWorkDeployBlockCommits,
 	releaseWorkDeployBlocks,
-} from "@tedix/db/queries/work-items/run-block";
+} from "@tedix/db/queries/work-items/run-block-deploy";
 import type { AppBindings } from "../types";
 import { themeArtifactRepoName } from "./theme-artifact-repo";
 

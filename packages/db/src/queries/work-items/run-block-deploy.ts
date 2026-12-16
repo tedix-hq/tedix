@@ -1,0 +1,137 @@
+import { and, eq, sql, type SQL } from "drizzle-orm";
+import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-block";
+import { announceCommittedWorkItemChange } from "../../core-store/work-change";
+import { coreTable } from "../../core-store/client";
+import { anyIds, jsonRead, jsonWrite } from "../../core-store/dialect";
+import type { DbQueryClient } from "../../query-client";
+import { workItems } from "../../schema/work-items";
+import { recordObservedWorkDeployments } from "./events";
+
+const independentSurfaces = [...RELEASE_DEPLOY_SURFACES, "archive-lake"];
+const releaseSurfaceList = sql.join(
+	independentSurfaces.map((surface) => sql`${surface}`),
+	sql`, `,
+);
+
+/**
+ * Which deploy blockers a deploy of `surface` can end. A Ship deploy ends a
+ * wait for any deploy (null), for its own surface, or, as "all", for every
+ * Ship surface. A released app (desktop, cli) ends only a wait naming it.
+ */
+function deployWaitMatches(blockSurface: SQL, surface: string): SQL {
+	// An opt-in to nightly also accepts the stable build, never the reverse.
+	if (surface === "desktop")
+		return sql`${blockSurface} IN ('desktop', 'desktop-nightly')`;
+	if (surface.endsWith(" cms theme"))
+		return sql`lower(${blockSurface}) = ${surface}`;
+	return independentSurfaces.includes(surface)
+		? sql`${blockSurface} = ${surface}`
+		: sql`(${blockSurface} IS NULL OR ${blockSurface} = ${surface}
+			OR (${surface} = 'all' AND ${blockSurface} NOT IN (${releaseSurfaceList})
+				AND lower(${blockSurface}) NOT LIKE '% cms theme'))`;
+}
+
+/**
+ * Every distinct commit named by an open deploy blocker that a deploy of
+ * `surface` can end, so the event can be checked against all of them. Read in
+ * pages after deduplication: a cap would leave the remaining blockers parked
+ * after their commit went live.
+ */
+export async function listOpenWorkDeployBlockCommits(
+	db: DbQueryClient,
+	orgId: string,
+	surface = "all",
+) {
+	const items = coreTable(db, workItems);
+	const block = (name: string) =>
+		jsonRead(db, items.metadata, ["runBlock", name]);
+	const page = 200;
+	const commits: string[] = [];
+	for (let after = ""; ;) {
+		const rows = await db
+			.selectDistinct({
+				commitSha: sql<string>`${block("commitSha")}`.as("commit_sha"),
+			})
+			.from(items)
+			.where(
+				and(
+					eq(items.orgId, orgId),
+					eq(items.disposition, "accepted"),
+					sql`${block("kind")} = 'deploy' AND ${block("liveAt")} IS NULL
+						AND ${deployWaitMatches(block("surface"), surface)}
+						AND ${jsonRead(db, items.metadata, ["runBlock", "version"], "number")} = ${items.version}
+						AND ${block("commitSha")} > ${after}`,
+				),
+			)
+			.orderBy(sql`commit_sha`)
+			.limit(page);
+		for (const { commitSha } of rows)
+			if (typeof commitSha === "string" && /^[a-f0-9]{40}$/.test(commitSha))
+				commits.push(commitSha);
+		const last = rows.at(-1)?.commitSha;
+		if (rows.length < page || typeof last !== "string") return commits;
+		after = last;
+	}
+}
+
+/**
+ * A green Ship deploy, or a published app release, releases every deploy
+ * blocker in the organization whose commit it contains and whose surface it
+ * covers (see deployWaitMatches). The caller proves containment (the deployed
+ * commit itself, or an ancestor of it); a deploy names the main head, rarely
+ * the blocker's own commit.
+ */
+export async function releaseWorkDeployBlocks(
+	db: DbQueryClient,
+	event: {
+		orgId: string;
+		liveCommits: readonly string[];
+		surface: string;
+		now: string;
+	},
+) {
+	const commits = [...new Set(event.liveCommits)].filter((sha) =>
+		/^[a-f0-9]{40}$/.test(sha),
+	);
+	if (!commits.length) return;
+	const items = coreTable(db, workItems);
+	const metadata = items.metadata;
+	const block = (name: string) => jsonRead(db, metadata, ["runBlock", name]);
+	const matches = and(
+		eq(items.orgId, event.orgId),
+		eq(items.disposition, "accepted"),
+		sql`${block("kind")} = 'deploy'
+			AND ${anyIds(db, block("commitSha"), commits)}
+			AND ${deployWaitMatches(block("surface"), event.surface)}
+			AND ${block("liveAt")} IS NULL
+			AND ${jsonRead(db, metadata, ["runBlock", "version"], "number")} = ${items.version}`,
+	);
+	const waiting = await db
+		.select({
+			id: items.id,
+			reviewOf: items.reviewOfWorkItemId,
+			commitSha: sql<string>`${block("commitSha")}`.as("commit_sha"),
+		})
+		.from(items)
+		.where(matches);
+	// A Check can wait for its parent delivery. Record the observed deployment before
+	// releasing the blocker so a retry can finish releasing it after a partial failure.
+	await recordObservedWorkDeployments(db, {
+		orgId: event.orgId,
+		liveAt: event.now,
+		surface: event.surface,
+		work: waiting.map((row) => ({
+			workItemId: row.reviewOf ?? row.id,
+			commitSha: row.commitSha,
+		})),
+	});
+	const released = await db
+		.update(items)
+		.set({
+			metadata: jsonWrite(db, metadata, ["runBlock", "liveAt"], event.now),
+		})
+		.where(matches)
+		.returning({ id: items.id });
+	for (const { id } of released)
+		announceCommittedWorkItemChange(event.orgId, id);
+}

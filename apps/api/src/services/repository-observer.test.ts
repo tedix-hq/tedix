@@ -69,7 +69,7 @@ vi.mock("@tedix/db/queries/projects", () => ({
 		},
 	}),
 }));
-vi.mock("@tedix/db/queries/work-items/run-block", () => ({
+vi.mock("@tedix/db/queries/work-items/run-block-deploy", () => ({
 	listOpenWorkDeployBlockCommits: recoveryDeps.deployBlocks,
 	releaseWorkDeployBlocks: recoveryDeps.releaseBlocks,
 }));

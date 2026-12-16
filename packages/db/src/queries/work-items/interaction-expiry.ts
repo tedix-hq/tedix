@@ -1,5 +1,5 @@
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-attempt-grants";
-import { buildExpiredRunQuestionReview } from "./run-block";
+import { buildExpiredRunQuestionReview } from "./run-block-questions";
 import {
 	auditWriteTable,
 	auditReadColumns,
