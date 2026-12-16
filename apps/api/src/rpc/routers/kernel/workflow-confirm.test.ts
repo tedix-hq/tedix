@@ -38,27 +38,6 @@ const READ_ARGS = {
 };
 
 describe("readPendingWorkflowHint", () => {
-	it("returns the workflowHint from the most-recent prior completed run_workflow run", async () => {
-		const db = dbReturning([
-			// current run (excluded)
-			{ id: "run-current", status: "running", metadata: {} },
-			// prior run carrying the pending workflow route
-			{
-				id: "run-prev",
-				status: "completed",
-				metadata: {
-					kernelRoute: {
-						routeKind: "run_workflow",
-						workflowHint: "customer-onboarding",
-					},
-				},
-			},
-		]);
-		await expect(readPendingWorkflowHint(db, READ_ARGS)).resolves.toBe(
-			"customer-onboarding",
-		);
-	});
-
 	it("trims the workflowHint from a completed run_workflow prior run", async () => {
 		const db = dbReturning([
 			{ id: "run-current", status: "running", metadata: {} },
