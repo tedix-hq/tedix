@@ -23,8 +23,11 @@ import {
 import { tedis } from "@tedix/db/schema/tedis";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { authorizeDerivedOutputSources } from "../../services/os-derived-resource-access";
 import type { BaseContext } from "../orpc";
-const sources = vi.hoisted(() => vi.fn(async () => true));
+const sources = vi.hoisted(() =>
+	vi.fn<typeof authorizeDerivedOutputSources>(async () => true),
+);
 vi.mock(
 	"../../services/os-derived-resource-access",
 	async (importOriginal) => ({
@@ -238,6 +241,62 @@ describe("Gadget state canonical router", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
+	it("checks each visible access envelope once and leaves the lookahead unchecked", async () => {
+		const { client, context, sqlite } = fixture();
+		for (const key of ["a", "b", "c", "d"])
+			await client.put({ ...put, key, idempotencyKey: key });
+
+		const envelope = (providerResourceId: string) => ({
+			version: 1,
+			sources: [
+				{
+					workspaceResourceId: revision,
+					workspaceId: ws,
+					providerId: "example",
+					resourceType: "sheet",
+					providerResourceId,
+					connectionScope: "tenant",
+					requiredScopes: [],
+					operations: ["read"],
+				},
+			],
+		});
+		const shared = envelope("shared");
+		const other = envelope("other");
+		const unreadable = envelope("unreadable");
+		const update = sqlite.prepare(
+			"UPDATE os_gadget_state SET access_envelope = ? WHERE key = ?",
+		);
+		update.run(JSON.stringify(shared), "a");
+		update.run(JSON.stringify(shared), "b");
+		update.run(JSON.stringify(other), "c");
+		update.run(JSON.stringify(unreadable), "d");
+
+		sources.mockClear();
+		sources.mockImplementation(
+			async (_context, request) =>
+				request?.accessEnvelope.sources[0]?.providerResourceId !== "unreadable",
+		);
+		const person = createRouterClient(osGadgetStateContractRouter, {
+			context: {
+				...context,
+				authType: "user",
+				headers: new Headers(),
+				tediId: undefined,
+				user: { sub: "operator", permissions: ["settings:manage"] },
+			} as BaseContext,
+		});
+		const input = { workspaceId: ws, gadgetId: gadget, limit: 3 };
+		const page = await person.list(input);
+		expect(page.items.map(({ key }) => key)).toEqual(["a", "b", "c"]);
+		expect(page.nextAfter).toBe("c");
+		expect(sources.mock.calls.map(([, input]) => input.accessEnvelope)).toEqual(
+			[shared, other],
+		);
+		await expect(person.list({ ...input, after: "c" })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	});
 	it("does not disclose state after source access is revoked", async () => {
 		const { client } = fixture();
 		await client.put(put);

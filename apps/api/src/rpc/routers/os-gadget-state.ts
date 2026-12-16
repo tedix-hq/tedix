@@ -58,12 +58,9 @@ const list = read.list.handler(async ({ context, input }) => {
 		limit: input.limit + 1,
 	});
 	const visible = rows.slice(0, input.limit);
-	for (const row of rows)
-		await authorizeGadgetStateSources(
-			context,
-			scope.organizationId,
-			row.accessEnvelope,
-		);
+	const envelopes = new Set(visible.map((row) => row.accessEnvelope));
+	for (const envelope of envelopes)
+		await authorizeGadgetStateSources(context, scope.organizationId, envelope);
 	return {
 		items: visible.map(project),
 		nextAfter: rows.length > input.limit ? visible.at(-1)!.key : null,
