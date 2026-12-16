@@ -313,29 +313,34 @@ export function assertTerminalCustody(
 		)
 			fail("original run accounting unsettled");
 	}
-	// Native KV permits one iterator; consume it before nested receipt verification.
-	const entries = Array.from(ctx.storage.kv.list());
-	for (const [key, value] of entries) {
-		if (key === `workflow-image-cleanup:${accountingRunId}`)
-			completedImageCleanup(ctx, key, value);
-		if (key.startsWith("facet-dispatch-call:")) {
-			const r = record(value);
-			if (
-				r.runId === accountingRunId &&
-				!["returned", "rejected"].includes(String(r.status))
-			)
-				fail("original claim external effect unsettled");
-		}
+	// Read only this run's dispatch calls and the pending ledger deliveries.
+	// Listing the whole store ran several times per completed turn and cost
+	// seconds of CPU on a long-lived tedi. Native KV permits one iterator;
+	// consume each before nested receipt verification.
+	const calls = Array.from(
+		ctx.storage.kv.list({
+			prefix: `facet-dispatch-call:${JSON.stringify([accountingRunId]).slice(0, -1)},`,
+		}),
+	);
+	for (const [, value] of calls) {
+		const r = record(value);
 		if (
-			key.startsWith("ledger-outbox:") ||
-			key.startsWith("ledger-delivery-blocked:")
-		) {
+			r.runId === accountingRunId &&
+			!["returned", "rejected"].includes(String(r.status))
+		)
+			fail("original claim external effect unsettled");
+	}
+	for (const prefix of ["ledger-outbox:", "ledger-delivery-blocked:"]) {
+		for (const [, value] of Array.from(ctx.storage.kv.list({ prefix }))) {
 			const r = record(value);
 			const event = r.event === undefined ? r : record(r.event);
 			if (event.runId === accountingRunId)
 				fail("original claim ledger delivery unsettled");
 		}
 	}
+	const cleanupKey = `workflow-image-cleanup:${accountingRunId}`;
+	const cleanup = ctx.storage.kv.get(cleanupKey);
+	if (cleanup !== undefined) completedImageCleanup(ctx, cleanupKey, cleanup);
 	const accepted = readIdentity(ctx, claim.turnId),
 		core = ctx.gate.claim(claim.turnId);
 	if (

@@ -793,6 +793,29 @@ describe("permanent storage admission adapter", () => {
 				generation: 1,
 				submissionId: "settle",
 			};
+			// Custody reads this run's own calls and deliveries, not the whole store.
+			const call = (runId: string) =>
+				"facet-dispatch-call:" + JSON.stringify([runId, "call"]);
+			const dispatched = (runId: string) => ({
+				runId,
+				toolCallId: "call",
+				tool: "send",
+				inputHash: "a".repeat(64),
+				status: "dispatched",
+			});
+			await state.storage.put(call("settle"), dispatched("settle"));
+			await expect(
+				adapter.prepareEvidence("complete", original),
+			).rejects.toThrow(/external effect unsettled/);
+			await state.storage.delete(call("settle"));
+			await state.storage.put("ledger-outbox:settle:0", {
+				event: { runId: "settle" },
+			});
+			await expect(
+				adapter.prepareEvidence("complete", original),
+			).rejects.toThrow(/ledger delivery unsettled/);
+			await state.storage.delete("ledger-outbox:settle:0");
+			await state.storage.put(call("settle-later"), dispatched("settle-later"));
 			const evidence = await adapter.prepareEvidence("complete", original);
 			expect(adapter.gate.completeTurn({ ...original, evidence }).status).toBe(
 				"completed",
