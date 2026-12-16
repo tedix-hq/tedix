@@ -424,8 +424,13 @@ describe("workAgentSessions router", () => {
 
 describe("stored session event owner read", () => {
 	it("returns exact owner events, pagination and explicit missing UTC dates", async () => {
-		const { ada, grace, otherTenant, db, tediClient, operatorClient } =
+		const { ada, grace, otherTenant, db, sqlite, tediClient, operatorClient } =
 			fixture();
+		sqlite
+			.prepare(
+				"INSERT INTO organizations (id, name, slug) VALUES (?, 'Example', 'example')",
+			)
+			.run(ORG_ID);
 		for (const [organizationId, userId, sourceAt, sourceKey, activity] of [
 			[ORG_ID, "ada", "2026-10-25T12:00:00.000Z", "ada-old", null],
 			[
@@ -573,7 +578,10 @@ describe("stored session event owner read", () => {
 				since: "2026-10-24T00:00:00.000Z",
 				until: "2026-10-27T00:00:00.000Z",
 			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringMatching(/workItemId.*attemptId/),
+		});
 	});
 
 	it("lets a Check runner read only sessions linked to the Work it checks", async () => {

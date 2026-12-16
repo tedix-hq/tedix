@@ -19,6 +19,7 @@ import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import type { AgentSessionActivityScope } from "@tedix/db/queries/agent-session-turn-reads";
 import { verifiedExternalAgent } from "./work-items-principal";
 import { acceptAgentSessionEvents } from "../../services/agent-session-request-ledger";
+import { boardOwnerIdentity } from "../human-panel-access";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
@@ -180,6 +181,11 @@ export const listEventsProcedure = authenticatedOs
 	)
 	.listEvents.handler(async ({ input, context }) => {
 		const { workItemId, attemptId, ...range } = input;
+		if (!workItemId && !attemptId && !boardOwnerIdentity(context))
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Pass workItemId and attemptId of your admitted Attempt to read the Work's linked session events; reading without them is for a signed-in human",
+			);
 		const scope =
 			workItemId || attemptId
 				? await requireAttemptSessionScope(context, { workItemId, attemptId })
