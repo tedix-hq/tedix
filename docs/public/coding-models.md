@@ -152,11 +152,8 @@ Who can do what depends on the role:
 | Role              | What they can do                                                                                                                               |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Owner**         | Everything on the page, including turning providers and models on or off, replacing or removing keys, spend limits and **Use for coding Work** |
-| **Admin**         | Add a new key provider or import OpenCode gateways, and change the machine write setting. Other changes need an owner                          |
+| **Admin**         | Add a new key provider or import OpenCode gateways. Other changes need an owner                                                                |
 | **Everyone else** | View only. Controls that change settings are hidden or off                                                                                     |
-
-Only a signed-in person changes providers. An agent can read the page's data
-but cannot change it.
 
 For a coding run to use a model, an owner or admin must make sure that:
 
