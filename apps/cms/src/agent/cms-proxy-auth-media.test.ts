@@ -80,24 +80,54 @@ describe("isJwt", () => {
 
 describe("versioned block schema proxy", () => {
 	const blockField = { slug: "heading", label: "Heading", type: "string" };
-	const blockType = { id: "block_1", slug: "hero", currentVersion: 1 };
+	const timestamps = {
+		createdAt: "2026-09-26T00:00:00Z",
+		updatedAt: "2026-09-26T00:00:00Z",
+	};
+	const blockType = {
+		id: "block_1",
+		slug: "hero",
+		label: "Hero",
+		currentVersion: 1,
+		source: "user",
+		versions: [
+			{
+				id: "version_1",
+				blockTypeId: "block_1",
+				version: 1,
+				fields: [blockField],
+				fingerprint: "fingerprint_1",
+				active: true,
+				...timestamps,
+			},
+		],
+		...timestamps,
+	};
 
-	it("rejects unsafe block schema writes at the tool contract", () => {
-		const schemas = new Map<
+	it("checks block and upload payloads against the registered schemas", () => {
+		type Schema = { safeParse(value: unknown): { success: boolean } };
+		const tools = new Map<
 			string,
-			{ safeParse(value: unknown): { success: boolean } }
+			{ inputSchema: Schema; outputSchema?: Schema }
 		>();
 		registerCmsProxyTools(
 			{
-				registerTool: (name: string, definition: { inputSchema: any }) =>
-					schemas.set(name, definition.inputSchema),
+				registerTool: (name: string, definition: any) =>
+					tools.set(name, definition),
 			} as any,
 			baseContext,
 		);
 		const accepts = (name: string, input: unknown) =>
-			schemas.get(name)?.safeParse(input).success;
+			tools.get(name)?.inputSchema.safeParse(input).success;
+		const returns = (name: string, data: unknown) =>
+			tools.get(name)?.outputSchema?.safeParse({ success: true, data }).success;
 		const hero = { slug: "hero", label: "Hero", fields: [blockField] };
 
+		expect(returns("schema_list_block_types", { items: [blockType] })).toBe(
+			true,
+		);
+		expect(returns("schema_get_block_type", { item: blockType })).toBe(true);
+		expect(accepts("media_upload", pngUpload)).toBe(true);
 		expect(accepts("schema_create_block_type", hero)).toBe(true);
 		expect(
 			accepts("schema_create_block_type", { ...hero, slug: "Bad Slug" }),
@@ -161,7 +191,11 @@ describe("versioned block schema proxy", () => {
 			},
 			{ forwardedAuth: "aaa.bbb.ccc", serviceApiKey: "ec_pat_secret" },
 		);
-		const update = { expectedFingerprint: "fingerprint_1", breaking: true };
+		const update = {
+			expectedFingerprint: "fingerprint_1",
+			fields: [blockField],
+			breaking: true,
+		};
 		const cases = [
 			["schema_list_block_types", {}, "GET", "", undefined],
 			["schema_get_block_type", { slug: "hero" }, "GET", "/hero", undefined],
