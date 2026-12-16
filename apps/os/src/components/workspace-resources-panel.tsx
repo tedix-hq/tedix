@@ -22,6 +22,7 @@ import {
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { useState } from "react";
 import * as z from "zod";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadingArea } from "@/components/loading-area";
 import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
@@ -187,6 +188,10 @@ export function WorkspaceResourcesPanel({
 	const [open, setOpen] = useState(false);
 	const [calendarOpen, setCalendarOpen] = useState(false);
 	const [customType, setCustomType] = useState(false);
+	const [removeTarget, setRemoveTarget] = useState<OsWorkspaceResource | null>(
+		null,
+	);
+	const [removeOpen, setRemoveOpen] = useState(false);
 	const [repositoryAction, setRepositoryAction] =
 		useState<OsWorkspaceResource | null>(null);
 	const [driveResource, setDriveResource] =
@@ -334,7 +339,10 @@ export function WorkspaceResourcesPanel({
 	const remove = useMutation({
 		mutationFn: (input: { resourceId: string; expectedUpdatedAt: string }) =>
 			osApi.osWorkspaces.resources.remove({ workspaceId, ...input }),
-		onSuccess: refresh,
+		onSuccess: async () => {
+			await refresh();
+			setRemoveOpen(false);
+		},
 	});
 	const rebind = useMutation({
 		mutationFn: (input: {
@@ -575,12 +583,11 @@ export function WorkspaceResourcesPanel({
 									size="sm"
 									variant="ghost"
 									disabled={remove.isPending}
-									onClick={() =>
-										remove.mutate({
-											resourceId: resource.id,
-											expectedUpdatedAt: resource.updatedAt,
-										})
-									}
+									onClick={() => {
+										remove.reset();
+										setRemoveTarget(resource);
+										setRemoveOpen(true);
+									}}
 								>
 									Remove
 								</Button>
@@ -589,6 +596,28 @@ export function WorkspaceResourcesPanel({
 					))}
 				</Collection>
 			) : null}
+			<ConfirmDialog
+				open={removeOpen && removeTarget?.workspaceId === workspaceId}
+				onOpenChange={setRemoveOpen}
+				title={`Remove “${removeTarget?.name}”?`}
+				description="This detaches the resource from this workspace. It stays in the connected app."
+				confirmLabel="Remove resource"
+				pendingLabel="Removing…"
+				destructive
+				isPending={remove.isPending}
+				error={
+					remove.isError
+						? errorMessage(remove.error, "The resource could not be removed.")
+						: undefined
+				}
+				onConfirm={() => {
+					if (!removeTarget) return;
+					remove.mutate({
+						resourceId: removeTarget.id,
+						expectedUpdatedAt: removeTarget.updatedAt,
+					});
+				}}
+			/>
 			{rebind.isError ? (
 				<Alert
 					variant="destructive"
