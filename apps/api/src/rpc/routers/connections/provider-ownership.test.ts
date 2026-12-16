@@ -6,12 +6,9 @@ import * as tenantResolution from "./connection-tenant-resolution";
 import * as discovery from "./provider-discovery";
 import * as management from "../../../lib/descope-management";
 import { apiKeyContext, userContext } from "../../test-context";
-import {
-	createProviderFromMcp,
-	createTediProvider,
-	deleteProvider,
-	updateProviderMetadata,
-} from "./provider-management";
+import { createProviderFromMcp } from "./provider-management";
+import { deleteProvider, updateProviderMetadata } from "./provider-metadata";
+import { createTediProvider } from "./tedi-providers";
 import { createProvider } from "./credentials-tedi";
 
 const router = {

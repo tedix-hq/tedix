@@ -43,12 +43,16 @@ import {
 import {
 	adaptiveConnect,
 	createProviderFromMcp,
-	createTediProvider,
+} from "./connections/provider-management";
+import {
 	deleteProvider,
+	updateProviderMetadata,
+} from "./connections/provider-metadata";
+import {
+	createTediProvider,
 	disconnectTediProvider,
 	storeTediApiKey,
-	updateProviderMetadata,
-} from "./connections/provider-management";
+} from "./connections/tedi-providers";
 import {
 	redeemConnectTicket,
 	stageConnectTicket,
