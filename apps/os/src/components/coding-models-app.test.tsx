@@ -3,6 +3,11 @@ import {
 	platformRunnerPolicy,
 	type OrganizationRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	effectiveProviders,
+	isOwnKeyInstance,
+} from "@tedix/api-contract/utils/runner-providers";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -1024,6 +1029,112 @@ it("switches to the replacement key and deletes the old secret when its test pas
 	expect(provider?.enabled).toBe(true);
 	expect(ref).toMatch(/^PROVIDER_[A-F0-9]{32}_KEY$/);
 	expect(secrets).toEqual([ref]);
+});
+
+it("lets an administrator add an own key, including after a failed test and a retry", async () => {
+	let policy: OrganizationRunnerPolicy = platformRunnerPolicy;
+	const accepted: OrganizationRunnerPolicy[] = [];
+	let tests = 0;
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": () => ({
+			current: { revision: accepted.length + 1, policy },
+		}),
+		"dispatcherHealth.setRunnerPolicy": (input: {
+			policy: OrganizationRunnerPolicy;
+		}) => {
+			const before = effectiveProviders(policy);
+			const after = effectiveProviders(input.policy);
+			const added = Object.entries(after).filter(
+				([id]) => !Object.hasOwn(before, id),
+			);
+			// The server's rule for an administrator: only new own-key instances.
+			if (
+				added.length === 0 ||
+				!added.every(([id, provider]) => isOwnKeyInstance(id, provider)) ||
+				Object.entries(before).some(
+					([id, provider]) =>
+						stableStringify(provider) !== stableStringify(after[id]),
+				)
+			)
+				throw new Error("Administrators can add key providers");
+			policy = input.policy;
+			accepted.push(policy);
+			return { revision: accepted.length + 1, policy };
+		},
+		"dispatcherHealth.list": { data: [] },
+		"dispatcherHealth.getProviderKeySpend": { providers: [] },
+		"dispatcherHealth.testProviderKey": () => ({
+			model: null,
+			...(++tests === 1 ? { ok: false, error: "Invalid key" } : { ok: true }),
+		}),
+		"userSettings.getContext": {
+			organization: { id: "org-test" },
+			authority: { authType: "user", role: "admin" },
+		},
+		"routingMode.get": { canEdit: false },
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"secrets.list": () => ({ data: [] }),
+		"secrets.set": (input: { name: string }) => ({
+			id: `secret-${input.name}`,
+			name: input.name,
+			hint: "…new9",
+		}),
+		"secrets.delete": () => ({ success: true }),
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const get = async (selector: string, label?: string) =>
+		vi.waitFor(() => {
+			const element = [
+				...document.querySelectorAll<HTMLElement>(selector),
+			].find((node) => !label || node.textContent?.trim().startsWith(label));
+			expect(element).toBeDefined();
+			return element!;
+		});
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => (await get("button", "Add provider")).click());
+		await act(async () => (await get('[role="menuitem"]', "Your key")).click());
+		await get('input[aria-label="Provider name"]');
+		await enter("Provider name", "Bedrock Europe");
+		await enter("Access key ID", "AKIAEXAMPLE");
+		await enter("Secret access key", "secret-one");
+		await submit();
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain("Test call failed"),
+		);
+		await enter("Secret access key", "secret-two");
+		await submit();
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain("Test call passed"),
+		);
+		expect(document.body.textContent).not.toContain("Administrators can add");
+		expect(accepted).toHaveLength(2);
+		const added = accepted.map(
+			(saved) =>
+				Object.entries(saved.providers ?? {}).filter(
+					([, provider]) => provider.kind === "api_key",
+				).length,
+		);
+		expect(added).toEqual([1, 2]);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
 });
 
 it("names the coding Work menu action by whether the provider is already used for coding Work", async () => {

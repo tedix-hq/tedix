@@ -652,6 +652,45 @@ describe("dispatcher health router", () => {
 		await expect(
 			client.setRunnerPolicy({ expectedRevision: 2, policy: withKey }),
 		).resolves.toEqual(newRevision);
+
+		const retryId = "key/aws-bedrock-0b6f6c1e-5d1c-4f43-9e0a-3f1d8f6a7c21";
+		const retried = {
+			...withKey,
+			providers: {
+				...withKey.providers,
+				[retryId]: {
+					...addedKey,
+					apiKey: {
+						...addedKey.apiKey,
+						secretRef: "PROVIDER_0B6F6C1E5D1C4F439E0A3F1D8F6A7C21_KEY",
+					},
+				},
+			},
+		};
+		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([newRevision]);
+		const retryRevision = { ...newRevision, revision: 4, policy: retried };
+		runnerPolicy.appendRunnerPolicyRevision.mockResolvedValue(retryRevision);
+		await expect(
+			client.setRunnerPolicy({ expectedRevision: 3, policy: retried }),
+		).resolves.toEqual(retryRevision);
+		await expect(
+			client.setRunnerPolicy({
+				expectedRevision: 3,
+				policy: {
+					...retried,
+					providers: {
+						...retried.providers,
+						[retryId]: {
+							...retried.providers[retryId],
+							apiKey: {
+								...retried.providers[retryId].apiKey,
+								secretRef: addedKey.apiKey.secretRef,
+							},
+						},
+					},
+				},
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("restores only provider settings as an admin without reviving removed keys", async () => {

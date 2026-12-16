@@ -4,8 +4,7 @@ import {
 	effectiveProviders,
 	gatewayForModelRef,
 	gatewayProviderId,
-	providerKeyId,
-	providerKeyInstanceSecretName,
+	isOwnKeyInstance,
 } from "@tedix/api-contract/utils/runner-providers";
 import { listOrgSecrets } from "@tedix/db/queries/organization-secrets";
 import { listProviderConnectionChecks } from "@tedix/db/queries/provider-connection-checks";
@@ -282,22 +281,7 @@ const setRunnerPolicy = os.setRunnerPolicy
 					([id, provider]) =>
 						stableStringify(provider) === stableStringify(after[id]),
 				) &&
-				added.every(([id, provider]) => {
-					if (
-						provider.kind !== "api_key" ||
-						!provider.apiKey ||
-						provider.useForCodingWork
-					)
-						return false;
-					const prefix = `${providerKeyId(provider.apiKey.vendor)}-`;
-					const instance = id.slice(prefix.length);
-					return (
-						id.startsWith(prefix) &&
-						/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(instance) &&
-						provider.apiKey.secretRef ===
-							providerKeyInstanceSecretName(instance)
-					);
-				});
+				added.every(([id, provider]) => isOwnKeyInstance(id, provider));
 			const changesMachineWrites =
 				settingChanged &&
 				stableStringify(previousProviders) === stableStringify(providers);

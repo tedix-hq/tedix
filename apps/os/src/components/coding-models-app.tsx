@@ -142,7 +142,6 @@ export function CodingModelsApp() {
 		kind: "subscription" | "local";
 	}>({ open: false, kind: "subscription" });
 	const [keyDialog, setKeyDialog] = useState<{
-		instance: string;
 		replacing?: { id: string; name: string; settings: ProviderKeySettings };
 	} | null>(null);
 	const [gatewayDialog, setGatewayDialog] = useState<{
@@ -384,7 +383,10 @@ export function CodingModelsApp() {
 		if (!organizationId || !keyDialog)
 			throw new Error("The organization is still loading.");
 		const replacement = keyDialog.replacing;
-		const { instance } = keyDialog;
+		// Each attempt gets its own instance. A new key's id and secret share it,
+		// which is the pairing the server checks for an administrator, and a retry
+		// never overwrites a secret still referenced by saved policy.
+		const instance = crypto.randomUUID();
 		const id =
 			replacement?.id ?? `${providerKeyId(input.settings.vendor)}-${instance}`;
 		const existing = listed[id]?.apiKey;
@@ -392,8 +394,7 @@ export function CodingModelsApp() {
 			throw new Error("That provider no longer exists.");
 		const apiKey = RunnerProviderApiKeySchema.parse({
 			...input.settings,
-			// A retry must not overwrite a secret still referenced by saved policy.
-			secretRef: providerKeyInstanceSecretName(crypto.randomUUID()),
+			secretRef: providerKeyInstanceSecretName(instance),
 		});
 		const written = await osApi.secrets.set({
 			organizationId,
@@ -670,7 +671,6 @@ export function CodingModelsApp() {
 		} else if (provider?.apiKey) {
 			const { secretRef: _ref, ...settings } = provider.apiKey;
 			setKeyDialog({
-				instance: crypto.randomUUID(),
 				replacing: { id, name: provider.name, settings },
 			});
 		}
@@ -788,7 +788,7 @@ export function CodingModelsApp() {
 								<AddProviderMenu
 									busy={save.isPending}
 									canEdit={canEdit}
-									onKey={() => setKeyDialog({ instance: crypto.randomUUID() })}
+									onKey={() => setKeyDialog({})}
 									onGateway={() => setGatewayDialog({})}
 									onImport={() => setImporting(true)}
 									onTemplate={(kind) => setAdding({ open: true, kind })}

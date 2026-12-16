@@ -530,6 +530,26 @@ export const providerKeyInstanceSecretName = (instance: string) =>
 	`PROVIDER_${instance.replaceAll("-", "").toUpperCase()}_KEY`;
 
 /**
+ * Whether `provider` is a key instance as the dialog creates it: its id ends
+ * in a UUID and its secret is the one named for that same UUID.
+ */
+export function isOwnKeyInstance(id: string, provider: RunnerProvider) {
+	if (
+		provider.kind !== "api_key" ||
+		!provider.apiKey ||
+		provider.useForCodingWork
+	)
+		return false;
+	const prefix = `${providerKeyId(provider.apiKey.vendor)}-`;
+	const instance = id.slice(prefix.length);
+	return (
+		id.startsWith(prefix) &&
+		/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(instance) &&
+		provider.apiKey.secretRef === providerKeyInstanceSecretName(instance)
+	);
+}
+
+/**
  * The enabled keys of a vendor that may run this model, first choice first.
  * `providers` must be in Providers source order (`orderedProviders`). Keys
  * that list the model come first, then keys that do not list it. A key that
