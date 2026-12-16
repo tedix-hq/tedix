@@ -1,0 +1,139 @@
+import * as z from "zod";
+import { decisionText } from "@/shared/os-copy";
+import type { DecisionCardAction } from "@/components/work-decision-card";
+import type { decisionEnvelope } from "@/lib/decision-deck";
+import type { InteractionReplyDraft } from "@/components/work-interaction-draft";
+
+export const laneHandoffSchema = z.object({
+	nextClick: z.string().optional(),
+});
+export const offeredChoices = z.object({
+	laneNudge: z.object({ requestId: z.uuid() }).optional().catch(undefined),
+	laneHandoff: laneHandoffSchema.optional().catch(undefined),
+	followThrough: z
+		.object({ laneHandoff: laneHandoffSchema.optional() })
+		.optional()
+		.catch(undefined),
+	suggestedAnswers: z
+		.array(z.string().trim().min(1).max(300))
+		.max(8)
+		.optional()
+		.catch(undefined),
+	decisionCard: z
+		.object({
+			kind: z.literal("decision").optional(),
+			recommendedOptionId: z.string().optional(),
+			options: z
+				.array(
+					z.object({
+						id: z.string().min(1).max(100),
+						label: z.string().min(1).max(300),
+						body: z.string().max(4000).optional(),
+					}),
+				)
+				.min(2)
+				.max(4),
+		})
+		.optional()
+		.catch(undefined),
+	externalAction: z
+		.object({
+			label: z.string().min(1).max(120),
+			url: z.url().refine((value) => {
+				const url = new URL(value);
+				return url.protocol === "https:" && !url.username && !url.password;
+			}),
+		})
+		.optional()
+		.catch(undefined),
+});
+
+export function manualStep(metadata: unknown) {
+	const choices = offeredChoices.parse(metadata ?? {});
+	return Boolean(
+		choices.laneNudge ||
+		choices.laneHandoff ||
+		choices.followThrough?.laneHandoff,
+	);
+}
+
+export function decisionCardActions({
+	approval,
+	lane,
+	proposal,
+	choices,
+	draft,
+	decision,
+}: {
+	approval: unknown;
+	lane: boolean;
+	proposal: boolean;
+	choices: z.infer<typeof offeredChoices>;
+	draft: InteractionReplyDraft | null;
+	decision: ReturnType<typeof decisionEnvelope>;
+}) {
+	const actions: DecisionCardAction[] = approval
+		? [
+				{ id: "approve", label: decisionText("Approve"), intent: "approve" },
+				{ id: "reject", label: "No / Not needed", intent: "reject" },
+				{
+					id: "delegate",
+					label: decisionText("Decide for me"),
+					intent: "delegate",
+					disabled: true,
+				},
+			]
+		: lane
+			? [
+					{ id: "done", label: decisionText("Done"), intent: "approve" },
+					{
+						id: "snooze",
+						label: decisionText("Snooze 1 day"),
+						intent: "reject",
+					},
+				]
+			: proposal
+				? [
+						{
+							id: "start",
+							label: decisionText("Yes, start"),
+							intent: "approve",
+						},
+						{ id: "not-now", label: decisionText("Not now"), intent: "reject" },
+						{ id: "never", label: decisionText("Never"), intent: "reject" },
+					]
+				: choices.decisionCard
+					? choices.decisionCard.options.map((option) => ({
+							id: option.id,
+							label: option.label,
+							description: option.body,
+							recommended:
+								option.id === choices.decisionCard?.recommendedOptionId,
+						}))
+					: [
+							{
+								id: "answer",
+								label:
+									draft?.delivery === "auto"
+										? decisionText("Override")
+										: decisionText("Answer"),
+								intent: "approve",
+							},
+						];
+	if (!approval && !lane && !proposal && !choices.decisionCard) {
+		const decline = decision?.options.find(
+			(option) => option.intent === "reject",
+		);
+		const existing =
+			decline && actions.find((action) => action.id === decline.id);
+		if (existing) {
+			existing.intent = "reject";
+			existing.label = "No / Not needed";
+		} else {
+			let id = "not-needed";
+			while (actions.some((action) => action.id === id)) id += "-no";
+			actions.push({ id, label: "No / Not needed", intent: "reject" });
+		}
+	}
+	return actions;
+}

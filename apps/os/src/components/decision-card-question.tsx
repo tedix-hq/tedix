@@ -1,0 +1,286 @@
+import { DeckWhyChain } from "@/components/deck-why-chain";
+import { DecisionProposalBody } from "@/components/decision-proposal-body";
+import { FeedDeckDisclosure } from "@/components/feed-deck-primitives";
+import { Link } from "@/components/kumo/link";
+import { Surface } from "@/components/kumo/surface";
+import { Button } from "@/components/kumo/button";
+import { SendOwnershipRequest } from "@/components/send-ownership-request";
+import type {
+	offeredChoices,
+	laneHandoffSchema,
+} from "@/components/decision-card-choices";
+import type { InteractionReplyDraft } from "@/components/work-interaction-draft";
+import type { decisionEnvelope } from "@/lib/decision-deck";
+import type { decisionOutcome } from "@/lib/decision-outcome";
+import {
+	type connectorApproval,
+	connectorApprovalSummary,
+} from "@/lib/interaction-card-kind";
+import type { decisionCaptureSummary } from "@/lib/work-interaction-display";
+import { errorMessage } from "@/lib/orpc-error";
+import {
+	plainDecisionSource,
+	plainDecisionText,
+} from "@/lib/plain-decision-text";
+import { OS_COPY, decisionText } from "@/shared/os-copy";
+import type { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
+import type {
+	WorkInteractionInboxRowSchema,
+	WorkProposalMetadataSchema,
+} from "@tedix/api-contract/schemas/work-interactions";
+import type * as z from "zod";
+
+type InteractionRequest = z.infer<
+	typeof WorkInteractionInboxRowSchema
+>["request"];
+
+export function DecisionCardQuestion({
+	request,
+	effectiveState,
+	canRespond,
+	outcome,
+	choices,
+	capture,
+	decision,
+	presentation,
+	plan,
+	draft,
+	drafterName,
+	ownershipRecipients,
+	ownershipRoute,
+	handoff,
+	lane,
+	reminder,
+	approval,
+	loginRecovery,
+	sourceCopy,
+	outboundBody,
+	pastDeadline,
+	source,
+}: {
+	request: InteractionRequest;
+	effectiveState: string;
+	canRespond: boolean;
+	outcome: ReturnType<typeof decisionOutcome>;
+	choices: z.infer<typeof offeredChoices>;
+	capture: ReturnType<typeof decisionCaptureSummary>;
+	decision: ReturnType<typeof decisionEnvelope>;
+	presentation: z.infer<typeof DecisionCardPresentationSchema> | undefined;
+	plan: z.infer<typeof WorkProposalMetadataSchema>["proposal"] | undefined;
+	draft: InteractionReplyDraft | null;
+	drafterName?: string;
+	ownershipRecipients?: { id: string; label: string }[];
+	ownershipRoute?: { recipientName: string | null };
+	handoff?: z.infer<typeof laneHandoffSchema>;
+	lane: boolean;
+	reminder: unknown;
+	approval: ReturnType<typeof connectorApproval>;
+	loginRecovery: boolean;
+	sourceCopy: boolean;
+	outboundBody?: string;
+	pastDeadline: boolean;
+	source: string;
+}) {
+	return (
+		<div className="grid gap-3">
+			{outcome ? (
+				<div role="status" data-decision-outcome>
+					<p>
+						{effectiveState === "resolved" && choices.externalAction
+							? "Request closed"
+							: outcome.line}
+					</p>
+					{outcome.note ? (
+						<p className="text-kumo-subtle">{outcome.note}</p>
+					) : null}
+				</div>
+			) : null}
+			{capture?.attention === "fyi" ? (
+				<p>{decisionText("Update: nothing needed from you")}</p>
+			) : capture?.urgency === "now" ? (
+				<p className="text-kumo-danger">{capture.reasons.join(" · ")}</p>
+			) : capture?.urgency === "later" ? (
+				<p className="text-kumo-subtle">{decisionText("Can wait")}</p>
+			) : null}
+			{pastDeadline && <p role="status">{OS_COPY.decisionDeck.revalidate}</p>}
+			{ownershipRecipients && (
+				<SendOwnershipRequest
+					key={`${request.id}:${request.version}`}
+					requestId={request.id}
+					version={request.version}
+					recipients={ownershipRecipients}
+				/>
+			)}
+			{ownershipRoute &&
+				(canRespond && effectiveState === "open" && request.workItemId ? (
+					<Link href={`/work/items/${request.workItemId}`}>
+						Open Work Item to choose an owner
+					</Link>
+				) : (
+					<p role="status">
+						{ownershipRoute.recipientName
+							? `Request sent to ${ownershipRoute.recipientName}.`
+							: "Request sent."}
+					</p>
+				))}
+			{reminder ? (
+				<p>
+					Open the original request to take the next step. This reminder grants
+					no access or approval.
+				</p>
+			) : loginRecovery ? (
+				<p>
+					Open the Tedix app on that Mac and sign in again to keep tasks
+					running.
+				</p>
+			) : lane ? (
+				<>
+					<DecisionProposalBody
+						body={
+							typeof request.metadata.cardContent === "string"
+								? request.metadata.cardContent
+								: (handoff?.nextClick ?? request.prompt)
+						}
+					/>
+					<p>
+						Done records that you completed this step. Snooze 1 day postpones
+						the reminder.
+					</p>
+				</>
+			) : approval ? (
+				<>
+					<p className="fd-card-summary">
+						{presentation?.body ?? connectorApprovalSummary(request, source)}
+					</p>
+					<FeedDeckDisclosure title={OS_COPY.feed.details} keepMounted={false}>
+						<p className="whitespace-pre-wrap break-words">{request.prompt}</p>
+					</FeedDeckDisclosure>
+				</>
+			) : sourceCopy ||
+			  typeof request.metadata.cardContent === "string" ||
+			  outboundBody ||
+			  presentation ? (
+				<DecisionProposalBody
+					key={request.id}
+					body={
+						sourceCopy
+							? request.prompt
+							: typeof request.metadata.cardContent === "string"
+								? request.metadata.cardContent
+								: (outboundBody ?? presentation?.body ?? request.prompt)
+					}
+					inline={decision?.kind === "outbound"}
+				/>
+			) : (
+				// No written face yet: the asker's plain reason, then the ask
+				// without agent instructions; those stay in Details for agents.
+				<>
+					{typeof request.metadata.reason === "string" &&
+					request.metadata.reason.trim() ? (
+						<p className="fd-card-summary">
+							{plainDecisionText(request.metadata.reason)}
+						</p>
+					) : null}
+					{plainDecisionSource(request.prompt) ? (
+						<DecisionProposalBody
+							key={request.id}
+							body={plainDecisionSource(request.prompt)}
+						/>
+					) : null}
+				</>
+			)}
+			{presentation && (
+				<p className="fd-recommendation">{presentation.recommendation}</p>
+			)}
+			{plan && (
+				<ul className="grid gap-2">
+					{[plan.item, ...plan.children].map((item) => (
+						<li key={item.sourceIntentId}>
+							<strong>{item.title}</strong>
+							{item.description && (
+								<p className="whitespace-pre-wrap">{item.description}</p>
+							)}
+						</li>
+					))}
+				</ul>
+			)}
+			{draft ? (
+				<Surface className="grid gap-1 p-3">
+					<p className="text-kumo-subtle">
+						{draft.delivery === "auto"
+							? "Sent automatically by"
+							: "Recommended answer from"}{" "}
+						{drafterName ?? "your tedi"}
+					</p>
+					<p className="whitespace-pre-wrap">{draft.body}</p>
+				</Surface>
+			) : null}
+		</div>
+	);
+}
+
+export function DecisionCardWhy({
+	request,
+	effectiveState,
+	canCancel,
+	approval,
+	draft,
+	capture,
+	responses,
+	cancelPending,
+	cancelError,
+	onCancel,
+}: {
+	request: InteractionRequest;
+	effectiveState: string;
+	canCancel: boolean;
+	approval: ReturnType<typeof connectorApproval>;
+	draft: InteractionReplyDraft | null;
+	capture: ReturnType<typeof decisionCaptureSummary>;
+	responses: { id: string; body: string }[];
+	cancelPending: boolean;
+	cancelError: unknown;
+	onCancel: () => void;
+}) {
+	return (
+		<div className="grid gap-3">
+			<DeckWhyChain cardId={request.id} />
+			{approval && <p>{OS_COPY.decisionDeck.explicitApproval}</p>}
+			{draft?.rationale ? <p>{draft.rationale}</p> : null}
+			<p>
+				{capture?.need ??
+					"Your answer goes back to the agent that asked and is saved with this task."}
+			</p>
+			{request.metadata?.host === "codex" ||
+			request.metadata?.agentHarness === "codex" ? (
+				<p>
+					{decisionText("Codex receives your answer with its next prompt.")}
+				</p>
+			) : null}
+			<Link href={`/work/interactions/${request.id}`}>
+				{decisionText("Open request history")}
+			</Link>
+
+			{canCancel && effectiveState === "open" ? (
+				<Button
+					className="w-fit"
+					variant="ghost"
+					disabled={cancelPending}
+					onClick={() => onCancel()}
+				>
+					{decisionText("Cancel request")}
+				</Button>
+			) : null}
+			{cancelError ? (
+				<p role="alert">
+					{errorMessage(cancelError, "The request could not be cancelled.")}
+				</p>
+			) : null}
+			{responses.map((response) => (
+				<p key={response.id} className="whitespace-pre-wrap">
+					{response.body}
+				</p>
+			))}
+		</div>
+	);
+}
