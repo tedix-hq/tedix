@@ -5,6 +5,18 @@ import type { ToolExecutionContext } from "./handler";
 export const EMBEDDED_SESSION_REQUIRED_MESSAGE =
 	"This tool only runs inside the provider's embedded assistant, where the signed-in host user's delegation authorizes the tenant connection. A delegated tedi, Home run or CLI session cannot borrow that credential. Ask the question in the embedded assistant instead.";
 
+const DENIED_MESSAGE = "Embedded host delegation denied";
+
+/** Callers get one generic message; the log line carries the branch's reason. */
+function deny(ctx: ToolExecutionContext<ToolConfig>, reason: string): Error {
+	console.warn("embedded_host_delegation.denied", {
+		reason,
+		toolId: ctx.toolId,
+		requestId: ctx.requestId,
+	});
+	return new Error(DENIED_MESSAGE);
+}
+
 /**
  * A source app with `mcpConfig.embeddedHostDelegation` lends its provider-org
  * credential to another organization only through a verified embedded-session
@@ -70,17 +82,22 @@ export async function resolveEmbeddedHostDelegation(
 		!caller?.tediId ||
 		!caller.organizationId ||
 		!["tedi", "service"].includes(caller.authType) ||
-		!ctx.callable ||
-		!config.baseUrl ||
-		config.auth?.type !== "connection"
+		!ctx.callable
 	) {
-		throw new Error("Embedded host delegation denied");
+		throw deny(ctx, "caller_context");
+	}
+	if (!config.baseUrl || config.auth?.type !== "connection") {
+		throw deny(ctx, "config_invalid");
 	}
 	const source = (config as unknown as Record<string, unknown>)._sourceAppId;
 	const sourceAppId = typeof source === "string" ? source : ctx.app.id;
-	const audience = new URL(config.baseUrl).origin;
-	if (!audience.startsWith("https://"))
-		throw new Error("Embedded host delegation denied");
+	let audience: string;
+	try {
+		audience = new URL(config.baseUrl).origin;
+	} catch {
+		throw deny(ctx, "base_url_invalid");
+	}
+	if (!audience.startsWith("https://")) throw deny(ctx, "audience_not_https");
 	const { data, status } = await callApiRpc(
 		ctx.env,
 		"tedis/resolveEmbeddedHostDelegation",
@@ -101,8 +118,8 @@ export async function resolveEmbeddedHostDelegation(
 			},
 		},
 	);
-	if (status !== 200 || !data || typeof data !== "object")
-		throw new Error("Embedded host delegation denied");
+	if (status !== 200) throw deny(ctx, `resolve_status_${status}`);
+	if (!data || typeof data !== "object") throw deny(ctx, "malformed_grant");
 	const result = data as Record<string, unknown>;
 	if (
 		typeof result.token !== "string" ||
@@ -123,7 +140,7 @@ export async function resolveEmbeddedHostDelegation(
 		typeof result.expiresAt !== "number" ||
 		result.expiresAt <= Date.now() / 1000
 	)
-		throw new Error("Embedded host delegation denied");
+		throw deny(ctx, "malformed_grant");
 	return {
 		token: result.token,
 		providerOrganizationId: result.providerOrganizationId,
