@@ -207,14 +207,45 @@ export function queryDb(context: BaseContext) {
 	return coreQueryDb(context.env);
 }
 
+type PgErrorFields = {
+	code?: unknown;
+	sqlState?: unknown;
+	constraint?: unknown;
+	constraint_name?: unknown;
+	table?: unknown;
+	table_name?: unknown;
+};
+
+const POSTGRES_UNIQUE_VIOLATION = "23505";
+
+/** Postgres unique-index names (the violated constraint) → their table. */
+const UNIQUE_CONSTRAINT_TABLES: Record<string, string> = {
+	os_workspaces_org_id_unique: "os_workspaces",
+	os_workspaces_org_name_unique: "os_workspaces",
+	os_blueprints_org_name_unique: "os_blueprints",
+	os_blueprint_revisions_blueprint_revision_unique: "os_blueprint_revisions",
+};
+
+function isPostgresUniqueViolation(cursor: Error): boolean {
+	const fields = cursor as Error & PgErrorFields;
+	return (
+		fields.code === POSTGRES_UNIQUE_VIOLATION ||
+		fields.sqlState === POSTGRES_UNIQUE_VIOLATION
+	);
+}
+
 /**
- * Detect a D1 unique-index violation. Drizzle wraps the driver error
- * (`UNIQUE constraint failed: ...`) in a `DrizzleQueryError` whose own message
- * is the SQL, so the cause chain is walked too.
+ * Detect a unique-index violation. D1 reports `UNIQUE constraint failed: ...`;
+ * Postgres reports SQLSTATE 23505. Drizzle wraps the driver error in a
+ * `DrizzleQueryError` whose own message is the SQL, so the cause chain is
+ * walked too.
  */
 export function isUniqueConstraintError(error: unknown): boolean {
 	for (let cursor = error; cursor instanceof Error; cursor = cursor.cause) {
-		if (/unique constraint/i.test(cursor.message)) {
+		if (
+			isPostgresUniqueViolation(cursor) ||
+			/unique constraint/i.test(cursor.message)
+		) {
 			return true;
 		}
 	}
@@ -222,13 +253,14 @@ export function isUniqueConstraintError(error: unknown): boolean {
 }
 
 /**
- * The table whose unique index a D1/SQLite violation names
- * (`UNIQUE constraint failed: os_workspaces.organization_id, os_workspaces.name`).
+ * The table whose unique index a violation names: D1/SQLite text
+ * (`UNIQUE constraint failed: os_workspaces.organization_id, os_workspaces.name`)
+ * or a Postgres 23505 error carrying the table or constraint name.
  *
  * The gallery import writes its blueprint copy and its workspace in ONE batch,
  * so both names can lose the race in the same statement set; the retry loop
  * must renumber only for a blueprint-name collision. Returns null when the
- * driver message does not name a table — the caller then treats the failure as
+ * driver error does not name a table — the caller then treats the failure as
  * retryable, which is the pre-existing behaviour.
  */
 export function uniqueConstraintTable(error: unknown): string | null {
@@ -237,6 +269,15 @@ export function uniqueConstraintTable(error: unknown): string | null {
 			cursor.message,
 		);
 		if (match?.[1]) return match[1];
+		if (!isPostgresUniqueViolation(cursor)) continue;
+		const fields = cursor as Error & PgErrorFields;
+		const constraint = fields.constraint_name ?? fields.constraint;
+		if (typeof constraint === "string") {
+			const table = UNIQUE_CONSTRAINT_TABLES[constraint];
+			if (table) return table;
+		}
+		const table = fields.table_name ?? fields.table;
+		if (typeof table === "string" && table) return table;
 	}
 	return null;
 }

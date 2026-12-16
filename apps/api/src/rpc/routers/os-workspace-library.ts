@@ -54,7 +54,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import { mapWorkspace } from "./os-workspaces-shared";
+import { isUniqueConstraintError, mapWorkspace } from "./os-workspaces-shared";
 import {
 	buildDeliveryUrl,
 	deleteCfImage,
@@ -107,13 +107,6 @@ function creator(context: BaseContext): { kind: OsCreatedByKind; id: string } {
 		ErrorCodes.FORBIDDEN,
 		"No accountable principal for a Tedix OS workspace write",
 	);
-}
-
-function isUniqueConstraintError(error: unknown): boolean {
-	for (let cursor = error; cursor instanceof Error; cursor = cursor.cause) {
-		if (/unique constraint/i.test(cursor.message)) return true;
-	}
-	return false;
 }
 
 function rethrowNameConflict(error: unknown): never {
