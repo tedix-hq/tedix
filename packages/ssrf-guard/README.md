@@ -10,18 +10,35 @@ Tedix services before an outbound fetch is made. `validateUrl` is pure URL
 validation; `guardedFetch` performs network I/O with `fetch` and `Headers`,
 revalidates redirects, and strips credentials on cross-origin redirects.
 
-It is imported directly by:
+It is imported directly by these non-test source files, grouped by package:
 
-- **`apps/api`** (browser router, catalog source administration, connection
-  policy resolution) and **`apps/docs`** (`src/source.ts`) — caller-chosen
-  URLs before any outbound use.
-- **`apps/mcp`** (`src/auth-helpers.ts` and `src/mcp/handler.ts`) — validates
-  client metadata URLs, external tool URLs, and OAuth redirects.
-- **`packages/mcp-shared`** (`src/auth/client-credentials.ts`) — validates
-  client-credentials token endpoints before fetching.
-- **`apps/tedi-workstation-egress-broker`** and
-  **`apps/tedi-workstation-runtime`** (`src/egress.ts`) — default-deny egress
-  interception for workstation sandbox network calls.
+- **`apps/api`** — `src/adapters/custom.ts`, `src/kernel/request-target-readers.ts`,
+  `src/lib/catalog-snapshot-capture.ts`, `src/lib/content-source-fetch.ts`,
+  `src/lib/os-export-images.ts`, `src/rpc/routers/browser.ts`,
+  `src/rpc/routers/catalog/claude-registry-sync.ts`,
+  `src/rpc/routers/catalog/source-import.ts`,
+  `src/rpc/routers/catalog/tenant-mcp-binding.ts`,
+  `src/rpc/routers/connections/url-and-scopes.ts`,
+  `src/rpc/routers/work-items/delegated-closeout.ts`,
+  `src/services/aeo-agent-readiness.ts`, `src/services/cms-generation.ts`,
+  `src/services/connection-access-check.ts`,
+  `src/services/provider-events/mcp-events.ts`,
+  `src/workflows/content-ingestion-browser.ts`
+- **`apps/cms`** — `src/agent/public-route-verification.ts`
+- **`apps/cms-runtime`** — `src/tenant-egress-policy.ts`
+- **`apps/docs`** — `src/source.ts`
+- **`apps/mcp`** — `src/interaction-events.ts`, `src/mcp/exact-egress-fetch.ts`,
+  `src/mcp/handler-external-transport.ts`, `src/mcp/mcp-transport-connect.ts`,
+  `src/mcp/registration/resource-templates.ts`, `src/mcp/x402-facilitator.ts`
+- **`apps/tedi-workstation-egress-broker`** — `src/index.ts`
+- **`apps/tedi-workstation-runtime`** — `src/egress.ts`
+- **`apps/workspace-do`** — `src/web.ts`
+- **`packages/auth`** — `src/connection-discovery.ts`, `src/connections.ts`,
+  `src/personal-agent-client.ts`, `src/personal-agent-identity.ts`
+- **`packages/mcp-client-core`** — `src/managed-fetch.ts`
+- **`packages/mcp-shared`** — `src/auth/client-credentials.ts`
+
+Caller-chosen URLs are validated before any outbound use.
 
 ## Usage
 
