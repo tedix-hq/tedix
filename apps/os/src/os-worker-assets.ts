@@ -27,6 +27,18 @@ const SHARE_SIGN_IN_PARAM = "sign-in";
 /** A gallery blueprint's shareable landing page and the one public read it makes. */
 const BLUEPRINT_DOCUMENT_PATH = /^\/blueprint\/[0-9a-f-]{36}$/i;
 
+/** A content-hashed build chunk: `/assets/<name>-<hash>.js` or `.css`. */
+const HASHED_BUILD_ASSET = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(js|css)$/;
+
+function missingBuildAsset(): Response {
+	return withSecurityHeaders(
+		new Response("Not found\n", {
+			status: 404,
+			headers: { "Content-Type": "text/plain; charset=utf-8" },
+		}),
+	);
+}
+
 export async function serveOsAsset({
 	request,
 	env,
@@ -130,7 +142,24 @@ export async function serveOsAsset({
 		headers.delete("Cookie");
 		assetRequest = new Request(request, { headers });
 	}
-	const asset = await env.ASSETS.fetch(assetRequest);
+	const isHashedBuildAsset = HASHED_BUILD_ASSET.test(url.pathname);
+	let asset: Response;
+	try {
+		asset = await env.ASSETS.fetch(assetRequest);
+	} catch (error) {
+		if (!isHashedBuildAsset) throw error;
+		return missingBuildAsset();
+	}
+	// A tab from the previous build asks for a chunk this release no longer
+	// has. The SPA fallback answers such a name with the shell document; answer
+	// 404 instead so the browser's import fails and the client reloads once.
+	if (
+		isHashedBuildAsset &&
+		(asset.status === 404 ||
+			(asset.ok && asset.headers.get("Content-Type")?.includes("text/html")))
+	) {
+		return missingBuildAsset();
+	}
 	// authz: public Static install metadata contains no tenant data; ordinary host gates above still apply.
 	if (
 		url.pathname === "/manifest.webmanifest" &&
@@ -163,7 +192,7 @@ export async function serveOsAsset({
 		stamped.status === 200 &&
 		!stamped.headers.has("Set-Cookie") &&
 		!url.search &&
-		/^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(js|css)$/.test(url.pathname) &&
+		isHashedBuildAsset &&
 		(assetType === "text/javascript" ||
 			assetType === "application/javascript" ||
 			assetType === "text/css")

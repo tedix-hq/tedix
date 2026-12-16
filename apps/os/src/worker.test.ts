@@ -787,6 +787,30 @@ describe("Tedix OS origin router", () => {
 		}
 	});
 
+	it("answers a missing hashed build asset with 404, never the shell or a 500", async () => {
+		for (const fetchAsset of [
+			async () =>
+				new Response("shell", {
+					status: 200,
+					headers: { "Content-Type": "text/html" },
+				}),
+			async () => new Response("missing", { status: 404 }),
+			async () => {
+				throw new Error("asset lookup failed");
+			},
+		]) {
+			const response = await handleOsRequest(
+				new Request(
+					"https://tedix.os.tedix.dev/assets/approval-decision-tBHhSxDN.js",
+				),
+				{ ASSETS: { fetch: fetchAsset } },
+			);
+			expect(response.status).toBe(404);
+			expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+			expect(response.headers.get("Content-Type")).not.toContain("html");
+		}
+	});
+
 	it("serves only the static sandbox proxy to signed-out iframe navigations", async () => {
 		const iframe = (path: string, body: string) =>
 			handleOsRequest(
