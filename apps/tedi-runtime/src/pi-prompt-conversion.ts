@@ -120,6 +120,51 @@ export function mergeSdkProviderOptions(
 	return encodeSdkProviderOptions(options);
 }
 
+/**
+ * Every tool call needs exactly one result straight after it. A turn that
+ * was dropped, aborted or cut by compaction leaves a call without one, and
+ * Azure refuses the replay ("No tool output found for function call"). An
+ * unanswered call gets an error result; a result whose call is not in the
+ * history is dropped.
+ */
+export function pairToolCalls(messages: readonly Message[]): Message[] {
+	const result: Message[] = [];
+	let pending: { id: string; name: string }[] = [];
+	const close = () => {
+		for (const call of pending)
+			result.push({
+				role: "toolResult",
+				toolCallId: call.id,
+				toolName: call.name,
+				content: [{ type: "text", text: "No result provided" }],
+				isError: true,
+				timestamp: Date.now(),
+			});
+		pending = [];
+	};
+	for (const message of messages) {
+		if (message.role === "toolResult") {
+			const index = pending.findIndex((call) => call.id === message.toolCallId);
+			if (index < 0) continue;
+			pending.splice(index, 1);
+			result.push(message);
+			continue;
+		}
+		if (message.role === "system") {
+			result.push(message);
+			continue;
+		}
+		close();
+		result.push(message);
+		if (message.role === "assistant")
+			pending = message.content.flatMap((part) =>
+				part.type === "toolCall" ? [{ id: part.id, name: part.name }] : [],
+			);
+	}
+	close();
+	return result;
+}
+
 /** Replay positional system changes, retaining their instruction text and current tool declarations. */
 export function piToSdkPrompt(messages: readonly Message[]): {
 	prompt: LanguageModelV2Prompt;
@@ -128,7 +173,7 @@ export function piToSdkPrompt(messages: readonly Message[]): {
 	const prompt: LanguageModelV2Prompt = [];
 	const system = getCurrentSystemPrompt(messages);
 	if (system) prompt.push({ role: "system", content: system });
-	for (const message of messages) {
+	for (const message of pairToolCalls(messages)) {
 		switch (message.role) {
 			case "system":
 				break;

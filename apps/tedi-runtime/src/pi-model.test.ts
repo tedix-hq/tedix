@@ -284,6 +284,61 @@ test("system section replacement removes stale instructions", () => {
 	}
 });
 
+test("a tool call with no result is replayed with an error result, and a stray result is dropped", () => {
+	const usage = {
+		input: 0,
+		output: 0,
+		cacheRead: 0,
+		cacheWrite: 0,
+		totalTokens: 0,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	};
+	const { prompt } = piToSdkPrompt([
+		{ role: "user", content: "go", timestamp: 1 },
+		{
+			role: "assistant",
+			timestamp: 2,
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			stopReason: "toolUse",
+			usage,
+			content: [
+				{ type: "toolCall", id: "a", name: "read", arguments: {} },
+				{ type: "toolCall", id: "b", name: "read", arguments: {} },
+			],
+		},
+		{
+			role: "toolResult",
+			toolCallId: "a",
+			toolName: "read",
+			timestamp: 3,
+			isError: false,
+			content: [{ type: "text", text: "ok" }],
+		},
+		{ role: "user", content: "next", timestamp: 4 },
+		{
+			role: "toolResult",
+			toolCallId: "gone",
+			toolName: "read",
+			timestamp: 5,
+			isError: false,
+			content: [{ type: "text", text: "late" }],
+		},
+	]);
+	const results = prompt.flatMap((message) =>
+		message.role === "tool" ? message.content : [],
+	);
+	assert.deepEqual(
+		results.map((part) => part.toolCallId),
+		["a", "b"],
+	);
+	assert.equal(
+		prompt.map((message) => message.role).join(),
+		"user,assistant,tool,tool,user",
+	);
+});
+
 test("unknown usage remains explicit after an interrupted dispatch", async () => {
 	let measured: unknown;
 	const result = await createTedixPiProvider({
@@ -434,6 +489,7 @@ test("actual SDK V4 dispatch tags files, retains signatures and preserves usage"
 						thinking: "reasoning",
 						thinkingSignature: encodeSdkProviderOptions(metadata),
 					},
+					{ type: "toolCall", id: "c", name: "read", arguments: {} },
 				],
 			},
 			{
@@ -503,12 +559,10 @@ test("actual SDK V4 dispatch tags files, retains signatures and preserves usage"
 		outputTokens: 6,
 		totalTokens: 22,
 	});
-	assert.deepEqual(request?.prompt[1], {
-		role: "assistant",
-		content: [
-			{ type: "reasoning", text: "reasoning", providerOptions: metadata },
-		],
-	});
+	assert.deepEqual(
+		request?.prompt[1]?.role === "assistant" && request.prompt[1].content[0],
+		{ type: "reasoning", text: "reasoning", providerOptions: metadata },
+	);
 	assert.equal(request?.prompt[0]?.role, "user");
 	if (request?.prompt[0]?.role === "user") {
 		const part = request.prompt[0].content[0];
