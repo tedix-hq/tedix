@@ -458,6 +458,7 @@ it("approval survives eviction without a duplicated effect or provider receipt",
 	});
 	const result = await restart.turn("evicted-approval", { approval: true });
 	expect(result.result.assistantText).toContain("owned answer");
+	expect(await restart.recoveryKeysFixture("evicted-approval")).toEqual([]);
 	expect((await inspect(restart)).stats).toMatchObject({
 		requests: 2,
 		effects: 1,

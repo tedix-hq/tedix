@@ -48,6 +48,28 @@ export type NativeRecoveryAdmission =
 			budget?: NativeRecoveryBudget;
 	  };
 
+export const nativeRecoveryBudgetKey = (runId: string) =>
+	`pi-recovery-budget:v1:${runId}`;
+export const nativeRecoveryIncidentKey = (runId: string) =>
+	`pi-recovery-incident-created:v1:${runId}`;
+export const nativeColdResumeBudgetKey = (runId: string, taskId?: number) =>
+	`pi-cold-resume-budget:v1:${runId}:${taskId ?? ""}`;
+
+/** Drop a settled or replaced run's recovery budgets; call inside the
+ * transaction that settles or replaces it. */
+export function clearNativeRecoveryKeys(kv: SyncKvStorage, runId: string) {
+	const cold = Array.from(
+		kv.list({ prefix: nativeColdResumeBudgetKey(runId) }),
+		([key]) => key,
+	);
+	for (const key of [
+		nativeRecoveryBudgetKey(runId),
+		nativeRecoveryIncidentKey(runId),
+		...cold,
+	])
+		kv.delete(key);
+}
+
 /** Finite native Pi recovery admission, retaining the original run's partials.
  * Wire at every resumed generation/tool task before it may do fresh work.
  * Actual cancellation/budget/registry authorization remains the caller's gate. */
@@ -67,7 +89,7 @@ export async function admitTediNativeRecovery(
 			observation.progress.length > 8192
 		)
 			throw new Error("Invalid native recovery observation");
-		const key = `pi-recovery-budget:v1:${runId}`;
+		const key = nativeRecoveryBudgetKey(runId);
 		const admission = await storage.transaction<NativeRecoveryAdmission>(
 			async (transaction) => {
 				const prior = await transaction.get<NativeRecoveryBudget>(key);

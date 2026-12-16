@@ -869,6 +869,16 @@ export class PiConversationFixture extends ProductionConversationFacet {
 			blocked: this.state.recoveryBlockedRunId ?? null,
 		});
 	}
+	async recoveryKeysFixture(runId: string) {
+		const keys: string[] = [];
+		for (const prefix of [
+			`pi-recovery-budget:v1:${runId}`,
+			`pi-recovery-incident-created:v1:${runId}`,
+			`pi-cold-resume-budget:v1:${runId}:`,
+		])
+			keys.push(...(await this.ctx.storage.list({ prefix })).keys());
+		return keys;
+	}
 	async inspectFixture() {
 		return JSON.stringify({
 			stats: await this.stats(),

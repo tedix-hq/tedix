@@ -6,7 +6,7 @@ import { assistantMessageText } from "./facet-submission-result";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { SessionMessage } from "agents/sessions";
-import { canceledChatRunMessage } from "./pi-recovery";
+import { canceledChatRunMessage, clearNativeRecoveryKeys } from "./pi-recovery";
 import { configureFacetGeneration } from "./facet-generation-settings";
 import { workflowImageUri } from "./workflow-image-handoff";
 import { loadTediModelFallback } from "./model-fallback";
@@ -221,7 +221,21 @@ export const conversationSubmissions = {
 			priorTurnCount: prior,
 			turnInput: { text, imageRefs: input.imageRefs, images: input.images },
 		};
-		await this["ctx"].storage.put("pi-facet-pending-submission", pending);
+		const replaced = await this["ctx"].storage.get<PendingFacetSubmission>(
+			"pi-facet-pending-submission",
+		);
+		this["ctx"].storage.transactionSync(() => {
+			// A later turn replaces a sealed or canceled run's pending submission.
+			if (
+				replaced &&
+				replaced.configuration.runId !== pending.configuration.runId
+			)
+				clearNativeRecoveryKeys(
+					this["ctx"].storage.kv,
+					replaced.configuration.runId,
+				);
+			this["ctx"].storage.kv.put("pi-facet-pending-submission", pending);
+		});
 		await onReady?.(id);
 		const result = await this["runSubmittedConversationTurn"](pending);
 		return { priorTurnCount: prior, result };
@@ -471,6 +485,10 @@ export const conversationSubmissions = {
 				turnCount: Math.max(this.state.turnCount, result.turnCount),
 			});
 			this["ctx"].storage.kv.delete("pi-facet-pending-submission");
+			clearNativeRecoveryKeys(
+				this["ctx"].storage.kv,
+				pending.configuration.runId,
+			);
 		});
 		await this["completeFacetRuntimeTurn"](pending.configuration.runId, id, {
 			result,

@@ -38,7 +38,11 @@ import {
 } from "@earendil-works/pi-durable";
 import type { SessionMessage } from "agents/sessions";
 import { conversationCompactionSettings } from "./pi-compaction";
-import { admitTediNativeRecovery } from "./pi-recovery";
+import {
+	admitTediNativeRecovery,
+	nativeColdResumeBudgetKey,
+	nativeRecoveryIncidentKey,
+} from "./pi-recovery";
 import { PiAgent } from "./pi-agent";
 import { PiImageBridge } from "./pi-event-projection";
 import type { PiApplicationProjection, PiContext } from "./pi-types";
@@ -330,7 +334,7 @@ export class ConversationFacet extends PiAgent<
 			return;
 		const runId = this.requireRunId();
 		const createdAt = await this.ctx.storage.transaction(async (tx) => {
-			const key = `pi-recovery-incident-created:v1:${runId}`;
+			const key = nativeRecoveryIncidentKey(runId);
 			const known = await tx.get<number>(key);
 			if (known !== undefined) return known;
 			const value = Date.now();
@@ -364,7 +368,7 @@ export class ConversationFacet extends PiAgent<
 			byte.toString(16).padStart(2, "0"),
 		).join("");
 		const cold = await this.ctx.storage.transaction(async (tx) => {
-			const key = `pi-cold-resume-budget:v1:${runId}:${api.taskId}`;
+			const key = nativeColdResumeBudgetKey(runId, api.taskId);
 			const prior = await tx.get<{ progress: string; count: number }>(key);
 			const count = prior?.progress === fingerprint ? prior.count + 1 : 1;
 			if (count > 3) return false;
