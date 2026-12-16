@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import {
 	PageSection,
@@ -15,6 +16,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
@@ -59,9 +61,14 @@ export function AdminScheduleHealth() {
 				</SectionHeading>
 			</SectionHeader>
 			{health.isPending ? (
-				<p>Loading schedule health…</p>
+				<ListSkeleton />
 			) : health.isError ? (
-				<p>Schedule health could not be loaded.</p>
+				<LoadError
+					title="Schedule health could not be loaded"
+					error={health.error}
+					onRetry={() => void health.refetch()}
+					retrying={health.isFetching}
+				/>
 			) : schedules.length === 0 ? (
 				<p>No maintenance schedules are registered.</p>
 			) : (

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { OrganizationStatusSummary } from "./organization-status-summary";
 
 (
@@ -10,6 +10,7 @@ import { OrganizationStatusSummary } from "./organization-status-summary";
 
 const mocks = vi.hoisted(() => ({
 	inventory: vi.fn(),
+	scheduleHealth: vi.fn(),
 	permissions: [] as string[],
 }));
 
@@ -18,7 +19,7 @@ vi.mock("@/lib/api", () => ({
 		billing: { getOverview: vi.fn() },
 		connections: { getConnectionsOverview: vi.fn() },
 		controlPlane: {
-			listPlatformCronHealth: vi.fn().mockResolvedValue({ schedules: [] }),
+			listPlatformCronHealth: mocks.scheduleHealth,
 		},
 		organizations: { listAutomationInventory: mocks.inventory },
 	},
@@ -40,6 +41,15 @@ vi.mock("@/lib/use-os-preferences", () => ({
 vi.mock("@/components/kumo/link", () => ({
 	Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }));
+
+beforeEach(() => {
+	mocks.permissions = [];
+	mocks.inventory.mockReset().mockResolvedValue({
+		organizations: [],
+		nextCursor: null,
+	});
+	mocks.scheduleHealth.mockReset().mockResolvedValue({ schedules: [] });
+});
 
 it("keeps the inventory from organization admins and loads the next organization page for platform admins", async () => {
 	mocks.inventory
@@ -105,6 +115,53 @@ it("keeps the inventory from organization admins and loads the next organization
 			{ after: undefined, limit: 5 },
 			{ after: "org-a", limit: 5 },
 		]);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+	}
+});
+
+it("shows a skeleton and lets platform admins retry a failed schedule health request", async () => {
+	mocks.permissions = ["platform:admin"];
+	const request = Promise.withResolvers<never>();
+	mocks.scheduleHealth.mockReturnValueOnce(request.promise);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OrganizationStatusSummary />
+				</QueryClientProvider>,
+			);
+		});
+		const section = Array.from(host.querySelectorAll("h2"))
+			.find((heading) => heading.textContent === "Maintenance schedule health")
+			?.closest("section");
+		expect(section?.querySelector('[data-slot="skeleton"]')).toBeTruthy();
+		expect(section?.textContent).not.toContain("Loading schedule health");
+
+		await act(async () => request.reject(new Error("Request failed")));
+		await vi.waitFor(() =>
+			expect(section?.querySelector('[role="alert"]')?.textContent).toContain(
+				"Schedule health could not be loaded",
+			),
+		);
+		const retry = Array.from(section?.querySelectorAll("button") ?? []).find(
+			(button) => button.textContent === "Retry",
+		);
+		expect(retry).toBeDefined();
+		await act(async () => retry?.click());
+		await vi.waitFor(() =>
+			expect(section?.textContent).toContain(
+				"No maintenance schedules are registered.",
+			),
+		);
+		expect(section?.querySelector('[role="alert"]')).toBeNull();
+		expect(mocks.scheduleHealth).toHaveBeenCalledTimes(2);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
