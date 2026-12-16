@@ -9,6 +9,7 @@ import { DESCOPE_MANAGEMENT_BASE_URL } from "@tedix/auth/types";
 import { extractMcpApprovedScopeNames } from "../../services/descope-mcp-server-reconcile";
 import { MCP_SCOPE_POLICY } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import { loadMcpServerRegistration } from "../../lib/provider-facts-cache";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import {
 	listPendingExternalAgentProviderCleanup,
 	finishExternalAgentProviderCleanup,
@@ -240,6 +241,7 @@ async function createM2mPrincipal(
 					principalId: reenrollable.id,
 					credentialBindingId: client.id,
 					expectedCredentialBindingId: prior.clientRecordId,
+					supersededMcpServerId: prior.mcpServerId,
 					metadata: {
 						...reenrollable.metadata,
 						...bindingMetadata,
@@ -253,15 +255,44 @@ async function createM2mPrincipal(
 			await bindIdentity(principal.id);
 		}
 		if (superseded) {
+			const { clientRecordId, mcpServerId } = superseded;
+			const cleanupTarget = {
+				organizationId,
+				principalId: principal.id,
+				clientRecordId,
+				mcpServerId,
+			};
 			await revokePrincipalIdentity(context.db, {
 				provider: "descope",
 				issuer,
 				subject: superseded.clientId,
-			}).catch(() => undefined);
-			await deleteDescopeMcpServerClient(aihEnv, {
-				id: superseded.clientRecordId,
-				mcpServerId: superseded.mcpServerId,
-			}).catch(() => undefined);
+			}).catch((error) => {
+				console.warn(
+					"Superseded external-agent binding identity revocation failed",
+					{
+						...cleanupTarget,
+						exception: safeExceptionTopology(error),
+					},
+				);
+			});
+			try {
+				await deleteDescopeMcpServerClient(aihEnv, {
+					id: clientRecordId,
+					mcpServerId,
+				});
+				await markExternalAgentMcpCredentialsReaped(context.db, {
+					clientRecordIds: [clientRecordId],
+					revokedAt: new Date().toISOString(),
+				});
+			} catch (error) {
+				console.warn(
+					"Superseded external-agent binding provider cleanup failed",
+					{
+						...cleanupTarget,
+						exception: safeExceptionTopology(error),
+					},
+				);
+			}
 		}
 		return {
 			...principal,

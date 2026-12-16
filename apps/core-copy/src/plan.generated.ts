@@ -3690,6 +3690,21 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "external_agent_binding_cleanup",
+		"keys": [
+			"client_record_id"
+		],
+		"columns": {
+			"client_record_id": "value",
+			"organization_id": "value",
+			"principal_id": "value",
+			"mcp_server_id": "value",
+			"queued_at": "value",
+			"attempted_at": "value",
+			"cleaned_at": "value"
+		}
+	},
+	{
 		"table": "external_agent_exchange_limits",
 		"keys": [
 			"organization_id",

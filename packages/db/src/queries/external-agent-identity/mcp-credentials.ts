@@ -26,6 +26,7 @@ import {
 	type ExternalAgentMcpCredential,
 	type ExternalAgentPrincipal,
 	type ExternalAgentSession,
+	externalAgentBindingCleanup as d1ExternalAgentBindingCleanup,
 	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
 	externalAgentMcpIssuanceLeases as d1ExternalAgentMcpIssuanceLeases,
 	externalAgentPrincipals as d1ExternalAgentPrincipals,
@@ -271,8 +272,8 @@ export async function revokeExternalAgentMcpCredential(
 
 /**
  * List credentials whose Descope client should be deleted: expired active
- * ones, and revoked ones whose deletion never finished. Only clients minted
- * for a credential row qualify, never an M2M principal's binding client.
+ * ones, and revoked ones whose deletion never finished, including superseded
+ * M2M bindings. An M2M principal's current binding never qualifies.
  *
  * The run is shared fairly across MCP servers: each server with pending rows
  * gets an equal part of `limit`, and a part a small server does not need goes
@@ -290,6 +291,7 @@ export async function listReapableExternalAgentMcpCredentials(
 		d1ExternalAgentMcpCredentials,
 	);
 	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
+	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
 	const reapable = and(
 		isNull(externalAgentMcpCredentials.providerCleanupAt),
 		or(
@@ -301,14 +303,34 @@ export async function listReapableExternalAgentMcpCredentials(
 		),
 		sql`NOT EXISTS (SELECT 1 FROM ${externalAgentPrincipals} AS binding_principal WHERE binding_principal.organization_id = ${externalAgentMcpCredentials.organizationId} AND binding_principal.credential_binding_type = 'aih_m2m' AND binding_principal.credential_binding_id = ${externalAgentMcpCredentials.clientRecordId})`,
 	);
-	const pendingByServer = await db
+	const candidates = db
 		.select({
+			clientRecordId: externalAgentMcpCredentials.clientRecordId,
 			mcpServerId: externalAgentMcpCredentials.mcpServerId,
-			pending: sql<number>`count(*)`,
+			attemptedAt: externalAgentMcpCredentials.providerCleanupAttemptedAt,
+			queuedAt: externalAgentMcpCredentials.expiresAt,
 		})
 		.from(externalAgentMcpCredentials)
 		.where(reapable)
-		.groupBy(externalAgentMcpCredentials.mcpServerId);
+		.unionAll(
+			db
+				.select({
+					clientRecordId: bindingCleanup.clientRecordId,
+					mcpServerId: bindingCleanup.mcpServerId,
+					attemptedAt: bindingCleanup.attemptedAt,
+					queuedAt: bindingCleanup.queuedAt,
+				})
+				.from(bindingCleanup)
+				.where(isNull(bindingCleanup.cleanedAt)),
+		)
+		.as("cleanup_candidates");
+	const pendingByServer = await db
+		.select({
+			mcpServerId: candidates.mcpServerId,
+			pending: sql<number>`count(*)`,
+		})
+		.from(candidates)
+		.groupBy(candidates.mcpServerId);
 	// Smallest backlog first, so its unused share passes to the larger ones.
 	pendingByServer.sort((left, right) => left.pending - right.pending);
 	let available = params.limit;
@@ -325,14 +347,13 @@ export async function listReapableExternalAgentMcpCredentials(
 	const ranked = db.$with("ranked_cleanup").as(
 		db
 			.select({
-				clientRecordId: externalAgentMcpCredentials.clientRecordId,
-				mcpServerId: externalAgentMcpCredentials.mcpServerId,
-				rank: sql<number>`row_number() OVER (PARTITION BY ${externalAgentMcpCredentials.mcpServerId} ORDER BY ${externalAgentMcpCredentials.providerCleanupAttemptedAt} IS NOT NULL, ${externalAgentMcpCredentials.providerCleanupAttemptedAt} ASC NULLS FIRST, ${externalAgentMcpCredentials.expiresAt})`.as(
+				clientRecordId: candidates.clientRecordId,
+				mcpServerId: candidates.mcpServerId,
+				rank: sql<number>`row_number() OVER (PARTITION BY ${candidates.mcpServerId} ORDER BY ${candidates.attemptedAt} IS NOT NULL, ${candidates.attemptedAt} ASC NULLS FIRST, ${candidates.queuedAt})`.as(
 					"cleanup_rank",
 				),
 			})
-			.from(externalAgentMcpCredentials)
-			.where(reapable),
+			.from(candidates),
 	);
 	const quotaValues = quotas.map((quota, position) => ({ ...quota, position }));
 	const quotaSource =
@@ -371,27 +392,43 @@ export async function markExternalAgentMcpCredentialCleanupAttempted(
 		db,
 		d1ExternalAgentMcpCredentials,
 	);
+	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
 	const cutoff = new Date(
 		Date.parse(params.attemptedAt) - 60_000,
 	).toISOString();
 
-	await db
-		.update(externalAgentMcpCredentials)
-		.set({ providerCleanupAttemptedAt: params.attemptedAt })
-		.where(
-			and(
-				anyIds(
-					db,
-					externalAgentMcpCredentials.clientRecordId,
-					params.clientRecordIds,
-				),
-				isNull(externalAgentMcpCredentials.providerCleanupAt),
-				or(
-					isNull(externalAgentMcpCredentials.providerCleanupAttemptedAt),
-					lte(externalAgentMcpCredentials.providerCleanupAttemptedAt, cutoff),
+	await db.batch([
+		db
+			.update(externalAgentMcpCredentials)
+			.set({ providerCleanupAttemptedAt: params.attemptedAt })
+			.where(
+				and(
+					anyIds(
+						db,
+						externalAgentMcpCredentials.clientRecordId,
+						params.clientRecordIds,
+					),
+					isNull(externalAgentMcpCredentials.providerCleanupAt),
+					or(
+						isNull(externalAgentMcpCredentials.providerCleanupAttemptedAt),
+						lte(externalAgentMcpCredentials.providerCleanupAttemptedAt, cutoff),
+					),
 				),
 			),
-		);
+		db
+			.update(bindingCleanup)
+			.set({ attemptedAt: params.attemptedAt })
+			.where(
+				and(
+					anyIds(db, bindingCleanup.clientRecordId, params.clientRecordIds),
+					isNull(bindingCleanup.cleanedAt),
+					or(
+						isNull(bindingCleanup.attemptedAt),
+						lte(bindingCleanup.attemptedAt, cutoff),
+					),
+				),
+			),
+	]);
 }
 
 /**
@@ -409,7 +446,8 @@ export async function markExternalAgentMcpCredentialsReaped(
 		d1ExternalAgentMcpCredentials,
 	);
 	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const [rows] = await db.batch([
+	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
+	const [rows, bindings] = await db.batch([
 		db
 			.update(externalAgentMcpCredentials)
 			.set({
@@ -429,6 +467,16 @@ export async function markExternalAgentMcpCredentialsReaped(
 			)
 			.returning({ id: externalAgentMcpCredentials.id }),
 		db
+			.update(bindingCleanup)
+			.set({ cleanedAt: params.revokedAt })
+			.where(
+				and(
+					anyIds(db, bindingCleanup.clientRecordId, params.clientRecordIds),
+					isNull(bindingCleanup.cleanedAt),
+				),
+			)
+			.returning({ clientRecordId: bindingCleanup.clientRecordId }),
+		db
 			.update(externalAgentPrincipals)
 			.set({
 				metadata: jsonWrite(
@@ -442,11 +490,14 @@ export async function markExternalAgentMcpCredentialsReaped(
 				and(
 					sql`${jsonRead(db, externalAgentPrincipals.metadata, ["providerCleanup"])} IN ('pending', 'failed')`,
 					noOutstandingProviderCleanup(db),
-					sql`EXISTS (SELECT 1 FROM ${externalAgentMcpCredentials} AS completed_cleanup WHERE completed_cleanup.organization_id = ${externalAgentPrincipals.organizationId} AND completed_cleanup.principal_id = ${externalAgentPrincipals.id} AND ${anyIds(db, sql`completed_cleanup.client_record_id`, params.clientRecordIds)})`,
+					or(
+						sql`EXISTS (SELECT 1 FROM ${externalAgentMcpCredentials} AS completed_cleanup WHERE completed_cleanup.organization_id = ${externalAgentPrincipals.organizationId} AND completed_cleanup.principal_id = ${externalAgentPrincipals.id} AND ${anyIds(db, sql`completed_cleanup.client_record_id`, params.clientRecordIds)})`,
+						sql`EXISTS (SELECT 1 FROM ${bindingCleanup} WHERE ${bindingCleanup.organizationId} = ${externalAgentPrincipals.organizationId} AND ${bindingCleanup.principalId} = ${externalAgentPrincipals.id} AND ${anyIds(db, bindingCleanup.clientRecordId, params.clientRecordIds)})`,
+					),
 				),
 			),
 	]);
-	return rows.length;
+	return rows.length + bindings.length;
 }
 
 /**
@@ -924,7 +975,9 @@ function noOutstandingProviderCleanup(db: DbClient) {
 		d1ExternalAgentMcpCredentials,
 	);
 	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	return sql`NOT EXISTS (SELECT 1 FROM ${externalAgentMcpCredentials} AS pending_cleanup WHERE pending_cleanup.organization_id = ${externalAgentPrincipals.organizationId} AND pending_cleanup.principal_id = ${externalAgentPrincipals.id} AND pending_cleanup.status = 'revoked' AND pending_cleanup.provider_cleanup_at IS NULL)`;
+	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
+	return sql`NOT EXISTS (SELECT 1 FROM ${externalAgentMcpCredentials} AS pending_cleanup WHERE pending_cleanup.organization_id = ${externalAgentPrincipals.organizationId} AND pending_cleanup.principal_id = ${externalAgentPrincipals.id} AND pending_cleanup.status = 'revoked' AND pending_cleanup.provider_cleanup_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM ${bindingCleanup} WHERE ${bindingCleanup.organizationId} = ${externalAgentPrincipals.organizationId} AND ${bindingCleanup.principalId} = ${externalAgentPrincipals.id} AND ${bindingCleanup.cleanedAt} IS NULL)`;
 }
 
 export async function listPendingExternalAgentProviderCleanup(
@@ -935,10 +988,12 @@ export async function listPendingExternalAgentProviderCleanup(
 		db,
 		d1ExternalAgentMcpCredentials,
 	);
-	return db
+	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
+	const pending = db
 		.select({
 			clientRecordId: externalAgentMcpCredentials.clientRecordId,
 			mcpServerId: externalAgentMcpCredentials.mcpServerId,
+			queuedAt: externalAgentMcpCredentials.issuedAt,
 		})
 		.from(externalAgentMcpCredentials)
 		.where(
@@ -949,7 +1004,30 @@ export async function listPendingExternalAgentProviderCleanup(
 				isNull(externalAgentMcpCredentials.providerCleanupAt),
 			),
 		)
-		.orderBy(externalAgentMcpCredentials.issuedAt)
+		.unionAll(
+			db
+				.select({
+					clientRecordId: bindingCleanup.clientRecordId,
+					mcpServerId: bindingCleanup.mcpServerId,
+					queuedAt: bindingCleanup.queuedAt,
+				})
+				.from(bindingCleanup)
+				.where(
+					and(
+						eq(bindingCleanup.organizationId, params.organizationId),
+						eq(bindingCleanup.principalId, params.principalId),
+						isNull(bindingCleanup.cleanedAt),
+					),
+				),
+		)
+		.as("pending_cleanup");
+	return db
+		.select({
+			clientRecordId: pending.clientRecordId,
+			mcpServerId: pending.mcpServerId,
+		})
+		.from(pending)
+		.orderBy(pending.queuedAt)
 		.limit(500);
 }
 

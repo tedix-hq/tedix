@@ -3,6 +3,7 @@ import { createRouterClient } from "@orpc/server";
 import {
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
+	deleteDescopeMcpServerClients,
 	exchangeAihClientCredentials,
 	getDescopeMcpServerClientSecret,
 	loadDescopeMcpServer,
@@ -12,6 +13,10 @@ import { validateToken } from "@tedix/auth/jwt";
 import { verifyExchangedToken } from "@tedix/auth/token-exchange";
 import { verifyExternalAgentWorkloadGrant } from "@tedix/auth/workload-identity";
 import { createDbClient } from "@tedix/db/client";
+import {
+	listPendingExternalAgentProviderCleanup,
+	listReapableExternalAgentMcpCredentials,
+} from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
 import { principalIdentities } from "@tedix/db/schema/principal-identities";
@@ -37,6 +42,7 @@ vi.mock("@tedix/auth/aih-client", async (load) => ({
 	loadDescopeMcpServer: vi.fn(),
 	createDescopeMcpServerClient: vi.fn(),
 	deleteDescopeMcpServerClient: vi.fn(),
+	deleteDescopeMcpServerClients: vi.fn(),
 	exchangeAihClientCredentials: vi.fn(),
 	getDescopeMcpServerClientSecret: vi.fn(),
 	searchDescopeMcpServerClients: vi.fn(),
@@ -587,6 +593,12 @@ describe("external-agent M2M binding", () => {
 			aihMcpServerId: "resource",
 		});
 		// The superseded client and identity are retired; the new one is bound.
+		expect(
+			await listPendingExternalAgentProviderCleanup(db, {
+				organizationId: ORG,
+				principalId: created.id,
+			}),
+		).toEqual([]);
 		expect(deleteDescopeMcpServerClient).toHaveBeenCalledWith(
 			expect.anything(),
 			{
@@ -618,6 +630,57 @@ describe("external-agent M2M binding", () => {
 				)
 				.get(),
 		).toEqual({ n: 1 });
+	});
+
+	it("keeps re-enrollment successful and queues a superseded client that Descope failed to delete", async () => {
+		const created = await bootstrapM2m();
+		const rotated = {
+			id: "binding-record-2",
+			clientId: "binding-client-2",
+			clientSecret: "binding-secret-2",
+		};
+		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce(rotated);
+		vi.mocked(deleteDescopeMcpServerClient).mockRejectedValueOnce(
+			new Error("provider unavailable"),
+		);
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		const reenrolled = await bootstrapM2m();
+		expect(reenrolled).toMatchObject({
+			id: created.id,
+			credentialBindingId: rotated.id,
+			credential: {
+				clientId: rotated.clientId,
+				clientSecret: rotated.clientSecret,
+			},
+		});
+		const params = { organizationId: ORG, principalId: created.id };
+		const pending = [{ clientRecordId: BINDING.id, mcpServerId: "resource" }];
+		expect(warn).toHaveBeenCalledWith(
+			"Superseded external-agent binding provider cleanup failed",
+			{ ...params, ...pending[0], exception: { type: "Error" } },
+		);
+		expect(await listPendingExternalAgentProviderCleanup(db, params)).toEqual(
+			pending,
+		);
+		expect(
+			await listReapableExternalAgentMcpCredentials(db, {
+				expiredBefore: new Date().toISOString(),
+				limit: 10,
+			}),
+		).toEqual(pending);
+
+		await client(context({ type: "user" })).disablePrincipal({
+			...params,
+			reason: "machine retired",
+		});
+		expect(deleteDescopeMcpServerClients).toHaveBeenCalledWith(
+			expect.anything(),
+			{ mcpServerId: "resource", ids: [BINDING.id] },
+		);
+		expect(await listPendingExternalAgentProviderCleanup(db, params)).toEqual(
+			[],
+		);
 	});
 
 	it("still refuses re-enrollment for a different MCP resource", async () => {

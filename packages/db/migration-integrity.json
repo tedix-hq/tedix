@@ -2504,6 +2504,10 @@
 		{
 			"name": "20261216050423_gadget_state_receipt_retention/migration.sql",
 			"sha256": "5a30cd186af137a2360226ae06ffcf505592169bbf8ed8262b81d3a4f6af1bb3"
+		},
+		{
+			"name": "20261216064317_superseded_agent_binding_cleanup/migration.sql",
+			"sha256": "8331bcde0fd1e7287cd5ec1e529e87c2b2962559cad74e67d160e42c9779e939"
 		}
 	]
 }

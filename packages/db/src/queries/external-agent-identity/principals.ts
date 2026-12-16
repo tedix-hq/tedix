@@ -36,6 +36,7 @@ import type { DbQueryClient } from "../../query-client";
 import { apiKeys as d1ApiKeys } from "../../schema/api-keys";
 import {
 	type ExternalAgentPrincipal,
+	externalAgentBindingCleanup as d1ExternalAgentBindingCleanup,
 	externalAgentPrincipals as d1ExternalAgentPrincipals,
 	externalAgentSessions as d1ExternalAgentSessions,
 	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
@@ -181,6 +182,7 @@ export async function rebindExternalAgentM2mCredential(
 		credentialBindingId: string;
 		expectedCredentialBindingId: string;
 		expectedCredentialBindingType?: "api_key" | "aih_m2m";
+		supersededMcpServerId?: string;
 		metadata: Record<string, JsonValue>;
 		updatedAt: string;
 	},
@@ -206,7 +208,11 @@ export async function rebindExternalAgentM2mCredential(
 						),
 				)
 			: undefined;
-	const [row] = await db
+	const scoped = and(
+		eq(externalAgentPrincipals.organizationId, params.organizationId),
+		eq(externalAgentPrincipals.id, params.principalId),
+	);
+	const rebind = db
 		.update(externalAgentPrincipals)
 		.set({
 			credentialBindingType: "aih_m2m",
@@ -216,8 +222,7 @@ export async function rebindExternalAgentM2mCredential(
 		})
 		.where(
 			and(
-				eq(externalAgentPrincipals.organizationId, params.organizationId),
-				eq(externalAgentPrincipals.id, params.principalId),
+				scoped,
 				eq(
 					externalAgentPrincipals.credentialBindingType,
 					params.expectedCredentialBindingType ?? "aih_m2m",
@@ -231,7 +236,47 @@ export async function rebindExternalAgentM2mCredential(
 			),
 		)
 		.returning();
-	return row ?? null;
+
+	if (!params.supersededMcpServerId) return (await rebind)[0] ?? null;
+
+	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
+	// Only the winning rotation can enqueue cleanup: the freshly minted
+	// client must be the principal's binding after the compare-and-swap.
+	const [rows] = await db.batch([
+		rebind,
+		db
+			.insert(bindingCleanup)
+			.select(
+				db
+					.select({
+						clientRecordId:
+							sql<string>`${params.expectedCredentialBindingId}`.as(
+								"client_record_id",
+							),
+						organizationId: externalAgentPrincipals.organizationId,
+						principalId: sql<string>`${externalAgentPrincipals.id}`.as(
+							"principal_id",
+						),
+						mcpServerId: sql<string>`${params.supersededMcpServerId}`.as(
+							"mcp_server_id",
+						),
+						queuedAt: sql<string>`${params.updatedAt}`.as("queued_at"),
+					})
+					.from(externalAgentPrincipals)
+					.where(
+						and(
+							scoped,
+							eq(externalAgentPrincipals.credentialBindingType, "aih_m2m"),
+							eq(
+								externalAgentPrincipals.credentialBindingId,
+								params.credentialBindingId,
+							),
+						),
+					),
+			)
+			.onConflictDoNothing({ target: bindingCleanup.clientRecordId }),
+	]);
+	return rows[0] ?? null;
 }
 
 /** Resolve the globally unique canonical principal id before tenant context is

@@ -36,6 +36,7 @@ import { consumeExternalAgentWorkloadToken } from "./external-agent-identity/wor
 import {
 	createExternalAgentPrincipal,
 	disableExternalAgentPrincipal,
+	rebindExternalAgentM2mCredential,
 	setExternalAgentWorkManagement,
 } from "./external-agent-identity/principals";
 import {
@@ -50,6 +51,7 @@ import { resolveCanonicalWorkParties } from "./external-agent-identity/canonical
 import {
 	acquireExternalAgentMcpIssuanceLease,
 	recordExternalAgentMcpCredential,
+	listPendingExternalAgentProviderCleanup,
 	listReapableExternalAgentMcpCredentials,
 	markExternalAgentMcpCredentialsReaped,
 } from "./external-agent-identity/mcp-credentials";
@@ -137,6 +139,7 @@ for (const store of ["d1", "postgres"] as const)
 					workDue,
 					mcpToolApprovalGrants,
 					external.externalAgentPrincipals,
+					external.externalAgentBindingCleanup,
 					external.externalAgentSessions,
 					external.externalAgentWorkloadTokenUses,
 					external.externalAgentMcpCredentials,
@@ -377,7 +380,7 @@ for (const store of ["d1", "postgres"] as const)
 			).toBe(1);
 			expect(
 				batches.mock.calls.map(([statements]) => statements.length),
-			).toEqual([4, 2]);
+			).toEqual([4, 3]);
 			batches.mockRestore();
 			const [row] = await db
 				.select()
@@ -389,6 +392,43 @@ for (const store of ["d1", "postgres"] as const)
 				providerCleanup: "done",
 				disableReason: "test",
 			});
+		});
+
+		it("queues only the superseded binding when rotating without a session", async () => {
+			const scope = { organizationId: "org", principalId: "machine" };
+			await createExternalAgentPrincipal(db, {
+				id: scope.principalId,
+				organizationId: scope.organizationId,
+				key: "machine",
+				displayName: "Machine",
+				credentialBindingType: "aih_m2m",
+				credentialBindingId: "old-binding",
+				createdByType: "user",
+				createdById: "owner",
+				metadata: {},
+				createdAt: at,
+			});
+			const rotation = {
+				...scope,
+				credentialBindingId: "new-binding",
+				expectedCredentialBindingId: "old-binding",
+				supersededMcpServerId: "server",
+				metadata: {},
+				updatedAt: later,
+			};
+			expect(
+				await rebindExternalAgentM2mCredential(db, rotation),
+			).toMatchObject({ credentialBindingId: "new-binding" });
+			expect(
+				await rebindExternalAgentM2mCredential(db, {
+					...rotation,
+					credentialBindingId: "stale-replacement",
+					expectedCredentialBindingId: "stale-binding",
+				}),
+			).toBeNull();
+			expect(await listPendingExternalAgentProviderCleanup(db, scope)).toEqual([
+				{ clientRecordId: "old-binding", mcpServerId: "server" },
+			]);
 		});
 
 		it("keeps subject revision CAS and deleted-policy fences atomic", async () => {

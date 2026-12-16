@@ -1,0 +1,287 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "70586e16-7f70-4d44-bc11-0badbdf94ce2",
+	"prevIds": ["6980d957-15dc-42c7-ae3b-beb3bf832335"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "external_agent_binding_cleanup"],
+			"writes": [
+				"s|tbl|public.external_agent_binding_cleanup",
+				"n|tbl|public.external_agent_binding_cleanup",
+				"e|tbl|public.external_agent_binding_cleanup",
+				"n|rel|public.external_agent_binding_cleanup",
+				"n|type|public.external_agent_binding_cleanup",
+				"n|rel|public.external_agent_binding_cleanup_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"external_agent_binding_cleanup",
+				"idx_external_agent_binding_cleanup_pending"
+			],
+			"writes": [
+				"s|idx|public.idx_external_agent_binding_cleanup_pending",
+				"n|idx|public.idx_external_agent_binding_cleanup_pending",
+				"e|idx|public.idx_external_agent_binding_cleanup_pending",
+				"n|rel|public.idx_external_agent_binding_cleanup_pending"
+			],
+			"reads": [
+				"n|tbl|public.external_agent_binding_cleanup",
+				"n|sch|public",
+				"n|col|public.external_agent_binding_cleanup.cleaned_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"external_agent_binding_cleanup",
+				"idx_external_agent_binding_cleanup_principal"
+			],
+			"writes": [
+				"s|idx|public.idx_external_agent_binding_cleanup_principal",
+				"n|idx|public.idx_external_agent_binding_cleanup_principal",
+				"e|idx|public.idx_external_agent_binding_cleanup_principal",
+				"n|rel|public.idx_external_agent_binding_cleanup_principal"
+			],
+			"reads": [
+				"n|tbl|public.external_agent_binding_cleanup",
+				"n|sch|public",
+				"n|col|public.external_agent_binding_cleanup.organization_id",
+				"n|col|public.external_agent_binding_cleanup.principal_id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "external_agent_binding_cleanup"],
+			"writes": [
+				"s|fk|public.external_agent_binding_cleanup.fk_external_agent_binding_cleanup_principal_org",
+				"n|fk|public.external_agent_binding_cleanup.fk_external_agent_binding_cleanup_principal_org",
+				"e|fk|public.external_agent_binding_cleanup.fk_external_agent_binding_cleanup_principal_org",
+				"n|con|public.external_agent_binding_cleanup.fk_external_agent_binding_cleanup_principal_org"
+			],
+			"reads": [
+				"n|tbl|public.external_agent_binding_cleanup",
+				"n|sch|public",
+				"n|tbl|public.external_agent_principals",
+				"n|sch|public",
+				"n|col|public.external_agent_binding_cleanup.organization_id",
+				"n|col|public.external_agent_binding_cleanup.principal_id",
+				"n|col|public.external_agent_principals.organization_id",
+				"n|col|public.external_agent_principals.id",
+				"e|uniqueness|public.external_agent_principals.id.organization_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "external_agent_binding_cleanup",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "client_record_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "principal_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "mcp_server_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "queued_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "attempted_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "cleaned_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "idx_external_agent_binding_cleanup_pending",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "cleaned_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "idx_external_agent_binding_cleanup_principal",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "principal_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "fk_external_agent_binding_cleanup_principal_org",
+				"nameExplicit": true,
+				"columns": ["organization_id", "principal_id"],
+				"schemaTo": "public",
+				"tableTo": "external_agent_principals",
+				"columnsTo": ["organization_id", "id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_binding_cleanup",
+				"name": "external_agent_binding_cleanup_pkey",
+				"columns": ["client_record_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

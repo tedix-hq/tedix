@@ -4033,6 +4033,35 @@ export const externalAgentAttributions = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const externalAgentBindingCleanup = pgTable(
+	"external_agent_binding_cleanup",
+	{
+		clientRecordId: text("client_record_id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		principalId: text("principal_id").notNull(),
+		mcpServerId: text("mcp_server_id").notNull(),
+		queuedAt: text("queued_at").notNull(),
+		attemptedAt: text("attempted_at"),
+		cleanedAt: text("cleaned_at"),
+	},
+	(t) => [
+		index("idx_external_agent_binding_cleanup_pending").on(t["cleanedAt"]),
+		index("idx_external_agent_binding_cleanup_principal").on(
+			t["organizationId"],
+			t["principalId"],
+		),
+		foreignKey({
+			name: "fk_external_agent_binding_cleanup_principal_org",
+			columns: [t["organizationId"], t["principalId"]],
+			foreignColumns: [
+				referencedColumn("external_agent_principals", "organization_id"),
+				referencedColumn("external_agent_principals", "id"),
+			],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const externalAgentExchangeLimits = pgTable(
 	"external_agent_exchange_limits",
 	{
@@ -16406,6 +16435,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(embeddedContactUsers), embeddedContactUsers],
 	[getTableName(entrustableActivities), entrustableActivities],
 	[getTableName(externalAgentAttributions), externalAgentAttributions],
+	[getTableName(externalAgentBindingCleanup), externalAgentBindingCleanup],
 	[getTableName(externalAgentExchangeLimits), externalAgentExchangeLimits],
 	[getTableName(externalAgentMcpCredentials), externalAgentMcpCredentials],
 	[

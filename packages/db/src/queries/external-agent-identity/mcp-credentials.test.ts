@@ -1,7 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
+import { externalAgentBindingCleanup } from "../../schema/external-agent-identity";
 import { createD1Facade } from "../../test/d1-facade";
+import { tableDdl } from "../../test/schema-ddl";
 import {
 	listActiveExternalAgentMcpCredentialsForSession,
 	listHeldExternalAgentSessionClients,
@@ -14,6 +16,7 @@ function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(`
 		CREATE TABLE external_agent_principals (id TEXT, organization_id TEXT, metadata TEXT, credential_binding_type TEXT, credential_binding_id TEXT);
+		CREATE UNIQUE INDEX test_principals_org_id ON external_agent_principals (organization_id, id);
 		CREATE TABLE external_agent_mcp_credentials (
 			id TEXT PRIMARY KEY NOT NULL,
 			organization_id TEXT NOT NULL,
@@ -29,6 +32,7 @@ function fixture() {
 			revoked_at TEXT, provider_cleanup_at TEXT
 		);
 	`);
+	sqlite.exec(tableDdl(externalAgentBindingCleanup).join(";"));
 	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
 }
 

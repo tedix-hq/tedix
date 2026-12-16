@@ -269,6 +269,35 @@ export const externalAgentMcpCredentials = sqliteTable(
 	],
 );
 
+/** Provider cleanup for superseded principal bindings, which have no session. */
+export const externalAgentBindingCleanup = sqliteTable(
+	"external_agent_binding_cleanup",
+	{
+		clientRecordId: text("client_record_id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		principalId: text("principal_id").notNull(),
+		mcpServerId: text("mcp_server_id").notNull(),
+		queuedAt: text("queued_at").notNull(),
+		attemptedAt: text("attempted_at"),
+		cleanedAt: text("cleaned_at"),
+	},
+	(table) => [
+		foreignKey({
+			name: "fk_external_agent_binding_cleanup_principal_org",
+			columns: [table.organizationId, table.principalId],
+			foreignColumns: [
+				externalAgentPrincipals.organizationId,
+				externalAgentPrincipals.id,
+			],
+		}).onDelete("cascade"),
+		index("idx_external_agent_binding_cleanup_pending").on(table.cleanedAt),
+		index("idx_external_agent_binding_cleanup_principal").on(
+			table.organizationId,
+			table.principalId,
+		),
+	],
+);
+
 export const externalAgentMcpIssuanceLeases = sqliteTable(
 	"external_agent_mcp_issuance_leases",
 	{
