@@ -10,7 +10,13 @@ import {
 	TEDIX_OUTBOUND_MCP_OAUTH_REDIRECT_URI,
 } from "@tedix/auth/oauth-client-registration";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
-import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import {
+	type BaseContext,
+	ErrorCodes,
+	createError,
+	createUnavailableError,
+} from "../../orpc";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	buildConnectionProviderMaps,
 	getConnectionProviderById,
@@ -54,16 +60,27 @@ export const getUserConnections = authedOs.getUserConnections
 		const client = getDescopeManagement(context.env);
 		if (!client) return { data: [] };
 		const [appsResponse, org, providers] = await Promise.all([
-			client.management.outboundApplication.loadAllApplications(),
+			client.management.outboundApplication
+				.loadAllApplications()
+				.catch((error: unknown) => {
+					console.error("[Connections] Failed to load outbound applications", {
+						exception: safeExceptionTopology(error),
+					});
+					throw createUnavailableError(
+						"descope_applications_unavailable",
+						"Connections could not be verified; retry shortly",
+					);
+				}),
 			getOrganizationById(context.db, orgId),
 			listConnectionProviders(context.db),
 		]);
 		const { byDescopeAppId: providerMap } =
 			buildConnectionProviderMaps(providers);
 		if (!appsResponse.ok || !appsResponse.data) {
-			return {
-				data: [],
-			};
+			throw createUnavailableError(
+				"descope_applications_unavailable",
+				"Connections could not be verified; retry shortly",
+			);
 		}
 		const apps = appsResponse.data;
 		const descopeTenantId = org?.descopeTenantId;
@@ -94,11 +111,20 @@ export const getUserConnections = authedOs.getUserConnections
 				const known = providerMap.get(app.id);
 				return known ? known.supportedScopes.includes("user") : isOAuth;
 			};
+			const logTokenFailure =
+				(appId: string, tokenScope: "tenant" | "user") => (error: unknown) => {
+					console.error("[Connections] Failed to check connection", {
+						appId,
+						tokenScope,
+						exception: safeExceptionTopology(error),
+					});
+					return null;
+				};
 			const [tenantChecks, connectedUserAppIds] = await Promise.all([
 				Promise.resolve(
 					apps.map((app) =>
 						fetchTenantConnectionToken(client, app.id, descopeTenantId).catch(
-							() => null,
+							logTokenFailure(app.id, "tenant"),
 						),
 					),
 				),
@@ -112,7 +138,9 @@ export const getUserConnections = authedOs.getUserConnections
 							supportsUserScope(app) &&
 							(connectedUserAppIds === null || connectedUserAppIds.has(app.id));
 						return shouldProbe
-							? fetchConnectionToken(client, app.id, userId).catch(() => null)
+							? fetchConnectionToken(client, app.id, userId).catch(
+									logTokenFailure(app.id, "user"),
+								)
 							: Promise.resolve(null);
 					})
 				: apps.map(() => Promise.resolve(null));

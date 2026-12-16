@@ -3,6 +3,7 @@ import * as providerEvents from "@tedix/db/queries/provider-events";
 import * as appRecords from "@tedix/db/queries/app-records";
 import * as organizations from "@tedix/db/queries/organizations";
 import * as tedis from "@tedix/db/queries/tedis";
+import * as connectionProviders from "@tedix/db/queries/connection-providers";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as instanceQueries from "@tedix/db/queries/connection-instances";
@@ -504,6 +505,48 @@ describe("connections authorization-plane composition", () => {
 			management.mockRestore();
 		}
 	});
+
+	it.each([
+		["returns ok false", async () => ({ ok: false })],
+		[
+			"throws",
+			async () => {
+				throw new Error("descope down");
+			},
+		],
+	])(
+		"reports a Descope outage as unavailable, not as no user connections when the app list %s",
+		async (_mode, loadAllApplications) => {
+			const org = vi
+				.spyOn(organizations, "getOrganizationById")
+				.mockResolvedValue({
+					id: "org-1",
+					descopeTenantId: "tenant-1",
+				} as never);
+			const providers = vi
+				.spyOn(connectionProviders, "listConnectionProviders")
+				.mockResolvedValue([]);
+			const management = vi
+				.spyOn(descopeManagement, "getDescopeManagement")
+				.mockReturnValue({
+					management: { outboundApplication: { loadAllApplications } },
+				} as never);
+			const log = vi.spyOn(console, "error").mockImplementation(() => {});
+			try {
+				const client = createRouterClient(connectionsContractRouter, {
+					context: userContext({ permissions: ["apps:read"] }),
+				});
+				await expect(client.getUserConnections({})).rejects.toMatchObject({
+					code: "SERVICE_UNAVAILABLE",
+				});
+			} finally {
+				org.mockRestore();
+				providers.mockRestore();
+				management.mockRestore();
+				log.mockRestore();
+			}
+		},
+	);
 
 	it("allows a member to manage only their own OAuth credential", async () => {
 		const memberClient = createRouterClient(connectionsContractRouter, {
