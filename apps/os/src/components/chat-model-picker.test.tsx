@@ -134,3 +134,48 @@ it("filters rows by typed text and shows context and price where known", async (
 		host.remove();
 	}
 });
+
+it("puts unavailable models under their own heading only when there are some", async () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const usable = [{ ref: "openai/a", modelId: "a", label: "Usable A" }];
+	const blocked = [
+		{
+			ref: "openai/b",
+			modelId: "b",
+			label: "Blocked B",
+			reason: "Over its spend limit",
+		},
+	];
+	const render = (unavailable: typeof blocked) =>
+		act(async () =>
+			root.render(
+				<ChatModelPicker
+					models={usable}
+					choices={usable}
+					unavailable={unavailable}
+					selectedRef={null}
+					onSelect={vi.fn()}
+				/>,
+			),
+		);
+	try {
+		await render(blocked);
+		await act(async () => host.querySelector("button")!.click());
+		const label = [...document.querySelectorAll('[role="presentation"], div')]
+			.filter((el) => el.children.length === 0)
+			.find((el) => el.textContent === "Unavailable");
+		const row = document.querySelector('[role="menuitemradio"][title="b"]')!;
+		expect(label).toBeTruthy();
+		expect(
+			label!.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+
+		await render([]);
+		expect(document.body.textContent).not.toMatch(/(^|[^(])Unavailable/);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});

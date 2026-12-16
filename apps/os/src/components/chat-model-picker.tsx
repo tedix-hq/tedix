@@ -208,6 +208,9 @@ export function ChatModelPicker({
 								<DropdownMenuLabel>All models</DropdownMenuLabel>
 							)}
 							{otherChoices.map(renderChoice)}
+							{visibleUnavailable.length > 0 && (
+								<DropdownMenuLabel>Unavailable</DropdownMenuLabel>
+							)}
 							{visibleUnavailable.map(renderChoice)}
 						</DropdownMenuRadioGroup>
 					</DropdownMenuList>
