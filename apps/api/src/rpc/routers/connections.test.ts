@@ -531,6 +531,43 @@ describe("MCP provider provisioning metadata", () => {
 		).rejects.toThrow(/Project ID/);
 	});
 
+	it("refuses audit metadata redirects without fetching the destination", async () => {
+		const fetchFn = vi.fn<typeof fetch>(async () =>
+			Response.redirect("http://127.0.0.1/", 302),
+		);
+
+		const discovery = await discoverOutboundAppMetadataForAudit(
+			"https://mcp.example.com",
+			fetchFn,
+		);
+
+		expect(discovery.error).toContain("302 redirect refused");
+		expect(fetchFn).toHaveBeenCalledExactlyOnceWith(
+			"https://mcp.example.com/.well-known/oauth-protected-resource",
+			expect.objectContaining({ redirect: "manual" }),
+		);
+	});
+
+	it("stops reading an oversized audit metadata body with no declared length", async () => {
+		const cancel = vi.fn();
+		const stream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new Uint8Array(256 * 1024));
+				controller.enqueue(new Uint8Array(1));
+			},
+			cancel,
+		});
+		const fetchFn = vi.fn<typeof fetch>(async () => new Response(stream));
+
+		const discovery = await discoverOutboundAppMetadataForAudit(
+			"https://mcp.example.com",
+			fetchFn,
+		);
+
+		expect(discovery.error).toContain("metadata response is too large");
+		expect(cancel).toHaveBeenCalledOnce();
+	});
+
 	it("tries audit discovery URLs in MCP order for an issuer with a path", async () => {
 		const resource = "https://mcp.example.com/mcp";
 		const issuer = "https://auth.example.com/tenant/";

@@ -6,6 +6,7 @@ import {
 	getConnectionProviderByDescopeAppId,
 	getConnectionProviderById,
 } from "@tedix/db/queries/connection-providers";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { collectReferencedProviders } from "./provider-registration";
 import {
 	COMMON_IDENTITY_SCOPES,
@@ -358,6 +359,8 @@ export function auditAuthorizationServerMetadataCandidates(
 	return candidates;
 }
 
+const AUDIT_METADATA_MAX_BYTES = 256 * 1024;
+
 export async function fetchAuditJsonFromCandidates(
 	candidates: string[],
 	fetchFn: typeof fetch,
@@ -377,6 +380,7 @@ export async function fetchAuditJsonFromCandidates(
 		const timeout = setTimeout(() => controller.abort(), 5000);
 		try {
 			const response = await fetchFn(url, {
+				redirect: "manual",
 				headers: {
 					Accept: "application/json",
 					"User-Agent": "Tedix Descope Outbound Audit/1.0 (+https://tedix.dev)",
@@ -384,10 +388,23 @@ export async function fetchAuditJsonFromCandidates(
 				signal: controller.signal,
 			});
 			if (!response.ok) {
-				errors.push(`${url} -> ${response.status}`);
+				void response.body?.cancel().catch(() => undefined);
+				const status =
+					response.status >= 300 && response.status < 400
+						? `${response.status} redirect refused`
+						: response.status;
+				errors.push(`${url} -> ${status}`);
 				continue;
 			}
-			const body: unknown = await response.json();
+			const bytes = await readBytesCapped(response, AUDIT_METADATA_MAX_BYTES);
+			if (bytes === null) {
+				if (!response.body?.locked) {
+					void response.body?.cancel().catch(() => undefined);
+				}
+				errors.push(`${url} -> metadata response is too large`);
+				continue;
+			}
+			const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
 			if (!body || typeof body !== "object" || Array.isArray(body)) {
 				errors.push(`${url} -> non-object JSON`);
 				continue;
