@@ -1,8 +1,11 @@
 import { formatDateTime } from "@/lib/time";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BrowserSignInConfig } from "@tedix/api-contract/schemas/os-browser-sign-in";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Skeleton } from "@/components/kumo/skeleton";
 import {
 	PageSection,
 	SectionDescription,
@@ -10,10 +13,8 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
-import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
-import { errorMessage } from "@/lib/orpc-error";
 import { useTediName } from "@/lib/use-tedi-names";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -55,10 +56,14 @@ export function BrowserSignInApp({ config }: { config: BrowserSignInConfig }) {
 	const session = useQuery({ ...options, refetchInterval: 60_000 });
 	const login = session.data?.login ?? null;
 	const approver = useApproverName(login?.principal);
+	const [confirming, setConfirming] = useState(false);
 	const end = useMutation({
 		mutationFn: () =>
 			osApi.tediApprovals.endBrowserLoginSession({ tediId: config.tediId }),
-		onSuccess: () => cache.setQueryData(options.queryKey, { login: null }),
+		onSuccess: () => {
+			setConfirming(false);
+			cache.setQueryData(options.queryKey, { login: null });
+		},
 	});
 	return (
 		<PageSection aria-label="Browser sign-in">
@@ -73,7 +78,18 @@ export function BrowserSignInApp({ config }: { config: BrowserSignInConfig }) {
 				</SectionHeading>
 			</SectionHeader>
 			{session.isPending ? (
-				<Text>Checking the browser sign-in…</Text>
+				<div
+					role="status"
+					aria-label="Checking the browser sign-in"
+					className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-3"
+				>
+					{["w-24", "w-40", "w-32", "w-36"].map((width) => (
+						<div key={width} className="contents">
+							<Skeleton className="h-4 w-20" />
+							<Skeleton className={`h-4 ${width}`} />
+						</div>
+					))}
+				</div>
 			) : session.isError ? (
 				<LoadError
 					title="The browser sign-in couldn't be checked"
@@ -112,19 +128,29 @@ export function BrowserSignInApp({ config }: { config: BrowserSignInConfig }) {
 					<div>
 						<Button
 							variant="destructive"
-							disabled={end.isPending}
-							onClick={() => end.mutate()}
+							onClick={() => {
+								end.reset();
+								setConfirming(true);
+							}}
 						>
-							{end.isPending ? "Ending session…" : "End session"}
+							End session
 						</Button>
 					</div>
-					{end.isError ? (
-						<p role="alert">
-							The session could not be ended: {errorMessage(end.error)}
-						</p>
-					) : null}
 				</div>
 			)}
+			<ConfirmDialog
+				open={confirming}
+				onOpenChange={setConfirming}
+				title="End this browser sign-in?"
+				description={`${tediName}'s browser and its cookies will be discarded. The tedi must ask for a new takeover to sign in again.`}
+				confirmLabel="End session"
+				pendingLabel="Ending session…"
+				retryLabel="Try again"
+				destructive
+				isPending={end.isPending}
+				error={end.isError ? end.error : null}
+				onConfirm={() => end.mutate()}
+			/>
 		</PageSection>
 	);
 }
