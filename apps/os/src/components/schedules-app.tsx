@@ -9,6 +9,7 @@ import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-sch
 import { useState } from "react";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Empty } from "@/components/kumo/empty";
 import {
 	Dialog,
 	DialogContent,
@@ -352,7 +353,34 @@ export function SchedulesApp() {
 					</Table>
 				</div>
 			) : list.isSuccess && !list.hasNextPage ? (
-				<Text as="p">No schedules to show.</Text>
+				<Empty
+					appearance="quiet"
+					title={
+						filtered ? "No schedules match these filters" : "No schedules yet"
+					}
+					description={
+						filtered
+							? "Clear the filters to see every schedule."
+							: "Create a trigger to run something on a schedule."
+					}
+					contents={
+						filtered ? (
+							<Button
+								variant="secondary"
+								onClick={() => {
+									setKindFilter("all");
+									setStatusFilter("all");
+								}}
+							>
+								Clear filters
+							</Button>
+						) : (
+							<Button variant="default" onClick={() => setCreating(true)}>
+								New trigger
+							</Button>
+						)
+					}
+				/>
 			) : null}
 			{list.hasNextPage ? (
 				<div>
