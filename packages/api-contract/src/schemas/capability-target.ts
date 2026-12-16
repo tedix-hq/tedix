@@ -64,7 +64,8 @@ export function capabilityTargetBlockReason(
 		return "not a valid URL";
 	}
 	if (url.protocol !== "https:") return "must use https";
-	const hostname = url.hostname.toLowerCase();
+	// A fully-qualified name (`localhost.`) resolves like the bare name.
+	const hostname = url.hostname.toLowerCase().replace(/\.+$/, "");
 	if (!hostname) return "has no host";
 	if (
 		isIPv4Literal(hostname) ||
