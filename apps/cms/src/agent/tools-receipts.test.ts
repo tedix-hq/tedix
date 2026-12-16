@@ -64,7 +64,12 @@ const terminal = {
 	successMarkerDetected: true,
 	message: "complete",
 };
-const running = { ...terminal, status: "running", exitCode: null, running: true };
+const running = {
+	...terminal,
+	status: "running",
+	exitCode: null,
+	running: true,
+};
 const missing = {
 	...terminal,
 	status: "failed",
@@ -77,6 +82,8 @@ const missing = {
 	message: "process was not found",
 };
 const observed = { ...terminal, startedAt: Date.parse(terminal.startedAt) };
+const stale = { ...running, startedAt: observed.startedAt };
+const done = { status: "complete", exitCode: 0, durationMs: 288 };
 
 function setup(
 	initial: Record<string, unknown> | null,
@@ -159,9 +166,9 @@ it("returns schema-valid JSON preview output when process properties are RPC stu
 	for (const tool of ["theme_preview_start", "theme_preview_status"]) {
 		const { structuredContent } = await mocks.handlers.get(tool)!({});
 		expect(structuredContent.processId).toBe("p");
-		expect(mocks.outputSchemas.get(tool)!.parse(structuredContent)).toEqual(
-			JSON.parse(JSON.stringify(structuredContent)),
-		);
+		const json = JSON.parse(JSON.stringify(structuredContent));
+		expect(json).toEqual(structuredContent);
+		expect(mocks.outputSchemas.get(tool)!.parse(json)).toEqual(json);
 	}
 });
 
@@ -337,6 +344,9 @@ it.each([false, true])(
 				themeRelease: { ...args.themeRelease, ...patch },
 			});
 			const token = "ghp_" + "123456".repeat(6);
+			const opaque = "AbCd0123456789".repeat(3);
+			const json = JSON.stringify({ ...args.themeRelease, token: opaque });
+			const releaseFile = { path: "src/theme-release.json", content: json };
 			expect(input.safeParse(args).success).toBe(true);
 			const jsonSchema = toJSONSchema(input, { unrepresentable: "any" });
 			expect(findSecretValuePattern(args, jsonSchema)).toBeNull();
@@ -347,10 +357,8 @@ it.each([false, true])(
 				expect(input.safeParse(invalid).success).toBe(false);
 			for (const credentials of [
 				{ ...args, message: "Bearer fixture_credential_1234567890" },
-				{
-					...args,
-					files: [{ path, content: `token=${"AbCd0123456789".repeat(3)}` }],
-				},
+				{ ...args, files: [{ path, content: `token=${opaque}` }] },
+				{ ...args, themeRelease: undefined, files: [releaseFile] },
 				release({ supportedBlocks: { [token]: [1] } }),
 				release({ upstreamStarterRevision: token }),
 			])
@@ -522,28 +530,27 @@ describe.each(["theme_preview_exec", "theme_build", "theme_artifact_seed"])(
 		it("does not turn loss of a running process into a terminal proof", async () => {
 			const f = setup(running);
 			mocks.read.mockResolvedValue(missing);
-			expect((await call("status")).structuredContent).toMatchObject({
-				status: "failed",
-				exitCode: null,
-				durationMs: 288,
-				logTail: terminal.logTail,
-			});
+			const { logTail } = terminal;
+			const lost = { ...done, status: "failed", exitCode: null, logTail };
+			expect((await call("status")).structuredContent).toMatchObject(lost);
 			mocks.read.mockResolvedValue(observed);
 			expect((await call("status")).structuredContent.status).toBe("complete");
 			expect(f.stored()?.status).toBe("complete");
 			expect(mocks.read).toHaveBeenCalledTimes(2);
 		});
-		// The fake bucket only accepts etag-conditioned or create-only writes, so
-		// the null row also proves the first receipt is written with an absence
-		// condition.
+		it("persists the first observed terminal result with an absence condition", async () => {
+			const f = setup(null);
+			mocks.read.mockResolvedValue(observed);
+			expect((await call("status")).structuredContent).toMatchObject(done);
+			expect(f.put).toHaveBeenCalledOnce();
+			expect(f.put.mock.calls[0]![2].onlyIf).toEqual({ etagDoesNotMatch: "*" });
+			expect(f.stored()).toMatchObject(done);
+		});
 		it.each([null, running])(
 			"a stale observation cannot overwrite a concurrent terminal receipt",
 			async (initial) => {
 				const f = setup(initial);
-				mocks.read.mockResolvedValue({
-					...running,
-					startedAt: observed.startedAt,
-				});
+				mocks.read.mockResolvedValue(stale);
 				f.raceWith(terminal);
 				expect((await call("status")).structuredContent).toEqual(terminal);
 				expect(f.stored()).toEqual(terminal);
@@ -566,20 +573,12 @@ describe.each(["theme_preview_exec", "theme_build", "theme_artifact_seed"])(
 		});
 		it("cancel preserves terminal winner and does not repeat the native effect after CAS conflict", async () => {
 			const f = setup(running);
-			mocks.cancel.mockResolvedValue({
-				...observed,
-				status: "cancelled",
-				exitCode: 143,
-				cancelled: true,
-				previousStatus: "running",
-			});
+			const native = { ...observed, status: "cancelled", exitCode: 143 };
+			const result = { ...native, cancelled: true, previousStatus: "running" };
+			mocks.cancel.mockResolvedValue(result);
 			f.raceWith(terminal);
-			expect((await call("cancel")).structuredContent).toMatchObject({
-				status: "complete",
-				exitCode: 0,
-				durationMs: 288,
-				cancelled: false,
-			});
+			const winner = { ...done, cancelled: false };
+			expect((await call("cancel")).structuredContent).toMatchObject(winner);
 			expect(f.stored()).toEqual(terminal);
 			expect(mocks.cancel).toHaveBeenCalledOnce();
 		});
