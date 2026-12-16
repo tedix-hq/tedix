@@ -1,5 +1,5 @@
 import { KERNEL_RUNTIME_BACKEND } from "../kernel/run-store";
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { recordWorkstationAttachKernelTraceBundle } from "../kernel/workstation-attach";
 import { homeRunProgress } from "../kernel/runtime-shared";
 import { generateAndPersistHomeConversationTitle } from "../kernel/conversation-title";

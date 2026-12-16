@@ -1,5 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { DelegationFyiSchema } from "@tedix/api-contract/schemas/work-activity";
 import {
 	recordDelegationFyi,

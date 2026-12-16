@@ -10,7 +10,7 @@ import {
 	getAgentDiagnostics,
 	injectAgentMessage,
 } from "@tedix/provisioning";
-import type { RunTerminalReason } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { RunTerminalReason } from "@tedix/api-contract/schemas/cognitive-runtime-terminal";
 import {
 	type VoiceSttEnv,
 	resolveVoiceMessageContent,

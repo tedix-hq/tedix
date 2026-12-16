@@ -22,7 +22,7 @@
  */
 
 import { logTediPersistenceFailure } from "./persistence-failure-log";
-import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 import {
 	type TurnSummaryArtifactInput as CoreTurnSummaryArtifactInput,
 	type TurnSummaryArtifactBody,

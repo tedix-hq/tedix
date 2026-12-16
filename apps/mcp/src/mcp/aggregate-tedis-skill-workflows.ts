@@ -8,7 +8,7 @@ import {
 import { cognitiveRuntimeContract } from "@tedix/api-contract/contracts/cognitive-runtime";
 import { learningFeedbackContract } from "@tedix/api-contract/contracts/learning-feedback";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { RecordArtifactInputSchema } from "@tedix/api-contract/schemas/cognitive-runtime";
+import { RecordArtifactInputSchema } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 import type {
 	ToolInputJsonSchema,
 	ToolJsonSchema,

@@ -14,7 +14,9 @@ approvals, artifacts, and run control. It is runtime-neutral at the API
 surface: the D1 ledger (`tedi_runtime_events`, `kernel_runtime_events`),
 artifacts, and trace bundles are the record; runtime-local buffers are
 diagnostics only. Contract schemas live in
-`packages/api-contract/src/schemas/cognitive-runtime.ts`.
+`packages/api-contract/src/schemas/cognitive-runtime.ts` (shared object shapes) and
+its `cognitive-runtime-enums.ts`, `-inputs.ts`, `-artifacts.ts` and `-terminal.ts`
+siblings.
 
 The harness is everything around a tedi's model loop: context assembly,
 tools, rationale, memory, traces, versions, evals, and promotion. Tedix

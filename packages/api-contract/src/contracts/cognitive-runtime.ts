@@ -19,7 +19,13 @@ import {
 	AutomationEmitOutputSchema,
 } from "../schemas/automation-events";
 import {
-	ApproveInputSchema,
+	TediApprovalRequestSchema,
+	TediArtifactSchema,
+	TediConversationSchema,
+	TediRuntimeEventSchema,
+	TediRuntimeStatusSchema,
+} from "../schemas/cognitive-runtime";
+import {
 	CreateArtifactShareLinkInputSchema,
 	CreateArtifactShareLinkOutputSchema,
 	ApproveArtifactReleaseInputSchema,
@@ -29,9 +35,13 @@ import {
 	CreateRedactedArtifactRevisionInputSchema,
 	GetArtifactReleaseReviewInputSchema,
 	RevokeArtifactReleaseInputSchema,
+	GetArtifactInputSchema,
+	RecordArtifactInputSchema,
+} from "../schemas/cognitive-runtime-artifacts";
+import {
+	ApproveInputSchema,
 	EnqueueMessageInputSchema,
 	EnqueueMessageOutputSchema,
-	GetArtifactInputSchema,
 	GetRuntimeStabilityInputSchema,
 	GetRuntimeStatusInputSchema,
 	ListApprovalsInputSchema,
@@ -41,17 +51,11 @@ import {
 	PatchDispatchIdempotencyInputSchema,
 	ReadMessagesInputSchema,
 	ReadMessagesOutputSchema,
-	RecordArtifactInputSchema,
 	RecordRuntimeEventInputSchema,
 	StopRunInputSchema,
-	TediApprovalRequestSchema,
-	TediArtifactSchema,
-	TediConversationSchema,
-	TediRuntimeEventSchema,
 	TediRuntimeStabilitySchema,
-	TediRuntimeStatusSchema,
 	WriteDispatchIdempotencyInputSchema,
-} from "../schemas/cognitive-runtime";
+} from "../schemas/cognitive-runtime-inputs";
 
 import {
 	TurnMemoryInputSchema,

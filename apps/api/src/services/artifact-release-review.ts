@@ -1,4 +1,4 @@
-import type { ArtifactReleaseReview } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { ArtifactReleaseReview } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 import { parseOwnedReadObservations } from "@tedix/mcp-shared/read-observation-receipt";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getTediArtifact } from "@tedix/db/queries/cognitive-runtime";

@@ -1,9 +1,11 @@
 import type {
-	TediRunStatus,
 	TediRuntimeEvent,
-	TediRuntimeEventKind,
 	TediRuntimeRef,
 } from "../schemas/cognitive-runtime";
+import type {
+	TediRunStatus,
+	TediRuntimeEventKind,
+} from "../schemas/cognitive-runtime-enums";
 import type { KernelRuntimeEvent } from "../schemas/kernel-runtime";
 
 export const DEFAULT_COGNITIVE_RUNTIME_BACKEND: TediRuntimeRef["backend"] =

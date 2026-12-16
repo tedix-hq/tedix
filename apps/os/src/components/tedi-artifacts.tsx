@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { TediArtifactKind } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediArtifactKind } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";

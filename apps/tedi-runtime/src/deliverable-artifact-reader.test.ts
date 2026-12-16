@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import type * as z from "zod";
 import { createHash } from "node:crypto";
-import type {
-	RecordArtifactInput,
-	TediArtifact,
-} from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediArtifact } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import { recordDeliverableArtifact } from "./artifact-recorder";

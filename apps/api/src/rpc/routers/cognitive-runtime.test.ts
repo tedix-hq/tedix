@@ -1,10 +1,10 @@
 import { createApiSqliteFixture } from "./__tests__/api-sqlite";
 import { createRouterClient } from "@orpc/server";
+import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import {
 	decodeRuntimeEventCursor,
 	RuntimeEventCursorSchema,
-	TediRuntimeEventKindSchema,
-} from "@tedix/api-contract/schemas/cognitive-runtime";
+} from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
 import { getTediArtifactClaim } from "@tedix/db/queries/cognitive-runtime";
 import {
 	auditEvents,

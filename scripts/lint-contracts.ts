@@ -28,6 +28,7 @@ const PRIVATE_UNKNOWN_SCHEMA_FILES = new Set([
 	"automation-events.ts",
 	"browser.ts",
 	"cognitive-runtime.ts",
+	"cognitive-runtime-inputs.ts",
 	"cognitive.ts",
 	"kernel-child-runs.ts",
 	"kernel-conversations.ts",

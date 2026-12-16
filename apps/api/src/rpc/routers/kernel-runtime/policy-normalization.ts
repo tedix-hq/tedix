@@ -9,10 +9,10 @@ import {
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type {
 	TediArtifact,
-	TediMessageRole,
 	TediRuntimeEvent,
 	TediRuntimeRef,
 } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediMessageRole } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type {
 	KernelRuntimeEvent,
 	TediArtifactRow,

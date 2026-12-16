@@ -14,7 +14,7 @@ import {
 	Warning,
 	X,
 } from "@phosphor-icons/react";
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { ComponentType, ReactNode } from "react";
 import { useState } from "react";

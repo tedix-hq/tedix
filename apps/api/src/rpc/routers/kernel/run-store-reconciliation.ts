@@ -1,8 +1,8 @@
 import type {
 	TediRunStatus,
 	TediRuntimeEventKind,
-} from "@tedix/api-contract/schemas/cognitive-runtime";
-import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime";
+} from "@tedix/api-contract/schemas/cognitive-runtime-enums";
+import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {

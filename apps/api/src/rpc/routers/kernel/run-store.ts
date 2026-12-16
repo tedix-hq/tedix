@@ -6,7 +6,7 @@
  * (the router imports this module; a value import back would create a cycle).
  */
 
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
 import {
 	buildKernelRuntimeEvent,

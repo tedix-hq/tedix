@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { TediRunStatusSchema } from "./cognitive-runtime";
+import { TediRunStatusSchema } from "./cognitive-runtime-enums";
 import { HomeChildRunStatusSchema } from "./kernel-child-runs";
 import { KernelRequestSnapshotSchema } from "./kernel-request";
 

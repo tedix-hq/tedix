@@ -1,5 +1,6 @@
 import * as z from "zod";
-import { TediRunStatusSchema, TediRuntimeRefSchema } from "./cognitive-runtime";
+import { TediRuntimeRefSchema } from "./cognitive-runtime";
+import { TediRunStatusSchema } from "./cognitive-runtime-enums";
 import { KernelPricingEvidenceSchema } from "./cost-provenance";
 
 const RuntimeMetadataSchema = z.record(z.string(), z.unknown());

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { tediDo } from "../test/tedi-do";
 import type { ActiveTurnBinding } from "./runtime-state";
 import type { HttpPlatformClient } from "./brain/platform-client";
-import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 
 let release = () => {};
 const identityReady = new Promise<void>((resolve) => {

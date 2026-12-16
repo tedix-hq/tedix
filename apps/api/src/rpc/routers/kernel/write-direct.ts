@@ -1,6 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { type KernelWriteApprovalDecision } from "@tedix/api-contract/utils/kernel-write-approval";
 import {
 	admitKernelAutoWrite,

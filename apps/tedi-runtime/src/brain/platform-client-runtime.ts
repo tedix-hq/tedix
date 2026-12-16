@@ -1,8 +1,8 @@
 import type {
-	RecordArtifactInput,
 	TediArtifact,
 	TediRuntimeEvent,
 } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 import type {
 	HarnessEvalResult,
 	HarnessEvalRun,

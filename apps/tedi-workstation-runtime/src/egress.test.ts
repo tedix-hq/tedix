@@ -1,4 +1,4 @@
-import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime";
+import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { afterEach, describe, expect, it, type Mock, vi } from "vite-plus/test";
 import {
 	egressDecisionForRequest,

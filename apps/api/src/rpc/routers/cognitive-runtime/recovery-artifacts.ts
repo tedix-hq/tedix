@@ -13,10 +13,10 @@ import {
 } from "@tedix/db/queries/tedi-runtime-events";
 import { listTediRunConversationHints } from "@tedix/db/queries/tedi-conversations";
 import type {
-	RunTerminalReason,
 	TediRuntimeEvent,
 	TediRuntimeRef,
 } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { RunTerminalReason } from "@tedix/api-contract/schemas/cognitive-runtime-terminal";
 import {
 	bestRuntimeText,
 	runtimeEventId,

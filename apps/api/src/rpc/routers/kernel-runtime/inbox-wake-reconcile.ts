@@ -4,7 +4,7 @@ import { reconcileHomeRunRowsFromChildStatus } from "../kernel/run-store-reconci
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import {
 	childRunStatusKey,
 	errorMessage,

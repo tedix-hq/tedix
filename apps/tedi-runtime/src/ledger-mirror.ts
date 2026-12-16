@@ -23,12 +23,12 @@
 import { callRpc } from "@tedix/api-client/internal";
 import type { BodyExecutionUsage } from "@tedix/api-contract/schemas/body-certification";
 import {
-	classifyRunTerminalReason,
-	type ReadMessagesOutput,
 	type TediMessage,
 	type TediRuntimeEvent,
-	type TediRuntimeEventKind,
 } from "@tedix/api-contract/schemas/cognitive-runtime";
+import { type TediRuntimeEventKind } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
+import { type ReadMessagesOutput } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
+import { classifyRunTerminalReason } from "@tedix/api-contract/schemas/cognitive-runtime-terminal";
 import { buildTediTurnRuntimeEvent } from "@tedix/api-contract/utils/runtime-events";
 import { DescopeAccessKeyExchange } from "@tedix/auth/access-key-exchange";
 import {

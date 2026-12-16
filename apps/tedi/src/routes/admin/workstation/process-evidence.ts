@@ -1,7 +1,7 @@
 import { createTediLogger, contentFreeTediException } from "../../../log";
 import type { Context } from "hono";
 import type { AppEnv } from "../../../types";
-import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import { type WorkstationRuntimeBody } from "../../../workstation/computer-body";

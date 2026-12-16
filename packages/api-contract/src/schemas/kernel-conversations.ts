@@ -1,11 +1,13 @@
 import * as z from "zod";
 import {
-	ConversationListCursorSchema,
 	TediMessageAttachmentSchema,
-	TediMessageRoleSchema,
-	TediMessageStatusSchema,
 	TediRuntimeRefSchema,
 } from "./cognitive-runtime";
+import {
+	TediMessageRoleSchema,
+	TediMessageStatusSchema,
+} from "./cognitive-runtime-enums";
+import { ConversationListCursorSchema } from "./cognitive-runtime-inputs";
 
 const RuntimeMetadataSchema = z.record(z.string(), z.unknown());
 

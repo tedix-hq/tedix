@@ -7,7 +7,7 @@
  */
 
 import type { KernelRuntimeRun } from "@tedix/db/schema/cognitive-runtime";
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
 import {
 	buildRuntimeRunId,

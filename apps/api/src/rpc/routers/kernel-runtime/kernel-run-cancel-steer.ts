@@ -4,7 +4,7 @@ import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { releaseCanceledDelegationWorkItem } from "../kernel/delegation-disposal";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { auditActor } from "../../audit-helpers";
 import {
 	childRunStatusFromSummary,

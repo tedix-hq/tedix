@@ -1,9 +1,9 @@
 import * as z from "zod";
 import {
 	TediArtifactSchema,
-	TediRuntimeEventKindSchema,
 	TediRuntimeEventSchema,
 } from "./cognitive-runtime";
+import { TediRuntimeEventKindSchema } from "./cognitive-runtime-enums";
 
 const RuntimeMetadataSchema = z.record(z.string(), z.unknown());
 

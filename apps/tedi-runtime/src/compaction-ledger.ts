@@ -1,4 +1,4 @@
-import type { ReadMessagesOutput } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { ReadMessagesOutput } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
 import type {
 	TediSessionCompactionResult,
 	TediSessionDurableState,

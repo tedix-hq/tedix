@@ -1,4 +1,4 @@
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import {
 	type HomeRunSet,
 	HomeRunSetSchema,

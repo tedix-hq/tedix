@@ -6,10 +6,8 @@ import type { KernelHistoryCheckpoint } from "./context-compaction";
 import type { HomeInventorySnapshot } from "../../../kernel/inventory-snapshot";
 import type { KernelContextCache } from "../../../kernel/context-cache";
 import type { KernelTraceBundleEvidence } from "./kernel-trace-bundle-writer";
-import type {
-	TediRunStatus,
-	TediMessageAttachment,
-} from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
 import type {
 	HarnessSubjectTraceBundle,

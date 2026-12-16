@@ -3,7 +3,7 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { artifactContributionCustody } from "./artifact-contribution-custody";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
-import { decodeRuntimeEventCursor } from "@tedix/api-contract/schemas/cognitive-runtime";
+import { decodeRuntimeEventCursor } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
 import { bestRuntimeText } from "@tedix/api-contract/utils/runtime-events";
 import { findDirectKernelParentRun } from "@tedix/db/queries/chat-dispatch";
 import {

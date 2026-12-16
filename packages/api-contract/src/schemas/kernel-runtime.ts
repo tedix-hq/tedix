@@ -1,9 +1,9 @@
 import * as z from "zod";
+import { TediMessageAttachmentSchema } from "./cognitive-runtime";
 import {
-	TediMessageAttachmentSchema,
 	TediRuntimeBackendSchema,
 	TediRuntimeEventKindSchema,
-} from "./cognitive-runtime";
+} from "./cognitive-runtime-enums";
 import { JsonValueSchema } from "./common";
 import { DelegationVerifyCommandSchema } from "./kernel-delegation";
 import { HomeMessageSchema } from "./kernel-conversations";

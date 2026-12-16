@@ -2,8 +2,8 @@ import { createRouterClient } from "@orpc/server";
 import type {
 	TediRunStatus,
 	TediRuntimeEventKind,
-} from "@tedix/api-contract/schemas/cognitive-runtime";
-import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime";
+} from "@tedix/api-contract/schemas/cognitive-runtime-enums";
+import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";

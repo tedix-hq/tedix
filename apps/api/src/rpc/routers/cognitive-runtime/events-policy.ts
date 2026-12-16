@@ -30,16 +30,18 @@ import {
 	insertTediRuntimeEvent,
 } from "@tedix/db/queries/tedi-runtime-events";
 import {
-	encodeRuntimeEventCursor,
 	type TediArtifact,
 	type TediConversation,
 	type TediMessage,
-	type TediMessageRole,
 	type TediApprovalRequest as TediRuntimeApprovalRequest,
 	type TediRuntimeEvent,
-	type TediRuntimeHealth,
 	type TediRuntimeRef,
 } from "@tedix/api-contract/schemas/cognitive-runtime";
+import {
+	type TediMessageRole,
+	type TediRuntimeHealth,
+} from "@tedix/api-contract/schemas/cognitive-runtime-enums";
+import { encodeRuntimeEventCursor } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
 import {
 	advanceSubmissionPhase,
 	stampInputApplied,

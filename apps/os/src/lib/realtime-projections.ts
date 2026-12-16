@@ -76,7 +76,7 @@
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import type { QueryClient } from "@tanstack/react-query";
 // The approval-id derivation is SHARED with the projection envelope: it lives

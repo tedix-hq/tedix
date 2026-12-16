@@ -1,6 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { kernelSpanContext } from "./gateway-attribution";
-import type { TediRuntimeEventKind } from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRuntimeEventKind } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import {
 	homeRuntimeEventId,
