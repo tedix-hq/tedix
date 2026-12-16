@@ -483,7 +483,7 @@ const WorkflowRunsOutputSchema = z.object({
  */
 export const workflowsContract = oc
 	.errors(baseErrors)
-	.route({ tags: ["workflows", "internal"] })
+	.route({ tags: ["workflows"] })
 	.router({
 		/**
 		 * GET /workflows/{workflowId}/status - Get workflow status

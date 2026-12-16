@@ -18,6 +18,7 @@ import {
 	OrganizationDomainKeySchema,
 } from "../schemas/organization-domains";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Organizations Contract for oRPC
  * Type-safe API contract for Organization endpoints
@@ -87,32 +88,34 @@ export const organizationsContract = oc
 		verifyRetentionArchive: oc
 			.route({
 				method: "GET",
-				tags: ["internal"],
+
 				description:
 					"Read a scheduled retention receipt for the active organization and verify its exact archived object.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(D1RetentionArchiveReadInputSchema)
 			.output(D1RetentionArchiveReadResultSchema),
 		getCustomDomain: oc
-			.route({ method: "GET" })
+			.route({ method: "GET", mcp: { scope: "mcp:apps.read" } })
 			.input(z.object({}))
 			.output(OrganizationDomainSchema.nullable()),
 		beginCustomDomain: oc
-			.route({ method: "POST" })
+			.route({ method: "POST", mcp: { scope: "mcp:apps.write" } })
 			.input(OrganizationDomainBeginSchema)
 			.output(OrganizationDomainSchema),
 		verifyCustomDomain: oc
-			.route({ method: "POST" })
+			.route({ method: "POST", mcp: { scope: "mcp:apps.write" } })
 			.input(OrganizationDomainKeySchema)
 			.output(OrganizationDomainSchema),
 		removeCustomDomain: oc
-			.route({ method: "DELETE" })
+			.route({ method: "DELETE", mcp: { scope: "mcp:apps.write" } })
 			.input(OrganizationDomainKeySchema)
 			.output(SuccessResponseSchema),
 		getDataResidency: oc
 			.route({ method: "GET" })
 			.route({
 				summary: "Read this organization's model data residency setting",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(GetDataResidencyInputSchema)
 			.output(DataResidencySettingsSchema),
@@ -120,6 +123,7 @@ export const organizationsContract = oc
 			.route({ method: "PUT" })
 			.route({
 				summary: "Set this organization's model data residency requirement",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(SetDataResidencyInputSchema)
 			.output(DataResidencyPolicySchema),
@@ -127,6 +131,7 @@ export const organizationsContract = oc
 			.route({ method: "GET" })
 			.route({
 				summary: "List operator-verified residency provider catalog entries",
+				mcp: { audience: "platform" },
 			})
 			.input(z.strictObject({}))
 			.output(z.array(ResidencyProviderSchema)),
@@ -134,6 +139,7 @@ export const organizationsContract = oc
 			.route({ method: "POST" })
 			.route({
 				summary: "Publish an operator-verified residency provider version",
+				mcp: { audience: "platform" },
 			})
 			.input(ResidencyProviderSchema)
 			.output(ResidencyProviderSchema),
@@ -148,6 +154,7 @@ export const organizationsContract = oc
 				summary: "List the OAuth clients connected to an organization",
 				description:
 					"Admin or owner read of the outside apps people connected to this organization's MCP servers and the inbound client policy decisions recorded for them, judged against the stored policy.",
+				mcp: { audience: "platform" },
 			})
 			.input(ListInboundClientInventoryInputSchema)
 			.output(ListInboundClientInventoryResultSchema),
@@ -155,6 +162,7 @@ export const organizationsContract = oc
 			.route({ method: "POST" })
 			.route({
 				summary: "Disable your human MCP access for one resource and client",
+				mcp: { audience: "platform" },
 			})
 			.input(DisableMcpAuthorizationInputSchema)
 			.output(HumanMcpConsentRevisionSchema),
@@ -164,6 +172,7 @@ export const organizationsContract = oc
 				summary: "List your Tedix sign-ins",
 				description:
 					"Every live Connect grant revision you hold, labeled with agent, device, organizations, creation and last use.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(ListMcpSignInsInputSchema)
 			.output(ListMcpSignInsResultSchema),
@@ -173,6 +182,7 @@ export const organizationsContract = oc
 				summary: "Revoke one of your Tedix sign-ins",
 				description:
 					"Ends exactly one grant revision; your other sign-ins for the same agent client keep working.",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(RevokeMcpSignInInputSchema)
 			.output(HumanMcpConsentRevisionSchema),
@@ -182,6 +192,7 @@ export const organizationsContract = oc
 				summary: "List member Tedix sign-ins for an organization",
 				description:
 					"Admin or owner read of every live sign-in whose organizations include this one, grouped by member.",
+				mcp: { audience: "platform" },
 			})
 			.input(ListOrganizationMcpSignInsInputSchema)
 			.output(ListOrganizationMcpSignInsResultSchema),
@@ -191,6 +202,7 @@ export const organizationsContract = oc
 				summary: "Revoke one member Tedix sign-in for an organization",
 				description:
 					"Admin or owner ends exactly one grant revision held by a member of this organization.",
+				mcp: { audience: "platform" },
 			})
 			.input(RevokeOrganizationMcpSignInInputSchema)
 			.output(HumanMcpConsentRevisionSchema),
@@ -200,17 +212,24 @@ export const organizationsContract = oc
 				summary: "Stage a human MCP consent selection",
 				description:
 					"Authenticated browser decision; verifies the OAuth client and selected organizations, then stores an expiring candidate without replacing current access.",
+				mcp: { audience: "platform" },
 			})
 			.input(StageHumanMcpConsentInputSchema)
 			.output(HumanMcpConsentRevisionSchema),
 		getMcpConsentOptions: oc
-			.route({ method: "GET", tags: ["internal"] })
-			.route({ summary: "Read permission choices for your OAuth consent" })
+			.route({ method: "GET" })
+			.route({
+				summary: "Read permission choices for your OAuth consent",
+				mcp: { audience: "platform" },
+			})
 			.input(RevokeHumanMcpConsentInputSchema)
 			.output(HumanMcpConsentOptionsSchema),
 		revokeMultiOrgMcpConsent: oc
 			.route({ method: "POST" })
-			.route({ summary: "Revoke a human MCP consent selection" })
+			.route({
+				summary: "Revoke a human MCP consent selection",
+				mcp: { audience: "platform" },
+			})
 			.input(RevokeHumanMcpConsentInputSchema)
 			.output(HumanMcpConsentRevisionSchema),
 		/** Internal, service-bound recheck before every human MCP call. */
@@ -220,12 +239,13 @@ export const organizationsContract = oc
 				summary: "Verify a current human MCP OAuth grant",
 				description:
 					"Check live Descope consent, signed selection and membership; atomically activate a matching pending candidate only after verification. Internal service binding only.",
+				mcp: { audience: "platform" },
 			})
 			.input(VerifyHumanMcpGrantInputSchema)
 			.output(VerifyHumanMcpGrantResultSchema),
 
 		revokeMcpInstallation: oc
-			.route({ method: "POST", tags: ["internal"] })
+			.route({ method: "POST", mcp: { audience: "platform" } })
 			.input(RevokeMcpInstallationInputSchema)
 			.output(
 				z.object({ revoked: z.literal(true), consentRevision: z.uuid() }),
@@ -247,6 +267,7 @@ export const organizationsContract = oc
 				summary: "Resolve an organization CLI workspace",
 				description:
 					"Resolve an organization slug to its public unified MCP gateway for first-run CLI OAuth login.",
+				mcp: { audience: "platform" },
 			})
 			.input(SlugParamSchema)
 			.output(
@@ -272,6 +293,7 @@ export const organizationsContract = oc
 				path: "/mine",
 				summary: "List my organizations",
 				description: "List all organizations the current user is a member of",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				PaginationSchema.extend({
@@ -346,6 +368,7 @@ export const organizationsContract = oc
 				summary: "List my provisioned Tedix OS organizations",
 				description:
 					"List active D1 memberships whose organizations explicitly enable the Tedix OS, for the tenant-neutral os.tedix.dev launcher.",
+				mcp: { audience: "platform" },
 			})
 			.input(PaginationSchema)
 			.output(
@@ -376,10 +399,11 @@ export const organizationsContract = oc
 			.route({
 				method: "GET",
 				path: "/my",
-				tags: ["internal"],
+
 				summary: "Get my organization",
 				description:
 					"Internal bootstrap RPC. Get the current user's organization from JWT context and create organization/member state when missing.",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({}))
 			.output(
@@ -405,10 +429,11 @@ export const organizationsContract = oc
 			.route({
 				method: "POST",
 				path: "/os-onboarding",
-				tags: ["internal"],
+
 				summary: "Complete Tedix OS onboarding",
 				description:
 					"Enable Tedix OS for an existing organization where the signed-in person is an active owner, even while using another OS organization. Supply the existing name and slug to preserve them. Idempotent; requires app-write scope and owner membership, not platform administration.",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				z.object({
@@ -442,10 +467,11 @@ export const organizationsContract = oc
 			.route({
 				method: "GET",
 				path: "" as `/${string}`,
-				tags: ["internal"],
+
 				summary: "List all organizations (platform admin)",
 				description:
 					"Internal platform-admin inventory across every organization.",
+				mcp: { audience: "platform" },
 			})
 			.input(PaginationSchema)
 			.output(createPaginatedResponseSchema(OrganizationListItemSchema)),
@@ -454,10 +480,11 @@ export const organizationsContract = oc
 			.route({
 				method: "GET",
 				path: "/automation-inventory",
-				tags: ["internal"],
+
 				summary: "Count organization automations (platform admin)",
 				description:
 					"Read-only keyset page of automation counts. Returns organization IDs and counts only. Factory health uses delivery verdicts. skillSchedules counts all skill schedules, including disabledSchedules. Expired MCP subscriptions are excluded.",
+				mcp: { audience: "platform" },
 			})
 			.input(AutomationInventoryInputSchema)
 			.output(AutomationInventoryResultSchema),
@@ -472,11 +499,12 @@ export const organizationsContract = oc
 			.route({
 				method: "GET",
 				path: "/widget-quota-status",
-				tags: ["internal"],
+
 				summary:
 					"Platform operator view of which organizations set an embedded widget turn quota",
 				description:
 					"Internal platform-operator read of `metadata.tediWidget.turnQuota` for every active organization; null means the organization never set that ceiling.",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({}).strict())
 			.output(
@@ -504,6 +532,7 @@ export const organizationsContract = oc
 				path: "/{organizationId}",
 				summary: "Get organization by ID",
 				description: "Get detailed information about a specific organization",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ organizationId: z.uuid() }))
 			.output(OrganizationSchema),
@@ -519,6 +548,7 @@ export const organizationsContract = oc
 				path: "/slug/{slug}",
 				summary: "Get organization by slug",
 				description: "Get organization information by its unique slug",
+				mcp: { audience: "platform" },
 			})
 			.input(SlugParamSchema)
 			.output(OrganizationSchema),
@@ -534,6 +564,7 @@ export const organizationsContract = oc
 				path: "/slug-check/{slug}",
 				summary: "Check slug availability",
 				description: "Check if an organization slug is available for use",
+				mcp: { audience: "platform" },
 			})
 			.input(SlugParamSchema)
 			.output(z.object({ available: z.boolean() })),
@@ -551,6 +582,7 @@ export const organizationsContract = oc
 				description:
 					"Create a new organization with a canonical starter billing account.",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(CreateOrganizationInputSchema)
 			.output(OrganizationSchema),
@@ -566,6 +598,7 @@ export const organizationsContract = oc
 				path: "/{organizationId}",
 				summary: "Update organization",
 				description: "Update an existing organization",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z
@@ -590,6 +623,7 @@ export const organizationsContract = oc
 				summary: "Cancel organization (phase 1 of offboarding)",
 				description:
 					"Mark org cancelled — eligible for hard-delete after the grace period (default 14 days). Reversible until delete fires.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -617,6 +651,7 @@ export const organizationsContract = oc
 				description:
 					"Retire an organization and its tedis without destroying customer-owned memory. External access is removed. Requires org cancelled >= grace period; force=true is restricted to platform-admin principals.",
 				successStatus: 200,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -634,8 +669,9 @@ export const organizationsContract = oc
 			.route({
 				method: "POST",
 				path: "/{organizationId}/deletion-inventory",
-				tags: ["internal"],
+
 				summary: "Record a read-only organization deletion inventory",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -649,8 +685,9 @@ export const organizationsContract = oc
 			.route({
 				method: "POST",
 				path: "/{organizationId}/purge-storage",
-				tags: ["internal"],
+
 				summary: "Permanently fence organization storage and resume cleanup",
+				mcp: { audience: "platform" },
 			})
 			.input(OrganizationStoragePurgeInputSchema)
 			.output(OrganizationStoragePurgeResultSchema),
@@ -673,7 +710,6 @@ export const organizationsContract = oc
 				summary: "Sync from Descope",
 				description:
 					"Sync organization and member from Descope IDs (internal auth flow)",
-				tags: ["internal"],
 			})
 			.input(
 				z.object({
@@ -707,6 +743,7 @@ export const organizationsContract = oc
 				summary: "Get organization features",
 				description:
 					"Get the effective features for an organization (including tier defaults)",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ organizationId: z.uuid() }))
 			.output(OrganizationFeaturesSchema),
@@ -717,6 +754,7 @@ export const organizationsContract = oc
 				summary: "Repair CMS custom-domain entitlement",
 				description:
 					"Platform-only repair when an organization's active billing plan includes custom domains but its stored feature snapshot disables them.",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ organizationId: z.uuid() }))
 			.output(
@@ -740,6 +778,7 @@ export const organizationsContract = oc
 				summary: "Check app creation eligibility",
 				description:
 					"Check if the organization can create a new app based on limits",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ organizationId: z.uuid() }))
 			.output(
@@ -882,6 +921,7 @@ export const organizationsContract = oc
 				summary: "Get SSO status",
 				description:
 					"Read SSO Setup Suite (S4) state and connection type for an organization's Descope tenant",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ organizationId: z.uuid() }))
 			.output(SsoStatusSchema),
@@ -901,6 +941,7 @@ export const organizationsContract = oc
 				summary: "Configure SSO",
 				description:
 					"Enable/disable SSO Setup Suite (S4) and adjust disabled features for an organization",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -926,6 +967,7 @@ export const organizationsContract = oc
 				summary: "Generate SSO setup link",
 				description:
 					"Issue a self-service S4 portal URL for the customer's IT admin to configure SAML/OIDC",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({

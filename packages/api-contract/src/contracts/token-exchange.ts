@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
@@ -10,7 +11,7 @@ import {
 
 /** Internal RFC 8693 token exchange broker (pilot, off unless enabled). */
 export const tokenExchangeContract = oc
-	.route({ tags: ["internal"], prefix: "/token-exchange" })
+	.route({ prefix: "/token-exchange" })
 	.errors(baseErrors)
 	.router({
 		exchange: oc
@@ -20,6 +21,7 @@ export const tokenExchangeContract = oc
 				summary: "Exchange a delegated call for a short-lived internal token",
 				description:
 					"MCP edge only, over the service binding. Issues a token for one API procedure that keeps the originating subject, nests the acting tedi and the MCP edge in act, and carries only the scope that procedure needs.",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(ExchangeInternalTokenInputSchema)
 			.output(ExchangeInternalTokenOutputSchema),
@@ -28,6 +30,7 @@ export const tokenExchangeContract = oc
 				method: "POST",
 				path: "/revoke",
 				summary: "Revoke an exchanged token and every token exchanged from it",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(RevokeExchangedTokenInputSchema)
 			.output(RevokeExchangedTokenOutputSchema),

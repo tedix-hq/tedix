@@ -1,5 +1,6 @@
 import { decodeAuditCursor } from "../schemas/audit-cursor";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Audit Contract for oRPC
  * Type-safe API contract for audit trail endpoints
@@ -65,10 +66,10 @@ export const auditContract = oc
 	.router({
 		recordPoppyDoorRequest: oc
 			.route({
-				tags: ["internal"],
 				method: "POST",
 				path: "/poppy-door-requests",
 				summary: "Record Poppy door request",
+				mcp: { audience: "platform" },
 			})
 			.input(RecordPoppyDoorRequestInputSchema)
 			.output(SuccessResponseSchema),
@@ -79,6 +80,7 @@ export const auditContract = oc
 				summary: "List Poppy door requests",
 				description:
 					"Read the last N signed-out MCP door requests for one public app in your organization, newest first. Includes discovery, verified client_id or unidentified, refusal status and outcome. No tokens, keys, Session IDs, personal identifiers, arguments or response content. Requires analytics read access. Traffic is recorded from deployment onward; older requests are not backfilled. Read-store delivery can briefly lag the request.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(ListPoppyDoorRequestsInputSchema)
 			.output(
@@ -89,28 +91,28 @@ export const auditContract = oc
 			),
 		appendChangeRecord: oc
 			.route({
-				tags: ["internal"],
 				method: "POST",
 				path: "/changes",
 				summary: "Append gateway change record",
+				mcp: { audience: "platform" },
 			})
 			.input(GatewayChangeRecordInputSchema)
 			.output(GatewayChangeRecordAppendedSchema),
 		listChangeRecords: oc
 			.route({
-				tags: ["internal"],
 				method: "GET",
 				path: "/changes",
 				summary: "List gateway change records",
+				mcp: { audience: "platform" },
 			})
 			.input(GatewayLedgerQuerySchema)
 			.output(z.array(GatewayChangeRecordSchema)),
 		getChangeRecord: oc
 			.route({
-				tags: ["internal"],
 				method: "GET",
 				path: "/changes/{id}",
 				summary: "Get gateway change record",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string().min(1) }))
 			.output(GatewayChangeRecordSchema.nullable()),
@@ -121,6 +123,7 @@ export const auditContract = oc
 				summary: "List and count gateway change records",
 				description:
 					"Read your organization's record of tool calls made through the MCP gateway, allowed or refused, for a time range. Returns one page, oldest first, plus the count of hot-store records in the range. Ranges reaching before the 30-day window return archivedBefore and EU archive day manifestKeys. An archived range is not 'no records': download the manifests and their checkpoint bundles to read and verify the older records. Follow nextAfterSequence with the same range to read the remaining records. Pass subjectId to read only the records of calls about one Work Item. Records hold a hash of the call's arguments, never the arguments. Only an active owner or admin of the organization can call it.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(GatewayChangeRecordsInputSchema)
 			.output(GatewayChangeRecordsExportSchema),
@@ -131,6 +134,7 @@ export const auditContract = oc
 				summary: "List gateway change record checkpoints",
 				description:
 					"Read the signed checkpoints that make your organization's gateway change records tamper-evident, by record sequence or by when they were sealed, oldest first. Each checkpoint states how many records it covers and the hash its last record must chain to; a checkpoint signed with the organization's key holds that statement in a signed envelope. Use them with list_gateway_change_records to check an export offline. Also returns the current public key; confirm it through another channel before trusting it. Only an active owner or admin of the organization can call it.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(GatewayChangeRecordCheckpointsInputSchema)
 			.output(GatewayChangeRecordCheckpointsExportSchema),
@@ -147,6 +151,7 @@ export const auditContract = oc
 				summary: "Search audit events",
 				description:
 					"Search audit events for the current organization with optional filters and pagination",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				AuditSearchFiltersSchema.extend(PaginationSchema.shape)
@@ -187,6 +192,7 @@ export const auditContract = oc
 				summary: "Export audit events",
 				description:
 					"Download audit events for the current organization as CSV or JSON Lines, using the same filters as audit search. Returns at most `limit` events (default 5000, maximum 10000), newest first. When matching events were left out, the filename ends `-truncated-<rows>` and JSON Lines end with an `_export` marker line.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(AuditExportInputSchema)
 			.output(AuditExportOutputSchema),
@@ -203,6 +209,7 @@ export const auditContract = oc
 				summary: "Get audit events by resource",
 				description:
 					"Get the newest audit events (up to 100) for a specific resource type and ID, optionally only the listed actions.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -226,8 +233,9 @@ export const auditContract = oc
 			.route({
 				method: "POST",
 				path: "/telemetry-batch",
-				tags: ["internal"],
+
 				summary: "Create MCP audit telemetry batch",
+				mcp: { audience: "platform" },
 			})
 			.input(McpAuditBatchInputSchema)
 			.output(SuccessResponseSchema),
@@ -246,7 +254,8 @@ export const auditContract = oc
 				summary: "Create audit event",
 				description:
 					"Create an audit event programmatically. Internal service endpoint.",
-				tags: ["audit", "internal"],
+				tags: ["audit"],
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({

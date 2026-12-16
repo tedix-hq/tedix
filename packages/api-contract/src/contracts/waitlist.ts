@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Waitlist Contract for oRPC
  *
@@ -40,6 +41,7 @@ export const waitlistContract = oc
 				summary: "List the onboarding waitlist",
 				description:
 					"List Descope users with their waitlist status (pending/approved/rejected/unset). Optionally filter by status. Platform-admin only.",
+				mcp: { audience: "platform" },
 			})
 			.input(ListWaitlistInputSchema)
 			.output(ListWaitlistResponseSchema),
@@ -55,6 +57,7 @@ export const waitlistContract = oc
 				summary: "Get a user's waitlist status",
 				description:
 					"Read a single Descope user's waitlist status and onboarding signals (tenant count, account status). Identify by userId or loginId. Platform-admin only.",
+				mcp: { audience: "platform" },
 			})
 			.input(WaitlistUserRefSchema)
 			.output(WaitlistUserSchema),
@@ -71,6 +74,7 @@ export const waitlistContract = oc
 				summary: "Set a user's waitlist status",
 				description:
 					"Set a Descope user's `waitlistStatus` custom attribute to pending, approved, or rejected. Setting `approved` lets the user complete the sign-up flow (reaches END → org auto-provisions). Identify by userId or loginId. Platform-admin only; audited.",
+				mcp: { audience: "platform" },
 			})
 			.input(UpdateWaitlistStatusInputSchema)
 			.output(UpdateWaitlistStatusResponseSchema),

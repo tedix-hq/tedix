@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Harness Versioning + Trace Bundle Contract
  *
@@ -228,6 +229,7 @@ export const harnessContract = {
 					"set differs from the active version; otherwise returns the existing " +
 					"active version with `bumped=false`. Called by the runtime body on " +
 					"identity load / first turn.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(EnsureActiveHarnessVersionInputSchema)
 			.output(EnsureActiveHarnessVersionOutputSchema),
@@ -239,6 +241,7 @@ export const harnessContract = {
 				summary: "Get the active harness version for a tedi",
 				description:
 					"Returns the tedi's currently-active HarnessVersion, or null.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(z.object({ tediId: z.string() }))
 			.output(z.object({ version: HarnessVersionSchema.nullable() })),
@@ -252,6 +255,7 @@ export const harnessContract = {
 					"Returns recent HarnessVersion rows for one tedi, optionally " +
 					"filtered by promotion status or runtime kind. This is the read " +
 					"surface behind MCP `harness_versions`.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListHarnessVersionsInputSchema)
 			.output(z.object({ versions: z.array(HarnessVersionSchema) })),
@@ -266,6 +270,7 @@ export const harnessContract = {
 					"specified base version, or the tedi's active version when no " +
 					"base id is supplied. This is the read surface behind MCP " +
 					"`harness_compare`.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(CompareHarnessVersionsInputSchema)
 			.output(CompareHarnessVersionsOutputSchema),
@@ -280,6 +285,7 @@ export const harnessContract = {
 					"events / rationale records / artifacts for a single runId). " +
 					"Idempotent on the deterministic bundle id (conflict-do-nothing). " +
 					"Emitted by the runtime body at run close.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(RecordTraceBundleInputSchema)
 			.output(z.object({ bundle: TraceBundleSchema })),
@@ -292,6 +298,7 @@ export const harnessContract = {
 				description:
 					"Returns trace bundles for one tedi, optionally filtered by bundleId, " +
 					"runId, or harnessVersionId, newest first.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListTraceBundlesInputSchema)
 			.output(z.object({ bundles: z.array(TraceBundleSchema) })),
@@ -307,6 +314,7 @@ export const harnessContract = {
 					"with a per-protected-metric gate map). Idempotent on the eval id " +
 					"(conflict-do-nothing). Emitted by the eval runner; the runner " +
 					"itself is out of scope of this surface.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(RecordEvalResultInputSchema)
 			.output(z.object({ result: HarnessEvalResultSchema })),
@@ -319,6 +327,7 @@ export const harnessContract = {
 				description:
 					"Returns eval results for one tedi, optionally filtered by " +
 					"resultId or harnessVersionId, newest first.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListEvalResultsInputSchema)
 			.output(z.object({ results: z.array(HarnessEvalResultSchema) })),
@@ -335,6 +344,7 @@ export const harnessContract = {
 					"(`evalGateForCertification`) — whether the version's eval ledger is " +
 					"green enough to advance toward `certified`. This is the behavioral " +
 					"counterpart to body-certification capability gates.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(GetEvalSummaryInputSchema)
 			.output(
@@ -353,6 +363,7 @@ export const harnessContract = {
 					"Persists one HarnessEvalRun (N eval results rolled up on one lane). " +
 					"Idempotent on the run id (conflict-do-nothing). Written by the eval " +
 					"runner alongside the per-result rows.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(RecordEvalRunInputSchema)
 			.output(z.object({ run: HarnessEvalRunSchema })),
@@ -365,6 +376,7 @@ export const harnessContract = {
 				description:
 					"Returns eval runs for one tedi, optionally filtered by " +
 					"harnessVersionId, newest first.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListEvalRunsInputSchema)
 			.output(z.object({ runs: z.array(HarnessEvalRunSchema) })),
@@ -378,6 +390,7 @@ export const harnessContract = {
 				summary: "Archive one tedi harness eval result body",
 				description:
 					"Platform operators can verify and index an R2 copy for one original eval result ID.",
+				mcp: { audience: "platform" },
 			})
 			.input(ArchiveEvalResultBodyInputSchema)
 			.output(
@@ -395,6 +408,7 @@ export const harnessContract = {
 				summary: "Archive one terminal tedi trace bundle body",
 				description:
 					"Platform operators can verify and index an R2 copy for one original bundle ID.",
+				mcp: { audience: "platform" },
 			})
 			.input(ArchiveTraceBundleBodyInputSchema)
 			.output(
@@ -412,6 +426,7 @@ export const harnessContract = {
 				summary: "Read one redacted Kernel trace-bundle file",
 				description:
 					"Platform-admin-only, audited read of one allowlisted redacted R2 trace file.",
+				mcp: { audience: "platform" },
 			})
 			.input(ReadKernelTraceBundleFileInputSchema)
 			.output(KernelTraceBundleFileOutputSchema),
@@ -423,6 +438,7 @@ export const harnessContract = {
 				summary: "Delete retained Kernel trace-bundle files",
 				description:
 					"Platform-admin-only retention action with a durable audit receipt.",
+				mcp: { audience: "platform" },
 			})
 			.input(DeleteKernelTraceBundleInputSchema)
 			.output(DeleteKernelTraceBundleOutputSchema),
@@ -460,6 +476,7 @@ export const harnessContract = {
 					"rejected) via `decidePromotion`, and persists the next status only when " +
 					"it advances. Does NOT set the live `active` pointer (operator step). " +
 					"Returns null when the version does not exist.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(PromoteHarnessVersionInputSchema)
 			.output(z.object({ decision: PromoteHarnessVersionOutputSchema })),

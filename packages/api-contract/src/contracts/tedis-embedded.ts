@@ -10,6 +10,7 @@ import {
 	EmbeddedContactCompanySchema,
 } from "../schemas/embedded-contact";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { TediIdParamSchema } from "../schemas/tedi";
@@ -35,6 +36,7 @@ export function createTedisEmbeddedProcedures() {
 				summary: "Create a short-lived embedded Tedi session",
 				description:
 					"Exchanges a trusted host-server identity for a browser-safe, origin-bound Tedi conversation capability.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -189,8 +191,9 @@ export function createTedisEmbeddedProcedures() {
 			.route({
 				method: "POST",
 				path: "/embedded-sessions/portable-call/authorize",
-				tags: ["internal"],
+
 				summary: "Verify one first-party portable route call",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z
@@ -215,6 +218,7 @@ export function createTedisEmbeddedProcedures() {
 				summary: "List embedded conversation capabilities",
 				description:
 					"Internal signed-session projection. Named capabilities are context only and grant no execution authority.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(EmbeddedConversationCapabilityTargetSchema.strict())
 			.output(
@@ -232,6 +236,7 @@ export function createTedisEmbeddedProcedures() {
 				method: "POST",
 				path: "/{tediId}/embedded-conversations/{conversationId}/capabilities",
 				summary: "Attach an embedded conversation capability",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				EmbeddedConversationCapabilityTargetSchema.extend({
@@ -247,6 +252,7 @@ export function createTedisEmbeddedProcedures() {
 				method: "DELETE",
 				path: "/{tediId}/embedded-conversations/{conversationId}/capabilities/{referenceId}",
 				summary: "Detach an embedded conversation capability",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(
 				EmbeddedConversationCapabilityTargetSchema.extend({
@@ -261,6 +267,7 @@ export function createTedisEmbeddedProcedures() {
 				method: "GET",
 				path: "/{tediId}/embedded-conversations/{conversationId}/artifact-pins",
 				summary: "List embedded conversation artifact pins",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(EmbeddedConversationCapabilityTargetSchema.strict())
 			.output(z.object({ pins: z.array(ConversationArtifactPinSchema) })),
@@ -270,6 +277,7 @@ export function createTedisEmbeddedProcedures() {
 				method: "POST",
 				path: "/{tediId}/embedded-conversations/{conversationId}/artifact-pins",
 				summary: "Pin an embedded artifact revision",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				EmbeddedConversationCapabilityTargetSchema.extend({
@@ -285,6 +293,7 @@ export function createTedisEmbeddedProcedures() {
 				method: "DELETE",
 				path: "/{tediId}/embedded-conversations/{conversationId}/artifact-pins/{pinId}",
 				summary: "Detach an embedded artifact revision pin",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(
 				EmbeddedConversationCapabilityTargetSchema.extend({
@@ -301,6 +310,7 @@ export function createTedisEmbeddedProcedures() {
 				summary: "Identify a host-authenticated embedded contact",
 				description:
 					"Updates durable profiles without starting a session, checking audience, or consuming inference capacity. Uses only the authenticated provider key's existing installation.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.strictObject({
@@ -325,6 +335,7 @@ export function createTedisEmbeddedProcedures() {
 				method: "GET",
 				path: "/embedded-contacts",
 				summary: "Search the provider's durable contact directory",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z
@@ -381,6 +392,7 @@ export function createTedisEmbeddedProcedures() {
 				method: "GET",
 				path: "/embedded-contacts/{installationId}",
 				summary: "Read one provider-owned company and optional person",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -409,7 +421,7 @@ export function createTedisEmbeddedProcedures() {
 				path: "/embedded-installations/availability",
 				summary:
 					"Check provider widget availability for an authenticated host user",
-				tags: ["internal"],
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -433,8 +445,9 @@ export function createTedisEmbeddedProcedures() {
 			.route({
 				method: "POST",
 				path: "/internal/embedded-host-delegation",
-				tags: ["internal"],
+
 				summary: "Resolve verified embedded provider delegation",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -469,6 +482,7 @@ export function createTedisEmbeddedProcedures() {
 					"Exchange a provider installation for an embedded Tedi session",
 				description:
 					"Uses the authenticated provider organization and API key plus its external tenant id to resolve the customer organization, Workspace, Tedi, origin, and forced tool constraint. A requested tedi must belong to the configured installation allowlist.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({

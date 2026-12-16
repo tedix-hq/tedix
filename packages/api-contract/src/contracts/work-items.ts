@@ -6,6 +6,7 @@
  */
 
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { baseErrors } from "../errors";
 import {
 	AgentReviewReceiptSchema,
@@ -173,6 +174,7 @@ export const workItemsContract = oc
 				method: "POST",
 				path: "/delegation-autonomy-feedback",
 				summary: "Ask before this class of delegation in future",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(DelegationAutonomyFeedbackInputSchema)
 			.output(DelegationAutonomyFeedbackResultSchema),
@@ -191,6 +193,7 @@ export const workItemsContract = oc
 				method: "POST",
 				path: "/{id}/owned-channel/authorize",
 				summary: "Authorize bounded owned-channel publishing",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(AuthorizeOwnedChannelInputSchema)
 			.output(WorkEventSchema),
@@ -199,6 +202,7 @@ export const workItemsContract = oc
 				method: "POST",
 				path: "/{id}/owned-channel/revoke",
 				summary: "Revoke owned-channel publishing",
+				mcp: { scope: "mcp:work.admin" },
 			})
 			.input(RevokeOwnedChannelInputSchema)
 			.output(WorkEventSchema),
@@ -414,6 +418,7 @@ export const workItemsContract = oc
 				summary: "List bounded Work queue readiness",
 				description:
 					"List readiness for accepted Work Items. Filter the queue by project or Work kind, use cursor to continue a page, or pass workItemIds to read specific items.",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(
 				z
@@ -481,6 +486,7 @@ export const workItemsContract = oc
 				summary: "Read a page of Work Item comments",
 				description:
 					"Pass the previous page's commentsNextCursor to read older comments. Omit the cursor to start with the newest page.",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(ListWorkItemCommentsInputSchema)
 			.output(ListWorkItemCommentsResultSchema),
@@ -492,6 +498,7 @@ export const workItemsContract = oc
 				summary: "Read several Work Items",
 				description:
 					"Read up to 50 canonical Work Item IDs in one call. Returns each accessible item once, in request order, and missingIds for absent or out-of-organization IDs. Does not include comments or evidence.",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(z.strictObject({ ids: z.array(z.uuid()).min(1).max(50) }))
 			.output(
@@ -508,6 +515,7 @@ export const workItemsContract = oc
 				method: "GET",
 				path: "/factory/agent-scorecard",
 				summary: "Compare tedi and runner activity over 24 hours",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(GetAgentScorecardInputSchema)
 			.output(GetAgentScorecardResultSchema),
@@ -518,6 +526,7 @@ export const workItemsContract = oc
 				path: "/factory/attempt-outcomes",
 				summary:
 					"Outcome rate, cost and time per task kind and Attempt settings",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(GetAttemptOutcomeSummaryInputSchema)
 			.output(GetAttemptOutcomeSummaryResultSchema),
@@ -528,6 +537,7 @@ export const workItemsContract = oc
 				path: "/factory/verification-outcomes",
 				summary:
 					"Read Work verification, later outcomes and time waiting on people",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(WorkVerificationOutcomesInputSchema)
 			.output(WorkVerificationOutcomesResultSchema),
@@ -537,6 +547,7 @@ export const workItemsContract = oc
 				method: "GET",
 				path: "/{id}/verification",
 				summary: "Read a Work Item's Check verdict and later outcomes",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(WorkItemVerificationInputSchema)
 			.output(WorkItemVerificationResultSchema),
@@ -547,6 +558,7 @@ export const workItemsContract = oc
 				path: "/lead-time",
 				summary:
 					"Read median Work lead time for the last two seven-day periods",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(WorkDashboardScopeSchema)
 			.output(WorkLeadTimeSchema),
@@ -556,6 +568,7 @@ export const workItemsContract = oc
 				method: "GET",
 				path: "/factory/attempts",
 				summary: "List org-wide Work attempts",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(ListWorkAttemptProjectionInputSchema)
 			.output(ListWorkAttemptProjectionResultSchema),
@@ -565,6 +578,7 @@ export const workItemsContract = oc
 				method: "GET",
 				path: "/factory/recovery",
 				summary: "List Work recovery signals",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(ListWorkRecoveryProjectionInputSchema)
 			.output(ListWorkRecoveryProjectionResultSchema),
@@ -577,6 +591,7 @@ export const workItemsContract = oc
 					"Close an escalated hand-in or request one more independent Check",
 				description:
 					"The accountable owner records a reason and chooses what to do after an independent Check following a rethink fails.",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(
 				z
@@ -599,6 +614,7 @@ export const workItemsContract = oc
 				summary: "Open an independent Check for a closed delivery",
 				description:
 					"An organization owner or admin can request a Check of a completed delivery, or replace a terminal legacy Check of that delivery. The Check records its findings without changing the existing closeout. Returns the existing Check if one is already open.",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(
 				z.strictObject({
@@ -623,6 +639,7 @@ export const workItemsContract = oc
 				summary: "Restore Work filing",
 				description:
 					"Owner/admin undo of a filing change. Writes the exact project, objective, class and exception expiry given, nulls included, behind an exact-version fence. Refused on closed Work and while an Attempt is live. Appends a work.filing_restored event holding both sides.",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(
 				z.strictObject({
@@ -644,8 +661,10 @@ export const workItemsContract = oc
 			.route({
 				method: "POST",
 				path: "/{id}/delegated-closeout",
-				tags: ["internal"],
+
 				summary: "Close a settled Work Item within a persisted Home request",
+				// Home-bound native runtime action; an MCP mount cannot carry its authority.
+				mcp: { hidden: true },
 			})
 			.input(
 				z.object({
@@ -672,7 +691,8 @@ export const workItemsContract = oc
 				method: "POST",
 				path: "/{id}/send-back-hand-in",
 				summary: "Send a Work hand-in back to its runner",
-				tags: ["internal"],
+				// Sending Work back belongs to the assigned human reviewer in Tedix OS.
+				mcp: { hidden: true },
 			})
 			.input(SendBackWorkHandInInputSchema)
 			.output(WorkItemSchema),
@@ -684,6 +704,7 @@ export const workItemsContract = oc
 				summary: "Request platform approval for Work",
 				description:
 					"Ask a platform administrator to run one exact tool call for your live Work Attempt. Currently supports a single-endpoint tool schema projection with ID regeneration. This only creates the Needs you request.",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(RequestWorkPlatformApprovalSchema)
 			.output(WorkPlatformApprovalResultSchema),
@@ -694,6 +715,7 @@ export const workItemsContract = oc
 				path: "/{id}/comments",
 				summary: "Add Work Item comment",
 				successStatus: 201,
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(
 				z
@@ -783,6 +805,7 @@ export const workItemsContract = oc
 				method: "PATCH",
 				path: "/{id}/comments/{commentId}",
 				summary: "Edit your Work Item comment",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(
 				z
@@ -803,6 +826,7 @@ export const workItemsContract = oc
 				method: "DELETE",
 				path: "/{id}/comments/{commentId}",
 				summary: "Delete your Work Item comment",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(z.object({ id: z.uuid(), commentId: WorkItemCommentIdSchema }))
 			.output(z.object({ deleted: z.literal(true) })),
@@ -821,6 +845,7 @@ export const workItemsContract = oc
 				method: "DELETE",
 				path: "/{workItemId}/relations",
 				summary: "Remove a Work Item relation",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(RemoveWorkRelationInputSchema)
 			.output(z.object({ removed: z.boolean() })),
@@ -831,6 +856,7 @@ export const workItemsContract = oc
 				path: "/{id}/relations",
 				summary: "Add Work Item relation",
 				successStatus: 201,
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(
 				z.object({

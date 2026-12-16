@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Tedi Rationale Records Contract
  * oRPC contract for the tedi decision journal
@@ -45,8 +46,9 @@ export const rationaleRecordsContract = oc
 					"REQUIRES at least one execution link — runId, workItemId, or toolCallRefs — " +
 					"so every decision episode is span-checkable against the runtime event ledger. " +
 					"Unlinked writes are rejected with BAD_REQUEST.",
-				tags: ["rationale-records", "internal"],
+				tags: ["rationale-records"],
 				successStatus: 201,
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(
 				z.object({
@@ -116,6 +118,7 @@ export const rationaleRecordsContract = oc
 				summary: "List rationale records",
 				description:
 					"List rationale records for the current organization with optional filters. Powers Tedix OS Activity explainability.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z
@@ -144,6 +147,7 @@ export const rationaleRecordsContract = oc
 				method: "GET",
 				path: "/{id}",
 				summary: "Get rationale record",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(RationaleRecordSchema),
@@ -159,6 +163,7 @@ export const rationaleRecordsContract = oc
 				summary: "Get rationale chain",
 				description:
 					"Get the recent decision chain for a tedi, showing patterns and reasoning evolution.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -186,7 +191,8 @@ export const rationaleRecordsContract = oc
 					"A `success` claim REQUIRES a span-checkable proofRef (run, tool_call, artifact, or work_item); " +
 					"a proof-less `success` is stored as `unverified`, never `success`. " +
 					"On failure, optionally include a blameChain to trace which component was most responsible.",
-				tags: ["rationale-records", "internal"],
+				tags: ["rationale-records"],
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(
 				z.object({
@@ -215,6 +221,7 @@ export const rationaleRecordsContract = oc
 				description:
 					"Permanently delete a rationale record. Used for cleaning up test/demo data.",
 				tags: ["rationale-records"],
+				mcp: { scope: "mcp:memory.admin" },
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(z.object({ success: z.boolean(), deletedId: z.string() })),

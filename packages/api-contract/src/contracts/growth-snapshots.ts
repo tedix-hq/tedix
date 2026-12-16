@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Tedi Growth Snapshots Contract
  * oRPC contract for weekly cognitive metric snapshots
@@ -59,6 +60,7 @@ export const growthSnapshotsContract = oc
 				description:
 					"List cognitive metric snapshots for a tedi, ordered by date descending. Powers the Growth Timeline trend chart.",
 				tags: ["growth"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z
@@ -87,6 +89,7 @@ export const growthSnapshotsContract = oc
 				description:
 					"Get the most recent cognitive metric snapshot for a tedi. Used for headline deltas.",
 				tags: ["growth"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(z.object({ tediId: z.uuid() }))
 			.output(GrowthSnapshotSchema.nullable()),
@@ -102,8 +105,9 @@ export const growthSnapshotsContract = oc
 				summary: "Create growth snapshot",
 				description:
 					"Record a cognitive metric snapshot for a tedi. Upserts on (tediId, snapshotDate).",
-				tags: ["growth", "internal"],
+				tags: ["growth"],
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({

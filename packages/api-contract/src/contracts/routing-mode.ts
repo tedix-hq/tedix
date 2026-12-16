@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
@@ -32,6 +33,7 @@ export const routingModeContract = oc
 				summary: "Read the routing mode, pins, recent picks and outcomes",
 				description:
 					"Returns the organization's routing mode (Adaptive, Quality or Economy), every project and Work Item pin, Clef's 20 most recent tool picks with their mode and reason, and 7- and 30-day success rate and cost per success with the trend.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(GetRoutingModeInputSchema)
 			.output(GetRoutingModeResultSchema),
@@ -42,6 +44,7 @@ export const routingModeContract = oc
 				summary: "List routing decisions for the organization or a Work Item",
 				description:
 					"Returns newest decisions first. Use nextCursor to page. Organization history groups identical decisions within one Work revision by default. Work Item history returns every decision by default. Filters apply before grouping; until is exclusive.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(RoutingHistoryInputSchema)
 			.output(RoutingHistoryResultSchema),
@@ -52,6 +55,7 @@ export const routingModeContract = oc
 				summary: "Resolve the routing mode for a Work Item or project",
 				description:
 					"Returns the mode that applies: the Work Item's pin, then its project's, then the organization's, then Adaptive. The nightly retune and other routers read this before choosing.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(ResolveRoutingModeInputSchema)
 			.output(ResolvedRoutingModeSchema),
@@ -63,6 +67,7 @@ export const routingModeContract = oc
 					"Read a routing profile: the default route and route preferences",
 				description:
 					'Pass {} or { scope: "organization" } for the organization\'s profile, or { scope: "project" | "owner", scopeId } for a project or an owner. Returns the inherited and effective profile, the stored patch and whether you can edit it.',
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(RoutingProfileTargetSchema)
 			.output(RoutingProfileStateSchema),
@@ -72,6 +77,7 @@ export const routingModeContract = oc
 				path: "/profile",
 				summary:
 					"Set the default route and route preferences for an organization, project or owner",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(SetRoutingProfileInputSchema)
 			.output(RoutingProfileStateSchema),
@@ -82,6 +88,7 @@ export const routingModeContract = oc
 				summary: "Set the routing mode or pin one",
 				description:
 					"Organization owners only. Sets the organization's mode (and its Economy success floor), or pins a mode on a project or Work Item; `mode: null` removes a pin.",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(SetRoutingModeInputSchema)
 			.output(GetRoutingModeResultSchema),

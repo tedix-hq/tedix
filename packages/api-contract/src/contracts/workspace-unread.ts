@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -12,18 +13,26 @@ import {
 } from "../schemas/workspace-unread";
 
 export const workspaceUnreadContract = oc
-	.route({ tags: ["internal"] })
+
 	.errors(baseErrors)
 	.router({
 		/** Counts per workspace and the total, for badges and the app icon. */
-		summary: oc.input(z.object({})).output(WorkspaceUnreadSummarySchema),
+		summary: oc
+			.route({ mcp: { scope: "mcp:apps.read" } })
+			.input(z.object({}))
+			.output(WorkspaceUnreadSummarySchema),
 		/** One workspace: unread chat count and the files with unread changes. */
 		workspace: oc
+			.route({ mcp: { scope: "mcp:apps.read" } })
 			.input(z.object({ workspaceId: z.string().uuid() }))
 			.output(WorkspaceUnreadStateSchema),
 		/** Everything unread, newest first, grouped by workspace. */
-		list: oc.input(z.strictObject({})).output(WorkspaceUnreadListSchema),
+		list: oc
+			.route({ mcp: { scope: "mcp:apps.read" } })
+			.input(z.strictObject({}))
+			.output(WorkspaceUnreadListSchema),
 		markRead: oc
+			.route({ mcp: { scope: "mcp:apps.write" } })
 			.input(WorkspaceMarkReadInputSchema)
 			.output(WorkspaceUnreadStateSchema),
 		/**
@@ -33,6 +42,7 @@ export const workspaceUnreadContract = oc
 		 * has not arrived in the activity feed yet and the call can be repeated.
 		 */
 		notifyChat: oc
+			.route({ mcp: { scope: "mcp:apps.write" } })
 			.input(
 				z.object({
 					workspaceId: z.string().uuid(),
@@ -52,6 +62,7 @@ export const workspaceUnreadContract = oc
 		 * either way.
 		 */
 		setChatNotifications: oc
+			.route({ mcp: { scope: "mcp:apps.write" } })
 			.input(WorkspaceChatNotificationsInputSchema)
 			.output(WorkspaceUnreadStateSchema),
 		/**
@@ -59,11 +70,13 @@ export const workspaceUnreadContract = oc
 		 * workspace they can still open. Home lists them next to its own.
 		 */
 		recentChats: oc
+			.route({ mcp: { scope: "mcp:apps.read" } })
 			.input(
 				z.strictObject({ limit: z.number().int().min(1).max(100).optional() }),
 			)
 			.output(WorkspaceRecentChatsSchema),
 		markAllRead: oc
+			.route({ mcp: { scope: "mcp:apps.write" } })
 			.input(z.object({}))
 			.output(z.object({ ok: z.literal(true) })),
 	});

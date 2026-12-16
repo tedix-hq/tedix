@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * App Adapters Contract for oRPC
  * Type-safe API contract for App Adapter endpoints
@@ -153,6 +154,7 @@ export const appAdaptersContract = oc
 				path: "" as `/${string}`,
 				summary: "List app adapters",
 				description: "List all adapters configured for a specific app",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				z.object({
@@ -179,6 +181,7 @@ export const appAdaptersContract = oc
 				path: "/{adapterId}",
 				summary: "Get adapter by ID",
 				description: "Get detailed information about a specific adapter",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema.extend(AdapterIdParamSchema.shape))
 			.output(AppAdapterSchema),
@@ -195,6 +198,7 @@ export const appAdaptersContract = oc
 				summary: "Create adapter",
 				description: "Create a new adapter for the app",
 				successStatus: 201,
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.extend(CreateAppAdapterInputSchema.shape))
 			.output(AppAdapterSchema),
@@ -210,6 +214,7 @@ export const appAdaptersContract = oc
 				path: "/{adapterId}",
 				summary: "Update adapter",
 				description: "Update an existing adapter configuration",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -231,6 +236,7 @@ export const appAdaptersContract = oc
 				summary: "Delete adapter",
 				description: "Permanently delete an adapter configuration",
 				successStatus: 200,
+				mcp: { scope: "mcp:apps.admin" },
 			})
 			.input(AppIdParamSchema.extend(AdapterIdParamSchema.shape))
 			.output(SuccessResponseSchema),
@@ -243,9 +249,10 @@ export const appAdaptersContract = oc
 			.route({
 				method: "POST",
 				path: "/{adapterId}/enable",
-				tags: ["internal"],
+
 				summary: "Enable adapter",
 				description: "Enable an adapter to make it active",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.extend(AdapterIdParamSchema.shape))
 			.output(AppAdapterSchema),
@@ -258,9 +265,10 @@ export const appAdaptersContract = oc
 			.route({
 				method: "POST",
 				path: "/{adapterId}/disable",
-				tags: ["internal"],
+
 				summary: "Disable adapter",
 				description: "Disable an adapter to make it inactive",
+				mcp: { scope: "mcp:apps.admin" },
 			})
 			.input(AppIdParamSchema.extend(AdapterIdParamSchema.shape))
 			.output(AppAdapterSchema),
@@ -273,10 +281,11 @@ export const appAdaptersContract = oc
 			.route({
 				method: "POST",
 				path: "/{adapterId}/priority",
-				tags: ["internal"],
+
 				summary: "Set adapter priority",
 				description:
 					"Update adapter priority for fallback chain ordering (higher = preferred)",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -298,6 +307,7 @@ export const appAdaptersContract = oc
 				summary: "Preflight adapter config",
 				description:
 					"Validate adapter config and simulate write-time outcome without persisting changes",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.extend(AdapterPreflightInputSchema.shape))
 			.output(AdapterPreflightResponseSchema),

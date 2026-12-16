@@ -1,4 +1,7 @@
-import { listContractEndpoints } from "@tedix/api-contract/utils/contract-routers";
+import {
+	isInternalAudience,
+	listContractEndpoints,
+} from "@tedix/api-contract/utils/contract-routers";
 import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import { planToolSchemaSyncProjection } from "./tool-schema-sync";
 
@@ -84,7 +87,7 @@ export function buildAuthorizationMatrix(
 		return {
 			endpoint,
 			domain: e.router,
-			internal: e.route?.tags?.includes("internal") === true,
+			internal: isInternalAudience(e.route?.mcp),
 			rest: e.route?.tags?.includes("REST") === true,
 			mcp: { toolId, scopes, scopeError },
 			objectAuthorization: byEndpoint.get(endpoint) ?? null,

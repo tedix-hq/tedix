@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -24,6 +25,7 @@ export const repositoryObserverContract = oc.errors(baseErrors).router({
 			method: "POST",
 			summary:
 				"Rewrite unlocked structured old commit ids, one paced audited page at quiet hours (platform admin); dry run by default",
+			mcp: { audience: "platform" },
 		})
 		.input(CommitAliasRewriteInputSchema)
 		.output(CommitAliasRewriteOutputSchema),
@@ -32,6 +34,7 @@ export const repositoryObserverContract = oc.errors(baseErrors).router({
 			method: "POST",
 			summary:
 				"Count stored old commit ids, one read-only paced page at quiet hours (platform admin)",
+			mcp: { audience: "platform" },
 		})
 		.input(CommitAliasCountInputSchema)
 		.output(CommitAliasCountOutputSchema),

@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -30,6 +31,7 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "POST",
 			path: "/support/review",
 			summary: "Record the daily internal support digest for the admin",
+			mcp: { scope: "mcp:work.write" },
 		})
 		.input(z.strictObject({ summary: z.string().min(1).max(4000) }))
 		.output(z.strictObject({ workItemId: z.uuid(), interactionId: z.uuid() })),
@@ -38,6 +40,7 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "POST",
 			path: "/support/requests",
 			summary: "File a consented support request or follow-up",
+			mcp: { scope: "mcp:work.write" },
 		})
 		.input(FileSupportRequestSchema)
 		.output(SupportReceiptSchema),
@@ -46,6 +49,7 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "GET",
 			path: "/support/status",
 			summary: "Read your public support status",
+			mcp: { scope: "mcp:work.read" },
 		})
 		.input(
 			ticket.extend({
@@ -58,6 +62,7 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "GET",
 			path: "/support/mine",
 			summary: "List your support tickets",
+			mcp: { scope: "mcp:work.read" },
 		})
 		.input(
 			z.strictObject({ limit: z.number().int().min(1).max(100).default(50) }),
@@ -73,6 +78,7 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "POST",
 			path: "/support/configuration",
 			summary: "Configure the installation support bridge",
+			mcp: { audience: "platform" },
 		})
 		.input(SupportConfigurationSchema)
 		.output(SupportConfigurationSchema),
@@ -81,6 +87,7 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "GET",
 			path: "/support/queue",
 			summary: "Read the ticket-scoped support queue",
+			mcp: { scope: "mcp:work.read" },
 		})
 		.input(
 			z.strictObject({
@@ -94,6 +101,7 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "GET",
 			path: "/support/ticket",
 			summary: "Read one consented support ticket",
+			mcp: { scope: "mcp:work.read" },
 		})
 		.input(ticket)
 		.output(staffTicket),
@@ -102,6 +110,7 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "POST",
 			path: "/support/draft",
 			summary: "Draft a cited support answer; never sends",
+			mcp: { scope: "mcp:work.write" },
 		})
 		.input(
 			edit.extend({
@@ -114,6 +123,7 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "POST",
 			path: "/support/publish",
 			summary: "Human admin publishes the exact reviewed support draft",
+			mcp: { scope: "mcp:work.write" },
 		})
 		.input(edit)
 		.output(SupportReceiptSchema),
@@ -122,6 +132,7 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "POST",
 			path: "/support/escalate",
 			summary: "Escalate diagnosis to engineering Work or one human question",
+			mcp: { scope: "mcp:work.write" },
 		})
 		.input(
 			edit.extend({

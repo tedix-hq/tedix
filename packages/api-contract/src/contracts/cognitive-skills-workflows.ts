@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
@@ -52,6 +53,7 @@ export function createSkillWorkflowProcedures() {
 				method: "POST",
 				path: "/skills/run-workflow",
 				tags: ["cognitive"],
+				mcp: { scope: "mcp:skills.write" },
 			})
 			.input(
 				z.object({
@@ -127,6 +129,7 @@ export function createSkillWorkflowProcedures() {
 				method: "GET",
 				path: "/skills/run-workflow-status",
 				tags: ["cognitive"],
+				mcp: { scope: "mcp:skills.read" },
 			})
 			.input(z.object({ runId: z.string(), tediId: z.string().optional() }))
 			.output(SkillRunSchema),
@@ -137,6 +140,7 @@ export function createSkillWorkflowProcedures() {
 				method: "POST",
 				path: "/skills/run-effect-observation",
 				tags: ["cognitive"],
+				mcp: { scope: "mcp:skills.write" },
 			})
 			.input(
 				z.strictObject({
@@ -163,6 +167,7 @@ export function createSkillWorkflowProcedures() {
 				method: "GET",
 				path: "/skills/run-usefulness",
 				tags: ["cognitive"],
+				mcp: { scope: "mcp:skills.read" },
 			})
 			.input(z.strictObject({ runId: z.uuid() }))
 			.output(
@@ -194,6 +199,7 @@ export function createSkillWorkflowProcedures() {
 				method: "POST",
 				path: "/skills/run-workflow-cancel",
 				tags: ["cognitive"],
+				mcp: { scope: "mcp:skills.admin" },
 			})
 			.input(
 				z.object({
@@ -234,6 +240,7 @@ export function createSkillWorkflowProcedures() {
 				method: "POST",
 				path: "/skills/start-work-item-watch",
 				tags: ["cognitive"],
+				mcp: { scope: "mcp:skills.write" },
 			})
 			.input(StartWorkItemWatchInputSchema)
 			.output(StartWorkItemWatchOutputSchema),
@@ -243,6 +250,8 @@ export function createSkillWorkflowProcedures() {
 				method: "POST",
 				path: "/skills/check-work-item-watch",
 				tags: ["cognitive"],
+				// Only a running flow.watch may call it (trusted run header); tedis reach it through their own tool surface.
+				mcp: { scope: "mcp:skills.read", hidden: true },
 			})
 			.input(CheckWorkItemWatchInputSchema)
 			.output(WorkItemWatchStatusSchema),
@@ -252,6 +261,7 @@ export function createSkillWorkflowProcedures() {
 				method: "POST",
 				path: "/skills/run-workflow-send-event",
 				tags: ["cognitive"],
+				mcp: { scope: "mcp:skills.admin" },
 			})
 			.input(
 				z.object({
@@ -279,6 +289,7 @@ export function createSkillWorkflowProcedures() {
 				tags: ["cognitive"],
 				summary:
 					"List recent workflow runs — org-wide fleet view when no tedi/skill filter is given",
+				mcp: { scope: "mcp:skills.read" },
 			})
 			.input(
 				z.object({
@@ -353,6 +364,7 @@ export function createSkillWorkflowProcedures() {
 				path: "/skills/get-workflow-run-timeline",
 				tags: ["cognitive"],
 				summary: "Read the full current execution epoch timeline",
+				mcp: { scope: "mcp:skills.read" },
 			})
 			.input(z.object({ runId: z.string(), tediId: z.string().optional() }))
 			.output(SkillWorkflowRunTimelineSchema),
@@ -364,6 +376,7 @@ export function createSkillWorkflowProcedures() {
 				tags: ["cognitive"],
 				summary:
 					"Read canonical tedi activity linked to one workflow call receipt",
+				mcp: { scope: "mcp:skills.read" },
 			})
 			.input(
 				z.object({
@@ -561,6 +574,7 @@ export function createSkillWorkflowProcedures() {
 				tags: ["cognitive"],
 				summary:
 					"Count verified and unknown outcomes for one retrieved skill over the past 24 hours",
+				mcp: { scope: "mcp:skills.read" },
 			})
 			.input(z.object({ skillId: z.string().uuid() }))
 			.output(SkillRetrievalOutcomesSchema),
@@ -812,6 +826,7 @@ export function createSkillWorkflowProcedures() {
 				summary: "Read a run's sensitive-data lock",
 				description:
 					"Shows whether a skill run or Home run has read data marked sensitive. While the lock is set, the run cannot send data outside the organization (publish, share link, post, outbound message) and no grant or policy approves its actions automatically. Use before planning an action for a run; `known: false` means no such run in this organization.",
+				mcp: { scope: "mcp:skills.read" },
 			})
 			.input(RunSensitiveDataLatchQuerySchema)
 			.output(RunSensitiveDataLatchStateSchema),
@@ -824,6 +839,7 @@ export function createSkillWorkflowProcedures() {
 				summary: "Clear a run's sensitive-data lock after review",
 				description:
 					"An owner or admin confirms they reviewed what the run read and clears the lock so the run may publish or share again. Recorded as an audit event (run.sensitive_data_latch_cleared). Idempotent: an unlocked run reports cleared: false.",
+				mcp: { scope: "mcp:skills.admin" },
 			})
 			.input(
 				z.object({
@@ -882,6 +898,7 @@ export function createSkillWorkflowProcedures() {
 				summary: "Read a single artifact produced by a skill workflow run",
 				description:
 					"Returns one artifact at `skill://{slug}/runs/{runId}/{path}` (path is run-relative — e.g. `inputs.json`, `manifest.json`, `timeline.json`, `outputs/{step}.json`). Inline payloads return content directly; R2-spilled artifacts are fetched and streamed back. Performs ownership check: caller's org must own the run, and the run must belong to the requested skill.",
+				mcp: { scope: "mcp:skills.read" },
 			})
 			.input(
 				z.object({
@@ -948,6 +965,7 @@ export function createSkillWorkflowProcedures() {
 				path: "/skills/list-run-artifacts",
 				tags: ["cognitive"],
 				summary: "List all artifacts produced by a skill workflow run",
+				mcp: { scope: "mcp:skills.read" },
 			})
 			.input(
 				z.object({

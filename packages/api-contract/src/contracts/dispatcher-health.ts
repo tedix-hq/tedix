@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { eventIterator, oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
@@ -62,6 +63,8 @@ export const dispatcherHealthContract = oc
 				method: "GET",
 				path: "/supervisor/changes",
 				summary: "Follow live supervisor updates",
+				// A live event stream for the Tedix OS Supervisor app; a tool call cannot hold it open. Agents read the same state with get_supervisor_activity.
+				mcp: { hidden: true },
 			})
 			.output(eventIterator(z.enum(["connected", "changed", "heartbeat"]))),
 		getSupervisorActivity: oc
@@ -133,6 +136,8 @@ export const dispatcherHealthContract = oc
 				method: "POST",
 				path: "/runner-policy/providers/restore",
 				summary: "Restore providers from an earlier runner policy revision",
+				// Provider restore and credential import require a signed-in owner or admin in Tedix OS.
+				mcp: { hidden: true },
 			})
 			.input(restoreRunnerProvidersInputSchema)
 			.output(runnerPolicyRevisionSchema),
@@ -142,6 +147,8 @@ export const dispatcherHealthContract = oc
 				method: "POST",
 				path: "/runner-policy/import-opencode",
 				summary: "Add new OpenCode gateways and store their keys encrypted",
+				// Provider restore and credential import require a signed-in owner or admin in Tedix OS.
+				mcp: { hidden: true },
 			})
 			.input(importOpenCodeGatewaysInputSchema)
 			.output(runnerPolicyRevisionSchema),

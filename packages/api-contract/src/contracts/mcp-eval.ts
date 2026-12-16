@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * MCP Eval Contract for oRPC
  * Async LLM-powered MCP tool routing evaluation
@@ -42,7 +43,7 @@ const EvalResultSchema = z.object({
 
 export const mcpEvalContract = oc
 	.errors(baseErrors)
-	.route({ tags: ["mcp-eval", "internal"] })
+	.route({ tags: ["mcp-eval"] })
 	.router({
 		run: oc
 			.route({
@@ -51,6 +52,7 @@ export const mcpEvalContract = oc
 				summary: "Run MCP eval",
 				description:
 					"Start an async LLM-powered evaluation of an app's MCP tool routing. Returns a workflowId; get_workflow_status reports progress and the scored result.",
+				mcp: { audience: "platform" },
 			})
 			.input(RunEvalInputSchema)
 			.output(EvalResultSchema),

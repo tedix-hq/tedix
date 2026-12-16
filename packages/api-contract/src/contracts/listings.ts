@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Listings Contract for oRPC
  * Type-safe API contract for Listing search and adapter endpoints
@@ -108,6 +109,7 @@ export const listingsContract = base.route({ tags: ["listings"] }).router({
 			summary: "Search listings",
 			description:
 				"Search listings via the app's configured adapter (Klarna, Shopify, etc.)",
+			mcp: { scope: "mcp:apps.read" },
 		})
 		.input(
 			AppIdParamSchema.extend({
@@ -193,6 +195,7 @@ export const listingsContract = base.route({ tags: ["listings"] }).router({
 			path: "/apps/{appId}/listings/adapters",
 			summary: "List listing adapters",
 			description: "List all configured adapters for an app",
+			mcp: { scope: "mcp:apps.read" },
 		})
 		.input(AppIdParamSchema)
 		.output(
@@ -211,6 +214,7 @@ export const listingsContract = base.route({ tags: ["listings"] }).router({
 			path: "/listings/markets",
 			summary: "List supported markets",
 			description: "List all supported markets and sort options",
+			mcp: { scope: "mcp:apps.read" },
 		})
 		.output(
 			z.object({

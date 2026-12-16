@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import {
 	AttachWorkItemSourceInputSchema,
 	AttachWorkItemSourceResultSchema,
@@ -38,7 +39,6 @@ export const workItemGraphProcedures = {
 			method: "POST",
 			path: "/work-graph/steward",
 			summary: "Run the work-graph steward",
-			tags: ["internal"],
 		})
 		.input(RunWorkGraphStewardInputSchema)
 		.output(WorkGraphStewardOutcomeSchema),
@@ -58,6 +58,7 @@ export const workItemGraphProcedures = {
 			path: "/relations",
 			summary: "List Work Item dependency edges",
 		})
+		.route({ mcp: { scope: "mcp:work.read" } })
 		.input(ListWorkItemRelationsInputSchema)
 		.output(ListWorkItemRelationsResultSchema),
 

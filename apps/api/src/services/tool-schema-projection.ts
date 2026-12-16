@@ -744,22 +744,6 @@ export function targetColumns(
 	}
 }
 
-/**
- * Routers that must never materialize as MCP tools. `osTenant` is the
- * service-binding-only edge-resolution surface for `tedix-os`, while
- * `tenantBehavioralEvals` is an API-only authoring and execution surface.
- * `mcpCredentials` returns bearer credentials only to the authenticated tedi;
- * `mcpGovernance` stays internal except for its machine-initiated proof tool.
- * Other routes remain registered for contract/router parity.
- */
-const UNPROJECTABLE_ROUTERS = new Set([
-	// Browser credentials and human-admin console grants are not MCP tools.
-	"tediConsole",
-	"osTenant",
-	"tenantBehavioralEvals",
-	"mcpCredentials",
-	"mcpGovernance",
-]);
 export const RETIRED_PROJECTION_ENDPOINTS = [
 	// The API accepts these only from internal service bindings.
 	"tokenExchange/exchange",
@@ -803,60 +787,12 @@ export const RETIRED_PROJECTION_ENDPOINTS = [
 	"tedis/runTelegramSecretPilot",
 ] as const;
 
-const UNPROJECTABLE_ENDPOINTS = new Set([
-	...RETIRED_PROJECTION_ENDPOINTS,
-	// Poppy consent belongs to the human organization member in Tedix OS.
-	"poppyAgent/previewConsent",
-	"poppyAgent/decideConsent",
-	// Sending Work back belongs to the assigned human reviewer in Tedix OS.
-	"workItems/sendBackHandIn",
-	// Home-bound native runtime action; an MCP mount cannot carry its authority.
-	"workItems/closeoutDelegated",
-	// The storage migration pilot is run by a platform operator over direct RPC.
-	"workItems/copySettledAttemptSteps",
-	"workAgentSessions/copyCompletedSessionEvents",
-	"catalog/copyCompletedHistory",
-	// Health judgments remain an OS project feature, not an agent judgment tool.
-	"projects/listHealthJudgments",
-	"projects/recordHealthJudgment",
-	"workInteractions/outbound/act",
-	"workInteractions/outbound/accounts",
-	"workInteractions/outbound/checkOutcome",
-	"workInteractions/outbound/profile",
-	"workInteractions/outbound/importSentStyle",
-	"cognitiveRuntime/createRedactedArtifactRevision",
-	"cognitiveRuntime/getArtifactReleaseReview",
-	"cognitiveRuntime/approveArtifactRelease",
-	"cognitiveRuntime/revokeArtifactRelease",
-	// SEP-3415 webhook leases: written only by the MCP edge's `events/subscribe`
-	// (which seals the credential) and read only by its service-bound deliverer.
-	"mcpEvents/upsertWebhookSubscription",
-	"mcpEvents/deleteWebhookSubscription",
-	"mcpEvents/claimDueWebhookSubscriptions",
-	"mcpEvents/recordWebhookDelivery",
-	// Workspace inspection is for a signed-in owner or admin in Tedix OS; the
-	// handlers refuse every agent and machine caller.
-	"osWorkspaces/inspections/workspaces",
-	"osWorkspaces/inspections/start",
-	"osWorkspaces/inspections/history",
-	// Chat Undo requires a signed-in person with workspace build access.
-	"osWorkspaces/workspaces/undoFileAction",
-	// Only a running flow.watch may call it (trusted run header); tedis reach
-	// it through their own tool surface.
-	"skills/checkWorkItemWatch",
-	// A live event stream for the Tedix OS Supervisor app; a tool call cannot
-	// hold it open. Agents read the same state with get_supervisor_activity.
-	"dispatcherHealth/watchSupervisor",
-	// Provider restore and credential import require a signed-in owner or admin in Tedix OS.
-	"dispatcherHealth/restoreRunnerProviders",
-	"dispatcherHealth/importOpenCodeGateways",
-]);
-
+/**
+ * A route marked `mcp.hidden` in its contract never materializes as an MCP
+ * tool; it stays registered for contract/router parity.
+ */
 function isProjectableEndpoint(endpoint: ResolvedContractEndpoint): boolean {
-	return (
-		!UNPROJECTABLE_ROUTERS.has(endpoint.router) ||
-		endpointPathOf(endpoint) === "mcpGovernance/prepareMachineIdentityProbe"
-	);
+	return endpoint.route?.mcp?.hidden !== true;
 }
 
 export function endpointPathOf(endpoint: ResolvedContractEndpoint): string {
@@ -897,7 +833,6 @@ export function projectionCandidates(
 		return candidates.filter(
 			(endpoint) =>
 				isProjectableEndpoint(endpoint) &&
-				!UNPROJECTABLE_ENDPOINTS.has(endpointPathOf(endpoint)) &&
 				(endpoint.router !== "externalAgentIdentity" ||
 					EXTERNAL_AGENT_MCP_ENDPOINTS.has(
 						`${endpoint.router}/${endpoint.procPath}`,
@@ -912,7 +847,6 @@ export function projectionCandidates(
 	}).filter(
 		(endpoint) =>
 			isProjectableEndpoint(endpoint) &&
-			!UNPROJECTABLE_ENDPOINTS.has(endpointPathOf(endpoint)) &&
 			(endpoint.router !== "externalAgentIdentity" ||
 				EXTERNAL_AGENT_MCP_ENDPOINTS.has(
 					`${endpoint.router}/${endpoint.procPath}`,

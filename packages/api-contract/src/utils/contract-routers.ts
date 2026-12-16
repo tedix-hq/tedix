@@ -122,6 +122,7 @@ import {
 	procedureOutputSchema,
 } from "./procedure-schemas";
 import { isRecord } from "./is-record";
+import type { McpRouteMeta } from "./mcp-route-meta";
 
 /**
  * Top-level oRPC routers, keyed by the camelCase name used in
@@ -260,6 +261,7 @@ export interface ResolvedContractEndpoint {
 				description?: string;
 				tags?: string[];
 				deprecated?: boolean;
+				mcp?: McpRouteMeta;
 		  }
 		| undefined;
 	/** The procedure's single input schema, resolved via `procedureInputSchema`. */
@@ -341,12 +343,37 @@ export interface ContractEndpointListOptions {
 	router?: string;
 	/** Restrict discovery to explicit `<router>/<proc>` endpoint paths. */
 	endpoints?: string[];
-	/** Include procedures tagged `internal`. Defaults to false. */
+	/** Include procedures whose `mcp.audience` is not `tenant`. Defaults to false. */
 	includeInternal?: boolean;
 }
 
 function endpointIsInternal(endpoint: ResolvedContractEndpoint): boolean {
-	return endpoint.route?.tags?.includes("internal") === true;
+	return isInternalAudience(endpoint.route?.mcp);
+}
+
+/** Platform and service routes are internal; a route with no `mcp` block is tenant. */
+export function isInternalAudience(mcp: McpRouteMeta | undefined): boolean {
+	return (mcp?.audience ?? "tenant") !== "tenant";
+}
+
+/**
+ * The `mcp` block of every contract route that declares one, by endpoint path.
+ * It reads route metadata only, so it stays cheap enough to run at module load.
+ */
+export function listContractMcpRoutes(): Map<string, McpRouteMeta> {
+	const routes = new Map<string, McpRouteMeta>();
+	const visit = (node: unknown, path: string[]): void => {
+		if (!isRecord(node)) return;
+		if (isRecord(node["~orpc"])) {
+			const mcp = resolveEffectiveRoute(node)?.mcp;
+			if (mcp) routes.set(path.join("/"), mcp);
+			return;
+		}
+		for (const [key, child] of Object.entries(node))
+			visit(child, [...path, key]);
+	};
+	visit(ROUTERS, []);
+	return routes;
 }
 
 function walkContractRouter(

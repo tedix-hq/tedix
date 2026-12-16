@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -8,23 +9,23 @@ const tediConsoleGrantSchema = z.object({
 	workspaceIds: z.array(z.string().uuid()),
 });
 export const tediConsoleContract = oc
-	.route({ tags: ["internal"] })
+
 	.errors(baseErrors)
 	.router({
 		getGrant: oc
-			.route({ tags: ["internal"] })
+			.route({ mcp: { hidden: true } })
 			.input(target)
 			.output(tediConsoleGrantSchema),
 		setGrant: oc
-			.route({ tags: ["internal"] })
+			.route({ mcp: { hidden: true } })
 			.input(target.extend(tediConsoleGrantSchema.shape).strict())
 			.output(tediConsoleGrantSchema),
 		createSession: oc
-			.route({ tags: ["internal"] })
+			.route({ mcp: { hidden: true } })
 			.input(z.object({}).strict())
 			.output(z.object({ sessionToken: z.string(), expiresAt: z.number() })),
 		read: oc
-			.route({ tags: ["internal"] })
+			.route({ mcp: { hidden: true } })
 			.input(z.object({ workspaceId: z.string().uuid().optional() }).strict())
 			.output(
 				z.object({

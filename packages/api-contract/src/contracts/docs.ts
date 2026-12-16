@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -164,6 +165,7 @@ export const docsContract = oc
 				method: "GET",
 				path: "/sites/{siteId}/workspace",
 				summary: "Get Docs review workspace",
+				mcp: { scope: "mcp:content.read" },
 			})
 			.input(siteIdInput)
 			.output(
@@ -179,6 +181,7 @@ export const docsContract = oc
 				method: "POST",
 				path: "/sites",
 				summary: "Create or update a Docs site",
+				mcp: { scope: "mcp:content.admin" },
 			})
 			.input(
 				z.object({
@@ -204,6 +207,7 @@ export const docsContract = oc
 				method: "POST",
 				path: "/sites/{siteId}/import",
 				summary: "Mirror a public repository into Artifacts",
+				mcp: { scope: "mcp:content.admin" },
 			})
 			.input(
 				siteIdInput.extend({
@@ -217,6 +221,7 @@ export const docsContract = oc
 				method: "POST",
 				path: "/sites/{siteId}/builds",
 				summary: "Build a private Docs preview",
+				mcp: { scope: "mcp:content.write" },
 			})
 			.input(siteIdInput)
 			.output(
@@ -246,6 +251,7 @@ export const docsContract = oc
 				method: "POST",
 				path: "/builds/{buildId}/preview-link",
 				summary: "Create a short-lived Docs preview link",
+				mcp: { scope: "mcp:content.read" },
 			})
 			.input(z.object({ buildId: z.string().uuid() }))
 			.output(
@@ -259,6 +265,7 @@ export const docsContract = oc
 				method: "POST",
 				path: "/sites/{siteId}/publish",
 				summary: "Publish a validated Docs build",
+				mcp: { scope: "mcp:content.admin" },
 			})
 			.input(siteIdInput.extend({ buildId: z.string().uuid() }))
 			.output(DocsReleaseResultSchema),
@@ -267,6 +274,7 @@ export const docsContract = oc
 				method: "POST",
 				path: "/sites/{siteId}/rollback",
 				summary: "Roll back to an immutable Docs build",
+				mcp: { scope: "mcp:content.admin" },
 			})
 			.input(siteIdInput.extend({ buildId: z.string().uuid() }))
 			.output(DocsReleaseResultSchema),
@@ -275,6 +283,7 @@ export const docsContract = oc
 				method: "GET",
 				path: "/changes/{changeId}/diff",
 				summary: "Get a Docs proposal diff",
+				mcp: { scope: "mcp:content.read" },
 			})
 			.input(changeIdInput)
 			.output(z.object({ change: DocsChangeSchema, diff: z.string() })),
@@ -283,6 +292,7 @@ export const docsContract = oc
 				method: "POST",
 				path: "/changes/{changeId}/validate",
 				summary: "Build a Docs proposal preview",
+				mcp: { scope: "mcp:content.write" },
 			})
 			.input(changeIdInput)
 			.output(DocsValidationResultSchema),
@@ -291,6 +301,7 @@ export const docsContract = oc
 				method: "POST",
 				path: "/changes/{changeId}/commit",
 				summary: "Commit a validated Docs proposal",
+				mcp: { scope: "mcp:content.admin" },
 			})
 			.input(changeIdInput)
 			.output(z.object({ change: DocsChangeSchema })),

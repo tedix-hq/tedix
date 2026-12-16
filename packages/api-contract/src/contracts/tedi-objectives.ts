@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Tedi Objectives Contract
  * oRPC contract for mission directives
@@ -199,6 +200,7 @@ export const tediObjectivesContract = oc
 					"Create a goal with a person, tedi, or team as its accountable owner. If no owner is named, the supplied tedi or the signed-in member owns the goal.",
 				tags: ["tedi-objectives"],
 				successStatus: 201,
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -227,6 +229,7 @@ export const tediObjectivesContract = oc
 				summary: "List goals (objectives)",
 				description:
 					"List objectives for the current organization with optional filters.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z
@@ -252,6 +255,7 @@ export const tediObjectivesContract = oc
 				method: "GET",
 				path: "/{id}",
 				summary: "Get goal (objective)",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(ObjectiveSchema),
@@ -262,6 +266,7 @@ export const tediObjectivesContract = oc
 				path: "/{id}",
 				summary: "Update goal (objective)",
 				description: "Partial update of objective fields. Used by OS and tedi.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -288,6 +293,7 @@ export const tediObjectivesContract = oc
 				method: "DELETE",
 				path: "/{id}",
 				summary: "Delete goal (objective)",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(z.object({ success: z.literal(true), deletedId: z.string() })),

@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Analytics Contract for oRPC
  * Type-safe API contract for Analytics endpoints
@@ -76,6 +77,7 @@ export const analyticsContract = oc
 				summary: "Get app analytics metrics",
 				description:
 					"Get analytics metrics for an app within a specified time range",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -95,6 +97,7 @@ export const analyticsContract = oc
 				summary: "Get per-tool call breakdown for an app",
 				description:
 					"Get tool-level metrics (calls, success rate, latency) from Analytics Engine",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -115,6 +118,7 @@ export const analyticsContract = oc
 				summary: "Get summary metrics for an app",
 				description:
 					"Get aggregate metrics covering all event types (tool_call, prompt_get, code_exec) from Analytics Engine",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -134,6 +138,7 @@ export const analyticsContract = oc
 				summary: "Get time-series event metrics for an app",
 				description:
 					"Get event counts and avg duration bucketed by hour or day from Analytics Engine",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -154,6 +159,7 @@ export const analyticsContract = oc
 				summary: "List recent Code Mode executions",
 				description:
 					"Get recent code_exec events with execution IDs for drill-down navigation",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -174,6 +180,7 @@ export const analyticsContract = oc
 				summary: "Get current app audit freshness",
 				description:
 					"Get current-window audit trail activity for an app to complement Analytics Engine aggregates",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -193,6 +200,7 @@ export const analyticsContract = oc
 				summary: "Drill into a code execution",
 				description:
 					"Get the code_exec event and all inner tool_call events for a given executionId",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -213,6 +221,7 @@ export const analyticsContract = oc
 				summary: "Get tool-call request/response payloads",
 				description:
 					"Read tool-call input args + output bodies from R2 SQL (R2 Data Catalog / Iceberg) by traceId or executionId. Returns empty when R2 SQL is not configured.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -236,6 +245,7 @@ export const analyticsContract = oc
 				summary: "Recent MCP tool activity (with actor)",
 				description:
 					"List recent inbound MCP tool/code events from D1 audit_events, newest first, including the actor identity. Org-scoped; optional appId and actorId filters.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -257,6 +267,7 @@ export const analyticsContract = oc
 				summary: "Drill into a request trace across lanes",
 				description:
 					"All audit events for a traceId (actor + inner tools) joined with the redacted R2 payload bodies for that trace. Org-scoped.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -276,6 +287,7 @@ export const analyticsContract = oc
 				summary: "Human-readable MCP activity review",
 				description:
 					"Groups recent inbound MCP audit events into human-readable episodes with hydrated actor, subject, agent, app, tool, delegation-chain, and identity-coverage details.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -299,6 +311,7 @@ export const analyticsContract = oc
 				summary: "Get a tedi observability snapshot",
 				description:
 					"Get bounded, content-free diagnostics, invocation, trace, metric, and audit summaries for one accessible tedi. Never returns raw Logpush or R2 payloads.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(TediObservabilitySnapshotInputSchema)
 			.output(TediObservabilitySnapshotSchema),
@@ -310,6 +323,7 @@ export const analyticsContract = oc
 				summary: "Get verified skill retrieval-to-workflow outcomes",
 				description:
 					"Bounded tenant evidence for injected skills linked to exact workflow runs and terminal outcomes. Unknown means use was not verifiable.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(SkillRetrievalUtilityInputSchema)
 			.output(SkillRetrievalUtilitySchema),
@@ -326,6 +340,7 @@ export const analyticsContract = oc
 				summary: "Get Code Mode analytics summary",
 				description:
 					"Aggregated summary from the codemode Analytics Engine dataset: per-namespace RPC call counts, top-tool breakdown, and execution-level totals. Reads the tedix_codemode_analytics_{env} dataset written by apps/mcp.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -345,6 +360,7 @@ export const analyticsContract = oc
 				summary: "Get external-agent validation SLO",
 				description:
 					"Get org-scoped sampled availability, latency, and bounded outcome counts for external-agent credential validation.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -362,6 +378,7 @@ export const analyticsContract = oc
 				summary: "Get embedded widget lifecycle health",
 				description:
 					"Get org-scoped content-free ready and signed-session reliability totals from consented widget lifecycle events.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -384,6 +401,7 @@ export const analyticsContract = oc
 				summary: "Get signed embedded widget activity",
 				description:
 					"List provider-owned tenants and users that started signed embedded sessions, plus their bounded content-free activity.",
+				mcp: { scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -411,8 +429,9 @@ export const analyticsContract = oc
 			.route({
 				method: "POST",
 				path: "/widget/embedded-lifecycle",
-				tags: ["internal"],
+
 				summary: "Record verified provider widget measurements",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z
@@ -485,6 +504,7 @@ export const analyticsContract = oc
 				summary: "Track embedded widget lifecycle events",
 				description:
 					"Record an authenticated organization batch of consented, content-free widget lifecycle events.",
+				mcp: { scope: "mcp:observe.write" },
 			})
 			.input(
 				z.object({
@@ -501,10 +521,11 @@ export const analyticsContract = oc
 			.route({
 				method: "POST",
 				path: "/widget-events",
-				tags: ["internal"],
+
 				summary: "Track widget events",
 				description:
 					"Internal endpoint called by apps/mcp-ui to send user interaction events in bulk",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -525,10 +546,11 @@ export const analyticsContract = oc
 			.route({
 				method: "POST",
 				path: "/embedded-attention-outcomes",
-				tags: ["internal"],
+
 				summary: "Track a signed embedded attention outcome",
 				description:
 					"Internal runtime-only endpoint. Signed embedded authority is revalidated before this bounded payload is sent.",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -550,10 +572,11 @@ export const analyticsContract = oc
 			.route({
 				method: "POST",
 				path: "/embedded-attention-follow-ups",
-				tags: ["internal"],
+
 				summary: "Correlate current embedded attention with prior reviews",
 				description:
 					"Internal runtime-only endpoint. Returns only reviewed recommendations that a fresh provider brief proves are still open.",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z.object({

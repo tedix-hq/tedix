@@ -151,6 +151,7 @@ import {
 	structuredUiResultProjection,
 } from "@tedix/mcp-shared/result-identity";
 import { buildCodeModeExecutionReceipt } from "@tedix/api-contract/schemas/execution-evidence";
+import { listContractMcpRoutes } from "@tedix/api-contract/utils/contract-routers";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	READ_OBSERVATION_META_KEY,
@@ -195,19 +196,19 @@ function createExecutionRefs(): CodeModeExecutionRefs {
 	};
 }
 
-/** Billing reads and writes that recover an organization at its credit limit. */
-const CREDIT_RECOVERY_ENDPOINTS = new Set([
-	"billing/getOverview",
-	"billing/listUsageResets",
-	"billing/useUsageReset",
-	"billing/grantUsageReset",
-	"billing/createTopUpCheckout",
-	"billing/setPayAsYouGo",
-	"billing/grantTopUpCredits",
-	"billing/setAccountCredits",
-	"billing/assignInternalPlan",
-	"billing/correctBillingPeriod",
-]);
+/**
+ * Routes that stay open to an organization at its credit limit (`mcp.metered`
+ * is false): billing reads and writes that recover it.
+ */
+let creditExemptEndpoints: ReadonlySet<string> | undefined;
+function isCreditExemptEndpoint(endpoint: string): boolean {
+	creditExemptEndpoints ??= new Set(
+		[...listContractMcpRoutes()]
+			.filter(([, mcp]) => mcp.metered === false)
+			.map(([path]) => path),
+	);
+	return creditExemptEndpoints.has(endpoint);
+}
 
 /**
  * A direct call that needs no credits: discovery, the runtime identity
@@ -249,9 +250,7 @@ function skipsCreditAdmission(
 		);
 	if (endpoints.length === 0) return false;
 	if (
-		endpoints.every(
-			(endpoint) => endpoint && CREDIT_RECOVERY_ENDPOINTS.has(endpoint),
-		)
+		endpoints.every((endpoint) => endpoint && isCreditExemptEndpoint(endpoint))
 	)
 		return true;
 	if (!endpoints.every((endpoint) => endpoint === "billing/resetCreditUsage"))

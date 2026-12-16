@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Secrets Contracts for oRPC
  * Type-safe API contracts for Organization and App secrets endpoints
@@ -133,10 +134,11 @@ export const organizationSecretsContract = {
 		.route({
 			method: "GET",
 			path: "/organizations/{organizationId}/secrets",
-			tags: ["organization-secrets", "internal"],
+			tags: ["organization-secrets"],
 			summary: "List organization secrets",
 			description:
 				"List all secrets for an organization (without decrypted values)",
+			mcp: { scope: "mcp:settings.read" },
 		})
 		.input(OrgIdParamSchema)
 		.output(SecretsListResponseSchema),
@@ -149,9 +151,10 @@ export const organizationSecretsContract = {
 		.route({
 			method: "GET",
 			path: "/organizations/{organizationId}/secrets/{secretId}",
-			tags: ["organization-secrets", "internal"],
+			tags: ["organization-secrets"],
 			summary: "Get organization secret",
 			description: "Get a secret by ID with its decrypted value",
+			mcp: { audience: "platform" },
 		})
 		.input(OrgIdParamSchema.extend(SecretIdParamSchema.shape))
 		.output(SecretWithValueSchema),
@@ -164,9 +167,10 @@ export const organizationSecretsContract = {
 		.route({
 			method: "PUT",
 			path: "/organizations/{organizationId}/secrets",
-			tags: ["organization-secrets", "internal"],
+			tags: ["organization-secrets"],
 			summary: "Set organization secret",
 			description: "Create or update a secret (upsert by name)",
+			mcp: { scope: "mcp:settings.write" },
 		})
 		.input(
 			OrgIdParamSchema.extend({
@@ -184,9 +188,10 @@ export const organizationSecretsContract = {
 		.route({
 			method: "DELETE",
 			path: "/organizations/{organizationId}/secrets/{secretId}",
-			tags: ["organization-secrets", "internal"],
+			tags: ["organization-secrets"],
 			summary: "Delete organization secret",
 			description: "Permanently delete a secret",
+			mcp: { scope: "mcp:settings.admin" },
 		})
 		.input(OrgIdParamSchema.extend(SecretIdParamSchema.shape))
 		.output(SecretDeleteResponseSchema),
@@ -203,10 +208,11 @@ export const organizationSecretsContract = {
 		.route({
 			method: "GET",
 			path: "/secrets/master-key-fingerprints",
-			tags: ["organization-secrets", "internal"],
+			tags: ["organization-secrets"],
 			summary: "Compare master key fingerprints across Workers",
 			description:
 				"Platform operator read: a non-reversible fingerprint of each SECRETS_MASTER_KEY rotation-window entry per Worker, and whether the fleet agrees on the encrypting key.",
+			mcp: { audience: "platform" },
 		})
 		.input(z.object({}).strict())
 		.output(MasterKeyFingerprintsResponseSchema),
@@ -231,9 +237,10 @@ export const appSecretsContract = {
 		.route({
 			method: "GET",
 			path: "/apps/{appId}/secrets",
-			tags: ["app-secrets", "internal"],
+			tags: ["app-secrets"],
 			summary: "List app secrets",
 			description: "List all secrets for an app (without decrypted values)",
+			mcp: { scope: "mcp:apps.read" },
 		})
 		.input(AppIdParamSchema)
 		.output(SecretsListResponseSchema),
@@ -246,9 +253,10 @@ export const appSecretsContract = {
 		.route({
 			method: "GET",
 			path: "/apps/{appId}/secrets/{secretId}",
-			tags: ["app-secrets", "internal"],
+			tags: ["app-secrets"],
 			summary: "Get app secret",
 			description: "Get a secret by ID with its decrypted value",
+			mcp: { audience: "platform" },
 		})
 		.input(AppIdParamSchema.extend(SecretIdParamSchema.shape))
 		.output(SecretWithValueSchema),
@@ -261,9 +269,10 @@ export const appSecretsContract = {
 		.route({
 			method: "PUT",
 			path: "/apps/{appId}/secrets",
-			tags: ["app-secrets", "internal"],
+			tags: ["app-secrets"],
 			summary: "Set app secret",
 			description: "Create or update a secret (upsert by name)",
+			mcp: { scope: "mcp:apps.write" },
 		})
 		.input(
 			AppIdParamSchema.extend({
@@ -281,9 +290,10 @@ export const appSecretsContract = {
 		.route({
 			method: "DELETE",
 			path: "/apps/{appId}/secrets/{secretId}",
-			tags: ["app-secrets", "internal"],
+			tags: ["app-secrets"],
 			summary: "Delete app secret",
 			description: "Permanently delete a secret",
+			mcp: { scope: "mcp:apps.admin" },
 		})
 		.input(AppIdParamSchema.extend(SecretIdParamSchema.shape))
 		.output(SecretDeleteResponseSchema),

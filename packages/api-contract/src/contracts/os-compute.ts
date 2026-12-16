@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 
 import { oc } from "@orpc/contract";
 import * as z from "zod";
@@ -200,6 +201,7 @@ export const osComputeContract = oc
 				summary: "Get the organization's compute and models posture",
 				description:
 					"Operator-facing read of runtime usage with explicit provenance: ingestion freshness, per-label call counts, the Tedix credit budget consumed and remaining from the canonical admission readers, model routing and the one detectable fallback signal, AI Gateway credential health, provider health (always unknown), D1 admission policy, and unattributed/quarantined calls. No provider cost is returned. Every value is labeled; nothing is reported as zero because a read returned nothing.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				z.object({

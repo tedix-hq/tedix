@@ -3,7 +3,7 @@
  * Resolves auth headers for tedis connecting to MCP servers
  *
  * Auth: Service binding OR Tedi Auth (withTediAuth)
- * Tagged "internal" — excluded from public OpenAPI spec
+ * Hidden from MCP projection; not tagged REST, so not in the public OpenAPI spec
  *
  * Flow (V2):
  * 1. Tedi's plugin calls resolve() with tediId + serverUrl

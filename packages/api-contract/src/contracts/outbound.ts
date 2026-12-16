@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import {
@@ -23,7 +24,7 @@ const revision = identity.extend({
 
 export const outboundContract = oc.errors(baseErrors).router({
 	accounts: oc
-		.route({ tags: ["internal"] })
+		.route({ mcp: { hidden: true } })
 		.input(z.strictObject({}))
 		.output(
 			z.array(
@@ -36,7 +37,7 @@ export const outboundContract = oc.errors(baseErrors).router({
 		),
 	get: oc.input(identity).output(OutboundRecordSchema),
 	checkOutcome: oc
-		.route({ tags: ["internal"] })
+		.route({ mcp: { hidden: true } })
 		.input(identity)
 		.output(
 			z.object({
@@ -68,7 +69,7 @@ export const outboundContract = oc.errors(baseErrors).router({
 		.output(OutboundRecordSchema),
 	requestReview: oc.input(revision).output(OutboundRecordSchema),
 	act: oc
-		.route({ tags: ["internal"] })
+		.route({ mcp: { hidden: true } })
 		.input(
 			revision
 				.extend({
@@ -92,11 +93,11 @@ export const outboundContract = oc.errors(baseErrors).router({
 		)
 		.output(OutboundRecordSchema),
 	importSentStyle: oc
-		.route({ tags: ["internal"] })
+		.route({ mcp: { hidden: true } })
 		.input(z.strictObject({ connectionInstanceId: z.uuid() }))
 		.output(z.strictObject({ imported: z.number() })),
 	profile: oc
-		.route({ tags: ["internal"] })
+		.route({ mcp: { hidden: true } })
 		.input(z.strictObject({}))
 		.output(
 			z.strictObject({

@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Apps Contract for oRPC
  * Type-safe API contract for App endpoints
@@ -54,6 +55,7 @@ export const appsContract = oc
 				method: "GET",
 				path: "/composer-commands",
 				summary: "List app tools marked for the composer",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(z.object({}).strict())
 			.output(z.object({ commands: z.array(ComposerCommandSchema) })),
@@ -94,6 +96,7 @@ export const appsContract = oc
 				path: "/{appId}",
 				summary: "Get app by ID",
 				description: "Get detailed information about a specific app",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
 			.output(AppSchema),
@@ -109,6 +112,7 @@ export const appsContract = oc
 				path: "/slug/{slug}",
 				summary: "Get app by slug",
 				description: "Get app information by its unique slug",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(SlugParamSchema)
 			.output(AppSchema),
@@ -206,6 +210,7 @@ export const appsContract = oc
 				method: "GET",
 				path: "/{appId}/gateway-membership",
 				summary: "Get app gateway availability",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
 			.output(
@@ -229,6 +234,7 @@ export const appsContract = oc
 				method: "GET",
 				path: "/gateway-memberships",
 				summary: "List installed app gateway availability",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.output(
 				z.object({
@@ -249,6 +255,7 @@ export const appsContract = oc
 				method: "PUT",
 				path: "/{appId}/gateway-membership",
 				summary: "Set app gateway availability",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.extend({ enabled: z.boolean() }))
 			.output(SuccessResponseSchema),
@@ -278,6 +285,7 @@ export const appsContract = oc
 				path: "/{appId}/config-versions",
 				summary: "List app config versions",
 				description: "List all configuration versions for an app",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
 			.output(z.array(AppConfigVersionSchema)),
@@ -293,6 +301,7 @@ export const appsContract = oc
 				summary: "Create app config version",
 				description: "Create a new draft configuration version",
 				successStatus: 201,
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(CreateAppConfigVersionInputSchema)
 			.output(AppConfigVersionSchema),
@@ -307,6 +316,7 @@ export const appsContract = oc
 				path: "/{appId}/config-versions/{versionId}/publish",
 				summary: "Publish app config version",
 				description: "Mark a draft configuration version as published",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(PublishAppConfigVersionInputSchema)
 			.output(AppConfigVersionSchema),
@@ -321,6 +331,7 @@ export const appsContract = oc
 				path: "/{appId}/config-versions/{versionId}/activate",
 				summary: "Activate app config version",
 				description: "Activate a published config version for runtime use",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(ActivateAppConfigVersionInputSchema)
 			.output(AppConfigVersionSchema),
@@ -352,6 +363,7 @@ export const appsContract = oc
 				path: "/slug-check/{slug}",
 				summary: "Check slug availability",
 				description: "Check if an app slug is available for use",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(SlugParamSchema)
 			.output(z.object({ available: z.boolean() })),
@@ -370,9 +382,10 @@ export const appsContract = oc
 			.route({
 				method: "GET",
 				path: "/domain/{domain}",
-				tags: ["internal"],
+
 				summary: "Get app by domain",
 				description: "Lookup app by custom MCP domain or primary domain",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(z.object({ domain: z.string() }))
 			.output(AppByDomainSchema),
@@ -386,10 +399,11 @@ export const appsContract = oc
 			.route({
 				method: "GET",
 				path: "/slug/{slug}/with-tools",
-				tags: ["internal"],
+
 				summary: "Get app with tools by slug",
 				description:
 					"Get app data with enabled tools. Internal callers may narrow tools by endpoint prefix or tool ID to avoid loading unrelated schemas.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				SlugParamSchema.extend({
@@ -435,10 +449,11 @@ export const appsContract = oc
 			.route({
 				method: "POST",
 				path: "/slugs/with-tools",
-				tags: ["internal"],
+
 				summary: "Get many apps with tools by slug",
 				description:
 					"Batched app+tool resolution for aggregate MCP surfaces. Returns one result per requested entry, in request order.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				z.object({
@@ -492,8 +507,9 @@ export const appsContract = oc
 			.route({
 				method: "GET",
 				path: "/{appId}/policy-mount-metadata",
-				tags: ["internal"],
+
 				summary: "Get fresh mount ownership and enabled tool identities",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
 			.output(AppPolicyMountMetadataSchema),
@@ -507,10 +523,11 @@ export const appsContract = oc
 			.route({
 				method: "GET",
 				path: "/{appId}/with-tools",
-				tags: ["internal"],
+
 				summary: "Get app with tools by ID",
 				description:
 					"Get app data with enabled tools, optionally narrowed by tool ID",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -527,9 +544,10 @@ export const appsContract = oc
 			.route({
 				method: "POST",
 				path: "/{appId}/refresh-branding",
-				tags: ["internal"],
+
 				summary: "Refresh app branding",
 				description: "Scrape homepage branding and update app metadata",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -558,6 +576,7 @@ export const appsContract = oc
 				summary: "Get MCP scope manifest",
 				description:
 					"Generate enforced tool and platform scopes for Descope policy configuration. Unclassified tools are reported explicitly; complete is false until each receives a capability mapping.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
 			.output(
@@ -590,10 +609,11 @@ export const appsContract = oc
 			.route({
 				method: "GET",
 				path: "/by-id-or-slug/{appIdOrSlug}",
-				tags: ["internal"],
+
 				summary: "Get app by ID or slug",
 				description:
 					"Get detailed information about an app by its UUID or slug, org-scoped",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdOrSlugParamSchema)
 			.output(AppSchema),
@@ -607,9 +627,10 @@ export const appsContract = oc
 			.route({
 				method: "PATCH",
 				path: "/by-id-or-slug/{appIdOrSlug}",
-				tags: ["internal"],
+
 				summary: "Update app by ID or slug",
 				description: "Update an app identified by its UUID or slug, org-scoped",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppIdOrSlugParamSchema.extend(UpdateAppInputSchema.shape))
 			.output(AppSchema),
@@ -623,10 +644,11 @@ export const appsContract = oc
 			.route({
 				method: "GET",
 				path: "/{appId}/integrations",
-				tags: ["internal"],
+
 				summary: "Get app integrations",
 				description:
 					"Get aggregated integration data including tools, adapters, CSP domains, secrets, and capabilities",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
 			.output(
@@ -682,10 +704,11 @@ export const appsContract = oc
 			.route({
 				method: "POST",
 				path: "/maintenance/backfill-aggregate-app-ids",
-				tags: ["internal"],
+
 				summary: "Backfill aggregate app ids",
 				description:
 					"Platform admin only. Resolve every aggregateApps entry lacking appId by slug, exactly as the MCP gateway resolves it, and set appId. Unresolvable entries are reported and left unchanged. Dry run unless dryRun is false.",
+				mcp: { audience: "platform" },
 			})
 			.input(BackfillAggregateAppIdsInputSchema)
 			.output(BackfillAggregateAppIdsOutputSchema),
@@ -698,10 +721,11 @@ export const appsContract = oc
 			.route({
 				method: "POST",
 				path: "/maintenance/rename-slug",
-				tags: ["internal"],
+
 				summary: "Rename app slug",
 				description:
 					"Platform admin only. Rename one app's slug across organizations and, in the same batch, update the slug of every aggregateApps entry in any organization that links to it by appId or by the old slug. Refused while a slug-only link is ambiguous. Dry run unless dryRun is false.",
+				mcp: { audience: "platform" },
 			})
 			.input(RenameAppSlugInputSchema)
 			.output(RenameAppSlugOutputSchema),
@@ -714,10 +738,11 @@ export const appsContract = oc
 			.route({
 				method: "POST",
 				path: "/maintenance/relink-connection-provider",
-				tags: ["internal"],
+
 				summary: "Relink connection provider",
 				description:
 					"Platform admin only. Replace connection provider id `from` with `to` in apps' mcpConfig.connectionProviderId, mcpConfig.openApiSync.connectionProviderId, aggregate entries, connection-auth tool rows and catalog scan connections. Never creates or deletes Descope apps; `to` must already exist. Dry run unless dryRun is false.",
+				mcp: { audience: "platform" },
 			})
 			.input(RelinkConnectionProviderInputSchema)
 			.output(RelinkConnectionProviderOutputSchema),

@@ -1,10 +1,11 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * MCP Credentials Contract
  * Resolves auth headers for tedis connecting to MCP servers
  *
  * Auth: Descope tedi JWT or service binding — only tedi containers/workers should call this
- * Tagged "internal" — excluded from public OpenAPI spec
+ * Not tagged REST, so it stays out of the public OpenAPI spec
  */
 
 import { oc } from "@orpc/contract";
@@ -18,7 +19,7 @@ import {
 
 export const mcpCredentialsContract = oc
 	.errors(baseErrors)
-	.route({ tags: ["internal", "mcp-credentials"], prefix: "/mcpCredentials" })
+	.route({ tags: ["mcp-credentials"], prefix: "/mcpCredentials" })
 	.router({
 		/**
 		 * POST /mcpCredentials/resolve — Resolve auth headers for an MCP connection
@@ -36,6 +37,7 @@ export const mcpCredentialsContract = oc
 				method: "GET",
 				path: "/servers",
 				summary: "List MCP servers assigned to a tedi",
+				mcp: { hidden: true },
 			})
 			.input(ListServersInputSchema)
 			.output(ListServersOutputSchema),
@@ -49,6 +51,7 @@ export const mcpCredentialsContract = oc
 					"Returns auth headers a tedi should use when connecting to an MCP server. " +
 					"Assigned app and peer tedi MCP servers use Descope AIH M2M credentials. " +
 					"A Home-supervised child supplies its persisted dispatch tuple and receives a short-lived, audience-bound delegated bearer instead; missing authority fails closed.",
+				mcp: { hidden: true },
 			})
 			.input(ResolveCredentialsInputSchema)
 			.output(ResolveCredentialsOutputSchema),

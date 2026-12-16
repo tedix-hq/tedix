@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { z } from "zod";
 import { baseErrors } from "../errors";
@@ -29,6 +30,7 @@ export const tenantBehavioralEvalsContract = oc
 				method: "POST",
 				path: "/definitions",
 				summary: "Create an immutable tenant behavioral evaluation revision",
+				mcp: { hidden: true },
 			})
 			.input(CreateTenantBehavioralEvalInputSchema)
 			.output(
@@ -41,6 +43,7 @@ export const tenantBehavioralEvalsContract = oc
 				method: "POST",
 				path: "/definitions/{definitionId}/revisions",
 				summary: "Append an immutable evaluation revision",
+				mcp: { hidden: true },
 			})
 			.input(ReviseTenantBehavioralEvalInputSchema)
 			.output(TenantBehavioralEvalRevisionSchema),
@@ -49,6 +52,7 @@ export const tenantBehavioralEvalsContract = oc
 				method: "GET",
 				path: "/definitions/{definitionId}",
 				summary: "Get an evaluation definition",
+				mcp: { hidden: true },
 			})
 			.input(GetTenantBehavioralEvalInputSchema)
 			.output(
@@ -61,6 +65,7 @@ export const tenantBehavioralEvalsContract = oc
 				method: "GET",
 				path: "/definitions",
 				summary: "List tenant evaluation definitions",
+				mcp: { hidden: true },
 			})
 			.input(ListTenantBehavioralEvalsInputSchema)
 			.output(TenantBehavioralEvalDefinitionSchema.array()),
@@ -69,6 +74,7 @@ export const tenantBehavioralEvalsContract = oc
 				method: "POST",
 				path: "/runs",
 				summary: "Start a pinned diagnostic evaluation run",
+				mcp: { hidden: true },
 			})
 			.input(StartTenantBehavioralEvalRunInputSchema)
 			.output(TenantBehavioralEvalRunSchema),
@@ -77,6 +83,7 @@ export const tenantBehavioralEvalsContract = oc
 				method: "POST",
 				path: "/runs/{runId}/advance",
 				summary: "Advance one bounded evaluation step",
+				mcp: { hidden: true },
 			})
 			.input(AdvanceTenantBehavioralEvalRunInputSchema)
 			.output(TenantBehavioralEvalRunDetailSchema),
@@ -85,6 +92,7 @@ export const tenantBehavioralEvalsContract = oc
 				method: "GET",
 				path: "/runs/{runId}",
 				summary: "Read a tenant evaluation run",
+				mcp: { hidden: true },
 			})
 			.input(GetTenantBehavioralEvalRunInputSchema)
 			.output(TenantBehavioralEvalRunDetailSchema),
@@ -95,6 +103,7 @@ export const tenantBehavioralEvalsContract = oc
 				summary: "Archive one completed evaluation run family body",
 				description:
 					"Platform operators can verify and index an R2 copy of one completed run's manifest, execution receipts and assertion details.",
+				mcp: { hidden: true },
 			})
 			.input(
 				z.object({
@@ -114,6 +123,7 @@ export const tenantBehavioralEvalsContract = oc
 				method: "GET",
 				path: "/runs",
 				summary: "List tenant evaluation runs",
+				mcp: { hidden: true },
 			})
 			.input(ListTenantBehavioralEvalRunsInputSchema)
 			.output(TenantBehavioralEvalRunSchema.array()),

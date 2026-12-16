@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Members Contract for oRPC
  * Type-safe API contract for organization member management endpoints
@@ -37,6 +38,7 @@ export const membersContract = oc
 				method: "POST",
 				path: "/{organizationId}/members/{memberId}/suspend-agent",
 				summary: "Suspend a browser agent seat",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(OrgIdParamSchema.extend(MemberIdParamSchema.shape).strict())
 			.output(z.object({ data: MemberSchema })),
@@ -45,6 +47,7 @@ export const membersContract = oc
 				method: "GET",
 				path: "/{organizationId}/members/reconciliation",
 				summary: "Compare D1 and Descope membership",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(OrgIdParamSchema.strict())
 			.output(MembershipReconciliationSchema),
@@ -56,6 +59,7 @@ export const membersContract = oc
 				summary: "Repair one membership divergence with an audit record",
 				description:
 					"D1 remains authoritative. Explicitly restore a Descope association and its D1 role, or remove a Descope-only association. Rechecks current membership before repair; never creates or activates a D1 member, sends mail, or changes provider credentials.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(
 				OrgIdParamSchema.extend(RepairMembershipInputSchema.shape).strict(),
@@ -74,6 +78,7 @@ export const membersContract = oc
 				summary: "List organization members",
 				description:
 					"List all members of an organization with pagination and filtering",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(
 				OrgIdParamSchema.extend({
@@ -102,6 +107,7 @@ export const membersContract = oc
 				summary: "Get organization member by ID",
 				description:
 					"Get detailed information about a specific organization member",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(OrgIdParamSchema.extend(MemberIdParamSchema.shape))
 			.output(
@@ -118,6 +124,7 @@ export const membersContract = oc
 				summary: "List assignable organization roles",
 				description:
 					"List the roles a tenant operator may assign, with the permissions each role grants. Platform and machine roles are excluded.",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(OrgIdParamSchema.strict())
 			.output(
@@ -142,6 +149,7 @@ export const membersContract = oc
 				summary: "List grantable organization permissions",
 				description:
 					"List the permissions a tenant operator may grant as member overrides. Platform-only permissions are excluded.",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(OrgIdParamSchema.strict())
 			.output(
@@ -165,6 +173,7 @@ export const membersContract = oc
 				summary: "List MCP capability scopes",
 				description:
 					"List the exact MCP capability grants, their descriptions, and whether they are reserved for tenant administration.",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(OrgIdParamSchema.strict())
 			.output(
@@ -213,6 +222,7 @@ export const membersContract = oc
 				summary: "Set a member's identity",
 				description:
 					"Choose human, external_agent for a display label, or browser_agent to opt into an agent seat. Browser seats require member/viewer access and an active human owner's canonical user id; token claims and custom permissions cannot grant approval or team management. Representation does not delegate the owner's access.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(
 				OrgIdParamSchema.extend({
@@ -264,6 +274,7 @@ export const membersContract = oc
 				summary: "Set a member's permission overrides",
 				description:
 					"Replace the additive permission grants layered on a member's role. Send the complete desired list; an empty array clears every override. Only permissions the owner role itself holds may be granted, so platform authority can never be delegated here.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(
 				OrgIdParamSchema.extend({
@@ -310,6 +321,7 @@ export const membersContract = oc
 				path: "/invitations/{memberId}/accept",
 				summary: "Accept a pending invitation",
 				description: "Accept a pending member invitation and link user account",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				MemberIdParamSchema.extend({

@@ -5,6 +5,7 @@ import {
 	EmbeddedWidgetAccessDecisionSchema,
 } from "../schemas/embedded-widget-access";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { JsonValueSchema } from "../schemas/common";
@@ -45,6 +46,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "GET",
 				path: "/embedded-installations/access",
 				summary: "List provider widget access settings",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(z.object({}).strict())
 			.output(
@@ -55,6 +57,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "POST",
 				path: "/embedded-installations/{installationId}/access",
 				summary: "Update provider widget access settings",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -69,6 +72,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "POST",
 				path: "/embedded-installations/{installationId}/access/preview",
 				summary: "Test saved widget access for a user",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -82,7 +86,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "POST",
 				path: "/embedded-installations/access/authorize",
 				summary: "Check current embedded widget authority",
-				tags: ["internal"],
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -102,6 +106,7 @@ export function createTedisWidgetAccessProcedures() {
 				summary: "Validate a Portable WebMCP profile",
 				description:
 					"Validates provider-managed route tools against the provider-owned installation namespace and the installed app's authoritative read-only tool classifications. It grants no execution authority.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -145,6 +150,7 @@ export function createTedisWidgetAccessProcedures() {
 				summary: "List Portable WebMCP configurations",
 				description:
 					"Lists provider-owned installations with their published profile revision and eligible read-only catalog tools.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.output(
 				z.array(
@@ -219,6 +225,7 @@ export function createTedisWidgetAccessProcedures() {
 				summary: "Publish a Portable WebMCP profile revision",
 				description:
 					"Validates and compare-and-swap publishes one provider installation profile. Every publication creates an immutable bounded revision.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -243,7 +250,7 @@ export function createTedisWidgetAccessProcedures() {
 				summary: "Configure provider customer onboarding defaults",
 				description:
 					"Platform administration configures the provider-owned integration and explicit sponsored billing defaults. Does not change existing customer installations.",
-				tags: ["internal"],
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -258,6 +265,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "GET",
 				path: "/embedded-installations/onboarding",
 				summary: "Check whether customer activation is configured",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(z.object({}))
 			.output(z.object({ configured: z.boolean() })),
@@ -269,6 +277,7 @@ export function createTedisWidgetAccessProcedures() {
 				summary: "Activate an embedded assistant for a business",
 				description:
 					"Provider console administrators supply only their business ID and name. Protected provider defaults determine identity, billing and integration settings. Existing installations are preserved.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.strictObject({
@@ -285,7 +294,7 @@ export function createTedisWidgetAccessProcedures() {
 				summary: "Provision a provider-to-customer Tedi installation",
 				description:
 					"Link existing customer resources or automatically create an isolated organization, workspace and worker with explicit internal billing and sponsorship. Automatic retries return existing installations unchanged. Requires platform administration.",
-				tags: ["internal"],
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z
@@ -396,7 +405,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "GET",
 				path: "/embedded-installations/{providerOrganizationId}/{providerAppId}/{externalTenantId}",
 				summary: "Get a provider Tedi installation",
-				tags: ["internal"],
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -412,7 +421,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "POST",
 				path: "/embedded-installations/{providerOrganizationId}/{installationId}/pause",
 				summary: "Pause or resume a provider Tedi installation",
-				tags: ["internal"],
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({

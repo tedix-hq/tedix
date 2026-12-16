@@ -6,6 +6,7 @@ import {
 import { CMS_TEMPLATE_SLUGS } from "../schemas/cms-template";
 import { CmsTemplateUpstreamReportSchema } from "../schemas/cms-template-upstream";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import * as z from "zod";
@@ -192,8 +193,9 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/{siteId}/editor-proposals",
-			tags: ["internal"],
+
 			summary: "Propose edits to an unsaved CMS draft",
+			mcp: { scope: "mcp:content.write" },
 		})
 		.input(CmsEditorProposalInputSchema)
 		.output(CmsEditorProposalOutputSchema),
@@ -202,7 +204,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/cms/create",
-			tags: ["internal"],
+
 			summary: "Create a CMS site; its first theme deploy enables authoring",
 		})
 		.input(
@@ -233,8 +235,9 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/cms",
-			tags: ["internal"],
+
 			summary: "Register a provisioned CMS site",
+			mcp: { audience: "platform" },
 		})
 		.input(
 			z
@@ -263,7 +266,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/cms/{siteId}/move",
-			tags: ["internal"],
+
 			summary: "Move a CMS site to another organization",
 		})
 		.input(
@@ -285,8 +288,9 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/cms/{siteId}/domain",
-			tags: ["internal"],
+
 			summary: "Update a provisioned CMS site's canonical hostname",
+			mcp: { audience: "platform" },
 		})
 		.input(
 			SiteIdParamSchema.extend({
@@ -305,7 +309,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/cms/{siteId}/domain-claims",
-			tags: ["internal"],
+
 			summary: "Begin a verified CMS custom-domain claim",
 		})
 		.input(
@@ -319,7 +323,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "GET",
 			path: "/cms/{siteId}/domain-claims",
-			tags: ["internal"],
+
 			summary: "Inspect a CMS custom-domain claim",
 		})
 		.input(SiteIdParamSchema.extend({ redirectToApex: z.boolean().optional() }))
@@ -328,7 +332,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/cms/{siteId}/domain-claims/{claimId}/verify",
-			tags: ["internal"],
+
 			summary: "Verify and activate a CMS custom domain",
 		})
 		.input(CmsDomainClaimInputSchema)
@@ -337,7 +341,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "DELETE",
 			path: "/cms/{siteId}/domain-claims/{claimId}",
-			tags: ["internal"],
+
 			summary: "Remove a CMS custom domain",
 		})
 		.input(CmsDomainClaimInputSchema)
@@ -346,7 +350,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "GET",
 			path: "/sites",
-			tags: ["internal"],
+
 			summary: "List owned sites",
 		})
 		.input(z.object({}).strict().optional())
@@ -365,7 +369,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "GET",
 			path: "/{siteId}/recovery-manifest",
-			tags: ["internal"],
+
 			summary: "Inspect a site recovery manifest",
 		})
 		.input(SiteIdParamSchema)
@@ -374,7 +378,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/cms/{siteId}/recovery-captures",
-			tags: ["internal"],
+
 			summary: "Capture a private CMS recovery point",
 		})
 		.input(SiteIdParamSchema)
@@ -383,7 +387,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "GET",
 			path: "/cms/{siteId}/recovery-captures/{captureId}",
-			tags: ["internal"],
+
 			summary: "Inspect a CMS recovery capture",
 		})
 		.input(SiteIdParamSchema.extend({ captureId: z.uuid() }))
@@ -392,7 +396,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "DELETE",
 			path: "/cms/{siteId}/recovery-captures/{captureId}",
-			tags: ["internal"],
+
 			summary: "Purge a private CMS recovery capture",
 		})
 		.input(
@@ -406,7 +410,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/cms/{siteId}/site-restores",
-			tags: ["internal"],
+
 			summary: "Start an exact-capture CMS site restore",
 		})
 		.input(
@@ -421,7 +425,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "GET",
 			path: "/cms/{siteId}/site-restores/{generation}",
-			tags: ["internal"],
+
 			summary: "Inspect a CMS site restore operation",
 		})
 		.input(SiteIdParamSchema.extend({ generation: z.uuid() }))
@@ -430,7 +434,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/{siteId}/lifecycle",
-			tags: ["internal"],
+
 			summary: "Archive or restore a site",
 		})
 		.input(
@@ -451,7 +455,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "GET",
 			path: "/reconciliation",
-			tags: ["internal"],
+
 			summary: "Get the latest owned-site reconciliation",
 		})
 		.input(z.object({}).strict().optional())
@@ -479,7 +483,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/reconciliation",
-			tags: ["internal"],
+
 			summary: "Check owned sites and optionally file package upgrade Work",
 		})
 		.input(
@@ -516,7 +520,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/cms/{slug}/resources/media/repair",
-			tags: ["internal"],
+
 			summary: "Ensure a CMS site's media bucket exists",
 		})
 		.input(
@@ -541,7 +545,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "GET",
 			path: "/{siteId}/deprovision-plan",
-			tags: ["internal"],
+
 			summary: "Inspect a CMS site deprovision plan",
 		})
 		.input(SiteIdParamSchema)
@@ -556,7 +560,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "DELETE",
 			path: "/{siteId}",
-			tags: ["internal"],
+
 			summary: "Deprovision a CMS site",
 		})
 		.input(SiteIdParamSchema.extend({ confirmation: z.string().min(1) }))
@@ -565,7 +569,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "GET",
 			path: "/cms/{siteId}/content-rows",
-			tags: ["internal"],
+
 			summary: "Read a CMS site's content tables from storage",
 		})
 		.input(
@@ -589,7 +593,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/cms/recover-deleted",
-			tags: ["internal"],
+
 			summary: "Recover a deprovisioned CMS site's content database",
 		})
 		.input(
@@ -614,7 +618,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.route({
 			method: "GET",
 			path: "/{siteId}/deprovision-status",
-			tags: ["internal"],
+
 			summary: "Read a CMS deprovision operation receipt",
 		})
 		.input(SiteIdParamSchema)

@@ -1,5 +1,6 @@
 import { JsonValueSchema } from "../schemas/common";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Connections Contract for oRPC
  * Manages OAuth connection providers and user connections via Descope Outbound Apps
@@ -74,6 +75,7 @@ export const connectionsContract = oc
 				method: "GET",
 				path: "/allowed-resources",
 				summary: "Read allowed resources",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(
 				z.object({
@@ -91,6 +93,7 @@ export const connectionsContract = oc
 				method: "PUT",
 				path: "/allowed-resources",
 				summary: "Choose allowed resources",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(
 				z.object({
@@ -109,6 +112,7 @@ export const connectionsContract = oc
 				method: "GET",
 				path: "/consumer-grants",
 				summary: "Read connection consumers",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(
 				z.object({
@@ -123,6 +127,7 @@ export const connectionsContract = oc
 				method: "PUT",
 				path: "/consumer-grants",
 				summary: "Choose connection consumers",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(
 				z.object({
@@ -138,6 +143,7 @@ export const connectionsContract = oc
 				method: "POST",
 				path: "/instances",
 				summary: "Add account",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -155,6 +161,7 @@ export const connectionsContract = oc
 				method: "PATCH",
 				path: "/instances/{id}",
 				summary: "Rename account",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -171,6 +178,7 @@ export const connectionsContract = oc
 				summary: "Save an export to your drive",
 				description:
 					"Save one exported file to the signed-in person's own connected drive, in its top folder. Never uses an organization account.",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(SaveExportToDriveInputSchema)
 			.output(SaveExportToDriveOutputSchema),
@@ -181,6 +189,7 @@ export const connectionsContract = oc
 				summary: "Set account access check",
 				description:
 					"Org admin override of 'check each person's access' on an organization account. null returns the account to its provider default.",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -194,6 +203,7 @@ export const connectionsContract = oc
 				method: "POST",
 				path: "/instances/prepare",
 				summary: "Authorize account handoff",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -220,6 +230,7 @@ export const connectionsContract = oc
 				method: "POST",
 				path: "/connect-tickets",
 				summary: "Stage connection ticket",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -238,6 +249,7 @@ export const connectionsContract = oc
 				method: "POST",
 				path: "/connect-tickets/redeem",
 				summary: "Redeem connection ticket",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(z.object({ ticket: z.string().min(1).max(200) }))
 			.output(
@@ -254,6 +266,7 @@ export const connectionsContract = oc
 				method: "POST",
 				path: "/instances/bind",
 				summary: "Select account for app",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -281,6 +294,7 @@ export const connectionsContract = oc
 				summary: "List organization account access",
 				description:
 					"Read connected account slots, authorized agent and skill policies, and last observed use in the current organization. Requires connection administration. Returns no credentials.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(OrganizationAccountAccessInputSchema)
 			.output(OrganizationAccountAccessSchema),
@@ -295,6 +309,7 @@ export const connectionsContract = oc
 				summary: "List connection providers",
 				description:
 					"List all available OAuth connection providers configured for the organization",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(z.object({}).optional())
 			.output(
@@ -309,6 +324,7 @@ export const connectionsContract = oc
 				summary: "Set provider account mode",
 				description:
 					"Choose whether owners may add one or several accounts for this provider in the organization.",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -332,10 +348,11 @@ export const connectionsContract = oc
 			.route({
 				method: "GET",
 				path: "/providers/audit",
-				tags: ["internal"],
+
 				summary: "Audit connection provider settings",
 				description:
 					"Validate Descope outbound app settings against Tedix provider metadata and upstream MCP/OAuth discovery metadata.",
+				mcp: { audience: "platform" },
 			})
 			.input(AuditConnectionProviderSettingsInputSchema)
 			.output(AuditConnectionProviderSettingsOutputSchema),
@@ -348,10 +365,11 @@ export const connectionsContract = oc
 			.route({
 				method: "POST",
 				path: "/providers/registration",
-				tags: ["internal"],
+
 				summary: "Record a provider's OAuth client registration",
 				description:
 					"Platform operators record registration provenance, and for Dynamic Client Registration a reason and review date, for a provider provisioned before provenance was recorded. The live Descope app shape must agree; nothing is re-registered.",
+				mcp: { audience: "platform" },
 			})
 			.input(RecordProviderRegistrationInputSchema)
 			.output(RecordProviderRegistrationOutputSchema),
@@ -367,6 +385,7 @@ export const connectionsContract = oc
 				summary: "List user connections",
 				description:
 					"List all active OAuth connections for the authenticated user",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(z.object({}).optional())
 			.output(
@@ -419,6 +438,7 @@ export const connectionsContract = oc
 				method: "POST",
 				path: "/connect/settle",
 				summary: "Finish OAuth connection",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -448,6 +468,7 @@ export const connectionsContract = oc
 				description:
 					"Remove either an organization-level or personal OAuth connection to a provider.",
 				successStatus: 200,
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(
 				z.object({
@@ -479,10 +500,11 @@ export const connectionsContract = oc
 			.route({
 				method: "POST",
 				path: "/tedi-token",
-				tags: ["internal"],
+
 				summary: "Fetch provider token for tedi",
 				description:
 					"Retrieve an OAuth access token for a connected provider on behalf of a tedi. Supports tenant, user, or hybrid credential resolution from Descope Token Vault.",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -521,8 +543,9 @@ export const connectionsContract = oc
 			.route({
 				method: "POST",
 				path: "/poppy-token",
-				tags: ["internal"],
+
 				summary: "Resolve an explicitly allowed Poppy app connection",
+				mcp: { audience: "platform" },
 			})
 			.input(PoppyConnectionTokenInputSchema)
 			.output(PoppyConnectionTokenOutputSchema),
@@ -542,10 +565,11 @@ export const connectionsContract = oc
 			.route({
 				method: "POST",
 				path: "/org-token",
-				tags: ["internal"],
+
 				summary: "Fetch provider token for org/tenant",
 				description:
 					"Scope-aware credential lookup that doesn't require a tedi. Defaults to tenant-scoped credentials and supports user or hybrid lookup when requested.",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -609,10 +633,11 @@ export const connectionsContract = oc
 			.route({
 				method: "POST",
 				path: "/tool-gateway-secret",
-				tags: ["internal"],
+
 				summary: "Release the pinned tool gateway credential",
 				description:
 					"Decrypts the organization secret that the named `tool-gateway` policy revision references. The revision must be an organization-scoped pack owned by the target organization.",
+				mcp: { audience: "platform" },
 			})
 			.input(ResolveToolGatewaySecretInputSchema)
 			.output(ResolveToolGatewaySecretResponseSchema),
@@ -621,9 +646,10 @@ export const connectionsContract = oc
 			.route({
 				method: "POST",
 				path: "/d1-migration-evidence",
-				tags: ["internal"],
+
 				summary:
 					"Read the migration ledgers and pinned EU archive for an admitted Check",
+				mcp: { scope: "connections.execute" },
 			})
 			.input(D1MigrationEvidenceInputSchema)
 			.output(D1MigrationEvidenceOutputSchema),
@@ -632,9 +658,10 @@ export const connectionsContract = oc
 			.route({
 				method: "POST",
 				path: "/platform-call-cost-parity",
-				tags: ["internal"],
+
 				summary:
 					"Read platform call-cost retention and billing parity for an admitted Check",
+				mcp: { scope: "connections.read" },
 			})
 			.input(PlatformCallCostParityInputSchema)
 			.output(PlatformCallCostParityOutputSchema),
@@ -643,11 +670,12 @@ export const connectionsContract = oc
 			.route({
 				method: "POST",
 				path: "/organization-log-retention",
-				tags: ["internal"],
+
 				summary:
 					"Read retention verification for the active organization's log store",
 				description:
 					"Summarizes one UTC record day in the live store and archived-range index. Optionally verifies all bundles and the EU manifest for one completed UTC checkpoint sealing day against the retained checkpoints. An archive day can differ from the record day. No record or checkpoint bodies are returned.",
+				mcp: { scope: "connections.read" },
 			})
 			.input(OrganizationLogRetentionInputSchema)
 			.output(OrganizationLogRetentionOutputSchema),
@@ -656,10 +684,11 @@ export const connectionsContract = oc
 			.route({
 				method: "POST",
 				path: "/provider-model-rate-receipt",
-				tags: ["internal"],
+
 				summary: "Read one published provider rate for an admitted Check",
 				description:
 					"Returns an allowlisted immutable version, including its token tier and evidence digest. Historical and superseded versions remain readable by exact ID.",
+				mcp: { scope: "connections.read" },
 			})
 			.input(ReadProviderModelRateReceiptInputSchema)
 			.output(ProviderModelRateReceiptSchema),
@@ -678,6 +707,7 @@ export const connectionsContract = oc
 				summary: "List tedi connections",
 				description:
 					"List available OAuth connections for a tedi based on its organization's configured providers and tenant-scoped tokens",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(
 				z.object({
@@ -702,10 +732,11 @@ export const connectionsContract = oc
 			.route({
 				method: "POST",
 				path: "/fetch-token",
-				tags: ["internal"],
+
 				summary: "Fetch provider access token",
 				description:
 					"Retrieve a fresh OAuth access token for a connected provider. Descope handles token refresh automatically.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -787,6 +818,7 @@ export const connectionsContract = oc
 				summary: "Create connection provider",
 				description:
 					"Create a new OAuth or API key connection provider for the organization via Descope Outbound Apps",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(ConnectionProviderConfigSchema)
 			.output(
@@ -822,6 +854,7 @@ export const connectionsContract = oc
 				summary: "Update connection provider metadata",
 				description:
 					"Update display metadata or default OAuth scopes for an existing Descope outbound app without touching OAuth clients, DCR settings, or stored tokens.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z
@@ -869,6 +902,7 @@ export const connectionsContract = oc
 				description:
 					"Remove a connection provider and all associated connections from the organization",
 				successStatus: 200,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -897,6 +931,7 @@ export const connectionsContract = oc
 				summary: "Create tedi-scoped connection provider",
 				description:
 					"Create a new OAuth or API key connection provider scoped to a specific tedi within the organization",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z
@@ -923,6 +958,7 @@ export const connectionsContract = oc
 				summary: "Store API key for tedi provider",
 				description:
 					"Store a tenant-scoped API key credential for a tedi connection provider in Descope AIH Token Vault. Provider-specific credentialFields are composed with the same opaque-token template as the org/user path.",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z
@@ -975,6 +1011,7 @@ export const connectionsContract = oc
 				summary: "Get OAuth connection URL (Adaptive Connect)",
 				description:
 					"Request an OAuth authorization URL for a connection. Redirect the user to the returned URL to grant access. Scopes are defined in the connection configuration.",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -1007,6 +1044,7 @@ export const connectionsContract = oc
 				description:
 					"Remove a tedi's connection to a provider and delete stored tokens or API keys",
 				successStatus: 200,
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(
 				z.object({

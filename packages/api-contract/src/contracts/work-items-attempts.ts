@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import {
 	ApplyRepositoryCandidateInputSchema,
 	InitializeRepositoryCandidateInputSchema,
@@ -192,8 +193,9 @@ export const workItemAttemptsProcedures = {
 		.route({
 			method: "POST",
 			path: "/{id}/attempts/{attemptId}/copy-settled-steps",
-			tags: ["internal"],
 			summary: "Copy and verify one page of a settled Attempt's steps",
+			// The storage migration pilot is run by a platform operator over direct RPC.
+			mcp: { hidden: true },
 		})
 		.input(CopySettledWorkAttemptStepsInputSchema)
 		.output(CopySettledWorkAttemptStepsResultSchema),
@@ -228,6 +230,7 @@ export const workItemAttemptsProcedures = {
 			description:
 				"List the agent runs tedis started from a chat, newest first: whether each waits for a runner, runs or has ended, its newest step, the follow-ups not yet applied and, when it is not running, the reason the platform knows. A tedi reads only the runs it started.",
 		})
+		.route({ mcp: { scope: "mcp:work.read" } })
 		.input(ListAgentRunsInputSchema)
 		.output(ListAgentRunsResultSchema),
 
@@ -239,6 +242,7 @@ export const workItemAttemptsProcedures = {
 			description:
 				"For the tedi that started an agent run from a chat: send the person an update about that run in the chat it was started from. Only that tedi may call it, and at most once per run in five minutes.",
 		})
+		.route({ mcp: { scope: "mcp:work.write" } })
 		.input(TellPersonAboutAgentRunInputSchema)
 		.output(TellPersonAboutAgentRunResultSchema),
 
@@ -308,6 +312,7 @@ export const workItemAttemptsProcedures = {
 			path: "/{id}/attempts/{attemptId}/repository/review",
 			summary: "Review the immutable repository result of a settled Attempt",
 		})
+		.route({ mcp: { scope: "mcp:work.read" } })
 		.input(WorkRepositoryReviewInputSchema)
 		.output(WorkRepositoryReviewResultSchema),
 
@@ -317,6 +322,7 @@ export const workItemAttemptsProcedures = {
 			path: "/{id}/attempts/{attemptId}/repository/inspect",
 			summary: "Inspect the active governed repository checkout",
 		})
+		.route({ mcp: { scope: "mcp:work.read" } })
 		.input(
 			RepositoryInspectionRequestSchema.and(
 				z.object({ id: z.uuid(), attemptId: z.uuid() }),
@@ -332,6 +338,7 @@ export const workItemAttemptsProcedures = {
 			description:
 				"For an independently admitted external-agent Check holding its own live Attempt. Runs one status claim against the target lane Attempt and returns only counts and timings: no file paths, hashes, diffs or file content. Raw inspection stays owner/admin only.",
 		})
+		.route({ mcp: { scope: "mcp:work.read" } })
 		.input(
 			z.object({
 				id: z.uuid(),
@@ -364,6 +371,7 @@ export const workItemAttemptsProcedures = {
 			description:
 				"Called by the runner holding the Attempt to answer one inspection claim it received with its step report. An expired or already-answered claim is refused.",
 		})
+		.route({ mcp: { scope: "mcp:work.write" } })
 		.input(ReportWorkAttemptRepositoryInspectionInputSchema)
 		.output(z.object({ accepted: z.boolean() })),
 
@@ -375,6 +383,7 @@ export const workItemAttemptsProcedures = {
 			description:
 				"Fetches one bounded capture of a preview declared on the active workstation lease for this Attempt. With `annotation`, the capture is attached as explicit Work evidence. Expired, revoked, undeclared, or foreign-workstation previews are refused.",
 		})
+		.route({ mcp: { scope: "mcp:work.read" } })
 		.input(
 			z.object({
 				id: z.uuid(),
@@ -416,6 +425,7 @@ export const workItemAttemptsProcedures = {
 			description:
 				"Marks the declared preview revoked on the workstation lease; later opens refuse.",
 		})
+		.route({ mcp: { scope: "mcp:work.write" } })
 		.input(
 			z.object({
 				id: z.uuid(),
@@ -432,6 +442,7 @@ export const workItemAttemptsProcedures = {
 			summary:
 				"Freeze selected repository text files for shared candidate editing",
 		})
+		.route({ mcp: { scope: "mcp:work.write" } })
 		.input(InitializeRepositoryCandidateInputSchema)
 		.output(RepositoryCandidateResultSchema),
 	readRepositoryCandidate: oc
@@ -440,6 +451,7 @@ export const workItemAttemptsProcedures = {
 			path: "/{id}/attempts/{attemptId}/repository/candidate/read",
 			summary: "Read the shared repository candidate without writing Git",
 		})
+		.route({ mcp: { scope: "mcp:work.read" } })
 		.input(RepositoryCandidateInputSchema)
 		.output(RepositoryCandidateResultSchema),
 	submitRepositoryCandidate: oc
@@ -448,6 +460,7 @@ export const workItemAttemptsProcedures = {
 			path: "/{id}/attempts/{attemptId}/repository/candidate/submit",
 			summary: "Submit an OT edit to a shared repository candidate",
 		})
+		.route({ mcp: { scope: "mcp:work.write" } })
 		.input(SubmitRepositoryCandidateInputSchema)
 		.output(RepositoryCandidateResultSchema),
 	sealRepositoryCandidate: oc
@@ -457,6 +470,7 @@ export const workItemAttemptsProcedures = {
 			summary:
 				"Seal an exact candidate stream position and digest without writing Git",
 		})
+		.route({ mcp: { scope: "mcp:work.write" } })
 		.input(SealRepositoryCandidateInputSchema)
 		.output(RepositoryCandidateResultSchema),
 
@@ -467,6 +481,7 @@ export const workItemAttemptsProcedures = {
 			summary:
 				"Apply an exact sealed candidate to its isolated repository using the current executor",
 		})
+		.route({ mcp: { scope: "mcp:work.write" } })
 		.input(ApplyRepositoryCandidateInputSchema)
 		.output(RepositoryCandidatePublicationResultSchema),
 	reconcileRepositoryCandidate: oc
@@ -476,6 +491,7 @@ export const workItemAttemptsProcedures = {
 			summary:
 				"Observe prepared candidate publication without minting credentials or retrying writes",
 		})
+		.route({ mcp: { scope: "mcp:work.write" } })
 		.input(RepositoryCandidateInputSchema)
 		.output(RepositoryCandidatePublicationResultSchema),
 
@@ -485,6 +501,7 @@ export const workItemAttemptsProcedures = {
 			path: "/{id}/attempts/{attemptId}/repository/read",
 			summary: "Read the immutable Artifacts repository bound to an Attempt",
 		})
+		.route({ mcp: { scope: "mcp:work.read" } })
 		.input(
 			WorkAttemptRepositoryReadRequestSchema.and(
 				z.object({ id: z.uuid(), attemptId: z.uuid() }),
@@ -575,6 +592,7 @@ export const workItemAttemptsProcedures = {
 			path: "/{id}/evidence/{evidenceId}/preview",
 			summary: "Preview governed Work Item evidence",
 		})
+		.route({ mcp: { scope: "mcp:work.read" } })
 		.input(
 			z.object({
 				id: z.uuid(),

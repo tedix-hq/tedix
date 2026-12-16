@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Tedi App Assignments Contract
  * oRPC contract for managing tedi-to-app assignments
@@ -48,6 +49,7 @@ export const tediAppAssignmentsContract = oc
 				path: "/by-app/{appId}",
 				summary: "List tedi assignments for an app",
 				description: "List tedis assigned to an organization-owned app.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListAssignmentsByAppInputSchema)
 			.output(z.object({ data: z.array(TediAppAssignmentSchema) })),
@@ -62,6 +64,7 @@ export const tediAppAssignmentsContract = oc
 				path: "/by-tedi/{tediId}",
 				summary: "List app assignments for a tedi",
 				description: "List app assignments for an organization-owned tedi.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListAssignmentsByTediInputSchema)
 			.output(z.object({ data: z.array(TediAppAssignmentSchema) })),
@@ -80,10 +83,11 @@ export const tediAppAssignmentsContract = oc
 			.route({
 				method: "GET",
 				path: "/fga-relations/by-app/{appId}",
-				tags: ["internal"],
+
 				summary: "List FGA relations held on an app",
 				description:
 					"Read the raw access relations held on an app straight from the authorization plane, including principals that no candidate list contains. Fails with an error instead of returning an empty list when Descope cannot be queried.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListAssignmentsByAppInputSchema)
 			.output(AppFgaRelationsSchema),
@@ -95,10 +99,11 @@ export const tediAppAssignmentsContract = oc
 			.route({
 				method: "GET",
 				path: "/fga-relations/by-tedi/{tediId}",
-				tags: ["internal"],
+
 				summary: "List FGA relations held by a tedi",
 				description:
 					"Read the raw access relations a tedi holds straight from the authorization plane. Fails with an error instead of returning an empty list when Descope cannot be queried.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListAssignmentsByTediInputSchema)
 			.output(TediFgaRelationsSchema),
@@ -110,10 +115,11 @@ export const tediAppAssignmentsContract = oc
 			.route({
 				method: "GET",
 				path: "/managed/by-tedi/{tediId}",
-				tags: ["internal"],
+
 				summary: "Preview managed app assignments for a tedi",
 				description:
 					"Compare the config-driven app assignments a tedi should have with the ones it holds now, and report which are missing, extra or unchanged. Read-only.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(PreviewManagedAssignmentsByTediInputSchema)
 			.output(TediAppAssignmentManagedPreviewSchema),
@@ -125,10 +131,11 @@ export const tediAppAssignmentsContract = oc
 			.route({
 				method: "POST",
 				path: "/managed/reconcile",
-				tags: ["internal"],
+
 				summary: "Reconcile managed app assignments for a tedi",
 				description:
 					"Grant the missing config-driven app assignments to a tedi and, when pruning is requested, remove the extra ones. A dry run reports the changes without making them.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(ReconcileManagedAssignmentsByTediInputSchema)
 			.output(TediAppAssignmentManagedReconcileResultSchema),
@@ -140,10 +147,11 @@ export const tediAppAssignmentsContract = oc
 			.route({
 				method: "POST",
 				path: "/mcp-access/validate",
-				tags: ["internal"],
+
 				summary: "Validate a tedi's MCP app access without repair",
 				description:
 					"Check that one tedi's MCP access to one assigned app is valid and report the result. Read-only: nothing is repaired.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ValidateTediMcpAccessInputSchema)
 			.output(TediMcpAccessValidationSchema),
@@ -155,10 +163,11 @@ export const tediAppAssignmentsContract = oc
 			.route({
 				method: "POST",
 				path: "/mcp-access/validate-batch",
-				tags: ["internal"],
+
 				summary: "Validate matching tedi MCP app assignments without repair",
 				description:
 					"Check every matching tedi-to-app MCP assignment in the organization and report the invalid ones. Read-only: nothing is repaired.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ValidateTediMcpAccessBatchInputSchema)
 			.output(TediMcpAccessBatchResultSchema),
@@ -170,10 +179,11 @@ export const tediAppAssignmentsContract = oc
 			.route({
 				method: "POST",
 				path: "/mcp-access/repair-batch",
-				tags: ["internal"],
+
 				summary: "Validate and repair invalid tedi MCP app assignments",
 				description:
 					"Check every matching tedi-to-app MCP assignment in the organization and repair the invalid ones. Writes to the app access records.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(RepairTediMcpAccessBatchInputSchema)
 			.output(TediMcpAccessBatchResultSchema),
@@ -185,10 +195,11 @@ export const tediAppAssignmentsContract = oc
 			.route({
 				method: "POST",
 				path: "/mcp-access/health",
-				tags: ["internal"],
+
 				summary: "Get compact tedi MCP access health",
 				description:
 					"Return a compact health summary of tedi MCP app access for the organization. Read-only: nothing is repaired.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(ValidateTediMcpAccessBatchInputSchema)
 			.output(TediMcpAccessHealthSchema),
@@ -203,6 +214,7 @@ export const tediAppAssignmentsContract = oc
 				summary: "Run durable tedi MCP access health workflow",
 				description:
 					"Queue the durable MCP access-health workflow for the organization and return its workflow id. It only reports unless repair is requested, and it runs in the background after this call returns.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(RunTediMcpAccessHealthWorkflowInputSchema)
 			.output(RunTediMcpAccessHealthWorkflowResultSchema),
@@ -219,6 +231,7 @@ export const tediAppAssignmentsContract = oc
 				description:
 					"Assign an organization-owned tedi to an organization-owned app. The response carries `aihClientSync`: the FGA grant always succeeds, but the Descope AIH client sync can be `skipped` when the app has no MCP resource, and the caller must read that field rather than assume MCP access now works.",
 				successStatus: 201,
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(CreateTediAppAssignmentInputSchema)
 			.output(TediAppAssignmentMutationResultSchema),
@@ -249,6 +262,7 @@ export const tediAppAssignmentsContract = oc
 				summary: "Update assignment role",
 				description:
 					"Update the role of a tedi-app assignment inside the caller's organization. The response carries `aihClientSync`: re-scoping the Descope AIH client can be `skipped` when the app has no MCP resource, so the caller must read that field rather than assume the new role's scopes took effect.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				AssignmentIdParamSchema.extend(

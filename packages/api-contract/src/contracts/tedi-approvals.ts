@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Tedi Approvals Contract
  * oRPC contract for the human-in-the-loop approval queue
@@ -251,8 +252,9 @@ export const tediApprovalsContract = oc
 				method: "POST",
 				path: "/provisional-outcomes",
 				summary: "Record a provisional outcome",
-				tags: ["tedi-approvals", "internal"],
+				tags: ["tedi-approvals"],
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.strictObject({
@@ -285,6 +287,7 @@ export const tediApprovalsContract = oc
 				method: "GET",
 				path: "/provisional-outcomes",
 				summary: "List provisional outcomes",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.strictObject({
@@ -305,8 +308,9 @@ export const tediApprovalsContract = oc
 				method: "POST",
 				path: "/provisional-outcomes/{id}/request-promotion",
 				summary: "Request promotion of a provisional outcome",
-				tags: ["tedi-approvals", "internal"],
+				tags: ["tedi-approvals"],
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.strictObject({
@@ -323,6 +327,7 @@ export const tediApprovalsContract = oc
 				method: "POST",
 				path: "/provisional-outcomes/{id}/promote",
 				summary: "Promote an approved provisional outcome",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(z.strictObject({ id: z.uuid(), approvalRequestId: z.uuid() }))
 			.output(ProvisionalOutcomeSchema),
@@ -332,6 +337,7 @@ export const tediApprovalsContract = oc
 				method: "POST",
 				path: "/provisional-outcomes/{id}/rollback",
 				summary: "Roll back a promoted provisional outcome",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.strictObject({ id: z.uuid(), reason: z.string().min(1).max(2000) }),
@@ -349,8 +355,9 @@ export const tediApprovalsContract = oc
 				summary: "Create approval request",
 				description:
 					"Create a new pending approval request. Called by tedis when governance policy requires human approval.",
-				tags: ["tedi-approvals", "internal"],
+				tags: ["tedi-approvals"],
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -376,6 +383,7 @@ export const tediApprovalsContract = oc
 				summary: "List approval requests",
 				description:
 					"List approval requests for the current organization with optional filters. Held Home delegations are not listed here: the parent Home run is the approval (id `home-delegation:<runId>`). Read them with `kernelRuntime.listPendingHomeDelegations` and answer with `kernelRuntime.respondApproval`.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z
@@ -421,6 +429,7 @@ export const tediApprovalsContract = oc
 				method: "GET",
 				path: "/{id}",
 				summary: "Get approval request",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(z.object({ id: ApprovalRequestIdSchema }))
 			.output(ApprovalRequestSchema),
@@ -430,6 +439,7 @@ export const tediApprovalsContract = oc
 				method: "GET",
 				path: "/{approvalRequestId}/provenance",
 				summary: "Inspect immutable observed execution receipts",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.strictObject({
@@ -448,6 +458,7 @@ export const tediApprovalsContract = oc
 				summary: "Build an ordered approval review manifest",
 				description:
 					"Builds a server-derived, immutable review snapshot for up to 25 existing approval requests. This grants no authority.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.strictObject({
@@ -463,6 +474,7 @@ export const tediApprovalsContract = oc
 				summary: "Resolve explicit decisions from an approval review manifest",
 				description:
 					"Applies only the explicit per-action approve or veto decisions bound to the exact server-expanded manifest and action hashes. Vetoes settle before any approval executes.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.strictObject({
@@ -499,6 +511,7 @@ export const tediApprovalsContract = oc
 				method: "POST",
 				path: "/{id}/browser-takeover-status",
 				summary: "Refresh browser takeover Live View",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(BrowserTakeoverStatusSchema),
@@ -510,6 +523,7 @@ export const tediApprovalsContract = oc
 				summary: "Read a tedi's browser sign-in",
 				description:
 					"The sign-in a person left in this tedi's browser through an approved Live View takeover: who approved it, which sites, and when it expires. Null when there is none.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(z.object({ tediId: z.uuid() }))
 			.output(z.object({ login: BrowserLoginSessionSchema.nullable() })),
@@ -521,6 +535,7 @@ export const tediApprovalsContract = oc
 				summary: "End a tedi's browser sign-in",
 				description:
 					"Close the tedi's Browser Run session, discarding its cookies and sign-in. The tedi must ask for a new takeover to sign in again. Audited.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(z.object({ tediId: z.uuid() }))
 			.output(z.object({ ended: BrowserLoginSessionSchema.nullable() })),
@@ -536,6 +551,7 @@ export const tediApprovalsContract = oc
 				summary: "Resolve approval request",
 				description:
 					"Approve or reject a pending approval request. Only pending requests can be resolved. An approver may change declared editable fields when approving; the change is validated against the tool schema and audited.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -561,6 +577,7 @@ export const tediApprovalsContract = oc
 				summary: "Try an approved call again",
 				description:
 					"Runs an approved gateway call (an owner's tool call parked for approval) again after its last run failed on the platform's side, such as a tool lookup or transport error, or was cut off before it reached the target. Only an owner or admin may retry, only while the request is still approved, unconsumed and within its window. A call the target refused, a target that changed, or a run that already happened is not retried. The result is recorded on the request.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(ApprovalRequestSchema),
@@ -576,6 +593,7 @@ export const tediApprovalsContract = oc
 				summary: "Dismiss an approved call that did not finish",
 				description:
 					"Takes an approved gateway call off the waiting list after its last run failed or was cut off. Only an owner or admin may dismiss, and only a run nothing is working on: a queued or running call keeps going. A dismissed call is never run again, by a person or automatically. The dismissal and who made it are recorded on the request and in the audit log.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(ApprovalRequestSchema),
@@ -591,6 +609,7 @@ export const tediApprovalsContract = oc
 				summary: "Clear expired approval requests",
 				description:
 					"Marks pending approval requests in the caller's organization whose expiry has passed as expired. An expired request was never approved, so nothing runs; this only removes it from the waiting list. Requests still inside their window are untouched.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(z.strictObject({}).optional())
 			.output(z.object({ cleared: z.number().int().nonnegative() })),
@@ -606,6 +625,7 @@ export const tediApprovalsContract = oc
 				summary: "Cancel approval request",
 				description:
 					"Cancel a pending approval request. Only the requesting tedi or an org member can cancel.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({

@@ -1,3 +1,5 @@
+import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -9,6 +11,7 @@ import {
 
 export const personalAgentInboundContract = oc.errors(baseErrors).router({
 	configureDelivery: oc
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			z.strictObject({
 				id: z.uuid(),
@@ -20,6 +23,7 @@ export const personalAgentInboundContract = oc.errors(baseErrors).router({
 		.output(PersonalAgentEnrollmentSchema),
 	/** The represented person sets the logo shown beside their agent's findings. */
 	configureIdentity: oc
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			z.strictObject({
 				id: z.uuid(),
@@ -27,8 +31,12 @@ export const personalAgentInboundContract = oc.errors(baseErrors).router({
 			}),
 		)
 		.output(PersonalAgentEnrollmentSchema),
-	value: oc.input(z.strictObject({})).output(z.array(PersonalAgentValueSchema)),
+	value: oc
+		.route({ mcp: { scope: "mcp:apps.write" } })
+		.input(z.strictObject({}))
+		.output(z.array(PersonalAgentValueSchema)),
 	enroll: oc
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			z.strictObject({
 				sourceAgentName: z.string().trim().min(1).max(100),
@@ -43,9 +51,11 @@ export const personalAgentInboundContract = oc.errors(baseErrors).router({
 			}),
 		),
 	list: oc
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(z.strictObject({}))
 		.output(z.array(PersonalAgentEnrollmentSchema)),
 	revoke: oc
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(z.strictObject({ id: z.uuid() }))
 		.output(z.strictObject({ revoked: z.literal(true) })),
 });

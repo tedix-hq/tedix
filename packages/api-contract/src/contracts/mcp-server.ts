@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * MCP Server Contract for oRPC
  * Type-safe API contract for Descope MCP Server registration and scope sync
@@ -159,6 +160,7 @@ export const mcpServerContract = oc
 				summary: "Adopt an existing Descope MCP Resource",
 				description:
 					"Replace an app's legacy Descope MCP server reference with a validated current Resource",
+				mcp: { audience: "platform" },
 			})
 			.input(McpServerAdoptionInputSchema)
 			.output(McpServerAdoptionOutputSchema),

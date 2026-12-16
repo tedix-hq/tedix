@@ -2,8 +2,8 @@
 
 /**
  * Report-only (never a gate, always exits 0): lists public API contract keys
- * with no caller in Tedix OS, the CLI or the desktop app. Procedures tagged
- * `internal` are skipped because machines call them. A caller is a dotted
+ * with no caller in Tedix OS, the CLI or the desktop app. Procedures whose
+ * `mcp.audience` is `platform` or `service` are skipped because machines call them. A caller is a dotted
  * chain such as `orpc.workItems.list` the string "workItems.list" or the path "workItems/list"; line
  * breaks and `?.` between the segments are allowed. Output is a lead for a
  * human check: dynamic or generated callers can still hide a use.
@@ -23,10 +23,13 @@ const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", ".git"]);
 export interface ContractKey {
 	/** Dotted key under the API contract, e.g. `adapterBindings.listByAdapter`. */
 	key: string;
-	tags: readonly string[];
+	/** True when `mcp.audience` is `platform` or `service`. */
+	internal: boolean;
 }
 
-type Procedure = { "~orpc": { meta?: { "~openapi"?: { tags?: string[] } } } };
+type Procedure = {
+	"~orpc": { meta?: { "~openapi"?: { mcp?: { audience?: string } } } };
+};
 
 function isProcedure(node: unknown): node is Procedure {
 	if (typeof node !== "object" || node === null) return false;
@@ -34,7 +37,7 @@ function isProcedure(node: unknown): node is Procedure {
 	return typeof inner === "object" && inner !== null && "errorMap" in inner;
 }
 
-/** Flatten a contract router into dotted keys with their tags. */
+/** Flatten a contract router into dotted keys with their audience. */
 export function collectKeys(
 	router: unknown,
 	prefix: string[] = [],
@@ -43,7 +46,9 @@ export function collectKeys(
 		return [
 			{
 				key: prefix.join("."),
-				tags: router["~orpc"].meta?.["~openapi"]?.tags ?? [],
+				internal:
+					(router["~orpc"].meta?.["~openapi"]?.mcp?.audience ?? "tenant") !==
+					"tenant",
 			},
 		];
 	}
@@ -53,9 +58,9 @@ export function collectKeys(
 	);
 }
 
-/** Keys that are public: not tagged `internal`. */
+/** Keys that are public: tenant audience. */
 export function publicKeys(keys: readonly ContractKey[]): string[] {
-	return keys.filter((k) => !k.tags.includes("internal")).map((k) => k.key);
+	return keys.filter((k) => !k.internal).map((k) => k.key);
 }
 
 /** Keys with no dotted-chain or dotted-string match in `source`. */

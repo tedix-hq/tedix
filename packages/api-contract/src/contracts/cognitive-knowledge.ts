@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { cognitiveRouter } from "@tedix/api-contract/contracts/cognitive";
 import * as z from "zod";
@@ -14,6 +15,7 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 			method: "POST",
 			path: "/knowledge/synthesize",
 			tags: ["cognitive"],
+			mcp: { scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({
@@ -31,7 +33,12 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 		.output(z.object({ entry: KnowledgeEntrySchema })),
 
 	opine: oc
-		.route({ method: "POST", path: "/knowledge/opine", tags: ["cognitive"] })
+		.route({
+			method: "POST",
+			path: "/knowledge/opine",
+			tags: ["cognitive"],
+			mcp: { scope: "mcp:memory.write" },
+		})
 		.input(
 			z.object({
 				title: z.string().min(1),
@@ -46,7 +53,12 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 		.output(z.object({ entry: KnowledgeEntrySchema })),
 
 	list: oc
-		.route({ method: "POST", path: "/knowledge/list", tags: ["cognitive"] })
+		.route({
+			method: "POST",
+			path: "/knowledge/list",
+			tags: ["cognitive"],
+			mcp: { scope: "mcp:memory.read" },
+		})
 		.input(
 			z.object({
 				domain: z.string().optional(),
@@ -59,7 +71,12 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 		.output(z.object({ entries: z.array(KnowledgeEntrySchema) })),
 
 	get: oc
-		.route({ method: "GET", path: "/knowledge/get", tags: ["cognitive"] })
+		.route({
+			method: "GET",
+			path: "/knowledge/get",
+			tags: ["cognitive"],
+			mcp: { scope: "mcp:memory.read" },
+		})
 		.input(z.object({ id: z.string() }))
 		.output(z.object({ entry: KnowledgeEntrySchema.nullable() })),
 });

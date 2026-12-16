@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -45,6 +46,7 @@ export const workSchedulerContract = oc
 				method: "GET",
 				path: "/ready",
 				summary: "List ready Work",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(
 				WorkSchedulerIdentityInputSchema.extend({
@@ -64,6 +66,7 @@ export const workSchedulerContract = oc
 				method: "GET",
 				path: "/clusters",
 				summary: "Plan dependency-safe Work execution clusters",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(
 				WorkSchedulerIdentityInputSchema.extend({

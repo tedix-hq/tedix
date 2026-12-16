@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -239,6 +240,8 @@ export const graphRetrievalBenchmarksContract = oc
 				description:
 					"Creates an attributable draft. External agents may contribute evidence, but cannot lock or graduate it.",
 				successStatus: 201,
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -261,6 +264,8 @@ export const graphRetrievalBenchmarksContract = oc
 				description:
 					"The case is immutable at D1. The server, not the caller, computes its definition checksum and advances the suite revision with CAS.",
 				successStatus: 201,
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(CaseDefinitionInputSchema)
 			.output(GraphRetrievalBenchmarkCaseSchema),
@@ -272,6 +277,8 @@ export const graphRetrievalBenchmarksContract = oc
 				summary: "Authority-lock a benchmark suite",
 				description:
 					"Owner/admin/platform authority or an accountable admin-scoped tedi recomputes and seals the suite checksum server-side.",
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -288,6 +295,8 @@ export const graphRetrievalBenchmarksContract = oc
 				method: "GET",
 				path: "/suites/{suiteId}",
 				summary: "Read a benchmark suite and its immutable cases",
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -310,6 +319,8 @@ export const graphRetrievalBenchmarksContract = oc
 				description:
 					"Captures one server-derived certified projection snapshot for both variants with a fixed server-owned harness identity and seed. Every case must contain anchors and a nontrivial expected path.",
 				successStatus: 201,
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -339,6 +350,8 @@ export const graphRetrievalBenchmarksContract = oc
 				description:
 					"Accepts retrieval outputs, never caller-computed quality metrics. D1 revalidates organization scope, temporal validity, facts, edges, and paths before immutable scoring.",
 				successStatus: 201,
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -369,6 +382,8 @@ export const graphRetrievalBenchmarksContract = oc
 				method: "POST",
 				path: "/runs/{runId}/complete",
 				summary: "Complete an immutable benchmark run",
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -386,6 +401,8 @@ export const graphRetrievalBenchmarksContract = oc
 				summary: "Execute deterministic anchor versus graph retrieval",
 				description:
 					"Runs anchor-only baseline and server-bounded Neo4j expansion over every locked case, then revalidates all graph output against canonical D1 before completion. Depth and fanout are fixed server policy, not caller inputs.",
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -412,6 +429,8 @@ export const graphRetrievalBenchmarksContract = oc
 				summary: "Authority-evaluate and persist a graduation decision",
 				description:
 					"Rechecks the current certified projection watermark/epoch against the immutable run snapshot, evaluates the explicit retrieval-only fail-closed policy, and appends immutable authority evidence without claiming answer quality.",
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -426,6 +445,8 @@ export const graphRetrievalBenchmarksContract = oc
 				method: "GET",
 				path: "/runs/{runId}",
 				summary: "Read a benchmark run and its immutable results",
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -445,6 +466,8 @@ export const graphRetrievalBenchmarksContract = oc
 				method: "POST",
 				path: "/evidence-archives",
 				summary: "Stage and verify a completed benchmark or graduation archive",
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -467,6 +490,8 @@ export const graphRetrievalBenchmarksContract = oc
 				method: "GET",
 				path: "/graduation-evaluations/{evaluationId}",
 				summary: "Read an immutable graduation evaluation by ID",
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({
@@ -481,6 +506,8 @@ export const graphRetrievalBenchmarksContract = oc
 				method: "GET",
 				path: "/paired-runs/{pairedRunKey}/graduation",
 				summary: "Read current projection state and persisted gate evidence",
+				// Benchmark and pilot procedures are available through the API only.
+				mcp: { audience: "platform", hidden: true },
 			})
 			.input(
 				z.object({

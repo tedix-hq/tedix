@@ -4,6 +4,7 @@ import {
 	PersistedCostBasisSchema,
 } from "../schemas/cost-provenance";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Tedi Usage Contract
  * oRPC contract for token usage metrics, efficiency analysis, and optimization recommendations.
@@ -223,6 +224,7 @@ export const tediUsageContract = oc
 				summary: "Get tedi token usage and efficiency analysis",
 				description:
 					"Returns token usage totals, efficiency metrics, optimization recommendations, and daily cost history for a tedi over a configurable time period, ingested directly from AI Gateway logs.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -244,6 +246,7 @@ export const tediUsageContract = oc
 				summary: "Get per-model call cost attribution",
 				description:
 					"Returns direct per-call cost rows ingested from AI Gateway logs (one row per gateway log row), with a per-model summary for billing attribution.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				TediIdParamSchema.extend({

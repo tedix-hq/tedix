@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { cognitiveRouter } from "@tedix/api-contract/contracts/cognitive";
 import * as z from "zod";
@@ -182,6 +183,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 			summary: "Move a skill and its schedule to another tedi",
 			description:
 				"Transfers ownership of a skill to another active tedi in the same organization and moves its schedule with it (cron, enabled state, next run, revision and app bindings stay). Defaults to a dry run that reports every check: target active, no run in flight, the target's gateway access and the `tedi` namespace the skill's manifest declares, and owner consent that would not carry over. A real move is refused while any check fails. It writes one audit event naming the previous owner; moving the skill back with the returned rollback call reverses it.",
+			mcp: { scope: "mcp:skills.admin" },
 		})
 		.input(SkillMoveToTediInputSchema)
 		.output(SkillMoveToTediResultSchema),
@@ -316,6 +318,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 			method: "POST",
 			path: "/skills/list-summaries-by-apps",
 			tags: ["cognitive"],
+			mcp: { scope: "mcp:skills.read" },
 		})
 		.input(
 			z.object({
@@ -458,6 +461,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 			tags: ["cognitive"],
 			summary:
 				"Inspect the TTL read date of one organization-shared draft without renewing it.",
+			mcp: { scope: "mcp:skills.write" },
 		})
 		.input(z.object({ id: z.string().min(1) }))
 		.output(
@@ -473,6 +477,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 			tags: ["cognitive"],
 			summary:
 				"Archive zero-usage draft skills past their TTL (execute-to-promote draft expiry).",
+			mcp: { scope: "mcp:skills.write" },
 		})
 		.input(
 			z.object({

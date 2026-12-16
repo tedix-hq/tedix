@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import {
 	AgentBrowserChatDeleteInputSchema,
 	AgentBrowserChatDeleteResultSchema,
@@ -118,6 +119,7 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/schedules",
 					summary: "List schedules you can access",
+					mcp: { scope: "mcp:apps.read" },
 				})
 				.input(OsScheduleListInputSchema)
 				.output(OsScheduleListResultSchema),
@@ -126,6 +128,7 @@ export const osWorkspacesContract = oc
 					method: "DELETE",
 					path: "/schedules/tedis/{tediId}/{id}",
 					summary: "Cancel a scheduled tedi reminder or task",
+					mcp: { scope: "mcp:apps.admin" },
 				})
 				.input(CancelOsTediScheduleInputSchema)
 				.output(z.strictObject({ removed: z.boolean() })),
@@ -134,6 +137,7 @@ export const osWorkspacesContract = oc
 					method: "DELETE",
 					path: "/schedules/workspaces/{workspaceId}/{id}",
 					summary: "Cancel your scheduled workspace reminder or task",
+					mcp: { scope: "mcp:apps.admin" },
 				})
 				.input(CancelOsChatScheduleInputSchema)
 				.output(z.strictObject({ removed: z.boolean() })),
@@ -144,6 +148,7 @@ export const osWorkspacesContract = oc
 					summary: "List the scheduled skills that run for a Workspace",
 					description:
 						"A skill runs for a Workspace when the Workspace has an active resource with providerId tedix, resourceType skill and the skill id as providerResourceId; create_factory with a workspaceId adds it. Each item gives the skill's name and purpose, its daily run times, its next run and its latest finished run. Historical skipped runs are left out. Optional resource metadata: purpose (one line) and runsAt {timeZone, times[HH:MM]}, the daily local slots declared in the skill frontmatter.",
+					mcp: { scope: "mcp:apps.read" },
 				})
 				.input(workspaceIdInput.strict())
 				.output(
@@ -158,6 +163,7 @@ export const osWorkspacesContract = oc
 					summary: "Let a scheduled skill read the owner's account, read-only",
 					description:
 						"For a scheduled skill whose item has personalRead, called by the Workspace owner while signed in: picks the owner's connected account for that provider, attaches it to the Workspace as a personal resource when it is not attached yet, and grants the skill's worker read access with the declared read-only tools only. The grant lasts a year unless revoked (personal_resource_delegations revoke). Returns not_connected when the owner has not connected that account.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(
 					workspaceIdInput
@@ -186,6 +192,7 @@ export const osWorkspacesContract = oc
 						"Choose what the Workspace's skills may do with the owner's attached account",
 					description:
 						"Called by the account's owner while signed in, for a personal account attached to the Workspace (a resource with connectionScope user). For every skill the Workspace links under Skills and schedules that declares tools for that account, replaces the owner's grant with one for the chosen level: none revokes it; read covers the declared reviewed read tools; organise adds the declared reviewed organising tools (Gmail: label_thread, unlabel_thread, create_label, create_draft). No level reaches a send, trash, spam or delete tool, and adding the Trash or Spam label is refused on every call. A grant lasts a year unless the level changes or it is revoked.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(
 					workspaceIdInput
@@ -206,6 +213,7 @@ export const osWorkspacesContract = oc
 					summary: "Run one of the Workspace's skills now",
 					description:
 						"Starts a run of a skill the Workspace links under Skills and schedules, outside its schedule. With no or empty params it runs exactly as its schedule would, with the schedule's params and nothing added. With params, for example a Card review Do it ({cardSheetId, row, kind, action, columns}), the server adds workspaceId and the skill's tediId. The run carries the caller's own active grants for that skill and Workspace. With needs, the run starts only when those grants reach that level; otherwise the result is needs_access and nothing runs.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(RunWorkspaceSkillNowInputSchema)
 				.output(RunWorkspaceSkillNowResultSchema),
@@ -216,6 +224,7 @@ export const osWorkspacesContract = oc
 					summary: "Link a skill to a Workspace, so it shows what runs it",
 					description:
 						"Adds the Workspace's tedix/skill resource for the skill, or restores a removed one; linking an already linked skill changes nothing. The tedi that runs it and the apps whose tools it declares are linked too (tedix/tedi, tedix/connection). The skill's schedule, tedi and runs are unchanged: the link only says this skill runs for this Workspace, so its Resources list the skill with its schedule, next run and last run.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(LinkWorkspaceSkillInputSchema)
 				.output(LinkWorkspaceSkillResultSchema),
@@ -226,6 +235,7 @@ export const osWorkspacesContract = oc
 					summary: "Unlink a skill from a Workspace",
 					description:
 						"Marks the Workspace's link to the skill removed. The skill, its schedule and its runs are unchanged, and linking it again restores the same link.",
+					mcp: { scope: "mcp:apps.admin" },
 				})
 				.input(LinkWorkspaceSkillInputSchema)
 				.output(UnlinkWorkspaceSkillResultSchema),
@@ -236,6 +246,7 @@ export const osWorkspacesContract = oc
 					summary: "Link the skills a Workspace's own data says run it",
 					description:
 						"Finds the lane skill of every factory project bound to the Workspace (project metadata factory.workspaceId) or linked to it as a Work project, and every skill whose runs wrote revisions of the Workspace's Outputs, then links each one that is not linked yet. It also links, as their own resources, the tedi that runs each linked skill (tedix/tedi) and each app whose tools a linked skill declares (tedix/connection). Safe to repeat: an existing link is reported already_linked and kept. dryRun (the default) only reports what it would link.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(LinkWorkspaceFactorySkillsInputSchema)
 				.output(LinkWorkspaceFactorySkillsResultSchema),
@@ -247,6 +258,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/work/offer-projects",
 					summary:
 						"List linked projects where the person can accept a Work offer",
+					mcp: { scope: "mcp:apps.read" },
 				})
 				.input(workspaceIdInput.strict())
 				.output(OsWorkspaceWorkOfferProjectsSchema),
@@ -257,6 +269,7 @@ export const osWorkspacesContract = oc
 					summary: "List canonical Work projects linked to a Workspace",
 					description:
 						"Defines the native Work view scope without copying Work Items, dependencies, or status into the Workspace domain.",
+					mcp: { scope: "mcp:apps.read" },
 				})
 				.input(
 					workspaceIdInput
@@ -279,6 +292,7 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/workspaces/{workspaceId}/work/projects",
 					summary: "Link a canonical Work project to a Workspace",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(workspaceIdInput.extend({ projectId: z.string().uuid() }))
 				.output(z.object({ link: OsWorkspaceProjectSchema })),
@@ -287,6 +301,7 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/workspaces/{workspaceId}/work/projects/{projectId}/remove",
 					summary: "Remove a Work project from a Workspace view",
+					mcp: { scope: "mcp:apps.admin" },
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -304,6 +319,7 @@ export const osWorkspacesContract = oc
 					path: "/conversations/turn",
 					summary:
 						"Read one chat turn's status, model and reply by its id, read-only",
+					mcp: { scope: "mcp:apps.read" },
 				})
 				.input(WorkspaceChatTurnReadInputSchema)
 				.output(WorkspaceChatTurnSchema),
@@ -313,6 +329,7 @@ export const osWorkspacesContract = oc
 					path: "/conversations/agent-browser-chat",
 					summary:
 						"Read a verified agent session's test Chat workspace or reply",
+					mcp: { scope: "mcp:apps.read" },
 				})
 				.input(AgentBrowserChatReadInputSchema)
 				.output(AgentBrowserChatReadResultSchema),
@@ -321,6 +338,7 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/conversations/agent-browser-chat/messages",
 					summary: "Start a test chat with one message as a verified agent",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(AgentBrowserChatSendInputSchema)
 				.output(AgentBrowserChatTurnSchema),
@@ -329,6 +347,7 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/conversations/agent-browser-chat/delete",
 					summary: "Delete the verified session's own disposable test chat",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(AgentBrowserChatDeleteInputSchema)
 				.output(AgentBrowserChatDeleteResultSchema),
@@ -340,6 +359,7 @@ export const osWorkspacesContract = oc
 						"Move a started chat with its history and outputs to another workspace",
 					description:
 						"Requires write access to both workspaces. Confirm the visibility change before moving a private chat into a shared workspace.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(MoveOsConversationInputSchema)
 				.output(MoveOsConversationResultSchema),
@@ -350,6 +370,7 @@ export const osWorkspacesContract = oc
 					summary: "Record that a proposed chat move was declined",
 					description:
 						"Saves the declined proposal as the person's placement memory so later proposals improve. Moves nothing.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(DeclineOsConversationMoveInputSchema)
 				.output(z.object({ recorded: z.boolean() })),
@@ -358,6 +379,7 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/conversations/move-targets",
 					summary: "List writable chat destinations",
+					mcp: { scope: "mcp:apps.read" },
 				})
 				.input(OsConversationAddressSchema.pick({ workspaceId: true }))
 				.output(OsConversationMoveTargetsSchema),
@@ -366,6 +388,7 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/conversations/redirect",
 					summary: "Find where a workspace chat moved",
+					mcp: { scope: "mcp:apps.read" },
 				})
 				.input(OsConversationAddressSchema)
 				.output(
@@ -380,6 +403,7 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/blueprint-update",
 					summary: "Check for an update to one app from its blueprint",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(gadgetIdInput)
 				.output(OsBlueprintAppUpdatePreviewSchema),
@@ -388,6 +412,7 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/blueprint-update",
 					summary: "Prepare a draft of an app update from its blueprint",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(gadgetIdInput.extend(OsBlueprintAppUpdateDraftInputSchema.shape))
 				.output(OsBlueprintAppUpdateDraftResultSchema),
@@ -398,6 +423,7 @@ export const osWorkspacesContract = oc
 					summary: "List agent collaboration proposals for a Canvas workspace",
 					description:
 						"Lists durable proposal previews independently from the live collaborative draft. Filters are tenant-scoped and a preview is never canonical artifact content.",
+					mcp: { scope: "mcp:apps.read" },
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -438,6 +464,7 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/collaboration-proposals/{proposalId}",
 					summary: "Get one agent collaboration proposal",
+					mcp: { scope: "mcp:apps.read" },
 				})
 				.input(proposalIdInput)
 				.output(z.object({ proposal: OsCollaborationProposalSchema })),
@@ -448,6 +475,7 @@ export const osWorkspacesContract = oc
 					summary: "Create an agent collaboration proposal",
 					description:
 						"Preferred assistant editing path for an existing workspace document. The claimed source must exactly match the authenticated workflow run or external-agent session; chat lineage is unsupported until it has an attested transport identity. Pins the proposal to the current immutable revision and records a non-canonical preview. Use updatePreview from the same producer to refine it, then let the workspace Review UI apply it after any live draft is saved.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -466,6 +494,7 @@ export const osWorkspacesContract = oc
 					summary: "Advance an agent collaboration proposal preview",
 					description:
 						"Replaces the latest full preview and increments its streaming sequence under compare-and-swap. Only the server-attested producer of an open proposal can advance it; this never writes a canonical revision.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(
 					proposalIdInput.extend({
@@ -486,6 +515,7 @@ export const osWorkspacesContract = oc
 					summary: "Accept and freeze an agent collaboration proposal",
 					description:
 						"Freezes the preview for review with rationale and evidence. A stale app proposal is refused with reason stale_base when its changed files overlap mainline changes since its base. Disjoint file changes are rebased onto the current revision before acceptance. Acceptance alone is not canonical; merge is a separate explicit operation.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(proposalDecisionInput)
 				.output(z.object({ proposal: OsCollaborationProposalSchema })),
@@ -496,6 +526,7 @@ export const osWorkspacesContract = oc
 					summary: "Reject an agent collaboration proposal",
 					description:
 						"Rejects an open or accepted proposal with an auditable rationale and evidence without changing canonical content.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(proposalDecisionInput)
 				.output(z.object({ proposal: OsCollaborationProposalSchema })),
@@ -507,6 +538,7 @@ export const osWorkspacesContract = oc
 					summary: "Merge an accepted collaboration proposal",
 					description:
 						"Appends the accepted preview as the next immutable gadget/output revision and settles the proposal in one D1 batch. A changed canonical base fails with a typed revision conflict; the live collaborative draft is never overwritten. This API does not inspect unsaved editor changes: applying from the workspace Review UI is preferred because it checks draft state. A direct merge can leave an edited live draft requiring version comparison.",
+					mcp: { scope: "mcp:apps.write" },
 				})
 				.input(proposalDecisionInput)
 				.output(
@@ -525,6 +557,8 @@ export const osWorkspacesContract = oc
 					summary: "List the workspaces an organization admin can inspect",
 					description:
 						"Every active workspace of the organization, private ones included, for its active owners and admins. Lists names only; reading one needs a recorded inspection.",
+					// Workspace inspection is for a signed-in owner or admin in Tedix OS; the handlers refuse every agent and machine caller.
+					mcp: { hidden: true },
 				})
 				.input(z.object({}).strict())
 				.output(z.object({ items: z.array(OsInspectableWorkspaceSchema) })),
@@ -535,6 +569,8 @@ export const osWorkspacesContract = oc
 					summary: "Start a read-only inspection of a workspace",
 					description:
 						"An active owner or admin records an inspection of a workspace, with an optional reason. For the next hour they can read its files, app list, chat history and activity, and change nothing. The record is shown to the workspace's members and in the organization audit log.",
+					// Workspace inspection is for a signed-in owner or admin in Tedix OS; the handlers refuse every agent and machine caller.
+					mcp: { hidden: true },
 				})
 				.input(OsWorkspaceInspectionStartInputSchema)
 				.output(OsWorkspaceInspectionStartSchema),
@@ -545,6 +581,8 @@ export const osWorkspacesContract = oc
 					summary: "List the inspections of a workspace",
 					description:
 						"Who among the organization's admins inspected this workspace, and when, newest first.",
+					// Workspace inspection is for a signed-in owner or admin in Tedix OS; the handlers refuse every agent and machine caller.
+					mcp: { hidden: true },
 				})
 				.input(z.object({ workspaceId: z.string().uuid() }).strict())
 				.output(

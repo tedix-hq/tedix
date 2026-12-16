@@ -3,6 +3,7 @@ import {
 	ReadOperatorRecordsOutputSchema,
 } from "../schemas/operator-records";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { RepoCommitExactTreeValidationSchema } from "../schemas/repo-commit-write";
@@ -78,7 +79,7 @@ export const kernelRuntimeContract = oc
 			.route({
 				method: "POST",
 				path: "/operator-records/read",
-				tags: ["internal"],
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ReadOperatorRecordsInputSchema)
 			.output(ReadOperatorRecordsOutputSchema),
@@ -88,6 +89,7 @@ export const kernelRuntimeContract = oc
 				path: "/delegations/autonomy-sweep",
 				summary:
 					"Release pending delegations under the current autonomy policy",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(SweepDelegationAutonomyInputSchema)
 			.output(SweepDelegationAutonomyResultSchema),
@@ -96,6 +98,7 @@ export const kernelRuntimeContract = oc
 				method: "GET",
 				path: "/conversations/{conversationId}/capabilities",
 				summary: "List named conversation capabilities",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.strictObject({
@@ -117,6 +120,7 @@ export const kernelRuntimeContract = oc
 				method: "GET",
 				path: "/conversations/{conversationId}/artifact-pins",
 				summary: "List immutable conversation artifact pins",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.strictObject({
@@ -138,6 +142,7 @@ export const kernelRuntimeContract = oc
 				summary: "Pin an immutable artifact revision",
 				description:
 					"Pins the current SHA-256 revision of a platform-published single-file artifact as context only. It grants no tools, MCP scopes, policy, or FGA authority.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -159,6 +164,7 @@ export const kernelRuntimeContract = oc
 				method: "DELETE",
 				path: "/conversations/{conversationId}/artifact-pins/{pinId}",
 				summary: "Detach an artifact revision pin",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(
 				z.object({
@@ -181,6 +187,7 @@ export const kernelRuntimeContract = oc
 				summary: "Attach a named conversation capability",
 				description:
 					"Adds context-only capability metadata. Execution authority remains governed by MCP scopes, capability links, tool policy, and FGA.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -202,6 +209,7 @@ export const kernelRuntimeContract = oc
 				method: "DELETE",
 				path: "/conversations/{conversationId}/capabilities/{referenceId}",
 				summary: "Detach a named conversation capability",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(
 				z.object({
@@ -222,6 +230,7 @@ export const kernelRuntimeContract = oc
 				method: "POST",
 				path: "/attachments",
 				summary: "Upload a private Home chat attachment",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(UploadHomeAttachmentInputSchema)
 			.output(TediMessageAttachmentSchema),
@@ -250,6 +259,7 @@ export const kernelRuntimeContract = oc
 					"Renames a Home conversation (chat): updates its operator-facing title. Event-sourced: " +
 					"writes a `conversation.updated` kernel runtime event whose title " +
 					"overlays the derived conversation list.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -274,6 +284,7 @@ export const kernelRuntimeContract = oc
 					"events from reviving the conversation, and a separate audit receipt records " +
 					"the destructive action. Accepted Work Items and child-tedi ledgers are not " +
 					"conversation-owned and remain intact. The main Home thread is protected.",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(
 				z.object({
@@ -303,6 +314,7 @@ export const kernelRuntimeContract = oc
 					"use. Org-durable and shared across every surface (Tedix OS + CLI), unlike " +
 					"the retired per-user `tedi_session_states` pin overlay. Clearable: " +
 					"`pinned: false` unpins (sets `pinnedAt` back to null).",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -322,6 +334,7 @@ export const kernelRuntimeContract = oc
 					"Archives or restores a Home conversation (chat): a clearable archive marker that keeps the immutable runtime ledger. " +
 					"Archived conversations are hidden from ordinary lists and can be restored by " +
 					"sending `archived: false`.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -360,6 +373,7 @@ export const kernelRuntimeContract = oc
 				summary: "Read Tedix Home run set",
 				description:
 					"Returns durable per-conversation Home run membership and active run ids for cockpit work-card rendering.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ReadHomeRunSetInputSchema)
 			.output(z.object({ runSet: HomeRunSetSchema })),
@@ -371,6 +385,7 @@ export const kernelRuntimeContract = oc
 				summary: "Read a Tedix Home conversation's credit usage",
 				description:
 					"Sums the Tedix credits recorded for the conversation's runs and their delegated child runs. Unsettled usage is not included.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ReadHomeConversationChargesInputSchema)
 			.output(HomeConversationChargesSchema),
@@ -382,6 +397,7 @@ export const kernelRuntimeContract = oc
 				summary: "List what tedis are waiting for in a Home conversation",
 				description:
 					"Returns the active event triggers that will wake a tedi in this conversation, such as a coding run that has not reported back yet.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListHomeConversationWaitsInputSchema)
 			.output(z.object({ waits: z.array(HomeConversationWaitSchema) })),
@@ -393,6 +409,7 @@ export const kernelRuntimeContract = oc
 				summary: "Stop a tedi waiting in a Home conversation",
 				description:
 					"Turns off one event trigger that would wake a tedi in this conversation. The tedi is no longer woken when the event arrives.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(StopHomeConversationWaitInputSchema)
 			.output(z.object({ stopped: z.boolean() })),
@@ -405,6 +422,7 @@ export const kernelRuntimeContract = oc
 					"Read a conversation's run-free durable event stream by offset",
 				description:
 					"Canonical-D1 replay of a Home conversation's durable events that carry no run id — the conversation.updated overlay family (rename, pin, archive, auto-title) and, once the ledger is purged, the permanent-delete tombstone marker as the stream's terminal frame. Returns the same stream receipt shape as readRunEvents so resume-by-offset clients share one cursor model.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ReadHomeConversationEventsInputSchema)
 			.output(RuntimeStreamReadOutputSchema),
@@ -416,6 +434,7 @@ export const kernelRuntimeContract = oc
 				summary: "List pending Home delegation approvals",
 				description:
 					"Returns the bounded, access-checked Home delegation projection for an eligible organization owner or admin. Held delegations are not `tediApprovals.list` rows: each pending run is the approval (event id `home-delegation:<runId>`); answer it with `respondApproval` on that run.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListPendingHomeDelegationsInputSchema)
 			.output(z.object({ runSet: HomeRunSetSchema })),
@@ -449,6 +468,7 @@ export const kernelRuntimeContract = oc
 				summary: "Resolve a Tedix Home delegation work order",
 				description:
 					"Links a canonical approval decision back to a Home workstation attachment work order without exposing the selected body adapter as the product route.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(ResolveHomeDelegationWorkOrderInputSchema)
 			.output(z.object({ run: HomeRunSchema })),
@@ -460,6 +480,7 @@ export const kernelRuntimeContract = oc
 				summary: "Approve Tedix Home plan assignments",
 				description:
 					"Promotes proposed Home plan assignments into canonical Work Items and optionally dispatches isolate child runs.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(ApproveHomePlanAssignmentsInputSchema)
 			.output(
@@ -510,11 +531,13 @@ export const kernelRuntimeContract = oc
 				summary: "Cancel a Tedix Home run",
 				description:
 					"Marks an active org-scoped Home run as canceled and records a run.canceled event. No-ops with an error when the run is already terminal.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(CancelHomeRunInputSchema)
 			.output(z.object({ run: HomeRunSchema })),
 
 		controlRunSteering: oc
+			.route({ mcp: { scope: "mcp:tedis.write" } })
 			.input(ControlRunSteeringInputSchema)
 			.output(z.object({ messages: z.array(RunSteeringMessageSchema) })),
 
@@ -525,6 +548,7 @@ export const kernelRuntimeContract = oc
 				summary: "Steer an active Tedix Home run",
 				description:
 					"Records an operator steering instruction on an active Home run without canceling the parent conversation. The instruction is persisted as a Home transcript/event row and appears on the run metadata for reconciliation and audit.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(SteerHomeRunInputSchema)
 			.output(z.object({ run: HomeRunSchema })),
@@ -536,6 +560,7 @@ export const kernelRuntimeContract = oc
 				summary: "Approve or reject what a Tedix Home run is waiting on",
 				description:
 					"The single Home approval surface. A resumeOnly request has no decision and continues an existing unchanged recorded delegation approval; it never creates a new approval decision. Resolves the run's pending target from the run itself: a parked write-action approval card (kind home_tool_write — approve executes the server-stored call exactly once via the canonical approval latch; reject cancels the run without executing), a Home delegation recommendation or workstation attachment work order (approve dispatches the certified work order; reject cancels it), or a proposed Home plan (approve promotes assignments into Work Items and dispatches; reject cancels assignments, plan, run, and linked Work Items).",
+				mcp: { scope: "mcp:memory.admin" },
 			})
 			.input(RespondHomeApprovalInputSchema)
 			.output(
@@ -564,6 +589,7 @@ export const kernelRuntimeContract = oc
 				summary: "Execute an explicit read-only MCP tool from Home",
 				description:
 					"Executes exactly one catalog-verified read-only MCP tool as the authenticated operator. This bypasses Home routing and delegation, but persists a bounded request and receipt in the selected Home conversation.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(ExecuteHomeReadOnlyToolInputSchema)
 			.output(ExecuteHomeReadOnlyToolOutputSchema),
@@ -586,6 +612,7 @@ export const kernelRuntimeContract = oc
 				summary: "List explicit read-only MCP tools available to Home",
 				description:
 					"Returns the organization app catalog filtered to tools whose current declaration explicitly carries readOnlyHint true. Execution revalidates the MCP wire declaration.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListHomeReadOnlyToolsInputSchema)
 			.output(ListHomeReadOnlyToolsOutputSchema),
@@ -597,6 +624,7 @@ export const kernelRuntimeContract = oc
 				summary: "Start a durable kernel goal loop",
 				description:
 					"Starts the KERNEL_GOAL_LOOP_WORKFLOW durable Workflow wrapping the kernel's governed self-prompting loop (loop-engineering.md L2). Submits `content` as repeated Home turns until the checker (deterministic regex, adversarial LLM judge, or work_items — every leaf completion unit under `objectiveId` evidence-certified `done`) is satisfied or a ceiling (maxTurns/budgetUsd/stall) trips. Completion is a point-in-time certified snapshot; new work may reopen the objective. Poll via workflows.getStatus with the returned workflowId (type 'goal_loop').",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -625,6 +653,7 @@ export const kernelRuntimeContract = oc
 				summary: "Retry a failed Tedix Home routing or delegated run",
 				description:
 					"Retries a terminal failed run. Model failures before routing replay the saved message through current ingress authorization and policy, sharing one retry run for repeated or concurrent calls. Delegated failures re-dispatch the stored delegation work order to the same target under a fresh run id. The original run remains failed. Routing failures expose run.metadata.routeFailure with code HOME_ROUTE_UNAVAILABLE, retryable=true and retryRunId.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(RetryHomeRunInputSchema)
 			.output(
@@ -641,6 +670,7 @@ export const kernelRuntimeContract = oc
 				summary: "Retry a failed delegation attempt",
 				description:
 					"Operator-gated recovery for an accepted Work Item whose latest delegation attempt failed proof admission or dispatch. Re-dispatches the linked Home work order to the same target tedi under a fenced attempt and deterministic child-run key, bounded by MAX_DELEGATION_RETRIES derived from immutable attempt history.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(RetryDelegationWorkItemInputSchema)
 			.output(
@@ -658,6 +688,7 @@ export const kernelRuntimeContract = oc
 				summary: "Gate a repo_commit through the write-approval latch",
 				description:
 					"Called by the tedi DO (service binding only) before executing a git commit. Recomputes the risk tier server-side and either auto-resolves the approval row (low-risk trusted tool) or parks it pending human review. The MCP executor is NEVER called here — execution happens in the DO after the status reaches 'approved'.",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -722,6 +753,7 @@ export const kernelRuntimeContract = oc
 					"Gate a codemode `execute` session through the write-approval latch",
 				description:
 					"Called by the tedi DO (service binding only) when a network-isolated `execute` call is attempted in a coding session that is not pre-authorized. Arbitrary model JS over the durable workspace is always HIGH risk, so this always parks a human approval card (never auto-resolves). On approval the DO authorizes the whole session and the model re-issues `execute`, which then runs inline — the parked code is never re-run server-side.",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -754,6 +786,7 @@ export const kernelRuntimeContract = oc
 				summary: "Poll the status of a repo_commit approval request",
 				description:
 					"Called by the tedi DO drain loop (service binding only) to check whether a parked repo_commit approval has been resolved. Returns the raw status row so the DO can decide to proceed or wait.",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z.object({

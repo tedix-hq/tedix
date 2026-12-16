@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
@@ -71,7 +72,8 @@ export const tenantCatalogContract = oc
 				summary: "Preview OpenAPI tool import",
 				description:
 					"Preview external app_tools generated from an OpenAPI JSON specification without mutating tenant or fleet state.",
-				tags: ["service", "internal"],
+				tags: ["service"],
+				mcp: { audience: "platform" },
 			})
 			.input(
 				OpenApiImportInputSchema.omit({ dryRun: true }).extend({

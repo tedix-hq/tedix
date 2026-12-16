@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -62,6 +63,7 @@ export const earnedDelegationContract = oc
 				summary: "Get a tedi's earned-delegation profile",
 				description:
 					"Return role track, career stage, and effective task-scoped entrustments. Titles and experience never imply authority.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -78,6 +80,7 @@ export const earnedDelegationContract = oc
 				summary: "List a tedi's permissions, earned and owner-granted",
 				description:
 					"Return every active entrustable activity with the tedi's earned grant, the owner's direct setting, and whether the permission is in force.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z
@@ -101,6 +104,7 @@ export const earnedDelegationContract = oc
 				summary: "Turn one of a tedi's permissions on or off as an owner",
 				description:
 					"Signed-in organization owner only; API keys, tedis and agents are refused. Turning on a permission the tedi has not earned records an owner grant. Turning off an earned permission suspends it without deleting the earned record. Every change is audited.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -118,6 +122,7 @@ export const earnedDelegationContract = oc
 				path: "/activities",
 				summary: "Create a versioned entrustable activity",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -147,6 +152,7 @@ export const earnedDelegationContract = oc
 				description:
 					"Evaluator-only write. The canonical harness evaluation run, not caller claims, supplies opportunity identity, outcome, held-out lane, difficulty, quality, proof, execution context, and anti-farming cluster. Subject, activity classification, eligibility, and hashes are resolved server-side.",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -203,6 +209,7 @@ export const earnedDelegationContract = oc
 				description:
 					"Owner/admin, scoped organization API key, or gateway-verified external-agent principal may corroborate or reject evidence. Attestation is evidence only and never disposes authority.",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -222,6 +229,7 @@ export const earnedDelegationContract = oc
 				description:
 					"Runs a versioned server-side verifier over immutable harness evidence and proof-gated Work Item completion. The caller cannot choose the verdict. The resulting certification-service attestation is evidence only and never disposes authority.",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -247,6 +255,7 @@ export const earnedDelegationContract = oc
 				description:
 					"Creates an inert proposal from server-recomputed evidence. Tedis and gateway-verified external agents may propose, but a separate owner/admin user must dispose it.",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -277,6 +286,7 @@ export const earnedDelegationContract = oc
 				summary: "List promotion and entrustment proposals",
 				description:
 					"Lists the organization's proposals, newest first. Pending (proposed) by default; filter by status or tedi. Each row has the kind, target, evidence references, proposer and expiry, and its id works with decideDecision.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z
@@ -303,6 +313,7 @@ export const earnedDelegationContract = oc
 				summary: "List entrustable activities",
 				description:
 					"Lists the activities the organization can entrust (its own and shared ones), newest first. Active by default.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z
@@ -328,6 +339,7 @@ export const earnedDelegationContract = oc
 				summary: "Approve and atomically apply, or reject, a proposal",
 				description:
 					"Human or API-key authority only. The server rechecks evidence, expiry, scope, and revision fences before applying.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({

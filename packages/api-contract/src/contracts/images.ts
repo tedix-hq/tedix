@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Images Contract for oRPC
  * Upload and manage images for organizations, apps, and tedis via Cloudflare
@@ -129,6 +130,7 @@ export const imagesContract = base.route({ prefix: "/images" }).router({
 			method: "POST",
 			path: "/upload",
 			summary: "Upload an image for an entity (org, app, or tedi)",
+			mcp: { scope: "mcp:apps.write" },
 		})
 		.input(ImageUploadInputSchema)
 		.output(ImageUploadOutputSchema),
@@ -138,6 +140,7 @@ export const imagesContract = base.route({ prefix: "/images" }).router({
 			method: "POST",
 			path: "/request-upload",
 			summary: "Mint a Direct Creator Upload URL for an entity image",
+			mcp: { scope: "mcp:apps.write" },
 		})
 		.input(ImageRequestUploadInputSchema)
 		.output(ImageRequestUploadOutputSchema),
@@ -147,6 +150,7 @@ export const imagesContract = base.route({ prefix: "/images" }).router({
 			method: "POST",
 			path: "/confirm-upload",
 			summary: "Confirm a Direct Creator Upload and bind it to the entity",
+			mcp: { scope: "mcp:apps.write" },
 		})
 		.input(ImageConfirmUploadInputSchema)
 		.output(ImageConfirmUploadOutputSchema),
@@ -156,6 +160,7 @@ export const imagesContract = base.route({ prefix: "/images" }).router({
 			method: "DELETE",
 			path: "/delete",
 			summary: "Delete an image for an entity",
+			mcp: { scope: "mcp:apps.write" },
 		})
 		.input(ImageDeleteInputSchema)
 		.output(ImageDeleteOutputSchema),
@@ -166,6 +171,7 @@ export const imagesContract = base.route({ prefix: "/images" }).router({
 			path: "/backfill",
 			summary:
 				"Platform-admin: migrate r2.dev entity images to Cloudflare Images",
+			mcp: { audience: "platform" },
 		})
 		.input(ImageBackfillInputSchema)
 		.output(ImageBackfillOutputSchema),

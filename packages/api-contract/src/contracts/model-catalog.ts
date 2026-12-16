@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 
 import { oc } from "@orpc/contract";
 import * as z from "zod";
@@ -53,6 +54,7 @@ export const modelCatalogContract = oc
 				summary: "List the model catalog with per-model routing verdicts",
 				description:
 					"Projects the cognition model catalog filtered by provider wiring, provider health, organization runtime entitlement, organization and tedi model-tier policy, Agent-runtime compatibility, and caller authority. Every model is returned with the ordered filter chain that decided it; denied models carry the deciding reason and input. Also returns the distinguishable selections (organization default, tedi inherited, tedi explicit, user conversational preference, utility slots) and the effective chat-slot routing explanation. Pass `tediId` to include the per-tedi filters and selections — without it those filters are ABSENT from the chain rather than silently passing.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				z.object({
@@ -102,6 +104,7 @@ export const modelCatalogContract = oc
 				summary: "List models.dev models from supported providers",
 				description:
 					"Reads the newest platform snapshot of the models.dev catalog, refreshed daily: per model its name, context size, image input, reasoning efforts and input, output and cache prices in US dollars per million tokens. Pass `providers` to narrow the list. `version` is null until the first refresh has stored a snapshot.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				z

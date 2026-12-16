@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * MCP Governance Contract
  *
@@ -110,7 +111,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-home-tool-approval",
 				summary: "Verify an executing Home write's exact approval",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveHomeToolApprovalInputSchema)
 			.output(ResolveHomeToolApprovalResponseSchema),
@@ -119,7 +120,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/request-owner-tool-approval",
 				summary: "Park or consume an exact owner tool approval",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(RequestOwnerToolApprovalInputSchema)
 			.output(RequestOwnerToolApprovalResponseSchema),
@@ -128,7 +129,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/record-policy-tool-approval",
 				summary: "Record a gateway call and its automatic approval reason",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(RecordPolicyToolApprovalInputSchema)
 			.output(RecordPolicyToolApprovalResponseSchema),
@@ -139,7 +140,7 @@ export const mcpGovernanceContract = oc
 				summary: "Verify an owner's start of an active skill",
 				description:
 					"Internal service-binding check used by the MCP gateway. Approves only when the caller is an active owner or admin of the gateway organization and the skill is active there with an executable workflow. Effects inside the run keep their own gates.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveOwnerSkillStartInputSchema)
 			.output(ResolveOwnerSkillStartResponseSchema),
@@ -148,7 +149,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-skill-manifest-authorization",
 				summary: "Verify a workflow's pinned skill capability",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveSkillManifestAuthorizationInputSchema)
 			.output(ResolveSkillManifestAuthorizationResponseSchema),
@@ -157,7 +158,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-agent-lifecycle-authorization",
 				summary: "Verify a coding session's admitted lifecycle write",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveAgentLifecycleAuthorizationInputSchema)
 			.output(ResolveAgentLifecycleAuthorizationResponseSchema),
@@ -168,7 +169,7 @@ export const mcpGovernanceContract = oc
 				summary: "Resolve autonomous third-party transport policy",
 				description:
 					"Internal service-binding lookup used by the MCP gateway. Resolves the calling tedi's policy-pack rollout switch for explicit destructive external/MCP tool policy; absence preserves the current behavior.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveAgentTransportPolicyInputSchema)
 			.output(ResolveAgentTransportPolicyResponseSchema),
@@ -179,7 +180,7 @@ export const mcpGovernanceContract = oc
 				summary: "Resolve the organization's tool-gateway override",
 				description:
 					"Internal service-binding lookup used by the MCP gateway. Returns the organization-scoped `tool-gateway` policy pack head (or the pinned revision): its MCP Streamable HTTP endpoint, auth header and credential reference — never the secret, which `connections/resolveToolGatewaySecret` releases separately for the pinned revision. `gateway: null` means the organization inherits the platform default; `broken` means a published override cannot be honored and the call must stop.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveToolGatewayInputSchema)
 			.output(ResolveToolGatewayResponseSchema),
@@ -190,7 +191,7 @@ export const mcpGovernanceContract = oc
 				summary: "Resolve an MCP tool-approval grant",
 				description:
 					"Internal service-binding lookup used by the MCP gateway's destructive-tool approval gate. Finds an active grant for the subject/tool scope and, for a 'once' grant, atomically consumes it in the same call. Returns approved:false on any absence/expiry/race-loss — callers must treat that as 'fall through to normal elicitation', never as approval.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveMcpToolApprovalGrantInputSchema)
 			.output(ResolveMcpToolApprovalGrantResponseSchema),
@@ -201,7 +202,7 @@ export const mcpGovernanceContract = oc
 				summary: "Resolve a Work Item authorization receipt",
 				description:
 					"Internal service-binding gate for bounded autonomous owned-channel publishing. Approves only when the calling tedi owns exactly one active leaf carrying a current, user-authored, structurally valid authorization receipt whose scope matches the tool arguments.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveWorkItemAuthorizationInputSchema)
 			.output(ResolveWorkItemAuthorizationResponseSchema),
@@ -212,7 +213,7 @@ export const mcpGovernanceContract = oc
 				summary: "Resolve an organization's opt-in for a tool action type",
 				description:
 					"Internal service-binding lookup used by the MCP gateway. Approves only when an organization admin let this declared action type run without asking and the type is not platform-critical.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveActionTypeOptInInputSchema)
 			.output(ResolveActionTypeOptInResponseSchema),
@@ -223,6 +224,7 @@ export const mcpGovernanceContract = oc
 				summary: "List actions that run without asking",
 				description:
 					"Lists the declared tool action types an organization admin let run without an approval card, for example comment_on_issue.",
+				mcp: { hidden: true },
 			})
 			.output(ListActionTypeOptInsResponseSchema),
 		setActionTypeOptIn: oc
@@ -232,6 +234,7 @@ export const mcpGovernanceContract = oc
 				summary: "Let an action run without asking, or ask again",
 				description:
 					"Organization owners and admins only. Lets every tool that declares this action type run without an approval card, or turns that off. Platform-critical types such as payments, sending messages, publishing, deletion and access changes always ask and are refused. Tools with no declared action type keep asking.",
+				mcp: { hidden: true },
 			})
 			.input(SetActionTypeOptInInputSchema)
 			.output(SetActionTypeOptInResponseSchema),
@@ -242,6 +245,7 @@ export const mcpGovernanceContract = oc
 				summary: "Show what runs without asking",
 				description:
 					"Lists the everyday groups of Tedix operations that run without an approval card, whether each is on for this organization, and the single tools the organization added or set to always ask.",
+				mcp: { hidden: true },
 			})
 			.output(OrganizationAutoApprovalSchema),
 		setOrganizationAutoApproval: oc
@@ -251,6 +255,7 @@ export const mcpGovernanceContract = oc
 				summary: "Change what runs without asking",
 				description:
 					"Organization owners and admins only. Turns a default group on or off, or sets one Tedix tool to run without asking, always ask, or follow the default. Critical actions such as payments, sending messages, publishing, deletion and access changes always ask and are refused.",
+				mcp: { hidden: true },
 			})
 			.input(SetOrganizationAutoApprovalInputSchema)
 			.output(OrganizationAutoApprovalSchema),
@@ -259,6 +264,7 @@ export const mcpGovernanceContract = oc
 				method: "GET",
 				path: "/tenant-tool-policies",
 				summary: "List tool policy revisions",
+				mcp: { hidden: true },
 			})
 			.output(z.object({ items: z.array(TenantToolPolicySchema) })),
 		listDeletedTenantPolicyFences: oc
@@ -266,6 +272,7 @@ export const mcpGovernanceContract = oc
 				method: "GET",
 				path: "/tenant-tool-policies/deleted",
 				summary: "List deleted rule revisions requiring review",
+				mcp: { hidden: true },
 			})
 			.output(DeletedTenantPolicyFencesSchema),
 		prepareTenantToolPolicy: oc
@@ -273,6 +280,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/tenant-tool-policies/prepare",
 				summary: "Prepare a tool policy for owner review",
+				mcp: { hidden: true },
 			})
 			.input(PrepareTenantToolPolicyInputSchema)
 			.output(PrepareTenantToolPolicyResponseSchema),
@@ -281,6 +289,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/tenant-tool-policies/prepare-profile",
 				summary: "Prepare a profile-bound tool policy",
+				mcp: { hidden: true },
 			})
 			.input(PrepareHybridTenantToolPolicyInputSchema)
 			.output(PrepareHybridTenantToolPolicyResponseSchema),
@@ -289,6 +298,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/tenant-tool-policies/prepare-machine",
 				summary: "Prepare an owner-reviewed machine tool policy",
+				mcp: { hidden: true },
 			})
 			.input(PrepareMachineTenantToolPolicyInputSchema)
 			.output(PrepareMachineTenantToolPolicyResponseSchema),
@@ -297,6 +307,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/tenant-tool-policies",
 				summary: "Create an owner-approved tool policy revision",
+				mcp: { hidden: true },
 			})
 			.input(CreateTenantToolPolicyInputSchema)
 			.output(z.object({ policy: TenantToolPolicySchema })),
@@ -305,6 +316,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/tenant-tool-policies/revoke",
 				summary: "Revoke a tool policy revision",
+				mcp: { hidden: true },
 			})
 			.input(z.object({ id: z.string().min(1) }))
 			.output(z.object({ policy: TenantToolPolicySchema })),
@@ -313,7 +325,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-tenant-tool-policy",
 				summary: "Resolve an owner-approved tool policy revision",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveTenantToolPolicyInputSchema)
 			.output(ResolveTenantToolPolicyResponseSchema),
@@ -323,7 +335,7 @@ export const mcpGovernanceContract = oc
 				path: "/resolve-tenant-policy-candidate",
 				summary:
 					"Find a profile-bound policy candidate without authorizing execution",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveTenantPolicyCandidateInputSchema)
 			.output(ResolveTenantPolicyCandidateResponseSchema),
@@ -333,7 +345,7 @@ export const mcpGovernanceContract = oc
 				path: "/resolve-tenant-policy-source-candidate",
 				summary:
 					"Find one unambiguous source policy candidate without authorizing execution",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveTenantPolicySourceCandidateInputSchema)
 			.output(ResolveTenantPolicyCandidateResponseSchema),
@@ -342,7 +354,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-tenant-policy-discovery",
 				summary: "Describe whether a reviewed policy could apply",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveTenantPolicyDiscoveryInputSchema)
 			.output(ResolveTenantPolicyDiscoveryResponseSchema),
@@ -352,7 +364,7 @@ export const mcpGovernanceContract = oc
 				path: "/resolve-machine-policy-candidate",
 				summary:
 					"Find a machine policy candidate without authorizing execution",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveMachinePolicyCandidateInputSchema)
 			.output(ResolveMachinePolicyCandidateResponseSchema),
@@ -361,7 +373,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-machine-policy-any-root",
 				summary: "Find one unambiguous machine policy by source",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveMachinePolicyAnyRootInputSchema)
 			.output(ResolveMachinePolicyCandidateResponseSchema),
@@ -370,7 +382,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-native-rpc-policy-candidate",
 				summary: "Find a native RPC policy candidate",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveMachinePolicyCandidateInputSchema)
 			.output(ResolveNativeRpcPolicyCandidateResponseSchema),
@@ -379,7 +391,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-tenant-policy-organization-presence",
 				summary: "Check whether the organization has any policy fence",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveTenantPolicyOrganizationPresenceInputSchema)
 			.output(z.object({ fenced: z.boolean() })),
@@ -388,7 +400,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-tenant-policy-presence",
 				summary: "Check whether a policy fence may apply",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveTenantPolicyPresenceInputSchema)
 			.output(z.object({ fenced: z.boolean() })),
@@ -397,7 +409,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-machine-policy-discovery",
 				summary: "Describe whether a reviewed machine policy could apply",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveMachinePolicyDiscoveryInputSchema)
 			.output(ResolveTenantPolicyDiscoveryResponseSchema),
@@ -406,7 +418,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/prepare-owner-policy-replay",
 				summary: "Prepare an exact approved owner replay",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(PrepareOwnerPolicyReplayInputSchema)
 			.output(PrepareOwnerPolicyReplayResponseSchema),
@@ -415,7 +427,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/request-machine-tool-approval",
 				summary: "Park or consume an exact machine tool approval",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(RequestMachineToolApprovalInputSchema)
 			.output(RequestOwnerToolApprovalResponseSchema),
@@ -424,7 +436,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/request-native-machine-tool-approval",
 				summary: "Park or consume an exact native machine tool approval",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(RequestNativeMachineToolApprovalInputSchema)
 			.output(RequestOwnerToolApprovalResponseSchema),
@@ -433,6 +445,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/tenant-tool-policies/prepare-native",
 				summary: "Prepare a native RPC policy for owner review",
+				mcp: { hidden: true },
 			})
 			.input(PrepareNativeRpcPolicyInputSchema)
 			.output(PrepareNativeRpcPolicyResponseSchema),
@@ -441,6 +454,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/provider-identity-profiles/prepare",
 				summary: "Prepare a provider identity profile for owner review",
+				mcp: { hidden: true },
 			})
 			.input(PrepareProviderIdentityProfileInputSchema)
 			.output(PrepareProviderIdentityProfileResponseSchema),
@@ -449,6 +463,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/provider-identity-profiles",
 				summary: "Record an owner-reviewed provider identity profile",
+				mcp: { hidden: true },
 			})
 			.input(CreateProviderIdentityProfileInputSchema)
 			.output(z.object({ profile: ProviderIdentityProfileSchema })),
@@ -457,6 +472,7 @@ export const mcpGovernanceContract = oc
 				method: "GET",
 				path: "/provider-identity-profiles",
 				summary: "List provider identity profiles",
+				mcp: { hidden: true },
 			})
 			.output(z.object({ items: z.array(ProviderIdentityProfileSchema) })),
 		revokeProviderIdentityProfile: oc
@@ -464,6 +480,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/provider-identity-profiles/revoke",
 				summary: "Revoke a provider identity profile",
+				mcp: { hidden: true },
 			})
 			.input(z.object({ id: z.string().min(1) }))
 			.output(z.object({ profile: ProviderIdentityProfileSchema })),
@@ -472,7 +489,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/resolve-provider-identity-profile",
 				summary: "Resolve an owner-reviewed provider identity profile",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(
 				z.object({ organizationId: z.string().min(1), id: z.string().min(1) }),
@@ -483,6 +500,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/provider-identity-profiles/probe",
 				summary: "Verify an owner-reviewed provider identity",
+				mcp: { hidden: true },
 			})
 			.input(ProbeProviderIdentityProfileInputSchema)
 			.output(ProbeProviderIdentityProfileResponseSchema),
@@ -491,7 +509,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/provider-identity-profiles/redeem-probe",
 				summary: "Redeem verified provider probe authority",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(RedeemProviderIdentityProbeInputSchema)
 			.output(RedeemProviderIdentityProbeResponseSchema),
@@ -500,7 +518,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/provider-identity-profiles/record-machine-probe",
 				summary: "Record verified machine probe",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(RecordMachineProviderProbeInputSchema)
 			.output(z.object({ receiptId: z.uuid() })),
@@ -509,6 +527,7 @@ export const mcpGovernanceContract = oc
 				method: "GET",
 				path: "/tenant-tool-policies/machine-inventory",
 				summary: "List active machine sessions for owner review",
+				mcp: { hidden: true },
 			})
 			.output(MachinePolicyInventorySchema),
 		listMachineProviderProbes: oc
@@ -516,6 +535,7 @@ export const mcpGovernanceContract = oc
 				method: "GET",
 				path: "/provider-identity-profiles/machine-probes",
 				summary: "List machine proofs for owner review",
+				mcp: { hidden: true },
 			})
 			.output(MachineProviderProbeListSchema),
 		prepareMachineIdentityProbe: oc
@@ -523,6 +543,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/provider-identity-profiles/prepare-machine-probe",
 				summary: "Prepare a machine identity proof",
+				mcp: { scope: "connections.execute" },
 			})
 			.input(PrepareMachineIdentityProbeInputSchema)
 			.output(z.object({ receiptId: z.uuid() })),
@@ -531,7 +552,7 @@ export const mcpGovernanceContract = oc
 				method: "POST",
 				path: "/provider-identity-profiles/redeem-machine-probe",
 				summary: "Redeem machine probe authority",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(RedeemProviderIdentityProbeInputSchema)
 			.output(RedeemMachineIdentityProbeResponseSchema),
@@ -542,7 +563,7 @@ export const mcpGovernanceContract = oc
 				summary: "Record that a run read a sensitive source",
 				description:
 					"Internal service-binding call from the MCP gateway after a successful read. Latches the run row when the tool is declared sensitive or the connection's classification is restricted; otherwise leaves it unchanged. Returns the run's current latch state.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(LatchRunSensitiveDataInputSchema)
 			.output(RunSensitiveDataLatchStateSchema),
@@ -553,7 +574,7 @@ export const mcpGovernanceContract = oc
 				summary: "Read a run's sensitive-data latch",
 				description:
 					"Internal service-binding read used before public egress and before grant or policy auto-approval. `known: false` means no run row matched.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveRunSensitiveDataLatchInputSchema)
 			.output(RunSensitiveDataLatchStateSchema),
@@ -564,7 +585,7 @@ export const mcpGovernanceContract = oc
 				summary: "Read the organization's secret-egress policy",
 				description:
 					"Internal service-binding read used before a tool call whose arguments can leave Tedix — an external or upstream-MCP transport, or an internal tool declared public egress. Absent or invalid settings resolve to block.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveSecretEgressPolicyInputSchema)
 			.output(SecretEgressPolicySchema),
@@ -575,7 +596,7 @@ export const mcpGovernanceContract = oc
 				summary: "Read whether a connection is classified restricted",
 				description:
 					"Internal service-binding read the MCP gateway makes before a connected read inside a run to decide whether that read must latch the run. A read on a connection that is not restricted never reaches the latch write.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolveConnectionSensitivityInputSchema)
 			.output(ConnectionSensitivitySchema),
@@ -586,7 +607,7 @@ export const mcpGovernanceContract = oc
 				summary: "Read the organization's personal-data redaction setting",
 				description:
 					"Internal service-binding read the MCP gateway makes before a tool declared sensitive_data returns its result. Absent or invalid settings resolve to disabled.",
-				tags: ["internal"],
+				mcp: { hidden: true },
 			})
 			.input(ResolvePersonalDataRedactionInputSchema)
 			.output(PersonalDataRedactionPolicySchema),

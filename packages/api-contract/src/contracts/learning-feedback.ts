@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import { AttentionViewInputSchema } from "../schemas/attention";
@@ -106,6 +107,7 @@ export const learningFeedbackContract = oc
 		recordDeckRoutings: oc
 			.route({
 				summary: "Record first routing per personal Deck card in a batch",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(DeckRoutingAuditInputSchema)
 			.output(z.object({ recorded: z.number().int().nonnegative() })),
@@ -114,6 +116,7 @@ export const learningFeedbackContract = oc
 				method: "POST",
 				path: "/interactions",
 				summary: "Record an idempotent product interaction learning signal",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(RecordLearningInteractionInputSchema)
 			.output(RecordLearningInteractionOutputSchema),
@@ -122,6 +125,7 @@ export const learningFeedbackContract = oc
 				method: "GET",
 				path: "/interactions",
 				summary: "List scoped product interaction learning signals",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListLearningInteractionsInputSchema)
 			.output(ListLearningInteractionsOutputSchema),
@@ -130,6 +134,7 @@ export const learningFeedbackContract = oc
 				method: "POST",
 				path: "/attributions",
 				summary: "Link feedback signals to a versioned learning change",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(AttributeLearningFeedbackInputSchema)
 			.output(AttributeLearningFeedbackOutputSchema),
@@ -138,6 +143,7 @@ export const learningFeedbackContract = oc
 				method: "POST",
 				path: "/measurements",
 				summary: "Record a baseline or follow-up recurrence measurement",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(RecordLearningMeasurementInputSchema)
 			.output(RecordLearningMeasurementOutputSchema),
@@ -147,6 +153,7 @@ export const learningFeedbackContract = oc
 				path: "/summary",
 				summary:
 					"Compare feedback recurrence before and after a learning change",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(GetLearningFeedbackSummaryInputSchema)
 			.output(GetLearningFeedbackSummaryOutputSchema),
@@ -156,6 +163,7 @@ export const learningFeedbackContract = oc
 				path: "/recurring-issues",
 				summary:
 					"Group recurring negative interactions into evidence candidates",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(AnalyzeRecurringLearningIssuesInputSchema)
 			.output(AnalyzeRecurringLearningIssuesOutputSchema),
@@ -164,6 +172,7 @@ export const learningFeedbackContract = oc
 				method: "POST",
 				path: "/improvements",
 				summary: "Propose an evidence-linked governed learning improvement",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(ProposeLearningImprovementInputSchema)
 			.output(ProposeLearningImprovementOutputSchema),
@@ -172,6 +181,7 @@ export const learningFeedbackContract = oc
 				method: "GET",
 				path: "/improvements",
 				summary: "List governed learning improvement proposals",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(ListLearningImprovementProposalsInputSchema)
 			.output(ListLearningImprovementProposalsOutputSchema),
@@ -181,6 +191,7 @@ export const learningFeedbackContract = oc
 				path: "/improvements/{proposalId}/evaluation",
 				summary:
 					"Evaluate a proposal against an exact baseline and follow-up measurement pair",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(EvaluateLearningImprovementInputSchema)
 			.output(EvaluateLearningImprovementOutputSchema),
@@ -189,6 +200,7 @@ export const learningFeedbackContract = oc
 				method: "POST",
 				path: "/improvements/{proposalId}/review",
 				summary: "Approve or reject a proposal through a human-only gate",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(ReviewLearningImprovementInputSchema)
 			.output(ReviewLearningImprovementOutputSchema),

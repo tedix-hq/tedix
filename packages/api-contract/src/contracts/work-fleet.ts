@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -16,6 +17,7 @@ export const workFleetContract = oc
 				method: "GET",
 				path: "/control-tower",
 				summary: "Get Work fleet control tower",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(z.strictObject({}))
 			.output(WorkFleetControlTowerSchema),
@@ -26,6 +28,7 @@ export const workFleetContract = oc
 				summary: "Read the commit each production Worker serves",
 				description:
 					"Each surface's own version endpoint: api, os, mcp, the tedi edge and the tedi runtime. Compare a sha with main to see whether production is current; null means the surface did not answer.",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(z.strictObject({}))
 			.output(TedixDeploymentSchema),

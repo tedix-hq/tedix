@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -168,6 +169,7 @@ export const externalAgentIdentityContract = oc
 				method: "PATCH",
 				path: "/principals/{principalId}/status",
 				summary: "Suspend, retire, or reactivate an external-agent principal",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -264,6 +266,7 @@ export const externalAgentIdentityContract = oc
 				description:
 					"For MCP-only hosts that authenticate as their human owner. The caller's own owner_user principal in the current organization is created on first use; the session is owner-asserted, never credit eligible, and never counts as independent review. Pass the returned session id as the Code Mode agentSessionId argument so Work admission attributes those calls to this session. No credential is issued.",
 				successStatus: 201,
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(OpenOwnerHostSessionInputSchema)
 			.output(OpenOwnerHostSessionOutputSchema),

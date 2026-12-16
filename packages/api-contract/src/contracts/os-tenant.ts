@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { SURFACE_SLUG_PATTERN } from "@tedix/tenant-directory";
 import * as z from "zod";
@@ -24,30 +25,30 @@ import {
  *
  * Deliberately slug-keyed — the hostname slug is the only identity the edge
  * has before any session exists. Registered in `contract-routers.ts` ROUTERS
- * for contract/router parity, but listed in the tool-schema-sync
- * UNPROJECTABLE_ROUTERS set so projection can never surface it on an MCP app.
+ * for contract/router parity, but every route carries `mcp.hidden` so
+ * projection can never surface it on an MCP app.
  * Service-binding auth only; this is routing context, never authorization:
  * `apps/api` re-derives the caller's organization on every data request
  * regardless of what hostname served the shell.
  */
 export const osTenantContract = oc
-	.route({ tags: ["os-tenant", "internal"], prefix: "/os-tenant" })
+	.route({ tags: ["os-tenant"], prefix: "/os-tenant" })
 	.errors(baseErrors)
 	.router({
 		personalAgentConversation: oc
-			.route({ method: "POST" })
+			.route({ method: "POST", mcp: { audience: "service", hidden: true } })
 			.input(PersonalAgentConversationRequestSchema)
 			.output(PersonalAgentConversationResultSchema),
 		personalAgentInterfaces: oc
-			.route({ method: "POST" })
+			.route({ method: "POST", mcp: { audience: "service", hidden: true } })
 			.input(PersonalAgentInterfacesRequestSchema)
 			.output(PersonalAgentInterfacesResultSchema),
 		personalAgentSession: oc
-			.route({ method: "POST" })
+			.route({ method: "POST", mcp: { audience: "service", hidden: true } })
 			.input(PersonalAgentSessionRequestSchema)
 			.output(PersonalAgentSessionResultSchema),
 		resolveHostname: oc
-			.route({ method: "GET" })
+			.route({ method: "GET", mcp: { audience: "service", hidden: true } })
 			.input(z.object({ hostname: z.string().min(1).max(253) }))
 			.output(
 				z.object({
@@ -59,7 +60,7 @@ export const osTenantContract = oc
 				}),
 			),
 		personalAgentDiscovery: oc
-			.route({ method: "GET" })
+			.route({ method: "GET", mcp: { audience: "service", hidden: true } })
 			.input(
 				z.object({
 					organizationId: z.string().min(1),
@@ -72,6 +73,7 @@ export const osTenantContract = oc
 				method: "POST",
 				path: "/resolve",
 				summary: "Resolve whether a hostname slug is a provisioned OS tenant",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z.object({

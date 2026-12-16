@@ -11,6 +11,7 @@ import {
 } from "../schemas/deletion-inventory";
 import { ConnectionCapabilitySchema } from "../schemas/connections";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -176,6 +177,7 @@ export const tedisContract = oc
 			.route({
 				method: "GET",
 				summary: "Read a tedi's configuration-derived setup checklist",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(TediIdParamSchema)
 			.output(TediSetupSchema),
@@ -192,6 +194,7 @@ export const tedisContract = oc
 				summary: "List tedis",
 				description:
 					"List the current organization's live tedis. Set includeRetired to list its retired tedis instead — deleting a tedi retires it rather than destroying it, so a retired worker's memory, rationale, skills, artifacts and growth history remain in the platform keyed by the id returned here. Retirement renames slug to free the name for a replacement worker; retiredSlug carries the name the worker answered to.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				PaginationSchema.extend({
@@ -239,6 +242,7 @@ export const tedisContract = oc
 				summary: "List tedi operations summaries",
 				description:
 					"Returns one compact, org-scoped operations summary per visible tedi for administrative health and automation diagnostics.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z
@@ -254,6 +258,7 @@ export const tedisContract = oc
 				method: "GET",
 				path: "/portable-snapshot-page",
 				summary: "Read one page of a tedi's portable cognitive snapshot",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(PortableTediSnapshotPageInputSchema)
 			.output(PortableTediSnapshotPageOutputSchema),
@@ -264,6 +269,7 @@ export const tedisContract = oc
 				path: "/portable-git-read-access",
 				summary:
 					"Issue short-lived read access to the tedi's Artifacts Git repo",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(PortableTediGitReadAccessInputSchema)
 			.output(PortableTediGitReadAccessOutputSchema),
@@ -273,6 +279,7 @@ export const tedisContract = oc
 				method: "POST",
 				path: "/portable-import-begin",
 				summary: "Create a paused tedi for a validated portable import",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(PortableTediImportBeginInputSchema)
 			.output(PortableTediImportBeginOutputSchema),
@@ -295,7 +302,7 @@ export const tedisContract = oc
 				summary: "Resolve runtime metadata for a batch of tedi slugs",
 				description:
 					"Internal service-binding batched lookup used by the MCP aggregate edge to hydrate tediId + runtime kind from globally-unique slugs. Cross-org by design (slug is globally unique).",
-				tags: ["internal"],
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(ListTediRuntimeMetaBySlugsInputSchema)
 			.output(ListTediRuntimeMetaBySlugsResponseSchema),
@@ -307,7 +314,7 @@ export const tedisContract = oc
 				summary: "List the tedis a caller may reach directly",
 				description:
 					"Internal service-binding lookup used by the MCP gateway to mount a tedi that is not on the gateway's explicit list. Returns the active tedis of one organization, among the given slugs, that the caller may mount: organization tedis, and personal tedis owned by callerUserId.",
-				tags: ["internal"],
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(ListCallableTedisBySlugsInputSchema)
 			.output(ListCallableTedisBySlugsResponseSchema),
@@ -321,6 +328,7 @@ export const tedisContract = oc
 				description:
 					"Create and provision a tedi in the caller's organization.",
 				successStatus: 201,
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(CreateTediInputSchema)
 			.output(TediSchema),
@@ -333,6 +341,7 @@ export const tedisContract = oc
 				summary: "Update tedi",
 				description:
 					"Update the identity and governed configuration of an organization-owned tedi.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(TediIdParamSchema.extend(UpdateTediInputSchema.shape))
 			.output(TediSchema),
@@ -345,6 +354,7 @@ export const tedisContract = oc
 				summary: "Delete (retire) tedi",
 				description:
 					"Retire an organization-owned tedi through the supported lifecycle path. The worker stops immediately — its Descope identity, FGA grants and AIH MCP server are purged, its runtime is archived, and its slug is freed for a replacement — but its row is retained, so its memory, rationale, skills, artifacts, growth history and audit trail are NOT destroyed. List them again with tedis.list?includeRetired=true. Destroying that cognitive state requires the platform-admin tedis.decommission hardPurge path. Retirement is refused while workspaces, projects, schedules or other rows still depend on the tedi; acknowledgeDependents confirms that list.",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -362,6 +372,7 @@ export const tedisContract = oc
 				method: "GET",
 				path: "/{tediId}/domains",
 				summary: "List custom domains",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(TediIdParamSchema)
 			.output(z.object({ data: z.array(CustomDomainSchema) })),
@@ -372,6 +383,7 @@ export const tedisContract = oc
 				path: "/{tediId}/domains",
 				summary: "Add custom domain",
 				successStatus: 201,
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(TediIdParamSchema.extend(AddCustomDomainInputSchema.shape))
 			.output(CustomDomainSchema),
@@ -381,6 +393,7 @@ export const tedisContract = oc
 				method: "DELETE",
 				path: "/{tediId}/domains/{domainId}",
 				summary: "Remove custom domain",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(TediIdParamSchema.extend({ domainId: z.uuid() }))
 			.output(SuccessResponseSchema),
@@ -409,7 +422,7 @@ export const tedisContract = oc
 			.route({
 				method: "POST",
 				path: "/{tediId}/sync-config",
-				tags: ["internal"],
+
 				summary: "Sync tedi runtime config",
 				description:
 					"Projects workspace files for preview and asks the runtime to refresh generated workspace, secret sidecar, and auth files.",
@@ -424,7 +437,7 @@ export const tedisContract = oc
 				summary: "Get per-role model policy for a tedi",
 				description:
 					"Resolves the tedi's runtime_profile_id → runtime_profiles.config.modelPolicy so the runtime can select this role's model (kernel=cheap/fast, CTO=full-power, CFO=small). chatModelRef is the default surface; the optional cronModelRef/observerModelRef let scheduled and observer work run cheaper without touching interactive turns. null when unset (env default).",
-				tags: ["internal"],
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(TediIdParamSchema)
 			.output(TediModelPolicyResponseSchema),
@@ -438,6 +451,7 @@ export const tedisContract = oc
 				method: "GET",
 				path: "/{tediId}/runtime-projection",
 				summary: "Get latest runtime projection for a tedi",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(TediIdParamSchema)
 			.output(TediRuntimeProjectionResponseSchema),
@@ -447,7 +461,7 @@ export const tedisContract = oc
 				method: "POST",
 				path: "/{tediId}/runtime-projection",
 				summary: "Ingest runtime projection from tedi runtime/reconciler",
-				tags: ["internal"],
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(IngestRuntimeProjectionInputSchema)
 			.output(TediIngestProjectionResponseSchema),
@@ -457,7 +471,7 @@ export const tedisContract = oc
 				method: "POST",
 				path: "/cleanup-snapshots",
 				summary: "Clean up old runtime snapshots",
-				tags: ["internal"],
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -482,7 +496,7 @@ export const tedisContract = oc
 				summary: "Repair tedi by auto-generating missing required secrets",
 				description:
 					"Checks for required runtime secrets and auto-generates any that are missing. Optionally registers a per-tedi Descope AIH MCP server when registerDescopeAih is true.",
-				tags: ["internal"],
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -505,7 +519,7 @@ export const tedisContract = oc
 					"The override wins over the policy pack in `deriveRequiresApproval` on the next capability card assembly. " +
 					"Pass `requiresApproval: null` to clear the override and revert to pack-derived governance. " +
 					"The target is organization-scoped and every change writes an audited `tedi.governance.updated` event.",
-				tags: ["internal"],
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(UpdateTediGovernanceInputSchema)
 			.output(UpdateTediGovernanceResponseSchema),
@@ -521,7 +535,7 @@ export const tedisContract = oc
 				summary: "Rebind an Agent-runtime tedi to a fresh Durable Object name",
 				description:
 					"Recovers a wedged Agent-runtime tedi by repointing its `isolate_agent_id` to a brand-new name, which routes future requests to a pristine empty Durable Object. The previous DO's persisted native sessions, receipts, schedules and recovery state remain in that object and are not transferred. This explicitly redirects future requests; it does not recover native state from the previous object. Platform-admin / trusted-service-binding only.",
-				tags: ["internal"],
+				mcp: { audience: "platform" },
 			})
 			.input(TediIdParamSchema)
 			.output(
@@ -540,8 +554,9 @@ export const tedisContract = oc
 			.route({
 				method: "POST",
 				path: "/{tediId}/deletion-inventory",
-				tags: ["internal"],
+
 				summary: "Record a read-only tedi deletion inventory",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -557,7 +572,7 @@ export const tedisContract = oc
 				summary: "Decommission (and optionally hard-purge) a tedi",
 				description:
 					"Platform-admin staged teardown of a tedi, encapsulating the supported removal cascade. Stage 1 (always, reversible): set status='paused' + runtime_state='archived'. Stage 2 (stopSchedules, default true): invoke the isolate runtime admin dequeue with cancelSchedules so the Durable Object's self-perpetuating maintenance alarms actually stop (skipped when no runtime scheduler is present). Stage 3 (hardPurge, irreversible): requires confirmSlug to equal the tedi slug; deletes the D1 tedis row, the Descope identity, FGA grants, the AIH MCP server, and the exact org/tedi Cloudflare Agent Memory profile. The D1 delete is the ONLY path that destroys customer-owned cognitive state: FK ON DELETE CASCADE removes memory_facts (and memory_edges), tedi_expertise, knowledge_entries, skill_entries, skill_runs (and skill_run_artifacts), tedi_muscle_memory, tedi_rationale_records, tedi_artifacts, tedi_runtime_events, tedi_growth_snapshots, tedi_entrustment_grants, competency_observations, tedi_secrets, tedi_session_states and every other tediId-scoped child row. Ordinary DELETE /tedis/{tediId} does NOT do this — it retires the tedi and retains all of the above. Sub-cleanups with no programmatic path (R2 storage, artifacts repo) are NOT faked — they are returned in residualManualSteps with the scope each requires. Platform-admin / trusted-service-binding only; fail-closed.",
-				tags: ["internal"],
+				mcp: { audience: "platform" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -612,7 +627,7 @@ export const tedisContract = oc
 				summary: "Authorize a coding session for Code Mode execute",
 				description:
 					"Pre-authorizes a sessionKey so the tedi's `execute` tool will run code for requests carrying that key. Requires CODEMODE_EXECUTE_ENABLED=1 on the runtime Worker to take effect. Gate: platform principal or tedi owner. The sessionKey is the same session_id already tracked by the tedi DO.",
-				tags: ["internal"],
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -640,7 +655,7 @@ export const tedisContract = oc
 				summary: "Revoke a coding session authorization",
 				description:
 					"Removes a sessionKey from the tedi DO's execute allowlist. Subsequent `execute` calls carrying that sessionKey will park rather than run. Gate: platform principal or tedi owner.",
-				tags: ["internal"],
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(
 				TediIdParamSchema.extend({

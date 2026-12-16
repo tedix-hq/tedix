@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
@@ -17,6 +18,7 @@ export const webSearchContract = oc
 				summary: "Search the public web for the calling tedi",
 				description:
 					"Runs one search through the deployment's model gateway when the organization enabled web search and the tedi did not opt out. Results are untrusted third-party text.",
+				mcp: { audience: "platform" },
 			})
 			.input(WebSearchInputSchema)
 			.output(WebSearchOutputSchema),

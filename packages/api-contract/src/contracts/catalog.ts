@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Catalog Contract
  * Public API for browsing the App Catalog
@@ -117,6 +118,7 @@ export const catalogContract = oc
 				summary: "Import a complete supplier catalog snapshot",
 				description:
 					"Operator-only browser capture and durable normalized catalog import. Supplier extraction code is supplied by the caller.",
+				mcp: { audience: "platform" },
 			})
 			.input(ImportCatalogSnapshotInputSchema)
 			.output(ImportCatalogSnapshotOutputSchema),
@@ -211,7 +213,7 @@ export const catalogContract = oc
 			.route({
 				method: "GET",
 				path: "/sync-logs",
-				tags: ["internal"],
+
 				summary: "Get recent sync logs",
 				description:
 					"Get recent catalog sync log entries for pipeline monitoring",
@@ -223,10 +225,12 @@ export const catalogContract = oc
 			.route({
 				method: "POST",
 				path: "/copy-completed-history",
-				tags: ["internal"],
+
 				summary: "Copy and verify one page of finished catalog history",
 				description:
 					"Platform operator pilot: copies finished sync logs or health checks to LOGS_DB and keeps the core rows.",
+				// The storage migration pilot is run by a platform operator over direct RPC.
+				mcp: { hidden: true },
 			})
 			.input(CopyCatalogHistoryInputSchema)
 			.output(CopyCatalogHistoryOutputSchema),
@@ -246,7 +250,7 @@ export const catalogContract = oc
 				summary: "Trigger catalog sync",
 				description:
 					"Start a Cloudflare Workflow for official registry imports. Supplier-specific executable skills use the normalized snapshot import capability.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(TriggerSyncInputSchema)
 			.output(TriggerSyncOutputSchema),
@@ -265,7 +269,7 @@ export const catalogContract = oc
 				summary: "Sync Claude MCP Registry",
 				description:
 					"Fetch servers from Claude's public MCP Registry API and sync them into the catalog.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(SyncClaudeRegistryInputSchema)
 			.output(SyncClaudeRegistryOutputSchema),
@@ -281,7 +285,7 @@ export const catalogContract = oc
 				summary: "Trigger scan workflow",
 				description:
 					"Start a Cloudflare Workflow to scan MCP endpoints and discover tools for apps needing scans.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(TriggerScanInputSchema)
 			.output(TriggerScanOutputSchema),
@@ -307,7 +311,7 @@ export const catalogContract = oc
 				summary: "Bind catalog scanner to a connection",
 				description:
 					"Point a catalog app's scanner at a connection provider and the org whose Token Vault credential it should use, so auth-gated upstreams can be scanned for real tool schemas. Platform-admin only.",
-				tags: ["internal"],
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -387,6 +391,7 @@ export const catalogContract = oc
 				summary: "Get app changelog",
 				description:
 					"Get field-level change history for a specific catalog app",
+				mcp: { scope: "mcp:catalog.read" },
 			})
 			.input(GetAppChangelogInputSchema)
 			.output(GetAppChangelogOutputSchema),
@@ -421,7 +426,7 @@ export const catalogContract = oc
 				summary: "Trigger tool test workflow",
 				description:
 					"Start a Cloudflare Workflow to test MCP tools. Supports programmatic (free) or AI-powered (with Workers AI) testing.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(TriggerToolTestInputSchema)
 			.output(TriggerToolTestOutputSchema),
@@ -434,10 +439,11 @@ export const catalogContract = oc
 			.route({
 				method: "GET",
 				path: "/tool-tests",
-				tags: ["internal"],
+
 				summary: "Get tool test history",
 				description:
 					"Get test results for MCP tools with filtering and pagination.",
+				mcp: { scope: "mcp:catalog.read" },
 			})
 			.input(GetToolTestsInputSchema)
 			.output(GetToolTestsOutputSchema),
@@ -450,10 +456,11 @@ export const catalogContract = oc
 			.route({
 				method: "GET",
 				path: "/tool-test-stats",
-				tags: ["internal"],
+
 				summary: "Get tool test statistics",
 				description:
 					"Get overall statistics for tool testing including success rates, latency, and AI eval metrics.",
+				mcp: { scope: "mcp:catalog.read" },
 			})
 			.input(z.object({}))
 			.output(ToolTestStatsSchema),
@@ -470,10 +477,11 @@ export const catalogContract = oc
 			.route({
 				method: "GET",
 				path: "/drift-reports",
-				tags: ["internal"],
+
 				summary: "Get upstream drift reports",
 				description:
 					"Get latest upstream drift detection results for all apps in the org. Optionally filter by a specific app.",
+				mcp: { scope: "mcp:catalog.write" },
 			})
 			.input(GetDriftReportsInputSchema)
 			.output(GetDriftReportsOutputSchema),
@@ -489,7 +497,8 @@ export const catalogContract = oc
 				summary: "Backfill catalog tool schema provenance",
 				description:
 					"Fill missing schema provenance columns on app_catalog_mcp_tools snapshots. Existing Tedix/OpenAPI projections prefer linked base-app app_tools provenance; upstream MCP snapshots get deterministic MCP provenance.",
-				tags: ["service", "internal"],
+				tags: ["service"],
+				mcp: { audience: "platform" },
 			})
 			.input(BackfillCatalogToolProvenanceInputSchema)
 			.output(BackfillCatalogToolProvenanceOutputSchema),
@@ -505,7 +514,7 @@ export const catalogContract = oc
 				summary: "Check catalog integrity",
 				description:
 					"Check catalog apps for source linkage, snapshot count drift, schema provenance coverage, generated outputSchema/annotation gaps, and unresolved upstream drift. Apply mode only runs safe repairs: provenance backfill and mcpToolCount reconciliation.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(CheckCatalogIntegrityInputSchema)
 			.output(CheckCatalogIntegrityOutputSchema),
@@ -522,10 +531,11 @@ export const catalogContract = oc
 			.route({
 				method: "POST",
 				path: "/propagate-tools",
-				tags: ["internal"],
+
 				summary: "Propagate tools from base app to custom forks",
 				description:
 					"Compare tool definitions between a base app and explicit custom-fork target apps, then propagate changes. Tenant/project proxy apps inherit through aggregateApps and should not be propagation targets.",
+				mcp: { audience: "platform" },
 			})
 			.input(PropagateToolsInputSchema)
 			.output(PropagateToolsOutputSchema),
@@ -546,7 +556,7 @@ export const catalogContract = oc
 				summary: "Create platform base app from catalog entry",
 				description:
 					"Creates a base app owned by the platform org (slug = catalogApp.slug) and syncs all catalog MCP tools as D1 app_tools rows. Idempotent — safe to re-run if tools change upstream.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(CreateBaseAppFromCatalogInputSchema)
 			.output(CreateBaseAppFromCatalogOutputSchema),
@@ -563,7 +573,7 @@ export const catalogContract = oc
 				summary: "Sync catalog MCP tools to app",
 				description:
 					"Read active tools from a catalog entry and create/update corresponding app_tools rows on a base/custom app with transport: mcp. Deterministic sync from catalog → app_tools; proxy apps inherit through aggregateApps and are rejected.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(SyncCatalogToolsToAppInputSchema)
 			.output(SyncCatalogToolsToAppOutputSchema),
@@ -579,7 +589,8 @@ export const catalogContract = oc
 				summary: "Run OpenAPI tool import",
 				description:
 					"Queue OpenApiSyncWorkflow to create or update external app_tools generated from an OpenAPI JSON specification. Catalog-owned canonical REST import surface.",
-				tags: ["service", "internal"],
+				tags: ["service"],
+				mcp: { scope: "mcp:catalog.write" },
 			})
 			.input(OpenApiImportInputSchema)
 			.output(OpenApiImportWorkflowOutputSchema),
@@ -595,7 +606,7 @@ export const catalogContract = oc
 				summary: "Reconcile catalog app",
 				description:
 					"One-shot catalog lifecycle operation. Scans or imports the source of truth, refreshes catalog snapshots, syncs base/custom app tool rows where applicable, and can propagate to explicit custom forks.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(ReconcileCatalogAppInputSchema)
 			.output(ReconcileCatalogAppOutputSchema),
@@ -615,7 +626,7 @@ export const catalogContract = oc
 				summary: "Update catalog app",
 				description:
 					"Update catalog app metadata such as status, description, keywords, category, or developer info. Use to enable/disable apps, improve discoverability, or correct metadata.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(UpdateCatalogAppInputSchema)
 			.output(UpdateCatalogAppOutputSchema),
@@ -631,7 +642,8 @@ export const catalogContract = oc
 				summary: "Update catalog store listing",
 				description:
 					"Update per-source catalog listing metadata such as store URL, source app id, auth flag, logo, description, regions, or review status.",
-				tags: ["service", "internal"],
+				tags: ["service"],
+				mcp: { audience: "platform" },
 			})
 			.input(UpdateCatalogStoreListingInputSchema)
 			.output(UpdateCatalogStoreListingOutputSchema),
@@ -647,7 +659,7 @@ export const catalogContract = oc
 				summary: "Delete catalog app",
 				description:
 					"Permanently delete a catalog app and all related data (store listings, MCP tools, health history, drift reports). This action is irreversible.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(DeleteCatalogAppInputSchema)
 			.output(DeleteCatalogAppOutputSchema),
@@ -667,7 +679,7 @@ export const catalogContract = oc
 				summary: "Merge catalog apps",
 				description:
 					"Merge a duplicate/orphan catalog app (typically a store-brokered SERVICE connector with no MCP endpoint) into its canonical runnable entry: re-parent its store listings as listing facets, repoint apps built from it, move its change history, drop redundant snapshots, and delete the orphan row, all in one atomic batch. Defaults to a dry run.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(MergeCatalogAppsInputSchema)
 			.output(MergeCatalogAppsOutputSchema),
@@ -684,7 +696,7 @@ export const catalogContract = oc
 				summary: "Reassign a plain catalog slug",
 				description:
 					"Rank the catalog rows of one vendor (same website domain and name) by installability, MCP tool count and listing source, and give the plain slug (e.g. `hubspot`) to the best-ranked one. The current holder moves to a numbered slug, and only when no app is built from it. Platform-admin only. Defaults to a dry run that returns the plan.",
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(ReassignCatalogPlainSlugInputSchema)
 			.output(ReassignCatalogPlainSlugOutputSchema),
@@ -705,7 +717,7 @@ export const catalogContract = oc
 				description:
 					"Scan an MCP endpoint or import tool and event definitions for a listing whose endpoint is supplied by each tenant at install time. Endpoint scans deduplicate by normalized endpoint hash. Definition imports use a stable definitions.id.",
 				successStatus: 201,
-				tags: ["service", "internal"],
+				tags: ["service"],
 			})
 			.input(CreateFromEndpointInputSchema)
 			.output(CreateFromEndpointOutputSchema),

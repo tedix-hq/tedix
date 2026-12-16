@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { OS_SHEET_MAX_COLUMNS } from "../utils/os-output-limits";
 import { OsOutputContentPatchSchema } from "../schemas/os-output-patch";
 import { oc } from "@orpc/contract";
@@ -103,6 +104,7 @@ export const outputsContract = oc.router({
 			description:
 				"Returns bounded, inert previews plus canonical workspace and creator provenance. Archived workspaces do not hide their durable outputs.",
 		})
+		.route({ mcp: { scope: "mcp:apps.read" } })
 		.input(
 			z.object({
 				workspaceId: z
@@ -274,6 +276,7 @@ export const outputsContract = oc.router({
 			description:
 				"Updates only the mutable library title; immutable output revisions and content remain unchanged.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(outputIdInput.extend({ title: nameSchema }))
 		.output(z.object({ output: OsOutputSchema })),
 	move: oc
@@ -284,6 +287,7 @@ export const outputsContract = oc.router({
 			description:
 				"Regroups an existing output under another workspace in the same organization. The output keeps its id, every revision and its creator; only its workspace changes. The caller must be able to see the target workspace (NOT_FOUND otherwise). Moving to the workspace it is already in changes nothing. A refusal names its cause: NOT_FOUND when the target workspace or the file is not there, CONFLICT only when another move of this same file is still in progress, SERVICE_UNAVAILABLE when a workspace's file storage is not ready or the move did not finish.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			outputIdInput.extend({
 				workspaceId: z
@@ -372,6 +376,7 @@ export const outputsContract = oc.router({
 			description:
 				'Creates a new output in the same workspace from the current revision of an existing one. The copy starts at revision 1 with its own id and its own copies of the stored images; the original and its history are unchanged. The copy keeps the source-access requirements of the revision it was made from. Without a title the copy is named after the original with " copy" added.',
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			outputIdInput.extend({
 				title: nameSchema
@@ -615,6 +620,7 @@ export const outputsContract = oc.router({
 			description:
 				"Export a saved revision as PDF, PNG, Office, Markdown, HTML or CSV. Downloads require an organization bearer token. PDF and PNG require Browser Rendering and fail if allowed images cannot load. Workbook CSV defaults to a ZIP of sheets.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			outputIdInput.extend({
 				format: OsOutputExportFormatSchema,
@@ -662,6 +668,7 @@ export const outputsContract = oc.router({
 			description:
 				"Archive an Output. Use acknowledgeDependents to confirm reported references.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			outputIdInput.extend({
 				acknowledgeDependents: AcknowledgeDependentsSchema,
@@ -675,6 +682,7 @@ export const outputsContract = oc.router({
 			summary: "Restore an archived Tedix OS output",
 			description: "Reactivate an Output with its revisions and share links.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(outputIdInput)
 		.output(z.object({ output: OsOutputSchema })),
 	delete: oc
@@ -685,6 +693,7 @@ export const outputsContract = oc.router({
 			description:
 				"Requires os:admin, an already-archived output, no retained collaboration proposals, and no unrevoked share links. Deletes its immutable semantic revisions while audit records and revoked share-link history remain independently attributable by stable id.",
 		})
+		.route({ mcp: { scope: "mcp:apps.admin" } })
 		.input(
 			outputIdInput.extend({
 				acknowledgeDependents: AcknowledgeDependentsSchema.describe(

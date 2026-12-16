@@ -5,6 +5,7 @@ import {
 	PersistedCostBasisSchema,
 } from "../schemas/cost-provenance";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Organization Usage Contract
  * Org-level token usage aggregation across all tedis, aligned with plan limits.
@@ -457,6 +458,7 @@ export const orgUsageContract = oc
 				summary: "Get organization-level token usage and cost aggregation",
 				description:
 					"Aggregates token usage across all tedis in the org. Shows totals, per-tedi breakdown, daily chart data, and plan limit comparison.",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(
 				z.object({
@@ -481,6 +483,7 @@ export const orgUsageContract = oc
 				summary: "Get organization cost drilldown",
 				description:
 					"Returns billing-grade model cost attribution across tedis, sources, billing categories, sessions, provider resources, models, and days.",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(
 				z.object({
@@ -507,6 +510,7 @@ export const orgUsageContract = oc
 				summary: "Get organization billing ledger",
 				description:
 					"Lists the newest normalized D1 tedi_call_costs rows while computing totals and data-quality aggregates across the complete filtered window.",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(
 				z.object({

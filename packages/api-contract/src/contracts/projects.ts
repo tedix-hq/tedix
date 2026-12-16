@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Projects Contract
  *
@@ -205,6 +206,7 @@ export const projectsContract = oc
 				path: "/continuity",
 				summary:
 					"Read stalled recovery and cadence promises for the coordinator morning brief",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(z.object({ after: z.string().default("") }))
 			.output(ContinuityPageSchema),
@@ -280,6 +282,7 @@ export const projectsContract = oc
 				summary: "Restore project",
 				description:
 					"Owner/admin only. Restore the saved pre-archive status and clear the archive date. Refuses old archives without saved state.",
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(ProjectSchema),
@@ -343,6 +346,7 @@ export const projectsContract = oc
 				summary: "Get project portfolio",
 				description:
 					"Every project with its Work counts, next item, latest health judgment and last activity, in one read.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z
@@ -431,6 +435,8 @@ export const projectsContract = oc
 				path: "/{id}/health-judgments",
 				summary: "Record project health judgment",
 				successStatus: 201,
+				// Health judgments remain an OS project feature, not an agent judgment tool.
+				mcp: { scope: "mcp:memory.write", hidden: true },
 			})
 			.input(
 				z
@@ -456,6 +462,7 @@ export const projectsContract = oc
 				summary: "Read daily project totals",
 				description:
 					"Use workOnly=true for completed, landed and opened Work counts. Otherwise reads project receipts without private request text, optionally with the signed-in person's own complete Decisions count. Scheduled machine callers set includeDeckCount=false: needsYou is null and no person's Decisions are read.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.strictObject({
@@ -512,6 +519,8 @@ export const projectsContract = oc
 				method: "GET",
 				path: "/{id}/health-judgments",
 				summary: "List project health judgments",
+				// Health judgments remain an OS project feature, not an agent judgment tool.
+				mcp: { scope: "mcp:memory.read", hidden: true },
 			})
 			.input(
 				z

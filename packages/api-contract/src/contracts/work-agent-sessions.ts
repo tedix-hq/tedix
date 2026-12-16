@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import {
 	OfficeObservationSchema,
@@ -71,8 +72,10 @@ export const workAgentSessionsContract = oc
 			.route({
 				method: "POST",
 				path: "/copy-completed-session-events",
-				tags: ["internal"],
+
 				summary: "Copy and verify one page of an ended agent session's events",
+				// The storage migration pilot is run by a platform operator over direct RPC.
+				mcp: { hidden: true },
 			})
 			.input(CopyCompletedAgentSessionEventsInputSchema)
 			.output(CopyCompletedAgentSessionEventsResultSchema),
@@ -82,6 +85,7 @@ export const workAgentSessionsContract = oc
 				path: "/ledger-model/evaluate",
 				summary:
 					"Evaluate one fixed bookkeeping corpus case with a managed model",
+				mcp: { audience: "platform" },
 			})
 			.input(EvaluateLedgerModelInputSchema)
 			.output(EvaluateLedgerModelResultSchema),
@@ -90,6 +94,7 @@ export const workAgentSessionsContract = oc
 				method: "GET",
 				path: "/attention/layout",
 				summary: "Read your Attention composition",
+				mcp: { scope: "mcp:work.read" },
 			})
 			.input(z.strictObject({}))
 			.output(AttentionLayoutResultSchema),
@@ -100,6 +105,7 @@ export const workAgentSessionsContract = oc
 				summary: "Update your Attention composition",
 				description:
 					"Replace your versioned Attention layout: pin projects, focus today, hide columns, filter sources, set density and arrange fixed widgets. Read get_attention_layout first; expectedRevision prevents overwriting concurrent edits. The authenticated user is the owner; no caller-supplied owner.",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(UpdateAttentionLayoutInputSchema)
 			.output(AttentionLayoutResultSchema),
@@ -109,6 +115,7 @@ export const workAgentSessionsContract = oc
 				path: "/attention/visit",
 				summary:
 					"Record your visit and return the previous visit across devices",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(z.strictObject({}))
 			.output(AttentionVisitResultSchema),

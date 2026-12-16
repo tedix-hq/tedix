@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Memory Graph Contract
  * oRPC contract for the knowledge graph API.
@@ -417,8 +418,12 @@ const MemoryGraphAuditOutputSchema = z.object({
 const base = oc.errors(baseErrors).route({ tags: ["memory-graph"] });
 
 export const memoryGraphContract = base.router({
-	browse: oc.input(MemoryBrowseInputSchema).output(MemoryBrowseOutputSchema),
+	browse: oc
+		.route({ mcp: { scope: "mcp:memory.read" } })
+		.input(MemoryBrowseInputSchema)
+		.output(MemoryBrowseOutputSchema),
 	listObservations: oc
+		.route({ mcp: { scope: "mcp:memory.read" } })
 		.input(
 			z.strictObject({
 				topicKey: z.string().min(1).optional(),
@@ -429,6 +434,7 @@ export const memoryGraphContract = base.router({
 		)
 		.output(z.strictObject({ facts: z.array(FactSchema) })),
 	consolidateObservations: oc
+		.route({ mcp: { scope: "mcp:memory.write" } })
 		.input(
 			z.strictObject({
 				topicKey: z.string().min(1).optional(),
@@ -436,11 +442,19 @@ export const memoryGraphContract = base.router({
 			}),
 		)
 		.output(z.strictObject({ observations: z.number(), overflow: z.number() })),
-	ask: oc.input(MemoryQuestionInputSchema).output(MemoryQuestionOutputSchema),
+	ask: oc
+		.route({ mcp: { scope: "mcp:memory.read" } })
+		.input(MemoryQuestionInputSchema)
+		.output(MemoryQuestionOutputSchema),
 
 	// ---- Search (the main entry point) ----
 	search: oc
-		.route({ method: "POST", path: "/memory/search", tags: ["memory-graph"] })
+		.route({
+			method: "POST",
+			path: "/memory/search",
+			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.read" },
+		})
 		.input(MemoryGraphSearchInputSchema)
 		.output(
 			z.object({
@@ -465,7 +479,12 @@ export const memoryGraphContract = base.router({
 
 	// ---- Learn (store new knowledge) ----
 	learn: oc
-		.route({ method: "POST", path: "/memory/learn", tags: ["memory-graph"] })
+		.route({
+			method: "POST",
+			path: "/memory/learn",
+			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
+		})
 		.input(
 			z.object({
 				content: z.string().min(1).describe("The knowledge to store"),
@@ -562,6 +581,7 @@ export const memoryGraphContract = base.router({
 			method: "POST",
 			path: "/memory/reflect",
 			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({
@@ -589,6 +609,7 @@ export const memoryGraphContract = base.router({
 			method: "GET",
 			path: "/memory/domains",
 			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.read" },
 		})
 		.output(z.object({ domains: z.array(DomainSchema) })),
 
@@ -598,6 +619,7 @@ export const memoryGraphContract = base.router({
 			method: "POST",
 			path: "/memory/assemble",
 			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({
@@ -643,6 +665,7 @@ export const memoryGraphContract = base.router({
 			method: "POST",
 			path: "/memory/expertise",
 			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({
@@ -685,6 +708,7 @@ export const memoryGraphContract = base.router({
 			method: "POST",
 			path: "/memory/promote",
 			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({
@@ -706,7 +730,12 @@ export const memoryGraphContract = base.router({
 
 	// ---- Review (update lifecycle fields without promotion) ----
 	review: oc
-		.route({ method: "POST", path: "/memory/review", tags: ["memory-graph"] })
+		.route({
+			method: "POST",
+			path: "/memory/review",
+			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
+		})
 		.input(MemoryGraphReviewInputSchema)
 		.output(
 			z.object({
@@ -719,6 +748,7 @@ export const memoryGraphContract = base.router({
 			method: "GET",
 			path: "/memory/revisions",
 			summary: "List organization fact revision receipts, newest first",
+			mcp: { scope: "mcp:memory.read" },
 		})
 		.input(MemoryFactHistoryInputSchema)
 		.output(MemoryRevisionHistorySchema),
@@ -727,6 +757,7 @@ export const memoryGraphContract = base.router({
 			method: "GET",
 			path: "/memory/revisions/recent",
 			summary: "List recorded organization memory revisions, newest first",
+			mcp: { scope: "mcp:memory.read" },
 		})
 		.input(RecentMemoryRevisionsInputSchema)
 		.output(RecentMemoryRevisionsOutputSchema),
@@ -736,6 +767,7 @@ export const memoryGraphContract = base.router({
 			path: "/memory/revisions/rollback",
 			summary:
 				"Restore a prior organization fact revision without inheriting its approval",
+			mcp: { scope: "mcp:memory.write" },
 		})
 		.input(MemoryFactRollbackInputSchema)
 		.output(MemoryRevisionReceiptSchema),
@@ -746,6 +778,7 @@ export const memoryGraphContract = base.router({
 			method: "POST",
 			path: "/memory/reindex",
 			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({
@@ -772,7 +805,12 @@ export const memoryGraphContract = base.router({
 
 	// ---- Stats ----
 	stats: oc
-		.route({ method: "GET", path: "/memory/stats", tags: ["memory-graph"] })
+		.route({
+			method: "GET",
+			path: "/memory/stats",
+			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.read" },
+		})
 		.output(
 			z.object({
 				totalFacts: z.number(),
@@ -791,6 +829,7 @@ export const memoryGraphContract = base.router({
 				method: "POST",
 				path: "/memory/gaps/detect",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(
 				z.object({
@@ -810,6 +849,7 @@ export const memoryGraphContract = base.router({
 				method: "POST",
 				path: "/memory/gaps/list",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -826,6 +866,7 @@ export const memoryGraphContract = base.router({
 				method: "POST",
 				path: "/memory/gaps/resolve",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(
 				z.object({
@@ -840,6 +881,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/gaps/report",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.output(
 				z.object({
@@ -853,19 +895,30 @@ export const memoryGraphContract = base.router({
 
 	// ---- Health (extended) ----
 	health: oc
-		.route({ method: "GET", path: "/memory/health", tags: ["memory-graph"] })
+		.route({
+			method: "GET",
+			path: "/memory/health",
+			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.read" },
+		})
 		.output(MemoryHealthSchema),
 	healthFindings: oc
 		.route({
 			method: "GET",
 			path: "/memory/health/findings",
 			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.read" },
 		})
 		.output(MemoryHealthFindingsSchema),
 
 	// ---- Link ----
 	link: oc
-		.route({ method: "POST", path: "/memory/link", tags: ["memory-graph"] })
+		.route({
+			method: "POST",
+			path: "/memory/link",
+			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
+		})
 		.input(
 			z.object({
 				mode: z.enum(["manual", "auto"]).default("manual"),
@@ -901,6 +954,7 @@ export const memoryGraphContract = base.router({
 			method: "POST",
 			path: "/memory/synthesize",
 			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({
@@ -919,7 +973,12 @@ export const memoryGraphContract = base.router({
 
 	// ---- Opine ----
 	opine: oc
-		.route({ method: "POST", path: "/memory/opine", tags: ["memory-graph"] })
+		.route({
+			method: "POST",
+			path: "/memory/opine",
+			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
+		})
 		.input(
 			z.object({
 				question: z.string().describe("Question to form an opinion on"),
@@ -941,6 +1000,7 @@ export const memoryGraphContract = base.router({
 			method: "POST",
 			path: "/memory/feedback",
 			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({
@@ -969,6 +1029,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/visualization",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1031,6 +1092,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/similar",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1057,6 +1119,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/path",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1084,6 +1147,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/communities",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1111,6 +1175,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/influence",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1138,6 +1203,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/traverse",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1177,6 +1243,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/edges",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1206,6 +1273,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/causal-chain",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1241,6 +1309,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/similar-decisions",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1272,6 +1341,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/health",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.output(MemoryGraphHealthOutputSchema),
 
@@ -1281,6 +1351,7 @@ export const memoryGraphContract = base.router({
 				method: "POST",
 				path: "/memory/graph/sync",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.admin" },
 			})
 			.input(
 				z.object({
@@ -1341,6 +1412,7 @@ export const memoryGraphContract = base.router({
 				method: "POST",
 				path: "/memory/graph/maintenance",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.admin" },
 			})
 			.input(
 				z.object({
@@ -1385,6 +1457,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/maintenance/task/status",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.admin" },
 			})
 			.input(z.object({ taskId: z.string().min(1) }))
 			.output(GraphGdsMaintenanceTaskSchema),
@@ -1393,6 +1466,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/graph/maintenance/task/list",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.admin" },
 			})
 			.input(z.object({}))
 			.output(z.object({ tasks: z.array(GraphGdsMaintenanceTaskSchema) })),
@@ -1401,6 +1475,7 @@ export const memoryGraphContract = base.router({
 				method: "POST",
 				path: "/memory/graph/maintenance/task/cancel",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.admin" },
 			})
 			.input(z.object({ taskId: z.string().min(1) }))
 			.output(GraphGdsMaintenanceTaskSchema),
@@ -1414,6 +1489,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/optimize/scan",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1458,6 +1534,7 @@ export const memoryGraphContract = base.router({
 				method: "GET",
 				path: "/memory/optimize/backlog",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(
 				z.object({
@@ -1502,6 +1579,7 @@ export const memoryGraphContract = base.router({
 				method: "POST",
 				path: "/memory/optimize/execute",
 				tags: ["memory-graph"],
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(
 				z.object({

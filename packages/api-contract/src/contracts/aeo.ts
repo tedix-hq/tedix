@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * AEO (Answer Engine Optimization) Contract for oRPC
  *
@@ -110,6 +111,7 @@ export const aeoContract = oc
 				summary: "Scan hostname agent readiness",
 				description:
 					"Fetch a public HTTPS hostname as an agent would and return pass, fail, or neutral checks with bounded request and response evidence. Redirect targets are revalidated before every request.",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				z.object({
@@ -145,6 +147,7 @@ export const aeoContract = oc
 				summary: "Measure AEO citation rate",
 				description:
 					"Send realistic category queries to a live LLM and grade the actual response text for an exact-text mention of the target brand and any named competitors. This is brand-mention evidence, not cited-domain evidence. No persistence; use the hostname report or a connected citation analytics provider for durable cited-domain trends.",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				z.object({

@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 
 import { oc } from "@orpc/contract";
 import * as z from "zod";
@@ -61,6 +62,7 @@ export const userSettingsContract = oc
 				summary: "Get the caller's stored OS preferences",
 				description:
 					'Reads the caller\'s preference row for the credential-resolved organization. When nothing is stored the platform defaults are returned with `source: "default"` and `revision: 0`, so a surface can tell an unset profile from one deliberately saved with default values.',
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(z.object({}))
 			.output(OsUserPreferencesStateSchema),
@@ -72,6 +74,7 @@ export const userSettingsContract = oc
 				summary: "Replace the caller's OS preferences",
 				description:
 					"Replaces the complete preference object using its previously read `revision`. Omitted keys are cleared, not merged. A failed compare-and-swap returns CONFLICT with the current revision and writes nothing. `expectedRevision: 0` creates a row and refuses to overwrite an existing row.",
+				mcp: { scope: "mcp:settings.write" },
 			})
 			.errors(preferencesConflictErrors)
 			.input(
@@ -95,6 +98,7 @@ export const userSettingsContract = oc
 				summary: "Get the caller's read-only operational context",
 				description:
 					"Tenant identity resolved from the CREDENTIAL (never from the hostname that served the shell), the caller's effective authority on both authorization planes computed with the same predicates the request guards use, and the purpose charter's status. Purpose reports `restricted` rather than null when the caller lacks the charter's own read permission, so 'no charter' and 'not allowed to look' stay distinguishable. Budgets, the effective model policy and connections are intentionally absent — read `runtimeEntitlements.get` and `connections.getUserConnections` for those.",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(z.object({}))
 			.output(OsOperationalContextSchema),
@@ -106,6 +110,7 @@ export const userSettingsContract = oc
 				summary: "Resolve browser MCP capabilities for this tenant session",
 				description:
 					"Returns the versioned, granular MCP capability set derived from the caller's effective tenant permissions. It never returns wildcard or platform authority and is re-evaluated for every browser relay call.",
+				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(z.object({}))
 			.output(BrowserMcpAuthorizationSchema),

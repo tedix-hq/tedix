@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Cross-surface workspace directory contract.
  *
@@ -113,6 +114,7 @@ export const directoryContract = oc
 				summary: "List my workspaces and their provisioned surfaces",
 				description:
 					"Enumerate every organization the current user is an active member of, each with its D1-provisioned app-level surfaces (OS, MCP) and server-built canonical URLs, for the tenant-neutral launcher.",
+				mcp: { scope: "profile" },
 			})
 			.input(PaginationSchema)
 			.output(createPaginatedResponseSchema(DirectoryWorkspaceRecordSchema)),
@@ -127,6 +129,7 @@ export const directoryContract = oc
 				summary: "Resolve one of my workspaces and its surfaces",
 				description:
 					"Resolve a single organization the current user is an active member of to its provisioned surfaces and canonical URLs; returns null when the caller is not an active member of the given organization.",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				z.object({

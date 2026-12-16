@@ -3,6 +3,7 @@ import {
 	RecordProviderCostEvidenceResponseSchema,
 } from "../schemas/provider-cost-evidence";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Billing Contract for oRPC
  * Stripe checkout, portal, plan catalog, and canonical billing overview
@@ -81,9 +82,10 @@ export const billingContract = oc
 			.route({
 				method: "GET",
 				path: "/cloudflare-costs",
-				tags: ["internal"],
+
 				description:
 					"Platform billing authority: Cloudflare service costs from the start of the selected month through the selected UTC day, in USD micros.",
+				mcp: { audience: "platform" },
 			})
 			.input(CloudflareCostsInputSchema)
 			.output(CloudflareCostsResponseSchema),
@@ -91,9 +93,10 @@ export const billingContract = oc
 			.route({
 				method: "GET",
 				path: "/platform-cost-margin",
-				tags: ["internal"],
+
 				description:
 					"Platform billing authority: Cloudflare cost per product per day next to list-price revenue and margin per meter for the window. Never customer-facing.",
+				mcp: { audience: "platform" },
 			})
 			.input(PlatformCostMarginInputSchema)
 			.output(PlatformCostMarginResponseSchema),
@@ -101,10 +104,11 @@ export const billingContract = oc
 			.route({
 				method: "POST",
 				path: "/internal-plan",
-				tags: ["internal"],
+
 				summary: "Assign a complimentary internal plan",
 				description:
 					"Platform billing authority: atomically assign an active internal plan and its organization features, with an immutable idempotent audit receipt. Refuses Stripe-linked accounts and in-flight reservations; never calls Stripe.",
+				mcp: { audience: "platform", metered: false },
 			})
 			.input(AssignInternalPlanInputSchema)
 			.output(AssignInternalPlanResponseSchema),
@@ -112,9 +116,10 @@ export const billingContract = oc
 			.route({
 				method: "GET",
 				path: "/historical-exposures",
-				tags: ["internal"],
+
 				description:
 					"Human owner/admin: inspect the recorded physical-object exposure set under canonical root custody; no complete graph or provider coverage claim.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(HistoricalExposureListInputSchema)
 			.output(HistoricalExposureSetSchema),
@@ -122,9 +127,10 @@ export const billingContract = oc
 			.route({
 				method: "POST",
 				path: "/historical-fresh-execution/revoke",
-				tags: ["internal"],
+
 				description:
 					"Human owner/admin: append explicit finite permission revocation. No renewal, refund, historical settlement or cancellation of already outstanding finite sends.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(FiniteExecutionRevocationInputSchema)
 			.output(FiniteExecutionRevocationSchema),
@@ -132,9 +138,10 @@ export const billingContract = oc
 			.route({
 				method: "POST",
 				path: "/historical-fresh-decisions",
-				tags: ["internal"],
+
 				description:
 					"Human owner/admin bookkeeping within existing funding: pins UNKNOWN exposure and finite fresh scope; does not activate or permit provider execution.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(HistoricalFreshDecisionInputSchema)
 			.output(HistoricalFreshDecisionSchema),
@@ -142,9 +149,10 @@ export const billingContract = oc
 			.route({
 				method: "POST",
 				path: "/historical-fresh-decisions/revoke",
-				tags: ["internal"],
+
 				description:
 					"Human owner/admin: append revocation; retries never renew or reactivate a decision.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(HistoricalFreshRevocationInputSchema)
 			.output(HistoricalFreshDecisionSchema),
@@ -152,10 +160,11 @@ export const billingContract = oc
 			.route({
 				method: "GET",
 				path: "/provider-model-rates",
-				tags: ["internal"],
+
 				summary: "List provider model rate versions",
 				description:
 					"Platform billing authority: list immutable provider cost evidence versions, including superseded history.",
+				mcp: { audience: "platform" },
 			})
 			.input(ListProviderModelRatesInputSchema)
 			.output(z.object({ rates: z.array(ProviderModelRateSchema) })),
@@ -163,10 +172,11 @@ export const billingContract = oc
 			.route({
 				method: "POST",
 				path: "/provider-model-rates",
-				tags: ["internal"],
+
 				summary: "Publish provider model rate version",
 				description:
 					"Platform billing authority: publish a future provider rate or an explicit exact-interval correction with reviewed evidence; never changes customer tariffs or existing usage.",
+				mcp: { audience: "platform" },
 			})
 			.input(PublishProviderModelRateInputSchema)
 			.output(ProviderModelRateSchema),
@@ -182,6 +192,7 @@ export const billingContract = oc
 				summary: "Create a subscription checkout session",
 				description:
 					"Create an idempotent Stripe-hosted Checkout session for the authenticated organization and selected plan and billing interval.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(CheckoutInputSchema)
 			.output(CheckoutResponseSchema),
@@ -194,6 +205,7 @@ export const billingContract = oc
 				summary: "Buy a credit top-up",
 				description:
 					"Create an idempotent one-time Stripe Checkout session for a Tedix credit top-up pack. Top-up credits stay valid for 12 months and are spent after the month's included credits.",
+				mcp: { scope: "mcp:settings.admin", metered: false },
 			})
 			.input(CreateTopUpCheckoutInputSchema)
 			.output(CheckoutResponseSchema),
@@ -210,6 +222,7 @@ export const billingContract = oc
 				summary: "Create a billing portal session",
 				description:
 					"Create a Stripe-hosted Customer Portal session for the authenticated organization to manage its subscription and payment details.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(
 				z.object({
@@ -226,6 +239,7 @@ export const billingContract = oc
 				summary: "List available billing plans",
 				description:
 					"List the Solo, Startup, Agency, Enterprise and Group plans with the monthly organization fee, the builder seat price and the active-agent price. Approvers and viewers are free. Included Tedix credits are shown in credits (1 credit = EUR 0.01).",
+				mcp: { scope: "mcp:billing.read" },
 			})
 			.output(z.array(BillingCatalogPlanSchema)),
 
@@ -237,6 +251,7 @@ export const billingContract = oc
 				summary: "List credit top-up packs",
 				description:
 					"List the one-time Tedix credit top-up packs on sale. Each pack stays valid for 12 months.",
+				mcp: { scope: "mcp:billing.read" },
 			})
 			.output(z.array(BillingTopUpPackSchema)),
 
@@ -248,6 +263,7 @@ export const billingContract = oc
 				summary: "Get the billing overview",
 				description:
 					"Return the organization's plan, Tedix credits used and remaining this month, top-up credits, pay-as-you-go state, credit spend and consumption by tedi and member (credits.tedis and credits.members, this billing period), and the 80% and 100% notices. The pool balance is what is left, not what was spent. For spend over the last 24 hours, 7, 30 or 90 days by harness and model, call get_agent_usage.",
+				mcp: { scope: "mcp:billing.read", metered: false },
 			})
 			.output(BillingOverviewSchema),
 
@@ -258,6 +274,7 @@ export const billingContract = oc
 				summary: "Get my monthly credit cap",
 				description:
 					"Any organization member: return the signed-in member's own credits used this billing period, their monthly cap with any top-ups, the credits left under it, and when it renews (periodEnd). The cap is null when the member has no cap. Does not show the organization's credits.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.output(CreditAllowanceSchema),
 
@@ -268,6 +285,7 @@ export const billingContract = oc
 				summary: "Get a tedi's monthly credit cap",
 				description:
 					"Anyone who can read tedis: return one tedi's credits used this billing period, its monthly cap, the credits left under it, and when it renews (periodEnd). The cap is null when the tedi has no cap.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(z.object({ tediId: z.string().min(1).max(255) }))
 			.output(CreditAllowanceSchema),
@@ -279,6 +297,7 @@ export const billingContract = oc
 				summary: "Get daily shares of the monthly credit allowance",
 				description:
 					"Return each day's share of the monthly Tedix credit allowance used by AI, tool runs and tools, for this month or the last 7 or 30 days: a daily credit consumption trend.",
+				mcp: { scope: "mcp:billing.read" },
 			})
 			.input(z.object({ window: BillingUsageWindowSchema }))
 			.output(BillingDailyUsageSchema),
@@ -290,6 +309,7 @@ export const billingContract = oc
 				summary: "Get agent run costs, tokens, plan readings and budget alerts",
 				description:
 					'Agent run costs and usage for period "24h", "7d", "30d" or "90d"; no other period is accepted. Use this for cost and usage reviews that match Settings → Usage (/usage). For a 7-day review use period "7d" and read summary, for example with _fields ["from", "to", "summary"]: it already totals the runs by harness, by model and by UTC bucket (summary.trend, hourly for 24h) as /usage does. Tokens are input + output; cached tokens are already part of input. costUsd is estimated USD from priced runs; unpricedRuns have no cost. The metered_rate basis uses provider rates; subscription_share allocates a plan cost. Both are estimates. credits are metered Tedix credits, creditsUsd their value at 0.01 EUR each, and estimatedUsd the /usage cost estimate (costUsd plus creditsUsd). groups, credits and the other arrays hold the underlying rows. For the tedi rows, also call billing.get_billing_overview and use credits.tedis, labelled with account.periodStart and account.periodEnd because those figures cover the billing period. Present tedi, harness and model lines in one table, include the daily trend, and link /usage.',
+				mcp: { scope: "mcp:billing.read" },
 			})
 			.input(z.object({ period: AgentUsagePeriodSchema }))
 			.output(AgentUsageSchema),
@@ -299,6 +319,7 @@ export const billingContract = oc
 				method: "GET",
 				path: "/top-up-purchases",
 				summary: "List purchased credit packs",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.output(z.array(BillingTopUpPurchaseSchema)),
 
@@ -307,6 +328,7 @@ export const billingContract = oc
 				method: "GET",
 				path: "/payment-details",
 				summary: "Get billing email and payment method",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.output(BillingPaymentDetailsSchema),
 
@@ -315,6 +337,7 @@ export const billingContract = oc
 				method: "GET",
 				path: "/invoices",
 				summary: "List finalized invoices",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(z.strictObject({ cursor: z.string().min(1).max(255).optional() }))
 			.output(BillingInvoicePageSchema),
@@ -326,6 +349,7 @@ export const billingContract = oc
 				summary: "Set monthly credit caps",
 				description:
 					"Organization owner/admin: set or clear a monthly credit cap for individual tedis and members, or a default cap for members without an explicit cap. A cap only narrows what one tedi or member may use from the organization's credits; null removes it.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(SetCreditCapsInputSchema)
 			.output(BillingCreditsSchema),
@@ -337,6 +361,7 @@ export const billingContract = oc
 				summary: "Top up a member's monthly cap",
 				description:
 					"Organization owner/admin: grant one member extra credits for the rest of the current billing period, on top of their cap. Each grant is recorded with who made it.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(TopUpMemberCreditsInputSchema)
 			.output(BillingCreditsSchema),
@@ -348,6 +373,7 @@ export const billingContract = oc
 				summary: "Reset credit usage this period",
 				description:
 					"Organization owner/admin: reset one tedi's or one member's credit usage for the current billing period to zero, so its monthly cap counts from zero again and a tedi or member stopped by its cap can run right away; the organization's used and remaining credits stay the same. Tedix platform admins only: subjectKind organization resets the whole organization's usage this period (organization, every tedi and every member), so an organization stopped at its monthly credit limit can run its next call right away. That reset restores the plan's included credits only: purchased top-ups already used stay used and pay-as-you-go spend stays counted against its cap. Each reset is written to the audit log with the usage it cleared.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(ResetCreditUsageInputSchema)
 			.output(BillingCreditsSchema),
@@ -359,6 +385,7 @@ export const billingContract = oc
 				summary: "Grant a usage reset",
 				description:
 					"Tedix platform admins only: give an organization one usage reset that expires at expiresAt. The organization's owners and admins see it under Billing → Limit resets and can use it before it expires to restore the month's included credits. Resets are never used automatically. Call once per reset.",
+				mcp: { audience: "platform", metered: false },
 			})
 			.input(GrantUsageResetInputSchema)
 			.output(UsageResetsSchema),
@@ -370,6 +397,7 @@ export const billingContract = oc
 				summary: "List usage resets",
 				description:
 					"The organization's usage resets: available resets with their expiry dates, and history (reset received, used or expired) from the past 30 days. Platform admins can pass organizationId to read another organization's resets.",
+				mcp: { scope: "mcp:billing.read", metered: false },
 			})
 			.input(ListUsageResetsInputSchema)
 			.output(UsageResetsSchema),
@@ -381,6 +409,7 @@ export const billingContract = oc
 				summary: "Use a usage reset",
 				description:
 					"Organization owner/admin: use the organization's oldest available usage reset. It resets the whole organization's usage this period (organization, every tedi and every member), so an organization stopped at its monthly credit limit can run its next call right away. It restores the plan's included credits only: purchased top-ups already used stay used and pay-as-you-go spend stays counted against its cap. Refused when no unexpired reset is available. Written to the audit log with the usage it cleared.",
+				mcp: { scope: "mcp:settings.admin", metered: false },
 			})
 			.input(UseUsageResetInputSchema)
 			.output(UseUsageResetResponseSchema),
@@ -392,6 +421,7 @@ export const billingContract = oc
 				summary: "Set pay-as-you-go",
 				description:
 					"Organization owner/admin: keep work running past the month's credits at EUR 0.01 per credit, up to a monthly EUR cap, or turn it off so usage stops at the limit.",
+				mcp: { scope: "mcp:settings.admin", metered: false },
 			})
 			.input(SetPayAsYouGoInputSchema)
 			.output(BillingCreditsSchema),
@@ -400,10 +430,11 @@ export const billingContract = oc
 			.route({
 				method: "PUT",
 				path: "/account-credits",
-				tags: ["internal"],
+
 				summary: "Set an organization's included credits",
 				description:
 					"Tedix operator only: set or clear an organization's monthly included credits (null uses the plan value). Bumps the entitlement version and writes an audit record.",
+				mcp: { audience: "platform", metered: false },
 			})
 			.input(SetAccountCreditsInputSchema)
 			.output(SetAccountCreditsResponseSchema),
@@ -412,10 +443,11 @@ export const billingContract = oc
 			.route({
 				method: "POST",
 				path: "/provider-usage/voice",
-				tags: ["internal"],
+
 				summary: "Record voice provider usage",
 				description:
 					"Service-authenticated ledger path for Gateway-blind speech-to-text or text-to-speech provider units and their estimated provider cost.",
+				mcp: { audience: "platform" },
 			})
 			.input(RecordVoiceProviderUsageInputSchema)
 			.output(RecordVoiceProviderUsageResponseSchema),
@@ -425,10 +457,11 @@ export const billingContract = oc
 			.route({
 				method: "POST",
 				path: "/top-ups/grant",
-				tags: ["internal"],
+
 				summary: "Grant top-up credits",
 				description:
 					"Platform billing authority: add idempotent top-up credits to an organization, valid for 12 months.",
+				mcp: { audience: "platform", metered: false },
 			})
 			.input(GrantTopUpCreditsInputSchema)
 			.output(GrantTopUpCreditsResponseSchema),
@@ -438,10 +471,11 @@ export const billingContract = oc
 			.route({
 				method: "POST",
 				path: "/billing-period/correct",
-				tags: ["internal"],
+
 				summary: "Correct a billing account period",
 				description:
 					"Platform billing authority: move a billing account onto a correct period window. rollBillingPeriods already advances a CLOSED window by one month; this is for a window that is WRONG — an account whose period spans a year carries one monthly allowance across it and the roll cannot reach it. Moves the window only: not the plan, status, mode, or any balance, and never earlier than the current periodStart. RESETS ALLOWANCE ACCOUNTING: usage metered against the old window is detached and the included allowance reads as untouched again, which is normally the point of correcting a stretched window. Charges are unaffected, and the detached totals are recorded in the account's lastPeriodCorrection metadata.",
+				mcp: { audience: "platform", metered: false },
 			})
 			.input(
 				z.object({
@@ -468,6 +502,7 @@ export const billingContract = oc
 				summary: "Set service-credit controls",
 				description:
 					"Enable or disable the authenticated organization's SEO service credits and set optional monthly, per-tedi, and provider-cost ceilings.",
+				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(SetBillingServiceCreditControlsInputSchema)
 			.output(SetBillingServiceCreditControlsResponseSchema),
@@ -477,10 +512,11 @@ export const billingContract = oc
 			.route({
 				method: "POST",
 				path: "/provider-cost-evidence",
-				tags: ["internal"],
+
 				summary: "Record reviewed provider cost evidence",
 				description:
 					"Platform billing authority with separately admitted external financial authority: validate or append immutable provider estimates without customer charges.",
+				mcp: { audience: "platform" },
 			})
 			.input(RecordProviderCostEvidenceInputSchema)
 			.output(RecordProviderCostEvidenceResponseSchema),
@@ -489,10 +525,11 @@ export const billingContract = oc
 			.route({
 				method: "POST",
 				path: "/provider-reconciliation",
-				tags: ["internal"],
+
 				summary: "Record provider reconciliation",
 				description:
 					"Platform billing authority: compare provider-reported cost evidence with the internal usage ledger for a time window and record the reconciliation result.",
+				mcp: { audience: "platform" },
 			})
 			.input(ProviderReconciliationInputSchema)
 			.output(ProviderReconciliationResponseSchema),

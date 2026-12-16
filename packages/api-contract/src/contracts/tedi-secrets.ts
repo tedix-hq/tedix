@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Tedi Secrets Contract
  * oRPC contract for per-tedi encrypted secrets (API keys, bot tokens, etc.)
@@ -28,6 +29,7 @@ export const tediSecretsContract = oc
 				path: "" as `/${string}`,
 				summary: "List tedi secrets",
 				description: "List all secrets for a tedi (without decrypted values)",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(TediIdParamSchema)
 			.output(SecretsListResponseSchema),
@@ -38,6 +40,7 @@ export const tediSecretsContract = oc
 				path: "" as `/${string}`,
 				summary: "Set tedi secret",
 				description: "Create or update a tedi secret (upsert by name)",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -54,6 +57,7 @@ export const tediSecretsContract = oc
 				summary: "Copy tedi secret",
 				description:
 					"Copy one encrypted tedi secret to another same-tenant tedi without returning its plaintext value",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -69,6 +73,7 @@ export const tediSecretsContract = oc
 				path: "/{secretId}",
 				summary: "Delete tedi secret",
 				description: "Permanently delete a tedi secret",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(TediIdParamSchema.extend(SecretIdParamSchema.shape))
 			.output(SecretDeleteResponseSchema),

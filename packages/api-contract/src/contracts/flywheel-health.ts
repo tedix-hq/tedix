@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Flywheel Health Contract
  * oRPC contract for the cognitive flywheel dashboard.
@@ -577,6 +578,7 @@ export const flywheelHealthContract = oc
 				summary: "Get flywheel pulse",
 				description:
 					"Returns the most recent activity across all flywheel layers: rationale, memory, skills, muscle memory, and tool execution. Powers the 'is it spinning?' heartbeat widget.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(z.object({ tediId: z.uuid() }))
 			.output(FlywheelPulseSchema),
@@ -592,6 +594,7 @@ export const flywheelHealthContract = oc
 				summary: "Get fact lifecycle distribution",
 				description:
 					"Returns the distribution of facts across lifecycle tiers (probation, active, gold) with confidence histogram. Powers the fact lifecycle chart.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -611,6 +614,7 @@ export const flywheelHealthContract = oc
 				summary: "Get cron execution status",
 				description:
 					"Returns execution and canonical schedule state for the nine platform dogfood jobs. Budget-suppressed occurrences are state=budget_blocked with reason/reset evidence, not runtime failures. After cron-to-skill-workflow migration it prefers scheduled skill-run terminals and falls back to the legacy cron ledger for pre-cutover tenants.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(z.object({ tediId: z.uuid() }))
 			.output(
@@ -630,6 +634,7 @@ export const flywheelHealthContract = oc
 				summary: "Get canonical orphan-run health",
 				description:
 					"Applies the same organization-scoped D1 predicate as the scheduled orphan sweep. Counts are exact when the bounded scan fits and explicitly lower-bounded when truncated; transcript-tail and facet latency analytics are not used as terminal evidence.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -664,6 +669,7 @@ export const flywheelHealthContract = oc
 				summary: "Get brain producer quality",
 				description:
 					"Scores automated and manual brain-write producers by provenance, lifecycle retention, retrieval, feedback, citation, and archive pressure.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(FlywheelWindowInputSchema)
 			.output(BrainProducerQualitySchema),
@@ -679,6 +685,7 @@ export const flywheelHealthContract = oc
 				summary: "Get decision episode projections",
 				description:
 					"Returns recent rationale records as graph-shaped decision episodes: cited facts, outcomes, work items, tool calls, and payment artifacts.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -704,6 +711,7 @@ export const flywheelHealthContract = oc
 				summary: "Validate learning replay signal",
 				description:
 					"Checks whether the tedi has enough completed, evidence-backed, attributed, contrastive decisions to prove that feedback can improve future behavior.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				FlywheelWindowInputSchema.extend({
@@ -723,6 +731,7 @@ export const flywheelHealthContract = oc
 				summary: "Get task-type learning curves",
 				description:
 					"Aggregates every completed episode in the selected window into bounded learning-curve points and reports mechanical regressions in success, steps, duration, and token cost.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -752,6 +761,7 @@ export const flywheelHealthContract = oc
 					"Get the outside-view reference-class estimate for a task type",
 				description:
 					"Reference-class forecasting (Kahneman-Tversky 1977; Lovallo & Kahneman 2003) over the tedi's own completed episodes: given a learning-curve task identity (explicit evidence.taskType, 'skill:{slug}', or rationale category), returns the distribution comparable episodes actually landed in — median/p80 duration and tool-call count, episode count, success rate, and trend — so planners estimate objectives/tasks from the outside view instead of the inside view.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -780,6 +790,7 @@ export const flywheelHealthContract = oc
 				summary: "Validate the benchmark strategy map's causal lags",
 				description:
 					"Tests benchmark v2's leading→lagging causal hypotheses (skill reuse → decision success, linked episodes → completion quality, consolidation → citation) with lagged cross-correlations over daily buckets. Reports effect size (Pearson r) + paired-bucket sample size per lag and an honest supported/unsupported/insufficient_data verdict — no p-values.",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({

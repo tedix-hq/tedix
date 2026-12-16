@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -32,6 +33,7 @@ export const osGadgetStateContract = oc
 				method: "POST",
 				path: "/get",
 				summary: "Read one app state record",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(read.extend({ key: OsGadgetStateKeySchema }).strict())
 			.output(z.object({ record: OsGadgetStateRecordSchema.nullable() })),
@@ -40,6 +42,7 @@ export const osGadgetStateContract = oc
 				method: "POST",
 				path: "/list",
 				summary: "List App state keys with literal prefix and cursor",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				read
@@ -61,6 +64,7 @@ export const osGadgetStateContract = oc
 				method: "POST",
 				path: "/put",
 				summary: "Compare and set durable app state",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(mutation.extend({ value: OsGadgetStateValueSchema }).strict())
 			.output(OsGadgetStateMutationResultSchema),
@@ -69,6 +73,7 @@ export const osGadgetStateContract = oc
 				method: "POST",
 				path: "/delete",
 				summary: "Compare and tombstone durable app state",
+				mcp: { scope: "mcp:apps.admin" },
 			})
 			.input(mutation.strict())
 			.output(OsGadgetStateMutationResultSchema),
@@ -79,6 +84,7 @@ export const osGadgetStateContract = oc
 				summary: "Delete one saved app record as the app's owner or builder",
 				description:
 					"A signed-in person with the build role (or the workspace owner) deletes a record from the app's Data view. It writes a tombstone at expectedRevision + 1 and replays the settled result for a repeated idempotencyKey. No running app is needed.",
+				mcp: { scope: "mcp:apps.admin" },
 			})
 			.input(
 				scope

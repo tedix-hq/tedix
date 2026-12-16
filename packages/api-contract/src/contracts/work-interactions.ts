@@ -8,6 +8,7 @@ import {
 	ListWorkInteractionCliInboxResultSchema,
 } from "../schemas/work-interactions";
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
@@ -69,6 +70,7 @@ export const workInteractionsContract = oc
 			.route({
 				summary:
 					"Hide an open card until the addressed person's chosen time without answering it",
+				mcp: { scope: "mcp:messaging.write" },
 			})
 			.input(SnoozeWorkInteractionInputSchema)
 			.output(WorkInteractionRequestSchema),

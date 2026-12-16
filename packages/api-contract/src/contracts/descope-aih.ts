@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Descope AIH Management Contract
  * CRUD for MCP Servers and MCP Server Clients via Descope Management API.
@@ -20,7 +21,7 @@ import {
 } from "../schemas/descope-aih";
 
 export const descopeAihContract = oc
-	.route({ tags: ["descope-aih", "internal"], prefix: "/descope-aih" })
+	.route({ tags: ["descope-aih"], prefix: "/descope-aih" })
 	.errors(baseErrors)
 	.router({
 		listMcpServers: oc
@@ -28,6 +29,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-servers/list",
 				summary: "List all Descope AIH MCP servers",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({}).optional())
 			.output(z.object({ servers: z.array(McpServerRecordSchema) })),
@@ -37,6 +39,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-servers/load",
 				summary: "Load a single AIH MCP server",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ mcpServerId: z.string() }))
 			.output(z.object({ server: McpServerRecordSchema })),
@@ -46,6 +49,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-servers/create",
 				summary: "Create a new AIH MCP server",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -70,6 +74,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-servers/update",
 				summary: "Update an AIH MCP server",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ server: McpServerRecordSchema }))
 			.output(z.object({ server: McpServerRecordSchema })),
@@ -79,6 +84,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-servers/delete",
 				summary: "Delete an AIH MCP server",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ mcpServerId: z.string() }))
 			.output(z.object({ success: z.literal(true) })),
@@ -88,6 +94,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-clients/create",
 				summary: "Create a pre-registered MCP server client",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -113,6 +120,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-clients/search",
 				summary: "Search MCP server clients",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -145,6 +153,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-clients/update",
 				summary: "Update an MCP server client",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -164,6 +173,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-clients/delete",
 				summary: "Delete an MCP server client",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string(), mcpServerId: z.string() }))
 			.output(z.object({ success: z.literal(true) })),
@@ -175,6 +185,7 @@ export const descopeAihContract = oc
 				summary: "Repair/tag/scope devtool DCR clients for an MCP server",
 				description:
 					"Find devtool DCR clients such as Codex/Claude Code/MCPJam on a Descope AIH MCP server, apply the server approved scopes and canonical tags, and return an audit trail. Defaults to dryRun=true.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -209,6 +220,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-clients/exchange-token",
 				summary: "Exchange client_credentials for an AIH access token",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -230,6 +242,7 @@ export const descopeAihContract = oc
 				path: "/mcp-clients/issue-ci-credential",
 				summary:
 					"Issue a one-run Tedix Unified MCP credential for release smoke",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -251,6 +264,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-clients/delete-ci-credential-client",
 				summary: "Delete a one-run release-smoke AIH MCP client",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -266,6 +280,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/drift/audit",
 				summary: "Read-only Descope AIH and Tedix D1 drift audit",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({}).optional())
 			.output(DescopeAihDriftReportSchema),
@@ -277,6 +292,7 @@ export const descopeAihContract = oc
 				summary: "Delete one FGA relation whose app no longer exists",
 				description:
 					"Proof-gated repair for fga_relation_missing_d1_app findings. The mutation fails closed when the app still exists and defaults to a dry run.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -321,6 +337,7 @@ export const descopeAihContract = oc
 					"Reconcile D1-owned MCP app server audiences, scopes, and tags",
 				description:
 					"Converge every D1-owned MCP app server to the complete exact Tedix audience set, optional connected-action platform scope set, and ownership tags. All approved scopes remain optional so machine clients receive only explicitly requested grants; standard identity scopes remain outside machine-client approved grants. Defaults to dry-run.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({

@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * MCP Payments Contract
  *
@@ -139,6 +140,7 @@ export const mcpPaymentsContract = oc
 				summary: "Disable MCP payment policy",
 				description:
 					"Disables a TedixPay/x402 budget policy without deleting audit history.",
+				mcp: { audience: "platform" },
 			})
 			.input(McpPaymentDisablePolicyInputSchema)
 			.output(McpPaymentDisablePolicyOutputSchema),
@@ -161,6 +163,7 @@ export const mcpPaymentsContract = oc
 				summary: "Register MCP payment account",
 				description:
 					"Creates or updates a non-custodial TedixPay payment account for an organization, tedi, or app scope. This does not custody private keys.",
+				mcp: { audience: "platform" },
 			})
 			.input(McpPaymentRegisterAccountInputSchema)
 			.output(McpPaymentRegisterAccountOutputSchema),

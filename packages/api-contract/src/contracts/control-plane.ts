@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Control Plane Contract
  * oRPC contract for runtime profiles, policy packs, and workspace template sets
@@ -138,6 +139,7 @@ export const controlPlaneContract = oc
 				summary: "List current platform cron health",
 				description:
 					"Current freshness and latest durable evidence for registered API Worker maintenance schedules, with counts and terminal timestamps for receipts scheduled in the last 24 hours. Historical failures do not create attention after a healthy fire.",
+				mcp: { audience: "platform" },
 			})
 			.output(PlatformCronHealthResponseSchema),
 
@@ -148,6 +150,7 @@ export const controlPlaneContract = oc
 				summary: "Report drift between Descope RBAC and the canonical model",
 				description:
 					"Compares the LIVE Descope role and permission state against the canonical model in @tedix/auth/rbac and reports what differs. Read-only: it never provisions. Descope mints the role and permission claims the API authorizes against, so silent divergence here is invisible until a guard denies someone.",
+				mcp: { audience: "platform" },
 			})
 			.output(DescopeRbacDriftSchema),
 
@@ -155,10 +158,11 @@ export const controlPlaneContract = oc
 			.route({
 				method: "POST",
 				path: "/retention/trace-row",
-				tags: ["internal"],
+
 				summary: "Trace one retention row",
 				description:
 					"Platform admin only. Moves one expired, unpinned row of a move_to_logs_db table through the scheduled retention fences under one correlation id: LOGS_DB copy and read-back, R2 archive with SHA-256 read-back, a read of the row under its organization's scope in LOGS_DB, then the guarded removal from the core store. Each step must pass before the next runs. Applied traces store the receipt under the organization's archive receipts. Dry run unless dryRun is false.",
+				mcp: { audience: "platform" },
 			})
 			.input(D1RetentionRowTraceInputSchema)
 			.output(D1RetentionRowTraceReceiptSchema),
@@ -174,6 +178,7 @@ export const controlPlaneContract = oc
 				summary: "List runtime profiles",
 				description:
 					"List runtime profiles for the current organization, optionally including system-level profiles.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -188,6 +193,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/runtime-profiles/{id}",
 				summary: "Get runtime profile",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string() }))
 			.output(RuntimeProfileSchema),
@@ -198,6 +204,7 @@ export const controlPlaneContract = oc
 				path: "/runtime-profiles",
 				summary: "Create runtime profile",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -216,6 +223,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/runtime-profiles/{id}/revisions",
 				summary: "List immutable runtime profile revisions",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string() }))
 			.output(z.object({ data: z.array(RuntimeProfileSchema) })),
@@ -226,6 +234,7 @@ export const controlPlaneContract = oc
 				path: "/runtime-profiles/{id}/revisions",
 				summary: "Publish a new immutable runtime profile revision",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				RevisionPublicationMetadataSchema.extend({
@@ -261,6 +270,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/runtime-profiles/{id}/diff/{otherId}",
 				summary: "Diff two runtime profile revisions",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string(), otherId: z.string() }))
 			.output(RevisionDiffOutputSchema),
@@ -271,6 +281,7 @@ export const controlPlaneContract = oc
 				path: "/runtime-profiles/{id}/rollback",
 				summary:
 					"Restore an older runtime profile revision and rebind one tedi",
+				mcp: { audience: "platform" },
 			})
 			.input(RevisionRollbackInputSchema)
 			.output(RuntimeProfileSchema),
@@ -280,6 +291,7 @@ export const controlPlaneContract = oc
 				method: "DELETE",
 				path: "/runtime-profiles/{id}",
 				summary: "Delete runtime profile",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -302,6 +314,7 @@ export const controlPlaneContract = oc
 				summary: "List policy packs",
 				description:
 					"List policy packs for the current organization, optionally filtering by target and including system-level packs.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -317,6 +330,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/policy-packs/{id}",
 				summary: "Get policy pack",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string() }))
 			.output(PolicyPackSchema),
@@ -327,6 +341,7 @@ export const controlPlaneContract = oc
 				path: "/policy-packs",
 				summary: "Create policy pack",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -346,6 +361,7 @@ export const controlPlaneContract = oc
 				method: "POST",
 				path: "/policy-packs/{id}/activate",
 				summary: "Activate an existing policy revision for one tedi",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z
@@ -392,6 +408,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/policy-packs/{id}/revisions",
 				summary: "List immutable policy pack revisions",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string() }))
 			.output(z.object({ data: z.array(PolicyPackSchema) })),
@@ -402,6 +419,7 @@ export const controlPlaneContract = oc
 				path: "/policy-packs/{id}/revisions",
 				summary: "Publish a new immutable policy pack revision",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				RevisionPublicationMetadataSchema.extend({
@@ -437,6 +455,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/policy-packs/{id}/diff/{otherId}",
 				summary: "Diff two policy pack revisions",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string(), otherId: z.string() }))
 			.output(RevisionDiffOutputSchema),
@@ -446,6 +465,7 @@ export const controlPlaneContract = oc
 				method: "POST",
 				path: "/policy-packs/{id}/rollback",
 				summary: "Restore an older policy pack revision and rebind one tedi",
+				mcp: { audience: "platform" },
 			})
 			.input(RevisionRollbackInputSchema)
 			.output(PolicyPackSchema),
@@ -457,6 +477,7 @@ export const controlPlaneContract = oc
 				summary: "Delete policy pack",
 				description:
 					"Archiving is refused while tedis still use the pack; acknowledgeDependents confirms that list.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -477,6 +498,7 @@ export const controlPlaneContract = oc
 				summary: "List workspace template sets",
 				description:
 					"List workspace template sets for the current organization, optionally including system-level sets.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -491,6 +513,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/workspace-templates/{id}",
 				summary: "Get workspace template set",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string() }))
 			.output(WorkspaceTemplateSetSchema),
@@ -501,6 +524,7 @@ export const controlPlaneContract = oc
 				path: "/workspace-templates",
 				summary: "Create workspace template set",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -519,6 +543,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/workspace-templates/{id}/revisions",
 				summary: "List immutable workspace template set revisions",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string() }))
 			.output(z.object({ data: z.array(WorkspaceTemplateSetSchema) })),
@@ -529,6 +554,7 @@ export const controlPlaneContract = oc
 				path: "/workspace-templates/{id}/revisions",
 				summary: "Publish a new immutable workspace template set revision",
 				successStatus: 201,
+				mcp: { audience: "platform" },
 			})
 			.input(
 				RevisionPublicationMetadataSchema.extend({
@@ -564,6 +590,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/workspace-templates/{id}/diff/{otherId}",
 				summary: "Diff two workspace template set revisions",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ id: z.string(), otherId: z.string() }))
 			.output(RevisionDiffOutputSchema),
@@ -574,6 +601,7 @@ export const controlPlaneContract = oc
 				path: "/workspace-templates/{id}/rollback",
 				summary:
 					"Restore an older workspace template set revision and rebind one tedi",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				RevisionRollbackInputSchema.extend({
@@ -590,6 +618,7 @@ export const controlPlaneContract = oc
 				method: "DELETE",
 				path: "/workspace-templates/{id}",
 				summary: "Delete workspace template set",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -609,6 +638,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/tedis/{tediId}/binding-history",
 				summary: "List immutable control-plane pin history for one tedi",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ tediId: z.string() }))
 			.output(
@@ -622,6 +652,7 @@ export const controlPlaneContract = oc
 				summary: "Get effective app config",
 				description:
 					"Resolves the effective configuration for an app by merging live app config with active config version overrides.",
+				mcp: { audience: "platform" },
 			})
 			.input(z.object({ appId: z.string() }))
 			.output(EffectiveAppConfigSchema),

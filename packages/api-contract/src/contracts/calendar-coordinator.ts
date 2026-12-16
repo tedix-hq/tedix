@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { z } from "zod";
 import { baseErrors } from "../errors";
@@ -17,7 +18,11 @@ export const calendarCoordinatorContract = oc
 	.errors(baseErrors)
 	.router({
 		supportedAccounts: oc
-			.route({ method: "GET", path: "/accounts" })
+			.route({
+				method: "GET",
+				path: "/accounts",
+				mcp: { scope: "mcp:apps.read" },
+			})
 			.input(z.object({ scope: z.enum(["tenant", "user"]) }).strict())
 			.output(
 				z.array(
@@ -28,7 +33,11 @@ export const calendarCoordinatorContract = oc
 				),
 			),
 		listCalendars: oc
-			.route({ method: "GET", path: "/calendars" })
+			.route({
+				method: "GET",
+				path: "/calendars",
+				mcp: { scope: "mcp:apps.read" },
+			})
 			.input(CalendarAccountSelectionSchema)
 			.output(
 				z.object({
@@ -40,15 +49,27 @@ export const calendarCoordinatorContract = oc
 				}),
 			),
 		list: oc
-			.route({ method: "GET", path: "/configurations" })
+			.route({
+				method: "GET",
+				path: "/configurations",
+				mcp: { scope: "mcp:apps.read" },
+			})
 			.input(z.object({ workspaceId: z.string().uuid() }).strict())
 			.output(z.array(CalendarConfigurationSchema)),
 		configure: oc
-			.route({ method: "POST", path: "/configurations" })
+			.route({
+				method: "POST",
+				path: "/configurations",
+				mcp: { scope: "mcp:apps.write" },
+			})
 			.input(ConfigureCalendarsInputSchema)
 			.output(CalendarConfigurationSchema),
 		activate: oc
-			.route({ method: "POST", path: "/{id}/activate" })
+			.route({
+				method: "POST",
+				path: "/{id}/activate",
+				mcp: { scope: "mcp:apps.admin" },
+			})
 			.input(
 				CalendarConfigRevisionSchema.extend({
 					actions: z.array(z.enum(["create", "update", "delete"])).min(1),
@@ -56,19 +77,35 @@ export const calendarCoordinatorContract = oc
 			)
 			.output(CalendarConfigurationSchema),
 		deactivate: oc
-			.route({ method: "POST", path: "/{id}/deactivate" })
+			.route({
+				method: "POST",
+				path: "/{id}/deactivate",
+				mcp: { scope: "mcp:apps.admin" },
+			})
 			.input(CalendarConfigRevisionSchema)
 			.output(CalendarConfigurationSchema),
 		preview: oc
-			.route({ method: "POST", path: "/{id}/preview" })
+			.route({
+				method: "POST",
+				path: "/{id}/preview",
+				mcp: { scope: "mcp:apps.write" },
+			})
 			.input(CalendarConfigRevisionSchema)
 			.output(CalendarPlanSchema),
 		apply: oc
-			.route({ method: "POST", path: "/{id}/apply" })
+			.route({
+				method: "POST",
+				path: "/{id}/apply",
+				mcp: { scope: "mcp:apps.admin" },
+			})
 			.input(CalendarConfigRevisionSchema.extend({ planId: z.string().uuid() }))
 			.output(CalendarReceiptSchema),
 		previewCompensation: oc
-			.route({ method: "POST", path: "/{id}/compensation-preview" })
+			.route({
+				method: "POST",
+				path: "/{id}/compensation-preview",
+				mcp: { scope: "mcp:apps.write" },
+			})
 			.input(
 				CalendarConfigRevisionSchema.extend({
 					planId: z.string().uuid(),
@@ -77,17 +114,26 @@ export const calendarCoordinatorContract = oc
 			)
 			.output(CalendarPlanSchema),
 		compensate: oc
-			.route({ method: "POST", path: "/{id}/compensate" })
+			.route({
+				method: "POST",
+				path: "/{id}/compensate",
+				mcp: { scope: "mcp:apps.admin" },
+			})
 			.input(CalendarConfigRevisionSchema.extend({ planId: z.string().uuid() }))
 			.output(CalendarReceiptSchema),
 		recover: oc
-			.route({ method: "POST", path: "/{id}/recover" })
+			.route({
+				method: "POST",
+				path: "/{id}/recover",
+				mcp: { scope: "mcp:apps.write" },
+			})
 			.input(CalendarConfigRevisionSchema.extend({ planId: z.string().uuid() }))
 			.output(CalendarReceiptSchema),
 		reconcileSubscription: oc
 			.route({
 				method: "POST",
 				path: "/subscriptions/{subscriptionId}/reconcile",
+				mcp: { scope: "mcp:apps.admin" },
 			})
 			.input(
 				z.object({
@@ -97,7 +143,7 @@ export const calendarCoordinatorContract = oc
 			)
 			.output(CalendarReceiptSchema),
 		status: oc
-			.route({ method: "GET", path: "/{id}" })
+			.route({ method: "GET", path: "/{id}", mcp: { scope: "mcp:apps.read" } })
 			.input(z.object({ id: z.string().uuid() }))
 			.output(CalendarStatusSchema),
 	});

@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Tenant Membership Contract for oRPC
  *
@@ -36,6 +37,7 @@ export const tenantMembershipContract = oc
 				summary: "List a user's tenant memberships",
 				description:
 					"List all Descope tenant memberships for a user (by userId or loginId), each enriched with the mapped Tedix org and whether a D1 organization_members row exists. Platform-admin only.",
+				mcp: { audience: "platform" },
 			})
 			.input(TenantMembershipUserRefSchema)
 			.output(ListTenantMembershipsResponseSchema),
@@ -52,6 +54,7 @@ export const tenantMembershipContract = oc
 				summary: "Remove a user from a tenant",
 				description:
 					"Remove a user (by userId or loginId) from a Descope tenant AND delete the corresponding D1 organization_members row. Cross-org platform-admin operation — does not require the caller to belong to the target tenant. Destructive; audited.",
+				mcp: { audience: "platform" },
 			})
 			.input(RemoveTenantMembershipInputSchema)
 			.output(RemoveTenantMembershipResponseSchema),

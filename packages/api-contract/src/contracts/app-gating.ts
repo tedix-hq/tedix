@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * App Gating Contract for oRPC
  * Eligibility checking endpoints for apps and tools.
@@ -29,6 +30,7 @@ export const appGatingContract = oc
 				summary: "Check app eligibility",
 				description:
 					"Check whether an app's requirements are met by the current org. Returns missing requirements with actionable resolution steps.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
 			.output(
@@ -48,6 +50,7 @@ export const appGatingContract = oc
 				summary: "Batch check installed apps eligibility",
 				description:
 					"Check eligibility for all apps installed by the current org. Used by tedi on session start.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.output(
 				z.array(
@@ -71,6 +74,7 @@ export const appGatingContract = oc
 				summary: "Get eligible runtime tools",
 				description:
 					"Returns flat list of tools available for a tedi session, with availability status and reasons for unavailable tools.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(z.object({ tediId: z.string() }))
 			.output(z.array(RuntimeToolInfoSchema)),
@@ -86,6 +90,7 @@ export const appGatingContract = oc
 				summary: "Check install eligibility",
 				description:
 					"Install-time eligibility check with setup guidance. Returns whether the app can be installed and what steps are needed.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
 			.output(

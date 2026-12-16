@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * App Tools Contract for oRPC
  * Type-safe API contract for app tool management endpoints
@@ -281,6 +282,7 @@ export const appToolsContract = oc
 				path: "" as `/${string}`,
 				summary: "List app tools",
 				description: "List all MCP tools configured for an app with pagination",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -317,6 +319,7 @@ export const appToolsContract = oc
 				summary: "List held tool changes",
 				description:
 					"List upstream tool changes waiting for an owner's approval, with each tool's current and proposed description and input schema, and the approval that holds them. Requires permission to change the app.",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.strict())
 			.output(AppToolPendingReviewsSchema),
@@ -332,6 +335,7 @@ export const appToolsContract = oc
 				path: "/{toolId}",
 				summary: "Get app tool by ID",
 				description: "Get detailed information about a specific app tool",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema.extend(ToolIdParamSchema.shape))
 			.output(AppToolSchema),
@@ -348,6 +352,7 @@ export const appToolsContract = oc
 				summary: "Create app tool",
 				description: "Create a new MCP tool for an app",
 				successStatus: 201,
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.extend(CreateAppToolInputSchema.shape))
 			.output(AppToolSchema),
@@ -363,6 +368,7 @@ export const appToolsContract = oc
 				path: "/{toolId}",
 				summary: "Update app tool",
 				description: "Update an existing app tool configuration",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -384,6 +390,7 @@ export const appToolsContract = oc
 				summary: "Delete app tool",
 				description: "Permanently delete an app tool",
 				successStatus: 200,
+				mcp: { scope: "mcp:apps.admin" },
 			})
 			.input(AppIdParamSchema.extend(ToolIdParamSchema.shape))
 			.output(SuccessResponseSchema),
@@ -396,9 +403,10 @@ export const appToolsContract = oc
 			.route({
 				method: "POST",
 				path: "/{toolId}/enable",
-				tags: ["internal"],
+
 				summary: "Enable app tool",
 				description: "Enable a disabled app tool",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.extend(ToolIdParamSchema.shape))
 			.output(AppToolSchema),
@@ -411,9 +419,10 @@ export const appToolsContract = oc
 			.route({
 				method: "POST",
 				path: "/{toolId}/disable",
-				tags: ["internal"],
+
 				summary: "Disable app tool",
 				description: "Disable an enabled app tool",
+				mcp: { scope: "mcp:apps.admin" },
 			})
 			.input(AppIdParamSchema.extend(ToolIdParamSchema.shape))
 			.output(AppToolSchema),
@@ -429,6 +438,7 @@ export const appToolsContract = oc
 				path: "/order",
 				summary: "Reorder app tools",
 				description: "Update the display order of app tools",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.extend(ReorderToolsInputSchema.shape))
 			.output(
@@ -450,6 +460,7 @@ export const appToolsContract = oc
 				summary: "Preflight tool config",
 				description:
 					"Validate tool config and simulate write-time outcome without persisting changes",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.extend(ToolPreflightInputSchema.shape))
 			.output(ToolPreflightResponseSchema),

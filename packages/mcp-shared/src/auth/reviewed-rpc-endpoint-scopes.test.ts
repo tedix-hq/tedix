@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, it } from "vite-plus/test";
+import { REVIEWED_RPC_ENDPOINT_SCOPES } from "./reviewed-rpc-endpoint-scopes";
 import { resolveMcpToolRequiredScopes } from "./tool-scopes";
 
 function resolve(
@@ -58,6 +59,19 @@ describe("reviewed RPC endpoint scopes", () => {
 	it("still fails closed for unreviewed endpoints", () => {
 		expect(() => resolve("tedis/unreviewedOperation")).toThrow(
 			/Missing MCP capability mapping/,
+		);
+	});
+
+	it("reads each scope from the contract route's mcp block", () => {
+		expect(REVIEWED_RPC_ENDPOINT_SCOPES["workItems/getMany"]).toBe(
+			"mcp:work.read",
+		);
+		// A platform or service route with no scope of its own is platform:admin.
+		expect(REVIEWED_RPC_ENDPOINT_SCOPES["osTenant/resolve"]).toBe(
+			"platform:admin",
+		);
+		expect(REVIEWED_RPC_ENDPOINT_SCOPES["tedis/unreviewedOperation"]).toBe(
+			undefined,
 		);
 	});
 });

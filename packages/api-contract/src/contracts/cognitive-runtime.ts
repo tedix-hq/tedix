@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Cognitive Runtime Contract
  * Lightweight route shapes for the runtime-neutral Tedix conversation protocol.
@@ -71,26 +72,26 @@ const cognitiveRuntimeOc = oc
 export const cognitiveRuntimeContract = {
 	getTurnMemory: cognitiveRuntimeOc
 		.route({
-			tags: ["internal"],
 			summary: "Refresh preferences and current task state",
+			mcp: { audience: "service", hidden: true },
 		})
 		.input(TurnMemoryInputSchema)
 		.output(TurnMemoryOutputSchema),
 	rankDiscovery: cognitiveRuntimeOc
 		.route({
-			tags: ["internal"],
 			summary: "Rank authorized Code Mode discovery candidates",
 			description:
 				"Service-bound advisory ordering of the MCP edge's already authorized shortlist; unavailable or uncertain judgments return null.",
+			mcp: { audience: "service", hidden: true },
 		})
 		.input(RankDiscoveryInputSchema)
 		.output(RankDiscoveryOutputSchema),
 	rankSkills: cognitiveRuntimeOc
 		.route({
-			tags: ["internal"],
 			summary: "Rank eligible runtime skills",
 			description:
 				"Service-bound advisory ranking of canonical tenant skill candidates; disabled or uncertain evaluations return null.",
+			mcp: { audience: "service", hidden: true },
 		})
 		.input(RankSkillsInputSchema)
 		.output(RankSkillsOutputSchema),
@@ -102,6 +103,7 @@ export const cognitiveRuntimeContract = {
 				summary: "List tedi conversations",
 				description:
 					"Returns runtime-neutral conversation records for one tedi.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(ListConversationsInputSchema)
 			.output(
@@ -118,6 +120,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Read tedi conversation messages",
 				description:
 					"Returns runtime-neutral message records for one conversation.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(ReadMessagesInputSchema)
 			.output(ReadMessagesOutputSchema),
@@ -134,6 +137,7 @@ export const cognitiveRuntimeContract = {
 					"idempotencyKey via the chat_dispatch_idempotency table when the " +
 					"first runtime event lands. Completion streams via the canonical " +
 					"event ingest path.",
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(EnqueueMessageInputSchema)
 			.output(EnqueueMessageOutputSchema),
@@ -145,6 +149,7 @@ export const cognitiveRuntimeContract = {
 				summary: "List tedi runtime approval requests",
 				description:
 					"Returns canonical approval requests visible to the tedi runtime facade.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(ListApprovalsInputSchema)
 			.output(
@@ -161,6 +166,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Stop a tedi runtime run",
 				description:
 					"Requests cancellation through the active runtime backend and records the canonical run.canceled event.",
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(StopRunInputSchema)
 			.output(
@@ -177,6 +183,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Resolve a tedi runtime approval request",
 				description:
 					"Routes an approval decision through the active runtime backend and records the canonical approval.resolved event.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(ApproveInputSchema)
 			.output(
@@ -192,6 +199,7 @@ export const cognitiveRuntimeContract = {
 				path: "/status",
 				summary: "Get tedi runtime status",
 				description: "Returns the canonical Tedix runtime status for one tedi.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(GetRuntimeStatusInputSchema)
 			.output(z.object({ status: TediRuntimeStatusSchema })),
@@ -203,6 +211,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Get tedi runtime stability diagnostics",
 				description:
 					"Returns runtime-neutral stability diagnostics (event loop, plugin hooks, startup, tasks) for one tedi. Routes through the active runtime backend without exposing backend-specific transports to product callers.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(GetRuntimeStabilityInputSchema)
 			.output(z.object({ stability: TediRuntimeStabilitySchema })),
@@ -214,6 +223,7 @@ export const cognitiveRuntimeContract = {
 				summary: "List durable cognitive runtime events",
 				description:
 					"Read Tedix runtime events for replay, audit and Activity.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(ListRuntimeEventsInputSchema)
 			.output(
@@ -234,6 +244,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Record a cognitive runtime event",
 				description:
 					"Persists one canonical Tedix runtime event emitted by a runtime adapter or bridge.",
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(RecordRuntimeEventInputSchema)
 			.output(z.object({ event: TediRuntimeEventSchema })),
@@ -247,7 +258,7 @@ export const cognitiveRuntimeContract = {
 					"Service-binding-only — upserts a chat_dispatch_idempotency row " +
 					"before the runId is known. Called by the tedi /chat/enqueue " +
 					"bridge.",
-				tags: ["internal"],
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(WriteDispatchIdempotencyInputSchema)
 			.output(z.object({ ok: z.literal(true) })),
@@ -261,7 +272,7 @@ export const cognitiveRuntimeContract = {
 					"Service-binding-only — fills in the runId for the most recent " +
 					"queued idempotency mapping in (tediId, conversationId). Called " +
 					"by the cognitive event ingest on first runtime event.",
-				tags: ["internal"],
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(PatchDispatchIdempotencyInputSchema)
 			.output(z.object({ ok: z.literal(true), matched: z.number() })),
@@ -273,6 +284,7 @@ export const cognitiveRuntimeContract = {
 				summary: "List durable tedi artifacts",
 				description:
 					"Returns Tedix-owned artifacts linked to conversations, runs, messages, or cognitive events.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(ListArtifactsInputSchema)
 			.output(
@@ -289,6 +301,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Record a durable tedi artifact",
 				description:
 					"Persists one Tedix-owned artifact and emits an artifact.created runtime event.",
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(RecordArtifactInputSchema)
 			.output(z.object({ artifact: TediArtifactSchema })),
@@ -299,6 +312,7 @@ export const cognitiveRuntimeContract = {
 				path: "/artifacts/{artifactId}",
 				summary: "Get a durable tedi artifact",
 				description: "Returns one Tedix-owned artifact by id.",
+				mcp: { scope: "mcp:memory.read" },
 			})
 			.input(GetArtifactInputSchema)
 			.output(z.object({ artifact: TediArtifactSchema })),
@@ -310,6 +324,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Mint a temporary share link for a tedi artifact",
 				description:
 					"Returns a short-lived signed URL that streams the artifact body in a browser without a session. Org-ownership is checked here at mint time; the URL itself is the capability until it expires.",
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(CreateArtifactShareLinkInputSchema)
 			.output(CreateArtifactShareLinkOutputSchema),
@@ -321,6 +336,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Create a private redaction candidate",
 				description:
 					"Creates an immutable private text candidate for explicit human review.",
+				mcp: { hidden: true },
 			})
 			.input(CreateRedactedArtifactRevisionInputSchema)
 			.output(z.object({ review: ArtifactReleaseReviewSchema })),
@@ -332,6 +348,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Review a private artifact source or release candidate",
 				description:
 					"Owner-only bounded inert preview; it does not release either artifact.",
+				mcp: { hidden: true },
 			})
 			.input(GetArtifactReleaseReviewInputSchema)
 			.output(
@@ -352,6 +369,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Approve an exact redacted artifact revision",
 				description:
 					"Human-owner, fresh-step-up decision over one immutable digest.",
+				mcp: { hidden: true },
 			})
 			.input(ApproveArtifactReleaseInputSchema)
 			.output(ArtifactReleaseDecisionOutputSchema),
@@ -363,6 +381,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Revoke an exact artifact release approval",
 				description:
 					"Human-owner, fresh-step-up revocation; old capabilities remain dead after later reapproval.",
+				mcp: { hidden: true },
 			})
 			.input(RevokeArtifactReleaseInputSchema)
 			.output(ArtifactReleaseDecisionOutputSchema),
@@ -376,6 +395,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Enqueue an automation event (push-based workflow trigger)",
 				description:
 					"Publishes a message to the tedix-automation-events Cloudflare Queue. The consumer dispatches it as either a pinned skill workflow run or a real delegated tedi turn — the message IS the config; no tenant-specific platform code involved. Producers mint the idempotencyKey; redelivery dedupes downstream.",
+				mcp: { scope: "mcp:memory.write" },
 			})
 			.input(AutomationEmitInputSchema)
 			.output(AutomationEmitOutputSchema),

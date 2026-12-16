@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Tool schema sync contract.
  *
@@ -82,7 +83,7 @@ export const ToolSchemaSyncInputSchema = z.object({
 		.boolean()
 		.optional()
 		.describe(
-			"Projection mode only: include oRPC procedures tagged internal. Defaults to true; pass false only for narrow public-surface previews.",
+			"Projection mode only: include oRPC procedures whose mcp audience is platform or service. Defaults to true; pass false only for narrow public-surface previews.",
 		),
 	regenerateToolIds: z
 		.boolean()
@@ -178,7 +179,7 @@ export type ToolSchemaSyncCheckResult = z.infer<
 
 export const toolSchemaSyncContract = oc
 	.errors(baseErrors)
-	.route({ tags: ["tool-schema-sync", "internal"] })
+	.route({ tags: ["tool-schema-sync"] })
 	.router({
 		preview: oc
 			.route({
@@ -187,6 +188,7 @@ export const toolSchemaSyncContract = oc
 				summary: "Preview tool schema sync",
 				description:
 					"Preview app_tools schema changes generated from source contracts without writing D1.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				ToolSchemaSyncInputSchema.omit({ apply: true }).extend({
@@ -202,6 +204,7 @@ export const toolSchemaSyncContract = oc
 				summary: "Check tool schema drift",
 				description:
 					"Check generated app_tools schemas against source contracts. Returns passed=false when any drift or unresolved row remains.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				ToolSchemaSyncInputSchema.omit({ apply: true }).extend({
@@ -217,6 +220,7 @@ export const toolSchemaSyncContract = oc
 				summary: "Run tool schema sync",
 				description:
 					"Start a Cloudflare Workflow that regenerates app_tools schemas from source contracts.",
+				mcp: { audience: "platform" },
 			})
 			.input(ToolSchemaSyncInputSchema)
 			.output(

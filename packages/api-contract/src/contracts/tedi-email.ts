@@ -1,9 +1,10 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Tedi Email Contract
  * Internal endpoints for inbound email routing and outbound email sending.
  *
- * Tagged "internal" -- excluded from public OpenAPI spec.
+ * Not tagged REST, so it stays out of the public OpenAPI spec.
  */
 
 import { oc } from "@orpc/contract";
@@ -116,7 +117,7 @@ const EmailThreadSummarySchema = EmailThreadSchema.extend({
 
 export const tediEmailContract = oc
 	.errors(baseErrors)
-	.route({ tags: ["internal", "tedi-email"], prefix: "/tediEmail" })
+	.route({ tags: ["tedi-email"], prefix: "/tediEmail" })
 	.router({
 		/**
 		 * POST /tediEmail/inbound-email -- Persist inbound email in a tedi mailbox
@@ -129,6 +130,7 @@ export const tediEmailContract = oc
 				summary: "Persist inbound email in a tedi mailbox",
 				description:
 					"Persists parsed email in the resolved tedi mailbox. Tedi runtime separately forwards eligible messages to the Agent.",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -188,6 +190,7 @@ export const tediEmailContract = oc
 				summary: "Record an observed email dispatch or runtime outcome",
 				description:
 					"Service-binding-only outcome receipt for an existing inbound mailbox message. Does not route, send, or triage email.",
+				mcp: { audience: "service", hidden: true },
 			})
 			.input(
 				z.discriminatedUnion("kind", [
@@ -234,6 +237,7 @@ export const tediEmailContract = oc
 				summary: "List tedi email inbox threads",
 				description:
 					"Lists durable mailbox threads for a tedi. Intended for per-tedi MCP email tools.",
+				mcp: { scope: "mcp:messaging.read" },
 			})
 			.input(
 				z.object({
@@ -258,6 +262,7 @@ export const tediEmailContract = oc
 				path: "/threads/{threadId}",
 				summary: "Read a tedi email thread",
 				description: "Returns a durable mailbox thread and its messages.",
+				mcp: { scope: "mcp:messaging.read" },
 			})
 			.input(
 				z.object({
@@ -280,6 +285,7 @@ export const tediEmailContract = oc
 				summary: "Search tedi email",
 				description:
 					"Searches normalized sender, subject, preview, and stored text body for one tedi.",
+				mcp: { scope: "mcp:messaging.read" },
 			})
 			.input(
 				z.object({
@@ -306,6 +312,7 @@ export const tediEmailContract = oc
 				summary: "Update tedi email read/archive/spam state",
 				description:
 					"Marks a tedi email message or thread as read/unread, archived/unarchived, or spam/not-spam.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z
@@ -336,6 +343,7 @@ export const tediEmailContract = oc
 				summary: "Read a tedi email attachment",
 				description:
 					"Returns attachment metadata plus base64 content for small stored R2-backed attachments.",
+				mcp: { scope: "mcp:messaging.read" },
 			})
 			.input(
 				z.object({
@@ -362,6 +370,7 @@ export const tediEmailContract = oc
 				summary: "Read stored raw or HTML email source",
 				description:
 					"Returns a bounded UTF-8 view of the stored raw MIME source or HTML body for debugging and rich-email inspection.",
+				mcp: { scope: "mcp:messaging.read" },
 			})
 			.input(
 				z.object({
@@ -389,6 +398,7 @@ export const tediEmailContract = oc
 				summary: "List tedi email addresses",
 				description:
 					"Lists primary, alias, plus, and custom-domain addresses assigned or reserved for a tedi.",
+				mcp: { scope: "mcp:messaging.read" },
 			})
 			.input(
 				z.object({
@@ -405,6 +415,7 @@ export const tediEmailContract = oc
 				summary: "List tedi email provisioning requests",
 				description:
 					"Platform operator view of reserved, active, and paused tedi email addresses across tenants.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -430,6 +441,7 @@ export const tediEmailContract = oc
 				summary: "Create or request a tedi email address",
 				description:
 					"A caller with tedis:update creates and activates `{slug}@tedix.tech` (primary) or `{slug}+{tag}@tedix.tech` (plus) for its own tedi; alias and custom-domain addresses are reserved until a platform admin provisions them. Tedi JWT callers always reserve.",
+				mcp: { scope: "mcp:messaging.write" },
 			})
 			.input(
 				z.object({
@@ -450,6 +462,7 @@ export const tediEmailContract = oc
 				summary: "Update a tedi email address",
 				description:
 					"Tenant update (tedis:update) of status (active|paused) and routing policy for a primary or plus tedix.tech address; alias and custom-domain rows stay platform-admin.",
+				mcp: { scope: "mcp:messaging.write" },
 			})
 			.input(
 				z.object({
@@ -468,6 +481,7 @@ export const tediEmailContract = oc
 				summary: "Delete a tedi email address",
 				description:
 					"Removes a mailbox address so it stops routing; the same authorization as updateAddress. Stored threads and messages are kept.",
+				mcp: { scope: "mcp:messaging.write" },
 			})
 			.input(
 				z.object({
@@ -490,6 +504,7 @@ export const tediEmailContract = oc
 				summary: "Provision a tedi email address",
 				description:
 					"Platform-admin activation, pausing, or reservation update for a tedi email address request.",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -517,6 +532,7 @@ export const tediEmailContract = oc
 				summary: "Send email from a tedi or app",
 				description:
 					"Sends outbound email on behalf of a tedi (tediId) or an app (appSlug) through the Cloudflare Email Service binding.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z
@@ -574,6 +590,7 @@ export const tediEmailContract = oc
 				summary: "Reply to a stored tedi email thread or message",
 				description:
 					"Sends a reply as a tedi and records the outbound message in the durable mailbox.",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z
@@ -625,6 +642,7 @@ export const tediEmailContract = oc
 				summary: "List a tedi's trusted email recipients",
 				description:
 					"Exact addresses this tedi may email without a human approval card. Owners and admins only.",
+				mcp: { scope: "mcp:messaging.read" },
 			})
 			.input(ListEmailTrustedRecipientsInputSchema)
 			.output(z.object({ recipients: z.array(EmailTrustedRecipientSchema) })),
@@ -636,6 +654,7 @@ export const tediEmailContract = oc
 				summary: "Trust an email recipient for a tedi",
 				description:
 					"Lets this tedi email one exact address without a human approval card. Wildcards and domains are rejected. Owners and admins only; a tedi cannot trust recipients for itself.",
+				mcp: { scope: "mcp:messaging.admin" },
 			})
 			.input(AddEmailTrustedRecipientInputSchema)
 			.output(
@@ -652,6 +671,7 @@ export const tediEmailContract = oc
 				summary: "Revoke a trusted email recipient",
 				description:
 					"Sends to this address need a human approval card again. Owners and admins only.",
+				mcp: { scope: "mcp:messaging.admin" },
 			})
 			.input(RevokeEmailTrustedRecipientInputSchema)
 			.output(z.object({ recipient: EmailTrustedRecipientSchema })),
@@ -663,6 +683,7 @@ export const tediEmailContract = oc
 				summary: "Check whether a tedi send goes only to trusted recipients",
 				description:
 					"Internal service check for the MCP gateway and tedi runtime. Reads the trusted list and any reply target from storage.",
+				mcp: { audience: "platform" },
 			})
 			.input(ResolveTrustedRecipientSendInputSchema)
 			.output(ResolveTrustedRecipientSendOutputSchema),

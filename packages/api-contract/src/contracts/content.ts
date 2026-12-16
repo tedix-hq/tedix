@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 /**
  * Content Contract for oRPC
  * Type-safe API contract for Content Library endpoints
@@ -109,6 +110,7 @@ export const contentContract = oc
 				summary: "Search content sources",
 				description:
 					"Searches the app content library and returns matching sources. This legacy POST interface does not generate an answer or modify content.",
+				mcp: { scope: "mcp:content.write" },
 			})
 			.input(
 				z.object({
@@ -138,6 +140,7 @@ export const contentContract = oc
 				summary: "Search content library",
 				description:
 					"Search the app content library with hybrid semantic search for an app",
+				mcp: { scope: "mcp:content.write" },
 			})
 			.input(
 				z.object({
@@ -195,6 +198,7 @@ export const contentContract = oc
 				path: "/apps/{appId}/sources",
 				summary: "List content sources",
 				description: "List all content sources for an app",
+				mcp: { scope: "mcp:content.read" },
 			})
 			.input(
 				z.object({
@@ -215,6 +219,7 @@ export const contentContract = oc
 				path: "/apps/{appId}/sources",
 				summary: "Add a content source",
 				description: "Add a new content source to an app",
+				mcp: { scope: "mcp:content.write" },
 			})
 			.input(
 				z.object({
@@ -259,6 +264,7 @@ export const contentContract = oc
 				path: "/apps/{appId}/sources/{sourceId}",
 				summary: "Remove a content source",
 				description: "Remove a content source from an app",
+				mcp: { scope: "mcp:content.admin" },
 			})
 			.input(
 				z.object({

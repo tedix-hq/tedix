@@ -7,5 +7,5 @@ export function isPublicProcedure(
 	contract: Parameters<typeof getOpenAPIMeta>[0],
 ): boolean {
 	const tags = getOpenAPIMeta(contract)?.tags ?? [];
-	return tags.includes(PUBLIC_REST_TAG) && !tags.includes("internal");
+	return tags.includes(PUBLIC_REST_TAG);
 }

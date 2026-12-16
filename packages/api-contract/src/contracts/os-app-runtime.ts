@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { z } from "zod";
 import { baseErrors } from "../errors";
@@ -36,6 +37,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/triggers",
 				summary: "List an app's automatic runs and switches",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppRuntimeScopeSchema.strict())
 			.output(z.object({ items: z.array(AppRuntimeTriggerStateSchema) })),
@@ -44,6 +46,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/set-trigger-enabled",
 				summary: "Switch one automatic run on or off",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -57,6 +60,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/client",
 				summary: "Read the opened app's browser client",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppRuntimeScopeSchema.strict())
 			.output(
@@ -72,6 +76,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/read-output",
 				summary: "Read an Output through an opened app slot",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -87,6 +92,7 @@ export const osAppRuntimeContract = oc
 				summary: "Save errors the app's page threw in the browser",
 				description:
 					"Needs the use role at least and an opened app session. Each distinct error (kind and line) becomes one capped Runs receipt per revision with a count; no viewer data is stored. Rate limited.",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -103,6 +109,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/client-error-status",
 				summary: "Whether the app's current revision has browser errors",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppRuntimeScopeSchema.strict())
 			.output(
@@ -116,6 +123,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/open",
 				summary: "Open the deployed workspace app",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppRuntimeScopeSchema.strict())
 			.output(AppRuntimeSessionResultSchema),
@@ -125,6 +133,7 @@ export const osAppRuntimeContract = oc
 				path: "/operations",
 				summary:
 					"Discover a runtime app's operations, input schemas, effects and Output slots without reading code",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppRuntimeScopeSchema.strict())
 			.output(
@@ -141,6 +150,7 @@ export const osAppRuntimeContract = oc
 					"Call a declared app operation with named input; open the app first for a scoped session",
 				description:
 					"Input is checked against the manifest JSON Schema and passed as the method's sole argument. Effects are author declarations; existing app grants and caller access still apply.",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -155,6 +165,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/call",
 				summary: "Call a workspace app with a scoped session",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -171,6 +182,7 @@ export const osAppRuntimeContract = oc
 				summary: "List what an app's server.js saved, as its owner or builder",
 				description:
 					"A signed-in person with the build role (or the workspace owner) lists the key-value records the published app keeps with ctx.storage.kv, in key order. The app host reads the storage itself and never runs the app's code for it.",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppServerStorageListInputSchema.strict())
 			.output(AppServerStorageListResultSchema),
@@ -181,6 +193,7 @@ export const osAppRuntimeContract = oc
 				summary: "Delete one record from an app's server.js storage",
 				description:
 					"A signed-in person with the build role (or the workspace owner) deletes one key from the published app's ctx.storage.kv. The app host deletes it without running the app's code, and the audit trail names the person.",
+				mcp: { scope: "mcp:apps.admin" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -193,6 +206,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/draft",
 				summary: "Open a proposal in an isolated app facet",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppRuntimeScopeSchema.extend({ proposalId: z.uuid() }).strict())
 			.output(AppRuntimeSessionResultSchema),
@@ -202,6 +216,7 @@ export const osAppRuntimeContract = oc
 				path: "/read-draft-room",
 				summary:
 					"Read the shared draft code and OT position without publishing it",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(AppDraftRoomScopeSchema)
 			.output(AppDraftRoomSnapshotSchema),
@@ -211,6 +226,7 @@ export const osAppRuntimeContract = oc
 				path: "/submit-draft-change",
 				summary:
 					"Submit an attributed change to the same shared draft stream people edit",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppDraftRoomScopeSchema.extend({
@@ -228,6 +244,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/save-draft",
 				summary: "Save Code edits or resolved app draft files for review",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -243,6 +260,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/merge-draft",
 				summary: "Compare a draft with its base and the latest app revision",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -264,6 +282,7 @@ export const osAppRuntimeContract = oc
 				path: "/propose-edit",
 				summary:
 					"Read current app files and propose exact replacements from workspace Home",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -305,6 +324,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/accept-edit",
 				summary: "Accept and publish an app draft at its reviewed sequence",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -319,6 +339,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/revisions",
 				summary: "List earlier app revisions for restore",
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -332,6 +353,7 @@ export const osAppRuntimeContract = oc
 				path: "/restore-revision",
 				summary:
 					"Restore an earlier app revision as a new version, preserving history",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -345,6 +367,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/preview",
 				summary: "Open an isolated preview of an app revision",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -361,6 +384,7 @@ export const osAppRuntimeContract = oc
 					"Get the address and signing secret of an app's webhook trigger",
 				description:
 					"Builders only. The sender signs `<timestamp>.<raw body>` with the secret (HMAC-SHA256, hex) and sends X-Tedix-Timestamp (Unix seconds) and X-Tedix-Signature: sha256=<hex>. Renaming the trigger rotates the secret.",
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -372,8 +396,9 @@ export const osAppRuntimeContract = oc
 			.route({
 				method: "POST",
 				path: "/capability",
-				tags: ["internal"],
+
 				summary: "Invoke a signed app resource capability",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				z
@@ -392,8 +417,9 @@ export const osAppRuntimeContract = oc
 			.route({
 				method: "POST",
 				path: "/tail",
-				tags: ["internal"],
+
 				summary: "Record an app trace in the gadget execution ledger",
+				mcp: { audience: "platform" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({

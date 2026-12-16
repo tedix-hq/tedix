@@ -21,7 +21,7 @@ const CheckResultSchema = z.object({
 
 export const mcpHealthContract = oc
 	.errors(baseErrors)
-	.route({ tags: ["mcp-health", "internal"] })
+	.route({ tags: ["mcp-health"] })
 	.router({
 		/**
 		 * Run MCP health checks against an app's MCP server.

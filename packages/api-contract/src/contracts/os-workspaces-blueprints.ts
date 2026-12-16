@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import {
@@ -51,6 +52,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Snapshots active apps at their current committed revisions, including runtime files, manifests and unbound resource-slot requirements. Each skill linked to the workspace is carried as source (SKILL.md and files at its current revision) so another organization can install it, and the steward gets a tedi template: the steward inherited from the workspace's source blueprint, otherwise the tedi that owns every carried skill. No skill or tedi row id is saved. A sheet an app reads is saved as a declared output with its current columns; its rows are copied only for slots named in seedSheetSlots. Excludes app storage, other outputs and chats. Creates an organization-only draft with revision 1; publishing is separate.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			workspaceIdInput.extend({
 				name: nameSchema,
@@ -76,6 +78,7 @@ export const blueprintsContract = oc.router({
 			path: "/blueprints/{blueprintId}/preview-apply",
 			summary: "Preview a blueprint provisioning plan without writes",
 		})
+		.route({ mcp: { scope: "mcp:apps.read" } })
 		.input(BlueprintApplyInputSchema)
 		.output(
 			z.object({
@@ -92,6 +95,7 @@ export const blueprintsContract = oc.router({
 			summary:
 				"Apply a blueprint with idempotent project, Work, document and schedule provisioning",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(BlueprintApplyInputSchema)
 		.output(
 			z.object({
@@ -105,6 +109,7 @@ export const blueprintsContract = oc.router({
 			path: "/blueprints",
 			summary: "List Tedix OS blueprints",
 		})
+		.route({ mcp: { scope: "mcp:apps.read" } })
 		.input(
 			z.object({
 				status: OsBlueprintStatusSchema.optional().describe(
@@ -128,6 +133,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Creates the blueprint in draft; the first `blueprints.revise` call records revision 1 and sets currentRevisionId.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			z.object({
 				name: nameSchema,
@@ -141,6 +147,7 @@ export const blueprintsContract = oc.router({
 			path: "/blueprints/{blueprintId}",
 			summary: "Get a Tedix OS blueprint with its current revision",
 		})
+		.route({ mcp: { scope: "mcp:apps.read" } })
 		.input(blueprintIdInput)
 		.output(
 			z.object({
@@ -158,6 +165,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Newest revision first. Each row carries the revision number, saved time, saved-by and published marker, without the definition; pass a row's id as revisionId to blueprints.export to get that version.",
 		})
+		.route({ mcp: { scope: "mcp:apps.read" } })
 		.input(blueprintIdInput)
 		.output(
 			z.object({
@@ -176,6 +184,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Appends the next revision (max+1) and advances currentRevisionId in one D1 batch. With expectedRevision set, a concurrent revision write fails as the typed CONFLICT error instead of double-writing.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			blueprintIdInput.extend({
 				definition: OsBlueprintDefinitionSchema,
@@ -203,6 +212,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Marks the blueprint published and stamps publishedAt on its current revision. Fails BAD_REQUEST when no revision exists yet.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(blueprintIdInput)
 		.output(
 			z.object({
@@ -218,6 +228,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Retracts the Blueprint from use and the cross-organization catalog while preserving its immutable revisions for inspection.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(blueprintIdInput)
 		.output(z.object({ blueprint: OsBlueprintWithVisibilitySchema })),
 	restore: oc
@@ -228,6 +239,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Owner/admin only. Restore the saved status and catalog visibility. Refuses old archives without saved state.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(blueprintIdInput)
 		.output(z.object({ blueprint: OsBlueprintWithVisibilitySchema })),
 	delete: oc
@@ -238,6 +250,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Requires os:admin and an already-archived Blueprint. Deletes its revision rows; instantiated Workspaces retain denormalized provenance and preflight evidence by stable id.",
 		})
+		.route({ mcp: { scope: "mcp:apps.admin" } })
 		.input(blueprintIdInput)
 		.output(z.object({ deleted: z.literal(true) })),
 	preflight: oc
@@ -248,6 +261,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Read-only resolution of the blueprint's current revision's version-pinned requirements against the CALLER's organization. It never mints authority and never provisions. Each declared dependency returns one decision in the platform's shared preflight vocabulary: `allowed` (the exact pin resolved — this is the board's `available`), `missing`, `denied`, `incompatible` (the row resolved but the pinned revision/version moved, or the resolved model cannot satisfy the constraint), or `consent_required` (a user-present Descope Adaptive Connect round trip is needed). A kind with no decision was never declared. Pinned skills/policy packs resolve strictly inside the caller's organization, so a blueprint imported from another organization reports `missing`/`denied` instead of silently binding to a same-slug local row.",
 		})
+		.route({ mcp: { scope: "mcp:apps.read" } })
 		.input(
 			blueprintIdInput.extend({
 				tediId: z
@@ -274,6 +288,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Runs the dependency preflight, then materializes the blueprint's current published revision as a new workspace with every declared app at revision 1 — one D1 batch, so a failure creates nothing. Provenance recorded on the workspace is the exact pinned revision id AND number plus the preflight envelope (skills and policy packs version in place, so that evidence is not reconstructible later); each app records the declaring revision id. Only a published blueprint instantiates (BAD_REQUEST otherwise); a taken workspace name fails CONFLICT with nothing created; an unresolvable definitional pin fails UNPROCESSABLE_CONTENT carrying the preflight. Unsatisfied CONNECTIONS never block: instantiation copies no credential of any kind, so they surface as `needs_consent` on the recorded preflight for the operator to connect afterwards. Before the workspace batch it installs what the blueprint carries as source: the steward is the tedi named by stewardTediId when given (an existing organization tedi or the caller's own, which keeps its own identity and grants), else the same-slug tedi, else one created from the steward template, and each missing skill asset is recorded as a DRAFT owned by the steward for an owner or admin to certify; these survive a later workspace failure and are reused on retry, and `installed` names them. Creating them needs the caller's tedi-create and skill-write authority.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			blueprintIdInput.extend({
 				workspaceName: nameSchema.describe(
@@ -321,6 +336,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Projects one revision of a blueprint the caller's organization owns into the portable, versioned export envelope. The envelope is an explicit ALLOWLIST — name, description, source lifecycle status, revision metadata, the typed definition (app manifests plus version-pinned requirements), the origin identity that makes the fork nameable later, and the blueprint's own fork ancestry. It carries no credential (requirement objects are `.strict()`, so none can be represented), no storage or artifact reference, no execution receipt, no output content, no chat/memory/rationale, no instantiation evidence, no catalog visibility, and no principal id — only principal KINDS. Nothing is written: this is a read.",
 		})
+		.route({ mcp: { scope: "mcp:apps.read" } })
 		.input(
 			blueprintIdInput.extend({
 				revisionId: z
@@ -341,6 +357,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Validates an export envelope and, only then, persists it as a new DRAFT blueprint in the caller's organization with its revision 1 — blueprint row and revision in ONE D1 batch, so a lost name race leaves nothing behind. Validation is real: the envelope must parse (unknown top-level keys are rejected outright) and its recorded content digest must match the digest of the definition it carries, otherwise BAD_REQUEST. What is persisted is the PARSED definition re-serialized, never the submitted bytes, so nothing outside the declared schema can land in this organization's D1. The import lands as `draft` with `org` visibility regardless of what the envelope says: an import never republishes another organization's blueprint into the gallery. Fork lineage is recorded from the envelope — the exported blueprint becomes the head of the chain, ahead of any ancestry it carried — so the origin stays nameable even when the source organization is unreachable. Pinned dependencies are NOT resolved here; run blueprints.preflight afterwards to see how they resolve in this organization.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			z.object({
 				export: OsBlueprintExportSchema,
@@ -365,6 +382,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Only a published blueprint owned by the caller's organization may change visibility (BAD_REQUEST otherwise). `catalog` lists it in the cross-organization gallery — name, description, app count, and the organization's display name become visible to every authenticated tenant; `org` retracts it.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			blueprintIdInput.extend({
 				visibility: OsBlueprintVisibilitySchema,
@@ -379,6 +397,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Catalog-visible published blueprints across every organization. The item fields are the only blueprint data that crosses the organization boundary; instantiate one with blueprints.instantiateFromGallery.",
 		})
+		.route({ mcp: { scope: "mcp:apps.read" } })
 		.input(z.object({ limit: listLimitSchema }))
 		.output(z.object({ items: z.array(OsBlueprintGalleryItemSchema) })),
 	galleryPage: oc
@@ -389,6 +408,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"What one catalog-visible published blueprint does and needs: its apps, the connected accounts, resources and skills an installer must bring, the deliverables it produces, whether it is Featured, and the publisher's display name. Built from an allowlist: no organization id, creator, revision or skill ids, policy or steward pins, or app source. A private, unpublished or missing id fails NOT_FOUND identically. The same page minus the publisher's name is served signed-out at GET /public/blueprints/{blueprintId}.",
 		})
+		.route({ mcp: { scope: "mcp:apps.read" } })
 		.input(blueprintIdInput)
 		.output(z.object({ blueprint: OsBlueprintGalleryPageSchema })),
 	galleryStarter: oc
@@ -399,6 +419,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"The app a catalog-visible published blueprint adds to an existing workspace: its manifest, runtime source files and typed resource slots, plus the gallery item fields. Single-app templates may read workspace sheets and one linked Work area. A template with skills, connections, policies, provisioning or a factory, or one whose app is a built-in output editor or Work view, fails UNPROCESSABLE_CONTENT and still installs through blueprints.instantiateFromGallery. A private, unpublished or missing id fails NOT_FOUND identically.",
 		})
+		.route({ mcp: { scope: "mcp:apps.read" } })
 		.input(blueprintIdInput)
 		.output(z.object({ starter: OsBlueprintGalleryStarterSchema })),
 	setFeatured: oc
@@ -409,6 +430,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Platform-admin curation of the gallery's Featured set. Only a catalog-visible published blueprint can be featured (NOT_FOUND otherwise, indistinguishable from a missing id). Featuring an already-featured blueprint keeps its original stamp; retracting a blueprint from the catalog hides it from the gallery whatever its Featured state.",
 		})
+		.route({ mcp: { audience: "platform" } })
 		.input(blueprintIdInput.extend({ featured: z.boolean() }))
 		.output(z.object({ item: OsBlueprintGalleryItemSchema })),
 	instantiateFromGallery: oc
@@ -420,6 +442,7 @@ export const blueprintsContract = oc.router({
 			description:
 				"Copies the gallery blueprint's current published revision into the caller's organization as a new published blueprint — recording gallery provenance in its description — then instantiates that copy as a workspace exactly like blueprints.instantiate. The copy and the workspace are written in ONE D1 batch, so a taken workspace name fails CONFLICT with nothing created, not even an orphan blueprint. The source resolves only while it is catalog-visible and published (NOT_FOUND otherwise, indistinguishable from a missing id). Preflight runs against the CALLER's organization: pinned skill ids and org-scoped policy packs from the publishing organization are not reachable here and fail UNPROCESSABLE_CONTENT rather than binding to a same-slug local row. Skills and a steward the blueprint carries as source are installed in the caller's organization exactly as blueprints.instantiate does.",
 		})
+		.route({ mcp: { scope: "mcp:apps.write" } })
 		.input(
 			blueprintIdInput.extend({
 				workspaceName: nameSchema.describe(

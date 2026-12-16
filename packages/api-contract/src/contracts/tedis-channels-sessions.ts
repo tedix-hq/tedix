@@ -1,4 +1,5 @@
 import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import {
@@ -24,6 +25,7 @@ export function createTedisChannelsSessionsProcedures() {
 				method: "POST",
 				path: "/{tediId}/channels/test",
 				summary: "Test a channel bot token without saving it",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -38,6 +40,7 @@ export function createTedisChannelsSessionsProcedures() {
 				method: "POST",
 				path: "/channels/test",
 				summary: "Validate a channel bot token before creating a tedi",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -57,6 +60,7 @@ export function createTedisChannelsSessionsProcedures() {
 				path: "/{tediId}/channels/{channel}/config",
 				summary:
 					"Update channel-specific configuration (groups, policies, etc.)",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -71,6 +75,7 @@ export function createTedisChannelsSessionsProcedures() {
 				method: "GET",
 				path: "/{tediId}/sessions/state",
 				summary: "List session organization state",
+				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(TediIdParamSchema)
 			.output(TediSessionStateListSchema),
@@ -80,6 +85,7 @@ export function createTedisChannelsSessionsProcedures() {
 				method: "PATCH",
 				path: "/{tediId}/sessions/{sessionKey}/state",
 				summary: "Update session organization state",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -93,6 +99,7 @@ export function createTedisChannelsSessionsProcedures() {
 				method: "DELETE",
 				path: "/{tediId}/sessions/{sessionKey}",
 				summary: "Delete a tedi session",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -107,6 +114,7 @@ export function createTedisChannelsSessionsProcedures() {
 				path: "/{tediId}/sessions/bulk-delete",
 				summary:
 					"Bulk-delete tedi sessions by explicit list or id-pattern / age filter (soft-delete; never touches agent:main:main)",
+				mcp: { scope: "mcp:tedis.admin" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -132,6 +140,7 @@ export function createTedisChannelsSessionsProcedures() {
 				method: "POST",
 				path: "/{tediId}/message",
 				summary: "Send a message to the tedi agent",
+				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
