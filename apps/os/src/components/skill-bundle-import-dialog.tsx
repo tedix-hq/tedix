@@ -17,6 +17,7 @@ import { Input } from "@/components/kumo/input";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorDetails, errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 export const SKILL_BUNDLE_MAX_FILES = 100;
@@ -178,6 +179,8 @@ export function SkillBundleImportDialog({ onClose }: { onClose: () => void }) {
 		},
 	});
 	const busy = reading || validate.isPending || record.isPending;
+	const mutationError = validate.isError ? validate.error : record.error;
+	const issues = errorDetails(mutationError);
 
 	return (
 		<Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -244,8 +247,19 @@ export function SkillBundleImportDialog({ onClose }: { onClose: () => void }) {
 						<AlertTitle>Bundle could not be imported</AlertTitle>
 						<AlertDescription>
 							{readError ??
-								(validate.error as Error | null)?.message ??
-								(record.error as Error | null)?.message}
+								errorMessage(
+									mutationError,
+									validate.isError
+										? "Could not validate the bundle. Try again."
+										: "Could not import the bundle. Try again.",
+								)}
+							{issues.length > 0 && (
+								<ul className="mt-1 list-disc pl-5">
+									{issues.map((issue, index) => (
+										<li key={`${index}:${issue}`}>{issue}</li>
+									))}
+								</ul>
+							)}
 						</AlertDescription>
 					</Alert>
 				) : null}
