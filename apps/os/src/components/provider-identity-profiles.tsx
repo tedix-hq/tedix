@@ -5,6 +5,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
@@ -62,6 +63,11 @@ export function ProviderIdentityProfiles({
 	const [paths, setPaths] = useState("");
 	const [safe, setSafe] = useState(false);
 	const [open, setOpen] = useState(false);
+	const [revokeOpen, setRevokeOpen] = useState(false);
+	const [revokeTarget, setRevokeTarget] = useState<{
+		id: string;
+		label: string;
+	} | null>(null);
 	const prepare = useMutation({
 		mutationFn: () =>
 			osApi.mcpGovernance.prepareProviderIdentityProfile({
@@ -94,7 +100,10 @@ export function ProviderIdentityProfiles({
 	const revoke = useMutation({
 		mutationFn: (id: string) =>
 			osApi.mcpGovernance.revokeProviderIdentityProfile({ id }),
-		onSuccess: refresh,
+		onSuccess: async () => {
+			await refresh();
+			setRevokeOpen(false);
+		},
 	});
 	return (
 		<section
@@ -127,47 +136,63 @@ export function ProviderIdentityProfiles({
 				}
 			>
 				<ul className="m-0 grid list-none gap-2 p-0">
-					{(profiles.data?.items ?? []).map((item) => (
-						<li
-							key={item.id}
-							className="grid gap-1 border-b border-kumo-hairline pb-2"
-						>
-							<span>
-								{item.mount.mountedToolId} ·{" "}
-								{item.revokedAt ? "Revoked" : "Reviewed"}
-							</span>
-							<Text as="span" role="label" tone="secondary">
-								{item.mount.providerId}: check {item.profile.operation} · fields{" "}
-								{item.profile.selectors
-									.map((path) => path.join("."))
-									.join(", ")}{" "}
-								· {item.mount.connectionScope} connection{" "}
-								{item.mount.connectionInstanceId ?? "selected at use"}
-							</Text>
-							{canChange && !item.revokedAt ? (
-								<Button
-									size="sm"
-									variant="ghost"
-									aria-label={`Revoke account check for ${item.mount.mountedToolId} (${item.mount.connectionScope} connection ${item.mount.connectionInstanceId ?? "selected at use"})`}
-									loading={revoke.isPending && revoke.variables === item.id}
-									disabled={revoke.isPending}
-									onClick={() => revoke.mutate(item.id)}
-								>
-									Revoke account check
-								</Button>
-							) : null}
-						</li>
-					))}
+					{(profiles.data?.items ?? []).map((item) => {
+						const connectionLabel = `${item.mount.connectionScope} connection ${item.mount.connectionInstanceId ?? "selected at use"}`;
+						const checkLabel = `${item.mount.mountedToolId} (${connectionLabel})`;
+						return (
+							<li
+								key={item.id}
+								className="grid gap-1 border-b border-kumo-hairline pb-2"
+							>
+								<span>
+									{item.mount.mountedToolId} ·{" "}
+									{item.revokedAt ? "Revoked" : "Reviewed"}
+								</span>
+								<Text as="span" role="label" tone="secondary">
+									{item.mount.providerId}: check {item.profile.operation} ·
+									fields{" "}
+									{item.profile.selectors
+										.map((path) => path.join("."))
+										.join(", ")}{" "}
+									· {item.mount.connectionScope} connection{" "}
+									{item.mount.connectionInstanceId ?? "selected at use"}
+								</Text>
+								{canChange && !item.revokedAt ? (
+									<Button
+										size="sm"
+										variant="ghost"
+										aria-label={`Revoke account check for ${checkLabel}`}
+										loading={revoke.isPending && revoke.variables === item.id}
+										disabled={revoke.isPending}
+										onClick={() => {
+											revoke.reset();
+											setRevokeTarget({ id: item.id, label: checkLabel });
+											setRevokeOpen(true);
+										}}
+									>
+										Revoke account check
+									</Button>
+								) : null}
+							</li>
+						);
+					})}
 				</ul>
 			</ListState>
-			{revoke.error ? (
-				<Text as="p" role="label" tone="error" aria-live="polite">
-					{errorMessage(
-						revoke.error,
-						"The account check could not be revoked.",
-					)}
-				</Text>
-			) : null}
+			<ConfirmDialog
+				open={canChange && revokeOpen}
+				onOpenChange={setRevokeOpen}
+				title="Revoke account check?"
+				description={`This permanently revokes the account check for ${revokeTarget?.label ?? ""}.`}
+				confirmLabel="Revoke account check"
+				pendingLabel="Revoking…"
+				retryLabel="Try again"
+				destructive
+				isPending={revoke.isPending}
+				error={revoke.error}
+				onConfirm={() => {
+					if (canChange && revokeTarget) revoke.mutate(revokeTarget.id);
+				}}
+			/>
 			{canChange ? (
 				<Sheet
 					open={open}

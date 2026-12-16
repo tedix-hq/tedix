@@ -124,9 +124,11 @@ function mount() {
 const buttons = (node: HTMLElement) => [...node.querySelectorAll("button")];
 
 describe("account check buttons", () => {
-	it("names each Revoke by its tool and shows loading only on the clicked row", async () => {
+	it("confirms the selected check and keeps the dialog open on failure", async () => {
 		let finish!: () => void;
-		h.revoke.mockReturnValue(new Promise<void>((r) => (finish = r)));
+		h.revoke
+			.mockRejectedValueOnce(new Error("Account check could not be revoked"))
+			.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
 		const node = mount();
 		await flush();
 		const revokes = buttons(node).filter((b) =>
@@ -141,14 +143,44 @@ describe("account check buttons", () => {
 		expect(names[0]).toContain("write_one");
 		expect(names[1]).toContain("write_two");
 
+		const dialog = () =>
+			document.body.querySelector<HTMLElement>('[role="alertdialog"]');
+		const clickDialogButton = (label: string) =>
+			act(() =>
+				buttons(dialog()!)
+					.find((button) => button.textContent?.trim() === label)!
+					.click(),
+			);
+
 		act(() => revokes[1]!.click());
 		await flush();
+		expect(dialog()?.textContent).toContain("write_two");
+		expect(h.revoke).not.toHaveBeenCalled();
+		clickDialogButton("Cancel");
+		await flush();
+		expect(h.revoke).not.toHaveBeenCalled();
+
+		act(() => revokes[1]!.click());
+		await flush();
+		clickDialogButton("Revoke account check");
+		await flush();
+		expect(h.revoke).toHaveBeenCalledTimes(1);
 		expect(h.revoke).toHaveBeenCalledWith({ id: "two" });
+		expect(
+			dialog()?.querySelector("[data-confirm-error]")?.textContent,
+		).toContain("Account check could not be revoked");
+
+		clickDialogButton("Try again");
+		await flush();
+		expect(h.revoke).toHaveBeenCalledTimes(2);
+		expect(h.revoke).toHaveBeenLastCalledWith({ id: "two" });
 		expect(revokes.map((b) => b.getAttribute("aria-busy"))).toEqual([
 			null,
 			"true",
 		]);
 		await act(async () => finish());
+		await flush();
+		expect(dialog()).toBeNull();
 	});
 
 	it("never says profile on a visible button", async () => {
