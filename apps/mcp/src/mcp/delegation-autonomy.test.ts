@@ -64,6 +64,33 @@ describe("tedi autonomous actions", () => {
 		);
 		expect(result).toBeNull();
 	});
+
+	it("lets a tedi record learning and memory writes under standing autonomy", async () => {
+		const tools = buildAggregateTediTools(
+			[{ slug: "cto", tediId: "tedi", organizationId: "org" }],
+			{ MCP_URL: "https://mcp.example.test" } as CloudflareEnv,
+		);
+		for (const name of [
+			"record_learning_interaction",
+			"attribute_learning_feedback",
+			"record_learning_measurement",
+			"evaluate_learning_improvement",
+			"record_entity_mention",
+			"review_memory_fact",
+		]) {
+			const tool = tools.find(
+				(candidate) => candidate.toolId === `cto__${name}`,
+			);
+			expect(tool, name).toBeDefined();
+			const result = await requireDestructiveToolApproval(
+				context(),
+				tool!,
+				tool!.annotations ?? undefined,
+				{ autoConfirmAgent: true, args: {} },
+			);
+			expect(result, name).toBeNull();
+		}
+	});
 });
 
 it("preview and confirmation arguments cannot create authority under standing consent", async () => {

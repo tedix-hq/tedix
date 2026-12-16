@@ -144,6 +144,30 @@
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"
 		},
+		"record_learning_interaction": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
+		"attribute_learning_feedback": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
+		"record_learning_measurement": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
+		"evaluate_learning_improvement": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
+		"record_entity_mention": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
+		"review_memory_fact": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
 		"create_work_item": {
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"
