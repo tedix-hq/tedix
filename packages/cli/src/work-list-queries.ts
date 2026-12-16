@@ -376,7 +376,8 @@ function listInstantArg(
 }
 
 export async function workList(ctx: WorkContext, _id: string): Promise<number> {
-	const { as, project, disposition, mine, limit, search } = ctx.work;
+	const { as, project, disposition, mine, search } = ctx.work;
+	const limit = workLimit(ctx, "list", DEFAULT_LIST_LIMIT);
 	if (["epic", "case"].includes(ctx.work.kind?.trim() ?? ""))
 		throw new Error("Epics are listed with: tedix work epics");
 	const titleContains = search?.trim();
@@ -390,7 +391,7 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 		"readiness",
 	) as { readiness?: string };
 	const base: Record<string, unknown> = {
-		limit: limit ?? DEFAULT_LIST_LIMIT,
+		limit,
 		view: "board",
 		...(titleContains ? { titleContains } : {}),
 		...(disposition ? { disposition } : {}),

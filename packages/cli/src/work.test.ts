@@ -1549,6 +1549,16 @@ describe("native Work transport", () => {
 		]);
 	});
 
+	test("work list rejects an out-of-range --limit before any board call", async () => {
+		for (const limit of [0, 101]) {
+			const { ctx, sources } = makeContext({ limit });
+			await expect(capture("list", ctx)).rejects.toThrow(
+				"work list --limit requires an integer from 1 to 100",
+			);
+			expect(sources).toEqual([]);
+		}
+	});
+
 	test("ledger verbs reject an out-of-range --limit before any board call", async () => {
 		for (const [verb, limit] of [
 			["attempts", 500],
