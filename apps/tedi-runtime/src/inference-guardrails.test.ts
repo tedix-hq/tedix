@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {
+	COMMITMENT_WAKE_MAX_STEPS,
+	commitmentWakeMaxSteps,
 	estimateInferenceTokens,
 	facetTurnBudgetClass,
 	inferenceSource,
@@ -67,3 +69,16 @@ assert.equal(
 	"interactive",
 	"ordinary turns are unaffected",
 );
+// A commitment wake checks changed Work and usually stops quietly: it never
+// runs the open-ended round count an ungoverned interactive turn gets, and a
+// tighter governed ceiling still wins.
+assert.equal(
+	commitmentWakeMaxSteps("commitments:tedi-1", null),
+	COMMITMENT_WAKE_MAX_STEPS,
+);
+assert.equal(commitmentWakeMaxSteps("commitments:tedi-1", 3), 3);
+assert.equal(
+	commitmentWakeMaxSteps("commitments:tedi-1", 40),
+	COMMITMENT_WAKE_MAX_STEPS,
+);
+assert.equal(commitmentWakeMaxSteps("agent:main:main", null), null);

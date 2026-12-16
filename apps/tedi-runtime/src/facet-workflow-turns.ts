@@ -43,7 +43,10 @@ import {
 	withDelegatedWorkLease,
 } from "./delegated-work-lease";
 import { isStateChangeSession } from "./cognitive-addenda";
-import { facetTurnBudgetClass } from "./inference-guardrails";
+import {
+	commitmentWakeMaxSteps,
+	facetTurnBudgetClass,
+} from "./inference-guardrails";
 import { mcpTurnSurfaceTrust } from "./mcp-caller-trust";
 import { facetToolCallOutcomes, type FacetTurnUsage } from "./step-telemetry";
 import { trustedTurnMemoryEffects } from "./turn-trust";
@@ -642,7 +645,10 @@ export const facetWorkflowTurns = {
 					? cronTurnMaxSteps(this.effectiveStepCeiling())
 					: isWakeTurn
 						? wakeTurnMaxSteps(this.effectiveStepCeiling())
-						: this.effectiveStepCeiling(),
+						: commitmentWakeMaxSteps(
+								input.sessionKey,
+								this.effectiveStepCeiling(),
+							),
 				// The cheap cron model belongs to the MAINTENANCE cycle only. A wake
 				// turn is real Work Item execution (repo, workspace, browser) on the
 				// background lane — cheapening it re-creates the zero-evidence wakes

@@ -29,6 +29,13 @@ import type { RuntimeParentTurnsHost } from "./runtime-parent-turns";
  */
 const MODEL_POLICY_FETCH_TIMEOUT_MS = 20_000;
 
+/**
+ * How long a loaded model policy stays current. Nothing tells a running DO
+ * that its profile changed, and a tedi that always has a turn queued never
+ * restarts, so without a lifetime it kept the model it first read for weeks.
+ */
+const MODEL_POLICY_TTL_MS = 10 * 60_000;
+
 export const parentTurnModels = {
 	/**
 	 * Whether scheduled turns are paused after a billing-policy denial. The
@@ -126,13 +133,20 @@ export const parentTurnModels = {
 	/**
 	 * Resolve this tedi's per-role model policy from the control plane
 	 * (`runtime_profile_id → runtime_profiles.config.modelPolicy`)
-	 * via the API service binding, ONCE per DO lifetime. Fail-soft: any error →
-	 * the last-known stored value, else all-null (env default). Cached in DO
+	 * via the API service binding, again once {@link MODEL_POLICY_TTL_MS} has
+	 * passed. Fail-soft: any error → the policy already loaded, else the
+	 * last-known stored value, else all-null (env default). Cached in DO
 	 * storage so a transient API failure still yields the last-known refs.
 	 */
 	async ensureModelPolicy(this: RuntimeParentTurnsHost): Promise<void> {
-		if (this.runtimeConfigCache.modelPolicy !== undefined) return;
-		const configGeneration = this.runtimeConfigCache.generation;
+		const cache = this.runtimeConfigCache;
+		const loaded = cache.modelPolicy;
+		if (
+			loaded !== undefined &&
+			Date.now() - cache.modelPolicyLoadedAt < MODEL_POLICY_TTL_MS
+		)
+			return;
+		const configGeneration = cache.generation;
 		const tediId = identityValue(this.state.tediId);
 		const orgId = identityValue(this.state.orgId);
 		// Identity not loaded yet — leave unresolved so a later call (after
@@ -164,6 +178,7 @@ export const parentTurnModels = {
 					return this.ensureModelPolicy();
 				const policy = normalizeModelPolicy(body);
 				this.runtimeConfigCache.modelPolicy = policy;
+				this.runtimeConfigCache.modelPolicyLoadedAt = Date.now();
 				await this.ctx.storage.put("model-policy", policy).catch(() => {});
 				return;
 			} catch (err) {
@@ -173,6 +188,11 @@ export const parentTurnModels = {
 				);
 			}
 		}
+		if (loaded !== undefined) {
+			// A refresh that failed keeps the policy in force and retries later.
+			cache.modelPolicyLoadedAt = Date.now();
+			return;
+		}
 		// Fall back to the last-known canonical value, else the adaptive default.
 		try {
 			const cached =
@@ -180,10 +200,12 @@ export const parentTurnModels = {
 			if (configGeneration !== this.runtimeConfigCache.generation)
 				return this.ensureModelPolicy();
 			this.runtimeConfigCache.modelPolicy = normalizeModelPolicy(cached);
+			this.runtimeConfigCache.modelPolicyLoadedAt = Date.now();
 		} catch {
 			if (configGeneration !== this.runtimeConfigCache.generation)
 				return this.ensureModelPolicy();
 			this.runtimeConfigCache.modelPolicy = DEFAULT_TEDI_MODEL_POLICY;
+			this.runtimeConfigCache.modelPolicyLoadedAt = Date.now();
 		}
 	},
 	getSystemPrompt(this: RuntimeParentTurnsHost): string {

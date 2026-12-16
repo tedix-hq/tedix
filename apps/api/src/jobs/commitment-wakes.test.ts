@@ -18,9 +18,23 @@ import {
 	listCommitmentWakeRetryPages,
 	lastCommitmentWakeCheckpoint,
 } from "@tedix/db/queries/work-items/commitment-wakes";
-import { processCommitmentWakePage as dispatchCommitmentWakes } from "./commitment-wakes";
+import {
+	MIN_COMMITMENT_WAKE_INTERVAL_MS,
+	processCommitmentWakePage,
+} from "./commitment-wakes";
 import { ensureCommitmentFollowup } from "../services/tedi-context-wake";
 import { closeSettledCommitmentReminders } from "@tedix/db/queries/work-items/commitment-reminders";
+
+// Most cases cover run state, not the spacing between a tedi's wakes.
+const dispatchCommitmentWakes = (
+	env: CloudflareEnv,
+	scheduledTime: number,
+	options: Parameters<typeof processCommitmentWakePage>[2] = {},
+) =>
+	processCommitmentWakePage(env, scheduledTime, {
+		minWakeIntervalMs: 0,
+		...options,
+	});
 
 const after = "2026-10-16T12:00:00.000Z";
 const through = "2026-10-16T12:02:00.000Z";
@@ -396,6 +410,29 @@ describe("commitment wake coalescing", () => {
 			expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(through);
 		},
 	);
+
+	it("holds a wake until an hour after the tedi's last wake started, even once that run ended", async () => {
+		const f = await setup();
+		f.started.createdAt = new Date(
+			now - MIN_COMMITMENT_WAKE_INTERVAL_MS + 60_000,
+		).toISOString();
+		await f.db
+			.insert(tediRuntimeEvents)
+			.values([
+				f.started,
+				{ ...f.started, id: "active-end", kind: "run.completed" },
+			]);
+		const spaced = (minWakeIntervalMs?: number) =>
+			processCommitmentWakePage(f.env, now, { minWakeIntervalMs });
+		expect(await spaced()).toMatchObject({ deferred: 1, dispatched: 0 });
+		expect(f.fetch).not.toHaveBeenCalled();
+		expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(after);
+		vi.spyOn(Date, "now").mockReturnValue(now + 120_000);
+		expect(await spaced(MIN_COMMITMENT_WAKE_INTERVAL_MS)).toMatchObject({
+			deferred: 0,
+			dispatched: 1,
+		});
+	});
 
 	it("defers instead of failing when the run-state read is unavailable", async () => {
 		const f = await setup();

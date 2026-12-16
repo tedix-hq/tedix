@@ -38,6 +38,12 @@ const WINDOW_MS = 120_000;
 const DEBOUNCE_MS = 30_000;
 const MAX_REPLAY_WINDOWS = 10;
 export const MAX_WAKE_AGE_MS = 15 * 60_000;
+/**
+ * A tedi gets at most one commitment wake turn per interval. Changes that
+ * arrive sooner wait and fold into one session wake, so a steady stream of
+ * Work events cannot keep a tedi in a model loop all day.
+ */
+export const MIN_COMMITMENT_WAKE_INTERVAL_MS = 60 * 60_000;
 const MAX_COMMITMENT_CHANGES_PER_RUN = 25;
 const RUN_BUDGET_MS = 40_000;
 const DELIVERY_TIMEOUT_MS = 15_000;
@@ -121,6 +127,8 @@ export async function processCommitmentWakePage(
 		source?: CommitmentWakeDueRow;
 		collect?: (changes: CommitmentChange[]) => Promise<void>;
 		maxPages?: number;
+		/** Spacing between a tedi's wake runs; defaults to {@link MIN_COMMITMENT_WAKE_INTERVAL_MS}. */
+		minWakeIntervalMs?: number;
 		/** Called with the first change of each batch deferred by a busy session. */
 		onBusy?: (first: CommitmentChange) => void;
 	} = {},
@@ -193,6 +201,18 @@ export async function processCommitmentWakePage(
 				})
 		)
 			return false;
+		const startedAtMs = Date.parse(
+			/Z|[+-]\d\d:?\d\d$/.test(started.createdAt)
+				? started.createdAt
+				: `${started.createdAt.replace(" ", "T")}Z`,
+		);
+		const sinceStartMs = Date.now() - startedAtMs;
+		if (
+			sinceStartMs >= 0 &&
+			sinceStartMs <
+				(options.minWakeIntervalMs ?? MIN_COMMITMENT_WAKE_INTERVAL_MS)
+		)
+			return true;
 		const terminal = await bounded(() =>
 			listTediRuntimeEvents(db, {
 				organizationId: first.orgId,

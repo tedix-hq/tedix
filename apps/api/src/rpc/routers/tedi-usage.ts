@@ -299,6 +299,9 @@ const getTediUsageProcedure = authedOs.getTediUsage
 			estimatedCostUsd: callCostTotals.estimatedCostUsd,
 			...reviewedProviderCostSummary(callCostTotals),
 			callCount: callCostTotals.callCount,
+			backgroundCallCount: breakdowns.callers
+				.filter((entry) => entry.background)
+				.reduce((sum, entry) => sum + entry.callCount, 0),
 			toolCallsTotal: aeToolCalls?.totalCalls ?? null,
 			toolCallsFailed: aeToolCalls?.failedCalls ?? null,
 		};
@@ -392,6 +395,7 @@ const getTediUsageProcedure = authedOs.getTediUsage
 				dailyAvgUsd,
 				modelBreakdown,
 				sourceBreakdown,
+				callerBreakdown: breakdowns.callers,
 			},
 			recommendations,
 			history: {

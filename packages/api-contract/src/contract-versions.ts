@@ -129,7 +129,7 @@ export const PUBLIC_REST_NAMESPACE_VERSIONS = {
 	},
 	tediUsage: {
 		surface: "rest:tediUsage",
-		version: "1.0.0",
+		version: "1.1.0",
 		stability: "stable",
 		deprecationPolicy: "stable-release-window",
 	},

@@ -116,10 +116,29 @@ export interface CallCostSourceBreakdown extends CostSummary {
 	rowCount: number;
 }
 
+export interface CallCostCallerBreakdown extends CostSummary {
+	caller: string;
+	/** True when neither a person nor a schedule started these calls. */
+	background: boolean;
+	totalTokens: number;
+	totalCostUsd: number | null;
+	callCount: number;
+}
+
 /**
- * Per-model and per-source breakdown of a tedi's calls, aggregated in SQL over
- * the same window and cost rules as `getCallCostTotals`, so each breakdown adds
- * up to the totals however many rows the window holds.
+ * Callers a person or a schedule starts. Every other caller is background work
+ * the platform started on its own: wakes, observers, memory and ranking calls.
+ */
+const FOREGROUND_CALLERS = new Set(["operator", "delegated-work", "schedule"]);
+
+/**
+ * Per-model, per-source and per-caller breakdown of a tedi's calls, aggregated
+ * in SQL over the same window and cost rules as `getCallCostTotals`, so each
+ * breakdown adds up to the totals however many rows the window holds.
+ *
+ * The gateway stores every ordinary inference as source `operator`, so a person's
+ * chat, a Home delegation and a commitment wake look the same there. The caller
+ * tells them apart from the run id (`<tedi>:<surface>:<turn key>`) and work item.
  */
 export async function getCallCostBreakdowns(
 	db: DbClient,
@@ -128,6 +147,7 @@ export async function getCallCostBreakdowns(
 ): Promise<{
 	models: CallCostModelBreakdown[];
 	sources: CallCostSourceBreakdown[];
+	callers: CallCostCallerBreakdown[];
 }> {
 	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const conditions = [eq(tediCallCosts.tediId, tediId)];
@@ -182,7 +202,15 @@ export async function getCallCostBreakdowns(
 	const providerResource = sql<
 		string | null
 	>`COALESCE(${tediCallCosts.providerResource}, ${tediCallCosts.providerBaseUrl})`;
-	const [modelRows, sourceRows] = await db.batch([
+	const caller = sql<string>`CASE
+		WHEN ${tediCallCosts.source} LIKE 'provider-response:%' THEN substr(${tediCallCosts.source}, 19)
+		WHEN ${tediCallCosts.sessionType} = 'tedi_observer' THEN 'observer'
+		WHEN ${tediCallCosts.source} = 'ai-gateway-log:automation' THEN 'schedule'
+		WHEN ${tediCallCosts.runId} LIKE '%:mcp:commitments_%' THEN 'wake:commitments'
+		WHEN ${tediCallCosts.workItemId} LIKE 'system:%' THEN 'system'
+		WHEN ${tediCallCosts.workItemId} IS NOT NULL AND ${tediCallCosts.runId} LIKE '%:mcp:%' THEN 'delegated-work'
+		ELSE 'operator' END`;
+	const [modelRows, sourceRows, callerRows] = await db.batch([
 		db
 			.select({
 				model: tediCallCosts.model,
@@ -206,6 +234,11 @@ export async function getCallCostBreakdowns(
 			.from(effectiveCallCostsRelation(undefined, db))
 			.where(and(...conditions))
 			.groupBy(tediCallCosts.source, tediCallCosts.sessionType),
+		db
+			.select({ caller, ...aggregates })
+			.from(effectiveCallCostsRelation(undefined, db))
+			.where(and(...conditions))
+			.groupBy(caller),
 	]);
 
 	const models = modelRows.map((row) => {
@@ -241,11 +274,23 @@ export async function getCallCostBreakdowns(
 			rowCount: Number(row.rowCount),
 		};
 	});
+	const callers = callerRows.map((row) => {
+		const { summary, cost } = summarize(row);
+		return {
+			caller: row.caller,
+			background: !FOREGROUND_CALLERS.has(row.caller),
+			totalTokens: Number(row.totalTokens),
+			...summary,
+			totalCostUsd: cost,
+			callCount: Number(row.rowCount),
+		};
+	});
 	const byKnownCost = (a: CostSummary, b: CostSummary) =>
 		b.knownSubtotalUsd - a.knownSubtotalUsd;
 	return {
 		models: models.sort(byKnownCost),
 		sources: sources.sort(byKnownCost),
+		callers: callers.sort((a, b) => b.callCount - a.callCount),
 	};
 }
 

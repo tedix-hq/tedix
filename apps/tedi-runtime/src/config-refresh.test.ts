@@ -334,6 +334,53 @@ for (const via of ["api", "storage", "storage-failure"] as const) {
 	assert.equal(cache.modelPolicy?.chatModelRef, "fresh");
 }
 
+// A loaded model policy lasts ten minutes: a profile change reaches a tedi that
+// never restarts, and a failed refresh keeps the policy in force.
+{
+	const realNow = Date.now;
+	let clock = 1_000_000;
+	Date.now = () => clock;
+	try {
+		const cache = new RuntimeConfigCache(async () => null);
+		let current = "sol";
+		let failing = false;
+		const agent = tediDo({
+			runtimeConfigCache: cache,
+			state: { tediId: "tedi-1", orgId: "org-acme" },
+			env: {
+				API_SERVICE: {
+					async fetch() {
+						if (failing) throw new Error("api down");
+						return Response.json({
+							json: {
+								chatModelRef: current,
+								cronModelRef: null,
+								observerModelRef: null,
+							},
+						});
+					},
+				},
+			},
+			ctx: { storage: { async get() {}, async put() {} } },
+		});
+		await agent.ensureModelPolicy();
+		current = "terra";
+		clock += 9 * 60_000;
+		await agent.ensureModelPolicy();
+		assert.equal(cache.modelPolicy?.chatModelRef, "sol");
+		clock += 2 * 60_000;
+		failing = true;
+		await agent.ensureModelPolicy();
+		assert.equal(cache.modelPolicy?.chatModelRef, "sol");
+		failing = false;
+		clock += 11 * 60_000;
+		await agent.ensureModelPolicy();
+		assert.equal(cache.modelPolicy?.chatModelRef, "terra");
+	} finally {
+		Date.now = realNow;
+	}
+}
+
 // An edited owner rule must replace existing files and the warm cached prompt.
 {
 	workspaceFiles.set("SOUL.md", "Always use the old rule");

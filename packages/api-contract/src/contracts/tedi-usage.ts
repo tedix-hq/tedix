@@ -30,6 +30,8 @@ const TokenTotalsSchema = z.object({
 		),
 	/** Number of AI Gateway log rows (calls) in the window. */
 	callCount: z.number(),
+	/** Calls neither a person nor a schedule started; see `cost.callerBreakdown`. */
+	backgroundCallCount: z.number(),
 	/** Null when Analytics Engine could not be read; never a stand-in zero. */
 	toolCallsTotal: z.number().nullable(),
 	toolCallsFailed: z.number().nullable(),
@@ -51,6 +53,26 @@ const SourceBreakdownEntrySchema = z.object({
 			"Null when contributing cost evidence is incomplete; known subtotal remains separate and explicit zero is preserved.",
 		),
 	rowCount: z.number(),
+});
+
+const CallerBreakdownEntrySchema = z.object({
+	...ReviewedProviderCostSummarySchema.shape,
+	caller: z
+		.string()
+		.describe(
+			"What started the calls: operator, delegated-work, schedule, wake:commitments, system, observer, or the name of a runtime helper such as runtime:skill-ranking.",
+		),
+	background: z
+		.boolean()
+		.describe("True when neither a person nor a schedule started the calls."),
+	callCount: z.number(),
+	totalTokens: z.number(),
+	totalCostUsd: z
+		.number()
+		.nullable()
+		.describe(
+			"Null when contributing cost evidence is incomplete; known subtotal remains separate and explicit zero is preserved.",
+		),
 });
 
 const ModelBreakdownEntrySchema = z.object({
@@ -201,6 +223,7 @@ const TediUsageOutputSchema = z.object({
 			),
 		modelBreakdown: z.array(ModelBreakdownEntrySchema),
 		sourceBreakdown: z.array(SourceBreakdownEntrySchema),
+		callerBreakdown: z.array(CallerBreakdownEntrySchema),
 	}),
 	recommendations: z.array(z.string()),
 	history: z.object({

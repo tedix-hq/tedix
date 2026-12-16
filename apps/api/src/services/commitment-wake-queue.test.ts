@@ -164,7 +164,8 @@ describe("commitment writer outbox", () => {
 				conversationId: "worker:commitments:worker",
 				runId: "previous-wake",
 				runtimeBackend: "cloudflare-agents" as const,
-				createdAt: changed,
+				// Started long enough ago that only its unfinished state defers the wake.
+				createdAt: new Date(Date.parse(changed) - 7_200_000).toISOString(),
 			};
 			if (cause === "busy") {
 				await f.db

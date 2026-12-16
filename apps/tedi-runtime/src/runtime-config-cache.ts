@@ -7,11 +7,13 @@ export class RuntimeConfigCache {
 	generation = 0;
 	private workItemConcurrency: number | null = null;
 	modelPolicy: TediModelPolicy | undefined;
+	modelPolicyLoadedAt = 0;
 
 	invalidate(): void {
 		this.generation++;
 		this.workItemConcurrency = null;
 		this.modelPolicy = undefined;
+		this.modelPolicyLoadedAt = 0;
 	}
 
 	async getMaxConcurrentWorkItems(

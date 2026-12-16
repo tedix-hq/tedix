@@ -106,6 +106,24 @@ export function facetTurnBudgetClass(input: {
 }
 
 /**
+ * Round ceiling for a commitment wake: the turn that checks changed Work and
+ * usually ends quietly. Uncapped, one CTO turn ran 10-21 model rounds and a
+ * stream of Work events kept the tedi at thousands of calls a day.
+ */
+export const COMMITMENT_WAKE_MAX_STEPS = 8;
+
+export function commitmentWakeMaxSteps(
+	sessionKey: string | null | undefined,
+	policyMaxSteps: number | null,
+): number | null {
+	if (!sessionKey?.startsWith("commitments:")) return policyMaxSteps;
+	return Math.min(
+		policyMaxSteps ?? COMMITMENT_WAKE_MAX_STEPS,
+		COMMITMENT_WAKE_MAX_STEPS,
+	);
+}
+
+/**
  * Conservative token reservation from model-visible configuration. Exact token
  * usage replaces this reservation after the call; 3 UTF-16 code units/token is
  * intentionally stricter than the common English-text 4-char heuristic.
