@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { workToolCall } from "./hooks/decision-capture-calls";
 import type { JsonObject } from "./hooks/hook-io";
 import { HostAgent } from "./host-agent";
-import { leadRunner } from "./supervise-lead";
+import { LeadDuty, leadRunner } from "./supervise-lead";
 import { type CodexDriver } from "./supervise-drivers";
 import { answerAction } from "./supervise-questions";
 
@@ -291,5 +291,48 @@ describe("Lead executor process", () => {
 			session: `codex:${SESSION}`,
 			agent: "true",
 		});
+	});
+	test("retries a failed health report off the pass until it succeeds", async () => {
+		writeFileSync(
+			join(config, "supervisor-lead.json"),
+			JSON.stringify({
+				...options,
+				executors: [{ executor: "codex", session: SESSION }],
+			}),
+		);
+		const lines: string[] = [];
+		const delays: number[] = [];
+		let reports = 0;
+		let release = () => {};
+		const backoff = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const duty = new LeadDuty({
+			env: { TEDIX_CONFIG_DIR: config },
+			log: (line) => lines.push(line),
+			run: async () => true,
+			sleep: (ms) => {
+				delays.push(ms);
+				return backoff;
+			},
+			read: async (args) => {
+				if (!args.includes("runner-health-record"))
+					throw new Error("unexpected");
+				if (++reports === 1) throw new Error("gateway timeout");
+				return {};
+			},
+		});
+		await duty.tick(true);
+		expect(reports).toBe(1);
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(reports).toBe(2);
+		expect(delays).toHaveLength(1);
+		expect(lines.some((line) => line.includes("health report retry 1/"))).toBe(
+			true,
+		);
+		expect(lines.some((line) => line.includes("succeeded on retry 1"))).toBe(
+			true,
+		);
 	});
 });

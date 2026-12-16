@@ -219,6 +219,8 @@ export function leadRunner(
 	};
 }
 
+const HEALTH_RETRY_DELAYS_MS = [2_000, 8_000, 30_000];
+
 /** An opt-in duty of the existing supervisor; receipts survive --once and restarts. */
 export class LeadDuty {
 	private running?: Promise<void>;
@@ -231,6 +233,7 @@ export class LeadDuty {
 			now?: () => number;
 			log?: (line: string) => void;
 			run?: LeadRun;
+			sleep?: (ms: number) => Promise<void>;
 		},
 	) {}
 	private log(line: string) {
@@ -240,6 +243,28 @@ export class LeadDuty {
 	}
 	private now() {
 		return (this.deps.now ?? Date.now)();
+	}
+
+	/** Off the pass: a failed report must not stay stale until the next pass. */
+	private async retryHealthReport(
+		executor: string,
+		args: string[],
+	): Promise<void> {
+		const sleep =
+			this.deps.sleep ??
+			((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+		for (const [index, delayMs] of HEALTH_RETRY_DELAYS_MS.entries()) {
+			this.log(
+				`${executor} health report retry ${index + 1}/${HEALTH_RETRY_DELAYS_MS.length} in ${delayMs} ms`,
+			);
+			await sleep(delayMs);
+			try {
+				await this.deps.read(args, 15_000);
+				this.log(`${executor} health report succeeded on retry ${index + 1}`);
+				return;
+			} catch {}
+		}
+		this.log(`${executor} health report failed after retries`);
 	}
 
 	async tick(wait = false): Promise<void> {
@@ -418,35 +443,34 @@ export class LeadDuty {
 						: ""
 				}`;
 				this.log(reason);
+				const reportArgs = [
+					"--workspace",
+					config.workspace,
+					"--organization",
+					config.organization,
+					"work",
+					"runner-health-record",
+					"--input",
+					JSON.stringify({
+						reporterId: dispatcherReporterId(this.deps.env),
+						executor: executor.executor,
+						lane: supervisorTaskLaneId(
+							`lead:${config.organization}:${config.workspace}`,
+						),
+						running: true,
+						observedAt: new Date(this.now()).toISOString(),
+						lastAdmissionAt: null,
+						topReason: { reason, count: 1 },
+						duty: latestDuty
+							? supervisorDutyHealth(latestDuty, this.now())
+							: undefined,
+					}),
+				];
 				try {
-					await this.deps.read(
-						[
-							"--workspace",
-							config.workspace,
-							"--organization",
-							config.organization,
-							"work",
-							"runner-health-record",
-							"--input",
-							JSON.stringify({
-								reporterId: dispatcherReporterId(this.deps.env),
-								executor: executor.executor,
-								lane: supervisorTaskLaneId(
-									`lead:${config.organization}:${config.workspace}`,
-								),
-								running: true,
-								observedAt: new Date(this.now()).toISOString(),
-								lastAdmissionAt: null,
-								topReason: { reason, count: 1 },
-								duty: latestDuty
-									? supervisorDutyHealth(latestDuty, this.now())
-									: undefined,
-							}),
-						],
-						15_000,
-					);
+					await this.deps.read(reportArgs, 15_000);
 				} catch {
 					this.log(`${executor.executor} health report failed`);
+					void this.retryHealthReport(executor.executor, reportArgs);
 				}
 				if (ok) return;
 			}
