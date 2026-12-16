@@ -57,7 +57,7 @@ vi.mock("@tedix/db/queries/work-items/comments", () => ({
 vi.mock("@tedix/db/queries/kernel-runtime-support", () => ({
 	getActiveOrganizationPolicyPack: mocks.pack,
 }));
-vi.mock("@tedix/db/queries/repository-observer", () => ({
+vi.mock("@tedix/db/queries/repository-push-observations", () => ({
 	findRepositoryPushObservations: mocks.observations,
 }));
 vi.mock("../../../kernel/request-target-readers", () => ({

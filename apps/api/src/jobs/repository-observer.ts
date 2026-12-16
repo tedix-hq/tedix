@@ -1,8 +1,8 @@
 import {
 	overdueRepositoryObservations,
 	finishRepositoryObserverEscalation,
-	settleAgedRepositoryPushObservations,
-} from "@tedix/db/queries/repository-observer";
+} from "@tedix/db/queries/repository-observer-claims";
+import { settleAgedRepositoryPushObservations } from "@tedix/db/queries/repository-observer-settlement";
 import { createContext } from "../rpc/orpc";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";
 import {

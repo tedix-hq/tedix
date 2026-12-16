@@ -24,7 +24,21 @@ import {
 	createRepositoryCiAlert,
 	refreshRepositoryCiAlerts,
 } from "@tedix/db/queries/work-items/interaction-ci-alerts";
-import * as observations from "@tedix/db/queries/repository-observer";
+import * as observations from "@tedix/db/queries/repository-observations";
+import {
+	claimRepositoryObserverWake,
+	claimRepositoryRepair,
+	releaseRepositoryObserverWake,
+} from "@tedix/db/queries/repository-observer-claims";
+import {
+	settleRecoveredRepositoryCiObservations,
+	settleRecoveredRepositoryShipObservations,
+} from "@tedix/db/queries/repository-observer-settlement";
+import {
+	listRepositoryPushObservations,
+	stampWorkItemsLandedAt,
+	type RepositoryPushRecord,
+} from "@tedix/db/queries/repository-push-observations";
 import { createCommitResolver } from "@tedix/db/queries/git-commit-aliases";
 import type { BaseContext } from "../rpc/orpc";
 import { cognitiveRuntimeContractRouter } from "../rpc/routers/cognitive-runtime";
@@ -144,11 +158,11 @@ async function pushRecordedAncestors(
 	const resolver = createCommitResolver(context.db);
 	await resolver.resolveMany([deployed, ...commits]);
 	const since = new Date(Date.now() - PUSH_ANCESTRY_LOOKBACK_MS).toISOString();
-	const byHead = new Map<string, observations.RepositoryPushRecord>();
-	const byCommit = new Map<string, observations.RepositoryPushRecord>();
+	const byHead = new Map<string, RepositoryPushRecord>();
+	const byCommit = new Map<string, RepositoryPushRecord>();
 	let before: { createdAt: string; id: string } | undefined;
 	for (;;) {
-		const page = await observations.listRepositoryPushObservations(context.db, {
+		const page = await listRepositoryPushObservations(context.db, {
 			orgId,
 			projectId,
 			since,
@@ -560,7 +574,7 @@ async function recordRepositoryEvent(
 		} catch {
 			// Older producers send plain text, which provides no per-step recovery proof.
 		}
-		await observations.settleRecoveredRepositoryShipObservations(context.db, {
+		await settleRecoveredRepositoryShipObservations(context.db, {
 			...event,
 			orgId,
 			shipRepository: config.shipRepository,
@@ -593,7 +607,7 @@ async function recordRepositoryEvent(
 	}
 	if (event.kind === "ci_red" || event.kind === "ci_green") {
 		if (event.kind === "ci_green")
-			await observations.settleRecoveredRepositoryCiObservations(context.db, {
+			await settleRecoveredRepositoryCiObservations(context.db, {
 				...event,
 				orgId,
 				now: new Date().toISOString(),
@@ -785,7 +799,7 @@ async function recordRepositoryEvent(
 			),
 		];
 		if (landedIds.length)
-			await observations.stampWorkItemsLandedAt(context.db, {
+			await stampWorkItemsLandedAt(context.db, {
 				orgId,
 				workItemIds: landedIds,
 				landedAt: event.occurredAt ?? now,
@@ -798,7 +812,7 @@ async function recordRepositoryEvent(
 		return { ...receipt, status: "reported" };
 	if (row.metadata?.report && event.kind !== "ship_red")
 		return { ...receipt, status: "reported" };
-	await observations.claimRepositoryObserverWake(context.db, {
+	await claimRepositoryObserverWake(context.db, {
 		orgId,
 		id,
 		now: new Date().toISOString(),
@@ -816,7 +830,7 @@ async function recordRepositoryEvent(
 		);
 	} catch (error) {
 		// The retried event wakes the owner again.
-		await observations.releaseRepositoryObserverWake(context.db, { orgId, id });
+		await releaseRepositoryObserverWake(context.db, { orgId, id });
 		throw error;
 	}
 	return { ...receipt, status: "queued" };
@@ -901,7 +915,7 @@ export async function dispatchObserverRepair(
 		JSON.stringify({ recipe, paths: input.paths }),
 	);
 	if (
-		!(await observations.claimRepositoryRepair(
+		!(await claimRepositoryRepair(
 			context.db,
 			orgId,
 			row.id,

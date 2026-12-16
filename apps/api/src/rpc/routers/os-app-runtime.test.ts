@@ -2609,7 +2609,7 @@ describe("workspace app live Work board reads", () => {
 			updatedAt: pushedAt,
 		} as never);
 		const { settleRecoveredRepositoryShipObservations } =
-			await import("@tedix/db/queries/repository-observer");
+			await import("@tedix/db/queries/repository-observer-settlement");
 		const ship = {
 			orgId: "org-1",
 			projectId,

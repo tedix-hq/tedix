@@ -1,7 +1,7 @@
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";
 import { previewWorkAdmission } from "./admission-record";
-import { settleRecoveredRepositoryShipObservations } from "../repository-observer";
+import { settleRecoveredRepositoryShipObservations } from "../repository-observer-settlement";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";

@@ -6,8 +6,10 @@ const deps = vi.hoisted(() => ({
 	settle: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("../rpc/orpc", () => ({ createContext: () => ({ db: {} }) }));
-vi.mock("@tedix/db/queries/repository-observer", () => ({
+vi.mock("@tedix/db/queries/repository-observer-settlement", () => ({
 	settleAgedRepositoryPushObservations: deps.settle,
+}));
+vi.mock("@tedix/db/queries/repository-observer-claims", () => ({
 	finishRepositoryObserverEscalation: deps.finish,
 	overdueRepositoryObservations: async () => [
 		{ id: "first", orgId: "org-a", projectId: "project-a", metadata: {} },

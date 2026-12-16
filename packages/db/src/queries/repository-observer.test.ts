@@ -16,7 +16,8 @@ import {
 	findRepositoryPushObservations,
 	findWorkImplementationPushes,
 	listRepositoryPushObservations,
-} from "./repository-observer";
+	stampWorkItemsLandedAt,
+} from "./repository-push-observations";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
@@ -30,16 +31,19 @@ import { workInteractions } from "../schema/work-factory";
 import {
 	createRepositoryObservation,
 	getRepositoryObservation,
+	pendingRepositoryObservations,
 	reportRepositoryObservation,
+} from "./repository-observations";
+import {
 	claimRepositoryRepair,
 	claimRepositoryRetryDelivery,
 	overdueRepositoryObservations,
 	finishRepositoryObserverEscalation,
+} from "./repository-observer-claims";
+import {
 	settleAgedRepositoryPushObservations,
 	settleRecoveredRepositoryShipObservations,
-	pendingRepositoryObservations,
-	stampWorkItemsLandedAt,
-} from "./repository-observer";
+} from "./repository-observer-settlement";
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	// Seeds write Attempt history directly; admission is not under test here.

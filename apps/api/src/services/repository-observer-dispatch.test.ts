@@ -30,11 +30,15 @@ vi.mock("@tedix/db/queries/projects", () => ({
 vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
 	listApprovedAgentLessons: deps.lessons,
 }));
-vi.mock("@tedix/db/queries/repository-observer", () => ({
+vi.mock("@tedix/db/queries/repository-observations", () => ({
 	createRepositoryObservation: deps.create,
 	getRepositoryObservation: deps.get,
+}));
+vi.mock("@tedix/db/queries/repository-observer-settlement", () => ({
 	settleRecoveredRepositoryCiObservations: deps.settleCi,
 	settleRecoveredRepositoryShipObservations: deps.settleShip,
+}));
+vi.mock("@tedix/db/queries/repository-observer-claims", () => ({
 	claimRepositoryObserverWake: async () => true,
 	releaseRepositoryObserverWake: async () => {},
 }));

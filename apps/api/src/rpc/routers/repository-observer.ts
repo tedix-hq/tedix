@@ -3,7 +3,8 @@ import { implement } from "@orpc/server";
 import { repositoryObserverContract } from "@tedix/api-contract/contracts/repository-observer";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
-import * as observations from "@tedix/db/queries/repository-observer";
+import * as observations from "@tedix/db/queries/repository-observations";
+import { configureRepositoryObserver } from "@tedix/db/queries/repository-observer-claims";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization, AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
@@ -86,7 +87,7 @@ export const repositoryObserverContractRouter = {
 					message: "Active owner and purpose-linked project required",
 				});
 			if (
-				!(await observations.configureRepositoryObserver(
+				!(await configureRepositoryObserver(
 					context.db,
 					org,
 					project.id,

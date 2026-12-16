@@ -15,7 +15,7 @@ import type { OrganizationAuditEvent } from "../durable-sqlite/organization-log-
 import { createD1Facade } from "../../test/d1-facade";
 import { deployedWorkInteractionGuards } from "../../test/work-interaction-guards";
 import { schemaDdl } from "../../test/schema-ddl";
-import { settleRecoveredRepositoryCiObservations } from "../repository-observer";
+import { settleRecoveredRepositoryCiObservations } from "../repository-observer-settlement";
 import {
 	snoozeWorkInteraction,
 	delegateWorkInteraction,

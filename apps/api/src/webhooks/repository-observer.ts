@@ -9,7 +9,7 @@ import {
 	type RepositoryObserverConfig,
 	type RepositoryEvent,
 } from "@tedix/api-contract/schemas/repository-observer";
-import { claimRepositoryRetryDelivery } from "@tedix/db/queries/repository-observer";
+import { claimRepositoryRetryDelivery } from "@tedix/db/queries/repository-observer-claims";
 import { createContext } from "../rpc/orpc";
 import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";
 import {

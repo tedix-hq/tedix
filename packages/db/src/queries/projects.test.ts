@@ -238,7 +238,8 @@ it("preserves observer authority at the write even when an ordinary edit read st
 		createdAt: NOW,
 		metadata: { repositoryObserver: { owner: "old" }, label: "old" },
 	});
-	const { configureRepositoryObserver } = await import("./repository-observer");
+	const { configureRepositoryObserver } =
+		await import("./repository-observer-claims");
 	const { RepositoryObserverConfigSchema } =
 		await import("@tedix/api-contract/schemas/repository-observer");
 	const config = RepositoryObserverConfigSchema.parse({

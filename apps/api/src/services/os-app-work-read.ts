@@ -6,7 +6,7 @@ import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaborati
 import type { WorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
-import { listRepositoryPushObservations } from "@tedix/db/queries/repository-observer";
+import { listRepositoryPushObservations } from "@tedix/db/queries/repository-push-observations";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";

@@ -73,9 +73,13 @@ vi.mock("@tedix/db/queries/work-items/run-block", () => ({
 	listOpenWorkDeployBlockCommits: recoveryDeps.deployBlocks,
 	releaseWorkDeployBlocks: recoveryDeps.releaseBlocks,
 }));
-vi.mock("@tedix/db/queries/repository-observer", () => ({
+vi.mock("@tedix/db/queries/repository-observations", () => ({
 	getRepositoryObservation: recoveryDeps.get,
+}));
+vi.mock("@tedix/db/queries/repository-observer-settlement", () => ({
 	settleRecoveredRepositoryShipObservations: recoveryDeps.settleShip,
+}));
+vi.mock("@tedix/db/queries/repository-push-observations", () => ({
 	findRepositoryPushObservations: recoveryDeps.pushes,
 	listRepositoryPushObservations: recoveryDeps.pushPage,
 }));

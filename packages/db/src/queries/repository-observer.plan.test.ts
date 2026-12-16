@@ -3,11 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import {
-	getRepositoryObservation,
-	overdueRepositoryObservations,
-	settleAgedRepositoryPushObservations,
-} from "./repository-observer";
+import { getRepositoryObservation } from "./repository-observations";
+import { overdueRepositoryObservations } from "./repository-observer-claims";
+import { settleAgedRepositoryPushObservations } from "./repository-observer-settlement";
 
 const OPEN = "idx_work_items_open_repository_observation_columns";
 const DEFERRED = "idx_work_items_deferred_repository_wake_columns";

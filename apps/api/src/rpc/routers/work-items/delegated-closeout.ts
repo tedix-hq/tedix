@@ -16,7 +16,7 @@ import { getActiveOrganizationPolicyPack } from "@tedix/db/queries/kernel-runtim
 import { getWorkItemCommentById } from "@tedix/db/queries/work-items/comments";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import type { NativeStewardCloseoutFence } from "@tedix/db/queries/work-items/crud";
-import { findRepositoryPushObservations } from "@tedix/db/queries/repository-observer";
+import { findRepositoryPushObservations } from "@tedix/db/queries/repository-push-observations";
 import { readConfiguredRepositoryDelivery } from "../../../kernel/request-target-readers";
 import { guardedFetch } from "@tedix/ssrf-guard";
 import { createRouterClient } from "@orpc/server";

@@ -21,7 +21,7 @@ vi.mock("../work-items-principal", () => ({
 vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	listWorkItemAttempts: mocks.attempts,
 }));
-vi.mock("@tedix/db/queries/repository-observer", () => ({
+vi.mock("@tedix/db/queries/repository-push-observations", () => ({
 	findWorkImplementationPushes: mocks.pushes,
 }));
 vi.mock("@tedix/db/queries/projects", () => ({
@@ -138,10 +138,12 @@ it("corrects only the delivering agent's observed implementation and protects se
 		.values({ oldSha, newSha: sha, repository });
 	const attempts = await mocks.attempts();
 	attempts.data[0].metadata.settlement.commitShas = [oldSha];
-	const actual = await vi.importActual<
-		typeof import("@tedix/db/queries/repository-observer")
-	>("@tedix/db/queries/repository-observer");
-	await actual.createRepositoryObservation(context.db, {
+	const { createRepositoryObservation } =
+		await import("@tedix/db/queries/repository-observations");
+	const { findWorkImplementationPushes } = await vi.importActual<
+		typeof import("@tedix/db/queries/repository-push-observations")
+	>("@tedix/db/queries/repository-push-observations");
+	await createRepositoryObservation(context.db, {
 		id: "observed",
 		orgId: work.orgId,
 		projectId,
@@ -153,7 +155,7 @@ it("corrects only the delivering agent's observed implementation and protects se
 		metadata: { repositoryObserver: 1, event },
 		now: "2026-01-01T00:01:00Z",
 	});
-	mocks.pushes.mockImplementation(actual.findWorkImplementationPushes);
+	mocks.pushes.mockImplementation(findWorkImplementationPushes);
 	await expect(verifiedImplementationCloseout(context, work)).resolves.toEqual({
 		actor,
 		attemptId: "attempt",
