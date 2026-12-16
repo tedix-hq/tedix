@@ -1,0 +1,242 @@
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { listConnectionProviderNames } from "@tedix/db/queries/connection-providers";
+import { listOsWorkspaceOrganizationMemberRoles } from "@tedix/db/queries/os-collaborators";
+import {
+	countActiveOsShareSessions,
+	listOsShareLinkInvitees,
+	listOsShareLinks,
+} from "@tedix/db/queries/os-shares";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
+import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
+import { shareAccessChange } from "../../lib/os-share-access-preview";
+import {
+	isActive,
+	linkWorkspaceId,
+	stoppedByPrivateWorkspace,
+} from "../../lib/os-share-guest-access";
+import { workspaceShareSummary } from "../../lib/os-share-workspace-summary";
+import { listWorkspaceAccessHolders } from "../../services/os-workspace-collaborators";
+import { requireLink, requireResource } from "./share-link-guards";
+import {
+	authorOs,
+	mapShareLink,
+	queryDb,
+	readOs,
+	shareLinkTitle,
+	shareUrlFor,
+} from "./share-link-shared";
+
+async function appRecipientAccounts(
+	db: ReturnType<typeof queryDb>,
+	scope: { organizationId: string; workspaceId: string; gadgetId: string },
+	revisionId: string | null,
+): Promise<string[] | undefined> {
+	if (!revisionId) return undefined;
+	const revision = await getOsGadgetRevision(db, {
+		organizationId: scope.organizationId,
+		revisionId,
+	});
+	if (!revision || revision.gadgetId !== scope.gadgetId) return undefined;
+	let manifest: ReturnType<typeof OsGadgetManifestSchema.parse>;
+	try {
+		manifest = OsGadgetManifestSchema.parse(JSON.parse(revision.manifest));
+	} catch {
+		return undefined;
+	}
+	const slots = new Set(manifest.resourceGrants?.map((grant) => grant.slot));
+	if (!slots.size) return [];
+	const resources = await listOsWorkspaceResources(db, {
+		organizationId: scope.organizationId,
+		workspaceId: scope.workspaceId,
+		status: "active",
+		limit: 200,
+	});
+	const names = await listConnectionProviderNames(
+		db,
+		resources
+			.filter(
+				(row) =>
+					row.connectionScope === "user" &&
+					row.slot !== null &&
+					slots.has(row.slot),
+			)
+			.map((row) => row.providerId),
+	);
+	return [...new Set(names.values())].sort((a, b) => a.localeCompare(b));
+}
+
+export const sharesList = readOs.shares.list.handler(
+	async ({ input, context }) => {
+		const { resource, title, isPrivate } = await requireResource(
+			context,
+			input.resourceType,
+			input.resourceId,
+		);
+		const stopped = (row: OsShareLinkRow) =>
+			isPrivate && stoppedByPrivateWorkspace(row, { visibility: "private" });
+		const db = queryDb(context);
+		const rows = await listOsShareLinks(db, {
+			organizationId: resource.organizationId,
+			resourceType: input.resourceType,
+			resourceId: resource.id,
+		});
+		const urlFor = await shareUrlFor(context);
+		const items = rows.map((row) =>
+			mapShareLink(row, urlFor, title, stopped(row)),
+		);
+		if (input.resourceType === "workspace") {
+			return {
+				items,
+				...(await workspaceShareSummary(db, {
+					organizationId: resource.organizationId,
+					workspaceId: resource.id,
+				})),
+			};
+		}
+		if (
+			input.resourceType !== "gadget" ||
+			!("currentRevisionId" in resource) ||
+			!resource.workspaceId
+		)
+			return { items };
+		const { guestAppRefusalForApp } =
+			await import("../../lib/os-share-app-runtime");
+		const now = new Date().toISOString();
+		const primaryLink = rows.find(
+			(row) =>
+				!row.revokedAt &&
+				(row.disabledAt || stopped(row) || isActive(row, now)),
+		);
+		const revisionId =
+			primaryLink?.pinnedRevisionId ?? resource.currentRevisionId;
+		const recipientAccounts = await appRecipientAccounts(
+			db,
+			{
+				organizationId: resource.organizationId,
+				workspaceId: resource.workspaceId,
+				gadgetId: resource.id,
+			},
+			revisionId,
+		);
+		return {
+			items,
+			recipientAccounts,
+			guestRefusal: await guestAppRefusalForApp(
+				db,
+				{
+					...resource,
+					currentRevisionId: revisionId,
+					workspaceId: resource.workspaceId,
+				},
+				primaryLink && isActive(primaryLink, now) && !stopped(primaryLink)
+					? [primaryLink.id]
+					: [],
+			),
+		};
+	},
+);
+
+export const sharesPreviewRevoke = readOs.shares.previewRevoke.handler(
+	async ({ input, context }) => {
+		const db = queryDb(context);
+		const { link: row, stopped } = await requireLink(context, input.shareId);
+		return {
+			share: mapShareLink(
+				row,
+				await shareUrlFor(context),
+				await shareLinkTitle(context, row),
+				stopped,
+			),
+			activeSessionCount: await countActiveOsShareSessions(
+				db,
+				row.id,
+				new Date().toISOString(),
+			),
+		};
+	},
+);
+
+/**
+ * Say what a change would do before it is made: who the link stops reaching
+ * and who it starts reaching. Reads only; the change itself goes through its
+ * own procedure and its own checks.
+ */
+export const sharesPreviewChange = authorOs.shares.previewChange.handler(
+	async ({ input, context }) => {
+		const db = queryDb(context);
+		const { link, isPrivate, stopped } = await requireLink(
+			context,
+			input.shareId,
+		);
+		const now = new Date().toISOString();
+		const { change } = input;
+		const before = {
+			open: isActive(link, now) && !stopped,
+			access: link.access,
+		};
+		const after =
+			change.kind === "off"
+				? { open: false, access: link.access }
+				: change.kind === "on"
+					? {
+							open:
+								isActive({ ...link, disabledAt: null }, now) &&
+								!(isPrivate && link.resourceType === "workspace"),
+							access: link.access,
+						}
+					: change.kind === "access"
+						? { open: before.open, access: change.access }
+						: before;
+		const invitees = await listOsShareLinkInvitees(db, {
+			organizationId: link.organizationId,
+			shareLinkId: link.id,
+		});
+		const userIds = invitees.flatMap((row) => (row.userId ? [row.userId] : []));
+		const members = new Set(
+			(
+				await listOsWorkspaceOrganizationMemberRoles(db, {
+					organizationId: link.organizationId,
+					userIds,
+				})
+			).map((member) => member.userId),
+		);
+		const workspaceId = await linkWorkspaceId(db, link);
+		const workspace = workspaceId
+			? await getOsWorkspace(db, {
+					organizationId: link.organizationId,
+					workspaceId,
+				})
+			: null;
+		const holders =
+			workspace?.status === "active"
+				? await listWorkspaceAccessHolders(db, workspace, userIds)
+				: new Set<string>();
+		const result = shareAccessChange({
+			before,
+			after,
+			invitees: invitees.map((row) => ({
+				id: row.id,
+				inOrganization: row.userId !== null && members.has(row.userId),
+				inWorkspace: row.userId !== null && holders.has(row.userId),
+			})),
+			removedInviteeId:
+				change.kind === "removeInvitee" ? change.inviteeId : undefined,
+		});
+		// Turning a link off, or tightening who it reaches, ends every open
+		// session; removing one person ends theirs on their next read.
+		const endsSessions =
+			before.open &&
+			(change.kind === "off" ||
+				(change.kind === "access" &&
+					change.access !== link.access &&
+					change.access !== "anyone_with_link"));
+		return {
+			...result,
+			openNow: endsSessions
+				? await countActiveOsShareSessions(db, link.id, now)
+				: 0,
+		};
+	},
+);

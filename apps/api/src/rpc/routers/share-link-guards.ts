@@ -1,0 +1,368 @@
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import { roleImpliesPermission } from "@tedix/auth/rbac";
+import { findKernelRuntimeRunForOutputRevision } from "@tedix/db/queries/kernel-run-lookups";
+import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
+import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
+import {
+	getOsGadget,
+	getOsGadgetRevision,
+	listOsGadgets,
+} from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { getRunSensitiveDataLatch } from "@tedix/db/queries/sensitive-data-latch";
+import {
+	linkWorkspaceId,
+	stoppedByPrivateWorkspace,
+} from "../../lib/os-share-guest-access";
+import { resolveWorkspaceResourceAvailability } from "../../services/os-workspace-resource-availability";
+import {
+	assertOsWorkspaceVisible,
+	resolveOsWorkspaceOwnerCandidate,
+} from "../../services/os-workspace-visibility";
+import { getOsOutputRevision } from "../../services/os-workspace-outputs";
+import { getOsOutput } from "../../services/workspace-output-storage";
+import { getRequestOrganizationMembership } from "../org-membership";
+import { requireOrgId } from "../org-scope";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { userHoldsPermission } from "../orpc-authorization";
+import { queryDb } from "./share-link-shared";
+
+/**
+ * Bind the caller's organization into a resource lookup, or 404. `isPrivate`
+ * says the resource sits in a private workspace the caller runs.
+ */
+export async function requireResource(
+	context: BaseContext,
+	resourceType: "output" | "gadget" | "workspace",
+	resourceId: string,
+) {
+	const organizationId = requireOrgId(context);
+	const db = queryDb(context);
+	if (resourceType === "output") {
+		const output = await getOsOutput(db, {
+			organizationId,
+			outputId: resourceId,
+		});
+		if (!output) throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+		return {
+			resource: output,
+			title: output.title,
+			isPrivate: await requireWorkspaceAuthority(
+				context,
+				output.workspaceId,
+				"OS output not found",
+			),
+		};
+	}
+	if (resourceType === "gadget") {
+		const gadget = await getOsGadget(db, {
+			organizationId,
+			gadgetId: resourceId,
+		});
+		if (!gadget) throw createError(ErrorCodes.NOT_FOUND, "OS app not found");
+		return {
+			resource: gadget,
+			title: gadget.name,
+			isPrivate: await requireWorkspaceAuthority(
+				context,
+				gadget.workspaceId,
+				"OS app not found",
+			),
+		};
+	}
+	const workspace = await getOsWorkspace(db, {
+		organizationId,
+		workspaceId: resourceId,
+	});
+	if (!workspace) {
+		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
+	}
+	if (
+		await requireWorkspaceAuthority(
+			context,
+			workspace.id,
+			"OS workspace not found",
+		)
+	)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"A private workspace has no link of its own. Invite people to it, or share one file or app from it.",
+		);
+	return { resource: workspace, title: workspace.name, isPrivate: false };
+}
+
+/**
+ * Sharing from a private workspace is for the people who run it: its owner
+ * and its build collaborators. Anyone else gets NOT_FOUND, so they cannot
+ * learn the workspace or its links exist. Returns whether it is private.
+ */
+async function requireWorkspaceAuthority(
+	context: BaseContext,
+	workspaceId: string | null,
+	message: string,
+): Promise<boolean> {
+	if (!workspaceId) return false;
+	const workspace = await getOsWorkspace(queryDb(context), {
+		organizationId: requireOrgId(context),
+		workspaceId,
+	});
+	if (!workspace || workspace.visibility !== "private") return false;
+	await assertOsWorkspaceVisible(context, workspace, message);
+	return true;
+}
+
+/**
+ * One link in the caller's organization, or NOT_FOUND. A link to something in
+ * a private workspace answers only the people who run that workspace.
+ * `stopped` says the workspace's privacy keeps the link from opening.
+ */
+export async function requireLink(context: BaseContext, shareId: string) {
+	const db = queryDb(context);
+	const link = await getScopedOsShareLink(db, {
+		organizationId: requireOrgId(context),
+		shareLinkId: shareId,
+	});
+	if (!link) throw createError(ErrorCodes.NOT_FOUND, "OS share link not found");
+	const isPrivate = await requireWorkspaceAuthority(
+		context,
+		await linkWorkspaceId(db, link),
+		"OS share link not found",
+	);
+	return {
+		link,
+		isPrivate,
+		stopped:
+			isPrivate && stoppedByPrivateWorkspace(link, { visibility: "private" }),
+	};
+}
+
+/**
+ * `requireLink` for a change to who the link reaches: an organization owner
+ * or admin, or whoever runs the private workspace the link's file is in.
+ */
+export async function requireAudienceLink(
+	context: BaseContext,
+	shareId: string,
+) {
+	const found = await requireLink(context, shareId);
+	const permissions = ["os:admin", "settings:manage"] as const;
+	let allowed = found.isPrivate;
+	if (context.authType === "user") {
+		allowed ||= permissions.some((permission) =>
+			userHoldsPermission(context, permission),
+		);
+	} else {
+		const callerId = await resolveOsWorkspaceOwnerCandidate(context);
+		allowed = false;
+		if (callerId) {
+			if (found.isPrivate) {
+				const workspaceId = await linkWorkspaceId(queryDb(context), found.link);
+				allowed =
+					workspaceId !== null &&
+					(await readWorkspaceSessionRole(
+						queryDb(context),
+						workspaceId,
+						callerId,
+					)) === "build";
+			} else {
+				const member = await getRequestOrganizationMembership(
+					context,
+					requireOrgId(context),
+					callerId,
+				);
+				allowed =
+					member?.status === "active" &&
+					permissions.some(
+						(permission) =>
+							roleImpliesPermission([member.role], permission) ||
+							member.customPermissions?.includes(permission),
+					);
+			}
+		}
+	}
+	if (!allowed)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only an organization owner or admin can change who this link reaches",
+		);
+	return found;
+}
+
+export async function requirePinnedRevision(
+	context: BaseContext,
+	resourceType: "output" | "gadget" | "workspace",
+	resourceId: string,
+	revisionId: string | undefined,
+): Promise<string | null> {
+	if (resourceType === "workspace") return null;
+	if (!revisionId) {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Pinned share requires a revision",
+		);
+	}
+	const organizationId = requireOrgId(context);
+	const db = queryDb(context);
+	if (resourceType === "output") {
+		const revision = await getOsOutputRevision(db, {
+			organizationId,
+			revisionId,
+		});
+		if (!revision || revision.outputId !== resourceId) {
+			throw createError(ErrorCodes.NOT_FOUND, "OS output revision not found");
+		}
+		return revision.id;
+	}
+	const revision = await getOsGadgetRevision(db, {
+		organizationId,
+		revisionId,
+	});
+	if (!revision || revision.gadgetId !== resourceId) {
+		throw createError(ErrorCodes.NOT_FOUND, "OS app revision not found");
+	}
+	return revision.id;
+}
+
+export async function pinnedWorkspaceSnapshot(
+	context: BaseContext,
+	workspaceId: string,
+) {
+	const organizationId = requireOrgId(context);
+	const db = queryDb(context);
+	const workspace = await getOsWorkspace(db, { organizationId, workspaceId });
+	if (!workspace)
+		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
+	const gadgets = await listOsGadgets(db, organizationId, {
+		workspaceId,
+		status: "active",
+		limit: 200,
+	});
+	const items = await Promise.all(
+		gadgets.map(async (gadget) => {
+			const revision = gadget.currentRevisionId
+				? await getOsGadgetRevision(db, {
+						organizationId,
+						revisionId: gadget.currentRevisionId,
+					})
+				: null;
+			return {
+				id: gadget.id,
+				name: gadget.name,
+				description: gadget.description,
+				revision: revision
+					? {
+							id: revision.id,
+							revision: revision.revision,
+							manifest: JSON.parse(revision.manifest),
+						}
+					: null,
+			};
+		}),
+	);
+	return JSON.stringify({
+		workspace: {
+			id: workspace.id,
+			name: workspace.name,
+			description: workspace.description,
+		},
+		gadgets: items,
+	});
+}
+
+export async function requireShareableOutputRevision(
+	context: BaseContext,
+	outputId: string,
+	revisionId: string | null,
+) {
+	const organizationId = requireOrgId(context);
+	const output = await getOsOutput(queryDb(context), {
+		organizationId,
+		outputId,
+	});
+	const selectedRevisionId = revisionId ?? output?.currentRevisionId;
+	const revision = selectedRevisionId
+		? await getOsOutputRevision(queryDb(context), {
+				organizationId,
+				revisionId: selectedRevisionId,
+			})
+		: null;
+	if (!revision?.accessEnvelope) {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"We can't tell where this version's content came from, so it can't be shared",
+		);
+	}
+	let rawEnvelope: unknown;
+	try {
+		rawEnvelope = JSON.parse(revision.accessEnvelope);
+	} catch {
+		rawEnvelope = null;
+	}
+	const parsed = OsDerivedAccessEnvelopeSchema.safeParse(rawEnvelope);
+	if (!parsed.success) {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"This version's source record is damaged, so it can't be shared",
+		);
+	}
+	await requireUnlatchedAuthoringRun(context, outputId, revision.id);
+	for (const source of parsed.data.sources) {
+		const resource = await getOsWorkspaceResource(queryDb(context), {
+			organizationId,
+			workspaceId: source.workspaceId,
+			resourceId: source.workspaceResourceId,
+		});
+		if (
+			!resource ||
+			resource.status !== "active" ||
+			resource.connectionScope !== source.connectionScope ||
+			resource.providerId !== source.providerId ||
+			resource.resourceType !== source.resourceType ||
+			resource.providerResourceId !== source.providerResourceId
+		) {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Something this version was made from is no longer available, so it can't be shared",
+			);
+		}
+		const availability = await resolveWorkspaceResourceAvailability(context, {
+			...resource,
+			requiredScopes: source.requiredScopes,
+		});
+		if (availability.status !== "available") {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"An account this version was made from can't be checked right now, so it can't be shared",
+			);
+		}
+	}
+}
+
+/**
+ * A share link is public egress. When the Home run that saved this version
+ * read data marked sensitive, the link waits until an owner or admin reviews
+ * the run and clears its lock.
+ */
+async function requireUnlatchedAuthoringRun(
+	context: BaseContext,
+	outputId: string,
+	revisionId: string,
+): Promise<void> {
+	const organizationId = requireOrgId(context);
+	const run = await findKernelRuntimeRunForOutputRevision(queryDb(context), {
+		organizationId,
+		outputId,
+		revisionId,
+	});
+	if (!run) return;
+	const state = await getRunSensitiveDataLatch(context.db, {
+		organizationId,
+		runRef: { kind: "kernel_run", id: run.id },
+	});
+	if (!state.latch) return;
+	throw createError(
+		ErrorCodes.BAD_REQUEST,
+		`This version can't be shared yet: the run that made it read data marked sensitive (${state.latch.source.toolId}). An owner or admin reviews that run and clears its sensitive-data lock (clear_run_sensitive_data_latch for kernel_run ${run.id}); then try again.`,
+	);
+}
