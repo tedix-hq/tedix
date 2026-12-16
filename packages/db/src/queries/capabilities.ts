@@ -64,6 +64,31 @@ export class CapabilityLinkEntityError extends Error {
 	}
 }
 
+/** An unpaged read would return more rows than its limit allows. */
+export class CapabilityReadLimitError extends Error {
+	readonly limit: number;
+	constructor(what: string, limit: number) {
+		super(
+			`Organization has more than ${limit} ${what}; the read is refused instead of returning a partial result`,
+		);
+		this.name = "CapabilityReadLimitError";
+		this.limit = limit;
+	}
+}
+
+/** Most capabilities one tree or coverage read returns. */
+export const MAX_CAPABILITY_READ_ROWS = 2000;
+/** Most capability links one coverage read returns. */
+export const MAX_CAPABILITY_LINK_READ_ROWS = 10000;
+
+function assertWithinReadLimit(
+	rows: readonly unknown[],
+	limit: number,
+	what: string,
+): void {
+	if (rows.length > limit) throw new CapabilityReadLimitError(what, limit);
+}
+
 // ============================================================================
 // Types
 // ============================================================================
@@ -385,9 +410,10 @@ export async function listCapabilities(
 export async function getCapabilityTree(
 	db: DbQueryClient,
 	organizationId: string,
-	options?: { includeArchived?: boolean },
+	options?: { includeArchived?: boolean; maxRows?: number },
 ): Promise<CapabilityTreeNode[]> {
 	const orgCapabilities = coreTable(db, d1OrgCapabilities);
+	const maxRows = options?.maxRows ?? MAX_CAPABILITY_READ_ROWS;
 	const conditions = [eq(orgCapabilities.organizationId, organizationId)];
 	if (!options?.includeArchived) {
 		conditions.push(eq(orgCapabilities.status, "active"));
@@ -396,7 +422,9 @@ export async function getCapabilityTree(
 		.select()
 		.from(orgCapabilities)
 		.where(and(...conditions))
-		.orderBy(asc(orgCapabilities.name));
+		.orderBy(asc(orgCapabilities.name))
+		.limit(maxRows + 1);
+	assertWithinReadLimit(rows, maxRows, "capabilities");
 
 	const nodes = new Map<string, CapabilityTreeNode>();
 	for (const row of rows) {
@@ -730,10 +758,14 @@ async function resolveLinkEntity(
 export async function getCapabilityCoverage(
 	db: DbQueryClient,
 	organizationId: string,
+	options?: { maxCapabilityRows?: number; maxLinkRows?: number },
 ): Promise<CapabilityCoverageReport> {
 	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const capabilityLinks = coreTable(db, d1CapabilityLinks);
 	const skillEntries = coreTable(db, d1SkillEntries);
+	const maxCapabilityRows =
+		options?.maxCapabilityRows ?? MAX_CAPABILITY_READ_ROWS;
+	const maxLinkRows = options?.maxLinkRows ?? MAX_CAPABILITY_LINK_READ_ROWS;
 
 	const capabilities = await db
 		.select()
@@ -744,12 +776,16 @@ export async function getCapabilityCoverage(
 				eq(orgCapabilities.status, "active"),
 			),
 		)
-		.orderBy(asc(orgCapabilities.name));
+		.orderBy(asc(orgCapabilities.name))
+		.limit(maxCapabilityRows + 1);
+	assertWithinReadLimit(capabilities, maxCapabilityRows, "capabilities");
 
 	const links = await db
 		.select()
 		.from(capabilityLinks)
-		.where(eq(capabilityLinks.organizationId, organizationId));
+		.where(eq(capabilityLinks.organizationId, organizationId))
+		.limit(maxLinkRows + 1);
+	assertWithinReadLimit(links, maxLinkRows, "capability links");
 
 	// Depth per capability from the in-memory parent chain.
 	const byId = new Map(capabilities.map((cap) => [cap.id, cap]));

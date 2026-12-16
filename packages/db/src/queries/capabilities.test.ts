@@ -28,6 +28,7 @@ import {
 	CapabilityDepthError,
 	CapabilityLinkEntityError,
 	CapabilityParentError,
+	CapabilityReadLimitError,
 	createCapability,
 	getCapabilityByIdForOrganization,
 	getCapabilityBySlug,
@@ -570,6 +571,49 @@ describe.each(["d1", "postgres"] as const)("capabilities (%s)", (store) => {
 				status: "archived",
 			});
 			expect(archivedList.total).toBe(3);
+		});
+	});
+
+	describe("read limits", () => {
+		it("refuses a tree or coverage read over its limit instead of truncating", async () => {
+			await createNode({ name: "One" });
+			await createNode({ name: "Two" });
+			await createNode({ name: "Three" });
+
+			expect(await getCapabilityTree(db, ORG, { maxRows: 3 })).toHaveLength(3);
+			await expect(
+				getCapabilityTree(db, ORG, { maxRows: 2 }),
+			).rejects.toBeInstanceOf(CapabilityReadLimitError);
+			await expect(
+				getCapabilityCoverage(db, ORG, { maxCapabilityRows: 2 }),
+			).rejects.toBeInstanceOf(CapabilityReadLimitError);
+
+			const one = await createNode({ name: "Four" });
+			await seedSkill({ id: "skill-a" });
+			await seedSkill({ id: "skill-b" });
+			await linkCapability(db, {
+				id: nextId("link"),
+				organizationId: ORG,
+				capabilityId: one.id,
+				entityKind: "skill",
+				entityId: "skill-a",
+				createdAt: NOW,
+			});
+			await linkCapability(db, {
+				id: nextId("link"),
+				organizationId: ORG,
+				capabilityId: one.id,
+				entityKind: "skill",
+				entityId: "skill-b",
+				createdAt: NOW,
+			});
+			await expect(
+				getCapabilityCoverage(db, ORG, { maxLinkRows: 1 }),
+			).rejects.toBeInstanceOf(CapabilityReadLimitError);
+			const report = await getCapabilityCoverage(db, ORG, {
+				maxLinkRows: 2,
+			});
+			expect(report.totals.capabilityCount).toBe(4);
 		});
 	});
 

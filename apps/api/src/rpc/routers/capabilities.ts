@@ -24,6 +24,7 @@ import {
 	CapabilityDepthError,
 	CapabilityLinkEntityError,
 	CapabilityParentError,
+	CapabilityReadLimitError,
 	createCapability,
 	getCapabilityByIdForOrganization,
 	getCapabilityBySlug,
@@ -78,7 +79,8 @@ function slugifyName(name: string): string {
 function rethrowCapabilityError(error: unknown): never {
 	if (
 		error instanceof CapabilityDepthError ||
-		error instanceof CapabilityParentError
+		error instanceof CapabilityParentError ||
+		error instanceof CapabilityReadLimitError
 	) {
 		throw createError(ErrorCodes.BAD_REQUEST, error.message);
 	}
@@ -196,16 +198,24 @@ const listProcedure = readOs.list.handler(async ({ input, context }) => {
 
 const treeProcedure = readOs.tree.handler(async ({ input, context }) => {
 	const orgId = requireOrgIdOrInput(context, input?.organizationId);
-	const roots = await getCapabilityTree(context.db, orgId, {
-		includeArchived: input?.includeArchived,
-	});
-	return { roots };
+	try {
+		const roots = await getCapabilityTree(context.db, orgId, {
+			includeArchived: input?.includeArchived,
+		});
+		return { roots };
+	} catch (error) {
+		rethrowCapabilityError(error);
+	}
 });
 
 const coverageProcedure = readOs.coverage.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgIdOrInput(context, input?.organizationId);
-		return getCapabilityCoverage(context.db, orgId);
+		try {
+			return await getCapabilityCoverage(context.db, orgId);
+		} catch (error) {
+			rethrowCapabilityError(error);
+		}
 	},
 );
 
