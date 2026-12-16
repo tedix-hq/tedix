@@ -244,7 +244,7 @@ export function publishDocSource(input: {
 }): string {
 	return `async () => {
 	const input = ${asciiJson(input)};
-	const me = await user.get_mine({});
+	const me = await organizations.get_mine({});
 	if (!me || !me.id) return { ok: false, error: "could not read who you are" };
 	const marker = ${JSON.stringify(SPACE_MARKER)} + " for " + me.id;
 	let workspaceId = input.workspaceId;

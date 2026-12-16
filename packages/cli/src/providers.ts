@@ -42,7 +42,7 @@ async function call<T>(
 	input: Record<string, unknown>,
 	schema: z.ZodType<T>,
 ): Promise<T> {
-	const raw = await callConfiguredNativeTool(ctx, `dispatcher.${tool}`, input);
+	const raw = await callConfiguredNativeTool(ctx, `tedis.${tool}`, input);
 	const normalized = normalizeCodeResult(raw);
 	if (normalized.truncated) throw new Error(truncationErrorMessage(normalized));
 	return parseServerResponse(
@@ -58,7 +58,7 @@ const clean = (value: string | null | undefined) =>
 async function readPolicy(ctx: NativeToolContext) {
 	const raw = await callConfiguredNativeTool(
 		ctx,
-		"dispatcher.get_runner_policy",
+		"tedis.get_runner_policy",
 		{},
 	);
 	const normalized = normalizeCodeResult(raw);

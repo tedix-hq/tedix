@@ -38,9 +38,9 @@ export function orgUsageHelp(): string {
 }
 
 const CALLABLES = {
-	summary: "org.get_org_usage",
-	cost: "org.get_cost_drilldown",
-	ledger: "org.get_billing_ledger",
+	summary: "organizations.get_org_usage",
+	cost: "organizations.get_cost_drilldown",
+	ledger: "organizations.get_billing_ledger",
 } as const;
 
 interface UsageOptions {

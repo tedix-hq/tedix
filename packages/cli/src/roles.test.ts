@@ -90,7 +90,7 @@ function fixture(
 						JSON.stringify(input).includes(key),
 					) ?? current;
 				const row = {
-					callable: `role.${current}`,
+					callable: `tedis.${current}`,
 					authorized: true,
 					native: native(),
 					schemaFreshness: freshness,

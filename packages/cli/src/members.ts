@@ -80,9 +80,14 @@ async function call<T>(
 	input: Record<string, unknown>,
 	schema: z.ZodType<T>,
 ): Promise<T> {
-	const raw = await callConfiguredNativeTool(ctx, `members.${tool}`, input, {
-		withOrganization: true,
-	});
+	const raw = await callConfiguredNativeTool(
+		ctx,
+		`organizations.${tool}`,
+		input,
+		{
+			withOrganization: true,
+		},
+	);
 	const normalized = normalizeCodeResult(raw);
 	if (normalized.truncated) throw new Error(truncationErrorMessage(normalized));
 	return parseServerResponse(

@@ -38,7 +38,11 @@ describe("syncSource", () => {
 		const user = {
 			get_mine: async () => me,
 		};
-		const program = new Function("work", "user", `return (${source})();`);
+		const program = new Function(
+			"work",
+			"organizations",
+			`return (${source})();`,
+		);
 		return { result: await program(work, user), calls, written };
 	}
 	const want = {

@@ -11,8 +11,7 @@ async function installTransportFixtures(src: string) {
 	const org = "99999999-9999-4999-8999-999999999999";
 	const endpoints: Record<string, string> = {
 		"work.list_work_item_cli_rows": "workItems/listCliProjection",
-		"dispatcher.get_supervisor_activity":
-			"dispatcherHealth/getSupervisorActivity",
+		"tedis.get_supervisor_activity": "dispatcherHealth/getSupervisorActivity",
 		"catalog.search": "catalog/search",
 		"catalog.describe": "catalog/describe",
 	};
@@ -35,7 +34,7 @@ async function installTransportFixtures(src: string) {
 			data: [],
 			pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
 		},
-		"dispatcher.get_supervisor_activity": {
+		"tedis.get_supervisor_activity": {
 			total: 1,
 			recent: [
 				{ id: org, title: "Released fixture", liveAt: "2026-01-02T03:04:05Z" },

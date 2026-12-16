@@ -50,7 +50,7 @@ async function fetchPolicy(target: PolicyTarget) {
 		return parseRunnerPolicyResult(
 			await callConfiguredNativeTool(
 				{ client, workspace: target.workspace, mcpUrl: target.url },
-				"dispatcher.get_runner_policy",
+				"tedis.get_runner_policy",
 				{},
 			),
 		);

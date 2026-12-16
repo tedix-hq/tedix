@@ -647,7 +647,7 @@ async function handleGoalStatus(
 	const [workflowId] = firstWord(args);
 	if (!workflowId) throw new Error("goal-status requires a workflowId");
 	const result = await ctx.client.runCode(
-		`async () => await workflows.get_workflow_status({ workflowId: ${JSON.stringify(workflowId)} })`,
+		`async () => await skills.get_workflow_status({ workflowId: ${JSON.stringify(workflowId)} })`,
 	);
 	const value = normalizeCodeResult(result).value;
 	const payload = isRecord(value) && value.data ? value.data : value;

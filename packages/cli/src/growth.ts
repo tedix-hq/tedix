@@ -88,7 +88,7 @@ export async function runGrowthCommand(ctx: GrowthContext): Promise<number> {
 			if (ctx.limit !== undefined) input.limit = ctx.limit;
 			const value = (await readGatewayProjection(
 				ctx.client,
-				"growth.list_growth_snapshots",
+				"memory.list_growth_snapshots",
 				input,
 			)) as { data?: Snapshot[] };
 			const rows = Array.isArray(value?.data) ? value.data : [];
@@ -100,7 +100,7 @@ export async function runGrowthCommand(ctx: GrowthContext): Promise<number> {
 		if (verb === "latest") {
 			const value = (await readGatewayProjection(
 				ctx.client,
-				"growth.latest_growth_snapshots",
+				"memory.latest_growth_snapshots",
 				{ tediId: requireTedi(rest[0]) },
 			)) as (Snapshot & { tediId?: string }) | null;
 			if (ctx.json) console.log(JSON.stringify(value, null, 2));
@@ -127,7 +127,7 @@ export async function runGrowthCommand(ctx: GrowthContext): Promise<number> {
 			try {
 				value = await readGatewayProjection(
 					ctx.client,
-					"growth.create_growth_snapshots",
+					"memory.create_growth_snapshots",
 					{ tediId, orgId, snapshotDate, metrics },
 				);
 			} catch (error) {

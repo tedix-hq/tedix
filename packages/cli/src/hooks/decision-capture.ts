@@ -8,12 +8,12 @@
  * decision record.
  *
  * Before the question is created, the redacted turn is triaged by
- * `agent.triage_agent_turn` (bounded, silent fallback) and the result travels in
+ * `tedis.triage_agent_turn` (bounded, silent fallback) and the result travels in
  * the create payload as `metadata.triage`. While capture is enabled for the
  * chat, this hook also owns the Stop turn status (`applyTriagedStop`): urgent
  * turns notify, others do not, and `tedix hooks status` skips Stop.
  *
- * A "later" question also asks `agent.request_agent_reply_draft` for a
+ * A "later" question also asks `tedis.request_agent_reply_draft` for a
  * tedi-drafted reply. The server marks each draft `delivery: "review"` (shown
  * in Tedix OS for the user to accept or edit) or `"auto"` (reversible,
  * non-urgent and within the session's auto-reply budget). An auto draft is
@@ -293,9 +293,9 @@ export async function bindingFor(
  * drafted. The source, which carries redacted turn text, goes over stdin.
  */
 const AGENT_CODE_CALLABLES: Record<string, string> = {
-	"agent-turn-triage": "agent.triage_agent_turn",
-	"agent-reply-label": "agent.label_agent_reply",
-	"agent-reply-draft-request": "agent.request_agent_reply_draft",
+	"agent-turn-triage": "tedis.triage_agent_turn",
+	"agent-reply-label": "tedis.label_agent_reply",
+	"agent-reply-draft-request": "tedis.request_agent_reply_draft",
 };
 
 /**

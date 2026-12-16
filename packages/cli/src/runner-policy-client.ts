@@ -80,8 +80,8 @@ export async function readOrganizationRoutingProfile(
 			"code",
 			`async () => {
 				const [mode, profile] = await Promise.all([
-					routing.resolve_routing_mode({}),
-					routing.get_profile({scope: "organization", _fields: ["effective"]}),
+					tedis.resolve_routing_mode({}),
+					tedis.get_profile({scope: "organization", _fields: ["effective"]}),
 				]);
 				return {mode, profile};
 			}`,

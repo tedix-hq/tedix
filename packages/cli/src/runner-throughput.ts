@@ -254,7 +254,7 @@ export function startRunnerThroughput(
 	signal: AbortSignal,
 	reportError: (reason: string) => void,
 ) {
-	const reporter = createLaneReporter("dispatcher.report_runner_throughput");
+	const reporter = createLaneReporter("tedis.report_runner_throughput");
 	const sourceId = crypto.randomUUID();
 	let sampling = false;
 	let reporting = false;

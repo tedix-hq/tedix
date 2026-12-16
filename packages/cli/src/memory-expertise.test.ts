@@ -57,7 +57,7 @@ test("memory expertise groups named people and tedis with evidence in text and J
 				"tedis",
 				"memory",
 				"work",
-				"members",
+				"organizations",
 				`return (${source})();`,
 			)(tedis, memory, work, members),
 		}),

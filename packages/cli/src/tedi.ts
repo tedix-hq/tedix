@@ -115,8 +115,8 @@ async function showTediNotes(
 	}
 	const tediId = await resolveDelegationTediId(target, client);
 	const call = name
-		? `tedi.read_note(${JSON.stringify({ tediId, name })})`
-		: `tedi.read_core(${JSON.stringify({ tediId, _fields: ["notes"] })})`;
+		? `tedis.read_note(${JSON.stringify({ tediId, name })})`
+		: `tedis.read_core(${JSON.stringify({ tediId, _fields: ["notes"] })})`;
 	const runCode = (source: string) => client.runCode(source);
 	const result = await resolveCodeResult(
 		runCode,
@@ -360,10 +360,10 @@ export async function runTediCommand(
 		const input = JSON.stringify({ tediId });
 		const source = options.tediMemoryRevisions
 			? `async () => {
-  const { revisions } = await tedi.list_tedi_memory_revisions(${input});
+  const { revisions } = await tedis.list_tedi_memory_revisions(${input});
   return { revisions: revisions.slice(0, 10) };
 }`
-			: `async () => await tedi.read_core(${input})`;
+			: `async () => await tedis.read_core(${input})`;
 		const result = await resolveCodeResult(
 			(code) => ctx.client.runCode(code),
 			await ctx.client.runCode(source),

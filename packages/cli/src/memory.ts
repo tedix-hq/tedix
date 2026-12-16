@@ -185,7 +185,7 @@ export async function exportMemoryBundle(
 		);
 	const program = options.workspace
 		? `async () => await os.export_os_workspace_memory(${JSON.stringify({ workspaceId: options.workspace })})`
-		: `async () => await tedi.export_bundle(${JSON.stringify({ tedi: options.tedi })})`;
+		: `async () => await tedis.export_bundle(${JSON.stringify({ tedi: options.tedi })})`;
 	const response = await resolveCodeResult(
 		(page) => client.runCode(page),
 		await client.runCode(program),

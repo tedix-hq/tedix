@@ -203,7 +203,7 @@ export async function runSessionFeedback(
 				queued.find((item) => !item.pending)?.candidate.repository,
 	);
 	if (!ready.length) return;
-	const code = `async () => await agent.record_session_feedback(${codeModeLiteral({ candidates: ready.map((row) => row.candidate) })})`;
+	const code = `async () => await tedis.record_session_feedback(${codeModeLiteral({ candidates: ready.map((row) => row.candidate) })})`;
 	const result = await deps.read([...binding.command, "code"], 10_000, code, {
 		env: userEnv,
 	});

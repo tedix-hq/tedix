@@ -204,7 +204,7 @@ export function listProposalsSource(openOnly: boolean): string {
 	return `async () => {
 	const SCHEMA = ${JSON.stringify(WORK_PROPOSAL_SCHEMA)};
 	let me = null;
-	try { const p = await user.get_mine({}); if (p && p.id) me = { id: p.id, name: String(p.name || "") }; } catch {}
+	try { const p = await organizations.get_mine({}); if (p && p.id) me = { id: p.id, name: String(p.name || "") }; } catch {}
 	const rows = [];
 	let cursor;
 	for (let page = 0; page < 30; page++) {

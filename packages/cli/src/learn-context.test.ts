@@ -151,7 +151,7 @@ class Board {
 		const program = new Function(
 			"work",
 			"projects",
-			"user",
+			"organizations",
 			`return (${source})();`,
 		);
 		return program(work, projects, user);

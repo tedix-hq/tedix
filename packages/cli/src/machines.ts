@@ -43,7 +43,7 @@ async function call<T>(
 	input: Record<string, unknown>,
 	schema: z.ZodType<T>,
 ): Promise<T> {
-	const raw = await callConfiguredNativeTool(ctx, `machines.${tool}`, input);
+	const raw = await callConfiguredNativeTool(ctx, `tedis.${tool}`, input);
 	// A call's own `result` field would read as a Code Mode envelope below.
 	const direct = schema.safeParse(raw);
 	if (direct.success) return direct.data;

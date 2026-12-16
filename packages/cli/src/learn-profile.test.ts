@@ -45,7 +45,11 @@ describe("publishDocSource", () => {
 			spaceName: "Robin",
 			blocks: [],
 		});
-		const program = new Function("os", "user", `return (${source})();`);
+		const program = new Function(
+			"os",
+			"organizations",
+			`return (${source})();`,
+		);
 		return { calls, result: program(os, user) as Promise<unknown> };
 	}
 

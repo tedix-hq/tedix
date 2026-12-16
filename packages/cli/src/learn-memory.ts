@@ -212,7 +212,7 @@ export async function runMemoryImport(
 		};
 		results.push(
 			await call(
-				`async () => await agent.record_session_feedback(${codeModeLiteral({ candidates: [extracted] })})`,
+				`async () => await tedis.record_session_feedback(${codeModeLiteral({ candidates: [extracted] })})`,
 			),
 		);
 	}

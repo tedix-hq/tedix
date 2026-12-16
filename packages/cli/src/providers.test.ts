@@ -45,7 +45,7 @@ async function listProviders(policy: OrganizationRunnerPolicy, json: boolean) {
 	const call = spyOn(workNative, "callConfiguredNativeTool").mockImplementation(
 		async (_ctx, tool) => {
 			switch (tool) {
-				case "dispatcher.get_runner_policy":
+				case "tedis.get_runner_policy":
 					return {
 						current: {
 							revision: 1,
@@ -54,7 +54,7 @@ async function listProviders(policy: OrganizationRunnerPolicy, json: boolean) {
 							policy,
 						},
 					};
-				case "dispatcher.get_provider_key_spend":
+				case "tedis.get_provider_key_spend":
 					return { since: "2026-12-01T00:00:00Z", checks: [], providers: [] };
 				default:
 					throw new Error(`Unexpected tool ${tool}`);

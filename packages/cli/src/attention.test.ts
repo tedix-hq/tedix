@@ -13,7 +13,7 @@ function fixture(
 ) {
 	const calls: Array<{ name: string; input: Record<string, unknown> }> = [];
 	const tools = options.tools ?? {
-		"attention.list_deck_cards": {
+		"os.list_deck_cards": {
 			endpoint: "attention/listDeckCards",
 			response: {
 				cards: [],
@@ -210,7 +210,7 @@ describe("Deck CLI native transport", () => {
 		};
 		const { ctx, calls } = fixture({
 			tools: {
-				"attention.get_deck_card": {
+				"os.get_deck_card": {
 					endpoint: "attention/getDeckCard",
 					response: {
 						id: cardId,

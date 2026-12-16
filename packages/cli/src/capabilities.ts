@@ -31,7 +31,7 @@ async function call<T>(
 	tool: string,
 	schema: z.ZodType<T>,
 ): Promise<T> {
-	const callable = `capabilities.${tool}`;
+	const callable = `mcp.${tool}`;
 	const raw = await callConfiguredNativeTool(ctx, callable, {});
 	const normalized = normalizeCodeResult(raw);
 	if (normalized.truncated) throw new Error(truncationErrorMessage(normalized));

@@ -30,7 +30,7 @@ import { transientReadFailure } from "./read-retry";
 import type { NativeToolContext } from "./work";
 import { callConfiguredNativeTool } from "./work-native";
 
-export const MACHINE_TOOL_CLAIM = "machines.claim_machine_tool_calls";
+export const MACHINE_TOOL_CLAIM = "tedis.claim_machine_tool_calls";
 /** How often a runner asks for calls, and how often after one arrived. */
 export const MACHINE_TOOL_IDLE_MS = 10_000;
 export const MACHINE_TOOL_ACTIVE_MS = 2_000;

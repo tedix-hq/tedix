@@ -144,7 +144,7 @@ export async function runNativeRemoteJob(
 			}),
 		})
 		.parse(
-			await call("members.get_member", {
+			await call("organizations.get_member", {
 				organizationId: scope.organizationId,
 				memberId,
 			}),

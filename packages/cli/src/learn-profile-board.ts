@@ -21,7 +21,7 @@ export function workItemsSource(ids: string[]): string {
 
 /** Code Mode program: who is calling. Reads only. */
 export const WHO_AM_I_SOURCE = `async () => {
-	const p = await user.get_mine({});
+	const p = await organizations.get_mine({});
 	return { me: p && p.id ? { id: p.id, name: String(p.name || "") } : null };
 }`;
 

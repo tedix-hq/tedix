@@ -263,14 +263,14 @@ test("lists note summaries and reads named notes in text and JSON", async () => 
 	const ctx = makeContext({
 		onRunCode: async (source) => {
 			if (source.includes("tedis.list_tedis")) return { result: tediId };
-			if (source.includes("tedi.read_core")) {
+			if (source.includes("tedis.read_core")) {
 				expect(source).toContain(
 					JSON.stringify({ tediId, _fields: ["notes"] }),
 				);
 				return { result: { notes: [summary] } };
 			}
 			expect(source).toContain(
-				`tedi.read_note(${JSON.stringify({ tediId, name: note.name })})`,
+				`tedis.read_note(${JSON.stringify({ tediId, name: note.name })})`,
 			);
 			return { result: note };
 		},
@@ -329,8 +329,8 @@ test("reads core memory and recent revisions through the selected gateway", asyn
 		onRunCode: async (source) => {
 			calls.push(source);
 			if (source.includes("tedis.list_tedis")) return { result: tediId };
-			if (source.includes("tedi.read_core")) return { result: memory };
-			if (source.includes("tedi.list_tedi_memory_revisions"))
+			if (source.includes("tedis.read_core")) return { result: memory };
+			if (source.includes("tedis.list_tedi_memory_revisions"))
 				return { result: history };
 			throw new Error("unexpected gateway call");
 		},
@@ -364,10 +364,10 @@ test("reads core memory and recent revisions through the selected gateway", asyn
 		expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual(history);
 		expect(calls).toEqual([
 			expect.stringContaining('const target = "sample-worker"'),
-			expect.stringContaining(`tedi.read_core({"tediId":"${tediId}"})`),
+			expect.stringContaining(`tedis.read_core({"tediId":"${tediId}"})`),
 			expect.stringContaining('const target = "sample-worker"'),
 			expect.stringContaining(
-				`tedi.list_tedi_memory_revisions({"tediId":"${tediId}"})`,
+				`tedis.list_tedi_memory_revisions({"tediId":"${tediId}"})`,
 			),
 		]);
 	} finally {

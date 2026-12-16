@@ -848,7 +848,7 @@ export async function runLearnCommand(
 				i,
 				i + AGENT_SESSION_DECISION_LIMITS.perCall,
 			);
-			const source = `async () => await agent.import_agent_session_decisions(${asciiJson({ decisions: batch })})`;
+			const source = `async () => await tedis.import_agent_session_decisions(${asciiJson({ decisions: batch })})`;
 			let done = false;
 			// Idempotent per turn, so a retry after a lost response is safe.
 			for (let attempt = 0; attempt < IMPORT_ATTEMPTS && !done; attempt++) {
@@ -879,7 +879,7 @@ export async function runLearnCommand(
 				let result: Json;
 				try {
 					result = await call(
-						"async () => await agent.mine_agent_session_lessons({})",
+						"async () => await tedis.mine_agent_session_lessons({})",
 					);
 				} catch (error) {
 					// The gateway stops waiting before a large pass ends; the pass

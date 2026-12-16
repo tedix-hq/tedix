@@ -386,7 +386,7 @@ export async function runWorkCommandGroup(
 				[
 					...lane.scope,
 					"code",
-					`async () => await agent.record_lesson_incident(${codeModeLiteral(input)})`,
+					`async () => await tedis.record_lesson_incident(${codeModeLiteral(input)})`,
 				],
 				{ ...process.env, TEDIX_AGENT_SESSION: lane.session },
 			);

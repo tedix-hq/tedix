@@ -155,7 +155,7 @@ function fixture() {
 		const match = script.match(/^async \(\) => await ([a-z_.]+)\((.*)\)$/)!;
 		const params = JSON.parse(match[2]!);
 		switch (match[1]) {
-			case "members.get_member":
+			case "organizations.get_member":
 				expect(params.memberId).toBe(input.memberId);
 				return { data: member };
 			case "tedis.list_tedi_email_inbox":

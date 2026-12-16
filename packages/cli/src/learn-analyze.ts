@@ -265,7 +265,7 @@ export function syncSource(want: {
 	const want = ${asciiJson(want)};
 	const spliceSection = ${spliceSection.toString()};
 	let me = null;
-	try { me = await user.get_mine({}); } catch {}
+	try { me = await organizations.get_mine({}); } catch {}
 	if (!me || !me.id) return { ok: false, error: "your profile could not be read; a section needs your identity" };
 	const heading = "## " + (String(me.name || "").trim() || "Member") + " (" + String(me.id).slice(0, 8) + ")";
 	const describe = (previous) => spliceSection(previous, want.intro, heading, want.section, ${DESCRIPTION_LIMIT});

@@ -11,7 +11,7 @@ import { agentTraits } from "./agent-traits";
 
 interface StructuredFactoryVerb {
 	tool: string;
-	namespace?: "projects" | "work" | "agent" | "dispatcher" | "skills";
+	namespace?: "projects" | "work" | "tedis" | "skills";
 	write: boolean;
 	pathField?: string;
 	example?: string;
@@ -83,22 +83,22 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	},
 	"agent-turn-triage": {
 		tool: "triage_agent_turn",
-		namespace: "agent",
+		namespace: "tedis",
 		write: false,
 	},
 	"choose-tool": {
 		tool: "choose_work_tool",
-		namespace: "agent",
+		namespace: "tedis",
 		write: false,
 	},
 	"agent-reply-label": {
 		tool: "label_agent_reply",
-		namespace: "agent",
+		namespace: "tedis",
 		write: false,
 	},
 	"agent-reply-draft-request": {
 		tool: "request_agent_reply_draft",
-		namespace: "agent",
+		namespace: "tedis",
 		write: true,
 	},
 	"agent-session-report": {
@@ -112,30 +112,30 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	},
 	"runner-health-list": {
 		tool: "list_dispatcher_health",
-		namespace: "dispatcher",
+		namespace: "tedis",
 		write: false,
 	},
 	"runner-policy-get": {
 		tool: "get_runner_policy",
-		namespace: "dispatcher",
+		namespace: "tedis",
 		write: false,
 		defaultInput: () => ({}),
 	},
 	"runner-policy-history": {
 		tool: "list_runner_policy_revisions",
-		namespace: "dispatcher",
+		namespace: "tedis",
 		write: false,
 		defaultInput: () => ({}),
 	},
 	"runner-policy-set": {
 		tool: "set_runner_policy",
-		namespace: "dispatcher",
+		namespace: "tedis",
 		write: true,
 		example: "tedix work runner-policy-set --input @runner-policy.json",
 	},
 	"runner-rules": {
 		tool: "get_runner_rules",
-		namespace: "dispatcher",
+		namespace: "tedis",
 		write: false,
 	},
 	"runner-rules-skill": {
@@ -145,7 +145,7 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	},
 	"runner-health-record": {
 		tool: "report_dispatcher_health",
-		namespace: "dispatcher",
+		namespace: "tedis",
 		write: true,
 	},
 	"epic-get": {

@@ -90,7 +90,7 @@ export function boardMatchSource(input: {
 	const SUFFIX = new RegExp(${JSON.stringify(SUFFIX.source)});
 	const words = (text) => String(text || "").toLowerCase().replace(/[^\\p{L}\\p{N}\\s]/gu, " ").split(/\\s+/).filter((w) => w.length > 1 && !STOP.has(w)).map((w) => { if (w.length <= 4) return w; const stem = w.replace(SUFFIX, ""); return stem.length >= 3 ? stem : w; });
 	let me = null;
-	try { const p = await user.get_mine({}); if (p && p.id) me = { id: p.id, name: String(p.name || "") }; } catch {}
+	try { const p = await organizations.get_mine({}); if (p && p.id) me = { id: p.id, name: String(p.name || "") }; } catch {}
 	const items = [];
 	const scanned = {};
 	for (const disposition of input.dispositions) {

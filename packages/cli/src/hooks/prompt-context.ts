@@ -3,7 +3,7 @@
  * Never send or store prompt text.
  *
  * Every bound chat also receives the organization's approved team lessons
- * (`agent.get_agent_session_lessons`): org-wide ones plus the signed-in user's
+ * (`tedis.get_agent_session_lessons`): org-wide ones plus the signed-in user's
  * own personal ones, filtered to this repository and host and ranked against
  * the prompt, folder and selected Work title. A chat on any profile of
  * the organization gets them.

@@ -99,28 +99,28 @@ export async function runWorkflowCommand(
 			case "list":
 				return await callAndPrint(
 					ctx,
-					"workflows.list_workflow_definitions",
+					"skills.list_workflow_definitions",
 					{ limit, offset: 0 },
 					"definitions",
 				);
 			case "health":
 				return await callAndPrint(
 					ctx,
-					"workflows.list_workflow_definition_health",
+					"skills.list_workflow_definition_health",
 					{ limit, offset: 0 },
 					"health",
 				);
 			case "runs":
 				return await callAndPrint(
 					ctx,
-					"workflows.list_workflow_runs",
+					"skills.list_workflow_runs",
 					{ limit },
 					"runs",
 				);
 			case "status":
 				if (!target)
 					throw new Error("Usage: tedix workflow status <workflowId>");
-				return await callAndPrint(ctx, "workflows.get_workflow_status", {
+				return await callAndPrint(ctx, "skills.get_workflow_status", {
 					workflowId: target,
 				});
 			default:

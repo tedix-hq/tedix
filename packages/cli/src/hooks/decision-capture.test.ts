@@ -27,9 +27,9 @@ const AUTH = {
 	storedLogin: { loginId: "U-fixture-user" },
 };
 const CREATED = { id: REQUEST, version: 1 };
-const TRIAGE_CALLABLE = "agent.triage_agent_turn";
-const LABEL_CALLABLE = "agent.label_agent_reply";
-const REQUEST_DRAFT_CALLABLE = "agent.request_agent_reply_draft";
+const TRIAGE_CALLABLE = "tedis.triage_agent_turn";
+const LABEL_CALLABLE = "tedis.label_agent_reply";
+const REQUEST_DRAFT_CALLABLE = "tedis.request_agent_reply_draft";
 const DETAIL_CALLABLE = "work.get_work_interaction";
 let config: string;
 let payloads: Array<[string[], JsonObject]>;
@@ -107,15 +107,15 @@ async function runHook(
 				}
 				const codeAgent =
 					typeof stdinInput === "string" &&
-					/^async \(\) => await (agent\.[a-z_]+)\(([\s\S]*)\)$/.exec(
+					/^async \(\) => await (tedis\.[a-z_]+)\(([\s\S]*)\)$/.exec(
 						stdinInput,
 					);
 				if (codeAgent && args.at(-1) === "code") {
 					const callable = codeAgent[1]!;
 					expect(_timeout).toBe(
 						timeoutMs ??
-							(callable === "agent.triage_agent_turn" ||
-							callable === "agent.request_agent_reply_draft"
+							(callable === "tedis.triage_agent_turn" ||
+							callable === "tedis.request_agent_reply_draft"
 								? 6000
 								: 3000),
 					);

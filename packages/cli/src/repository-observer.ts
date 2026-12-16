@@ -41,7 +41,7 @@ async function call(
 	tool: string,
 	input: Record<string, unknown>,
 ): Promise<unknown> {
-	return readGatewayProjection(ctx.client, `repository.${tool}`, input);
+	return readGatewayProjection(ctx.client, `analytics.${tool}`, input);
 }
 
 async function pending(ctx: ObserverContext): Promise<number> {

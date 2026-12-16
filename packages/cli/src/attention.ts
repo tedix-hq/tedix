@@ -67,11 +67,11 @@ export async function runAttentionCommand(
 				throw new Error("--until must be in the future");
 			const card = parseServerResponse(
 				DeckCardSchema,
-				await callConfiguredNativeTool(ctx, "attention.get_deck_card", {
+				await callConfiguredNativeTool(ctx, "os.get_deck_card", {
 					cardId,
 					...(ctx.projectId ? { projectId: ctx.projectId } : {}),
 				}),
-				"The attention.get_deck_card response",
+				"The os.get_deck_card response",
 			);
 			const request = card.interaction?.request;
 			if (!request || request.id !== cardId)
@@ -123,7 +123,7 @@ export async function runAttentionCommand(
 								: parsed.cardId;
 			if (expectedId !== cardId)
 				throw new Error("The card ID and decision payload do not match");
-			callable = "attention.decide_deck_card";
+			callable = "os.decide_deck_card";
 			input = { decision: parsed };
 		} else {
 			const cardId =
@@ -145,10 +145,10 @@ export async function runAttentionCommand(
 			input = cardId ? { ...view, cardId } : view;
 			callable =
 				command === "feed"
-					? "attention.list_feed_for_you"
+					? "os.list_feed_for_you"
 					: cardId
-						? "attention.get_deck_card"
-						: "attention.list_deck_cards";
+						? "os.get_deck_card"
+						: "os.list_deck_cards";
 			schema =
 				command === "feed"
 					? ForYouProjectionSchema

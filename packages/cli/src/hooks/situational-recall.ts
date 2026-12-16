@@ -137,7 +137,7 @@ export async function recallForSituation(
 					[
 						...command,
 						"code",
-						`async () => await agent.get_agent_session_lessons(${codeModeLiteral({ harness, repo, catalog: true })})`,
+						`async () => await tedis.get_agent_session_lessons(${codeModeLiteral({ harness, repo, catalog: true })})`,
 					],
 					5000,
 				),

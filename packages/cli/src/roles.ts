@@ -58,7 +58,7 @@ async function call<T>(
 	input: Record<string, unknown>,
 	schema: z.ZodType<T>,
 ): Promise<T> {
-	const raw = await callConfiguredNativeTool(ctx, `role.${tool}`, input);
+	const raw = await callConfiguredNativeTool(ctx, `tedis.${tool}`, input);
 	const normalized = normalizeCodeResult(raw);
 	if (normalized.truncated) throw new Error(truncationErrorMessage(normalized));
 	return parseServerResponse(

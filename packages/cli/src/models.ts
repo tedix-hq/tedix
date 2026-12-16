@@ -132,15 +132,15 @@ export async function runModelsCommand(
 	const result = await resolveCodeResult(
 		(page) => client.runCode(page),
 		await client.runCode(`async () => {
-			const projection = await model.list_models({ includeDenied: true });
+			const projection = await catalog.list_models({ includeDenied: true });
 			let pricing = null;
-			try { pricing = await model.list_provider_models({}); } catch {}
+			try { pricing = await catalog.list_provider_models({}); } catch {}
 			return { projection, pricing };
 		}`),
 	);
 	const failures = result.failures ?? [];
 	const requiredFailures = failures.filter(
-		(failure) => failure.tool !== "model.list_provider_models",
+		(failure) => failure.tool !== "catalog.list_provider_models",
 	);
 	if (requiredFailures.length) {
 		throw new Error(innerFailureMessage(requiredFailures));

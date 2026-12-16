@@ -131,12 +131,16 @@ async function readPersonNames(
 	// Member names are optional display information. Work retains the contact ID
 	// even when the caller's credential cannot read the member directory.
 	try {
-		const raw = await readGatewayProjection(client, "members.list_members", {
-			organizationId,
-			status: "active",
-			limit: 100,
-			_fields: ["data.id", "data.userId", "data.descopeUserId", "data.name"],
-		});
+		const raw = await readGatewayProjection(
+			client,
+			"organizations.list_members",
+			{
+				organizationId,
+				status: "active",
+				limit: 100,
+				_fields: ["data.id", "data.userId", "data.descopeUserId", "data.name"],
+			},
+		);
 		const { data } = parseServerResponse(
 			memberPage,
 			raw,

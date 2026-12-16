@@ -41,7 +41,7 @@ async function call<T>(
 	input: Record<string, unknown>,
 	schema: z.ZodType<T>,
 ): Promise<T> {
-	const raw = await callConfiguredNativeTool(ctx, `rules.${tool}`, input);
+	const raw = await callConfiguredNativeTool(ctx, `memory.${tool}`, input);
 	// A rule has no `result` field, but accept a direct match before unwrapping.
 	const direct = schema.safeParse(raw);
 	if (direct.success) return direct.data;

@@ -24,7 +24,7 @@ function modelsClient(listProviderModels: () => unknown, partial = {}) {
 	return {
 		runCode: async (source: string) => ({
 			...partial,
-			result: await new Function("model", `return (${source})()`)({
+			result: await new Function("catalog", `return (${source})()`)({
 				list_models: () => ({
 					models: [model("openai/a")],
 					routing: { modelRef: "openai/a" },
@@ -40,7 +40,7 @@ test("models list warns when the pricing call fails and keeps the model rows", a
 		async () => {
 			throw new Error("Pricing request failed");
 		},
-		{ partial: true, failures: [{ tool: "model.list_provider_models" }] },
+		{ partial: true, failures: [{ tool: "catalog.list_provider_models" }] },
 	);
 	const output = await runModelsCommand(client, ["list"], { json: false });
 	expect(output).toContain("openai/a");

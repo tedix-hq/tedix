@@ -12,7 +12,11 @@ test.each([
 	const getLedger = mock((_input: unknown) => ({ totals: {}, rows: [] }));
 	const client = {
 		runCode: async (source: string) => ({
-			result: await new Function("codemode", "org", `return (${source})()`)(
+			result: await new Function(
+				"codemode",
+				"organizations",
+				`return (${source})()`,
+			)(
 				{ __runtime: async () => ({ organizationId: "test-org" }) },
 				{ get_cost_drilldown: getCost, get_billing_ledger: getLedger },
 			),

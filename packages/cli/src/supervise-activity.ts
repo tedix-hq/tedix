@@ -11,7 +11,7 @@ export async function readSupervisorActivity(
 	day.setHours(0, 0, 0, 0);
 	const raw = await callConfiguredNativeTool(
 		ctx,
-		"dispatcher.get_supervisor_activity",
+		"tedis.get_supervisor_activity",
 		{ since: day.toISOString() },
 	);
 	const activity = parseServerResponse(
