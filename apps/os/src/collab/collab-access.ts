@@ -1,0 +1,138 @@
+/**
+ * The per-socket state a collaboration room keeps across hibernation, and the
+ * parsers that read it back. Everything here is validated on the way in: an
+ * attachment or access header that does not match its shape reads as absent.
+ */
+import {
+	RepositoryCandidateDescriptorSchema,
+	type RepositoryCandidateDescriptor,
+} from "@tedix/api-contract/schemas/repository-candidate";
+import type { OtAuthorityStorage } from "./ot/authority";
+import {
+	type CollabVerifiedIdentity,
+	parseCollabVerifiedIdentity,
+} from "./presence";
+
+export interface CollabSocket {
+	send(data: ArrayBuffer | Uint8Array | string): void;
+	close(code?: number, reason?: string): void;
+	serializeAttachment(value: unknown): void;
+	deserializeAttachment(): unknown;
+}
+
+/** OT storage plus durable access-check alarms. */
+export type CollabStorage = OtAuthorityStorage & {
+	getAlarm?(): Promise<number | null>;
+	setAlarm?(at: number): Promise<void>;
+};
+
+export interface CollabRoomState {
+	readonly storage: CollabStorage;
+	acceptWebSocket(ws: CollabSocket): void;
+	getWebSockets(): CollabSocket[];
+}
+
+/**
+ * What survives hibernation per socket: the peer id its presence is filed
+ * under, and the Worker-verified identity every frame from it is attributed to.
+ * The identity must be durable — a wake must not have to re-derive a principal
+ * it can no longer authenticate, and it is what `sanitizeCollabPresenceState`
+ * overwrites `user` with on every presence frame.
+ */
+export interface SocketAttachment {
+	peerId: number;
+	identity: CollabVerifiedIdentity | null;
+	repositoryAccess?: {
+		descriptor: RepositoryCandidateDescriptor;
+		userId: string;
+	};
+	access?: {
+		workspaceId: string;
+		userId: string;
+		role?: "use" | "build";
+		appDraft?: { gadgetId: string; proposalId: string; baseRevisionId: string };
+	};
+	/** Files this socket follows live; see `CollabRoomContext.live`. */
+	live?: string[];
+}
+
+export function parseAccess(value: unknown): SocketAttachment["access"] {
+	if (typeof value !== "object" || value === null) return undefined;
+	const scope = value as Record<string, unknown>;
+	if (
+		scope.appDraft !== undefined &&
+		(typeof scope.appDraft !== "object" || scope.appDraft === null)
+	)
+		return undefined;
+	const appDraft = scope.appDraft as Record<string, unknown> | undefined;
+	if (
+		appDraft &&
+		(typeof appDraft.gadgetId !== "string" ||
+			typeof appDraft.proposalId !== "string" ||
+			typeof appDraft.baseRevisionId !== "string")
+	)
+		return undefined;
+	return typeof scope.workspaceId === "string" &&
+		scope.workspaceId.length > 0 &&
+		typeof scope.userId === "string" &&
+		scope.userId.length > 0
+		? {
+				workspaceId: scope.workspaceId,
+				userId: scope.userId,
+				role: scope.role === "use" ? "use" : "build",
+				...(appDraft
+					? {
+							appDraft: {
+								gadgetId: appDraft.gadgetId as string,
+								proposalId: appDraft.proposalId as string,
+								baseRevisionId: appDraft.baseRevisionId as string,
+							},
+						}
+					: {}),
+			}
+		: undefined;
+}
+
+export function parseRepositoryAccess(
+	value: unknown,
+): SocketAttachment["repositoryAccess"] {
+	if (!value || typeof value !== "object") return undefined;
+	const input = value as Record<string, unknown>;
+	const descriptor = RepositoryCandidateDescriptorSchema.safeParse(
+		input.descriptor,
+	);
+	return descriptor.success &&
+		typeof input.userId === "string" &&
+		input.userId.length > 0
+		? { descriptor: descriptor.data, userId: input.userId }
+		: undefined;
+}
+
+export function readAttachment(ws: CollabSocket): SocketAttachment {
+	try {
+		const value = ws.deserializeAttachment();
+		if (typeof value === "object" && value !== null) {
+			const attachment = value as Record<string, unknown>;
+			return {
+				peerId:
+					Number.isSafeInteger(attachment.peerId) &&
+					(attachment.peerId as number) >= 0
+						? (attachment.peerId as number)
+						: 0,
+				identity: parseCollabVerifiedIdentity(attachment.identity),
+				access: parseAccess(attachment.access),
+				repositoryAccess: parseRepositoryAccess(attachment.repositoryAccess),
+				...(Array.isArray(attachment.live)
+					? {
+							live: attachment.live.filter(
+								(id): id is string => typeof id === "string",
+							),
+						}
+					: {}),
+			};
+		}
+	} catch {
+		// A socket without an attachment yet; fall through to the empty shape.
+	}
+	return { peerId: 0, identity: null };
+}

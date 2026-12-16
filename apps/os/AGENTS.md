@@ -89,7 +89,7 @@ Worker** ↔ native Workers RPC ↔ DO.
 So do **not** fold the Cap'n Web session onto the `/collab` socket.
 `src/collab/room.ts` uses the hibernation API properly (`state.acceptWebSocket`
 plus `webSocketMessage`/`Close`/`Error` and `serializeAttachment`); the lone
-`server.accept()` there is the room-full branch, accepting outside the
+`server.accept()` (in `collab-room-auth.ts`) is the room-full branch, accepting outside the
 hibernation set purely to deliver a close code. Two lanes is the correct
 architecture, not legacy.
 

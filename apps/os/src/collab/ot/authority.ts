@@ -83,7 +83,7 @@ const MAX_RESOLVE_ATTEMPTS = 4;
 // =======================================================================================
 // Injected dependencies
 
-/** The DO-storage surface the authority uses. Narrower than `CollabStorage` in `../room.ts`. */
+/** The DO-storage surface the authority uses. Narrower than `CollabStorage` in `../collab-access.ts`. */
 export interface OtAuthorityStorage {
 	get<T>(key: string): Promise<T | undefined>;
 	list<T>(options: { prefix: string }): Promise<Map<string, T>>;

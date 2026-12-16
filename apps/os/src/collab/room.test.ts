@@ -1,11 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	CollabRoom,
-	COLLAB_ACCESS_CHECK_MS,
-	type CollabRoomState,
-	type CollabSocket,
-} from "./room";
+import { CollabRoom } from "./room";
+import { COLLAB_ACCESS_CHECK_MS } from "./collab-room-auth";
+import type { CollabRoomState, CollabSocket } from "./collab-access";
 import {
 	COLLAB_DOC_PATH,
 	type CollabServerFrame,
