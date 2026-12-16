@@ -3,6 +3,7 @@ import { EMPTY_RUNNER_AWAKE_MASK } from "@tedix/api-contract/schemas/runner-thro
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import * as workEvents from "@tedix/db/queries/work-items/events";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	afterEach,
@@ -519,16 +520,23 @@ describe("dispatcher health router", () => {
 		const owner = settingsClient(postgres);
 		const inherited = await owner.getRunnerPolicy();
 		expect(inherited.current).toBeNull();
+		await owner.listRunnerPolicyRevisions({});
+		expect(runnerPolicy.listRunnerPolicyRevisions).toHaveBeenLastCalledWith(
+			{},
+			"org-1",
+			20,
+			undefined,
+		);
 		const input = {
 			expectedRevision: 0,
 			policy: { ...inherited.inherited!, runners: ["codex" as const] },
 		};
-		runnerPolicy.appendRunnerPolicyRevision.mockReset().mockResolvedValue({
-			revision: 1,
-			policy: input.policy,
-			updatedAt: NOW,
-			updatedBy: "owner-id",
-		});
+		runnerPolicy.appendRunnerPolicyRevision
+			.mockReset()
+			.mockImplementation(async (_db, value) => ({
+				revision: value.expectedRevision + 1,
+				...value,
+			}));
 		asRole("admin");
 		await rejects(owner.setRunnerPolicy(input), "FORBIDDEN");
 		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
@@ -560,24 +568,15 @@ describe("dispatcher health router", () => {
 			}),
 			"FORBIDDEN",
 		);
-		const adminRevision = {
-			...saved,
+		const adminRevision = await owner.setRunnerPolicy({
+			expectedRevision: 1,
+			policy: machineWritesOff,
+		});
+		expect(adminRevision).toMatchObject({
 			revision: 2,
 			policy: machineWritesOff,
 			updatedBy: "admin-id",
-		};
-		runnerPolicy.appendRunnerPolicyRevision.mockResolvedValue(adminRevision);
-		await expect(
-			owner.setRunnerPolicy({ expectedRevision: 1, policy: machineWritesOff }),
-		).resolves.toEqual(adminRevision);
-		expect(runnerPolicy.appendRunnerPolicyRevision).toHaveBeenLastCalledWith(
-			{},
-			expect.objectContaining({
-				expectedRevision: 1,
-				policy: machineWritesOff,
-				updatedBy: "admin-id",
-			}),
-		);
+		});
 		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([adminRevision]);
 		const id = "key/aws-bedrock-df628e42-4fb9-4c62-9ba7-4e16fd627199";
 		const addedKey = bedrockKey(
@@ -601,11 +600,11 @@ describe("dispatcher health router", () => {
 			"FORBIDDEN",
 		);
 
-		const newRevision = { ...adminRevision, revision: 3, policy: withKey };
-		runnerPolicy.appendRunnerPolicyRevision.mockResolvedValue(newRevision);
-		await expect(
-			owner.setRunnerPolicy({ expectedRevision: 2, policy: withKey }),
-		).resolves.toEqual(newRevision);
+		const newRevision = await owner.setRunnerPolicy({
+			expectedRevision: 2,
+			policy: withKey,
+		});
+		expect(newRevision).toMatchObject({ revision: 3, policy: withKey });
 
 		const retryId = "key/aws-bedrock-0b6f6c1e-5d1c-4f43-9e0a-3f1d8f6a7c21";
 		const retried = (secretRef: string) => ({
@@ -614,11 +613,9 @@ describe("dispatcher health router", () => {
 		});
 		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([newRevision]);
 		const fresh = retried("PROVIDER_0B6F6C1E5D1C4F439E0A3F1D8F6A7C21_KEY");
-		const retryRevision = { ...newRevision, revision: 4, policy: fresh };
-		runnerPolicy.appendRunnerPolicyRevision.mockResolvedValue(retryRevision);
 		await expect(
 			owner.setRunnerPolicy({ expectedRevision: 3, policy: fresh }),
-		).resolves.toEqual(retryRevision);
+		).resolves.toMatchObject({ revision: 4, policy: fresh });
 		await rejects(
 			owner.setRunnerPolicy({
 				expectedRevision: 3,
@@ -754,15 +751,7 @@ describe("dispatcher health router", () => {
 		);
 		runnerPolicy.appendRunnerPolicyRevision
 			.mockReset()
-			.mockImplementation(
-				async (_db, { policy, updatedAt, updatedBy, reason }) => ({
-					revision: 1,
-					policy,
-					updatedAt,
-					updatedBy,
-					reason,
-				}),
-			);
+			.mockImplementation(async (_db, input) => ({ revision: 1, ...input }));
 		asRole("member");
 		await rejects(admin.importOpenCodeGateways(input), "FORBIDDEN");
 		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
@@ -784,13 +773,9 @@ describe("dispatcher health router", () => {
 		expect(JSON.stringify(saved)).not.toContain(openRouter!.key);
 		const { newSecrets } =
 			runnerPolicy.appendRunnerPolicyRevision.mock.calls[0]![1];
-		expect(newSecrets).toHaveLength(2);
 		expect(newSecrets).toMatchObject([
 			{
-				name:
-					provider?.gateway?.type === "openai-compatible"
-						? provider.gateway.keySecretRef
-						: undefined,
+				name: (provider?.gateway as { keySecretRef?: string }).keySecretRef,
 				hint: "...-key",
 			},
 			{},
@@ -865,6 +850,23 @@ describe("dispatcher health router", () => {
 			stale: false,
 			staleAfterSeconds: 600,
 		});
+	});
+
+	it("reads supervisor deployments for the caller organization from UTC midnight", async () => {
+		const db = createDbClient(
+			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+		);
+		const deployments = vi.spyOn(workEvents, "listLiveWorkDeployments");
+		await expect(
+			client("org-1", { db }).getSupervisorActivity({}),
+		).resolves.toEqual({ total: 0, recent: [], routing: [] });
+		expect(deployments).toHaveBeenCalledExactlyOnceWith(
+			db,
+			"org-1",
+			"2026-10-30T00:00:00.000Z",
+			NOW,
+		);
+		deployments.mockRestore();
 	});
 
 	it("rejects an authenticated caller without an organization", async () => {
