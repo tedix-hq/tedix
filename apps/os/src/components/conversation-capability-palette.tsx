@@ -37,6 +37,7 @@ import {
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	activeCapabilitiesQueryOptions,
 	conversationArtifactPinsQueryOptions,
@@ -112,9 +113,7 @@ export function ConversationCapabilityPalette({
 			await refresh();
 		},
 		onError: (cause) =>
-			setError(
-				cause instanceof Error ? cause.message : "Could not attach capability.",
-			),
+			setError(errorMessage(cause, "Could not attach capability.")),
 	});
 	const detach = useMutation({
 		mutationFn: (referenceId: string) =>
@@ -124,9 +123,7 @@ export function ConversationCapabilityPalette({
 			}),
 		onSuccess: refresh,
 		onError: (cause) =>
-			setError(
-				cause instanceof Error ? cause.message : "Could not detach capability.",
-			),
+			setError(errorMessage(cause, "Could not detach capability.")),
 	});
 	const refreshPins = () =>
 		queryClient.invalidateQueries({
@@ -146,9 +143,7 @@ export function ConversationCapabilityPalette({
 			await refreshPins();
 		},
 		onError: (cause) =>
-			setError(
-				cause instanceof Error ? cause.message : "Could not pin artifact.",
-			),
+			setError(errorMessage(cause, "Could not pin artifact.")),
 	});
 	const unpinArtifact = useMutation({
 		mutationFn: (pinId: string) =>
@@ -158,11 +153,7 @@ export function ConversationCapabilityPalette({
 			}),
 		onSuccess: refreshPins,
 		onError: (cause) =>
-			setError(
-				cause instanceof Error
-					? cause.message
-					: "Could not detach artifact pin.",
-			),
+			setError(errorMessage(cause, "Could not detach artifact pin.")),
 	});
 
 	const selectCapability = (capabilityId: string | null) => {
