@@ -13,6 +13,28 @@ export const machineInventoryKey = (
 		item.mcpServerId,
 	]);
 
+/** Options labelled by principal name, numbered when a name repeats; ids stay in the value. */
+export function machineInventoryChoices(
+	items: MachinePolicyInventory["items"],
+) {
+	const totals = new Map<string, number>();
+	for (const item of items) {
+		totals.set(item.principalName, (totals.get(item.principalName) ?? 0) + 1);
+	}
+	const seen = new Map<string, number>();
+	return items.map((item) => {
+		const ordinal = (seen.get(item.principalName) ?? 0) + 1;
+		seen.set(item.principalName, ordinal);
+		return {
+			value: machineInventoryKey(item),
+			label:
+				(totals.get(item.principalName) ?? 0) > 1
+					? `${item.principalName} #${ordinal}`
+					: item.principalName,
+		};
+	});
+}
+
 export function MachineInventoryPicker({
 	items,
 	loading,
@@ -28,10 +50,7 @@ export function MachineInventoryPicker({
 	onChange: (value: string) => void;
 	onRefresh: () => void;
 }) {
-	const choices = items.map((item) => ({
-		value: machineInventoryKey(item),
-		label: `${item.principalName} · session ${item.sessionId} · client ${item.clientRecordId}`,
-	}));
+	const choices = machineInventoryChoices(items);
 	return (
 		<>
 			<KumoSelect
