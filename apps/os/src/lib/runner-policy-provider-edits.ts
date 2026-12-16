@@ -7,6 +7,8 @@ import {
 import {
 	RUNNER_POLICY_MAX_MODELS_PER_PROVIDER,
 	type ApiKeyVendor,
+	GATEWAY_HEADER_LIMIT,
+	isReservedGatewayHeader,
 	type RunnerProvider,
 } from "@tedix/api-contract/schemas/runner-providers";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
@@ -92,8 +94,18 @@ export function parseGatewayHeaderLines(text: string): {
 				headers,
 				error: `Write each header as Name: value (${line.trim().slice(0, 40)})`,
 			};
+		if (isReservedGatewayHeader(name))
+			return {
+				headers,
+				error: `${name} is set by Tedix or carries the key; remove it`,
+			};
 		if (headers.some((h) => h.name.toLowerCase() === name.toLowerCase()))
 			return { headers, error: `${name} appears twice` };
+		if (headers.length >= GATEWAY_HEADER_LIMIT)
+			return {
+				headers,
+				error: `Add at most ${GATEWAY_HEADER_LIMIT} headers`,
+			};
 		headers.push({ name, value });
 	}
 	return { headers };

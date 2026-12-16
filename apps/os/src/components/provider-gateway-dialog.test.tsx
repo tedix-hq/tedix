@@ -3,19 +3,19 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { ProviderGatewayDialog } from "./provider-gateway-dialog";
 
-it("refuses a gateway address that carries a key before any secret is written", async () => {
+it("refuses a keyed address or reserved or extra headers before any secret is written", async () => {
 	const onSave = vi.fn();
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	const type = async (label: string, value: string) => {
-		const input = document.querySelector<HTMLInputElement>(
-			`input[aria-label="${label}"]`,
-		)!;
+		const input = document.querySelector<
+			HTMLInputElement | HTMLTextAreaElement
+		>(`[aria-label="${label}"]`)!;
 		await act(async () => {
 			Object.getOwnPropertyDescriptor(
-				HTMLInputElement.prototype,
+				Object.getPrototypeOf(input),
 				"value",
 			)!.set!.call(input, value);
 			input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -45,6 +45,20 @@ it("refuses a gateway address that carries a key before any secret is written", 
 			expect(document.body.textContent).toContain(
 				"Use an HTTPS address without credentials, query parameters or a fragment",
 			);
+		}
+		await type("Address", "https://gateway.example.com/v1");
+		for (const [headers, message] of [
+			["Authorization: x", "Authorization is set by Tedix"],
+			["cf-aig-foo: x", "cf-aig-foo is set by Tedix"],
+			[
+				Array.from({ length: 11 }, (_, i) => `X-H${i}: x`).join("\n"),
+				"Add at most 10 headers",
+			],
+		] as const) {
+			await type("Extra headers", headers);
+			const form = document.querySelector("form")!;
+			await act(async () => form.requestSubmit());
+			expect(document.body.textContent).toContain(message);
 		}
 		expect(onSave).not.toHaveBeenCalled();
 	} finally {

@@ -153,20 +153,25 @@ const GATEWAY_RESERVED_HEADERS = new Set([
 	"transfer-encoding",
 	"connection",
 ]);
+export const GATEWAY_HEADER_LIMIT = 10;
+export const isReservedGatewayHeader = (name: string) =>
+	GATEWAY_RESERVED_HEADERS.has(name.toLowerCase()) ||
+	name.toLowerCase().startsWith("cf-aig-");
 export const gatewayHeaderSecretRefsSchema = z
 	.record(
 		z
 			.string()
 			.regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/, "Use a plain header name")
 			.refine(
-				(name) =>
-					!GATEWAY_RESERVED_HEADERS.has(name.toLowerCase()) &&
-					!name.toLowerCase().startsWith("cf-aig-"),
+				(name) => !isReservedGatewayHeader(name),
 				"This header is set by Tedix or carries the key",
 			),
 		organizationSecretRefSchema,
 	)
-	.refine((headers) => Object.keys(headers).length <= 10, "At most 10 headers")
+	.refine(
+		(headers) => Object.keys(headers).length <= GATEWAY_HEADER_LIMIT,
+		`At most ${GATEWAY_HEADER_LIMIT} headers`,
+	)
 	.refine(
 		(headers) =>
 			new Set(Object.keys(headers).map((name) => name.toLowerCase())).size ===
