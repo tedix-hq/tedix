@@ -1009,6 +1009,35 @@ describe("Work Item router collaboration ledgers", () => {
 			nextCursor: null,
 		});
 	});
+	it("leaves the private review project out of a non-admin tedi's activity feed", async () => {
+		const REVIEW = "55555555-5555-4555-8555-555555555555";
+		const reviewItem = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+		sqlite.exec(
+			`INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('${REVIEW}','${ORG_ID}','REVIEWS','Private reviews','${AT}')`,
+		);
+		seed({ id: ITEM, projectId: PROJECT_ID });
+		seed({ id: reviewItem, projectId: REVIEW });
+		sqlite.exec(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
+			('public-event','${ORG_ID}','${ITEM}','comment','external_agent','agent','{}','${AT}','${PROJECT_ID}'),
+			('review-event','${ORG_ID}','${reviewItem}','comment','external_agent','agent','{}','2026-08-20T00:01:00.000Z','${REVIEW}'),
+			('unscoped-event','${ORG_ID}','${ITEM}','comment','external_agent','agent','{}','${AT}',NULL)`);
+		const ids = (events: { id: string }[]) => events.map((e) => e.id).sort();
+
+		const tedi = context("tedi");
+		tedi.authType = "tedi";
+		tedi.env = { ...tedi.env, AGENT_REVIEW_PROJECT_ID: REVIEW };
+		expect(ids((await clientFor(tedi).listActivity({})).events)).toEqual([
+			"public-event",
+			"unscoped-event",
+		]);
+
+		const owner = context("owner");
+		owner.userMembershipKind = "human";
+		owner.env = { ...owner.env, AGENT_REVIEW_PROJECT_ID: REVIEW };
+		expect(ids((await clientFor(owner).listActivity({})).events)).toContain(
+			"review-event",
+		);
+	});
 	it("assigns the executor an owner delegates to in a comment, but not one an organization key requests", async () => {
 		const created = await client().create({ ...fileable(), title: "Guide" });
 		await client("owner").addComment({

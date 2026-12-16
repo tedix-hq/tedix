@@ -26,6 +26,7 @@ import {
 	type WorkItemRelationEdge,
 } from "@tedix/api-contract/schemas/work-items";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { isWorkReminder } from "../../../services/work-reminders";
 import {
 	defaultAccountableOwner,
@@ -1049,6 +1050,7 @@ export const listActivityProcedure = authOs.listActivity.handler(
 			afterSequence: input.afterSequence,
 			workItemId: input.workItemId,
 			projectId: input.projectId,
+			excludeProjectId: await excludedAgentReviewProjectId(context, orgId),
 			objectiveId: input.objectiveId,
 			eventTypes: input.eventTypes,
 			limit: input.limit,

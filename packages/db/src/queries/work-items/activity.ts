@@ -11,7 +11,18 @@ import {
 	PersonalAgentContributionSchema,
 	type PersonalAgentContribution,
 } from "@tedix/api-contract/schemas/personal-agent-inbound";
-import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gt,
+	inArray,
+	isNull,
+	ne,
+	or,
+	sql,
+} from "drizzle-orm";
 import { createCommitResolver } from "../git-commit-aliases";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -79,6 +90,8 @@ export interface ListWorkActivityParams {
 	afterSequence?: number;
 	workItemId?: string;
 	projectId?: string;
+	/** Withholds this project's events, e.g. a private project the caller cannot see. */
+	excludeProjectId?: string;
 	objectiveId?: string;
 	eventTypes?: string[];
 	limit?: number;
@@ -124,6 +137,14 @@ export async function listWorkActivity(
 	// Seek within the scope's event index before joining current item details.
 	if (params.projectId) {
 		conditions.push(eq(workEvents.projectId, params.projectId));
+	}
+	if (params.excludeProjectId) {
+		conditions.push(
+			or(
+				isNull(workEvents.projectId),
+				ne(workEvents.projectId, params.excludeProjectId),
+			)!,
+		);
 	}
 	if (params.objectiveId) {
 		conditions.push(eq(workEvents.objectiveId, params.objectiveId));
