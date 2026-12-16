@@ -9,9 +9,51 @@ import {
 // CLAUDE REGISTRY SYNC
 // =============================================================================
 
+export const CLAUDE_REGISTRY_MAX_PAGE_BYTES = 5 * 1024 * 1024;
+
+class RegistryPageTooLargeError extends Error {}
+
+async function readCappedPage(response: Response): Promise<string> {
+	const tooLarge = () =>
+		new RegistryPageTooLargeError(
+			`exceeds ${CLAUDE_REGISTRY_MAX_PAGE_BYTES} bytes`,
+		);
+	if (
+		Number(response.headers.get("content-length")) >
+		CLAUDE_REGISTRY_MAX_PAGE_BYTES
+	) {
+		await response.body?.cancel().catch(() => undefined);
+		throw tooLarge();
+	}
+	const reader = response.body?.getReader();
+	if (!reader) return "";
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			size += value.byteLength;
+			if (size > CLAUDE_REGISTRY_MAX_PAGE_BYTES) throw tooLarge();
+			chunks.push(value);
+		}
+	} finally {
+		await reader.cancel().catch(() => undefined);
+	}
+	const bytes = new Uint8Array(size);
+	let offset = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return new TextDecoder().decode(bytes);
+}
+
 /**
  * Fetch all servers from Claude MCP Registry with pagination.
  * The API uses `.metadata.nextCursor` for pagination (max 100 per page).
+ * A page over CLAUDE_REGISTRY_MAX_PAGE_BYTES ends the sync with an error and
+ * no servers, so a partial registry is never saved.
  */
 export async function fetchClaudeRegistry(endpoint: string): Promise<{
 	servers: unknown[];
@@ -30,12 +72,25 @@ export async function fetchClaudeRegistry(endpoint: string): Promise<{
 			{ maxRedirects: 0 },
 		);
 		if (!response.ok) {
+			await response.body?.cancel().catch(() => undefined);
 			return {
 				servers: allServers,
 				error: `Claude Registry API returned ${response.status} on page ${page + 1}`,
 			};
 		}
-		const data = (await response.json()) as {
+		let text: string;
+		try {
+			text = await readCappedPage(response);
+		} catch (error) {
+			if (error instanceof RegistryPageTooLargeError) {
+				return {
+					servers: [],
+					error: `Claude Registry API page ${page + 1} ${error.message}`,
+				};
+			}
+			throw error;
+		}
+		const data = JSON.parse(text) as {
 			servers: unknown[];
 			metadata?: {
 				nextCursor?: string;
