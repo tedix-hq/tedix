@@ -37,15 +37,15 @@ export function saveRecoverableChatSend(
 	settledKey?: string,
 ) {
 	try {
+		if (request) {
+			window.localStorage.setItem(key, JSON.stringify([request]));
+			return;
+		}
+
 		const stored = JSON.parse(window.localStorage.getItem(key) ?? "[]");
 		const requests = Array.isArray(stored)
-			? stored.filter(
-					(candidate) =>
-						candidate?.idempotencyKey !==
-						(request?.idempotencyKey ?? settledKey),
-				)
+			? stored.filter((candidate) => candidate?.idempotencyKey !== settledKey)
 			: [];
-		if (request) requests.push(request);
 		if (requests.length)
 			window.localStorage.setItem(key, JSON.stringify(requests));
 		else window.localStorage.removeItem(key);
