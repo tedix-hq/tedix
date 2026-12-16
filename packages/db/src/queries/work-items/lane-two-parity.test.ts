@@ -446,14 +446,13 @@ for (const store of ["d1", "postgres"] as const)
 			expect((await preview("task"))?.code).toBe("already_running");
 
 			const holder = { attemptId: taskAttempt, executorId: executor.id };
-			const all = await listLiveWorkAttemptHolders(db, { orgId });
-			expect(all.get("task")).toMatchObject(holder);
-			const scoped = await listLiveWorkAttemptHolders(db, {
-				orgId,
-				workItemIds: ["task", "unstarted"],
-			});
+			const holders = (workItemIds?: string[]) =>
+				listLiveWorkAttemptHolders(db, { orgId, workItemIds });
+			expect((await holders()).get("task")).toMatchObject(holder);
+			const scoped = await holders(["task", "unstarted"]);
+			expect([...scoped.keys()]).toEqual(["task"]);
 			expect(scoped.get("task")).toMatchObject(holder);
-			expect(scoped.has("unstarted")).toBe(false);
+			expect((await holders(["unstarted"])).size).toBe(0);
 			expect(
 				await getWorkApprovalProposal(db, { orgId, proposalId: "missing" }),
 			).toBeNull();
