@@ -32,7 +32,8 @@ import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import {
-	findTimedOutAttempt,
+	priceTimedOutAttempt,
+	selectTimedOutAttempt,
 	sweepElapsedWorkAttempts,
 } from "@tedix/db/queries/work-items/attempt-expiry";
 import { completeWorkItem } from "./crud";
@@ -876,14 +877,14 @@ describe("Work review on hand-in", () => {
 		);
 		const afterDue = new Date(due + 1000).toISOString();
 		expect(await attemptGate(afterDue)).toBe("passed");
-		expect(
-			await findTimedOutAttempt(db, {
-				orgId: "org",
-				workItemId: checkId,
-				at: afterDue,
-				priceRunnerSample: async () => null,
-			}),
-		).toMatchObject({ id: "check-queued" });
+		const [found] = await selectTimedOutAttempt(db, {
+			orgId: "org",
+			workItemId: checkId,
+			at: afterDue,
+		});
+		expect(await priceTimedOutAttempt(found, async () => null)).toMatchObject({
+			id: "check-queued",
+		});
 	});
 
 	it("converges: posts findings once, re-checks the change, and completes only on a pass naming the checked version", async () => {

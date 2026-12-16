@@ -138,19 +138,6 @@ export function selectTimedOutAttempt(
 		.limit(1);
 }
 
-export async function findTimedOutAttempt(
-	db: DbQueryClient,
-	params: {
-		orgId: string;
-		workItemId: string;
-		at: string;
-		priceRunnerSample: RunnerSamplePricer;
-	},
-) {
-	const [found] = await selectTimedOutAttempt(db, params);
-	return priceTimedOutAttempt(found, params.priceRunnerSample);
-}
-
 export async function priceTimedOutAttempt(
 	found:
 		| (TimedOutAttempt & { metadata: Record<string, JsonValue> })
