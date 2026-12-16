@@ -138,20 +138,77 @@ describe("external response size limit", () => {
 	});
 });
 
+const gmailCtx = (toolId: string) => ({
+	...ctx({
+		transport: "external",
+		baseUrl: "https://gmail.googleapis.com",
+		endpoint: "gmail/v1/users/me/messages/send",
+		bodyEncoding: "gmail-rfc2822",
+	}),
+	toolId,
+});
+
+describe("gmail_send header validation", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it.each([
+		{ field: "subject", value: "Hi\r\nBcc: other@example.com" },
+		{ field: "to", value: "recipient@example.com\r" },
+		{ field: "cc", value: "copy@example.com\n" },
+		{ field: "bcc", value: "blind-copy@example.com\r" },
+		{ field: "from", value: "sender@example.com\n" },
+	])(
+		"rejects line breaks in $field before calling Gmail",
+		async ({ field, value }) => {
+			const providerFetch = vi.fn(async () => Response.json({ id: "sent_1" }));
+			vi.stubGlobal("fetch", providerFetch);
+
+			const result = await new ToolHandler().execute(
+				{
+					to: "recipient@example.com",
+					subject: "Hello",
+					body: "First line\nSecond line",
+					[field]: value,
+				},
+				gmailCtx("gmail_send"),
+			);
+
+			expect(result).toMatchObject({
+				status: 400,
+				data: { error: expect.stringContaining(`"${field}"`) },
+			});
+			expect(providerFetch).not.toHaveBeenCalled();
+		},
+	);
+
+	it("sends a normal subject and a multiline body", async () => {
+		const providerFetch = vi.fn(async () => Response.json({ id: "sent_1" }));
+		vi.stubGlobal("fetch", providerFetch);
+
+		const result = await new ToolHandler().execute(
+			{
+				to: "recipient@example.com",
+				subject: "Hello",
+				body: "First line\nSecond line",
+			},
+			gmailCtx("gmail_send"),
+		);
+
+		expect(result).toMatchObject({
+			status: 200,
+			providerConfirmation: "gmail-message:sent_1",
+		});
+		expect(providerFetch).toHaveBeenCalledExactlyOnceWith(
+			"https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+			expect.objectContaining({ method: "POST" }),
+		);
+	});
+});
+
 describe("gmail reply recipient lookup", () => {
 	afterEach(() => {
 		globalThis.fetch = originalFetch;
 		vi.restoreAllMocks();
-	});
-
-	const replyCtx = () => ({
-		...ctx({
-			transport: "external",
-			baseUrl: "https://gmail.googleapis.com",
-			endpoint: "gmail/v1/users/me/messages/send",
-			bodyEncoding: "gmail-rfc2822",
-		}),
-		toolId: "gmail_reply",
 	});
 
 	it("sends nothing and names the failure when the original lookup 404s and no to is given", async () => {
@@ -163,7 +220,7 @@ describe("gmail reply recipient lookup", () => {
 
 		const result = await new ToolHandler().execute(
 			{ messageId: "msg_1", body: "hi" },
-			replyCtx(),
+			gmailCtx("gmail_reply"),
 		);
 
 		expect(result.status).toBe(502);
@@ -186,7 +243,7 @@ describe("gmail reply recipient lookup", () => {
 
 		const result = await new ToolHandler().execute(
 			{ messageId: "msg_1", to: "a@example.com", body: "hi" },
-			replyCtx(),
+			gmailCtx("gmail_reply"),
 		);
 
 		expect(result.status).toBe(200);

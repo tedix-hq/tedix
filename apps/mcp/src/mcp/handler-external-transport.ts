@@ -433,11 +433,25 @@ export async function executeExternalTransport(
 			const inputMessageId = params.messageId ? String(params.messageId) : null;
 			const authHeader = headers.Authorization ?? "";
 
-			// Mutable reply metadata — overridden from original message lookup when messageId present
 			let toAddr = String(params.to ?? "");
 			let ccAddr = params.cc ? String(params.cc) : null;
+			const bcc = params.bcc ? String(params.bcc) : null;
 			const fromAddr = params.from ? String(params.from) : null;
 			let subject = String(params.subject ?? "");
+			for (const [field, value] of Object.entries({
+				to: toAddr,
+				cc: ccAddr,
+				bcc,
+				from: fromAddr,
+				subject,
+			})) {
+				if (value !== null && /[\r\n]/.test(value)) {
+					throw new ExternalRequestInputError(
+						`Gmail "${field}" must not contain line breaks.`,
+					);
+				}
+			}
+
 			let inReplyTo: string | null = null;
 			let references: string | null = null;
 			let threadId = params.threadId ? String(params.threadId) : null;
@@ -535,7 +549,6 @@ export async function executeExternalTransport(
 			}
 
 			const body = String(params.body ?? "");
-			const bcc = params.bcc ? String(params.bcc) : null;
 
 			const lines: string[] = [
 				...(fromAddr ? [`From: ${fromAddr}`] : []),
