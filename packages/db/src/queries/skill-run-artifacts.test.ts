@@ -145,7 +145,10 @@ describe("skill run artifact overload recovery", () => {
 
 describe("skill run artifact writes", () => {
 	it("hashes the persisted inline bytes and re-hashes a rewritten path", async () => {
-		const { db } = fixture();
+		const selects: string[] = [];
+		const { db } = fixture((query) => {
+			if (/^select\b/i.test(query.trim())) selects.push(query);
+		});
 		const write = (value: unknown) =>
 			recordRunArtifact(db, org, {
 				runId: "run-1",
@@ -155,7 +158,11 @@ describe("skill run artifact writes", () => {
 		const created = await write({ events: [] });
 		expect(created.contentInline).toBe('{"events":[]}');
 		expect(created.sha256).toBe(await sha256Hex('{"events":[]}'));
+		selects.length = 0;
 		await write({ events: ["step-1"] });
+		// The pre-upsert lookup must not pull existing inline bodies from D1.
+		expect(selects[0]).toMatch(/^select "id" from "skill_run_artifacts"/i);
+		expect(selects[0]).not.toContain("content_inline");
 		// A stale digest would falsely "prove" the old evidence.
 		expect(
 			(await getRunArtifact(db, org, "run-1", "timeline.json"))?.sha256,
