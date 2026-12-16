@@ -11145,9 +11145,12 @@
 					"metadata": {
 						"type": "object",
 						"propertyNames": {
-							"type": "string"
+							"type": "string",
+							"maxLength": 200
 						},
-						"additionalProperties": {}
+						"additionalProperties": {
+							"$ref": "#/$defs/__schema0"
+						}
 					},
 					"repository": {
 						"description": "Opt in to one isolated Cloudflare Artifacts repository for this Attempt.",
@@ -11194,7 +11197,40 @@
 						]
 					}
 				},
-				"required": ["id"]
+				"required": ["id"],
+				"$defs": {
+					"__schema0": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "number"
+							},
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							},
+							{
+								"type": "array",
+								"items": {
+									"$ref": "#/$defs/__schema0"
+								}
+							},
+							{
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"$ref": "#/$defs/__schema0"
+								}
+							}
+						]
+					}
+				}
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -11687,9 +11723,12 @@
 					"metadata": {
 						"type": "object",
 						"propertyNames": {
-							"type": "string"
+							"type": "string",
+							"maxLength": 200
 						},
-						"additionalProperties": {}
+						"additionalProperties": {
+							"$ref": "#/$defs/__schema0"
+						}
 					},
 					"repositoryLifecycle": {
 						"description": "Secret-free review, canonical GitHub main merge, and live deployment receipt for an Artifacts-backed Attempt.",
@@ -11884,7 +11923,40 @@
 					}
 				},
 				"required": ["id", "attemptId", "outcome"],
-				"additionalProperties": false
+				"additionalProperties": false,
+				"$defs": {
+					"__schema0": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "number"
+							},
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							},
+							{
+								"type": "array",
+								"items": {
+									"$ref": "#/$defs/__schema0"
+								}
+							},
+							{
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"$ref": "#/$defs/__schema0"
+								}
+							}
+						]
+					}
+				}
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -12256,12 +12328,48 @@
 						"description": "Extra JSON details about the evidence, such as a run or commit reference.",
 						"type": "object",
 						"propertyNames": {
-							"type": "string"
+							"type": "string",
+							"maxLength": 200
 						},
-						"additionalProperties": {}
+						"additionalProperties": {
+							"$ref": "#/$defs/__schema0"
+						}
 					}
 				},
-				"required": ["id", "claimKey", "kind", "uri"]
+				"required": ["id", "claimKey", "kind", "uri"],
+				"$defs": {
+					"__schema0": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "number"
+							},
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							},
+							{
+								"type": "array",
+								"items": {
+									"$ref": "#/$defs/__schema0"
+								}
+							},
+							{
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"$ref": "#/$defs/__schema0"
+								}
+							}
+						]
+					}
+				}
 			},
 			"annotations": {
 				"readOnlyHint": false

@@ -19,6 +19,7 @@ import {
 	TellPersonAboutAgentRunInputSchema,
 	TellPersonAboutAgentRunResultSchema,
 } from "../schemas/work-agent-runs";
+import { BoundedJsonObjectSchema } from "../schemas/bounded-json";
 import { WorkItemIdOrPrefixSchema } from "../schemas/work-item-id";
 import { WorkAttemptRunnerSampleSchema } from "../schemas/work-agent-sessions";
 import {
@@ -76,8 +77,6 @@ import {
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 
-const JsonRecordSchema = z.record(z.string(), z.unknown());
-
 export const workItemAttemptsProcedures = {
 	startAttempt: oc
 		.route({
@@ -97,7 +96,7 @@ export const workItemAttemptsProcedures = {
 			z.object({
 				id: z.uuid(),
 				runId: z.string().max(2_000).optional(),
-				metadata: JsonRecordSchema.optional(),
+				metadata: BoundedJsonObjectSchema.optional(),
 				repository: WorkAttemptRepositoryRequestSchema.optional().describe(
 					"Opt in to one isolated Cloudflare Artifacts repository for this Attempt.",
 				),
@@ -281,7 +280,7 @@ export const workItemAttemptsProcedures = {
 				settlement: WorkAttemptSettlementSchema.optional().describe(
 					"Result delivered by the Attempt.",
 				),
-				metadata: JsonRecordSchema.optional(),
+				metadata: BoundedJsonObjectSchema.optional(),
 				repositoryLifecycle:
 					WorkAttemptRepositoryLifecycleSchema.optional().describe(
 						"Secret-free review, canonical GitHub main merge, and live deployment receipt for an Artifacts-backed Attempt.",
@@ -556,7 +555,7 @@ export const workItemAttemptsProcedures = {
 					.max(500)
 					.optional()
 					.describe("Short human-readable title shown with the evidence."),
-				metadata: JsonRecordSchema.optional().describe(
+				metadata: BoundedJsonObjectSchema.optional().describe(
 					"Extra JSON details about the evidence, such as a run or commit reference.",
 				),
 			}),

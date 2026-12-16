@@ -72,4 +72,38 @@ describe("Work Item factory contract", () => {
 				name,
 			).toBeTruthy();
 	});
+
+	it("rejects attempt and evidence metadata over 2,048 nodes", () => {
+		const id = "11111111-1111-4111-8111-111111111111";
+		const metadata = {
+			items: Array.from({ length: 2_049 }, (_, index) => index),
+		};
+		const inputs = {
+			startAttempt: { id, metadata },
+			settleAttempt: {
+				id,
+				attemptId: "22222222-2222-4222-8222-222222222222",
+				outcome: "succeeded",
+				metadata,
+			},
+			submitEvidence: {
+				id,
+				claimKey: "delivery_receipt",
+				kind: "email_receipt",
+				uri: "artifact://receipt/1",
+				metadata,
+			},
+		} as const;
+		for (const [name, input] of Object.entries(inputs)) {
+			const procedure = name as keyof typeof inputs;
+			expect(inputSchema(procedure).safeParse(input).success, name).toBe(false);
+			expect(
+				inputSchema(procedure).safeParse({
+					...input,
+					metadata: { items: [1, 2, 3] },
+				}).success,
+				name,
+			).toBe(true);
+		}
+	});
 });
