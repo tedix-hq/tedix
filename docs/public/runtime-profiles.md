@@ -67,14 +67,15 @@ profile your organization owns.
 4. Choose the create button at the bottom of the dialog. The profile starts at
    version 1.
 
-The button stays disabled until you enter a name.
+The button stays disabled until you enter a name and the config is valid JSON.
 
 ## Publish a new version
 
 Each saved version is never edited. A change creates a new version.
 
 1. Choose **More actions** on the profile, then **Publish version**.
-2. Edit the config, and add a **Change summary** that says what changed.
+2. Edit the config. You can also fill in **What changed (optional)** to say
+   what changed.
 3. Publish. The new version gets the next number and becomes the version new
    pins use. Existing tedis keep the version they use now.
 
