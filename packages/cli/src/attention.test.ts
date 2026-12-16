@@ -183,6 +183,35 @@ describe("Deck CLI native transport", () => {
 		expect(calls).toEqual([]);
 	});
 
+	test("prints one readable line for invalid deck JSON arguments", async () => {
+		const { ctx, calls } = fixture();
+		const errors = spyOn(console, "error").mockImplementation(() => {});
+		try {
+			for (const [positionals, expected] of [
+				[["decide", "x", "{}"], "The decision JSON is invalid: "],
+				[["decide", "x", "{bad"], "The decision JSON is not valid JSON"],
+				[["list", "{bad"], "The selection JSON is not valid JSON"],
+				[["list", '{"limit":0}'], "The selection JSON is invalid: limit: "],
+			] as const) {
+				errors.mockClear();
+				expect(
+					await runAttentionCommand("deck", {
+						...ctx,
+						positionals: [...positionals],
+					}),
+				).toBe(2);
+				const [line] = errors.mock.lastCall!;
+				expect(errors).toHaveBeenCalledTimes(1);
+				expect(line).toStartWith(expected);
+				expect(line).not.toContain("\n");
+				expect(line).not.toContain("[");
+			}
+			expect(calls).toEqual([]);
+		} finally {
+			errors.mockRestore();
+		}
+	});
+
 	test("snoozes the interaction at its displayed version for two hours", async () => {
 		const cardId = "11111111-1111-4111-8111-111111111111";
 		const requestedAt = "2026-10-19T12:00:00.000Z";

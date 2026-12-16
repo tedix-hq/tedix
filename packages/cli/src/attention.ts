@@ -38,6 +38,40 @@ Reads use your authenticated recipient, not another person's identity. They do n
 A partial projection prints complete=false; it is not an exact total.`;
 }
 
+function parseJsonInput<T>(
+	label: string,
+	json: string,
+	schema: {
+		safeParse(
+			value: unknown,
+		):
+			| { success: true; data: T }
+			| { success: false; error: { issues: readonly ZodIssueLike[] } };
+	},
+	merge: (value: unknown) => unknown = (value) => value,
+): T {
+	let value: unknown;
+	try {
+		value = JSON.parse(json);
+	} catch {
+		throw new Error(`${label} is not valid JSON`);
+	}
+	if (!value || typeof value !== "object" || Array.isArray(value))
+		throw new Error(`${label} must be a JSON object`);
+	const parsed = schema.safeParse(merge(value));
+	if (parsed.success) return parsed.data;
+	const issue = parsed.error.issues[0];
+	const where = issue?.path.length ? `${issue.path.join(".")}: ` : "";
+	throw new Error(
+		`${label} is invalid: ${where}${issue?.message ?? "Invalid input"}`,
+	);
+}
+
+interface ZodIssueLike {
+	path: readonly PropertyKey[];
+	message: string;
+}
+
 export interface AttentionCommandContext extends NativeToolContext {
 	json: boolean;
 	positionals: string[];
@@ -110,7 +144,11 @@ export async function runAttentionCommand(
 			const cardId = args.shift();
 			const json = args.shift();
 			if (!cardId || !json || args.length) throw new Error(attentionUsage());
-			const parsed = DecideDeckCardInputSchema.parse(JSON.parse(json));
+			const parsed = parseJsonInput(
+				"The decision JSON",
+				json,
+				DecideDeckCardInputSchema,
+			);
 			const expectedId =
 				parsed.kind === "interaction"
 					? parsed.decision.requestId
@@ -137,11 +175,16 @@ export async function runAttentionCommand(
 				throw new Error(attentionUsage());
 			const selection = args.shift();
 			if (args.length) throw new Error(attentionUsage());
-			const view = AttentionViewInputSchema.parse({
-				...(selection ? JSON.parse(selection) : {}),
+			const overrides = {
 				...(ctx.projectId ? { projectId: ctx.projectId } : {}),
 				...(ctx.limit !== undefined ? { limit: ctx.limit } : {}),
-			});
+			};
+			const view = parseJsonInput(
+				"The selection JSON",
+				selection || "{}",
+				AttentionViewInputSchema,
+				(value) => ({ ...(value as object), ...overrides }),
+			);
 			input = cardId ? { ...view, cardId } : view;
 			callable =
 				command === "feed"
