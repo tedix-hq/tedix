@@ -1,23 +1,9 @@
-import { AgentTediDOHostMethods } from "./do-host-methods";
+import { AgentTediDOLifecycle } from "./do-lifecycle";
 import { runtimeCognitiveStores } from "./runtime-cognitive-stores";
 import { guestTurnHost, runtimeGuestTurns } from "./runtime-guest-turns";
 import { runtimeHosts } from "./runtime-hosts";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { createDbSession } from "@tedix/db/client";
-import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory";
-import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { dailyLogHasWork } from "./runtime-memory-effects";
-import {
-	type EvaluationOutcome,
-	type EvaluationDispatchEvidence,
-} from "./evaluation-evidence";
-import {
-	recordEvaluationContext,
-	recordEvaluationModelReceipt,
-	type EvaluationRecordingHost,
-} from "./evaluation-recording";
-import { recordMaintenanceScheduleError } from "./runtime-diagnostics";
-import { createObjectStoreTools } from "./object-store-tools";
 import { PageToolBroker } from "@tedix/chat-transport/page-tool-broker";
 import {
 	type GuestBrowserViewer,
@@ -25,24 +11,10 @@ import {
 	type GuestToolRunInput,
 	type GuestTurnLearnInput,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
-import type { EditableCronWake } from "./editable-cron-jobs";
-import { createR2SqlTools } from "./r2-sql-tools";
-import { runtimeChannels, type RuntimeChannelsHost } from "./runtime-channels";
-import { cleanupOrphanSchedules } from "./orphan-schedules";
-import {
-	type CronFireOutcome,
-	type CronFireRow,
-	type RuntimeCronHost,
-} from "./runtime-cron";
-import { onCronFire } from "./cron-fire";
-import { onEditableCronWake } from "./editable-crons";
-import { identityValue } from "./facet-turn-context";
-import {
-	runtimeFacetTurns,
-	type RuntimeFacetTurnsHost,
-} from "./runtime-facet-turns";
-import { runtimeMemory, type RuntimeMemoryHost } from "./runtime-memory";
-import type { LearningTraceJob } from "./runtime-memory-reflect";
+import { type RuntimeChannelsHost } from "./runtime-channels";
+import { type RuntimeCronHost } from "./runtime-cron";
+import { type RuntimeFacetTurnsHost } from "./runtime-facet-turns";
+import { type RuntimeMemoryHost } from "./runtime-memory";
 import {
 	type ActiveTurnBinding,
 	INITIAL_STATE,
@@ -54,30 +26,17 @@ import {
 	type MeshInjectResult,
 	MeshSendWindow,
 } from "./runtime-mesh";
-import {
-	runtimeParentTurns,
-	type RuntimeParentTurnsHost,
-} from "./runtime-parent-turns";
+import { type RuntimeParentTurnsHost } from "./runtime-parent-turns";
 import { type RuntimeRepositoryHost } from "./runtime-repository";
 import type { RuntimeRequestHost } from "./runtime-request-handler";
-import {
-	runtimeToolAuthority,
-	type RuntimeToolAuthorityHost,
-} from "./runtime-tool-authority";
+import { type RuntimeToolAuthorityHost } from "./runtime-tool-authority";
 import { type RuntimeTraceHost } from "./runtime-trace";
-import { runtimeWorkflow, type RuntimeWorkflowHost } from "./runtime-workflow";
-import { runtimeWorkflowImages } from "./runtime-workflow-images";
-import {
-	runtimeWorkstation,
-	type RuntimeWorkstationHost,
-} from "./runtime-workstation";
+import { type RuntimeWorkflowHost } from "./runtime-workflow";
+import { type RuntimeWorkstationHost } from "./runtime-workstation";
 import { ActionReceiptJournal } from "./action-receipts";
-import type { BridgeTurnInput, RecentTurn } from "./bridge-turn-input";
 import { FacetDispatchJournal } from "./facet-dispatch-journal";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
-import { readStoredRuntimeAdmission } from "./runtime-admission-do";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
-import { createSkillReadTool } from "./skill-read";
 import { WorkflowImageCleanup } from "./workflow-image-cleanup";
 import { validateRuntimeStateChange } from "./runtime-state-validation";
 import { NativeAcpChannel } from "./acp-channel";
@@ -91,10 +50,6 @@ import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-run
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { type CompiledDirective } from "@tedix/context-core/compiler";
 import { type RetrievableSkill } from "@tedix/context-core/skill-retrieval";
-import {
-	auditMemoryGraph,
-	type BrainAuditInput,
-} from "@tedix/db/queries/memory-audit";
 import { SessionHarness } from "@tedix/tedi-session/session-harness";
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
 import type {
@@ -102,11 +57,8 @@ import type {
 	ConnectionContext,
 	FiberRecoveryContext,
 	FiberRecoveryResult,
-	Schedule,
 } from "agents";
-import type { AgentEmail } from "agents/email";
-import { tool, type ToolSet } from "ai";
-import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
+import { type ToolSet } from "ai";
 import { DoDedupStore } from "./brain-bridge-do";
 import type { DoBrainDigestStore } from "./brain-digest-store-do";
 import { type BrainDigest } from "./brain/brain-digest";
@@ -121,16 +73,10 @@ import {
 	type K2StreamBinding,
 } from "./k2-derived-events";
 import { ConversationFacet } from "./conversation-facet";
-import { type CronFirePayload } from "./cron";
 import type { DoCrystallizationStateStore } from "./crystallization-store-do";
 import { type DelegatedTurnAuthority } from "./delegation-authority";
 import type { DoDirectiveStore } from "./directive-store-do";
 import { ComputerCodeRouting } from "./computer-codemode-routing";
-import {
-	computerRepositoryReader,
-	computerRepositoryGitReader,
-} from "./computer-repository-readers";
-import { createComputerRepoTools } from "./computer-repo-tools";
 import {
 	type ComputerWorkspaceScope,
 	OPERATOR_COMPUTER_SCOPE,
@@ -138,25 +84,15 @@ import {
 } from "./computer-workspace-scope";
 import { KeyedFacetTurnGate } from "./facet-turn-gate";
 import { FacetTurnAdmission } from "./facet-turn-admission";
-import {
-	type PiStepReceipt,
-	type PiStepReservation,
-} from "./pi-turn-accounting";
 import { ArtifactContributionReceipts } from "./artifact-contribution-receipts";
-import {
-	type FacetWorkflowTurnInput,
-	type FacetWorkflowTurnResult,
-} from "./delegated-work-lease";
 import { buildRunId, readDurableLedgerState } from "./ledger-mirror";
 import { LedgerSequence } from "./ledger-sequence";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
-import { CRON_TOOL_DESCRIPTION, cronToolInput } from "./cron-tool-input";
 import { NativeToolLedger } from "./native-tool-ledger";
 import {
 	LEDGER_OUTBOX_REDRIVE_SECONDS,
 	RuntimeEventOutbox,
 } from "./runtime-event-outbox";
-import type { ArtifactsPushReceipt } from "./artifacts-git";
 import type { DoRationaleStateStore } from "./rationale-store-do";
 import {
 	DoSkillGuidanceStore,
@@ -164,21 +100,11 @@ import {
 } from "./skill-guidance-store-do";
 import { DoSkillRetrievalCorpusStore } from "./skill-retrieval-corpus-store-do";
 import type { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
-import { type WorkflowDispatchContext } from "./workflow-start-watchdog";
 import { logStorageResetsAtEntries } from "./storage-reset-log";
 import { workstationProvisioningRecoveryInput } from "./workstation-provisioning";
 import { WORKSTATION_PROVISION_FIBER_NAME } from "./workstation-provisioning-attempt";
-import { type WorkstationTurnContext } from "./workstation-turn-context";
 
-const DEFAULT_R2_SQL_TABLE = "default.mcp_tool_calls";
-
-type OptionalPrimitiveEnv = {
-	R2_SQL_TABLE?: string;
-	R2_SQL_WAREHOUSE?: string;
-	CF_R2_SQL_TOKEN?: string;
-};
-
-export class AgentTediDO extends AgentTediDOHostMethods {
+export class AgentTediDO extends AgentTediDOLifecycle {
 	protected parentTurnsHost(): RuntimeParentTurnsHost {
 		return runtimeHosts.parentTurnsHost(this);
 	}
@@ -243,25 +169,9 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 		return runtimeHosts.requestHost(this);
 	}
 
-	protected override async onBeforeFacetLifecycleAlarm(): Promise<void> {
-		return withCoreStore(
-			this.env,
-			async () => {
-				const admission = readStoredRuntimeAdmission(
-					this.ctx.storage,
-					this.ctx.id.toString(),
-				);
-				if (admission && admission.state !== "active")
-					throw new Error(
-						"Facet lifecycle dispatch denied by original parent admission",
-					);
-			},
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
 	private nativeTelegramInstance: PiTelegram | null = null;
 	private nativeTelegramConfigKey: string | null = null;
-	private readonly maintenance = new ParentMaintenanceServices({
+	protected readonly maintenance = new ParentMaintenanceServices({
 		...this.parentServiceAdmission(),
 		storage: this.ctx.storage,
 		schedule: (at, callback, payload, options) =>
@@ -311,18 +221,6 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 			).catch((error) =>
 				logTediRuntimeFailure("tedi.runtime.startup_recovery_failed", error),
 			),
-		);
-	}
-	async onParentMaintenance(
-		payload: MaintenancePayload,
-		schedule: Schedule<MaintenancePayload>,
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			async () => {
-				await this.maintenance.run(payload, schedule);
-			},
-			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
 	private readonly acpChannel = new NativeAcpChannel({
@@ -428,30 +326,6 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 	// ===========================================================================
 	// Lifecycle + stores
 	// ===========================================================================
-
-	protected override _emit(
-		type: string,
-		payload: Record<string, unknown> = {},
-	): void {
-		super._emit(type as never, payload);
-		if (type === "alarm:memory_limit_reset") {
-			this.ctx.waitUntil(
-				withCoreStore(
-					this.env,
-					() => this.recordAlarmMemoryLimitResetTelemetry(payload),
-					(promise) => this.ctx.waitUntil(promise),
-				),
-			);
-		}
-		if (type === "schedule:error")
-			this.ctx.waitUntil(
-				withCoreStore(
-					this.env,
-					() => recordMaintenanceScheduleError(this.memoryHost(), payload),
-					(promise) => this.ctx.waitUntil(promise),
-				),
-			);
-	}
 
 	private readonly meshSendWindow = new MeshSendWindow();
 
@@ -641,7 +515,7 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 	 * ids the ledger then drops on conflict. See `ledger-sequence.ts`.
 	 */
 	private readonly stepEventSequence = new LedgerSequence();
-	private computerWorkspace(
+	protected computerWorkspace(
 		scope: ComputerWorkspaceScope,
 	): ScopedComputerWorkspace {
 		return new ScopedComputerWorkspace(
@@ -686,38 +560,6 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 		return this.browserBudgetStore;
 	}
 
-	async reservePiStep(input: PiStepReservation) {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeParentTurns.reservePiStep.call(this.parentTurnsHost(), input),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	async recordPiStep(input: PiStepReceipt) {
-		return withCoreStore(
-			this.env,
-			() => runtimeParentTurns.recordPiStep.call(this.parentTurnsHost(), input),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	/** A model switch requires a confirmed ledger write, including when the outbox is full. */
-	async recordModelFallback(
-		input: Parameters<typeof runtimeFacetTurns.recordModelFallback>[0],
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeFacetTurns.recordModelFallback.call(
-					this.facetTurnsHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
 	private getRationaleStore() {
 		return runtimeCognitiveStores.getRationaleStore(this);
 	}
@@ -753,18 +595,6 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 		return runtimeCognitiveStores.getBrainDigestStore(this);
 	}
 
-	async onRefreshSkillGuidance(admittedRunId?: string): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeMemory.onRefreshSkillGuidance.call(
-					this.memoryHost(),
-					admittedRunId,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
 	// completeChatTurn removed: every Tedix OS SSE
 	// turn — text and vision — now runs on ConversationFacet via Pi's
 	// native task graph; the bespoke tool-completion loop had no callers left.
@@ -779,14 +609,6 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 	 */
 	private cronReconcileDone = false;
 	private cronReconcileQueue: Promise<void> = Promise.resolve();
-
-	// ===========================================================================
-	// Budgets / model policy
-	// ===========================================================================
-
-	getSystemPrompt(): string {
-		return runtimeParentTurns.getSystemPrompt.call(this.parentTurnsHost());
-	}
 
 	private guestTurnHost() {
 		return guestTurnHost(this);
@@ -810,188 +632,6 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 		return runtimeGuestTurns.guestTurnLearn.call(this.guestTurnHost(), input);
 	}
 
-	// ===========================================================================
-	// Tool groups
-	// ===========================================================================
-
-	/**
-	 * In-session `cron` AI tool, so the tedi can manage its OWN schedules from
-	 * chat ("remind me
-	 * in an hour", "check the inbox every morning"). Wraps the same
-	 * {@link cronTool} dispatcher the external /mcp surface uses (one
-	 * implementation, two surfaces). Without this, the chat model only sees
-	 * aggregated PLATFORM cron tools via Code Mode instead of this tedi's own
-	 * scheduler state.
-	 */
-	private cronAiTool(boundSessionKey?: string): ToolSet {
-		return {
-			cron: tool({
-				description: CRON_TOOL_DESCRIPTION,
-				inputSchema: cronToolInput,
-				execute: async (input) => this.cronTool(input, boundSessionKey),
-			}),
-		};
-	}
-
-	private skillReadTool(binding: ActiveTurnBinding | null): ToolSet {
-		return {
-			read_skill: createSkillReadTool(
-				() => binding?.platform ?? this.getPlatformClient(),
-			),
-		};
-	}
-
-	/**
-	 * One look at a detached command. Terminal wakes the tedi; anything else
-	 * re-arms until the record is collected, abandoned, or the deadline passes.
-	 */
-	async onComputerExecutionWake(
-		input: Parameters<typeof runtimeWorkstation.onComputerExecutionWake>[0],
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeWorkstation.onComputerExecutionWake.call(
-					this.workstationHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	private workspaceAiTools(
-		scope: ComputerWorkspaceScope,
-		turnContext: WorkstationTurnContext | null,
-	): ToolSet {
-		const computer = this.computerWorkspace(scope);
-		return {
-			...computer.tools(),
-			...createComputerRepoTools({
-				load: (input) => this.repoLoadTool(input, computer),
-				clone: (input) => this.repoCloneTool(input, computer),
-				git: (input) => this.gitCliTool(input, computer),
-				commit: (input) =>
-					this.repoCommitProposeTool(input, {
-						turnContext,
-						scope,
-						readRepoGit: computerRepositoryGitReader(
-							(argv) => computer.git.cli({ argv, cwd: "repo" }),
-							this.computerEnvironment(scope, null),
-						),
-						workspace: {
-							readFile: computerRepositoryReader(
-								computer.workspace,
-								this.computerEnvironment(scope, null),
-							),
-						},
-					}),
-			}),
-			...this.artifactRepoAiTools(computer, turnContext?.runId),
-		};
-	}
-	private objectStoreAiTools(binding: ActiveTurnBinding | null): ToolSet {
-		return createObjectStoreTools({
-			withWrite: (write) => {
-				const orgId = identityValue(this.state.orgId);
-				if (!orgId) throw new Error("Organization identity is not resolved");
-				return withOrganizationStorageWrite(
-					createDbSession(this.env.DB, null, "first-primary").db,
-					orgId,
-					"r2",
-					write,
-				);
-			},
-			bucket: this.env.TEDI_STORAGE,
-			bucketName: this.env.TEDI_STORAGE_BUCKET_NAME,
-			ensureIdentity: () => this.ensureIdentity(),
-			getTediId: () => identityValue(this.state.tediId),
-			getSlug: () => this.state.slug,
-			getPlatformClient: async () =>
-				binding?.platform ?? (await this.getPlatformClient()),
-			recordArtifact: (input) => this.recordArtifactTool(input, binding),
-		});
-	}
-	private async brainAuditTool(input: BrainAuditInput): Promise<unknown> {
-		try {
-			await this.ensureIdentity();
-			const organizationId = identityValue(this.state.orgId);
-			const tediId = identityValue(this.state.tediId);
-			if (!organizationId || !tediId) {
-				return { ok: false, error: "identity_not_resolved" };
-			}
-			const { withCoreStore, coreQueryDb } =
-				await import("@tedix/db/core-store/scope");
-			return await withCoreStore(this.env, () =>
-				auditMemoryGraph(
-					{ db: coreQueryDb(this.env), organizationId, tediId },
-					input,
-				),
-			);
-		} catch (err) {
-			console.warn("[brain_audit] unexpected error", {
-				exception: exceptionTopology(err),
-			});
-			return { ok: false, error: "brain_audit_failed" };
-		}
-	}
-	async repairCodemodeExecuteApproval(
-		input: Parameters<
-			typeof runtimeToolAuthority.repairCodemodeExecuteApproval
-		>[0],
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeToolAuthority.repairCodemodeExecuteApproval.call(
-					this.toolAuthorityHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	private async agentMemoryProfile(): Promise<AgentMemoryProfile | null> {
-		await this.ensureIdentity();
-		const orgId = identityValue(this.state.orgId);
-		const tediId = identityValue(this.state.tediId);
-		if (!orgId || !tediId || !this.env.AGENT_MEMORY) return null;
-		return this.env.AGENT_MEMORY.getProfile(
-			agentMemoryProfileName(orgId, tediId),
-		);
-	}
-
-	private r2SqlEnv() {
-		const env = this.env as OptionalPrimitiveEnv;
-		return {
-			accountId: this.env.CF_ACCOUNT_ID,
-			table: env.R2_SQL_TABLE || DEFAULT_R2_SQL_TABLE,
-			token: env.CF_R2_SQL_TOKEN,
-			warehouse: env.R2_SQL_WAREHOUSE,
-		};
-	}
-
-	private r2SqlAiTool(): ToolSet {
-		return createR2SqlTools({
-			getConfig: () => this.r2SqlEnv(),
-			getOrgId: () => identityValue(this.state.orgId),
-		});
-	}
-
-	// ===========================================================================
-	// Parent tool assembly
-	// ===========================================================================
-
-	getTools(
-		scope: ComputerWorkspaceScope | null = null,
-		binding: ActiveTurnBinding | null = null,
-	): ToolSet {
-		return runtimeToolAuthority.getTools.call(
-			this.toolAuthorityHost(),
-			scope,
-			binding,
-		);
-	}
-
 	/**
 	 * Default-deny client-originated state writes (Stage 2d security hardening).
 	 * Agents SDK `this.state` is bidirectional — a WS client can push a state
@@ -1006,86 +646,6 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 		source: Connection | "server",
 	): void {
 		validateRuntimeStateChange(nextState, source);
-	}
-
-	async assertChatTurnActive(runId: string | null | undefined): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeParentTurns.assertChatTurnActive.call(
-					this.parentTurnsHost(),
-					runId,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	async getFacetAdmissionCustody(
-		input: Parameters<typeof runtimeParentTurns.getFacetAdmissionCustody>[0],
-	) {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeParentTurns.getFacetAdmissionCustody.call(
-					this.parentTurnsHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	async canRecoverChatTurn(runId: string): Promise<boolean> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeParentTurns.canRecoverChatTurn.call(
-					this.parentTurnsHost(),
-					runId,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	async recordEvaluationContext(
-		input: EvaluationDispatchEvidence,
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() => recordEvaluationContext(this.evaluationRecordingHost(), input),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	async recordEvaluationModelReceipt(input: EvaluationOutcome): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() => recordEvaluationModelReceipt(this.evaluationRecordingHost(), input),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	private evaluationRecordingHost(): EvaluationRecordingHost {
-		return {
-			env: this.env,
-			state: this.state,
-			storage: this.ctx.storage,
-			assertChatTurnActive: (runId) => this.assertChatTurnActive(runId),
-			getPlatformClient: () => this.getPlatformClient(),
-		};
-	}
-
-	async recordFacetModelStep(
-		input: Parameters<typeof runtimeParentTurns.recordFacetModelStep>[0],
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeParentTurns.recordFacetModelStep.call(
-					this.parentTurnsHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
 	}
 
 	override async onConnect(
@@ -1126,59 +686,6 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 			logTediRuntimeFailure("tedi.runtime.agent_error", args[0]);
 		}
 	}
-	async onCompileDirectives(admittedRunId: string): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeMemory.onCompileDirectives.call(
-					this.memoryHost(),
-					admittedRunId,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async onAuditCorpus(admittedRunId?: string): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() => runtimeMemory.onAuditCorpus.call(this.memoryHost(), admittedRunId),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async onCompileBrainDigest(admittedRunId: string): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeMemory.onCompileBrainDigest.call(
-					this.memoryHost(),
-					admittedRunId,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	private enqueueDailyLogPair(user: RecentTurn, assistant: RecentTurn): void {
-		runtimeMemory.enqueueDailyLogPair.call(this.memoryHost(), user, assistant);
-		// The queued maintenance wake can reach the custody query after the turn's pool closes.
-		this.ctx.waitUntil(
-			withCoreStore(
-				this.env,
-				() => this.maintenance.wakeDailyLogFlush(),
-				undefined,
-				undefined,
-				"daily-log-maintenance-wake",
-				true,
-			),
-		);
-	}
-	async onDailyLogFlush(
-		admittedRunId?: string,
-	): Promise<ArtifactsPushReceipt | null> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeMemory.onDailyLogFlush.call(this.memoryHost(), admittedRunId),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
 	/** Per-run live proxy registries; eviction fails into the run's dedup retry. */
 	private activeFacetTurnTools = new Map<string, ToolSet>();
 	/** How long a facet tool call waits for a reset parent to reinstall its registry. */
@@ -1196,53 +703,6 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 		this.ctx.storage,
 	);
 
-	async enrollFacetDispatchRun(runId: string): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeFacetTurns.enrollFacetDispatchRun.call(
-					this.facetTurnsHost(),
-					runId,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	async reconcileFacetToolEffect(runId: string, toolCallId: string) {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeFacetTurns.reconcileFacetToolEffect.call(
-					this.facetTurnsHost(),
-					runId,
-					toolCallId,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async executeFacetTool(
-		input: Parameters<typeof runtimeFacetTurns.executeFacetTool>[0],
-	): Promise<unknown> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeFacetTurns.executeFacetTool.call(this.facetTurnsHost(), input),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async facetToolApprovalDecision(
-		input: Parameters<typeof runtimeFacetTurns.facetToolApprovalDecision>[0],
-	): Promise<{ autoApprove: boolean; critical: boolean }> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeFacetTurns.facetToolApprovalDecision.call(
-					this.facetTurnsHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
 	/**
 	 * Append-only session store (`TediSessionRepo`, DO-SQLite `session_entries`)
 	 * behind the body-neutral `TediSessionHarness` contract. The bounded recent
@@ -1272,231 +732,12 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 	});
 	private readonly sessionHarness = new SessionHarness(this.sessionRepo);
 
-	// ===========================================================================
-	// ChatTurnWorkflow integration
-	// ===========================================================================
-	//
-	// The workflow no longer drives a bespoke per-round loop (`prepareChatContext` / `runLlmRound` /
-	// `executeWorkflowTool` are RETIRED). The durable path now has exactly two
-	// DO-side RPC callbacks:
-	//   - `runFacetWorkflowTurn` — the whole turn (context assembly, the
-	//     conversation-facet `chat()` loop with parent-owned tools, settlement
-	//     via `commitAssistantTurn`) as one idempotent step body.
-	//   - `commitAssistantTurn` — settlement, shared with the facet turn above.
-	// Both MUST stay public (RPC) and idempotent (every `step.do()` body may
-	// re-run across resume attempts; writes dedupe by deterministic id:
-	// `{runId}:0` user append, `{runId}:2` assistant commit, `{runId}:{seq}`
-	// ledger events, content-hash brain bridge).
-
 	// Workflow step timeout can leave its original RPC alive while a retry arrives.
 	private readonly facetWorkflowTurns = new KeyedFacetTurnGate();
 	private readonly facetTurnAdmission = new FacetTurnAdmission();
-	async runFacetWorkflowTurn(
-		input: FacetWorkflowTurnInput,
-	): Promise<FacetWorkflowTurnResult> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeFacetTurns.runFacetWorkflowTurn.call(
-					this.facetTurnsHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async onDelegatedWorkLeaseRenewal(
-		input: Parameters<typeof runtimeFacetTurns.onDelegatedWorkLeaseRenewal>[0],
-		schedule?: Parameters<
-			typeof runtimeFacetTurns.onDelegatedWorkLeaseRenewal
-		>[1],
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeFacetTurns.onDelegatedWorkLeaseRenewal.call(
-					this.facetTurnsHost(),
-					input,
-					schedule,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
 
-	async readFacetComputerExecutions(
-		input: FacetWorkflowTurnInput & { executionIds: string[] },
-	): Promise<{ ready: boolean; retryAfterSeconds: number }> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeFacetTurns.readFacetComputerExecutions.call(
-					this.facetTurnsHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async commitAssistantTurn(
-		input: Parameters<typeof runtimeFacetTurns.commitAssistantTurn>[0],
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeFacetTurns.commitAssistantTurn.call(
-					this.facetTurnsHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	override async onWorkflowComplete(
-		workflowName: string,
-		workflowId: string,
-		result?: unknown,
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeWorkflow.onWorkflowComplete.call(
-					this.workflowHost(),
-					workflowName,
-					workflowId,
-					result,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	override async onWorkflowError(
-		workflowName: string,
-		workflowId: string,
-		error: string,
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeWorkflow.onWorkflowError.call(
-					this.workflowHost(),
-					workflowName,
-					workflowId,
-					error,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	/**
-	 * Reconcile an SDK error callback or recurring lease observation against native
-	 * Workflow status. Nonterminal and lookup-failure states retain all Tedix
-	 * context; they never manufacture a failed run or cron-health result.
-	 */
 	private workflowTerminalReconciliations = new Map<string, Promise<boolean>>();
-	async reconcileChatWorkflowTerminal(
-		input: Parameters<typeof runtimeWorkflow.reconcileChatWorkflowTerminal>[0],
-	): Promise<boolean> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeWorkflow.reconcileChatWorkflowTerminal.call(
-					this.workflowHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	/**
-	 * Tell the platform orphan sweep that a pending retry still owns this run.
-	 * Fail-soft: a lost marker only leaves the existing activity window.
-	 */
-	private async recordWorkflowRetryOwnership(
-		context: WorkflowDispatchContext,
-		payload: Record<string, unknown>,
-	): Promise<void> {
-		try {
-			await this.ensureIdentity();
-			const { tediId, slug } = this.state;
-			if (!tediId) return;
-			const platform = await this.getPlatformClient();
-			if (!platform) return;
-			await platform.recordRuntimeEvent({
-				id: crypto.randomUUID(),
-				tediId,
-				conversationId: buildTediConversationId({
-					tediRef: slug || tediId,
-					sessionKey: context.sessionKey,
-				}),
-				runId: context.runId,
-				kind: "step.retry",
-				payload,
-				runtime: { backend: "cloudflare-agents" },
-				createdAt: new Date().toISOString(),
-			});
-		} catch (error) {
-			console.warn(
-				`[isolate.workflow] retry ownership marker failed run=${context.runId}`,
-				{ exception: exceptionTopology(error) },
-			);
-		}
-	}
-	async markChatWorkflowStarted(
-		workflowInstanceId: string,
-		runId: string,
-	): Promise<boolean> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeWorkflow.markChatWorkflowStarted.call(
-					this.workflowHost(),
-					workflowInstanceId,
-					runId,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async reconcileChatWorkflowStart(
-		input: Parameters<typeof runtimeWorkflow.reconcileChatWorkflowStart>[0],
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeWorkflow.reconcileChatWorkflowStart.call(
-					this.workflowHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
 	private workflowImageCleanup?: WorkflowImageCleanup;
-	async cleanupChatWorkflowImages(
-		input: Parameters<
-			typeof runtimeWorkflowImages.cleanupChatWorkflowImages
-		>[0],
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeWorkflowImages.cleanupChatWorkflowImages.call(
-					this.workflowHost(),
-					input,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async dispatchIndependentWorkItem(
-		item: Parameters<typeof runtimeWorkflow.dispatchIndependentWorkItem>[0],
-	): Promise<{
-		dispatched: boolean;
-		childRunId?: string;
-		sessionKey?: string;
-	}> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeWorkflow.dispatchIndependentWorkItem.call(
-					this.workflowHost(),
-					item,
-				),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
 	private admittedEffectPort<T extends object>(port: T, runId: string): T {
 		return new Proxy(port, {
 			get: (target, key) => {
@@ -1512,87 +753,7 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 			},
 		});
 	}
-	async cleanupOrphanSchedules(input?: { expectedSlugs?: string[] }): Promise<{
-		doName: string;
-		tediId: string;
-		slug: string;
-		orphaned: boolean;
-		skippedReason?: "identity_missing" | "slug_mismatch";
-		cancelledScheduleIds: string[];
-		failedScheduleIds: string[];
-		remainingScheduleIds: string[];
-	}> {
-		return withCoreStore(
-			this.env,
-			() => cleanupOrphanSchedules(this.cronHost(), input),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
 
-	async onEditableCronWake(wake: EditableCronWake): Promise<void> {
-		await onEditableCronWake(this.cronHost(), wake);
-	}
-
-	async onCronFire(
-		payload: CronFirePayload,
-		row?: CronFireRow,
-	): Promise<CronFireOutcome> {
-		return withCoreStore(
-			this.env,
-			() => onCronFire(this.cronHost(), payload, row),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	async onBridgeTurn(payload: BridgeTurnInput): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() => runtimeMemory.onBridgeTurn.call(this.memoryHost(), payload),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	async onLearningTrace(job: LearningTraceJob): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() => runtimeMemory.onLearningTrace.call(this.memoryHost(), job),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	async onLedgerMirror(
-		payload: Parameters<typeof runtimeParentTurns.onLedgerMirror>[0],
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() =>
-				runtimeParentTurns.onLedgerMirror.call(this.parentTurnsHost(), payload),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async onCompactSession(
-		payload: Parameters<typeof runtimeMemory.onCompactSession>[0],
-	): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() => runtimeMemory.onCompactSession.call(this.memoryHost(), payload),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async redriveLedgerOutbox(): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() => runtimeParentTurns.redriveLedgerOutbox.call(this.parentTurnsHost()),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	async onEmail(email: AgentEmail): Promise<void> {
-		return withCoreStore(
-			this.env,
-			() => runtimeChannels.onEmail.call(this.channelsHost(), email),
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
 	private sessionObjectivePilotInstanceId?: string;
 
 	override async onRequest(request: Request): Promise<Response> {
