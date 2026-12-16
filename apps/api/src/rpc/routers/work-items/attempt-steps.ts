@@ -122,9 +122,7 @@ export const appendAttemptStepsProcedure = runnerOs.appendAttemptSteps.handler(
 				result.accepted > 0 &&
 				workItem.accountableOwnerType === "user" &&
 				workItem.accountableOwnerId &&
-				input.steps.some(
-					(step) => step.kind === "file_change" || step.kind === "question",
-				)
+				input.steps.some((step) => step.kind === "file_change")
 			) {
 				const accountableOwnerId = workItem.accountableOwnerId;
 				const push = import("../../../services/work-coding-push")
@@ -148,27 +146,6 @@ export const appendAttemptStepsProcedure = runnerOs.appendAttemptSteps.handler(
 						});
 					});
 				context.waitUntil?.(push);
-			}
-			const asked = input.steps.filter((step) => step.kind === "question");
-			if (
-				result.accepted > 0 &&
-				executor.type === "external_agent" &&
-				asked.length > 0
-			) {
-				// The launching tedi hears about a question as it is asked.
-				const wake = import("../../../services/agent-run-ended-notice")
-					.then(async ({ notifyAgentRunQuestion }) => {
-						const step = asked.filter((candidate) =>
-							result.acceptedSeqs.includes(candidate.seq),
-						)[0];
-						if (step)
-							await notifyAgentRunQuestion(context, workItem, {
-								attemptId: input.attemptId,
-								seq: step.seq,
-							});
-					})
-					.catch(() => {});
-				context.waitUntil?.(wake);
 			}
 			return {
 				approvalWait:

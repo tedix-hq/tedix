@@ -379,7 +379,10 @@ describe("run log and steering", () => {
 				attemptId: attempt,
 				steps: [{ seq: 0, at: 1, kind: "question", text: "Which table?" }],
 			}),
-		).rejects.toThrow("canonical Work Interaction");
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("canonical Work Interaction"),
+		});
 		expect(
 			(
 				await call(listAttemptStepsProcedure, person("owner-subject"), {

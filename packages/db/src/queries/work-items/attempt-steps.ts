@@ -128,7 +128,7 @@ export async function appendWorkAttemptSteps(
 
 	if (params.steps.some((step) => step.kind === "question"))
 		throw new WorkFactoryError(
-			"NOT_READY",
+			"INVALID_INPUT",
 			"Ask through a canonical Work Interaction, not a run step",
 		);
 
