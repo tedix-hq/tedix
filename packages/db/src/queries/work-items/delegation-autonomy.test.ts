@@ -109,10 +109,10 @@ describe("delegation FYI and correction lessons", () => {
 		).toBe(1);
 		await expect(
 			recordDelegationAutonomyFeedback(db, { ...feedback, orgId: "other" }),
-		).rejects.toThrow("not found");
+		).rejects.toMatchObject({ name: "WorkControlError", code: "NOT_FOUND" });
 		await expect(
 			recordDelegationAutonomyFeedback(db, { ...feedback, eventId: "unknown" }),
-		).rejects.toThrow("not found");
+		).rejects.toMatchObject({ name: "WorkControlError", code: "NOT_FOUND" });
 	});
 	it("does not project or learn from forged FYI metadata on comments or other actors' events", async () => {
 		const { db } = fixture();

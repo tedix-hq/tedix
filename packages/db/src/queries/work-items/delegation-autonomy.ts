@@ -5,6 +5,7 @@ import type { DbQueryClient } from "../../query-client";
 import { workEvents as d1WorkEvents } from "../../schema/work-items";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { noteWorkItemChange } from "../../core-store/work-change";
+import { WorkControlError } from "./factory-validation";
 
 async function delegationEventId(key: string): Promise<string> {
 	const hex = await sha256Hex(key);
@@ -101,7 +102,6 @@ export async function recordDelegationAutonomyFeedback(
 	},
 ) {
 	const source = await readDelegationFyi(db, input);
-	noteWorkItemChange(input.orgId, input.workItemId);
 	const fyi = source?.payload.delegationFyi;
 	if (
 		!fyi ||
@@ -109,7 +109,8 @@ export async function recordDelegationAutonomyFeedback(
 		Array.isArray(fyi) ||
 		typeof fyi.classId !== "string"
 	)
-		throw new Error("Delegation FYI not found");
+		throw new WorkControlError("NOT_FOUND", "Delegation FYI not found");
+	noteWorkItemChange(input.orgId, input.workItemId);
 	await db
 		.insert(coreTable(db, d1WorkEvents))
 		.values({

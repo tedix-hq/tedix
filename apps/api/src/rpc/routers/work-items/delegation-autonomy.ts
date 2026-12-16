@@ -4,6 +4,7 @@ import {
 	assertWorkItemAccess,
 	authOs,
 	requireOwnerAdminWorkItemAuthor,
+	rethrowWorkControlError,
 } from "./policy-helpers";
 
 export const recordDelegationAutonomyFeedbackProcedure =
@@ -24,11 +25,15 @@ export const recordDelegationAutonomyFeedbackProcedure =
 				item.orgId,
 				"Delegation autonomy correction",
 			);
-			return recordDelegationAutonomyFeedback(context.db, {
-				orgId: item.orgId,
-				workItemId: item.id,
-				eventId: input.eventId,
-				userId,
-				at: new Date().toISOString(),
-			});
+			try {
+				return await recordDelegationAutonomyFeedback(context.db, {
+					orgId: item.orgId,
+					workItemId: item.id,
+					eventId: input.eventId,
+					userId,
+					at: new Date().toISOString(),
+				});
+			} catch (error) {
+				return rethrowWorkControlError(error);
+			}
 		});
