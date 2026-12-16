@@ -21,21 +21,24 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	archiveCapabilitySubtree,
+	createCapability,
+	getCapabilityByIdForOrganization,
+	getCapabilityBySlug,
+	listCapabilities,
+	updateCapability,
+} from "./capabilities";
+import {
+	getCapabilityCoverage,
+	getUnmappedEntities,
+} from "./capability-coverage";
+import {
 	CapabilityDepthError,
 	CapabilityLinkEntityError,
 	CapabilityParentError,
 	CapabilityReadLimitError,
-	createCapability,
-	getCapabilityByIdForOrganization,
-	getCapabilityBySlug,
-	getCapabilityCoverage,
-	getCapabilityTree,
-	getUnmappedEntities,
-	linkCapability,
-	listCapabilities,
-	unlinkCapability,
-	updateCapability,
-} from "./capabilities";
+} from "./capability-errors";
+import { linkCapability, unlinkCapability } from "./capability-links";
+import { getCapabilityTree } from "./capability-tree";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";

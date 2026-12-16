@@ -1,5 +1,5 @@
 import { getPolicyPackBySlugForOrganization } from "@tedix/db/queries/control-plane/definitions";
-import { hasActiveCapabilityLink } from "@tedix/db/queries/capabilities";
+import { hasActiveCapabilityLink } from "@tedix/db/queries/capability-links";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import {

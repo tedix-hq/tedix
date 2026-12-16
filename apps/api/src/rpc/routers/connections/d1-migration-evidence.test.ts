@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../work-items-principal", () => ({
 	verifiedExternalAgent: mocks.actor,
 }));
-vi.mock("@tedix/db/queries/capabilities", () => ({
+vi.mock("@tedix/db/queries/capability-links", () => ({
 	hasActiveCapabilityLink: mocks.grant,
 }));
 vi.mock("@tedix/db/queries/control-plane/definitions", () => ({

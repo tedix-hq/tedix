@@ -20,7 +20,7 @@ vi.mock("@tedix/db/queries/billing/provider-model-rates", () => ({
 vi.mock("../work-items-principal", () => ({
 	verifiedExternalAgent: mocks.agent,
 }));
-vi.mock("@tedix/db/queries/capabilities", () => ({
+vi.mock("@tedix/db/queries/capability-links", () => ({
 	hasActiveCapabilityLink: mocks.capability,
 }));
 vi.mock("@tedix/db/queries/control-plane/definitions", () => ({

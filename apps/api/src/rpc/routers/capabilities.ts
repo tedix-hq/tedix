@@ -21,21 +21,27 @@ import { implement } from "@orpc/server";
 import { capabilitiesContract } from "@tedix/api-contract/contracts/capabilities";
 import {
 	archiveCapabilitySubtree,
+	createCapability,
+	getCapabilityByIdForOrganization,
+	getCapabilityBySlug,
+	listCapabilities,
+	updateCapability,
+} from "@tedix/db/queries/capabilities";
+import {
+	getCapabilityCoverage,
+	getUnmappedEntities,
+} from "@tedix/db/queries/capability-coverage";
+import {
 	CapabilityDepthError,
 	CapabilityLinkEntityError,
 	CapabilityParentError,
 	CapabilityReadLimitError,
-	createCapability,
-	getCapabilityByIdForOrganization,
-	getCapabilityBySlug,
-	getCapabilityCoverage,
-	getCapabilityTree,
-	getUnmappedEntities,
+} from "@tedix/db/queries/capability-errors";
+import {
 	linkCapability,
-	listCapabilities,
 	unlinkCapability,
-	updateCapability,
-} from "@tedix/db/queries/capabilities";
+} from "@tedix/db/queries/capability-links";
+import { getCapabilityTree } from "@tedix/db/queries/capability-tree";
 import type { OrgCapability } from "@tedix/db/schema/capabilities";
 import { requireOrgIdOrInput } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
