@@ -20,7 +20,11 @@ describe("profile summaries", () => {
 });
 
 describe("publishDocSource", () => {
-	function run(existing: Record<string, unknown> | null) {
+	function run(
+		existing: Record<string, unknown> | null,
+		others: Array<Record<string, unknown>> = [],
+		workspaceId?: string,
+	) {
 		const calls: Array<[string, Record<string, unknown>]> = [];
 		const record =
 			(name: string, result: (input: Record<string, unknown>) => unknown) =>
@@ -29,9 +33,21 @@ describe("publishDocSource", () => {
 				return result(input);
 			};
 		const os = {
-			list_os_workspaces: record("list", () => ({
-				items: existing ? [existing] : [],
-			})),
+			get_os_workspace: record("get", () => ({ ok: false })),
+			list_os_workspaces: record("list", (input) => {
+				const search = typeof input.search === "string" ? input.search : "";
+				const limit = Number(input.limit ?? 50);
+				const offset = Number(input.offset ?? 0);
+				const rows = [...others, ...(existing ? [existing] : [])].filter((w) =>
+					`${w.name} ${w.description}`
+						.toLowerCase()
+						.includes(search.toLowerCase()),
+				);
+				return {
+					items: rows.slice(offset, offset + limit),
+					truncated: rows.length > offset + limit,
+				};
+			}),
 			create_os_workspace: record("create", (input) => ({
 				workspace: { id: "ws-new", ...input },
 			})),
@@ -42,6 +58,7 @@ describe("publishDocSource", () => {
 		};
 		const user = { get_mine: async () => ({ id: "member-robin" }) };
 		const source = publishDocSource({
+			workspaceId,
 			spaceName: "Robin",
 			blocks: [],
 		});
@@ -67,5 +84,26 @@ describe("publishDocSource", () => {
 			{ workspaceId: "ws-old", visibility: "private" },
 			{ workspaceId: "ws-old", name: "Robin" },
 		]);
+	});
+
+	it("reuses its space when more than 200 active workspaces exist", async () => {
+		const others = Array.from({ length: 250 }, (_, i) => ({
+			id: `ws-${i}`,
+			name: `Space ${i}`,
+			visibility: "org",
+			description: "",
+		}));
+		const { calls, result } = run(
+			{
+				id: "ws-old",
+				name: "Robin",
+				visibility: "private",
+				description: "(tedix learn personal space for member-robin)",
+			},
+			others,
+			"ws-stale",
+		);
+		await expect(result).resolves.toMatchObject({ workspaceId: "ws-old" });
+		expect(calls.some(([name]) => name === "create")).toBe(false);
 	});
 });

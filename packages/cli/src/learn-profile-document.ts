@@ -255,8 +255,11 @@ export function publishDocSource(input: {
 		if (!w || w.ok === false || !space.id) workspaceId = undefined;
 	}
 	if (!workspaceId) {
-		const list = await os.list_os_workspaces({ status: "active", limit: 200 });
-		space = (list.items || []).find((w) => String(w.description || "").includes(marker));
+		for (let offset = 0; ; offset += 200) {
+			const list = await os.list_os_workspaces({ status: "active", search: marker, limit: 200, offset });
+			space = (list.items || []).find((w) => String(w.description || "").includes(marker));
+			if (space || !list.truncated) break;
+		}
 		if (space) workspaceId = space.id;
 	}
 	if (!workspaceId) {
