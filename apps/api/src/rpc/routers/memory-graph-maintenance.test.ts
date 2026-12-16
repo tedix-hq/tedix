@@ -3,9 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	graphGdsTaskFromRun,
 	graphGdsTaskId,
-	requireGraphMaintenanceAuthority,
 	validateGraphGdsMaintenanceRequest,
-} from "./memory-graph/policy-operations";
+} from "./memory-graph/graph-gds-tasks";
+import { requireGraphMaintenanceAuthority } from "./memory-graph/policy-operations";
 
 function completedRun(
 	result: GraphProjectionMaintenanceRun["result"],
