@@ -1,0 +1,145 @@
+import type {
+	OrganizationPermission,
+	OsCallerAuthority,
+	OsUserPreferencesState,
+} from "@tedix/api-contract/schemas/user-settings";
+import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi-config";
+import { absoluteTime } from "@/lib/time";
+import { isRevisionConflict } from "@/lib/use-os-preferences";
+
+/**
+ * The save button's state, kept explicit so "nothing changed", "saving" and
+ * "the store moved under you" never collapse into one disabled button with no
+ * explanation.
+ */
+type SaveState = "clean" | "dirty" | "saving" | "conflict" | "error";
+
+export function saveState(input: {
+	dirty: boolean;
+	isPending: boolean;
+	error: unknown;
+}): SaveState {
+	if (input.isPending) return "saving";
+	if (input.error)
+		return isRevisionConflict(input.error) ? "conflict" : "error";
+	return input.dirty ? "dirty" : "clean";
+}
+
+/**
+ * How a stored preference set is described. A profile that has never been
+ * saved must not read as a set of deliberate choices, so the two are worded
+ * differently and the timestamp only appears when there is a real write.
+ */
+export function preferenceOrigin(
+	state: OsUserPreferencesState,
+	localEvaluation = false,
+): string {
+	if (state.source === "default" && state.revision === 0) {
+		return localEvaluation
+			? "Local defaults — nothing saved to this isolated profile yet."
+			: "Platform defaults — nothing saved to your profile yet.";
+	}
+	if (state.source === "default") {
+		return "Stored preferences could not be read and platform defaults are shown; saving replaces them.";
+	}
+	return `Saved to ${localEvaluation ? "this isolated local profile" : "your Tedix profile"}${
+		state.updatedAt ? ` · ${absoluteTime(state.updatedAt)}` : ""
+	}.`;
+}
+
+export function inferenceAdmissionLabel(input: {
+	active: boolean;
+	localEvaluation: boolean;
+	localInferenceEnabled: boolean;
+}): string {
+	if (!input.active) return "AI is blocked";
+	if (!input.localEvaluation) return "AI is available";
+	return input.localInferenceEnabled
+		? "Paid remote AI is enabled for this local session"
+		: "AI replies are off in this local session";
+}
+
+/** Summarize the organization policy shown in Organization details. */
+export function modelPolicySummary(
+	policy: AiGatewayAdmissionPolicy | null,
+): string {
+	return policy?.allowedModelTiers?.length
+		? `Models: ${policy.allowedModelTiers.join(" · ")}`
+		: "Any model allowed";
+}
+
+/**
+ * What the four assignable membership roles let a person do, in one sentence
+ * each. `authority.role` is a free-form membership value — custom roles exist
+ * in the identity provider — so anything outside this map is summarized from
+ * the granted capabilities instead. The exact codes stay under Technical
+ * details in the rendered row.
+ */
+const ROLE_SUMMARIES: Record<string, string> = {
+	owner: "You can manage this organization, including billing and members.",
+	admin: "You can manage this organization, except billing.",
+	member:
+		"You can do everyday work and build apps here. An owner or admin manages members, settings, and billing.",
+	viewer: "You can view this organization's work, but you can't make changes.",
+};
+
+export function joinPhrases(phrases: readonly string[]): string {
+	if (phrases.length <= 2) return phrases.join(" and ");
+	return `${phrases.slice(0, -1).join(", ")}, and ${phrases.at(-1)}`;
+}
+
+export function capabilityPhrases(permissions: readonly string[]): string[] {
+	const has = (...codes: OrganizationPermission[]) =>
+		codes.some((code) => permissions.includes(code));
+	const phrases: string[] = [];
+	if (has("apps:create", "apps:update", "apps:delete"))
+		phrases.push("manage apps");
+	else if (has("apps:read")) phrases.push("view apps");
+	if (has("tedis:create", "tedis:update", "tedis:delete"))
+		phrases.push("manage agents");
+	else if (has("tedis:read")) phrases.push("view agents");
+	if (has("os:admin")) phrases.push("administer the OS");
+	else if (has("os:publish", "os:approve"))
+		phrases.push("publish and approve work in the OS");
+	else if (has("os:author")) phrases.push("build apps and work in the OS");
+	else if (has("os:run")) phrases.push("run work in the OS");
+	else if (has("os:read")) phrases.push("use the OS");
+	if (has("team:manage")) phrases.push("manage members and roles");
+	else if (has("team:read")) phrases.push("view members");
+	if (
+		has(
+			"settings:manage",
+			"secrets:manage",
+			"integrations:manage",
+			"api_keys:manage",
+		)
+	)
+		phrases.push("manage organization settings, keys, and integrations");
+	if (has("billing:manage")) phrases.push("manage billing");
+	else if (has("billing:read")) phrases.push("view billing");
+	if (has("analytics:read")) phrases.push("view analytics");
+	if (has("catalog:manage")) phrases.push("manage the app catalog");
+	if (has("platform:admin")) phrases.push("administer the platform");
+	return phrases;
+}
+
+/**
+ * What the caller's role allows, in plain words: a hand-written sentence for
+ * the known roles, a capability summary for a custom role, and an honest
+ * statement for machine or permissionless sign-ins.
+ */
+export function authoritySummary(authority: OsCallerAuthority): string {
+	const role = authority.role?.toLowerCase();
+	if (role && ROLE_SUMMARIES[role]) return ROLE_SUMMARIES[role];
+	if (authority.permissions.length > 0) {
+		const phrases = capabilityPhrases(authority.permissions);
+		if (phrases.length > 0) return `You can ${joinPhrases(phrases)}.`;
+	}
+	if (authority.authType === "tedi") {
+		return "This is an agent identity — its access comes from its granted capabilities.";
+	}
+	if (authority.machineScopes.length > 0) {
+		return "This is a machine sign-in; its access is set by the scopes under Technical details.";
+	}
+	return "This sign-in has no permissions in this organization.";
+}
