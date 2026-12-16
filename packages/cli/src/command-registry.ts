@@ -940,7 +940,7 @@ export function rootHelp(): string {
 		"",
 		"More help:",
 		"  tedix <command> --help               Options and examples for one command",
-		"  tedix help --all                     All commands, including setup and dev",
+		"  tedix help --all                     Show the command map (alias: --map)",
 		"  tedix help --json [command]          Machine-readable command inventory",
 		"  tedix help exit-codes                Exit status for scripts",
 		"  tedix completion <bash|zsh|fish>     Print a tab-completion script for your shell",

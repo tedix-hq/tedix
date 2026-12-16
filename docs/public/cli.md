@@ -604,9 +604,8 @@ tedix code --help
 tedix work --help
 ```
 
-For a complete command index, use `tedix help --map`. The longer reference is
-still available with `tedix help --all`. Scripts and coding agents can read the
-same help without parsing terminal text:
+Use `tedix help --map` or `tedix help --all` to see the same command map.
+Scripts and coding agents can read the same help without parsing terminal text:
 
 ```bash
 tedix help --json
