@@ -1096,6 +1096,16 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 		);
 	}
 
+	override async onClose(
+		connection: Connection,
+		code: number,
+		reason: string,
+		wasClean: boolean,
+	): Promise<void> {
+		await this.acpChannel.onClose(connection);
+		await super.onClose(connection, code, reason, wasClean);
+	}
+
 	/** Report server and socket errors without interrupting SDK close or recovery. */
 	override onError(
 		...args: [error: unknown] | [connection: Connection, error: unknown]

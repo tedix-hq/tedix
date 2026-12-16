@@ -88,6 +88,13 @@ export class NativeAcpChannel {
 			}),
 		);
 	}
+	async onClose(connection: AcpConnection): Promise<void> {
+		await this.host.storage.delete([
+			`pi:acp:identity:${connection.id}`,
+			`pi:acp:session:${connection.id}`,
+			`pi:acp:active:${connection.id}`,
+		]);
+	}
 	async onMessage(
 		connection: AcpConnection,
 		raw: string | ArrayBuffer,

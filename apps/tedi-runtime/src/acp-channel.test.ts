@@ -176,6 +176,17 @@ function probe() {
 {
 	const p = probe();
 	await p.connect();
+	await p.submit();
+	await p.finish();
+	for (const kind of ["identity", "session", "active"])
+		assert.ok(p.data.has(`pi:acp:${kind}:connection`), kind);
+	await p.channel.onClose(p.connection);
+	for (const kind of ["identity", "session", "active"])
+		assert.equal(p.data.has(`pi:acp:${kind}:connection`), false, kind);
+}
+{
+	const p = probe();
+	await p.connect();
 	await assert.rejects(
 		p.submit("hello", { trigger: "regenerate-message" }),
 		/server-owned/,
