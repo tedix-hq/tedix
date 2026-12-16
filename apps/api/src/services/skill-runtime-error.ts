@@ -4,8 +4,6 @@ export function skillRuntimeErrorCode(status: number): ErrorCode {
 	switch (status) {
 		case 400:
 			return ErrorCodes.BAD_REQUEST;
-		case 401:
-			return ErrorCodes.UNAUTHORIZED;
 		case 403:
 			return ErrorCodes.FORBIDDEN;
 		case 404:
@@ -14,6 +12,8 @@ export function skillRuntimeErrorCode(status: number): ErrorCode {
 			return ErrorCodes.CONFLICT;
 		case 429:
 			return ErrorCodes.TOO_MANY_REQUESTS;
+		case 503:
+			return ErrorCodes.SERVICE_UNAVAILABLE;
 		default:
 			return ErrorCodes.BAD_GATEWAY;
 	}
