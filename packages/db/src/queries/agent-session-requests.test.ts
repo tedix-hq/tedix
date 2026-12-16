@@ -18,6 +18,7 @@ import {
 	listAgentSessionRequestProjects,
 	recordAgentSessionEvents,
 	recordAgentSessionRequests,
+	type RecordAgentSessionEventsParams,
 } from "./agent-session-requests";
 import {
 	listAgentSessionActivity,
@@ -51,6 +52,9 @@ const OTHER_USER = "user-grace";
 const T0 = "2026-10-06T10:00:00.000Z";
 const T1 = "2026-10-06T10:05:00.000Z";
 
+type Db = ReturnType<typeof fixture>;
+type EventInput = RecordAgentSessionEventsParams["events"][number];
+
 function fixture() {
 	return createDbQueryClient(
 		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
@@ -58,7 +62,7 @@ function fixture() {
 }
 
 function record(
-	db: ReturnType<typeof fixture>,
+	db: Db,
 	overrides: Partial<Parameters<typeof recordAgentSessionRequests>[1]> = {},
 ) {
 	return recordAgentSessionRequests(db, {
@@ -78,26 +82,69 @@ function record(
 	});
 }
 
+function list(
+	db: Db,
+	options: Partial<Parameters<typeof listAgentSessionRequests>[1]> = {},
+) {
+	return listAgentSessionRequests(db, {
+		organizationId: ORG,
+		userId: USER,
+		...options,
+	});
+}
+
+function addEvents(
+	db: Db,
+	events: Array<Partial<EventInput> & { sourceKey: string }>,
+	{ organizationId = ORG, userId = USER, now = T0 } = {},
+) {
+	return recordAgentSessionEvents(db, {
+		organizationId,
+		userId,
+		now,
+		events: events.map((event) => ({
+			harness: "claude-code",
+			sessionKey: "session-1",
+			repository: null,
+			kind: "turn",
+			body: event.sourceKey,
+			activity: null,
+			sourceAt: T0,
+			...event,
+		})),
+	});
+}
+
+function pending(
+	db: Db,
+	options: Partial<Parameters<typeof listPendingAgentSessionEvents>[1]> = {},
+) {
+	return listPendingAgentSessionEvents(db, {
+		organizationId: ORG,
+		userId: USER,
+		now: T1,
+		limit: 10,
+		...options,
+	});
+}
+
+function setEvents(
+	db: Db,
+	sourceKey: string,
+	values: Partial<typeof agentSessionEvents.$inferInsert>,
+) {
+	return db
+		.update(agentSessionEvents)
+		.set(values)
+		.where(eq(agentSessionEvents.sourceKey, sourceKey));
+}
+
 describe("agent session request ledger", () => {
 	it("isolates lesson receipts by organization, owner, harness, session, event and input", async () => {
 		const db = fixture();
-		await recordAgentSessionEvents(db, {
-			organizationId: ORG,
-			userId: USER,
-			now: T0,
-			events: [
-				{
-					harness: "claude-code",
-					sessionKey: "session-1",
-					repository: null,
-					kind: "turn",
-					body: "saved upload",
-					activity: "Failed upload",
-					sourceAt: T0,
-					sourceKey: "event-1",
-				},
-			],
-		});
+		await addEvents(db, [
+			{ sourceKey: "event-1", body: "saved upload", activity: "Failed upload" },
+		]);
 		const [event] = await db.select().from(agentSessionEvents);
 		const scope = {
 			organizationId: ORG,
@@ -160,43 +207,27 @@ describe("agent session request ledger", () => {
 	it("amends only the signed-in owner's request without answering it", async () => {
 		const db = fixture();
 		const [row] = await record(db);
-		await updateAgentSessionRequests(db, {
-			organizationId: ORG,
-			userId: OTHER_USER,
-			updates: [
-				{
-					id: row!.id,
-					status: "waiting_on_user",
-					text: "Import the remaining fictional notes?",
-					evidence: null,
-				},
-			],
-			now: T1,
-		});
-		const before = await listAgentSessionRequests(db, {
-			organizationId: ORG,
-			userId: USER,
-		});
+		const amend = (userId: string, evidence: string | null) =>
+			updateAgentSessionRequests(db, {
+				organizationId: ORG,
+				userId,
+				updates: [
+					{
+						id: row!.id,
+						status: "waiting_on_user",
+						text: "Import the remaining fictional notes?",
+						evidence,
+					},
+				],
+				now: T1,
+			});
+		await amend(OTHER_USER, null);
+		const before = await list(db);
 		expect(before.find((item) => item.id === row!.id)?.text).toBe(
 			"Add a dark mode toggle",
 		);
-		await updateAgentSessionRequests(db, {
-			organizationId: ORG,
-			userId: USER,
-			updates: [
-				{
-					id: row!.id,
-					status: "waiting_on_user",
-					text: "Import the remaining fictional notes?",
-					evidence: "9 already imported",
-				},
-			],
-			now: T1,
-		});
-		const after = await listAgentSessionRequests(db, {
-			organizationId: ORG,
-			userId: USER,
-		});
+		await amend(USER, "9 already imported");
+		const after = await list(db);
 		expect(after.find((item) => item.id === row!.id)).toMatchObject({
 			text: "Import the remaining fictional notes?",
 			status: "waiting_on_user",
@@ -204,27 +235,20 @@ describe("agent session request ledger", () => {
 		});
 	});
 
-	it("records each request once per message", async () => {
+	it("records each request once per message, never visible to another person", async () => {
 		const db = fixture();
 		expect(await record(db)).toHaveLength(2);
 		expect(await record(db)).toHaveLength(0);
-		const rows = await listAgentSessionRequests(db, {
-			organizationId: ORG,
-			userId: USER,
+		await record(db, {
+			sourceKey: "message-2",
+			requests: [{ kind: "ask", text: "Approve the README publication" }],
 		});
-		expect(rows.map((row) => [row.kind, row.status])).toEqual([
+		expect((await list(db)).map((row) => [row.kind, row.status])).toEqual([
 			["request", "open"],
 			["question", "open"],
+			["ask", "waiting_on_user"],
 		]);
-	});
-
-	it("records more rows than one D1 statement can bind", async () => {
-		const db = fixture();
-		const requests = Array.from({ length: 8 }, (_, index) => ({
-			kind: "request" as const,
-			text: `Request ${index}`,
-		}));
-		expect(await record(db, { requests })).toHaveLength(8);
+		expect(await list(db, { userId: OTHER_USER })).toEqual([]);
 	});
 
 	it("reads the projects of the listed rows only, for their owner", async () => {
@@ -235,45 +259,18 @@ describe("agent session request ledger", () => {
 			.set({ projectId: "project-docs" })
 			.where(eq(agentSessionRequests.id, second!.id));
 		const ids = [first!.id, second!.id, first!.id];
-		expect(
-			await listAgentSessionRequestProjects(db, {
-				organizationId: ORG,
-				userId: USER,
-				ids,
-			}),
-		).toEqual(
+		const projects = (userId: string) =>
+			listAgentSessionRequestProjects(db, { organizationId: ORG, userId, ids });
+		expect(await projects(USER)).toEqual(
 			expect.arrayContaining([
 				{ id: first!.id, projectId: null },
 				{ id: second!.id, projectId: "project-docs" },
 			]),
 		);
-		expect(
-			await listAgentSessionRequestProjects(db, {
-				organizationId: ORG,
-				userId: OTHER_USER,
-				ids,
-			}),
-		).toEqual([]);
+		expect(await projects(OTHER_USER)).toEqual([]);
 	});
 
-	it("reads the newest rows first when asked, so a bounded read keeps them", async () => {
-		const db = fixture();
-		await record(db);
-		await record(db, {
-			sourceKey: "message-2",
-			sourceAt: T1,
-			requests: [{ kind: "request", text: "Ship the docs" }],
-		});
-		const [newest] = await listAgentSessionRequests(db, {
-			organizationId: ORG,
-			userId: USER,
-			limit: 1,
-			newestFirst: true,
-		});
-		expect(newest?.text).toBe("Ship the docs");
-	});
-
-	it("filters by status-change time before limiting, including older requests closed today", async () => {
+	it("reads newest first and filters by status-change time before limiting", async () => {
 		const db = fixture();
 		const old = (await record(db))[0]!;
 		await record(db, {
@@ -281,31 +278,21 @@ describe("agent session request ledger", () => {
 			sourceAt: T1,
 			requests: [{ kind: "request", text: "Newer but unchanged" }],
 		});
+		const newest = { limit: 1, newestFirst: true };
+		expect((await list(db, newest)).map((row) => row.text)).toEqual([
+			"Newer but unchanged",
+		]);
 		await updateAgentSessionRequests(db, {
 			organizationId: ORG,
 			userId: USER,
 			updates: [{ id: old.id, status: "done", evidence: "Verified result" }],
 			now: "2026-10-07T00:00:00.000Z",
 		});
-		const rows = await listAgentSessionRequests(db, {
-			organizationId: ORG,
-			userId: USER,
-			limit: 1,
-			newestFirst: true,
+		const rows = await list(db, {
+			...newest,
 			changedSince: "2026-10-07T00:00:00.000Z",
 		});
 		expect(rows.map((row) => row.id)).toEqual([old.id]);
-	});
-
-	it("never shows one person's rows to another", async () => {
-		const db = fixture();
-		await record(db);
-		expect(
-			await listAgentSessionRequests(db, {
-				organizationId: ORG,
-				userId: OTHER_USER,
-			}),
-		).toEqual([]);
 	});
 
 	it("filters by status and session", async () => {
@@ -318,9 +305,7 @@ describe("agent session request ledger", () => {
 			updates: [{ id: first!.id, status: "done", evidence: "abc1234" }],
 			now: T1,
 		});
-		const open = await listAgentSessionRequests(db, {
-			organizationId: ORG,
-			userId: USER,
+		const open = await list(db, {
 			statuses: ["open"],
 			harness: "claude-code",
 			sessionKey: "session-1",
@@ -328,152 +313,71 @@ describe("agent session request ledger", () => {
 		expect(open.map((row) => row.text)).toEqual([
 			"Why does the build take four minutes?",
 		]);
-		const [done] = await listAgentSessionRequests(db, {
-			organizationId: ORG,
-			userId: USER,
-			statuses: ["done"],
-		});
+		const [done] = await list(db, { statuses: ["done"] });
 		expect(done).toMatchObject({ evidence: "abc1234", statusChangedAt: T1 });
-	});
-
-	it("records agent asks as waiting on the user", async () => {
-		const db = fixture();
-		const [ask] = await record(db, {
-			requests: [{ kind: "ask", text: "Approve the README publication" }],
-		});
-		expect(ask).toMatchObject({ kind: "ask", status: "waiting_on_user" });
 	});
 });
 
 it("reads the preceding turn only from the same owner, harness and session, before the user reply", async () => {
 	const db = fixture();
-	const add = async (
-		org: string,
-		user: string,
-		session: string,
-		harness: "claude-code" | "codex",
-		kind: "prompt" | "turn",
-		at: string,
-		body: string,
-	) =>
-		recordAgentSessionEvents(db, {
-			organizationId: org,
-			userId: user,
-			events: [
-				{
-					harness,
-					sessionKey: session,
-					repository: null,
-					kind,
-					body,
-					activity: null,
-					sourceAt: at,
-					sourceKey: `${org}:${user}:${session}:${harness}:${kind}:${at}`,
-				},
-			],
-			now: at,
-		});
-	await add(ORG, USER, "chat-a", "claude-code", "turn", T0, "Older question.");
-	await add(
-		ORG,
-		USER,
-		"chat-a",
-		"claude-code",
-		"turn",
-		"2026-10-06T10:04:00.000Z",
+	const T4 = "2026-10-06T10:04:00.000Z";
+	const between = "2026-10-06T10:04:40.000Z";
+	for (const [organizationId, userId, sessionKey, harness, kind, at, body] of [
+		[ORG, USER, "chat-a", "claude-code", "turn", T0, "Older question."],
+		[
+			ORG,
+			USER,
+			"chat-a",
+			"claude-code",
+			"turn",
+			T4,
+			"Choose option one or two.",
+		],
+		[ORG, USER, "chat-a", "claude-code", "turn", T1, "Future result."],
+		[
+			ORG,
+			USER,
+			"chat-a",
+			"claude-code",
+			"prompt",
+			"2026-10-06T10:04:30.000Z",
+			"User prompt is not agent context.",
+		],
+		["org-other", USER, "chat-a", "claude-code", "turn", between, "Other org."],
+		[
+			ORG,
+			OTHER_USER,
+			"chat-a",
+			"claude-code",
+			"turn",
+			between,
+			"Other person.",
+		],
+		[ORG, USER, "chat-b", "claude-code", "turn", between, "Other chat."],
+		[ORG, USER, "chat-a", "codex", "turn", between, "Other harness."],
+	] as const)
+		await addEvents(
+			db,
+			[{ sessionKey, harness, kind, sourceAt: at, body, sourceKey: body }],
+			{ organizationId, userId, now: at },
+		);
+	const read = {
+		organizationId: ORG,
+		userId: USER,
+		harness: "claude-code" as const,
+		sessionKey: "chat-a",
+		before: T1,
+	};
+	expect(await getPreviousAgentSessionTurn(db, read)).toBe(
 		"Choose option one or two.",
 	);
-	await add(
-		ORG,
-		USER,
-		"chat-a",
-		"claude-code",
-		"turn",
-		T1,
-		"Future result must not be read.",
-	);
-	await add(
-		ORG,
-		USER,
-		"chat-a",
-		"claude-code",
-		"prompt",
-		"2026-10-06T10:04:30.000Z",
-		"User prompt is not agent context.",
-	);
-	await add(
-		"org-other",
-		USER,
-		"chat-a",
-		"claude-code",
-		"turn",
-		"2026-10-06T10:04:40.000Z",
-		"Other organization.",
-	);
-	await add(
-		ORG,
-		OTHER_USER,
-		"chat-a",
-		"claude-code",
-		"turn",
-		"2026-10-06T10:04:40.000Z",
-		"Other person.",
-	);
-	await add(
-		ORG,
-		USER,
-		"chat-b",
-		"claude-code",
-		"turn",
-		"2026-10-06T10:04:40.000Z",
-		"Other chat.",
-	);
-	await add(
-		ORG,
-		USER,
-		"chat-a",
-		"codex",
-		"turn",
-		"2026-10-06T10:04:40.000Z",
-		"Other harness.",
-	);
 	expect(
-		await getPreviousAgentSessionTurn(db, {
-			organizationId: ORG,
-			userId: USER,
-			harness: "claude-code",
-			sessionKey: "chat-a",
-			before: T1,
-		}),
-	).toBe("Choose option one or two.");
-	expect(
-		await getPreviousAgentSessionTurn(db, {
-			organizationId: ORG,
-			userId: USER,
-			harness: "claude-code",
-			sessionKey: "chat-a",
-			before: T1,
-			kind: "prompt",
-		}),
+		await getPreviousAgentSessionTurn(db, { ...read, kind: "prompt" }),
 	).toBe("User prompt is not agent context.");
 	expect(
-		await getPreviousAgentSessionTurn(db, {
-			organizationId: ORG,
-			userId: USER,
-			harness: "claude-code",
-			sessionKey: "chat-a",
-			before: T0,
-		}),
+		await getPreviousAgentSessionTurn(db, { ...read, before: T0 }),
 	).toBeNull();
-	expect(
-		await listRecentAgentSessionTurns(db, {
-			organizationId: ORG,
-			userId: USER,
-			harness: "claude-code",
-			sessionKey: "chat-a",
-			before: T1,
-		}),
-	).toEqual([
+	expect(await listRecentAgentSessionTurns(db, read)).toEqual([
 		{
 			id: expect.any(String),
 			body: "Older question.",
@@ -484,7 +388,7 @@ it("reads the preceding turn only from the same owner, harness and session, befo
 			id: expect.any(String),
 			body: "Choose option one or two.",
 			activity: null,
-			sourceAt: "2026-10-06T10:04:00.000Z",
+			sourceAt: T4,
 		},
 	]);
 });
@@ -494,41 +398,23 @@ it("retries only the owner's exact failed events and preserves their source", as
 	const put = (
 		organizationId: string,
 		userId: string,
-		key: string,
+		sourceKey: string,
 		sessionKey: string,
 		sourceAt = T0,
 	) =>
-		recordAgentSessionEvents(db, {
-			organizationId,
-			userId,
-			now: T0,
-			events: [
-				{
-					harness: "claude-code",
-					sessionKey,
-					repository: null,
-					kind: "turn",
-					body: "Original redacted source",
-					activity: null,
-					sourceAt,
-					sourceKey: key,
-				},
-			],
-		});
+		addEvents(
+			db,
+			[{ sessionKey, sourceAt, sourceKey, body: "Original redacted source" }],
+			{ organizationId, userId },
+		);
 	await put(ORG, USER, "failed", "chat-a");
 	await put(ORG, OTHER_USER, "failed", "chat-a");
 	await put("org-other", USER, "failed", "chat-a");
-	await db
-		.update(agentSessionEvents)
-		.set({ status: "failed", attempts: 3 })
-		.where(eq(agentSessionEvents.sourceKey, "failed"));
+	await setEvents(db, "failed", { status: "failed", attempts: 3 });
 	await put(ORG, USER, "done", "other-chat", T1);
 	await put(ORG, OTHER_USER, "foreign-later", "chat-a", T1);
 	for (const key of ["done", "foreign-later"])
-		await db
-			.update(agentSessionEvents)
-			.set({ status: "processed", attempts: 1 })
-			.where(eq(agentSessionEvents.sourceKey, key));
+		await setEvents(db, key, { status: "processed", attempts: 1 });
 	await put(ORG, USER, "pending", "pending-chat");
 	expect(
 		await retryFailedAgentSessionEvents(db, {
@@ -538,25 +424,16 @@ it("retries only the owner's exact failed events and preserves their source", as
 		}),
 	).toBe(1);
 	const all = await db.select().from(agentSessionEvents);
-	expect(
-		all.find(
-			(r) =>
-				r.organizationId === ORG &&
-				r.userId === USER &&
-				r.sourceKey === "failed",
-		),
-	).toMatchObject({
+	const own = (r: (typeof all)[number]) =>
+		r.organizationId === ORG && r.userId === USER;
+	expect(all.find((r) => own(r) && r.sourceKey === "failed")).toMatchObject({
 		status: "pending",
 		attempts: 0,
 		body: "Original redacted source",
 	});
 	expect(
 		all
-			.filter(
-				(r) =>
-					r.sourceKey === "failed" &&
-					(r.organizationId !== ORG || r.userId !== USER),
-			)
+			.filter((r) => r.sourceKey === "failed" && !own(r))
 			.map((r) => [r.status, r.attempts]),
 	).toEqual([
 		["failed", 3],
@@ -574,29 +451,12 @@ it("retries only the owner's exact failed events and preserves their source", as
 
 it("refuses to rewind past a later processed or leased event in that session", async () => {
 	const db = fixture();
-	await recordAgentSessionEvents(db, {
-		organizationId: ORG,
-		userId: USER,
-		now: T0,
-		events: [T0, T1].map((sourceAt, i) => ({
-			harness: "claude-code",
-			sessionKey: "chat-a",
-			repository: null,
-			kind: "turn",
-			body: "Redacted source",
-			activity: null,
-			sourceAt,
-			sourceKey: `event-${i}`,
-		})),
-	});
-	await db
-		.update(agentSessionEvents)
-		.set({ status: "failed", attempts: 3 })
-		.where(eq(agentSessionEvents.sourceKey, "event-0"));
-	await db
-		.update(agentSessionEvents)
-		.set({ status: "processed" })
-		.where(eq(agentSessionEvents.sourceKey, "event-1"));
+	await addEvents(
+		db,
+		[T0, T1].map((sourceAt, i) => ({ sourceAt, sourceKey: `event-${i}` })),
+	);
+	await setEvents(db, "event-0", { status: "failed", attempts: 3 });
+	await setEvents(db, "event-1", { status: "processed" });
 	const retry = () =>
 		retryFailedAgentSessionEvents(db, {
 			organizationId: ORG,
@@ -604,15 +464,9 @@ it("refuses to rewind past a later processed or leased event in that session", a
 			sourceKeys: ["event-0"],
 		});
 	expect(await retry()).toBe(0);
-	await db
-		.update(agentSessionEvents)
-		.set({ status: "pending", claimedAt: T1 })
-		.where(eq(agentSessionEvents.sourceKey, "event-1"));
+	await setEvents(db, "event-1", { status: "pending", claimedAt: T1 });
 	expect(await retry()).toBe(0);
-	await db
-		.update(agentSessionEvents)
-		.set({ claimedAt: null })
-		.where(eq(agentSessionEvents.sourceKey, "event-1"));
+	await setEvents(db, "event-1", { claimedAt: null });
 	expect(await retry()).toBe(1);
 });
 
@@ -621,62 +475,49 @@ it("recovers original prompts without later goals or another owner's events", as
 	const original = "Review the authentication integration and report findings.";
 	for (const [organizationId, userId, sessionKey, harness, sourceAt, body] of [
 		[ORG, USER, "session-1", "claude-code", T0, original],
-		[
-			ORG,
-			USER,
-			"session-1",
-			"claude-code",
-			T1,
-			"Now implement the findings and deploy.",
-		],
+		[ORG, USER, "session-1", "claude-code", T1, "Now implement and deploy."],
 		["org-other", USER, "session-1", "claude-code", T0, "Other org"],
 		[ORG, OTHER_USER, "session-1", "claude-code", T0, "Other owner"],
 		[ORG, USER, "session-other", "claude-code", T0, "Other session"],
 		[ORG, USER, "session-1", "codex", T0, "Other harness"],
-	] as const) {
-		await recordAgentSessionEvents(db, {
-			organizationId,
-			userId,
-			now: sourceAt,
-			events: [
+	] as const)
+		await addEvents(
+			db,
+			[
 				{
 					sessionKey,
 					harness,
 					sourceAt,
 					body,
 					kind: "prompt",
-					repository: null,
-					activity: null,
-					sourceKey: `${organizationId}:${userId}:${sessionKey}:${harness}:${sourceAt}`,
+					sourceKey: body,
 				},
 			],
-		});
-	}
+			{ organizationId, userId, now: sourceAt },
+		);
+	// 55 rows also spans several multi-row INSERT chunks.
 	const requests = Array.from({ length: 55 }, (_, i) => ({
 		kind: "request" as const,
 		text: `Review item ${i}`,
 	}));
 	const own = await record(db, { requests });
+	expect(own).toHaveLength(55);
 	const other = await record(db, { userId: OTHER_USER });
-	const prompts = await getAgentSessionRequestPrompts(db, {
-		organizationId: ORG,
-		userId: USER,
-		ids: [...own, ...other].map((row) => row.id),
-	});
-	expect(prompts).toHaveLength(55);
-	expect(prompts.every((row) => row.message === original)).toBe(true);
-	expect(
-		await getAgentSessionRequestPrompts(db, {
+	const prompts = (ids: string[]) =>
+		getAgentSessionRequestPrompts(db, {
 			organizationId: ORG,
 			userId: USER,
-			ids: [],
-		}),
-	).toEqual([]);
+			ids,
+		});
+	const found = await prompts([...own, ...other].map((row) => row.id));
+	expect(found).toHaveLength(55);
+	expect(found.every((row) => row.message === original)).toBe(true);
+	expect(await prompts([])).toEqual([]);
 });
 
 for (const store of ["d1", "postgres"] as const)
 	it(`scopes and paginates ${store} activity across late backfills with daily coverage`, async () => {
-		let db: ReturnType<typeof fixture>;
+		let db: Db;
 		if (store === "d1") {
 			db = createDbQueryClient(createD1Facade(createMigratedSqlite()));
 		} else {
@@ -694,73 +535,60 @@ for (const store of ["d1", "postgres"] as const)
 			.insert(coreTable(db, organizations))
 			.values([ORG, "other-org"].map((id) => ({ id, name: id, slug: id })));
 		const events = coreTable(db, agentSessionEvents);
-		expect(
-			await getAgentSessionActivitySnapshot(db, {
-				organizationId: ORG,
-				userId: USER,
-			}),
-		).toBe(0);
-		for (const [organizationId, userId, sourceAt, sourceKey, activity] of [
-			[ORG, USER, T0, "old"],
-			[ORG, USER, T1, "own"],
-			[ORG, USER, T1, "own-same-time", "second digest"],
-			[ORG, OTHER_USER, T1, "other-user"],
-			["other-org", USER, T1, "other-org"],
-		] as const)
-			await recordAgentSessionEvents(db, {
-				organizationId,
-				userId,
-				now: T1,
-				events: [
+		const owner = { organizationId: ORG, userId: USER };
+		const snapshot = () => getAgentSessionActivitySnapshot(db, owner);
+		const add = (
+			sourceKey: string,
+			sourceAt: string,
+			options: Parameters<typeof addEvents>[2] = {},
+			activity: string | null = null,
+		) =>
+			addEvents(
+				db,
+				[
 					{
-						kind: "turn",
 						harness: "codex",
 						sessionKey: "chat",
-						repository: null,
-						sourceAt,
 						sourceKey,
-						body: sourceKey,
-						activity: activity ?? null,
+						sourceAt,
+						activity,
 					},
 				],
+				{ now: T1, ...options },
+			);
+		const activity = (
+			options: Partial<Parameters<typeof listAgentSessionActivity>[1]> & {
+				snapshotId: number;
+			},
+		) =>
+			listAgentSessionActivity(db, {
+				...owner,
+				since: "2026-10-06T00:00:00.000Z",
+				until: T1,
+				...options,
 			});
-		const snapshotId = await getAgentSessionActivitySnapshot(db, {
-			organizationId: ORG,
-			userId: USER,
-		});
-		const first = await listAgentSessionActivity(db, {
-			organizationId: ORG,
-			userId: USER,
-			since: "2026-10-06T00:00:00.000Z",
-			until: T1,
-			snapshotId,
-			limit: 1,
-		});
+		const coverage = (snapshotId: number) =>
+			listAgentSessionActivityCoverage(db, {
+				...owner,
+				since: "2026-10-05T00:00:00.000Z",
+				until: "2026-10-07T00:00:00.000Z",
+				snapshotId,
+			});
+		expect(await snapshot()).toBe(0);
+		await add("old", T0);
+		await add("own", T1);
+		await add("own-same-time", T1, {}, "second digest");
+		await add("other-user", T1, { userId: OTHER_USER });
+		await add("other-org", T1, { organizationId: "other-org" });
+		const snapshotId = await snapshot();
+		const first = await activity({ snapshotId, limit: 1 });
 		expect(first.data).toHaveLength(1);
 		expect(first.data[0]).not.toHaveProperty("userId");
 		expect(first.nextCursor).not.toBeNull();
-		await recordAgentSessionEvents(db, {
-			organizationId: ORG,
-			userId: USER,
+		await add("late-backfill", "2026-10-06T10:04:30Z", {
 			now: "2026-10-06T10:10:00Z",
-			events: [
-				{
-					kind: "turn",
-					harness: "codex",
-					sessionKey: "chat",
-					repository: null,
-					sourceAt: "2026-10-06T10:04:30Z",
-					sourceKey: "late-backfill",
-					body: "late-backfill",
-					activity: null,
-				},
-			],
 		});
-		const second = await listAgentSessionActivity(db, {
-			organizationId: ORG,
-			userId: USER,
-			since: "2026-10-06T00:00:00.000Z",
-			until: T1,
+		const second = await activity({
 			snapshotId,
 			cursor: first.nextCursor!,
 			limit: 2,
@@ -773,19 +601,9 @@ for (const store of ["d1", "postgres"] as const)
 			.update(events)
 			.set({ activity: null, status: "processed" })
 			.where(eq(events.sourceKey, "own-same-time"));
-		const freshSnapshotId = await getAgentSessionActivitySnapshot(db, {
-			organizationId: ORG,
-			userId: USER,
-		});
+		const freshSnapshotId = await snapshot();
 		expect(
-			await listAgentSessionActivity(db, {
-				organizationId: ORG,
-				userId: USER,
-				since: "2026-10-06T00:00:00Z",
-				until: T1,
-				snapshotId: freshSnapshotId,
-				limit: 10,
-			}),
+			await activity({ snapshotId: freshSnapshotId, limit: 10 }),
 		).toMatchObject({
 			data: expect.arrayContaining([
 				expect.objectContaining({
@@ -794,80 +612,37 @@ for (const store of ["d1", "postgres"] as const)
 				}),
 			]),
 		});
-		expect(
-			await listAgentSessionActivityCoverage(db, {
-				organizationId: ORG,
-				userId: USER,
-				since: "2026-10-05T00:00:00.000Z",
-				until: "2026-10-07T00:00:00.000Z",
-				snapshotId,
-			}),
-		).toEqual([{ date: "2026-10-06", eventCount: 3, activityDigestCount: 1 }]);
-		expect(
-			await listAgentSessionActivityCoverage(db, {
-				organizationId: ORG,
-				userId: USER,
-				since: "2026-10-05T00:00:00.000Z",
-				until: "2026-10-07T00:00:00.000Z",
-				snapshotId: freshSnapshotId,
-			}),
-		).toEqual([{ date: "2026-10-06", eventCount: 4, activityDigestCount: 1 }]);
+		expect(await coverage(snapshotId)).toEqual([
+			{ date: "2026-10-06", eventCount: 3, activityDigestCount: 1 },
+		]);
+		expect(await coverage(freshSnapshotId)).toEqual([
+			{ date: "2026-10-06", eventCount: 4, activityDigestCount: 1 },
+		]);
 		await expect(
 			db
 				.update(events)
 				.set({ sequence: sql`${events.sequence} + 100` })
 				.where(eq(events.sourceKey, "late-backfill")),
 		).rejects.toThrow();
-		expect(
-			await getAgentSessionActivitySnapshot(db, {
-				organizationId: ORG,
-				userId: USER,
-			}),
-		).toBe(freshSnapshotId);
+		expect(await snapshot()).toBe(freshSnapshotId);
 		await db.delete(events).where(eq(events.sourceKey, "late-backfill"));
-		await recordAgentSessionEvents(db, {
-			organizationId: ORG,
-			userId: USER,
-			now: T1,
-			events: [
-				{
-					kind: "turn",
-					harness: "codex",
-					sessionKey: "chat",
-					repository: null,
-					sourceAt: T0,
-					sourceKey: "after-deletion",
-					body: "after-deletion",
-					activity: null,
-				},
-			],
-		});
-		expect(
-			await getAgentSessionActivitySnapshot(db, {
-				organizationId: ORG,
-				userId: USER,
-			}),
-		).toBeGreaterThan(freshSnapshotId);
+		await add("after-deletion", T0);
+		expect(await snapshot()).toBeGreaterThan(freshSnapshotId);
 		expect(
 			(
-				await listAgentSessionActivity(db, {
-					organizationId: ORG,
-					userId: USER,
-					since: "2026-10-05T00:00:00.000Z",
-					until: T1,
+				await activity({
 					snapshotId: freshSnapshotId,
+					since: "2026-10-05T00:00:00.000Z",
 				})
 			).data
 				.map((row) => row.body)
 				.sort(),
 		).toEqual(["old", "own", "own-same-time"]);
 		expect(
-			await listAgentSessionActivity(db, {
-				organizationId: ORG,
-				userId: USER,
+			await activity({
+				snapshotId,
 				since: T1,
 				until: "2026-10-07T00:00:00.000Z",
-				snapshotId,
 			}),
 		).toEqual({ data: [], nextCursor: null });
 	});
@@ -881,21 +656,16 @@ for (const requestCount of [0, 1])
 			["org-other", USER, "session-1"],
 			[ORG, USER, "other-session"],
 		] as const) {
-			await recordAgentSessionEvents(db, {
-				organizationId,
-				userId,
-				now: T0,
-				events: [T0, T1].map((sourceAt, i) => ({
-					harness: "claude-code" as const,
+			await addEvents(
+				db,
+				[T0, T1].map((sourceAt, i) => ({
 					sessionKey,
-					repository: null,
-					kind: "turn" as const,
 					body: "Immutable source",
-					activity: null,
 					sourceAt,
-					sourceKey: `${sessionKey}-${i}`,
+					sourceKey: `${organizationId}/${userId}/${sessionKey}-${i}`,
 				})),
-			});
+				{ organizationId, userId },
+			);
 			if (requestCount)
 				await record(db, {
 					organizationId,
@@ -918,53 +688,25 @@ for (const requestCount of [0, 1])
 			expectedEvents: 2,
 			expectedRequests: requestCount,
 		};
-		expect(
-			(
-				await listPendingAgentSessionEvents(db, {
-					organizationId: ORG,
-					userId: USER,
-					limit: 10,
-					now: T1,
-				})
-			)
-				.map((event) => event.sessionKey)
-				.sort(),
-		).toEqual(["other-session", "session-1"]);
-		expect(
-			await rebuildFailedAgentSession(db, { ...options, expectedEvents: 3 }),
-		).toBe(0);
-		expect(
-			await rebuildFailedAgentSession(db, {
-				...options,
-				expectedRequests: requestCount + 1,
-			}),
-		).toBe(0);
-		expect(
-			await rebuildFailedAgentSession(db, {
-				...options,
-				userId: "missing-user",
-			}),
-		).toBe(0);
+		expect((await pending(db)).map((event) => event.sessionKey).sort()).toEqual(
+			["other-session", "session-1"],
+		);
+		for (const mismatch of [
+			{ expectedEvents: 3 },
+			{ expectedRequests: requestCount + 1 },
+			{ userId: "missing-user" },
+		])
+			expect(
+				await rebuildFailedAgentSession(db, { ...options, ...mismatch }),
+			).toBe(0);
 		expect(await db.select().from(agentSessionEvents)).toEqual(before);
-		const target = before.find(
-			(r) =>
-				r.organizationId === ORG &&
-				r.userId === USER &&
-				r.sessionKey === "session-1" &&
-				r.sourceAt === T1,
-		)!;
-		await db
-			.update(agentSessionEvents)
-			.set({ status: "processed", claimedAt: T1 })
-			.where(eq(agentSessionEvents.id, target.id));
+		const target = `${ORG}/${USER}/session-1-1`;
+		await setEvents(db, target, { status: "processed", claimedAt: T1 });
 		expect(await rebuildFailedAgentSession(db, options)).toBe(0);
 		expect((await db.select().from(agentSessionRequests)).length).toBe(
 			requestCount * 4,
 		);
-		await db
-			.update(agentSessionEvents)
-			.set({ claimedAt: null })
-			.where(eq(agentSessionEvents.id, target.id));
+		await setEvents(db, target, { claimedAt: null });
 		expect(await rebuildFailedAgentSession(db, options)).toBe(2);
 		const after = await db.select().from(agentSessionEvents);
 		for (const e of before) {
@@ -992,33 +734,28 @@ for (const requestCount of [0, 1])
 it("unblocks a session only after bounded retries, retaining the failed event", async () => {
 	const db = fixture();
 	const owner = { organizationId: ORG, userId: USER };
-	await recordAgentSessionEvents(db, {
-		...owner,
-		now: T0,
-		events: [T0, T1].map((sourceAt, index) => ({
+	await addEvents(
+		db,
+		[T0, T1].map((sourceAt, index) => ({
 			harness: "codex" as const,
 			sessionKey: "poison-session",
-			repository: null,
 			kind: "prompt" as const,
 			body: index ? "Later request" : "Poison event retained for audit",
-			activity: null,
 			sourceAt,
 			sourceKey: `poison-${index}`,
 		})),
-	});
+	);
 	const all = await db.select().from(agentSessionEvents);
 	const first = all.find((event) => event.sourceAt === T0)!;
 	const second = all.find((event) => event.sourceAt === T1)!;
-	const list = () =>
-		listPendingAgentSessionEvents(db, { ...owner, now: T1, limit: 10 });
+	const list = () => pending(db);
+	const claim = (id: string) =>
+		claimAgentSessionEvent(db, { ...owner, id, now: T1 });
+	const owners = (now = T1) => listPendingAgentSessionEventOwners(db, now);
 	for (let attempt = 1; attempt <= 3; attempt++) {
 		expect((await list()).map((event) => event.id)).toEqual([first.id]);
-		expect(
-			await claimAgentSessionEvent(db, { ...owner, id: second.id, now: T1 }),
-		).toBe(false);
-		expect(
-			await claimAgentSessionEvent(db, { ...owner, id: first.id, now: T1 }),
-		).toBe(true);
+		expect(await claim(second.id)).toBe(false);
+		expect(await claim(first.id)).toBe(true);
 		expect(await list()).toEqual([]);
 		await settleAgentSessionEvent(db, {
 			...owner,
@@ -1034,34 +771,20 @@ it("unblocks a session only after bounded retries, retaining the failed event", 
 		processedAt: T1,
 	};
 	// A terminal failure is retried by the sweep only after an hour's rest.
-	expect(await listPendingAgentSessionEventOwners(db, T1)).toEqual([owner]);
-	await db
-		.update(agentSessionEvents)
-		.set({ status: "processed" })
-		.where(eq(agentSessionEvents.id, second.id));
-	expect(await listPendingAgentSessionEventOwners(db, T1)).toEqual([]);
-	await db
-		.update(agentSessionEvents)
-		.set({ status: "failed", processedAt: T1 })
-		.where(eq(agentSessionEvents.id, second.id));
-	expect(await listPendingAgentSessionEventOwners(db, T1)).toEqual([]);
-	expect(
-		await listPendingAgentSessionEventOwners(db, "2026-10-06T11:05:00.000Z"),
-	).toEqual([owner]);
-	expect(
-		await listPendingAgentSessionEventOwners(db, "2026-10-09T10:06:00.000Z"),
-	).toEqual([]);
-	await db
-		.update(agentSessionEvents)
-		.set({ status: "pending", processedAt: null })
-		.where(eq(agentSessionEvents.id, second.id));
+	expect(await owners()).toEqual([owner]);
+	await setEvents(db, second.sourceKey, { status: "processed" });
+	expect(await owners()).toEqual([]);
+	await setEvents(db, second.sourceKey, { status: "failed", processedAt: T1 });
+	expect(await owners()).toEqual([]);
+	expect(await owners("2026-10-06T11:05:00.000Z")).toEqual([owner]);
+	expect(await owners("2026-10-09T10:06:00.000Z")).toEqual([]);
+	await setEvents(db, second.sourceKey, {
+		status: "pending",
+		processedAt: null,
+	});
 	expect((await list()).map((event) => event.id)).toEqual([second.id]);
-	expect(
-		await claimAgentSessionEvent(db, { ...owner, id: first.id, now: T1 }),
-	).toBe(false);
-	expect(
-		await claimAgentSessionEvent(db, { ...owner, id: second.id, now: T1 }),
-	).toBe(true);
+	expect(await claim(first.id)).toBe(false);
+	expect(await claim(second.id)).toBe(true);
 	expect(
 		await retryFailedAgentSessionEvents(db, {
 			...owner,
@@ -1075,44 +798,33 @@ it("unblocks a session only after bounded retries, retaining the failed event", 
 		processed: true,
 	});
 	expect(await list()).toEqual([]);
-	expect(await db.select().from(agentSessionEvents)).toEqual(
+	const final = await db.select().from(agentSessionEvents);
+	expect(final).toHaveLength(2);
+	expect(final).toEqual(
 		expect.arrayContaining([
 			terminal,
 			{ ...second, status: "processed", attempts: 1, processedAt: T1 },
 		]),
 	);
-	expect(await db.select().from(agentSessionEvents)).toHaveLength(2);
 });
 
 it("seeks past terminal failures but not pending retries or fresh leases in deep backlogs", async () => {
 	const db = fixture();
-	for (const sessionKey of ["failed", "leased", "ready"]) {
-		await recordAgentSessionEvents(db, {
-			organizationId: ORG,
-			userId: USER,
-			now: T0,
-			events: Array.from(
-				{ length: sessionKey === "ready" ? 2 : 1000 },
-				(_, i) => ({
-					harness: "codex" as const,
-					sessionKey,
-					repository: null,
-					kind: "prompt" as const,
-					body: "Keep this pending event",
-					activity: null,
-					sourceAt: new Date(Date.parse(T0) + i * 1000).toISOString(),
-					sourceKey: `${sessionKey}-${i}`,
-				}),
-			),
-		});
-	}
+	for (const sessionKey of ["failed", "leased", "ready"])
+		await addEvents(
+			db,
+			Array.from({ length: sessionKey === "ready" ? 2 : 1000 }, (_, i) => ({
+				harness: "codex" as const,
+				sessionKey,
+				kind: "prompt" as const,
+				sourceAt: new Date(Date.parse(T0) + i * 1000).toISOString(),
+				sourceKey: `${sessionKey}-${i}`,
+			})),
+		);
 	const all = await db.select().from(agentSessionEvents);
 	const head = (sessionKey: string) =>
 		all.find((e) => e.sessionKey === sessionKey && e.sourceAt === T0)!;
-	await db
-		.update(agentSessionEvents)
-		.set({ status: "failed", attempts: 3 })
-		.where(eq(agentSessionEvents.id, head("failed").id));
+	await setEvents(db, "failed-0", { status: "failed", attempts: 3 });
 	expect(
 		await claimAgentSessionEvent(db, {
 			organizationId: ORG,
@@ -1121,26 +833,16 @@ it("seeks past terminal failures but not pending retries or fresh leases in deep
 			now: T1,
 		}),
 	).toBe(true);
-	const params = { organizationId: ORG, userId: USER, now: T1, limit: 10 };
-	expect(
-		(await listPendingAgentSessionEvents(db, params)).map((e) => e.id),
-	).toEqual([
+	expect((await pending(db)).map((e) => e.id)).toEqual([
 		head("ready").id,
 		all.find((e) => e.sourceKey === "failed-1")!.id,
 	]);
 	expect(await listPendingAgentSessionEventOwners(db, T1)).toEqual([
 		{ organizationId: ORG, userId: USER },
 	]);
+	expect(await pending(db, { userId: OTHER_USER })).toEqual([]);
 	expect(
-		await listPendingAgentSessionEvents(db, { ...params, userId: OTHER_USER }),
-	).toEqual([]);
-	expect(
-		(
-			await listPendingAgentSessionEvents(db, {
-				...params,
-				now: "2026-10-06T10:08:00.000Z",
-			})
-		)
+		(await pending(db, { now: "2026-10-06T10:08:00.000Z" }))
 			.map((e) => e.sessionKey)
 			.sort(),
 	).toEqual(["failed", "leased", "ready"]);
@@ -1155,33 +857,12 @@ it("recovers distinct owners across organizations while excluding fresh leases a
 		["org-b", "user-a", "processed", null],
 		["org-b", "user-b", "pending", T0],
 	] as const) {
-		await recordAgentSessionEvents(db, {
+		const sourceKey = `${organizationId}/${userId}`;
+		await addEvents(db, [{ harness: "codex", kind: "prompt", sourceKey }], {
 			organizationId,
 			userId,
-			now: T0,
-			events: [
-				{
-					harness: "codex",
-					sessionKey: "session",
-					repository: null,
-					kind: "prompt",
-					body: "Keep this event",
-					activity: null,
-					sourceAt: T0,
-					sourceKey: "event",
-				},
-			],
 		});
-		const [row] = await listPendingAgentSessionEvents(db, {
-			organizationId,
-			userId,
-			limit: 1,
-			now: T1,
-		});
-		await db
-			.update(agentSessionEvents)
-			.set({ status, claimedAt })
-			.where(eq(agentSessionEvents.id, row!.id));
+		await setEvents(db, sourceKey, { status, claimedAt });
 	}
 	expect(await listPendingAgentSessionEventOwners(db, T1)).toEqual([
 		{ organizationId: "org-a", userId: "user-a" },
@@ -1203,28 +884,20 @@ it("bounds recursive seeks by owner and session and predecessor reads by source 
 		for (const userId of [USER, OTHER_USER])
 			for (const harness of ["claude-code", "codex"] as const)
 				for (const sessionKey of ["first", "last"])
-					await recordAgentSessionEvents(db, {
-						organizationId,
-						userId,
-						now: T0,
-						events: Array.from({ length: 100 }, (_, i) => ({
+					await addEvents(
+						db,
+						Array.from({ length: 100 }, (_, i) => ({
 							harness,
 							sessionKey,
-							repository: null,
 							kind: "prompt" as const,
-							body: "Keep this event",
-							activity: null,
 							sourceAt: new Date(Date.parse(T0) + i * 1000).toISOString(),
 							sourceKey: `${harness}-${sessionKey}-${i}`,
 						})),
-					});
+						{ organizationId, userId },
+					);
 	queries.length = 0;
 	const owner = { organizationId: ORG, userId: USER };
-	const heads = await listPendingAgentSessionEvents(db, {
-		...owner,
-		now: T1,
-		limit: 10,
-	});
+	const heads = await pending(db);
 	expect(heads.map((e) => `${e.harness}/${e.sessionKey}`).sort()).toEqual([
 		"claude-code/first",
 		"claude-code/last",
@@ -1240,19 +913,15 @@ it("bounds recursive seeks by owner and session and predecessor reads by source 
 			.all(...Array.from(query.matchAll(/\?/g), () => ""))
 			.map((row) => String(row.detail))
 			.join("\n");
+	const predecessor =
+		"earlier_session_event USING COVERING INDEX idx_agent_session_events_pending_heads (organization_id=? AND user_id=? AND status=? AND harness=? AND session_key=? AND source_at<?)";
 	const listing = plan(queries[0]!);
 	expect(listing).toContain(
 		"idx_agent_session_events_pending_heads (organization_id=? AND user_id=? AND status=? AND harness=? AND session_key>?",
 	);
-	expect(listing).toContain(
-		"earlier_session_event USING COVERING INDEX idx_agent_session_events_pending_heads (organization_id=? AND user_id=? AND status=? AND harness=? AND session_key=? AND source_at<?)",
-	);
-	const claim = plan(queries[1]!);
-	expect(claim).toContain(
-		"earlier_session_event USING COVERING INDEX idx_agent_session_events_pending_heads (organization_id=? AND user_id=? AND status=? AND harness=? AND session_key=? AND source_at<?)",
-	);
-	const owners = plan(queries[2]!);
-	expect(owners).toContain("organization_id=? AND user_id>?");
+	expect(listing).toContain(predecessor);
+	expect(plan(queries[1]!)).toContain(predecessor);
+	expect(plan(queries[2]!)).toContain("organization_id=? AND user_id>?");
 });
 
 it("preserves sparse D1 insertion watermarks during the sequence migration", () => {
