@@ -31,12 +31,12 @@ import { resolveTediRuntimeBackend } from "../cognitive-runtime/runtime-event-no
 import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
 import { withOrg } from "../../org-scope";
 import {
-	authed,
 	cheapHash,
 	getHeader,
 	logMemorySearch,
 	measureSearchPhase,
-} from "./policy-operations";
+} from "./memory-search-logging";
+import { authed } from "./policy-operations";
 
 // `totalFacts` on a search result is informational. An exact count read every
 // active fact of the org (30k rows per search on 2026-10-22), so the count stops

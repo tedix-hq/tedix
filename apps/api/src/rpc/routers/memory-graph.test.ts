@@ -37,7 +37,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	resolveMemoryFactOwnership,
 	resolveMemoryFactReviewUpdates,
-} from "./memory-graph/policy-operations";
+} from "./memory-graph/memory-fact-review";
 
 it("validates list limits for memory gaps and the optimization backlog", async () => {
 	const sqlite = new DatabaseSync(":memory:");

@@ -3,14 +3,14 @@ import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import {
-	authed,
 	degradedGraphMeta,
 	getCanonicalGraphFacts,
 	getGraphReadState,
 	hydrateGraphVisualization,
 	runGraphQuery,
 	sanitizeViz,
-} from "./policy-operations";
+} from "./graph-read-state";
+import { authed } from "./policy-operations";
 
 export const graphVisualization = authed.graph.visualization
 	.use(AUTHZ.tedisRead)

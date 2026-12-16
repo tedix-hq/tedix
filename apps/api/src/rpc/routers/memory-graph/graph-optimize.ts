@@ -17,10 +17,10 @@ import { listDomains } from "@tedix/db/queries/memory-graph/domains";
 import { requireOrgId } from "../../org-scope";
 import { searchFacts } from "@tedix/db/queries/memory-graph/fact-search";
 import {
-	authed,
 	toCuriosityStatus,
 	toOptimizationSignalStatus,
-} from "./policy-operations";
+} from "./graph-read-state";
+import { authed } from "./policy-operations";
 
 // =============================================================================
 // OPTIMIZE (unified: curiosity + optimization signals)

@@ -2,14 +2,13 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { AUTHZ } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
 import {
-	authed,
 	degradedGraphMeta,
 	getCanonicalGraphFacts,
 	getGraphReadState,
-	loadGraphProjectionCertification,
 	runGraphQuery,
 	toNumber,
-} from "./policy-operations";
+} from "./graph-read-state";
+import { authed, loadGraphProjectionCertification } from "./policy-operations";
 
 export const graphCommunities = authed.graph.communities
 	.use(AUTHZ.tedisRead)

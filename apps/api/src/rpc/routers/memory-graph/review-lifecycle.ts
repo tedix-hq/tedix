@@ -25,7 +25,8 @@ import {
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { withOrg } from "../../org-scope";
-import { authed, resolveMemoryFactReviewUpdates } from "./policy-operations";
+import { resolveMemoryFactReviewUpdates } from "./memory-fact-review";
+import { authed } from "./policy-operations";
 
 import {
 	deleteFactProjection,

@@ -13,11 +13,8 @@ import {
 	startGraphGdsTask,
 	validateGraphGdsMaintenanceRequest,
 } from "./graph-gds-tasks";
-import {
-	authed,
-	requireGraphMaintenanceAuthority,
-	toNumber,
-} from "./policy-operations";
+import { toNumber } from "./graph-read-state";
+import { authed, requireGraphMaintenanceAuthority } from "./policy-operations";
 
 // =============================================================================
 // GRAPH MAINTENANCE (orphan cleanup, dedup detection, stats)

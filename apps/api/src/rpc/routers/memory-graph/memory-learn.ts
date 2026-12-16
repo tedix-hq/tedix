@@ -35,14 +35,14 @@ import { resolveTediRuntimeBackend } from "../cognitive-runtime/runtime-event-no
 import { withOrg } from "../../org-scope";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
-	authed,
 	deriveTopicKey,
-	getHeader,
 	resolveMemoryFactOwnership,
 	resolveMemoryScope,
 	resolveReviewStatus,
 	resolveUsePolicy,
-} from "./policy-operations";
+} from "./memory-fact-review";
+import { getHeader } from "./memory-search-logging";
+import { authed } from "./policy-operations";
 import {
 	agentMemoryProjectionProfileNames,
 	deleteCanonicalMemoryProjection,
