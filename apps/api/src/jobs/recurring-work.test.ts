@@ -102,6 +102,36 @@ describe("recurring work", () => {
 		]);
 	});
 
+	it("files the last project when more than one page declare recurring work", async () => {
+		const { sqlite, db } = fixture([receipts]);
+		const insert = sqlite.prepare(
+			"INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES(?,?,?,?,?,?,?)",
+		);
+		const disabled = JSON.stringify({
+			recurringWork: [{ ...receipts, enabled: false }],
+		});
+		for (let i = 0; i < 500; i++) {
+			const n = String(i).padStart(3, "0");
+			insert.run(
+				`a-${n}`,
+				ORG,
+				`a-${n}`,
+				`A ${n}`,
+				"active",
+				disabled,
+				"2026-09-01T00:00:00.000Z",
+			);
+		}
+		const result = await fileRecurringWork(
+			db,
+			new Date("2026-11-03T10:00:00.000Z"),
+		);
+		expect(result).toEqual({ filed: 1, existing: 0, failed: 0 });
+		expect(sqlite.prepare("SELECT project_id FROM work_items").all()).toEqual([
+			{ project_id: "project-books" },
+		]);
+	});
+
 	it("files templates saved with the old priority scale and skips only a broken one", async () => {
 		const { sqlite, db } = fixture([
 			{ ...receipts, priority: "medium" },

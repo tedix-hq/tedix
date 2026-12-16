@@ -13,7 +13,7 @@ import {
 	RecurringWorkTemplateSchema,
 } from "@tedix/api-contract/schemas/work-attention";
 import type { DbClient } from "@tedix/db/client";
-import { listProjectsWithRecurringWork } from "@tedix/db/queries/projects";
+import { iterateProjectsWithRecurringWork } from "@tedix/db/queries/projects";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import {
@@ -95,7 +95,7 @@ export async function fileRecurringWork(
 	now: Date,
 ): Promise<{ filed: number; existing: number; failed: number }> {
 	const counts = { filed: 0, existing: 0, failed: 0 };
-	for (const project of await listProjectsWithRecurringWork(db)) {
+	for await (const project of iterateProjectsWithRecurringWork(db)) {
 		const stored = (project.metadata as { recurringWork?: unknown } | null)
 			?.recurringWork;
 		const templates: unknown[] = Array.isArray(stored) ? stored : [];

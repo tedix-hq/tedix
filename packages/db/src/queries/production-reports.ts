@@ -85,7 +85,7 @@ import {
 	buildScorecardHistoryAttemptsQuery,
 	buildScorecardSessionsQuery,
 } from "./work-items/agent-scorecard";
-import { listProjectsWithRecurringWork } from "./projects";
+import { iterateProjectsWithRecurringWork } from "./projects";
 import { uncontractedChildWorkItem } from "./work-items/stale-delegation-sweep";
 
 /** A plan line, indented by its depth in the plan tree. */
@@ -1166,7 +1166,7 @@ export async function readWorkLegacyShapesReport(
 			inventory: "api-core-13",
 			read: async () => {
 				let legacy = 0;
-				for (const project of await listProjectsWithRecurringWork(db)) {
+				for await (const project of iterateProjectsWithRecurringWork(db)) {
 					const templates = (
 						project.metadata as { recurringWork?: unknown } | null
 					)?.recurringWork;
