@@ -592,9 +592,9 @@ for (const store of ["d1", "postgres"] as const) {
 				from: { name: "publish", count: 2, type: "do" as const },
 			};
 			// A retry between claim and epoch bind is refused as in flight.
-			const claim = await claimBoundRestart(request, () =>
-				rejects(claimWorkflowRestart(request), /ambiguous or in-flight/),
-			);
+			const claim = await claimBoundRestart(request, async () => {
+				await rejects(claimWorkflowRestart(request), /ambiguous or in-flight/);
+			});
 			await rejects(claim.bind(), /changed before its execution epoch/);
 			await finalizeWorkflowRestart({
 				...request,
