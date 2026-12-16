@@ -86,7 +86,8 @@ import {
 	ConversationTitle,
 } from "@/components/workspace-chat-conversations";
 import { VIEW_ONLY_CHAT_REASON } from "@/lib/workspace-view-only";
-import { WORKSPACE_AGENT, Composer } from "./workspace-chat-composer";
+import { WORKSPACE_AGENT } from "./composer-toolbar";
+import { Composer } from "./workspace-chat-composer";
 import { Thread } from "./workspace-chat-thread";
 
 const StagedPreview = lazy(async () => ({
