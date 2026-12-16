@@ -8,7 +8,12 @@ import { workItems } from "../../schema/work-items";
 import { isReviewWork } from "./human-wait";
 import { isProposalDigest } from "./proposal-digests";
 
-/** The first open request that keeps routing from changing the executor. */
+/**
+ * The first open request that keeps routing from changing the executor.
+ * A coordination request addressed to an agent lane is not a person's answer
+ * to wait for: on 16 Dec 2026 unanswered ones addressed to the t3 lane held
+ * opencode Work (19 items, then 38) while the dispatcher admitted nothing.
+ */
 export function reassignmentWait(db: DbQueryClient, now: string) {
 	const item = coreTable(db, workItems);
 	const request = coreTable(db, workInteractions);
@@ -29,5 +34,6 @@ export function reassignmentWait(db: DbQueryClient, now: string) {
 		AND coalesce(${request.source}, '') <> ${COMMITMENT_REMINDER_SOURCE}
 		AND NOT (${capabilityReroute} AND ${request.kind} = 'handoff' AND coalesce(${request.source}, '') = 'work-run-block')
 		AND NOT (${isReviewWork(db)} AND coalesce(${request.source}, '') = 'deadline-decisions')
+		AND NOT (${request.kind} = 'coordination' AND coalesce(${request.targetType}, '') IN ('external_agent', 'tedi'))
 		ORDER BY ${request.createdAt}, ${request.id} LIMIT 1) END`;
 }
