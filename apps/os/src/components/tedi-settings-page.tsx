@@ -94,6 +94,12 @@ import {
 	customDomainSchema,
 } from "./tedi-settings-forms";
 
+type RemovalTarget = {
+	kind: "secret" | "assignment" | "domain";
+	id: string;
+	name: string;
+};
+
 export function TediSettingsPage({ tediId }: { tediId: string }) {
 	const queryClient = useQueryClient();
 	const [retireOpen, setRetireOpen] = useState(false);
@@ -102,6 +108,10 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 	const [copySourceId, setCopySourceId] = useState("");
 	const [assignmentFormOpen, setAssignmentFormOpen] = useState(false);
 	const [domainFormOpen, setDomainFormOpen] = useState(false);
+	const [removalTarget, setRemovalTarget] = useState<RemovalTarget | null>(
+		null,
+	);
+	const [removalOpen, setRemovalOpen] = useState(false);
 	const navigate = useNavigate();
 	const canManage = useCanManageTedis();
 	const authority = useOsOperationalContext().data?.authority;
@@ -259,7 +269,45 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 			osApi.tedis.removeCustomDomain({ tediId, domainId }),
 		onSuccess: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
+		onError: (error) =>
+			toast.error(errorMessage(error, "Failed to remove domain")),
 	});
+
+	const removal =
+		removalTarget?.kind === "secret"
+			? {
+					title: `Delete credential ${removalTarget.name}?`,
+					description:
+						"The encrypted value is deleted permanently. This tedi can no longer use it.",
+					confirmLabel: "Delete credential",
+					pendingLabel: "Deleting…",
+					mutation: deleteSecret,
+				}
+			: removalTarget?.kind === "assignment"
+				? {
+						title: `Unassign ${removalTarget.name}?`,
+						description: "This tedi loses its access to the app.",
+						confirmLabel: "Unassign app",
+						pendingLabel: "Unassigning…",
+						mutation: deleteAssignment,
+					}
+				: {
+						title: `Remove domain ${removalTarget?.name ?? ""}?`,
+						description: "The hostname stops pointing to this tedi.",
+						confirmLabel: "Remove domain",
+						pendingLabel: "Removing…",
+						mutation: removeDomain,
+					};
+	const confirmRemoval = () => {
+		if (!removalTarget) return;
+		removal.mutation.mutate(removalTarget.id, {
+			onSettled: () => setRemovalOpen(false),
+		});
+	};
+	const askRemoval = (target: RemovalTarget) => {
+		setRemovalTarget(target);
+		setRemovalOpen(true);
+	};
 
 	const {
 		requireStepUp: requireRotateStepUp,
@@ -519,7 +567,13 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 									size="icon-sm"
 									aria-label={`Delete ${secret.name}`}
 									disabled={!canManageSecrets || deleteSecret.isPending}
-									onClick={() => deleteSecret.mutate(secret.id)}
+									onClick={() =>
+										askRemoval({
+											kind: "secret",
+											id: secret.id,
+											name: secret.name,
+										})
+									}
 									icon={<Trash className="size-4" />}
 								></Button>
 							}
@@ -587,7 +641,14 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 										size="icon-sm"
 										aria-label="Unassign app"
 										disabled={!canManage || deleteAssignment.isPending}
-										onClick={() => deleteAssignment.mutate(assignment.id)}
+										onClick={() =>
+											askRemoval({
+												kind: "assignment",
+												id: assignment.id,
+												name:
+													appNames.get(assignment.appId) || assignment.appId,
+											})
+										}
 										icon={<Trash className="size-4" />}
 									></Button>
 								</div>
@@ -683,7 +744,13 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 									aria-label={`Remove ${domain.hostname}`}
 									disabled={!canDelete || removeDomain.isPending}
 									title={!canDelete ? TEDIS_DELETE_DENIED_REASON : undefined}
-									onClick={() => removeDomain.mutate(domain.id)}
+									onClick={() =>
+										askRemoval({
+											kind: "domain",
+											id: domain.id,
+											name: domain.hostname,
+										})
+									}
 									icon={<Trash className="size-4" />}
 								></Button>
 							}
@@ -739,6 +806,17 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 					onConfirm={() => retire.mutate()}
 				/>
 			</SettingsSection>
+			<ConfirmDialog
+				open={removalOpen}
+				onOpenChange={setRemovalOpen}
+				title={removal.title}
+				description={removal.description}
+				confirmLabel={removal.confirmLabel}
+				pendingLabel={removal.pendingLabel}
+				destructive
+				isPending={removal.mutation.isPending}
+				onConfirm={confirmRemoval}
+			/>
 			<RotateStepUpDialog />
 		</Grid>
 	);
