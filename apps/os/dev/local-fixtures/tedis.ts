@@ -748,7 +748,7 @@ export const WORKFLOW_DEFINITIONS = [
 		entrypoint: "MemoryReflectionWorkflow",
 		triggers: ["cron:0 7 * * *"],
 		operatorSurface: {
-			namespace: "workflows" as const,
+			namespace: "skills" as const,
 			runTool: null,
 			statusTool: "get_workflow_status",
 			historyTool: "list_workflow_runs",

@@ -21,6 +21,7 @@ import {
 	type WorkflowType,
 	workflowsContract,
 } from "@tedix/api-contract/contracts/workflows";
+import { mergedPlatformNamespace } from "@tedix/api-contract/utils/platform-namespaces";
 import { listExecutableSkillWorkflowsForOrg } from "@tedix/db/queries/cognitive/skill-inventory";
 import {
 	listLatestSkillRunsForSkills,
@@ -115,7 +116,7 @@ function staticWorkflowDefinition(input: {
 		triggers: input.triggers,
 		lifecycleState: input.lifecycleState ?? "active",
 		operatorSurface: {
-			namespace: "workflows",
+			namespace: mergedPlatformNamespace("workflows") as "skills",
 			runTool: null,
 			statusTool: "get_workflow_status",
 			historyTool: "list_workflow_runs",

@@ -5,9 +5,23 @@ import {
 	workflowsContract,
 } from "@tedix/api-contract/contracts/workflows";
 import { describe, expect, it } from "vite-plus/test";
-import { deriveWorkflowDefinitionHealth } from "./workflows";
+import {
+	deriveWorkflowDefinitionHealth,
+	STATIC_WORKFLOW_DEFINITIONS,
+} from "./workflows";
 
 describe("workflow definition ownership catalog", () => {
+	it("points static platform workflows at the merged skills namespace", () => {
+		expect(STATIC_WORKFLOW_DEFINITIONS.length).toBeGreaterThan(0);
+		for (const definition of STATIC_WORKFLOW_DEFINITIONS) {
+			expect(definition.operatorSurface).toMatchObject({
+				namespace: "skills",
+				statusTool: "get_workflow_status",
+				historyTool: "list_workflow_runs",
+			});
+		}
+	});
+
 	it("makes the dynamic definition ownership and mutation boundary explicit", () => {
 		const parsed = WorkflowDefinitionSchema.parse({
 			id: "dynamic-skill:skill-1",
