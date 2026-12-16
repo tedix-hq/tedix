@@ -6825,6 +6825,15 @@ export const memoryFacts = pgTable(
 			t["lastAccessedAt"],
 			t["createdAt"],
 		),
+		index("idx_memory_facts_org_recall_time")
+			.on(
+				t["organizationId"],
+				sql`(coalesce(${t["validFrom"]}, ${t["createdAt"]}) COLLATE "C")`,
+			)
+			.where(sql`${t["archivedAt"]} IS NULL`),
+		index("idx_memory_facts_org_recall_until")
+			.on(t["organizationId"], sql`(${t["validTo"]} COLLATE "C")`)
+			.where(sql`${t["archivedAt"]} IS NULL AND ${t["validTo"]} IS NOT NULL`),
 		index("idx_memory_facts_status").on(t["status"]),
 		index("idx_memory_facts_org_domain_live").on(
 			t["organizationId"],
@@ -15600,6 +15609,9 @@ export const memoryEntityResolutions = pgTable(
 			t["validFrom"],
 			t["validTo"],
 		),
+		index("idx_memory_entity_resolution_active_entity")
+			.on(t["organizationId"], t["entityId"], t["mentionId"])
+			.where(sql`${t["status"]} = 'active' AND ${t["validTo"]} IS NULL`),
 		foreignKey({
 			name: "memory_entity_resolutions_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],

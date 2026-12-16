@@ -493,6 +493,10 @@ for (const store of ["d1", "postgres"] as const)
 			expect(recallIds(await graphRecall(db, scope, "ocean"))).toEqual([
 				"recall-current",
 			]);
+			// A name matches as a run of consecutive query terms.
+			expect(
+				recallIds(await graphRecall(db, scope, "storms near the Ocean today")),
+			).toEqual(["recall-current"]);
 			// recall-ending qualifies only through the valid_to arm: its validity
 			// ends inside the window while it is still live at now.
 			expect(recallIds(await temporalRecall(db, scope, "2026-11-26"))).toEqual([

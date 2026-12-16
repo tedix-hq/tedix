@@ -390,7 +390,6 @@ export async function lexicalRecall(
 			// names resolved entity-first through idx_memory_entities_recall_name_gin.
 			// The outer query checks full eligibility and ranks the combined hits.
 			const mention = coreTable(db, d1MemoryEntityMentions);
-			const resolution = coreTable(db, d1MemoryEntityResolutions);
 			const entity = coreTable(db, d1MemoryEntities);
 			const organizationId = scope.organizationId;
 			const contentMatch = and(
@@ -399,34 +398,52 @@ export async function lexicalRecall(
 				// awaiting backfill. The stored vector is still used for scoring.
 				sql`${fallbackVector} @@ ${match}`,
 			);
-			// Drive from the entity name match so the GIN index bounds the arm;
-			// mentions and resolutions only fan out from the matching entities.
-			const entityArm = db
-				.select({ factId: sql<string>`${mention.sourceFactId}`.as("fact_id") })
+			// Drive from the entity name match so the GIN index bounds the arm.
+			// Rank the matching entities first and read at most one arm of active
+			// mentions from each, best entity first: ranking every mention of the
+			// matching names read thousands of mentions of a common name such as
+			// "Review" (10,843 rows, 132 ms warm on a 60,000-fact copy, 16 Dec 2026).
+			// Equal-rank names break ties by entity, then mention ID, through
+			// idx_memory_entity_resolution_active_entity.
+			const entityRank = sql<number>`ts_rank(to_tsvector('simple', ${entity.displayName}), ${match})`;
+			const rankedEntities = db
+				.select({
+					entityId: sql<string>`${entity.id}`.as("ranked_entity_id"),
+					rank: entityRank.as("ranked_entity_rank"),
+				})
 				.from(entity)
-				.innerJoin(
-					resolution,
-					and(
-						eq(resolution.entityId, entity.id),
-						eq(resolution.organizationId, organizationId),
-						sql`${resolution.status} = 'active'`,
-						isNull(resolution.validTo),
-					),
-				)
-				.innerJoin(
-					mention,
-					and(
-						eq(mention.id, resolution.mentionId),
-						eq(mention.organizationId, organizationId),
-					),
-				)
 				.where(
 					and(
 						eq(entity.organizationId, organizationId),
 						sql`${entity.status} = 'active'`,
 						sql`to_tsvector('simple', ${entity.displayName}) @@ ${match}`,
 					),
-				);
+				)
+				.orderBy(desc(entityRank), entity.id)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES)
+				.as("ranked_entities");
+			const entityArm = db
+				.select({ factId: sql<string>`${mention.sourceFactId}`.as("fact_id") })
+				.from(rankedEntities)
+				.crossJoin(
+					sql`LATERAL (SELECT r.mention_id FROM memory_entity_resolutions r
+					WHERE r.organization_id = ${organizationId} AND r.entity_id = ${rankedEntities.entityId}
+					AND r.status = 'active' AND r.valid_to IS NULL
+					ORDER BY r.mention_id LIMIT ${LEXICAL_RECALL_ARM_CANDIDATES}) AS entity_resolutions`,
+				)
+				.innerJoin(
+					mention,
+					and(
+						sql`${mention.id} = entity_resolutions.mention_id`,
+						eq(mention.organizationId, organizationId),
+					),
+				)
+				.orderBy(
+					desc(rankedEntities.rank),
+					rankedEntities.entityId,
+					sql`entity_resolutions.mention_id`,
+				)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
 			// ANY tests membership, so duplicate IDs in the bounded arms need
 			// no sort or hash. Graph-anchor and explicit-clock searches use the
 			// same bounded arms: eligibleColumns already honors includeGraphAnchors
@@ -498,14 +515,6 @@ export async function lexicalRecall(
 				.orderBy(
 					desc(sql`ts_rank(${parsedFacts.contentVector}, ${match})`),
 					parsedFacts.factId,
-				)
-				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-			entityArm
-				.orderBy(
-					desc(
-						sql`ts_rank(to_tsvector('simple', ${entity.displayName}), ${match})`,
-					),
-					mention.id,
 				)
 				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
 			// For an OR of simple words, a name can affect ts_rank only if
@@ -632,6 +641,15 @@ export async function lexicalRecall(
 	);
 }
 
+/** Every run of consecutive terms, joined by single spaces. */
+function termRuns(terms: string[]): string[] {
+	return terms.flatMap((_, start) =>
+		terms
+			.slice(start)
+			.map((__, length) => terms.slice(start, start + length + 1).join(" ")),
+	);
+}
+
 export async function graphRecall(
 	db: DbQueryClient,
 	scope: RecallScope,
@@ -706,7 +724,14 @@ export async function graphRecall(
 							),
 					),
 					coreStore(db) === "postgres"
-						? sql`strpos(${` ${terms.join(" ")} `}, ' ' || ${ent.normalizedName} || ' ') > 0`
+						? // A name matches when it equals a run of consecutive query
+							// terms. Resolve those entities once, before the join: with
+							// strpos in the join, Postgres estimated one matching entity
+							// and rescanned the organization's entities for each of its
+							// live facts (minutes on a 60,000-fact copy, 16 Dec 2026).
+							sql`${ent.id} = ANY(ARRAY(SELECT named.id FROM memory_entities named
+							WHERE named.organization_id = ${scope.organizationId} AND named.status = 'active'
+							AND ${anyIds(db, sql`named.normalized_name`, termRuns(terms))}))`
 						: sql`instr(${` ${terms.join(" ")} `}, ' ' || ${ent.normalizedName} || ' ') > 0`,
 				),
 			)
@@ -886,8 +911,19 @@ export async function temporalRecall(
 	// A fact is a candidate when the time it became valid (created_at when
 	// valid_from is absent) or the time it stopped being valid falls inside
 	// the window.
-	const inWindow = (value: SQL) =>
+	const exactWindow = (value: SQL) =>
 		sql`${recallTime(db, value)} >= ${recallInstant(db, window.from)} AND ${recallTime(db, value)} < ${recallInstant(db, window.to)}`;
+	// Postgres first compares the ISO date text through the recall time
+	// indexes: a superset of the window that allows any UTC offset, so only
+	// those rows are parsed. Parsing every live fact's times with
+	// pg_input_is_valid spent the 450 ms budget on large organizations (16 Dec
+	// 2026). Like SQLite's datetime(), this recalls only ISO 8601 times.
+	const dayText = (value: string, days: number) =>
+		new Date(Date.parse(value) + days * DAY_MS).toISOString().slice(0, 10);
+	const inWindow = (value: SQL) =>
+		coreStore(db) === "postgres"
+			? sql`(${value}) COLLATE "C" >= ${dayText(window.from, -1)} AND (${value}) COLLATE "C" < ${dayText(window.to, 2)} AND ${exactWindow(value)}`
+			: exactWindow(value);
 	// Postgres keeps both ranges as flat predicates on the outer row so the
 	// planner can drive the scan from the eligibility indexes; the UNION form
 	// forced two sequential scans of the organization table per call (research

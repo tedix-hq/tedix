@@ -1,0 +1,170 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "f090e20a-2e4c-44ab-8fc7-8605599412e0",
+	"prevIds": ["2ebde795-0f61-40af-ab24-1101cec4a952"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_entity_resolutions",
+				"idx_memory_entity_resolution_active_entity"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_entity_resolution_active_entity",
+				"n|idx|public.idx_memory_entity_resolution_active_entity",
+				"e|idx|public.idx_memory_entity_resolution_active_entity",
+				"n|rel|public.idx_memory_entity_resolution_active_entity"
+			],
+			"reads": [
+				"n|tbl|public.memory_entity_resolutions",
+				"n|sch|public",
+				"n|col|public.memory_entity_resolutions.organization_id",
+				"n|col|public.memory_entity_resolutions.entity_id",
+				"n|col|public.memory_entity_resolutions.mention_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_facts",
+				"idx_memory_facts_org_recall_time"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_facts_org_recall_time",
+				"n|idx|public.idx_memory_facts_org_recall_time",
+				"e|idx|public.idx_memory_facts_org_recall_time",
+				"n|rel|public.idx_memory_facts_org_recall_time"
+			],
+			"reads": [
+				"n|tbl|public.memory_facts",
+				"n|sch|public",
+				"n|col|public.memory_facts.organization_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_facts",
+				"idx_memory_facts_org_recall_until"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_facts_org_recall_until",
+				"n|idx|public.idx_memory_facts_org_recall_until",
+				"e|idx|public.idx_memory_facts_org_recall_until",
+				"n|rel|public.idx_memory_facts_org_recall_until"
+			],
+			"reads": [
+				"n|tbl|public.memory_facts",
+				"n|sch|public",
+				"n|col|public.memory_facts.organization_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_entity_resolutions",
+				"name": "idx_memory_entity_resolution_active_entity",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "entity_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "mention_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"status\" = 'active' AND \"valid_to\" IS NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_facts",
+				"name": "idx_memory_facts_org_recall_time",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "(coalesce(\"valid_from\", \"created_at\") COLLATE \"C\")",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"archived_at\" IS NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_facts",
+				"name": "idx_memory_facts_org_recall_until",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "(\"valid_to\" COLLATE \"C\")",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"archived_at\" IS NULL AND \"valid_to\" IS NOT NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

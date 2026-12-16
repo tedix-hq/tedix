@@ -133,6 +133,22 @@ const portedIndexes: Record<string, (keys: Map<string, string>) => string> = {
 		const sourceHash = columnKey(keys, "memory_facts", "source_hash");
 		return `index("idx_memory_facts_org_source_hash").on(t[${orgId}], t[${sourceHash}]).where(sql\`\${t[${sourceHash}]} IS NOT NULL\`),`;
 	},
+	// Temporal recall compares ISO date text in byte order before it parses
+	// times (queries/memory-graph/hybrid-recall.ts). Keep these expressions
+	// identical to the query's; SQLite indexes datetime() instead.
+	"memory_facts.idx_memory_facts_org_recall_time": (keys) => {
+		const orgId = columnKey(keys, "memory_facts", "organization_id");
+		const validFrom = columnKey(keys, "memory_facts", "valid_from");
+		const createdAt = columnKey(keys, "memory_facts", "created_at");
+		const archivedAt = columnKey(keys, "memory_facts", "archived_at");
+		return `index("idx_memory_facts_org_recall_time").on(t[${orgId}], sql\`(coalesce(\${t[${validFrom}]}, \${t[${createdAt}]}) COLLATE "C")\`).where(sql\`\${t[${archivedAt}]} IS NULL\`),`;
+	},
+	"memory_facts.idx_memory_facts_org_recall_until": (keys) => {
+		const orgId = columnKey(keys, "memory_facts", "organization_id");
+		const validTo = columnKey(keys, "memory_facts", "valid_to");
+		const archivedAt = columnKey(keys, "memory_facts", "archived_at");
+		return `index("idx_memory_facts_org_recall_until").on(t[${orgId}], sql\`(\${t[${validTo}]} COLLATE "C")\`).where(sql\`\${t[${archivedAt}]} IS NULL AND \${t[${validTo}]} IS NOT NULL\`),`;
+	},
 	"work_items.idx_work_items_delegation_root": (keys) => {
 		const orgId = columnKey(keys, "work_items", "org_id");
 		const delegationRootId = columnKey(
@@ -259,6 +275,31 @@ const pgOnlyIndexes: Record<
 		(keys) => {
 			const toolId = columnKey(keys, "app_tool_csp_domains", "app_tool_id");
 			return `index("idx_app_tool_csp_domains_tool").on(t[${toolId}]),`;
+		},
+	],
+	// Lexical recall reads a bounded run of each matching entity's active
+	// mentions; idx_memory_entity_resolution_entity read every resolution of a
+	// common name from the heap before the limit (thousands per entity).
+	memory_entity_resolutions: [
+		(keys) => {
+			const orgId = columnKey(
+				keys,
+				"memory_entity_resolutions",
+				"organization_id",
+			);
+			const entityId = columnKey(
+				keys,
+				"memory_entity_resolutions",
+				"entity_id",
+			);
+			const mentionId = columnKey(
+				keys,
+				"memory_entity_resolutions",
+				"mention_id",
+			);
+			const status = columnKey(keys, "memory_entity_resolutions", "status");
+			const validTo = columnKey(keys, "memory_entity_resolutions", "valid_to");
+			return `index("idx_memory_entity_resolution_active_entity").on(t[${orgId}], t[${entityId}], t[${mentionId}]).where(sql\`\${t[${status}]} = 'active' AND \${t[${validTo}]} IS NULL\`),`;
 		},
 	],
 };
