@@ -401,6 +401,10 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					sqlState: source.sqlState,
 					dbCode: source.dbCode,
 					dbMessage: source.dbMessage,
+					errorName: source.errorName,
+					driverCode: source.driverCode,
+					attempt: source.attempt,
+					timedOut: source.timedOut,
 					parameter: source.parameter,
 					column: source.column,
 				}

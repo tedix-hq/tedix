@@ -467,6 +467,9 @@ async function decideTool(
 	let judgmentOutcome: string | null = null;
 	const cut: string[] = [];
 	const evidenceBy = now + EVIDENCE_DEADLINE_MS;
+	// A cut read keeps running after the response. Holding it on waitUntil keeps
+	// the request's Postgres client open until it settles; once the scope closed
+	// the client, it failed with "Cannot use a pool after calling end on the pool".
 	const byEvidenceDeadline = <T, F>(
 		step: string,
 		read: Promise<T>,
@@ -474,6 +477,7 @@ async function decideTool(
 	) =>
 		readByDeadline(read, evidenceBy, fallback, () => {
 			if (!cut.includes(step)) cut.push(step);
+			context.waitUntil?.(read.catch(() => undefined));
 		});
 	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
 	const viewerUserId =
@@ -753,7 +757,10 @@ async function decideTool(
 						: bareChoiceModel
 							? sameModelTokens(outcomes, bareChoiceModel, choiceEffort)
 							: undefined;
-					if (sample) {
+					// Past the deadline the estimate would be cut anyway; do not start it.
+					if (sample && Date.now() >= evidenceBy) {
+						if (!cut.includes("pricing")) cut.push("pricing");
+					} else if (sample) {
 						const priced = await byEvidenceDeadline(
 							"pricing",
 							priceLaneTelemetryUsage(context, {

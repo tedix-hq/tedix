@@ -65,6 +65,16 @@ const DRIVER_CODES = new Set([
 const ERROR_NAME = /^[A-Za-z_$][\w$]{0,63}$/;
 const PG_POOL_WAIT_TIMEOUT = "timeout exceeded when trying to connect";
 const PG_CONNECT_TIMEOUT = "Connection terminated due to connection timeout";
+// Fixed node-postgres and pg-pool texts that carry no data. A query sent after
+// its scope closed the pool fails with the first one.
+const PG_CLIENT_ERRORS = new Set([
+	"Cannot use a pool after calling end on the pool",
+	"Client was closed and is not queryable",
+	"Client has encountered a connection error and is not queryable",
+	"Connection terminated",
+	"Connection terminated unexpectedly",
+	"Query read timeout",
+]);
 
 function diagnostics(error: unknown, timedOut: boolean) {
 	if (timedOut) return { dbMessage: "D1 identity read timed out" };
@@ -93,6 +103,8 @@ function diagnostics(error: unknown, timedOut: boolean) {
 		// pg-pool's own connect timeout: the socket never finished its handshake.
 		if (message === PG_CONNECT_TIMEOUT)
 			return { dbMessage: "Postgres connect timed out" };
+		if (PG_CLIENT_ERRORS.has(message))
+			return { dbMessage: message, errorName: name };
 		if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) {
 			const safeMessage =
 				PG_PARAMETER_ERROR.test(message) ||

@@ -116,6 +116,20 @@ describe("slow D1 observation", () => {
 		expect(JSON.stringify(log.mock.calls)).not.toContain("private");
 	});
 
+	it("names a node-postgres client error by its fixed message", () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		logQueryFailure(
+			new Error("Cannot use a pool after calling end on the pool"),
+			"postgres.query",
+		);
+		expect(log).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				dbMessage: "Cannot use a pool after calling end on the pool",
+				errorName: "Error",
+			}),
+		);
+	});
+
 	it.each(["all", "run", "raw", "first"] as const)(
 		"preserves %s results and omits values",
 		async (method) => {
