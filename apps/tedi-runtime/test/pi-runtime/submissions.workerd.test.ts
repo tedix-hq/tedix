@@ -45,6 +45,48 @@ it("reports SDK server failures separately from WebSocket errors", () => {
 });
 
 describe("native Pi provider and durable storage", () => {
+	it("moves the original display to the input entry and clears display state with history", async () => {
+		const agent = await getAgentByName(
+			bindings.PI_FACET_MEDIA,
+			crypto.randomUUID(),
+		);
+		const operationId = "display:segment:0";
+		const originalUiMessage = {
+			id: "original-display",
+			role: "user" as const,
+			parts: [{ type: "text" as const, text: "Original user display" }],
+		};
+		await agent.runConfiguredConversationTurn({
+			configuration: {
+				system: "Fixture",
+				modelRef: null,
+				aigMetadata: { tediId: "image-tedi", orgId: "image-org" },
+				sessionKey: "images",
+				runId: "display",
+				maxSteps: null,
+				toolDescriptors: [],
+			},
+			text: "Model input",
+			durableSubmissionId: operationId,
+			originalUiMessage,
+		});
+
+		await runInDurableObject(agent, async (actual, { storage }) => {
+			expect(storage.kv.get(`pi-ui-operation:${operationId}`)).toBeUndefined();
+			const entries = await storage.list({ prefix: "pi-ui-entry:" });
+			expect([...entries.values()]).toEqual([originalUiMessage]);
+			expect(actual["uiDisplays"].size).toBe(1);
+			// An input interrupted before retention leaves its operation display behind.
+			await actual.registerOriginalUiMessage("pending", originalUiMessage);
+
+			await actual.clearHistory();
+
+			expect((await storage.list({ prefix: "pi-ui-operation:" })).size).toBe(0);
+			expect((await storage.list({ prefix: "pi-ui-entry:" })).size).toBe(0);
+			expect(actual["uiDisplays"].size).toBe(0);
+		});
+	});
+
 	it("keeps overlapping reservations and late receipts distinct across eviction", async () => {
 		const name = crypto.randomUUID();
 		const agent = await fixture(name);

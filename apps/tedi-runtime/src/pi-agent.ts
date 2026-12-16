@@ -181,10 +181,9 @@ export abstract class PiAgent<
 		return withCoreStore(
 			this.env,
 			async () => {
-				const original = await this.ctx.storage.get<SessionMessage>(
-					`pi-ui-operation:${operationId}`,
-				);
-				if (!original) return;
+				const storage = this.ctx.storage;
+				const key = `pi-ui-operation:${operationId}`;
+				if (!storage.kv.get(key)) return;
 				const stored = await (
 					await this.piHarness.storage()
 				).submissionByRequest(
@@ -192,10 +191,16 @@ export abstract class PiAgent<
 					operationId,
 					BACKGROUND,
 				);
-				if (!stored || stored.type !== "input" || stored.entry === undefined)
-					return;
-				await this.ctx.storage.put(`pi-ui-entry:${stored.entry}`, original);
-				this.uiDisplays.set(stored.entry, original);
+				if (stored?.type !== "input" || stored.entry === undefined) return;
+				const entry = stored.entry;
+				const original = storage.transactionSync(() => {
+					const message = storage.kv.get<SessionMessage>(key);
+					if (!message) return;
+					storage.kv.put(`pi-ui-entry:${entry}`, message);
+					storage.kv.delete(key);
+					return message;
+				});
+				if (original) this.uiDisplays.set(entry, original);
 			},
 			(promise) => this.ctx.waitUntil(promise),
 		);
@@ -208,6 +213,15 @@ export abstract class PiAgent<
 			this.env,
 			async () => {
 				await this.session.clearMessages();
+				const { kv } = this.ctx.storage;
+				for (const prefix of ["pi-ui-operation:", "pi-ui-entry:"]) {
+					for (;;) {
+						const batch = [...kv.list({ prefix, limit: 16 })];
+						if (batch.length === 0) break;
+						for (const [key] of batch) kv.delete(key);
+					}
+				}
+				this.uiDisplays.clear();
 			},
 			(promise) => this.ctx.waitUntil(promise),
 		);
@@ -230,7 +244,7 @@ export abstract class PiAgent<
 			async () => {
 				const entries = await (await this.nativePiSession()).messages();
 				for (const entry of entries) {
-					const display = await this.ctx.storage.get<SessionMessage>(
+					const display = this.ctx.storage.kv.get<SessionMessage>(
 						`pi-ui-entry:${entry.id}`,
 					);
 					if (display) this.uiDisplays.set(entry.id, display);
