@@ -229,10 +229,10 @@ const rejectLane = (
 	hooks?.onFailure(cwd, verdict) ??
 	refusalSentence({ reason: "gate", verdict });
 
-type LaneAdmission = { denied?: string; late?: true };
+export type LaneAdmission = { denied?: string; late?: true };
 
 /**
- * Before a train's gates, every joining lane's own process authorizes its
+ * Before each candidate's gates, every lane's own process authorizes its
  * commit, all at once. A refused lane fails here instead of after the gates,
  * where its refusal would re-gate the rest. A lane without an answer in time
  * keeps its queue place for a later train. The holder authorizes itself in
@@ -242,16 +242,17 @@ export async function admitTrainLanes(
 	tickets: TrainTicket[],
 	check: (ticket: TrainTicket) => Promise<LaneAdmission>,
 	retryHooks?: RetryHooks,
+	holder = tickets[0],
 ): Promise<TrainTicket[]> {
-	const [holder, ...peers] = tickets;
-	if (!holder) return [];
 	const answers = await Promise.all(
-		peers.map((ticket): Promise<LaneAdmission> =>
-			ticket.lane.authSocket ? check(ticket) : Promise.resolve({}),
+		tickets.map((ticket): Promise<LaneAdmission> =>
+			ticket !== holder && ticket.lane.authSocket
+				? check(ticket)
+				: Promise.resolve({}),
 		),
 	);
-	const admitted = [holder];
-	peers.forEach((ticket, index) => {
+	const admitted: TrainTicket[] = [];
+	tickets.forEach((ticket, index) => {
 		const { denied, late } = answers[index]!;
 		const name = basename(ticket.file);
 		if (denied !== undefined) {
@@ -281,12 +282,14 @@ export async function admitTrainLanes(
  * per-commit scan is left out and retried alone after the rest; a rejected
  * candidate is split (splitRejected) and each part re-gated from fresh main.
  */
-export function runTrain(
+export async function runTrain(
 	cwd: string,
 	commonDir: string,
 	tickets: TrainTicket[],
 	retryHooks?: RetryHooks,
-): boolean {
+	/** Re-admits a re-gated candidate's lanes, whose runs may have ended since. */
+	readmit?: (batch: TrainTicket[]) => Promise<TrainTicket[]>,
+): Promise<boolean> {
 	// Vite cannot load workspace tests from Git's metadata directory.
 	const worktreeRoot = join(commonDir, "..", ".worktrees");
 	mkdirSync(worktreeRoot, { recursive: true });
@@ -476,7 +479,9 @@ export function runTrain(
 			return { pushed: false, accepted, skipped, verdict };
 		};
 		const deferred: Skip[] = [];
-		const run = (batch: TrainTicket[]) => {
+		const run = async (batch: TrainTicket[], regate = false) => {
+			if (regate && readmit) batch = await readmit(batch);
+			if (!batch.length) return;
 			const outcome = attempt(batch);
 			deferred.push(...outcome.skipped);
 			if (outcome.pushed) return;
@@ -504,7 +509,7 @@ export function runTrain(
 				const remaining = rejected.filter(
 					(ticket) => ticket !== outcome.denied,
 				);
-				if (remaining.length) run(remaining);
+				if (remaining.length) await run(remaining, true);
 				return;
 			}
 			// A gate that main fails too rejects every part of the candidate
@@ -532,9 +537,9 @@ export function runTrain(
 			console.log(
 				`push: candidate of ${rejected.length} lanes rejected; re-gating as ${parts.map((part) => part.length).join(" + ")}.`,
 			);
-			for (const part of parts) run(part);
+			for (const part of parts) await run(part, true);
 		};
-		run(tickets);
+		await run(tickets);
 		// Conflict outcomes can change on the new main. A failed scan cannot, so
 		// do not run the same rejected commits and scan a second time.
 		for (const { ticket, reason } of deferred) {
@@ -542,6 +547,7 @@ export function runTrain(
 				complete(ticket, { code: 1, message: SKIP_MESSAGES.scan });
 				continue;
 			}
+			if (readmit && !(await readmit([ticket])).length) continue;
 			const solo = attempt([ticket]);
 			if (solo.pushed) continue;
 			complete(ticket, {

@@ -153,12 +153,12 @@ function trainTest(
 }
 
 describe("push train with real repositories and hooks", () => {
-	test("one red lane fails individually while the others publish in order", () => {
+	test("one red lane fails individually while the others publish in order", async () => {
 		const f = fixture(3);
 		const failures: string[] = [];
 		amend(f.tickets[1]!, "red", "bad\n");
 		expect(
-			runTrain(f.repo, f.common, f.tickets, {
+			await runTrain(f.repo, f.common, f.tickets, {
 				onFailure: (cwd, verdict) => {
 					failures.push(`${cwd}:${verdict.kind}:${verdict.gate}`);
 					return "charged";
@@ -209,8 +209,31 @@ describe("push train with real repositories and hooks", () => {
 		expect(existsSync(ended!.file)).toBe(false);
 		expect(readResult(late!.result)).toBeNull();
 		expect(existsSync(late!.file)).toBe(true);
-		expect(runTrain(f.repo, f.common, admitted)).toBe(true);
+		expect(await runTrain(f.repo, f.common, admitted)).toBe(true);
 		expect(f.gates()).toBe(1);
+	}, 20_000);
+
+	test("a lane whose run ends during a rejected candidate is dropped before the re-gate", async () => {
+		const f = fixture(3);
+		amend(f.tickets[1]!, "red", "bad\n");
+		for (const ticket of f.tickets.slice(1))
+			ticket.lane.authSocket = `/tmp/${ticket.lane.head}.sock`;
+		const ended = f.tickets[2]!;
+		const readmit = (batch: TrainTicket[]) =>
+			admitTrainLanes(
+				batch,
+				async (ticket) =>
+					ticket === ended ? { denied: "This lane's run has ended" } : {},
+				undefined,
+				f.tickets[0],
+			);
+		expect(
+			await runTrain(f.repo, f.common, f.tickets, undefined, readmit),
+		).toBe(true);
+		expect(f.tickets.map((t) => readResult(t.result)!.code)).toEqual([0, 1, 1]);
+		expect(readResult(ended.result)!.message).toContain("run has ended");
+		// The full candidate, then the holder and the red lane alone; never the ended lane.
+		expect(f.gates()).toBe(3);
 	}, 20_000);
 
 	trainTest(
@@ -227,8 +250,8 @@ describe("push train with real repositories and hooks", () => {
 				"HEAD",
 			);
 		},
-		(f) => {
-			expect(runTrain(f.repo, f.common, f.tickets)).toBe(true);
+		async (f) => {
+			expect(await runTrain(f.repo, f.common, f.tickets)).toBe(true);
 			const args = JSON.parse(
 				readFileSync(join(f.root, "ranges"), "utf8").trim(),
 			) as string[];
@@ -250,8 +273,8 @@ describe("push train with real repositories and hooks", () => {
 			git(second.lane.cwd, "commit", "-m", "remove marker");
 			second.lane.head = git(second.lane.cwd, "rev-parse", "HEAD");
 		},
-		(f) => {
-			expect(runTrain(f.repo, f.common, f.tickets)).toBe(true);
+		async (f) => {
+			expect(await runTrain(f.repo, f.common, f.tickets)).toBe(true);
 			expect(f.tickets.map((t) => readResult(t.result)!.code)).toEqual([
 				1, 1, 0,
 			]);
@@ -275,8 +298,8 @@ describe("push train with real repositories and hooks", () => {
 			git(f.repo, "revert", "--no-edit", "HEAD");
 			git(f.repo, "push", "origin", "HEAD:main");
 		},
-		(f) => {
-			expect(runTrain(f.repo, f.common, f.tickets)).toBe(true);
+		async (f) => {
+			expect(await runTrain(f.repo, f.common, f.tickets)).toBe(true);
 			const files = git(f.remote, "ls-tree", "--name-only", "main").split("\n");
 			expect(files).not.toContain("file-0");
 			expect(files).toContain("file-1");
@@ -289,8 +312,8 @@ describe("push train with real repositories and hooks", () => {
 		"holder recovery after publication does not duplicate commits",
 		2,
 		() => {},
-		(f) => {
-			runTrain(f.repo, f.common, f.tickets);
+		async (f) => {
+			await runTrain(f.repo, f.common, f.tickets);
 			const published = git(f.remote, "rev-parse", "main");
 			const accepted = f.tickets.map((ticket) => ({
 				ticket,

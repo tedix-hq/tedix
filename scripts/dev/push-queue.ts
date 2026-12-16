@@ -55,7 +55,11 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { runCurrentQueue } from "./push-bootstrap";
-import { checkQueuedLane, serveLaneAuthorization } from "./push-authorization";
+import {
+	checkQueuedLane,
+	laneRunEnded,
+	serveLaneAuthorization,
+} from "./push-authorization";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { fetchPushMain } from "./push-fetch";
 import {
@@ -90,6 +94,8 @@ import {
 } from "./push-train";
 
 const POLL_MS = 2000;
+/** How often a waiting runner lane asks its own CLI whether its run ended. */
+const RUN_CHECK_MS = 2 * 60_000;
 const MAX_RETRIES = 2;
 export const GC_EVERY_MS = 24 * 60 * 60 * 1000;
 
@@ -572,14 +578,38 @@ async function main() {
 
 	let lastKey = "";
 	let lastPrinted = 0;
+	let runCheckedAt = 0;
+	let runCheck: Promise<boolean> | undefined;
+	let runEnded = false;
 	while (true) {
 		const result = readResult(resultTicket);
 		if (result) finishTrain(result);
+		const holder = readHolder(lockFile);
+		// A runner lane whose run ended would only cost a train its
+		// authorization; leave the queue on joining or while waiting, but
+		// never from a running train, where the hook answers for it.
+		if (!holder?.lanes?.includes(ticketName)) {
+			if (runEnded) {
+				console.error(refusalSentence({ reason: "run-ended" }));
+				process.exit(1);
+			}
+			if (
+				lane?.authSocket &&
+				!runCheck &&
+				Date.now() - runCheckedAt >= RUN_CHECK_MS
+			) {
+				runCheckedAt = Date.now();
+				runCheck = laneRunEnded(lane).then((ended) => {
+					runEnded = ended;
+					runCheck = undefined;
+					return ended;
+				});
+			}
+		}
 		const tickets = liveTickets(queueDir);
 		const ahead = tickets.indexOf(ticketName);
-		if (ahead === 0 && tryAcquire(lockFile)) break;
+		if (ahead === 0 && !runEnded && tryAcquire(lockFile)) break;
 		// Reprint on a new place or holder, otherwise once a minute.
-		const holder = readHolder(lockFile);
 		const key = `${ahead}:${holder?.pid}:${holder?.lanes?.length ?? 0}`;
 		const now = Date.now();
 		if (key !== lastKey || now - lastPrinted >= 60_000) {
@@ -648,16 +678,26 @@ async function main() {
 			result: join(resultsDir, entry.file.slice(queueDir.length + 1)),
 		}));
 		// The hook authorizes only pushes to the canonical repository.
-		if (
-			pushesToCanonicalRepo(git(["remote", "get-url", "--push", "origin"]).out)
+		const admit = pushesToCanonicalRepo(
+			git(["remote", "get-url", "--push", "origin"]).out,
 		)
-			tickets = await admitTrainLanes(
-				tickets,
-				(entry) =>
-					checkQueuedLane(process.cwd(), basename(entry.file), entry.lane),
-				hooks,
-			);
-		const published = runTrain(process.cwd(), commonDir, tickets, hooks);
+			? (batch: typeof tickets) =>
+					admitTrainLanes(
+						batch,
+						(entry) =>
+							checkQueuedLane(process.cwd(), basename(entry.file), entry.lane),
+						hooks,
+						tickets[0],
+					)
+			: undefined;
+		if (admit) tickets = await admit(tickets);
+		const published = await runTrain(
+			process.cwd(),
+			commonDir,
+			tickets,
+			hooks,
+			admit,
+		);
 		if (published) {
 			startDailyWorktreeGc(commonDir);
 		}

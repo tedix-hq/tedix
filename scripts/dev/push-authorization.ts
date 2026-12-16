@@ -189,7 +189,7 @@ export function authorizePush(
 	return receipts;
 }
 
-function liveReader(root: string) {
+function pushSelectors(root: string) {
 	const config = (key: string) =>
 		spawnSync("git", ["config", "--get", key], {
 			cwd: root,
@@ -204,6 +204,51 @@ function liveReader(root: string) {
 		throw new Error(
 			"Set tedix.pushOrganization and tedix.pushWorkspace for live push authorization",
 		);
+	return { organization, workspace };
+}
+
+/**
+ * Whether this waiting lane's own CLI reports that its run has ended. Only
+ * that explicit answer counts; a slow or failed read keeps the lane queued.
+ */
+export async function laneRunEnded(
+	lane: { cwd: string; head: string },
+	timeoutMs = 30_000,
+): Promise<boolean> {
+	try {
+		const { organization, workspace } = pushSelectors(lane.cwd);
+		const workId = trailer(lane.cwd, lane.head, "Work-Item");
+		if (!UUID.test(workId)) return false;
+		const child = Bun.spawn(
+			[
+				"tedix",
+				"--organization",
+				organization,
+				"--workspace",
+				workspace,
+				...["work", "get", workId, "--json"],
+			],
+			{
+				cwd: homedir(),
+				env: detachedGitEnv(),
+				stdout: "pipe",
+				stderr: "pipe",
+				timeout: timeoutMs,
+			},
+		);
+		const [out, err, code] = await Promise.all([
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+			child.exited,
+		]);
+		return code !== 0 && LANE_RUN_ENDED.test(out + err);
+	} catch {
+		return false;
+	}
+}
+
+function liveReader(root: string) {
+	const { organization, workspace } = pushSelectors(root);
 	const read: Read = (command) => {
 		// A failed read is retried for up to three minutes, which outlasts
 		// the core database's stalls. Under those stalls the backend also

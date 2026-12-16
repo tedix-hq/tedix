@@ -12,7 +12,12 @@ sessions. Each waiting process checks its own cherry-pick and authorizes it
 through its own CLI before and after the shared gates. When the train forms,
 every joining lane is first asked at once to authorize its own commit; a lane
 refused then fails before any gate, and one that does not answer within four
-minutes keeps its queue place for a later train. The hook contacts it
+minutes keeps its queue place for a later train. The same check runs again
+before every re-gated candidate (after a split, a refused lane or a conflict
+retry), so a lane whose run ended mid-train does not cost the others another
+gate run. While it waits, a runner lane also asks its own CLI every two
+minutes whether its run has ended, and leaves the queue at once when it has.
+The hook contacts it
 over a private local socket. Credentials stay with the submitting process.
 Other tickets need the same known session as the holder. A ticket without a
 known session pushes alone.
