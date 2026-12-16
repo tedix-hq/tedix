@@ -168,3 +168,21 @@ it("ignores a late previous-target read when editing the next target", async () 
 		workspaceIds: [workspaceB],
 	});
 });
+
+it("shows skeletons on first load and no loading text while refetching", async () => {
+	const pending = deferred<typeof initialGrant>();
+	mocks.getGrant.mockReturnValue(pending.promise);
+	const view = await mount();
+	const text = () => document.body.textContent ?? "";
+	expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+	expect(text()).not.toContain("Loading");
+	await act(async () => pending.resolve(initialGrant));
+	await flush();
+	expect(document.querySelector('[data-slot="skeleton"]')).toBeNull();
+	mocks.getGrant.mockReturnValue(deferred<typeof initialGrant>().promise);
+	await act(async () => {
+		void view.client.invalidateQueries({ queryKey: grantOptions().queryKey });
+	});
+	expect(text()).not.toContain("Loading");
+	expect(document.querySelector('[data-slot="skeleton"]')).toBeNull();
+});

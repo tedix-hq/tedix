@@ -15,6 +15,8 @@ import {
 import { Switch } from "@/components/kumo/switch";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Button } from "@/components/kumo/button";
+import { Skeleton } from "@/components/kumo/skeleton";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { toast } from "@/components/kumo/toast";
 export function TediConsoleAccess({ tediId }: { tediId: string }) {
 	const context = useOsOperationalContext();
@@ -68,11 +70,6 @@ function ConsoleAccessForm({ tediId }: { tediId: string }) {
 				<SectionTitle>Console access</SectionTitle>
 			</SectionHeader>
 			<SettingsSectionContent className="space-y-4">
-				{grant.isPending || grant.isFetching ? (
-					<p role="status" className="text-kumo-subtle">
-						Loading console access settings…
-					</p>
-				) : null}
 				{grant.isError ? (
 					<LoadError
 						title="Console access settings are unavailable"
@@ -82,27 +79,29 @@ function ConsoleAccessForm({ tediId }: { tediId: string }) {
 						retrying={grant.isFetching}
 					/>
 				) : null}
-				<SettingsRow
-					title={
-						<Label htmlFor="console-access-enabled">
-							Allow console access (read-only)
-						</Label>
-					}
-					description="The tedi signs in as itself. Choose the Workspaces it may read. Console sessions cannot write or approve changes."
-				>
-					<Switch
-						id="console-access-enabled"
-						checked={enabled}
-						disabled={disabled}
-						onCheckedChange={(value) =>
-							setDraft({ source: grant.data, enabled: value, workspaceIds })
+				{grant.isPending ? (
+					<Skeleton className="h-14" aria-hidden />
+				) : (
+					<SettingsRow
+						title={
+							<Label htmlFor="console-access-enabled">
+								Allow console access (read-only)
+							</Label>
 						}
-					/>
-				</SettingsRow>
-				{workspaces.isPending || workspaces.isFetching ? (
-					<p role="status" className="text-kumo-subtle">
-						Loading Workspaces…
-					</p>
+						description="The tedi signs in as itself. Choose the Workspaces it may read. Console sessions cannot write or approve changes."
+					>
+						<Switch
+							id="console-access-enabled"
+							checked={enabled}
+							disabled={disabled}
+							onCheckedChange={(value) =>
+								setDraft({ source: grant.data, enabled: value, workspaceIds })
+							}
+						/>
+					</SettingsRow>
+				)}
+				{workspaces.isPending ? (
+					<ListSkeleton rows={2} rowClassName="h-11" />
 				) : null}
 				{workspaces.isError ? (
 					<LoadError
