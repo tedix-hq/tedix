@@ -50,6 +50,20 @@ describe("tedi autonomous actions", () => {
 			expect(result?.isError).toBe(true);
 		}
 	});
+
+	it("lets a tedi manage its own cron jobs under standing autonomy", async () => {
+		const cron = buildAggregateTediTools(
+			[{ slug: "cto", tediId: "tedi", organizationId: "org" }],
+			{ MCP_URL: "https://mcp.example.test" } as CloudflareEnv,
+		).find((tool) => tool.toolId === "cto__manage_cron_jobs");
+		const result = await requireDestructiveToolApproval(
+			context(),
+			cron!,
+			cron!.annotations ?? undefined,
+			{ autoConfirmAgent: true, args: { action: "add" } },
+		);
+		expect(result).toBeNull();
+	});
 });
 
 it("preview and confirmation arguments cannot create authority under standing consent", async () => {

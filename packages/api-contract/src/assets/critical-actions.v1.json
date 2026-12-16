@@ -124,6 +124,14 @@
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"
 		},
+		"run_tedi_turn": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
+		"cron": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
 		"propose_skill": {
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"
