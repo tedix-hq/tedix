@@ -1,6 +1,5 @@
 import {
 	useEffect,
-	useEffectEvent,
 	useRef,
 	type SetStateAction,
 	type Dispatch,
@@ -20,10 +19,9 @@ import {
 	type canvasColumnView,
 } from "./canvas-layout-state";
 import {
-	isTypingTarget,
-	hasOpenOverlay,
-	shouldIgnoreEscapeShortcut,
-} from "./canvas-focus";
+	useCanvasStageEscape,
+	useCanvasTabShortcuts,
+} from "./use-canvas-shortcuts";
 import { nextCanvasDocAfterClose } from "./canvas-docs";
 
 export function useCanvasTabActions({
@@ -147,22 +145,10 @@ export function useCanvasTabActions({
 		if (selectedDoc) closeStagePane(canvasDocKey(selectedDoc));
 		setChatFocusRequest((request) => request + 1);
 	};
-	const closeStageRef = useRef(closeStage);
-	useEffect(() => {
-		closeStageRef.current = closeStage;
-	});
-	// Esc closes the side panel on a wide screen, unless a field, an editor or
-	// an open menu or dialog is what the key is for. Focus has its own Esc.
-	const escClosesPanel = stageOpen && !narrow && !focusMode && !paletteOpen;
-	useEffect(() => {
-		if (!escClosesPanel) return;
-		const closeOnEscape = (event: KeyboardEvent) => {
-			if (shouldIgnoreEscapeShortcut(event)) return;
-			closeStageRef.current();
-		};
-		window.addEventListener("keydown", closeOnEscape);
-		return () => window.removeEventListener("keydown", closeOnEscape);
-	}, [escClosesPanel]);
+	useCanvasStageEscape(
+		stageOpen && !narrow && !focusMode && !paletteOpen,
+		closeStage,
+	);
 
 	const closeCanvasDoc = (closingKey: string) => {
 		if (pendingCloseRef.current?.key === closingKey) return;
@@ -337,48 +323,21 @@ export function useCanvasTabActions({
 		);
 		selectCanvasTab(reopenCandidate);
 	};
-	const onWorkspaceShortcut = useEffectEvent((event: KeyboardEvent) => {
-		if (
-			!workspaceId ||
-			paletteOpen ||
-			event.defaultPrevented ||
-			event.isComposing ||
-			event.metaKey === event.ctrlKey
-		)
-			return;
-		const key = event.key.toLowerCase();
-		let run: (() => void) | undefined;
-		if (
-			!event.shiftKey &&
-			(key === "b" || event.code === "KeyB") &&
-			(event.altKey || !isTypingTarget(event.target))
-		) {
-			if (!event.altKey) run = () => togglePalettePane("files");
-			else if (narrow || stageOpen) run = () => togglePalettePane("chat");
-		} else if (!event.altKey && event.shiftKey) {
-			if (key === "t" && (reopenCandidate || pendingCloseRef.current))
-				run = reopenCanvasTab;
-			if (openedDocs.length > 1) {
-				if (event.code === "BracketLeft" || key === "[" || key === "{")
-					run = () => selectAdjacentCanvasTab(-1);
-				if (event.code === "BracketRight" || key === "]" || key === "}")
-					run = () => selectAdjacentCanvasTab(1);
-			}
-		} else if (!event.altKey && !event.shiftKey) {
-			if (key === "w" && selectedDoc)
-				run = () => closeCanvasDoc(canvasDocKey(selectedDoc));
-			if (/^[1-9]$/.test(key) && openedDocs[Number(key) - 1])
-				run = () => selectCanvasTabAt(Number(key) - 1);
-		}
-		if (!run || hasOpenOverlay()) return;
-		event.preventDefault();
-		if (!event.repeat) run();
+	useCanvasTabShortcuts({
+		workspaceId,
+		paletteOpen,
+		togglePalettePane,
+		narrow,
+		stageOpen,
+		reopenCandidate,
+		pendingCloseRef,
+		reopenCanvasTab,
+		openedDocs,
+		selectAdjacentCanvasTab,
+		selectedDoc,
+		closeCanvasDoc,
+		selectCanvasTabAt,
 	});
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => onWorkspaceShortcut(event);
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, []);
 	const moveCanvasDoc = (key: string, beforeKey: string) => {
 		const current = openedDocsRef.current;
 		const from = current.findIndex((doc) => canvasDocKey(doc) === key);

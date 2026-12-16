@@ -36,6 +36,13 @@ import {
 } from "@/components/kumo/empty";
 import { Button } from "@/components/kumo/button";
 import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
+import {
 	PageSection,
 	SectionDescription,
 	SectionHeader,
@@ -65,6 +72,41 @@ import type {
 	useCanvasPanelResize,
 } from "./canvas-layout-state";
 import type { WorkspaceMenuItem } from "@/components/workspace-item-menu";
+
+export function CanvasAddSourceDialog({
+	workspaceId,
+	addSourceOpen,
+	setAddSourceOpen,
+}: {
+	workspaceId: string | null;
+	addSourceOpen: boolean;
+	setAddSourceOpen: Dispatch<SetStateAction<boolean>>;
+}) {
+	return (
+		<Dialog
+			open={workspaceId !== null && addSourceOpen}
+			onOpenChange={setAddSourceOpen}
+		>
+			<DialogContent size="lg">
+				<DialogHeader>
+					<DialogTitle>Add a connected source</DialogTitle>
+					<DialogDescription>
+						Attach an account or file from a connected app. Tedis still need
+						permission and approval to use it.
+					</DialogDescription>
+				</DialogHeader>
+				{workspaceId !== null ? (
+					<Suspense fallback={<CanvasStagePending />}>
+						<WorkspaceConnectionsBody
+							workspaceId={workspaceId}
+							documentType={null}
+						/>
+					</Suspense>
+				) : null}
+			</DialogContent>
+		</Dialog>
+	);
+}
 
 // ---------------------------------------------------------------------------
 // Stage panels: deferred out of the route's first-paint chunk graph

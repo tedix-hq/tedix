@@ -3,15 +3,178 @@ import { ChatOutputLinkContext } from "@/components/chat-markdown";
 import { WorkspaceChat, type CaughtUpChat } from "@/components/workspace-chat";
 import { WORKSPACE_CHAT_PANE_ID } from "./canvas-layout-state";
 import type { CanvasSearch, CanvasMobilePane } from "@/lib/canvas-search";
-import type {
-	RefObject,
-	SetStateAction,
-	Dispatch,
-	ContextType,
-	ComponentProps,
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type RefObject,
+	type SetStateAction,
+	type Dispatch,
+	type ContextType,
+	type ComponentProps,
 } from "react";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
-import type { useWorkspaceUnread } from "@/lib/workspace-unread";
+import {
+	setChatNotifications,
+	useWorkspaceUnread,
+} from "@/lib/workspace-unread";
+import type { QueryClient } from "@tanstack/react-query";
+import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
+import type { useWorkspacePresence } from "@/lib/workspace-presence";
+
+export function useCanvasChatState(requestedConversation: string | undefined) {
+	const chatPaneRef = useRef<HTMLElement>(null);
+	const [chatFocusRequest, setChatFocusRequest] = useState(0);
+	useEffect(() => {
+		if (chatFocusRequest === 0) return;
+		const target =
+			chatPaneRef.current?.querySelector<HTMLElement>(
+				"textarea:not([disabled])",
+			) ??
+			document.querySelector<HTMLElement>(
+				".workspace-outputs-row[data-selected]",
+			);
+		target?.focus();
+	}, [chatFocusRequest]);
+	const [activeConversationId, setActiveConversationId] = useState<
+		string | null
+	>(requestedConversation ?? null);
+	const widgetFollowUpRef = useRef<((content: string) => void) | null>(null);
+	const registerWidgetFollowUp = useCallback(
+		(send: (content: string) => void) => {
+			widgetFollowUpRef.current = send;
+		},
+		[],
+	);
+	const sendWidgetFollowUp = useCallback((message: string) => {
+		widgetFollowUpRef.current?.(message);
+	}, []);
+	const [conversationListOpen, setConversationListOpen] = useState(
+		requestedConversation === undefined,
+	);
+	// Every conversation the workspace chat knows; the Agents view reads the
+	// ones an agent started from here instead of asking for them again.
+	const [chatConversations, setChatConversations] = useState<
+		readonly ConversationSummary[]
+	>([]);
+	useEffect(() => {
+		if (!requestedConversation) return;
+		setActiveConversationId(requestedConversation);
+		setConversationListOpen(false);
+	}, [requestedConversation]);
+	const [chatAt, setChatAt] = useState(0);
+	const reportChatActivity = useCallback(() => setChatAt(Date.now()), []);
+	// The open conversation has a turn working; a bar across the top says so.
+	const agentWorking =
+		activeConversationId !== null &&
+		chatConversations.some(
+			(conversation) =>
+				conversation.id === activeConversationId && conversation.running,
+		);
+	return {
+		chatPaneRef,
+		setChatFocusRequest,
+		activeConversationId,
+		setActiveConversationId,
+		registerWidgetFollowUp,
+		sendWidgetFollowUp,
+		conversationListOpen,
+		setConversationListOpen,
+		chatConversations,
+		setChatConversations,
+		chatAt,
+		reportChatActivity,
+		agentWorking,
+	};
+}
+
+export function useCanvasUnread({
+	queryClient,
+	workspaceId,
+	chatAt,
+	workspaceParticipants,
+	chatHidden,
+	conversationListOpen,
+	activeConversationId,
+	selectedOutput,
+	narrow,
+	mobilePane,
+}: {
+	queryClient: QueryClient;
+	workspaceId: string | null;
+	chatAt: number;
+	workspaceParticipants: ReturnType<typeof useWorkspacePresence>;
+	chatHidden: boolean;
+	conversationListOpen: boolean;
+	activeConversationId: string | null;
+	selectedOutput: ReturnType<typeof useCanvasWorkspaceData>["selectedOutput"];
+	narrow: boolean;
+	mobilePane: CanvasMobilePane;
+}) {
+	// Unread chat and files for this workspace. It is re-read when this tab or
+	// another person's tab reports chat activity, and when a file is saved.
+	const peerChatAt = workspaceParticipants.reduce(
+		(latest, participant) =>
+			Math.max(latest, participant.location?.chatAt ?? 0),
+		0,
+	);
+	const [caughtUpChat, setCaughtUpChat] = useState<CaughtUpChat | null>(null);
+	const { unread, firstUnread } = useWorkspaceUnread(workspaceId ?? "", {
+		enabled: workspaceId !== null,
+		signal: `${chatAt}:${peerChatAt}`,
+		viewing: {
+			conversationId:
+				chatHidden || conversationListOpen ? null : activeConversationId,
+			chatCaughtUp:
+				caughtUpChat !== null &&
+				caughtUpChat.workspaceId === workspaceId &&
+				caughtUpChat.conversationId === activeConversationId,
+			outputId:
+				selectedOutput && (!narrow || mobilePane === "workpiece")
+					? selectedOutput.id
+					: null,
+		},
+	});
+	const unreadFiles = useMemo(
+		() => new Set(unread?.fileIds ?? []),
+		[unread?.fileIds],
+	);
+	const unreadByConversation = useMemo(
+		() =>
+			new Map(
+				(unread?.conversations ?? []).map((entry) => [
+					entry.conversationId,
+					entry.count,
+				]),
+			),
+		[unread?.conversations],
+	);
+	const chatNotifications = useMemo(
+		() =>
+			workspaceId && unread
+				? {
+						on: new Set(unread.notifyingConversationIds),
+						set: (conversationId: string, on: boolean) =>
+							setChatNotifications(queryClient, {
+								workspaceId,
+								conversationId,
+								on,
+							}),
+					}
+				: undefined,
+		[queryClient, unread, workspaceId],
+	);
+	return {
+		unread,
+		firstUnread,
+		unreadFiles,
+		unreadByConversation,
+		chatNotifications,
+		setCaughtUpChat,
+	};
+}
 
 export function CanvasChatColumn({
 	canvasSearch,

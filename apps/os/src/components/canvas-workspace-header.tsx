@@ -1,11 +1,19 @@
 import { EntityAvatar } from "@/shared/entity-avatar";
-import { ArrowsOut, ChatCircle, FolderOpen } from "@phosphor-icons/react";
+import {
+	ArrowsOut,
+	ChatCircle,
+	FolderOpen,
+	ListChecks,
+	Plugs,
+} from "@phosphor-icons/react";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import { CanvasPresence } from "@/components/canvas-presence";
 import { workspaceShortcutLabel } from "@/components/canvas-workpiece-tabs";
 import { CanvasWorkspaceControls } from "@/components/canvas-workspace-controls";
 import { ApprovalNotifications } from "@/components/approval-notifications";
 import { ShellPageChrome } from "@/components/kumo/page-shell";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { useOutputArchiveAction } from "@/components/output-file-actions";
 import {
 	WorkspaceItemRenameInput,
 	type WorkspaceMenuItem,
@@ -25,9 +33,65 @@ import {
 } from "react";
 import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
 import type { useWorkspacePresence } from "@/lib/workspace-presence";
-import type { CanvasDocSelection } from "@/lib/canvas-search";
+import type {
+	CanvasDocSelection,
+	CanvasWorkpieceSelection,
+	CanvasWorkpieceMode,
+} from "@/lib/canvas-search";
 import type { useWorkspaceUnread } from "@/lib/workspace-unread";
 import type { useCanvasWorkpieceEditor } from "./use-canvas-workpiece-editor";
+
+export function useCanvasWorkspaceMenu({
+	selectedOutput,
+	outputs,
+	selectedEditedOutputId,
+	canAuthorWorkspace,
+	workspaceId,
+	selectedDoc,
+	selectWorkpieceMode,
+}: {
+	selectedOutput: ReturnType<typeof useCanvasWorkspaceData>["selectedOutput"];
+	outputs: ReturnType<typeof useCanvasWorkspaceData>["outputs"];
+	selectedEditedOutputId: ReturnType<
+		typeof useCanvasWorkpieceEditor
+	>["selectedEditedOutputId"];
+	canAuthorWorkspace: boolean;
+	workspaceId: string | null;
+	selectedDoc: CanvasWorkpieceSelection | null;
+	selectWorkpieceMode: (mode: CanvasWorkpieceMode) => void;
+}) {
+	// The Overview, Work and Agents open from the Files rail only; the menu
+	// keeps what belongs to the open item.
+	const openFile =
+		selectedOutput ??
+		outputs.data?.items.find((output) => output.id === selectedEditedOutputId);
+	const archiveFile = useOutputArchiveAction(
+		openFile?.status === "active" && canAuthorWorkspace
+			? { outputId: openFile.id, title: openFile.title, workspaceId }
+			: null,
+	);
+	return selectedDoc ? (
+		<>
+			<DropdownMenuItem onClick={() => selectWorkpieceMode("connections")}>
+				<Plugs size={14} /> Connections
+			</DropdownMenuItem>
+			<DropdownMenuItem onClick={() => selectWorkpieceMode("activity")}>
+				<ListChecks size={14} /> Review changes
+			</DropdownMenuItem>
+			<DropdownMenuItem onClick={() => selectWorkpieceMode("change-records")}>
+				<ListChecks size={14} /> Change records
+			</DropdownMenuItem>
+			{archiveFile ? (
+				<DropdownMenuItem
+					disabled={archiveFile.disabled}
+					onClick={archiveFile.onSelect}
+				>
+					{archiveFile.icon} {archiveFile.label}
+				</DropdownMenuItem>
+			) : null}
+		</>
+	) : undefined;
+}
 
 function WorkspaceBreadcrumbTitle({
 	item,
@@ -142,7 +206,7 @@ export function CanvasHeader({
 				}
 			/>
 		) : undefined;
-	return (
+	const chrome = (
 		<ShellPageChrome
 			breadcrumbs={[
 				{ label: "Workspaces", href: "/workspaces" },
@@ -249,5 +313,13 @@ export function CanvasHeader({
 				</>
 			}
 		/>
+	);
+	return (
+		<>
+			<h1 className="sr-only">
+				{breadcrumbTitle ?? selectedWorkspace?.name ?? "Workspace"}
+			</h1>
+			{chrome}
+		</>
 	);
 }

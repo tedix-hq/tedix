@@ -50,6 +50,77 @@ export function clampCanvasPanelWidth(
 	);
 }
 
+export function useCanvasPanelLayout({
+	narrow,
+	focusMode,
+	stageOpen,
+	stagePreviewOpen,
+	chatCollapsed,
+	mobilePane,
+	workspaceId,
+	outputsPanelExpanded,
+}: {
+	narrow: boolean;
+	focusMode: boolean;
+	stageOpen: boolean;
+	stagePreviewOpen: boolean;
+	chatCollapsed: boolean;
+	mobilePane: CanvasMobilePane;
+	workspaceId: string | null;
+	outputsPanelExpanded: boolean;
+}) {
+	const chatCollapsedActive = chatCollapsed && stageOpen && !stagePreviewOpen;
+	const visibleMobilePane = stagePreviewOpen ? "workpiece" : mobilePane;
+	const chatHidden = narrow
+		? visibleMobilePane !== "chat"
+		: chatCollapsedActive;
+	const viewportWidth = useSyncExternalStore(
+		subscribeCanvasWidth,
+		() => window.innerWidth,
+	);
+	const filesVisible =
+		workspaceId !== null && outputsPanelExpanded && !narrow && !focusMode;
+	const filesPanel = useCanvasPanelResize({
+		storageKey: CANVAS_FILES_WIDTH_KEY,
+		defaultWidth: CANVAS_FILES_WIDTH_DEFAULT,
+		minWidth: CANVAS_FILES_WIDTH_MIN,
+		maxWidth: Math.max(
+			CANVAS_FILES_WIDTH_MIN,
+			Math.min(
+				CANVAS_FILES_WIDTH_MAX,
+				viewportWidth - CANVAS_CHAT_AND_DIVIDER_WIDTH - CANVAS_PANEL_WIDTH_MIN,
+			),
+		),
+		visible: filesVisible,
+	});
+	const sidePanel = useCanvasPanelResize({
+		storageKey: CANVAS_PANEL_WIDTH_KEY,
+		defaultWidth: CANVAS_PANEL_WIDTH_DEFAULT,
+		minWidth: CANVAS_PANEL_WIDTH_MIN,
+		maxWidth: clampCanvasPanelWidth(
+			CANVAS_PANEL_WIDTH_MAX,
+			viewportWidth,
+			filesVisible
+				? Math.max(
+						CANVAS_CHAT_MIN_WIDTH,
+						CANVAS_CHAT_AND_DIVIDER_WIDTH + filesPanel.width,
+					)
+				: CANVAS_CHAT_MIN_WIDTH,
+		),
+		visible: stageOpen && !chatCollapsedActive && !narrow && !focusMode,
+	});
+	const resizingPanel = sidePanel.dragging || filesPanel.dragging;
+	return {
+		chatCollapsedActive,
+		visibleMobilePane,
+		chatHidden,
+		filesVisible,
+		filesPanel,
+		sidePanel,
+		resizingPanel,
+	};
+}
+
 /**
  * The chat-only layout of a workspace that has no document yet — the Workshop
  * "first message" experience: the thread fills the workbench and the stage is
