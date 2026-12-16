@@ -273,6 +273,7 @@ export const runtimeWorkflow = {
 				await workflowRunIsTerminal(
 					await this.getPlatformClient(),
 					dispatchCtx.runId,
+					dispatchCtx.userTs,
 				)
 			) {
 				await this.clearWorkflowDispatch(workflowId, "terminal");

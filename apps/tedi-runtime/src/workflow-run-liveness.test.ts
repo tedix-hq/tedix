@@ -50,12 +50,26 @@ for (const kind of ["run.completed", "run.failed", "run.canceled"] as const) {
 			return Response.json({
 				json: {
 					events: ledger
-						.filter((event) => event.kind === body.kind)
+						.filter(
+							(event) =>
+								event.kind === body.kind &&
+								(!body.since || event.createdAt >= body.since),
+						)
 						.slice(0, body.limit),
 				},
 			});
 		},
 	});
+	// A terminal stamped before the run's arrival time (clock skew) stays visible.
+	assert.equal(
+		await workflowRunIsTerminal(
+			client,
+			input.runId,
+			Date.parse(terminal.createdAt) + 60 * 60_000,
+		),
+		true,
+	);
+	filters.length = 0;
 	assert.equal(await workflowRunIsTerminal(client, input.runId), true);
 	assert.deepEqual(filters.sort(), [
 		"run.canceled",

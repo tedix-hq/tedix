@@ -5,15 +5,32 @@ import { isEphemeralSessionKey } from "@tedix/api-contract/utils/runtime-identit
 
 export const WORKFLOW_TURN_HEARTBEAT_MS = 60_000;
 
-/** Filter at the API so a terminal cannot hide behind days of retry rows. */
+/** Clock skew allowance below the run's arrival time; partitions span days. */
+const TERMINAL_READ_SKEW_MS = 24 * 60 * 60_000;
+
+/**
+ * Filter at the API so a terminal cannot hide behind days of retry rows.
+ * `userTs` bounds the read, so sealed log partitions older than the run are
+ * not queried on every turn.
+ */
 export async function workflowRunIsTerminal(
 	platform: Pick<PlatformClient, "listRuntimeEvents"> | null,
 	runId: string,
+	userTs?: number,
 ): Promise<boolean> {
 	if (!platform) throw new Error("Workflow runtime ledger unavailable");
+	const since =
+		typeof userTs === "number" && Number.isFinite(userTs) && userTs > 0
+			? new Date(userTs - TERMINAL_READ_SKEW_MS).toISOString()
+			: undefined;
 	const pages = await Promise.all(
 		(["run.completed", "run.failed", "run.canceled"] as const).map((kind) =>
-			platform.listRuntimeEvents({ runId, kind, limit: 1 }),
+			platform.listRuntimeEvents({
+				runId,
+				kind,
+				limit: 1,
+				...(since ? { since } : {}),
+			}),
 		),
 	);
 	return pages.some(({ events }) => events.length > 0);

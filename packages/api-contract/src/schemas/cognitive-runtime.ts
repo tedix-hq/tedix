@@ -769,6 +769,11 @@ export const ListRuntimeEventsInputSchema = z.object({
 	 */
 	before: RuntimeEventCursorSchema.optional(),
 	/**
+	 * Only events created at or after this time. A caller that knows when its
+	 * run began passes it so sealed log partitions ending earlier are skipped.
+	 */
+	since: z.iso.datetime().optional(),
+	/**
 	 * Compact projection for agent context budgets: drops the `payload` JSON bag
 	 * and truncates `delta` to a short preview while keeping ids, kinds, usage,
 	 * and timestamps — the bulk a scanning agent rarely needs. Fetch the full event by re-reading without

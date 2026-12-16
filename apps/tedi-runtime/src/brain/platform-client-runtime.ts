@@ -34,6 +34,7 @@ export interface PlatformClientRuntime {
 		conversationId?: string;
 		limit?: number;
 		before?: string;
+		since?: string;
 	}): Promise<{ events: TediRuntimeEvent[]; nextBefore?: string | null }>;
 	stopRuntimeRun(params: {
 		runId: string;
@@ -148,6 +149,7 @@ export const runtimeMethods = {
 			conversationId?: string;
 			limit?: number;
 			before?: string;
+			since?: string;
 		},
 	): Promise<{ events: TediRuntimeEvent[]; nextBefore?: string | null }> {
 		return this.rpc("cognitiveRuntime", "listEvents", {

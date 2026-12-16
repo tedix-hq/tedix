@@ -72,6 +72,7 @@ export const listEventsRoute = authed.listEvents
 			before: input.before
 				? decodeRuntimeEventCursor(input.before)!
 				: undefined,
+			since: input.since ? new Date(input.since).toISOString() : undefined,
 			order: "desc",
 			limit,
 		});

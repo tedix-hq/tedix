@@ -178,7 +178,7 @@ export const facetWorkflowTurns = {
 				const platform = checkLedger ? await this.getPlatformClient() : null;
 				if (
 					checkLedger &&
-					(await workflowRunIsTerminal(platform, input.runId))
+					(await workflowRunIsTerminal(platform, input.runId, input.userTs))
 				) {
 					return { text: "", stopReason: "run_terminal", toolCalls: [] };
 				}
