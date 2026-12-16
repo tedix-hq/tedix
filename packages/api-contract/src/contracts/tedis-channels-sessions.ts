@@ -3,7 +3,9 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import {
+	ChannelTokenSchema,
 	ChannelTokenValidationSchema,
+	refineChannelToken,
 	TediChannelConfigSchema,
 	TediChannelConfigUpdateResponseSchema,
 	TediIdParamSchema,
@@ -30,8 +32,8 @@ export function createTedisChannelsSessionsProcedures() {
 			.input(
 				TediIdParamSchema.extend({
 					channel: z.enum(["telegram", "signal", "voice"]),
-					token: z.string().min(1),
-				}),
+					token: ChannelTokenSchema,
+				}).superRefine(refineChannelToken),
 			)
 			.output(ChannelTokenValidationSchema),
 
@@ -43,10 +45,12 @@ export function createTedisChannelsSessionsProcedures() {
 				mcp: { scope: "mcp:tedis.write" },
 			})
 			.input(
-				z.object({
-					channel: z.enum(["telegram", "signal", "voice"]),
-					token: z.string().min(1),
-				}),
+				z
+					.object({
+						channel: z.enum(["telegram", "signal", "voice"]),
+						token: ChannelTokenSchema,
+					})
+					.superRefine(refineChannelToken),
 			)
 			.output(ChannelTokenValidationSchema),
 

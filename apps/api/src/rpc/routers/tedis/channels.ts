@@ -7,10 +7,19 @@ import { AUTHZ, authedTedisOs, requireTediAccess } from "./helpers";
 
 type ChannelType = "telegram" | "signal" | "voice";
 
-async function validateChannelToken(channel: ChannelType, token: string) {
+const TELEGRAM_TEST_TIMEOUT_MS = 10_000;
+
+export async function validateChannelToken(
+	channel: ChannelType,
+	token: string,
+) {
 	try {
 		if (channel === "telegram") {
-			const res = await fetch(`https://api.telegram.org/bot${token}/getMe`);
+			const [botId, secret = ""] = token.split(":", 2);
+			const res = await fetch(
+				`https://api.telegram.org/bot${encodeURIComponent(botId ?? "")}:${encodeURIComponent(secret)}/getMe`,
+				{ signal: AbortSignal.timeout(TELEGRAM_TEST_TIMEOUT_MS) },
+			);
 			const json = (await res.json()) as {
 				ok: boolean;
 				result?: { username?: string; id?: number };
@@ -45,10 +54,15 @@ async function validateChannelToken(channel: ChannelType, token: string) {
 		}
 
 		return { valid: false, error: "Unsupported channel" };
-	} catch {
+	} catch (error) {
+		const errorClass = error instanceof Error ? error.name : typeof error;
+		console.warn("[Tedis] Channel token test failed", { channel, errorClass });
 		return {
 			valid: false,
-			error: "Connection failed",
+			error:
+				errorClass === "TimeoutError"
+					? "Connection timed out"
+					: "Connection failed",
 		};
 	}
 }

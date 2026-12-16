@@ -287,6 +287,26 @@ export const TediSuccessMessageSchema = z.object({
 });
 export type TediSuccessMessage = z.infer<typeof TediSuccessMessageSchema>;
 
+export const ChannelTokenSchema = z.string().min(1).max(256);
+
+const TELEGRAM_BOT_TOKEN_PATTERN = /^\d{1,20}:[A-Za-z0-9_-]{1,128}$/;
+
+export function refineChannelToken(
+	input: { channel: string; token: string },
+	ctx: z.RefinementCtx,
+) {
+	if (
+		input.channel === "telegram" &&
+		!TELEGRAM_BOT_TOKEN_PATTERN.test(input.token)
+	) {
+		ctx.addIssue({
+			code: "custom",
+			path: ["token"],
+			message: "Telegram bot token must look like 123456:ABC-def",
+		});
+	}
+}
+
 export const ChannelTokenValidationSchema = z.object({
 	valid: z.boolean(),
 	botUsername: z.string().optional(),
