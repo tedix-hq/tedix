@@ -62,11 +62,7 @@ function isSameReviewedDecision(
 	}
 	if (typeof follow?.reviewedAt !== "string") return false;
 	if (p.action === "close") {
-		return (
-			request.status === "cancelled" &&
-			typeof follow.reaskedAt !== "string" &&
-			follow.note === p.note
-		);
+		return request.status === "cancelled" && follow.note === p.note;
 	}
 	return (
 		request.status === "open" &&

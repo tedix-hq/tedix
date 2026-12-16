@@ -1611,6 +1611,37 @@ it.each([
 	},
 );
 
+it("returns the same cancelled interaction when a close after re-asking is retried", async () => {
+	const sqlite = migratedWithTedi();
+	sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const ask = await createWorkInteraction(db, {
+		id: "reasked-ask",
+		...tediQuestion,
+		subject: "Review the handoff",
+		prompt: "Is this still needed?",
+		now: "2026-08-20T22:00:00.000Z",
+	});
+	const review = { orgId: "org", interactionId: ask.id, actor: tediActor };
+	const reasked = await reviewWorkInteraction(db, {
+		...review,
+		expectedVersion: ask.version,
+		action: "reask",
+		note: "The handoff is still needed.",
+		now: "2026-08-24T08:00:00.000Z",
+	});
+	const close = {
+		...review,
+		expectedVersion: reasked.version,
+		action: "close",
+		note: "The handoff is no longer needed.",
+		now: "2026-08-27T08:00:00.000Z",
+	} as const;
+	const closed = await reviewWorkInteraction(db, close);
+	expect(closed).toMatchObject({ status: "cancelled", version: 3 });
+	expect(await reviewWorkInteraction(db, close)).toEqual(closed);
+});
+
 async function laneFixture() {
 	const sqlite = migratedWithTedi();
 	sqlite.exec(
