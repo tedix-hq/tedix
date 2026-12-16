@@ -3,6 +3,7 @@ import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-d
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ProposalDiff } from "@/components/canvas-proposals";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -23,6 +24,7 @@ export function WorkspaceChatAppDraft({
 }) {
 	const cache = useQueryClient();
 	const [review, setReview] = useState(false);
+	const [confirmDiscard, setConfirmDiscard] = useState(false);
 	const proposalQuery = useQuery({
 		...osQuery.osWorkspaces.collaboration.get.queryOptions({
 			input: { proposalId: draft.proposalId },
@@ -86,6 +88,7 @@ export function WorkspaceChatAppDraft({
 			});
 		},
 		onSuccess: async () => {
+			setConfirmDiscard(false);
 			await Promise.all([
 				proposalQuery.refetch(),
 				cache.invalidateQueries({
@@ -95,6 +98,8 @@ export function WorkspaceChatAppDraft({
 			]);
 		},
 	});
+	const discardError = decide.variables === "discard" ? decide.error : null;
+	const cardError = decide.variables === "discard" ? null : decide.error;
 	return (
 		<ChatCard
 			data-app-draft-card={draft.proposalId}
@@ -138,11 +143,26 @@ export function WorkspaceChatAppDraft({
 							size="sm"
 							variant="secondary"
 							disabled={changed || decide.isPending}
-							onClick={() => decide.mutate("discard")}
+							onClick={() => {
+								decide.reset();
+								setConfirmDiscard(true);
+							}}
 						>
 							Discard
 						</Button>
 					)}
+					<ConfirmDialog
+						open={confirmDiscard}
+						onOpenChange={setConfirmDiscard}
+						title="Discard this draft?"
+						description={`The proposed changes to ${draft.name} are closed for good and will not be published.`}
+						confirmLabel="Discard draft"
+						pendingLabel="Discarding…"
+						destructive
+						isPending={decide.isPending}
+						error={discardError}
+						onConfirm={() => decide.mutate("discard")}
+					/>
 				</>
 			}
 		>
@@ -152,9 +172,9 @@ export function WorkspaceChatAppDraft({
 					publishing.
 				</Text>
 			)}
-			{(decide.error || proposalQuery.error) && (
+			{(cardError || proposalQuery.error) && (
 				<Text as="p" role="caption" tone="error">
-					{(decide.error ?? proposalQuery.error)?.message}
+					{errorMessage(cardError ?? proposalQuery.error)}
 				</Text>
 			)}
 			{review &&

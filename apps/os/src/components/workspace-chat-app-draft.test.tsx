@@ -84,3 +84,61 @@ it("waits for Accept and publishes exactly the staged sequence", async () => {
 		host.remove();
 	}
 });
+
+it("discards only after the confirmation is accepted", async () => {
+	(
+		globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+	).IS_REACT_ACT_ENVIRONMENT = true;
+	api.reject.mockReset();
+	const draft = {
+		appId: "app",
+		name: "Cards",
+		proposalId: "draft",
+		sequence: 7,
+		baseRevisionId: "base",
+		files: ["client.js"],
+	};
+	let proposal = {
+		id: "draft",
+		sequence: 7,
+		status: "open",
+		resultRevision: null,
+	} as OsCollaborationProposal;
+	api.get.mockImplementation(async () => ({ proposal }));
+	api.reject.mockImplementation(async () => {
+		proposal = { ...proposal, status: "rejected" };
+		return {};
+	});
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const button = (label: string) =>
+		[...document.querySelectorAll("button")].find(
+			(item) => item.textContent === label,
+		);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceChatAppDraft workspaceId="workspace" draft={draft} />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => expect(button("Discard")).toBeTruthy());
+		await act(async () => button("Discard")!.click());
+		await vi.waitFor(() => expect(button("Discard draft")).toBeTruthy());
+		expect(api.reject).not.toHaveBeenCalled();
+		await act(async () => button("Discard draft")!.click());
+		await vi.waitFor(() => expect(host.textContent).toContain("Discarded"));
+		expect(api.reject).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ proposalId: "draft", expectedSequence: 7 }),
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
