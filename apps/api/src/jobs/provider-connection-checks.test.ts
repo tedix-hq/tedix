@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
 	due: vi.fn(),
+	defer: vi.fn(),
+	save: vi.fn(),
 	test: vi.fn(),
 	catalog: vi.fn(),
 }));
@@ -21,8 +23,9 @@ vi.mock("@tedix/db/queries/runner-policy", () => ({
 	getOrganizationProviders: async () => ({}),
 }));
 vi.mock("@tedix/db/queries/provider-connection-checks", () => ({
+	deferProviderConnectionCheck: mocks.defer,
 	listDueProviderConnectionChecks: mocks.due,
-	saveProviderConnectionCheck: vi.fn(),
+	saveProviderConnectionCheck: mocks.save,
 }));
 vi.mock("@tedix/db/utils/secrets-encryption", () => ({
 	decryptSecret: async () => "secret",
@@ -70,4 +73,40 @@ describe("scheduled Bedrock key check", () => {
 			"nova",
 		]);
 	});
+});
+
+it("checks the next provider in the same tick after 48 refusals", async () => {
+	mocks.defer.mockClear();
+	mocks.save.mockClear();
+	mocks.test
+		.mockReset()
+		.mockImplementation(async ({ model }) =>
+			model === "allowed" ? { ok: true } : { ok: false, refused: true },
+		);
+	const refused = Array.from({ length: 48 }, (_, index) =>
+		candidate(`refused-${index}`, { blocked: {} }),
+	);
+	const other = candidate("other", { allowed: {} });
+	mocks.due.mockImplementation(async (_db, _cutoff, limit: number) =>
+		[...refused, other].slice(0, limit),
+	);
+	const checkedAt = "2026-12-13T00:33:00.000Z";
+
+	expect(
+		await runProviderConnectionChecks(
+			{ SECRETS_MASTER_KEY: "m" } as CloudflareEnv,
+			Date.parse(checkedAt),
+		),
+	).toEqual({ working: 1, error: 0, changed: 0, refused: 48 });
+	expect(mocks.due).toHaveBeenLastCalledWith(
+		expect.anything(),
+		"2026-12-12T00:33:00.000Z",
+		expect.any(Number),
+	);
+	expect(
+		mocks.defer.mock.calls.map(([, provider, at]) => [provider, at]),
+	).toEqual(refused.map((provider) => [provider, checkedAt]));
+	expect(mocks.save.mock.calls).toEqual([
+		[expect.anything(), other, { checkedAt, ok: true }],
+	]);
 });

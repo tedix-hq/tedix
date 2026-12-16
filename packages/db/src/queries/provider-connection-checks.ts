@@ -21,6 +21,7 @@ type DueProvider = {
 };
 
 const checksKey = "providerConnectionChecks";
+const deferralsKey = "providerConnectionCheckDeferrals";
 
 // Runner policy lives in Postgres. Use the latest revision only and match
 // evidence to the current endpoint and secret revision without reading the key.
@@ -34,7 +35,8 @@ function currentProviders(organizationId?: string) {
 				md5(target.config::text || jsonb_build_array(
 					secret.id, secret.key_version, secret.updated_at, extra.revisions
 				)::text) AS target,
-				org.metadata -> ${checksKey}::text -> provider.id AS check_result
+				org.metadata -> ${checksKey}::text -> provider.id AS check_result,
+				org.metadata -> ${deferralsKey}::text ->> provider.id AS deferred_at
 			FROM organizations org
 			JOIN LATERAL (
 				SELECT policy -> 'providers' AS providers
@@ -78,8 +80,9 @@ export async function listDueProviderConnectionChecks(
 		${currentProviders()}
 		SELECT "organizationId", "providerId", provider, "secretId", "secretUpdatedAt", "secretVersion", target
 		FROM current_providers
-		WHERE check_result ->> 'target' IS DISTINCT FROM target
-			OR check_result ->> 'checkedAt' <= ${dueAt}
+		WHERE (deferred_at IS NULL OR deferred_at <= ${dueAt})
+			AND (check_result ->> 'target' IS DISTINCT FROM target
+				OR check_result ->> 'checkedAt' <= ${dueAt})
 		ORDER BY check_result ->> 'checkedAt' NULLS FIRST, "organizationId", "providerId"
 		LIMIT ${limit}
 	`);
@@ -97,6 +100,30 @@ export async function listProviderConnectionChecks(
 		FROM current_providers
 		WHERE check_result ->> 'target' = target
 	`);
+}
+
+export async function deferProviderConnectionCheck(
+	db: DbQueryClient,
+	{ organizationId, providerId }: DueProvider,
+	deferredAt: string,
+) {
+	const path = [deferralsKey, providerId];
+	const previous = jsonRead(db, organizations.metadata, path);
+	const checked = jsonRead(db, organizations.metadata, [
+		checksKey,
+		providerId,
+		"checkedAt",
+	]);
+	await db
+		.update(organizations)
+		.set({ metadata: jsonWrite(db, organizations.metadata, path, deferredAt) })
+		.where(
+			and(
+				eq(organizations.id, organizationId),
+				sql`(${previous} IS NULL OR ${previous} < ${deferredAt})
+					AND (${checked} IS NULL OR ${checked} < ${deferredAt})`,
+			),
+		);
 }
 
 export async function saveProviderConnectionCheck(

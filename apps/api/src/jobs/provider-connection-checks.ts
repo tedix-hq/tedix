@@ -4,6 +4,7 @@ import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import {
+	deferProviderConnectionCheck,
 	listDueProviderConnectionChecks,
 	saveProviderConnectionCheck,
 } from "@tedix/db/queries/provider-connection-checks";
@@ -32,7 +33,8 @@ export async function runProviderConnectionChecks(
 	const due = await listDueProviderConnectionChecks(
 		db,
 		new Date(minute - DAY_MS).toISOString(),
-		BATCH_SIZE,
+		// Look ahead one batch so skipped checks don't consume the tick's budget.
+		2 * BATCH_SIZE,
 	);
 	const masterKey = env.SECRETS_MASTER_KEY;
 	if (due.length && !masterKey)
@@ -58,8 +60,10 @@ export async function runProviderConnectionChecks(
 			(secret?.id ?? null) !== candidate.secretId ||
 			(secret?.updatedAt ?? null) !== candidate.secretUpdatedAt ||
 			(secret ? String(secret.keyVersion) : null) !== candidate.secretVersion
-		)
-			return; // The next tick checks the replacement.
+		) {
+			await deferProviderConnectionCheck(db, candidate, checkedAt);
+			return;
+		}
 		const value = secret
 			? await decryptSecret(masterKey, organizationId, secret.encryptedValue)
 			: null;
@@ -103,9 +107,11 @@ export async function runProviderConnectionChecks(
 			});
 			outcome = result.refused ? "refused" : result.ok ? "ok" : "failed";
 		}
-		// Residency or the spend limit kept the call from being sent: the last
-		// result stands, and the next tick tries again.
-		if (outcome === "refused") return "refused";
+		// The guard didn't send a call, so keep the last result visible.
+		if (outcome === "refused") {
+			await deferProviderConnectionCheck(db, candidate, checkedAt);
+			return "refused";
+		}
 		const ok = outcome === "ok";
 		await saveProviderConnectionCheck(db, candidate, { checkedAt, ok });
 		return ok;
@@ -113,16 +119,25 @@ export async function runProviderConnectionChecks(
 
 	const counts = { working: 0, error: 0, changed: 0, refused: 0 };
 	const failures: unknown[] = [];
-	for (let start = 0; start < due.length; start += CONCURRENCY) {
-		const batch = await Promise.allSettled(
-			due.slice(start, start + CONCURRENCY).map(check),
+	let remaining = BATCH_SIZE;
+	for (let start = 0; start < due.length && remaining > 0;) {
+		const candidates = due.slice(
+			start,
+			start + Math.min(CONCURRENCY, remaining),
 		);
+		start += candidates.length;
+		const batch = await Promise.allSettled(candidates.map(check));
 		for (const result of batch) {
-			if (result.status === "rejected") failures.push(result.reason);
-			else if (result.value === undefined) counts.changed++;
-			else if (result.value === "refused") counts.refused++;
-			else if (result.value) counts.working++;
-			else counts.error++;
+			if (result.status === "fulfilled" && result.value === undefined)
+				counts.changed++;
+			else if (result.status === "fulfilled" && result.value === "refused")
+				counts.refused++;
+			else {
+				remaining--;
+				if (result.status === "rejected") failures.push(result.reason);
+				else if (result.value) counts.working++;
+				else counts.error++;
+			}
 		}
 	}
 	if (failures.length)
