@@ -95,6 +95,7 @@ export async function runAppsCommand(
 		return JSON.stringify({ period, ...range, ...parsed.data }, null, 2);
 	const tools = breakdown.tools;
 	const errors = tools.reduce((sum, tool) => sum + tool.failedCalls, 0);
+	const capped = tools.length >= TOOL_LIMIT ? ` (top ${TOOL_LIMIT} tools)` : "";
 	const rows = tools.map((tool) => [
 		stripControlChars(tool.toolName),
 		String(tool.totalCalls),
@@ -103,7 +104,7 @@ export async function runAppsCommand(
 	]);
 	return [
 		`${stripControlChars(info.name)} (${stripControlChars(info.slug)}) — last ${period}`,
-		`Events ${summary.totalEvents}  Tool calls ${summary.toolCalls}  Tool errors ${errors}  Unique users ${summary.uniqueUsers}`,
+		`Events ${summary.totalEvents}  Tool calls ${summary.toolCalls}  Success rate ${Math.round(summary.successRate)}%  Tool errors ${errors}${capped}  Unique users ${summary.uniqueUsers}`,
 		"",
 		rows.length
 			? table(["Tool", "Calls", "Errors", "Success"], rows)
