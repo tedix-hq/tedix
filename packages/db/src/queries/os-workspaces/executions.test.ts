@@ -19,6 +19,7 @@ import {
 	failClaimedOsGadgetExecution,
 	getOsGadgetExecution,
 	getOsGadgetExecutionByRunId,
+	listOsAppClientErrorRevisions,
 	listOsGadgetExecutions,
 	listOsGadgetExecutionBodiesToOffload,
 	offloadOsGadgetExecutionBody,
@@ -752,5 +753,37 @@ for (const store of ["d1", "postgres"] as const) {
 				"2026-11-17",
 			),
 		).toBe(false);
+	});
+
+	it(`counts browser error receipts per revision, newest first, past 1000 receipts: ${store}`, async () => {
+		const { db, exec } = await fixture(store);
+		const values: string[] = [];
+		for (let revision = 1; revision <= 60; revision++)
+			for (let n = 0; n < 20; n++)
+				values.push(
+					`('r${revision}-${n}', 'org-1', 'ws-1', 'gd-1', 'rev-${revision}', ${revision}, 'failed', '[]', '{}', 'service', 'workspace-app-client')`,
+				);
+		values.push(
+			`('other-org', 'org-2', 'ws-1', 'gd-1', 'rev-61', 61, 'failed', '[]', '{}', 'service', 'workspace-app-client')`,
+			`('other-actor', 'org-1', 'ws-1', 'gd-1', 'rev-62', 62, 'failed', '[]', '{}', 'service', 'agent-1')`,
+			`('no-revision', 'org-1', 'ws-1', 'gd-1', NULL, NULL, 'failed', '[]', '{}', 'service', 'workspace-app-client')`,
+		);
+		await exec(
+			`INSERT INTO os_gadget_executions (id, organization_id, workspace_id, gadget_id, revision_id, revision, status, granted_capabilities, policy_decision, created_by_kind, created_by_id) VALUES ${values.join(",")}`,
+		);
+		const all = await listOsAppClientErrorRevisions(db, {
+			organizationId: "org-1",
+			gadgetId: "gd-1",
+		});
+		expect(all).toHaveLength(60);
+		expect(all[0]).toEqual({ revision: 60, receipts: 20 });
+		expect(all.at(-1)).toEqual({ revision: 1, receipts: 20 });
+		expect(
+			await listOsAppClientErrorRevisions(db, {
+				organizationId: "org-1",
+				gadgetId: "gd-1",
+				revisionId: "rev-7",
+			}),
+		).toEqual([{ revision: 7, receipts: 20 }]);
 	});
 }

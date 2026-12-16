@@ -725,6 +725,26 @@ describe("workspace app runtime API admission", () => {
 		expect(await reader.clientErrorStatus(scope)).toMatchObject({
 			failingSinceRevision: null,
 		});
+		// Over 1000 receipts: 20 on each of revisions 11-70 except 59, so the
+		// unbroken failing run behind revision 70 starts at 60.
+		await db
+			.update(osGadgetRevisions)
+			.set({ revision: 70 })
+			.where(eq(osGadgetRevisions.id, revisionId));
+		const [template] = await receipts();
+		for (let revision = 11; revision <= 70; revision++) {
+			if (revision === 59) continue;
+			for (let n = 0; n < 20; n++)
+				await db.insert(osGadgetExecutions).values({
+					...template!,
+					id: crypto.randomUUID(),
+					revision,
+				});
+		}
+		expect(await reader.clientErrorStatus(scope)).toMatchObject({
+			revision: 70,
+			failingSinceRevision: 60,
+		});
 	});
 });
 

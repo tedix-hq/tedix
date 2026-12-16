@@ -1,8 +1,10 @@
 import {
 	and,
+	count,
 	desc,
 	eq,
 	inArray,
+	isNotNull,
 	isNull,
 	lt,
 	ne,
@@ -586,7 +588,7 @@ export async function listOsAppClientErrorRevisions(
 	const rows = await db
 		.select({
 			receiptRevision: osGadgetExecutions.revision,
-			receiptId: osGadgetExecutions.id,
+			receipts: count(),
 		})
 		.from(osGadgetExecutions)
 		.where(
@@ -594,18 +596,18 @@ export async function listOsAppClientErrorRevisions(
 				eq(osGadgetExecutions.organizationId, params.organizationId),
 				eq(osGadgetExecutions.gadgetId, params.gadgetId),
 				eq(osGadgetExecutions.createdById, OS_APP_CLIENT_ERROR_RECEIPT_ACTOR),
+				isNotNull(osGadgetExecutions.revision),
 				...(params.revisionId
 					? [eq(osGadgetExecutions.revisionId, params.revisionId)]
 					: []),
 			),
 		)
-		.limit(1000);
-	const counts = new Map<number, number>();
-	for (const row of rows) {
-		if (row.receiptRevision === null) continue;
-		counts.set(row.receiptRevision, (counts.get(row.receiptRevision) ?? 0) + 1);
-	}
-	return [...counts].map(([revision, receipts]) => ({ revision, receipts }));
+		.groupBy(osGadgetExecutions.revision)
+		.orderBy(desc(osGadgetExecutions.revision));
+	return rows.map((row) => ({
+		revision: row.receiptRevision as number,
+		receipts: Number(row.receipts),
+	}));
 }
 
 /**
