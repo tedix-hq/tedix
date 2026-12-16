@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { tediDuplicateDefaults } from "@/components/create-tedi-page";
+import { tediDuplicateDefaults } from "@/components/create-tedi-form";
 
 it("duplicates role, model and tool policy but nothing sensitive", () => {
 	const toolPolicy = { mode: "allowlist" } as never;

@@ -3,249 +3,50 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-form";
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-	ArrowsClockwise,
-	ChatCircle,
-	CheckCircle,
-	RocketLaunch,
-	ShieldWarning,
-	XCircle,
-} from "@phosphor-icons/react";
+import { RocketLaunch } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
-import * as z from "zod";
-import { FormInput } from "@/components/forms/form-input";
-import { FormSelect } from "@/components/forms/form-select";
-import { FormTextarea } from "@/components/forms/form-textarea";
-import {
-	Alert,
-	AlertDescription,
-	AlertTitle,
-	LoadError,
-} from "@/components/kumo/alert";
-import { FormField } from "@/components/kumo/forms/form-field";
+import { Alert, AlertTitle } from "@/components/kumo/alert";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
 import { Button } from "@/components/kumo/button";
-import {
-	Collapsible,
-	CollapsibleDefaultTrigger,
-	CollapsibleDefaultContent,
-} from "@/components/kumo/collapsible";
-import { Label } from "@/components/kumo/label";
-import { Loader } from "@/components/kumo/loader";
 import { PageBack, PageSection, SectionTitle } from "@/components/kumo/page";
 import { PageShell } from "@/components/kumo/page-shell";
-import { SelectItem } from "@/components/kumo/select";
-import { SensitiveInput } from "@/components/kumo/sensitive-input";
-import { Skeleton } from "@/components/kumo/skeleton";
-import { Switch } from "@/components/kumo/switch";
-import { Surface } from "@/components/kumo/surface";
-import { osApi } from "@/lib/api";
 import {
-	modelCatalogQueryOptions,
-	tediDetailQueryOptions,
-} from "@/lib/query-options/tedis";
+	CreateTediAdvancedOptions,
+	CreateTediNameFields,
+} from "@/components/create-tedi-basics";
+import {
+	CreateTediChannelFields,
+	CreateTediChannelSelect,
+	CreateTediReadiness,
+} from "@/components/create-tedi-channels";
+import {
+	buildChannelMetadata,
+	buildRuntimeModelOverrides,
+	buildTelegramConfig,
+	createTediSchema,
+	INITIAL_STATE,
+	parseIdentifierList,
+	setSecret,
+	tediDuplicateDefaults,
+	type CreateTediChannel,
+	type LaunchState,
+	type TestableChannel,
+	type ValidationState,
+} from "@/components/create-tedi-form";
+import {
+	CreateTediModelField,
+	useCreateTediModels,
+} from "@/components/create-tedi-model";
+import { osApi } from "@/lib/api";
+import { tediDetailQueryOptions } from "@/lib/query-options/tedis";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
-import { initialModelRef, modelsForNewSelection } from "@/lib/model-selection";
 import {
 	TEDIS_CREATE_DENIED_REASON,
 	useCanCreateTedis,
 } from "@/lib/tedi-permissions";
-
-export type CreateTediChannel = "none" | "telegram" | "webchat";
-type TestableChannel = "telegram";
-type TelegramDmPolicy = "pairing" | "open" | "disabled";
-type TelegramGroupPolicy = "open" | "allowlist" | "disabled";
-
-type ValidationResult = {
-	valid: boolean;
-	botUsername?: string;
-	botId?: string;
-	error?: string;
-};
-
-type ValidationState = Partial<Record<TestableChannel, ValidationResult>>;
-
-type TelegramPairingHandoff = {
-	tediId: string;
-	botUsername?: string;
-};
-
-interface LaunchState {
-	name: string;
-	displayName: string;
-	/** Catalog model ref; empty until the catalog resolves an allowed default. */
-	model: string;
-	channel: CreateTediChannel;
-	telegramBotToken: string;
-	telegramDmPolicy: TelegramDmPolicy;
-	telegramGroupPolicy: TelegramGroupPolicy;
-	telegramRequireMention: boolean;
-	telegramGroupAllowFrom: string;
-	personality: string;
-	language: string;
-	timezone: string;
-}
-
-const createTediSchema = z.object({
-	name: z.string().trim().min(1, "Enter a tedi name."),
-	displayName: z.string(),
-	model: z.string().min(1, "Choose a model."),
-	channel: z.enum(["none", "telegram", "webchat"]),
-	telegramBotToken: z.string(),
-	telegramDmPolicy: z.enum(["pairing", "open", "disabled"]),
-	telegramGroupPolicy: z.enum(["open", "allowlist", "disabled"]),
-	telegramRequireMention: z.boolean(),
-	telegramGroupAllowFrom: z.string(),
-	personality: z.string(),
-	language: z.string().min(1),
-	timezone: z.string().min(1),
-});
-
-const INITIAL_STATE: LaunchState = {
-	name: "",
-	displayName: "",
-	// Empty until the contract-backed catalog resolves an allowed default: the
-	// launcher must never pre-select a ref it has not verified is selectable.
-	model: "",
-	channel: "telegram",
-	telegramBotToken: "",
-	telegramDmPolicy: "pairing",
-	telegramGroupPolicy: "open",
-	telegramRequireMention: true,
-	telegramGroupAllowFrom: "",
-	personality: "",
-	language: "en",
-	timezone: "Europe/Berlin",
-};
-
-const CHANNEL_OPTIONS: Array<{ value: CreateTediChannel; label: string }> = [
-	{ value: "telegram", label: "Telegram" },
-	{ value: "webchat", label: "Webchat only" },
-	{ value: "none", label: "Connect later" },
-];
-
-const TELEGRAM_DM_POLICY_OPTIONS: Array<{
-	value: TelegramDmPolicy;
-	label: string;
-}> = [
-	{ value: "pairing", label: "Pairing (recommended)" },
-	{ value: "open", label: "Open DMs" },
-	{ value: "disabled", label: "Disable DMs" },
-];
-
-const TELEGRAM_GROUP_POLICY_OPTIONS: Array<{
-	value: TelegramGroupPolicy;
-	label: string;
-}> = [
-	{ value: "open", label: "Open in groups" },
-	{ value: "allowlist", label: "Allowlist only" },
-	{ value: "disabled", label: "Disable groups" },
-];
-
-const LANGUAGES = [
-	{ value: "en", label: "English" },
-	{ value: "de", label: "Deutsch" },
-	{ value: "pl", label: "Polski" },
-	{ value: "es", label: "Español" },
-	{ value: "fr", label: "Français" },
-];
-
-const TIMEZONES = [
-	"Europe/Berlin",
-	"Europe/London",
-	"Europe/Warsaw",
-	"America/New_York",
-	"America/Los_Angeles",
-	"Asia/Tokyo",
-	"UTC",
-];
-
-const TIMEZONE_OPTIONS = TIMEZONES.map((timezone) => ({
-	value: timezone,
-	label: timezone,
-}));
-
-async function setSecret(tediId: string, name: string, value: string) {
-	await osApi.tediSecrets.set({ tediId, name, value });
-}
-
-function buildRuntimeModelOverrides(model: string) {
-	return {
-		agents: {
-			defaults: {
-				model: {
-					primary: model,
-				},
-			},
-		},
-	};
-}
-
-function parseIdentifierList(value: string): string[] {
-	return value
-		.split(/[\n,]/)
-		.map((item) => item.trim())
-		.filter(Boolean);
-}
-
-function buildTelegramConfig(state: LaunchState) {
-	return {
-		dmPolicy: state.telegramDmPolicy,
-		groupPolicy: state.telegramGroupPolicy,
-		requireMention: state.telegramRequireMention,
-		...(state.telegramGroupPolicy === "allowlist"
-			? { groupAllowFrom: parseIdentifierList(state.telegramGroupAllowFrom) }
-			: {}),
-	};
-}
-
-function buildChannelMetadata(state: LaunchState, validation: ValidationState) {
-	const channelInfo =
-		state.channel === "telegram" ? validation.telegram : undefined;
-
-	switch (state.channel) {
-		case "telegram":
-			return {
-				telegram: {
-					enabled: true,
-					...(channelInfo?.valid
-						? {
-								botUsername: channelInfo.botUsername,
-								botId: channelInfo.botId,
-							}
-						: {}),
-				},
-			};
-		default:
-			return undefined;
-	}
-}
-
-/** Safe fields a duplicate starts from: no memory, secrets, mailbox or channels. */
-export function tediDuplicateDefaults(source: TediType) {
-	const runtime = source.runtimeOverrides as {
-		agents?: { defaults?: { model?: { primary?: unknown } } };
-	} | null;
-	const primary = runtime?.agents?.defaults?.model?.primary;
-	return {
-		name: `${source.name} copy`,
-		displayName: source.displayName ? `${source.displayName} copy` : "",
-		personality: source.personality ?? "",
-		language: source.language ?? INITIAL_STATE.language,
-		timezone: source.timezone ?? INITIAL_STATE.timezone,
-		model: typeof primary === "string" ? primary : "",
-		toolPolicy: source.toolPolicy ?? undefined,
-	};
-}
-
-export function modelDenialText(model: {
-	deniedBy: { detail: string } | null;
-}): string | null {
-	return model.deniedBy?.detail ?? null;
-}
 
 export function CreateTediPage({
 	channel,
@@ -299,41 +100,13 @@ export function CreateTediPage({
 		(value) => !/^\d+$/.test(value),
 	);
 
-	// Organization-scope catalog: no tedi exists yet, so the per-tedi filters are
-	// deliberately absent from the chain rather than passing over an unread input.
-	const modelCatalog = useQuery({
-		...modelCatalogQueryOptions(),
-		staleTime: 60_000,
-	});
 	useEffect(() => {
 		if (form.state.values.channel !== channel) {
 			form.setFieldValue("channel", channel);
 		}
 	}, [channel]);
-	const models = useMemo(
-		() => modelsForNewSelection(modelCatalog.data?.models ?? []),
-		[modelCatalog.data],
-	);
-	const modelOptions = useMemo(
-		() =>
-			models.map((model) => ({
-				...model,
-				value: model.ref,
-				label: `${model.label}${model.allowed ? "" : " — unavailable"}`,
-			})),
-		[models],
-	);
-	const selectedModel = models.find((model) => model.ref === state.model);
-	// Seed the picker from the projection's own effective routing answer, falling
-	// back to the first ALLOWED model. Never a hardcoded ref.
-	useEffect(() => {
-		if (state.model || models.length === 0) return;
-		const fallback = initialModelRef(
-			models,
-			modelCatalog.data?.routing.modelRef,
-		);
-		if (fallback) form.setFieldValue("model", fallback);
-	}, [models, modelCatalog.data, state.model]);
+	const models = useCreateTediModels(form, state.model);
+	const { selectedModel } = models;
 	const secretCount = state.telegramBotToken.trim().length > 0 ? 1 : 0;
 
 	const channelPresenceReady =
@@ -493,59 +266,6 @@ export function CreateTediPage({
 		});
 	};
 
-	function ChannelTestButton({
-		channel,
-		token,
-	}: {
-		channel: TestableChannel;
-		token: string;
-	}) {
-		const result = validationResults[channel];
-		const isLoading =
-			validateTokenMutation.isPending &&
-			validateTokenMutation.variables?.channel === channel;
-
-		return (
-			<div className="mt-2 flex flex-wrap items-center gap-2">
-				<Button
-					type="button"
-					variant="outline"
-					disabled={!token.trim() || isLoading}
-					onClick={() => runValidation(channel, token)}
-				>
-					{isLoading ? (
-						<>
-							<Loader aria-label="Testing" className="mr-1" size={12} />
-							Testing…
-						</>
-					) : (
-						"Test Connection"
-					)}
-				</Button>
-				{result ? (
-					<Text
-						as="span"
-						role="label"
-						className={`flex items-center gap-1 ${result.valid ? "text-kumo-success" : "text-kumo-danger"}`}
-					>
-						{result.valid ? (
-							<>
-								<CheckCircle className="h-3.5 w-3.5" />
-								Connected as{" "}
-								{result.botUsername ? `@${result.botUsername}` : "verified bot"}
-							</>
-						) : (
-							<>
-								<XCircle className="h-3.5 w-3.5" />
-								{result.error}
-							</>
-						)}
-					</Text>
-				) : null}
-			</div>
-		);
-	}
-
 	return (
 		<PageShell
 			width="md"
@@ -591,431 +311,49 @@ export function CreateTediPage({
 				) : null}
 				<PageSection aria-labelledby="tedi-settings-title" className="gap-4">
 					<SectionTitle id="tedi-settings-title">Tedi settings</SectionTitle>
-					<FormField
-						form={form}
-						name="name"
-						label="Tedi name"
-						description="Choose a name your team will recognize."
-					>
-						{(field, meta) => (
-							<FormInput
-								field={field}
-								{...meta}
-								required
-								placeholder="Support tedi"
-							/>
-						)}
-					</FormField>
-
-					<FormField
-						form={form}
-						name="displayName"
-						label="Display name"
-						optional
-						description="Optional friendly name shown throughout Tedix."
-					>
-						{(field, meta) => (
-							<FormInput
-								field={field}
-								{...meta}
-								placeholder="Optional friendly name"
-							/>
-						)}
-					</FormField>
+					<CreateTediNameFields form={form} />
 
 					<div className="grid gap-4 md:grid-cols-2">
-						<div className="min-w-0 space-y-2">
-							<FormField
-								form={form}
-								name="model"
-								label="Model"
-								description="Choose an allowed model from the organization catalog."
-							>
-								{(field, meta) =>
-									modelCatalog.isPending ? (
-										<div role="status">
-											<span className="sr-only">
-												Loading the model catalog…
-											</span>
-											<Skeleton className="h-9 w-full" />
-										</div>
-									) : (
-										<FormSelect
-											field={field}
-											{...meta}
-											disabled={models.length === 0}
-											items={modelOptions}
-										>
-											{modelOptions.map((model) => (
-												<SelectItem
-													key={model.ref}
-													value={model.ref}
-													disabled={!model.allowed}
-												>
-													{model.label}
-												</SelectItem>
-											))}
-										</FormSelect>
-									)
-								}
-							</FormField>
-							{modelCatalog.error ? (
-								<LoadError
-									title="The model catalog could not be loaded"
-									error={modelCatalog.error}
-									onRetry={() => modelCatalog.refetch()}
-									retrying={modelCatalog.isFetching}
-								/>
-							) : modelCatalog.isSuccess && models.length === 0 ? (
-								<Text role="label" tone="secondary">
-									No models are available. Ask an organization admin to enable a
-									model.
-								</Text>
-							) : selectedModel && !selectedModel.allowed ? (
-								<Text role="label" className="text-kumo-danger">
-									{modelDenialText(selectedModel)}
-								</Text>
-							) : null}
-						</div>
-
-						<div className="min-w-0">
-							<FormField
-								form={form}
-								name="channel"
-								label="Connection"
-								description="Connect a channel now or launch without one."
-							>
-								{(field, meta) => (
-									<FormSelect
-										field={field}
-										{...meta}
-										items={CHANNEL_OPTIONS}
-										onValueChange={(value) =>
-											onChannelChange(value as CreateTediChannel)
-										}
-									>
-										{CHANNEL_OPTIONS.map((option) => (
-											<SelectItem key={option.value} value={option.value}>
-												{option.label}
-											</SelectItem>
-										))}
-									</FormSelect>
-								)}
-							</FormField>
-						</div>
+						<CreateTediModelField form={form} {...models} />
+						<CreateTediChannelSelect
+							form={form}
+							onChannelChange={onChannelChange}
+						/>
 					</div>
 
-					{state.channel === "telegram" ? (
-						<Surface className="space-y-4 p-4">
-							<div className="space-y-2">
-								<FormField
-									form={form}
-									name="telegramBotToken"
-									label="Telegram bot token"
-									description="Required for immediate Telegram connectivity."
-								>
-									{(field, meta) => (
-										<SensitiveInput
-											id={meta.id}
-											aria-labelledby={`${meta.id}-label`}
-											aria-invalid={meta.invalid || undefined}
-											aria-describedby={meta.descriptionId}
-											aria-errormessage={meta.errorId}
-											value={field.state.value}
-											onValueChange={(value) => {
-												field.handleChange(value);
-												setValidationResults((prev) => ({
-													...prev,
-													telegram: undefined,
-												}));
-											}}
-											placeholder="123456:ABC-DEF..."
-											className="font-mono"
-										/>
-									)}
-								</FormField>
-								<ChannelTestButton
-									channel="telegram"
-									token={state.telegramBotToken}
-								/>
-							</div>
+					<CreateTediChannelFields
+						form={form}
+						state={state}
+						validation={validationResults.telegram}
+						isTesting={
+							validateTokenMutation.isPending &&
+							validateTokenMutation.variables?.channel === "telegram"
+						}
+						parsedTelegramAllowlist={parsedTelegramAllowlist}
+						invalidTelegramAllowlist={invalidTelegramAllowlist}
+						onTest={runValidation}
+						onTokenChange={() =>
+							setValidationResults((prev) => ({
+								...prev,
+								telegram: undefined,
+							}))
+						}
+					/>
 
-							<div className="grid gap-4 md:grid-cols-2">
-								<FormField
-									form={form}
-									name="telegramDmPolicy"
-									label="DM access"
-									description={
-										state.telegramDmPolicy === "pairing"
-											? "Users must DM the bot and wait for you to approve their pairing request."
-											: state.telegramDmPolicy === "open"
-												? "Anyone who finds the bot can start chatting with your tedi."
-												: "Direct messages are disabled until you change this later."
-									}
-								>
-									{(field, meta) => (
-										<FormSelect
-											field={field}
-											{...meta}
-											items={TELEGRAM_DM_POLICY_OPTIONS}
-										>
-											{TELEGRAM_DM_POLICY_OPTIONS.map((option) => (
-												<SelectItem key={option.value} value={option.value}>
-													{option.label}
-												</SelectItem>
-											))}
-										</FormSelect>
-									)}
-								</FormField>
-
-								<FormField
-									form={form}
-									name="telegramGroupPolicy"
-									label="Group access"
-									description={
-										state.telegramGroupPolicy === "open"
-											? "Anyone in a group can interact with the tedi."
-											: state.telegramGroupPolicy === "allowlist"
-												? "Only listed Telegram user IDs can use the tedi in groups."
-												: "The tedi ignores Telegram groups."
-									}
-								>
-									{(field, meta) => (
-										<FormSelect
-											field={field}
-											{...meta}
-											items={TELEGRAM_GROUP_POLICY_OPTIONS}
-										>
-											{TELEGRAM_GROUP_POLICY_OPTIONS.map((option) => (
-												<SelectItem key={option.value} value={option.value}>
-													{option.label}
-												</SelectItem>
-											))}
-										</FormSelect>
-									)}
-								</FormField>
-							</div>
-
-							<Surface className="flex items-center justify-between gap-4 px-3 py-2">
-								<div>
-									<Label
-										htmlFor="telegram-require-mention"
-										className="font-medium"
-									>
-										Require @mention in groups
-									</Label>
-									<Text role="label" tone="secondary">
-										Recommended for busy chats and safer launch defaults.
-									</Text>
-								</div>
-								<Switch
-									id="telegram-require-mention"
-									checked={state.telegramRequireMention}
-									onCheckedChange={(checked) =>
-										form.setFieldValue("telegramRequireMention", checked)
-									}
-									size="sm"
-								/>
-							</Surface>
-
-							{!state.telegramRequireMention &&
-							state.telegramGroupPolicy !== "disabled" ? (
-								<Alert variant="warning">
-									<ShieldWarning aria-hidden />
-									<AlertTitle>Telegram privacy mode required</AlertTitle>
-									<AlertDescription>
-										For the bot to see full group traffic, disable privacy mode
-										in @BotFather or make the bot a group admin, then re-add it
-										to the group.
-									</AlertDescription>
-								</Alert>
-							) : null}
-
-							{state.telegramGroupPolicy === "allowlist" ? (
-								<div className="space-y-1">
-									<FormField
-										form={form}
-										name="telegramGroupAllowFrom"
-										label="Allowed Telegram user IDs"
-										description="Enter one numeric Telegram user ID per line. Required when group access uses allowlist."
-									>
-										{(field, meta) => (
-											<FormTextarea
-												field={field}
-												{...meta}
-												placeholder={"123456789\n987654321"}
-												rows={3}
-												className="font-mono"
-											/>
-										)}
-									</FormField>
-									<div className="space-y-1 text-kumo-subtle type-tedix-label">
-										<p>Parsed IDs: {parsedTelegramAllowlist.length}</p>
-										{invalidTelegramAllowlist.length > 0 ? (
-											<Text role="label" tone="error">
-												Invalid entries: {invalidTelegramAllowlist.join(", ")}
-											</Text>
-										) : null}
-									</div>
-								</div>
-							) : null}
-						</Surface>
-					) : null}
-
-					{state.channel === "webchat" ? (
-						<Text role="body" tone="secondary">
-							No extra secrets needed — the tedi launches with built-in webchat
-							only.
-						</Text>
-					) : null}
-
-					{state.channel === "none" ? (
-						<Text role="body" tone="secondary">
-							Launch now with no channel token. You can connect Telegram or pair
-							devices later.
-						</Text>
-					) : null}
-
-					<Collapsible open={advanced} onOpenChange={onAdvancedChange}>
-						<CollapsibleDefaultTrigger className="flex min-h-9 w-full items-center gap-2 rounded-lg border border-kumo-line px-3 py-2 text-left hover:bg-kumo-tint coarse:min-h-11">
-							<Text as="span" role="body" weight="medium">
-								Advanced options
-							</Text>
-						</CollapsibleDefaultTrigger>
-						<CollapsibleDefaultContent className="pt-4">
-							<div className="space-y-4">
-								<FormField
-									form={form}
-									name="personality"
-									label="Personality"
-									optional
-									description="Optional working style and tone; what it may do is set separately."
-								>
-									{(field, meta) => (
-										<FormTextarea
-											field={field}
-											{...meta}
-											placeholder="Optional SOUL.md-style personality prompt"
-											rows={5}
-										/>
-									)}
-								</FormField>
-								<div className="grid gap-4 md:grid-cols-2">
-									<FormField
-										form={form}
-										name="language"
-										label="Language"
-										description="Preferred response language."
-									>
-										{(field, meta) => (
-											<FormSelect field={field} {...meta} items={LANGUAGES}>
-												{LANGUAGES.map((language) => (
-													<SelectItem
-														key={language.value}
-														value={language.value}
-													>
-														{language.label}
-													</SelectItem>
-												))}
-											</FormSelect>
-										)}
-									</FormField>
-									<FormField
-										form={form}
-										name="timezone"
-										label="Timezone"
-										description="Local-time context for schedules and coordination."
-									>
-										{(field, meta) => (
-											<FormSelect
-												field={field}
-												{...meta}
-												items={TIMEZONE_OPTIONS}
-											>
-												{TIMEZONE_OPTIONS.map((timezone) => (
-													<SelectItem
-														key={timezone.value}
-														value={timezone.value}
-													>
-														{timezone.label}
-													</SelectItem>
-												))}
-											</FormSelect>
-										)}
-									</FormField>
-								</div>
-							</div>
-						</CollapsibleDefaultContent>
-					</Collapsible>
+					<CreateTediAdvancedOptions
+						form={form}
+						advanced={advanced}
+						onAdvancedChange={onAdvancedChange}
+					/>
 				</PageSection>
 
-				<PageSection
-					aria-labelledby="launch-readiness-title"
-					className="grid gap-4 border-kumo-line border-t pt-5 sm:grid-cols-2"
-				>
-					<div className="sm:col-span-2">
-						<SectionTitle id="launch-readiness-title">
-							Ready to add your tedi?
-						</SectionTitle>
-						<Text role="body" tone="secondary" className="mt-1">
-							Confirm the model, connection, and authority checks before
-							creating this durable worker.
-						</Text>
-					</div>
-					<div className="grid gap-3">
-						<div>
-							<Text role="label" tone="secondary">
-								Model
-							</Text>
-							<Text weight="medium">
-								{selectedModel?.label ?? (state.model || "Not selected")}
-							</Text>
-						</div>
-						<div>
-							<Text role="label" tone="secondary">
-								Connection
-							</Text>
-							<Text weight="medium" className="capitalize">
-								{state.channel === "none" ? "Connect later" : state.channel}
-							</Text>
-							{state.channel === "telegram" ? (
-								<Text role="label" tone="secondary" className="mt-1">
-									DMs: {state.telegramDmPolicy} · Groups:{" "}
-									{state.telegramGroupPolicy} · Mention-only:{" "}
-									{state.telegramRequireMention ? "on" : "off"}
-								</Text>
-							) : null}
-						</div>
-					</div>
-					<div className="grid gap-3">
-						<div>
-							<Text role="label" tone="secondary">
-								Readiness
-							</Text>
-							<div className="mt-1 space-y-1 text-kumo-subtle type-tedix-label">
-								<p>Name: {state.name.trim() ? "ready" : "missing"}</p>
-								<p>
-									Channel inputs:{" "}
-									{channelPresenceReady ? "ready" : "needs attention"}
-								</p>
-								<p>
-									Token test:{" "}
-									{state.channel === "none" || state.channel === "webchat"
-										? "not required"
-										: selectedValidation?.valid
-											? "verified"
-											: "not verified"}
-								</p>
-							</div>
-						</div>
-						<div>
-							<Text role="label" tone="secondary">
-								Secrets to store
-							</Text>
-							<Text weight="medium">{secretCount}</Text>
-						</div>
-					</div>
-				</PageSection>
+				<CreateTediReadiness
+					state={state}
+					selectedModelLabel={selectedModel?.label}
+					channelPresenceReady={channelPresenceReady}
+					validation={selectedValidation}
+					secretCount={secretCount}
+				/>
 			</form>
 		</PageShell>
 	);

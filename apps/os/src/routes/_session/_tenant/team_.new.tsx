@@ -1,9 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import * as z from "zod";
-import {
-	CreateTediPage,
-	type CreateTediChannel,
-} from "@/components/create-tedi-page";
+import type { CreateTediChannel } from "@/components/create-tedi-form";
+import { CreateTediPage } from "@/components/create-tedi-page";
 import { OsRouteError } from "@/components/os-route-boundaries";
 import { prefetchCreateTediRoute } from "@/lib/os-route-loaders";
 import { DetailPending } from "@/routes/-pending";
