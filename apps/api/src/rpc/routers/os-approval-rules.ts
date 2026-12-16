@@ -15,12 +15,14 @@ import type {
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { listApprovalRequests } from "@tedix/db/queries/approval-reads";
 import {
+	countEnabledOsApprovalRules,
 	createOsApprovalRule,
 	deleteOsApprovalRule,
 	findEnabledOsApprovalRuleByScope,
 	getOsApprovalRule,
 	listOsApprovalRules,
 	getOrganizationApprovalPolicy,
+	MAX_ENABLED_OS_APPROVAL_RULES,
 	setOsApprovalRuleEnabled,
 } from "@tedix/db/queries/os-approval-rules";
 import { approvalRuleInForce } from "@tedix/api-contract/utils/organization-approval-policy";
@@ -32,7 +34,12 @@ import {
 	withAuthorization,
 	hasRequiredScope,
 } from "../orpc-authorization";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	type BaseContext,
+	createError,
+	createReasonedError,
+	ErrorCodes,
+} from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_APPROVAL_RULES_AUDIT } from "../os-audit-approval-rules";
@@ -122,6 +129,22 @@ async function assertWorkPolicyAuthority(
 	);
 }
 
+/** Keeps the organization policy readable in one complete read. */
+async function assertEnabledRuleCapacity(
+	db: ReturnType<typeof queryDb>,
+	organizationId: string,
+) {
+	if (
+		(await countEnabledOsApprovalRules(db, organizationId)) >=
+		MAX_ENABLED_OS_APPROVAL_RULES
+	)
+		throw createReasonedError(
+			ErrorCodes.CONFLICT,
+			"approval_rule_limit_reached",
+			`An organization can have at most ${MAX_ENABLED_OS_APPROVAL_RULES} enabled approval rules; disable or delete one first`,
+		);
+}
+
 const createProcedure = manageRules.create
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
@@ -168,6 +191,7 @@ const createProcedure = manageRules.create
 			);
 			return { rule: mapRule(renewed ?? existing) };
 		}
+		await assertEnabledRuleCapacity(db, organizationId);
 		const creator = resolveCreator(context);
 		const row = await createOsApprovalRule(db, {
 			id: crypto.randomUUID(),
@@ -220,6 +244,8 @@ const setEnabledProcedure = manageRules.setEnabled
 				type: existing.approverType!,
 				id: existing.approverId!,
 			});
+		if (input.enabled && !existing.enabled)
+			await assertEnabledRuleCapacity(queryDb(context), organizationId);
 		const row = await setOsApprovalRuleEnabled(
 			queryDb(context),
 			{ organizationId, ruleId: input.ruleId },

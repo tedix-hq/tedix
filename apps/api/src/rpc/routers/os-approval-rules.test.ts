@@ -9,6 +9,10 @@ import { createRouterClient } from "@orpc/server";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { createDbClient } from "@tedix/db/client";
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
+import {
+	createOsApprovalRule,
+	getOrganizationApprovalPolicy,
+} from "@tedix/db/queries/os-approval-rules";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -137,6 +141,39 @@ describe("rule lifecycle", () => {
 		await c.org1.setEnabled({ ruleId: first.rule.id, enabled: false });
 		const third = await c.org1.create({ actionKind: "cron_job" });
 		expect(third.rule.id).not.toBe(first.rule.id);
+	});
+
+	it("refuses a new or re-enabled rule at 1000 enabled rules and keeps the policy readable", async () => {
+		const fixture = createFixture();
+		const c = clients(fixture);
+		const { rule: spare } = await c.org1.create({ actionKind: "spare" });
+		await c.org1.setEnabled({ ruleId: spare.id, enabled: false });
+		for (let i = 0; i < 1000; i++)
+			await createOsApprovalRule(fixture.db, {
+				id: crypto.randomUUID(),
+				organizationId: "org-1",
+				actionKind: `kind_${i}`,
+				enabled: true,
+				createdByKind: "user",
+				createdById: "user-1",
+				createdAt: "2026-08-15T10:00:00.000Z",
+			});
+
+		await expect(
+			c.org1.create({ actionKind: "one_too_many" }),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { reason: "approval_rule_limit_reached" },
+		});
+		await expect(
+			c.org1.setEnabled({ ruleId: spare.id, enabled: true }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		const policy = await getOrganizationApprovalPolicy(fixture.db, "org-1");
+		expect(policy.rules).toHaveLength(1000);
+		// An existing scope is still returned, not refused.
+		await expect(
+			c.org1.create({ actionKind: "kind_7" }),
+		).resolves.toMatchObject({ rule: { actionKind: "kind_7" } });
 	});
 
 	it("lists per organization and toggles enabled with disabledAt", async () => {

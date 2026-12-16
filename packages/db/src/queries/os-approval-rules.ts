@@ -26,6 +26,9 @@ import {
 	osApprovalPolicyRevisions as d1OsApprovalPolicyRevisions,
 } from "../schema/os-approval-rules";
 
+/** The policy is read whole; more enabled rules than this cannot be decoded. */
+export const MAX_ENABLED_OS_APPROVAL_RULES = 1000;
+
 function bumpPolicyRevision(db: DbQueryClient, organizationId: string) {
 	const revisions = coreTable(db, d1OsApprovalPolicyRevisions);
 	return db
@@ -70,7 +73,7 @@ function buildOrganizationApprovalPolicyRows(
 					: sql`${rules.enabled}=1`,
 			),
 		)
-		.limit(1001);
+		.limit(MAX_ENABLED_OS_APPROVAL_RULES + 1);
 }
 
 type ApprovalPolicyRow = Awaited<
@@ -98,7 +101,7 @@ export function decodeOrganizationApprovalPolicy(
 		// D1 JSON aggregates return the stored integer for enabled.
 		return [{ ...rule, enabled: Boolean(rule.enabled) } as OsApprovalRuleRow];
 	});
-	if (rules.length > 1000)
+	if (rules.length > MAX_ENABLED_OS_APPROVAL_RULES)
 		throw new Error("Approval policy exceeds the complete-read limit");
 	for (const rule of rules) OrganizationApprovalRuleSchema.parse(rule);
 	return {
@@ -185,6 +188,23 @@ export async function createOsApprovalRule(
 		throw new Error("OS approval rule insert returned no row");
 	}
 	return row;
+}
+
+export async function countEnabledOsApprovalRules(
+	db: DbQueryClient,
+	organizationId: string,
+): Promise<number> {
+	const osApprovalRules = coreTable(db, d1OsApprovalRules);
+	const [row] = await db
+		.select({ total: sql<number>`count(*)`.mapWith(Number) })
+		.from(osApprovalRules)
+		.where(
+			and(
+				eq(osApprovalRules.organizationId, organizationId),
+				eq(osApprovalRules.enabled, true),
+			),
+		);
+	return row?.total ?? 0;
 }
 
 /** Reuse only the same scope; a broad kind rule cannot mask a tool rule. */
