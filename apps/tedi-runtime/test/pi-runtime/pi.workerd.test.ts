@@ -350,10 +350,14 @@ describe("Production ConversationFacet on native Pi", () => {
 			);
 			expect(nextPrompt).toContain("Use the revised title.");
 			expect(nextPrompt).toContain("Keep the original subtitle.");
+			expect(await agent.storedSteeringKeys()).toEqual([
+				`run-steering:${runId}`,
+			]);
 		} finally {
 			await agent.stopConversationTurn(runId);
 		}
 		expect(await running).toMatch(/aborted/);
+		expect(await agent.storedSteeringKeys()).toEqual([]);
 		expect((await inspect(agent)).stats.requests).toBe(2);
 	});
 	it("cancellation fences inference and cannot produce a successful answer", async () => {

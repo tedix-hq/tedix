@@ -205,6 +205,9 @@ describe("native Pi provider and durable storage", () => {
 				{ id: "steer-1", content: input.content, status: "queued" },
 			]);
 			expect(await agent.controlRunSteering(input)).toHaveLength(1);
+			expect(await agent.storedSteeringKeys()).toEqual([
+				"run-steering:steering-run",
+			]);
 			expect(
 				await agent.rejectedSteering({
 					...input,
@@ -227,11 +230,17 @@ describe("native Pi provider and durable storage", () => {
 				sessionKey: "fixture",
 			}),
 		).toEqual([]);
+		expect(await agent.storedSteeringKeys()).toEqual([]);
 		await abortAllDurableObjects();
 		const reopened = await fixture(name);
-		expect(await reopened.controlRunSteering(input)).toEqual([
-			{ id: "steer-1", content: input.content, status: "read" },
-		]);
+		expect(await reopened.storedSteeringKeys()).toEqual([]);
+		expect(
+			await reopened.controlRunSteering({
+				action: "inspect",
+				runId: input.runId,
+				sessionKey: "fixture",
+			}),
+		).toEqual([]);
 		expect((await inspect(reopened, input.runId)).requests).toHaveLength(2);
 	});
 	it("delivers a follow-up as written only when a signed-in person sent it on a delegated run", async () => {

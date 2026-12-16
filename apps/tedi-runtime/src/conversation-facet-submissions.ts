@@ -229,11 +229,15 @@ export const conversationSubmissions = {
 			if (
 				replaced &&
 				replaced.configuration.runId !== pending.configuration.runId
-			)
+			) {
 				clearNativeRecoveryKeys(
 					this["ctx"].storage.kv,
 					replaced.configuration.runId,
 				);
+				this["ctx"].storage.kv.delete(
+					`run-steering:${replaced.configuration.runId}`,
+				);
+			}
 			this["ctx"].storage.kv.put("pi-facet-pending-submission", pending);
 		});
 		await onReady?.(id);
@@ -344,10 +348,12 @@ export const conversationSubmissions = {
 		const delegatedStop = this.state.budgetStop?.kind === "delegation_budget";
 		// Pi already spent its own retries, and a re-drive reuses this submission
 		// id, so it can only re-read the same failure. Seal it with the reason.
-		if (terminal.status === "failed" && !delegatedStop)
+		if (terminal.status === "failed" && !delegatedStop) {
+			await this["runSteering"].clear(pending.configuration.runId);
 			throw new Error(
 				`${MODEL_TURN_FAILED_PREFIX}${terminal.error ?? "no reason recorded"}`,
 			);
+		}
 		if (!terminal.messageId && !delegatedStop)
 			throw new Error("Native Pi submission has no owned answer");
 		const owned = terminal.messageId
@@ -488,6 +494,9 @@ export const conversationSubmissions = {
 			clearNativeRecoveryKeys(
 				this["ctx"].storage.kv,
 				pending.configuration.runId,
+			);
+			this["ctx"].storage.kv.delete(
+				`run-steering:${pending.configuration.runId}`,
 			);
 		});
 		await this["completeFacetRuntimeTurn"](pending.configuration.runId, id, {

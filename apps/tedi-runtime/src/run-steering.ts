@@ -18,6 +18,7 @@ export class RunSteering {
 		private readonly host: {
 			load(runId: string): Promise<SteeringReceipt[]>;
 			save(runId: string, receipts: SteeringReceipt[]): Promise<void>;
+			clear(runId: string): Promise<void>;
 			assertActive(runId: string): Promise<string>;
 			submit(
 				operationId: string,
@@ -90,6 +91,11 @@ export class RunSteering {
 				};
 			}),
 		);
+	}
+
+	/** Drop the receipts once the run is over; their text must not outlive it. */
+	clear(runId: string): Promise<void> {
+		return this.gate.run(() => this.host.clear(runId));
 	}
 
 	withdraw(runId: string): Promise<RunSteeringMessage[]> {

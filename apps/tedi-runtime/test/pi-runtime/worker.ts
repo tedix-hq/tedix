@@ -879,6 +879,11 @@ export class PiConversationFixture extends ProductionConversationFacet {
 			keys.push(...(await this.ctx.storage.list({ prefix })).keys());
 		return keys;
 	}
+	async storedSteeringKeys() {
+		return [
+			...(await this.ctx.storage.list({ prefix: "run-steering:" })).keys(),
+		];
+	}
 	async inspectFixture() {
 		return JSON.stringify({
 			stats: await this.stats(),

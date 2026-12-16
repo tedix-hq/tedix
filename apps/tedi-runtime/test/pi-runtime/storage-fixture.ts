@@ -239,6 +239,11 @@ export class PiStorageFixture extends ConversationFacet {
 		if (!this.heldTurn) throw new Error("No held turn");
 		return this.heldTurn;
 	}
+	async storedSteeringKeys() {
+		return [
+			...(await this.ctx.storage.list({ prefix: "run-steering:" })).keys(),
+		];
+	}
 	async rejectedSteering(
 		input: Parameters<ConversationFacet["controlRunSteering"]>[0],
 	) {

@@ -238,6 +238,9 @@ export class ConversationFacet extends PiAgent<
 			(await this.ctx.storage.get(`run-steering:${runId}`)) ?? [],
 		save: (runId, receipts) =>
 			this.ctx.storage.put(`run-steering:${runId}`, receipts),
+		clear: async (runId) => {
+			await this.ctx.storage.delete(`run-steering:${runId}`);
+		},
 		assertActive: async (runId) => {
 			if (this.state.runId !== runId)
 				throw new Error("Steering targets a different run");
@@ -625,6 +628,7 @@ export class ConversationFacet extends PiAgent<
 				await this.ctx.storage.delete([
 					"pi-protected-head:v1",
 					"pi-protected-head-ids:v1",
+					...(await this.ctx.storage.list({ prefix: "run-steering:" })).keys(),
 				]);
 			},
 			(promise) => this.ctx.waitUntil(promise),
@@ -658,18 +662,27 @@ export class ConversationFacet extends PiAgent<
 		return withCoreStore(
 			this.env,
 			async () => {
-				const pending = await this.ctx.storage.get<PendingFacetSubmission>(
-					"pi-facet-pending-submission",
-				);
-				if (pending?.configuration.runId !== runId) return;
-				const operationId = await this.runningTurnOperation(
-					pending.submissionId,
-				);
-				if (operationId)
-					await (await this.nativePiSession()).abort(operationId);
+				try {
+					const pending = await this.ctx.storage.get<PendingFacetSubmission>(
+						"pi-facet-pending-submission",
+					);
+					if (pending?.configuration.runId !== runId) return;
+					const operationId = await this.runningTurnOperation(
+						pending.submissionId,
+					);
+					if (operationId)
+						await (await this.nativePiSession()).abort(operationId);
+				} finally {
+					await this.runSteering.clear(runId);
+				}
 			},
 			(promise) => this.ctx.waitUntil(promise),
 		);
+	}
+
+	override async cancelPiTurn(): Promise<void> {
+		await super.cancelPiTurn();
+		if (this.state.runId) await this.runSteering.clear(this.state.runId);
 	}
 
 	private async runningTurnOperation(
