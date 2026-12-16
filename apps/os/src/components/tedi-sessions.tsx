@@ -23,6 +23,56 @@ function sessionCount(count: number) {
 	return `${count} ${count === 1 ? "session" : "sessions"}`;
 }
 
+function SessionPin({
+	tediId,
+	sessionKey,
+	label,
+	pinned,
+	editing,
+}: {
+	tediId: string;
+	sessionKey: string;
+	label: string;
+	pinned: boolean;
+	editing: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const updatePin = useMutation({
+		mutationFn: (nextPinned: boolean) =>
+			osApi.tedis.updateSessionState({
+				tediId,
+				sessionKey,
+				pinned: nextPinned,
+			}),
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
+	});
+	const action = pinned ? "Unpin" : "Pin";
+
+	return (
+		<>
+			{!editing && (
+				<Button
+					variant="outline"
+					size="sm"
+					aria-label={`${action} session ${label}`}
+					loading={updatePin.isPending}
+					onClick={() => updatePin.mutate(!pinned)}
+				>
+					{action}
+				</Button>
+			)}
+			{updatePin.isError && (
+				<div role="alert" className="max-w-full break-words">
+					<Text role="label" tone="error">
+						{errorMessage(updatePin.error)}
+					</Text>
+				</div>
+			)}
+		</>
+	);
+}
+
 export function TediSessions({ tediId }: { tediId: string }) {
 	const queryClient = useQueryClient();
 	const list = useQuery(
@@ -39,12 +89,9 @@ export function TediSessions({ tediId }: { tediId: string }) {
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
 	});
-	const update = useMutation({
-		mutationFn: (input: {
-			sessionKey: string;
-			title?: string;
-			pinned?: boolean;
-		}) => osApi.tedis.updateSessionState({ tediId, ...input }),
+	const rename = useMutation({
+		mutationFn: (input: { sessionKey: string; title: string }) =>
+			osApi.tedis.updateSessionState({ tediId, ...input }),
 		onSuccess: () => setEditing(null),
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
@@ -118,7 +165,7 @@ export function TediSessions({ tediId }: { tediId: string }) {
 						const label = state.title ?? "Untitled session";
 						return (
 							<li
-								key={state.sessionKey}
+								key={`${tediId}:${state.sessionKey}`}
 								className="flex flex-wrap items-center gap-2"
 							>
 								{editing?.sessionKey === state.sessionKey ? (
@@ -128,7 +175,7 @@ export function TediSessions({ tediId }: { tediId: string }) {
 											event.preventDefault();
 											const title = editing.draft.trim();
 											if (title) {
-												update.mutate({
+												rename.mutate({
 													sessionKey: state.sessionKey,
 													title,
 												});
@@ -152,7 +199,7 @@ export function TediSessions({ tediId }: { tediId: string }) {
 											type="submit"
 											variant="outline"
 											size="sm"
-											loading={update.isPending}
+											loading={rename.isPending}
 										>
 											Save
 										</Button>
@@ -164,8 +211,8 @@ export function TediSessions({ tediId }: { tediId: string }) {
 										>
 											Cancel
 										</Button>
-										{update.isError && (
-											<Text role="label">{errorMessage(update.error)}</Text>
+										{rename.isError && (
+											<Text role="label">{errorMessage(rename.error)}</Text>
 										)}
 									</form>
 								) : (
@@ -180,7 +227,7 @@ export function TediSessions({ tediId }: { tediId: string }) {
 											size="sm"
 											aria-label={`Rename session ${label}`}
 											onClick={() => {
-												update.reset();
+												rename.reset();
 												setEditing({
 													sessionKey: state.sessionKey,
 													draft: label,
@@ -189,21 +236,15 @@ export function TediSessions({ tediId }: { tediId: string }) {
 										>
 											Rename
 										</Button>
-										<Button
-											variant="outline"
-											size="sm"
-											aria-label={`${state.pinnedAt ? "Unpin" : "Pin"} session ${label}`}
-											onClick={() =>
-												update.mutate({
-													sessionKey: state.sessionKey,
-													pinned: !state.pinnedAt,
-												})
-											}
-										>
-											{state.pinnedAt ? "Unpin" : "Pin"}
-										</Button>
 									</>
 								)}
+								<SessionPin
+									tediId={tediId}
+									sessionKey={state.sessionKey}
+									label={label}
+									pinned={!!state.pinnedAt}
+									editing={editing?.sessionKey === state.sessionKey}
+								/>
 								<Button
 									variant="outline"
 									size="sm"

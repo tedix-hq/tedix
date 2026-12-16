@@ -7,13 +7,18 @@ const api = vi.hoisted(() => ({
 	getSetup: vi.fn(),
 	listAgentRuns: vi.fn(),
 	listSessionStates: vi.fn(),
+	updateSessionState: vi.fn(),
 	listArtifacts: vi.fn(),
 	getArtifact: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		workItems: { listAgentRuns: api.listAgentRuns },
-		tedis: { getSetup: api.getSetup, listSessionStates: api.listSessionStates },
+		tedis: {
+			getSetup: api.getSetup,
+			listSessionStates: api.listSessionStates,
+			updateSessionState: api.updateSessionState,
+		},
 		cognitiveRuntime: {
 			listArtifacts: api.listArtifacts,
 			getArtifact: api.getArtifact,
@@ -239,3 +244,45 @@ it("shows a session's title and keeps its key behind a copy button", async () =>
 		cleanup();
 	}
 });
+
+it.each(["Pin", "Unpin"])(
+	"shows a rejected %s on the affected session row without opening rename",
+	async (action) => {
+		const sessionKey = "agent:main:planning";
+		const failure = `Could not ${action.toLowerCase()} session`;
+		api.listSessionStates.mockResolvedValue({
+			states: [
+				{
+					sessionKey,
+					title: "Planning",
+					pinnedAt: action === "Unpin" ? "2026-12-10T12:00:00.000Z" : null,
+				},
+				{ sessionKey: "agent:main:notes", title: "Notes", pinnedAt: null },
+			],
+		});
+		api.updateSessionState.mockRejectedValueOnce(new Error(failure));
+		const { host, cleanup } = await render(<TediSessions tediId={TEDI_ID} />);
+		try {
+			const button = () =>
+				host.querySelector<HTMLButtonElement>(
+					`button[aria-label="${action} session Planning"]`,
+				);
+			await vi.waitFor(() => expect(button()).not.toBeNull());
+			await act(async () => button()?.click());
+			expect(api.updateSessionState).toHaveBeenLastCalledWith({
+				tediId: TEDI_ID,
+				sessionKey,
+				pinned: action === "Pin",
+			});
+			await vi.waitFor(() =>
+				expect(
+					button()?.closest("li")?.querySelector('[role="alert"]')?.textContent,
+				).toBe(failure),
+			);
+			expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+			expect(host.querySelector("form")).toBeNull();
+		} finally {
+			cleanup();
+		}
+	},
+);
