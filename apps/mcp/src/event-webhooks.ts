@@ -3,6 +3,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	authorizeEventCaller,
 	EventAccessDeniedError,
+	eventAuthorizationError,
 	type EventCallerCredential,
 } from "./interaction-event-auth";
 import {
@@ -11,7 +12,7 @@ import {
 	verifyWebhookCallback,
 	webhookDeliveryTarget,
 } from "./interaction-events";
-import { contentFreeMcpException, createMcpLogger } from "./log";
+import { createMcpLogger } from "./log";
 import { InteractionEventError } from "./mcp-events-errors";
 import {
 	assertEventCursor,
@@ -223,17 +224,10 @@ async function authorizeSubscriber(
 			{ requireWebhooks },
 		);
 	} catch (error) {
-		if (error instanceof EventAccessDeniedError)
-			throw new InteractionEventError(
-				-32024,
-				"Current human OAuth access to this organization and event is required",
-			);
-		log.warn("Event authorization check unavailable", {
-			event: "mcp_event.authorization_unavailable",
-			outcome: "unavailable",
-			error: contentFreeMcpException(error),
-		});
-		throw new InteractionEventError(-32603, "Event authorization unavailable");
+		throw eventAuthorizationError(
+			error,
+			"Current human OAuth access to this organization and event is required",
+		);
 	}
 	if (authority.organizationId !== organizationId)
 		throw InteractionEventError.forbidden("Organization not selected");

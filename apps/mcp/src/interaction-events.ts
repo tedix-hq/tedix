@@ -2,6 +2,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { guardedFetch, SsrfBlockedError, validateUrl } from "@tedix/ssrf-guard";
 import {
 	authorizeInteractionEvent,
+	eventAuthorizationError,
 	type InteractionEventCredential,
 } from "./interaction-event-auth";
 import { InteractionEventError } from "./mcp-events-errors";
@@ -318,9 +319,9 @@ export class InteractionEventSubscriptions {
 		let authority: Awaited<ReturnType<typeof authorizeInteractionEvent>>;
 		try {
 			authority = await this.dependencies.authorize(this.env, credential);
-		} catch {
-			throw new InteractionEventError(
-				-32024,
+		} catch (error) {
+			throw eventAuthorizationError(
+				error,
 				"Current human OAuth access to this Interaction is required",
 			);
 		}
@@ -438,9 +439,9 @@ export class InteractionEventSubscriptions {
 		let authority: Awaited<ReturnType<typeof authorizeInteractionEvent>>;
 		try {
 			authority = await this.dependencies.authorize(this.env, input.credential);
-		} catch {
-			throw new InteractionEventError(
-				-32024,
+		} catch (error) {
+			throw eventAuthorizationError(
+				error,
 				"Current human OAuth access required",
 			);
 		}

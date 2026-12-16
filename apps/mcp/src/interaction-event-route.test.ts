@@ -1,8 +1,13 @@
 import { expect, it, vi } from "vite-plus/test";
 import {
+	authorizeEventCaller,
+	EventAccessDeniedError,
+} from "./interaction-event-auth";
+import {
 	handleInternalSubscriptionPublish,
 	maybeHandleInteractionEvents,
 } from "./mcp-events-routes";
+import type { ResolvedApp } from "./resolution";
 
 const mocks = vi.hoisted(() => ({
 	listUpstreamProviderEvents: vi.fn(async () => ({
@@ -99,6 +104,32 @@ it("requires the caller's grant before listing an organization's upstream events
 		true,
 	);
 	expect(await malformed!.json()).toMatchObject({ error: { code: -32602 } });
+});
+
+it("answers a stream authorizer outage with a retryable error and a refusal with -32024", async () => {
+	const stream = () =>
+		maybeHandleInteractionEvents(
+			request("events/stream", {
+				subscriptions: [
+					{ name: "work.item.created", arguments: { organization_id: ORG } },
+				],
+			}),
+			{ MCP_SUBSCRIPTIONS: {} } as unknown as CloudflareEnv,
+			true,
+			false,
+			{} as ResolvedApp,
+		).then((response) => response!.json());
+	vi.mocked(authorizeEventCaller).mockRejectedValueOnce(
+		new Error("internal API timed out"),
+	);
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	expect(await stream()).toMatchObject({
+		error: { code: -32603, data: { retryable: true, retryAfterMs: 5000 } },
+	});
+	vi.mocked(authorizeEventCaller).mockRejectedValueOnce(
+		new EventAccessDeniedError("Current consent revoked"),
+	);
+	expect(await stream()).toMatchObject({ error: { code: -32024 } });
 });
 
 function replyPublish(body: Record<string, unknown>, binding: unknown) {

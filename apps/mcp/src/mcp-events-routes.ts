@@ -10,7 +10,10 @@ import {
 	interactionEventTarget,
 	interactionReplyEventDefinition,
 } from "./interaction-events";
-import { authorizeEventCaller } from "./interaction-event-auth";
+import {
+	authorizeEventCaller,
+	eventAuthorizationError,
+} from "./interaction-event-auth";
 import {
 	assertEventCursor,
 	eventArguments,
@@ -211,9 +214,9 @@ export async function maybeHandleInteractionEvents(
 						},
 						eventReadScopes(subscription.name),
 					);
-				} catch {
-					throw new InteractionEventError(
-						-32024,
+				} catch (error) {
+					throw eventAuthorizationError(
+						error,
 						"Current human OAuth access to this organization and event is required",
 					);
 				}

@@ -4,6 +4,7 @@ import {
 	INTERACTION_REPLY_EVENT,
 	interactionEventTarget,
 } from "./interaction-events";
+import { EventAccessDeniedError } from "./interaction-event-auth";
 const ORG = "10000000-0000-4000-8000-000000000001",
 	REQUEST = "20000000-0000-4000-8000-000000000002",
 	RESPONSE = "30000000-0000-4000-8000-000000000003";
@@ -127,6 +128,24 @@ describe("exact Interaction reply webhook lifecycle", () => {
 		expect(() =>
 			interactionEventTarget({ ...params.arguments, extra: "widen" }),
 		).toThrow();
+	});
+	it("answers an authorizer outage with a retryable error and a refusal with -32024", async () => {
+		const f = fixture();
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		f.authorize.mockRejectedValueOnce(new Error("internal API timed out"));
+		await expect(
+			f.events.subscribe({ credential, params }),
+		).rejects.toMatchObject({
+			code: -32603,
+			data: { retryable: true, retryAfterMs: 5000 },
+		});
+		f.authorize.mockRejectedValueOnce(
+			new EventAccessDeniedError("Current consent revoked"),
+		);
+		await expect(
+			f.events.subscribe({ credential, params }),
+		).rejects.toMatchObject({ code: -32024 });
+		expect(f.send).not.toHaveBeenCalled();
 	});
 	it("delivers matching saved IDs only, rechecks access, deduplicates", async () => {
 		const f = fixture();

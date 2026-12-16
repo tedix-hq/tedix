@@ -10,6 +10,10 @@ const CALLBACK_REASONS = [
 ] as const;
 type CallbackReason = (typeof CALLBACK_REASONS)[number];
 
+const AUTHORIZATION_UNAVAILABLE_MESSAGE =
+	"Event authorization unavailable; retry shortly";
+const AUTHORIZATION_UNAVAILABLE_DATA = { retryable: true, retryAfterMs: 5000 };
+
 export class InteractionEventError extends Error {
 	constructor(
 		readonly code: number,
@@ -29,6 +33,15 @@ export class InteractionEventError extends Error {
 
 	static forbidden(message = "Forbidden") {
 		return new InteractionEventError(-32024, message);
+	}
+
+	/** The authorizer could not answer; the caller keeps its access and retries. */
+	static authorizationUnavailable() {
+		return new InteractionEventError(
+			-32603,
+			AUTHORIZATION_UNAVAILABLE_MESSAGE,
+			AUTHORIZATION_UNAVAILABLE_DATA,
+		);
 	}
 
 	static unknownEvent(message = "Unknown event") {
@@ -111,6 +124,12 @@ export function eventErrorPayload(
 			};
 		}
 		case -32603:
+			if (isRecord(failure.data) && failure.data.retryable === true)
+				return {
+					code: -32603,
+					message: AUTHORIZATION_UNAVAILABLE_MESSAGE,
+					data: AUTHORIZATION_UNAVAILABLE_DATA,
+				};
 			return {
 				code: -32603,
 				message: local?.message ?? "Event operation unavailable",

@@ -1,5 +1,7 @@
 import { getInternalApiClient } from "@tedix/api-client/internal";
 import { validateAuth } from "./auth-helpers";
+import { contentFreeMcpException, createMcpLogger } from "./log";
+import { InteractionEventError } from "./mcp-events-errors";
 import { resolveHumanMcpSelection } from "./human-mcp-grant";
 import { resolveMcpExpectedAudience } from "./m2m-token-audience";
 import { resolveConnectOrganization } from "./connect-organization";
@@ -27,6 +29,27 @@ export type EventCallerCredential = {
  * restore it; only a fresh subscribe by a person with access can.
  */
 export class EventAccessDeniedError extends Error {}
+
+const log = createMcpLogger("mcp.events");
+
+/**
+ * Only a real denial asks for fresh human access (-32024); an unreachable or
+ * timed-out check is a retryable error, so a client keeps its consent and
+ * tries again.
+ */
+export function eventAuthorizationError(
+	error: unknown,
+	deniedMessage: string,
+): InteractionEventError {
+	if (error instanceof EventAccessDeniedError)
+		return new InteractionEventError(-32024, deniedMessage);
+	log.warn("Event authorization check unavailable", {
+		event: "mcp_event.authorization_unavailable",
+		outcome: "unavailable",
+		error: contentFreeMcpException(error),
+	});
+	return InteractionEventError.authorizationUnavailable();
+}
 
 /**
  * Validate one human OAuth caller for an `events/*` request: the original
@@ -80,16 +103,16 @@ export async function authorizeEventCaller(
 	// unreachable key set) are retryable.
 	if (auth instanceof Response && (auth.status === 401 || auth.status === 403))
 		throw new EventAccessDeniedError("Human OAuth rejected");
+	if (!auth || auth instanceof Response)
+		throw new Error("Human OAuth check unavailable");
 	if (
-		!auth ||
-		auth instanceof Response ||
 		auth.type !== "oauth" ||
 		auth.localDemo === true ||
 		auth.payload.entityType === "tedi" ||
 		typeof auth.payload.sub !== "string" ||
 		typeof auth.payload.exp !== "number"
 	)
-		throw new Error("Human OAuth required");
+		throw new EventAccessDeniedError("Human OAuth required");
 	const scopes = auth.scopes ?? [];
 	if (!requiredScopes.some((scope) => scopes.includes(scope)))
 		throw new EventAccessDeniedError("Event read consent required");
@@ -135,14 +158,18 @@ export async function authorizeInteractionEvent(
 ): Promise<{ owner: string; expiresAt: number }> {
 	const { client, organizationId, owner, expiresAt } =
 		await authorizeEventCaller(env, credential, ["mcp:messaging.read"]);
-	const result = await client.workInteractions.get({
-		requestId: credential.requestId,
-		responseLimit: 1,
-	});
+	const result = await client.workInteractions
+		.get({ requestId: credential.requestId, responseLimit: 1 })
+		.catch((error: unknown) => {
+			const status = (error as { status?: unknown } | null)?.status;
+			if (status === 401 || status === 403 || status === 404)
+				throw new EventAccessDeniedError("Interaction not accessible");
+			throw error;
+		});
 	if (
 		result.request.orgId !== organizationId ||
 		result.request.id !== credential.requestId
 	)
-		throw new Error("Interaction scope mismatch");
+		throw new EventAccessDeniedError("Interaction scope mismatch");
 	return { owner, expiresAt };
 }
