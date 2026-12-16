@@ -120,7 +120,7 @@ function growthMetricRows(snapshot: GrowthSnapshot): GrowthMetricRow[] {
 	const metrics = snapshot.metrics;
 	const provenance = {
 		state: "measured" as const,
-		window: `week of ${snapshot.snapshotDate}`,
+		window: `week of ${absoluteDate(snapshot.snapshotDate)}`,
 		source: "weekly summary",
 	};
 	const row = (id: string, label: string, value: string): GrowthMetricRow => ({
