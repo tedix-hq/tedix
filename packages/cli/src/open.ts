@@ -104,10 +104,15 @@ type Run = (
 	args: string[],
 ) => { status: number | null; stdout?: string };
 
+// A launcher that stays in the foreground (some xdg-open setups) must not
+// block the caller, such as a login waiting for its browser callback.
+const LAUNCH_TIMEOUT_MS = 5_000;
+
 const run: Run = (command, args) => {
 	const result = spawnSync(command, args, {
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "ignore"],
+		timeout: LAUNCH_TIMEOUT_MS,
 	});
 	return { status: result.status, stdout: result.stdout };
 };

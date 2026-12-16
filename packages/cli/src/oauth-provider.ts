@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { decodeUnverifiedJwtClaims as decodeJwtPayload } from "@tedix/auth/web";
 import {
 	auth,
@@ -23,6 +22,7 @@ import {
 	writeWorkspaceCredentials,
 } from "./credential-store";
 import { runLoopbackCapture } from "./oauth-loopback";
+import { openWithSystem } from "./open";
 import {
 	isMultiOrganizationMcpUrl,
 	isTedixHostedMcpUrl,
@@ -51,22 +51,15 @@ export const TEDIX_OAUTH_LOGO_URI =
 	process.env.TEDIX_OAUTH_LOGO_URI?.trim() ||
 	"https://os.tedix.dev/images/tedi-astronaut-waving.png";
 
-export function openBrowser(url: string): void {
+export function openBrowser(
+	url: string,
+	platform?: NodeJS.Platform,
+	exec?: Parameters<typeof openWithSystem>[2],
+): void {
 	// The desktop app shows the address to copy in case no browser opens.
 	if (process.env.TEDIX_DESKTOP_APP === "1") console.error(url);
-	try {
-		let result: ReturnType<typeof spawnSync>;
-		if (process.platform === "darwin") {
-			result = spawnSync("open", [url], { stdio: "ignore" });
-		} else if (process.platform === "win32") {
-			result = spawnSync("cmd", ["/c", "start", url], { stdio: "ignore" });
-		} else {
-			result = spawnSync("xdg-open", [url], { stdio: "ignore" });
-		}
-		if (result.status !== 0) console.error(`Open this URL to log in:\n${url}`);
-	} catch {
+	if (!openWithSystem(url, platform, exec))
 		console.error(`Open this URL to log in:\n${url}`);
-	}
 }
 
 function expiry(
