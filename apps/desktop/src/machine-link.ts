@@ -64,6 +64,8 @@ export function thisMacName(): string {
 	);
 }
 
+const LINK_TIMEOUT_MS = 30_000;
+
 /**
  * Links this Mac through the signed-in Tedix OS page, so the link is made
  * under that person's session and organization, and saves the device key
@@ -72,6 +74,7 @@ export function thisMacName(): string {
 export async function linkThisMac(
 	request: (script: string) => Promise<unknown>,
 	name = thisMacName(),
+	timeoutMs = LINK_TIMEOUT_MS,
 ): Promise<LinkedMac> {
 	const answer = (await request(
 		`fetch("/api/rpc/machines/linkDevice", {
@@ -79,8 +82,20 @@ export async function linkThisMac(
 			credentials: "include",
 			headers: { "Content-Type": "application/json" },
 			body: ${JSON.stringify(JSON.stringify({ json: { name } }))},
-		}).then(async (response) => ({ ok: response.ok, body: await response.json().catch(() => null) }))`,
-	)) as { ok?: boolean; body?: { json?: unknown } | null };
+			signal: AbortSignal.timeout(${Math.floor(timeoutMs)}),
+		}).then(
+			async (response) => ({ ok: response.ok, body: await response.json().catch(() => null) }),
+			(error) => ({ ok: false, timedOut: error?.name === "TimeoutError" }),
+		)`,
+	)) as {
+		ok?: boolean;
+		timedOut?: boolean;
+		body?: { json?: unknown } | null;
+	};
+	if (answer?.timedOut)
+		throw new Error(
+			"Tedix did not answer in time, so this Mac was not linked. Check your connection and try again.",
+		);
 	if (!answer?.ok) {
 		const message = (answer?.body?.json as { message?: unknown } | undefined)
 			?.message;
@@ -90,7 +105,12 @@ export async function linkThisMac(
 				: "Tedix could not link this Mac. Check that you are signed in.",
 		);
 	}
-	const linked = LinkMachineDeviceResultSchema.parse(answer.body?.json);
+	const parsed = LinkMachineDeviceResultSchema.safeParse(answer.body?.json);
+	if (!parsed.success)
+		throw new Error(
+			"Tedix answered in a way this app does not understand. Update the app and try again.",
+		);
+	const linked = parsed.data;
 	const entry: LinkedMac = {
 		organizationId: linked.organizationId,
 		deviceId: linked.device.deviceId,
