@@ -167,7 +167,12 @@ export async function handleInternalRoutes(
 	if (request.method === "POST" && url.pathname === "/__internal/tool-counts") {
 		if (!isServiceBinding(request.headers))
 			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
-		const { day } = (await request.json()) as { day?: unknown };
+		const input = (await request.json().catch(() => null)) as {
+			day?: unknown;
+		} | null;
+		if (!input || typeof input !== "object")
+			return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+		const { day } = input;
 		if (
 			typeof day !== "string" ||
 			!/^\d{4}-\d{2}-\d{2}$/.test(day) ||
@@ -179,6 +184,11 @@ export async function handleInternalRoutes(
 			"https://tool-counts.internal/tool-counts/report",
 			{ method: "POST" },
 		);
+		if (!report.ok)
+			return Response.json(
+				{ error: "Tool count report unavailable" },
+				{ status: report.status },
+			);
 		return Response.json({ day, ...((await report.json()) as object) });
 	}
 
@@ -188,7 +198,11 @@ export async function handleInternalRoutes(
 	) {
 		if (!isServiceBinding(request.headers))
 			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
-		const body = (await request.json()) as { organizationId?: unknown };
+		const body = (await request.json().catch(() => null)) as {
+			organizationId?: unknown;
+		} | null;
+		if (!body || typeof body !== "object")
+			return Response.json({ error: "Invalid JSON body" }, { status: 400 });
 		if (
 			typeof body.organizationId !== "string" ||
 			!body.organizationId ||
