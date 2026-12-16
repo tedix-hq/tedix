@@ -20,7 +20,7 @@ import type { McpTaskState } from "@tedix/mcp-shared/tasks";
 import { mountMcp } from "@tedix/mcp-shared/transport";
 import { buildAggregateTaskHandlers } from "./aggregate-task-handlers";
 import { type ToolExecutionContext } from "./handler";
-import { resetUpstreamEraCache } from "./upstream-mcp-client";
+import { resetUpstreamEraCache } from "./upstream-era-cache";
 
 // End-to-end: the gateway's MCP transport and aggregate tasks/* surface
 // against one in-process task-capable upstream served by the same mountMcp

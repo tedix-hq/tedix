@@ -3,7 +3,7 @@ import { resolveConnectionResourceAccess } from "@tedix/api-contract/utils/conne
 import type { ConnectionAllowedResources } from "@tedix/api-contract/schemas/connections";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { ToolHandler, type ToolExecutionContext } from "./handler";
-import { resetUpstreamEraCache } from "./upstream-mcp-client";
+import { resetUpstreamEraCache } from "./upstream-era-cache";
 
 afterEach(() => {
 	vi.unstubAllGlobals();

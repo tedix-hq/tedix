@@ -86,7 +86,7 @@ export async function callMcpTransport(
 				data: { error: "Reviewed identity profile changed" },
 			};
 		const { prepareUpstreamIdentityProbe, UpstreamIdentityProbeUnavailable } =
-			await import("./upstream-mcp-client");
+			await import("./upstream-identity-probe");
 		let digest: string | null;
 		try {
 			digest = await prepareUpstreamIdentityProbe({

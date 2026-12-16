@@ -12,12 +12,12 @@ import {
 import * as z from "zod";
 import { type ToolExecutionContext, ToolHandler } from "./handler";
 import { serveLegacyMcp } from "./legacy-mcp-server.test-helper";
+import { resetUpstreamEraCache } from "./upstream-era-cache";
 import {
-	callUpstreamMcpTool,
 	prepareUpstreamIdentityProbe,
-	resetUpstreamEraCache,
 	UpstreamIdentityProbeUnavailable,
-} from "./upstream-mcp-client";
+} from "./upstream-identity-probe";
+import { callUpstreamMcpTool } from "./upstream-mcp-client";
 
 // End-to-end: ToolHandler's MCP transport against real in-process servers.
 // The proxied URL is external (no service binding), so every hop goes through

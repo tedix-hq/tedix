@@ -63,7 +63,7 @@ import {
 } from "./tool-config-extensions";
 import { resolveOrgToolGateway } from "./tool-gateway";
 import type { ToolExecutionContext } from "./handler";
-import type { UpstreamTaskMethod } from "./upstream-mcp-client";
+import type { UpstreamTaskMethod } from "./upstream-task-client";
 
 const log = createMcpLogger("mcp.upstream_task");
 
@@ -897,7 +897,7 @@ async function callUpstreamTask(
 	);
 	// The SDK client stays off the Worker startup path, as in
 	// handler-mcp-transport.
-	const { callUpstreamMcpTask } = await import("./upstream-mcp-client");
+	const { callUpstreamMcpTask } = await import("./upstream-task-client");
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), UPSTREAM_TASK_TIMEOUT_MS);
 	try {

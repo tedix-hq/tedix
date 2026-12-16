@@ -1,10 +1,8 @@
 import { describe, expect, it, afterEach, vi } from "vite-plus/test";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { googleProviderFailure } from "./google-provider-error";
-import {
-	callUpstreamMcpTool,
-	resetUpstreamEraCache,
-} from "./upstream-mcp-client";
+import { resetUpstreamEraCache } from "./upstream-era-cache";
+import { callUpstreamMcpTool } from "./upstream-mcp-client";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
