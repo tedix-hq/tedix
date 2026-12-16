@@ -1143,3 +1143,44 @@ for (const failed of [false, true]) {
 	await h.outbox.ensureRedrive();
 	assert.equal(h.redrives, 1, "a drained runtime must return to silence");
 }
+
+// A reset between a durable tool.started and its completion discards the
+// isolate. The next one closes the call before the run's terminal is visible.
+{
+	const storage = new FakeStorage();
+	const dying = new RuntimeEventOutbox({
+		storage: storage as unknown as DurableObjectStorage,
+		waitUntil: () => {},
+		platform: async () => ({ recordRuntimeEvent: () => new Promise(() => {}) }),
+		scheduleRedrive: async () => {},
+	});
+	await dying.publish(event("reset", "tool.0.started", "tool.started"));
+	await dying.publish(event("reset", "tool.1.started", "tool.started"));
+	await dying.publish(event("reset", "tool.1.completed"));
+	const recorded: TediRuntimeEvent[] = [];
+	const cold = new RuntimeEventOutbox({
+		storage: storage as unknown as DurableObjectStorage,
+		waitUntil: () => {},
+		platform: async () => ({
+			async recordRuntimeEvent(e) {
+				recorded.push(e);
+			},
+		}),
+		scheduleRedrive: async () => {},
+	});
+	assert.equal(await cold.flush("reset"), true);
+	await cold.publishTerminal(event("reset", "3", "run.completed"));
+	const interrupted = recorded.find((e) => e.id === "reset:tool.0.failed");
+	assert.equal(interrupted?.kind, "tool.failed");
+	assert.equal(
+		(interrupted?.payload as { interrupted?: boolean }).interrupted,
+		true,
+	);
+	assert.equal(
+		recorded.some((e) => e.id === "reset:tool.1.failed"),
+		false,
+		"a durable completion is delivered instead of an interruption",
+	);
+	assert.equal(recorded.at(-1)?.kind, "run.completed");
+	assert.equal(storage.rows.size, 0);
+}

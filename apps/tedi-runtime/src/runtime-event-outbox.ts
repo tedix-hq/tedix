@@ -28,6 +28,15 @@
  * Every write is idempotent server-side — the API conflicts-do-nothing on
  * `runtimeEventId(tediId, runId, sequence)` — so a redrive after a partial
  * success is safe.
+ *
+ * A deploy or memory-limit reset discards the isolate mid-call: its pending
+ * puts and background sends are lost and nothing in it can persist more. A
+ * durable `tool.started` therefore writes an open-call record beside its row,
+ * removed once the matching completion is durable or confirmed. The first
+ * hydration of the next isolate, before it persists anything itself, closes every
+ * remaining record with a `tool.failed` under the call's deterministic failure
+ * id. Other observations of a discarded attempt (`context.injected`,
+ * `approval.resolved`) are not owed: the replayed run emits its own.
  */
 
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
@@ -41,6 +50,8 @@ import { runtimeFailureClasses } from "./runtime-failure-log";
 /** DO-storage prefix for ledger events awaiting durable publication. */
 export const LEDGER_OUTBOX_PREFIX = "ledger-outbox:";
 const BLOCKED_PREFIX = "ledger-delivery-blocked:";
+/** DO-storage prefix for tool calls whose completion is not yet durable. */
+export const OPEN_CALL_PREFIX = "ledger-open-call:";
 const OUTBOX_PAGE_SIZE = 8;
 /** Spacing between outbox redrive sweeps (seconds). */
 export const LEDGER_OUTBOX_REDRIVE_SECONDS = 300;
@@ -111,6 +122,38 @@ export function outboxKey(event: TediRuntimeEvent): string {
 
 function isTerminal(event: TediRuntimeEvent): boolean {
 	return ["run.completed", "run.failed", "run.canceled"].includes(event.kind);
+}
+
+/**
+ * MCP (`<run>:tool.<n>.<phase>`) and native (`<run>:native-tool.<key>.<phase>`)
+ * tool events share one call key. Durable Code Mode calls (`...:call:<seq>:<state>`)
+ * legitimately stay open across evictions while paused and are not tracked.
+ */
+function toolCallKey(event: TediRuntimeEvent): string | undefined {
+	if (!["tool.started", "tool.completed", "tool.failed"].includes(event.kind))
+		return undefined;
+	return /^(.+)\.(started|completed|failed)$/.exec(event.id ?? "")?.[1];
+}
+
+function interruptedFailure(
+	started: TediRuntimeEvent,
+	call: string,
+): TediRuntimeEvent {
+	const payload = (started.payload ?? {}) as Record<string, unknown>;
+	return {
+		...started,
+		id: `${call}.failed`,
+		kind: "tool.failed",
+		...(started.sequence !== undefined && { sequence: started.sequence + 1 }),
+		payload: {
+			...(payload.surface !== undefined && { surface: payload.surface }),
+			name: payload.name,
+			error:
+				"Interrupted: the runtime restarted before this tool call finished.",
+			interrupted: true,
+		},
+		createdAt: new Date().toISOString(),
+	} as TediRuntimeEvent;
 }
 
 function budgetFor(entry: LedgerOutboxEntry): number {
@@ -278,14 +321,62 @@ export class RuntimeEventOutbox {
 		}
 	}
 
+	/**
+	 * Runs before this isolate persists any observation, so every open-call
+	 * record found here belongs to a discarded isolate.
+	 */
 	private async hydrate(): Promise<void> {
 		this.hydrated ??= (async () => {
 			for await (const [key] of this.entries()) this.persisted.add(key);
+			await this.closeInterruptedCalls();
 		})().catch((error) => {
 			this.hydrated = undefined;
 			throw error;
 		});
 		await this.hydrated;
+	}
+
+	private async closeInterruptedCalls(): Promise<void> {
+		for (;;) {
+			const page = await this.deps.storage.list<TediRuntimeEvent>({
+				prefix: OPEN_CALL_PREFIX,
+				limit: OUTBOX_PAGE_SIZE,
+				noCache: true,
+			});
+			for (const [openKey, started] of page) {
+				const call = openKey.slice(OPEN_CALL_PREFIX.length);
+				const [completed, failed] = await Promise.all([
+					this.deps.storage.get(`${LEDGER_OUTBOX_PREFIX}${call}.completed`),
+					this.deps.storage.get(`${LEDGER_OUTBOX_PREFIX}${call}.failed`),
+				]);
+				if (!completed && !failed) {
+					const event = interruptedFailure(started, call);
+					const key = outboxKey(event);
+					await Promise.all([
+						this.deps.storage.put<LedgerOutboxEntry>(
+							key,
+							{
+								event,
+								redrives: 0,
+								firstDroppedAt: Date.now(),
+								class: "observational",
+							},
+							{ noCache: true },
+						),
+						this.deps.storage.delete(openKey),
+					]);
+					this.persisted.add(key);
+					console.warn(
+						JSON.stringify({
+							_tr: "ledger_tool_call_interrupted",
+							tediId: started.tediId,
+							runId: started.runId,
+						}),
+					);
+				} else await this.deps.storage.delete(openKey);
+			}
+			if (page.size < OUTBOX_PAGE_SIZE) return;
+		}
 	}
 
 	private readonly markerQueues = new Map<string, Promise<void>>();
@@ -479,13 +570,22 @@ export class RuntimeEventOutbox {
 		lane: "terminal" | "observational",
 	): Promise<void> {
 		try {
+			const call = lane === "observational" ? toolCallKey(event) : undefined;
+			const openKey = call && `${OPEN_CALL_PREFIX}${call}`;
 			// The publisher already holds this payload. Do not keep another
-			// copy in the storage cache after the write lands.
-			await this.deps.storage.put<LedgerOutboxEntry>(
-				key,
-				{ event, redrives: 0, firstDroppedAt: Date.now(), class: lane },
-				{ noCache: true },
-			);
+			// copy in the storage cache after the write lands. Writes issued
+			// without an await between them commit together.
+			await Promise.all([
+				this.deps.storage.put<LedgerOutboxEntry>(
+					key,
+					{ event, redrives: 0, firstDroppedAt: Date.now(), class: lane },
+					{ noCache: true },
+				),
+				openKey &&
+					(event.kind === "tool.started"
+						? this.deps.storage.put(openKey, event, { noCache: true })
+						: this.deps.storage.delete(openKey)),
+			]);
 		} catch (error) {
 			console.warn(
 				JSON.stringify({
@@ -511,6 +611,7 @@ export class RuntimeEventOutbox {
 
 	/** Recover a missing alarm without publishing evidence on the startup path. */
 	async ensureRedrive(): Promise<void> {
+		await this.hydrate();
 		const pending = await this.deps.storage.list({
 			prefix: LEDGER_OUTBOX_PREFIX,
 			limit: 1,
@@ -529,6 +630,16 @@ export class RuntimeEventOutbox {
 			.filter(([key]) => !runId || this.inflightRuns.get(key) === runId)
 			.map(([, promise]) => promise);
 		if (waiting.length > 0) await Promise.allSettled(waiting);
+		// A cold isolate closes interrupted calls before any terminal is visible.
+		if (
+			!(await this.hydrate().then(
+				() => true,
+				() => false,
+			))
+		) {
+			await this.deps.scheduleRedrive();
+			return false;
+		}
 
 		let platform: RuntimeEventSink | null | undefined;
 		let remaining = false;
@@ -580,6 +691,13 @@ export class RuntimeEventOutbox {
 	}
 
 	private async redriveOnce(runId?: string): Promise<boolean> {
+		if (
+			!(await this.hydrate().then(
+				() => true,
+				() => false,
+			))
+		)
+			return true;
 		let platform: RuntimeEventSink | undefined;
 		let remaining = false;
 		for await (const [key, pending] of this.redriveEntries(runId)) {
@@ -697,7 +815,14 @@ export class RuntimeEventOutbox {
 			if (durable) {
 				await this.deps.storage.delete(key);
 				this.persisted.delete(key);
-			} else await this.updateBlocked(event, -1);
+			} else {
+				const call = toolCallKey(event);
+				if (call && event.kind !== "tool.started")
+					await this.deps.storage
+						.delete(`${OPEN_CALL_PREFIX}${call}`)
+						.catch(() => {});
+				await this.updateBlocked(event, -1);
+			}
 		} catch (err) {
 			console.warn(
 				JSON.stringify({
