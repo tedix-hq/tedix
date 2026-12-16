@@ -488,6 +488,8 @@ export function gitRunner(cwd: string): GitRunner {
 		execFileSync("git", args, {
 			cwd,
 			encoding: "utf8",
+			timeout: args[0] === "fetch" ? 30_000 : 10_000,
+			killSignal: "SIGKILL",
 			maxBuffer: 64 * 1024 * 1024,
 			stdio: ["ignore", "pipe", "pipe"],
 		});
