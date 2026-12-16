@@ -1,3 +1,5 @@
+import type { RetentionReaders } from "./lane-retention-liveness";
+
 /** Why the disk pressure pass left a run folder in place. */
 export type HeldReason =
 	| "live"
@@ -55,6 +57,7 @@ export interface RetentionReport {
 }
 
 export interface RetentionOptions {
+	readers?: RetentionReaders;
 	env?: NodeJS.ProcessEnv;
 	configDir?: string;
 	now?: number;

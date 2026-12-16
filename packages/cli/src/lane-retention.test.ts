@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -514,5 +515,199 @@ describe("runRetention expiry", () => {
 		expect(pruned.restorePointsPruned).toBe(names.length);
 		for (const name of names)
 			expect(existsSync(join(points, name))).toBe(false);
+	});
+});
+
+describe("runRetention stale live receipts", () => {
+	/** Back-dates a path and everything under it except dependency folders. */
+	function age(path: string, by: number) {
+		const when = new Date(Date.now() - by);
+		const walk = (target: string) => {
+			utimesSync(target, when, when);
+			if (!lstatSync(target).isDirectory() || target.endsWith("node_modules"))
+				return;
+			for (const name of readdirSync(target)) walk(join(target, name));
+		};
+		walk(path);
+	}
+	function quietRun(f: Fixture, receipt: Record<string, unknown>, by: number) {
+		const runDir = join(f.runsDir, `${ITEM}-1`);
+		const repo = join(runDir, "repo");
+		mkdirSync(join(repo, "node_modules"));
+		writeFileSync(join(repo, "node_modules", "x"), "x");
+		const file = join(f.dispatcherDir, `${ITEM}-1.json`);
+		writeFileSync(file, JSON.stringify({ repo, ...receipt }));
+		age(runDir, by);
+		utimesSync(file, new Date(Date.now() - by), new Date(Date.now() - by));
+		return { runDir, repo };
+	}
+
+	const SESSION = "t3:thread";
+	const ATTEMPT = "11111111-2222-4333-8444-666666666666";
+	const missingThread = { threads: async () => [] };
+
+	test("compacts a run whose host thread is gone", async () => {
+		const f = fixture({ settled: false });
+		const { repo } = quietRun(
+			f,
+			{ phase: "running", session: SESSION },
+			3 * DAY,
+		);
+		const report = await runRetention({
+			env: envOf(f),
+			readers: missingThread,
+		});
+		expect(report.compactedDirs).toBe(1);
+		expect(existsSync(join(repo, "node_modules", "x"))).toBe(false);
+	});
+
+	test("keeps a recently used checkout even after its host thread is gone", async () => {
+		const f = fixture({ settled: false });
+		const { repo } = quietRun(
+			f,
+			{ phase: "running", session: SESSION },
+			3 * DAY,
+		);
+		utimesSync(join(repo, "README.md"), new Date(), new Date());
+		const report = await runRetention({
+			env: envOf(f),
+			readers: missingThread,
+		});
+		expect(report.compactedDirs).toBe(0);
+		expect(existsSync(join(repo, "node_modules", "x"))).toBe(true);
+	});
+
+	test("an ended Attempt frees a live-phase receipt even if the host is unreachable", async () => {
+		const f = fixture({ settled: false });
+		const { repo } = quietRun(
+			f,
+			{ phase: "running", session: SESSION, attemptId: ATTEMPT },
+			3 * HOUR,
+		);
+		const report = await runRetention({
+			env: envOf(f),
+			readers: {
+				threads: async () => {
+					throw new Error("host unavailable");
+				},
+				attempt: async () => ({
+					id: ATTEMPT,
+					runtimeState: "expired",
+					outcome: null,
+					finishedAt: null,
+					expiresAt: new Date(Date.now() - 2 * HOUR).toISOString(),
+				}),
+			},
+		});
+		expect(report.compactedDirs).toBe(1);
+		expect(existsSync(join(repo, "node_modules", "x"))).toBe(false);
+	});
+
+	test("disk pressure expires a stale live run and a deferred failed run without a settle time", async () => {
+		for (const receipt of [
+			{ phase: "running", session: SESSION },
+			{ phase: "deferred", outcome: "failed" },
+			{ phase: "deferred", outcome: "cancelled" },
+		]) {
+			const f = fixture({ settled: false });
+			const { runDir } = quietRun(f, receipt, 2 * DAY);
+			const report = await runRetention({
+				env: envOf(f),
+				freeDiskBytes: () => 0,
+				readers: missingThread,
+			});
+			expect(report.pressure?.expiredRuns).toBe(1);
+			expect(existsSync(runDir)).toBe(false);
+		}
+	});
+
+	test("disk pressure keeps an old pid-less receipt when its host thread is busy", async () => {
+		const f = fixture({ settled: false });
+		const { runDir, repo } = quietRun(
+			f,
+			{ phase: "running", session: SESSION, attemptId: ATTEMPT },
+			2 * DAY,
+		);
+		const report = await runRetention({
+			env: envOf(f),
+			freeDiskBytes: () => 0,
+			readers: {
+				threads: async (view) =>
+					view ? [] : [{ id: "thread", busy: true, worktreePath: repo }],
+				attempt: async () => ({
+					id: ATTEMPT,
+					runtimeState: "expired",
+					outcome: null,
+					finishedAt: null,
+					expiresAt: null,
+				}),
+			},
+		});
+		expect(report.pressure?.expiredRuns).toBe(0);
+		expect(report.pressure?.held?.[0]).toMatchObject({
+			name: `${ITEM}-1`,
+			reason: "live",
+		});
+		expect(existsSync(runDir)).toBe(true);
+	});
+
+	test("an archived thread alone does not prove that its Attempt ended", async () => {
+		const f = fixture({ settled: false });
+		const { runDir, repo } = quietRun(
+			f,
+			{ phase: "running", session: SESSION },
+			2 * DAY,
+		);
+		const report = await runRetention({
+			env: envOf(f),
+			freeDiskBytes: () => 0,
+			readers: {
+				threads: async (view) =>
+					view === "archived"
+						? [{ id: "thread", busy: false, worktreePath: repo }]
+						: [],
+			},
+		});
+		expect(report.pressure?.expiredRuns).toBe(0);
+		expect(existsSync(runDir)).toBe(true);
+	});
+
+	test("a process left in a run settled for days does not hold it under disk pressure", async () => {
+		const f = fixture();
+		const runDir = join(f.runsDir, `${ITEM}-1`);
+		const repo = join(runDir, "repo");
+		const file = join(f.dispatcherDir, `${ITEM}-1.json`);
+		age(runDir, 2 * DAY);
+		const held = (settledAt: number) =>
+			writeFileSync(
+				file,
+				JSON.stringify({
+					phase: "settled",
+					retentionSettledAt: settledAt,
+					repo,
+					session: SESSION,
+				}),
+			);
+		const thread = spawn("sleep", ["60"], { cwd: repo });
+		try {
+			held(Date.now() - HOUR);
+			const recent = await runRetention({
+				env: envOf(f),
+				freeDiskBytes: () => 0,
+				readers: missingThread,
+			});
+			expect(recent.pressure?.expiredRuns).toBe(0);
+			expect(existsSync(runDir)).toBe(true);
+			held(Date.now() - 2 * DAY);
+			const old = await runRetention({
+				env: envOf(f),
+				freeDiskBytes: () => 0,
+				readers: missingThread,
+			});
+			expect(old.pressure?.expiredRuns).toBe(1);
+			expect(existsSync(runDir)).toBe(false);
+		} finally {
+			thread.kill();
+		}
 	});
 });

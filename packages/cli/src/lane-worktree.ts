@@ -462,10 +462,11 @@ export async function cleanupLaneWorktree(
 	refused: (reason: string) => void = () => {},
 	preserve?: () => Promise<unknown>,
 	stopped?: (summary: string) => void,
+	endedTime?: Parameters<typeof runFolderSettled>[2],
 ): Promise<boolean> {
 	let failure = "";
 	const canRemove = () => {
-		if (runFolderSettled(dirname(destination), evict === "pressure"))
+		if (runFolderSettled(dirname(destination), evict === "pressure", endedTime))
 			return true;
 		refused("run settlement is not confirmed");
 		return false;

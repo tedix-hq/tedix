@@ -126,6 +126,16 @@ export function latestLeaseAttempt(
 	env: NodeJS.ProcessEnv,
 	read: typeof cli,
 ) {
+	const attempts = recentLeaseAttempts(scope, env, read, 1);
+	return async (id: string) => (await attempts(id))[0];
+}
+
+export function recentLeaseAttempts(
+	scope: string[],
+	env: NodeJS.ProcessEnv,
+	read: typeof cli,
+	limit: 1 | 2,
+) {
 	// Expiry timers often fire together. Bound the number of CLI children
 	// checking ownership without queuing renewals behind those reads.
 	const queue = serialCalls(() => 2);
@@ -143,7 +153,7 @@ export function latestLeaseAttempt(
 							"work",
 							"attempts-projection",
 							"--input",
-							JSON.stringify({ workItemIds: [...ids], limit: 1 }),
+							JSON.stringify({ workItemIds: [...ids], limit }),
 						],
 						env,
 						undefined,
@@ -159,6 +169,6 @@ export function latestLeaseAttempt(
 		batch.ids.add(id);
 		const page = (await batch.pages).find((row) => row.workItemId === id);
 		if (!page) throw new Error(`Missing Attempt page for ${id}`);
-		return page.data[0];
+		return page.data;
 	};
 }

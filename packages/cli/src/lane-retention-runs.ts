@@ -3,6 +3,7 @@ import {
 	lstatSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	statSync,
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -47,15 +48,18 @@ const RECEIPT_NAME = /^([0-9a-fA-F-]{36})-(\d+)\.json$/;
 
 export interface RunReceipt {
 	name: string;
+	endedAt?: number;
 	phase?: string;
 	outcome?: string;
 	pid?: number;
 	repo?: string;
+	session?: string;
+	attemptId?: string;
 	mtimeMs: number;
 	settledAt?: number;
 }
 
-function readReceipts(dispatcherDir: string): RunReceipt[] {
+export function readReceipts(dispatcherDir: string): RunReceipt[] {
 	const receipts: RunReceipt[] = [];
 	let names: string[] = [];
 	try {
@@ -80,6 +84,8 @@ function readReceipts(dispatcherDir: string): RunReceipt[] {
 			outcome: typeof row.outcome === "string" ? row.outcome : undefined,
 			pid: typeof row.pid === "number" ? row.pid : undefined,
 			repo: typeof row.repo === "string" ? row.repo : undefined,
+			session: typeof row.session === "string" ? row.session : undefined,
+			attemptId: typeof row.attemptId === "string" ? row.attemptId : undefined,
 			mtimeMs,
 			settledAt:
 				typeof row.retentionSettledAt === "number"
@@ -138,7 +144,11 @@ export function runDirectories(dir: string): string[] {
 
 /** True when a process reports `root` (or inside it) as its working directory. */
 export async function pathInUse(root: string): Promise<boolean> {
-	const canonical = resolve(root);
+	let canonical = resolve(root);
+	try {
+		// The kernel reports a working directory without symlinks (/private/var).
+		canonical = realpathSync(canonical);
+	} catch {}
 	const table = kernelProcessTable();
 	if (!table) {
 		// Without kernel facts any process could be inside; stay safe.
@@ -155,6 +165,15 @@ export async function pathInUse(root: string): Promise<boolean> {
 	return false;
 }
 
+export function liveReceipt(receipt: RunReceipt): boolean {
+	return LIVE_PHASES.has(receipt.phase ?? "");
+}
+
+export type EndedReceiptTime = (
+	path: string,
+	receipt: RunReceipt,
+) => number | undefined;
+
 export interface RunnerPlan {
 	runsDir: string;
 	receipts: Map<string, RunReceipt>;
@@ -162,19 +181,26 @@ export interface RunnerPlan {
 	liveRunDirs: Set<string>;
 }
 
-export function planRunner(dispatcherDir: string): RunnerPlan {
+export function planRunner(
+	dispatcherDir: string,
+	endedTime?: EndedReceiptTime,
+): RunnerPlan {
 	const receipts = new Map<string, RunReceipt>();
 	const liveNames = new Set<string>();
 	const liveRunDirs = new Set<string>();
 	const runsDir = resolve(join(dispatcherDir, "runs"));
 	for (const receipt of readReceipts(dispatcherDir)) {
 		receipts.set(receipt.name, receipt);
+		receipt.endedAt = endedTime?.(
+			join(dispatcherDir, `${receipt.name}.json`),
+			receipt,
+		);
 		const runPath = receipt.repo ? resolve(dirname(receipt.repo)) : undefined;
 		const actualRun =
 			runPath && dirname(runPath) === runsDir ? runPath : undefined;
 		if (actualRun) receipts.set(basename(actualRun), receipt);
 		if (
-			!LIVE_PHASES.has(receipt.phase ?? "") &&
+			(!liveReceipt(receipt) || receipt.endedAt !== undefined) &&
 			!(receipt.pid && alive(receipt.pid))
 		)
 			continue;
@@ -197,20 +223,23 @@ export function settledTime(
 }
 
 /**
- * Under disk pressure a deferred run whose Attempt already settled also
- * counts: its checkout only waits for a retry, which can provision again.
+ * Under disk pressure more runs count as ended. A deferred run whose Attempt
+ * already settled: its checkout only waits for a retry, which can provision
+ * again, and one that failed or was cancelled counts from its last write when
+ * no settle time was recorded. A live-phase receipt nothing runs behind
+ * counts from its last write too.
  */
 export function pressureSettledTime(
 	receipt: RunReceipt | undefined,
 ): number | undefined {
 	const settled = settledTime(receipt);
 	if (settled !== undefined) return settled;
-	if (
-		receipt?.phase === "deferred" &&
-		receipt.outcome &&
-		receipt.settledAt !== undefined
-	)
-		return receipt.settledAt;
+	if (!receipt) return;
+	if (receipt.endedAt !== undefined) return receipt.endedAt;
+	if (receipt.phase !== "deferred" || !receipt.outcome) return;
+	if (receipt.settledAt !== undefined) return receipt.settledAt;
+	if (receipt.outcome === "failed" || receipt.outcome === "cancelled")
+		return receipt.mtimeMs;
 }
 
 /**

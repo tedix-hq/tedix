@@ -22,6 +22,7 @@ import {
 } from "./lane-retention-disk";
 import { git, pruneEvictedRefs } from "./lane-retention-git";
 import { measureHeldFolders } from "./lane-retention-held";
+import { readRetentionLiveness } from "./lane-retention-liveness";
 import {
 	LANE_LOG,
 	type Rotation,
@@ -53,6 +54,7 @@ import {
 	runnerSources,
 	RUN_CHECKOUT,
 	settledTime,
+	type RunReceipt,
 } from "./lane-retention-runs";
 import { readRetentionConfig, tedixConfigDir } from "./lane-retention-config";
 
@@ -71,6 +73,7 @@ import { readRetentionConfig, tedixConfigDir } from "./lane-retention-config";
  * archive aging and restore-point pruning.
  */
 export async function runRetention({
+	readers,
 	env = process.env,
 	configDir = tedixConfigDir(env),
 	now = Date.now(),
@@ -102,6 +105,11 @@ export async function runRetention({
 	const dispatchersDir = join(configDir, "dispatchers");
 	const runners = runDirectories(dispatchersDir).map((name) =>
 		join(dispatchersDir, name),
+	);
+	const { busy, canIgnoreCwd, endedTime } = await readRetentionLiveness(
+		runners,
+		{ ...env, TEDIX_CONFIG_DIR: configDir },
+		readers,
 	);
 
 	const blocks = new StorageBlocks(true);
@@ -150,7 +158,8 @@ export async function runRetention({
 	 * Saves a restore point for what each checkout holds uniquely, then
 	 * removes the run folder. Returns the bytes freed, or why it was kept.
 	 * Under `pressure` a checkout kept for a retry goes too; the retry
-	 * restores the saved work.
+	 * restores the saved work. An `abandoned` run's folder goes even when a
+	 * process still sits in it.
 	 */
 	const expireRun = async (
 		runsDir: string,
@@ -159,10 +168,11 @@ export async function runRetention({
 		dirs: string[],
 		plannedCompaction: Set<string>,
 		pressure = false,
+		abandoned = false,
 	): Promise<number | { kept: string }> => {
 		const unconfirmed = { kept: "run is not settled or is retained for retry" };
 		const settled = () => {
-			if (runFolderSettled(runDir, pressure)) return true;
+			if (runFolderSettled(runDir, pressure, endedTime)) return true;
 			report.protectedRuns.push(`${name}: ${unconfirmed.kept}`);
 			return false;
 		};
@@ -199,8 +209,9 @@ export async function runRetention({
 							kept = `${basename(path)}: ${reason}`;
 							report.protectedRuns.push(`${name}: ${kept}`);
 						},
-						inUseCheckout,
+						abandoned && !inUseCheckout ? () => false : inUseCheckout,
 						pressure,
+						endedTime,
 					))
 				)
 					return { kept };
@@ -225,14 +236,29 @@ export async function runRetention({
 		name: string;
 		runDir: string;
 		settledAt: number;
+		receipt?: RunReceipt;
 	}[] = [];
+	/**
+	 * A thread or shell whose working directory is still in an ended run's
+	 * folder holds it for a day under disk pressure, no longer: its Work is
+	 * saved first, like any expired run's.
+	 */
+	const abandonedAfterMs = 24 * 60 * 60_000;
+	const abandoned = (
+		runDir: string,
+		receipt: RunReceipt | undefined,
+		ended: number,
+	) =>
+		now - ended >= abandonedAfterMs &&
+		canIgnoreCwd(runDir, receipt) &&
+		now - newestActivity(runDir) >= config.compactAfterMs;
 	/** Run folders the pressure pass keeps, by path, and why. */
 	const pressureKept = new Map<
 		string,
 		{ runsDir: string; name: string; reason: HeldReason; detail?: string }
 	>();
 	for (const dispatcherDir of runners) {
-		const plan = planRunner(dispatcherDir);
+		const plan = planRunner(dispatcherDir, endedTime);
 		for (const name of runDirectories(plan.runsDir)) {
 			const runDir = join(plan.runsDir, name);
 			if (EXPIRED_SUFFIX.test(name)) continue;
@@ -244,12 +270,15 @@ export async function runRetention({
 					reason,
 					detail,
 				});
-			if (plan.liveNames.has(name) || plan.liveRunDirs.has(resolve(runDir))) {
-				// A receipt left in a live phase by a process that is gone keeps
-				// its folder too; say so, it is the case an operator can act on.
+			if (
+				busy(runDir, receipt) ||
+				plan.liveNames.has(name) ||
+				plan.liveRunDirs.has(resolve(runDir))
+			) {
 				keep(
 					"live",
 					[
+						busy(runDir, receipt) && "host thread busy",
 						receipt?.phase && `phase ${receipt.phase}`,
 						receipt?.pid !== undefined &&
 							(alive(receipt.pid) ? "process running" : "process gone"),
@@ -266,6 +295,7 @@ export async function runRetention({
 					name,
 					runDir,
 					settledAt,
+					receipt,
 				});
 			else
 				keep(
@@ -303,7 +333,13 @@ export async function runRetention({
 		};
 		report.pressure = pressure;
 		pressureCandidates.sort((a, b) => a.settledAt - b.settledAt);
-		for (const { runsDir, name, runDir } of pressureCandidates) {
+		for (const {
+			runsDir,
+			name,
+			runDir,
+			settledAt,
+			receipt,
+		} of pressureCandidates) {
 			if (pressure.freeAfter >= target) break;
 			let lock;
 			const keep = (reason: HeldReason, detail: string) =>
@@ -321,7 +357,8 @@ export async function runRetention({
 					keep("protected", "another process holds its run lock");
 					continue;
 				}
-				if (await pathInUse(runDir)) {
+				const ignoreCwd = abandoned(runDir, receipt, settledAt);
+				if (!ignoreCwd && (await pathInUse(runDir))) {
 					report.protectedRuns.push(`${name}: a process still uses it`);
 					keep("protected", "a process still uses it");
 					continue;
@@ -333,6 +370,7 @@ export async function runRetention({
 					runDirectories(runDir),
 					new Set(),
 					true,
+					ignoreCwd,
 				);
 				if (typeof bytes !== "number") {
 					keep("protected", bytes.kept);
@@ -375,7 +413,7 @@ export async function runRetention({
 	progress("checking free disk");
 	await relieveDiskPressure();
 	for (const dispatcherDir of runners) {
-		const plan = planRunner(dispatcherDir);
+		const plan = planRunner(dispatcherDir, endedTime);
 		const archiveDir = join(dispatcherDir, "archive");
 		for (const name of runDirectories(plan.runsDir)) {
 			const runDir = join(plan.runsDir, name);
@@ -422,10 +460,12 @@ export async function runRetention({
 				if (plan.liveNames.has(name) || plan.liveRunDirs.has(resolve(runDir)))
 					continue;
 				const receipt = plan.receipts.get(name);
-				if (!receipt) continue;
+				if (!receipt || busy(runDir, receipt)) continue;
 				const settledAt = settledTime(receipt);
+				const endedAt = pressureSettledTime(receipt);
 				const activity =
-					settledAt ?? Math.max(newestActivity(runDir), receipt.mtimeMs);
+					settledAt ??
+					Math.max(newestActivity(runDir), endedAt ?? receipt.mtimeMs);
 				const compact = now - activity >= config.compactAfterMs;
 				const expire =
 					settledAt !== undefined
@@ -437,8 +477,11 @@ export async function runRetention({
 						!(lock = tryRunFolderLock(dispatcherDir, name.slice(0, 36)))
 					)
 						continue;
-					if (!runFolderSettled(runDir)) continue;
-					if (await pathInUse(runDir)) {
+					if (!runFolderSettled(runDir, false, endedTime)) continue;
+					if (
+						!(endedAt !== undefined && abandoned(runDir, receipt, endedAt)) &&
+						(await pathInUse(runDir))
+					) {
 						report.protectedRuns.push(`${name}: a process still uses it`);
 						continue;
 					}

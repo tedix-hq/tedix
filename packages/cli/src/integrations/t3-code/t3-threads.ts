@@ -378,7 +378,7 @@ const listedThreadSchema = z.object({
 });
 
 /** Archived threads are returned by a separate snapshot from the live shell. */
-export async function listT3Threads(view?: "archived") {
+export async function listT3Threads(view?: "archived", strict = false) {
 	const endpoint = await t3Endpoint();
 	const rows = z.object({ threads: z.array(z.unknown()) });
 	const threads =
@@ -398,6 +398,7 @@ export async function listT3Threads(view?: "archived") {
 					).snapshot.threads;
 	return threads.flatMap((row) => {
 		const parsed = listedThreadSchema.safeParse(row);
+		if (!parsed.success && strict) throw parsed.error;
 		if (
 			!parsed.success ||
 			Boolean(parsed.data.archivedAt) !== (view === "archived")

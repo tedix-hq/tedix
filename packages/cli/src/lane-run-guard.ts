@@ -1,7 +1,8 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { beginFileLock } from "./local-file-lock";
 import { awaitsRetry, isSettlementOutcome, readReceipt } from "./lane-receipts";
+import { alive, type EndedReceiptTime } from "./lane-retention-runs";
 
 // Retries can reuse a checkout from an earlier revision of the same Work.
 export function tryRunFolderLock(dispatcher: string, itemId: string) {
@@ -20,8 +21,12 @@ export function tryRunFolderLock(dispatcher: string, itemId: string) {
  * With `evictRetry` (disk pressure), a checkout kept only for a retry counts
  * as settled: eviction saves its work in Git, and the retry restores it.
  */
-export function runFolderSettled(runDir: string, evictRetry = false): boolean {
-	return runRecordState(runDir, evictRetry) === "settled";
+export function runFolderSettled(
+	runDir: string,
+	evictRetry = false,
+	endedTime?: EndedReceiptTime,
+): boolean {
+	return runRecordState(runDir, evictRetry, endedTime) === "settled";
 }
 
 /**
@@ -36,6 +41,7 @@ export function runRecordOpen(runDir: string): boolean {
 function runRecordState(
 	runDir: string,
 	evictRetry = false,
+	endedTime?: EndedReceiptTime,
 ): "settled" | "open" | "none" {
 	const name = basename(runDir);
 	const dispatcher = dirname(dirname(runDir));
@@ -43,13 +49,14 @@ function runRecordState(
 	if (!item) return "none";
 	let settled = false;
 	try {
-		for (const file of readdirSync(dispatcher)) {
-			if (
-				!file.startsWith(`${item}-`) ||
-				!/^\d+\.json$/.test(file.slice(item.length + 1))
-			)
-				continue;
-			const row = readReceipt(join(dispatcher, file));
+		const files = readdirSync(dispatcher).filter(
+			(file) =>
+				file.startsWith(`${item}-`) &&
+				/^\d+\.json$/.test(file.slice(item.length + 1)),
+		);
+		for (const file of files) {
+			const path = join(dispatcher, file);
+			const row = readReceipt(path);
 			if (row.itemId !== undefined && row.itemId !== item) return "open";
 			if (
 				file !== `${name}.json` &&
@@ -57,6 +64,7 @@ function runRecordState(
 			)
 				continue;
 			if (
+				(!!row.pid && alive(row.pid)) ||
 				row.admissionState === "unknown" ||
 				(!evictRetry && awaitsRetry(row)) ||
 				// A pending observation is telemetry; it never reads the checkout.
@@ -64,7 +72,12 @@ function runRecordState(
 				!(
 					row.phase === "settled" ||
 					row.phase === "failed" ||
-					(row.phase === "deferred" && isSettlementOutcome(row.outcome))
+					(row.phase === "deferred" && isSettlementOutcome(row.outcome)) ||
+					endedTime?.(path, {
+						...row,
+						name: file.slice(0, -5),
+						mtimeMs: statSync(path).mtimeMs,
+					}) !== undefined
 				)
 			)
 				return "open";

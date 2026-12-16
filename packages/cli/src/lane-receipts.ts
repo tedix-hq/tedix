@@ -962,7 +962,12 @@ export function resumableAfterRestart(
 		Date.parse(attempt.expiresAt) > Date.now() + RESTART_RESUME_MIN_LEASE_MS
 	);
 }
-export function attemptEnded(attempt: WorkAttempt): boolean {
+export function attemptEnded(
+	attempt: Pick<
+		WorkAttempt,
+		"outcome" | "finishedAt" | "runtimeState" | "expiresAt"
+	>,
+): boolean {
 	return (
 		!!attempt.outcome ||
 		!!attempt.finishedAt ||

@@ -278,6 +278,9 @@ export async function removeExpiredCheckout(
 	refused: (reason: string) => void = () => {},
 	inUse?: (destination: string) => boolean | Promise<boolean>,
 	pressure = false,
+	endedTime?: Parameters<
+		typeof import("./lane-worktree").cleanupLaneWorktree
+	>[7],
 ): Promise<boolean> {
 	if (!existsSync(join(checkout, ".git"))) return true;
 	if (!source) {
@@ -291,6 +294,9 @@ export async function removeExpiredCheckout(
 		inUse,
 		pressure ? "pressure" : true,
 		refused,
+		undefined,
+		undefined,
+		endedTime,
 	);
 }
 
