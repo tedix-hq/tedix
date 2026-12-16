@@ -139,7 +139,7 @@ export function WorkspaceMoveProposalCard({
 				targetWorkspaceId: proposal.targetWorkspaceId,
 				reason: proposal.reason,
 			}),
-		onSettled: () => {
+		onSuccess: () => {
 			rememberDeclined(proposal.requestId);
 			setDeclined(true);
 		},
@@ -147,7 +147,9 @@ export function WorkspaceMoveProposalCard({
 	if (declined || !target) return null;
 	const failure = move.isError
 		? errorMessage(move.error, "Could not move the chat")
-		: null;
+		: decline.isError
+			? errorMessage(decline.error, "Could not save Not now")
+			: null;
 	return (
 		<MoveProposalCard
 			targetName={target.name}
@@ -155,8 +157,14 @@ export function WorkspaceMoveProposalCard({
 			visibilityNotice={target.visibilityNotice}
 			busy={move.isPending || decline.isPending}
 			error={failure}
-			onMove={() => move.mutate()}
-			onDecline={() => decline.mutate()}
+			onMove={() => {
+				decline.reset();
+				move.mutate();
+			}}
+			onDecline={() => {
+				move.reset();
+				decline.mutate();
+			}}
 		/>
 	);
 }
