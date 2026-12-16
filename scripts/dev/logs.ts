@@ -166,6 +166,9 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					distinctDeferredWakes: source.distinctDeferredWakes,
 				}
 			: {}),
+		...(source.message === "Cloudflare usage refresh failed"
+			? { errorClass: source.errorClass, status: source.status }
+			: {}),
 		...(source.message === "commitment.wake.queued"
 			? { wakeIds: source.wakeIds }
 			: {}),

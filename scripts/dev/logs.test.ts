@@ -306,6 +306,18 @@ test("keeps per-block durations on context addenda and the wait on ranking failu
 	).toMatchObject(invalid);
 });
 
+test("keeps the error class and HTTP status on Cloudflare usage refresh failures", () => {
+	const source = {
+		message: "Cloudflare usage refresh failed",
+		level: "warn",
+		errorClass: "CloudflareBillableUsageError",
+		status: 403,
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
+
 test("keeps the failed step and cause on commitment wake failures", () => {
 	const source = {
 		message: "commitment.wake.failed",

@@ -30,6 +30,11 @@ export function CloudflareCostTable({
 	return (
 		<section className="grid gap-2" aria-label="Cloudflare billed usage">
 			<h2 className="font-semibold">Cloudflare billed usage</h2>
+			{usage.refreshFailed && (
+				<p className="type-tedix-body text-kumo-warning">
+					Cloudflare cost is unavailable right now.
+				</p>
+			)}
 			{!!usage.incompleteDays?.length && (
 				<p className="type-tedix-body text-kumo-subtle">
 					Cloudflare billing pending for {usage.incompleteDays.join(", ")}{" "}

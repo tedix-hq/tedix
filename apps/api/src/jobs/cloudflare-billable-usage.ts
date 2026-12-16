@@ -166,6 +166,16 @@ function bump(counter: Record<string, number>, key: string): void {
  * billing period, but this job always passes a window so a re-run is
  * reproducible rather than dependent on when the cron fired.
  */
+export class CloudflareBillableUsageError extends Error {
+	override name = "CloudflareBillableUsageError";
+	constructor(
+		message: string,
+		readonly status?: number,
+	) {
+		super(message);
+	}
+}
+
 export async function fetchBillableUsage(
 	env: { CF_ACCOUNT_ID: string; CF_BILLING_TOKEN: string },
 	window: { from: string; to: string },
@@ -181,8 +191,9 @@ export async function fetchBillableUsage(
 		// is a different fix from a 404 (wrong account path) — and the previous
 		// Gateway-credential incident showed how expensive an unnamed
 		// Cloudflare auth failure is to diagnose.
-		throw new Error(
+		throw new CloudflareBillableUsageError(
 			`Cloudflare billable-usage returned HTTP ${res.status} for account ${env.CF_ACCOUNT_ID}`,
+			res.status,
 		);
 	}
 	const body = (await res.json()) as {
@@ -191,7 +202,7 @@ export async function fetchBillableUsage(
 		errors?: unknown[];
 	};
 	if (body.success === false) {
-		throw new Error(
+		throw new CloudflareBillableUsageError(
 			`Cloudflare billable-usage reported failure: ${JSON.stringify(body.errors ?? [])}`,
 		);
 	}

@@ -7,6 +7,7 @@ import {
 } from "@tedix/db/queries/billing/cloudflare-costs";
 import {
 	billableUsageWindow,
+	CloudflareBillableUsageError,
 	fetchBillableUsage,
 	parseDailyBillableUsage,
 } from "../jobs/cloudflare-billable-usage";
@@ -71,29 +72,39 @@ async function readFreshUsage(
 	token: string | undefined,
 	now: Date,
 ) {
-	if (!token?.trim()) return [];
+	if (!token?.trim()) return { rows: [], failed: false };
 	try {
 		const rows = await fetchBillableUsage(
 			{ CF_ACCOUNT_ID: accountId, CF_BILLING_TOKEN: token },
 			billableUsageWindow(now),
 			AbortSignal.timeout(3000),
 		);
-		return rows.flatMap((row): ProviderRow[] => {
-			const parsed = parseDailyBillableUsage(row);
-			if (typeof parsed === "string") return [];
-			const cycle = Date.parse(row.BillingPeriodStart ?? "");
-			return [
-				{
-					...parsed,
-					cycleStart: Number.isFinite(cycle)
-						? new Date(cycle).toISOString().slice(0, 10)
-						: undefined,
-				},
-			];
+		return {
+			rows: rows.flatMap((row): ProviderRow[] => {
+				const parsed = parseDailyBillableUsage(row);
+				if (typeof parsed === "string") return [];
+				const cycle = Date.parse(row.BillingPeriodStart ?? "");
+				return [
+					{
+						...parsed,
+						cycleStart: Number.isFinite(cycle)
+							? new Date(cycle).toISOString().slice(0, 10)
+							: undefined,
+					},
+				];
+			}),
+			failed: false,
+		};
+	} catch (error) {
+		// Class and status only: error messages carry the account id.
+		console.warn("Cloudflare usage refresh failed", {
+			errorClass: error instanceof Error ? error.name : typeof error,
+			status:
+				error instanceof CloudflareBillableUsageError
+					? error.status
+					: undefined,
 		});
-	} catch {
-		console.warn("Cloudflare usage refresh failed");
-		return [];
+		return { rows: [], failed: true };
 	}
 }
 
@@ -166,8 +177,8 @@ export async function readCloudflareUsageReport(
 	const yesterday = new Date(midnight - DAY_MS).toISOString().slice(0, 10);
 	const pastWeek = new Date(midnight - 7 * DAY_MS).toISOString().slice(0, 10);
 	const readFrom = from < pastWeek ? from : pastWeek;
-	const [stored, receipts, balance, fx, fresh, liveCredits] = await Promise.all(
-		[
+	const [stored, receipts, balance, fx, freshUsage, liveCredits] =
+		await Promise.all([
 			listCloudflareDailyCosts(db, readFrom, yesterday, accountId),
 			listCloudflareWorkersAiReconciliations(db, { accountId, from, until }),
 			readCreditBalance(accountId, env.CF_BILLING_TOKEN),
@@ -178,9 +189,9 @@ export async function readCloudflareUsageReport(
 				`${from}T00:00:00.000Z`,
 				`${until}T00:00:00.000Z`,
 			),
-		],
-	);
+		]);
 
+	const fresh = freshUsage.rows;
 	const freshDays = Map.groupBy(fresh, (row) => row.day);
 	const storedDays = Map.groupBy(stored, (row) => row.day);
 	const requestedAt = Date.parse(window.to);
@@ -267,5 +278,6 @@ export async function readCloudflareUsageReport(
 			: null,
 		recentDailyCostMicros: recentComplete ? recentCost / 7 : null,
 		workersAi,
+		...(freshUsage.failed && { refreshFailed: true }),
 	};
 }

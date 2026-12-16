@@ -132,6 +132,7 @@ export const AgentUsageSchema = z.object({
 				})
 				.nullable(),
 			incompleteDays: z.array(z.iso.date()).optional(),
+			refreshFailed: z.boolean().optional(),
 			recentDailyCostMicros: z.number().nullable(),
 			workersAi: z
 				.object({
