@@ -25,10 +25,15 @@ vi.mock("./mcp/security-decision", () => ({
 	recordProtocolDenialIfPresent: ({ response }: { response: Response }) =>
 		response,
 }));
+vi.mock("./workspace-route-access", () => ({
+	apiWorkspaceLookup: vi.fn(),
+	resolveWorkspaceRouteAccess: async () => "allow",
+}));
 vi.mock("./public-routes", () => ({
 	honoApp: { fetch: async () => new Response("hono", { status: 418 }) },
 }));
 
+import { MCP_REQUEST_BODY_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { routeByHostname } from "./hostname-routing";
 
 const app = { id: "app-1", slug: "custom" };
@@ -104,5 +109,67 @@ describe("base-domain custom domain routing", () => {
 		expect(await response.json()).toEqual({
 			error: "workspace_route_not_found",
 		});
+	});
+});
+
+describe("workspace MCP route body cap", () => {
+	function routeWorkspace(body: string) {
+		const request = new Request(
+			"https://custom.mcp.example.com/mcp/workspaces/ws-1",
+			{
+				method: "POST",
+				headers: {
+					"x-tedix-auth-type": "tedi",
+					"x-tedix-auth-tedi-id": "tedi-1",
+				},
+				body,
+			},
+		);
+		const workspaceRuntime = {
+			fetch: vi.fn(async () => new Response("forwarded")),
+		};
+		const response = routeByHostname({
+			auth: {
+				request,
+				hostnameInfo: { type: "subdomain", appSlug: "custom" },
+				earlyResolvedApp: {
+					app: { id: "app-1", slug: "custom", organizationId: "org-1" },
+					metadata: {},
+					tools: [],
+				},
+				isMcpPath: true,
+				logAuthAccessTiming: vi.fn(),
+			} as never,
+			url: new URL(request.url),
+			hostname: "custom.mcp.example.com",
+			clientIp: "127.0.0.1",
+			isDev: false,
+			env: { API_SERVICE: {}, WORKSPACE_RUNTIME: workspaceRuntime } as never,
+			ctx: {} as never,
+			phaseTimings: {
+				measure: (_: string, fn: () => unknown) => fn(),
+			} as never,
+			traffic: {},
+		});
+		return { response, workspaceRuntime };
+	}
+
+	it("answers a body over 4 MiB with 413 and never calls the workspace runtime", async () => {
+		const { response, workspaceRuntime } = routeWorkspace(
+			"x".repeat(MCP_REQUEST_BODY_MAX_BYTES + 1),
+		);
+		const res = await response;
+		expect(res.status).toBe(413);
+		expect(await res.json()).toMatchObject({
+			jsonrpc: "2.0",
+			error: { code: -32_000 },
+		});
+		expect(workspaceRuntime.fetch).not.toHaveBeenCalled();
+	});
+
+	it("forwards a body within the cap", async () => {
+		const { response, workspaceRuntime } = routeWorkspace('{"jsonrpc":"2.0"}');
+		expect((await response).status).toBe(200);
+		expect(workspaceRuntime.fetch).toHaveBeenCalledTimes(1);
 	});
 });

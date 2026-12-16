@@ -161,7 +161,7 @@ export async function readJsonRpcBody(
 	return envelope && "body" in envelope ? envelope.body : null;
 }
 
-function requestBodyTooLargeResponse(): Response {
+export function requestBodyTooLargeResponse(): Response {
 	return new Response(
 		JSON.stringify({
 			jsonrpc: "2.0",

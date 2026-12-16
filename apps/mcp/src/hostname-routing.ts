@@ -1,4 +1,5 @@
 import { setD1LedgerOrganization } from "@tedix/db/slow-query";
+import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-protocol";
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";
 import {
 	checkSignedOutPersonalAgentSession,
@@ -44,6 +45,7 @@ import { enforceMcpAccess } from "./mcp-access";
 import { handleMcpRequest } from "./mcp-request";
 import { resolvePrimaryTedi } from "./mcp-request-tedis";
 import type { requestPhaseTimings } from "./mcp/phase-timings";
+import { requestBodyTooLargeResponse } from "./json-rpc-envelope";
 import { honoApp } from "./public-routes";
 import type { RequestAuthState } from "./request-auth-stage";
 
@@ -438,11 +440,13 @@ export async function routeByHostname({
 						: "external_agent",
 				"X-Workspace-Scopes": request.headers.get("x-tedix-auth-scopes") ?? "",
 			});
+			const body = await readBoundedRequestBody(request);
+			if (body.tooLarge) return requestBodyTooLargeResponse();
 			return workspaceRuntime.fetch(
 				new Request("https://workspace.internal/mcp", {
 					method: "POST",
 					headers,
-					body: await request.text(),
+					body: body.text,
 					signal: request.signal,
 				}),
 			);
