@@ -15,6 +15,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Switch } from "@/components/kumo/switch";
 import { SectionTitle } from "@/components/kumo/page";
 
@@ -85,7 +86,9 @@ function DelegatedApprovalSettings({
 				Turning this off restores the usual approval rules.
 			</p>
 			{organization.isPending ? (
-				<p>Loading approval settings…</p>
+				<div aria-busy="true" data-testid="approval-settings-skeleton">
+					<Skeleton className="h-6 w-64" />
+				</div>
 			) : organization.isError ? (
 				<LoadError
 					title="Approval settings could not be loaded"
@@ -117,7 +120,18 @@ function DelegatedApprovalSettings({
 							retrying={members.isFetching || agents.isFetching}
 						/>
 					) : members.isPending || agents.isPending ? (
-						<p>Loading people and agents…</p>
+						<div
+							className="space-y-4"
+							aria-busy="true"
+							data-testid="people-agents-skeleton"
+						>
+							{[0, 1, 2].map((row) => (
+								<div key={row} className="grid gap-1">
+									<Skeleton className="h-4 w-32" />
+									<Skeleton className="h-9 w-full" />
+								</div>
+							))}
+						</div>
 					) : (
 						members.data.data
 							.filter(

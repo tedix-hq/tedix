@@ -186,3 +186,61 @@ it("restricts controls to owners and saves opt-in, lead changes and opt-out with
 		client.clear();
 	}
 });
+
+it("shows busy skeletons instead of loading text while settings and people load", async () => {
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const never = () => new Promise<never>(() => {});
+	let resolveOrganization!: () => void;
+	vi.mocked(osApi.organizations.get).mockImplementation(
+		() =>
+			new Promise((resolve) => {
+				resolveOrganization = () =>
+					resolve({ id: "org", metadata: {} } as Awaited<
+						ReturnType<typeof osApi.organizations.get>
+					>);
+			}),
+	);
+	vi.mocked(osApi.externalAgentIdentity.listPrincipals).mockImplementation(
+		never,
+	);
+	vi.mocked(osApi.members.listMembers).mockImplementation(never);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<DelegatedApprovalSettingsApp organizationId="org" />
+				</QueryClientProvider>,
+			),
+		);
+		const settings = host.querySelector(
+			'[data-testid="approval-settings-skeleton"]',
+		)!;
+		expect(settings.getAttribute("aria-busy")).toBe("true");
+		expect(settings.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+		expect(host.textContent).not.toContain("Loading");
+		await act(async () => {
+			resolveOrganization();
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		const people = host.querySelector(
+			'[data-testid="people-agents-skeleton"]',
+		)!;
+		expect(
+			host.querySelector('[data-testid="approval-settings-skeleton"]'),
+		).toBeNull();
+		expect(people.getAttribute("aria-busy")).toBe("true");
+		expect(
+			people.querySelectorAll('[data-slot="skeleton"]').length,
+		).toBeGreaterThan(0);
+		expect(host.textContent).not.toContain("Loading");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		client.clear();
+	}
+});
