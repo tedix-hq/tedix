@@ -2,6 +2,7 @@ import {
 	MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
 	MACHINE_COMMAND_ANSWER_WINDOW_MS,
 	MACHINE_FILE_ANSWER_WINDOW_MS,
+	MACHINE_FINISHED_CALL_RETENTION_MS,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_STORAGE_CLEAN_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
@@ -42,6 +43,8 @@ CREATE TABLE IF NOT EXISTS machine_tool_calls (
 );
 CREATE INDEX IF NOT EXISTS machine_tool_calls_by_machine
 	ON machine_tool_calls (machine_name, status, created_at, id);
+CREATE INDEX IF NOT EXISTS machine_tool_calls_by_finished
+	ON machine_tool_calls (finished_at) WHERE finished_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS machine_connection_leases (
 	machine_name TEXT PRIMARY KEY NOT NULL,
 	epoch INTEGER NOT NULL,
@@ -207,6 +210,15 @@ export function settleOverdue(
 		fileDeadline,
 		chatTurnDeadline,
 		answerDeadline,
+	);
+}
+
+/** Delete finished calls older than the retention window; open calls stay. */
+export function deleteFinishedCalls(sql: SqlStorage, at: string) {
+	sql.exec(
+		`DELETE FROM machine_tool_calls
+		WHERE status IN ('done', 'failed', 'expired') AND finished_at < ?`,
+		new Date(Date.parse(at) - MACHINE_FINISHED_CALL_RETENTION_MS).toISOString(),
 	);
 }
 
@@ -452,6 +464,7 @@ export function claimRound(
 			answered.add(existing.id);
 	}
 	settleOverdue(sql, at, { machineName });
+	deleteFinishedCalls(sql, at);
 	const open = sql
 		.exec<CallRow>(
 			`SELECT * FROM machine_tool_calls

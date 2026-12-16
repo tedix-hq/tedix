@@ -333,3 +333,71 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 		}),
 	).toHaveProperty("refused");
 });
+
+test("a claim round deletes finished calls past the retention window and keeps open ones", async () => {
+	const owner = store(orgId);
+	const day = 24 * 60 * 60_000;
+	const iso = (ms: number) => new Date(ms).toISOString();
+	const start = Date.parse(at);
+	const round = (reporterId: string, now: number) =>
+		owner.pilotMachineClaim({
+			orgId,
+			machineName: "mac",
+			reporterId,
+			limit: 10,
+			at: iso(now),
+		});
+	const make = (id: string, now: number) =>
+		owner.pilotMachineCallCreate({
+			orgId,
+			call: call(id),
+			maxWaiting: 20,
+			at: iso(now),
+		});
+	// Three calls settle on day 0: done, failed, and expired (never claimed).
+	await make("old-done", start);
+	await make("old-failed", start);
+	await round("runner", start + 1000);
+	await owner.pilotMachineClaim({
+		orgId,
+		machineName: "mac",
+		reporterId: "runner",
+		limit: 10,
+		results: [
+			{ callId: "old-done", ok: true, result: "x" },
+			{ callId: "old-failed", ok: false, error: "boom" },
+		],
+		at: iso(start + 2000),
+	});
+	await make("old-expired", start + 3000);
+	await round("runner", start + 200_000);
+	// Day 29: the finished ones are still inside the window.
+	await round("runner", start + 29 * day);
+	const calls = () =>
+		owner.pilotMachineCallsList({
+			orgId,
+			from: iso(start - day),
+			until: iso(start + 60 * day),
+			writesOnly: false,
+			order: "oldest",
+			limit: 100,
+		});
+	const ids = async () => (await calls()).map((c) => c.id).sort();
+	expect(await ids()).toEqual(["old-done", "old-expired", "old-failed"]);
+	// Day 31: a fresh pending call and a claimed one stay; the old finished go.
+	await make("claimed", start + 31 * day - 1000);
+	await round("runner", start + 31 * day - 500);
+	await make("pending", start + 31 * day - 400);
+	await owner.pilotMachineClaim({
+		orgId,
+		machineName: "other",
+		reporterId: "runner",
+		limit: 10,
+		at: iso(start + 31 * day),
+	});
+	expect(await ids()).toEqual(["claimed", "pending"]);
+	const status = Object.fromEntries(
+		(await calls()).map((c) => [c.id, c.status]),
+	);
+	expect(status).toEqual({ claimed: "claimed", pending: "pending" });
+});

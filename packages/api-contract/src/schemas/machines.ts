@@ -39,6 +39,8 @@ export const MACHINE_CALLS_PENDING_MESSAGE = "calls_pending";
 export const MACHINE_CLAIM_CALLS_MESSAGE = "claim_calls";
 /** A claimed call that has no result after this time fails. */
 export const MACHINE_TOOL_CALL_ANSWER_WINDOW_MS = 120_000;
+/** A finished call, with its input and result, is kept this long before it is deleted. */
+export const MACHINE_FINISHED_CALL_RETENTION_MS = 30 * 24 * 60 * 60_000;
 /** A cleanup may take several minutes to finish a retention pass. */
 export const MACHINE_STORAGE_CLEAN_ANSWER_WINDOW_MS = 10 * 60_000;
 /** A file open can wait for the person to answer a macOS folder access prompt. */
