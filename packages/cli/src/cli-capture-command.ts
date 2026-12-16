@@ -10,7 +10,7 @@ import {
 	innerFailureMessage,
 	resolveCodeResult,
 } from "./code-result";
-import { topLevelHelp } from "./command-registry";
+import { topLevelHelp } from "./command-help";
 import type { TedixHomeClient } from "./home-client";
 import { type CliOptions } from "./shared";
 

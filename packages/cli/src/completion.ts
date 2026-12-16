@@ -1,4 +1,5 @@
-import { commandInventory, findTopLevelCommand } from "./command-registry";
+import { commandInventory } from "./command-help";
+import { findTopLevelCommand } from "./command-registry";
 import { commandOptionNames, GLOBAL_OPTIONS } from "./options";
 
 const COMPLETION_SHELLS = ["bash", "zsh", "fish"] as const;

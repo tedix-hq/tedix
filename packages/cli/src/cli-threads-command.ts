@@ -1,4 +1,4 @@
-import { topLevelHelp } from "./command-registry";
+import { topLevelHelp } from "./command-help";
 import type { TedixHomeClient } from "./home-client";
 import { type CliOptions } from "./shared";
 import { resolveThreadOrganizationId } from "./thread-organization";

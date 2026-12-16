@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readMcpAuthHeaders } from "./auth-resolve";
-import { topLevelHelp } from "./command-registry";
+import { topLevelHelp } from "./command-help";
 import { parseOptions } from "./options";
 
 test("Work comment refuses text given twice", () => {

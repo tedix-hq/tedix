@@ -6,11 +6,11 @@ import { findCommand } from "./commands";
 import {
 	commandMap,
 	exitCodeHelp,
-	findTopLevelCommand,
 	machineHelp,
 	rootHelp,
 	topLevelHelp,
-} from "./command-registry";
+} from "./command-help";
+import { findTopLevelCommand } from "./command-registry";
 import { readWorkspaceCredentials } from "./credential-store";
 import { parseMcpCallRequest } from "./mcp-call";
 import { runPoppyCommand } from "./poppy";

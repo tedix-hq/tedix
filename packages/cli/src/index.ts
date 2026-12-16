@@ -171,7 +171,7 @@ async function main() {
 			flags.includes("--json") &&
 			(!learnArgs[0] || ["--help", "-h", "help"].includes(learnArgs[0]))
 		) {
-			const { machineHelp } = await import("./command-registry");
+			const { machineHelp } = await import("./command-help");
 			console.log(JSON.stringify(machineHelp("learn")));
 			return;
 		}
