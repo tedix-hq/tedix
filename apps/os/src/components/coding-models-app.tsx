@@ -561,9 +561,9 @@ export function CodingModelsApp() {
 			secretRef,
 			...Object.values(provider?.gateway?.headerSecretRefs ?? {}),
 		];
-		for (const secret of secrets.filter((s) => names.includes(s.name)))
-			await osApi.secrets.delete({ organizationId, secretId: secret.id });
-		await refreshSecrets();
+		await dropSecrets(
+			secrets.filter((s) => names.includes(s.name)).map((s) => s.id),
+		);
 	};
 	/** List the provider's models again and add any new ones hidden. */
 	const refreshModels = async (id: string): Promise<string> => {
