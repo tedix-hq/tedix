@@ -452,10 +452,17 @@ export async function listOsWorkspaces(
 
 export async function updateOsWorkspace(
 	db: DbQueryClient,
-	params: OsWorkspaceScopeParams,
+	params: OsWorkspaceScopeParams & { expectedIconUrl?: string | null },
 	patch: UpdateOsWorkspacePatch,
 ): Promise<OsWorkspaceRow | undefined> {
 	const osWorkspaces = coreTable(db, d1OsWorkspaces);
+	const { expectedIconUrl } = params;
+	const iconMatches =
+		expectedIconUrl === null
+			? isNull(osWorkspaces.iconUrl)
+			: expectedIconUrl === undefined
+				? undefined
+				: eq(osWorkspaces.iconUrl, expectedIconUrl);
 	const [row] = await db
 		.update(osWorkspaces)
 		.set({ ...patch, updatedAt: new Date().toISOString() })
@@ -463,6 +470,7 @@ export async function updateOsWorkspace(
 			and(
 				eq(osWorkspaces.organizationId, params.organizationId),
 				eq(osWorkspaces.id, params.workspaceId),
+				iconMatches,
 			),
 		)
 		.returning();

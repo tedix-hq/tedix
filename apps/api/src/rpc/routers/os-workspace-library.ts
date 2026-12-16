@@ -524,16 +524,23 @@ const ICON_EXTENSIONS = {
 
 async function saveIconUrl(
 	context: BaseContext,
-	workspaceId: string,
+	workspace: Pick<OsWorkspaceRow, "id" | "iconUrl">,
 	iconUrl: string | null,
 ) {
 	const row = await updateOsWorkspace(
 		queryDb(context),
-		{ organizationId: requireOrgId(context), workspaceId },
+		{
+			organizationId: requireOrgId(context),
+			workspaceId: workspace.id,
+			expectedIconUrl: workspace.iconUrl,
+		},
 		{ iconUrl },
 	);
 	if (!row) {
-		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"The workspace icon changed. Try again.",
+		);
 	}
 	return row;
 }
@@ -573,9 +580,12 @@ const setIcon = authorOs.workspaces.setIcon.handler(
 		);
 		const row = await saveIconUrl(
 			context,
-			workspace.id,
+			workspace,
 			buildDeliveryUrl(context.env.CF_ACCOUNT_HASH, id),
-		);
+		).catch(async (error: unknown) => {
+			await deleteCfImage(context.env, id).catch(() => {});
+			throw error;
+		});
 		await deleteStoredIcon(context, workspace.iconUrl);
 		return { workspace: mapWorkspace(row) };
 	},
@@ -585,7 +595,7 @@ const removeIcon = authorOs.workspaces.removeIcon.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
 		if (!workspace.iconUrl) return { workspace: mapWorkspace(workspace) };
-		const row = await saveIconUrl(context, workspace.id, null);
+		const row = await saveIconUrl(context, workspace, null);
 		await deleteStoredIcon(context, workspace.iconUrl);
 		return { workspace: mapWorkspace(row) };
 	},

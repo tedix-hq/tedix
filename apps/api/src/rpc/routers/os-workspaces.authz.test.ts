@@ -12,6 +12,7 @@ import { policyPacks } from "@tedix/db/schema/control-plane";
 
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
+import * as workspaceQueries from "@tedix/db/queries/os-workspaces/workspaces";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import {
 	osReviewBatches,
@@ -42,6 +43,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { canonicalDigest } from "../../lib/blueprint-digest";
+import * as cfImages from "../../lib/cf-images";
 import { bindTestContexts, type UserContextOptions } from "../test-context";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 
@@ -776,17 +778,28 @@ describe("workspace icon", () => {
 		} as CloudflareEnv;
 	}
 
-	function stubImages() {
+	function stubImages(beforeUploadResponse?: () => Promise<void>) {
 		const calls: Array<{ method: string; url: string }> = [];
+		const storedIds = new Set<string>();
 		let next = 0;
 		const fetchSpy = vi
 			.spyOn(globalThis, "fetch")
 			.mockImplementation(async (input, init) => {
-				calls.push({ method: init?.method ?? "GET", url: String(input) });
-				const id = `0000000000000000000000000000000${next++}`;
-				return Response.json({ success: true, result: { id }, errors: [] });
+				const method = init?.method ?? "GET";
+				const url = String(input);
+				calls.push({ method, url });
+				if (method === "POST") {
+					const id = String(next++).padStart(32, "0");
+					storedIds.add(id);
+					await beforeUploadResponse?.();
+					return Response.json({ success: true, result: { id }, errors: [] });
+				}
+				if (method === "DELETE") {
+					storedIds.delete(url.slice(url.lastIndexOf("/") + 1));
+				}
+				return Response.json({ success: true, result: {}, errors: [] });
 			});
-		return { calls, restore: () => fetchSpy.mockRestore() };
+		return { calls, storedIds, restore: () => fetchSpy.mockRestore() };
 	}
 
 	it("lets an editor set, replace and remove an icon, cleaning up the old image", async () => {
@@ -826,6 +839,78 @@ describe("workspace icon", () => {
 				expect.stringMatching(
 					/\/images\/v1\/00000000000000000000000000000001$/,
 				),
+			]);
+		} finally {
+			images.restore();
+		}
+	});
+
+	it("deletes the newly uploaded image when the icon save rejects", async () => {
+		const env = iconEnv();
+		const author = userClient(env, ["os:author"]);
+		const { workspace } = await author.workspaces.create({ name: "Ops" });
+		const images = stubImages();
+		const saveError = new Error("icon save failed");
+		const update = vi
+			.spyOn(workspaceQueries, "updateOsWorkspace")
+			.mockRejectedValueOnce(saveError);
+		const deleteImage = vi.spyOn(cfImages, "deleteCfImage");
+		try {
+			await expect(
+				author.workspaces.setIcon({
+					workspaceId: workspace.id,
+					contentType: "image/svg+xml",
+					fileData: ICON,
+				}),
+			).rejects.toBe(saveError);
+			expect(deleteImage).toHaveBeenCalledExactlyOnceWith(
+				env,
+				"00000000000000000000000000000000",
+			);
+		} finally {
+			deleteImage.mockRestore();
+			update.mockRestore();
+			images.restore();
+		}
+	});
+
+	it("keeps only the winning image when two uploads replace the same icon", async () => {
+		const env = iconEnv();
+		const author = userClient(env, ["os:author", "os:read"]);
+		const { workspace } = await author.workspaces.create({ name: "Ops" });
+		const input = {
+			workspaceId: workspace.id,
+			contentType: "image/svg+xml" as const,
+			fileData: ICON,
+		};
+		const bothUploaded = Promise.withResolvers<void>();
+		let uploads = 0;
+		const images = stubImages(async () => {
+			uploads += 1;
+			if (uploads === 1) return; // Seed the icon both replacements will read.
+			if (uploads === 3) bothUploaded.resolve();
+			await bothUploaded.promise;
+		});
+		try {
+			await author.workspaces.setIcon(input);
+			const results = await Promise.allSettled([
+				author.workspaces.setIcon(input),
+				author.workspaces.setIcon(input),
+			]);
+			const winner = results.find((result) => result.status === "fulfilled");
+			expect(
+				results.find((result) => result.status === "rejected"),
+			).toMatchObject({
+				reason: { code: "CONFLICT" },
+			});
+			const winningUrl = winner?.value.workspace.iconUrl;
+			expect(winningUrl).toBeTruthy();
+			const current = await author.workspaces.get({
+				workspaceId: workspace.id,
+			});
+			expect(current.workspace.iconUrl).toBe(winningUrl);
+			expect([...images.storedIds]).toEqual([
+				cfImages.extractImageId(winningUrl),
 			]);
 		} finally {
 			images.restore();
