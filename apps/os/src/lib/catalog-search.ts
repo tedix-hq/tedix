@@ -53,6 +53,22 @@ const CATEGORY_LABELS: Record<string, string> = {
 	MESSAGING_AND_SOCIAL: "Messaging & Social",
 };
 
+const SOURCE_LABELS: Record<string, string> = {
+	chatgpt: "ChatGPT",
+	claude: "Claude",
+	gemini: "Gemini",
+	copilot: "GitHub Copilot",
+	official: "Official",
+	tedix: "Tedix",
+	tedi: "Tedi",
+	community: "Community",
+	manual: "Manual",
+};
+
+export function catalogSourceLabel(source: string): string {
+	return SOURCE_LABELS[source] ?? source;
+}
+
 export function catalogCategoryLabel(category: string | null): string {
 	if (!category) return "Uncategorized";
 	return CATEGORY_LABELS[category] ?? category;

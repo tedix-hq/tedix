@@ -57,7 +57,7 @@ import {
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { catalogCategoryLabel } from "@/lib/catalog-search";
+import { catalogCategoryLabel, catalogSourceLabel } from "@/lib/catalog-search";
 import { isLocalSession } from "@/lib/local-inference";
 import { catalogAppDetailQueryOptions } from "@/lib/query-options/apps";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -221,13 +221,8 @@ function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
 								className="flex min-w-0 items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
 							>
 								<div className="min-w-0">
-									<Text
-										as="p"
-										role="body"
-										weight="medium"
-										className="capitalize"
-									>
-										{listing.source}
+									<Text as="p" role="body" weight="medium">
+										{catalogSourceLabel(listing.source)}
 									</Text>
 									{listing.regions?.length ? (
 										<Text
@@ -244,7 +239,7 @@ function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
 									<Button
 										variant="ghost"
 										size="sm"
-										aria-label={`Open ${listing.source} store listing`}
+										aria-label={`Open ${catalogSourceLabel(listing.source)} store listing`}
 										render={
 											<a
 												href={listing.storeUrl}
@@ -287,7 +282,7 @@ function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
 								>
 									{variant.name}
 									{variant.source ? (
-										<span className="capitalize"> · {variant.source}</span>
+										<span> · {catalogSourceLabel(variant.source)}</span>
 									) : null}
 								</KumoLink>
 								<Text as="span" role="label" tone="secondary">
