@@ -37,7 +37,9 @@ import { resolveWorkContributor, workActorReference } from "@/lib/work-actor";
 import { WorkSourceProvenance } from "./work-source-provenance";
 import { Badge } from "./kumo/badge";
 import { Button } from "./kumo/button";
+import { LoadError } from "./kumo/alert";
 import { Link } from "./kumo/link";
+import { ListSkeleton } from "./list-skeleton";
 import { Text } from "./kumo/text";
 import { Textarea } from "./kumo/textarea";
 import { useOsFormattingPreferences } from "@/lib/format";
@@ -146,12 +148,21 @@ function PostDiscussion({
 					{detail.isSuccess && replies.length === 0 && (
 						<Text tone="secondary">No comments yet.</Text>
 					)}
-					{detail.isPending && <Text>Loading comments…</Text>}
-					{detail.isError && (
-						<Text>
-							Could not load comments.{" "}
+					{detail.isPending && (
+						<div role="status" aria-label="Loading comments">
+							<ListSkeleton rows={3} rowClassName="h-12" />
+						</div>
+					)}
+					{detail.isError && !detail.data && (
+						<div className="space-y-2">
+							<LoadError
+								title="Comments couldn't be loaded"
+								error={detail.error}
+								onRetry={() => detail.refetch()}
+								retrying={detail.isFetching}
+							/>
 							<Link href={`/work/items/${itemId}`}>Open task</Link>
-						</Text>
+						</div>
 					)}
 					{replies
 						.slice(start ?? Math.max(0, replies.length - 5))
