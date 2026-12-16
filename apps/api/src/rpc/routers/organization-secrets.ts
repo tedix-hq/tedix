@@ -91,17 +91,10 @@ export const getOrgSecretProcedure = authedOrganizationSecretsOs.get
 
 		requireOrganizationAccess(context, organizationId);
 
-		const secret = await getOrgSecretById(db, secretId);
+		const secret = await getOrgSecretById(db, organizationId, secretId);
 
 		if (!secret) {
 			throw createError(ErrorCodes.NOT_FOUND, "Secret not found");
-		}
-
-		if (secret.organizationId !== organizationId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Secret does not belong to this organization",
-			);
 		}
 
 		// Decrypt the value
@@ -150,7 +143,7 @@ export const setOrgSecretProcedure = authedOrganizationSecretsOs.set
 
 		if (existing) {
 			// Update existing secret
-			const updated = await updateOrgSecret(db, existing.id, {
+			const updated = await updateOrgSecret(db, organizationId, existing.id, {
 				encryptedValue,
 				hint,
 				keyVersion: existing.keyVersion + 1,
@@ -207,19 +200,10 @@ export const deleteOrgSecretProcedure = authedOrganizationSecretsOs.delete
 		requireOrganizationAccess(context, organizationId);
 		requireAdminOrOwner(context);
 
-		// Verify secret exists and belongs to this organization
-		const existing = await getOrgSecretById(db, secretId);
-		if (!existing) {
+		const deleted = await deleteOrgSecretQuery(db, organizationId, secretId);
+		if (!deleted) {
 			throw createError(ErrorCodes.NOT_FOUND, "Secret not found");
 		}
-		if (existing.organizationId !== organizationId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Secret does not belong to this organization",
-			);
-		}
-
-		const deleted = await deleteOrgSecretQuery(db, secretId);
 		return { success: deleted };
 	});
 

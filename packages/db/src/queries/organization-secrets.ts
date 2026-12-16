@@ -66,14 +66,17 @@ export async function getOrgSecret(
 }
 
 /**
- * Get a secret by ID
+ * Get a secret by organization ID and secret ID
  * Returns full record including encrypted_value
  */
 export async function getOrgSecretById(
 	db: DbClient,
+	organizationId: string,
 	secretId: string,
 ): Promise<OrganizationSecret | undefined> {
-	return db.query.organizationSecrets.findFirst({ where: { id: secretId } });
+	return db.query.organizationSecrets.findFirst({
+		where: { organizationId, id: secretId },
+	});
 }
 
 // =============================================================================
@@ -92,14 +95,15 @@ export async function createOrgSecret(
 	const id = crypto.randomUUID();
 	const now = new Date().toISOString();
 
-	await db.insert(organizationSecrets).values({
-		id,
-		...data,
-		createdAt: now,
-		updatedAt: now,
-	});
-
-	const created = await getOrgSecretById(db, id);
+	const [created] = await db
+		.insert(organizationSecrets)
+		.values({
+			id,
+			...data,
+			createdAt: now,
+			updatedAt: now,
+		})
+		.returning();
 	if (!created) {
 		throw new Error("Failed to create organization secret");
 	}
@@ -112,6 +116,7 @@ export async function createOrgSecret(
  */
 export async function updateOrgSecret(
 	db: DbClient,
+	organizationId: string,
 	secretId: string,
 	updates: {
 		encryptedValue?: string;
@@ -120,22 +125,21 @@ export async function updateOrgSecret(
 	},
 ): Promise<OrganizationSecret | undefined> {
 	const organizationSecrets = coreTable(db, d1OrganizationSecrets);
-	const existing = await getOrgSecretById(db, secretId);
-	if (!existing) {
-		return undefined;
-	}
-
-	const now = new Date().toISOString();
-
-	await db
+	const [updated] = await db
 		.update(organizationSecrets)
 		.set({
 			...updates,
-			updatedAt: now,
+			updatedAt: new Date().toISOString(),
 		})
-		.where(eq(organizationSecrets.id, secretId));
+		.where(
+			and(
+				eq(organizationSecrets.organizationId, organizationId),
+				eq(organizationSecrets.id, secretId),
+			),
+		)
+		.returning();
 
-	return getOrgSecretById(db, secretId);
+	return updated;
 }
 
 /**
@@ -143,17 +147,19 @@ export async function updateOrgSecret(
  */
 export async function deleteOrgSecret(
 	db: DbClient,
+	organizationId: string,
 	secretId: string,
 ): Promise<boolean> {
 	const organizationSecrets = coreTable(db, d1OrganizationSecrets);
-	const existing = await getOrgSecretById(db, secretId);
-	if (!existing) {
-		return false;
-	}
-
-	await db
+	const [deleted] = await db
 		.delete(organizationSecrets)
-		.where(eq(organizationSecrets.id, secretId));
+		.where(
+			and(
+				eq(organizationSecrets.organizationId, organizationId),
+				eq(organizationSecrets.id, secretId),
+			),
+		)
+		.returning({ id: organizationSecrets.id });
 
-	return true;
+	return deleted !== undefined;
 }

@@ -1,4 +1,8 @@
 import { createRouterClient } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { bindTestContexts } from "../test-context";
@@ -97,5 +101,41 @@ describe("adapter-bindings authorization-plane composition", () => {
 				configPath: "apiKey",
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
+	it("lists adapter usage only for organization secrets in the caller's organization", async () => {
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		try {
+			const context = apiKeyContext({ scopes: ["apps:read"] });
+			context.db = createDbClient(createD1Facade(sqlite));
+			const client = createRouterClient(adapterBindingsContractRouter, {
+				context,
+			});
+			const own = await createOrgSecret(context.db, {
+				organizationId: ORGANIZATION_ID,
+				name: "token",
+				encryptedValue: "cipher-own",
+			});
+			const other = await createOrgSecret(context.db, {
+				organizationId: "other-organization",
+				name: "token",
+				encryptedValue: "cipher-other",
+			});
+
+			await expect(
+				client.listAdaptersUsingSecret({
+					secretId: own.id,
+					secretScope: "organization",
+				}),
+			).resolves.toEqual({ adapterIds: [] });
+			await expect(
+				client.listAdaptersUsingSecret({
+					secretId: other.id,
+					secretScope: "organization",
+				}),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		} finally {
+			sqlite.close();
+		}
 	});
 });

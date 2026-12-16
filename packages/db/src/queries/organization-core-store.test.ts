@@ -463,7 +463,7 @@ for (const store of ["d1", "postgres"] as const) {
 			).toHaveLength(3);
 		});
 
-		it("isolates secret names and excludes encrypted values from metadata lists", async () => {
+		it("isolates secret queries by organization and excludes encrypted values from metadata lists", async () => {
 			const a = await secrets.createOrgSecret(db, {
 				organizationId: "org-a",
 				name: "token",
@@ -480,14 +480,24 @@ for (const store of ["d1", "postgres"] as const) {
 			const listed = await secrets.listOrgSecrets(db, "org-a");
 			expect(listed).toHaveLength(1);
 			expect(listed[0]).not.toHaveProperty("encryptedValue");
+
+			expect(await secrets.getOrgSecretById(db, "org-b", a.id)).toBeUndefined();
 			expect(
-				await secrets.updateOrgSecret(db, a.id, {
+				await secrets.updateOrgSecret(db, "org-b", a.id, {
+					encryptedValue: "wrong-organization",
+				}),
+			).toBeUndefined();
+			expect(await secrets.deleteOrgSecret(db, "org-b", a.id)).toBe(false);
+			expect(await secrets.getOrgSecretById(db, "org-a", a.id)).toEqual(a);
+
+			expect(
+				await secrets.updateOrgSecret(db, "org-a", a.id, {
 					encryptedValue: "rotated",
 					keyVersion: 2,
 				}),
 			).toMatchObject({ encryptedValue: "rotated", keyVersion: 2 });
-			expect(await secrets.deleteOrgSecret(db, a.id)).toBe(true);
-			expect(await secrets.deleteOrgSecret(db, a.id)).toBe(false);
+			expect(await secrets.deleteOrgSecret(db, "org-a", a.id)).toBe(true);
+			expect(await secrets.deleteOrgSecret(db, "org-a", a.id)).toBe(false);
 		});
 
 		it("reconciles repeated provider login to one organization and member", async () => {

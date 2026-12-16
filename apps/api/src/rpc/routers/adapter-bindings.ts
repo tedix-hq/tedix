@@ -155,18 +155,11 @@ export const setBindingProcedure = manageAdapterBindingsOs.set.handler(
 				);
 			}
 		} else {
-			// Organization scope - verify org secret exists and belongs to user's org
-			const secret = await getOrgSecretById(db, secretId);
+			const secret = await getOrgSecretById(db, scope.organizationId, secretId);
 			if (!secret) {
 				throw createError(
 					ErrorCodes.NOT_FOUND,
 					"Organization secret not found",
-				);
-			}
-			if (secret.organizationId !== scope.organizationId) {
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Secret does not belong to your organization",
 				);
 			}
 		}
@@ -290,14 +283,8 @@ export const listAdaptersUsingSecretProcedure =
 					}),
 				};
 			}
-			const secret = await getOrgSecretById(db, secretId);
+			const secret = await getOrgSecretById(db, organizationId, secretId);
 			if (!secret) throw createError(ErrorCodes.NOT_FOUND, "Secret not found");
-			if (secret.organizationId !== organizationId) {
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Secret does not belong to your organization",
-				);
-			}
 			return {
 				adapterIds: await listAdaptersUsingSecret(db, {
 					organizationId,
