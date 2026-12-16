@@ -14,14 +14,19 @@ type SetHandler = (
 	value: unknown,
 ) => Promise<void>;
 let setRunner: SetHandler;
+let setTaskNotifications: (event: object, value: unknown) => void;
 mock.module("electron", () => ({
-	app: { on: () => {} },
+	app: { on: () => {}, getPath: () => folder },
 	BrowserWindow: {},
 	clipboard: {},
 	dialog: {},
 	ipcMain: {
-		handle: (channel: string, handler: SetHandler) => {
+		handle: (
+			channel: string,
+			handler: SetHandler & typeof setTaskNotifications,
+		) => {
 			if (channel === "set") setRunner = handler;
+			if (channel === "task-notifications") setTaskNotifications = handler;
 		},
 	},
 	nativeImage: {},
@@ -39,15 +44,17 @@ mock.module("./shell", () => ({ ...shell, configDir: () => folder }));
 
 const { registerDesktopIpc } = await import("./desktop-ipc");
 const { runnersPath } = await import("./runners-file");
+const { settings } = await import("./setup-runtime");
 const refresh = mock(async () => {});
 const matchOpenAtLogin = mock(() => {});
 const startRunnersIfStopped = mock(async () => {});
 const agreeToStop = mock(async () => true);
 
 registerDesktopIpc({
-	panel: { notes: {}, refresh },
+	panel: { notes: {}, refresh, publish: () => {} },
 	runners: { matchOpenAtLogin, startRunnersIfStopped, agreeToStop },
 	windows: { fromLocalPage: () => {} },
+	clearTrayCount: () => {},
 } as unknown as Parameters<typeof registerDesktopIpc>[0]);
 
 const original = {
@@ -60,6 +67,19 @@ const original = {
 	machineWriteMode: "off",
 };
 const originalFile = JSON.stringify({ runners: [original] });
+
+test("task notification settings keep legacy choices and persist attention-only", () => {
+	const file = join(folder, "settings.json");
+	writeFileSync(file, JSON.stringify({ taskNotifications: false }));
+	setTaskNotifications({}, "invalid");
+	expect(settings().taskNotifications).toBe(false);
+	setTaskNotifications({}, "attention");
+	expect(settings().taskNotifications).toBe("attention");
+	setTaskNotifications({}, true);
+	expect(settings().taskNotifications).toBe(true);
+	setTaskNotifications({}, false);
+	expect(settings().taskNotifications).toBe(false);
+});
 
 beforeEach(() => {
 	writeFileSync(runnersPath(), originalFile);

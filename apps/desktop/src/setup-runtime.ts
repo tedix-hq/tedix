@@ -40,7 +40,7 @@ interface Settings {
 	onThisMac?: boolean;
 	appearance?: "system" | "light" | "dark";
 	/** False when the person turned off notices about tasks on this Mac. */
-	taskNotifications?: boolean;
+	taskNotifications?: boolean | "attention";
 	/** Keychain keys the person chose to keep on this Mac instead of moving them to the organization. */
 	keysKeptOnThisMac?: ApiKeyProvider[];
 }

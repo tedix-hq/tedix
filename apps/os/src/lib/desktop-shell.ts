@@ -216,6 +216,7 @@ export interface PanelState {
 	openAtLogin?: boolean;
 	/** Missing from apps that cannot notify about tasks yet. */
 	taskNotifications?: boolean;
+	taskNotificationMode?: "all" | "attention" | "off";
 	app: {
 		version: string;
 		paused: boolean;
@@ -314,7 +315,7 @@ export interface DesktopShellApi {
 	openOs(path: string): Promise<void>;
 	openAtLogin(on: boolean): Promise<void>;
 	/** Missing from apps that cannot notify about tasks yet. */
-	taskNotifications?(on: boolean): Promise<void>;
+	taskNotifications?(on: boolean | "attention"): Promise<void>;
 	/** Missing from apps that cannot pause machine tools yet. */
 	pauseMachineTools?(paused: boolean): Promise<void>;
 	onState(listener: (state: PanelState) => void): void;

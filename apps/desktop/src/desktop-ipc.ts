@@ -466,8 +466,9 @@ export function registerDesktopIpc({
 	});
 	ipcMain.handle("task-notifications", (event, on: unknown) => {
 		fromLocalPage(event);
-		saveSettings({ taskNotifications: on === true });
-		if (on !== true) clearTrayCount();
+		if (on !== true && on !== false && on !== "attention") return;
+		saveSettings({ taskNotifications: on });
+		if (on === false) clearTrayCount();
 		return publish();
 	});
 

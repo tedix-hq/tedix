@@ -20,6 +20,7 @@ export interface PanelState {
 	openAtLogin?: boolean;
 	/** Notify when a task on this Mac finishes, fails or needs an answer. */
 	taskNotifications: boolean;
+	taskNotificationMode: "all" | "attention" | "off";
 	app: {
 		version: string;
 		installAdvice?: string;
@@ -116,7 +117,7 @@ export interface PanelApi {
 	/** Shows any Tedix OS page in the main window and closes Settings. */
 	openOs(path: string): Promise<void>;
 	openAtLogin(on: boolean): Promise<void>;
-	taskNotifications(on: boolean): Promise<void>;
+	taskNotifications(on: boolean | "attention"): Promise<void>;
 	/** Stops this Mac answering machine tool calls until called with false. */
 	pauseMachineTools(paused: boolean): Promise<void>;
 	onState(listener: (state: PanelState) => void): void;

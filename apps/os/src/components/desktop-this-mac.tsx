@@ -6,6 +6,7 @@ import {
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { KumoSelect } from "@/components/kumo/select";
 import { SettingsRow } from "@/components/kumo/settings-row";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
 import { absoluteDate } from "@/lib/time";
@@ -445,7 +446,31 @@ export function ThisMacBody({
 						tone={"tone" in tasksRow ? tasksRow.tone : undefined}
 					/>
 				)}
-				{state.taskNotifications !== undefined && api.taskNotifications ? (
+				{state.taskNotificationMode && api.taskNotifications ? (
+					<SettingsRow
+						description="Choose which tasks alert you. Tedix shows requests in the app while you’re using it."
+						title="Task notifications"
+					>
+						<KumoSelect
+							aria-label="Task notifications"
+							value={state.taskNotificationMode}
+							onValueChange={(mode) => {
+								if (mode)
+									void api
+										.taskNotifications?.(
+											mode === "attention" ? mode : mode === "all",
+										)
+										.catch(() => {});
+							}}
+						>
+							<KumoSelect.Option value="all">All task alerts</KumoSelect.Option>
+							<KumoSelect.Option value="attention">
+								Needs attention only
+							</KumoSelect.Option>
+							<KumoSelect.Option value="off">Off</KumoSelect.Option>
+						</KumoSelect>
+					</SettingsRow>
+				) : state.taskNotifications !== undefined && api.taskNotifications ? (
 					<SettingsRow
 						description="When a task on this Mac finishes, fails or needs your answer, unless Tedix is the window in front."
 						title="Notify about tasks"
