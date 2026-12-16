@@ -26,29 +26,37 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { schemaDdl, tableDdl } from "../test/schema-ddl";
 import {
-	D1_LOGS_COPY_STATEMENT_BYTES,
 	D1_RETENTION_PAGE_ROWS,
 	D1_RETENTION_TABLES,
-	D1RetentionEstimateDeadlineError,
-	buildD1LogsCopyStatements,
-	buildD1RetentionDeleteStatements,
-	copyD1RetentionRowsToLogs,
 	d1RetentionCutoff,
-	d1RetentionPolicyCutoff,
 	d1RetentionEffectiveKeepDays,
+	d1RetentionPolicyCutoff,
 	d1RetentionPolicyProblem,
-	deleteD1RetentionRows,
-	estimateD1RetentionBacklog,
-	filterD1RetentionReferencedRows,
 	getD1RetentionTableSpec,
-	hasD1RetentionExpiredRows,
 	isD1RetentionExpired,
 	listActiveD1RetentionPolicies,
-	readD1RetentionPage,
-	d1RetentionCursor,
-	recordD1RetentionRun,
-	verifyD1LogsCopy,
 } from "./d1-retention";
+import {
+	d1RetentionCursor,
+	hasD1RetentionExpiredRows,
+	readD1RetentionPage,
+} from "./d1-retention-rows";
+import {
+	buildD1RetentionDeleteStatements,
+	deleteD1RetentionRows,
+	filterD1RetentionReferencedRows,
+} from "./d1-retention-guards";
+import {
+	D1RetentionEstimateDeadlineError,
+	estimateD1RetentionBacklog,
+	recordD1RetentionRun,
+} from "./d1-retention-estimate";
+import {
+	buildD1LogsCopyStatements,
+	copyD1RetentionRowsToLogs,
+	D1_LOGS_COPY_STATEMENT_BYTES,
+	verifyD1LogsCopy,
+} from "./d1-retention-copy";
 
 const NOW = new Date("2026-10-21T12:00:00.000Z");
 const DAY = 86_400;

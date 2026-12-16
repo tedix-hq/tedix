@@ -39,14 +39,16 @@ import {
 	searchAuditEvents,
 } from "./audit";
 import {
-	copyD1RetentionRowsToLogs,
 	d1RetentionPolicyCutoff,
-	deleteD1RetentionRows,
 	getD1RetentionTableSpec,
 	isD1RetentionExpired,
-	readD1RetentionPage,
-	verifyD1LogsCopy,
 } from "./d1-retention";
+import { readD1RetentionPage } from "./d1-retention-rows";
+import { deleteD1RetentionRows } from "./d1-retention-guards";
+import {
+	copyD1RetentionRowsToLogs,
+	verifyD1LogsCopy,
+} from "./d1-retention-copy";
 import {
 	getAnalyticsAppFreshness,
 	listRecentAnalyticsAuditActivity,

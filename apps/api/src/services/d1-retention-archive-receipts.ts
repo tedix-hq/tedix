@@ -3,7 +3,7 @@ import {
 	type D1RetentionArchiveReceipt,
 	D1RetentionArchiveReceiptSchema,
 } from "@tedix/api-contract/schemas/d1-retention-archive";
-import { D1_RETENTION_PLATFORM_ARCHIVE_OWNER } from "@tedix/db/queries/d1-retention";
+import { D1_RETENTION_PLATFORM_ARCHIVE_OWNER } from "@tedix/db/queries/d1-retention-rows";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { fencedOrganizationBucket } from "./organization-storage-write";
 

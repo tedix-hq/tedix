@@ -1,22 +1,26 @@
 import type { D1RetentionArchiveReceipt } from "@tedix/api-contract/schemas/d1-retention-archive";
 import {
-	type D1LogsCopyVerification,
+	D1_RETENTION_PAGE_ROWS,
+	D1_RETENTION_TABLES,
 	type D1RetentionPolicyCutoff,
+	type D1RetentionTableSpec,
+	isD1RetentionExpired,
+} from "@tedix/db/queries/d1-retention";
+import {
+	acknowledgeSettledCallCostArchive,
+	D1_RETENTION_PLATFORM_ARCHIVE_OWNER,
 	type D1RetentionCursor,
 	d1RetentionCursor,
 	type D1RetentionRow,
-	type D1RetentionTableSpec,
-	D1_RETENTION_PLATFORM_ARCHIVE_OWNER,
-	D1_RETENTION_PAGE_ROWS,
-	D1_RETENTION_TABLES,
-	acknowledgeSettledCallCostArchive,
-	copyD1RetentionRowsToLogs,
 	listSettledCallCostsToArchive,
-	filterD1RetentionReferencedRows,
-	isD1RetentionExpired,
 	readD1RetentionPage,
+} from "@tedix/db/queries/d1-retention-rows";
+import { filterD1RetentionReferencedRows } from "@tedix/db/queries/d1-retention-guards";
+import {
+	copyD1RetentionRowsToLogs,
+	type D1LogsCopyVerification,
 	verifyD1LogsCopy,
-} from "@tedix/db/queries/d1-retention";
+} from "@tedix/db/queries/d1-retention-copy";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";

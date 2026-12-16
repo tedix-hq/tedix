@@ -26,12 +26,12 @@ import {
 } from "../../schema/billing-usage";
 import { getCallCosts } from "../tedi-usage";
 import { getDailySpendRate } from "../tedi-usage-spend";
+import { getD1RetentionTableSpec } from "../d1-retention";
+import { readD1RetentionPage } from "../d1-retention-rows";
 import {
 	deleteD1RetentionRows,
 	filterD1RetentionReferencedRows,
-	getD1RetentionTableSpec,
-	readD1RetentionPage,
-} from "../d1-retention";
+} from "../d1-retention-guards";
 import {
 	buildAppendProviderCostEvidenceStatement,
 	getProviderCostEvidenceSource,

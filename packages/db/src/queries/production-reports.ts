@@ -65,12 +65,14 @@ import { workInteractions as schemaWorkInteractions } from "../schema/work-facto
 import { workAttempts as schemaWorkAttempts } from "../schema/work-items";
 import {
 	D1_RETENTION_TABLES,
-	D1RetentionEstimateDeadlineError,
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyCutoff,
-	estimateD1RetentionBacklog,
 	listActiveD1RetentionPolicies,
 } from "./d1-retention";
+import {
+	D1RetentionEstimateDeadlineError,
+	estimateD1RetentionBacklog,
+} from "./d1-retention-estimate";
 import {
 	buildScorecardActivityAttemptsQuery,
 	buildScorecardHistoryAttemptsQuery,

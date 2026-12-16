@@ -10,14 +10,16 @@ import {
 } from "../schema-pg/retention-partitions";
 import {
 	d1RetentionPolicyCutoff,
+	getD1RetentionTableSpec,
+} from "../queries/d1-retention";
+import {
 	dropPgRetentionPartition,
 	ensurePgRetentionPartitions,
-	getD1RetentionTableSpec,
 	isPgPartitionedTable,
 	isPgRetentionPartitionExpired,
 	listPgRetentionPartitions,
 	readPgRetentionPartitionPage,
-} from "../queries/d1-retention";
+} from "../queries/d1-retention-partitions";
 import type { LogArchivePartition } from "../utils/log-archive";
 
 const PARENTS = `

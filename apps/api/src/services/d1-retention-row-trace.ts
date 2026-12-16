@@ -27,19 +27,25 @@ import {
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyCutoff,
 	d1RetentionPolicyProblem,
-	d1RetentionRowId,
-	deleteD1RetentionRows,
-	expandD1RetentionAuditRefs,
-	filterD1RetentionReferencedRows,
 	getD1RetentionTableSpec,
-	hasD1RetentionTenantColumn,
 	isD1RetentionExpired,
-	isPgPartitionedTable,
 	listActiveD1RetentionPolicies,
+} from "@tedix/db/queries/d1-retention";
+import {
+	hasD1RetentionTenantColumn,
 	readD1RetentionRow,
 	readD1RetentionTenantRow,
+} from "@tedix/db/queries/d1-retention-rows";
+import {
+	deleteD1RetentionRows,
+	filterD1RetentionReferencedRows,
+} from "@tedix/db/queries/d1-retention-guards";
+import {
+	d1RetentionRowId,
+	expandD1RetentionAuditRefs,
 	verifyD1LogsCopy,
-} from "@tedix/db/queries/d1-retention";
+} from "@tedix/db/queries/d1-retention-copy";
+import { isPgPartitionedTable } from "@tedix/db/queries/d1-retention-partitions";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { getRetentionPartitionSpec } from "@tedix/db/schema-pg/retention-partitions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";

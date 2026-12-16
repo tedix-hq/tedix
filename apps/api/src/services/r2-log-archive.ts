@@ -13,13 +13,15 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
-	type D1RetentionRow,
 	type D1RetentionTableSpec,
-	type PgRetentionPartitionInfo,
 	getD1RetentionTableSpec,
+} from "@tedix/db/queries/d1-retention";
+import { type D1RetentionRow } from "@tedix/db/queries/d1-retention-rows";
+import {
 	hydrateRetentionArchiveRow,
 	parquetColumnsForRetentionTable,
-} from "@tedix/db/queries/d1-retention";
+	type PgRetentionPartitionInfo,
+} from "@tedix/db/queries/d1-retention-partitions";
 import {
 	getRetentionPartitionSpec,
 	type RetentionPartitionSpec,

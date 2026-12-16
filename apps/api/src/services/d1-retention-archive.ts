@@ -22,14 +22,14 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
-	type D1RetentionCursor,
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyCutoff,
 	getD1RetentionTableSpec,
 	listActiveD1RetentionPolicies,
 	MCP_TELEMETRY_KEEP_DAYS,
-	recordD1RetentionRun,
 } from "@tedix/db/queries/d1-retention";
+import { type D1RetentionCursor } from "@tedix/db/queries/d1-retention-rows";
+import { recordD1RetentionRun } from "@tedix/db/queries/d1-retention-estimate";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { D1RetentionPolicyRow } from "@tedix/db/schema/d1-retention";
 import {

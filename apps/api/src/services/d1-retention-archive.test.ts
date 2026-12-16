@@ -7,11 +7,13 @@ import { postgresClientView } from "@tedix/db/core-store/client";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import {
 	D1_RETENTION_TABLES,
-	readD1RetentionPage,
-	listSettledCallCostsToArchive,
-	deleteD1RetentionRows,
 	d1RetentionPolicyCutoff,
 } from "@tedix/db/queries/d1-retention";
+import {
+	listSettledCallCostsToArchive,
+	readD1RetentionPage,
+} from "@tedix/db/queries/d1-retention-rows";
+import { deleteD1RetentionRows } from "@tedix/db/queries/d1-retention-guards";
 import { DatabaseSync } from "node:sqlite";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { configureLogStore, createDbClient } from "@tedix/db/client";

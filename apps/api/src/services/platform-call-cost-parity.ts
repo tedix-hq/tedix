@@ -5,16 +5,18 @@ import type {
 import type { DbClient } from "@tedix/db/client";
 import { readBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
 import {
-	D1_RETENTION_PLATFORM_ARCHIVE_OWNER,
 	D1_RETENTION_TABLES,
-	type D1RetentionRow,
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyProblem,
-	platformCallCostCanBeCopied,
 	readCallCostRetentionPolicy,
-	readPlatformCallCostRetentionRow,
-	verifyD1LogsCopy,
 } from "@tedix/db/queries/d1-retention";
+import {
+	D1_RETENTION_PLATFORM_ARCHIVE_OWNER,
+	type D1RetentionRow,
+	readPlatformCallCostRetentionRow,
+} from "@tedix/db/queries/d1-retention-rows";
+import { platformCallCostCanBeCopied } from "@tedix/db/queries/d1-retention-guards";
+import { verifyD1LogsCopy } from "@tedix/db/queries/d1-retention-copy";
 import {
 	getProviderSpendWindowTotals,
 	readCallCostGatewayIdentity,

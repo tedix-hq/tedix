@@ -1,16 +1,20 @@
 import { coreStore } from "@tedix/db/core-store/dialect";
 import {
-	type D1RetentionCursor,
 	type D1RetentionPolicyCutoff,
-	type D1RetentionTableSpec,
-	D1RetentionEstimateDeadlineError,
 	d1RetentionPolicyCutoff,
 	d1RetentionPolicyProblem,
-	estimateD1RetentionBacklog,
+	type D1RetentionTableSpec,
 	getD1RetentionTableSpec,
-	hasD1RetentionExpiredRows,
-	isPgPartitionedTable,
 } from "@tedix/db/queries/d1-retention";
+import {
+	type D1RetentionCursor,
+	hasD1RetentionExpiredRows,
+} from "@tedix/db/queries/d1-retention-rows";
+import {
+	D1RetentionEstimateDeadlineError,
+	estimateD1RetentionBacklog,
+} from "@tedix/db/queries/d1-retention-estimate";
+import { isPgPartitionedTable } from "@tedix/db/queries/d1-retention-partitions";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { D1RetentionPolicyRow } from "@tedix/db/schema/d1-retention";
 import {

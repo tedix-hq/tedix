@@ -1,25 +1,31 @@
 import { coreStore } from "@tedix/db/core-store/dialect";
 import {
-	type D1RetentionCursor,
-	type D1RetentionPolicyCutoff,
-	type D1RetentionRow,
-	countPgRetentionPartitionRows,
-	d1RetentionCursor,
 	d1RetentionEffectiveKeepDays,
+	type D1RetentionPolicyCutoff,
 	d1RetentionPolicyCutoff,
+	getD1RetentionTableSpec,
+} from "@tedix/db/queries/d1-retention";
+import {
+	type D1RetentionCursor,
+	d1RetentionCursor,
+	type D1RetentionRow,
+	groupD1RetentionArchiveRows,
+} from "@tedix/db/queries/d1-retention-rows";
+import { deleteD1RetentionRows } from "@tedix/db/queries/d1-retention-guards";
+import {
 	d1RetentionRowId,
-	deleteD1RetentionRows,
+	expandD1RetentionAuditRefs,
+} from "@tedix/db/queries/d1-retention-copy";
+import {
+	countPgRetentionPartitionRows,
 	dropPgRetentionPartition,
 	ensurePgRetentionPartitions,
-	expandD1RetentionAuditRefs,
-	getD1RetentionTableSpec,
-	groupD1RetentionArchiveRows,
 	hasPgRetentionPartitionGuardViolation,
 	isPgRetentionPartitionExpired,
 	listPgRetentionPartitions,
 	readPgRetentionPartitionPage,
 	upcomingRetentionMonths,
-} from "@tedix/db/queries/d1-retention";
+} from "@tedix/db/queries/d1-retention-partitions";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { D1RetentionPolicyRow } from "@tedix/db/schema/d1-retention";
 import type { LogArchivePartition } from "@tedix/db/utils/log-archive";
