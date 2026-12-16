@@ -1100,6 +1100,11 @@ describe("canonical work lifecycle", () => {
 		[`show ${ITEM}`, { to: "x" }, "--to is only valid with work delegate"],
 		[`show ${ITEM}`, { contradicts: true }, "--contradicts is only valid"],
 		[`show ${ITEM}`, { taskDeadline: "x" }, "--task-deadline is only valid"],
+		[
+			`accept ${ITEM}`,
+			{ expectedVersion: "3" },
+			"--expected-work-item-version is only valid with work edit, work pause and work parent",
+		],
 	])(
 		"rejects a flag the verb would ignore: %s",
 		async (args, work, message) => {
@@ -1108,6 +1113,13 @@ describe("canonical work lifecycle", () => {
 			expect(sources).toHaveLength(0);
 		},
 	);
+
+	test("work parent sends --expected-work-item-version", async () => {
+		const { ctx, sources } = makeContext({ expectedVersion: "3" });
+		const result = await capture(`parent ${ITEM} none`, ctx);
+		expect(result.code).toBe(0);
+		expect(sources[0]).toContain('"expectedWorkItemVersion":3');
+	});
 });
 
 describe("canonical board errors and credentials", () => {

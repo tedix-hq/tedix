@@ -350,7 +350,7 @@ Lifecycle:
   cancel <id> [--reason <summary>]
   recheck <id> [--reason <why>]   (owner/admin: opens an independent Check of a completed item)
   duplicate <id> --of <other> [--reason <why>]   (closes a proposed item as a duplicate of <other>)
-  parent <id> <parent|none>
+  parent <id> <parent|none> [--expected-work-item-version <n>]
   relate <id> <other> --kind blocks|supersedes|duplicates|references
   unrelate <id> <related> --kind <kind>
   move <id> --project <id>   (owner/admin; objective Work takes that project's objective)
@@ -655,6 +655,13 @@ function verbBoundFlags(work: WorkOptions) {
 		flag("--renew-purpose", !!work.renewPurpose, "edit"),
 		flag("--task-deadline", work.taskDeadline !== undefined, "edit"),
 		flag("--contradicts", !!work.contradicts, "comment"),
+		flag(
+			"--expected-work-item-version",
+			work.expectedVersion !== undefined,
+			"edit",
+			"pause",
+			"parent",
+		),
 	];
 }
 
@@ -729,9 +736,9 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 	);
 	if (misplaced) {
 		const names = misplaced.verbs.map((name) => `work ${name}`);
-		throw new Error(
-			`${misplaced.flag} is only valid with ${names.join(" and ")}`,
-		);
+		const last = names.pop();
+		const list = names.length ? `${names.join(", ")} and ${last}` : last;
+		throw new Error(`${misplaced.flag} is only valid with ${list}`);
 	}
 	if (ctx.work.lane && verb !== "start")
 		throw new Error(

@@ -30,6 +30,9 @@ export async function workParent(
 	if (!id || !parent.trim() || parent.trim().includes(" "))
 		throw new Error("work parent requires <id> <parent|none>");
 	mutationCallable(ctx.work.as?.trim(), "work.set_work_item_parent");
+	const expectedWorkItemVersion = parseExpectedWorkItemVersion(
+		ctx.work.expectedVersion,
+	);
 	id = await resolveWorkItemId(ctx, id);
 	const parentWorkItemId =
 		parent.trim() === "none"
@@ -38,6 +41,9 @@ export async function workParent(
 	const call = await boardCall(ctx, "work.set_work_item_parent", {
 		id,
 		parentWorkItemId,
+		...(expectedWorkItemVersion === undefined
+			? {}
+			: { expectedWorkItemVersion }),
 	});
 	if (call.error)
 		return fail(
