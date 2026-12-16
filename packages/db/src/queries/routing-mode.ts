@@ -17,6 +17,7 @@ import {
 } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { anyIds, jsonRead } from "../core-store/dialect";
+import { withinStatementBudget } from "../core-store/statement-budget";
 import { workAttempts as d1WorkAttempts } from "../schema/work-items";
 import type { DbQueryClient } from "../query-client";
 import {
@@ -155,10 +156,16 @@ export async function listRecentRoutingDecisions(
 /** Clef's picks since a time, newest first, with the decision detail that lists the menu. */
 export async function listRoutingPicksSince(
 	db: DbQueryClient,
-	params: { organizationId: string; since: string; limit: number },
+	params: {
+		organizationId: string;
+		since: string;
+		limit: number;
+		/** Postgres cancels the read at this budget instead of leaving it running. */
+		budgetMs?: number;
+	},
 ) {
 	const decisions = coreTable(db, d1RoutingDecisions);
-	return db
+	const query = db
 		.select({
 			id: decisions.id,
 			workItemId: decisions.workItemId,
@@ -176,6 +183,7 @@ export async function listRoutingPicksSince(
 		)
 		.orderBy(desc(decisions.createdAt))
 		.limit(Math.min(Math.max(params.limit, 1), 5000));
+	return withinStatementBudget(db, query, params.budgetMs);
 }
 
 export async function listRoutingHistory(

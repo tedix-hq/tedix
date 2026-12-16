@@ -104,6 +104,12 @@ const EVIDENCE_DEADLINE_MS = 1_800;
 /** The judgment gets what is left of this budget, measured from the start. */
 const CHOICE_BUDGET_MS = 2_500;
 const MIN_JUDGMENT_MS = 300;
+/**
+ * Postgres cancels an evidence read this long after its deadline, so the
+ * deadline cut always comes first. A cut read left running held the request's
+ * background work until Cloudflare cancelled it at 30 s (20 events in 2 h).
+ */
+const EVIDENCE_STATEMENT_GRACE_MS = 250;
 
 type StepTimings = {
 	steps: Record<string, number>;
@@ -470,6 +476,8 @@ async function decideTool(
 	// A cut read keeps running after the response. Holding it on waitUntil keeps
 	// the request's Postgres client open until it settles; once the scope closed
 	// the client, it failed with "Cannot use a pool after calling end on the pool".
+	const evidenceBudgetMs = () =>
+		Math.max(1, evidenceBy - Date.now() + EVIDENCE_STATEMENT_GRACE_MS);
 	const byEvidenceDeadline = <T, F>(
 		step: string,
 		read: Promise<T>,
@@ -527,6 +535,7 @@ async function decideTool(
 						organizationId,
 						since: new Date(now - ROUTE_SHARE_WINDOW_MS).toISOString(),
 						limit: 5000,
+						budgetMs: evidenceBudgetMs(),
 					}).then(countModelPicks, (error) => {
 						console.warn(
 							"recent routing picks unavailable",
@@ -547,6 +556,7 @@ async function decideTool(
 			workKind: input.workKind as WorkItemKind | undefined,
 			checks:
 				workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
+			budgetMs: evidenceBudgetMs(),
 		}),
 		[],
 	);
@@ -572,6 +582,7 @@ async function decideTool(
 									? "only"
 									: "exclude",
 						features,
+						budgetMs: evidenceBudgetMs(),
 					}),
 					undefined,
 				)

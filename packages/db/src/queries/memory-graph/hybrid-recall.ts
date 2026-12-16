@@ -20,6 +20,7 @@ import {
 	unionAll as pgUnionAll,
 } from "drizzle-orm/pg-core";
 import { coreTable } from "../../core-store/client";
+import { withinStatementBudget } from "../../core-store/statement-budget";
 import {
 	coreStore,
 	anyIds,
@@ -240,26 +241,16 @@ async function selectLexicalTerms(
  * Run one recall statement within `budgetMs` on Postgres. Recall callers stop
  * waiting at their budget, but the statement kept running and held the
  * request's connection: on 14 Dec 2026 abandoned recall arms ran for 11 s and
- * the search's own follow-up writes timed out waiting for a connection. The
- * setting lasts only for this atomic batch. D1 and unbudgeted calls run as is.
+ * the search's own follow-up writes timed out waiting for a connection.
  */
 async function withinBudget<T>(
 	db: DbQueryClient,
 	query: Parameters<DbQueryClient["batch"]>[0][number] & PromiseLike<T[]>,
 	budgetMs: number | undefined,
 ): Promise<T[]> {
-	if (budgetMs === undefined || coreStore(db) !== "postgres")
-		return await query;
-	if (budgetMs <= 0) return [];
-	const [, rows] = await db.batch([
-		db
-			.select({ timeout: sql<string>`timeout` })
-			.from(
-				sql`set_config('statement_timeout', ${String(Math.max(1, Math.ceil(budgetMs)))}, true) AS timeout`,
-			),
-		query,
-	]);
-	return rows as T[];
+	if (budgetMs !== undefined && budgetMs <= 0 && coreStore(db) === "postgres")
+		return [];
+	return withinStatementBudget(db, query, budgetMs);
 }
 
 function tsTerms(terms: string[]): SQL {

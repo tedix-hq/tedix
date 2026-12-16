@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
+import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkItemKind,
@@ -195,6 +196,8 @@ export async function summarizeRoutingOutcomes(
 		features?: TaskFeatures;
 		since: string;
 		until: string;
+		/** Postgres cancels the read at this budget instead of leaving it running. */
+		budgetMs?: number;
 	},
 ) {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
@@ -271,7 +274,7 @@ export async function summarizeRoutingOutcomes(
 		provider,
 	];
 	const { viewerUserId } = params;
-	return db
+	const query = db
 		.select({
 			tool: outcomes.tool,
 			model: outcomes.model,
@@ -352,11 +355,10 @@ export async function summarizeRoutingOutcomes(
 		)
 		.groupBy(...group)
 		.orderBy(desc(sql`count(*)`), ...group)
-		.limit(200)
-		.then((rows) =>
-			rows.map((row) => ({
-				...row,
-				successes: row.verifiedSuccesses + row.selfReportedSuccesses,
-			})),
-		);
+		.limit(200);
+	const rows = await withinStatementBudget(db, query, params.budgetMs);
+	return rows.map((row) => ({
+		...row,
+		successes: row.verifiedSuccesses + row.selfReportedSuccesses,
+	}));
 }
