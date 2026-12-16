@@ -75,7 +75,12 @@ describe("provider key field checks", () => {
 
 	it("accepts only Azure OpenAI resource addresses", () => {
 		expect(azureEndpointError("https://x.openai.azure.com")).toBeNull();
+		expect(azureEndpointError("https://x.openai.azure.com/")).toBeNull();
 		for (const bad of [
+			"https://foo.openai.azure.com/openai",
+			"https://foo.openai.azure.com/openai/v1",
+			"https://foo.openai.azure.com/?api-version=1",
+			"https://foo.openai.azure.com#frag",
 			"https://x.example.com",
 			"https://x.openai.azure.com.evil.test",
 			"http://x.openai.azure.com",

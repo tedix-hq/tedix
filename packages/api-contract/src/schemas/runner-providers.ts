@@ -76,9 +76,12 @@ export function awsRegionError(value: string): string | null {
 /** Why an Azure OpenAI endpoint cannot be used, or null when it can. */
 export function azureEndpointError(value: string): string | null {
 	try {
-		const url = new URL(value.trim());
+		const text = value.trim();
+		const url = new URL(text);
 		return url.protocol === "https:" &&
 			!url.port &&
+			url.pathname === "/" &&
+			!/[?#]/.test(text) &&
 			/^[a-z0-9-]+\.openai\.azure\.com$/.test(url.hostname)
 			? null
 			: AZURE_ENDPOINT_MESSAGE;

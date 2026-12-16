@@ -2,7 +2,10 @@ import { AwsV4Signer } from "aws4fetch";
 import { VENDOR_KEY_ORIGINS } from "@tedix/api-contract/schemas/provider-execution";
 import type { RunnerProviderApiKey } from "@tedix/api-contract/schemas/runner-policy";
 import type { testProviderKeyResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
-import { parseAwsKeySecret } from "@tedix/api-contract/utils/runner-providers";
+import {
+	azureKeyResource,
+	parseAwsKeySecret,
+} from "@tedix/api-contract/utils/runner-providers";
 import type { z } from "zod";
 import type { ResidencyDestination } from "./data-residency";
 import { listProviderKeyModels } from "./provider-key-models";
@@ -338,9 +341,7 @@ export async function testProviderKey(input: {
 				body,
 			};
 		} else if (apiKey.vendor === "azure-openai") {
-			const resource = /^https:\/\/([a-z0-9-]+)\.openai\.azure\.com/i
-				.exec(apiKey.endpoint ?? "")?.[1]
-				?.toLowerCase();
+			const resource = azureKeyResource(apiKey.endpoint);
 			if (!resource)
 				return done({
 					ok: false,
