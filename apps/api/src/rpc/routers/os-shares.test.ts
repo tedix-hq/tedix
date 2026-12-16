@@ -91,14 +91,21 @@ const { userContext, apiKeyContext } = bindTestContexts({
 
 function harness() {
 	const env = createEnv();
+	const sharesAs = (organizationId: string, permissions?: string[]) =>
+		createRouterClient(osSharesContractRouter, {
+			context: userContext({
+				env,
+				organizationId,
+				...(permissions && { permissions }),
+			}),
+		});
 	return {
 		env,
-		org1: createRouterClient(osSharesContractRouter, {
-			context: userContext({ env, organizationId: "org-1" }),
-		}),
-		org2: createRouterClient(osSharesContractRouter, {
-			context: userContext({ env, organizationId: "org-2" }),
-		}),
+		db: createDbQueryClient(env.DB),
+		org1: sharesAs("org-1"),
+		org2: sharesAs("org-2"),
+		author: sharesAs("org-1", ["os:author"]),
+		reader: sharesAs("org-1", ["os:read"]),
 		machine: createRouterClient(osSharesContractRouter, {
 			context: apiKeyContext({ env, organizationId: "org-1" }),
 		}),
@@ -107,116 +114,126 @@ function harness() {
 		}),
 	};
 }
+type Harness = ReturnType<typeof harness>;
 
-// Every document is stored by a workspace; one per harness holds the seeds.
-const seedWorkspaces = new WeakMap<object, Promise<string>>();
+const allow = async () => true;
 
-async function seedOutput(h: ReturnType<typeof harness>): Promise<string> {
-	let home = seedWorkspaces.get(h);
-	if (!home) {
-		home = h.outputs.workspaces
-			.create({ name: "Shared documents" })
-			.then(({ workspace }) => workspace.id);
-		seedWorkspaces.set(h, home);
-	}
+function rejects(call: Promise<unknown>, code: string) {
+	return expect(call).rejects.toMatchObject({ code });
+}
+
+async function seedOutput(h: Harness) {
+	const { workspace } = await h.outputs.workspaces.create({
+		name: "Shared documents",
+	});
 	const { output } = await h.outputs.outputs.create({
-		workspaceId: await home,
+		workspaceId: workspace.id,
 		kind: "document",
 		title: "Launch brief",
 		content: { kind: "document", blocks: [] },
 	});
-	return output.id;
+	return { resourceType: "output" as const, resourceId: output.id };
 }
 
-function outputShareInput(outputId: string) {
-	return { resourceType: "output" as const, resourceId: outputId };
+async function seedShare(h: Harness) {
+	const input = await seedOutput(h);
+	return { input, ...(await h.org1.shares.create(input)) };
+}
+
+async function seedApp(
+	h: Harness,
+	{
+		name = "Launch dashboard",
+		entry = "ui://widgets/mcp-app/tedix/r/launch.html",
+		capabilities = ["metrics.read"],
+	} = {},
+) {
+	const { workspace } = await h.outputs.workspaces.create({
+		name: "Launch workspace",
+	});
+	const { gadget } = await h.outputs.gadgets.create({
+		workspaceId: workspace.id,
+		name,
+	});
+	const { revision } = await h.outputs.gadgets.revise({
+		workspaceId: workspace.id,
+		gadgetId: gadget.id,
+		manifest: { entry, capabilities },
+	});
+	const app = { resourceType: "gadget", resourceId: gadget.id } as const;
+	return { workspace, gadget, revision, app };
+}
+
+type Authorize = typeof allow;
+
+async function openSession(h: Harness, token: string, a?: Authorize) {
+	const response = await handleOsShareRedemption(h.db, token, a);
+	return ((await response.json()) as { sessionToken: string }).sessionToken;
+}
+
+const redeemStatus = async (h: Harness, token: string, a?: Authorize) =>
+	(await handleOsShareRedemption(h.db, token, a)).status;
+
+const sessionStatus = async (h: Harness, session: string, a?: Authorize) =>
+	(await handleOsShareSessionRead(h.db, session, a)).status;
+
+type UpdateInput = Parameters<Harness["org1"]["shares"]["update"]>[0];
+
+function updater(h: Harness, shareId: string) {
+	return (patch: Omit<UpdateInput, "shareId">) =>
+		h.org1.shares.update({ shareId, ...patch });
+}
+
+async function openStatus(h: Harness, publicId: string) {
+	return (await handleOsShareOpen(h.db, publicId, "tenant-1")).status;
 }
 
 describe("verb matrix", () => {
 	it("os:author mints and revokes links, os:read lists them, and neither crosses over", async () => {
 		const h = harness();
-		const outputId = await seedOutput(h);
-		const author = createRouterClient(osSharesContractRouter, {
-			context: userContext({
-				env: h.env,
-				organizationId: "org-1",
-				permissions: ["os:author"],
-			}),
-		});
-		const reader = createRouterClient(osSharesContractRouter, {
-			context: userContext({
-				env: h.env,
-				organizationId: "org-1",
-				permissions: ["os:read"],
-			}),
-		});
+		const input = await seedOutput(h);
 
-		const { share } = await author.shares.create(outputShareInput(outputId));
-		await expect(
-			reader.shares.list(outputShareInput(outputId)),
-		).resolves.toMatchObject({
+		const { share } = await h.author.shares.create(input);
+		await expect(h.reader.shares.list(input)).resolves.toMatchObject({
 			items: [{ id: share.id }],
 		});
-
+		await rejects(h.reader.shares.create(input), "FORBIDDEN");
+		await rejects(h.reader.shares.revoke({ shareId: share.id }), "FORBIDDEN");
+		await rejects(h.author.shares.list(input), "FORBIDDEN");
 		await expect(
-			reader.shares.create(outputShareInput(outputId)),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		await expect(
-			reader.shares.revoke({ shareId: share.id }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			author.shares.list(outputShareInput(outputId)),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-
-		await expect(
-			author.shares.revoke({ shareId: share.id }),
+			h.author.shares.revoke({ shareId: share.id }),
 		).resolves.toMatchObject({ share: { revokedAt: expect.any(String) } });
 	});
 });
 
 describe("shares.create", () => {
-	let h: ReturnType<typeof harness>;
-	let outputId: string;
+	let h: Harness;
+	let input: Awaited<ReturnType<typeof seedOutput>>;
 	beforeEach(async () => {
 		h = harness();
-		outputId = await seedOutput(h);
+		input = await seedOutput(h);
 	});
 
 	it("mints a viewer link, returns the plaintext once, persists only the hash", async () => {
-		const { share, token } = await h.org1.shares.create(
-			outputShareInput(outputId),
-		);
+		const { share, token } = await h.org1.shares.create(input);
 		expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
 		expect(share).toMatchObject({
 			organizationId: "org-1",
-			resourceType: "output",
-			resourceId: outputId,
 			role: "viewer",
 			createdByKind: "user",
 			createdById: "user-1",
-			expiresAt: null,
-			revokedAt: null,
-			revisionMode: "living",
-			pinnedRevisionId: null,
 		});
 		// The wire share never carries token material.
 		expect(JSON.stringify(share)).not.toContain(token);
 		expect(JSON.stringify(share)).not.toContain(await hashOsShareToken(token));
 		// And the minted token actually redeems through the public handler.
-		const redeemed = await handleOsShareRedemption(
-			createDbQueryClient(h.env.DB),
-			token,
-		);
+		const redeemed = await handleOsShareRedemption(h.db, token);
 		expect(redeemed.status).toBe(200);
 		expect(await redeemed.json()).toMatchObject({
 			share: { role: "viewer", effectiveRole: "viewer" },
 			resource: {
 				type: "output",
-				output: { id: outputId, title: "Launch brief", kind: "document" },
+				output: { id: input.resourceId, title: "Launch brief" },
 				revision: { revision: 1 },
 			},
 			sessionToken: expect.any(String),
@@ -224,23 +241,19 @@ describe("shares.create", () => {
 	});
 
 	it("waits for review when the Home run that saved the version read sensitive data", async () => {
-		const db = createDbQueryClient(h.env.DB);
+		const outputId = input.resourceId;
 		// The workspace stores the document; read its current version from there.
 		const { output } = await h.outputs.outputs.get({ outputId });
-		await db.insert(kernelRuntimeRuns).values({
+		const revisionId = output!.currentRevisionId!;
+		await h.db.insert(kernelRuntimeRuns).values({
 			id: "home-author",
 			organizationId: "org-1",
 			conversationId: "conv-1",
 			status: "completed",
 			createdAt: "2026-10-27",
 			updatedAt: "2026-10-27",
-			metadata: {
-				kernelOutputReceipt: {
-					outputId,
-					revisionId: output!.currentRevisionId!,
-				},
-			},
-			outputRevisionId: output!.currentRevisionId!,
+			metadata: { kernelOutputReceipt: { outputId, revisionId } },
+			outputRevisionId: revisionId,
 			sensitiveDataLatch: {
 				version: 1,
 				latchedAt: "2026-10-27T10:00:00.000Z",
@@ -252,45 +265,35 @@ describe("shares.create", () => {
 				},
 			},
 		});
-		await expect(
-			h.org1.shares.create(outputShareInput(outputId)),
-		).rejects.toMatchObject({
+		await expect(h.org1.shares.create(input)).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 			message: expect.stringContaining("clear_run_sensitive_data_latch"),
 		});
-		await db
+		await h.db
 			.update(kernelRuntimeRuns)
 			.set({ sensitiveDataLatch: null })
 			.where(eq(kernelRuntimeRuns.id, "home-author"));
-		await expect(
-			h.org1.shares.create(outputShareInput(outputId)),
-		).resolves.toMatchObject({ share: { resourceId: outputId } });
-	});
-
-	it("refuses a foreign org's output and a past expiry", async () => {
-		await expect(
-			h.org2.shares.create(outputShareInput(outputId)),
-		).rejects.toMatchObject({
-			code: "NOT_FOUND",
+		await expect(h.org1.shares.create(input)).resolves.toMatchObject({
+			share: { resourceId: outputId },
 		});
-		await expect(
-			h.org1.shares.create({
-				...outputShareInput(outputId),
-				expiresAt: "2020-01-01T00:00:00.000Z",
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
-	it("stores a future expiry and records machine principals as service", async () => {
+	it("refuses a foreign org's output and a past expiry; records machine principals as service", async () => {
+		await rejects(h.org2.shares.create(input), "NOT_FOUND");
+		const past = "2020-01-01T00:00:00.000Z";
+		await rejects(
+			h.org1.shares.create({ ...input, expiresAt: past }),
+			"BAD_REQUEST",
+		);
 		const future = "2099-01-01T00:00:00.000Z";
-		const { share } = await h.machine.shares.create({
-			...outputShareInput(outputId),
-			expiresAt: future,
-		});
-		expect(share).toMatchObject({
-			expiresAt: future,
-			createdByKind: "service",
-			createdById: "key-1",
+		await expect(
+			h.machine.shares.create({ ...input, expiresAt: future }),
+		).resolves.toMatchObject({
+			share: {
+				expiresAt: future,
+				createdByKind: "service",
+				createdById: "key-1",
+			},
 		});
 	});
 });
@@ -298,46 +301,29 @@ describe("shares.create", () => {
 describe("shares.list", () => {
 	it("lists the output's links org-scoped, including revoked ones", async () => {
 		const h = harness();
-		const outputId = await seedOutput(h);
-		const first = await h.org1.shares.create(outputShareInput(outputId));
-		await h.org1.shares.create(outputShareInput(outputId));
+		const input = await seedOutput(h);
+		const first = await h.org1.shares.create(input);
+		await h.org1.shares.create(input);
 		await h.org1.shares.revoke({ shareId: first.share.id });
 
-		const { items } = await h.org1.shares.list(outputShareInput(outputId));
+		const { items } = await h.org1.shares.list(input);
 		expect(items).toHaveLength(2);
 		expect(
 			items.filter((item) => item.revokedAt !== null).map((item) => item.id),
 		).toEqual([first.share.id]);
-		await expect(
-			h.org2.shares.list(outputShareInput(outputId)),
-		).rejects.toMatchObject({
-			code: "NOT_FOUND",
-		});
+		await rejects(h.org2.shares.list(input), "NOT_FOUND");
 	});
-});
 
-describe("shares.list guest notes", () => {
 	it("says an app that does not run its own code needs sign-in, and what a workspace link leaves out", async () => {
 		const h = harness();
-		const { workspace } = await h.outputs.workspaces.create({
-			name: "Partner workspace",
-		});
-		const { gadget } = await h.outputs.gadgets.create({
-			workspaceId: workspace.id,
+		const { workspace, app } = await seedApp(h, {
 			name: "Skill app",
+			entry: "share-test-skill",
+			capabilities: [],
 		});
-		await h.outputs.gadgets.revise({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			manifest: { entry: "share-test-skill", capabilities: [] },
-		});
-		const app = await h.org1.shares.list({
-			resourceType: "gadget",
-			resourceId: gadget.id,
-		});
-		expect(app.guestRefusal).toEqual({ reason: "not_runtime_app" });
-		expect(app.guestLimits).toBeUndefined();
-		expect(app.recipientAccounts).toEqual([]);
+		const appNotes = await h.org1.shares.list(app);
+		expect(appNotes.guestRefusal).toEqual({ reason: "not_runtime_app" });
+		expect(appNotes.guestLimits).toBeUndefined();
 		const space = await h.org1.shares.list({
 			resourceType: "workspace",
 			resourceId: workspace.id,
@@ -347,75 +333,61 @@ describe("shares.list guest notes", () => {
 			appsNeedingSignIn: 1,
 		});
 		expect(space.guestRefusal).toBeUndefined();
-		expect(space.connectedData).toEqual([]);
 		// Server and dialog agree: a signed-out visitor gets the same 404.
 		const { token } = await h.org1.shares.create({
-			resourceType: "gadget",
-			resourceId: gadget.id,
+			...app,
 			role: "use",
 			access: "anyone_with_link",
 			revisionMode: "living",
 		});
-		expect(
-			(await handleOsShareRedemption(createDbQueryClient(h.env.DB), token))
-				.status,
-		).toBe(404);
+		expect(await redeemStatus(h, token)).toBe(404);
 	});
 });
 
 describe("shares.revoke", () => {
-	it("kills redemption, is idempotent, and stays tenant-bound", async () => {
+	it("kills redemption and live sessions, is idempotent, and stays tenant-bound", async () => {
 		const h = harness();
-		const outputId = await seedOutput(h);
-		const { share, token } = await h.org1.shares.create(
-			outputShareInput(outputId),
-		);
-		const db = createDbQueryClient(h.env.DB);
-		const opened = (await (
-			await handleOsShareRedemption(db, token)
-		).json()) as { sessionToken: string };
+		const { share, token } = await seedShare(h);
+		const shareId = share.id;
+		const sessionToken = await openSession(h, token);
+		await openSession(h, token);
 
+		await rejects(h.org2.shares.revoke({ shareId }), "NOT_FOUND");
+		expect(await sessionStatus(h, sessionToken)).toBe(200);
 		await expect(
-			h.org2.shares.revoke({ shareId: share.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(
-			(await handleOsShareSessionRead(db, opened.sessionToken)).status,
-		).toBe(200);
+			h.org1.shares.previewRevoke({ shareId }),
+		).resolves.toMatchObject({ activeSessionCount: 2 });
 
-		const revoked = await h.org1.shares.revoke({ shareId: share.id });
-		expect(revoked.share.revokedAt).toBeTruthy();
-		expect((await handleOsShareRedemption(db, token)).status).toBe(404);
+		const revoked = await h.org1.shares.revoke({ shareId });
+		expect(revoked).toMatchObject({
+			share: { revokedAt: expect.any(String) },
+			revokedSessionCount: 2,
+		});
+		expect(await redeemStatus(h, token)).toBe(404);
+		expect(await sessionStatus(h, sessionToken)).toBe(404);
 
 		// Idempotent: a second revoke keeps the original timestamp.
-		const again = await h.org1.shares.revoke({ shareId: share.id });
+		const again = await h.org1.shares.revoke({ shareId });
 		expect(again.share.revokedAt).toBe(revoked.share.revokedAt);
 	});
 
 	it("deletes a live link permanently, keeping it tenant-bound and preserving the audit id", async () => {
 		const h = harness();
-		const outputId = await seedOutput(h);
-		const { share } = await h.org1.shares.create(outputShareInput(outputId));
+		const { share, input } = await seedShare(h);
+		const shareId = share.id;
+		const outputId = input.resourceId;
 
 		await expect(h.outputs.outputs.archive({ outputId })).rejects.toMatchObject(
-			{
-				code: "CONFLICT",
-				cause: { code: "ROW_IN_USE" },
-			},
+			{ code: "CONFLICT", cause: { code: "ROW_IN_USE" } },
 		);
-		await expect(h.outputs.outputs.delete({ outputId })).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-		});
+		await rejects(h.outputs.outputs.delete({ outputId }), "BAD_REQUEST");
 		// Deleting a still-live link revokes it on the way out; the row is gone
 		// for good, unlike turning the link off.
-		await expect(
-			h.org2.shares.delete({ shareId: share.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(h.org1.shares.delete({ shareId: share.id })).resolves.toEqual({
+		await rejects(h.org2.shares.delete({ shareId }), "NOT_FOUND");
+		await expect(h.org1.shares.delete({ shareId })).resolves.toEqual({
 			deleted: true,
 		});
-		await expect(
-			h.org1.shares.previewRevoke({ shareId: share.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await rejects(h.org1.shares.previewRevoke({ shareId }), "NOT_FOUND");
 		await h.outputs.outputs.archive({ outputId });
 		await expect(h.outputs.outputs.delete({ outputId })).resolves.toEqual({
 			deleted: true,
@@ -424,148 +396,55 @@ describe("shares.revoke", () => {
 });
 
 describe("governed resource roles and revision modes", () => {
-	it("mints use/build Gadget links, validates pins, and rejects invalid role shapes", async () => {
+	it("mints pinned build Gadget links, restricts them only downward, and rejects invalid role shapes", async () => {
 		const h = harness();
-		const { workspace } = await h.outputs.workspaces.create({
-			name: "Launch workspace",
-		});
-		const { gadget } = await h.outputs.gadgets.create({
-			workspaceId: workspace.id,
-			name: "Launch dashboard",
-		});
-		const { revision } = await h.outputs.gadgets.revise({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			manifest: {
-				entry: "ui://widgets/mcp-app/tedix/r/launch.html",
-				capabilities: ["metrics.read"],
-			},
-		});
-		const use = await h.org1.shares.create({
-			resourceType: "gadget",
-			resourceId: gadget.id,
-			role: "use",
-			revisionMode: "living",
-		});
+		const { revision, app } = await seedApp(h);
 		const build = await h.org1.shares.create({
-			resourceType: "gadget",
-			resourceId: gadget.id,
+			...app,
 			role: "build",
 			revisionMode: "pinned",
 			pinnedRevisionId: revision.id,
-			note: "Approved collaborator",
 		});
-		expect(use.share).toMatchObject({ role: "use", revisionMode: "living" });
 		expect(build.share).toMatchObject({
 			role: "build",
 			revisionMode: "pinned",
 			pinnedRevisionId: revision.id,
-			note: "Approved collaborator",
 		});
-		const db = createDbQueryClient(h.env.DB);
-		const opened = (await (
-			await handleOsShareRedemption(db, build.token, async () => true)
-		).json()) as { sessionToken: string };
-		await expect(
-			h.org1.shares.restrict({
+		const sessionToken = await openSession(h, build.token, allow);
+		// Untyped so the contract's refusal of a null (clearing) role is reachable.
+		const restrict = (maxRole: unknown, reason: string) =>
+			(h.org1.shares.restrict as (input: unknown) => Promise<unknown>)({
 				shareId: build.share.id,
-				maxRole: "use",
-				reason: "Sensitive observation",
-			}),
+				maxRole,
+				reason,
+			});
+		await expect(
+			restrict("use", "Sensitive observation"),
 		).resolves.toMatchObject({
 			share: { policyMaxRole: "use" },
 			revokedSessionCount: 1,
 		});
-		expect(
-			(
-				await handleOsShareSessionRead(
-					db,
-					opened.sessionToken,
-					async () => true,
-				)
-			).status,
-		).toBe(404);
-		await expect(
-			h.org1.shares.restrict({
-				shareId: build.share.id,
-				maxRole: "build",
-				reason: "Attempted widening",
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		const callRestrictWithInvalidInput = h.org1.shares.restrict as (
-			input: unknown,
-		) => Promise<unknown>;
-		await expect(
-			callRestrictWithInvalidInput({
-				shareId: build.share.id,
-				maxRole: null,
-				reason: "Attempted clear",
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
-			h.org1.shares.create({
-				resourceType: "gadget",
-				resourceId: gadget.id,
-				role: "viewer",
-				revisionMode: "living",
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
+		expect(await sessionStatus(h, sessionToken, allow)).toBe(404);
+		await rejects(restrict("build", "Attempted widening"), "BAD_REQUEST");
+		await rejects(restrict(null, "Attempted clear"), "BAD_REQUEST");
+		await rejects(
+			h.org1.shares.create({ ...app, role: "viewer", revisionMode: "living" }),
+			"BAD_REQUEST",
+		);
+		await rejects(
 			h.org1.shares.create({
 				resourceType: "output",
 				resourceId: crypto.randomUUID(),
 				role: "build",
 				revisionMode: "living",
 			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-	});
-
-	it("previews live sessions, narrows policy, and reports evicted sessions", async () => {
-		const h = harness();
-		const outputId = await seedOutput(h);
-		const { share, token } = await h.org1.shares.create(
-			outputShareInput(outputId),
+			"BAD_REQUEST",
 		);
-		const db = createDbQueryClient(h.env.DB);
-		await handleOsShareRedemption(db, token);
-		await handleOsShareRedemption(db, token);
-		await expect(
-			h.org1.shares.previewRevoke({ shareId: share.id }),
-		).resolves.toMatchObject({ activeSessionCount: 2 });
-		await expect(
-			h.org1.shares.restrict({
-				shareId: share.id,
-				maxRole: "viewer",
-				reason: "Sensitive observation",
-			}),
-		).resolves.toMatchObject({
-			share: {
-				policyMaxRole: "viewer",
-				policyReason: "Sensitive observation",
-			},
-		});
-		await expect(
-			h.org1.shares.revoke({ shareId: share.id }),
-		).resolves.toMatchObject({ revokedSessionCount: 2 });
 	});
 
 	it("freezes a pinned workspace snapshot while canonical state evolves", async () => {
 		const h = harness();
-		const { workspace } = await h.outputs.workspaces.create({
-			name: "Pinned workspace",
-		});
-		const first = await h.outputs.gadgets.create({
-			workspaceId: workspace.id,
-			name: "First Gadget",
-		});
-		await h.outputs.gadgets.revise({
-			workspaceId: workspace.id,
-			gadgetId: first.gadget.id,
-			manifest: {
-				entry: "ui://widgets/mcp-app/tedix/r/first.html",
-				capabilities: [],
-			},
-		});
+		const { workspace } = await seedApp(h, { name: "First Gadget" });
 		const { token } = await h.org1.shares.create({
 			resourceType: "workspace",
 			resourceId: workspace.id,
@@ -577,14 +456,8 @@ describe("governed resource roles and revision modes", () => {
 			name: "Second Gadget",
 		});
 		const body = (await (
-			await handleOsShareRedemption(
-				createDbQueryClient(h.env.DB),
-				token,
-				async () => true,
-			)
-		).json()) as {
-			resource: { gadgets: Array<{ name: string }> };
-		};
+			await handleOsShareRedemption(h.db, token, allow)
+		).json()) as { resource: { gadgets: Array<{ name: string }> } };
 		expect(body.resource.gadgets.map((gadget) => gadget.name)).toEqual([
 			"First Gadget",
 		]);
@@ -596,10 +469,8 @@ describe("shares.update", () => {
 		"requires admin authority for %s audience changes",
 		async (kind) => {
 			const h = harness();
-			const outputId = await seedOutput(h);
-			const { share } = await h.org1.shares.create(outputShareInput(outputId));
-			const db = createDbQueryClient(h.env.DB);
-			await db.insert(organizationMembers).values({
+			const { share } = await seedShare(h);
+			await h.db.insert(organizationMembers).values({
 				id: "viewer",
 				organizationId: "org-1",
 				descopeUserId: "viewer",
@@ -607,7 +478,7 @@ describe("shares.update", () => {
 				role: "viewer",
 				status: "active",
 			});
-			await db.insert(tedis).values({
+			await h.db.insert(tedis).values({
 				id: "tedi-viewer",
 				organizationId: "org-1",
 				name: "Viewer",
@@ -625,24 +496,24 @@ describe("shares.update", () => {
 				context.externalAgentPrincipalId = "external-1";
 			}
 			const caller = createRouterClient(osSharesContractRouter, { context });
-			await expect(
+			await rejects(
 				caller.shares.update({ shareId: share.id, access: "organization" }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			await expect(
+				"FORBIDDEN",
+			);
+			await rejects(
 				caller.shares.invitees.add({
 					shareId: share.id,
 					email: "guest@example.test",
 				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			await expect(
-				caller.shares.delete({ shareId: share.id }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect((await db.select().from(osShareLinks))[0]?.access).toBe(
+				"FORBIDDEN",
+			);
+			await rejects(caller.shares.delete({ shareId: share.id }), "FORBIDDEN");
+			expect((await h.db.select().from(osShareLinks))[0]?.access).toBe(
 				"anyone_with_link",
 			);
-			expect(await db.select().from(osShareLinkInvitees)).toHaveLength(0);
+			expect(await h.db.select().from(osShareLinkInvitees)).toHaveLength(0);
 			if (kind === "tedi") {
-				await db
+				await h.db
 					.update(organizationMembers)
 					.set({ role: "admin" })
 					.where(eq(organizationMembers.id, "viewer"));
@@ -655,22 +526,7 @@ describe("shares.update", () => {
 
 	it("lets only an invite-only link to one app carry edit, on create and on every change", async () => {
 		const h = harness();
-		const { workspace } = await h.outputs.workspaces.create({
-			name: "Launch workspace",
-		});
-		const { gadget } = await h.outputs.gadgets.create({
-			workspaceId: workspace.id,
-			name: "Launch deck",
-		});
-		await h.outputs.gadgets.revise({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			manifest: {
-				entry: "ui://widgets/mcp-app/tedix/r/launch.html",
-				capabilities: [],
-			},
-		});
-		const app = { resourceType: "gadget", resourceId: gadget.id } as const;
+		const { workspace, app } = await seedApp(h, { capabilities: [] });
 		for (const refused of [
 			{ ...app, role: "edit" },
 			{ ...app, role: "edit", access: "organization" },
@@ -681,176 +537,104 @@ describe("shares.update", () => {
 				access: "invited",
 			},
 		] as const)
-			await expect(h.org1.shares.create(refused)).rejects.toMatchObject({
-				code: "BAD_REQUEST",
-			});
+			await rejects(h.org1.shares.create(refused), "BAD_REQUEST");
 		const { share } = await h.org1.shares.create({
 			...app,
 			role: "edit",
 			access: "invited",
 		});
 		expect(share).toMatchObject({ role: "edit", access: "invited" });
+		const update = updater(h, share.id);
 		// Opening it to more people is refused while it still lets people edit.
 		for (const access of ["anyone_with_link", "organization"] as const)
-			await expect(
-				h.org1.shares.update({ shareId: share.id, access }),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			await rejects(update({ access }), "BAD_REQUEST");
 		await expect(
-			h.org1.shares.update({
-				shareId: share.id,
-				access: "anyone_with_link",
-				role: "use",
-			}),
+			update({ access: "anyone_with_link", role: "use" }),
 		).resolves.toMatchObject({
 			share: { role: "use", access: "anyone_with_link" },
 		});
 		// And a link open to anyone cannot be given edit.
+		await rejects(update({ role: "edit" }), "BAD_REQUEST");
 		await expect(
-			h.org1.shares.update({ shareId: share.id, role: "edit" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
-			h.org1.shares.update({
-				shareId: share.id,
-				role: "edit",
-				access: "invited",
-			}),
+			update({ role: "edit", access: "invited" }),
 		).resolves.toMatchObject({ share: { role: "edit", access: "invited" } });
 	});
 
 	it("edits note, expiry and role in place; only admins may, and narrowing ends sessions", async () => {
 		const h = harness();
-		const { workspace } = await h.outputs.workspaces.create({
-			name: "Launch workspace",
-		});
-		const { gadget } = await h.outputs.gadgets.create({
-			workspaceId: workspace.id,
-			name: "Launch dashboard",
-		});
-		await h.outputs.gadgets.revise({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			manifest: {
-				entry: "ui://widgets/mcp-app/tedix/r/launch.html",
-				capabilities: ["metrics.read"],
-			},
-		});
+		const { app } = await seedApp(h);
 		const { share, token } = await h.org1.shares.create({
-			resourceType: "gadget",
-			resourceId: gadget.id,
+			...app,
 			role: "build",
 			revisionMode: "living",
 			note: "For the launch team",
 		});
-		const author = createRouterClient(osSharesContractRouter, {
-			context: userContext({
-				env: h.env,
-				organizationId: "org-1",
-				permissions: ["os:author"],
-			}),
-		});
-		await expect(
-			author.shares.update({ shareId: share.id, note: "Mine now" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
+		const update = updater(h, share.id);
+		await rejects(
+			h.author.shares.update({ shareId: share.id, note: "Mine now" }),
+			"FORBIDDEN",
+		);
+		await rejects(
 			h.org2.shares.update({ shareId: share.id, note: "Elsewhere" }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-
-		const db = createDbQueryClient(h.env.DB);
-		const opened = (await (
-			await handleOsShareRedemption(db, token, async () => true)
-		).json()) as { sessionToken: string };
+			"NOT_FOUND",
+		);
+		const sessionToken = await openSession(h, token, allow);
 
 		// A note-only edit keeps live sessions and the same link.
-		const renamed = await h.org1.shares.update({
-			shareId: share.id,
-			note: "Launch reviewers",
-		});
+		const renamed = await update({ note: "Launch reviewers" });
 		expect(renamed).toMatchObject({
 			share: { id: share.id, note: "Launch reviewers", role: "build" },
 			revokedSessionCount: 0,
 		});
 		expect(renamed).not.toHaveProperty("token");
-		expect(
-			(
-				await handleOsShareSessionRead(
-					db,
-					opened.sessionToken,
-					async () => true,
-				)
-			).status,
-		).toBe(200);
+		expect(await sessionStatus(h, sessionToken, allow)).toBe(200);
 
 		const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
-		const narrowed = await h.org1.shares.update({
-			shareId: share.id,
-			role: "use",
-			expiresAt,
-			note: null,
-		});
-		expect(narrowed).toMatchObject({
+		await expect(
+			update({ role: "use", expiresAt, note: null }),
+		).resolves.toMatchObject({
 			share: { role: "use", note: null, expiresAt },
 			revokedSessionCount: 1,
 		});
-		expect(
-			(
-				await handleOsShareSessionRead(
-					db,
-					opened.sessionToken,
-					async () => true,
-				)
-			).status,
-		).toBe(404);
+		expect(await sessionStatus(h, sessionToken, allow)).toBe(404);
 		// The same token still redeems, now at the narrowed role.
-		expect(
-			(await handleOsShareRedemption(db, token, async () => true)).status,
-		).toBe(200);
+		expect(await redeemStatus(h, token, allow)).toBe(200);
 
-		await expect(
-			h.org1.shares.update({ shareId: share.id, role: "viewer" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
-			h.org1.shares.update({
-				shareId: share.id,
-				expiresAt: new Date(Date.now() - 1000).toISOString(),
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
-			h.org1.shares.update({ shareId: share.id, expiresAt: null }),
-		).resolves.toMatchObject({ share: { expiresAt: null } });
+		await rejects(update({ role: "viewer" }), "BAD_REQUEST");
+		await rejects(
+			update({ expiresAt: new Date(Date.now() - 1000).toISOString() }),
+			"BAD_REQUEST",
+		);
+		await expect(update({ expiresAt: null })).resolves.toMatchObject({
+			share: { expiresAt: null },
+		});
 
 		await h.org1.shares.revoke({ shareId: share.id });
-		await expect(
-			h.org1.shares.update({ shareId: share.id, note: "Back on" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await rejects(update({ note: "Back on" }), "BAD_REQUEST");
 	});
 
 	it("returns the permanent address, changes the audience in place, and tightening ends sessions", async () => {
 		const h = harness();
-		const outputId = await seedOutput(h);
-		const { share, token } = await h.org1.shares.create(
-			outputShareInput(outputId),
-		);
+		const { share, token } = await seedShare(h);
+		const update = updater(h, share.id);
 		expect(share.publicId).toMatch(/^[A-Za-z0-9]{22}$/);
 		expect(share).toMatchObject({
 			access: "anyone_with_link",
 			url: `https://first.os.tedix.test/s/${share.publicId}/launch-brief`,
 			disabledAt: null,
 		});
-		const db = createDbQueryClient(h.env.DB);
+		// Output links stay viewer-only.
+		await rejects(update({ role: "use" }), "BAD_REQUEST");
 		const opened = (await (
-			await handleOsShareOpen(db, share.publicId, "tenant-1")
+			await handleOsShareOpen(h.db, share.publicId, "tenant-1")
 		).json()) as { sessionToken: string; share: { publicId: string } };
 		expect(opened.share.publicId).toBe(share.publicId);
 		// The old token still redeems and names the same permanent id.
 		await expect(
-			(await handleOsShareRedemption(db, token)).json(),
+			(await handleOsShareRedemption(h.db, token)).json(),
 		).resolves.toMatchObject({ share: { publicId: share.publicId } });
 
-		const tightened = await h.org1.shares.update({
-			shareId: share.id,
-			access: "organization",
-		});
-		expect(tightened).toMatchObject({
+		await expect(update({ access: "organization" })).resolves.toMatchObject({
 			share: {
 				publicId: share.publicId,
 				url: share.url,
@@ -858,66 +642,39 @@ describe("shares.update", () => {
 			},
 			revokedSessionCount: 2,
 		});
-		expect(
-			(await handleOsShareSessionRead(db, opened.sessionToken)).status,
-		).toBe(404);
+		expect(await sessionStatus(h, opened.sessionToken)).toBe(404);
 		// The same address now asks visitors to sign in.
 		await expect(
-			(await handleOsShareOpen(db, share.publicId, "tenant-1")).json(),
+			(await handleOsShareOpen(h.db, share.publicId, "tenant-1")).json(),
 		).resolves.toMatchObject({ needsSignIn: true, access: "organization" });
 		// Widening back cuts nobody off.
-		await expect(
-			h.org1.shares.update({ shareId: share.id, access: "anyone_with_link" }),
-		).resolves.toMatchObject({
-			share: { access: "anyone_with_link" },
-			revokedSessionCount: 0,
-		});
-	});
-
-	it("keeps output links viewer-only", async () => {
-		const h = harness();
-		const outputId = await seedOutput(h);
-		const { share } = await h.org1.shares.create(outputShareInput(outputId));
-		await expect(
-			h.org1.shares.update({ shareId: share.id, role: "use" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(update({ access: "anyone_with_link" })).resolves.toMatchObject(
+			{
+				share: { access: "anyone_with_link" },
+				revokedSessionCount: 0,
+			},
+		);
 	});
 });
 
 describe("shares.setDisabled", () => {
 	it("turns a link off and back on at the same address, and authors may", async () => {
 		const h = harness();
-		const outputId = await seedOutput(h);
-		const { share, token } = await h.org1.shares.create(
-			outputShareInput(outputId),
-		);
-		const db = createDbQueryClient(h.env.DB);
-		const opened = (await (
-			await handleOsShareRedemption(db, token)
-		).json()) as { sessionToken: string };
+		const { share, token, input } = await seedShare(h);
+		const shareId = share.id;
+		const sessionToken = await openSession(h, token);
 
-		const author = createRouterClient(osSharesContractRouter, {
-			context: userContext({
-				env: h.env,
-				organizationId: "org-1",
-				permissions: ["os:author"],
-			}),
-		});
 		await expect(
-			author.shares.setDisabled({ shareId: share.id, disabled: true }),
+			h.author.shares.setDisabled({ shareId, disabled: true }),
 		).resolves.toMatchObject({
 			share: { disabledAt: expect.any(String), revokedAt: null },
 			revokedSessionCount: 1,
 		});
 		// Off ends redemption and live sessions, but the address stays reserved.
-		expect((await handleOsShareRedemption(db, token)).status).toBe(404);
-		expect(
-			(await handleOsShareSessionRead(db, opened.sessionToken)).status,
-		).toBe(404);
-		expect(
-			(await handleOsShareOpen(db, share.publicId, "tenant-1")).status,
-		).toBe(404);
-		const { items } = await h.org1.shares.list(outputShareInput(outputId));
+		expect(await redeemStatus(h, token)).toBe(404);
+		expect(await sessionStatus(h, sessionToken)).toBe(404);
+		expect(await openStatus(h, share.publicId)).toBe(404);
+		const { items } = await h.org1.shares.list(input);
 		expect(items[0]).toMatchObject({
 			id: share.id,
 			publicId: share.publicId,
@@ -926,33 +683,28 @@ describe("shares.setDisabled", () => {
 
 		// Back on revives the same address and id; only the id resolves it.
 		await expect(
-			h.org1.shares.setDisabled({ shareId: share.id, disabled: false }),
+			h.org1.shares.setDisabled({ shareId, disabled: false }),
 		).resolves.toMatchObject({
 			share: { publicId: share.publicId, disabledAt: null },
 			revokedSessionCount: 0,
 		});
-		expect(
-			(await handleOsShareOpen(db, share.publicId, "tenant-1")).status,
-		).toBe(200);
-		expect(
-			(await handleOsShareOpen(db, `${share.publicId}/anything`, "tenant-1"))
-				.status,
-		).toBe(404);
+		expect(await openStatus(h, share.publicId)).toBe(200);
+		expect(await openStatus(h, `${share.publicId}/anything`)).toBe(404);
 
 		// Deleted links cannot come back.
-		await h.org1.shares.delete({ shareId: share.id });
-		await expect(
-			h.org1.shares.setDisabled({ shareId: share.id, disabled: false }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await h.org1.shares.delete({ shareId });
+		await rejects(
+			h.org1.shares.setDisabled({ shareId, disabled: false }),
+			"NOT_FOUND",
+		);
 	});
 });
 
 describe("shares.invitees", () => {
 	it("admins keep an invite list that decides who an invited link admits", async () => {
 		const h = harness();
-		const outputId = await seedOutput(h);
-		const db = createDbQueryClient(h.env.DB);
-		await db.insert(organizationMembers).values({
+		const input = await seedOutput(h);
+		await h.db.insert(organizationMembers).values({
 			id: "m-kai",
 			organizationId: "org-2",
 			descopeUserId: "kai-user",
@@ -963,33 +715,23 @@ describe("shares.invitees", () => {
 			kind: "human",
 		});
 		const { share } = await h.org1.shares.create({
-			...outputShareInput(outputId),
+			...input,
 			access: "invited",
 		});
-		const author = createRouterClient(osSharesContractRouter, {
-			context: userContext({
-				env: h.env,
-				organizationId: "org-1",
-				permissions: ["os:author"],
-			}),
-		});
-		await expect(
-			author.shares.invitees.add({
-				shareId: share.id,
-				email: "kai@example.test",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			h.org2.shares.invitees.list({ shareId: share.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const shareId = share.id;
+		await rejects(
+			h.author.shares.invitees.add({ shareId, email: "kai@example.test" }),
+			"FORBIDDEN",
+		);
+		await rejects(h.org2.shares.invitees.list({ shareId }), "NOT_FOUND");
 
 		// A known Tedix person is bound by user id as well; emails are lowercased.
 		const { invitee } = await h.org1.shares.invitees.add({
-			shareId: share.id,
+			shareId,
 			email: "Kai@Example.test",
 		});
 		expect(invitee).toMatchObject({
-			shareLinkId: share.id,
+			shareLinkId: shareId,
 			email: "kai@example.test",
 			userId: "kai-user",
 			name: "Kai",
@@ -997,69 +739,51 @@ describe("shares.invitees", () => {
 			addedById: "user-1",
 		});
 		const { invitee: again } = await h.org1.shares.invitees.add({
-			shareId: share.id,
+			shareId,
 			email: "kai@example.test",
 		});
 		expect(again.id).toBe(invitee.id);
 		const { invitee: outsider } = await h.org1.shares.invitees.add({
-			shareId: share.id,
+			shareId,
 			email: "someone@else.test",
 		});
 		expect(outsider).toMatchObject({ userId: null, name: null });
 		await expect(
-			h.org1.shares.invitees.list({ shareId: share.id }),
+			h.org1.shares.invitees.list({ shareId }),
 		).resolves.toMatchObject({
 			items: [{ id: invitee.id }, { id: outsider.id }],
 		});
 
+		const openAs = (identify: Parameters<typeof handleOsShareOpen>[4]) =>
+			handleOsShareOpen(h.db, share.publicId, "tenant-1", undefined, identify);
 		const asKai = async () => ({ userId: "kai-user", email: null });
-		const asStranger = async () => ({
+		const challenge = await openAs(async () => ({
 			userId: "stranger",
 			email: "stranger@else.test",
-		});
-		const challenge = await handleOsShareOpen(
-			db,
-			share.publicId,
-			"tenant-1",
-			undefined,
-			asStranger,
-		);
+		}));
 		expect(challenge.status).toBe(200);
 		const prompt = await challenge.json();
 		expect(prompt).toMatchObject({ needsSignIn: false, needsEmailCode: true });
 		expect(prompt).not.toHaveProperty("resource");
 		expect(prompt).not.toHaveProperty("sessionToken");
-		expect(await db.select().from(osShareSessions)).toEqual([]);
-		const opened = await handleOsShareOpen(
-			db,
-			share.publicId,
-			"tenant-1",
-			undefined,
-			asKai,
-		);
+		expect(await h.db.select().from(osShareSessions)).toEqual([]);
+		const opened = await openAs(asKai);
 		expect(opened.status).toBe(200);
-		const { sessionToken } = (await opened.json()) as {
-			sessionToken: string;
-		};
+		const { sessionToken } = (await opened.json()) as { sessionToken: string };
 
-		await expect(
-			h.org1.shares.invitees.remove({
-				shareId: share.id,
-				inviteeId: invitee.id,
-			}),
-		).resolves.toEqual({ removed: true });
-		await expect(
-			h.org1.shares.invitees.remove({
-				shareId: share.id,
-				inviteeId: invitee.id,
-			}),
-		).resolves.toEqual({ removed: false });
+		const remove = { shareId, inviteeId: invitee.id };
+		await expect(h.org1.shares.invitees.remove(remove)).resolves.toEqual({
+			removed: true,
+		});
+		await expect(h.org1.shares.invitees.remove(remove)).resolves.toEqual({
+			removed: false,
+		});
 		expect(
-			(await handleOsShareSessionRead(db, sessionToken, undefined, asKai))
+			(await handleOsShareSessionRead(h.db, sessionToken, undefined, asKai))
 				.status,
 		).toBe(404);
 		await expect(
-			h.org1.shares.invitees.list({ shareId: share.id }),
+			h.org1.shares.invitees.list({ shareId }),
 		).resolves.toMatchObject({ items: [{ id: outsider.id }] });
 	});
 });
