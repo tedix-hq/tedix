@@ -7,8 +7,10 @@ import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as instanceQueries from "@tedix/db/queries/connection-instances";
 import * as connectionAuth from "@tedix/auth/connections";
+import * as descopeManagement from "../../lib/descope-management";
 import { bindTestContexts } from "../test-context";
 import { connectionsContractRouter } from "./connections";
+import * as policy from "./connections/policy-resolution";
 import {
 	adoptDefaultPersonalConnection,
 	fetchNamedConnection,
@@ -469,6 +471,37 @@ describe("connections authorization-plane composition", () => {
 			org.mockRestore();
 			owner.mockRestore();
 			log.mockRestore();
+		}
+	});
+
+	it("reports a Descope outage as unavailable, not as no tedi connections", async () => {
+		const tenant = vi.spyOn(policy, "resolveTediTenantId").mockResolvedValue({
+			organizationId: "org-1",
+			descopeTenantId: "tenant-1",
+		});
+		const tedi = vi
+			.spyOn(tedis, "getTediByIdForOrganization")
+			.mockResolvedValue(undefined);
+		const management = vi
+			.spyOn(descopeManagement, "getDescopeManagement")
+			.mockReturnValue({
+				management: {
+					outboundApplication: {
+						loadAllApplications: async () => ({ ok: false }),
+					},
+				},
+			} as never);
+		try {
+			const client = createRouterClient(connectionsContractRouter, {
+				context: userContext({ permissions: ["tedis:read"] }),
+			});
+			await expect(
+				client.getTediConnections({ tediId: TEDI_ID }),
+			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		} finally {
+			tenant.mockRestore();
+			tedi.mockRestore();
+			management.mockRestore();
 		}
 	});
 

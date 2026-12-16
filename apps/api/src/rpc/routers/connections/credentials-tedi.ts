@@ -380,12 +380,23 @@ export const getTediConnections = mcpOrAuthOs.getTediConnections
 				const response =
 					await client.management.outboundApplication.loadAllApplications();
 				if (!response.ok || !response.data) {
-					return {
-						data: [],
-					};
+					throw createUnavailableError(
+						"descope_applications_unavailable",
+						"Tedi connections could not be verified; retry shortly",
+					);
 				}
 				const apps = response.data;
 				const connections: ReturnType<typeof mapConnectionRecord>[] = [];
+				const logTokenFailure =
+					(appId: string, tokenScope: "tenant" | "user") =>
+					(error: unknown) => {
+						console.error("[Connections] Failed to check tedi connection", {
+							appId,
+							tokenScope,
+							exception: safeExceptionTopology(error),
+						});
+						return null;
+					};
 
 				// Fan out the per-app token checks concurrently (mirrors
 				// getUserConnections) instead of awaiting each app sequentially.
@@ -393,7 +404,7 @@ export const getTediConnections = mcpOrAuthOs.getTediConnections
 					Promise.all(
 						apps.map((app) =>
 							fetchTenantConnectionToken(client, app.id, descopeTenantId).catch(
-								() => null,
+								logTokenFailure(app.id, "tenant"),
 							),
 						),
 					),
@@ -401,7 +412,7 @@ export const getTediConnections = mcpOrAuthOs.getTediConnections
 						apps.map((app) =>
 							ownerUserId
 								? fetchConnectionToken(client, app.id, ownerUserId).catch(
-										() => null,
+										logTokenFailure(app.id, "user"),
 									)
 								: Promise.resolve(null),
 						),
@@ -466,12 +477,14 @@ export const getTediConnections = mcpOrAuthOs.getTediConnections
 					data: connections,
 				};
 			} catch (error) {
+				if (error instanceof ORPCError) throw error;
 				console.error("[Connections] Failed to list tedi connections", {
 					exception: safeExceptionTopology(error),
 				});
-				return {
-					data: [],
-				};
+				throw createUnavailableError(
+					"tedi_connections_lookup_failed",
+					"Tedi connections could not be verified; retry shortly",
+				);
 			}
 		},
 	);
