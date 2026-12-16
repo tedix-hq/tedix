@@ -21,11 +21,12 @@ import { buildTenantPaidCallRow } from "./tenant-paid-usage";
 
 /**
  * Where models.dev prices a call to an organization's gateway: a Cloudflare
- * AI Gateway's `anthropic/…` and `openai/…` models at those vendors' prices,
- * any other model by the gateway's own origin (OpenRouter by its own ids).
+ * AI Gateway's `anthropic/…`, `openai/…` and `google-ai-studio/…` models at
+ * those vendors' prices, any other model by the gateway's own origin
+ * (OpenRouter by its own ids).
  */
 function gatewayCallPricing(providerOrigin: string, model: string) {
-	const vendor = /^(anthropic|openai)\/(.+)$/.exec(model);
+	const vendor = /^(anthropic|openai|google-ai-studio)\/(.+)$/.exec(model);
 	return vendor &&
 		new URL(providerOrigin).hostname === "gateway.ai.cloudflare.com"
 		? {
