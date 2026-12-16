@@ -71,7 +71,7 @@ async function ownDriveToken(
 	if (!token?.accessToken)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			`Connect your ${driveName} account in Settings → Connections first.`,
+			`Connect your ${driveName} account in My accounts (/account/connections) first.`,
 		);
 	return token;
 }

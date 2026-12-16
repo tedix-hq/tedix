@@ -139,7 +139,7 @@ export async function getGscAccessToken(
 	if (!token?.accessToken) {
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
-			`No Google connection found for provider "${providerId}". Connect via Settings > Connections (tenant scope), or set GOOGLE_SERVICE_ACCOUNT_KEY.`,
+			`No Google connection found for provider "${providerId}". Connect in Admin > Connections (/admin/connections), or set GOOGLE_SERVICE_ACCOUNT_KEY.`,
 		);
 	}
 	return token.accessToken;

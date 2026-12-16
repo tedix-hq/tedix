@@ -141,7 +141,7 @@ export async function resolveConnectionAvailability(input: {
 			return {
 				connected: false,
 				cause: "no_token",
-				reason: `Reconnect ${input.providerId} in Settings → Connections`,
+				reason: `Reconnect ${input.providerId} in ${tenant?.reconnectNeeded ? "Admin > Connections (/admin/connections)" : "My accounts (/account/connections)"}`,
 			};
 		const failed = results.find((result) => result.status === "rejected");
 		if (failed?.status === "rejected") throw failed.reason;

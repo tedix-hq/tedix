@@ -598,7 +598,7 @@ async function connectToUseMessage(
 		() => undefined,
 	);
 	if (!org?.slug)
-		return `Connect ${app} to use this, in Settings → Connections.`;
+		return `Connect ${app} to use this, in ${input.personal ? "My accounts (/account/connections)" : "Admin > Connections (/admin/connections)"}.`;
 	return `Connect ${app} to use this: ${tenantConnectionHandoffUrl({
 		environment: context.env.ENVIRONMENT,
 		organizationSlug: org.slug,
@@ -792,7 +792,7 @@ export async function resolveCredentialChain(
 			)
 				throw createError(
 					ErrorCodes.UNPROCESSABLE_CONTENT,
-					`Reconnect ${args.providerId} in Settings → Connections`,
+					`Reconnect ${args.providerId} in ${target.kind === "user" ? "My accounts (/account/connections)" : "Admin > Connections (/admin/connections)"}`,
 				);
 			if (selected) {
 				const pinned = await getConnectionInstance(
@@ -982,7 +982,7 @@ export async function resolveCredentialChain(
 		throw createReasonedError(
 			ErrorCodes.UNPROCESSABLE_CONTENT,
 			"reconnect_needed",
-			`Reconnect ${args.providerId} in Settings → Connections`,
+			`Reconnect ${args.providerId} in ${selectedCredential.scope === "user" ? "My accounts (/account/connections)" : "Admin > Connections (/admin/connections)"}`,
 		);
 	if (!token.accessToken) {
 		throw createError(

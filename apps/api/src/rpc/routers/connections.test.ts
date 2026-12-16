@@ -939,7 +939,8 @@ describe("credential resolution provider failures", () => {
 				),
 			).rejects.toMatchObject({
 				code: "UNPROCESSABLE_CONTENT",
-				message: "Reconnect cloudflare in Settings → Connections",
+				message:
+					"Reconnect cloudflare in Admin > Connections (/admin/connections)",
 			});
 		},
 	);

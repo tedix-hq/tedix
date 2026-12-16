@@ -719,7 +719,7 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		};
 	},
 	// The fixture viewer has no connected account, so the button leads to
-	// Settings → Connections.
+	// My accounts (/account/connections).
 	"osWorkspaces/schedules/allowPersonalRead": (input: {
 		workspaceId: string;
 		resourceId: string;
