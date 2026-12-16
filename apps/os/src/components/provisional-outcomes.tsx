@@ -13,6 +13,7 @@ import { Textarea } from "@/components/kumo/textarea";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	provisionalOutcomesQueryOptions,
 	provisionalPromotionRequestsQueryOptions,
@@ -130,7 +131,10 @@ function ProvisionalOutcomeRow({
 		onSuccess: () => toast.success(`Promoted ${title}`),
 		onError: (error) =>
 			toast.error("Promotion failed", {
-				description: error instanceof Error ? error.message : undefined,
+				description: errorMessage(
+					error,
+					"Check your connection and try again.",
+				),
 			}),
 		onSettled: refresh,
 	});
@@ -147,7 +151,10 @@ function ProvisionalOutcomeRow({
 		},
 		onError: (error) =>
 			toast.error("Rollback failed", {
-				description: error instanceof Error ? error.message : undefined,
+				description: errorMessage(
+					error,
+					"Check your connection and try again.",
+				),
 			}),
 		onSettled: refresh,
 	});
