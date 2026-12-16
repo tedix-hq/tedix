@@ -280,12 +280,10 @@ async function fixture(kv = new Map()) {
 			env: {},
 			state: { organizationId: "fictional-org" },
 			setState: vi.fn(),
-			startIngressRecall: vi.fn(),
 			turnContext: async () => ({ db: {} }),
 			processBlockedDescendantAlarm: vi.fn(),
 			ensureStorageAlarm: vi.fn(),
 			armTurnWatchdog: vi.fn(async () => "watchdog"),
-			readPreviousRelevanceRecall: async () => null,
 			readPersistedHistoryCheckpoint: async () => null,
 			readInventorySnapshot: async () => null,
 			startTurnProgress: () => ({
