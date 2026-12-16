@@ -41,6 +41,7 @@ type RuntimeFailureEvent =
 	| "tedi.runtime.failed_turn_ledger_write_failed"
 	| "tedi.runtime.email_ledger_mirror_queue_failed"
 	| "tedi.runtime.email_parse_failed"
+	| "tedi.runtime.artifact_contribution_receipt_failed"
 	| "tedi.facet.judge_turn_failed"
 	| "tedi.facet.synthesis_turn_failed"
 	| "tedi.facet.conversation_turn_failed"

@@ -573,6 +573,20 @@ function harness(
 	assert.equal(storage.rows.size, 0);
 }
 
+// A durable terminal tells the owner the run is over so per-run state can go.
+{
+	const finished: string[] = [];
+	const outbox = new RuntimeEventOutbox({
+		storage: new FakeStorage() as unknown as DurableObjectStorage,
+		waitUntil: () => {},
+		platform: async () => ({ async recordRuntimeEvent() {} }),
+		onTerminal: async (runId) => void finished.push(runId),
+		scheduleRedrive: async () => {},
+	});
+	await outbox.publishTerminal(event("done-run", "3", "run.completed"));
+	assert.deepEqual(finished, ["done-run"]);
+}
+
 // An already-failed observational row remains a barrier, but terminal
 // publication must not synchronously retry every row a second time.
 {

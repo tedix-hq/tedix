@@ -557,6 +557,7 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 		storage: this.ctx.storage,
 		waitUntil: (promise) => this.ctx.waitUntil(promise),
 		platform: () => this.getPlatformClient(),
+		onTerminal: (runId) => this.artifactContributionReceipts.release(runId),
 		derivedEvents: (() => {
 			const stream = (
 				this.env as Cloudflare.Env & {

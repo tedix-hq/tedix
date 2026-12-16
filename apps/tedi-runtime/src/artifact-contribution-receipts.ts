@@ -3,6 +3,7 @@ import {
 	parseOwnedReadObservations,
 	type OwnedReadObservation,
 } from "@tedix/mcp-shared/read-observation-receipt";
+import { logTediRuntimeFailure } from "./runtime-failure-log";
 
 const PREFIX = "artifact-contributions:";
 const MAX_OBSERVATIONS = 100;
@@ -43,6 +44,22 @@ export class ArtifactContributionReceipts {
 			return await next;
 		} finally {
 			if (this.queues.get(runId) === next) this.queues.delete(runId);
+		}
+	}
+
+	/** Drop a finished run's storage key and in-memory marks. Never throws. */
+	async release(runId: string): Promise<void> {
+		const pending = this.queues.get(runId);
+		if (pending) await pending.catch(() => {});
+		this.stickyUnavailable.delete(runId);
+		this.seenThisInstance.delete(runId);
+		try {
+			await this.storage.delete(this.key(runId));
+		} catch (error) {
+			logTediRuntimeFailure(
+				"tedi.runtime.artifact_contribution_receipt_failed",
+				error,
+			);
 		}
 	}
 
@@ -126,7 +143,11 @@ export class ArtifactContributionReceipts {
 			)
 				await this.storage.put(this.key(runId), state);
 			if (state.unavailable) this.stickyUnavailable.delete(runId);
-		} catch {
+		} catch (error) {
+			logTediRuntimeFailure(
+				"tedi.runtime.artifact_contribution_receipt_failed",
+				error,
+			);
 			this.stickyUnavailable.add(runId);
 			state = {
 				runId,
@@ -153,7 +174,11 @@ export class ArtifactContributionReceipts {
 			state.unavailable = true;
 			try {
 				await this.storage.put(this.key(runId), state);
-			} catch {
+			} catch (error) {
+				logTediRuntimeFailure(
+					"tedi.runtime.artifact_contribution_receipt_failed",
+					error,
+				);
 				this.stickyUnavailable.add(runId);
 			}
 		}

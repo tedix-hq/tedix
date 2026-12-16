@@ -97,6 +97,8 @@ export interface RuntimeEventOutboxDeps {
 	 * write succeeds and never participates in ledger delivery or settlement.
 	 */
 	derivedEvents?: DerivedRuntimeEventSink;
+	/** Called once a run's terminal event is durable; must not throw. */
+	onTerminal?(runId: string): Promise<void>;
 	/** Arms the DO's `redriveLedgerOutbox` scheduled sweep (idempotent). */
 	scheduleRedrive(): Promise<void>;
 }
@@ -562,6 +564,7 @@ export class RuntimeEventOutbox {
 		const key = outboxKey(event);
 		await this.persistEvent(key, event, "terminal");
 		this.persisted.add(key);
+		if (event.runId) await this.deps.onTerminal?.(event.runId);
 	}
 
 	private async persistEvent(

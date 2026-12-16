@@ -5,6 +5,7 @@ const rows = new Map<string, unknown>();
 const storage = {
 	get: async (key: string) => rows.get(key),
 	put: async (key: string, value: unknown) => void rows.set(key, value),
+	delete: async (key: string) => rows.delete(key),
 } as unknown as DurableObjectStorage;
 const ledger = new ArtifactContributionReceipts(storage);
 const base = {
@@ -251,3 +252,46 @@ assert.equal(
 	).completeness,
 	"unavailable",
 );
+
+type Marks = { stickyUnavailable: Set<string>; seenThisInstance: Set<string> };
+const marks = ledger as unknown as Marks;
+marks.stickyUnavailable.add("r");
+assert.ok(rows.has("artifact-contributions:r"));
+assert.ok(marks.seenThisInstance.has("r"));
+await ledger.release("r");
+assert.equal(rows.has("artifact-contributions:r"), false);
+assert.equal(marks.seenThisInstance.has("r"), false);
+assert.equal(marks.stickyUnavailable.has("r"), false);
+
+const logged: unknown[] = [];
+const originalWarn = console.warn;
+console.warn = (entry: unknown) => void logged.push(entry);
+try {
+	const failing = new ArtifactContributionReceipts({
+		get: async () => undefined,
+		put: async () => {
+			throw new TypeError("storage unavailable");
+		},
+		delete: async () => {
+			throw new TypeError("storage unavailable");
+		},
+	} as unknown as DurableObjectStorage);
+	await failing.decorate({
+		...base,
+		id: "put-fails",
+		kind: "tool.started",
+		payload: {},
+	});
+	await failing.release("r");
+} finally {
+	console.warn = originalWarn;
+}
+assert.equal(logged.length, 2);
+for (const entry of logged) {
+	const row = entry as {
+		event: string;
+		exception: { type: string };
+	};
+	assert.equal(row.event, "tedi.runtime.artifact_contribution_receipt_failed");
+	assert.equal(row.exception.type, "TypeError");
+}
