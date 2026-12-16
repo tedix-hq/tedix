@@ -4,6 +4,11 @@ import {
 	type ObserverEnv,
 	type ConfiguredObserverCallOptions,
 } from "./observer-llm";
+import { createModels } from "@earendil-works/pi-ai";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { estimateInferenceTokens } from "./inference-guardrails";
+import { createTedixPiProvider, type TedixSdkModel } from "./pi-model";
+import type { PiTurnAccounting } from "./pi-turn-accounting";
 
 export const KEEP_RECENT_TOKENS = 20000;
 
@@ -158,4 +163,118 @@ function extractSummary(raw: string): string {
 		.replace(/^```(?:json)?\s*\n?/i, "")
 		.replace(/\n?```\s*$/, "")
 		.trim();
+}
+
+/** Embed in ConversationFacet; all model work uses its existing admitted journal. */
+export interface GovernedPiCompactionHost {
+	model: Model<Api>;
+	accounting: Pick<
+		PiTurnAccounting,
+		"prepareProviderAttempt" | "recordProviderUsage"
+	>;
+	runId(): string;
+	assertReady(): void | Promise<void>;
+	resolveSdkModel(
+		options: ConfiguredObserverCallOptions,
+	): TedixSdkModel | Promise<TedixSdkModel>;
+}
+export function governedPiCompactionCompletion(
+	host: GovernedPiCompactionHost,
+): ContextCompactionCompletion {
+	return async (options) => {
+		const runId = host.runId();
+		const models = createModels();
+		models.setProvider(
+			createTedixPiProvider({
+				catalog: () => [host.model],
+				resolveModel: () => host.resolveSdkModel(options),
+				prepare: async (_model, context) => {
+					options.signal?.throwIfAborted();
+					await host.assertReady();
+					if (host.runId() !== runId)
+						throw new Error("Compaction lost admitted run ownership");
+					const { ordinal, providerAttempt } =
+						await host.accounting.prepareProviderAttempt(
+							runId,
+							{
+								messages: context.messages,
+								estimatedTokens:
+									estimateInferenceTokens(context.messages) +
+									(options.maxCompletionTokens ?? 4000),
+							},
+							{},
+						);
+					return {
+						receipt: {
+							runId,
+							ordinal,
+							original: providerAttempt,
+						},
+						callOptions: {
+							temperature: options.temperature ?? 0.2,
+							maxOutputTokens: options.maxCompletionTokens ?? 4000,
+							responseFormat: { type: "json" as const },
+							tools: [],
+							toolChoice: { type: "none" as const },
+						},
+					};
+				},
+				settled: async (receipt, _message, measurement) => {
+					if (!receipt) return;
+					const usage =
+						measurement.usage ??
+						(measurement.dispatched
+							? { inputTokens: null, outputTokens: null, totalTokens: null }
+							: { inputTokens: 0, outputTokens: 0, totalTokens: 0 });
+					await host.accounting.recordProviderUsage(
+						usage,
+						[],
+						receipt.original,
+					);
+				},
+			}),
+		);
+		const now = Date.now();
+		const result = await models.completeSimple(
+			host.model,
+			{
+				systemPrompt: options.messages
+					.filter((message) => message.role === "system")
+					.map((message) => message.content)
+					.join("\n\n"),
+				messages: options.messages.flatMap((message) => {
+					if (message.role === "system") return [];
+					if (message.role === "user")
+						return [
+							{
+								role: "user" as const,
+								content: message.content,
+								timestamp: now,
+							},
+						];
+					// Observer input is rendered prose, not a reconstructed assistant transcript.
+					return [
+						{
+							role: "user" as const,
+							content: `assistant:\n${message.content}`,
+							timestamp: now,
+						},
+					];
+				}),
+			},
+			{
+				signal: options.signal,
+				maxTokens: options.maxCompletionTokens ?? 4000,
+				temperature: options.temperature ?? 0.2,
+			},
+		);
+		if (result.stopReason === "error" || result.stopReason === "aborted")
+			throw new Error(result.errorMessage ?? `Compaction ${result.stopReason}`);
+		if (result.content.some((part) => part.type === "toolCall"))
+			throw new Error("Compaction generated an unauthorized tool call");
+		return result.content
+			.filter((part) => part.type === "text")
+			.map((part) => part.text)
+			.join("");
+	};
 }

@@ -6,17 +6,16 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { classifyTediContextOverflow } from "./context-overflow";
 import { createModels, type Api, type Model } from "@earendil-works/pi-ai";
-import { summarizeContextEntries } from "./pi-compaction";
+import {
+	governedPiCompactionCompletion,
+	summarizeContextEntries,
+} from "./pi-compaction";
 import { sessionUserInput } from "./pi-session-messages";
 import { createPiEventProjection } from "./pi-event-projection";
 import type { PiApplicationProjection, PiContext } from "./pi-types";
-import {
-	createTedixPiProvider,
-	piToSdkPrompt,
-	type TedixSdkModel,
-	governedPiCompactionCompletion,
-	estimateSdkPromptTokens,
-} from "./pi-model";
+import { createTedixPiProvider, type TedixSdkModel } from "./pi-model";
+import { piToSdkPrompt } from "./pi-prompt-conversion";
+import { estimateSdkPromptTokens } from "./pi-usage";
 import { type PiProviderAttempt } from "./pi-turn-accounting";
 import {
 	resolveFacetGeneration,

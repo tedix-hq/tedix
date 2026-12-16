@@ -25,15 +25,17 @@ import {
 	CompactionTask,
 } from "@earendil-works/pi-durable";
 import { PiTurnAccounting } from "./pi-turn-accounting";
-import { conversationCompactionSettings } from "./pi-compaction";
 import {
-	createTedixPiProvider,
-	estimateSdkPromptTokens,
+	conversationCompactionSettings,
 	governedPiCompactionCompletion,
+} from "./pi-compaction";
+import { createTedixPiProvider } from "./pi-model";
+import {
 	sdkV2ToV3Prompt,
 	piToSdkPrompt,
 	encodeSdkProviderOptions,
-} from "./pi-model";
+} from "./pi-prompt-conversion";
+import { estimateSdkPromptTokens } from "./pi-usage";
 
 const model: Model<Api> = {
 	id: "test",
