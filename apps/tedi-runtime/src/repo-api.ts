@@ -32,6 +32,8 @@ const GH_API = "https://api.github.com";
 const GH_ACCEPT = "application/vnd.github+json";
 const GH_API_VERSION = "2022-11-28";
 const USER_AGENT = "tedix-repo-api/1";
+/** Longest a single GitHub request may take, including reading its body. */
+const GH_REQUEST_TIMEOUT_MS = 30_000;
 
 // ── Typed errors ──────────────────────────────────────────────────────────────
 
@@ -85,6 +87,15 @@ export class RepoSecondaryRateLimitError extends Error {
 	constructor(retryAfter: number) {
 		super(`GitHub secondary rate limit hit; retry after ${retryAfter}s`);
 		this.retryAfter = retryAfter;
+	}
+}
+
+/** GitHub did not answer within the request timeout. Safe to retry the call. */
+export class RepoTimeoutError extends Error {
+	readonly name = "RepoTimeoutError";
+	readonly retryable = true;
+	constructor(readonly timeoutMs: number) {
+		super(`GitHub did not respond within ${timeoutMs}ms`);
 	}
 }
 
@@ -257,14 +268,27 @@ function ghHeaders(token: string): Record<string, string> {
 	};
 }
 
-async function ghFetchResponse(
+function toRepoTimeout(err: unknown, timeoutMs: number): unknown {
+	return err instanceof Error && err.name === "TimeoutError"
+		? new RepoTimeoutError(timeoutMs)
+		: err;
+}
+
+export async function ghFetchResponse(
 	url: string,
 	token: string,
 	accept = GH_ACCEPT,
+	timeoutMs = GH_REQUEST_TIMEOUT_MS,
 ): Promise<Response> {
-	const res = await fetch(url, {
-		headers: { ...ghHeaders(token), Accept: accept },
-	});
+	let res: Response;
+	try {
+		res = await fetch(url, {
+			headers: { ...ghHeaders(token), Accept: accept },
+			signal: AbortSignal.timeout(timeoutMs),
+		});
+	} catch (err) {
+		throw toRepoTimeout(err, timeoutMs);
+	}
 	if (!res.ok) await res.body?.cancel();
 
 	if (res.status === 404) {
@@ -704,13 +728,37 @@ interface OpenPullRequestParams {
 }
 
 /** POST/PATCH with JSON body; reuses the same error-handling as ghFetch. */
-async function ghWrite<T>(
+export async function ghWrite<T>(
 	url: string,
 	method: "POST" | "PATCH",
 	body: unknown,
 	token: string,
 	/** When true, a 422 response is returned as-is rather than thrown. */
 	allow422 = false,
+	timeoutMs = GH_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+	const signal = AbortSignal.timeout(timeoutMs);
+	try {
+		return await ghWriteWithSignal<T>(
+			url,
+			method,
+			body,
+			token,
+			allow422,
+			signal,
+		);
+	} catch (err) {
+		throw toRepoTimeout(err, timeoutMs);
+	}
+}
+
+async function ghWriteWithSignal<T>(
+	url: string,
+	method: "POST" | "PATCH",
+	body: unknown,
+	token: string,
+	allow422: boolean,
+	signal: AbortSignal,
 ): Promise<T> {
 	const res = await fetch(url, {
 		method,
@@ -719,6 +767,7 @@ async function ghWrite<T>(
 			"Content-Type": "application/json",
 		},
 		body: JSON.stringify(body),
+		signal,
 	});
 
 	if (res.status === 404) {

@@ -21,6 +21,7 @@ import {
 	RepoNotFoundError,
 	RepoRateLimitError,
 	RepoSecondaryRateLimitError,
+	RepoTimeoutError,
 	RepoSelectionTooLargeError,
 	RepoTreeTruncatedError,
 	RepoUnsafeRefError,
@@ -78,6 +79,9 @@ export function mapRepoError(err: unknown): Record<string, unknown> {
 			error: "secondary_rate_limited",
 			retryAfter: err.retryAfter,
 		};
+	}
+	if (err instanceof RepoTimeoutError) {
+		return { ok: false, error: "github_timeout", retryable: true };
 	}
 	if (err instanceof RepoTreeTruncatedError) {
 		return {

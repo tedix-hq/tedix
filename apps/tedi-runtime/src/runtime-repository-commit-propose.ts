@@ -19,6 +19,7 @@ import { ScopedComputerWorkspace } from "./computer-workspace-scope";
 import {
 	readRepoRevisionExpectation,
 	RepoStaleRevisionError,
+	RepoTimeoutError,
 } from "./repo-api";
 import {
 	buildRepoCommitPayload,
@@ -492,6 +493,8 @@ export const runtimeRepositoryCommitPropose = {
 					error: "repo_revision_stale",
 					instruction: err.message,
 				};
+			if (err instanceof RepoTimeoutError)
+				return { ok: false, error: "github_timeout", retryable: true };
 			console.warn("[repo_commit] unexpected error in propose", {
 				exception: exceptionTopology(err),
 			});

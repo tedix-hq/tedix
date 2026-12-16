@@ -26,6 +26,7 @@ import {
 	RepoNotFoundError,
 	RepoRateLimitError,
 	RepoSecondaryRateLimitError,
+	RepoTimeoutError,
 	RepoUnsafeRefError,
 	RepoStaleRevisionError,
 } from "./repo-api";
@@ -393,6 +394,14 @@ function mapRepoError(err: unknown): RepoCommitExecuteResult {
 			error: "GitHub secondary rate limit hit",
 			code: "secondary_rate_limited",
 			detail: { retryAfter: err.retryAfter },
+		};
+	}
+	if (err instanceof RepoTimeoutError) {
+		return {
+			ok: false,
+			error: "GitHub did not respond in time",
+			code: "github_timeout",
+			detail: { retryable: true },
 		};
 	}
 	if (err instanceof RepoUnsafeRefError) {

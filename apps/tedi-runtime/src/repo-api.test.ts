@@ -5,8 +5,12 @@
  * Run: `bun run src/repo-api.test.ts`
  */
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
 import {
 	commitRepoChanges,
+	ghFetchResponse,
+	ghWrite,
 	loadRepoFilesResult,
 	openPullRequest,
 	RepoAuthError,
@@ -14,6 +18,7 @@ import {
 	RepoRateLimitError,
 	RepoSecondaryRateLimitError,
 	RepoSelectionTooLargeError,
+	RepoTimeoutError,
 	RepoTreeTruncatedError,
 	RepoUnsafeRefError,
 	readRepoBlob,
@@ -24,6 +29,8 @@ import {
 	BROAD_MONOREPO_PATHS,
 	monorepoTree,
 } from "../test/monorepo-tree-fixture";
+
+const realFetch = globalThis.fetch;
 
 // ── Minimal fetch mock helpers ─────────────────────────────────────────────────
 
@@ -1192,4 +1199,52 @@ const BRANCH = "feat/test-branch";
 			err instanceof RepoSelectionTooLargeError && err.reason === "bytes",
 	);
 	assert.ok(handedOff <= 5, `stopped at the byte budget (${handedOff})`);
+}
+
+// ── 14. A server that never responds → RepoTimeoutError within the timeout ────
+
+{
+	const sockets = new Set<Socket>();
+	const server = createServer(() => {
+		// accept the request and never answer
+	});
+	server.on("connection", (socket) => {
+		sockets.add(socket);
+		socket.on("close", () => sockets.delete(socket));
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hang`;
+	globalThis.fetch = realFetch;
+	const TIMEOUT_MS = 150;
+
+	try {
+		for (const [label, call] of [
+			[
+				"ghFetchResponse",
+				() => ghFetchResponse(url, TOKEN, undefined, TIMEOUT_MS),
+			],
+			[
+				"ghWrite",
+				() => ghWrite(url, "POST", { a: 1 }, TOKEN, false, TIMEOUT_MS),
+			],
+		] as const) {
+			const started = Date.now();
+			await assert.rejects(
+				call(),
+				(err: unknown) =>
+					err instanceof RepoTimeoutError &&
+					err.retryable === true &&
+					err.timeoutMs === TIMEOUT_MS,
+				`${label} rejects with RepoTimeoutError`,
+			);
+			const elapsed = Date.now() - started;
+			assert.ok(
+				elapsed >= TIMEOUT_MS - 20 && elapsed < TIMEOUT_MS + 2_000,
+				`${label} rejected within the timeout (${elapsed}ms)`,
+			);
+		}
+	} finally {
+		for (const socket of sockets) socket.destroy();
+		await new Promise<void>((resolve) => server.close(() => resolve()));
+	}
 }

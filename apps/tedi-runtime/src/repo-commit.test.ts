@@ -19,6 +19,7 @@ import {
 	RepoNotFoundError,
 	RepoRateLimitError,
 	RepoSecondaryRateLimitError,
+	RepoTimeoutError,
 	RepoUnsafeRefError,
 } from "./repo-api";
 import {
@@ -374,6 +375,24 @@ const SECRET_PAT = ["ghp", "SECRETPAT_MUST_NOT_LEAK_abcdefgh"].join("_");
 	if (result.ok) throw new Error("unreachable");
 	assert.equal(result.code, "secondary_rate_limited");
 	assert.equal((result.detail as { retryAfter: number })?.retryAfter, 30);
+}
+
+// 3f2. RepoTimeoutError → github_timeout (retryable)
+{
+	const deps: RepoCommitDeps = {
+		decryptPat: async () => SECRET_PAT,
+		commitRepoChanges: async () => {
+			throw new RepoTimeoutError(30_000);
+		},
+		openPullRequest: async () => {
+			throw new Error("unreachable");
+		},
+	};
+	const result = await executeRepoCommitFromLedger({ deps, row: VALID_ROW });
+	assert.ok(!result.ok);
+	if (result.ok) throw new Error("unreachable");
+	assert.equal(result.code, "github_timeout");
+	assert.equal(result.detail?.retryable, true);
 }
 
 // 3g. RepoUnsafeRefError → invalid_path
