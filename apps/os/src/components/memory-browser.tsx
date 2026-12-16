@@ -9,7 +9,11 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { RunLinkChip, type CardRunLinkProps } from "./chat-cards";
-import type { Fact } from "@tedix/api-contract/schemas/memory-graph";
+import type {
+	CuriositySource,
+	CuriosityStatus,
+	Fact,
+} from "@tedix/api-contract/schemas/memory-graph";
 import { MemoryConsolidationSchema } from "@tedix/api-contract/schemas/memory-observations";
 import { osQuery } from "@/lib/os-query-options";
 import {
@@ -72,6 +76,22 @@ import { MemoryRuleActions, MemoryRuleWriter } from "./memory-rule-editor";
 import { MemorySimilarDecisions } from "./memory-similar-decisions";
 
 type Row = MemoryTableRow & { details: ReactNode };
+
+const CURIOSITY_STATUS_LABELS: Record<CuriosityStatus, string> = {
+	queued: "Queued",
+	exploring: "Exploring",
+	completed: "Completed",
+	deferred: "Deferred",
+};
+
+const CURIOSITY_SOURCE_LABELS: Record<CuriositySource, string> = {
+	gap_detection: "Gap detection",
+	adjacent_domain: "Adjacent topic",
+	cross_tedi: "Another tedi",
+	human_request: "Requested by a person",
+	self_test: "Self test",
+	reflection: "Reflection",
+};
 
 function MemoryRunEvidence({
 	runId,
@@ -426,13 +446,14 @@ export function MemoryBrowser({
 				<div className="grid gap-4">
 					<Text>{item.reason}</Text>
 					<Text>
-						Topic: {item.domain} · Status: {item.status}
+						Topic: {item.domain} · Status:{" "}
+						{CURIOSITY_STATUS_LABELS[item.status]}
 					</Text>
 					<Text>
 						{item.factsLearned} facts learned · {item.gapsFound} open questions
 						found
 					</Text>
-					<Text>Source: {item.source}</Text>
+					<Text>Source: {CURIOSITY_SOURCE_LABELS[item.source]}</Text>
 				</div>
 			),
 		}));
@@ -513,6 +534,11 @@ export function MemoryBrowser({
 				confidence: confidenceAvailable ? search.confidence : "all",
 				sort: confidenceAvailable ? search.sort : "updated",
 			});
+	const sourceText = (value: string) =>
+		search.tab === "curiosity"
+			? (CURIOSITY_STATUS_LABELS[value as CuriosityStatus] ??
+				sentenceCase(value))
+			: value.replaceAll("_", " ");
 	const sourceLabel =
 		search.tab === "decisions"
 			? "Outcome"
@@ -610,7 +636,7 @@ export function MemoryBrowser({
 										},
 										...sources.map((source) => ({
 											value: source,
-											label: source.replaceAll("_", " "),
+											label: sourceText(source),
 										})),
 									]}
 									onChange={(source) => change({ source })}
@@ -717,7 +743,7 @@ export function MemoryBrowser({
 														{memoryText(row.title, row.body).line}
 													</span>
 													<span className="block pb-2 wrap-anywhere text-kumo-subtle type-tedix-caption sm:hidden">
-														{row.source.replaceAll("_", " ")} ·{" "}
+														{sourceText(row.source)} ·{" "}
 														{row.updated
 															? relativeTime(row.updated)
 															: "Date unknown"}{" "}
@@ -730,7 +756,7 @@ export function MemoryBrowser({
 											</Button>
 										</TableCell>
 										<TableCell className="hidden !whitespace-normal text-kumo-subtle wrap-anywhere sm:table-cell">
-											{row.source.replaceAll("_", " ")}
+											{sourceText(row.source)}
 										</TableCell>
 										<TableCell className="hidden text-kumo-subtle sm:table-cell">
 											{row.updated ? (
@@ -789,7 +815,7 @@ export function MemoryBrowser({
 							<div className="grid gap-4 px-4 pb-6 sm:px-6">
 								{selected && (
 									<Text tone="secondary" className="wrap-anywhere">
-										{selected.source} ·{" "}
+										{sourceText(selected.source)} ·{" "}
 										{selected.updated
 											? absoluteTime(selected.updated)
 											: "Date not recorded"}
