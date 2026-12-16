@@ -55,6 +55,49 @@ export interface CredentialFetchResult {
 	selectedCredential?: SelectedConnectionCredential;
 	status?: number;
 	detail?: string;
+	/** The lookup did not answer in time; the credential may well exist. */
+	retryable?: true;
+}
+
+/** Vault reads can refresh a provider token, so allow more than a plain D1 read. */
+export const CREDENTIAL_LOOKUP_TIMEOUT_MS = 10_000;
+
+function credentialLookup(
+	ctx: ToolExecutionContext<ToolConfig>,
+	path: string,
+	input: unknown,
+	headers: Record<string, string>,
+) {
+	return callApiRpc(ctx.env, path, input, {
+		headers,
+		timeoutMs: CREDENTIAL_LOOKUP_TIMEOUT_MS,
+		signal: ctx.signal,
+	});
+}
+
+/** A lookup that ran out of time is unavailable, not a missing credential. */
+function credentialLookupTimeout(
+	ctx: ToolExecutionContext<ToolConfig>,
+	error: unknown,
+): CredentialFetchResult | undefined {
+	if (ctx.signal?.aborted) throw error;
+	if (
+		!(error instanceof Error) ||
+		!/ timed out after \d+ms$/.test(error.message)
+	)
+		return undefined;
+	return {
+		token: null,
+		status: 503,
+		detail: `Connection credential lookup timed out after ${CREDENTIAL_LOOKUP_TIMEOUT_MS}ms; retry shortly`,
+		retryable: true,
+	};
+}
+
+/** HTTP status for a tool call refused because its credential was not resolved. */
+export function credentialFailureStatus(result: CredentialFetchResult): number {
+	if (result.retryable) return 503;
+	return result.status === 403 ? 403 : 401;
 }
 
 export interface ForwardedConnectionCredential {
@@ -122,6 +165,7 @@ export function buildCredentialErrorMessage(
 ): string {
 	const genericMessage =
 		"Connection credential not found. Connect the provider in My accounts (/account/connections), or ask an administrator to connect it for the organization in Admin > Connections.";
+	if (result.retryable && result.detail) return result.detail;
 	if (
 		result.status === 403 &&
 		result.detail?.includes("Not granted for this connection")
@@ -165,6 +209,7 @@ export function buildCredentialErrorData(
 	const error = reconnectNeeded
 		? `Reconnect ${selection.providerId} in My accounts (/account/connections), or ask an administrator to reconnect it in Admin > Connections.`
 		: buildCredentialErrorMessage(result, selection.scope);
+	if (result.retryable) return { error, retryable: true as const };
 	if (result.token || (result.status !== 404 && !reconnectNeeded))
 		return { error };
 	const scopes = selection.scopes ?? [];
@@ -492,27 +537,33 @@ export async function fetchConnectionToken(
 					"Poppy connection access is restricted to this app's organization tools",
 			};
 		}
-		const { data, status } = await callApiRpc(
-			ctx.env,
-			"connections/fetchPoppyToken",
-			{
-				organizationId: ctx.app.organizationId,
-				appId: ctx.appId,
-				toolId: ctx.toolId,
-				mcpServerUrl: ctx.config.mcpServerUrl,
-				mcpToolName: ctx.config.mcpToolName,
-				providerId: connectionId,
-				connectionInstanceId: selectedConnectionInstanceId(ctx),
-				arguments: providerArguments ?? {},
-			},
-			{
-				headers: {
+		let response: Awaited<ReturnType<typeof callApiRpc>>;
+		try {
+			response = await credentialLookup(
+				ctx,
+				"connections/fetchPoppyToken",
+				{
+					organizationId: ctx.app.organizationId,
+					appId: ctx.appId,
+					toolId: ctx.toolId,
+					mcpServerUrl: ctx.config.mcpServerUrl,
+					mcpToolName: ctx.config.mcpToolName,
+					providerId: connectionId,
+					connectionInstanceId: selectedConnectionInstanceId(ctx),
+					arguments: providerArguments ?? {},
+				},
+				{
 					"X-Tedix-Auth-Poppy-App-Id": ctx.appId,
 					"X-Tedix-Org-Id": ctx.app.organizationId,
 					"X-Tedix-Mcp-Tool-Id": ctx.toolId,
 				},
-			},
-		);
+			);
+		} catch (error) {
+			const timedOut = credentialLookupTimeout(ctx, error);
+			if (timedOut) return timedOut;
+			throw error;
+		}
+		const { data, status } = response;
 		if (status >= 400)
 			return {
 				token: null,
@@ -665,13 +716,11 @@ export async function fetchTediConnectionToken(
 		const headers = credentialDelegationHeaders(ctx);
 		if (orgIdHeader) headers["X-Tedix-Org-Id"] = orgIdHeader;
 		if (callerUserId) headers["X-Tedix-Acting-User"] = callerUserId;
-		const { data, status } = await callApiRpc(
-			ctx.env,
+		const { data, status } = await credentialLookup(
+			ctx,
 			"connections/fetchTediToken",
 			rpcInput,
-			{
-				headers,
-			},
+			headers,
 		);
 
 		if (status >= 400) {
@@ -713,6 +762,7 @@ export async function fetchTediConnectionToken(
 				: {}),
 		};
 	} catch (error) {
+		const timedOut = credentialLookupTimeout(ctx, error);
 		const detail = error instanceof Error ? error.message : String(error);
 		log.error("Connection token lookup threw", {
 			event: "handler.credential_lookup_exception",
@@ -723,7 +773,7 @@ export async function fetchTediConnectionToken(
 			outcome: "unavailable",
 			error: contentFreeMcpException(error),
 		});
-		return { token: null, detail };
+		return timedOut ?? { token: null, detail };
 	}
 }
 
@@ -795,13 +845,11 @@ export async function fetchOrgConnectionToken(
 				ctx.callerIdentity.ownerHostSessionId;
 			orgHeaders["X-Tedix-Gmail-Read-Tool"] = ctx.config.mcpToolName;
 		}
-		const { data, status } = await callApiRpc(
-			ctx.env,
+		const { data, status } = await credentialLookup(
+			ctx,
 			"connections/fetchOrgToken",
 			rpcInput,
-			{
-				headers: orgHeaders,
-			},
+			orgHeaders,
 		);
 
 		if (status >= 400) {
@@ -853,6 +901,7 @@ export async function fetchOrgConnectionToken(
 				: {}),
 		};
 	} catch (error) {
+		const timedOut = credentialLookupTimeout(ctx, error);
 		const detail = error instanceof Error ? error.message : String(error);
 		log.error("Organization connection token lookup threw", {
 			event: "handler.org_credential_lookup_exception",
@@ -863,6 +912,6 @@ export async function fetchOrgConnectionToken(
 			outcome: "unavailable",
 			error: contentFreeMcpException(error),
 		});
-		return { token: null, detail };
+		return timedOut ?? { token: null, detail };
 	}
 }

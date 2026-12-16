@@ -125,3 +125,130 @@ describe("connection revocation across gateway isolates", () => {
 		},
 	);
 });
+
+describe("hung credential lookups", () => {
+	const app = {
+		id: "app-example",
+		slug: "example",
+		name: "Example",
+		domain: null,
+		organizationId: "org-example",
+	};
+	const hungApi = {
+		fetch: vi.fn(
+			(request: Request) =>
+				new Promise<Response>((_, reject) =>
+					request.signal.addEventListener("abort", () =>
+						reject(request.signal.reason),
+					),
+				),
+		),
+	};
+	const base = {
+		appId: app.id,
+		app,
+		appCapabilities: {},
+		env: { ENVIRONMENT: "test", API_SERVICE: hungApi },
+		toolId: "get_resource",
+		requestId: "request-example",
+	};
+
+	it.each([
+		{
+			path: "connections/fetchPoppyToken",
+			ctx: {
+				verifiedPoppyAppId: app.id,
+				config: {
+					transport: "mcp",
+					mcpServerUrl: "https://mcp.example.com/mcp",
+					mcpToolName: "get_resource",
+				},
+			},
+		},
+		{
+			path: "connections/fetchTediToken",
+			ctx: {
+				config: { transport: "external" },
+				callerIdentity: {
+					authType: "tedi",
+					organizationId: "org-example",
+					tediId: "tedi-example",
+					scopes: [],
+				},
+			},
+		},
+		{
+			path: "connections/fetchOrgToken",
+			ctx: {
+				config: { transport: "external" },
+				callerIdentity: {
+					authType: "oauth",
+					organizationId: "org-example",
+					userId: "user-example",
+					scopes: [],
+				},
+			},
+		},
+	])(
+		"$path gives a retryable error within its bound",
+		async ({ path, ctx }) => {
+			vi.useFakeTimers();
+			try {
+				const { fetchConnectionToken, CREDENTIAL_LOOKUP_TIMEOUT_MS } =
+					await import("./handler-connection-credentials");
+				hungApi.fetch.mockClear();
+				const pending = fetchConnectionToken(
+					{ ...base, ...ctx } as unknown as ToolExecutionContext<ToolConfig>,
+					"provider-example",
+					path.endsWith("TediToken") ? "user" : "tenant",
+				);
+				await vi.advanceTimersByTimeAsync(CREDENTIAL_LOOKUP_TIMEOUT_MS);
+				expect(String(hungApi.fetch.mock.calls[0]?.[0].url)).toContain(path);
+				expect(await pending).toEqual({
+					token: null,
+					status: 503,
+					detail: expect.stringContaining("timed out"),
+					retryable: true,
+				});
+			} finally {
+				vi.useRealTimers();
+			}
+		},
+	);
+
+	it("refuses the tool call as retryable, not as a missing connection", async () => {
+		vi.useFakeTimers();
+		try {
+			const { ToolHandler } = await import("./handler");
+			const { CREDENTIAL_LOOKUP_TIMEOUT_MS } =
+				await import("./handler-connection-credentials");
+			const pending = new ToolHandler().execute({}, {
+				...base,
+				config: {
+					transport: "external",
+					method: "GET",
+					baseUrl: "https://api.example.com",
+					endpoint: "resource",
+					auth: {
+						type: "connection",
+						connectionId: "provider-example",
+						credentialScope: "tenant",
+					},
+				},
+				callerIdentity: {
+					authType: "oauth",
+					organizationId: "org-example",
+					userId: "user-example",
+					scopes: [],
+				},
+			} as unknown as ToolExecutionContext<ToolConfig>);
+			await vi.advanceTimersByTimeAsync(CREDENTIAL_LOOKUP_TIMEOUT_MS);
+			const result = await pending;
+			expect(result.status).toBe(503);
+			expect(result.data).toMatchObject({ retryable: true });
+			expect(result.connectionRecovery).toBeUndefined();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});

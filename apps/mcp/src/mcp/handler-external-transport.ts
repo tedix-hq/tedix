@@ -35,6 +35,7 @@ import {
 	buildCredentialErrorData,
 	buildCredentialRecovery,
 	connectionCredentialReceipt,
+	credentialFailureStatus,
 	type ForwardedConnectionCredential,
 	fetchConnectionToken,
 	fetchOrgConnectionToken,
@@ -248,7 +249,7 @@ export async function executeExternalTransport(
 					scope: "tenant",
 					scopes: delegation.connectionScopes,
 				}),
-				status: credentialResult.status === 403 ? 403 : 401,
+				status: credentialFailureStatus(credentialResult),
 				...(credentialResult.status === 404
 					? { credentialMissing: true as const }
 					: {}),
@@ -294,7 +295,7 @@ export async function executeExternalTransport(
 						scope: config.auth.credentialScope ?? config.auth.scope,
 						scopes: config.auth.scopes,
 					}),
-					status: credentialResult.status === 403 ? 403 : 401,
+					status: credentialFailureStatus(credentialResult),
 					...(credentialResult.status === 404
 						? { credentialMissing: true as const }
 						: {}),
