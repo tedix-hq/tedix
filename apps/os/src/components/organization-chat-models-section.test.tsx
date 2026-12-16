@@ -156,3 +156,28 @@ it("saves the reset only after the person confirms it", async () => {
 		vi.unstubAllGlobals();
 	}
 });
+
+it("shows skeleton rows instead of loading text while the catalog is pending", () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		act(() => {
+			root.render(
+				<QueryClientProvider client={new QueryClient()}>
+					<OrganizationChatModelsSection
+						organizationId="example"
+						initialPreferences={null}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		const status = host.querySelector('[role="status"]');
+		expect(status?.querySelectorAll('[data-slot="skeleton"]').length).toBe(5);
+		expect(host.textContent).not.toContain("Loading chat models");
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+	}
+});

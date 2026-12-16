@@ -23,6 +23,7 @@ import {
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Select,
@@ -117,9 +118,14 @@ export function OrganizationChatModelsSection({
 					/>
 				)}
 				{catalog.isPending && (
-					<Text role="label" tone="secondary">
-						Loading chat models…
-					</Text>
+					<div
+						role="status"
+						aria-label="Loading chat models"
+						className="grid gap-4"
+					>
+						<ListSkeleton rows={1} rowClassName="h-9" />
+						<ListSkeleton rows={4} rowClassName="h-24" />
+					</div>
 				)}
 				{catalog.data && (
 					<ChatModelsEditor
