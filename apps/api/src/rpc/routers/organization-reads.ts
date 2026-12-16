@@ -1,5 +1,6 @@
 import {
 	canCreateApp as canCreateAppDb,
+	countOrganizations as countOrganizationsDb,
 	isSlugAvailable as checkSlugAvailable,
 	getOrganizationById,
 	getOrganizationBySlug,
@@ -36,13 +37,10 @@ export const listOrganizations = authedOrganizationsOs.list
 		const { db } = context;
 		const { limit = 50, offset = 0 } = input;
 
-		const orgs = await listOrganizationsDb(db, {
-			limit,
-			offset,
-		});
-
-		// Note: Uses items.length for total — add a proper COUNT query for pagination accuracy
-		const total = orgs.length;
+		const [orgs, total] = await Promise.all([
+			listOrganizationsDb(db, { limit, offset }),
+			countOrganizationsDb(db),
+		]);
 
 		return {
 			data: orgs.map((org) => ({

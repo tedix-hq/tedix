@@ -28,7 +28,7 @@ import {
  * - Descope integration for SSO
  */
 
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import {
 	buildInsertAuditEventStatement,
@@ -416,6 +416,16 @@ export async function listOrganizations(
 	}
 
 	return query;
+}
+
+/** Count the non-retired organizations that `listOrganizations` pages over. */
+export async function countOrganizations(db: DbClient): Promise<number> {
+	const organizations = coreTable(db, d1Organizations);
+	const [row] = await db
+		.select({ total: count() })
+		.from(organizations)
+		.where(sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`);
+	return Number(row?.total ?? 0);
 }
 
 export interface OrganizationWidgetQuotaStatus {
