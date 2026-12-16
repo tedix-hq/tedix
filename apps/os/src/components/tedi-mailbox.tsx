@@ -720,18 +720,42 @@ export function TrustedRecipientsCard({ tediId }: { tediId: string }) {
 									</Text>
 								}
 								trailing={
-									<Button
-										variant="ghost"
-										size="sm"
-										disabled={revoke.isPending}
-										aria-label={`Revoke ${row.address}`}
-										onClick={() =>
-											revoke.mutate({ tediId, recipientId: row.id })
-										}
-									>
-										<Trash aria-hidden />
-										Revoke
-									</Button>
+									<AlertDialog>
+										<AlertDialogTrigger
+											render={
+												<Button
+													variant="ghost"
+													size="sm"
+													disabled={revoke.isPending}
+													aria-label={`Revoke ${row.address}`}
+												>
+													<Trash aria-hidden />
+													Revoke
+												</Button>
+											}
+										/>
+										<AlertDialogContent>
+											<AlertDialogHeader>
+												<AlertDialogTitle>
+													Revoke {row.address}?
+												</AlertDialogTitle>
+												<AlertDialogDescription>
+													Emails to this address will need approval again.
+												</AlertDialogDescription>
+											</AlertDialogHeader>
+											<AlertDialogFooter>
+												<AlertDialogCancel>Cancel</AlertDialogCancel>
+												<AlertDialogAction
+													disabled={revoke.isPending}
+													onClick={() =>
+														revoke.mutate({ tediId, recipientId: row.id })
+													}
+												>
+													Revoke
+												</AlertDialogAction>
+											</AlertDialogFooter>
+										</AlertDialogContent>
+									</AlertDialog>
 								}
 							/>
 						))}
