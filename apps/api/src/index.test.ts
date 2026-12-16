@@ -395,6 +395,51 @@ describe("Postgres schema readiness", () => {
 		await Promise.all(background);
 	});
 
+	it("lets new isolates skip the ledger read only after a passing check", async () => {
+		const stored = new Map<string, Response>();
+		vi.stubGlobal("caches", {
+			default: {
+				match: async (key: Request) => stored.get(key.url)?.clone(),
+				put: async (key: Request, value: Response) => {
+					stored.set(key.url, value);
+				},
+			},
+		});
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const missing = REQUIRED_CORE_MIGRATIONS.at(-1)!;
+			h.readAppliedPostgresMigrations.mockResolvedValue(
+				REQUIRED_CORE_MIGRATIONS.filter((name) => name !== missing),
+			);
+			for (let isolate = 0; isolate < 2; isolate++) {
+				const behind = await freshPostgresWorker();
+				expect((await behind.fetch("/rpc/workItems/get")).status).toBe(503);
+				expect(h.readAppliedPostgresMigrations).toHaveBeenCalledTimes(1);
+				await Promise.all(behind.background);
+			}
+			expect(stored.size).toBe(0);
+
+			h.readAppliedPostgresMigrations.mockResolvedValue([
+				...REQUIRED_CORE_MIGRATIONS,
+			]);
+			const first = await freshPostgresWorker();
+			expect((await first.fetch("/rpc/workItems/get")).status).toBe(418);
+			await Promise.all(first.background);
+			expect(h.readAppliedPostgresMigrations).toHaveBeenCalledTimes(1);
+
+			const next = await freshPostgresWorker();
+			expect((await next.fetch("/rpc/workItems/get")).status).toBe(418);
+			expect(h.readAppliedPostgresMigrations).not.toHaveBeenCalled();
+			await Promise.all(next.background);
+		} finally {
+			h.readAppliedPostgresMigrations.mockImplementation(async () => [
+				...REQUIRED_CORE_MIGRATIONS,
+			]);
+			error.mockRestore();
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("refuses a request and reports an earlier ledger gap on health", async () => {
 		const { fetch, background } = await freshPostgresWorker();
 		const missing = REQUIRED_CORE_MIGRATIONS.at(-2)!;

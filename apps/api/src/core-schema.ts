@@ -19,7 +19,7 @@ export async function postgresSchemaIssue(
 ): Promise<SchemaIssue | null> {
 	if (env.CORE_STORE !== "postgres") return null;
 	if (schemaCheck === undefined) {
-		schemaCheck = checkSchema(env).then((issue) => (schemaCheck = issue));
+		schemaCheck = checkSchema(env, ctx).then((issue) => (schemaCheck = issue));
 		// Keep the first request's I/O context alive if its caller disconnects
 		// while other requests are waiting for the same check.
 		ctx.waitUntil(schemaCheck);
@@ -27,10 +27,50 @@ export async function postgresSchemaIssue(
 	return schemaCheck;
 }
 
+// New isolates start every few seconds. A colo-local record that the latest
+// required migration was applied lets them skip the ledger read. Applied
+// migrations are never removed, so only a passing check is recorded; a ledger
+// that is behind is read again by every isolate and keeps refusing requests.
+const SCHEMA_OK_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+function schemaOkCache() {
+	if (typeof caches === "undefined" || !caches.default) return undefined;
+	return {
+		cache: caches.default,
+		key: new Request(
+			`https://core-schema.invalid/applied/${encodeURIComponent(latestRequiredCoreMigration)}`,
+		),
+	};
+}
+
+async function cachedSchemaOk(
+	record: ReturnType<typeof schemaOkCache>,
+): Promise<boolean> {
+	if (!record) return false;
+	try {
+		return (await record.cache.match(record.key)) !== undefined;
+	} catch {
+		return false;
+	}
+}
+
 // Run inside the request's `withCoreStore` scope, the ledger read uses that
 // scope's connection, so a new isolate opens one Postgres connection, not two.
-async function checkSchema(env: CoreStoreEnv): Promise<SchemaIssue | null> {
+async function checkSchema(
+	env: CoreStoreEnv,
+	ctx: Pick<ExecutionContext, "waitUntil">,
+): Promise<SchemaIssue | null> {
 	const startedAt = Date.now();
+	const record = schemaOkCache();
+	if (await cachedSchemaOk(record)) {
+		console.info({
+			event: "core_schema_checked",
+			migration: latestRequiredCoreMigration,
+			source: "cache",
+			checkMs: Date.now() - startedAt,
+		});
+		return null;
+	}
 	try {
 		const [{ coreQueryDb, withCoreStore }, { readAppliedPostgresMigrations }] =
 			await Promise.all([
@@ -46,9 +86,23 @@ async function checkSchema(env: CoreStoreEnv): Promise<SchemaIssue | null> {
 			(name) => !applied.has(name),
 		);
 		if (missing) return logSchemaIssue("schema_behind", missing);
+		if (record)
+			ctx.waitUntil(
+				record.cache
+					.put(
+						record.key,
+						new Response("ok", {
+							headers: {
+								"Cache-Control": `public, max-age=${SCHEMA_OK_TTL_SECONDS}`,
+							},
+						}),
+					)
+					.catch(() => undefined),
+			);
 		console.info({
 			event: "core_schema_checked",
 			migration: latestRequiredCoreMigration,
+			source: "ledger",
 			checkMs: Date.now() - startedAt,
 		});
 		return null;
