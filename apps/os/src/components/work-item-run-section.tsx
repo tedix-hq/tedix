@@ -14,6 +14,7 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Textarea } from "@/components/kumo/textarea";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import {
@@ -61,6 +62,19 @@ import { resolveOsTenant } from "@/shared/os-tenant";
 /** How close to the end of the list still counts as reading the newest step. */
 const FOLLOW_NEWEST_WITHIN_PX = 24;
 const FOLLOW_UP_MAX_LENGTH = 4_000;
+
+function RunSkeleton() {
+	return (
+		<div role="status" aria-label="Loading run" className="grid gap-3">
+			<Skeleton className="h-12" />
+			<div aria-hidden className="grid gap-2">
+				{Array.from({ length: 4 }, (_, index) => (
+					<Skeleton key={index} className="h-14" />
+				))}
+			</div>
+		</div>
+	);
+}
 
 function formatRunTime(timestamp: number | string) {
 	return formatDateTime(timestamp, {
@@ -835,14 +849,23 @@ export function WorkItemRunSection({
 				{recovery}
 			</>
 		);
-	if (!run?.attemptId)
-		return exactAttempt ? (
-			<p role="status">Loading session activity…</p>
-		) : (
-			<>{recovery}</>
-		);
+	if (!run?.attemptId) return exactAttempt ? <RunSkeleton /> : <>{recovery}</>;
 	if (exactAttempt && run.attemptId !== exactAttempt.id)
-		return <p role="alert">This session’s Work run is unavailable.</p>;
+		return (
+			<PageSection aria-label="Run">
+				<LoadError
+					title="This session’s Work run is unavailable"
+					help={
+						<>
+							It may still be starting, or it may belong to another run.{" "}
+							<Link href={`/work/items/${itemId}`}>Open the task</Link>
+						</>
+					}
+					onRetry={retry}
+					retrying={retrying}
+				/>
+			</PageSection>
+		);
 	const attemptId = run.attemptId;
 	const costTotal = exactAttempt ? null : sumWorkRunCost(attempts);
 	return (

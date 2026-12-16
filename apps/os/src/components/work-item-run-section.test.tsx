@@ -572,3 +572,62 @@ describe("WorkItemRunSection change feedback", () => {
 		}
 	});
 });
+
+describe("WorkItemRunSection exact session states", () => {
+	const exactAttempt = {
+		id: ATTEMPT_ID,
+		canFollowUp: false,
+		delivery: "runner" as const,
+	};
+	const renderSection = async (state: Record<string, unknown>) => {
+		useRun.mockReturnValue({ send: {}, stop: {}, attempts: [], ...state });
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		await act(async () =>
+			root.render(
+				<WorkItemRunSection
+					itemId={WORK_ITEM_ID}
+					exactAttempt={exactAttempt}
+				/>,
+			),
+		);
+		return {
+			host,
+			cleanup: async () => {
+				await act(async () => root.unmount());
+				host.remove();
+			},
+		};
+	};
+
+	it("shows a skeleton, not text, while the session run loads", async () => {
+		const { host, cleanup } = await renderSection({ run: undefined });
+		try {
+			expect(host.querySelector('[aria-label="Loading run"]')).not.toBeNull();
+			expect(host.textContent).not.toContain("Loading session activity");
+		} finally {
+			await cleanup();
+		}
+	});
+
+	it("offers Retry and a link to the task when the run does not match", async () => {
+		const retry = vi.fn();
+		const { host, cleanup } = await renderSection({
+			run: run({ attemptId: "99999999-9999-4999-8999-999999999999" }),
+			retry,
+			retrying: false,
+		});
+		try {
+			const link = host.querySelector(`a[href="/work/items/${WORK_ITEM_ID}"]`);
+			expect(link?.textContent).toBe("Open the task");
+			const button = [...host.querySelectorAll("button")].find(
+				(node) => node.textContent === "Retry",
+			);
+			await act(async () => button?.click());
+			expect(retry).toHaveBeenCalledTimes(1);
+		} finally {
+			await cleanup();
+		}
+	});
+});
