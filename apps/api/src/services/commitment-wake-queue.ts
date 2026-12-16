@@ -5,6 +5,7 @@ import {
 } from "../lib/safe-log-metadata";
 
 import { coreDb } from "@tedix/db/core-store/scope";
+import { type CommitmentChange } from "@tedix/db/queries/work-items/commitment-changes";
 import {
 	coalesceCommitmentSessionWake,
 	getDueCommitmentWake,
@@ -14,8 +15,7 @@ import {
 	recordCommitmentWakesQueued,
 	retainCommitmentWakeChanges,
 	pruneCommitmentWakeReceipts,
-	type CommitmentChange,
-} from "@tedix/db/queries/work-items/commitment-changes";
+} from "@tedix/db/queries/work-items/commitment-wakes";
 import { PlatformCronPathError } from "../jobs/platform-cron-receipts";
 
 // Private queue messages cannot be submitted through the public automation schema.

@@ -3,7 +3,7 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { getEffectiveActiveAppConfig } from "@tedix/db/queries/control-plane/definitions";
 import { listTediControlPlaneBindingHistory } from "@tedix/db/queries/control-plane/revisions";
 import { listPlatformCronExecutionSummaries } from "@tedix/db/queries/platform-cron-executions";
-import { lastCommitmentWakeCheckpoint } from "@tedix/db/queries/work-items/commitment-changes";
+import { lastCommitmentWakeCheckpoint } from "@tedix/db/queries/work-items/commitment-wakes";
 import { readDispatcherActivity } from "@tedix/db/queries/work-items/dispatcher-health";
 import { resolveWorkerRevision } from "../../lib/safe-log-metadata";
 import { auditActor, emitAuditEvent } from "../audit-helpers";

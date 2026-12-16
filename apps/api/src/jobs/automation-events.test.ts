@@ -15,16 +15,13 @@ import {
 const commitmentWake = vi.hoisted(() => ({
 	counts: { deferred: 0, budgetExhausted: 0 },
 }));
-vi.mock(
-	"@tedix/db/queries/work-items/commitment-changes",
-	async (original) => ({
-		...(await original<object>()),
-		getDueCommitmentWake: async (_db: unknown, id: string) => ({
-			id,
-			dueAt: new Date().toISOString(),
-		}),
+vi.mock("@tedix/db/queries/work-items/commitment-wakes", async (original) => ({
+	...(await original<object>()),
+	getDueCommitmentWake: async (_db: unknown, id: string) => ({
+		id,
+		dueAt: new Date().toISOString(),
 	}),
-);
+}));
 vi.mock("./commitment-wakes", async (original) => ({
 	...(await original<object>()),
 	processCommitmentWakePage: async () => commitmentWake.counts,

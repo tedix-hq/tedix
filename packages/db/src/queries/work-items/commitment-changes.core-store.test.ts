@@ -7,21 +7,23 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import {
-	advanceCommitmentWakeCheckpoint,
-	advanceCommitmentWakeCursor,
-	coalesceCommitmentSessionWake,
 	getCommitmentFollowupTarget,
 	listCommitmentDigestItems,
 	insertCommitmentDigest,
+	recordCommitmentFollowupAttention,
+} from "./commitment-digests";
+import { listCommitmentChanges } from "./commitment-change-list";
+import {
+	advanceCommitmentWakeCheckpoint,
+	advanceCommitmentWakeCursor,
+	coalesceCommitmentSessionWake,
 	getCommitmentWakeCursor,
-	listCommitmentChanges,
 	listCommitmentWakeRetryPages,
 	listDueCommitmentWakes,
-	recordCommitmentFollowupAttention,
 	recordCommitmentWakeProgress,
 	retainCommitmentWakeChanges,
 	retainCommitmentWakePage,
-} from "./commitment-changes";
+} from "./commitment-wakes";
 
 const after = "2026-10-22T08:00:00.000Z";
 const due = "2026-10-22T08:01:00.000Z";

@@ -6,7 +6,7 @@ import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
 import {
 	advanceCommitmentWakeCheckpoint,
 	listDueCommitmentWakes,
-} from "@tedix/db/queries/work-items/commitment-changes";
+} from "@tedix/db/queries/work-items/commitment-wakes";
 import { dispatchCommitmentWakes } from "../jobs/commitment-wakes";
 import { handleAutomationEventMessage } from "../jobs/automation-events";
 

@@ -11,13 +11,13 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
+import { listCommitmentChanges } from "@tedix/db/queries/work-items/commitment-change-list";
 import {
 	advanceCommitmentWakeCheckpoint,
 	getCommitmentWakeCursor,
 	listCommitmentWakeRetryPages,
-	listCommitmentChanges,
 	lastCommitmentWakeCheckpoint,
-} from "@tedix/db/queries/work-items/commitment-changes";
+} from "@tedix/db/queries/work-items/commitment-wakes";
 import { processCommitmentWakePage as dispatchCommitmentWakes } from "./commitment-wakes";
 import { ensureCommitmentFollowup } from "../services/tedi-context-wake";
 import { closeSettledCommitmentReminders } from "@tedix/db/queries/work-items/commitment-reminders";

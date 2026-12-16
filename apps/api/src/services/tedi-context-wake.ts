@@ -4,8 +4,8 @@ import {
 	listCommitmentDigestItems,
 	insertCommitmentDigest,
 	recordCommitmentFollowupAttention,
-	type CommitmentChange,
-} from "@tedix/db/queries/work-items/commitment-changes";
+} from "@tedix/db/queries/work-items/commitment-digests";
+import { type CommitmentChange } from "@tedix/db/queries/work-items/commitment-changes";
 import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/delegated-approvals";
 
 export async function ensureCommitmentFollowup(

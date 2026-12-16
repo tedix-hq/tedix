@@ -17,6 +17,8 @@ import {
 	routeEngineeringCommitmentReminders,
 } from "@tedix/db/queries/work-items/commitment-reminders";
 import { PlatformCronPathError } from "./platform-cron-receipts";
+import { listCommitmentChanges } from "@tedix/db/queries/work-items/commitment-change-list";
+import { type CommitmentChange } from "@tedix/db/queries/work-items/commitment-changes";
 import {
 	advanceCommitmentWakeCheckpoint,
 	advanceCommitmentWakeCursor,
@@ -25,13 +27,11 @@ import {
 	listCommitmentWakeRetryPages,
 	removeCommitmentWakeRetryPage,
 	lastCommitmentWakeCheckpoint,
-	listCommitmentChanges,
-	type CommitmentChange,
 	type CommitmentWakeCursor,
 	type CommitmentWakeDueRow,
 	isCommitmentSessionWake,
 	recordCommitmentWakeProgress,
-} from "@tedix/db/queries/work-items/commitment-changes";
+} from "@tedix/db/queries/work-items/commitment-wakes";
 import type { TediHostEnv } from "../lib/platform-hosts";
 
 const WINDOW_MS = 120_000;

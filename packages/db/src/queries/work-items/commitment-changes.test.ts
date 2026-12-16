@@ -2,10 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import {
-	getCommitmentFollowupTarget,
-	listCommitmentChanges,
-} from "./commitment-changes";
+import { getCommitmentFollowupTarget } from "./commitment-digests";
+import { listCommitmentChanges } from "./commitment-change-list";
 
 const after = "2026-10-22T08:00:00.000Z";
 const through = "2026-10-22T08:02:00.000Z";
