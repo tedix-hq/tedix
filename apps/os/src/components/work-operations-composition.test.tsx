@@ -333,6 +333,35 @@ const asApprover = () => {
 };
 
 describe("Usage budgets", () => {
+	const addButton = (host: HTMLElement) =>
+		[...host.querySelectorAll<HTMLButtonElement>("button")].find(
+			(button) => button.textContent?.trim() === "Add a budget",
+		);
+
+	it("lets an owner open the Add a budget form", async () => {
+		viewport(false);
+		asApprover();
+		const page = await mount(<UsageBudgets />);
+		expect(addButton(page.host)?.disabled).toBe(false);
+		await act(async () => addButton(page.host)!.click());
+		expect(page.host.textContent).toContain("Spending limit");
+		await page.unmount();
+	});
+
+	it("disables Add a budget for a member and says why", async () => {
+		viewport(false);
+		api.reads["userSettings.getContext"] = {
+			authority: { role: "member", permissions: [] },
+		};
+		const page = await mount(<UsageBudgets />);
+		const button = addButton(page.host);
+		expect(button?.disabled).toBe(true);
+		const reason = page.host.querySelector("#usage-budgets-owner-only");
+		expect(reason?.textContent).toContain("Only owners and admins");
+		expect(button?.getAttribute("aria-describedby")).toBe(reason?.id);
+		await page.unmount();
+	});
+
 	it("edits a turned-off credit budget and turns it back on", async () => {
 		viewport(true);
 		asApprover();

@@ -156,6 +156,9 @@ export function UsageBudgets() {
 	);
 	const operational = useOsOperationalContext();
 	const organizationId = operational.data?.organization?.id ?? "";
+	const authority = operational.data?.authority;
+	// The server allows only owners and admins to write budgets.
+	const canEdit = authority?.role === "owner" || authority?.role === "admin";
 	const [version, setVersion] = useState<number | undefined>();
 	const [formOpen, setFormOpen] = useState(false);
 	const save = useMutation({
@@ -252,6 +255,10 @@ export function UsageBudgets() {
 						size="sm"
 						variant="outline"
 						aria-expanded={formOpen}
+						aria-describedby={
+							authority && !canEdit ? "usage-budgets-owner-only" : undefined
+						}
+						disabled={!canEdit}
 						onClick={() => {
 							if (formOpen) closeForm();
 							else setFormOpen(true);
@@ -261,6 +268,16 @@ export function UsageBudgets() {
 					</Button>
 				</SectionActions>
 			</SectionHeader>
+			{authority && !canEdit ? (
+				<Text
+					as="p"
+					id="usage-budgets-owner-only"
+					role="caption"
+					tone="secondary"
+				>
+					Only owners and admins can add or change budgets.
+				</Text>
+			) : null}
 			{formOpen ? (
 				<ResponsiveFormSurface
 					title={version ? "Edit budget" : "Add a budget"}
@@ -434,7 +451,7 @@ export function UsageBudgets() {
 													</Text>
 												) : null}
 											</div>
-											{envelope.scopeType !== "objective" ? (
+											{canEdit && envelope.scopeType !== "objective" ? (
 												<Button
 													size="sm"
 													variant="outline"
