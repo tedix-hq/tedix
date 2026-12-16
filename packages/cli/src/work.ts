@@ -652,6 +652,8 @@ function verbBoundFlags(work: WorkOptions) {
 		flag("--done", work.done !== undefined, "delegate"),
 		flag("--to", work.to !== undefined, "delegate", "handoff"),
 		flag("--no-deliver", !!work.noDeliver, "interaction-respond"),
+		flag("--title", work.title !== undefined, "edit"),
+		flag("--description-file", work.descriptionFile !== undefined, "edit"),
 		flag("--renew-purpose", !!work.renewPurpose, "edit"),
 		flag("--task-deadline", work.taskDeadline !== undefined, "edit"),
 		flag("--contradicts", !!work.contradicts, "comment"),

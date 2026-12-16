@@ -100,7 +100,7 @@ export async function runWorkCommand(
 				? { idempotencyKey: options.idempotencyKey }
 				: {}),
 			...(options.workDesc ? { desc: options.workDesc } : {}),
-			...(options.workTitle ? { title: options.workTitle } : {}),
+			...(options.workTitle !== undefined ? { title: options.workTitle } : {}),
 			...(options.workExpectedVersion
 				? { expectedVersion: options.workExpectedVersion }
 				: {}),
@@ -109,7 +109,7 @@ export async function runWorkCommand(
 				? { taskDeadline: options.workTaskDeadline }
 				: {}),
 			...(options.workRenewPurpose ? { renewPurpose: true } : {}),
-			...(options.workDescriptionFile
+			...(options.workDescriptionFile !== undefined
 				? { descriptionFile: options.workDescriptionFile }
 				: {}),
 			...(options.workOwner ? { owner: options.workOwner } : {}),
