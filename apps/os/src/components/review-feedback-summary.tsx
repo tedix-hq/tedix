@@ -3,10 +3,12 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
+import { LoadError } from "@/components/kumo/alert";
 import { useCallback, useEffect, useState } from "react";
 import type { OsReviewFeedback } from "@tedix/api-contract/contracts/os-shares";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { orpcErrorCode } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 type Round = { id: string; title: string; createdAt: string };
@@ -20,7 +22,8 @@ const DECISION_LABEL: Record<OsReviewFeedback["decision"], string> = {
 
 /**
  * Answers people gave on this link's review rounds. Renders nothing until a
- * round exists, so an owner who never sent one sees no empty state.
+ * round exists, so an owner who never sent one sees no empty state. Any other
+ * failure shows an error with Retry instead of hiding the section.
  */
 export function ReviewFeedbackSummary({ shareId }: { shareId: string }) {
 	useOsFormattingPreferences();
@@ -29,6 +32,10 @@ export function ReviewFeedbackSummary({ shareId }: { shareId: string }) {
 	const [rounds, setRounds] = useState<Round[]>([]);
 	const [roundId, setRoundId] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<{
+		error: unknown;
+		batchId?: string;
+	} | null>(null);
 	const load = useCallback(
 		async (batchId?: string) => {
 			setBusy(true);
@@ -38,6 +45,7 @@ export function ReviewFeedbackSummary({ shareId }: { shareId: string }) {
 					shareId,
 					...(batchId ? { batchId } : {}),
 				});
+				setFailure(null);
 				setRows(result.feedback);
 				setRounds(result.rounds);
 				setRoundId(result.batch.id);
@@ -46,9 +54,14 @@ export function ReviewFeedbackSummary({ shareId }: { shareId: string }) {
 						result.batch.cards.map((card) => [card.id, card.title]),
 					),
 				);
-			} catch {
-				// No round on this link yet, or no access to its answers.
-				setRows(null);
+			} catch (error) {
+				// The current round is NOT_FOUND only when the link has none yet.
+				if (!batchId && orpcErrorCode(error) === "NOT_FOUND") {
+					setFailure(null);
+					setRows(null);
+				} else {
+					setFailure({ error, batchId });
+				}
 			} finally {
 				setBusy(false);
 			}
@@ -58,6 +71,16 @@ export function ReviewFeedbackSummary({ shareId }: { shareId: string }) {
 	useEffect(() => {
 		void load();
 	}, [load]);
+	if (failure)
+		return (
+			<LoadError
+				title="Answers so far couldn't be loaded"
+				error={failure.error}
+				onRetry={() => void load(failure.batchId)}
+				retrying={busy}
+				data-review-feedback
+			/>
+		);
 	if (rows === null) return null;
 	return (
 		<div className="grid gap-2" data-review-feedback>
