@@ -35,7 +35,9 @@ scan-rejected lanes fail without repeating the same scan. If authorization
 rejects one specific commit, its lane fails and the remaining lanes form a
 fresh candidate that runs all applicable checks. Other change failures
 split the candidate into arrival-ordered halves, each rebuilt from fresh main
-and gated again; batches of three or fewer go lane by lane. One red lane among
+and gated again; batches of three or fewer go lane by lane. Each candidate
+stops at its first failed gate and still checks whether the base fails too.
+A candidate must pass all applicable gates before it can push. One red lane among
 n therefore costs about 1 + 2·log2(n) gate runs instead of 1 + n. Each lane
 receives its own result and published SHA; failed lanes do not stop later
 independent ones. An external main update rebuilds and re-gates the candidate,
@@ -89,7 +91,11 @@ Without a ticket ID, `bun run push --status` fetches main and checks whether the
 current checkout's commit is on `origin/main`.
 
 The lock records the running train's tickets, and every lock hold appends its
-duration to `<git-common-dir>/push-queue-history.jsonl` (last 50 kept). A
+duration to `<git-common-dir>/push-queue-history.jsonl` (last 50 kept).
+Train entries list each candidate that reached `git push`, including retries:
+its starting one-minute load, each lane's integration time (including its
+secret scan), push wall time, and the outcome and elapsed time of each gate.
+Gate times are for the combined candidate and are not counted once per lane. A
 waiting process prints its place, whether it is in the running train, and an
 estimate from the median of the last ten holds; without history it prints no
 estimate.

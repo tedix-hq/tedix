@@ -89,6 +89,7 @@ import {
 	resultFile,
 	runTrain,
 	snapshotLane,
+	type CandidateTiming,
 	type Lane,
 	type TrainResult,
 } from "./push-train";
@@ -115,6 +116,8 @@ export type TrainRecord = {
 	startedAt: number;
 	finishedAt: number;
 	lanes: number;
+	dryRun?: boolean;
+	candidates?: CandidateTiming[];
 };
 
 export type RetryRecord = {
@@ -511,6 +514,7 @@ async function main() {
 	let held = false;
 	let heldAt = 0;
 	let heldLanes = 0;
+	const candidates: CandidateTiming[] = [];
 	let landedSha: string | undefined;
 	const finishTrain = (result: TrainResult): never => {
 		if (result.code === 0 && !dryRun) landedSha = result.sha;
@@ -526,6 +530,8 @@ async function main() {
 						startedAt: heldAt,
 						finishedAt: Date.now(),
 						lanes: heldLanes,
+						dryRun,
+						...(heldLanes > 1 ? { candidates } : {}),
 					});
 				} catch {
 					// The estimate is advisory; never fail a push over it.
@@ -663,6 +669,7 @@ async function main() {
 		);
 		console.log(`push: lock held; forming train of ${train.length} lanes.`);
 		const hooks = {
+			onCandidate: (timing: CandidateTiming) => candidates.push(timing),
 			onFailure: (cwd: string, verdict: GateVerdict) =>
 				chargeRejection(retryFile, ticketKey(cwd), verdict),
 			onPass: (cwd: string) =>

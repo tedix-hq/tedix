@@ -151,10 +151,11 @@ function maskComments(source: string): string {
  * violation that cannot be fixed by routing through `@tedix/db/queries/*` —
  * there is no D1 in the file to route.
  */
-function countD1PrepareCalls(source: string): number {
+function countD1PrepareCalls(source: string, code: string): number {
+	if (!source.includes("prepare")) return 0;
 	if (source.includes("drizzle-orm/durable-sqlite")) return 0;
 	if (/from\s+["']node:sqlite["']/.test(source)) return 0;
-	return countMatches(maskNonCode(source), PREPARE_RECEIVER_RE);
+	return countMatches(code, PREPARE_RECEIVER_RE);
 }
 
 function countD1AdapterCalls(source: string): number {
@@ -244,20 +245,13 @@ export function analyzeDbAccessPolicy(
 	for (const file of production) {
 		if (file.path.startsWith("packages/db/")) continue;
 		const importCalls = countMatches(file.text, DRIZZLE_IMPORT_RE);
+		// Builder counts are only used for files importing a DB building surface.
+		if (!importCalls && !countMatches(file.text, DB_BUILDING_SURFACE_IMPORT_RE))
+			continue;
 		const code = maskNonCode(file.text);
 		const builderCalls = countMatches(code, DRIZZLE_BUILDER_RE);
-		const importsDbBuildingSurface =
-			countMatches(file.text, DB_BUILDING_SURFACE_IMPORT_RE) > 0;
-		// Builder syntax without a Drizzle import is still boundary debt: DbClient
-		// and schema imports can otherwise construct statements in app consumers.
-		const builderWithoutImport = importsDbBuildingSurface && builderCalls > 0;
-		if (importCalls > 0 || builderWithoutImport) {
-			drizzleActual.set(file.path, {
-				importCalls,
-				builderCalls:
-					importCalls > 0 || builderWithoutImport ? builderCalls : 0,
-			});
-		}
+		if (importCalls || builderCalls)
+			drizzleActual.set(file.path, { importCalls, builderCalls });
 	}
 
 	validateSorted("drizzleOutsideDb", manifest.drizzleOutsideDb, failures);
@@ -292,7 +286,7 @@ export function analyzeDbAccessPolicy(
 	>();
 	for (const file of production) {
 		const code = maskNonCode(file.text);
-		const prepareCalls = countD1PrepareCalls(file.text);
+		const prepareCalls = countD1PrepareCalls(file.text, code);
 		const bindingCalls =
 			countMatches(code, PLATFORM_BINDING_CALL_RE) +
 			countMatches(code, D1_SESSION_CALL_RE);
@@ -481,7 +475,10 @@ export function analyzeDbArchitecture(files: DbArchitectureSource[]): string[] {
 	return failures;
 }
 
-function trackedFiles(pathspecs: readonly string[]): SourceFile[] {
+function trackedFiles(
+	pathspecs: readonly string[],
+	include = (path: string) => Boolean(path),
+): SourceFile[] {
 	const result = spawnSync(
 		"git",
 		[
@@ -498,7 +495,7 @@ function trackedFiles(pathspecs: readonly string[]): SourceFile[] {
 		throw new Error(result.stderr || "git ls-files failed");
 	return result.stdout
 		.split("\n")
-		.filter(Boolean)
+		.filter(include)
 		.filter((path) => {
 			const absolutePath = join(REPO_ROOT, path);
 			try {
@@ -518,7 +515,7 @@ if (import.meta.main) {
 	const manifest = JSON.parse(
 		readFileSync(MANIFEST_PATH, "utf8"),
 	) as DbAccessManifest;
-	const sourceFiles = trackedFiles(["apps", "packages"]);
+	const sourceFiles = trackedFiles(["apps", "packages"], isProductionSource);
 	const accessFailures = analyzeDbAccessPolicy(sourceFiles, manifest);
 	const dbFiles = trackedFiles([
 		"packages/db/src/queries",

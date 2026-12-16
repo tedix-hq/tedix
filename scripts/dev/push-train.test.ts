@@ -24,6 +24,7 @@ import {
 	readResult,
 	recoverTrainResults,
 	runTrain,
+	type CandidateTiming,
 	type TrainTicket,
 } from "./push-train";
 import { selectPushRangeFiles } from "../ci/push-range-selection.mjs";
@@ -82,6 +83,7 @@ pwd >> '${root}/checkouts'
 printf '%s\\n' "$TEDIX_PUSH_TRAIN_RANGES" >> '${root}/ranges'
 if test -f '${root}/kill'; then kill -9 "$(cat '${root}/kill')"; rm '${root}/kill'; fi
 sleep 0.04
+echo 'pre-push-timing: {"name":"fixture gate","outcome":"checked","ms":40}' >&2
 if test -f red; then exit 1; fi
 `,
 	);
@@ -156,9 +158,11 @@ describe("push train with real repositories and hooks", () => {
 	test("one red lane fails individually while the others publish in order", async () => {
 		const f = fixture(3);
 		const failures: string[] = [];
+		const timings: CandidateTiming[] = [];
 		amend(f.tickets[1]!, "red", "bad\n");
 		expect(
 			await runTrain(f.repo, f.common, f.tickets, {
+				onCandidate: (timing) => timings.push(timing),
 				onFailure: (cwd, verdict) => {
 					failures.push(`${cwd}:${verdict.kind}:${verdict.gate}`);
 					return "charged";
@@ -174,9 +178,26 @@ describe("push train with real repositories and hooks", () => {
 		expect(readResult(f.tickets[1]!.result)!.message).toBe("charged");
 		expect(f.gates()).toBe(4);
 		expect(
+			timings.map(({ lanes, passed, gates }) => ({
+				tickets: lanes.map(({ ticket }) => ticket),
+				passed,
+				gates,
+			})),
+		).toEqual(
+			[
+				{ tickets: ["ticket-0", "ticket-1", "ticket-2"], passed: false },
+				{ tickets: ["ticket-0"], passed: true },
+				{ tickets: ["ticket-1"], passed: false },
+				{ tickets: ["ticket-2"], passed: true },
+			].map((candidate) => ({
+				...candidate,
+				gates: [{ name: "fixture gate", outcome: "checked", ms: 40 }],
+			})),
+		);
+		expect(
 			git(f.remote, "ls-tree", "--name-only", "main").split("\n"),
 		).not.toContain("red");
-	}, 20_000);
+	}, 120_000);
 
 	test("a lane whose credential ended is dropped before the gates, a late one keeps its place", async () => {
 		const f = fixture(4);

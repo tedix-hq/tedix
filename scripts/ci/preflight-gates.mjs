@@ -210,6 +210,7 @@ if (
 ) {
 	throw new Error("invalid push train ranges");
 }
+const trainCandidate = trainRangeArgs.length > 0;
 const pushRanges = [
 	...parsePushRanges(process.argv.slice(2)),
 	...parsePushRanges(trainRangeArgs),
@@ -760,11 +761,14 @@ const progress = (text) => {
 	else if (text) writeSync(2, `${text}: started\n`);
 };
 const finishProgress = (name, outcome, started) => {
+	const ms = started === undefined ? 0 : Date.now() - started;
 	if (!isTerminal)
 		writeSync(
 			2,
-			`pre-push: ${name}: ${outcome}${started === undefined ? "" : ` in ${formatDuration(Date.now() - started)}`}\n`,
+			`pre-push: ${name}: ${outcome}${started === undefined ? "" : ` in ${formatDuration(ms)}`}\n`,
 		);
+	if (trainCandidate)
+		writeSync(2, `pre-push-timing: ${JSON.stringify({ name, outcome, ms })}\n`);
 };
 
 // actionlint runs shellcheck over every `run:` block ONLY when shellcheck is on
@@ -837,6 +841,7 @@ for (const [index, gate] of active.entries()) {
 			kind: "infrastructure",
 		});
 		finishProgress(gate.name, "failed (precondition)", started);
+		if (trainCandidate) break;
 		continue;
 	}
 	const run = () =>
@@ -907,6 +912,9 @@ for (const [index, gate] of active.entries()) {
 			);
 			break;
 		}
+		// A rejected candidate will be rebuilt and fully gated before it can
+		// push. Running more checks on this tree only delays that recovery.
+		if (trainCandidate) break;
 	}
 }
 progress("");
@@ -922,10 +930,13 @@ if (
 	!/^0+$/.test(pushBase)
 ) {
 	progress("pre-push: checking whether the push base fails the same gates");
+	const started = Date.now();
 	markBaseFailures(failures, {
 		files,
 		checkout: baseCheckout({ repoRoot, base: pushBase }),
 	});
+	if (trainCandidate)
+		finishProgress("push base comparison", "checked", started);
 	progress("");
 }
 

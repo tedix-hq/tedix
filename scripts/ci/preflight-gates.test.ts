@@ -195,7 +195,7 @@ describe("procedure parity infrastructure retry", () => {
 		encoding: "utf8",
 	}).trim();
 
-	function check(apiOutcomes: string[]) {
+	function check(apiOutcomes: string[], lintFailure = false) {
 		const root = mkdtempSync(join(tmpdir(), "procedure-parity-retry-"));
 		try {
 			execFileSync("git", ["init", "-q"], { cwd: root });
@@ -208,6 +208,10 @@ describe("procedure parity infrastructure retry", () => {
 				`#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
+if (args.includes("lint:repo") && process.env.PREFLIGHT_FAIL_LINT === "1") {
+  console.log("Architecture boundary violation");
+  process.exit(1);
+}
 if (!args.includes("apps/api")) process.exit(0);
 const calls = Number(fs.readFileSync(process.env.PREFLIGHT_API_CALLS, "utf8") || "0") + 1;
 fs.writeFileSync(process.env.PREFLIGHT_API_CALLS, String(calls));
@@ -243,6 +247,15 @@ if (outcome === "assertion") {
 						PATH: `${bin}:${dirname(realNode)}:${process.env.PATH}`,
 						PREFLIGHT_API_CALLS: calls,
 						PREFLIGHT_API_OUTCOMES: JSON.stringify(apiOutcomes),
+						PREFLIGHT_FAIL_LINT: lintFailure ? "1" : "0",
+						TEDIX_PUSH_TRAIN_RANGES: lintFailure
+							? JSON.stringify([
+									"--base",
+									"a".repeat(40),
+									"--head",
+									"b".repeat(40),
+								])
+							: "[]",
 					},
 				},
 			);
@@ -277,4 +290,16 @@ if (outcome === "assertion") {
 		expect(result.status).toBe(1);
 		expect(result.apiCalls).toBe(1);
 	});
+
+	test("a red train candidate records the failing gate and never starts parity", () => {
+		const result = check(["pass"], true);
+		expect(result.status).toBe(1);
+		expect(result.apiCalls).toBe(0);
+		expect(result.stderr).toContain(
+			'pre-push-timing: {"name":"lint:repo (architecture boundaries)","outcome":"failed","ms":',
+		);
+		expect(result.stderr).toContain(
+			'pre-push-verdict: {"kind":"change","gate":"lint:repo (architecture boundaries)"}',
+		);
+	}, 60_000);
 });

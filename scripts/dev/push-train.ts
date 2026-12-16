@@ -8,6 +8,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { loadavg } from "node:os";
 import { basename, join } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
@@ -33,11 +34,43 @@ export type Lane = {
 };
 export type TrainTicket = { file: string; result: string; lane: Lane };
 export type TrainResult = { code: number; sha?: string; message: string };
+export type CandidateTiming = {
+	lanes: {
+		ticket: string;
+		integrationMs: number;
+		result: "included" | Skip["reason"];
+	}[];
+	load1: number;
+	pushMs: number;
+	passed: boolean;
+	gates: { name: string; outcome: string; ms: number }[];
+};
 export type RetryHooks = {
 	/** Records the lane's failure as the verdict warrants; returns its refusal sentence. */
 	onFailure: (cwd: string, verdict: GateVerdict) => string;
 	onPass: (cwd: string) => void;
+	onCandidate?: (timing: CandidateTiming) => void;
 };
+
+function gateTimings(stderr: string): CandidateTiming["gates"] {
+	const timings: CandidateTiming["gates"] = [];
+	const prefix = "pre-push-timing: ";
+	for (const line of stderr.split("\n")) {
+		if (!line.startsWith(prefix)) continue;
+		try {
+			const { name, outcome, ms } = JSON.parse(line.slice(prefix.length));
+			if (
+				typeof name === "string" &&
+				typeof outcome === "string" &&
+				Number.isFinite(ms)
+			)
+				timings.push({ name, outcome, ms });
+		} catch {
+			// Diagnostics do not decide whether a push passed.
+		}
+	}
+	return timings;
+}
 
 function git(
 	cwd: string,
@@ -390,9 +423,17 @@ export async function runTrain(
 				skipped = [];
 				const ranges: string[] = [];
 				const peers: Record<string, string> = {};
+				const laneTimings: CandidateTiming["lanes"] = [];
+				const load1 = loadavg()[0] ?? 0;
 				for (const ticket of batch) {
+					const started = performance.now();
 					const applied = apply(ticket);
 					const { reason } = applied;
+					laneTimings.push({
+						ticket: basename(ticket.file),
+						integrationMs: Math.round(performance.now() - started),
+						result: reason ?? "included",
+					});
 					if (reason) {
 						console.log(
 							`push: left ${basename(ticket.file)} out of this candidate (${reason}); ${reason === "scan" ? "it is rejected without a duplicate scan" : "it is retried alone afterwards"}.`,
@@ -427,12 +468,20 @@ export async function runTrain(
 					);
 					renameSync(`${journal}.tmp`, journal);
 				}
+				const started = performance.now();
 				const push = git(
 					integration,
 					["push", ...(dryRun ? ["--dry-run"] : []), "origin", "HEAD:main"],
 					ranges,
 					peers,
 				);
+				retryHooks?.onCandidate?.({
+					lanes: laneTimings,
+					load1,
+					pushMs: Math.round(performance.now() - started),
+					passed: push.ok,
+					gates: gateTimings(push.err),
+				});
 				if (push.out) console.log(push.out);
 				if (push.err) console.error(push.err);
 				if (push.ok) {
