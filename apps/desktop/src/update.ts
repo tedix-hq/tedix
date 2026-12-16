@@ -152,6 +152,23 @@ export async function findUpdate(): Promise<UpdateResult> {
 	return { kind: "found", update: { version, name, sha256, size } };
 }
 
+/** A hung ditto must not hold the update at 99% or the restart forever. */
+const DITTO_TIMEOUT_MS = 5 * 60_000;
+
+function ditto(
+	args: string[],
+	options: { signal?: AbortSignal } = {},
+): Promise<void> {
+	return new Promise<void>((done, failed) =>
+		execFile(
+			"/usr/bin/ditto",
+			args,
+			{ timeout: DITTO_TIMEOUT_MS, ...options },
+			(error) => (error ? failed(error) : done()),
+		),
+	);
+}
+
 async function fetchApp(
 	update: FoundUpdate,
 	progress: DownloadProgress,
@@ -191,11 +208,7 @@ async function fetchApp(
 		changed();
 		if (hash.digest("hex") !== sha256)
 			throw new Error("The download did not match its checksum");
-		await new Promise<void>((done, failed) =>
-			execFile("/usr/bin/ditto", ["-x", "-k", zip, folder], (error) =>
-				error ? failed(error) : done(),
-			),
-		);
+		await ditto(["-x", "-k", zip, folder], { signal: stop });
 		rmSync(zip);
 		const bundle = join(folder, `${desktopName}.app`);
 		if (!existsSync(join(bundle, "Contents", "Info.plist")))
@@ -281,11 +294,7 @@ export async function restartToUpdate(reopen = true): Promise<void> {
 		try {
 			renameSync(ready.bundle, next);
 		} catch {
-			await new Promise<void>((done, failed) =>
-				execFile("/usr/bin/ditto", [ready!.bundle, next], (error) =>
-					error ? failed(error) : done(),
-				),
-			);
+			await ditto([ready.bundle, next]);
 		}
 		rmSync(dirname(ready.bundle), { recursive: true, force: true });
 		ready = { ...ready, bundle: next };
