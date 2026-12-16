@@ -320,6 +320,55 @@ describe("workAgentSessions router", () => {
 		});
 	});
 
+	it("logs a content-free warning when the lesson write fails and still returns the report", async () => {
+		const background: Promise<unknown>[] = [];
+		const { ada, sqlite } = fixture({
+			AI: { run: async () => ({ response: '{"lesson":"A lesson"}' }) },
+			waitUntil: (promise) => background.push(promise),
+		});
+		const at = new Date().toISOString();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			sqlite.exec(
+				"CREATE TRIGGER lesson_write_fails BEFORE UPDATE ON work_agent_sessions BEGIN SELECT RAISE(ABORT, 'secret detail'); END",
+			);
+			const result = await ada.report({
+				...report,
+				state: "done" as const,
+				telemetry: {
+					executor: "claude-code" as const,
+					model: null,
+					provider: null,
+					reasoningEffort: null,
+					brief: "Fix a fictional widget",
+					startedAt: at,
+					heartbeatAt: at,
+					finishedAt: at,
+					outcome: "succeeded" as const,
+					finalMessage: "Done",
+					tools: {},
+					usage: null,
+					shas: [],
+					workItems: [],
+					corrections: [],
+					source: "hook" as const,
+				},
+			});
+			await Promise.allSettled(background);
+			expect(result.session.telemetry?.lessonStatus).toBe("pending");
+			const entry = warn.mock.calls
+				.map(([value]) => value as Record<string, unknown>)
+				.find((value) => value?.event === "agent_session_lesson_failed");
+			expect(entry).toMatchObject({
+				harness: report.harness,
+				errorClass: expect.any(String),
+			});
+			expect(JSON.stringify(entry)).not.toContain("secret detail");
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it("never shows one user's sessions to another", async () => {
 		const { ada, grace } = fixture();
 		await ada.report(report);

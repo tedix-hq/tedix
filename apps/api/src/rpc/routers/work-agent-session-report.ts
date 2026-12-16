@@ -12,6 +12,7 @@ import {
 	OFFICE_HISTORY_MS,
 } from "@tedix/db/queries/office-activity";
 import { getOrganizationSessionProjectBindings } from "@tedix/db/queries/organizations";
+import { scrubText } from "@tedix/context-core/trace-safety";
 import { sessionProjectBinding } from "../../services/session-project-binding";
 import { readAttentionLayout } from "../../services/attention-layout";
 import {
@@ -241,8 +242,15 @@ export const reportProcedure = writeOs.report.handler(
 						...lesson,
 					}),
 				)
-				.catch(() => {
+				.catch((error: unknown) => {
 					// The report stands without its lesson.
+					console.warn({
+						component: "work-agent-session",
+						event: "agent_session_lesson_failed",
+						harness: input.harness,
+						sessionKey: scrubText(input.sessionKey).slice(0, 80),
+						errorClass: error instanceof Error ? error.name : typeof error,
+					});
 				});
 			if (context.waitUntil) context.waitUntil(learn);
 			else await learn;
