@@ -616,7 +616,42 @@ it("shows thousands separators for call counts on the Usage tab", () => {
 	);
 	expect(
 		host.querySelector('[role="img"] [title]')?.getAttribute("title"),
-	).toBe("2026-12-01: $1.00, 11,000 calls");
+	).toBe("Dec 1, 2026: $1.00, 11,000 calls");
+	expect(host.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
+		"Daily spend this month: Dec 1, 2026 $1.00",
+	);
+	expect(host.textContent).toContain("Dec 1, 2026");
+	expect(host.textContent).not.toContain("2026-12-01");
+});
+
+it("shows a skeleton while the Usage tab spend is pending", () => {
+	const host = document.createElement("div");
+	host.innerHTML = renderToStaticMarkup(
+		<UsageTab
+			provider={{
+				name: "Example provider",
+				kind: "api_key",
+				enabled: true,
+				billing: "Your own key",
+				apiKey: { vendor: "anthropic", secretRef: "EXAMPLE_KEY" },
+				efforts: [],
+				models: {},
+			}}
+			live={undefined}
+			spend={undefined}
+			spendState={{
+				isPending: true,
+				isError: false,
+				isFetching: true,
+				refetch: vi.fn(),
+			}}
+		/>,
+	);
+
+	expect(
+		host.querySelector('[aria-busy="true"] [data-slot="skeleton"]'),
+	).not.toBeNull();
+	expect(host.textContent).not.toContain("Loading this month's usage…");
 });
 
 it("retries the Usage tab when the spend read fails", async () => {

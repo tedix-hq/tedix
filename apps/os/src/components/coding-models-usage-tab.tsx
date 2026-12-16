@@ -12,6 +12,7 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Meter } from "@/components/kumo/meter";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
 import {
 	Table,
@@ -23,7 +24,7 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { formatCount, formatUsd } from "@/lib/format";
-import { absoluteTime } from "@/lib/time";
+import { absoluteDate, absoluteTime } from "@/lib/time";
 import { type ProviderSummary } from "@/lib/runner-policy-providers-read";
 import {
 	hasOwnCredential,
@@ -51,6 +52,8 @@ export function SpendBar({
 
 function DailySpendChart({ daily }: { daily: ProviderSpend["daily"] }) {
 	const max = Math.max(...daily.map((d) => d.costUsd), 0.000001);
+	const firstDay = daily[0]?.day;
+	const lastDay = daily[daily.length - 1]?.day;
 	return (
 		<div className="grid gap-1">
 			<Text role="caption" tone="secondary">
@@ -60,13 +63,13 @@ function DailySpendChart({ daily }: { daily: ProviderSpend["daily"] }) {
 				className="flex h-24 items-end gap-0.5"
 				role="img"
 				aria-label={`Daily spend this month: ${daily
-					.map((d) => `${d.day} ${formatUsd(d.costUsd)}`)
+					.map((d) => `${absoluteDate(d.day)} ${formatUsd(d.costUsd)}`)
 					.join(", ")}`}
 			>
 				{daily.map((d) => (
 					<div
 						key={d.day}
-						title={`${d.day}: ${formatUsd(d.costUsd)}, ${formatCount(d.calls)} calls`}
+						title={`${absoluteDate(d.day)}: ${formatUsd(d.costUsd)}, ${formatCount(d.calls)} calls`}
 						className="min-w-1 flex-1 rounded-t bg-kumo-brand"
 						style={{ height: `${Math.max((d.costUsd / max) * 100, 2)}%` }}
 					/>
@@ -74,10 +77,10 @@ function DailySpendChart({ daily }: { daily: ProviderSpend["daily"] }) {
 			</div>
 			<div className="flex justify-between">
 				<Text role="caption" tone="secondary">
-					{daily[0]?.day}
+					{firstDay && absoluteDate(firstDay)}
 				</Text>
 				<Text role="caption" tone="secondary">
-					{daily[daily.length - 1]?.day}
+					{lastDay && absoluteDate(lastDay)}
 				</Text>
 			</div>
 		</div>
@@ -98,9 +101,18 @@ export function UsageTab({
 	if (hasOwnCredential(provider)) {
 		if (spendState.isPending)
 			return (
-				<Text role="caption" tone="secondary" aria-busy="true">
-					Loading this month's usage…
-				</Text>
+				<div
+					className="grid gap-4"
+					role="status"
+					aria-busy="true"
+					aria-label="Loading this month's usage"
+				>
+					<div className="grid grid-cols-2 gap-3">
+						<Skeleton className="h-16" />
+						<Skeleton className="h-16" />
+					</div>
+					<Skeleton className="h-24" />
+				</div>
 			);
 		if (spendState.isError)
 			return (
