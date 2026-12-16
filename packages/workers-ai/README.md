@@ -9,13 +9,19 @@ Runtime-neutral: nothing here branches on which app is calling.
 
 ## Entry points
 
-| Import                                | Owns                                                                                    |
-| ------------------------------------- | --------------------------------------------------------------------------------------- |
-| `@tedix/workers-ai/gateway-transport` | Binding-vs-HTTPS AI Gateway resolution for one provider on one gateway                  |
-| `@tedix/workers-ai/transport`         | `callWorkersAi` — OpenAI-shaped chat over the gateway, falling back to `env.AI`         |
-| `@tedix/workers-ai/model`             | `workersAiModel` — a `LanguageModelV2` for `generateText`/`generateObject`/`streamText` |
-| `@tedix/workers-ai/model-select`      | `selectWorkersAiModel` (configured ref → model id)                                      |
-| `@tedix/workers-ai/breaker`           | `createProviderBreaker` — per-isolate primary-provider cooldown                         |
+| Import                                 | Owns                                                                                        |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `@tedix/workers-ai/gateway-transport`  | Binding-vs-HTTPS AI Gateway resolution for one provider on one gateway                      |
+| `@tedix/workers-ai/transport`          | `callWorkersAi` — OpenAI-shaped chat over the gateway, falling back to `env.AI`             |
+| `@tedix/workers-ai/model`              | `workersAiModel` — a `LanguageModelV2` for `generateText`/`generateObject`/`streamText`     |
+| `@tedix/workers-ai/model-select`       | `selectWorkersAiModel` (configured ref → model id)                                          |
+| `@tedix/workers-ai/breaker`            | `createProviderBreaker` — per-isolate primary-provider cooldown                             |
+| `@tedix/workers-ai/bedrock`            | Amazon Bedrock gateway route, own-key SigV4 signing, and the Bedrock model                  |
+| `@tedix/workers-ai/vendor-key`         | Own-key OpenAI, Anthropic and Google routes through AI Gateway, keyed per call              |
+| `@tedix/workers-ai/jev`                | JEV and Clef models: one admitted, native Cloudflare call (`callJev`) and result parsing    |
+| `@tedix/workers-ai/model-capabilities` | Claude 5.5 request compatibility rules and the strict tool-schema check                     |
+| `@tedix/workers-ai/model-fallback`     | Per-operation availability fallback and stream deadlines; streamed output is never replayed |
+| `@tedix/workers-ai/customer-gateway`   | A customer's own AI Gateway model: gateway key headers, usage counting, address refusal     |
 
 No barrel; import the exact leaf.
 
