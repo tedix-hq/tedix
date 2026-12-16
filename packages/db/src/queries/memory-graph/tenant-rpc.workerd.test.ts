@@ -4,14 +4,12 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 import { SearchResultSchema } from "@tedix/api-contract/schemas/memory-graph";
 import type { TenantStore } from "../../tenant-store/store";
-import { tenantStoreStub } from "../../tenant-store/router";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { memoryStoreName } from "../../tenant-store/memory-owner";
 import { backfillFactSearch } from "./hybrid-recall";
 import type { executeOwnerProjection } from "./owner-projection";
 import { createTenantMemoryClient } from "./tenant-store";
 import {
-	queryMemory,
 	queryOwnedMemory,
 	type MemoryOperation,
 	type MemoryQuery,
@@ -24,13 +22,20 @@ const config = { plane: "do-local-sqlite", namespace, env } as const;
 const now = "2026-11-06T12:00:00.000Z";
 let counter = 0;
 function fixture(label: string) {
-	const scope = {
-		organizationId: `fictional-memory-${label}-${++counter}`,
+	const organizationId = `fictional-memory-${label}-${++counter}`;
+	const owner = {
+		kind: "workspace",
+		organizationId,
 		workspaceId: "workspace-a",
+	} as const;
+	const access = {
+		organizationId,
+		principalId: "principal-a",
+		workspaceIds: [owner.workspaceId],
 	};
 	const query = <K extends MemoryOperation>(request: MemoryQuery<K>) =>
-		queryMemory(config, scope, request);
-	return { scope, query };
+		queryOwnedMemory(config, owner, access, request);
+	return { owner, access, query };
 }
 async function failure(call: () => Promise<unknown>): Promise<string> {
 	try {
@@ -524,17 +529,18 @@ describe("memory TenantStore RPC in workerd", () => {
 		).toBe(1);
 	});
 
-	it("isolates workspaces in the same organization and rejects a mismatched RPC scope", async () => {
-		const { scope, query } = fixture("scope");
-		const other = { ...scope, workspaceId: "workspace-b" };
+	it("isolates workspace owners in the same organization and rejects a mismatched RPC owner", async () => {
+		const { owner, access, query } = fixture("scope");
+		const other = { ...owner, workspaceId: "workspace-b" };
+		const otherAccess = { ...access, workspaceIds: [other.workspaceId] };
 		await query({ operation: "createFact", input: fact("same-id") });
 		expect(
-			await queryMemory(config, other, {
+			await queryOwnedMemory(config, other, otherAccess, {
 				operation: "getFact",
 				input: { factId: "same-id" },
 			}),
 		).toBeUndefined();
-		await queryMemory(config, other, {
+		await queryOwnedMemory(config, other, otherAccess, {
 			operation: "createFact",
 			input: { ...fact("same-id"), content: "Amber workspace" },
 		});
@@ -542,24 +548,19 @@ describe("memory TenantStore RPC in workerd", () => {
 			(await query({ operation: "getFact", input: { factId: "same-id" } }))
 				?.content,
 		).toContain("Cobalt");
-		const store = tenantStoreStub(namespace, env, scope);
+		const store = durableObjectStubByName(
+			namespace,
+			env,
+			memoryStoreName(owner),
+		);
 		expect(
 			await failure(() =>
-				store.memory(other, {
+				store.ownedMemory(other, {
 					operation: "getFact",
 					input: { factId: "same-id" },
 				}),
 			),
-		).toContain("scope does not match");
-		expect(
-			await failure(() =>
-				queryMemory(
-					config,
-					{ organizationId: scope.organizationId },
-					{ operation: "getFact", input: { factId: "same-id" } },
-				),
-			),
-		).toContain("requires workspaceId");
+		).toContain("does not match this object");
 		expect(
 			await failure(() =>
 				query({

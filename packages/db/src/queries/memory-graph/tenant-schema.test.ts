@@ -18,11 +18,7 @@ import { coreTable } from "../../core-store/client";
 import { organizations } from "../../schema/organizations";
 import { tedis } from "../../schema/tedis";
 import { memoryFactCitations } from "../../schema/memory-fact-citations";
-import {
-	queryMemory,
-	queryOwnedMemory,
-	type MemoryQueryConfig,
-} from "./tenant-rpc";
+import { queryOwnedMemory, type MemoryQueryConfig } from "./tenant-rpc";
 import { SearchResultSchema } from "@tedix/api-contract/schemas/memory-graph";
 import { createFact, findCurrentFactsByTopicKey, getFactById } from "./facts";
 import { hydrateRecall, lexicalRecall, temporalRecall } from "./hybrid-recall";
@@ -175,6 +171,16 @@ describe("workspace memory migration contract", () => {
 					input: { factId: "org-owned" },
 				}),
 			).rejects.toThrow("owner-partitioned store");
+		const missingBinding = {
+			plane: "do-local-sqlite",
+			env: {},
+		} as MemoryQueryConfig;
+		await expect(
+			queryOwnedMemory(missingBinding, owner, access, {
+				operation: "getFact",
+				input: { factId: "org-owned" },
+			}),
+		).rejects.toThrow();
 	});
 
 	it("copies and restores one explicit owner with fact, citation and recall parity", async () => {
@@ -537,38 +543,5 @@ describe("workspace memory migration contract", () => {
 			{ organization_id: "fictional-org", operation: "upsert" },
 			{ organization_id: "fictional-org", operation: "delete" },
 		]);
-	});
-
-	it("uses explicit plane config and never falls back to D1 for an unbound tenant plane", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		const db = createDbClient(createD1Facade(sqlite));
-		const scope = {
-			organizationId: "fictional-org",
-			workspaceId: "fictional-workspace",
-		};
-		const created = await queryMemory({ plane: "platform-d1", db }, scope, {
-			operation: "createFact",
-			input: {
-				id: "platform",
-				content: "Platform recall",
-				factType: "technical",
-			},
-		});
-		expect(created.id).toBe("platform");
-		const missing = { plane: "do-local-sqlite", env: {} } as MemoryQueryConfig;
-		await expect(
-			queryMemory(missing, scope, {
-				operation: "getFact",
-				input: { factId: "platform" },
-			}),
-		).rejects.toThrow();
-		expect(
-			(
-				await queryMemory({ plane: "platform-d1", db }, scope, {
-					operation: "getFact",
-					input: { factId: "platform" },
-				})
-			)?.id,
-		).toBe("platform");
 	});
 });

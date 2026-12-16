@@ -8,10 +8,6 @@ import {
 } from "../../tenant-store/memory-owner";
 import type { TenantScope } from "../../tenant-scope";
 import type { TenantStore } from "../../tenant-store/store";
-import {
-	requireWorkspaceScope,
-	routeTenantQuery,
-} from "../../tenant-store/router";
 import type { TenantStorePlane } from "../durable-sqlite/tenant-store";
 import { auditMemoryGraph, type BrainAuditInput } from "../memory-audit";
 import { createMemoryEntity, getMemoryEntity } from "../memory-entities";
@@ -277,21 +273,4 @@ export async function queryOwnedMemory<K extends MemoryOperation>(
 	return store.ownedMemory(owner, query as MemoryQuery) as Promise<
 		MemoryQueryResult<K>
 	>;
-}
-
-/** Call after authorizing the workspace; a missing tenant binding has no D1 fallback. */
-export async function queryMemory<K extends MemoryOperation>(
-	config: MemoryQueryConfig,
-	scope: TenantScope,
-	query: MemoryQuery<K>,
-): Promise<MemoryQueryResult<K>> {
-	const workspace = requireWorkspaceScope(scope);
-	if (config.plane === "platform-d1")
-		return executeMemoryQuery(selectMemoryStore(config), workspace, query);
-	return routeTenantQuery(
-		config.namespace,
-		config.env,
-		workspace,
-		(store, bound) => store.memory(bound, query as MemoryQuery),
-	) as MemoryQueryResult<K>;
 }
