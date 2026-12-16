@@ -17,7 +17,6 @@ export function queueTediMcpAccessHealthWorkflow(
 				repairInvalid: true,
 				dryRun: false,
 				includeSkipped: false,
-				limit: 50,
 			},
 		})
 			.then((instance) => {

@@ -32,7 +32,6 @@ import {
 
 export type TediMcpAccessHealthWorkflowParams = {
 	organizationIds?: string[];
-	limit?: number;
 	tediId?: string;
 	appId?: string;
 	appSlug?: string;
@@ -55,6 +54,8 @@ type OrgWorkflowResult =
 			error: string;
 	  };
 
+const ORGANIZATION_PAGE_SIZE = 50;
+
 async function loadOrganizations(
 	db: DbClient,
 	params: TediMcpAccessHealthWorkflowParams,
@@ -63,11 +64,20 @@ async function loadOrganizations(
 		const orgs = [];
 		for (const organizationId of params.organizationIds) {
 			const org = await getOrganizationById(db, organizationId);
-			if (org) orgs.push(org);
+			if (org) orgs.push({ id: org.id, slug: org.slug });
 		}
 		return orgs;
 	}
-	return listOrganizations(db, { limit: params.limit ?? 50 });
+	const orgs: { id: string; slug: string }[] = [];
+	for (let offset = 0; ; offset += ORGANIZATION_PAGE_SIZE) {
+		const page = await listOrganizations(db, {
+			limit: ORGANIZATION_PAGE_SIZE,
+			offset,
+		});
+		orgs.push(...page.map(({ id, slug }) => ({ id, slug })));
+		if (page.length < ORGANIZATION_PAGE_SIZE) break;
+	}
+	return orgs;
 }
 
 export class TediMcpAccessHealthWorkflow extends WorkflowEntrypoint<
