@@ -3,6 +3,7 @@ import { WithTooltip } from "@/components/kumo/tooltip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsSharedWorkspace } from "@tedix/api-contract/schemas/os-collaborators";
 import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { MutationError } from "@/components/work-operations-shared";
@@ -34,9 +35,12 @@ export function SharedWorkspacesList() {
 	const items = shared.data?.items ?? [];
 	if (shared.isError && items.length === 0) {
 		return (
-			<Text as="p" role="label" tone="secondary" className="m-0">
-				Could not load the workspaces shared with you.
-			</Text>
+			<LoadError
+				title="Could not load the workspaces shared with you"
+				error={shared.error}
+				onRetry={() => void shared.refetch()}
+				retrying={shared.isFetching}
+			/>
 		);
 	}
 	if (items.length === 0) return null;
