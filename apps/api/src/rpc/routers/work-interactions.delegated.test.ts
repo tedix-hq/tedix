@@ -792,7 +792,6 @@ describe("standing approval delegation", () => {
 				})
 			).id,
 		).toBe(review.id);
-
 		expect(
 			sqlite
 				.prepare(
@@ -800,6 +799,24 @@ describe("standing approval delegation", () => {
 				)
 				.get(work)?.n,
 		).toBe(1);
+
+		await owner.respond({
+			requestId: review.id,
+			expectedRequestVersion: review.version,
+			responseKind: "answer",
+			body: "Keep the original decision.",
+			resolvesRequest: true,
+		});
+		await expect(
+			owner.reopenDelegatedApproval({ requestId: request.id, undo: true }),
+		).resolves.toMatchObject({ id: review.id, state: "resolved" });
+		expect(
+			sqlite
+				.prepare(
+					"SELECT id FROM work_interactions WHERE subject = 'Review: Review boundary'",
+				)
+				.all(),
+		).toEqual([{ id: review.id }]);
 		await expect(
 			delegate.reopenDelegatedApproval({ requestId: request.id, undo: true }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });

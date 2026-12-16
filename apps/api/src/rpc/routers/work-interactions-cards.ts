@@ -500,14 +500,16 @@ export const reopenDelegatedApprovalProcedure =
 			reviewWorkItemId = work.id;
 		}
 		const runtimeUndo = input.undo && input.source === "runtime";
+		// Keep the existing runtime review IDs so an undo retry can still find its review.
+		const reviewId = await deterministicUuidFromKeyedDigest(
+			input.source === "runtime"
+				? "delegated-approval-undo-review"
+				: "delegated-approval-interaction-review",
+			`${orgId}:${input.requestId}`,
+		);
 		return requestOutput(
 			await createWorkInteraction(context.db, {
-				id: runtimeUndo
-					? await deterministicUuidFromKeyedDigest(
-							"delegated-approval-undo-review",
-							`${orgId}:${input.requestId}`,
-						)
-					: crypto.randomUUID(),
+				id: reviewId,
 				orgId,
 				workItemId: reviewWorkItemId,
 				projectId: original?.projectId ?? undefined,
