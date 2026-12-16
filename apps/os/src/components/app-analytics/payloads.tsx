@@ -95,7 +95,14 @@ export function ToolCallPayloadRow({
 							size="base"
 						/>
 					)}
-					{isError && <LoadError title="Payload details could not be loaded" />}
+					{isError && (
+						<LoadError
+							title="Payload details could not be loaded"
+							error={error}
+							onRetry={() => void refetch()}
+							retrying={isFetching}
+						/>
+					)}
 					{!isPending && data && data.configured === false && (
 						<Text as="p" role="label" tone="secondary" className="m-0">
 							Payload capture is not enabled for this environment.
