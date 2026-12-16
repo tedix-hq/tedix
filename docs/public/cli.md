@@ -186,7 +186,7 @@ somewhere else, for example `~/Developer`.
 
 The [host agent](./how-work-is-organized.md#work-run-glossary) keeps runners active on this machine. They
 pick up accepted Work for one executor in one workspace each (Codex, Claude
-Code, Cursor, Antigravity, OpenCode, Devin or a tedi) and carry it out. `tedix runner serve --install` no longer
+Code, Cursor, Antigravity, OpenCode, Devin, `t3` or a tedi, or a `local-<name>` or `any-local` pool) and carry it out. `tedix runner serve --install` no longer
 creates a background service of its own; it adds the runner to
 `~/.tedix/supervisor-runners.json`, and the host agent starts it within a
 minute, restarts it when it exits (waiting 5 seconds, then doubling the wait
@@ -247,8 +247,8 @@ To run a recurring Lead pass, create `~/.tedix/supervisor-lead.json` with
 `enabled: true`, `workspace`, `organization`, an absolute `cwd`, `playbook`
 and `status` document references, and an `executors` array in fallback order,
 such as `[{"executor":"codex","session":"your-thread-id"}]`.
-Each entry names an existing conversation in `codex`, `claude-code` or
-`opencode`. Enroll that exact conversation as an external-agent session first.
+Each entry names an existing conversation in `codex`, `claude-code`, `cursor`,
+`antigravity`, `opencode` or `t3`. Enroll that exact conversation as an external-agent session first.
 An owner or admin must explicitly grant its principal the required Work
 management actions; the grant and changes to it are audited. The host agent
 checks the agent connection before launch and passes that identity to the Lead.
