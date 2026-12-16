@@ -14,7 +14,6 @@ import {
 	PaymentTediName,
 	PolicyStat,
 } from "@/components/admin-payments-shared";
-import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -24,10 +23,12 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/kumo/card";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Empty, EmptyDescription } from "@/components/kumo/empty";
 import { Text } from "@/components/kumo/text";
 import { SetBudgetPolicyDialog } from "@/components/set-budget-policy-dialog";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import { mcpPaymentsDisablePolicyMutationOptions } from "@/lib/query-options/billing";
 
 export function BudgetPoliciesPanel({
@@ -43,17 +44,19 @@ export function BudgetPoliciesPanel({
 }) {
 	const queryClient = useQueryClient();
 	const [dialogOpen, setDialogOpen] = useState(false);
+	const [confirmingPolicy, setConfirmingPolicy] =
+		useState<McpPaymentPolicy | null>(null);
+	const [confirmOpen, setConfirmOpen] = useState(false);
 	const disablePolicy = useMutation({
 		...mcpPaymentsDisablePolicyMutationOptions(verificationBudget),
 		onSuccess: () => {
+			setConfirmOpen(false);
 			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.mcpPaymentsPolicies(),
 			});
 		},
 	});
-	const disablingId = disablePolicy.isPending
-		? disablePolicy.variables?.id
-		: undefined;
+	const confirmingTool = confirmingPolicy?.toolId ?? "All paid tools";
 
 	return (
 		<Card>
@@ -78,13 +81,6 @@ export function BudgetPoliciesPanel({
 				) : null}
 			</CardHeader>
 			<CardContent>
-				{disablePolicy.isError ? (
-					<Alert variant="destructive" className="mb-3">
-						<AlertDescription>
-							Budget not disabled: {disablePolicy.error.message}
-						</AlertDescription>
-					</Alert>
-				) : null}
 				{policies.length === 0 ? (
 					<Empty appearance="inline">
 						<EmptyDescription>
@@ -142,10 +138,12 @@ export function BudgetPoliciesPanel({
 										type="button"
 										variant="outline"
 										size="sm"
-										loading={disablingId === policy.id}
-										disabled={disablePolicy.isPending}
 										aria-label={`Disable budget for ${policy.toolId ?? "all paid tools"}`}
-										onClick={() => disablePolicy.mutate({ id: policy.id })}
+										onClick={() => {
+											disablePolicy.reset();
+											setConfirmingPolicy(policy);
+											setConfirmOpen(true);
+										}}
 									>
 										Disable
 									</Button>
@@ -166,6 +164,29 @@ export function BudgetPoliciesPanel({
 				open={dialogOpen}
 				onOpenChange={setDialogOpen}
 				verificationBudget={verificationBudget}
+			/>
+			<ConfirmDialog
+				open={confirmOpen}
+				onOpenChange={setConfirmOpen}
+				title={`Disable the budget for ${confirmingTool}?`}
+				description={`${confirmingTool} will no longer be held to this spending limit.`}
+				confirmLabel="Disable budget"
+				pendingLabel="Disabling…"
+				retryLabel="Try again"
+				destructive
+				isPending={disablePolicy.isPending}
+				error={
+					disablePolicy.isError
+						? errorMessage(
+								disablePolicy.error,
+								"The budget could not be disabled. Try again.",
+							)
+						: null
+				}
+				onConfirm={() => {
+					if (confirmingPolicy)
+						disablePolicy.mutate({ id: confirmingPolicy.id });
+				}}
 			/>
 		</Card>
 	);
