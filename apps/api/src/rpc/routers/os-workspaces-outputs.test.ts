@@ -318,6 +318,20 @@ describe("outputs", () => {
 		const read = () =>
 			workflow("get_os_output").outputs.get({ outputId: output.id });
 		expect((await read()).currentRevision.content).toMatchObject({ rows: [] });
+		expect(
+			(
+				await workflow("get_os_output").outputs.get({
+					outputId: output.id,
+					workspaceId,
+				})
+			).currentRevision.content,
+		).toMatchObject({ rows: [] });
+		await expect(
+			workflow("get_os_output").outputs.get({
+				outputId: output.id,
+				workspaceId: crypto.randomUUID(),
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		const write = () =>
 			workflow("set_os_sheet_range").outputs.setSheetRange({
 				outputId: output.id,
@@ -393,6 +407,12 @@ describe("outputs", () => {
 			code: "NOT_FOUND",
 			message: expect.stringContaining("list_os_outputs"),
 		});
+		await expect(
+			workflow("get_os_output").outputs.get({
+				outputId: output.id,
+				workspaceId,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
 	it("inherits a governed run's server-recorded resource access envelope", async () => {

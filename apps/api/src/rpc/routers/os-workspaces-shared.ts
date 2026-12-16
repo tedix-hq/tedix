@@ -607,6 +607,27 @@ export async function requireOutput(
 			context.workspaceFileSourceId !== workspaceId
 		)
 			throw missing();
+		if (operation) {
+			const granted = await getOsOutput(queryDb(context), {
+				organizationId,
+				outputId,
+				workspaceId,
+			});
+			if (
+				granted?.workspaceId === workspaceId &&
+				(await authorizeWorkflowOutput(context, granted, operation).catch(
+					(error: unknown) => {
+						if (
+							error instanceof ORPCError &&
+							error.code === ErrorCodes.FORBIDDEN
+						)
+							return false;
+						throw error;
+					},
+				))
+			)
+				return granted;
+		}
 		await requireWorkspace(context, workspaceId, OS_OUTPUT_NOT_FOUND_MESSAGE);
 		const output = await getOsOutputInWorkspace(
 			queryDb(context),
