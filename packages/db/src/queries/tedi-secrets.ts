@@ -6,7 +6,8 @@
  * Encryption/decryption happens at the API layer using SECRETS_MASTER_KEY + HKDF.
  */
 
-import { and, asc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import {
@@ -111,6 +112,7 @@ export async function listTediAccessKeysDueForRotation(
 ) {
 	const tediSecrets = coreTable(db, schemaTediSecrets);
 	const tedis = coreTable(db, schemaTedis);
+	const accessKeyId = alias(tediSecrets, "rotation_key_id_secret");
 	return db
 		.select({
 			tediId: sql<string>`${tedis.id}`.as("rotation_tedi_id"),
@@ -136,6 +138,18 @@ export async function listTediAccessKeysDueForRotation(
 				lte(tediSecrets.updatedAt, params.updatedBefore),
 				isNull(tedis.retiredAt),
 				isNotNull(tedis.descopeUserId),
+				// A key without its ID cannot be rotated; keep it from filling the limit.
+				exists(
+					db
+						.select({ one: sql`1`.as("rotation_one") })
+						.from(accessKeyId)
+						.where(
+							and(
+								eq(accessKeyId.tediId, tediSecrets.tediId),
+								eq(accessKeyId.name, "DESCOPE_ACCESS_KEY_ID"),
+							),
+						),
+				),
 			),
 		)
 		.orderBy(asc(tediSecrets.updatedAt), asc(tedis.id))

@@ -7,6 +7,7 @@ import { coreTable } from "../core-store/client";
 import { organizations } from "../schema/organizations";
 import { tediSecrets } from "../schema/tedi-secrets";
 import { tedis } from "../schema/tedis";
+import { chunkForBoundParams } from "../utils/batch";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
@@ -48,7 +49,7 @@ for (const store of ["d1", "postgres"] as const)
 			await db
 				.insert(coreTable(db, organizations))
 				.values({ id: "org", name: "Example", slug: "example" });
-			await db.insert(coreTable(db, tedis)).values([
+			const tediRows = [
 				{
 					id: "due",
 					organizationId: "org",
@@ -77,32 +78,51 @@ for (const store of ["d1", "postgres"] as const)
 					name: "No identity",
 					slug: "no-identity",
 				},
+				...Array.from({ length: 25 }, (_, i) => `keyless-${i}`).map((id) => ({
+					id,
+					organizationId: "org",
+					name: id,
+					slug: id,
+					descopeUserId: "person",
+				})),
 				...["rotation", "recovery", "rollback", "crud"].map((id) => ({
 					id,
 					organizationId: "org",
 					name: id,
 					slug: id,
 				})),
-			]);
+			];
+			for (const chunk of chunkForBoundParams(tediRows, 5))
+				await db.insert(coreTable(db, tedis)).values(chunk);
 		}, 30_000);
 		afterAll(async () => {
 			await close?.();
 		});
 
 		it("discovers only old keys for live identity-backed tedis", async () => {
-			await db.insert(coreTable(db, tediSecrets)).values(
-				["due", "fresh", "retired", "no-identity"].map((tediId) => ({
-					id: `secret-${tediId}`,
+			const keyed = ["due", "fresh", "retired", "no-identity"];
+			const keyless = Array.from({ length: 25 }, (_, i) => `keyless-${i}`);
+			const secretRows = [...keyless, ...keyed].flatMap((tediId) =>
+				[
+					"DESCOPE_ACCESS_KEY",
+					...(keyed.includes(tediId) ? ["DESCOPE_ACCESS_KEY_ID"] : []),
+				].map((name) => ({
+					id: `${name === "DESCOPE_ACCESS_KEY" ? "secret" : "key-id"}-${tediId}`,
 					tediId,
-					name: "DESCOPE_ACCESS_KEY",
+					name,
 					encryptedValue: "encrypted",
-					createdAt: "2026-05-01",
+					createdAt: "2026-04-01",
 					updatedAt:
 						tediId === "fresh"
 							? "2026-08-19T00:00:00.000Z"
-							: "2026-05-01T00:00:00.000Z",
+							: tediId.startsWith("keyless")
+								? "2026-04-01T00:00:00.000Z"
+								: "2026-05-01T00:00:00.000Z",
 				})),
 			);
+			for (const chunk of chunkForBoundParams(secretRows, 10))
+				await db.insert(coreTable(db, tediSecrets)).values(chunk);
+			// 25 older keyless tedis must not fill the limit and hide "due".
 			expect(
 				await listTediAccessKeysDueForRotation(db, {
 					updatedBefore: "2026-06-20T00:00:00.000Z",
