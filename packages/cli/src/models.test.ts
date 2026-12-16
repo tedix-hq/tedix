@@ -192,3 +192,22 @@ test("the table says which filter emptied it and abbreviates context sizes", () 
 	expect(table).toContain("200K");
 	expect(table).not.toContain("200000");
 });
+
+test("the table prints refs, providers and reasons without terminal control characters", () => {
+	const table = renderRows([
+		{
+			ref: "gateway/\u001b[2Jevil",
+			label: "evil",
+			provider: "gate\u001b[31mway",
+			contextTokens: null,
+			inputUsdPerMillion: null,
+			outputUsdPerMillion: null,
+			default: false,
+			available: false,
+			unavailableReason: "over\u001b[2Jlimit",
+		},
+	]);
+	expect(table).not.toContain("\u001b");
+	expect(table).toContain("gateway/evil");
+	expect(table).toContain("no: overlimit");
+});

@@ -11,6 +11,7 @@ import {
 	truncationErrorMessage,
 } from "./code-result";
 import type { GatewayProjectionClient } from "./gateway-projection";
+import { stripControlChars } from "./terminal";
 import { usageTable as table } from "./usage";
 
 export function modelsHelp(): string {
@@ -102,13 +103,15 @@ export function renderRows(rows: ChatModelRow[], provider?: string): string {
 			"Available",
 		],
 		rows.map((row) => [
-			row.ref,
-			row.provider,
+			stripControlChars(row.ref),
+			stripControlChars(row.provider),
 			formatContextTokens(row.contextTokens)?.replace(/ context$/, "") ?? "—",
 			cell(row.inputUsdPerMillion, String),
 			cell(row.outputUsdPerMillion, String),
 			row.default ? "yes" : "",
-			row.available ? "yes" : `no: ${row.unavailableReason}`,
+			row.available
+				? "yes"
+				: `no: ${stripControlChars(row.unavailableReason ?? "")}`,
 		]),
 	);
 }
