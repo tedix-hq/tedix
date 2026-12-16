@@ -72,6 +72,7 @@ function measuredMessage(
 	input: number,
 	output: number,
 	cached: number,
+	cacheWrite = 0,
 ): AssistantMessage {
 	return {
 		...fauxAssistantMessage(content),
@@ -79,8 +80,8 @@ function measuredMessage(
 			input,
 			output,
 			cacheRead: cached,
-			cacheWrite: 0,
-			totalTokens: input + output + cached,
+			cacheWrite,
+			totalTokens: input + output + cached + cacheWrite,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
 	};
@@ -401,17 +402,17 @@ describe("usage", () => {
 			measuredRunCall(100, 10, 40),
 			measuredMessage(fauxText("Done"), 200, 20, 60),
 		]);
-		let updates = 0;
+		const updates: unknown[] = [];
 		const result = await runTurn(
 			ports(
 				{ ...model, contextWindow: 1000 },
 				{
 					emit: (event) => {
-						if (event.type === "usage_updated") updates += 1;
+						if (event.type === "usage_updated") updates.push(event.data?.usage);
 					},
 					summarize: async () => ({
 						summary: "Earlier context",
-						usage: measuredMessage("summary", 50, 5, 10).usage,
+						usage: measuredMessage("summary", 50, 5, 10, 7).usage,
 					}),
 				},
 			),
@@ -423,11 +424,12 @@ describe("usage", () => {
 			input: 350,
 			output: 35,
 			cacheRead: 110,
-			cacheWrite: 0,
+			cacheWrite: 7,
 			partial: false,
 		});
 		expect(result.model).toBe("faux");
-		expect(updates).toBe(3);
+		expect(updates).toHaveLength(3);
+		expect(updates.at(-1)).toMatchObject({ inputTokens: 467 });
 	});
 
 	test.each([true, false])(
@@ -590,7 +592,7 @@ describe("a model reply that cannot finish the turn", () => {
 });
 
 describe("turn progress", () => {
-	test("a later model failure keeps the saved steps and their usage as partial", async () => {
+	test("a later model failure keeps the saved steps, a failed call and their usage as partial", async () => {
 		const model = measuredModel([
 			measuredRunCall(100, 10, 40),
 			providerError("Provider failed"),
@@ -600,6 +602,7 @@ describe("turn progress", () => {
 		await expect(
 			runTurn(
 				ports(model, {
+					runCode: () => Promise.reject("sandbox unavailable"),
 					emit: (event) => {
 						if (event.type === "usage_updated")
 							last = structuredClone(event.data?.usage);
@@ -611,11 +614,13 @@ describe("turn progress", () => {
 				input("Write it"),
 			),
 		).rejects.toThrow("Provider failed");
-		expect(savedMessages(saved).map((m) => m.role)).toEqual([
-			"user",
-			"assistant",
-			"toolResult",
+		const messages = savedMessages(saved);
+		expect(messages).toMatchObject([
+			{ role: "user" },
+			{ role: "assistant" },
+			{ role: "toolResult", isError: true },
 		]);
+		expect(JSON.stringify(messages[2])).toContain("error: sandbox unavailable");
 		expect(last).toEqual({
 			inputTokens: 140,
 			outputTokens: 10,
