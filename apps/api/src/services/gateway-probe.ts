@@ -228,9 +228,13 @@ export async function probeGateway(input: {
 			listed = true;
 		} else {
 			void response.body?.cancel().catch(() => undefined);
-			modelsError = `The gateway has no model list (HTTP ${response.status})`;
-			if (failedStatus(response.status) === "auth_failed")
-				listStatus = "auth_failed";
+			const failed = failedStatus(response.status);
+			modelsError =
+				failed === "rate_limited"
+					? `The gateway is throttling requests (HTTP ${response.status})`
+					: `The gateway has no model list (HTTP ${response.status})`;
+			if (failed === "auth_failed" || failed === "rate_limited")
+				listStatus = failed;
 		}
 	} catch (error) {
 		modelsError = scrub(
