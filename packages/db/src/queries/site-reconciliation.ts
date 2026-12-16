@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { anyIds, jsonRead } from "../core-store/dialect";
@@ -21,12 +21,18 @@ export interface SiteFindingInput {
 export async function listSiteReconciliationOrganizations(
 	db: DbClient,
 	limit = 100,
+	afterId?: string,
 ) {
 	const organizations = coreTable(db, schemaOrganizations);
 	return db
 		.select({ id: organizations.id, slug: organizations.slug })
 		.from(organizations)
-		.where(sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`)
+		.where(
+			and(
+				sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
+				afterId ? gt(organizations.id, afterId) : undefined,
+			),
+		)
 		.orderBy(organizations.id)
 		.limit(limit);
 }
