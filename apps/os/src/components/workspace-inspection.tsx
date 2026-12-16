@@ -31,6 +31,7 @@ import { WorkspaceChat } from "@/components/workspace-chat";
 import { workspaceActivityEntries } from "@/components/workspace-activity";
 import { WorkspaceInspectionHistory } from "@/components/workspace-inspection-history";
 import { osApi } from "@/lib/api";
+import { orpcErrorCode } from "@/lib/orpc-error";
 import { osQuery, workspaceInspectionQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -324,13 +325,24 @@ function InspectedFile({
 		}),
 	);
 	if (file.isPending) return <LoadingArea label="Loading file" />;
-	if (file.isError)
+	if (file.isError) {
+		const code = orpcErrorCode(file.error);
+		if (code === "FORBIDDEN" || code === "NOT_FOUND")
+			return (
+				<Text role="label" tone="secondary">
+					This file cannot be shown. Files made from someone's connected
+					accounts stay private to the people who may use those accounts.
+				</Text>
+			);
 		return (
-			<Text role="label" tone="secondary">
-				This file cannot be shown. Files made from someone's connected accounts
-				stay private to the people who may use those accounts.
-			</Text>
+			<LoadError
+				title="This file could not be loaded"
+				error={file.error}
+				onRetry={() => void file.refetch()}
+				retrying={file.isFetching}
+			/>
 		);
+	}
 	return (
 		<Surface
 			aria-label={file.data.output.title}
