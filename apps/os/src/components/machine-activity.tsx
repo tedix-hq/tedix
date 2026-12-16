@@ -45,6 +45,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { WorkListSkeleton } from "@/components/work-surface-primitives";
 import type { MachineCallsSearch } from "@/lib/machine-calls-search";
 import { useTediNames } from "@/lib/use-tedi-names";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -612,7 +613,8 @@ export function MachineToolCallHistoryPanel({
 			input: { order: "newest", writesOnly, limit: 50 },
 		}),
 	);
-	if (query.isPending) return <Text role="label">Loading machine calls…</Text>;
+	if (query.isPending)
+		return <WorkListSkeleton rows={4} label="Loading machine calls" />;
 	if (query.isError)
 		return (
 			<LoadError
