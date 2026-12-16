@@ -95,6 +95,9 @@ function addCost(
 	}
 	if (row.sourceRetired) summary.sourceRetiredRowCount++;
 	Object.assign(summary, reviewedProviderCostSummary(summary));
+	return completeCostUsd(summary);
+}
+function completeCostUsd(summary: ReviewedProviderCostSummary) {
 	return summary.costCompleteness === "complete"
 		? summary.knownSubtotalUsd
 		: null;
@@ -124,7 +127,7 @@ function initialCost(
 	return summary;
 }
 
-function aggregateModelCosts(costs: CallCost[]): ModelCostEntry[] {
+export function aggregateModelCosts(costs: CallCost[]): ModelCostEntry[] {
 	const summaryMap = new Map<string, ModelCostEntry>();
 
 	for (const cost of costs) {
@@ -143,6 +146,7 @@ function aggregateModelCosts(costs: CallCost[]): ModelCostEntry[] {
 				cost.sessionCount,
 			);
 		} else {
+			const summary = initialCost(cost);
 			summaryMap.set(key, {
 				model: cost.model,
 				provider: cost.provider ?? null,
@@ -153,10 +157,9 @@ function aggregateModelCosts(costs: CallCost[]): ModelCostEntry[] {
 				cacheReadTokens: cost.cacheReadTokens,
 				cacheWriteTokens: cost.cacheWriteTokens,
 				totalTokens: cost.totalTokens,
-				...initialCost(cost),
+				...summary,
 				rowCount: 1,
-				estimatedCostUsd:
-					cost.dataQuality === "ok" ? cost.estimatedCostUsd : null,
+				estimatedCostUsd: completeCostUsd(summary),
 				sessionCount: cost.sessionCount,
 			});
 		}
@@ -167,7 +170,7 @@ function aggregateModelCosts(costs: CallCost[]): ModelCostEntry[] {
 	);
 }
 
-function aggregateSourceCosts(
+export function aggregateSourceCosts(
 	costs: Array<
 		Pick<
 			CallCost,
@@ -199,6 +202,7 @@ function aggregateSourceCosts(
 			existing.totalCostUsd = addCost(existing, cost);
 			existing.rowCount++;
 		} else {
+			const summary = initialCost(cost);
 			summaryMap.set(key, {
 				source: cost.source,
 				sessionType: cost.sessionType,
@@ -207,8 +211,8 @@ function aggregateSourceCosts(
 				totalCacheReadTokens: cost.cacheReadTokens,
 				totalCacheWriteTokens: cost.cacheWriteTokens,
 				totalTokens: cost.totalTokens,
-				...initialCost(cost),
-				totalCostUsd: cost.dataQuality === "ok" ? cost.estimatedCostUsd : null,
+				...summary,
+				totalCostUsd: completeCostUsd(summary),
 				rowCount: 1,
 			});
 		}
