@@ -183,10 +183,18 @@ export function MemberIdentityDialog({
 							</SelectContent>
 						</Select>
 						{people.isError ? (
-							<div role="alert">
+							<div role="alert" className="flex items-center gap-2">
 								<Text role="label" tone="error">
 									The people list could not be loaded.
 								</Text>
+								<Button
+									size="sm"
+									variant="secondary"
+									disabled={people.isFetching}
+									onClick={() => void people.refetch()}
+								>
+									Retry
+								</Button>
 							</div>
 						) : null}
 						<Input
