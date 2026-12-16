@@ -1,5 +1,5 @@
 import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead } from "../core-store/dialect";
+import { coreStore, jsonRead, sqliteIndexHint } from "../core-store/dialect";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { OfficeActivityRow } from "@tedix/api-contract/schemas/office-activity";
 import type { DbQueryClient } from "../query-client";
@@ -311,7 +311,7 @@ export async function readOfficeCanonicalSources(
 		.orderBy(
 			desc(
 				coreStore(db) === "d1"
-					? sql`+${workEvents.occurredAt}`
+					? sql`${sqliteIndexHint(db, workEvents.occurredAt)}`
 					: workEvents.occurredAt,
 			),
 			desc(workEvents.id),

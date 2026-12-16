@@ -17,7 +17,7 @@ import type {
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore } from "../../core-store/dialect";
+import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
 import {
 	recordOwnerInstructionEdges,
 	recordOwnerInstructionEdgesForFacts,
@@ -80,13 +80,13 @@ export async function findFactBySourceHash(
 						eq(memoryFacts.visibility, ownership.visibility),
 					),
 				coreStore(db) === "d1"
-					? sql`+${memoryFacts.archivedAt} IS NULL`
+					? sql`${sqliteIndexHint(db, memoryFacts.archivedAt)} IS NULL`
 					: isNull(memoryFacts.archivedAt),
 			),
 		)
 		.orderBy(
 			coreStore(db) === "d1"
-				? sql`+${memoryFacts.validTo}`
+				? sql`${sqliteIndexHint(db, memoryFacts.validTo)}`
 				: sql`${memoryFacts.validTo} ASC NULLS FIRST`,
 			asc(memoryFacts.confidence),
 			sql`${memoryFacts.lastAccessedAt} ASC NULLS FIRST`,

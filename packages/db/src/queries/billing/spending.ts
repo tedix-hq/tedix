@@ -2,7 +2,12 @@ import { DYNAMIC_WORKER_PROVIDER } from "@tedix/api-contract/utils/credit-pricin
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
+import {
+	anyIds,
+	coreStore,
+	jsonRead,
+	sqliteIndexHint,
+} from "../../core-store/dialect";
 import {
 	billingUsageCharges as schemaBillingUsageCharges,
 	billingUsageReservations as schemaBillingUsageReservations,
@@ -66,9 +71,7 @@ export async function sumRunCreditsByRun(
 			and(
 				// Keep the outer tenant guard out of index selection: the OR
 				// branches seek by reservation or wallet run, never the whole org.
-				coreStore(db) === "postgres"
-					? sql`${charge.organizationId} = ${input.organizationId}`
-					: sql`+${charge.organizationId} = ${input.organizationId}`,
+				sql`${sqliteIndexHint(db, charge.organizationId)} = ${input.organizationId}`,
 				or(
 					// bound-params: SQL subquery; its run IDs bind as one set.
 					inArray(charge.reservationId, reservations),
@@ -82,9 +85,7 @@ export async function sumRunCreditsByRun(
 				workspaceChat
 					? and(
 							// Filter the period after seeking runs, not via an org-period scan.
-							coreStore(db) === "postgres"
-								? sql`${charge.occurredAt} >= ${workspaceChat.periodStart}`
-								: sql`+${charge.occurredAt} >= ${workspaceChat.periodStart}`,
+							sql`${sqliteIndexHint(db, charge.occurredAt)} >= ${workspaceChat.periodStart}`,
 							sql`${requestField("source")} = 'workspace_chat'`,
 							sql`${requestField("workspaceId")} = ${workspaceChat.workspaceId}`,
 						)

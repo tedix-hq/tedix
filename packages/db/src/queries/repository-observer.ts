@@ -27,7 +27,13 @@ import {
 	workItemStoredColumns as d1StoredColumns,
 } from "../schema/work-items";
 import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
+import {
+	anyIds,
+	coreStore,
+	jsonRead,
+	jsonWrite,
+	sqliteIndexHint,
+} from "../core-store/dialect";
 import {
 	appendOpenShipAlert,
 	settleShipStepAlerts,
@@ -455,7 +461,7 @@ export async function overdueRepositoryObservations(
 				openObservation(db),
 				sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'ship_red'`,
 				coreStore(db) === "d1"
-					? sql`+${workItems.deadline} <= ${now}`
+					? sql`${sqliteIndexHint(db, workItems.deadline)} <= ${now}`
 					: sql`${workItems.deadline} <= ${now}`,
 				sql`coalesce(${reportFlag(db, workItems.metadata, ["latestReport", "stillRed"])}, ${reportFlag(db, workItems.metadata, ["report", "stillRed"])}, 1) = 1`,
 				sql`${jsonRead(db, workItems.metadata, ["observerEscalatedAt"])} IS NULL`,

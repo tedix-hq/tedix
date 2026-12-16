@@ -475,6 +475,31 @@ export function analyzeDbArchitecture(files: DbArchitectureSource[]): string[] {
 	return failures;
 }
 
+// ── SQLite index hints ──────────────────────────────────────────────────────
+
+/*
+ * A unary plus in front of a column keeps SQLite's planner off an index, but
+ * Postgres rejects it on text columns (the 16 Dec 2026 osCollaborators/open
+ * outage). Hints are written only by `sqliteIndexHint` in the dialect module.
+ */
+const SQLITE_INDEX_HINT_HELPER = "packages/db/src/core-store/dialect.ts";
+const UNARY_PLUS_SQL_RE = /\bsql\s*(?:<[^`]*?>)?\s*`\s*\+\s*\$\{/g;
+
+export function analyzeSqliteIndexHints(files: SourceFile[]): string[] {
+	const failures: string[] = [];
+	for (const file of files) {
+		if (file.path === SQLITE_INDEX_HINT_HELPER) continue;
+		if (!file.text.includes("+")) continue;
+		const source = stripComments(file.text);
+		for (const match of source.matchAll(UNARY_PLUS_SQL_RE)) {
+			failures.push(
+				`${file.path}:${lineNumber(source, match.index ?? 0)} writes a SQLite unary-plus index hint inline; use sqliteIndexHint(db, column) from @tedix/db/core-store/dialect so Postgres queries stay valid.`,
+			);
+		}
+	}
+	return failures;
+}
+
 function trackedFiles(
 	pathspecs: readonly string[],
 	include = (path: string) => Boolean(path),
@@ -525,7 +550,10 @@ if (import.meta.main) {
 		"package.json",
 		"packages/db/package.json",
 	]);
-	const architectureFailures = analyzeDbArchitecture(dbFiles);
+	const architectureFailures = [
+		...analyzeDbArchitecture(dbFiles),
+		...analyzeSqliteIndexHints(sourceFiles),
+	];
 	if (accessFailures.length > 0) {
 		console.error("database access policy check failed:");
 		for (const failure of accessFailures) console.error(`- ${failure}`);

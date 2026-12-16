@@ -8,6 +8,7 @@ import {
 	coreStore,
 	jsonType,
 	jsonWrite,
+	sqliteIndexHint,
 } from "../../core-store/dialect";
 import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
 import {
@@ -815,7 +816,7 @@ export async function listLiveWorkRuns(
 		.orderBy(
 			coreStore(db) === "postgres"
 				? desc(workAttempts.startedAt)
-				: sql`+${workAttempts.startedAt} desc`,
+				: sql`${sqliteIndexHint(db, workAttempts.startedAt)} desc`,
 			desc(workAttempts.id),
 		)
 		.limit(limit + 1);

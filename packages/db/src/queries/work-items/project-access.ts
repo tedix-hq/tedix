@@ -3,7 +3,7 @@ import type { DbQueryClient } from "../../query-client";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 
 import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore } from "../../core-store/dialect";
+import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
 
 export async function hasProjectWorkItemReference(
 	db: DbQueryClient,
@@ -24,10 +24,10 @@ export async function hasProjectWorkItemReference(
 			and(
 				anyIds(db, workItems.id, params.ids),
 				coreStore(db) === "d1"
-					? sql`+${workItems.orgId} = ${params.orgId}`
+					? sql`${sqliteIndexHint(db, workItems.orgId)} = ${params.orgId}`
 					: eq(workItems.orgId, params.orgId),
 				coreStore(db) === "d1"
-					? sql`+${workItems.projectId} = ${params.projectId}`
+					? sql`${sqliteIndexHint(db, workItems.projectId)} = ${params.projectId}`
 					: eq(workItems.projectId, params.projectId),
 			),
 		)

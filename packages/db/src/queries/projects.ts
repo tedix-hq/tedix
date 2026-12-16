@@ -32,7 +32,11 @@ import {
 } from "../schema/projects";
 import { alias } from "drizzle-orm/sqlite-core";
 import { coreTable } from "../core-store/client";
-import { coreStore, jsonParameter } from "../core-store/dialect";
+import {
+	coreStore,
+	jsonParameter,
+	sqliteIndexHint,
+} from "../core-store/dialect";
 import {
 	anyWorkAgentSessionReport,
 	workAgentSessions as schemaWorkAgentSessions,
@@ -548,9 +552,7 @@ export async function listProjectPortfolio(
 				inArray(nextRow.disposition, ["accepted", "proposed"]),
 				// Unary plus: with production statistics the planner otherwise seeks
 				// every top-level item in the database through idx_work_items_parent.
-				postgres
-					? sql`${nextRow.parentWorkItemId} IS NULL`
-					: sql`+${nextRow.parentWorkItemId} IS NULL`,
+				sql`${sqliteIndexHint(db, nextRow.parentWorkItemId)} IS NULL`,
 			),
 		)
 		.orderBy(

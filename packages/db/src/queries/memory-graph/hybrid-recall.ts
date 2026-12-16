@@ -20,7 +20,12 @@ import {
 	unionAll as pgUnionAll,
 } from "drizzle-orm/pg-core";
 import { coreTable } from "../../core-store/client";
-import { coreStore, anyIds, jsonRead } from "../../core-store/dialect";
+import {
+	coreStore,
+	anyIds,
+	jsonRead,
+	sqliteIndexHint,
+} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	memoryEntities as d1MemoryEntities,
@@ -993,7 +998,7 @@ export async function recordRecallAccess(
 				anyIds(db, memoryFacts.id, [...new Set(ids)].slice(0, 100)),
 				coreStore(db) === "postgres"
 					? eq(memoryFacts.organizationId, orgId)
-					: sql`+${memoryFacts.organizationId} = ${orgId}`,
+					: sql`${sqliteIndexHint(db, memoryFacts.organizationId)} = ${orgId}`,
 				or(
 					isNull(memoryFacts.lastAccessedAt),
 					sql`${memoryFacts.lastAccessedAt} <= ${cutoff}`,

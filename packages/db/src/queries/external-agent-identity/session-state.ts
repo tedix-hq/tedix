@@ -1,4 +1,4 @@
-import { anyIds, coreStore } from "../../core-store/dialect";
+import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
@@ -83,7 +83,7 @@ export function buildExternalAgentSessionHarnessesByIdsStatement(
 				// for `id IN json_each(...)` and reads every session of the
 				// organization; the unary plus keeps it on the primary key.
 				coreStore(db) === "d1"
-					? sql`+${externalAgentSessions.organizationId} = ${params.organizationId}`
+					? sql`${sqliteIndexHint(db, externalAgentSessions.organizationId)} = ${params.organizationId}`
 					: eq(externalAgentSessions.organizationId, params.organizationId),
 				anyIds(db, externalAgentSessions.id, params.sessionIds),
 			),

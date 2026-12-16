@@ -8,6 +8,7 @@ import {
 	containsText,
 	coreStore,
 	jsonRead,
+	sqliteIndexHint,
 } from "../../core-store/dialect";
 import {
 	laneDispatchHasNoSettledResult,
@@ -669,7 +670,7 @@ export async function listWorkItemsPage(
 	// Drive D1 text search from FTS rowids instead of scanning the org index.
 	const orgFilter =
 		options.searchText !== undefined && coreStore(db) === "d1"
-			? sql`+${storeWorkItems.orgId} = ${options.orgId}`
+			? sql`${sqliteIndexHint(db, storeWorkItems.orgId)} = ${options.orgId}`
 			: eq(storeWorkItems.orgId, options.orgId);
 	const where = and(orgFilter, ...filters);
 	// Priority precedes the existing source, due-date and age ordering.

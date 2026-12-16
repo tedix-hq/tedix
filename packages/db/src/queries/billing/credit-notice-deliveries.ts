@@ -38,7 +38,12 @@ import {
 import type { DbQueryClient } from "../../query-client";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
+import {
+	anyIds,
+	coreStore,
+	jsonRead,
+	sqliteIndexHint,
+} from "../../core-store/dialect";
 import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
 	type BillingCreditNoticeDelivery,
@@ -91,7 +96,7 @@ type CreditNoticeRecipient = { userId: string; email: string };
  * columns' indexes across every organization; `+` keeps them filters there.
  */
 function filterOnly(db: DbQueryClient, column: SQLWrapper): SQL {
-	return coreStore(db) === "postgres" ? sql`${column}` : sql`+${column}`;
+	return sqliteIndexHint(db, column);
 }
 
 /** Active owners and admins of `organizationIds`, ordered per organization. */

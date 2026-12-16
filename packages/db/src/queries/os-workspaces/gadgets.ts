@@ -20,6 +20,7 @@ import {
 	coreStore,
 	jsonRead,
 	jsonWrite,
+	sqliteIndexHint,
 } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -411,9 +412,7 @@ export async function listOsGadgetRevisionsByIds(
 		.where(
 			and(
 				// Unary plus keeps SQLite on the primary key instead of the org index.
-				coreStore(db) === "postgres"
-					? eq(osGadgetRevisions.organizationId, params.organizationId)
-					: sql`+${osGadgetRevisions.organizationId} = ${params.organizationId}`,
+				sql`${sqliteIndexHint(db, osGadgetRevisions.organizationId)} = ${params.organizationId}`,
 				// bound-params: callers pass at most one revision id per listed gadget (limit 50)
 				inArray(osGadgetRevisions.id, params.revisionIds),
 			),
@@ -781,12 +780,8 @@ export async function listOsWorkApps(
 				eq(osWorkspaces.id, osGadgets.workspaceId),
 				eq(osWorkspaces.organizationId, organizationId),
 				eq(osGadgetRevisions.id, osGadgets.currentRevisionId),
-				coreStore(db) === "postgres"
-					? eq(osGadgetRevisions.organizationId, organizationId)
-					: sql`+${osGadgetRevisions.organizationId} = ${organizationId}`,
-				coreStore(db) === "postgres"
-					? eq(osGadgetRevisions.gadgetId, osGadgets.id)
-					: sql`+${osGadgetRevisions.gadgetId} = ${osGadgets.id}`,
+				sql`${sqliteIndexHint(db, osGadgetRevisions.organizationId)} = ${organizationId}`,
+				sql`${sqliteIndexHint(db, osGadgetRevisions.gadgetId)} = ${osGadgets.id}`,
 				eq(osGadgets.organizationId, organizationId),
 				eq(osGadgets.status, "active"),
 				workspaceId ? eq(osGadgets.workspaceId, workspaceId) : undefined,
@@ -898,9 +893,7 @@ export async function listTriggeredRuntimeApps(
 				eq(osGadgetRevisions.id, osGadgets.currentRevisionId),
 				eq(osGadgetRevisions.organizationId, osGadgets.organizationId),
 				// Keep the revision-id seek: an app's revision history is unbounded.
-				coreStore(db) === "postgres"
-					? eq(osGadgetRevisions.gadgetId, osGadgets.id)
-					: sql`+${osGadgetRevisions.gadgetId} = ${osGadgets.id}`,
+				sql`${sqliteIndexHint(db, osGadgetRevisions.gadgetId)} = ${osGadgets.id}`,
 			),
 		)
 		.where(

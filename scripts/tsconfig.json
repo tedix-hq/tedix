@@ -84,6 +84,7 @@
 		"lint-authz.test.ts",
 		"lint-contracts.ts",
 		"lint-db-access.ts",
+		"lint-db-access.test.ts",
 		"descope/**/*.ts",
 		"lint-d1.ts",
 		"lint-d1.test.ts",

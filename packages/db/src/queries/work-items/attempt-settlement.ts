@@ -8,7 +8,11 @@ import {
 import { validateTaskReturnedValue } from "@tedix/api-contract/utils/task-contract-terms";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
+import {
+	coreStore,
+	jsonParameter,
+	sqliteIndexHint,
+} from "../../core-store/dialect";
 import {
 	announceCommittedWorkItemChange,
 	noteWorkItemChange,
@@ -563,7 +567,7 @@ export async function settleWorkItemAttempt(
 			.where(
 				and(
 					coreStore(db) === "d1"
-						? sql`+${workResourceReservations.orgId} = ${params.orgId}`
+						? sql`${sqliteIndexHint(db, workResourceReservations.orgId)} = ${params.orgId}`
 						: eq(workResourceReservations.orgId, params.orgId),
 					eq(workResourceReservations.workItemId, params.workItemId),
 					sql`${workResourceReservations.admissionId} = ${prior.admissionId}`,
@@ -589,7 +593,7 @@ export async function settleWorkItemAttempt(
 			.where(
 				and(
 					coreStore(db) === "d1"
-						? sql`+${workBudgetReservations.orgId} = ${params.orgId}`
+						? sql`${sqliteIndexHint(db, workBudgetReservations.orgId)} = ${params.orgId}`
 						: eq(workBudgetReservations.orgId, params.orgId),
 					eq(workBudgetReservations.workItemId, params.workItemId),
 					sql`${workBudgetReservations.admissionId} = ${prior.admissionId}`,

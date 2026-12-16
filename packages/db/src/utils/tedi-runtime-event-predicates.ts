@@ -1,4 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
+import { sqliteOnlyIndexHint } from "../core-store/dialect";
 import {
 	type TediRuntimeEventKind,
 	tediRuntimeEvents,
@@ -18,7 +19,7 @@ import {
  * loop that satisfies more terms, the run index.
  */
 export function unindexedOrganizationId(organizationId: string): SQL {
-	return sql`+${tediRuntimeEvents.organizationId} = ${sql.param(
+	return sql`${sqliteOnlyIndexHint(tediRuntimeEvents.organizationId)} = ${sql.param(
 		organizationId,
 		tediRuntimeEvents.organizationId,
 	)}`;
@@ -26,7 +27,7 @@ export function unindexedOrganizationId(organizationId: string): SQL {
 
 /** Caller guarantees a non-empty subset of the closed kind enum. */
 export function unindexedKindIn(kinds: readonly TediRuntimeEventKind[]): SQL {
-	return sql`+${tediRuntimeEvents.kind} in (${sql.join(
+	return sql`${sqliteOnlyIndexHint(tediRuntimeEvents.kind)} in (${sql.join(
 		kinds.map((kind) => sql.param(kind, tediRuntimeEvents.kind)),
 		sql`, `,
 	)})`;

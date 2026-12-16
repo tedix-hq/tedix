@@ -1,6 +1,11 @@
 import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { anyIds, byteOrderedText, coreStore } from "../../core-store/dialect";
+import {
+	anyIds,
+	byteOrderedText,
+	coreStore,
+	sqliteIndexHint,
+} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { projects } from "../../schema/projects";
 import { workAdmissions, workInteractions } from "../../schema/work-factory";
@@ -81,7 +86,7 @@ async function readComments(db: DbQueryClient, p: Scope) {
 	// comment the organization has; the Work Item index holds only this one's.
 	const sameOrg =
 		coreStore(db) === "d1"
-			? sql`+${comments.orgId} = ${p.orgId}`
+			? sql`${sqliteIndexHint(db, comments.orgId)} = ${p.orgId}`
 			: eq(comments.orgId, p.orgId);
 	const rows: WorkRecordComment[] = [];
 	let after: { createdAt: string; id: string } | undefined;

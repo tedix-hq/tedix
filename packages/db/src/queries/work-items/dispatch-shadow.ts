@@ -1,6 +1,6 @@
 import { and, eq, exists, gt, inArray, lte, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { coreStore, sqliteIndexHint } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { organizations } from "../../schema/organizations";
 import { workDue } from "../../schema/work-due";
@@ -31,7 +31,7 @@ function dueRows(db: DbQueryClient, p: Scope, eligibleOnly: boolean) {
 	// SQLite otherwise chooses the global due-time index and visits other tenants.
 	const pending =
 		coreStore(db) === "d1"
-			? sql`+${due.status} = 'pending'`
+			? sql`${sqliteIndexHint(db, due.status)} = 'pending'`
 			: eq(due.status, "pending");
 	return db
 		.select({

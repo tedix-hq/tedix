@@ -5,6 +5,7 @@ import {
 	coreStore,
 	jsonRead,
 	jsonWrite,
+	sqliteIndexHint,
 } from "../../core-store/dialect";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type {
@@ -155,7 +156,7 @@ export async function listDeckSourceStates(
 					// Unary plus: prod statistics otherwise walk every Work item of the
 					// organization through a covering org index (30k rows per page).
 					coreStore(db) === "d1"
-						? sql`+${workItems.orgId} = ${orgId}`
+						? sql`${sqliteIndexHint(db, workItems.orgId)} = ${orgId}`
 						: eq(workItems.orgId, orgId),
 					anyIds(db, workItems.id, unique),
 				),

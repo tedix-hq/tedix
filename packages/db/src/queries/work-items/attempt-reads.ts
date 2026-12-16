@@ -6,7 +6,12 @@ import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
+import {
+	coreStore,
+	jsonRead,
+	jsonType,
+	sqliteIndexHint,
+} from "../../core-store/dialect";
 import { chunkForBoundParams } from "../../utils/batch";
 import {
 	type WorkAttempt,
@@ -421,7 +426,7 @@ function selectLiveAttemptRows(
 			.orderBy(
 				coreStore(db) === "postgres"
 					? desc(workAttempts.startedAt)
-					: sql`+${workAttempts.startedAt} desc`,
+					: sql`${sqliteIndexHint(db, workAttempts.startedAt)} desc`,
 			)
 			.limit(limit)
 	);

@@ -37,6 +37,7 @@ import {
 	coreStore,
 	jsonParameter,
 	jsonRead,
+	sqliteIndexHint,
 } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
@@ -650,7 +651,7 @@ export async function getDeckDecisionContexts(
 				// The id list below is already organization-scoped; the unary plus
 				// keeps the planner on the primary key instead of the org prefix.
 				coreStore(db) === "d1"
-					? sql`+${decisionEdges.orgId} = ${orgId}`
+					? sql`${sqliteIndexHint(db, decisionEdges.orgId)} = ${orgId}`
 					: eq(decisionEdges.orgId, orgId),
 				// One seek per subject and per card; an OR across from_id and to_id
 				// made the planner scan every edge in the organization.

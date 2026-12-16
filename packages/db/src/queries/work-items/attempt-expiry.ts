@@ -15,6 +15,7 @@ import {
 	coreStore,
 	jsonParameter,
 	jsonWrite,
+	sqliteIndexHint,
 } from "../../core-store/dialect";
 import { buildAttemptOutcomeInsert } from "./attempt-outcome-insert";
 import {
@@ -274,7 +275,7 @@ export function buildAttemptExpiryStatements(
 		.where(
 			and(
 				coreStore(db) === "d1"
-					? sql`+${workResourceReservations.orgId} = ${timedOut.orgId}`
+					? sql`${sqliteIndexHint(db, workResourceReservations.orgId)} = ${timedOut.orgId}`
 					: eq(workResourceReservations.orgId, timedOut.orgId),
 				eq(workResourceReservations.workItemId, timedOut.workItemId),
 				sql`${workResourceReservations.admissionId} = ${timedOut.admissionId}`,
@@ -296,7 +297,7 @@ export function buildAttemptExpiryStatements(
 		.where(
 			and(
 				coreStore(db) === "d1"
-					? sql`+${workBudgetReservations.orgId} = ${timedOut.orgId}`
+					? sql`${sqliteIndexHint(db, workBudgetReservations.orgId)} = ${timedOut.orgId}`
 					: eq(workBudgetReservations.orgId, timedOut.orgId),
 				eq(workBudgetReservations.workItemId, timedOut.workItemId),
 				sql`${workBudgetReservations.admissionId} = ${timedOut.admissionId}`,

@@ -24,6 +24,7 @@ import {
 	coreStore,
 	jsonRead,
 	jsonWrite,
+	sqliteIndexHint,
 } from "../core-store/dialect";
 import {
 	decisionExposures,
@@ -264,7 +265,7 @@ export async function listDecisionInstrumentation(
 		// This tautology offers the ordered index only to the list, preserving
 		// receipt lookups through the narrower tenant/person/card index.
 		coreStore(db) === "d1"
-			? sql`+${exposures.occurredAt} >= ''`
+			? sql`${sqliteIndexHint(db, exposures.occurredAt)} >= ''`
 			: sql`${exposures.occurredAt} >= ''`,
 		eq(exposures.organizationId, p.organizationId),
 		eq(exposures.actorId, p.actorId),

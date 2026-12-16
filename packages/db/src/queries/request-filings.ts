@@ -14,6 +14,7 @@ import {
 	jsonParameter,
 	jsonRead,
 	pgTextArray,
+	sqliteIndexHint,
 } from "../core-store/dialect";
 import {
 	agentSessionRequests as schemaAgentSessionRequests,
@@ -377,7 +378,7 @@ function unfiledRequestPredicate(
 		// subquery up into an anti-join that reads every filing event of the
 		// organization; it runs one partial-index lookup per open candidate row
 		// instead, walked in source_at order so the LIMIT stops the walk early.
-		sql`not exists (select 1 from learning_interaction_events e where e.organization_id = ${owner.organizationId} and e.issue_key = 'request-filing:' || ${agentSessionRequests.id} and e.surface = ${FILING_SURFACE} and ${postgres ? ledgerOwner(db, sql`e.metadata`) : sql`+${ledgerOwner(db, sql`e.metadata`)}`} = ${owner.userId} and ${pendingFlag} and e.occurred_at >= ${agentSessionRequests.updatedAt}${pendingLookupFence})`,
+		sql`not exists (select 1 from learning_interaction_events e where e.organization_id = ${owner.organizationId} and e.issue_key = 'request-filing:' || ${agentSessionRequests.id} and e.surface = ${FILING_SURFACE} and ${sqliteIndexHint(db, ledgerOwner(db, sql`e.metadata`))} = ${owner.userId} and ${pendingFlag} and e.occurred_at >= ${agentSessionRequests.updatedAt}${pendingLookupFence})`,
 	);
 }
 

@@ -23,6 +23,7 @@ import {
 	coreStore,
 	jsonRead,
 	jsonType,
+	sqliteIndexHint,
 } from "../../core-store/dialect";
 import {
 	type BillingProviderUsage,
@@ -427,12 +428,10 @@ export async function listVoiceProviderUsageByGatewayLogIds(
 			and(
 				anyIds(db, usage.gatewayLogId, unique),
 				// D1 cannot size the id set; `+` keeps it seeking the gateway log index.
-				inArray(
-					coreStore(db) === "postgres"
-						? sql`${usage.usageKind}`
-						: sql`+${usage.usageKind}`,
-					["voice_stt", "voice_tts"],
-				),
+				inArray(sqliteIndexHint(db, usage.usageKind), [
+					"voice_stt",
+					"voice_tts",
+				]),
 			),
 		);
 	return rows.flatMap((row) =>

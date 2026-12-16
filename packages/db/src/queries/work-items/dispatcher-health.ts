@@ -28,7 +28,12 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
+import {
+	booleanValue,
+	coreStore,
+	jsonRead,
+	sqliteIndexHint,
+} from "../../core-store/dialect";
 import { policyPacks } from "../../schema/control-plane";
 import { kernelRequests } from "../../schema/kernel-requests";
 import { organizationMembers } from "../../schema/organization-members";
@@ -164,10 +169,7 @@ function trackerEnabled(db: DbQueryClient, orgId: SQLWrapper): SQL {
 		"boolean",
 	);
 	// SQLite: `+status` keeps the planner on the (organization_id, version) seek.
-	const active =
-		coreStore(db) === "postgres"
-			? sql`${p.status} = 'active'`
-			: sql`+${p.status} = 'active'`;
+	const active = sql`${sqliteIndexHint(db, p.status)} = 'active'`;
 	return sql`coalesce(${db
 		.select({
 			enabled: sql`CASE WHEN ${enabled} = ${booleanValue(db, true)} THEN 1 ELSE 0 END`,

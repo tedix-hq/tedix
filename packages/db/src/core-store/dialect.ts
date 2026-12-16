@@ -16,6 +16,22 @@ export function byteOrderedText(db: object, column: SQLWrapper): SQL {
 		: sql`${column}`;
 }
 
+/**
+ * SQLite's unary plus makes a term unusable for index selection. Postgres has
+ * no such hint and reads `+text_column` as a missing operator, so every hint
+ * goes through here; `lint:db-access` rejects a literal `sql\`+${...}\`` elsewhere.
+ */
+export function sqliteIndexHint(db: object, column: SQLWrapper): SQL {
+	return coreStore(db) === "postgres"
+		? sql`${column}`
+		: sqliteOnlyIndexHint(column);
+}
+
+/** For DDL and predicates that only ever run on SQLite/D1, where no `db` is at hand. */
+export function sqliteOnlyIndexHint(column: SQLWrapper): SQL {
+	return sql`+${column}`;
+}
+
 /** Tables using this selector must have an identity sequence on Postgres. */
 export function insertionSequence(db: object, table: Table): SQL<number> {
 	return coreStore(db) === "postgres"
