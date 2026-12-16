@@ -422,9 +422,12 @@ export const createProcedure = authOs.create.handler(
 			// database failure.
 			for (let cause = error; cause instanceof Error; cause = cause.cause)
 				if (
-					/unique constraint failed: work_items\.org_id, work_items\.source_intent_id/i.test(
+					/unique constraint failed: work_items\.org_id, work_items\.source_intent_id|duplicate key value violates unique constraint "uniq_work_items_org_source_intent"/i.test(
 						cause.message,
-					)
+					) ||
+					((cause as { code?: unknown }).code === "23505" &&
+						(cause as { constraint?: unknown }).constraint ===
+							"uniq_work_items_org_source_intent")
 				)
 					throw createError(
 						ErrorCodes.CONFLICT,

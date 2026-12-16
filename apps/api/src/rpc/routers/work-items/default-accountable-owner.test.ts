@@ -12,7 +12,10 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { createProcedure } from "./creation-reads";
 
-const { session } = vi.hoisted(() => ({ session: vi.fn() }));
+const { session, insertFailure } = vi.hoisted(() => ({
+	session: vi.fn(),
+	insertFailure: { error: undefined as Error | undefined },
+}));
 vi.mock(
 	"@tedix/db/queries/external-agent-identity/mcp-credentials",
 	async (original) => ({
@@ -22,11 +25,23 @@ vi.mock(
 		resolveAuthorizedExternalAgentMcpSession: session,
 	}),
 );
+vi.mock("@tedix/db/queries/work-items/crud", async (original) => {
+	const actual =
+		await original<typeof import("@tedix/db/queries/work-items/crud")>();
+	return {
+		...actual,
+		createWorkItem: (...args: Parameters<typeof actual.createWorkItem>) => {
+			if (insertFailure.error) throw insertFailure.error;
+			return actual.createWorkItem(...args);
+		},
+	};
+});
 
 const org = "11111111-1111-4111-8111-111111111111";
 const project = "22222222-2222-4222-8222-222222222222";
 afterEach(() => {
 	session.mockReset();
+	insertFailure.error = undefined;
 });
 
 function fixture() {
@@ -251,4 +266,24 @@ it("hands back the Work a tedi chat already opened when its message is retried",
 	expect(retry.id).toBe(first.id);
 	// Any other producer that reuses a key is still refused.
 	await expect(open("someone.else")).rejects.toThrow(/already exists/);
+});
+
+it("refuses a reused sourceIntentId with CONFLICT when Postgres reports it", async () => {
+	const { person } = fixture();
+	const pg = Object.assign(
+		new Error(
+			'duplicate key value violates unique constraint "uniq_work_items_org_source_intent"',
+		),
+		{ code: "23505", constraint: "uniq_work_items_org_source_intent" },
+	);
+	insertFailure.error = new Error("Failed query: insert into work_items", {
+		cause: pg,
+	});
+	await expect(
+		create(person, { sourceIntentId: "intake:x:1" }),
+	).rejects.toMatchObject({
+		code: "CONFLICT",
+		message:
+			"A Work Item with this sourceIntentId already exists in this organization",
+	});
 });
