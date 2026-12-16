@@ -32,6 +32,7 @@ import {
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { APPS_MANAGE_DENIED_REASON } from "@/lib/app-permissions";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	TEDI_ROSTER_LIMIT,
@@ -139,7 +140,9 @@ export function AppAggregatedTedis({
 			toast.success("Gateway tedis saved");
 		},
 		onError: (error) => {
-			toast.error(error.message || "Failed to save gateway tedis");
+			toast.error(
+				errorMessage(error, "Could not save gateway tedis. Try again."),
+			);
 		},
 	});
 	const disabled = !canManage || save.isPending;
