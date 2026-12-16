@@ -307,22 +307,20 @@ describe("email mark failures", () => {
 		read: true,
 	};
 
+	const notFound = "Email message or thread not found";
+	const internal = [
+		"INTERNAL_SERVER_ERROR",
+		500,
+		"Internal Server Error",
+	] as const;
 	it.each([
-		{
-			failure: new TediEmailTargetNotFoundError(),
-			status: 404,
-			code: "NOT_FOUND",
-			message: "Email message or thread not found",
-		},
-		{
-			failure: new Error("D1 overloaded: private storage detail"),
-			status: 500,
-			code: "INTERNAL_SERVER_ERROR",
-			message: "Internal Server Error",
-		},
-	])(
-		"serializes $code with status $status",
-		async ({ failure, status, code, message }) => {
+		[new TediEmailTargetNotFoundError(), "NOT_FOUND", 404, notFound],
+		// Same text as the 404, but a plain Error: classify by type, not message.
+		[new Error(notFound), ...internal],
+		[new Error("D1 overloaded: private storage detail"), ...internal],
+	] as [Error, string, number, string][])(
+		'serializes "%s" as %s %i',
+		async (failure, code, status, message) => {
 			vi.resetAllMocks();
 			queries.tedi.mockResolvedValue(tediRow);
 			queries.mark.mockRejectedValue(failure);
