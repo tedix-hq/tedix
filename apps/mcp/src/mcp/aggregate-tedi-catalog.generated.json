@@ -2705,10 +2705,45 @@
 						"propertyNames": {
 							"type": "string"
 						},
-						"additionalProperties": {}
+						"additionalProperties": {
+							"$ref": "#/$defs/__schema0"
+						}
 					}
 				},
-				"required": []
+				"required": [],
+				"$defs": {
+					"__schema0": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "number"
+							},
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							},
+							{
+								"type": "array",
+								"items": {
+									"$ref": "#/$defs/__schema0"
+								}
+							},
+							{
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"$ref": "#/$defs/__schema0"
+								}
+							}
+						]
+					}
+				}
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -3918,10 +3953,45 @@
 						"propertyNames": {
 							"type": "string"
 						},
-						"additionalProperties": {}
+						"additionalProperties": {
+							"$ref": "#/$defs/__schema0"
+						}
 					}
 				},
-				"required": ["runId", "type"]
+				"required": ["runId", "type"],
+				"$defs": {
+					"__schema0": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "number"
+							},
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							},
+							{
+								"type": "array",
+								"items": {
+									"$ref": "#/$defs/__schema0"
+								}
+							},
+							{
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"$ref": "#/$defs/__schema0"
+								}
+							}
+						]
+					}
+				}
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -16956,10 +17026,45 @@
 						"propertyNames": {
 							"type": "string"
 						},
-						"additionalProperties": {}
+						"additionalProperties": {
+							"$ref": "#/$defs/__schema0"
+						}
 					}
 				},
-				"required": []
+				"required": [],
+				"$defs": {
+					"__schema0": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "number"
+							},
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							},
+							{
+								"type": "array",
+								"items": {
+									"$ref": "#/$defs/__schema0"
+								}
+							},
+							{
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"$ref": "#/$defs/__schema0"
+								}
+							}
+						]
+					}
+				}
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -18169,10 +18274,45 @@
 						"propertyNames": {
 							"type": "string"
 						},
-						"additionalProperties": {}
+						"additionalProperties": {
+							"$ref": "#/$defs/__schema0"
+						}
 					}
 				},
-				"required": ["runId", "type"]
+				"required": ["runId", "type"],
+				"$defs": {
+					"__schema0": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "number"
+							},
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							},
+							{
+								"type": "array",
+								"items": {
+									"$ref": "#/$defs/__schema0"
+								}
+							},
+							{
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"$ref": "#/$defs/__schema0"
+								}
+							}
+						]
+					}
+				}
 			},
 			"annotations": {
 				"readOnlyHint": false,

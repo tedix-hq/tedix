@@ -18,7 +18,7 @@ import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 const WORKFLOW_INPUT_MAX_BYTES = 64 * 1024;
 
 export const SkillWorkflowInputDataSchema = z
-	.record(z.string(), z.unknown())
+	.record(z.string(), JsonValueSchema)
 	.refine((value) => {
 		try {
 			const json = JSON.stringify(value);
