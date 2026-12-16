@@ -3,7 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormInput } from "@/components/forms/form-input";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { SettingsForm } from "@/components/kumo/forms/settings-form";
@@ -21,6 +26,13 @@ import { customDomainSchema } from "@/components/tedi-settings-forms";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+
+const DOMAIN_STATUS_LABEL = {
+	pending: "Waiting for DNS",
+	provisioning: "Setting up secure access",
+	active: "Verified",
+	removing: "Removing domain",
+} as const;
 
 type DomainMutationAction =
 	| { action: "add"; hostname: string }
@@ -76,7 +88,6 @@ export function OrganizationDomainApp({
 				Only an organization owner or administrator can manage its domain.
 			</p>
 		);
-	const error = change.error ?? domain.error;
 	return (
 		<SettingsSection aria-label="Organization domain">
 			<SectionHeader>
@@ -89,24 +100,28 @@ export function OrganizationDomainApp({
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent className="grid gap-4 type-tedix-body">
-				{error && (
+				{change.error && (
 					<Alert variant="destructive">
 						<AlertTitle>Domain could not be updated</AlertTitle>
 						<AlertDescription>
-							{errorMessage(error, "The request failed. Try again.")}
+							{errorMessage(change.error, "The request failed. Try again.")}
 						</AlertDescription>
 					</Alert>
 				)}
 				{domain.isPending ? (
 					<LoadingArea className="h-16" label="Loading domain" size="base" />
 				) : domain.isError ? (
-					<Button variant="outline" onClick={() => void domain.refetch()}>
-						Retry
-					</Button>
+					<LoadError
+						title="Domain could not be loaded"
+						error={domain.error}
+						onRetry={() => void domain.refetch()}
+						retrying={domain.isFetching}
+					/>
 				) : domain.data ? (
 					<>
 						<p className="break-all">
-							<strong>{domain.data.hostname}</strong> · {domain.data.status}
+							<strong>{domain.data.hostname}</strong> ·{" "}
+							{DOMAIN_STATUS_LABEL[domain.data.status]}
 						</p>
 						{domain.data.status === "active" ? (
 							<p role="status">Verified. Share links can use this hostname.</p>
