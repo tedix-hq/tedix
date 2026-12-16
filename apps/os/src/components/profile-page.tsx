@@ -20,6 +20,17 @@ import {
 	AlertDescription,
 	AlertTitle,
 } from "@/components/kumo/alert";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+	AlertDialogTrigger,
+} from "@/components/kumo/alert-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/kumo/avatar";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
@@ -270,18 +281,42 @@ export function ProfilePage() {
 							Upload photo
 						</Button>
 						{currentAvatar ? (
-							<Button
-								type="button"
-								size="sm"
-								variant="ghost"
-								disabled={
-									localEvaluation || avatarPending || updateName.isPending
-								}
-								onClick={() => deleteAvatar.mutate()}
-							>
-								<Trash size={15} aria-hidden="true" />
-								Remove
-							</Button>
+							<AlertDialog>
+								<AlertDialogTrigger
+									render={
+										<Button
+											type="button"
+											size="sm"
+											variant="ghost"
+											disabled={
+												localEvaluation || avatarPending || updateName.isPending
+											}
+										>
+											<Trash size={15} aria-hidden="true" />
+											Remove
+										</Button>
+									}
+								/>
+								<AlertDialogContent>
+									<AlertDialogHeader>
+										<AlertDialogTitle>Remove your photo?</AlertDialogTitle>
+										<AlertDialogDescription>
+											Your photo will be removed from every Tedix organization
+											you belong to. You can upload a new one later.
+										</AlertDialogDescription>
+									</AlertDialogHeader>
+									<AlertDialogFooter>
+										<AlertDialogCancel>Cancel</AlertDialogCancel>
+										<AlertDialogAction
+											variant="destructive"
+											disabled={avatarPending}
+											onClick={() => deleteAvatar.mutate()}
+										>
+											Remove
+										</AlertDialogAction>
+									</AlertDialogFooter>
+								</AlertDialogContent>
+							</AlertDialog>
 						) : null}
 						<input
 							ref={fileInputRef}

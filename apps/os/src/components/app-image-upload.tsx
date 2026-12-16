@@ -8,6 +8,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ImageSquare, Trash, UploadSimple } from "@phosphor-icons/react";
 import { useCallback, useRef, useState } from "react";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+	AlertDialogTrigger,
+} from "@/components/kumo/alert-dialog";
 import { toast } from "@/components/kumo/toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/kumo/avatar";
 import { Button } from "@/components/kumo/button";
@@ -153,16 +164,40 @@ export function AppImageUpload({
 						Upload
 					</Button>
 					{displayUrl && (
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							disabled={disabled || isPending}
-							onClick={() => deleteMutation.mutate()}
-							icon={<Trash size={14} />}
-						>
-							Remove
-						</Button>
+						<AlertDialog>
+							<AlertDialogTrigger
+								render={
+									<Button
+										type="button"
+										variant="ghost"
+										size="sm"
+										disabled={disabled || isPending}
+										icon={<Trash size={14} />}
+									>
+										Remove
+									</Button>
+								}
+							/>
+							<AlertDialogContent>
+								<AlertDialogHeader>
+									<AlertDialogTitle>Remove this logo?</AlertDialogTitle>
+									<AlertDialogDescription>
+										The logo will be deleted from this app. You can upload a new
+										one later.
+									</AlertDialogDescription>
+								</AlertDialogHeader>
+								<AlertDialogFooter>
+									<AlertDialogCancel>Cancel</AlertDialogCancel>
+									<AlertDialogAction
+										variant="destructive"
+										disabled={isPending}
+										onClick={() => deleteMutation.mutate()}
+									>
+										Remove
+									</AlertDialogAction>
+								</AlertDialogFooter>
+							</AlertDialogContent>
+						</AlertDialog>
 					)}
 				</div>
 				<Text as="p" role="label" tone="secondary" className="m-0">
