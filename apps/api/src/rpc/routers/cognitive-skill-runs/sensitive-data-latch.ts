@@ -3,7 +3,7 @@
  *
  * The lock is set by the MCP gateway (`mcpGovernance.latchRunSensitiveData`)
  * when a run reads a sensitive source. Anyone who may read tedis can see it;
- * only an active owner or admin may clear it, and the clear is an audit event.
+ * only a signed-in human owner or admin may clear it, and the clear is audited.
  */
 
 import { insertAuditEvent } from "@tedix/db/queries/audit";
@@ -38,6 +38,16 @@ export const skillsClearRunSensitiveDataLatch =
 		.use(AUTHZ.tedisWrite)
 		.use(withOrg)
 		.handler(async ({ input, context }) => {
+			if (
+				context.ownerHostSessionId ||
+				context.externalAgentPrincipalId ||
+				context.tediId ||
+				context.browserAgentSeat
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"An agent session cannot clear a run's sensitive-data lock",
+				);
 			const organizationId = context.organizationId;
 			const membership = await verifiedActiveUserMembership(
 				context,
