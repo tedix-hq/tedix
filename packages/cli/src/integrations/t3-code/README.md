@@ -14,8 +14,8 @@ an entry in a rule's `routes` can be:
 }
 ```
 
-Install a named dispatcher with `tedix -w acme --organization <org> lane serve
---executor t3 --repo <checkout> --routing-config <file> --install`, or include
+Install a named dispatcher with `tedix -w acme --organization <org> runner serve
+--executor t3 --repo <checkout> --placement-config <file> --install`, or include
 T3 routes in an `any-local` dispatcher's policy. On the Desktop app, Settings
 → This Mac shows missing, unreachable, or incompatible T3 runner problems.
 
@@ -47,7 +47,7 @@ Use `metadata.runnerCapabilities` to name requirements. Declare
 `browser-use` or `computer-use` on the routes that can provide them.
 `machine:<name>` matches a Tedix runner's machine, and
 `t3-environment:<id>` matches the local T3 environment reported by
-`tedix lane routing --json`. Run a Tedix dispatcher on each eligible host.
+`tedix scheduler placement --json`. Run a Tedix dispatcher on each eligible host.
 To run disjoint edits in parallel, declare the paths with `work claim-files`
 before admission. Work with overlapping file claims waits for their release.
 Break tasks that need several independent runs into child Work Items with
