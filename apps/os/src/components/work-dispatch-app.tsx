@@ -10,6 +10,8 @@ import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkDispatchConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Empty } from "@/components/kumo/empty";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { Label } from "@/components/kumo/label";
 import { Input } from "@/components/kumo/input";
 import { Textarea } from "@/components/kumo/textarea";
@@ -499,8 +501,21 @@ export function WorkDispatchApp({
 					</Text>
 				) : null}
 			</form>
-			{items.isError ? (
-				<Text tone="error">Work is unavailable. Refresh to retry.</Text>
+			{items.isPending ? (
+				<ListSkeleton rows={3} rowClassName="h-20" />
+			) : items.isError ? (
+				<LoadError
+					title="Could not load posted tasks"
+					error={items.error}
+					onRetry={() => items.refetch()}
+					retrying={items.isFetching}
+				/>
+			) : items.data.data.length === 0 ? (
+				<Empty
+					appearance="quiet"
+					title="No tasks posted yet"
+					description="Use the Post a task form above to add the first one."
+				/>
 			) : null}
 			{(items.data?.data ?? []).map((item) => (
 				<section
