@@ -118,7 +118,7 @@ keys and gateways, which models chat offers, spend limits and coding Work.
 While Tedix credits are off:
 
 - Chat answers through Claude Code signed in on the sender's own computer.
-  That computer needs the Tedix runner running (`tedix supervise`) and
+  That computer needs the Tedix runner running (`tedix host-agent`) and
   Claude Code installed and signed in with a Claude subscription. Tedix never
   uses an API key there.
 - If that computer is offline, the chat shows **Waiting for your Mac** and
