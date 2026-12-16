@@ -1,6 +1,10 @@
 import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createLaneProviderRequestBridge } from "./lane-provider-requests";
+import { CreateWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
+import {
+	buildNativeProviderApprovalInteraction,
+	createLaneProviderRequestBridge,
+} from "./lane-provider-requests";
 
 const WORK_ITEM_ID = "11111111-1111-4111-8111-111111111111";
 const ATTEMPT_1 = "22222222-2222-4222-8222-222222222221";
@@ -15,6 +19,27 @@ afterEach(() => {
 });
 
 describe("lane native provider approval bridge", () => {
+	it("keeps the raw provider command out of the reason so the approval card is created", () => {
+		const summary = 'tedix work comment abc "x"';
+		const payload = buildNativeProviderApprovalInteraction({
+			workItemId: WORK_ITEM_ID,
+			attemptId: ATTEMPT_1,
+			provider: "codex",
+			providerRequestId: "rpc-1",
+			callbackToken: crypto.randomUUID(),
+			method: "item/commandExecution/requestApproval",
+			summary,
+			targetUserId: USER_ID,
+			expiresAt: "2026-12-16T12:00:00.000Z",
+		});
+		expect(payload.reason).not.toContain(summary);
+		expect(payload.prompt).toContain(summary);
+		expect(payload.metadata.decisionDeck.proposal).toContain(summary);
+		expect(CreateWorkInteractionInputSchema.safeParse(payload).success).toBe(
+			true,
+		);
+	});
+
 	it("fails closed when the live provider callback is missing or disconnected", async () => {
 		const bridge = createLaneProviderRequestBridge({
 			workItemId: WORK_ITEM_ID,

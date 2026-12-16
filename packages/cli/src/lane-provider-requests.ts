@@ -89,11 +89,7 @@ export function buildNativeProviderApprovalInteraction(params: {
 	return {
 		workItemId: params.workItemId,
 		kind: "question",
-		reason:
-			`Live ${params.provider} Attempt needs approval before running: ${summary}`.slice(
-				0,
-				300,
-			),
+		reason: `A live ${params.provider} Attempt is paused and needs your approval to continue.`,
 		subject: `Approve ${params.provider} action`.slice(0, 300),
 		prompt: `${params.provider} (${method}) on Attempt ${params.attemptId} requested approval:\n\n${summary}`,
 		requestedFrom: { type: "user", id: params.targetUserId },
