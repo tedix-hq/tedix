@@ -29,7 +29,10 @@ import { getTediById } from "@tedix/db/queries/tedis";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
-import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import {
+	getWorkItemById,
+	listWorkItemsPage,
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { workItemCreatedByActor } from "@tedix/db/queries/work-items/specification-access";
 import { attemptSessionEditedWork } from "@tedix/db/queries/work-items/attempt-authority";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
@@ -48,6 +51,27 @@ import {
 
 export const workItemsOs = implement(workItemsContract).$context<BaseContext>();
 export const authOs = workItemsOs.use(withAuth);
+
+export async function resolveWorkItemId(context: BaseContext, id: string) {
+	const lowered = id.toLowerCase();
+	if (lowered.length === 36) return lowered;
+	const matches = await listWorkItemsPage(context.db, {
+		orgId: requireOrgId(context),
+		idPrefix: lowered,
+		limit: 10,
+	});
+	if (matches.total === 0)
+		throw createError(
+			ErrorCodes.NOT_FOUND,
+			"No Work Item matches this prefix in this organization",
+		);
+	if (matches.total !== 1)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			`Ambiguous Work prefix (${matches.total} matches). Use a canonical id: ${matches.data.map((item) => item.id).join(", ")}`,
+		);
+	return matches.data[0]!.id;
+}
 
 export async function assertWorkItemAccess(context: BaseContext, id: string) {
 	const workItem = await getWorkItemById(context.db, id);

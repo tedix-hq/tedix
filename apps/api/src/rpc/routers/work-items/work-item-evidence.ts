@@ -21,6 +21,7 @@ import {
 	rethrowWorkItemWriteError,
 	factoryOs,
 	cliLedgerOs,
+	resolveWorkItemId,
 } from "./policy-helpers";
 import {
 	normalizeSubmittedEvidence,
@@ -103,7 +104,10 @@ export const submitEvidenceProcedure = factoryOs.submitEvidence.handler(
 
 export const listEvidenceProcedure = factoryOs.listEvidence.handler(
 	async ({ input, context }) => {
-		const workItem = await assertWorkItemAccess(context, input.id);
+		const workItem = await assertWorkItemAccess(
+			context,
+			await resolveWorkItemId(context, input.id),
+		);
 		return listWorkItemEvidence(context.db, {
 			orgId: workItem.orgId,
 			workItemId: workItem.id,
@@ -184,7 +188,10 @@ export const previewEvidenceProcedure = factoryOs.previewEvidence.handler(
 
 export const listEventsProcedure = factoryOs.listEvents.handler(
 	async ({ input, context }) => {
-		const workItem = await assertWorkItemAccess(context, input.id);
+		const workItem = await assertWorkItemAccess(
+			context,
+			await resolveWorkItemId(context, input.id),
+		);
 		const events = await listWorkItemEvents(context.db, {
 			orgId: workItem.orgId,
 			workItemId: workItem.id,

@@ -5,6 +5,7 @@
 
 import * as z from "zod";
 import { WorkAttemptOutcomeSchema } from "./work-attempts";
+import { WorkItemIdOrPrefixSchema } from "./work-item-id";
 
 /**
  * The one machine scope that reads a run's steps and steers the run and nothing
@@ -173,7 +174,7 @@ export const CopySettledWorkAttemptStepsResultSchema = z.object({
 });
 
 export const ListWorkAttemptStepsInputSchema = z.strictObject({
-	id: z.uuid(),
+	id: WorkItemIdOrPrefixSchema,
 	attemptId: z
 		.uuid()
 		.optional()

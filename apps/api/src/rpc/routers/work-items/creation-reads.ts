@@ -67,7 +67,6 @@ import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import {
 	getWorkItemBySourceIntentId,
 	getWorkItemsByIds,
-	listWorkItemsPage,
 } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import {
@@ -101,6 +100,7 @@ import {
 	assertWorkItemAccess,
 	authOs,
 	ownerHeldRiskLevel,
+	resolveWorkItemId,
 	rethrowWorkControlError,
 	rethrowWorkItemWriteError,
 } from "./policy-helpers";
@@ -673,25 +673,7 @@ export const getByIdProcedure = authOs.getById.handler(
 				id: request.id,
 				nativeStewardCloseout: request.nativeStewardCloseout,
 			});
-		let id = request.id.toLowerCase();
-		if (id.length !== 36) {
-			const matches = await listWorkItemsPage(context.db, {
-				orgId: requireOrgId(context),
-				idPrefix: id,
-				limit: 10,
-			});
-			if (matches.total === 0)
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					"No Work Item matches this prefix in this organization",
-				);
-			if (matches.total !== 1)
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					`Ambiguous Work prefix (${matches.total} matches). Use a canonical id: ${matches.data.map((item) => item.id).join(", ")}`,
-				);
-			id = matches.data[0]!.id;
-		}
+		const id = await resolveWorkItemId(context, request.id);
 		const workItem = await assertWorkItemAccess(context, id);
 		const commentScope = { orgId: workItem.orgId, workItemId: id };
 		const commentPageInput = {

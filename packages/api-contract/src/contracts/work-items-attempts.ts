@@ -19,6 +19,7 @@ import {
 	TellPersonAboutAgentRunInputSchema,
 	TellPersonAboutAgentRunResultSchema,
 } from "../schemas/work-agent-runs";
+import { WorkItemIdOrPrefixSchema } from "../schemas/work-item-id";
 import { WorkAttemptRunnerSampleSchema } from "../schemas/work-agent-sessions";
 import {
 	AppendWorkAttemptStepsInputSchema,
@@ -570,7 +571,7 @@ export const workItemAttemptsProcedures = {
 		})
 		.input(
 			z.object({
-				id: z.uuid(),
+				id: WorkItemIdOrPrefixSchema,
 				cursor: WorkFactoryProjectionCursorSchema.optional().describe(
 					"Opaque evidence-ledger cursor; omit to read the newest bounded page.",
 				),
@@ -619,7 +620,7 @@ export const workItemAttemptsProcedures = {
 		})
 		.input(
 			z.object({
-				id: z.uuid(),
+				id: WorkItemIdOrPrefixSchema,
 				afterSequence: z
 					.number()
 					.int()

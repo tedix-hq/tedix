@@ -33,6 +33,7 @@ import { desktopRunTarget, isDesktopRunScreenshot } from "./work-item-evidence";
 import {
 	assertWorkItemAccess,
 	authOs,
+	resolveWorkItemId,
 	rethrowWorkItemWriteError,
 	workItemStewardActor,
 } from "./policy-helpers";
@@ -225,7 +226,10 @@ export const copySettledAttemptStepsProcedure = authOs.copySettledAttemptSteps
 
 export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 	async ({ input, context }) => {
-		const workItem = await assertWorkItemAccess(context, input.id);
+		const workItem = await assertWorkItemAccess(
+			context,
+			await resolveWorkItemId(context, input.id),
+		);
 		const desktop = desktopRunTarget(context, workItem);
 		if (context.tediId && workItem.metadata?.localDesktop && !desktop)
 			throw createError(

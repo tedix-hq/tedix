@@ -15,6 +15,7 @@ import {
 	assertWorkItemAccess,
 	factoryOs,
 	rethrowAttemptWriteError,
+	resolveWorkItemId,
 } from "./policy-helpers";
 import { previewWorkAttempt } from "./attempt-admission";
 import { requireOrgId } from "../../org-scope";
@@ -22,14 +23,15 @@ import { requireOrgId } from "../../org-scope";
 export const getReadinessProcedure = factoryOs.getReadiness.handler(
 	async ({ input, context }) => {
 		const now = new Date().toISOString();
+		const workItemId = await resolveWorkItemId(context, input.id);
 		const snapshot = await readWorkItemReadiness(context.db, {
 			orgId: requireOrgId(context),
-			workItemId: input.id,
+			workItemId,
 			derivedAt: now,
 		});
 		if (!snapshot) {
 			// Keep the existing missing-item and cross-organization access errors.
-			await assertWorkItemAccess(context, input.id);
+			await assertWorkItemAccess(context, workItemId);
 			throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
 		}
 		const { workItem, readiness } = snapshot;

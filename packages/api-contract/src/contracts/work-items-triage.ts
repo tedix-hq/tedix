@@ -8,6 +8,7 @@ import {
 	WorkItemReviewPolicySchema,
 	WorkItemSchema,
 } from "../schemas/work-items";
+import { WorkItemIdOrPrefixSchema } from "../schemas/work-item-id";
 import { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import { WorkProposalVerdictStateSchema } from "../schemas/work-proposal-triage";
 import {
@@ -67,7 +68,7 @@ export const workItemTriageProcedures = {
 			path: "/{id}/readiness",
 			summary: "Derive Work Item readiness",
 		})
-		.input(z.object({ id: z.uuid() }))
+		.input(z.object({ id: WorkItemIdOrPrefixSchema }))
 		.output(WorkItemReadinessSchema),
 
 	matchRules: oc

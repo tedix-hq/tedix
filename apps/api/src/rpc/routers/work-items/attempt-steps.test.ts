@@ -12,6 +12,11 @@ import { deliverWorkAttemptStepPush } from "../../../services/work-coding-push";
 import type { BaseContext } from "../../orpc";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
+	listEventsProcedure,
+	listEvidenceProcedure,
+} from "./work-item-evidence";
+import { getReadinessProcedure } from "./work-item-readiness";
+import {
 	appendAttemptStepsProcedure,
 	copySettledAttemptStepsProcedure,
 	listAttemptStepsProcedure,
@@ -715,4 +720,50 @@ describe("run log and steering", () => {
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
+});
+
+describe("Work id prefixes on the ledger reads", () => {
+	const sibling = "33333333-aaaa-4aaa-8aaa-333333333333";
+	const reads = [
+		["listAttemptSteps", listAttemptStepsProcedure],
+		["listEvidence", listEvidenceProcedure],
+		["listEvents", listEventsProcedure],
+		["getReadiness", getReadinessProcedure],
+	] as const;
+
+	it.each(reads)(
+		"%s answers an unambiguous prefix like the full id",
+		async (_name, procedure) => {
+			const { person } = fixture();
+			const owner = person("owner-subject");
+			const read = (id: string) =>
+				call(procedure, owner, { id }).then((result) => ({
+					...result,
+					derivedAt: undefined,
+				}));
+			await expect(read(work.slice(0, 8).toUpperCase())).resolves.toEqual(
+				await read(work),
+			);
+		},
+	);
+
+	it.each(reads)(
+		"%s lists candidates for an ambiguous prefix and rejects an unknown one",
+		async (_name, procedure) => {
+			const { sqlite, person } = fixture();
+			sqlite.exec(
+				`INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision) VALUES('${sibling}','${org}','Sibling','accepted','2026-10-19T00:00:00.000Z','test')`,
+			);
+			const owner = person("owner-subject");
+			await expect(
+				call(procedure, owner, { id: "33333333" }),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				message: expect.stringContaining(sibling),
+			});
+			await expect(
+				call(procedure, owner, { id: "deadbeef" }),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		},
+	);
 });
