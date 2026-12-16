@@ -220,8 +220,9 @@ A `null` cursor starts from now and returns a fresh `cursor`. Store it and pass
 it on the next poll. Poll again at once while `hasMore` is true, otherwise
 after `nextPollMs`. Neither Claude Code nor the Codex CLI polls MCP events
 for a custom server today; `tedix channel` (below) polls for either. Without
-the webhook opt-in below, `events/subscribe` answers `-32026` for these
-five events; reply webhooks still require an exact request. Discovery lists the
+the webhook opt-in below, `events/subscribe` answers `-32026` for every
+pollable event except `work.interaction.responded`, and always for
+`lane.requested`; reply webhooks still require an exact request. Discovery lists the
 extension as `io.modelcontextprotocol/events` under `capabilities.extensions`.
 
 `events/list` also re-exposes the upstream event types the organization's
