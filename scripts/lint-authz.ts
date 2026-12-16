@@ -47,7 +47,9 @@ export const HAND_ROLLED_AUTHZ: Record<string, string> = {
 	"external-agent-identity.ts":
 		"External-agent identity reads, workload exchange, and attribution use the shared identity policy and operation-specific governance, workload identity, or verified gateway checks.",
 	"external-agent-mcp-credentials.ts":
-		"MCP credential issuance binds the authenticated principal and limits grants to the target Descope resource's approved scopes; revocation requires the matching gateway-verified session and client.",
+		"MCP credential revocation requires the matching gateway-verified session and client.",
+	"mcp-credential-issue.ts":
+		"MCP credential issuance binds the authenticated principal and limits grants to the target Descope resource's approved scopes.",
 	"external-agent-principals.ts":
 		"External-agent principal mutations use shared governance checks or verified owner/admin membership; M2M enrollment is bounded by the resource's approved scopes.",
 	"external-agent-reputation.ts":

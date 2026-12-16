@@ -37,7 +37,7 @@ import {
 import {
 	invalidateMcpClientCache,
 	deleteRevokedExternalAgentMcpClient,
-} from "./external-agent-mcp-credentials";
+} from "./mcp-credential-selection";
 
 /** Reserved: only openOwnerHostSession mints principals with this key prefix. */
 export const OWNER_HOST_PRINCIPAL_KEY_PREFIX = "owner-host-";

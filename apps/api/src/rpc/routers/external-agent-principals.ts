@@ -45,7 +45,7 @@ import {
 	requireHumanUser,
 } from "./external-agent-identity-policy";
 import { OWNER_HOST_PRINCIPAL_KEY_PREFIX } from "./owner-host-sessions";
-import { resolveMcpCredentialTarget } from "./external-agent-mcp-credentials";
+import { resolveMcpCredentialTarget } from "./mcp-credential-selection";
 
 /** The AIH client an `aih_m2m` principal was bound to at bootstrap. */
 export function m2mBinding(principal: {

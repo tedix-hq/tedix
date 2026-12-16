@@ -72,10 +72,8 @@ import {
 	getContextualReputation,
 	listReputationContexts,
 } from "./external-agent-reputation";
-import {
-	issueMcpCredential,
-	revokeMcpCredential,
-} from "./external-agent-mcp-credentials";
+import { issueMcpCredential } from "./mcp-credential-issue";
+import { revokeMcpCredential } from "./external-agent-mcp-credentials";
 
 async function requireKnowledgeWorkItem(
 	context: BaseContext,
