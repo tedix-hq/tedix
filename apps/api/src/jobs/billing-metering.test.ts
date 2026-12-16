@@ -154,6 +154,35 @@ describe("settleUnbilledGatewayCosts", () => {
 		);
 		expect(result).toMatchObject({ failed: 0, quarantined: 1, settled: 0 });
 	});
+	it("quarantines a Postgres foreign key violation reported on cause", async () => {
+		billingMocks.settleBillingUsage.mockRejectedValueOnce(
+			new Error("Failed query: insert into billing_usage_charges", {
+				cause: Object.assign(
+					new Error(
+						'insert or update on table "billing_usage_charges" violates foreign key constraint "billing_usage_charges_account_fk"',
+					),
+					{ code: "23503" },
+				),
+			}),
+		);
+		const result = await settleUnbilledGatewayCosts(
+			fakeDb([{ call: call("gateway-fk", "reservation-fk") }], []) as never,
+		);
+		expect(result).toMatchObject({ failed: 0, quarantined: 1, settled: 0 });
+		expect(storageMocks.commitScan).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining({ failedRowids: [] }),
+		);
+		expect(
+			billingMocks.recordBillingUsageQuarantines.mock.calls[0]?.[1],
+		).toEqual([
+			expect.objectContaining({
+				gatewayLogId: "gateway-fk",
+				reason: "invalid_attribution",
+			}),
+		]);
+	});
 	it("settles wallet holds in the wallet and falls back to D1 for pre-wallet reservations", async () => {
 		const wallet = {
 			wallet: vi.fn(async (_org: string, _route: string, body: unknown) =>

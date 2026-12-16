@@ -79,6 +79,30 @@ export interface BillingSettlementResult {
 	errorSummaries: Array<{ signature: string; count: number }>;
 }
 
+/** D1 reports the SQLite text; Postgres drivers wrap SQLSTATE 23503 on `cause`. */
+function isForeignKeyViolation(error: unknown): boolean {
+	for (
+		let current: unknown = error, depth = 0;
+		current != null && depth < 8;
+		depth += 1
+	) {
+		const message =
+			current instanceof Error ? current.message : String(current);
+		if (
+			message.includes("FOREIGN KEY constraint failed") ||
+			message.includes("violates foreign key constraint") ||
+			(typeof current === "object" &&
+				(current as { code?: unknown }).code === "23503")
+		)
+			return true;
+		current =
+			typeof current === "object"
+				? (current as { cause?: unknown }).cause
+				: undefined;
+	}
+	return false;
+}
+
 function deterministicSettlementFailure(
 	error: unknown,
 ):
@@ -86,6 +110,7 @@ function deterministicSettlementFailure(
 	| "missing_plan_version"
 	| "invalid_attribution"
 	| null {
+	if (isForeignKeyViolation(error)) return "invalid_attribution";
 	const message = error instanceof Error ? error.message : String(error);
 	if (message.startsWith("Billing account not found")) {
 		return "missing_billing_account";
@@ -96,7 +121,6 @@ function deterministicSettlementFailure(
 	if (
 		message.startsWith("Billing reservation not found") ||
 		message.includes("cannot settle from") ||
-		message.includes("FOREIGN KEY constraint failed") ||
 		message.includes("reserved pricing tier") ||
 		message.includes("reserved monetary price") ||
 		message.includes("pinned monetary quote") ||
