@@ -832,16 +832,22 @@ Upload a logo beside any organization where you are an active owner or admin.
 The organization does not need its own OS. Other members can see its logo but
 cannot change it. A saved logo also appears in the organization switcher.
 
-For CLI or MCP, discover the image upload tool and inspect its inputs:
+For CLI or MCP, search for the image upload tool:
 
 ```sh
-tedix -w connect code 'async () => await discover.search({query:"upload image",limit:1,includeParameters:true})'
+tedix -w connect code 'async () => await discover.search({ query: "upload image", limit: 1 })'
+```
+
+Use the exact callable from search to inspect its inputs. For example, on a
+gateway with the images namespace:
+
+```sh
+tedix -w connect code 'async () => await discover.describe("images.upload_images")'
 ```
 
 Call the returned tool with `entityType: "organization"`, the target organization's
 UUID as `entityId`, base64 image bytes as `fileData`, a supported `contentType`,
-and a `filename`. The projected tool is `images.upload_images` on a gateway
-with the images namespace. For example, after discovery confirms that callable:
+and a `filename`:
 
 ```sh
 tedix -w connect code 'async () => await images.upload_images({entityType:"organization",entityId:"<organization-uuid>",fileData:"<base64-image-bytes>",contentType:"image/png",filename:"logo.png"})'

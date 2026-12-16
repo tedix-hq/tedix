@@ -134,13 +134,13 @@ bare top-level return statement.
 
 Gateway-native steps:
   1. Discover: discover.search({ query, limit })
-  2. Inspect exact inputs only when needed: includeParameters: true
+  2. Inspect exact inputs only when needed: discover.describe("namespace.tool")
   3. Call the returned namespaced tool directly
 
 Examples:
   tedix code 'async () => await codemode.__runtime()'
   tedix code 'async () => await discover.search({ query: "gmail", limit: 3 })'
-  tedix code 'async () => await discover.search({ query: "gmail search threads", limit: 1, includeParameters: true })'
+  tedix code 'async () => await discover.describe("google_gmail_tedix.search_threads")'
   tedix code 'async () => await google_gmail_tedix.search_threads({ query: "newer_than:1d", pageSize: 1 })' --json
   tedix -w tedix code 'async () => (await codemode.__runtime()).appSlug'
 

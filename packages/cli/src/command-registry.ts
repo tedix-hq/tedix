@@ -877,7 +877,7 @@ export function machineHelp(command?: string): CliHelpDocument {
 		},
 		dynamicAuthority: {
 			discovery:
-				"discover.search({ query, limit: 1, includeParameters: true })",
+				'discover.search({ query, limit }) → discover.describe("namespace.tool")',
 			description:
 				"Runtime MCP capabilities are dynamic; discover.search is authoritative, not this CLI command inventory.",
 		},
@@ -962,7 +962,7 @@ export function commandMap(): string {
 		"Execution: Home preserves conversations; code calls the gateway directly.",
 		"Recipes reuse gateway calls; tedi targets one worker. Local commands manage this machine.",
 		"Discover dynamic gateway tools through code: discover.search({ query, limit }).",
-		"Add includeParameters: true when you need their exact input schema.",
+		'Use discover.describe("namespace.tool") when you need the exact input schema.',
 		"",
 		"Shell commands:",
 		...rows(shell),

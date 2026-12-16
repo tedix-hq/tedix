@@ -9,16 +9,19 @@ const discovered = [
 		schemaFreshness: { sourceRef: "organizations/listAllMine" },
 	},
 ];
-// Search answers the way the gateway does today: `{ results: [...] }`.
-function client(value: unknown, discovery: unknown = { results: discovered }) {
+function client(
+	value: unknown,
+	discovery: unknown = { results: discovered },
+	definition: unknown = { authorized: true },
+) {
 	const sources: string[] = [];
 	return {
 		client: {
 			runCode: async (source: string) => {
 				sources.push(source);
-				return {
-					result: source.includes("discover.search") ? discovery : value,
-				};
+				if (source.includes("discover.search")) return { result: discovery };
+				if (source.includes("discover.describe")) return { result: definition };
+				return { result: value };
 			},
 		},
 		sources,
@@ -26,6 +29,40 @@ function client(value: unknown, discovery: unknown = { results: discovered }) {
 }
 
 describe("listAvailableWorkspaces", () => {
+	test("uses the described schema to choose flat or organization-scoped inputs", async () => {
+		const tool = {
+			...discovered[0],
+			callable: "tedix.list_all_mine",
+			organization: "acme",
+		};
+		const flat = client(
+			[],
+			{ results: [tool] },
+			{ authorized: true, parameters: { properties: { limit: {} } } },
+		);
+		await listAvailableWorkspaces({ client: flat.client });
+		expect(flat.sources[2]).toContain('tedix.list_all_mine({"limit":100})');
+
+		const platform = client(
+			[],
+			{ results: [tool] },
+			{
+				authorized: true,
+				parameters: {
+					additionalProperties: false,
+					properties: { args: { type: "object" } },
+				},
+			},
+		);
+		await listAvailableWorkspaces({ client: platform.client });
+		expect(platform.sources[1]).toContain(
+			'discover.describe({"callable":"tedix.list_all_mine","organization":"acme"})',
+		);
+		expect(platform.sources[2]).toContain(
+			'tedix.list_all_mine({"organization":"acme","args":{"limit":100}})',
+		);
+	});
+
 	test("rejects unauthorized, mismatched, and invalid callable discovery before dispatch", async () => {
 		for (const discovery of [
 			[],

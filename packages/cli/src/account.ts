@@ -27,13 +27,16 @@ export interface AvailableWorkspace {
 	descopeTenantId: string | null;
 }
 
-function usesPlatformArgsEnvelope(tool: Record<string, unknown>): boolean {
-	if (isRecord(tool.parameters)) {
-		const properties = isRecord(tool.parameters.properties)
-			? tool.parameters.properties
+function usesPlatformArgsEnvelope(
+	tool: Record<string, unknown>,
+	parameters: unknown,
+): boolean {
+	if (isRecord(parameters)) {
+		const properties = isRecord(parameters.properties)
+			? parameters.properties
 			: undefined;
 		return (
-			tool.parameters.additionalProperties === false &&
+			parameters.additionalProperties === false &&
 			isRecord(properties?.args) &&
 			!("limit" in (properties ?? {}))
 		);
@@ -55,7 +58,7 @@ export async function listAvailableWorkspaces(opts: {
 }): Promise<AvailableWorkspace[]> {
 	const discovery = normalizeCodeResult(
 		await opts.client.runCode(
-			'async () => await discover.search({ query: "list_all_mine", limit: 3, includeMetadata: true, includeParameters: true })',
+			'async () => await discover.search({ query: "list_all_mine", limit: 3, includeMetadata: true })',
 		),
 	).value;
 	const found =
@@ -74,16 +77,29 @@ export async function listAvailableWorkspaces(opts: {
 					/^[A-Za-z_$][\w$]*\.list_all_mine$/.test(entry.callable),
 			)
 		: undefined;
-	if (!tool) {
-		throw new Error(
-			"Your gateway does not expose an authorized organization list. Check your connection permissions and selected organizations with tedix auth status.",
-		);
-	}
-	const callInput = usesPlatformArgsEnvelope(tool)
+	const unavailable =
+		"Your gateway does not expose an authorized organization list. Check your connection permissions and selected organizations with tedix auth status.";
+	if (!tool) throw new Error(unavailable);
+	const organization =
+		typeof tool.organization === "string" && tool.organization
+			? tool.organization
+			: undefined;
+	const describeInput = organization
+		? { callable: tool.callable, organization }
+		: tool.callable;
+	const definition = normalizeCodeResult(
+		await opts.client.runCode(
+			`async () => await discover.describe(${codeModeLiteral(describeInput)})`,
+		),
+	).value;
+	if (isRecord(definition) && definition.authorized === false)
+		throw new Error(unavailable);
+	const callInput = usesPlatformArgsEnvelope(
+		tool,
+		isRecord(definition) ? definition.parameters : undefined,
+	)
 		? {
-				...(typeof tool.organization === "string" && tool.organization
-					? { organization: tool.organization }
-					: {}),
+				...(organization ? { organization } : {}),
 				args: { limit: 100 },
 			}
 		: { limit: 100 };

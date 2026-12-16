@@ -380,7 +380,7 @@ export function codeDiscoveryErrorMessage(
 	]
 		.filter(Boolean)
 		.join(" ");
-	return `${message}${namespaceTargetNote(message, target)}\n\nGateway capability not found. Discover the exact callable, then use it verbatim:\n  tedix${flags ? ` ${flags}` : ""} code 'async () => await discover.search({ query: "namespace or tool name", limit: 3, includeParameters: true })'`;
+	return `${message}${namespaceTargetNote(message, target)}\n\nGateway capability not found. Discover the exact callable, then use it verbatim:\n  tedix${flags ? ` ${flags}` : ""} code 'async () => await discover.search({ query: "namespace or tool name", limit: 3 })'\nInspect its input schema with discover.describe(callable), using the callable returned by search.`;
 }
 
 /**

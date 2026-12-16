@@ -316,6 +316,7 @@ function structuredFactoryInput(
 	ctx: WorkContext,
 	verb: string,
 	spec: StructuredFactoryVerb,
+	callable: string,
 	pathId: string,
 ): Record<string, unknown> {
 	const raw = ctx.work.input?.trim();
@@ -329,7 +330,7 @@ function structuredFactoryInput(
 			return spec.transform?.(withPath, ctx) ?? withPath;
 		}
 		throw new Error(
-			`work ${verb} requires --input <json|@path>. ${spec.example ? `Example: ${spec.example}` : `Inspect the input with: tedix code 'async () => await discover.search({query:"${spec.tool}",limit:1,includeParameters:true})'`}`,
+			`work ${verb} requires --input <json|@path>. ${spec.example ? `Example: ${spec.example}` : `Inspect the input with: tedix code 'async () => await discover.describe("${callable}")'`}`,
 		);
 	}
 	const parsed = parseObjectArgument(raw, "--input");
@@ -353,7 +354,7 @@ export async function workStructuredFactory(
 		);
 	if (ctx.work.executorTedi && verb !== "clusters")
 		throw new Error("--executor-tedi is only valid with work clusters");
-	let input = structuredFactoryInput(ctx, verb, spec, pathId);
+	let input = structuredFactoryInput(ctx, verb, spec, callable, pathId);
 	if (verb === "clusters") {
 		const embeddedExecutor = isRecord(input.executor)
 			? input.executor
