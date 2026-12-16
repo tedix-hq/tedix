@@ -10,7 +10,7 @@ import {
 	type SkillEntry,
 } from "../../schema/cognitive";
 import { disableSkillScheduleInContent } from "../skill-schedules";
-import { paceLayerForLifecycle } from "../skill-lifecycle";
+import { paceLayerForLifecycle } from "../skill-pace-layer";
 import { resolveSkillMcpAppBindings } from "./skill-mcp-bindings";
 
 function removableCopy(db: object, now: Date, abandonedOnly: boolean) {

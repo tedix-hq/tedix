@@ -596,7 +596,7 @@ function retentionCleanupSteps(
 			id: "draft-skill-ttl",
 			run: async () => {
 				const { sweepExpiredDraftSkills } =
-					await import("@tedix/db/queries/skill-lifecycle");
+					await import("@tedix/db/queries/skill-draft-sweep");
 				const draftSweep = await sweepExpiredDraftSkills(db, { limit: 500 });
 				if (draftSweep.archived > 0) {
 					const listed = draftSweep.entries

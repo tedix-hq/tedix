@@ -15,8 +15,10 @@ import { crystallizeMuscleFromSkill } from "@tedix/db/queries/cognitive/skill-cr
 import {
 	hasUnrecoveredFailure,
 	loadSkillUsageSignals,
-	SKILL_PROVEN_MIN_SUCCESSES,
 	SKILL_PROVEN_RECENT_WINDOW,
+} from "@tedix/db/queries/skill-failure-signals";
+import {
+	SKILL_PROVEN_MIN_SUCCESSES,
 	SkillLifecycleTransitionError,
 } from "@tedix/db/queries/skill-lifecycle";
 import { recordSkillUsageEvent } from "@tedix/db/queries/skill-usage";

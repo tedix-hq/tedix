@@ -10,18 +10,22 @@ import {
 import { getAffectedRows } from "../../utils/d1-result";
 import { isUniqueConstraintError } from "../../utils/unique-constraint";
 import {
+	assertSkillPaceLayerEval,
+	isSkillLifecyclePromotion,
+	isSkillReturnFromArchive,
+	skillEvalGateCondition,
+} from "../skill-eval-gates";
+import {
 	assertForcedSkillPromotionAuthority,
 	assertInitialSkillLifecycleState,
 	assertSkillLifecycleTransition,
-	assertSkillPaceLayerEval,
 	type ForcedSkillPromotionAuthority,
-	isSkillLifecyclePromotion,
-	isSkillReturnFromArchive,
-	paceLayerForLifecycle,
-	skillEvalGateCondition,
 	SkillLifecycleTransitionError,
-	SkillPaceLayerOverrideError,
 } from "../skill-lifecycle";
+import {
+	paceLayerForLifecycle,
+	SkillPaceLayerOverrideError,
+} from "../skill-pace-layer";
 import { disableSkillScheduleInContent } from "../skill-schedules";
 import { resolveSkillMcpAppBindings } from "./skill-mcp-bindings";
 import { slugify } from "./skill-validation";

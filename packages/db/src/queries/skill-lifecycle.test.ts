@@ -3,13 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createSkillEntry, updateSkillEntry } from "./cognitive/skill-crud";
+import { sweepExpiredDraftSkills } from "./skill-draft-sweep";
 import {
 	clampLifecycleToTediForceCeiling,
 	nextSkillLifecycleState,
 	SkillLifecycleTransitionError,
-	SkillPaceLayerOverrideError,
-	sweepExpiredDraftSkills,
 } from "./skill-lifecycle";
+import { SkillPaceLayerOverrideError } from "./skill-pace-layer";
 
 const operatorForce = {
 	force: true,

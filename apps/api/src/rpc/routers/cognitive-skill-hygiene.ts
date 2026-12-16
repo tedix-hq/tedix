@@ -10,7 +10,7 @@ import {
 	listSkillUsers,
 	skillUsersBlockingArchive,
 } from "@tedix/db/queries/cognitive/skill-users";
-import { sweepExpiredDraftSkills } from "@tedix/db/queries/skill-lifecycle";
+import { sweepExpiredDraftSkills } from "@tedix/db/queries/skill-draft-sweep";
 import {
 	getReadMarkDates,
 	unusedReportNote,

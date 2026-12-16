@@ -44,13 +44,15 @@ import {
 	skillUsageEvents as d1SkillUsageEvents,
 } from "../schema/cognitive";
 import {
-	countConsecutiveRecentFailures,
 	isSkillLifecyclePromotion,
-	loadSkillUsageSignals,
-	nextSkillLifecycleState,
-	paceLayerForLifecycle,
 	skillEvalGateCondition,
-} from "./skill-lifecycle";
+} from "./skill-eval-gates";
+import {
+	countConsecutiveRecentFailures,
+	loadSkillUsageSignals,
+} from "./skill-failure-signals";
+import { nextSkillLifecycleState } from "./skill-lifecycle";
+import { paceLayerForLifecycle } from "./skill-pace-layer";
 import { insertActivatedSkillSchedule } from "./skill-schedules";
 
 export type { SkillUsageEvent, SkillUsageOutcome, SkillUsageSource };

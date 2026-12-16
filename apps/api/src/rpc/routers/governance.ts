@@ -259,7 +259,7 @@ export function buildDecisionRightsMatrix(): DecisionRightsRow[] {
 					decide: [],
 					propose: [],
 					enforcedBy:
-						"skillEvalGateCondition() + sweepExpiredDraftSkills() — packages/db/src/queries/skill-lifecycle.ts; updateSkillEntry(), recordSkillUsageEventInternal(), crystallizeMuscleFromSkill() — packages/db/src/queries/cognitive/skill-crud.ts, packages/db/src/queries/skill-usage.ts, packages/db/src/queries/cognitive/skill-crystallization.ts",
+						"skillEvalGateCondition() — packages/db/src/queries/skill-eval-gates.ts; sweepExpiredDraftSkills() — packages/db/src/queries/skill-draft-sweep.ts; updateSkillEntry(), recordSkillUsageEventInternal(), crystallizeMuscleFromSkill() — packages/db/src/queries/cognitive/skill-crud.ts, packages/db/src/queries/skill-usage.ts, packages/db/src/queries/cognitive/skill-crystallization.ts",
 					status: "enforced",
 					notes:
 						"Promotion and layer moves require completed passing certification for the current skill revision when evalRequired is set, including force and automatic promotion. Drafts expire using the owning policy pack's layer TTL, with platform/global defaults when unset.",

@@ -5,14 +5,16 @@ import {
 	skillEntries,
 	type TediMuscleMemoryItem,
 } from "../../schema/cognitive";
+import { assertSkillPaceLayerEval } from "../skill-eval-gates";
 import {
-	assertForcedSkillPromotionAuthority,
-	assertSkillPaceLayerEval,
-	type ForcedSkillPromotionAuthority,
 	hasUnrecoveredFailure,
 	loadSkillUsageSignals,
-	SKILL_PROVEN_MIN_SUCCESSES,
 	SKILL_PROVEN_RECENT_WINDOW,
+} from "../skill-failure-signals";
+import {
+	assertForcedSkillPromotionAuthority,
+	type ForcedSkillPromotionAuthority,
+	SKILL_PROVEN_MIN_SUCCESSES,
 	SkillLifecycleTransitionError,
 } from "../skill-lifecycle";
 import { createMuscleMemory } from "./muscle-memory";

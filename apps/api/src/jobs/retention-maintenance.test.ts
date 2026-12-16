@@ -62,7 +62,7 @@ vi.mock("@tedix/db/queries/catalog/scheduled-maintenance", () => ({
 vi.mock("@tedix/db/queries/rationale-records", () => ({
 	closeStalePendingRationaleRecords: vi.fn().mockResolvedValue(0),
 }));
-vi.mock("@tedix/db/queries/skill-lifecycle", () => ({
+vi.mock("@tedix/db/queries/skill-draft-sweep", () => ({
 	sweepExpiredDraftSkills: vi
 		.fn()
 		.mockResolvedValue({ archived: 0, entries: [] }),

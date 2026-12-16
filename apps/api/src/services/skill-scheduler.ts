@@ -22,7 +22,7 @@ import {
 	recordSkillScheduleRetry,
 	recordSkillScheduleSuppressed,
 } from "@tedix/db/queries/skill-schedules";
-import { isPlatformSkillFailure } from "@tedix/db/queries/skill-lifecycle";
+import { isPlatformSkillFailure } from "@tedix/db/queries/skill-failure-signals";
 import { raiseSkillStoppedNotice } from "@tedix/db/queries/skill-stop-notice";
 import type { SkillSchedule } from "@tedix/db/schema/cognitive";
 import { getTediById } from "@tedix/db/queries/tedis";

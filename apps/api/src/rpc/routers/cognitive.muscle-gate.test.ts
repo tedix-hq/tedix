@@ -51,9 +51,9 @@ vi.mock(
 	}),
 );
 
-vi.mock("@tedix/db/queries/skill-lifecycle", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/skill-failure-signals", async (importOriginal) => ({
 	...(await importOriginal<
-		typeof import("@tedix/db/queries/skill-lifecycle")
+		typeof import("@tedix/db/queries/skill-failure-signals")
 	>()),
 	loadSkillUsageSignals: mocks.loadSkillUsageSignals,
 }));

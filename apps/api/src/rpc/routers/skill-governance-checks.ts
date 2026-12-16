@@ -11,10 +11,8 @@ import {
 	validateSkillInput,
 } from "@tedix/db/queries/cognitive/skill-validation";
 import { getPolicyPackById } from "@tedix/db/queries/control-plane/definitions";
-import {
-	SkillLifecycleTransitionError,
-	SkillPaceLayerOverrideError,
-} from "@tedix/db/queries/skill-lifecycle";
+import { SkillLifecycleTransitionError } from "@tedix/db/queries/skill-lifecycle";
+import { SkillPaceLayerOverrideError } from "@tedix/db/queries/skill-pace-layer";
 import { getTediById } from "@tedix/db/queries/tedis";
 import type {
 	SkillEntry,
