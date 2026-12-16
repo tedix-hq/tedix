@@ -1,3 +1,8 @@
+import {
+	MAX_RESPONSE_FIELD_LENGTH,
+	MAX_RESPONSE_FIELDS,
+} from "@tedix/api-contract/utils/tool-field-selection-schema";
+
 export class ResponseSelectionError extends Error {}
 
 export function readResponseFields(
@@ -10,6 +15,22 @@ export function readResponseFields(
 		// Dotted paths already traverse arrays, so events[].id means events.id.
 		fields = fields.map((path: unknown) =>
 			typeof path === "string" ? path.replace(/\[\](?=\.|$)/g, "") : path,
+		);
+	}
+	if (Array.isArray(fields) && fields.length > MAX_RESPONSE_FIELDS) {
+		throw new ResponseSelectionError(
+			`_fields accepts at most ${MAX_RESPONSE_FIELDS} paths; received ${fields.length}`,
+		);
+	}
+	if (
+		Array.isArray(fields) &&
+		fields.some(
+			(path) =>
+				typeof path === "string" && path.length > MAX_RESPONSE_FIELD_LENGTH,
+		)
+	) {
+		throw new ResponseSelectionError(
+			`_fields paths must be at most ${MAX_RESPONSE_FIELD_LENGTH} characters long`,
 		);
 	}
 	if (
