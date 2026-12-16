@@ -22,8 +22,11 @@ import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import {
-	type BillingCreditKind,
 	billingAccounts as schemaBillingAccounts,
+	billingPlanVersions as schemaBillingPlanVersions,
+} from "../../schema/billing";
+import {
+	type BillingCreditKind,
 	billingCreditCaps as schemaBillingCreditCaps,
 	billingCreditConsumptions as schemaBillingCreditConsumptions,
 	billingCreditMeterOutbox as schemaBillingCreditMeterOutbox,
@@ -32,8 +35,7 @@ import {
 	billingMemberCreditTopUps as schemaBillingMemberCreditTopUps,
 	billingCreditTopUps as schemaBillingCreditTopUps,
 	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
-	billingPlanVersions as schemaBillingPlanVersions,
-} from "../../schema/billing";
+} from "../../schema/billing-credits";
 import { liveAtSql } from "./usage-window";
 import {
 	type CreditRefusalCode,

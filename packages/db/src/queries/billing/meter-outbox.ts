@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
-import { billingCreditMeterOutbox as schemaBillingCreditMeterOutbox } from "../../schema/billing";
+import { billingCreditMeterOutbox as schemaBillingCreditMeterOutbox } from "../../schema/billing-credits";
 
 /** One queued export of pay-as-you-go credits to the Stripe meter. */
 export type CreditMeterOutboxRow =

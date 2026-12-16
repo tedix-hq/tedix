@@ -9,11 +9,11 @@ import { coreTable } from "../../core-store/client";
 import { coreStore, pgTextArray } from "../../core-store/dialect";
 import { readLogStores, mergeLogStoreRows } from "../../utils/log-store";
 import { getProviderExecutionsByIds } from "../provider-executions";
+import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
 import {
-	billingProviderCostEvidenceVersions as evidence,
 	billingUsageReservations,
 	billingUsageQuarantines,
-} from "../../schema/billing";
+} from "../../schema/billing-usage";
 import { providerExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts } from "../../schema/tedis";
 import {

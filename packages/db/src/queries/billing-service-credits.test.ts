@@ -8,8 +8,8 @@ import { organizations } from "../schema/organizations";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { createDbClient } from "../client";
+import { billingAccounts, billingPlanVersions } from "../schema/billing";
 import {
-	billingAccounts,
 	billingCreditCaps,
 	billingCreditConsumptions,
 	billingCreditMeterOutbox,
@@ -18,13 +18,16 @@ import {
 	billingCreditUsageTotals,
 	billingMemberCreditNotices,
 	billingMemberCreditTopUps,
-	billingPlanVersions,
-	billingProviderUsage,
+} from "../schema/billing-credits";
+import {
 	billingServiceCreditControls,
 	billingServiceCreditReservations,
 	billingServiceRateCards,
+} from "../schema/billing-service-credits";
+import {
+	billingProviderUsage,
 	billingUsageReservations,
-} from "../schema/billing";
+} from "../schema/billing-usage";
 import { createD1Facade } from "../test/d1-facade";
 import { tableDdl } from "../test/schema-ddl";
 import { getCreditPoolSnapshot } from "./billing/credit-pool";

@@ -14,11 +14,11 @@ import {
 	jsonParameter,
 	jsonRead,
 } from "../../core-store/dialect";
+import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
-	billingAccounts as schemaBillingAccounts,
 	billingCreditTopUps as schemaBillingCreditTopUps,
 	billingTopUpPackVersions as schemaBillingTopUpPackVersions,
-} from "../../schema/billing";
+} from "../../schema/billing-credits";
 
 /** Admin pay-as-you-go opt-in at EUR 0.01 per credit up to a monthly EUR cap. */
 export async function setPayAsYouGo(

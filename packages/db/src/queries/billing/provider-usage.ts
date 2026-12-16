@@ -28,7 +28,7 @@ import {
 	type BillingProviderUsage,
 	billingProviderUsage as schemaBillingProviderUsage,
 	billingUsageQuarantines as schemaBillingUsageQuarantines,
-} from "../../schema/billing";
+} from "../../schema/billing-usage";
 import { batchNonEmpty } from "../../utils/batch";
 
 const postgres = (db: object) => coreStore(db) === "postgres";

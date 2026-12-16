@@ -33,13 +33,15 @@ import {
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts } from "../../schema/tedis";
 import {
-	anyBillingReservation,
 	type BillingProviderReconciliation,
 	billingProviderReconciliations as schemaBillingProviderReconciliations,
+} from "../../schema/billing";
+import {
+	anyBillingReservation,
 	billingUsageCharges as schemaBillingUsageCharges,
 	billingUsageQuarantines as schemaBillingUsageQuarantines,
 	billingUsageReservations as schemaBillingUsageReservations,
-} from "../../schema/billing";
+} from "../../schema/billing-usage";
 
 /** Boolean flag inside SUM(...): Postgres needs an int cast, SQLite sums 0/1. */
 function sumFlag(db: DbClient, flag: SQLWrapper): SQL {

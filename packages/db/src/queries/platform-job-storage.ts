@@ -21,7 +21,7 @@ import {
 	billingSettlementCursors,
 	billingUsageCharges,
 	billingUsageQuarantines,
-} from "../schema/billing";
+} from "../schema/billing-usage";
 import { organizations } from "../schema/organizations";
 import {
 	gatewayLogIngestionCursors,

@@ -4,14 +4,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { recordWalletUsageCharge } from "../queries/billing/settlement";
+import { billingAccounts, billingPlanVersions } from "../schema/billing";
 import {
-	billingAccounts,
-	billingPlanVersions,
 	billingServiceCreditReservations,
 	billingServiceRateCards,
+} from "../schema/billing-service-credits";
+import {
 	billingUsageCharges,
 	billingUsagePeriods,
-} from "../schema/billing";
+} from "../schema/billing-usage";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "./d1-facade";
 import { createMigratedSqlite } from "./migrated-sqlite";

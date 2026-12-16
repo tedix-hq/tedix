@@ -3,14 +3,15 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
+import { billingAccounts, billingPlanVersions } from "../../schema/billing";
 import {
-	billingAccounts,
 	billingCreditConsumptions,
 	billingCreditUsageTotals,
-	billingPlanVersions,
+} from "../../schema/billing-credits";
+import {
 	billingUsageCharges,
 	billingUsageReservations,
-} from "../../schema/billing";
+} from "../../schema/billing-usage";
 import { organizations } from "../../schema/organizations";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";

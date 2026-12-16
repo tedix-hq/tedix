@@ -64,7 +64,7 @@ import { externalAgentAttributions } from "./external-agent-identity";
 import { kernelRequestEvents } from "./kernel-requests";
 import { platformCronExecutions } from "./platform-cron-executions";
 import { providerExecutionAttempts } from "./provider-executions";
-import { billingUsageQuarantines } from "./billing";
+import { billingUsageQuarantines } from "./billing-usage";
 import { siteReconciliationRuns } from "./site-reconciliation";
 import { tediCallCosts, tediUsageEvents } from "./tedis";
 import { widgetEvents } from "./analytics";

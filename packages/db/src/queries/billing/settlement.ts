@@ -16,17 +16,19 @@ import {
 	jsonParameter,
 } from "../../core-store/dialect";
 import {
+	billingAccounts as schemaBillingAccounts,
+	billingPlanVersions as schemaBillingPlanVersions,
+} from "../../schema/billing";
+import { billingCreditConsumptions as schemaBillingCreditConsumptions } from "../../schema/billing-credits";
+import {
 	type BillingUsageCharge,
 	type BillingUsageSource,
-	billingAccounts as schemaBillingAccounts,
 	billingCallCostArchiveOutbox,
 	billingUsageQuarantines,
-	billingCreditConsumptions as schemaBillingCreditConsumptions,
-	billingPlanVersions as schemaBillingPlanVersions,
 	billingUsageCharges as schemaBillingUsageCharges,
 	billingUsagePeriods as schemaBillingUsagePeriods,
 	billingUsageReservations as schemaBillingUsageReservations,
-} from "../../schema/billing";
+} from "../../schema/billing-usage";
 import { tediCallCosts } from "../../schema/tedis";
 import { parseCreditFx } from "./credit-pool";
 import { buildCreditConsumptionStatements } from "./credit-consumption";

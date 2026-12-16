@@ -24,11 +24,9 @@ import { and, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
-import {
-	billingAccounts as schemaBillingAccounts,
-	billingCreditConsumptions as schemaBillingCreditConsumptions,
-	billingProviderUsage as schemaBillingProviderUsage,
-} from "../../schema/billing";
+import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
+import { billingCreditConsumptions as schemaBillingCreditConsumptions } from "../../schema/billing-credits";
+import { billingProviderUsage as schemaBillingProviderUsage } from "../../schema/billing-usage";
 import {
 	skillRuns as schemaSkillRuns,
 	skillRunArtifacts as schemaSkillRunArtifacts,

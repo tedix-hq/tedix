@@ -6,7 +6,7 @@ import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
 import {
 	billingUsageCharges as schemaBillingUsageCharges,
 	billingUsageReservations as schemaBillingUsageReservations,
-} from "../../schema/billing";
+} from "../../schema/billing-usage";
 
 export type RunCreditTotal = { credits: number; chargeCount: number };
 

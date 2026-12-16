@@ -5,7 +5,7 @@ import { configureLogStore, createDbClient } from "../client";
 import {
 	billingUsageQuarantines,
 	billingUsageReservations,
-} from "../schema/billing";
+} from "../schema/billing-usage";
 import { providerExecutionAttempts } from "../schema/provider-executions";
 import {
 	siteReconciliationRuns,

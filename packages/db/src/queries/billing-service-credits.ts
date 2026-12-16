@@ -37,11 +37,11 @@ import {
 	type BillingServiceKey,
 	type BillingServiceOperationKey,
 	type BillingServiceRateCard,
-	billingProviderUsage as schemaBillingProviderUsage,
 	billingServiceCreditControls as schemaBillingServiceCreditControls,
 	billingServiceCreditReservations as schemaBillingServiceCreditReservations,
 	billingServiceRateCards as schemaBillingServiceRateCards,
-} from "../schema/billing";
+} from "../schema/billing-service-credits";
+import { billingProviderUsage as schemaBillingProviderUsage } from "../schema/billing-usage";
 import {
 	type CreditRefusalCode,
 	type CreditPoolCte,

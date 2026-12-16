@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { billingProviderUsage } from "@tedix/db/schema/billing";
+import { billingProviderUsage } from "@tedix/db/schema/billing-usage";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { allocateDynamicWorkerCostForPeriod } from "./dynamic-worker-cost-allocation";

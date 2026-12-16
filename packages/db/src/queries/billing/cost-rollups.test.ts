@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing";
+import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
 import { organizations } from "../../schema/organizations";
 import { tediCallCosts, tedis, type NewTediCallCost } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";

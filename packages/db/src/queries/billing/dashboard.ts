@@ -4,7 +4,7 @@ import { coreTable } from "../../core-store/client";
 import {
 	billingCreditConsumptions as schemaConsumptions,
 	billingCreditTopUps as schemaTopUps,
-} from "../../schema/billing";
+} from "../../schema/billing-credits";
 
 export async function listDailyCreditUsage(
 	db: DbQueryClient,

@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { billingUsageCharges } from "../../schema/billing";
+import { billingUsageCharges } from "../../schema/billing-usage";
 import {
 	type NewBillingGatewayReconciliationRow,
 	billingGatewayReconciliations,

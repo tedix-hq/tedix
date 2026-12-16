@@ -12,13 +12,12 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import { organizations } from "../../schema/organizations";
 import { billingCostRollups } from "../../schema/billing-cost-rollups";
+import { billingAccounts, billingPlanVersions } from "../../schema/billing";
 import {
-	billingAccounts,
 	billingCreditNotices,
 	billingMemberCreditNotices,
-	billingPlanVersions,
-	billingProviderCostEvidenceVersions,
-} from "../../schema/billing";
+} from "../../schema/billing-credits";
+import { billingProviderCostEvidenceVersions } from "../../schema/billing-provider-costs";
 import { organizationMembers } from "../../schema/organization-members";
 import { tediCallCosts } from "../../schema/tedis";
 import {

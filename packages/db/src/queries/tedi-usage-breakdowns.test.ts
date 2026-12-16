@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { billingProviderCostEvidenceVersions } from "../schema/billing";
+import { billingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
 import { createDbClient, type DbClient } from "../client";
 import { tediCallCosts } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";

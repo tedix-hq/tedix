@@ -2,7 +2,7 @@ import { getColumns } from "drizzle-orm";
 import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
-import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing";
+import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
 import { tediCallCosts } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
@@ -19,11 +19,11 @@ import {
 	externalAgentSessions,
 	externalAgentMcpCredentials,
 } from "../../schema/external-agent-identity";
+import { billingProviderReconciliations } from "../../schema/billing";
 import {
 	billingUsageQuarantines,
 	billingUsageCharges,
-	billingProviderReconciliations,
-} from "../../schema/billing";
+} from "../../schema/billing-usage";
 import { getCallCosts, getDailySpendRate } from "../tedi-usage";
 import {
 	deleteD1RetentionRows,

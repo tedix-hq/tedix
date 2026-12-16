@@ -9,12 +9,12 @@ import { coreTable } from "../../core-store/client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import { schemaDdl } from "../../test/schema-ddl";
+import { billingProviderCostEvidenceVersions } from "../../schema/billing-provider-costs";
 import {
 	billingUsageReservations,
 	billingUsageCharges,
 	billingUsageQuarantines,
-	billingProviderCostEvidenceVersions,
-} from "../../schema/billing";
+} from "../../schema/billing-usage";
 import {
 	getBillingSettlementHealth,
 	getRecentProviderAttributionHealth,

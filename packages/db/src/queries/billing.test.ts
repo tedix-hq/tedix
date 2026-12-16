@@ -14,6 +14,11 @@ import { auditEvents } from "../schema/audit-events";
 import { providerModelRateVersions } from "../schema/provider-model-rates";
 import {
 	billingAccounts,
+	billingPlanVersions,
+	billingProviderReconciliations,
+	stripeWebhookEvents,
+} from "../schema/billing";
+import {
 	billingCreditCaps,
 	billingCreditConsumptions,
 	billingCreditMeterOutbox,
@@ -23,17 +28,16 @@ import {
 	billingCreditTopUps,
 	billingTopUpPackVersions,
 	billingCreditUsageTotals,
-	billingPlanVersions,
-	billingProviderReconciliations,
+	billingUsageResetGrants,
+} from "../schema/billing-credits";
+import { billingServiceCreditReservations } from "../schema/billing-service-credits";
+import {
 	billingProviderUsage,
-	billingServiceCreditReservations,
 	billingUsageCharges,
 	billingUsagePeriods,
 	billingUsageQuarantines,
 	billingUsageReservations,
-	billingUsageResetGrants,
-	stripeWebhookEvents,
-} from "../schema/billing";
+} from "../schema/billing-usage";
 import type { NewProviderExecutionAttemptRow } from "../schema/provider-executions";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";

@@ -3,11 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { auditDeliveryOutbox, auditEvents } from "../../schema/audit-events";
-import {
-	billingAccounts,
-	billingPlanVersions,
-	billingUsageReservations,
-} from "../../schema/billing";
+import { billingAccounts, billingPlanVersions } from "../../schema/billing";
+import { billingUsageReservations } from "../../schema/billing-usage";
 import { organizations } from "../../schema/organizations";
 import { organizationMembers } from "../../schema/organization-members";
 import { createD1Facade } from "../../test/d1-facade";

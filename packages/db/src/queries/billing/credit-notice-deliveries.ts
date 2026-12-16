@@ -39,15 +39,15 @@ import type { DbQueryClient } from "../../query-client";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
+import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
 	type BillingCreditNoticeDelivery,
 	type CreditNoticeDeliveryChannel,
 	CREDIT_NOTICE_DELIVERY_CHANNELS,
-	billingAccounts as schemaBillingAccounts,
 	billingCreditNoticeDeliveries as schemaBillingCreditNoticeDeliveries,
 	billingCreditNotices as schemaBillingCreditNotices,
 	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
-} from "../../schema/billing";
+} from "../../schema/billing-credits";
 import { organizationMembers as schemaOrganizationMembers } from "../../schema/organization-members";
 import { organizations as schemaOrganizations } from "../../schema/organizations";
 import { projects as schemaProjects } from "../../schema/projects";

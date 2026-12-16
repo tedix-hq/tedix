@@ -6,11 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { organizations } from "../../schema/organizations";
-import {
-	billingPlanVersions,
-	billingAccounts,
-	billingProviderUsage,
-} from "../../schema/billing";
+import { billingPlanVersions, billingAccounts } from "../../schema/billing";
+import { billingProviderUsage } from "../../schema/billing-usage";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";

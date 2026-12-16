@@ -2,11 +2,9 @@ import { and, asc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
-import {
-	billingCloudflareDailyCosts as schemaCosts,
-	billingProviderReconciliations as schemaReconciliations,
-	billingUsageCharges as schemaCharges,
-} from "../../schema/billing";
+import { billingProviderReconciliations as schemaReconciliations } from "../../schema/billing";
+import { billingCloudflareDailyCosts as schemaCosts } from "../../schema/billing-provider-costs";
+import { billingUsageCharges as schemaCharges } from "../../schema/billing-usage";
 import { organizations as schemaOrganizations } from "../../schema/organizations";
 
 export type CloudflareDailyCost = typeof schemaCosts.$inferSelect;

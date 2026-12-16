@@ -12,10 +12,12 @@ import {
 } from "../../core-store/dialect";
 import {
 	billingAccounts as schemaBillingAccounts,
-	billingHistoricalDecisions as schemaBillingHistoricalDecisions,
-	billingHistoricalExposures as schemaBillingHistoricalExposures,
 	billingPlanVersions as schemaBillingPlanVersions,
 } from "../../schema/billing";
+import {
+	billingHistoricalDecisions as schemaBillingHistoricalDecisions,
+	billingHistoricalExposures as schemaBillingHistoricalExposures,
+} from "../../schema/billing-provider-costs";
 import { organizationMembers as schemaOrganizationMembers } from "../../schema/organization-members";
 import {
 	HistoricalExposureSchema,

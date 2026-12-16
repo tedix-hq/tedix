@@ -9,10 +9,8 @@ import {
 	jsonRead,
 } from "../../core-store/dialect";
 
-import {
-	billingAccounts as schemaBillingAccounts,
-	billingUsageReservations as schemaBillingUsageReservations,
-} from "../../schema/billing";
+import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
+import { billingUsageReservations as schemaBillingUsageReservations } from "../../schema/billing-usage";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
 	organizations as schemaOrganizations,

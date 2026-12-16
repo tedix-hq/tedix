@@ -7,11 +7,8 @@ import { organizations } from "../../schema/organizations";
 import { tedis } from "../../schema/tedis";
 import { runtimeSubmissions } from "../../schema/runtime-submissions";
 import { tediArtifacts } from "../../schema/cognitive-runtime";
-import {
-	billingAccounts,
-	billingPlanVersions,
-	billingProviderUsage,
-} from "../../schema/billing";
+import { billingAccounts, billingPlanVersions } from "../../schema/billing";
+import { billingProviderUsage } from "../../schema/billing-usage";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";

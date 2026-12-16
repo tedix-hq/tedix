@@ -12,7 +12,7 @@ import {
 	billingUsageCharges,
 	billingUsageQuarantines,
 	billingUsageReservations,
-} from "../schema/billing";
+} from "../schema/billing-usage";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { recordBillingUsageQuarantines } from "./billing/provider-usage";

@@ -43,7 +43,7 @@ import {
 	billingUsageCharges as schemaBillingUsageCharges,
 	billingUsageQuarantines as schemaBillingUsageQuarantines,
 	billingUsageReservations as schemaBillingUsageReservations,
-} from "../schema/billing";
+} from "../schema/billing-usage";
 import { billingCostRollups as schemaBillingCostRollups } from "../schema/billing-cost-rollups";
 import { appCatalogSyncLogs as schemaAppCatalogSyncLogs } from "../schema/catalog";
 import {

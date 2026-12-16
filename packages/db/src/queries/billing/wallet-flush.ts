@@ -8,7 +8,7 @@ import { sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
 import { coreTable } from "../../core-store/client";
-import { billingProviderUsage } from "../../schema/billing";
+import { billingProviderUsage } from "../../schema/billing-usage";
 
 export interface WalletFlushGroup {
 	/** Stable within one flush: (kind, period, tedi, member). */

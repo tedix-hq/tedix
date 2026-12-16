@@ -22,8 +22,8 @@ import {
 	type BillingPlanVersion,
 	billingAccounts as schemaBillingAccounts,
 	billingPlanVersions as schemaBillingPlanVersions,
-	billingUsageReservations as schemaBillingUsageReservations,
 } from "../../schema/billing";
+import { billingUsageReservations as schemaBillingUsageReservations } from "../../schema/billing-usage";
 
 export interface BillingEntitlement {
 	account: BillingAccount;

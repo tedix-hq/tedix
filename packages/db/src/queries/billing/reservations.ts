@@ -18,14 +18,16 @@ import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore, jsonParameter } from "../../core-store/dialect";
 import {
+	billingAccounts as schemaBillingAccounts,
+	billingPlanVersions as schemaBillingPlanVersions,
+} from "../../schema/billing";
+import {
 	type BillingReservationStatus,
 	type BillingUsageReservation,
 	type BillingUsageSource,
 	anyBillingReservation,
-	billingAccounts as schemaBillingAccounts,
-	billingPlanVersions as schemaBillingPlanVersions,
 	billingUsageReservations as schemaBillingUsageReservations,
-} from "../../schema/billing";
+} from "../../schema/billing-usage";
 import type { NewProviderExecutionAttemptRow } from "../../schema/provider-executions";
 import { computeCostMicros } from "../../utils/model-pricing";
 import {

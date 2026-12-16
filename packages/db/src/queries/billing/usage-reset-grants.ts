@@ -7,7 +7,7 @@
 import { and, desc, eq, gte, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import { billingUsageResetGrants as schemaBillingUsageResetGrants } from "../../schema/billing";
+import { billingUsageResetGrants as schemaBillingUsageResetGrants } from "../../schema/billing-credits";
 
 export type UsageResetGrantRow =
 	typeof schemaBillingUsageResetGrants.$inferSelect;

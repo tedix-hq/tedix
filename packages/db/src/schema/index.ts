@@ -138,6 +138,10 @@ export * from "./audit-events";
 export * from "./audit-metadata-refs";
 // Canonical billing entitlements, credits, reservations, usage, and metering
 export * from "./billing";
+export * from "./billing-credits";
+export * from "./billing-provider-costs";
+export * from "./billing-service-credits";
+export * from "./billing-usage";
 export * from "./billing-cost-rollups";
 export * from "./billing-gateway-reconciliations";
 // Cognitive stack (knowledge entries, skill entries, muscle memory)

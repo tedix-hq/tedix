@@ -4,7 +4,7 @@ import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, jsonRead } from "../../core-store/dialect";
-import { billingUsageCharges as schemaBillingUsageCharges } from "../../schema/billing";
+import { billingUsageCharges as schemaBillingUsageCharges } from "../../schema/billing-usage";
 import {
 	type BillingGatewayReconciliationRow,
 	type NewBillingGatewayReconciliationRow,

@@ -65,7 +65,7 @@ import { settleBillingUsage } from "@tedix/db/queries/billing/settlement";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
-import type { BillingUsageSource } from "@tedix/db/schema/billing";
+import type { BillingUsageSource } from "@tedix/db/schema/billing-usage";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import {
 	type RuntimeVoiceCompletion,

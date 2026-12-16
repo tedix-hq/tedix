@@ -14,11 +14,11 @@ import {
 } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { jsonParameter } from "../../core-store/dialect";
+import { billingCreditConsumptions } from "../../schema/billing-credits";
 import {
-	billingCreditConsumptions,
 	billingUsageCharges,
 	billingUsageReservations,
-} from "../../schema/billing";
+} from "../../schema/billing-usage";
 import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import { schemaDdl } from "../../test/schema-ddl";

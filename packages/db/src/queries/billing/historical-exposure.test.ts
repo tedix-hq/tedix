@@ -17,13 +17,12 @@ import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
+import { billingAccounts, billingPlanVersions } from "../../schema/billing";
 import {
-	billingAccounts,
-	billingPlanVersions,
 	billingHistoricalExposures,
 	billingHistoricalDecisions,
-	billingUsageReservations,
-} from "../../schema/billing";
+} from "../../schema/billing-provider-costs";
+import { billingUsageReservations } from "../../schema/billing-usage";
 import {
 	FiniteExecutionAuthorizationSchema,
 	FiniteExecutionRevocationSchema,
@@ -966,13 +965,18 @@ describe("audited sticky native origin selection", () => {
 		"observed_by",
 		"organization_id",
 		"tedi_id",
-	])("denies %s exposure projection drift before and after preparation", async (column) => {
-		const f = await verifiedNativeFixture();
-		const prepared = await f.predicate();
-		f.sqlite.exec(`UPDATE billing_historical_exposures SET ${column}='drift'`);
-		expect(await allowedBy(f.db, prepared)).toBe(0);
-		expect(await f.allowed()).toBe(0);
-	});
+	])(
+		"denies %s exposure projection drift before and after preparation",
+		async (column) => {
+			const f = await verifiedNativeFixture();
+			const prepared = await f.predicate();
+			f.sqlite.exec(
+				`UPDATE billing_historical_exposures SET ${column}='drift'`,
+			);
+			expect(await allowedBy(f.db, prepared)).toBe(0);
+			expect(await f.allowed()).toBe(0);
+		},
+	);
 	it("does not treat an audited leaf as a ROOT selection fact", async () => {
 		const f = await verifiedNativeFixture();
 		const e = HistoricalExposureSchema.parse({
@@ -1081,12 +1085,7 @@ async function finiteProviderFixture(
 	const f = await verifiedNativeFixture(true);
 	if (!("grant" in f)) throw new Error("Missing test grant");
 	const baseGrant = FiniteExecutionAuthorizationSchema.parse(f.grant);
-	f.sqlite.exec(
-		schemaDdl(
-			providerExecutionAttempts,
-			billingUsageReservations,
-		),
-	);
+	f.sqlite.exec(schemaDdl(providerExecutionAttempts, billingUsageReservations));
 	const set = await historicalExposureSet(f.db, org, tedi);
 	const input = {
 		...baseGrant.input,
@@ -1132,7 +1131,12 @@ async function finiteProviderFixture(
 			.prepare("SELECT count(*) AS n FROM provider_execution_attempts")
 			.get()!.n;
 	const guarded = () =>
-		findProviderExecutionAdmission(f.db, org, "finite-provider", prepared.guard);
+		findProviderExecutionAdmission(
+			f.db,
+			org,
+			"finite-provider",
+			prepared.guard,
+		);
 	return { ...f, grant, prepared, insert, attempts, guarded };
 }
 async function changeFiniteProvider(

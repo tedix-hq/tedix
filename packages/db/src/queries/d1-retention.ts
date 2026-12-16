@@ -42,7 +42,7 @@ import {
 import {
 	billingCallCostArchiveOutbox,
 	billingUsageQuarantines,
-} from "../schema/billing";
+} from "../schema/billing-usage";
 import { skillRunArtifacts, skillRuns } from "../schema/cognitive";
 import {
 	kernelRuntimeEvents,

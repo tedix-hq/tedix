@@ -31,14 +31,16 @@ import {
 	type BillingAccountStatus,
 	type BillingPlanKey,
 	billingAccounts as schemaBillingAccounts,
+	billingPlanVersions as schemaBillingPlanVersions,
+} from "../../schema/billing";
+import {
 	billingCreditCaps as schemaBillingCreditCaps,
 	billingMemberCreditTopUps as schemaBillingMemberCreditTopUps,
 	billingCreditTopUps as schemaBillingCreditTopUps,
 	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
-	billingPlanVersions as schemaBillingPlanVersions,
-	billingServiceCreditReservations as schemaBillingServiceCreditReservations,
-	billingUsageReservations as schemaBillingUsageReservations,
-} from "../../schema/billing";
+} from "../../schema/billing-credits";
+import { billingServiceCreditReservations as schemaBillingServiceCreditReservations } from "../../schema/billing-service-credits";
+import { billingUsageReservations as schemaBillingUsageReservations } from "../../schema/billing-usage";
 import { sqlMax } from "./credit-sql";
 import { liveAtSql } from "./usage-window";
 

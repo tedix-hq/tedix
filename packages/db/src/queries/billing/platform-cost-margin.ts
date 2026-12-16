@@ -13,10 +13,8 @@ import {
 import type { CreditFxRate } from "@tedix/api-contract/schemas/billing";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import {
-	billingCreditConsumptions as schemaConsumptions,
-	billingPlanVersions as schemaPlanVersions,
-} from "../../schema/billing";
+import { billingPlanVersions as schemaPlanVersions } from "../../schema/billing";
+import { billingCreditConsumptions as schemaConsumptions } from "../../schema/billing-credits";
 import {
 	listCloudflareDailyCosts,
 	type CloudflareDailyCost,

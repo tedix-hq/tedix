@@ -1,4 +1,4 @@
-import { billingProviderCostEvidenceVersions } from "../schema/billing";
+import { billingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
 /**
  * Quarantined value must not reach the cost anomaly detector.
  *

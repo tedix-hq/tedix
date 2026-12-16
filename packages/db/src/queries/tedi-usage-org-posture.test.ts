@@ -1,4 +1,4 @@
-import { billingProviderCostEvidenceVersions } from "../schema/billing";
+import { billingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
 /**
  * The org-scoped compute-posture reads exist BECAUSE the platform-wide probe
  * next to them is not safe for a tenant surface: a busy platform would mask a

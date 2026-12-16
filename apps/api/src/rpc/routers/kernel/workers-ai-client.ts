@@ -22,7 +22,7 @@
  * behaviour the two deleted app-local transport copies had.
  */
 
-import type { BillingUsageSource } from "@tedix/db/schema/billing";
+import type { BillingUsageSource } from "@tedix/db/schema/billing-usage";
 import type {
 	WorkersAiClient,
 	WorkersAiTransportEnv,

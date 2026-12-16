@@ -2,11 +2,9 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { organizations } from "../../schema/organizations";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	billingCloudflareDailyCosts,
-	billingCreditConsumptions,
-	billingPlanVersions,
-} from "../../schema/billing";
+import { billingPlanVersions } from "../../schema/billing";
+import { billingCreditConsumptions } from "../../schema/billing-credits";
+import { billingCloudflareDailyCosts } from "../../schema/billing-provider-costs";
 import { createD1Facade } from "../../test/d1-facade";
 import { getPlatformCostMargin } from "./platform-cost-margin";
 

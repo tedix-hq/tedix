@@ -10,15 +10,15 @@ import { and, asc, eq, exists, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { epochTimestamp, jsonParameter } from "../../core-store/dialect";
+import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
-	billingAccounts as schemaBillingAccounts,
 	billingCreditCaps as schemaBillingCreditCaps,
 	billingCreditNotices as schemaBillingCreditNotices,
 	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
 	billingMemberCreditTopUps as schemaBillingMemberCreditTopUps,
 	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
 	billingUsageResetGrants as schemaBillingUsageResetGrants,
-} from "../../schema/billing";
+} from "../../schema/billing-credits";
 
 export interface CreditNoticeRow {
 	threshold: CreditNoticeThreshold;

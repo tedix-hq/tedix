@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { configureLogStore, createDbClient } from "../client";
-import { billingProviderCostEvidenceVersions } from "../schema/billing";
+import { billingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
 import { logPartition } from "../schema/logs-db";
 import { tediCallCosts, tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
