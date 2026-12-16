@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { AttachWorkItemSourceInputSchema } from "@tedix/api-contract/schemas/work-items";
+import {
+	AttachWorkItemSourceInputSchema,
+	CreateWorkItemInputSchema,
+	UpdateWorkItemInputSchema,
+} from "@tedix/api-contract/schemas/work-items";
 import {
 	WorkAttemptRepositoryRequestSchema,
 	WorkAttemptRepositorySchema,
@@ -107,5 +111,40 @@ describe("AttachWorkItemSourceInputSchema", () => {
 				metadata: { blob: "x".repeat(16_384) },
 			}).success,
 		).toBe(false);
+	});
+});
+
+describe("Work Item provenance and metadata bounds", () => {
+	const id = "22222222-2222-4222-8222-222222222222";
+	const big = { blob: "x".repeat(40_000) };
+
+	it("accepts normal provenance and metadata", () => {
+		const metadata = { requiredCapabilities: ["browser"], note: "ok" };
+		expect(
+			CreateWorkItemInputSchema.safeParse({
+				title: "t",
+				provenance: { source: "cli" },
+				metadata,
+			}).success,
+		).toBe(true);
+		expect(
+			UpdateWorkItemInputSchema.safeParse({
+				id,
+				provenance: { a: 1 },
+				metadata,
+			}).success,
+		).toBe(true);
+	});
+
+	it("rejects oversized provenance or metadata on create and update", () => {
+		for (const field of ["provenance", "metadata"] as const) {
+			expect(
+				CreateWorkItemInputSchema.safeParse({ title: "t", [field]: big })
+					.success,
+			).toBe(false);
+			expect(
+				UpdateWorkItemInputSchema.safeParse({ id, [field]: big }).success,
+			).toBe(false);
+		}
 	});
 });

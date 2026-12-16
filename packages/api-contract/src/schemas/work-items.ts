@@ -17,6 +17,7 @@ import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/w
 import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
 import { ResolvedWorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
 import { runnerCapabilitiesSchema } from "./runner-routing";
+import { BoundedJsonObjectSchema } from "./bounded-json";
 import { JsonValueSchema } from "./common";
 
 export const WorkItemReviewPolicySchema = z.enum([
@@ -652,7 +653,7 @@ export const CreateWorkItemInputSchema = z
 			.max(3650)
 			.optional()
 			.describe("Optional positive calendar-day duration."),
-		provenance: JsonRecordSchema.optional(),
+		provenance: BoundedJsonObjectSchema.optional(),
 		metadata: z
 			.object({
 				requiredCapabilities: runnerCapabilitiesSchema
@@ -662,6 +663,11 @@ export const CreateWorkItemInputSchema = z
 					),
 			})
 			.catchall(JsonValueSchema)
+			.superRefine((value, context) => {
+				for (const issue of BoundedJsonObjectSchema.safeParse(value).error
+					?.issues ?? [])
+					context.addIssue({ code: "custom", message: issue.message });
+			})
 			.optional(),
 	})
 	.strict();

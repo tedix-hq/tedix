@@ -11749,7 +11749,8 @@
 					"provenance": {
 						"type": "object",
 						"propertyNames": {
-							"type": "string"
+							"type": "string",
+							"maxLength": 200
 						},
 						"additionalProperties": {
 							"$ref": "#/$defs/__schema0"
@@ -14542,7 +14543,8 @@
 					"provenance": {
 						"type": "object",
 						"propertyNames": {
-							"type": "string"
+							"type": "string",
+							"maxLength": 200
 						},
 						"additionalProperties": {
 							"$ref": "#/$defs/__schema0"
