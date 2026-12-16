@@ -19,7 +19,6 @@ import {
 	TellPersonAboutAgentRunInputSchema,
 	TellPersonAboutAgentRunResultSchema,
 } from "../schemas/work-agent-runs";
-import { BoundedJsonObjectSchema } from "../schemas/bounded-json";
 import { WorkItemIdOrPrefixSchema } from "../schemas/work-item-id";
 import { WorkAttemptRunnerSampleSchema } from "../schemas/work-agent-sessions";
 import {
@@ -77,6 +76,11 @@ import {
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 
+// Runners send large settlement and start metadata (over 256 keys); bounding it
+// rejected every runner Attempt on 16 Dec (Work 879a0c3f). Keep it unbounded
+// until 1b3652d7 measures real runner payloads.
+const JsonRecordSchema = z.record(z.string(), z.unknown());
+
 export const workItemAttemptsProcedures = {
 	startAttempt: oc
 		.route({
@@ -96,7 +100,7 @@ export const workItemAttemptsProcedures = {
 			z.object({
 				id: z.uuid(),
 				runId: z.string().max(2_000).optional(),
-				metadata: BoundedJsonObjectSchema.optional(),
+				metadata: JsonRecordSchema.optional(),
 				repository: WorkAttemptRepositoryRequestSchema.optional().describe(
 					"Opt in to one isolated Cloudflare Artifacts repository for this Attempt.",
 				),
@@ -280,7 +284,7 @@ export const workItemAttemptsProcedures = {
 				settlement: WorkAttemptSettlementSchema.optional().describe(
 					"Result delivered by the Attempt.",
 				),
-				metadata: BoundedJsonObjectSchema.optional(),
+				metadata: JsonRecordSchema.optional(),
 				repositoryLifecycle:
 					WorkAttemptRepositoryLifecycleSchema.optional().describe(
 						"Secret-free review, canonical GitHub main merge, and live deployment receipt for an Artifacts-backed Attempt.",
@@ -555,7 +559,7 @@ export const workItemAttemptsProcedures = {
 					.max(500)
 					.optional()
 					.describe("Short human-readable title shown with the evidence."),
-				metadata: BoundedJsonObjectSchema.optional().describe(
+				metadata: JsonRecordSchema.optional().describe(
 					"Extra JSON details about the evidence, such as a run or commit reference.",
 				),
 			}),
