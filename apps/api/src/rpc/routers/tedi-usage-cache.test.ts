@@ -118,4 +118,50 @@ describe("tedi usage cache hit rate", () => {
 			),
 		).toBe(false);
 	});
+
+	it("summarises every call in the window, not just the rows it lists", async () => {
+		const db = await fixture();
+		const extra = 400;
+		const rows = Array.from({ length: extra }, (_, i) => ({
+			id: `extra-${i}`,
+			orgId: ORG,
+			tediId: TEDI,
+			gatewayLogId: `log-extra-${i}`,
+			gatewayId: "gateway",
+			snapshotAt: new Date(NOW.getTime() - (i + 1) * 1000).toISOString(),
+			model: i % 2 ? "model-a" : "model-b",
+			sessionType: "tedi" as const,
+			inputTokens: 10,
+			outputTokens: 5,
+			totalTokens: 15,
+			costBasis: "governed_estimate" as const,
+			sessionCount: 1,
+		}));
+		for (let i = 0; i < rows.length; i += 4)
+			await db.insert(tediCallCosts).values(rows.slice(i, i + 4));
+		const client = createRouterClient(tediUsageContractRouter, {
+			context: context(db),
+		});
+		const result = await client.getCallCosts({ tediId: TEDI, period: "24h" });
+		const usage = await client.getTediUsage({
+			tediId: TEDI,
+			period: "24h",
+			includeRecommendations: false,
+		});
+
+		expect(result.costs.length).toBeLessThan(extra + 1);
+		expect(result.summary.reduce((n, m) => n + m.snapshotCount, 0)).toBe(
+			extra + 1,
+		);
+		expect(result.sourceSummary.reduce((n, m) => n + m.rowCount, 0)).toBe(
+			usage.totals.callCount,
+		);
+		const filtered = await client.getCallCosts({
+			tediId: TEDI,
+			period: "24h",
+			model: "model-b",
+		});
+		expect(filtered.summary.map((m) => m.model)).toEqual(["model-b"]);
+		expect(filtered.summary[0]?.snapshotCount).toBe(extra / 2);
+	});
 });

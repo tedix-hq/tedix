@@ -1,7 +1,4 @@
-import {
-	reviewedProviderCostSummary,
-	type ReviewedProviderCostSummary,
-} from "@tedix/api-contract/schemas/cost-provenance";
+import { reviewedProviderCostSummary } from "@tedix/api-contract/schemas/cost-provenance";
 /**
  * Tedi Token Usage Router
  * Per-call cost metrics (from AI Gateway log ingestion) and optimization
@@ -28,201 +25,6 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
-
-// =============================================================================
-// HELPERS
-// =============================================================================
-
-type CallCost = Awaited<ReturnType<typeof getCallCosts>>[number];
-
-type ModelCostEntry = ReviewedProviderCostSummary & {
-	rowCount: number;
-	model: string;
-	provider: string | null;
-	providerResource: string | null;
-	deployment: string | null;
-	inputTokens: number;
-	outputTokens: number;
-	cacheReadTokens: number;
-	cacheWriteTokens: number;
-	totalTokens: number;
-	estimatedCostUsd: number | null;
-	sessionCount: number;
-};
-
-type SourceCostEntry = ReviewedProviderCostSummary & {
-	source: string;
-	sessionType: string;
-	totalInputTokens: number;
-	totalOutputTokens: number;
-	totalCacheReadTokens: number;
-	totalCacheWriteTokens: number;
-	totalTokens: number;
-	totalCostUsd: number | null;
-	rowCount: number;
-};
-
-function addCost(
-	summary: ReviewedProviderCostSummary,
-	row: Pick<
-		CallCost,
-		| "estimatedCostUsd"
-		| "totalTokens"
-		| "costBasis"
-		| "dataQuality"
-		| "providerCostEvidence"
-		| "sourceRetired"
-	>,
-) {
-	const evidence = row.providerCostEvidence;
-	const amount = evidence
-		? evidence.providerEstimatedCostMicros / 1_000_000
-		: row.estimatedCostUsd;
-	const known =
-		evidence !== null ||
-		(row.dataQuality === "ok" &&
-			row.costBasis !== "unknown" &&
-			row.estimatedCostUsd !== null &&
-			Number.isFinite(row.estimatedCostUsd) &&
-			row.estimatedCostUsd >= 0);
-	summary.knownSubtotalUsd += known ? amount! : 0;
-	summary.pricedRowCount += known ? 1 : 0;
-	summary.unpricedRowCount += known ? 0 : 1;
-	summary.unpricedTokens += known ? 0 : row.totalTokens;
-	if (evidence) {
-		summary.reviewedEstimateRowCount++;
-		summary.reviewedEstimateTokens += row.totalTokens;
-		summary.reviewedEstimateMicros += evidence.providerEstimatedCostMicros;
-	}
-	if (row.sourceRetired) summary.sourceRetiredRowCount++;
-	Object.assign(summary, reviewedProviderCostSummary(summary));
-	return completeCostUsd(summary);
-}
-function completeCostUsd(summary: ReviewedProviderCostSummary) {
-	return summary.costCompleteness === "complete"
-		? summary.knownSubtotalUsd
-		: null;
-}
-function initialCost(
-	row: Pick<
-		CallCost,
-		| "estimatedCostUsd"
-		| "totalTokens"
-		| "costBasis"
-		| "dataQuality"
-		| "providerCostEvidence"
-		| "sourceRetired"
-	>,
-) {
-	const summary = reviewedProviderCostSummary({
-		knownSubtotalUsd: 0,
-		pricedRowCount: 0,
-		unpricedRowCount: 0,
-		unpricedTokens: 0,
-		reviewedEstimateRowCount: 0,
-		reviewedEstimateTokens: 0,
-		reviewedEstimateMicros: 0,
-		sourceRetiredRowCount: 0,
-	});
-	addCost(summary, row);
-	return summary;
-}
-
-export function aggregateModelCosts(costs: CallCost[]): ModelCostEntry[] {
-	const summaryMap = new Map<string, ModelCostEntry>();
-
-	for (const cost of costs) {
-		const key = `${cost.provider ?? "unknown"}::${cost.providerResource ?? cost.providerBaseUrl ?? "unknown"}::${cost.model}`;
-		const existing = summaryMap.get(key);
-		if (existing) {
-			existing.inputTokens += cost.inputTokens;
-			existing.outputTokens += cost.outputTokens;
-			existing.cacheReadTokens += cost.cacheReadTokens;
-			existing.cacheWriteTokens += cost.cacheWriteTokens;
-			existing.totalTokens += cost.totalTokens;
-			existing.estimatedCostUsd = addCost(existing, cost);
-			existing.rowCount++;
-			existing.sessionCount = Math.max(
-				existing.sessionCount,
-				cost.sessionCount,
-			);
-		} else {
-			const summary = initialCost(cost);
-			summaryMap.set(key, {
-				model: cost.model,
-				provider: cost.provider ?? null,
-				providerResource: cost.providerResource ?? null,
-				deployment: cost.deployment ?? null,
-				inputTokens: cost.inputTokens,
-				outputTokens: cost.outputTokens,
-				cacheReadTokens: cost.cacheReadTokens,
-				cacheWriteTokens: cost.cacheWriteTokens,
-				totalTokens: cost.totalTokens,
-				...summary,
-				rowCount: 1,
-				estimatedCostUsd: completeCostUsd(summary),
-				sessionCount: cost.sessionCount,
-			});
-		}
-	}
-
-	return [...summaryMap.values()].sort(
-		(a, b) => b.knownSubtotalUsd - a.knownSubtotalUsd,
-	);
-}
-
-export function aggregateSourceCosts(
-	costs: Array<
-		Pick<
-			CallCost,
-			| "source"
-			| "sessionType"
-			| "inputTokens"
-			| "outputTokens"
-			| "cacheReadTokens"
-			| "cacheWriteTokens"
-			| "totalTokens"
-			| "estimatedCostUsd"
-			| "costBasis"
-			| "dataQuality"
-			| "providerCostEvidence"
-			| "sourceRetired"
-		>
-	>,
-): SourceCostEntry[] {
-	const summaryMap = new Map<string, SourceCostEntry>();
-	for (const cost of costs) {
-		const key = `${cost.source}::${cost.sessionType}`;
-		const existing = summaryMap.get(key);
-		if (existing) {
-			existing.totalInputTokens += cost.inputTokens;
-			existing.totalOutputTokens += cost.outputTokens;
-			existing.totalCacheReadTokens += cost.cacheReadTokens;
-			existing.totalCacheWriteTokens += cost.cacheWriteTokens;
-			existing.totalTokens += cost.totalTokens;
-			existing.totalCostUsd = addCost(existing, cost);
-			existing.rowCount++;
-		} else {
-			const summary = initialCost(cost);
-			summaryMap.set(key, {
-				source: cost.source,
-				sessionType: cost.sessionType,
-				totalInputTokens: cost.inputTokens,
-				totalOutputTokens: cost.outputTokens,
-				totalCacheReadTokens: cost.cacheReadTokens,
-				totalCacheWriteTokens: cost.cacheWriteTokens,
-				totalTokens: cost.totalTokens,
-				...summary,
-				totalCostUsd: completeCostUsd(summary),
-				rowCount: 1,
-			});
-		}
-	}
-
-	return [...summaryMap.values()].sort(
-		(a, b) => b.knownSubtotalUsd - a.knownSubtotalUsd,
-	);
-}
 
 // =============================================================================
 // IMPLEMENTER
@@ -462,7 +264,10 @@ const getCallCostsProcedure = authedOs.getCallCosts
 			createdAt: cost.createdAt ?? null,
 		}));
 
-		const summary = aggregateModelCosts(costs).map((row) => ({
+		// The summaries aggregate the whole window in SQL; `costs` is only the
+		// newest rows, so summing it would undercount a busy tedi.
+		const breakdowns = await getCallCostBreakdowns(db, tediId, { from, model });
+		const summary = breakdowns.models.map((row) => ({
 			model: row.model,
 			provider: row.provider,
 			providerResource: row.providerResource,
@@ -476,8 +281,7 @@ const getCallCostsProcedure = authedOs.getCallCosts
 			snapshotCount: row.rowCount,
 			...reviewedProviderCostSummary(row),
 		}));
-
-		const sourceSummary = aggregateSourceCosts(normalizedCosts);
+		const sourceSummary = breakdowns.sources;
 
 		return {
 			tediId,

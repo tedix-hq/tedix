@@ -143,7 +143,7 @@ const FOREGROUND_CALLERS = new Set(["operator", "delegated-work", "schedule"]);
 export async function getCallCostBreakdowns(
 	db: DbClient,
 	tediId: string,
-	opts: { from?: string; to?: string } = {},
+	opts: { from?: string; to?: string; model?: string } = {},
 ): Promise<{
 	models: CallCostModelBreakdown[];
 	sources: CallCostSourceBreakdown[];
@@ -153,6 +153,7 @@ export async function getCallCostBreakdowns(
 	const conditions = [eq(tediCallCosts.tediId, tediId)];
 	if (opts.from) conditions.push(gte(tediCallCosts.snapshotAt, opts.from));
 	if (opts.to) conditions.push(lte(tediCallCosts.snapshotAt, opts.to));
+	if (opts.model) conditions.push(eq(tediCallCosts.model, opts.model));
 
 	const aggregates = {
 		inputTokens: sql<number>`COALESCE(SUM(${tediCallCosts.inputTokens}), 0)`,
