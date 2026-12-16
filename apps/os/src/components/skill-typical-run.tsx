@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import { Alert } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import {
 	PageSection,
@@ -48,7 +50,23 @@ export function SkillTypicalRun({ skill }: { skill: SkillEntry }) {
 				<Text role="body" tone="secondary" className="m-0">
 					Reading past episodes…
 				</Text>
-			) : estimate.isError || !data ? (
+			) : estimate.isError ? (
+				<Alert
+					variant="destructive"
+					title="Could not read the estimate."
+					action={
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => void estimate.refetch()}
+							disabled={estimate.isFetching}
+							aria-busy={estimate.isFetching}
+						>
+							{estimate.isFetching ? "Trying again…" : "Try again"}
+						</Button>
+					}
+				/>
+			) : !data ? (
 				<Text role="body" tone="secondary" className="m-0">
 					Could not read the estimate.
 				</Text>
