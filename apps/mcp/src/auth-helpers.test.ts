@@ -583,20 +583,53 @@ describe("intersectScopes", () => {
 });
 
 describe("resolveFreshExternalAgentAihAuthority", () => {
+	const identity = {
+		organizationId: "00000000-0000-4000-8000-000000000001",
+		principalId: "00000000-0000-4000-8000-000000000002",
+		sessionId: "00000000-0000-4000-8000-000000000003",
+		clientRecordId: "record",
+		clientId: "client",
+		mcpServerId: "server",
+	};
+
+	it("propagates a 503 from the provider client search", async () => {
+		const fetch = vi.fn(async () => new Response(null, { status: 503 }));
+		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+
+		await expect(
+			resolveFreshExternalAgentAihAuthority(env, identity),
+		).rejects.toMatchObject({
+			path: "descopeAih/searchMcpClients",
+			status: 503,
+		});
+	});
+
+	it("propagates a session lookup timeout", async () => {
+		const timeout = new DOMException(
+			"Session lookup timed out",
+			"TimeoutError",
+		);
+		const fetch = vi.fn().mockRejectedValue(timeout);
+		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+
+		await expect(
+			resolveFreshExternalAgentAihAuthority(env, {
+				...identity,
+				clientRecordId: "session:credential",
+				clientId: `external-agent:${identity.principalId}`,
+			}),
+		).rejects.toBe(timeout);
+	});
+
 	it("rechecks provider registration and session on every call and fails closed", async () => {
-		const identity = {
-			organizationId: "00000000-0000-4000-8000-000000000001",
-			principalId: "00000000-0000-4000-8000-000000000002",
-			sessionId: "00000000-0000-4000-8000-000000000003",
-			clientRecordId: "record",
-			clientId: "client",
-			mcpServerId: "server",
-		};
 		let scopes = ["connections.execute"];
 		let recordId = identity.clientRecordId;
 		let sessionActive = true;
+		let sessionId = identity.sessionId;
 		const fetch = vi.fn(async (request: Request) => {
-			const body = request.url.includes("searchMcpClients")
+			const isClientSearch = request.url.includes("searchMcpClients");
+			const inactiveSession = !isClientSearch && !sessionActive;
+			const body = isClientSearch
 				? {
 						clients: [
 							{
@@ -612,18 +645,24 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 							},
 						],
 					}
-				: sessionActive
+				: inactiveSession
 					? {
+							defined: false,
+							code: "NOT_FOUND",
+							status: 404,
+							message: "Active external-agent session not found",
+						}
+					: {
 							principal: {
 								id: identity.principalId,
 								organizationId: identity.organizationId,
 								metadata: {},
 							},
-							session: { id: identity.sessionId },
-						}
-					: null;
+							session: { id: sessionId },
+						};
 			return new Response(JSON.stringify({ json: body }), {
 				headers: { "Content-Type": "application/json" },
+				status: inactiveSession ? 404 : 200,
 			});
 		});
 		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
@@ -639,6 +678,11 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 			await resolveFreshExternalAgentAihAuthority(env, identity),
 		).toBeNull();
 		recordId = identity.clientRecordId;
+		sessionId = "different";
+		expect(
+			await resolveFreshExternalAgentAihAuthority(env, identity),
+		).toBeNull();
+		sessionId = identity.sessionId;
 		sessionActive = false;
 		expect(
 			await resolveFreshExternalAgentAihAuthority(env, identity),

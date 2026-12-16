@@ -1,4 +1,8 @@
-import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
+import {
+	callRpc,
+	RpcCallError,
+	serviceBindingFetch,
+} from "@tedix/api-client/internal";
 import { externalAgentScopeCeiling } from "@tedix/api-contract/schemas/external-agent-identity";
 import { verifyExchangedToken } from "@tedix/auth/token-exchange";
 import { extractJwtScopes, type JWTPayload } from "@tedix/auth/types";
@@ -196,6 +200,10 @@ function normalizeAihM2mClientScopeContext(
 	};
 }
 
+const RESOLVE_SESSION_AUTH_RPC = "externalAgentIdentity/resolveSessionAuth";
+
+class ExternalAgentSessionMismatchError extends Error {}
+
 export async function resolveExternalAgentSessionAuth(
 	env: CloudflareEnv,
 	identity: NonNullable<AihM2mClientScopeContext["externalAgent"]>,
@@ -203,8 +211,8 @@ export async function resolveExternalAgentSessionAuth(
 	registeredScopes?: string[],
 	fresh = false,
 ): Promise<ResolvedExternalAgentSessionAuth & { scopes: string[] }> {
-	const resolved = await callRpc<ResolvedExternalAgentSessionAuth>(
-		"externalAgentIdentity/resolveSessionAuth",
+	const resolved = await callRpc<ResolvedExternalAgentSessionAuth | null>(
+		RESOLVE_SESSION_AUTH_RPC,
 		{ ...identity, clientRecordId, ...(fresh ? { fresh: true } : {}) },
 		{
 			apiUrl: "https://api",
@@ -216,11 +224,12 @@ export async function resolveExternalAgentSessionAuth(
 		},
 	);
 	if (
+		!resolved ||
 		resolved.principal.id !== identity.principalId ||
 		resolved.session.id !== identity.sessionId ||
 		resolved.principal.organizationId !== identity.organizationId
 	) {
-		throw new Error(
+		throw new ExternalAgentSessionMismatchError(
 			"External-agent session validation returned mismatched identity",
 		);
 	}
@@ -264,7 +273,7 @@ async function searchAihMcpServerClientsViaApi(
 	return result.clients ?? [];
 }
 
-/** Recheck an authenticated AIH machine against uncached provider and session state. */
+/** Recheck fresh authority. Return null for a mismatch and reject if a lookup fails. */
 export async function resolveFreshExternalAgentAihAuthority(
 	env: CloudflareEnv,
 	identity: {
@@ -326,8 +335,15 @@ export async function resolveFreshExternalAgentAihAuthority(
 			client.scopes,
 		);
 		return { scopes: session.scopes };
-	} catch {
-		return null;
+	} catch (error) {
+		if (
+			error instanceof ExternalAgentSessionMismatchError ||
+			(error instanceof RpcCallError &&
+				error.path === RESOLVE_SESSION_AUTH_RPC &&
+				error.status === 404)
+		)
+			return null;
+		throw error;
 	}
 }
 
