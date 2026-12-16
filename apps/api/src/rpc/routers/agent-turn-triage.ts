@@ -60,7 +60,7 @@ import {
 	proposeReplyDraft,
 	requestReplyDraft,
 } from "./agent-turn-reply-draft-dispatch";
-import { chooseTool } from "./agent-turn-tool-choice";
+import { chooseTool } from "./tool-choice-choose";
 
 const os = implement(agentTurnTriageContract).$context<BaseContext>();
 const readOs = os.use(withAuth).use(AUTHZ.messagingRead);
