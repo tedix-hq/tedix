@@ -1,6 +1,7 @@
 const CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4";
 const MAX_TRACE_IDS_PER_QUERY = 50;
 const MAX_EVENTS_PER_QUERY = 2_000;
+export const TELEMETRY_QUERY_TIMEOUT_MS = 10_000;
 
 type ObservabilityEnv = Pick<
 	CloudflareEnv,
@@ -102,10 +103,14 @@ async function runTelemetryQuery(
 				"Content-Type": "application/json",
 			},
 			body: JSON.stringify(body),
+			signal: AbortSignal.timeout(TELEMETRY_QUERY_TIMEOUT_MS),
 		},
 	);
+	if (!response.ok) {
+		throw new Error(`Workers Observability query failed (${response.status})`);
+	}
 	const envelope = (await response.json()) as TelemetryEnvelope;
-	if (!response.ok || envelope.success !== true || !isObject(envelope.result)) {
+	if (envelope.success !== true || !isObject(envelope.result)) {
 		throw new Error(`Workers Observability query failed (${response.status})`);
 	}
 	return envelope.result;
