@@ -87,6 +87,56 @@ describe("aggregate task handlers — tedi-run routing", () => {
 			message: "cognitive runtime listEvents failed with status 403",
 		});
 	});
+
+	it.each([
+		[
+			"an upstream 503",
+			() => jsonResponse({ message: "Internal API details" }, 503),
+		],
+		[
+			"a transport exception",
+			() => {
+				throw new Error("Internal transport details");
+			},
+		],
+	] as const)(
+		"returns a safe retryable approval error after %s",
+		async (_label, failApproval) => {
+			const calls = stubFetch((url) => {
+				if (url.endsWith("/cognitiveRuntime/listEvents")) {
+					return jsonResponse({
+						json: {
+							events: [
+								{ kind: "approval.requested", approvalRequestId: "approval-1" },
+							],
+						},
+					});
+				}
+				return failApproval();
+			});
+			const handlers = buildAggregateTaskHandlers({
+				env: ENV,
+				organizationId: "org-1",
+				callerIdentity: {
+					authType: "oauth",
+					userId: "human",
+					scopes: ["mcp:tedis.write"],
+				},
+				bearerToken: "caller-token",
+			});
+			const taskId = "tedi:t:run-1";
+			await expect(
+				handlers.update({
+					taskId,
+					inputResponses: { "approval:approval-1": { action: "decline" } },
+				}),
+			).rejects.toMatchObject({
+				code: -32_603,
+				message: "The approval was not recorded; try again",
+			});
+			expect(calls.at(-1)?.url).toMatch(/\/tediApprovals\/resolve$/);
+		},
+	);
 });
 
 describe("aggregate task handlers — generic-<uuid> routing", () => {

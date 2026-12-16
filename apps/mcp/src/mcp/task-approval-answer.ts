@@ -26,6 +26,7 @@ import { callApiRpc } from "../lib/rpc";
 import type { CallerIdentity } from "./caller-identity";
 
 const TASK_APPROVAL_RPC_TIMEOUT_MS = 10_000;
+const TASK_APPROVAL_RETRY_MESSAGE = "The approval was not recorded; try again";
 
 export type TaskApprovalEndpoint =
 	| "kernelRuntime/respondApproval"
@@ -129,9 +130,13 @@ export async function submitTaskApprovalAnswer(
 			},
 			timeoutMs: TASK_APPROVAL_RPC_TIMEOUT_MS,
 		});
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new McpTaskError(-32_603, `approval answer failed: ${message}`, {
+	} catch {
+		throw new McpTaskError(-32_603, TASK_APPROVAL_RETRY_MESSAGE, {
+			taskId,
+		});
+	}
+	if (result.status >= 500) {
+		throw new McpTaskError(-32_603, TASK_APPROVAL_RETRY_MESSAGE, {
 			taskId,
 		});
 	}
