@@ -588,7 +588,7 @@ const cancelProcedure = tediOs.cancel.handler(async ({ input, context }) => {
 	}
 	if (existing.status !== "pending") {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			`Cannot cancel request with status "${existing.status}"`,
 		);
 	}
@@ -623,7 +623,7 @@ const cancelProcedure = tediOs.cancel.handler(async ({ input, context }) => {
 	}
 
 	if (!cancelled) {
-		throw createError(ErrorCodes.BAD_REQUEST, "Failed to cancel request");
+		throw createError(ErrorCodes.CONFLICT, "Failed to cancel request");
 	}
 
 	await insertAuditEvent(context.db, {
