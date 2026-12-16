@@ -109,7 +109,7 @@ Installed apps appear first. Choose **Get** to download a missing app.
 If you install or open an app now, Tedix checks again when you return.
 
 If something stops working, choose **Check this Mac** in the menu bar menu,
-the Tedix menu or Settings → General. Tedix checks its command-line tool,
+the Tedix menu or **Settings → This Mac**. Tedix checks its command-line tool,
 your sign-in, each agent's connection and hooks, session reporting, tasks
 and your project folder, then names the first thing to fix with a button
 that fixes it.
@@ -152,8 +152,8 @@ provider, Tedix uses the Mac app when its coding tool is ready.
 To let an agent work on your Tedix tasks from this Mac, switch it on in
 **Settings → Agents**. Each app shows its own icon. Which agent takes which
 kind of task, the rules file and the project folder are under **Advanced**.
-Tasks run only while Tedix is open, so this also turns on **Open at login**
-in **Settings → General**. Switching off the last agent turns it off again.
+Tasks run only while Tedix is open, so this also turns on **Open at Login**
+in **Settings → This Mac**. Switching off the last agent turns it off again.
 To see this Mac's agents and what they are doing, open
 [Computers and shared limits](./computers.md).
 
