@@ -12,8 +12,10 @@ import {
 } from "./bedrock-usage";
 
 import {
+	lastProviderKeyCalls,
 	listProviderKeyUsage,
 	providerKeySpendAttribution,
+	providerKeySpendMonthStart,
 	sumProviderKeySpend,
 } from "./provider-key-spend";
 
@@ -186,6 +188,56 @@ describe("Bedrock usage ledger reads", () => {
 				}),
 			}),
 		).toEqual({ costUsd: 0.5, calls: 2 });
+	});
+
+	it("reports a key's last call from relayed Attempt rows within the spend window", async () => {
+		const db = await fixture();
+		const relayed = (
+			id: string,
+			snapshotAt: string,
+			patch: Partial<typeof tediCallCosts.$inferInsert> = {},
+		) => ({
+			id,
+			gatewayLogId: `provider-key-attempt:attempt-1:${id}`,
+			gatewayId: "provider-key-attempt",
+			source: "key/anthropic:runner",
+			orgId: "org-customer",
+			snapshotAt,
+			model: "claude",
+			provider: "anthropic",
+			sessionType: "kernel",
+			sessionCount: 1,
+			...patch,
+		});
+		await db.insert(tediCallCosts).values([
+			relayed("before-month", "2026-11-30T23:00:00.000Z"),
+			relayed("ok", "2026-12-09T10:00:00.000Z"),
+			relayed("failed", "2026-12-09T09:00:00.000Z", {
+				success: false,
+				model: "claude-bad",
+			}),
+			relayed("old-failure", "2026-11-29T09:00:00.000Z", { success: false }),
+		]);
+		const key = {
+			vendor: "anthropic" as const,
+			secretRef: "ANTHROPIC",
+		};
+		const params = {
+			organizationId: "org-customer",
+			since: providerKeySpendMonthStart(new Date(AT)),
+			...providerKeySpendAttribution({}, "key/anthropic", key),
+		};
+		expect(await lastProviderKeyCalls(db, params)).toEqual({
+			lastSuccessAt: "2026-12-09T10:00:00.000Z",
+			lastErrorAt: "2026-12-09T09:00:00.000Z",
+			lastErrorModel: "claude-bad",
+		});
+		expect(
+			await lastProviderKeyCalls(db, {
+				...params,
+				since: "2026-12-10T00:00:00.000Z",
+			}),
+		).toEqual({ lastSuccessAt: null, lastErrorAt: null, lastErrorModel: null });
 	});
 
 	it("totals metered rows and every gateway call the account served", async () => {

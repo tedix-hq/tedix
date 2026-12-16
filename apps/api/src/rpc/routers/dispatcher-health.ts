@@ -768,6 +768,7 @@ const getProviderKeySpend = os.getProviderKeySpend
 						...(await lastProviderKeyCalls(context.db, {
 							organizationId,
 							...attribution,
+							since,
 						})),
 						daily: [...byDay]
 							.map(([day, v]) => ({ day, ...v }))

@@ -327,16 +327,15 @@ export function providerKeySpendMonthStart(now = new Date()) {
 	).toISOString();
 }
 
-const LAST_CALL_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
-
 /**
- * When the provider key last had a call succeed and last had one fail, from
- * the same call ledger as the spend, over the last 30 days. The ledger keeps no error text, so a
- * failure is its time and the model asked for. Null when no call is recorded.
+ * When the provider key last had a call succeed and last had one fail since
+ * the spend window starts, from the same calls `sumProviderKeySpend` counts.
+ * The ledger keeps no error text, so a failure is its time and the model
+ * asked for. Null when no call is recorded.
  */
 export async function lastProviderKeyCalls(
 	db: DbClient,
-	params: Omit<ProviderKeySpendParams, "since">,
+	params: ProviderKeySpendParams,
 ): Promise<{
 	lastSuccessAt: string | null;
 	lastErrorAt: string | null;
@@ -344,23 +343,44 @@ export async function lastProviderKeyCalls(
 }> {
 	const cost = coreTable(db, schemaTediCallCosts);
 	const execution = coreTable(db, schemaProviderExecutionAttempts);
-	// Bounded to recent calls so the read stays a range scan of the org index.
-	const since = new Date(Date.now() - LAST_CALL_LOOKBACK_MS).toISOString();
-	const where = keyCallsWhere(cost, execution, { ...params, since }, since);
-	const [success] = await db
-		.select({ at: sql<string | null>`MAX(${cost.snapshotAt})` })
-		.from(cost)
-		.innerJoin(execution, eq(execution.id, cost.executionId))
-		.where(and(where, eq(cost.success, true)));
-	const [failure] = await db
-		.select({ at: cost.snapshotAt, model: cost.model })
-		.from(cost)
-		.innerJoin(execution, eq(execution.id, cost.executionId))
-		.where(and(where, eq(cost.success, false)))
-		.orderBy(desc(cost.snapshotAt))
-		.limit(1);
+	const joined = keyCallsWhere(cost, execution, params, params.since);
+	const direct = directCallsWhere(cost, params);
+	const latest = { at: sql<string | null>`MAX(${cost.snapshotAt})` };
+	const lastFailure = { at: cost.snapshotAt, model: cost.model };
+	const [[joinedSuccess], [directSuccess], [joinedFailure], [directFailure]] =
+		await Promise.all([
+			db
+				.select(latest)
+				.from(cost)
+				.innerJoin(execution, eq(execution.id, cost.executionId))
+				.where(and(joined, eq(cost.success, true))),
+			db
+				.select(latest)
+				.from(cost)
+				.where(and(direct, eq(cost.success, true))),
+			db
+				.select(lastFailure)
+				.from(cost)
+				.innerJoin(execution, eq(execution.id, cost.executionId))
+				.where(and(joined, eq(cost.success, false)))
+				.orderBy(desc(cost.snapshotAt))
+				.limit(1),
+			db
+				.select(lastFailure)
+				.from(cost)
+				.where(and(direct, eq(cost.success, false)))
+				.orderBy(desc(cost.snapshotAt))
+				.limit(1),
+		]);
+	const [success] = [joinedSuccess?.at, directSuccess?.at]
+		.filter((at): at is string => !!at)
+		.sort()
+		.reverse();
+	const [failure] = [joinedFailure, directFailure]
+		.filter((row) => !!row)
+		.sort((a, b) => b.at.localeCompare(a.at));
 	return {
-		lastSuccessAt: success?.at ?? null,
+		lastSuccessAt: success ?? null,
 		lastErrorAt: failure?.at ?? null,
 		lastErrorModel: failure?.model ?? null,
 	};
