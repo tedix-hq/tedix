@@ -77,7 +77,7 @@ name: audit-tool-annotations
 description: Count tools available to this organization.
 capabilities:
   mcp:
-    app_config: [list_app_tools]
+    apps: [list_app_tools]
 */
 export default {
 	async run(event, step, env) {
@@ -90,7 +90,7 @@ export default {
 					inputs: [{ name: "run request", source: "event.payload" }],
 				},
 			},
-			() => env.MCP.app_config.list_app_tools({ limit: 200 }),
+			() => env.MCP.apps.list_app_tools({ limit: 200 }),
 		);
 		return { count: tools.length };
 	},
