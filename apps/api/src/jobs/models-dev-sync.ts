@@ -68,10 +68,14 @@ export function normalizeModelsDev(body: unknown): ModelsDevModelInput[] {
 		if (!models || typeof models !== "object")
 			throw new Error(`models.dev has no ${provider} list`);
 		const before = rows.length;
+		const seen = new Set<string>();
 		for (const [key, raw] of Object.entries(
-			models as Record<string, RawModel>,
+			models as Record<string, RawModel | null>,
 		)) {
+			if (!raw || typeof raw !== "object") continue;
 			const modelId = typeof raw.id === "string" && raw.id ? raw.id : key;
+			if (seen.has(modelId)) continue;
+			seen.add(modelId);
 			const input = Array.isArray(raw.modalities?.input)
 				? raw.modalities.input
 				: [];

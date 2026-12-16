@@ -111,6 +111,22 @@ describe("models.dev normalization", () => {
 		).toBe("editor-chat");
 	});
 
+	it("skips null entries and keeps the first of duplicate ids", () => {
+		const openai = provider("openai");
+		const models: Record<string, unknown> = {
+			...openai.models,
+			broken: null,
+			"openai-0-copy": { id: "openai-0", name: "duplicate" },
+		};
+		const rows = normalizeModelsDev({ ...body, openai: { models } }).filter(
+			(row) => row.provider === "openai",
+		);
+		expect(rows).toHaveLength(5);
+		expect(rows.find((row) => row.modelId === "openai-0")?.name).toBe(
+			"openai 0",
+		);
+	});
+
 	it("refuses a body that would empty a provider's list", () => {
 		expect(() =>
 			normalizeModelsDev({ ...body, openai: provider("openai", 1) }),
