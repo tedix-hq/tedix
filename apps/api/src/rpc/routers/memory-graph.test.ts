@@ -32,7 +32,7 @@ import {
 } from "./memory-graph/review-lifecycle";
 import { opine } from "./memory-graph/review-reasoning";
 import { gapsDetect, gapsList, gapsResolve } from "./memory-graph/gaps-health";
-import { optimizeBacklog } from "./memory-graph/optimize-operations";
+import { optimizeBacklog } from "./memory-graph/graph-optimize";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	resolveMemoryFactOwnership,

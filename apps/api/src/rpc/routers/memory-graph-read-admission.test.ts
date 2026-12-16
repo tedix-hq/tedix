@@ -44,7 +44,7 @@ vi.mock("@tedix/db/queries/memory-graph/facts", async (importOriginal) => ({
 	getFactsByIds: mocks.getFactsByIds,
 }));
 
-import { graphCausalChain } from "./memory-graph/graph-operations";
+import { graphCausalChain } from "./memory-graph/graph-reads";
 import {
 	getContextAssemblyGraphClient,
 	getGraphReadState,

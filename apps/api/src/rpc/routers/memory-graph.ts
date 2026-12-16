@@ -12,7 +12,7 @@ import {
 	graphRoute,
 	healthRoute,
 } from "./memory-graph/graph-operations";
-import { optimizeRoute } from "./memory-graph/optimize-operations";
+import { optimizeRoute } from "./memory-graph/graph-optimize";
 import { search, audit } from "./memory-graph/memory-search";
 import { learn } from "./memory-graph/memory-learn";
 import { reflect } from "./memory-graph/memory-reflect";
