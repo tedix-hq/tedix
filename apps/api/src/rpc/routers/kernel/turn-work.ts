@@ -57,10 +57,8 @@ import {
 import { correctWriteRoute } from "./write-tool-intent";
 import { organizationGatewayApp } from "./organization-gateway-app";
 import { runTurnDelegationPhase } from "./turn-delegation-phase";
-import {
-	prepareTurnTerminalEvidence,
-	settleKernelTurn,
-} from "./turn-terminal-metadata";
+import { prepareTurnTerminalEvidence } from "./turn-terminal-evidence";
+import { settleKernelTurn } from "./turn-terminal-metadata";
 import { planAndParkKernelWriteProposal } from "./write-proposal-parking";
 
 /** Explicit or run-stamped parent tedi of a nested delegation. */
