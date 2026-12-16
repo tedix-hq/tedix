@@ -151,10 +151,12 @@ Turn it off from the same page to stop further automatic filing.
 Each new request, ask, idea or issue is compared with project and goal
 briefs, factory bindings, visible workspaces and recent Work. A small Workers AI
 model picks a candidate and Clef-flash scores whether it fits. A score of at
-least 0.8 files to the existing project. A lower score creates a plainly named
-project with a one-line brief, or a private workspace linked to that project.
-A recurring-work suggestion becomes a factory proposal; it does not start a
-schedule. Actionable rows create proposed Work or reuse a matching item.
+least 0.8 files to the existing project. A lower score, or no measured
+match, leaves the request in Unfiled with a suggested scope (a name and
+one-line brief) for you to review. Filing never creates a project or workspace
+by itself. A recurring-work suggestion becomes a factory proposal for review; it
+does not start a schedule. Actionable rows create proposed Work or reuse a
+matching item.
 Filing grants no execution authority and never answers a pending human ask.
 
 Attention shows **filed to X by auto**, the fit score and the reason. Unfiled
@@ -163,10 +165,10 @@ the correction is saved as an example for that project's future routing
 and a lesson proposal in the existing learning pipeline. The page also shows
 the past week's auto-filings and the fraction subsequently corrected.
 
-Generated containers carry an **auto-created** marker. Attention lists projects
-and private workspaces that are empty after 14 days for cleanup; it does not
-silently delete them. Classification runs through the existing queue, in
-bounded batches with retries. Pending rows remain visible during an outage.
+Containers made by earlier automatic filing carry an **auto-created** marker.
+Attention lists those projects and private workspaces when they are empty after
+14 days for cleanup; it does not silently delete them. Classification runs
+through the existing queue, in bounded batches with retries. Pending rows remain visible during an outage.
 
 A project's bucket on the Portfolio comes from the project's metadata field
 `portfolioBucket`; archived and done projects, and projects with no recognised
