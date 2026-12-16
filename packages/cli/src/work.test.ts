@@ -387,6 +387,41 @@ test.each([
 	},
 );
 
+test.each([
+	{ commentCount: 45, expected: 45 },
+	{ commentCount: undefined, expected: 20 },
+])(
+	"work context renders five recent comments out of $expected",
+	async ({ commentCount, expected }) => {
+		const comments = Array.from({ length: 20 }, (_, i) => ({
+			id: `comment-${i + 1}`,
+			body: `Comment ${i + 1}`,
+		}));
+		const respond = (source: string) => {
+			if (source.startsWith("work.get_work_items_by_id("))
+				return { workItem: { id: ITEM }, comments, commentCount };
+			return {};
+		};
+
+		const json = await capture(
+			`context ${ITEM}`,
+			makeContext({}, undefined, respond).ctx,
+		);
+		expect(json.code).toBe(0);
+		expect(JSON.parse(json.out.join("\n"))).toMatchObject({
+			commentCount: expected,
+			recentComments: comments.slice(-5),
+		});
+
+		const terminal = await capture(
+			`context ${ITEM}`,
+			makeContext({}, undefined, respond, { json: false }).ctx,
+		);
+		expect(terminal.code).toBe(0);
+		expect(terminal.out).toContain(`\nRecent comments (5 of ${expected}):`);
+	},
+);
+
 test("work context --json brief carries version, parent, executor, start and deadline", () => {
 	const brief = contextBriefJson({
 		workItem: {

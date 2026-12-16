@@ -318,8 +318,12 @@ export function renderContextBrief(
 
 	const recent = comments.slice(-5);
 	if (recent.length > 0) {
+		const commentCount =
+			typeof value.commentCount === "number"
+				? value.commentCount
+				: comments.length;
 		console.log(
-			dim(`\nRecent comments (${recent.length} of ${comments.length}):`, color),
+			dim(`\nRecent comments (${recent.length} of ${commentCount}):`, color),
 		);
 		for (const c of recent) {
 			const body = stripControlChars(String(c.body ?? "")).replace(/\s+/g, " ");
@@ -499,7 +503,10 @@ export function contextBriefJson(value: Record<string, unknown>): unknown {
 		}),
 		lastAttempt: lastAttemptBrief(value.lastAttempt),
 		readiness: readinessBrief(value.readiness),
-		commentCount: comments.length,
+		commentCount:
+			typeof value.commentCount === "number"
+				? value.commentCount
+				: comments.length,
 		recentComments: comments.slice(-5).map((c) => ({
 			id: c.id ?? null,
 			authorType: c.authorType ?? null,
