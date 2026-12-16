@@ -224,6 +224,17 @@ export const setServiceCreditControlsContract = os.setServiceCreditControls
 		}
 		const actor = requireOrganizationBillingAuthority(context);
 		const now = new Date().toISOString();
+		const entitlement = await getBillingServiceCreditSnapshot(
+			context.db,
+			organizationId,
+			input.serviceKey,
+			now,
+		);
+		if (!entitlement) {
+			throw baseErrorConstructors.NOT_FOUND({
+				message: "Service credit entitlement is not configured",
+			});
+		}
 		await setBillingServiceCreditControls(context.db, {
 			organizationId,
 			serviceKey: input.serviceKey,
