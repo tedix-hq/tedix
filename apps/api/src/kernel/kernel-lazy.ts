@@ -21,6 +21,8 @@ type HomeLiveEventsModule =
 type TediHelpersModule = typeof import("../rpc/routers/tedis/helpers");
 type RuntimeSubmissionBridgeModule =
 	typeof import("./runtime-submission-bridge");
+type KernelStaleSubmissionReconcileModule =
+	typeof import("./kernel-stale-submission-reconcile");
 
 let kernelTurnDelegation: Promise<KernelTurnDelegationModule> | undefined;
 let kernelRunReads: Promise<KernelRunReadsModule> | undefined;
@@ -29,6 +31,9 @@ let kernelHomePlan: Promise<KernelHomePlanModule> | undefined;
 let turnWork: Promise<TurnWorkModule> | undefined;
 let homeLiveEvents: Promise<HomeLiveEventsModule> | undefined;
 let tediHelpers: Promise<TediHelpersModule> | undefined;
+let kernelStaleSubmissionReconcile:
+	| Promise<KernelStaleSubmissionReconcileModule>
+	| undefined;
 
 export function loadKernelTurnDelegation(): Promise<KernelTurnDelegationModule> {
 	kernelTurnDelegation ??=
@@ -74,4 +79,11 @@ export function loadTediHelpers(): Promise<TediHelpersModule> {
 /** Submission admission, recovery, and exactly-once settlement helpers. */
 export function loadRuntimeSubmissionBridge(): Promise<RuntimeSubmissionBridgeModule> {
 	return import("./runtime-submission-bridge");
+}
+
+/** `reconcileStaleSubmissions` — the stale-submission recovery sweep. */
+export function loadKernelStaleSubmissionReconcile(): Promise<KernelStaleSubmissionReconcileModule> {
+	kernelStaleSubmissionReconcile ??=
+		import("./kernel-stale-submission-reconcile");
+	return kernelStaleSubmissionReconcile;
 }

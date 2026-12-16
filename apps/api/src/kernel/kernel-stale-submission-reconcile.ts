@@ -3,7 +3,18 @@ import { kernelErrorMessage } from "./kernel-execution";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/context";
 import { injectAgentMessage } from "@tedix/provisioning";
-import type { TediRequeueDeps } from "./runtime-submission-bridge";
+import {
+	decideKernelRedrive,
+	decideKernelSubmissionRecovery,
+	decideTediSubmissionRecovery,
+	kernelCrashLeaseMs,
+	parseDbTimestampMs,
+	submissionLivenessFloorMs,
+} from "./submission-recovery-decisions";
+import {
+	requeueTediSubmissionInPlace,
+	type TediRequeueDeps,
+} from "./tedi-submission-requeue";
 import {
 	loadRuntimeSubmissionBridge,
 	loadKernelChildRunReads,
@@ -101,7 +112,7 @@ export async function reconcileStaleSubmissions(
 					if (!runRow) continue; // no run row → orphan; leave for a heartbeat-gated pass
 					// Waiting for a free slot on its target is not a crash; the reconcileRuns sweep starts it.
 					if (isCapacityDeferredDelegation(runRow)) continue;
-					const crashLeaseMs = submissionBridge.kernelCrashLeaseMs({
+					const crashLeaseMs = kernelCrashLeaseMs({
 						kernelRoute: (runRow.metadata as Record<string, unknown> | null)
 							?.kernelRoute,
 						delegatedTediId: runRow.delegatedTediId,
@@ -112,9 +123,8 @@ export async function reconcileStaleSubmissions(
 					// latestEventAt patch), falling back to the run row's updatedAt, then the submission's updatedAt.
 					const lastSignalRaw =
 						runRow.latestEventAt ?? runRow.updatedAt ?? submission.updatedAt;
-					const lastSignalMs =
-						submissionBridge.parseDbTimestampMs(lastSignalRaw);
-					const outcome = submissionBridge.decideKernelSubmissionRecovery({
+					const lastSignalMs = parseDbTimestampMs(lastSignalRaw);
+					const outcome = decideKernelSubmissionRecovery({
 						runStatus: runRow.status,
 						abortRequestedAt: submission.abortRequestedAt,
 						lastSignalMs,
@@ -155,7 +165,7 @@ export async function reconcileStaleSubmissions(
 								// Native command waits publish real observations without completing the child. Recheck freshness under the same
 								// terminal/abort precedence before declaring its parent dead.
 								if (
-									submissionBridge.decideKernelSubmissionRecovery({
+									decideKernelSubmissionRecovery({
 										runStatus: runRow.status,
 										abortRequestedAt: submission.abortRequestedAt,
 										lastSignalMs,
@@ -224,7 +234,7 @@ export async function reconcileStaleSubmissions(
 						// A recorded delegation decision is past routing even if the route marker was never written.
 						if (
 							runMetadata.homeDelegation == null &&
-							submissionBridge.decideKernelRedrive({
+							decideKernelRedrive({
 								runStatus: runRow.status,
 								// Pass the marker as stored: null means "not routed yet", absent proves nothing.
 								kernelRoute: runMetadata.kernelRoute as
@@ -375,7 +385,7 @@ export async function reconcileStaleSubmissions(
 						})
 						.then((rows) => rows[0]?.createdAt ?? null);
 				}
-				const decision = submissionBridge.decideTediSubmissionRecovery({
+				const decision = decideTediSubmissionRecovery({
 					terminalEventKind: terminalEvent,
 					// Phase-aware recovery: engage the journal phase + durable retry budget so a provably-pre-provider crash is
 					// distinguished from a crashed-mid-execution turn, plus the durable operator abort intent.
@@ -384,7 +394,7 @@ export async function reconcileStaleSubmissions(
 					abortRequestedAt: submission.abortRequestedAt,
 					attemptCount: submission.attemptCount ?? 0,
 					maxRetry: submission.maxRetry ?? 10,
-					lastSignalMs: submissionBridge.submissionLivenessFloorMs(
+					lastSignalMs: submissionLivenessFloorMs(
 						latestEventAt,
 						submission.updatedAt,
 					),
@@ -427,7 +437,7 @@ export async function reconcileStaleSubmissions(
 							return { success: injected.success, error: injected.error };
 						},
 					};
-					const result = await submissionBridge.requeueTediSubmissionInPlace(
+					const result = await requeueTediSubmissionInPlace(
 						context.db,
 						requeueDeps,
 						{

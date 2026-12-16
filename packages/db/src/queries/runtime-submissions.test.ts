@@ -538,7 +538,7 @@ describe("runtime submissions — exactly-once guards (real sqlite)", () => {
  * path as the guard tests above.
  *
  * The pure recovery gates (decideTediSubmissionRecovery / decideKernelRedrive in
- * apps/api/src/kernel/runtime-submission-bridge.ts) are deliberately NOT imported
+ * apps/api/src/kernel/submission-recovery-decisions.ts) are deliberately NOT imported
  * — packages/db must not depend on apps/api — so their load-bearing inputs are
  * asserted as plain row data instead: the requeue gate demands AFFIRMATIVE
  * `phase === "admitted"` AND `inputAppliedAt == null` (a NULL phase proves

@@ -11,7 +11,7 @@ import {
 	planRunReconciliation,
 } from "./progress-ledger";
 import { isCapacityDeferredDelegation } from "./delegation-deferral";
-import { reconcileStaleSubmissions } from "./kernel-stale-submission-reconcile";
+import { loadKernelStaleSubmissionReconcile } from "./kernel-lazy";
 import {
 	applyLedgerAction,
 	reconcileStaleDelegationParents,
@@ -95,7 +95,9 @@ export async function reconcileRuns(
 		// Stale-submission safety net — runs before the quiet-org early return, because an already-terminal run is not in the
 		// non-terminal scan above, so a submission left 'running' by a missed (fail-soft) settle would otherwise never be
 		// caught.
-		await reconcileStaleSubmissions(host, context, organizationId);
+		await (
+			await loadKernelStaleSubmissionReconcile()
+		).reconcileStaleSubmissions(host, context, organizationId);
 		if (rows.length === 0) return; // org is quiet — let the alarm lapse
 		// Capacity-deferred delegations start here once their target has a
 		// free slot; they stay non-terminal, so this sweep keeps re-arming.

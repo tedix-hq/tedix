@@ -10,15 +10,19 @@ import {
 } from "@tedix/db/queries/runtime-submissions/read-models";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
-	decideKernelRedrive,
 	claimKernelExecutionPolicy,
 	assertKernelExecutionPolicyClaim,
+	kernelSubmissionId,
+} from "./runtime-submission-bridge";
+import {
+	decideKernelRedrive,
 	decideKernelSubmissionRecovery,
 	decideTediSubmissionRecovery,
-	kernelSubmissionId,
+} from "./submission-recovery-decisions";
+import {
 	requeueTediSubmissionInPlace,
 	type TediRequeueDeps,
-} from "./runtime-submission-bridge";
+} from "./tedi-submission-requeue";
 
 describe("runtime-submission-bridge", () => {
 	it("atomically prevents an idempotency retry from upgrading observe-only", async () => {
