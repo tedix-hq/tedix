@@ -15,10 +15,14 @@ describe("BoundedJsonObjectSchema budget message", () => {
 		expect(message({ text: "x".repeat(40 * 1024) })).toContain("32768");
 	});
 
-	it("names the depth limit for a 9-deep object", () => {
-		let deep: Record<string, unknown> = { leaf: 1 };
-		for (let i = 0; i < 8; i++) deep = { n: deep };
-		expect(message(deep)).toContain("depth 8");
+	it("accepts 8 nested key levels and names the depth limit for 9", () => {
+		const nest = (levels: number) => {
+			let deep: Record<string, unknown> = { leaf: 1 };
+			for (let i = 1; i < levels; i++) deep = { n: deep };
+			return deep;
+		};
+		expect(message(nest(8))).toBeNull();
+		expect(message(nest(9))).toContain("depth 8");
 	});
 
 	it("names the key and node limits", () => {

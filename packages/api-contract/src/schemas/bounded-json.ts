@@ -7,7 +7,7 @@ export const BoundedJsonObjectSchema = z
 	.superRefine((value, context) => {
 		let keys = 0,
 			nodes = 0;
-		const depths = new WeakMap<object, number>([[value, 0]]);
+		const depths = new WeakMap<object, number>();
 		let exceeded = "";
 		const fail = (limit: string): never => {
 			exceeded = limit;
@@ -15,7 +15,7 @@ export const BoundedJsonObjectSchema = z
 		};
 		try {
 			const json = JSON.stringify(value, function (key, child) {
-				const depth = (depths.get(this) ?? 0) + 1;
+				const depth = (depths.get(this) ?? -1) + 1;
 				if (++nodes > 2_048) fail("2048 nodes");
 				if (depth > 8) fail("depth 8");
 				if (key.length > 200) fail("key length 200");
