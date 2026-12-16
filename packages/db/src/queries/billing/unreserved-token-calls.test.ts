@@ -92,6 +92,14 @@ for (const store of ["d1", "postgres"] as const)
 				},
 				{
 					...call,
+					id: "live-voice",
+					gatewayLogId: "log-voice",
+					provider: "workers-ai",
+					model: "@cf/deepgram/flux",
+					source: "ai-gateway-log:voice-stt",
+				},
+				{
+					...call,
 					id: "held",
 					gatewayLogId: "log-held",
 					billingReservationId: "wallet-hold",
@@ -110,15 +118,15 @@ for (const store of ["d1", "postgres"] as const)
 
 		it("separates calls declared free from calls with no reason", async () => {
 			expect(await readUnreservedTokenCallTotals(db, window)).toMatchObject({
-				calls: 3,
-				declaredFreeCalls: 2,
+				calls: 4,
+				declaredFreeCalls: 3,
 				undeclaredCalls: 1,
 				organizations: 1,
 			});
 			const paths = await listUnreservedTokenCallGroups(db, window, {
 				limit: 10,
 			});
-			expect(paths.totalGroups).toBe(3);
+			expect(paths.totalGroups).toBe(4);
 			expect(
 				paths.groups.map(({ admission, declaredFree, calls }) => ({
 					admission,
@@ -129,6 +137,7 @@ for (const store of ["d1", "postgres"] as const)
 				expect.arrayContaining([
 					{ admission: "external", declaredFree: true, calls: 1 },
 					{ admission: "organization_key", declaredFree: true, calls: 1 },
+					{ admission: "voice_evidence", declaredFree: true, calls: 1 },
 					{ admission: "no_execution", declaredFree: false, calls: 1 },
 				]),
 			);
@@ -139,7 +148,7 @@ for (const store of ["d1", "postgres"] as const)
 				organizations: [
 					{
 						organizationId: "org",
-						declaredFreeCalls: 2,
+						declaredFreeCalls: 3,
 						undeclaredCalls: 1,
 						newestSnapshotAt: "2026-12-01T00:00:00.000Z",
 					},

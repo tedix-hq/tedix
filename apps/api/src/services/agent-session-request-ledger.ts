@@ -53,6 +53,7 @@ import {
 	type LedgerGatewayEnv,
 } from "./ledger-gateway-completion";
 import { type DistillEnv, runDistillModel } from "./lesson-distiller";
+import { LEDGER_SUPPORT_SURFACE } from "./request-ledger-verifier";
 import {
 	skipLedgerInference,
 	type LedgerInferenceGateInput,
@@ -203,6 +204,18 @@ export interface LedgerProcessingModel extends LedgerModel {
 	extractObligations: NonNullable<LedgerModel["extractObligations"]>;
 	reflectLessons: NonNullable<LedgerModel["reflectLessons"]>;
 }
+
+/**
+ * Surfaces {@link workersAiLedgerModel} sends to Tedix's Workers AI binding;
+ * bill them with `organizationModelEnv`'s `billWorkersAiSurface`. The other
+ * ledger surfaces are admitted Gateway completions.
+ */
+export const LEDGER_WORKERS_AI_SURFACES = [
+	"agent-session-request-observer",
+	"agent-session-status-gate",
+	"agent-session-lesson-gate",
+	LEDGER_SUPPORT_SURFACE,
+] as const;
 
 export function workersAiLedgerModel(
 	env: LedgerEnv,

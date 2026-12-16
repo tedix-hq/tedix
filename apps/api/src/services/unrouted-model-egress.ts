@@ -109,6 +109,12 @@ export function organizationModelEnv<
 	options: {
 		onDispatch?: () => void;
 		billWorkersAiSurface?: string | readonly string[];
+		/**
+		 * Every model call through this env takes its own hold (a Clef or Jev
+		 * judgment, a ledger Gateway completion). A Workers AI binding call
+		 * would run on Tedix's binding with no hold, so it is refused.
+		 */
+		admittedElsewhere?: true;
 	} = {},
 ): T {
 	const check: EgressCheck = (checkOptions) =>
@@ -127,6 +133,10 @@ export function organizationModelEnv<
 				const value = Reflect.get(target, property, target);
 				if (property === "run" && typeof value === "function")
 					return async (model: string, body: unknown, request?: AiOptions) => {
+						if (options.admittedElsewhere)
+							throw new Error(
+								"This model feature admits its own calls; a Workers AI binding call was refused",
+							);
 						const configured = options.billWorkersAiSurface;
 						const requested = request?.gateway?.metadata?.surface;
 						const source =

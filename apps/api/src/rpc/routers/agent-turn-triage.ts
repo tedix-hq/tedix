@@ -72,7 +72,9 @@ const labelReply = readOs.labelReply.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);
 	const { policy, defaults } = await readPolicyState(context, organizationId);
 	const result = await runClef(
-		organizationModelEnv(context.env, context.db, organizationId),
+		organizationModelEnv(context.env, context.db, organizationId, {
+			admittedElsewhere: true,
+		}),
 		{
 			modelId: policy.model,
 			state: {
@@ -194,7 +196,9 @@ const recordSessionFeedbackProcedure = writeOs.recordSessionFeedback.handler(
 				{ organizationId, ownerUserId: actor.actorId },
 				input.candidates,
 				ledgerLessonNoveltyModel(
-					organizationModelEnv(context.env, context.db, organizationId),
+					organizationModelEnv(context.env, context.db, organizationId, {
+						admittedElsewhere: true,
+					}),
 					{ db: context.db, organizationId, ownerUserId: actor.actorId },
 					{ reportMissingRate: true },
 				),

@@ -7,12 +7,12 @@ import { listPendingAgentSessionEvents } from "@tedix/db/queries/agent-session-e
 import { captureLocalKernelRequests } from "../kernel/request-local-source";
 import { organizationModelEnv } from "./unrouted-model-egress";
 import {
+	LEDGER_WORKERS_AI_SURFACES,
 	processAgentSessionEvents,
 	workersAiLedgerModel,
 } from "./agent-session-request-ledger";
 import { enqueueRequestFiling } from "./request-filing-queue";
 import { automaticFilingEnabled } from "./request-filing-settings";
-import { LEDGER_SUPPORT_SURFACE } from "./request-ledger-verifier";
 import {
 	ledgerLessonNoveltyModel,
 	recordLedgerLessonCandidates,
@@ -55,12 +55,7 @@ export async function processAgentSessionEventQueue(
 	);
 	if (member?.status !== "active") return;
 	const modelEnv = organizationModelEnv(env, db, owner.organizationId, {
-		billWorkersAiSurface: [
-			"agent-session-request-observer",
-			"agent-session-status-gate",
-			"agent-session-lesson-gate",
-			LEDGER_SUPPORT_SURFACE,
-		],
+		billWorkersAiSurface: LEDGER_WORKERS_AI_SURFACES,
 	});
 	const model = workersAiLedgerModel(
 		modelEnv,

@@ -9,7 +9,10 @@
  *   document conversion, the Bedrock meter);
  * - a document conversion on Tedix's binding, which Cloudflare does not charge;
  * - a Vertex call on Tedix's own credential, recorded as usage evidence and
- *   never billed to the organization.
+ *   never billed to the organization;
+ * - a native live-voice Gateway row with no matched execution: live voice is
+ *   metered by its provider unit as reconciliation evidence, not as tokens,
+ *   and has no customer charge yet (`recordVoiceProviderUsage`).
  * Every other row is unexplained: it has no execution record, its execution
  * row is missing, or its execution was managed yet the call row lost the hold.
  */
@@ -53,6 +56,7 @@ export type UnreservedCallAdmission =
 	| "organization_key"
 	| "free_conversion"
 	| "tedix_paid_evidence"
+	| "voice_evidence"
 	| "no_execution"
 	| "execution_not_found"
 	| "managed_without_hold";
@@ -63,6 +67,13 @@ export const DECLARED_FREE_ADMISSIONS: readonly UnreservedCallAdmission[] = [
 	"organization_key",
 	"free_conversion",
 	"tedix_paid_evidence",
+	"voice_evidence",
+];
+
+/** Sources `mapRowToCallCost` gives a native voice row without an execution. */
+const NATIVE_VOICE_SOURCES = [
+	"ai-gateway-log:voice-stt",
+	"ai-gateway-log:voice-tts",
 ];
 
 /** Ledger ids of rows the organization's own key or account paid. */
@@ -81,7 +92,7 @@ const ORGANIZATION_KEY_GATEWAY_IDS = [
  */
 function literalList(values: readonly string[]): SQL {
 	for (const value of values)
-		if (!/^[a-z0-9-]+$/.test(value))
+		if (!/^[a-z0-9:-]+$/.test(value))
 			throw new Error(`Unexpected ledger id ${value}`);
 	return sql.raw(values.map((value) => `'${value}'`).join(", "));
 }
@@ -122,18 +133,19 @@ function unreservedCallScope(
 ) {
 	const calls = coreTable(db, schemaTediCallCosts);
 	const executions = coreTable(db, schemaProviderExecutionAttempts);
-	const declaredByPath = sql`(${calls.executionId} IS NULL AND ${calls.gatewayId} IN (${literalList(
+	const declaredByPath = sql`(${calls.executionId} IS NULL AND (${calls.gatewayId} IN (${literalList(
 		[
 			...ORGANIZATION_KEY_GATEWAY_IDS,
 			TEDIX_DOCUMENT_GATEWAY_ID,
 			VERTEX_DIRECT_GATEWAY_ID,
 		],
-	)}))`;
+	)}) OR ${calls.source} IN (${literalList(NATIVE_VOICE_SOURCES)})))`;
 	const admission = sql<UnreservedCallAdmission>`CASE
 		WHEN ${executions.settlementMode} IN ('external', 'disabled') THEN ${executions.settlementMode}
 		WHEN ${calls.executionId} IS NULL AND ${calls.gatewayId} IN (${literalList(ORGANIZATION_KEY_GATEWAY_IDS)}) THEN 'organization_key'
 		WHEN ${calls.executionId} IS NULL AND ${calls.gatewayId} IN (${literalList([TEDIX_DOCUMENT_GATEWAY_ID])}) THEN 'free_conversion'
 		WHEN ${calls.executionId} IS NULL AND ${calls.gatewayId} IN (${literalList([VERTEX_DIRECT_GATEWAY_ID])}) THEN 'tedix_paid_evidence'
+		WHEN ${calls.executionId} IS NULL AND ${calls.source} IN (${literalList(NATIVE_VOICE_SOURCES)}) THEN 'voice_evidence'
 		WHEN ${calls.executionId} IS NULL THEN 'no_execution'
 		WHEN ${executions.id} IS NULL THEN 'execution_not_found'
 		ELSE 'managed_without_hold'

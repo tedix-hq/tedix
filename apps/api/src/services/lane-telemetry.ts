@@ -450,7 +450,9 @@ export async function distillLaneLesson(
 					sourceAt: telemetry.finishedAt,
 				},
 				ledgerLessonNoveltyModel(
-					organizationModelEnv(context.env, context.db, owner.organizationId),
+					organizationModelEnv(context.env, context.db, owner.organizationId, {
+						admittedElsewhere: true,
+					}),
 				),
 			);
 		} catch {

@@ -84,6 +84,19 @@ describe("auxiliary model egress under organization residency", () => {
 		);
 		expect(send).not.toHaveBeenCalled();
 	});
+	it("refuses a binding call from an env whose calls take their own hold", async () => {
+		policy.mockResolvedValue(null);
+		const send = vi.fn();
+		const scoped = organizationModelEnv(
+			{ AI: { run: send } },
+			{} as never,
+			"org_lark",
+			{ admittedElsewhere: true },
+		);
+		await expect(scoped.AI.run()).rejects.toThrow("binding call was refused");
+		expect(send).not.toHaveBeenCalled();
+		await assertModelEgressAllowed(scoped, { admitted: true });
+	});
 	it("blocks live voice at the provider run boundary", async () => {
 		const send = vi.fn();
 		const runner = createVoiceGatewayAi({

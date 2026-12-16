@@ -12,7 +12,10 @@ import {
 	hasUnfiledRequests,
 	countUnfiledRequests,
 } from "@tedix/db/queries/request-filings";
-import { workersAiLedgerModel } from "./agent-session-request-ledger";
+import {
+	LEDGER_WORKERS_AI_SURFACES,
+	workersAiLedgerModel,
+} from "./agent-session-request-ledger";
 import { requestFilingFitModel } from "./request-filing-fit";
 import { requestFilingSettings } from "./request-filing-settings";
 import { autoFileRequests } from "./request-auto-filing";
@@ -65,13 +68,17 @@ export async function processRequestFilingQueue(
 	)
 		return { state: "permission_denied" as const };
 	const model = workersAiLedgerModel(
-		organizationModelEnv(env, db, owner.organizationId),
+		organizationModelEnv(env, db, owner.organizationId, {
+			billWorkersAiSurface: LEDGER_WORKERS_AI_SURFACES,
+		}),
 		owner.organizationId,
 		owner.ownerSubject,
 	);
 	model.chooseProject = requestFilingFitModel(
 		db,
-		organizationModelEnv(env, db, owner.organizationId),
+		organizationModelEnv(env, db, owner.organizationId, {
+			admittedElsewhere: true,
+		}),
 		owner.organizationId,
 	);
 	await autoFileRequests(

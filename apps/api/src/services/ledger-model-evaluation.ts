@@ -45,7 +45,9 @@ export async function evaluateLedgerModel(
 			ErrorCodes.BAD_REQUEST,
 			"Evaluation model is not configured",
 		);
-	const scoped = organizationModelEnv(env, db, organizationId);
+	const scoped = organizationModelEnv(env, db, organizationId, {
+		admittedElsewhere: true,
+	});
 	await assertModelEgressAllowed(scoped, { admitted: true });
 	const hashes = await hashLedgerEvaluationCase(fixture);
 	const startedAt = Date.now();
