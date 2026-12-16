@@ -78,7 +78,7 @@ async function ensureCustomerResources(
 	// Reuse canonical organization and worker provisioning, including identity and secrets.
 	// These large routers stay lazy and are loaded only on an actual onboarding request.
 	const { createOrganizationContract, createOrganizationForProvider } =
-		await import("../rpc/routers/organizations");
+		await import("../rpc/routers/organization-create");
 	const { createTediProcedure, createTediForProvider } =
 		await import("../rpc/routers/tedis/create");
 	const { materializeManagedAppAssignments } =

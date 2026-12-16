@@ -24,7 +24,7 @@ vi.mock("@orpc/server", async (importOriginal) => ({
 		tedi: mocks.createTedi,
 	}),
 }));
-vi.mock("../rpc/routers/organizations", () => ({
+vi.mock("../rpc/routers/organization-create", () => ({
 	createOrganizationContract: {},
 	createOrganizationForProvider: mocks.createOrg,
 }));

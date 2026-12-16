@@ -314,7 +314,8 @@ describe("provider organization recovery", () => {
 		ownerEmail: "owner@example.com",
 	};
 	it("resumes owner binding after the organization was already inserted", async () => {
-		const { createOrganizationForProvider } = await import("./organizations");
+		const { createOrganizationForProvider } =
+			await import("./organization-create");
 		mocks.checkSlugAvailable.mockResolvedValue(false);
 		// Renamed since the first pass: resume must still find it by tenant id,
 		// and must reuse the handle it already has rather than minting another.
@@ -361,7 +362,8 @@ describe("provider organization recovery", () => {
 		);
 	});
 	it("resolves re-entry on the tenant id, never on the handle", async () => {
-		const { createOrganizationForProvider } = await import("./organizations");
+		const { createOrganizationForProvider } =
+			await import("./organization-create");
 		mocks.checkSlugAvailable.mockResolvedValue(false);
 		mocks.getOrganizationByDescopeId.mockResolvedValue({
 			id: ORGANIZATION_ID,
@@ -387,7 +389,8 @@ describe("provider organization recovery", () => {
 		expect(mocks.getOrganizationBySlug).not.toHaveBeenCalled();
 	});
 	it("refuses an explicitly requested handle owned by a different provider key", async () => {
-		const { createOrganizationForProvider } = await import("./organizations");
+		const { createOrganizationForProvider } =
+			await import("./organization-create");
 		mocks.checkSlugAvailable.mockResolvedValue(false);
 		mocks.getOrganizationByDescopeId.mockResolvedValue(undefined);
 		await expect(
