@@ -35,7 +35,6 @@ import {
 	getAuditEventsByResource,
 	insertAuditEvent,
 	insertAuditEventsBatch,
-	insertMcpAuditEventsBatch,
 	moveRoutineAuditEventsToLogs,
 	searchAuditEvents,
 } from "./audit";
@@ -249,49 +248,6 @@ describe("optional audit log store", () => {
 		expect(
 			main.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
 		).toEqual({ n: 0 });
-		main.sqlite.close();
-		logs.sqlite.close();
-	});
-
-	it("writes 100 telemetry rows in one batch without dictionary access and retains inline metadata", async () => {
-		const main = store();
-		const logs = store();
-		const batch = vi.spyOn(logs.binding, "batch");
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
-		// A missing dictionary makes any accidental read or dictionary write fail.
-		logs.sqlite.exec("DROP TABLE audit_metadata_refs");
-		const occurredAt = new Date("2026-11-23T15:00:00Z");
-		await insertMcpAuditEventsBatch(
-			main.db,
-			Array.from({ length: 100 }, (_, i) => ({
-				...event,
-				id: `event-${i}`,
-				occurredAt,
-			})),
-		);
-		expect(batch).toHaveBeenCalledTimes(1);
-		expect(
-			logs.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-		).toEqual({ n: 100 });
-		expect(
-			main.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-		).toEqual({ n: 0 });
-		const rows = await getAuditEventsByResource(
-			main.db,
-			event.organizationId,
-			event.resourceType,
-			event.resourceId,
-		);
-		expect(rows[0]!.metadata).toEqual({
-			appId: "app-example",
-			clientId: "client-example",
-		});
-		expect(rows[0]!.timestamp).toEqual(occurredAt);
-		await expect(
-			insertMcpAuditEventsBatch(main.db, [
-				{ ...event, action: "mcp.access.denied" },
-			]),
-		).rejects.toThrow("Only MCP execution telemetry");
 		main.sqlite.close();
 		logs.sqlite.close();
 	});
@@ -657,7 +613,6 @@ it("keeps atomic audit delivery pending until both stores confirm, then drains w
 			await insertAuditEventsBatch(main.db, [
 				{ ...event, id: "batch", organizationId: "org-other" },
 			]);
-			await insertMcpAuditEventsBatch(main.db, [{ ...event, id: "telemetry" }]);
 			expect(
 				await readAuditEventById(main.db, event.organizationId, "atomic"),
 			).toMatchObject({ id: "atomic" });
@@ -682,7 +637,7 @@ it("keeps atomic audit delivery pending until both stores confirm, then drains w
 				main.sqlite
 					.prepare("SELECT count(*) n FROM audit_delivery_outbox")
 					.get(),
-			).toEqual({ n: 4 });
+			).toEqual({ n: 3 });
 			unavailable = false;
 			main.sqlite.exec(
 				"CREATE TRIGGER fail_delete BEFORE DELETE ON audit_delivery_outbox BEGIN SELECT RAISE(ABORT,'delete unavailable'); END",
@@ -691,7 +646,7 @@ it("keeps atomic audit delivery pending until both stores confirm, then drains w
 				"pending",
 			);
 			main.sqlite.exec("DROP TRIGGER fail_delete");
-			expect(await drainAuditDeliveryOutbox(main.db, bindings)).toBe(4);
+			expect(await drainAuditDeliveryOutbox(main.db, bindings)).toBe(3);
 			await insertAuditEvent(main.db, {
 				...audit,
 				ignoreDuplicates: true,
@@ -699,7 +654,7 @@ it("keeps atomic audit delivery pending until both stores confirm, then drains w
 			});
 			expect(await drainAuditDeliveryOutbox(main.db, bindings)).toBe(1);
 			expect(await drainAuditDeliveryOutbox(main.db, bindings)).toBe(0);
-			expect(delivered.get(event.organizationId)?.size).toBe(3);
+			expect(delivered.get(event.organizationId)?.size).toBe(2);
 			expect(delivered.get("org-other")?.size).toBe(1);
 			expect(delivered.get(event.organizationId)?.get("atomic")).toMatchObject({
 				actorId: event.actorId,
@@ -711,7 +666,7 @@ it("keeps atomic audit delivery pending until both stores confirm, then drains w
 						organizationId: event.organizationId,
 					})
 				).data,
-			).toHaveLength(3);
+			).toHaveLength(2);
 			expect(
 				main.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
 			).toEqual({ n: 0 });
@@ -722,7 +677,7 @@ it("keeps atomic audit delivery pending until both stores confirm, then drains w
 			).toEqual({ n: 0 });
 			expect(
 				logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
-			).toEqual({ n: 4 });
+			).toEqual({ n: 3 });
 			await insertAuditEvent(main.db, { ...event, id: "moving" });
 			let moved = false;
 			const duringDelivery = await readAuditStores(main.db, async (store) => {
@@ -1153,20 +1108,13 @@ it("queues Postgres audit writes on the outbox and drains them to LOGS_DB", asyn
 			action: "approval.approved",
 			metadata: { resolvedBy: "policy" },
 		});
-		await insertMcpAuditEventsBatch(pg.db, [
-			{ ...event, id: "batch-telemetry" },
-		]);
 		await insertAuditEventsBatch(pg.db, [
 			{ ...change, id: "batch-pending", organizationId: "org-other" },
 		]);
 		// Routine receipts write straight to LOGS_DB; the rest waits on the outbox.
 		expect(
 			logs.sqlite.prepare("SELECT id FROM audit_events ORDER BY id").all(),
-		).toEqual([
-			{ id: "batch-telemetry" },
-			{ id: "policy" },
-			{ id: "telemetry" },
-		]);
+		).toEqual([{ id: "policy" }, { id: "telemetry" }]);
 		expect(
 			(
 				await pg.engine.query(
@@ -1182,7 +1130,6 @@ it("queues Postgres audit writes on the outbox and drains them to LOGS_DB", asyn
 			organizationId: event.organizationId,
 		});
 		expect(found.data.map((row) => row.id).sort()).toEqual([
-			"batch-telemetry",
 			"pending",
 			"policy",
 			"telemetry",
@@ -1200,7 +1147,7 @@ it("queues Postgres audit writes on the outbox and drains them to LOGS_DB", asyn
 		).toEqual([{ n: 0 }]);
 		expect(
 			logs.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-		).toEqual({ n: 5 });
+		).toEqual({ n: 4 });
 		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(0);
 	} finally {
 		logs.sqlite.close();
