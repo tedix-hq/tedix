@@ -394,7 +394,13 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 		limit,
 		view: "board",
 		...(titleContains ? { titleContains } : {}),
-		...(disposition ? { disposition } : {}),
+		...listEnumArg(
+			"work list",
+			"--disposition",
+			WorkItemDispositionSchema.options,
+			disposition,
+			"disposition",
+		),
 		...projectArg(project),
 		...listEnumArg(
 			"work list",
@@ -419,7 +425,7 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 		...listInstantArg("--changed-until", ctx.work.changedUntil, "changedUntil"),
 		...(readiness ? { readiness: readiness.replace("-", "_") } : {}),
 		includeReadiness: true,
-		...(disposition === "accepted" || readiness
+		...(disposition?.trim() === "accepted" || readiness
 			? { includeReadinessReasons: true }
 			: {}),
 	};

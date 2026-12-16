@@ -910,6 +910,16 @@ test("work list --parent asks the board for that Work Item's direct children", a
 	expect(sources[0]).toContain(`"parentWorkItemId":"${parent}"`);
 });
 
+test("work list rejects a mistyped --disposition before contacting the gateway", async () => {
+	const fixture = makeContext({ disposition: "acepted" }, undefined, () => {
+		throw new Error("gateway must not be called");
+	});
+	await expect(capture("list", fixture.ctx)).rejects.toThrow(
+		'work list --disposition must be one of proposed|accepted|completed|cancelled, got "acepted"',
+	);
+	expect(fixture.sources).toEqual([]);
+});
+
 describe("work create", () => {
 	const epic = "44444444-4444-4444-8444-444444444444";
 	const project = "55555555-5555-4555-8555-555555555555";
