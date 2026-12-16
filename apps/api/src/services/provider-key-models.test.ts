@@ -7,6 +7,10 @@ const key = {
 	region: "us-east-1",
 } as RunnerProviderApiKey;
 const secret = "TESTACCESSKEY0000000001:testsecretvalue0000000000";
+const unreadableList = {
+	code: "BAD_GATEWAY",
+	message: "Tedix could not read the provider's model list.",
+};
 
 function json(body: unknown) {
 	return new Response(JSON.stringify(body), {
@@ -40,6 +44,71 @@ it("keeps OpenAI chat models and drops known non-chat families", async () => {
 		}),
 	).resolves.toEqual(chatModels);
 });
+
+it.each([true, false])(
+	"cancels an oversized page (declared size: %s)",
+	async (declared) => {
+		const maxBytes = 1024 * 1024;
+		const cancel = vi.fn();
+		const pull = vi.fn((controller: ReadableStreamDefaultController) => {
+			switch (pull.mock.calls.length) {
+				case 1:
+					controller.enqueue(new Uint8Array(maxBytes));
+					break;
+				case 2:
+					controller.enqueue(new Uint8Array(1));
+					break;
+				default:
+					controller.close();
+			}
+		});
+		const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+		const fetchImpl = vi.fn(
+			async () =>
+				new Response(body, {
+					headers: declared ? { "content-length": String(maxBytes + 1) } : {},
+				}),
+		);
+
+		await expect(
+			listProviderKeyModels({
+				apiKey: { vendor: "openai" } as RunnerProviderApiKey,
+				secret: "test-key",
+				fetchImpl,
+			}),
+		).rejects.toMatchObject(unreadableList);
+		expect(pull).toHaveBeenCalledTimes(declared ? 0 : 2);
+		expect(cancel).toHaveBeenCalledTimes(1);
+	},
+);
+
+it.each(["anthropic", "google", "aws-bedrock"] as const)(
+	"stops requesting %s model pages at the refresh limit",
+	async (vendor) => {
+		const fetchImpl = vi.fn(async (href: string) => {
+			const cursor = `page-${fetchImpl.mock.calls.length + 1}`;
+			switch (vendor) {
+				case "anthropic":
+					return json({ data: [], has_more: true, last_id: cursor });
+				case "google":
+					return json({ models: [], nextPageToken: cursor });
+				case "aws-bedrock":
+					return new URL(href).pathname === "/foundation-models"
+						? json({ modelSummaries: [] })
+						: json({ inferenceProfileSummaries: [], nextToken: cursor });
+			}
+		});
+
+		await expect(
+			listProviderKeyModels({
+				apiKey: { ...key, vendor },
+				secret,
+				fetchImpl,
+			}),
+		).rejects.toMatchObject(unreadableList);
+		expect(fetchImpl).toHaveBeenCalledTimes(20);
+	},
+);
 
 describe("listProviderKeyModels for aws-bedrock", () => {
 	it("merges foundation models with inference profiles across nextToken pages", async () => {

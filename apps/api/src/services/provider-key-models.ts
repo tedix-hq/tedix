@@ -2,7 +2,11 @@ import { AwsV4Signer } from "aws4fetch";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { RunnerProviderApiKey } from "@tedix/api-contract/schemas/runner-policy";
 import { parseAwsKeySecret } from "@tedix/api-contract/utils/runner-providers";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { z } from "zod";
+
+const MAX_PAGE_BYTES = 1024 * 1024;
+const MAX_PAGES = 20;
 
 const modelData = z.object({ data: z.array(z.object({ id: z.string() })) });
 const anthropicPage = modelData.extend({
@@ -61,9 +65,19 @@ export async function listProviderKeyModels(input: {
 					"The provider refused access to its model list. Check the key and its permissions.",
 			});
 		if (!response.ok) throw unavailable();
-		const result = schema.safeParse(await response.json().catch(() => null));
-		if (!result.success) throw unavailable();
-		return result.data;
+		const bytes = await readBytesCapped(response, MAX_PAGE_BYTES).catch(() => {
+			throw unavailable();
+		});
+		if (!bytes) {
+			if (!response.bodyUsed)
+				void response.body?.cancel().catch(() => undefined);
+			throw unavailable();
+		}
+		try {
+			return schema.parse(JSON.parse(new TextDecoder().decode(bytes)));
+		} catch {
+			throw unavailable();
+		}
 	};
 
 	switch (apiKey.vendor) {
@@ -122,7 +136,8 @@ export async function listProviderKeyModels(input: {
 			const ids = modelSummaries.map((model) => model.modelId);
 			const cursors = new Set<string>();
 			let token: string | undefined;
-			while (true) {
+			// The foundation models already used one page of the refresh budget.
+			for (let pageCount = 1; pageCount < MAX_PAGES; pageCount++) {
 				const request = await sign(
 					"/inference-profiles",
 					token ? { nextToken: token } : undefined,
@@ -135,6 +150,7 @@ export async function listProviderKeyModels(input: {
 				cursors.add(page.nextToken);
 				token = page.nextToken;
 			}
+			throw unavailable();
 		}
 		case "anthropic":
 		case "google": {
@@ -154,7 +170,7 @@ export async function listProviderKeyModels(input: {
 			const models: string[] = [];
 			const cursors = new Set<string>();
 			const cursorParam = anthropic ? "after_id" : "pageToken";
-			while (true) {
+			for (let pageCount = 0; pageCount < MAX_PAGES; pageCount++) {
 				let cursor: string | null | undefined;
 				if (anthropic) {
 					const page = await read(url, headers, anthropicPage);
@@ -173,6 +189,7 @@ export async function listProviderKeyModels(input: {
 				cursors.add(cursor);
 				url.searchParams.set(cursorParam, cursor);
 			}
+			throw unavailable();
 		}
 		default:
 			throw baseErrorConstructors.BAD_REQUEST({
