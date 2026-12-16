@@ -228,7 +228,7 @@ export const KERNEL_RUNTIME_TOOLS: TediToolSpec[] = [
 		name: "create_work_item",
 		remoteName: "create_work_item",
 		description:
-			"Track a NEW provider-neutral organization Work Item from the operator/Home surface without borrowing a tedi identity. Purpose context is required: supply objectiveId, inherit it from projectId/parentWorkItemId, or supply maintenance/incident/hygiene workClass plus purposeExceptionExpiresAt no more than 30 days out. The caller's org is resolved from the request; an optional assigneeTediId is org-checked.",
+			"Track a NEW provider-neutral organization Work Item from the operator/Home surface without borrowing a tedi identity. Purpose context is required: supply objectiveId, inherit it from projectId/parentWorkItemId, or supply maintenance/incident/hygiene workClass plus purposeExceptionExpiresAt no more than 30 days out. The caller's org is resolved from the request.",
 		inputSchema: HOME_WORK_ITEM_CREATE_SCHEMA,
 		allowExplicitTediId: false,
 		includeTediIdParam: false,
@@ -239,7 +239,7 @@ export const KERNEL_RUNTIME_TOOLS: TediToolSpec[] = [
 		name: "update_work_item",
 		remoteName: "update_work_item",
 		description:
-			"Update descriptive Work Item specification fields. Set executor to codex or claude-code on accepted Work to start a fresh local session with the description as its brief. Disposition, readiness, attempts, and evidence use their dedicated lifecycle operations. On a version CONFLICT, re-read the Work once, reconcile your changes, and retry once with the current version. Never resend the stale request.",
+			"Update descriptive Work Item specification fields. On accepted Work, set executorReference with type external_agent and id codex or claude-code to queue a fresh local session with the description as its brief. Disposition, readiness, attempts, and evidence use their dedicated lifecycle operations. On a version CONFLICT, re-read the Work once, reconcile your changes, and retry once with the current version. Never resend the stale request.",
 		inputSchema: HOME_WORK_ITEM_UPDATE_SCHEMA,
 		allowExplicitTediId: false,
 		includeTediIdParam: false,
