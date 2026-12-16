@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { runKernel } from "./index";
 import {
-	runKernel,
 	constrainUnavailableDelegation,
 	renderDelegationResponse,
 	renderRouteResponse,
-} from "./index";
+} from "./route-response";
 import type { KernelRouteDecision } from "./route-schema";
 import type { KernelWriteProposalDeclined } from "./write-proposal";
 import { renderWriteDeclined } from "./write-proposal";

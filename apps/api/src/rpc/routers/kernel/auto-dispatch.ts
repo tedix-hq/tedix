@@ -28,7 +28,7 @@ import {
 	renderDelegationWorkOrderMessage,
 	withOriginalDelegationRequest,
 } from "./delegation-work-order";
-import type { HomeDelegationEvidence } from "./index";
+import type { HomeDelegationEvidence } from "./route-response";
 
 export interface AutoDelegationDispatchInput {
 	/** Private attachment references from the operator's accepted turn. */
