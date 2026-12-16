@@ -35,6 +35,7 @@ import { Button } from "./kumo/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
 import { Empty } from "./kumo/empty";
 import { Link } from "./kumo/link";
+import { ListSkeleton } from "./list-skeleton";
 import { MetricGrid, MetricItem } from "./kumo/metric-grid";
 import {
 	Table,
@@ -185,11 +186,13 @@ function TableSection({
 	columns,
 	rows,
 	empty,
+	pending,
 }: {
 	title: string;
 	columns: string[];
 	rows: TableSectionRow[];
 	empty?: string;
+	pending?: boolean;
 }) {
 	return (
 		<Card className="min-w-0">
@@ -197,7 +200,9 @@ function TableSection({
 				<CardTitle>{title}</CardTitle>
 			</CardHeader>
 			<CardContent>
-				{rows.length ? (
+				{pending && !rows.length ? (
+					<ListSkeleton rows={3} rowClassName="h-10" />
+				) : rows.length ? (
 					<Table aria-label={title} mobileLayout="stacked" scrollLabel={title}>
 						<TableHeader>
 							<TableRow>
@@ -687,9 +692,7 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 				</Text>
 			)}
 			{health.isPending && (
-				<Text as="p" tone="secondary">
-					Reading machine reports…
-				</Text>
+				<TableSection title="Machines" columns={[]} rows={[]} pending />
 			)}
 			{health.isSuccess && machines.size === 0 && (
 				<Empty
@@ -796,9 +799,8 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 					"Placement",
 					"Activity",
 				]}
-				empty={
-					runs.isPending ? "Reading sessions…" : "No active sessions reported."
-				}
+				empty="No active sessions reported."
+				pending={runs.isPending}
 				rows={active.map((row) => ({
 					id: row.attempt.id,
 					cells: [
