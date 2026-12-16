@@ -19,7 +19,7 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 	getConnectionInstance: vi.fn(async () => mocks.account),
 }));
 
-vi.mock("../rpc/routers/connections/policy-resolution", () => ({
+vi.mock("../rpc/routers/connections/connection-candidates", () => ({
 	fetchNamedConnection: vi.fn(async () => mocks.token),
 }));
 

@@ -12,7 +12,7 @@ const chat = vi.hoisted(() => ({
 	token: vi.fn(),
 }));
 vi.mock("../rpc/context", () => ({ createContext: () => ({ db: {} }) }));
-vi.mock("../rpc/routers/connections/policy-resolution", () => ({
+vi.mock("../rpc/routers/connections/connection-candidates", () => ({
 	fetchNamedConnection: chat.token,
 }));
 vi.mock("@tedix/db/queries/connection-instances", () => ({

@@ -31,11 +31,9 @@ import {
 	getAppByIdForOrganization,
 	getAppMetadataJson,
 } from "@tedix/db/queries/app-records";
-import {
-	authedOs,
-	requireUserId,
-	fetchNamedConnection,
-} from "./policy-resolution";
+import { authedOs } from "./policy-resolution";
+import { requireUserId } from "./connection-tenant-resolution";
+import { fetchNamedConnection } from "./connection-candidates";
 import { listUpstreamHealthByApp } from "@tedix/db/queries/mcp-upstream-health";
 import { collectReferencedProviders } from "./provider-registration";
 import { mapConnectionRecord } from "./url-and-scopes";

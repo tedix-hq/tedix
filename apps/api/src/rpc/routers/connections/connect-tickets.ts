@@ -22,7 +22,8 @@ import {
 	ErrorCodes,
 } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
-import { authedOs, requireUserId } from "./policy-resolution";
+import { authedOs } from "./policy-resolution";
+import { requireUserId } from "./connection-tenant-resolution";
 
 /** Long enough for a provider consent round trip, short enough to bound replay. */
 export const CONNECT_TICKET_TTL_MS = 10 * 60 * 1000;

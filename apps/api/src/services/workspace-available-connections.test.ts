@@ -59,12 +59,16 @@ vi.mock("../rpc/routers/connections/provider-registration", () => ({
 		toolCapabilitiesComplete: new Map(),
 	}),
 }));
-vi.mock("../rpc/routers/connections/policy-resolution", () => ({
+vi.mock("../rpc/routers/connections/connection-tenant-resolution", () => ({
 	requireUserId: (context: { user: { sub: string } }) => context.user.sub,
+}));
+vi.mock("../rpc/routers/connections/connection-candidates", () => ({
 	fetchNamedConnection: async () => ({
 		accessToken: "private-token",
 		scopes: [],
 	}),
+}));
+vi.mock("../rpc/routers/connections/policy-resolution", () => ({
 	authedOs: {
 		getConnectionsOverview: { use: () => ({ handler: () => ({}) }) },
 	},

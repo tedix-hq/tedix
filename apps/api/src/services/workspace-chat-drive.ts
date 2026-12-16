@@ -12,7 +12,7 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { createContext } from "../rpc/context";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
-import { fetchNamedConnection } from "../rpc/routers/connections/policy-resolution";
+import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
 import { evaluateOwnAccess, ownAccessRefusal } from "./connection-access-check";
 import {
 	listWorkspaceDriveFiles,

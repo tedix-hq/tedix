@@ -51,7 +51,7 @@ vi.mock("@tedix/auth/connections", () => ({
 	fetchConnectionToken: mocks.defaultToken,
 	fetchConnectionTokenByScopes: mocks.token,
 }));
-vi.mock("../rpc/routers/connections/policy-resolution", () => ({
+vi.mock("../rpc/routers/connections/connection-candidates", () => ({
 	fetchNamedConnection: mocks.namedToken,
 }));
 vi.mock("../lib/descope-management", () => ({

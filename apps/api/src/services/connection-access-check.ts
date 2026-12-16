@@ -127,7 +127,7 @@ export async function checkOwnProviderAccess(
 	if (!probe) return "unverified";
 	try {
 		const { fetchNamedConnection } =
-			await import("../rpc/routers/connections/policy-resolution");
+			await import("../rpc/routers/connections/connection-candidates");
 		const token = await fetchNamedConnection(
 			context,
 			{ userId: actingUserId },

@@ -245,7 +245,7 @@ export const skillsRunWorkflowSendEvent = authedSkills.runWorkflowSendEvent
 			if (!org?.descopeTenantId)
 				throw createError(ErrorCodes.CONFLICT, "Connection tenant unavailable");
 			const { fetchNamedConnection } =
-				await import("../connections/policy-resolution");
+				await import("../connections/connection-candidates");
 			const actingUser = context.descopeUserId ?? context.user?.sub;
 			if (
 				pending.recovery.scope === "user" &&

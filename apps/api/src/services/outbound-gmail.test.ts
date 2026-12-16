@@ -53,7 +53,7 @@ describe("outbound Gmail adapter", () => {
 });
 
 const connections = vi.hoisted(() => ({ resolve: vi.fn() }));
-vi.mock("../rpc/routers/connections/policy-resolution", () => ({
+vi.mock("../rpc/routers/connections/connection-candidates", () => ({
 	fetchNamedConnection: connections.resolve,
 }));
 vi.mock("@tedix/db/queries/connection-providers", () => ({

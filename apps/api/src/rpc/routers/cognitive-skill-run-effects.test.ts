@@ -19,8 +19,8 @@ vi.mock("@tedix/db/queries/skill-run-artifacts", async (load) => ({
 	...(await load<typeof import("@tedix/db/queries/skill-run-artifacts")>()),
 	getRunArtifact: mocks.getRunArtifact,
 }));
-vi.mock("./connections/policy-resolution", async (load) => ({
-	...(await load<typeof import("./connections/policy-resolution")>()),
+vi.mock("./connections/connection-candidates", async (load) => ({
+	...(await load<typeof import("./connections/connection-candidates")>()),
 	fetchNamedConnection: mocks.fetchNamedConnection,
 }));
 vi.mock("../../services/skill-runtime-client", async (load) => ({

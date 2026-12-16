@@ -4,7 +4,7 @@ import type {
 	SaveExportToDriveOutputSchema,
 } from "@tedix/api-contract/schemas/connections";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
-import { fetchNamedConnection } from "../rpc/routers/connections/policy-resolution";
+import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 
 /** Either scope lets Tedix create a file in the person's Drive. */

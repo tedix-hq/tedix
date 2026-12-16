@@ -31,12 +31,12 @@ import { getAdaptiveConnectUrl } from "@tedix/auth/connection-providers";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { requireOrgId } from "../../org-scope";
 import { assertConnectReturnUrl } from "./outbound-oauth-settle";
+import { authedOs } from "./policy-resolution";
 import {
-	authedOs,
 	requireUserId,
 	resolveAdaptiveConnectUserToken,
 	resolveConnectionConsentScopes,
-} from "./policy-resolution";
+} from "./connection-tenant-resolution";
 import {
 	collectReferencedProviders,
 	loadExistingStaticOAuthProvider,

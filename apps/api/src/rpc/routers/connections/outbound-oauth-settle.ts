@@ -3,7 +3,8 @@ import { settleOutboundMcpOAuth } from "../../../oauth-cimd-callback";
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
-import { authedOs, requireUserId } from "./policy-resolution";
+import { authedOs } from "./policy-resolution";
+import { requireUserId } from "./connection-tenant-resolution";
 
 /** The one product path a connect may return to. */
 const CONNECT_RETURN_PATH = "/oauth/callback";

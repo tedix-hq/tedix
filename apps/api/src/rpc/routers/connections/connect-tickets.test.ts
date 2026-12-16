@@ -32,7 +32,7 @@ vi.mock("@tedix/db/queries/organizations", async (load) => ({
 	...(await load<object>()),
 	getOrganizationById: mocks.organization,
 }));
-import { fetchNamedConnection } from "./policy-resolution";
+import { fetchNamedConnection } from "./connection-candidates";
 import { redeemConnectTicket, stageConnectTicket } from "./connect-tickets";
 
 const slot = "11111111-1111-4111-8111-111111111111";

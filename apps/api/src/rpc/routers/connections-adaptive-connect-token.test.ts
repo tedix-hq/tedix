@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { resolveAdaptiveConnectUserToken } from "./connections/policy-resolution";
+import { resolveAdaptiveConnectUserToken } from "./connections/connection-tenant-resolution";
 
 /**
  * Descope's Adaptive Connect is called as `Bearer {projectId}:{userToken}` and

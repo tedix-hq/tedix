@@ -2,7 +2,10 @@ import {
 	discoverWorkspaceConnections,
 	requireConnectionSender,
 } from "../../services/workspace-available-connections";
-import { adoptDefaultPersonalConnection } from "./connections/policy-resolution";
+import {
+	adoptDefaultPersonalConnection,
+	fetchNamedConnection,
+} from "./connections/connection-candidates";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
 	createConnectionInstance,
@@ -11,7 +14,6 @@ import {
 } from "@tedix/db/queries/connection-instances";
 import { personalResourceScopesCover } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { scopesGrantingConsent } from "@tedix/api-contract/utils/provider-capability-profiles";
-import { fetchNamedConnection } from "./connections/policy-resolution";
 import {
 	supportedCalendarAccounts,
 	calendarOwnerUser,

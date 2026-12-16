@@ -710,7 +710,7 @@ it.each(["user", "tenant"] as const)(
 
 it("enforces grants at direct named personal credential fetches", async () => {
 	const { fetchNamedConnection } =
-		await import("./connections/policy-resolution");
+		await import("./connections/connection-candidates");
 	const f = fixture();
 	f.sqlite
 		.prepare(

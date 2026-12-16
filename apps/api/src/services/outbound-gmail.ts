@@ -1,5 +1,5 @@
 import { scopesGrantingConsent } from "@tedix/api-contract/utils/provider-capability-profiles";
-import { fetchNamedConnection } from "../rpc/routers/connections/policy-resolution";
+import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
 import { getConnectionProviderByDescopeAppId } from "@tedix/db/queries/connection-providers";
 import type { OutboundDraft } from "@tedix/api-contract/schemas/outbound";
 import {

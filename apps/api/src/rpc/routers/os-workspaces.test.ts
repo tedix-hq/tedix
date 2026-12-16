@@ -1,5 +1,5 @@
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
-import * as namedVault from "./connections/policy-resolution";
+import * as namedVault from "./connections/connection-candidates";
 import {
 	kernelConversations,
 	kernelRuntimeRuns,

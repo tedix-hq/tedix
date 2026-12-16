@@ -5,9 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	buildCredentialResolutionTargets,
 	buildLabeledProviderCandidates,
+	resolveTokenPreferringLabel,
+} from "./connections/connection-candidates";
+import {
 	enforceConnectionProviderIssuerPin,
 	resolveCredentialChain,
-	resolveTokenPreferringLabel,
 } from "./connections/policy-resolution";
 import {
 	auditOutboundAppRecord,

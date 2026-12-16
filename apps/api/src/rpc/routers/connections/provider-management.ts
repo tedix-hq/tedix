@@ -31,11 +31,13 @@ import { requireOrgId } from "../../org-scope";
 import {
 	authedOs,
 	enforceConnectionProviderIssuerPin,
+	tediOs,
+} from "./policy-resolution";
+import {
 	resolveAdaptiveConnectUserToken,
 	resolveConnectionConsentScopes,
 	resolveTediTenantId,
-	tediOs,
-} from "./policy-resolution";
+} from "./connection-tenant-resolution";
 import {
 	composeApiKeyCredential,
 	resolveConnectionProviderTemplate,

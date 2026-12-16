@@ -12,7 +12,7 @@ import * as organizations from "@tedix/db/queries/organizations";
 import * as tools from "@tedix/db/queries/tools";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as connectionAuth from "@tedix/auth/connections";
-import * as vault from "./connections/policy-resolution";
+import * as vault from "./connections/connection-candidates";
 import {
 	personalConnectionGrantFingerprint,
 	personalDelegationSource,

@@ -11,11 +11,11 @@ import * as connectionAuth from "@tedix/auth/connections";
 import * as descopeManagement from "../../lib/descope-management";
 import { bindTestContexts } from "../test-context";
 import { connectionsContractRouter } from "./connections";
-import * as policy from "./connections/policy-resolution";
+import * as tenantResolution from "./connections/connection-tenant-resolution";
 import {
 	adoptDefaultPersonalConnection,
 	fetchNamedConnection,
-} from "./connections/policy-resolution";
+} from "./connections/connection-candidates";
 
 const TEDI_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 
@@ -489,10 +489,12 @@ describe("connections authorization-plane composition", () => {
 	});
 
 	it("reports a Descope outage as unavailable, not as no tedi connections", async () => {
-		const tenant = vi.spyOn(policy, "resolveTediTenantId").mockResolvedValue({
-			organizationId: "org-1",
-			descopeTenantId: "tenant-1",
-		});
+		const tenant = vi
+			.spyOn(tenantResolution, "resolveTediTenantId")
+			.mockResolvedValue({
+				organizationId: "org-1",
+				descopeTenantId: "tenant-1",
+			});
 		const tedi = vi
 			.spyOn(tedis, "getTediByIdForOrganization")
 			.mockResolvedValue(undefined);

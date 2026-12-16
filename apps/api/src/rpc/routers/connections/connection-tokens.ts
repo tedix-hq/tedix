@@ -36,11 +36,13 @@ import {
 	clearConnectionGrants,
 } from "@tedix/db/queries/connection-instances";
 import {
-	CredentialPreference,
-	CredentialScope,
+	type CredentialPreference,
+	type CredentialScope,
+} from "./connection-candidates";
+import { requireUserId } from "./connection-tenant-resolution";
+import {
 	authedOs,
 	mcpOrAuthOs,
-	requireUserId,
 	resolveCredentialChain,
 } from "./policy-resolution";
 import { connectionOwner } from "./connection-instances";

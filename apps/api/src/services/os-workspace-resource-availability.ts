@@ -1,5 +1,5 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { fetchNamedConnection } from "../rpc/routers/connections/policy-resolution";
+import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getManagementClient } from "@tedix/auth/client";
 import {

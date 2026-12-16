@@ -7,7 +7,7 @@ import { policyPacks } from "@tedix/db/schema/control-plane";
 import { skillEntries } from "@tedix/db/schema/cognitive";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
-import * as namedVault from "./connections/policy-resolution";
+import * as namedVault from "./connections/connection-candidates";
 /**
  * Tedix OS workspace-domain router: tenant binding, creator accountability,
  * revision optimistic concurrency surfacing, and the blueprint publish gate —

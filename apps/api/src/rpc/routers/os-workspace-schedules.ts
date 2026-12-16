@@ -69,7 +69,7 @@ import {
 	requireWorkspace,
 	resolveCreator,
 } from "./os-workspaces-shared";
-import { adoptDefaultPersonalConnection } from "./connections/policy-resolution";
+import { adoptDefaultPersonalConnection } from "./connections/connection-candidates";
 import {
 	cancelChatSchedule,
 	cancelTediSchedule,

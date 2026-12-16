@@ -48,13 +48,17 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { type OrgContext, withOrg } from "../../org-scope";
 import {
-	CredentialPreference,
-	CredentialScope,
+	type CredentialPreference,
+	type CredentialScope,
+} from "./connection-candidates";
+import {
+	requireUserId,
+	resolveTediTenantId,
+} from "./connection-tenant-resolution";
+import {
 	authedOs,
 	mcpOrAuthOs,
-	requireUserId,
 	resolveCredentialChain,
-	resolveTediTenantId,
 } from "./policy-resolution";
 import { composeApiKeyCredential } from "./provider-discovery";
 import { mapConnectionRecord } from "./url-and-scopes";

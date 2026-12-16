@@ -77,7 +77,7 @@ vi.mock("@tedix/db/queries/os-workspaces/executions", async (load) => ({
 	createOsGadgetExecution: mocks.receipt,
 	settleOsAppCallExecution: mocks.settle,
 }));
-vi.mock("../rpc/routers/connections/policy-resolution", () => ({
+vi.mock("../rpc/routers/connections/connection-candidates", () => ({
 	fetchNamedConnection: mocks.ownToken,
 }));
 vi.mock("@tedix/db/queries/app-records", async (load) => ({

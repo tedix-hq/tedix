@@ -22,7 +22,7 @@ import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
 import { bindForwardedOwnerHostSession } from "../../orpc-authentication";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
-import { fetchNamedConnection } from "./policy-resolution";
+import { fetchNamedConnection } from "./connection-candidates";
 
 /** Only an owner-host can ask for one read. A browser decision cannot change standing policy. */
 export async function resolvePersonalReadApproval(

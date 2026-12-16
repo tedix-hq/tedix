@@ -13,7 +13,7 @@ import * as skills from "@tedix/db/queries/cognitive/skill-crud";
 import * as runs from "@tedix/db/queries/skill-runs/reports";
 import * as artifacts from "@tedix/db/queries/skill-run-artifacts";
 import * as consents from "@tedix/db/queries/personal-resource-delegations";
-import * as vault from "../rpc/routers/connections/policy-resolution";
+import * as vault from "../rpc/routers/connections/connection-candidates";
 import type { BaseContext } from "../rpc/orpc";
 import {
 	authorizePersonalResourceDelegation,

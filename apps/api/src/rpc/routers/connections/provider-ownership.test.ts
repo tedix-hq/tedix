@@ -2,7 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as auth from "@tedix/auth/connection-providers";
-import * as policy from "./policy-resolution";
+import * as tenantResolution from "./connection-tenant-resolution";
 import * as discovery from "./provider-discovery";
 import * as management from "../../../lib/descope-management";
 import { apiKeyContext, userContext } from "../../test-context";
@@ -230,7 +230,7 @@ describe("MCP provider ownership", () => {
 		expect(record).not.toHaveBeenCalled();
 	});
 	it("records tedi-created providers against the resolved organization", async () => {
-		vi.spyOn(policy, "resolveTediTenantId").mockResolvedValue({
+		vi.spyOn(tenantResolution, "resolveTediTenantId").mockResolvedValue({
 			organizationId: "org-1",
 			descopeTenantId: "tenant-1",
 		});

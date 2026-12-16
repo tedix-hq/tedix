@@ -27,7 +27,7 @@ import type {
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { hasConnectionCredentialResolutionAuthority } from "../rpc/orpc-authorization";
 import { requireOrgId } from "../rpc/org-scope";
-import { fetchNamedConnection } from "../rpc/routers/connections/policy-resolution";
+import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
 
 function deny(message: string): never {
 	throw createError(ErrorCodes.FORBIDDEN, message);

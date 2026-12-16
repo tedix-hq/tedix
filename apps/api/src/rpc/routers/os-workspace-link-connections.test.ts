@@ -8,8 +8,8 @@ import { osWorkspacesContractRouter } from "./os-workspaces";
 const adopt = vi.hoisted(() =>
 	vi.fn(async () => ({ tokenId: "grant", tokenSub: "subject" })),
 );
-vi.mock("./connections/policy-resolution", async (original) => ({
-	...(await original<typeof import("./connections/policy-resolution")>()),
+vi.mock("./connections/connection-candidates", async (original) => ({
+	...(await original<typeof import("./connections/connection-candidates")>()),
 	adoptDefaultPersonalConnection: adopt,
 }));
 const choices = vi.hoisted(() => [

@@ -7,7 +7,7 @@ import * as vault from "@tedix/auth/connections";
 import type { ConnectionInstanceRow } from "@tedix/db/schema/connection-instances";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { BaseContext } from "../rpc/orpc";
-import { fetchNamedConnection } from "../rpc/routers/connections/policy-resolution";
+import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
 
 const allowed = "11111111-1111-4111-8111-111111111111";
 const outside = "22222222-2222-4222-8222-222222222222";

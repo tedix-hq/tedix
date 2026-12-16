@@ -24,12 +24,12 @@ import {
 	recordConnectionGrant,
 	renameConnectionInstance as renameConnectionInstanceRecord,
 } from "@tedix/db/queries/connection-instances";
+import { adoptDefaultPersonalConnection } from "./connection-candidates";
+import { authedOs } from "./policy-resolution";
 import {
-	adoptDefaultPersonalConnection,
-	authedOs,
 	requireUserId,
 	resolveConnectionConsentScopes,
-} from "./policy-resolution";
+} from "./connection-tenant-resolution";
 import { collectReferencedProviders } from "./provider-registration";
 import { namedConnectionConsentScopes } from "./url-and-scopes";
 import { readConnectionProviders } from "./connection-providers-read";
