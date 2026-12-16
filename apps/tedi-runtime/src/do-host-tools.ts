@@ -4,6 +4,7 @@ import { runtimeRepository } from "./runtime-repository";
 import { runtimeRepositoryCommitPropose } from "./runtime-repository-commit-propose";
 import { runtimeRepositoryCommits } from "./runtime-repository-commits";
 import { runtimeRepositoryArtifacts } from "./runtime-repository-artifacts";
+import { runtimeBrowserAuthority } from "./runtime-browser-authority";
 import { runtimeToolAuthority } from "./runtime-tool-authority";
 import { runtimeComputerExecution } from "./runtime-computer-execution";
 import { runtimeWorkstation } from "./runtime-workstation";
@@ -505,7 +506,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		scope: ComputerWorkspaceScope | null,
 		binding: ActiveTurnBinding | null,
 	): ToolSet {
-		return runtimeToolAuthority.browserAiTools.call(
+		return runtimeBrowserAuthority.browserAiTools.call(
 			this.toolAuthorityHost(),
 			scope,
 			binding,
@@ -513,22 +514,22 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	}
 
 	protected browserHostnamePolicies() {
-		return runtimeToolAuthority.browserHostnamePolicies.call(
+		return runtimeBrowserAuthority.browserHostnamePolicies.call(
 			this.toolAuthorityHost(),
 		);
 	}
 
 	protected getBrowserSession(): TediBrowserSession {
-		return runtimeToolAuthority.getBrowserSession.call(
+		return runtimeBrowserAuthority.getBrowserSession.call(
 			this.toolAuthorityHost(),
 		);
 	}
 
 	protected async requestBrowserTakeover(
-		input: Parameters<typeof runtimeToolAuthority.requestBrowserTakeover>[0],
+		input: Parameters<typeof runtimeBrowserAuthority.requestBrowserTakeover>[0],
 		binding: ActiveTurnBinding | null,
 	) {
-		return runtimeToolAuthority.requestBrowserTakeover.call(
+		return runtimeBrowserAuthority.requestBrowserTakeover.call(
 			this.toolAuthorityHost(),
 			input,
 			binding,
@@ -539,7 +540,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		approvalRequestId: string,
 		limit: number,
 	): Promise<unknown> {
-		return runtimeToolAuthority.browserTakeoverStatus.call(
+		return runtimeBrowserAuthority.browserTakeoverStatus.call(
 			this.toolAuthorityHost(),
 			approvalRequestId,
 			limit,
@@ -549,14 +550,14 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	protected async browserLoginSession(
 		action: "status" | "end",
 	): Promise<unknown> {
-		return runtimeToolAuthority.browserLoginSession.call(
+		return runtimeBrowserAuthority.browserLoginSession.call(
 			this.toolAuthorityHost(),
 			action,
 		);
 	}
 
 	protected async enforceBrowserTakeoverGate(toolName: string): Promise<void> {
-		return runtimeToolAuthority.enforceBrowserTakeoverGate.call(
+		return runtimeBrowserAuthority.enforceBrowserTakeoverGate.call(
 			this.toolAuthorityHost(),
 			toolName,
 		);
@@ -565,11 +566,11 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	protected async recordBrowserEgressDenial(
 		toolName: string,
 		decision: Parameters<
-			typeof runtimeToolAuthority.recordBrowserEgressDenial
+			typeof runtimeBrowserAuthority.recordBrowserEgressDenial
 		>[1],
 		binding: ActiveTurnBinding | null,
 	) {
-		return runtimeToolAuthority.recordBrowserEgressDenial.call(
+		return runtimeBrowserAuthority.recordBrowserEgressDenial.call(
 			this.toolAuthorityHost(),
 			toolName,
 			decision,

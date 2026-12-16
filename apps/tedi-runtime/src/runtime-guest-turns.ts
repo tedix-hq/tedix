@@ -12,7 +12,7 @@ import {
 	type GuestTurnLearnInput,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { guestReminderCron } from "./cron-tool";
-import { runtimeToolAuthority } from "./runtime-tool-authority";
+import { runtimeBrowserAuthority } from "./runtime-browser-authority";
 import { createPoppyAgentAiTools } from "./poppy-agent-tools";
 import { coreMemoryPromptBlock } from "./tedi-memory-tools";
 import { type SurfaceTrust } from "./turn-trust";
@@ -44,7 +44,7 @@ export function guestTurnHost(parent: AgentTediDO): RuntimeGuestHost {
 		getPlatformClient: () => parent["getPlatformClient"](),
 		getMcpRuntime: () => parent["getMcpRuntime"](),
 		getGuestBrowserTools: (preview) =>
-			runtimeToolAuthority.browserAiTools.call(
+			runtimeBrowserAuthority.browserAiTools.call(
 				parent["toolAuthorityHost"](),
 				null,
 				null,
