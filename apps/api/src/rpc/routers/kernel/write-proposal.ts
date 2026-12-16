@@ -33,6 +33,7 @@
  * The write layer owns its MCP transport and provider-resolution helpers.
  */
 
+import { canonicalPlatformCallable } from "@tedix/api-contract/utils/platform-namespaces";
 import {
 	canonicalWriteToolName,
 	CREATE_OUTPUT_TOOL,
@@ -288,9 +289,10 @@ function effectiveToolParamDefaults(
 	providerSlug: string,
 	configured: ToolParamDefaults | null,
 ): ToolParamDefaults | null {
+	const callable = canonicalPlatformCallable(toolName);
 	if (
-		toolName !== "tenant.install_tenant_mcp_app" &&
-		toolName !== "tenant.install_tenant_mcp_apps"
+		callable !== "organizations.install_tenant_mcp_app" &&
+		callable !== "organizations.install_tenant_mcp_apps"
 	) {
 		return configured;
 	}

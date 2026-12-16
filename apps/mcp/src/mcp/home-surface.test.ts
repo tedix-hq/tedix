@@ -30,6 +30,28 @@ describe("home surface tools", () => {
 		expect(canRead(["mcp:memory.read"])).toBe(true);
 	});
 
+	it("serves the compact view from the base read tools, not separate tools", () => {
+		for (const name of [
+			"read_home_messages",
+			"read_home_run",
+			"read_home_run_set",
+			"read_child_run_tree",
+		]) {
+			const base = tools.find((entry) => entry.toolId === `home__${name}`)!;
+			expect(base.inputSchema.properties).toHaveProperty("view");
+			const retired = tools.find(
+				(entry) => entry.toolId === `home__${name}_compact`,
+			)!;
+			expect(retired.config?._retiredAliasOf).toBe(base.toolId);
+		}
+		expect(
+			tools
+				.filter((entry) => entry.config?._retiredAliasOf === undefined)
+				.map((entry) => entry.toolId)
+				.filter((toolId) => toolId.endsWith("_compact")),
+		).toEqual([]);
+	});
+
 	it("never carries a tedi identity (org resolves from caller header)", () => {
 		// read_delegated_tedi_traces takes a `tediId` INPUT that references the
 		// delegated tedi whose bundles to read — not the caller's identity. It is

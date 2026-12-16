@@ -38,6 +38,10 @@ import { getJsonSize } from "./utils/analytics";
 import { admitGatewayCall, recordGatewayRefusal } from "./gateway-adapters";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 import { type NamespaceGroup } from "@tedix/mcp-shared/compact-types";
+import {
+	mergedPlatformNamespace,
+	platformRouterRoot,
+} from "@tedix/api-contract/utils/platform-namespaces";
 import { hasNoFundsRestriction, isNoFundsToolDenied } from "./no-funds-policy";
 import {
 	CONNECT_PAYMENT_DENIED,
@@ -191,6 +195,47 @@ export function addPlatformAliasGroups(
 		});
 	}
 	return aliasOnly;
+}
+
+/**
+ * Retired platform namespaces (`tedi`, `agent`, `org`, …) stay callable for
+ * installed CLIs and stored skills. Each alias exposes only the tools that
+ * namespace owned before it merged into a product noun, and routes to the same
+ * function, so authorization, approvals and receipts use the current name.
+ * Aliases never reach discovery, type text or namespace counts.
+ */
+export function withLegacyNamespaceAliases(
+	serverCtx: ServerContext,
+	namespaceOverrides: Record<string, string> | undefined,
+	collisionKeys: ReadonlySet<string>,
+	groups: Map<string, NamespaceGroup>,
+): Map<string, NamespaceGroup> {
+	const aliased = new Map<string, Map<string, [string, string]>>();
+	for (const [toolId, tool] of serverCtx.loadedTools) {
+		const root = platformRouterRoot(tool);
+		if (root === undefined || groups.has(root)) continue;
+		const { namespace, safeName, ownerKey } = projectedToolIdentity(
+			toolId,
+			tool,
+			namespaceOverrides,
+		);
+		if (root === namespace || collisionKeys.has(ownerKey)) continue;
+		if (mergedPlatformNamespace(root) !== namespace) continue;
+		let names = aliased.get(root);
+		if (!names) aliased.set(root, (names = new Map()));
+		names.set(safeName, [namespace, safeName]);
+	}
+	if (aliased.size === 0) return groups;
+	const withAliases = new Map(groups);
+	for (const [root, names] of aliased)
+		withAliases.set(root, {
+			schemas: {},
+			fns: lazyRecord(
+				[...names.keys()],
+				(name) => groups.get(names.get(name)![0])!.fns[names.get(name)![1]]!,
+			),
+		});
+	return withAliases;
 }
 
 export function buildLazyNamespaceGroups(

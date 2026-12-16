@@ -222,7 +222,8 @@ export function canonicalWriteToolName(
 		WORK_REQUEST_RESPOND_RE.test(content)
 	)
 		return "respond_work_interaction";
-	if (capability === "catalog.install") return "tenant.install_tenant_mcp_apps";
+	if (capability === "catalog.install")
+		return "organizations.install_tenant_mcp_apps";
 	if (
 		(capability &&
 			CONVERSATION_RENAME_CAPABILITY_RE.test(capability) &&

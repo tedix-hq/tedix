@@ -571,6 +571,7 @@
 		"./utils/release-manifest": "./src/utils/release-manifest.ts",
 		"./utils/run-error": "./src/utils/run-error.ts",
 		"./utils/share-slug": "./src/utils/share-slug.ts",
+		"./utils/platform-namespaces": "./src/utils/platform-namespaces.ts",
 		"./utils/skill-manifest": "./src/utils/skill-manifest.ts",
 		"./utils/skill-reference": "./src/utils/skill-reference.ts",
 		"./utils/skill-schedule": "./src/utils/skill-schedule.ts",

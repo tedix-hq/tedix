@@ -96,7 +96,7 @@ export async function readTurnContext(
 					);
 	if (lessons)
 		pending.lessons = each(async () => {
-			const r = await read("agent.get_agent_session_lessons", lessons);
+			const r = await read("tedis.get_agent_session_lessons", lessons);
 			return {
 				organizationId: r.organizationId,
 				matched: r.matched,

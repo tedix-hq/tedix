@@ -289,6 +289,18 @@ export class ToolHandler {
 		const { _fields, _tedixAccount, ...upstreamInput } = input;
 		input = upstreamInput;
 		const config = ctx.config;
+		// Home reads take `view` for the gateway only; the API never sees it.
+		const homeReadProjection = readToolConfigExtension(
+			config,
+			"_homeReadProjection",
+		);
+		let compactHomeRead =
+			readToolConfigExtension(config, "_compactHomeRead") === true;
+		if (homeReadProjection !== undefined && "view" in input) {
+			const { view, ...apiInput } = input;
+			compactHomeRead ||= view === "compact";
+			input = apiInput;
+		}
 		if (requestedConnectionInstanceId) {
 			const caller = ctx.callerIdentity;
 			if (
@@ -597,11 +609,8 @@ export class ToolHandler {
 				if (extracted !== undefined) data = extracted;
 			}
 			if (status < 400) {
-				data = projectHomeRead(
-					readToolConfigExtension(config, "_homeReadProjection"),
-					data,
-					input,
-				);
+				if (compactHomeRead || homeReadProjection === "title")
+					data = projectHomeRead(homeReadProjection, data, input);
 			}
 
 			// MCP tasks extension linkage (io.modelcontextprotocol/tasks): tools

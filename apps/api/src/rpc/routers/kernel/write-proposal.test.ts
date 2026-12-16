@@ -1251,7 +1251,7 @@ describe("planKernelWriteProposal — positive path", () => {
 			reason: "uncertain",
 		});
 		const installTool = {
-			callable: "tenant.install_tenant_mcp_apps",
+			callable: "organizations.install_tenant_mcp_apps",
 			description: "Install multiple catalog apps into this tenant gateway",
 			annotations: { readOnlyHint: false, destructiveHint: false },
 			parameters: {
@@ -1304,7 +1304,7 @@ describe("planKernelWriteProposal — positive path", () => {
 			}),
 			content: "install Google Calendar and Outlook from the catalog",
 			model: objectModel({
-				toolName: "tenant.install_tenant_mcp_apps",
+				toolName: "organizations.install_tenant_mcp_apps",
 				args: {
 					catalogAppQueries: ["Google Calendar", "Outlook"],
 					targetAggregatorSlug: "wrong",
@@ -1316,7 +1316,7 @@ describe("planKernelWriteProposal — positive path", () => {
 
 		expect(proposal).toMatchObject({
 			appSlug: "acme-unified",
-			toolName: "tenant.install_tenant_mcp_apps",
+			toolName: "organizations.install_tenant_mcp_apps",
 			args: {
 				catalogAppQueries: ["Google Calendar", "Outlook"],
 				targetAggregatorSlug: "acme-unified",

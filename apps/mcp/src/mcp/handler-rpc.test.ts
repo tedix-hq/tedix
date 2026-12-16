@@ -173,6 +173,55 @@ describe("approved Home write scopes", () => {
 	});
 });
 
+describe("Home read view", () => {
+	const run = {
+		id: "run_1",
+		status: "completed",
+		metadata: { source: "chat", secretRuntimeBlob: "x".repeat(50) },
+	};
+
+	async function readRun(toolId: string, input: Record<string, unknown>) {
+		const tool = buildHomeSurfaceTools().find(
+			(entry) => entry.toolId === toolId,
+		)!;
+		const apiFetch = vi.fn(async (request: Request) => {
+			const body = (await request.json()) as { json: Record<string, unknown> };
+			expect(body.json.runId).toBe("run_1");
+			expect(body.json).not.toHaveProperty("view");
+			return Response.json({ json: { run } });
+		});
+		const context = {
+			...ctx(tool.config as Record<string, unknown>),
+			toolId,
+			env: {
+				ENVIRONMENT: "test",
+				API_URL: "https://api.example.test",
+				API_SERVICE: { fetch: apiFetch },
+			} as unknown as CloudflareEnv,
+		};
+		const result = await new ToolHandler().execute(input, context);
+		expect(apiFetch).toHaveBeenCalledOnce();
+		return result.data as { run: { metadata: Record<string, unknown> } };
+	}
+
+	it("returns the compact fields only when view is compact", async () => {
+		const full = await readRun("home__read_home_run", { runId: "run_1" });
+		expect(full.run.metadata.secretRuntimeBlob).toBeDefined();
+		const compact = await readRun("home__read_home_run", {
+			runId: "run_1",
+			view: "compact",
+		});
+		expect(compact.run.metadata).toEqual({ source: "chat" });
+	});
+
+	it("keeps the retired _compact name compact for released CLIs", async () => {
+		const compact = await readRun("home__read_home_run_compact", {
+			runId: "run_1",
+		});
+		expect(compact.run.metadata).toEqual({ source: "chat" });
+	});
+});
+
 describe("ToolHandler RPC transport logging", () => {
 	afterEach(() => {
 		globalThis.fetch = originalFetch;

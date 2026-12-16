@@ -56,6 +56,25 @@ describe("decideKernelWriteApproval — fail-closed write tier", () => {
 		expect(decision).toMatchObject({ autoResolve: false, source: null });
 		expect(decision.reason).toContain("high-risk");
 	});
+
+	it("keeps a stored allowlist entry for a retired namespace trusted", () => {
+		const decide = (trustedTools: string[]) =>
+			decideKernelWriteApproval({
+				policy: { writeTier: { trustedTools } },
+				proposal: {
+					appSlug: "acme",
+					toolName: "organizations.install_tenant_mcp_apps",
+					riskTier: "low" as const,
+				},
+			});
+		expect(decide(["*:tenant.install_tenant_mcp_apps"])).toMatchObject({
+			autoResolve: true,
+			source: "policy",
+		});
+		expect(decide(["*:work.install_tenant_mcp_apps"])).toMatchObject({
+			autoResolve: false,
+		});
+	});
 });
 
 describe("platform-default autonomy (organization-autonomy.v1.json)", () => {

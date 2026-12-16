@@ -6,6 +6,12 @@ import {
 } from "@tedix/api-contract/schemas/mcp-capability-scopes";
 import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { REVIEWED_RPC_ENDPOINT_SCOPES } from "./reviewed-rpc-endpoint-scopes";
+import {
+	authorizationNamespace,
+	mergedPlatformNamespace,
+	platformRouterRoot,
+	routerRootNamespace,
+} from "@tedix/api-contract/utils/platform-namespaces";
 import { hasScope, toolToScope } from "./scopes";
 import {
 	parseToolPolicyMetadata,
@@ -304,6 +310,7 @@ const EXTERNAL_AGENT_SELF_LIFECYCLE_RPC_TOOLS: Record<string, string> = {
 
 // The live Home adapter presents these exact aliases on its messaging surface.
 // Keep that existing grant while raw kernel RPC tools retain tedis authority.
+// The `_compact` names are retired aliases that released CLIs still call.
 const HOME_RPC_ALIASES: Record<string, readonly string[]> = {
 	"kernelRuntime/enqueueMessage": ["ask"],
 	"kernelRuntime/readRun": ["read_home_run", "read_home_run_compact"],
@@ -681,11 +688,6 @@ export type ToolNamespaceShape = Pick<ToolAuthShape, "config" | "toolId"> & {
 	toolTypeId?: string | null;
 };
 
-function extractCamelCaseRoot(prefix: string): string {
-	const match = prefix.match(/^[a-z]+/);
-	return match ? match[0] : prefix.toLowerCase();
-}
-
 /**
  * Resolve the Code Mode/native authorization namespace from persisted tool
  * metadata. This is shared by discovery, dispatch, scope preview, and Descope
@@ -711,9 +713,11 @@ export function resolveMcpToolNamespace(
 		typeof config?.endpoint === "string" ? config.endpoint : undefined;
 	const endpointPrefix = endpoint?.split("/")[0];
 	if (endpointPrefix) {
-		const root = extractCamelCaseRoot(endpointPrefix);
+		const root = routerRootNamespace(endpointPrefix);
 		return (
-			namespaceOverrides?.[endpointPrefix] ?? namespaceOverrides?.[root] ?? root
+			namespaceOverrides?.[endpointPrefix] ??
+			namespaceOverrides?.[root] ??
+			(platformRouterRoot(tool) === root ? mergedPlatformNamespace(root) : root)
 		);
 	}
 
@@ -980,6 +984,9 @@ export function resolveMcpToolRequiredScopes(
 		verifiedBoundedCall?: boolean;
 	} = {},
 ): string[] {
+	// Merged product namespaces never change what a credential may call: scope
+	// fallbacks and gateway `toolScopes` keys still read the router root.
+	namespace = authorizationNamespace(tool, namespace);
 	// Identity consent permits only this caller-owned directory, not workspace data.
 	if (
 		tool.toolTypeId === "rpc" &&

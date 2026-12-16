@@ -57,7 +57,7 @@ required and returns its normal Tedix connection URL. After installation,
 discover the namespace prefix you selected; the examples below use `docs`.
 
 ```bash
-tedix -w acme code 'async () => await tenant.install_tenant_mcp_app({
+tedix -w acme code 'async () => await organizations.install_tenant_mcp_app({
   catalogAppSlug: "tedix-docs",
   targetAggregatorSlug: "acme-unified",
   slug: "docs-acme",
@@ -86,7 +86,7 @@ folders:
 ```bash
 tedix -w acme code 'async () => {
   const repositoryUrl = "https://github.com/REPLACE_OWNER/REPLACE_REPOSITORY.git";
-  const publicSite = await docs.upsert_docs_site({
+  const publicSite = await content.upsert_docs_site({
     slug: "acme",
     title: "Acme Docs",
     description: "Public product documentation for Acme",
@@ -98,7 +98,7 @@ tedix -w acme code 'async () => {
     accessMode: "public",
     canonicalUrl: "https://acme.docs.tedix.dev"
   });
-  const privateSite = await docs.upsert_docs_site({
+  const privateSite = await content.upsert_docs_site({
     slug: "acme-internal",
     title: "Acme Internal Docs",
     description: "Operating documentation for the Acme organization",
@@ -118,8 +118,8 @@ Keep the two returned site IDs. Start an immutable preview for each site:
 
 ```bash
 tedix -w acme code 'async () => ({
-  publicBuild: await docs.start_docs_build({ siteId: "REPLACE_PUBLIC_SITE_ID" }),
-  privateBuild: await docs.start_docs_build({ siteId: "REPLACE_PRIVATE_SITE_ID" })
+  publicBuild: await content.start_docs_build({ siteId: "REPLACE_PUBLIC_SITE_ID" }),
+  privateBuild: await content.start_docs_build({ siteId: "REPLACE_PRIVATE_SITE_ID" })
 })'
 ```
 
@@ -127,22 +127,22 @@ Keep the returned build IDs and poll until both builds report `complete`:
 
 ```bash
 tedix -w acme code 'async () => ({
-  publicBuild: await docs.get_docs_build({ buildId: "REPLACE_PUBLIC_BUILD_ID" }),
-  privateBuild: await docs.get_docs_build({ buildId: "REPLACE_PRIVATE_BUILD_ID" })
+  publicBuild: await content.get_docs_build({ buildId: "REPLACE_PUBLIC_BUILD_ID" }),
+  privateBuild: await content.get_docs_build({ buildId: "REPLACE_PRIVATE_BUILD_ID" })
 })'
 ```
 
 Review the private preview links returned by
-`docs.get_docs_preview_link({ buildId })`. Publishing is an explicit mutation;
+`content.get_docs_preview_link({ buildId })`. Publishing is an explicit mutation;
 publish the exact completed builds only after review:
 
 ```bash
 tedix -w acme code 'async () => ({
-  publicRelease: await docs.publish_docs_build({
+  publicRelease: await content.publish_docs_build({
     siteId: "REPLACE_PUBLIC_SITE_ID",
     buildId: "REPLACE_PUBLIC_BUILD_ID"
   }),
-  privateRelease: await docs.publish_docs_build({
+  privateRelease: await content.publish_docs_build({
     siteId: "REPLACE_PRIVATE_SITE_ID",
     buildId: "REPLACE_PRIVATE_BUILD_ID"
   })

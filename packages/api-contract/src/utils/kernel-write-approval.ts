@@ -4,6 +4,7 @@ import {
 	parseDelegationAutonomyPolicy,
 	type DelegationAutonomyPolicy,
 } from "@tedix/api-contract/utils/delegation-autonomy-policy";
+import { canonicalPlatformCallable } from "./platform-namespaces";
 import organizationAutonomy from "../assets/organization-autonomy.v1.json";
 
 // ---------------------------------------------------------------------------
@@ -241,7 +242,7 @@ export function writeToolMatchesAllowlist(
 ): boolean {
 	if (!allowlist || allowlist.length === 0) return false;
 	const app = appSlug.trim().toLowerCase();
-	const tool = toolName.trim().toLowerCase();
+	const tool = canonicalPlatformCallable(toolName.trim().toLowerCase());
 	if (!app || !tool) return false;
 	const exact = `${app}:${tool}`;
 	const appWild = `${app}:*`;
@@ -250,7 +251,13 @@ export function writeToolMatchesAllowlist(
 		const entry = raw.trim().toLowerCase();
 		if (!entry) continue;
 		if (entry === "*" || entry === "*:*") return true;
-		if (entry === exact || entry === appWild || entry === toolWild) return true;
+		const separator = entry.indexOf(":");
+		const canonical =
+			separator < 0
+				? entry
+				: `${entry.slice(0, separator + 1)}${canonicalPlatformCallable(entry.slice(separator + 1))}`;
+		if (canonical === exact || canonical === appWild || canonical === toolWild)
+			return true;
 	}
 	return false;
 }

@@ -60,6 +60,19 @@ The few code-built platform tools under
 not a pattern. `tool_id` names are verb-first snake_case (root rule "MCP Tool
 Naming").
 
+## Platform tools live in product-noun namespaces
+
+A platform RPC tool's Code Mode namespace is its router root, merged into a
+product noun by `PLATFORM_NAMESPACE_MERGES`
+(`@tedix/api-contract/utils/platform-namespaces`): `tediEmail/…` and `tedis/…`
+are both `tedis`, `orgUsage/…` is `organizations`. Add a router by naming its
+noun there; never ship a singular/plural pair or a namespace of a few tools.
+Authorization keeps reading the router root, so a merge never changes a scope
+fallback, a gateway `toolScopes` key or the delegated-token Work fence. A
+retired root stays callable through `withLegacyNamespaceAliases` (hidden from
+discovery) for released CLIs and stored skills. `audit` and `rationale` stay
+separate because stored skill manifests declare them.
+
 ## Every tool states its class
 
 A tool states a write class (`write_capability`: read, write, destructive)

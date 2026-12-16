@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vite-plus/test";
+import { buildCatalogProvider } from "./codemode-catalog-provider";
+import {
+	buildNamespaceGroups,
+	withLegacyNamespaceAliases,
+} from "./codemode-namespace-groups";
+import type { AppTool, ServerContext } from "./server-context";
+
+function row(toolId: string, endpoint: string): AppTool {
+	return {
+		id: `row-${toolId}`,
+		toolId,
+		title: toolId,
+		description: `${toolId} description`,
+		toolTypeId: "rpc",
+		inputSchema: { type: "object", properties: {} },
+		outputSchema: null,
+		config: { transport: "rpc", endpoint },
+		enabled: true,
+	} as unknown as AppTool;
+}
+
+const ROWS = [
+	row("tedix__list_tedis", "tedis/list"),
+	row(
+		"tedix__list_tedi_email_address_requests",
+		"tediEmail/listAddressRequests",
+	),
+	row("tedix__get_agent_session_lessons", "agentTurnTriage/getSessionLessons"),
+	row("tedix__list_apps", "apps/list"),
+	row("tedix__list_app_tools", "appTools/list"),
+	row("tedix__get_org_usage", "orgUsage/get"),
+	row("tedix__list_workflow_runs", "workflows/listRuns"),
+	row("tedix__list_work_items", "workItems/list"),
+];
+
+const context = {
+	appSlug: "tedix",
+	loadedTools: new Map(ROWS.map((entry) => [entry.toolId, entry])),
+	callerIdentity: { authType: "service" },
+} as unknown as ServerContext;
+
+describe("platform product namespaces in Code Mode", () => {
+	it("lists one namespace per product noun", async () => {
+		const provider = buildCatalogProvider(context, undefined);
+		const tools = provider.tools as Record<
+			string,
+			{ execute: (input: unknown) => Promise<unknown> }
+		>;
+		const counts = (await tools.list_namespaces!.execute({
+			countsOnly: true,
+		})) as Record<string, number>;
+		for (const host of ["codemode", "flow", "ui"]) delete counts[host];
+		expect(counts).toEqual({
+			tedis: 3,
+			apps: 2,
+			organizations: 1,
+			skills: 1,
+			work: 1,
+		});
+	});
+
+	it("keeps retired namespaces callable without listing them", async () => {
+		const refs = {} as never;
+		const groups = buildNamespaceGroups(context, undefined, refs);
+		expect([...groups.keys()].sort()).toEqual([
+			"apps",
+			"organizations",
+			"skills",
+			"tedis",
+			"work",
+		]);
+		const aliased = withLegacyNamespaceAliases(
+			context,
+			undefined,
+			new Set(),
+			groups,
+		);
+		expect(Object.keys(aliased.get("agent")!.fns)).toEqual([
+			"get_agent_session_lessons",
+		]);
+		expect(Object.keys(aliased.get("tedi")!.fns)).toEqual([
+			"list_tedi_email_address_requests",
+		]);
+		expect(Object.keys(aliased.get("app")!.fns)).toEqual(["list_app_tools"]);
+		expect(aliased.has("tedis")).toBe(true);
+		expect(aliased.get("agent")!.fns.get_agent_session_lessons).toBe(
+			groups.get("tedis")!.fns.get_agent_session_lessons,
+		);
+	});
+
+	it("describes a retired callable through its product noun", async () => {
+		const provider = buildCatalogProvider(context, undefined);
+		const tools = provider.tools as Record<
+			string,
+			{ execute: (input: unknown) => Promise<unknown> }
+		>;
+		expect(
+			await tools.describe!.execute({
+				callable: "agent.get_agent_session_lessons",
+			}),
+		).toMatchObject({ callable: "tedis.get_agent_session_lessons" });
+	});
+});

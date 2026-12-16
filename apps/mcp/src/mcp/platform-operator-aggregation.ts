@@ -1,5 +1,9 @@
 import { GATEWAY_PLATFORM_MCP_NAMESPACES } from "@tedix/api-contract/utils/skill-manifest";
 import {
+	mergedPlatformNamespace,
+	routerRootNamespace,
+} from "@tedix/api-contract/utils/platform-namespaces";
+import {
 	PLATFORM_OPERATOR_APP_SLUG,
 	PLATFORM_OPERATOR_TOOL_DEFINITIONS,
 } from "./platform-operator-tools";
@@ -33,19 +37,19 @@ export const PLATFORM_OPERATOR_ADMIN_APP_SLUG = "tedix";
  * Code Mode namespaces that the platform-operator admin app (`tedix`) resolves
  * to in the Code Mode surface.
  *
- * `resolveNamespace` in codemode.ts derives the namespace from the tool's
- * `config.endpoint` path prefix, applying `extractCamelCaseRoot` (leading
- * lowercase sequence of the camelCase segment). For example:
+ * `resolveMcpToolNamespace` derives the namespace from the tool's
+ * `config.endpoint` path prefix: the leading lowercase run of the router name,
+ * then the product noun it merges into. For example:
  *   - `tedis/list`              → `tedis`
- *   - `workflows/listRuns`      → `workflows`
+ *   - `workflows/listRuns`      → `skills`
  *   - `apps/list`               → `apps`
- *   - `appTools/list`           → `app`
- *   - `descopeAih/listMcpServers` → `descope`
- *   - `tediEmail/listAddressRequests` → `tedi`
+ *   - `appTools/list`           → `apps`
+ *   - `descopeAih/listMcpServers` → `control`
+ *   - `tediEmail/listAddressRequests` → `tedis`
  *
  * This set is used by `filterAggregateAppsForCodeNamespaces` so that a Code
  * Mode body calling e.g. `tedis.list_tedis(...)` or
- * `workflows.list_workflow_runs(...)` causes the `tedix` aggregate entry to be
+ * `skills.list_workflow_runs(...)` causes the `tedix` aggregate entry to be
  * included — even though the entry's slug is `tedix`, not `tedis`.
  *
  * Computed once from PLATFORM_OPERATOR_TOOL_DEFINITIONS so it stays in sync
@@ -54,18 +58,16 @@ export const PLATFORM_OPERATOR_ADMIN_APP_SLUG = "tedix";
 export const PLATFORM_OPERATOR_CODE_MODE_NAMESPACES: ReadonlySet<string> =
 	computePlatformOperatorCodeModeNamespaces();
 
-function extractCamelCaseRoot(prefix: string): string {
-	const match = prefix.match(/^[a-z]+/);
-	return match ? match[0] : prefix.toLowerCase();
-}
-
 function computePlatformOperatorCodeModeNamespaces(): ReadonlySet<string> {
 	const namespaces = new Set<string>();
 	for (const def of PLATFORM_OPERATOR_TOOL_DEFINITIONS) {
 		const endpointPrefix = def.endpoint.split("/")[0];
 		if (endpointPrefix) {
-			const ns = extractCamelCaseRoot(endpointPrefix);
-			namespaces.add(ns);
+			// The router root stays so a program that still uses a retired
+			// namespace hydrates this app; the product noun is what discovery lists.
+			const root = routerRootNamespace(endpointPrefix);
+			namespaces.add(root);
+			namespaces.add(mergedPlatformNamespace(root));
 		}
 	}
 	for (const namespace of GATEWAY_PLATFORM_MCP_NAMESPACES) {

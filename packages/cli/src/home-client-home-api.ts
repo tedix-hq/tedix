@@ -149,13 +149,12 @@ export async function readHomeRunSummary(
 	try {
 		payload = await callHomeTool.call(
 			this,
-			"read_home_run_compact",
-			{ runId: homeRunId },
+			"read_home_run",
+			{ runId: homeRunId, view: "compact" },
 			{ retryable: true },
 		);
 	} catch (error) {
-		if (/read_home_run_compact/.test(String((error as Error)?.message)))
-			return full();
+		if (/\bview\b/.test(String((error as Error)?.message))) return full();
 		throw error;
 	}
 	const normalized = await resolveCodeResult.call(this, payload);
@@ -188,8 +187,8 @@ export async function readHomeMessages(
 		};
 		const payload = await callHomeTool.call(
 			this,
-			"read_home_messages_compact",
-			args,
+			"read_home_messages",
+			{ ...args, view: "compact" },
 			{ retryable: true },
 		);
 		const normalized = await resolveCodeResult.call(this, payload);
@@ -225,8 +224,8 @@ export async function readHomeRunSet(
 		const args = { conversationId: input.conversationId, limit };
 		const payload = await callHomeTool.call(
 			this,
-			"read_home_run_set_compact",
-			args,
+			"read_home_run_set",
+			{ ...args, view: "compact" },
 			{ retryable: true },
 		);
 		const normalized = await resolveCodeResult.call(this, payload);
@@ -374,8 +373,8 @@ export async function readChildRunTree(
 		};
 		const payload = await callHomeTool.call(
 			this,
-			"read_child_run_tree_compact",
-			args,
+			"read_child_run_tree",
+			{ ...args, view: "compact" },
 			{ retryable: true },
 		);
 		const normalized = await resolveCodeResult.call(this, payload);

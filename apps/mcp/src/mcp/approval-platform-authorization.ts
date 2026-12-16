@@ -10,6 +10,7 @@ import {
 import { AgentLifecycleEndpointSchema } from "@tedix/api-contract/schemas/mcp-governance";
 import { ToolActionTypeSchema } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { preDispatchUnavailableToolResult } from "@tedix/mcp-shared/tool-result";
+import { platformRouterRoot } from "@tedix/api-contract/utils/platform-namespaces";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
@@ -232,6 +233,15 @@ export async function checkPlatformAuthorization(
 					codeModeMethod !== gatewayMethod)
 			)
 				resolution = await resolveManifest(codeModeNamespace, codeModeMethod);
+			// Skills stored before platform namespaces merged declare the router root.
+			const legacyNamespace = platformRouterRoot(tool);
+			if (
+				!resolution.approved &&
+				legacyNamespace !== undefined &&
+				legacyNamespace !== codeModeNamespace &&
+				legacyNamespace !== gatewayNamespace
+			)
+				resolution = await resolveManifest(legacyNamespace, codeModeMethod);
 			if (resolution.approved && resolution.skillId && resolution.revision) {
 				stage = "manifest_audit";
 				emitGovernanceAuditEvent(

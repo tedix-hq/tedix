@@ -539,7 +539,7 @@ and agents are not loaded in this mode.
 A runner can open **Computers**, **Limits**, **Usage** and **Payments**
 read-only under its own verified agent session, with the same environment. Its
 unified gateway must grant `os.list_work_apps`,
-`dispatcher.list_dispatcher_health`, `work.list_attempt_projection`,
+`tedis.list_dispatcher_health`, `work.list_attempt_projection`,
 `work.list_work_resource_pools`, `billing.get_agent_usage`,
 `mcp.list_mcp_payments_events`, `mcp.spend_summary` and `mcp.list_policies`.
 The Payments tabs and receipt also use `mcp.list_accounts`,
@@ -581,7 +581,7 @@ tools address one policy on a test network.
 
 Use the same verified external-agent session with gateway access to
 `billing.get_billing_overview`, `billing.get_daily_usage` and
-`org.get_billing_ledger`. The organization needs a billing account with
+`organizations.get_billing_ledger`. The organization needs a billing account with
 credit use in the three windows to verify the chart, and model calls in at
 least one period to verify **Recent calls**.
 
@@ -599,8 +599,8 @@ screenshots and gateway execution IDs to the Work Item.
 
 A runner can open **Team** read-only under its own verified agent session, to
 check what each member may do. Its unified gateway must grant
-`members.list_members`, `members.get_member` and
-`members.list_capability_scopes` (the `mcp:settings.read` scope).
+`organizations.list_members`, `organizations.get_member` and
+`organizations.list_capability_scopes` (the `mcp:settings.read` scope).
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --team [screenshot-dir] [member-email]
@@ -767,7 +767,7 @@ test in Settings > Providers or a chat turn in their own Tedix OS session, as
 a comment on the Work Item or its Check. When a Check is waiting for a missing
 prerequisite, that comment is added to the Check's brief and the Check runs
 again. The Check confirms each claim with records it can read: ledger rows by
-id through `org.get_billing_ledger`, gateway or Worker logs, runner-policy
+id through `organizations.get_billing_ledger`, gateway or Worker logs, runner-policy
 revisions, and a chat turn by id through `home.read_workspace_chat_turn`. A
 pass on that basis starts its evidence with "Verified from owner evidence:"
 and never claims the Check did the owner's step itself.

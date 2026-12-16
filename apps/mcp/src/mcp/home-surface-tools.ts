@@ -147,6 +147,19 @@ const READ_HOME_MESSAGES_SCHEMA: ToolInputJsonSchema = {
 	additionalProperties: false,
 };
 
+const COMPACT_VIEW_PROPERTY = {
+	type: "string",
+	enum: ["full", "compact"],
+	default: "full",
+	description:
+		"compact returns the fields terminal clients read, without runtime metadata, and clips long answers and previews.",
+};
+
+const withCompactView = (schema: ToolInputJsonSchema): ToolInputJsonSchema => ({
+	...schema,
+	properties: { ...schema.properties, view: COMPACT_VIEW_PROPERTY },
+});
+
 const READ_HOME_RUN_SET_SCHEMA: ToolInputJsonSchema = {
 	type: "object",
 	properties: {
@@ -475,6 +488,11 @@ type HomeSurfaceToolSpec = {
 	annotations: ToolAnnotations;
 	readProjection?: HomeReadProjection;
 	/**
+	 * A retired name released CLIs still call. The row stays callable, is hidden
+	 * from listings and discovery, and always returns the compact view.
+	 */
+	retiredAliasOf?: string;
+	/**
 	 * MCP tasks extension (io.modelcontextprotocol/tasks) linkage: tools that
 	 * enqueue a Home run set this so the result payload carries
 	 * `task: { id: homeRunId, pollWith: "tasks/get" }` (injected by
@@ -571,45 +589,46 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		name: "read_home_messages",
 		description:
 			"Read the tenant Home transcript (plan, approval, and async delegation proof) for the caller's organization. Reads still default to the operator's main thread ('home:main') — deliberately NOT symmetric with ask, whose omitted conversationId is caller-scoped. To read back a turn you just posted, pass the conversationId that ask returned.",
-		inputSchema: READ_HOME_MESSAGES_SCHEMA,
-		annotations: READ_ONLY,
-		rpcEndpoint: "kernelRuntime/readMessages",
-	},
-	{
-		name: "read_home_messages_compact",
-		description:
-			"Read Home transcript message fields for terminal clients, excluding runtime metadata.",
-		inputSchema: READ_HOME_MESSAGES_SCHEMA,
+		inputSchema: withCompactView(READ_HOME_MESSAGES_SCHEMA),
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readMessages",
 		readProjection: "messages",
 	},
 	{
+		name: "read_home_messages_compact",
+		description: "Retired name of read_home_messages with view: compact.",
+		inputSchema: READ_HOME_MESSAGES_SCHEMA,
+		annotations: READ_ONLY,
+		rpcEndpoint: "kernelRuntime/readMessages",
+		readProjection: "messages",
+		retiredAliasOf: "read_home_messages",
+	},
+	{
 		name: "read_home_run_compact",
-		description:
-			"Read one Home run's summary fields for terminal clients, with clipped answers and previews.",
+		description: "Retired name of read_home_run with view: compact.",
 		inputSchema: READ_HOME_RUN_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readRun",
 		readProjection: "run",
+		retiredAliasOf: "read_home_run",
 	},
 	{
 		name: "read_home_run_set_compact",
-		description:
-			"Read Home run summaries for terminal clients, with clipped answers and previews.",
+		description: "Retired name of read_home_run_set with view: compact.",
 		inputSchema: READ_HOME_RUN_SET_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readRunSet",
 		readProjection: "runSet",
+		retiredAliasOf: "read_home_run_set",
 	},
 	{
 		name: "read_child_run_tree_compact",
-		description:
-			"Read delegated child-run nodes for terminal clients, with clipped previews.",
+		description: "Retired name of read_child_run_tree with view: compact.",
 		inputSchema: READ_CHILD_RUN_TREE_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readChildRunTree",
 		readProjection: "tree",
+		retiredAliasOf: "read_child_run_tree",
 	},
 	{
 		name: "read_conversation_title",
@@ -639,17 +658,19 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		name: "read_home_run_set",
 		description:
 			"Read Home's durable run set — plan metadata, delegated child links, progress, and active run ids — for the caller's organization.",
-		inputSchema: READ_HOME_RUN_SET_SCHEMA,
+		inputSchema: withCompactView(READ_HOME_RUN_SET_SCHEMA),
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readRunSet",
+		readProjection: "runSet",
 	},
 	{
 		name: "read_home_run",
 		description:
 			"Inspect one parent Home run by runId: status, typed route, route branches, child-run links, progress, and evidence.",
-		inputSchema: READ_HOME_RUN_SCHEMA,
+		inputSchema: withCompactView(READ_HOME_RUN_SCHEMA),
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readRun",
+		readProjection: "run",
 	},
 	{
 		name: "read_home_trace",
@@ -679,9 +700,10 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		name: "read_child_run_tree",
 		description:
 			"Read the read-only delegated child-run hierarchy for one Home conversation. Use this to see parent Home runs, delegated tedi ids, child run ids, active nodes, and child statuses from CLI or Tedix OS without binding the caller to a child runtime.",
-		inputSchema: READ_CHILD_RUN_TREE_SCHEMA,
+		inputSchema: withCompactView(READ_CHILD_RUN_TREE_SCHEMA),
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readChildRunTree",
+		readProjection: "tree",
 	},
 	{
 		name: "list_conversations",
@@ -853,6 +875,12 @@ function buildHomeSurfaceTool(spec: HomeSurfaceToolSpec): AppTool {
 					endpoint: spec.rpcEndpoint,
 					...(spec.readProjection
 						? { _homeReadProjection: spec.readProjection }
+						: {}),
+					...(spec.retiredAliasOf
+						? {
+								_retiredAliasOf: `${HOME_SURFACE_NAMESPACE}__${spec.retiredAliasOf}`,
+								_compactHomeRead: true,
+							}
 						: {}),
 					...(spec.readProjection === "title"
 						? {

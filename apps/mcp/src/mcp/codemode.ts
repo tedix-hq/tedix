@@ -37,6 +37,7 @@ import {
 import {
 	addPlatformAliasGroups,
 	buildLazyNamespaceGroups,
+	withLegacyNamespaceAliases,
 } from "./codemode-namespace-groups";
 import {
 	writeCodeModeLog,
@@ -818,7 +819,17 @@ export async function registerCodeModeTools(
 			const builtinNames = new Set(builtins.map((provider) => provider.name));
 			let executionProviders: ResolvedProvider[] | undefined;
 			const getExecutionProviders = () =>
-				(executionProviders ??= [...builtins, ...buildProviders(groups)]);
+				(executionProviders ??= [
+					...builtins,
+					...buildProviders(
+						withLegacyNamespaceAliases(
+							serverCtx,
+							namespaceOverrides,
+							collisionKeys,
+							groups,
+						),
+					),
+				]);
 			const getAllCallables = () => [
 				...builtins.flatMap((provider) =>
 					Object.keys(provider.fns).map((name) => `${provider.name}.${name}`),

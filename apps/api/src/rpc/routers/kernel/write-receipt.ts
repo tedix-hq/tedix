@@ -1,3 +1,4 @@
+import { canonicalPlatformCallable } from "@tedix/api-contract/utils/platform-namespaces";
 import {
 	renderActionReceipt,
 	type ActionReceipt,
@@ -79,8 +80,10 @@ export function renderKernelWriteReceipt(input: {
 		}
 	}
 	if (
-		input.toolName === "tenant.install_tenant_mcp_app" ||
-		input.toolName === "tenant.install_tenant_mcp_apps"
+		canonicalPlatformCallable(input.toolName) ===
+			"organizations.install_tenant_mcp_app" ||
+		canonicalPlatformCallable(input.toolName) ===
+			"organizations.install_tenant_mcp_apps"
 	) {
 		const data = nonNullRecord(input.data);
 		const summary =

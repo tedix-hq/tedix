@@ -54,7 +54,7 @@ export interface HookContextSources {
 	"work.list_agent_session_requests": InferContractRouterOutputs<
 		typeof workAgentSessionsContract
 	>["listRequests"];
-	"agent.get_agent_session_lessons": InferContractRouterOutputs<
+	"tedis.get_agent_session_lessons": InferContractRouterOutputs<
 		typeof agentTurnTriageContract
 	>["getSessionLessons"];
 	"projects.get_project": InferContractRouterOutputs<
