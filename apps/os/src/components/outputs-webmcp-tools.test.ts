@@ -1,10 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	buildOutputsWebMcpTools,
-	documentBlocksToMarkdown,
-} from "@/components/outputs-webmcp-tools";
+import { documentBlocksToMarkdown } from "@/components/outputs-webmcp-documents";
+import { buildOutputsWebMcpTools } from "@/components/outputs-webmcp-tools";
 import { osApi } from "@/lib/api";
 import type { ModelContextLike } from "@tedix/webmcp-core/model-context";
 import {
