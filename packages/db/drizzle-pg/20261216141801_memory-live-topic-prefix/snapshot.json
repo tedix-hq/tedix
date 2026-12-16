@@ -1,0 +1,61 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "2ebde795-0f61-40af-ab24-1101cec4a952",
+	"prevIds": ["70586e16-7f70-4d44-bc11-0badbdf94ce2"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_facts",
+				"idx_memory_facts_org_live_topic_prefix"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_facts_org_live_topic_prefix",
+				"n|idx|public.idx_memory_facts_org_live_topic_prefix",
+				"e|idx|public.idx_memory_facts_org_live_topic_prefix",
+				"n|rel|public.idx_memory_facts_org_live_topic_prefix"
+			],
+			"reads": [
+				"n|tbl|public.memory_facts",
+				"n|sch|public",
+				"n|col|public.memory_facts.organization_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_facts",
+				"name": "idx_memory_facts_org_live_topic_prefix",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "\"topic_key\" COLLATE \"C\"",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"topic_key\" IS NOT NULL AND \"archived_at\" IS NULL AND \"valid_to\" IS NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

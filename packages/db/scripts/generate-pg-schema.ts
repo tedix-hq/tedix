@@ -215,6 +215,14 @@ const pgOnlyIndexes: Record<
 			const validTo = columnKey(keys, "memory_facts", "valid_to");
 			return `index("idx_memory_facts_org_domain_live_created").on(t[${orgId}], t[${domainId}], t[${createdAt}]).where(sql\`\${t[${archivedAt}]} IS NULL AND \${t[${validTo}]} IS NULL\`),`;
 		},
+		// Lesson reads use bytewise topic ranges even on locale-collated databases.
+		(keys) => {
+			const orgId = columnKey(keys, "memory_facts", "organization_id");
+			const topicKey = columnKey(keys, "memory_facts", "topic_key");
+			const archivedAt = columnKey(keys, "memory_facts", "archived_at");
+			const validTo = columnKey(keys, "memory_facts", "valid_to");
+			return `index("idx_memory_facts_org_live_topic_prefix").on(t[${orgId}], sql\`\${t[${topicKey}]} COLLATE "C"\`).where(sql\`\${t[${topicKey}]} IS NOT NULL AND \${t[${archivedAt}]} IS NULL AND \${t[${validTo}]} IS NULL\`),`;
+		},
 	],
 	// The decision-label sweep reads max(sequence) of each receipt ledger and
 	// walks sequence ranges (the D1 rowid cursor).

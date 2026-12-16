@@ -188,6 +188,7 @@ it("saves for review and names the step when loading lessons outlasts its budget
 			expect.objectContaining({
 				event: "session_feedback.comparison_skipped",
 				step: "load_lessons",
+				phase: "lesson_rows",
 				failure: "step_timeout",
 				elapsedMs: SESSION_FEEDBACK_BUDGET_MS.loadLessons,
 			}),

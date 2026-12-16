@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "idx_memory_facts_org_live_topic_prefix" ON "memory_facts" ("organization_id","topic_key" COLLATE "C") WHERE "topic_key" IS NOT NULL AND "archived_at" IS NULL AND "valid_to" IS NULL;

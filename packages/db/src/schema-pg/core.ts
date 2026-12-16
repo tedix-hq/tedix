@@ -6861,6 +6861,11 @@ export const memoryFacts = pgTable(
 		index("idx_memory_facts_org_domain_live_created")
 			.on(t["organizationId"], t["domainId"], t["createdAt"])
 			.where(sql`${t["archivedAt"]} IS NULL AND ${t["validTo"]} IS NULL`),
+		index("idx_memory_facts_org_live_topic_prefix")
+			.on(t["organizationId"], sql`${t["topicKey"]} COLLATE "C"`)
+			.where(
+				sql`${t["topicKey"]} IS NOT NULL AND ${t["archivedAt"]} IS NULL AND ${t["validTo"]} IS NULL`,
+			),
 		foreignKey({
 			name: "memory_facts_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],

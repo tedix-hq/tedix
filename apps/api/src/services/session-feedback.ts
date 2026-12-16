@@ -106,6 +106,7 @@ export async function recordSessionFeedback(
 		step: SessionFeedbackStep,
 		startedAt: number,
 		cause: unknown,
+		phase?: "lesson_rows" | "source_events",
 	) => {
 		if (cause instanceof SessionFeedbackStepTimeoutError)
 			slowStep = { step: cause.step, budgetMs: cause.budgetMs };
@@ -113,6 +114,7 @@ export async function recordSessionFeedback(
 		console.warn({
 			event: "session_feedback.comparison_skipped",
 			step,
+			phase,
 			elapsedMs: Date.now() - startedAt,
 			failure: comparisonFailure(cause),
 			organizationId: scope.organizationId,
@@ -140,7 +142,7 @@ export async function recordSessionFeedback(
 			),
 		]),
 	).catch((cause: unknown) => {
-		skipComparison("load_lessons", loadStartedAt, cause);
+		skipComparison("load_lessons", loadStartedAt, cause, "lesson_rows");
 		return [[], []] as [LessonComparisonRow[], LessonComparisonRow[]];
 	});
 	const repository = candidates[0]?.repository ?? "general";
@@ -201,7 +203,12 @@ export async function recordSessionFeedback(
 						}),
 					),
 				).catch((cause: unknown) => {
-					skipComparison("load_lessons", sourceLoadStartedAt, cause);
+					skipComparison(
+						"load_lessons",
+						sourceLoadStartedAt,
+						cause,
+						"source_events",
+					);
 					return [];
 				})
 			: [];
