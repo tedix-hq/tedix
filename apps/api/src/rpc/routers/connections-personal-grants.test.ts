@@ -581,17 +581,51 @@ it("rolls back the approval if persisting the personal grant fails", async () =>
 	).toBe(0);
 });
 
-it("does not fall through to organization credentials when a personal consumer is denied", async () => {
+it("uses the authorized organization account when the preferred personal account is absent", async () => {
 	const f = fixture();
-	await f.set();
+	f.context.tediId = undefined;
+	f.context.ownerHostSessionId = "host-session";
+	f.fetch.mockResolvedValueOnce(
+		Response.json({ errorCode: "E151103" }, { status: 401 }),
+	);
+	const result = await resolveCredentialChain(f.context, {
+		...f.args,
+		scope: "hybrid",
+		callerUserId: "owner-sub",
+	});
+	expect(result.selectedCredential.scope).toBe("tenant");
+	expect(f.fetch).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+	["present", () => Response.json({ token: { accessToken: "opaque" } })],
+	["unavailable", () => Response.json({}, { status: 503 })],
+])(
+	"keeps the denial when the personal credential is %s",
+	async (_, response) => {
+		const f = fixture();
+		f.fetch.mockResolvedValueOnce(response());
+		await expect(
+			resolveCredentialChain(f.context, {
+				...f.args,
+				scope: "hybrid",
+				preference: "user-first",
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(f.fetch).toHaveBeenCalledTimes(1);
+	},
+);
+
+it("still requires organization permission after a confirmed personal miss", async () => {
+	const f = fixture();
+	await setConnectionConsumerGrants(f.db, "org-1", "example", denied);
+	f.fetch.mockResolvedValueOnce(
+		Response.json({ errorCode: "E151103" }, { status: 401 }),
+	);
 	await expect(
-		resolveCredentialChain(f.context, {
-			...f.args,
-			scope: "hybrid",
-			preference: "user-first",
-		}),
+		resolveCredentialChain(f.context, { ...f.args, scope: "hybrid" }),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	expect(f.fetch).not.toHaveBeenCalled();
+	expect(f.fetch).toHaveBeenCalledTimes(1);
 });
 
 it("lets a member choose only their own personal grants and refuses machine edits", async () => {

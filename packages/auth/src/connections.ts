@@ -461,6 +461,31 @@ export function isMissingUserToken(
 }
 
 /**
+ * Check for an explicit vault miss without using a returned credential.
+ * An expired token, missing scopes, or an unavailable vault is not absence.
+ */
+export async function isPersonalConnectionAbsent(
+	client: DescopeClient,
+	appId: string,
+	userId: string,
+): Promise<boolean> {
+	try {
+		const response = await client.management.outboundApplication.fetchToken(
+			appId,
+			userId,
+			undefined,
+			{ forceRefresh: false, withRefreshToken: false },
+		);
+		return (
+			!response.ok &&
+			isMissingUserToken(response.code, response.error?.errorCode)
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Fetch a connection token for a specific app and user.
  * Uses Descope's Outbound Application API to retrieve stored OAuth tokens.
  *

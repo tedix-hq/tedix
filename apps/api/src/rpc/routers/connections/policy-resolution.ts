@@ -1,5 +1,8 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { enforceConnectionConsumerGrants } from "./consumer-grant-resolution";
+import {
+	CONNECTION_CONSUMER_NOT_GRANTED,
+	enforceConnectionConsumerGrants,
+} from "./consumer-grant-resolution";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { DESCOPE_SESSION_COOKIE, readCookieHeader } from "@tedix/auth/web";
 import {
@@ -37,6 +40,7 @@ import {
 	fetchNamedTenantConnectionToken,
 	fetchTenantConnectionToken,
 	fetchTenantConnectionTokenByScopes,
+	isPersonalConnectionAbsent,
 } from "@tedix/auth/connections";
 import { outboundAppExists } from "@tedix/auth/connection-providers";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
@@ -46,7 +50,7 @@ import {
 } from "@tedix/db/queries/connection-instances";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getTediOrganizationId } from "@tedix/db/queries/tedis";
-import { implement } from "@orpc/server";
+import { implement, ORPCError } from "@orpc/server";
 import { tenantConnectionHandoffUrl } from "../catalog/tenant-install-handoff";
 import { collectReferencedProviders } from "./provider-registration";
 import {
@@ -862,6 +866,8 @@ export async function resolveCredentialChain(
 		);
 	}
 	let lookupFailure: ConnectionTokenLookupError | undefined;
+	const canFallBackToTenant =
+		args.scope === "hybrid" && targets.at(-1)?.kind === "tenant";
 	const fetchTokenForProvider = async (
 		providerId: string,
 	): Promise<{
@@ -883,16 +889,46 @@ export async function resolveCredentialChain(
 					await authorizeTenantProvider(providerId);
 			}
 			if (target.kind === "user") {
-				await enforceConnectionConsumerGrants(context, {
-					...args,
-					personalUserId: target.userId,
-				});
-				if (providerId !== args.providerId)
+				try {
 					await enforceConnectionConsumerGrants(context, {
 						...args,
-						providerId,
 						personalUserId: target.userId,
 					});
+					if (providerId !== args.providerId)
+						await enforceConnectionConsumerGrants(context, {
+							...args,
+							providerId,
+							personalUserId: target.userId,
+						});
+				} catch (error) {
+					if (
+						!canFallBackToTenant ||
+						!(error instanceof ORPCError) ||
+						error.code !== ErrorCodes.FORBIDDEN ||
+						(error.data as { reason?: string } | undefined)?.reason !==
+							CONNECTION_CONSUMER_NOT_GRANTED
+					)
+						throw error;
+					const client = getDescopeManagement(context.env, true);
+					// An account that does not exist cannot grant access. Only a
+					// definite miss permits separately authorizing the tenant target.
+					const absent = await isPersonalConnectionAbsent(
+						client,
+						providerId,
+						target.userId,
+					);
+					if (
+						absent &&
+						(providerId === args.providerId ||
+							(await isPersonalConnectionAbsent(
+								client,
+								args.providerId,
+								target.userId,
+							)))
+					)
+						continue;
+					throw error;
+				}
 			}
 			try {
 				const client = getDescopeManagement(context.env, true);

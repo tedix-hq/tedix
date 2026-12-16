@@ -9,7 +9,15 @@ import {
 } from "@tedix/db/queries/connection-access-requests";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import {
+	type BaseContext,
+	ErrorCodes,
+	createError,
+	createReasonedError,
+} from "../../orpc";
+
+export const CONNECTION_CONSUMER_NOT_GRANTED =
+	"connection_consumer_not_granted";
 
 export async function enforceConnectionConsumerGrants(
 	context: BaseContext,
@@ -133,8 +141,9 @@ export async function enforceConnectionConsumerGrants(
 				});
 			}
 		}
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			CONNECTION_CONSUMER_NOT_GRANTED,
 			requested
 				? "Not granted for this connection. An access request is in the connection owner's inbox."
 				: "Not granted for this connection. Ask the connection owner to allow this tedi or skill.",
