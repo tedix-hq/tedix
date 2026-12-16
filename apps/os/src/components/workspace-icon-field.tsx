@@ -7,6 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { useRef, useState } from "react";
 import { EntityAvatar } from "@/shared/entity-avatar";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -27,18 +28,14 @@ async function toBase64(file: File): Promise<string> {
 	return btoa(binary);
 }
 
-function failureText(error: unknown, fallback: string): string {
-	return error instanceof Error && error.message ? error.message : fallback;
-}
-
 /**
- * The workspace's icon in the Edit workspace dialog. Upload and Remove save
- * straight away, like an organization logo, so they never wait on the form.
+ * Icon changes save independently of the Edit workspace form.
  */
 export function WorkspaceIconField({ workspace }: { workspace: OsWorkspace }) {
 	const queryClient = useQueryClient();
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [failure, setFailure] = useState<string | null>(null);
+	const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
 
 	// Every list and switcher reads the workspace from these queries, so the
 	// dialog and every icon refresh together.
@@ -54,15 +51,15 @@ export function WorkspaceIconField({ workspace }: { workspace: OsWorkspace }) {
 				fileData: await toBase64(file),
 			}),
 		onSuccess: saved,
-		onError: (error) =>
-			setFailure(failureText(error, "The icon could not be uploaded.")),
+		onError: () => setFailure("The icon could not be uploaded."),
 	});
 	const remove = useMutation({
 		mutationFn: () =>
 			osApi.osWorkspaces.workspaces.removeIcon({ workspaceId: workspace.id }),
-		onSuccess: saved,
-		onError: (error) =>
-			setFailure(failureText(error, "The icon could not be removed.")),
+		onSuccess: async () => {
+			await saved();
+			setConfirmRemoveOpen(false);
+		},
 	});
 	const pending = upload.isPending || remove.isPending;
 
@@ -108,9 +105,11 @@ export function WorkspaceIconField({ workspace }: { workspace: OsWorkspace }) {
 						type="button"
 						variant="ghost"
 						size="sm"
-						loading={remove.isPending}
 						disabled={pending}
-						onClick={() => remove.mutate()}
+						onClick={() => {
+							remove.reset();
+							setConfirmRemoveOpen(true);
+						}}
 					>
 						<Trash size={14} /> Remove
 					</Button>
@@ -136,6 +135,19 @@ export function WorkspaceIconField({ workspace }: { workspace: OsWorkspace }) {
 					{failure}
 				</Text>
 			) : null}
+			<ConfirmDialog
+				open={confirmRemoveOpen}
+				onOpenChange={setConfirmRemoveOpen}
+				title="Remove the workspace icon?"
+				description="The workspace will show its initials until you upload a new icon."
+				confirmLabel="Remove icon"
+				pendingLabel="Removing…"
+				retryLabel="Try again"
+				destructive
+				isPending={remove.isPending}
+				error={remove.isError ? "The icon could not be removed." : null}
+				onConfirm={() => remove.mutate()}
+			/>
 		</div>
 	);
 }
