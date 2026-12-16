@@ -11,7 +11,10 @@ import { CopyableId } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
-import { WorkReadFailure } from "@/components/work-surface-primitives";
+import {
+	WorkListSkeleton,
+	WorkReadFailure,
+} from "@/components/work-surface-primitives";
 import { osApi } from "@/lib/api";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
@@ -147,6 +150,8 @@ export function ProjectHealth({
 				title="Health judgments unavailable"
 				fallback="This project's health judgments could not be loaded. Try again."
 				error={judgments.error}
+				onRetry={() => judgments.refetch({ cancelRefetch: false })}
+				retrying={judgments.isFetching}
 			/>
 		);
 	const rows = [...(judgments.data ?? [])].sort((a, b) =>
@@ -156,43 +161,43 @@ export function ProjectHealth({
 		<SectionCollection
 			title="Project health"
 			description="What people and agents have judged about how this project is going."
-			empty={
-				judgments.isPending
-					? "Loading health judgments…"
-					: "No health judgments recorded yet."
-			}
+			empty="No health judgments recorded yet."
 			footer={canRecord ? <RecordJudgment projectId={projectId} /> : null}
 		>
-			{rows.length
-				? rows.map((row) => {
-						const option = HEALTH_BY_VALUE.get(row.health);
-						return (
-							<li
-								key={row.id}
-								data-health-judgment={row.health}
-								className="grid min-w-0 gap-1"
-							>
-								<div className="flex min-w-0 flex-wrap items-center gap-2">
-									<Badge variant={option?.variant ?? "secondary"}>
-										{PROJECT_HEALTH_LABELS[row.health] ?? row.health}
-									</Badge>
-									<Text role="label" tone="secondary">
-										{names.get(`${row.judgedByType}:${row.judgedById}`) || (
-											<>
-												Author{" "}
-												<CopyableId value={row.judgedById} label="author ID" />
-											</>
-										)}{" "}
-										· {relativeTime(row.observedAt)}
-									</Text>
-								</div>
-								<Text as="p" role="body" className="m-0 whitespace-pre-wrap">
-									{row.summary}
+			{judgments.isPending ? (
+				<li>
+					<WorkListSkeleton rows={2} label="Loading health judgments" />
+				</li>
+			) : rows.length ? (
+				rows.map((row) => {
+					const option = HEALTH_BY_VALUE.get(row.health);
+					return (
+						<li
+							key={row.id}
+							data-health-judgment={row.health}
+							className="grid min-w-0 gap-1"
+						>
+							<div className="flex min-w-0 flex-wrap items-center gap-2">
+								<Badge variant={option?.variant ?? "secondary"}>
+									{PROJECT_HEALTH_LABELS[row.health] ?? row.health}
+								</Badge>
+								<Text role="label" tone="secondary">
+									{names.get(`${row.judgedByType}:${row.judgedById}`) || (
+										<>
+											Author{" "}
+											<CopyableId value={row.judgedById} label="author ID" />
+										</>
+									)}{" "}
+									· {relativeTime(row.observedAt)}
 								</Text>
-							</li>
-						);
-					})
-				: null}
+							</div>
+							<Text as="p" role="body" className="m-0 whitespace-pre-wrap">
+								{row.summary}
+							</Text>
+						</li>
+					);
+				})
+			) : null}
 		</SectionCollection>
 	);
 }
