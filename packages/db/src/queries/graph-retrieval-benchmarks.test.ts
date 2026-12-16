@@ -1,12 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import {
-	GRAPH_RETRIEVAL_BENCHMARK_TRIGGER_SQL,
-	type GraphBenchmarkAggregateMetrics,
-	type GraphBenchmarkCaseMetrics,
+import type {
+	GraphBenchmarkAggregateMetrics,
+	GraphBenchmarkCaseMetrics,
+	GraphBenchmarkProjectionSnapshot,
 } from "../schema/graph-retrieval-benchmarks";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	EXACT_RETRIEVAL_ONLY_CASE_THRESHOLDS,
 	type CanonicalBenchmarkFact,
@@ -29,133 +29,13 @@ import {
 	recordGraphRetrievalGraduationEvaluation,
 } from "./graph-retrieval-graduation";
 
-const BENCHMARK_DDL = `
-PRAGMA foreign_keys = ON;
-CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-CREATE TABLE graph_retrieval_benchmark_suites (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-	name TEXT NOT NULL,
-	version INTEGER NOT NULL,
-	status TEXT NOT NULL DEFAULT 'draft',
-	split TEXT NOT NULL,
-	revision INTEGER NOT NULL DEFAULT 0,
-	case_count INTEGER NOT NULL DEFAULT 0,
-	definition_checksum TEXT,
-	source_commit TEXT,
-	artifact_uri TEXT,
-	created_by_type TEXT NOT NULL,
-	created_by_id TEXT NOT NULL,
-	locked_at TEXT,
-	retired_at TEXT,
-	created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-	updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-	UNIQUE (organization_id, name, version),
-	UNIQUE (organization_id, id),
-	CHECK (
-		(status = 'draft' AND locked_at IS NULL AND retired_at IS NULL AND definition_checksum IS NULL)
-		OR (status = 'locked' AND locked_at IS NOT NULL AND retired_at IS NULL AND length(definition_checksum) > 0)
-		OR (status = 'retired' AND locked_at IS NOT NULL AND retired_at IS NOT NULL AND length(definition_checksum) > 0)
-	)
-);
-CREATE TABLE graph_retrieval_benchmark_cases (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-	suite_id TEXT NOT NULL REFERENCES graph_retrieval_benchmark_suites(id) ON DELETE RESTRICT,
-	suite_revision INTEGER NOT NULL,
-	case_key TEXT NOT NULL,
-	query TEXT NOT NULL,
-	anchor_fact_ids TEXT NOT NULL DEFAULT '[]',
-	expected_fact_ids TEXT NOT NULL,
-	expected_edges TEXT NOT NULL DEFAULT '[]',
-	expected_paths TEXT NOT NULL DEFAULT '[]',
-	forbidden_fact_ids TEXT NOT NULL DEFAULT '[]',
-	valid_at TEXT NOT NULL,
-	answer_rubric TEXT NOT NULL DEFAULT '{}',
-	artifact_uri TEXT,
-	tags TEXT NOT NULL DEFAULT '[]',
-	difficulty TEXT NOT NULL DEFAULT 'intermediate',
-	checksum TEXT NOT NULL,
-	created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-	UNIQUE (suite_id, case_key),
-	UNIQUE (suite_id, checksum)
-);
-CREATE TABLE graph_retrieval_benchmark_runs (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-	suite_id TEXT NOT NULL REFERENCES graph_retrieval_benchmark_suites(id) ON DELETE RESTRICT,
-	suite_checksum TEXT NOT NULL,
-	paired_run_key TEXT NOT NULL,
-	variant TEXT NOT NULL,
-	retrieval_policy_version TEXT NOT NULL,
-	harness_version_id TEXT,
-	model_provider TEXT NOT NULL,
-	model_id TEXT NOT NULL,
-	model_version TEXT NOT NULL,
-	projection_snapshot TEXT NOT NULL,
-	seed INTEGER NOT NULL,
-	status TEXT NOT NULL DEFAULT 'running',
-	case_count INTEGER NOT NULL DEFAULT 0,
-	aggregate_metrics TEXT,
-	total_input_tokens INTEGER NOT NULL DEFAULT 0,
-	total_output_tokens INTEGER NOT NULL DEFAULT 0,
-	total_latency_ms INTEGER NOT NULL DEFAULT 0,
-	total_cost_usd REAL NOT NULL DEFAULT 0,
-	eligible INTEGER NOT NULL DEFAULT 0,
-	trace_artifact_uri TEXT,
-	failure_reason TEXT,
-	started_at TEXT NOT NULL,
-	completed_at TEXT,
-	UNIQUE (organization_id, paired_run_key, variant),
-	UNIQUE (organization_id, id)
-);
-CREATE TABLE graph_retrieval_benchmark_results (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-	run_id TEXT NOT NULL REFERENCES graph_retrieval_benchmark_runs(id) ON DELETE RESTRICT,
-	case_id TEXT NOT NULL REFERENCES graph_retrieval_benchmark_cases(id) ON DELETE RESTRICT,
-	origin TEXT NOT NULL DEFAULT 'manual',
-	retrieved_fact_ids TEXT NOT NULL,
-	returned_edges TEXT NOT NULL DEFAULT '[]',
-	returned_paths TEXT NOT NULL DEFAULT '[]',
-	answer TEXT,
-	cited_fact_ids TEXT NOT NULL DEFAULT '[]',
-	claim_support TEXT NOT NULL DEFAULT '[]',
-	metrics TEXT NOT NULL,
-	input_tokens INTEGER NOT NULL,
-	output_tokens INTEGER NOT NULL,
-	latency_ms INTEGER NOT NULL,
-	cost_usd REAL NOT NULL,
-	passed INTEGER NOT NULL,
-	failure_reasons TEXT NOT NULL DEFAULT '[]',
-	trace_artifact_uri TEXT,
-	created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-	UNIQUE (run_id, case_id)
-);
-CREATE TABLE graph_retrieval_graduation_evaluations (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-	suite_id TEXT NOT NULL REFERENCES graph_retrieval_benchmark_suites(id) ON DELETE RESTRICT,
-	baseline_run_id TEXT NOT NULL REFERENCES graph_retrieval_benchmark_runs(id) ON DELETE RESTRICT,
-	graph_run_id TEXT NOT NULL REFERENCES graph_retrieval_benchmark_runs(id) ON DELETE RESTRICT,
-	evaluator_version TEXT NOT NULL,
-	passed INTEGER NOT NULL,
-	gates TEXT NOT NULL,
-	paired_metrics TEXT NOT NULL,
-	projection_snapshot TEXT NOT NULL,
-	reasons TEXT NOT NULL,
-	evaluated_at TEXT NOT NULL,
-	UNIQUE (baseline_run_id, graph_run_id, evaluator_version)
-);
-`;
+type Db = ReturnType<typeof createDbClient>;
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(BENCHMARK_DDL);
-	for (const trigger of GRAPH_RETRIEVAL_BENCHMARK_TRIGGER_SQL) {
-		sqlite.exec(trigger);
-	}
-	sqlite.prepare("INSERT INTO organizations (id) VALUES (?)").run("org-1");
+	const sqlite = createMigratedSqlite();
+	sqlite
+		.prepare("INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)")
+		.run("org-1", "Example", "example");
 	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
 }
 
@@ -182,27 +62,15 @@ const expectedEdge = {
 	targetFactId: "fact-b",
 	relationType: "requires",
 };
-const expectedPath = {
-	factIds: ["fact-a", "fact-b"],
-	edges: [expectedEdge],
-};
-const canonicalFacts: CanonicalBenchmarkFact[] = [
-	{
-		id: "fact-a",
-		organizationId: "org-1",
-		validFrom: "2026-01-01T00:00:00.000Z",
-		validTo: null,
-		archivedAt: null,
-	},
-	{
-		id: "fact-b",
-		organizationId: "org-1",
-		validFrom: "2026-01-01T00:00:00.000Z",
-		validTo: null,
-		archivedAt: null,
-	},
-];
-const canonicalEdges = [{ ...expectedEdge, organizationId: "org-1" }];
+const expectedPath = { factIds: ["fact-a", "fact-b"], edges: [expectedEdge] };
+const canonicalFact = (id: string): CanonicalBenchmarkFact => ({
+	id,
+	organizationId: "org-1",
+	validFrom: "2026-01-01T00:00:00.000Z",
+	validTo: null,
+	archivedAt: null,
+});
+const canonicalFacts = [canonicalFact("fact-a"), canonicalFact("fact-b")];
 const perfectRetrievalMetrics: GraphBenchmarkCaseMetrics = {
 	factRecall: 1,
 	factPrecision: 1,
@@ -254,28 +122,124 @@ const eligiblePairIntegrity = {
 	noMissingCases: true,
 };
 
-function perfectPairedMetrics() {
-	return {
-		pairedCaseCount: 20,
-		answerScoreLift: 0,
-		factRecallLift: 0,
-		factPrecisionLift: 0,
-		edgeRecallLift: 0,
-		pathValidityLift: 0,
-		expectedPathCoverageLift: 0,
-		temporalAccuracyLift: 0,
-		unsupportedInferenceRateDelta: 0,
-		forbiddenFactRateDelta: 0,
-		p95LatencyMsDelta: 2,
-		meanTokenDelta: 0,
-		meanCostUsdDelta: 0,
-	};
+const perfectPairedMetrics = {
+	pairedCaseCount: 20,
+	answerScoreLift: 0,
+	factRecallLift: 0,
+	factPrecisionLift: 0,
+	edgeRecallLift: 0,
+	pathValidityLift: 0,
+	expectedPathCoverageLift: 0,
+	temporalAccuracyLift: 0,
+	unsupportedInferenceRateDelta: 0,
+	forbiddenFactRateDelta: 0,
+	p95LatencyMsDelta: 2,
+	meanTokenDelta: 0,
+	meanCostUsdDelta: 0,
+};
+
+type GraduationInput = Parameters<typeof evaluateGraphRetrievalGraduation>[0];
+
+function graduate(overrides: Partial<GraduationInput> = {}) {
+	return evaluateGraphRetrievalGraduation({
+		suite: { status: "locked", split: "locked_test", caseCount: 20 },
+		pairIntegrity: eligiblePairIntegrity,
+		projection,
+		currentProjection: projection,
+		baseline: perfectRetrievalAggregate({
+			p95LatencyMs: 10,
+			meanLatencyMs: 10,
+		}),
+		graph: perfectRetrievalAggregate(),
+		paired: perfectPairedMetrics,
+		mode: "retrieval_only",
+		...overrides,
+	});
 }
 
-async function seedLockedSuite(
-	db: ReturnType<typeof createDbClient>,
-	caseCount = 1,
+const builtinIdentity = {
+	retrievalPolicyVersion: "anchor-vs-projected-path-expansion-v1",
+	harnessVersionId: "builtin:1",
+	modelProvider: "none",
+	modelId: "deterministic-retrieval-only",
+	modelVersion: "1",
+	seed: 0,
+};
+
+function startPair(
+	db: Db,
+	pairedRunKey: string,
+	overrides: Partial<
+		typeof builtinIdentity & {
+			startedAt: string;
+			projectionSnapshot: GraphBenchmarkProjectionSnapshot;
+		}
+	> = {},
 ) {
+	const common = {
+		organizationId: "org-1",
+		suiteId: "suite-1",
+		suiteChecksum: "suite-checksum-1",
+		pairedRunKey,
+		...builtinIdentity,
+		projectionSnapshot: projection,
+		startedAt: T1,
+		...overrides,
+	};
+	return startGraphRetrievalBenchmarkRunPair(db, {
+		baseline: {
+			...common,
+			id: `${pairedRunKey}-baseline`,
+			variant: "baseline",
+		},
+		graph: { ...common, id: `${pairedRunKey}-graph`, variant: "graph" },
+	});
+}
+
+type ResultInput = Parameters<typeof recordGraphRetrievalBenchmarkResult>[1];
+
+function recordAnchorOnly(
+	db: Db,
+	runId: string,
+	overrides: Partial<ResultInput> = {},
+) {
+	return recordGraphRetrievalBenchmarkResult(db, {
+		id: `${runId}-case-1`,
+		organizationId: "org-1",
+		runId,
+		caseId: "case-1",
+		origin: "builtin",
+		retrievedFactIds: ["fact-a"],
+		metrics: anchorOnlyRetrievalMetrics,
+		inputTokens: 0,
+		outputTokens: 0,
+		latencyMs: 10,
+		costUsd: 0,
+		passed: false,
+		failureReasons: ["baseline anchor-only control"],
+		createdAt: T2,
+		...overrides,
+	});
+}
+
+function recordPerfectPath(
+	db: Db,
+	runId: string,
+	overrides: Partial<ResultInput> = {},
+) {
+	return recordAnchorOnly(db, runId, {
+		retrievedFactIds: ["fact-a", "fact-b"],
+		returnedEdges: [expectedEdge],
+		returnedPaths: [expectedPath],
+		metrics: perfectRetrievalMetrics,
+		latencyMs: 12,
+		passed: true,
+		failureReasons: [],
+		...overrides,
+	});
+}
+
+async function seedLockedSuite(db: Db, caseCount = 1) {
 	await createGraphRetrievalBenchmarkSuite(db, {
 		id: "suite-1",
 		organizationId: "org-1",
@@ -319,27 +283,20 @@ async function seedLockedSuite(
 describe("canonical graph path scoring", () => {
 	it("validates every node, temporal lifecycle, and edge against D1 truth", () => {
 		const factsById = new Map(canonicalFacts.map((fact) => [fact.id, fact]));
-		const edgeKeys = new Set(["fact-a\u001frequires\u001ffact-b"]);
-		expect(
-			validateCanonicalGraphPath(expectedPath, {
-				organizationId: "org-1",
-				validAt: T1,
-				factsById,
-				canonicalEdgeKeys: edgeKeys,
-			}),
-		).toBe(true);
+		const context = {
+			organizationId: "org-1",
+			validAt: T1,
+			factsById,
+			canonicalEdgeKeys: new Set(["fact-a\u001frequires\u001ffact-b"]),
+		};
+		expect(validateCanonicalGraphPath(expectedPath, context)).toBe(true);
 		expect(
 			validateCanonicalGraphPath(
 				{
 					factIds: ["fact-a", "fact-b"],
 					edges: [{ ...expectedEdge, relationType: "invented" }],
 				},
-				{
-					organizationId: "org-1",
-					validAt: T1,
-					factsById,
-					canonicalEdgeKeys: edgeKeys,
-				},
+				context,
 			),
 		).toBe(false);
 		const staleFacts = new Map(factsById);
@@ -349,10 +306,8 @@ describe("canonical graph path scoring", () => {
 		});
 		expect(
 			validateCanonicalGraphPath(expectedPath, {
-				organizationId: "org-1",
-				validAt: T1,
+				...context,
 				factsById: staleFacts,
-				canonicalEdgeKeys: edgeKeys,
 			}),
 		).toBe(false);
 	});
@@ -380,7 +335,7 @@ describe("canonical graph path scoring", () => {
 				costUsd: 0.01,
 			},
 			canonicalFacts,
-			canonicalEdges,
+			canonicalEdges: [{ ...expectedEdge, organizationId: "org-1" }],
 		});
 		expect(scored.passed).toBe(true);
 		expect(scored.metrics).toMatchObject({
@@ -394,13 +349,9 @@ describe("canonical graph path scoring", () => {
 	});
 
 	it("uses exact retrieval-only thresholds instead of accepting an 0.8 partial hit", () => {
-		const facts = Array.from({ length: 5 }, (_, index) => ({
-			id: `exact-${index + 1}`,
-			organizationId: "org-1",
-			validFrom: "2026-01-01T00:00:00.000Z",
-			validTo: null,
-			archivedAt: null,
-		}));
+		const facts = Array.from({ length: 5 }, (_, index) =>
+			canonicalFact(`exact-${index + 1}`),
+		);
 		const input = {
 			expectation: {
 				organizationId: "org-1",
@@ -444,7 +395,6 @@ describe("locked D1 graph benchmark ledger", () => {
 			status: "locked",
 			revision: 1,
 			caseCount: 1,
-			definitionChecksum: "suite-checksum-1",
 		});
 		expect(() =>
 			sqlite
@@ -481,181 +431,52 @@ describe("locked D1 graph benchmark ledger", () => {
 	it("rolls back pair creation when either variant conflicts", async () => {
 		const { db, sqlite } = fixture();
 		await seedLockedSuite(db);
-		const common = {
-			organizationId: "org-1",
-			suiteId: "suite-1",
-			suiteChecksum: "suite-checksum-1",
-			pairedRunKey: "pair-atomic-conflict",
-			retrievalPolicyVersion: "policy-1",
-			harnessVersionId: "harness-1",
-			modelProvider: "none",
-			modelId: "retrieval",
-			modelVersion: "1",
-			projectionSnapshot: projection,
-			seed: 1,
-			startedAt: T1,
-		};
 		sqlite
 			.prepare(
 				`INSERT INTO graph_retrieval_benchmark_runs (id, organization_id, suite_id, suite_checksum, paired_run_key, variant, status, retrieval_policy_version, harness_version_id, model_provider, model_id, model_version, projection_snapshot, seed, started_at)
-				VALUES ('existing-baseline', 'org-1', 'suite-1', 'suite-checksum-1', 'pair-atomic-conflict', 'baseline', 'running', 'policy-1', 'harness-1', 'none', 'retrieval', '1', ?, 1, ?)`,
+				VALUES ('existing-baseline', 'org-1', 'suite-1', 'suite-checksum-1', 'pair-conflict', 'baseline', 'running', 'policy-1', 'harness-1', 'none', 'retrieval', '1', ?, 1, ?)`,
 			)
 			.run(JSON.stringify(projection), T1);
-		await expect(
-			startGraphRetrievalBenchmarkRunPair(db, {
-				baseline: {
-					...common,
-					id: "conflicting-baseline",
-					variant: "baseline",
-				},
-				graph: {
-					...common,
-					id: "rolled-back-graph",
-					variant: "graph",
-				},
-			}),
-		).rejects.toMatchObject<Partial<GraphRetrievalBenchmarkError>>({
-			reason: "run_conflict",
-		});
+		await expect(startPair(db, "pair-conflict")).rejects.toMatchObject<
+			Partial<GraphRetrievalBenchmarkError>
+		>({ reason: "run_conflict" });
 		expect(
 			sqlite
 				.prepare(
-					"SELECT id, variant FROM graph_retrieval_benchmark_runs WHERE paired_run_key = ? ORDER BY variant",
+					"SELECT id, variant FROM graph_retrieval_benchmark_runs WHERE paired_run_key = ?",
 				)
-				.all("pair-atomic-conflict"),
+				.all("pair-conflict"),
 		).toEqual([{ id: "existing-baseline", variant: "baseline" }]);
 	});
 
 	it("keeps otherwise passing manually completed gold runs ineligible", async () => {
 		const { db, sqlite } = fixture();
 		await seedLockedSuite(db);
-		const common = {
-			organizationId: "org-1",
-			suiteId: "suite-1",
-			suiteChecksum: "suite-checksum-1",
-			pairedRunKey: "pair-1",
+		const pair = await startPair(db, "pair-1", {
 			retrievalPolicyVersion: "policy-1",
 			harnessVersionId: "harness-1",
 			modelProvider: "openai",
 			modelId: "gpt-test",
 			modelVersion: "2026-07",
-			projectionSnapshot: projection,
 			seed: 42,
-			startedAt: T1,
-		};
-		await startGraphRetrievalBenchmarkRunPair(db, {
-			baseline: { ...common, id: "run-baseline", variant: "baseline" },
-			graph: { ...common, id: "run-graph", variant: "graph" },
 		});
-
-		const baselineScore = scoreGraphRetrievalCase({
-			expectation: {
-				organizationId: "org-1",
-				validAt: T1,
-				expectedFactIds: ["fact-a", "fact-b"],
-				expectedEdges: [expectedEdge],
-				expectedPaths: [expectedPath],
-				forbiddenFactIds: ["fact-stale"],
-			},
-			observation: {
-				retrievedFactIds: ["fact-a"],
-				returnedEdges: [],
-				returnedPaths: [],
-				citedFactIds: ["fact-a"],
-				claimSupport: [],
-				answerScore: 0.65,
-				inputTokens: 100,
-				outputTokens: 20,
-				latencyMs: 100,
-				costUsd: 0.01,
-			},
-			canonicalFacts,
-			canonicalEdges,
+		await recordAnchorOnly(db, pair.baselineRun.id, {
+			origin: "manual",
+			metrics: { ...anchorOnlyRetrievalMetrics, answerScore: 0.65 },
+			latencyMs: 100,
 		});
-		const graphScore = scoreGraphRetrievalCase({
-			expectation: {
-				organizationId: "org-1",
-				validAt: T1,
-				expectedFactIds: ["fact-a", "fact-b"],
-				expectedEdges: [expectedEdge],
-				expectedPaths: [expectedPath],
-				forbiddenFactIds: ["fact-stale"],
-			},
-			observation: {
-				retrievedFactIds: ["fact-a", "fact-b"],
-				returnedEdges: [expectedEdge],
-				returnedPaths: [expectedPath],
-				citedFactIds: ["fact-a", "fact-b"],
-				claimSupport: [{ claimId: "answer-claim", citedFactIds: ["fact-b"] }],
-				answerScore: 0.9,
-				inputTokens: 105,
-				outputTokens: 25,
-				latencyMs: 110,
-				costUsd: 0.011,
-			},
-			canonicalFacts,
-			canonicalEdges,
+		await recordPerfectPath(db, pair.graphRun.id, {
+			origin: "manual",
+			metrics: { ...perfectRetrievalMetrics, answerScore: 0.9 },
+			latencyMs: 110,
 		});
-		const record = async (
-			id: string,
-			runId: string,
-			score: typeof baselineScore,
-			resources: {
-				retrievedFactIds: string[];
-				returnedEdges: (typeof expectedEdge)[];
-				returnedPaths: (typeof expectedPath)[];
-				citedFactIds: string[];
-				claimSupport: Array<{ claimId: string; citedFactIds: string[] }>;
-				inputTokens: number;
-				outputTokens: number;
-				latencyMs: number;
-				costUsd: number;
-			},
-		) =>
-			recordGraphRetrievalBenchmarkResult(db, {
-				id,
+		for (const runId of [pair.baselineRun.id, pair.graphRun.id]) {
+			await completeGraphRetrievalBenchmarkRun(db, {
 				organizationId: "org-1",
 				runId,
-				caseId: "case-1",
-				origin: "manual",
-				...resources,
-				metrics: score.metrics,
-				passed: score.passed,
-				failureReasons: score.failureReasons,
-				createdAt: T2,
+				completedAt: T3,
 			});
-		await record("result-baseline", "run-baseline", baselineScore, {
-			retrievedFactIds: ["fact-a"],
-			returnedEdges: [],
-			returnedPaths: [],
-			citedFactIds: ["fact-a"],
-			claimSupport: [],
-			inputTokens: 100,
-			outputTokens: 20,
-			latencyMs: 100,
-			costUsd: 0.01,
-		});
-		await record("result-graph", "run-graph", graphScore, {
-			retrievedFactIds: ["fact-a", "fact-b"],
-			returnedEdges: [expectedEdge],
-			returnedPaths: [expectedPath],
-			citedFactIds: ["fact-a", "fact-b"],
-			claimSupport: [{ claimId: "answer-claim", citedFactIds: ["fact-b"] }],
-			inputTokens: 105,
-			outputTokens: 25,
-			latencyMs: 110,
-			costUsd: 0.011,
-		});
-		await completeGraphRetrievalBenchmarkRun(db, {
-			organizationId: "org-1",
-			runId: "run-baseline",
-			completedAt: T3,
-		});
-		await completeGraphRetrievalBenchmarkRun(db, {
-			organizationId: "org-1",
-			runId: "run-graph",
-			completedAt: T3,
-		});
+		}
 
 		const evaluation = await evaluateStoredGraphRetrievalGraduation(db, {
 			organizationId: "org-1",
@@ -686,8 +507,8 @@ describe("locked D1 graph benchmark ledger", () => {
 			id: "graduation-1",
 			organizationId: "org-1",
 			suiteId: "suite-1",
-			baselineRunId: "run-baseline",
-			graphRunId: "run-graph",
+			baselineRunId: pair.baselineRun.id,
+			graphRunId: pair.graphRun.id,
 			evaluatorVersion: "graph-grounding-v1",
 			result: evaluation.result,
 			projectionSnapshot: projection,
@@ -705,48 +526,11 @@ describe("locked D1 graph benchmark ledger", () => {
 	it("rejects a manual result that pre-seeds a built-in deterministic result id", async () => {
 		const { db, sqlite } = fixture();
 		await seedLockedSuite(db);
-		const common = {
-			organizationId: "org-1",
-			suiteId: "suite-1",
-			suiteChecksum: "suite-checksum-1",
-			pairedRunKey: "pair-preseed",
-			retrievalPolicyVersion: "anchor-vs-projected-path-expansion-v1",
-			harnessVersionId: "builtin:1",
-			modelProvider: "none",
-			modelId: "deterministic-retrieval-only",
-			modelVersion: "1",
-			projectionSnapshot: projection,
-			seed: 0,
-			startedAt: T1,
-		};
-		const pair = await startGraphRetrievalBenchmarkRunPair(db, {
-			baseline: {
-				...common,
-				id: "preseed-baseline",
-				variant: "baseline",
-			},
-			graph: {
-				...common,
-				id: "preseed-graph",
-				variant: "graph",
-			},
-		});
+		const pair = await startPair(db, "pair-preseed");
 		const preseededId = "public-deterministic-result-id";
-		await recordGraphRetrievalBenchmarkResult(db, {
+		await recordAnchorOnly(db, pair.baselineRun.id, {
 			id: preseededId,
-			organizationId: "org-1",
-			runId: pair.baselineRun.id,
-			caseId: "case-1",
 			origin: "manual",
-			retrievedFactIds: ["fact-a"],
-			metrics: anchorOnlyRetrievalMetrics,
-			inputTokens: 0,
-			outputTokens: 0,
-			latencyMs: 10,
-			costUsd: 0,
-			passed: false,
-			failureReasons: ["manual preseed"],
-			createdAt: T2,
 		});
 		expect(() =>
 			sqlite
@@ -756,43 +540,11 @@ describe("locked D1 graph benchmark ledger", () => {
 				.run(preseededId),
 		).toThrow(/immutable/);
 		await expect(
-			recordGraphRetrievalBenchmarkResult(db, {
-				id: preseededId,
-				organizationId: "org-1",
-				runId: pair.baselineRun.id,
-				caseId: "case-1",
-				origin: "builtin",
-				retrievedFactIds: ["fact-a"],
-				metrics: anchorOnlyRetrievalMetrics,
-				inputTokens: 0,
-				outputTokens: 0,
-				latencyMs: 10,
-				costUsd: 0,
-				passed: false,
-				failureReasons: ["baseline control"],
-				createdAt: T2,
-			}),
+			recordAnchorOnly(db, pair.baselineRun.id, { id: preseededId }),
 		).rejects.toMatchObject<Partial<GraphRetrievalBenchmarkError>>({
 			reason: "case_conflict",
 		});
-		await recordGraphRetrievalBenchmarkResult(db, {
-			id: "builtin-graph-result",
-			organizationId: "org-1",
-			runId: pair.graphRun.id,
-			caseId: "case-1",
-			origin: "builtin",
-			retrievedFactIds: ["fact-a", "fact-b"],
-			returnedEdges: [expectedEdge],
-			returnedPaths: [expectedPath],
-			metrics: perfectRetrievalMetrics,
-			inputTokens: 0,
-			outputTokens: 0,
-			latencyMs: 12,
-			costUsd: 0,
-			passed: true,
-			failureReasons: [],
-			createdAt: T2,
-		});
+		await recordPerfectPath(db, pair.graphRun.id);
 		await expect(
 			completeEligibleGraphRetrievalBenchmarkRunPair(db, {
 				organizationId: "org-1",
@@ -809,47 +561,10 @@ describe("locked D1 graph benchmark ledger", () => {
 	it("atomically executes an idempotent perfect 20-case built-in retrieval pair as eligible", async () => {
 		const { db, sqlite } = fixture();
 		await seedLockedSuite(db, 20);
-		const harnessIdentity = {
-			retrievalPolicyVersion: "anchor-vs-projected-path-expansion-v1",
-			harnessVersionId: "builtin:1",
-			modelProvider: "none",
-			modelId: "deterministic-retrieval-only",
-			modelVersion: "1",
-		};
-		const common = {
-			organizationId: "org-1",
-			suiteId: "suite-1",
-			suiteChecksum: "suite-checksum-1",
-			pairedRunKey: "pair-builtin",
-			...harnessIdentity,
-			projectionSnapshot: projection,
-			seed: 0,
-			startedAt: T1,
-		};
-		const startInput = {
-			baseline: {
-				...common,
-				id: "run-builtin-baseline",
-				variant: "baseline" as const,
-			},
-			graph: {
-				...common,
-				id: "run-builtin-graph",
-				variant: "graph" as const,
-			},
-		};
-		const started = await startGraphRetrievalBenchmarkRunPair(db, startInput);
-		const replayedStart = await startGraphRetrievalBenchmarkRunPair(db, {
-			baseline: {
-				...startInput.baseline,
-				projectionSnapshot: { ...projection, certifiedAt: T2 },
-				startedAt: T2,
-			},
-			graph: {
-				...startInput.graph,
-				projectionSnapshot: { ...projection, certifiedAt: T2 },
-				startedAt: T2,
-			},
+		const started = await startPair(db, "pair-builtin");
+		const replayedStart = await startPair(db, "pair-builtin", {
+			projectionSnapshot: { ...projection, certifiedAt: T2 },
+			startedAt: T2,
 		});
 		expect(replayedStart).toMatchObject({
 			baselineRun: { id: started.baselineRun.id, eligible: false },
@@ -864,45 +579,14 @@ describe("locked D1 graph benchmark ledger", () => {
 		).toEqual({ count: 2 });
 
 		for (let index = 1; index <= 20; index++) {
-			await recordGraphRetrievalBenchmarkResult(db, {
-				id: `baseline-result-${index}`,
-				organizationId: "org-1",
-				runId: started.baselineRun.id,
-				caseId: `case-${index}`,
-				origin: "builtin",
-				retrievedFactIds: ["fact-a"],
-				returnedEdges: [],
-				returnedPaths: [],
-				citedFactIds: [],
-				claimSupport: [],
-				metrics: anchorOnlyRetrievalMetrics,
-				inputTokens: 0,
-				outputTokens: 0,
-				latencyMs: 10,
-				costUsd: 0,
-				passed: false,
-				failureReasons: ["baseline anchor-only control"],
-				createdAt: T2,
+			const caseId = `case-${index}`;
+			await recordAnchorOnly(db, started.baselineRun.id, {
+				id: `baseline-${caseId}`,
+				caseId,
 			});
-			await recordGraphRetrievalBenchmarkResult(db, {
-				id: `graph-result-${index}`,
-				organizationId: "org-1",
-				runId: started.graphRun.id,
-				caseId: `case-${index}`,
-				origin: "builtin",
-				retrievedFactIds: ["fact-a", "fact-b"],
-				returnedEdges: [expectedEdge],
-				returnedPaths: [expectedPath],
-				citedFactIds: [],
-				claimSupport: [],
-				metrics: perfectRetrievalMetrics,
-				inputTokens: 0,
-				outputTokens: 0,
-				latencyMs: 12,
-				costUsd: 0,
-				passed: true,
-				failureReasons: [],
-				createdAt: T2,
+			await recordPerfectPath(db, started.graphRun.id, {
+				id: `graph-${caseId}`,
+				caseId,
 			});
 		}
 		const completionInput = {
@@ -916,21 +600,13 @@ describe("locked D1 graph benchmark ledger", () => {
 			db,
 			completionInput,
 		);
-		const replayedCompletion =
-			await completeEligibleGraphRetrievalBenchmarkRunPair(db, completionInput);
 		expect(completed).toMatchObject({
-			baselineRun: {
-				status: "completed",
-				eligible: true,
-				caseCount: 20,
-			},
-			graphRun: {
-				status: "completed",
-				eligible: true,
-				caseCount: 20,
-			},
+			baselineRun: { status: "completed", eligible: true, caseCount: 20 },
+			graphRun: { status: "completed", eligible: true, caseCount: 20 },
 		});
-		expect(replayedCompletion).toEqual(completed);
+		expect(
+			await completeEligibleGraphRetrievalBenchmarkRunPair(db, completionInput),
+		).toEqual(completed);
 
 		const evaluation = await evaluateStoredGraphRetrievalGraduation(db, {
 			organizationId: "org-1",
@@ -940,16 +616,11 @@ describe("locked D1 graph benchmark ledger", () => {
 		});
 		expect(evaluation.result.passed).toBe(true);
 		expect(evaluation.result.gates).toMatchObject({
-			graduation_mode: {
-				passed: true,
-				actual: "retrieval_only",
-			},
+			graduation_mode: { passed: true, actual: "retrieval_only" },
 			pair_baselineEligible: { passed: true, actual: true },
 			pair_graphEligible: { passed: true, actual: true },
 			projection_snapshot_current: { passed: true },
-			retrieval_latency_basis: {
-				actual: "measured_baseline_ratio",
-			},
+			retrieval_latency_basis: { actual: "measured_baseline_ratio" },
 		});
 		expect(evaluation.result.gates.answer_score_lift).toBeUndefined();
 		expect(evaluation.result.gates.mean_token_budget).toBeUndefined();
@@ -959,25 +630,17 @@ describe("locked D1 graph benchmark ledger", () => {
 
 describe("fail-closed graph graduation", () => {
 	it("fails when projection or paired metrics are absent", () => {
-		const result = evaluateGraphRetrievalGraduation({
-			suite: { status: "locked", split: "locked_test", caseCount: 20 },
+		const result = graduate({
 			pairIntegrity: {
-				sameSuiteChecksum: true,
-				sameModel: true,
-				sameRetrievalPolicy: true,
-				sameSeed: true,
-				baselineCompleted: true,
-				graphCompleted: true,
-				baselineEligible: true,
-				graphEligible: true,
+				...eligiblePairIntegrity,
 				sameProjectionSnapshot: false,
-				noMissingCases: true,
 			},
 			projection: null,
 			currentProjection: null,
 			baseline: null,
 			graph: null,
 			paired: null,
+			mode: undefined,
 		});
 		expect(result.passed).toBe(false);
 		expect(result.gates.projection_passes_gate).toMatchObject({
@@ -988,63 +651,22 @@ describe("fail-closed graph graduation", () => {
 	});
 
 	it("fails non-finite economics rather than serializing an accidental green", () => {
-		const aggregate: GraphBenchmarkCaseMetrics = {
-			factRecall: 1,
-			factPrecision: 1,
-			edgeRecall: 1,
-			edgePrecision: 1,
-			pathValidity: 1,
-			expectedPathCoverage: 1,
-			temporalAccuracy: 1,
-			forbiddenFactRate: 0,
+		const full = perfectRetrievalAggregate({
 			citationRecall: 1,
-			citationPrecision: 1,
-			unsupportedInferenceRate: 0,
 			answerScore: 1,
-		};
-		const full = {
-			...aggregate,
-			caseCount: 20,
-			passedCaseCount: 20,
 			p95LatencyMs: 0,
 			meanLatencyMs: 0,
-			meanInputTokens: 0,
-			meanOutputTokens: 0,
-			meanCostUsd: 0,
-		};
-		const result = evaluateGraphRetrievalGraduation({
-			suite: { status: "locked", split: "locked_test", caseCount: 20 },
-			pairIntegrity: {
-				sameSuiteChecksum: true,
-				sameModel: true,
-				sameRetrievalPolicy: true,
-				sameSeed: true,
-				baselineCompleted: true,
-				graphCompleted: true,
-				baselineEligible: true,
-				graphEligible: true,
-				sameProjectionSnapshot: true,
-				noMissingCases: true,
-			},
-			projection,
-			currentProjection: projection,
+		});
+		const result = graduate({
 			baseline: full,
 			graph: { ...full, meanCostUsd: Number.NaN },
 			paired: {
-				pairedCaseCount: 20,
+				...perfectPairedMetrics,
 				answerScoreLift: 0.1,
-				factRecallLift: 0,
-				factPrecisionLift: 0,
-				edgeRecallLift: 0,
-				pathValidityLift: 0,
-				expectedPathCoverageLift: 0,
-				temporalAccuracyLift: 0,
-				unsupportedInferenceRateDelta: 0,
-				forbiddenFactRateDelta: 0,
 				p95LatencyMsDelta: 0,
-				meanTokenDelta: 0,
 				meanCostUsdDelta: Number.NaN,
 			},
+			mode: undefined,
 		});
 		expect(result.passed).toBe(false);
 		expect(result.gates.finite_complete_metrics?.passed).toBe(false);
@@ -1052,32 +674,21 @@ describe("fail-closed graph graduation", () => {
 	});
 
 	it("fails retrieval-only graduation when strict graph evidence degrades", () => {
-		const baseline = perfectRetrievalAggregate({
-			p95LatencyMs: 10,
-			meanLatencyMs: 10,
-		});
-		const graph = perfectRetrievalAggregate({
-			factPrecision: 0.99,
-			edgePrecision: 0.99,
-			pathValidity: 0.99,
-			expectedPathCoverage: 0.99,
-			temporalAccuracy: 0.99,
-		});
-		const result = evaluateGraphRetrievalGraduation({
-			suite: { status: "locked", split: "locked_test", caseCount: 20 },
-			pairIntegrity: eligiblePairIntegrity,
-			projection,
-			currentProjection: projection,
-			baseline,
-			graph,
+		const result = graduate({
+			graph: perfectRetrievalAggregate({
+				factPrecision: 0.99,
+				edgePrecision: 0.99,
+				pathValidity: 0.99,
+				expectedPathCoverage: 0.99,
+				temporalAccuracy: 0.99,
+			}),
 			paired: {
-				...perfectPairedMetrics(),
+				...perfectPairedMetrics,
 				factPrecisionLift: -0.01,
 				pathValidityLift: -0.01,
 				expectedPathCoverageLift: -0.01,
 				temporalAccuracyLift: -0.01,
 			},
-			mode: "retrieval_only",
 		});
 		expect(result.passed).toBe(false);
 		expect(result.gates).toMatchObject({
@@ -1090,18 +701,8 @@ describe("fail-closed graph graduation", () => {
 	});
 
 	it("fails retrieval-only graduation when any graph case failed scoring", () => {
-		const result = evaluateGraphRetrievalGraduation({
-			suite: { status: "locked", split: "locked_test", caseCount: 20 },
-			pairIntegrity: eligiblePairIntegrity,
-			projection,
-			currentProjection: projection,
-			baseline: perfectRetrievalAggregate({
-				p95LatencyMs: 10,
-				meanLatencyMs: 10,
-			}),
+		const result = graduate({
 			graph: perfectRetrievalAggregate({ passedCaseCount: 19 }),
-			paired: perfectPairedMetrics(),
-			mode: "retrieval_only",
 		});
 		expect(result.passed).toBe(false);
 		expect(result.gates.graph_all_cases_passed).toMatchObject({
@@ -1112,22 +713,12 @@ describe("fail-closed graph graduation", () => {
 	});
 
 	it("fails when the current certified projection watermark or epoch drifts", () => {
-		const result = evaluateGraphRetrievalGraduation({
-			suite: { status: "locked", split: "locked_test", caseCount: 20 },
-			pairIntegrity: eligiblePairIntegrity,
-			projection,
+		const result = graduate({
 			currentProjection: {
 				...projection,
 				projectionEpoch: "d1:43",
 				persistedWatermark: 43,
 			},
-			baseline: perfectRetrievalAggregate({
-				p95LatencyMs: 10,
-				meanLatencyMs: 10,
-			}),
-			graph: perfectRetrievalAggregate(),
-			paired: perfectPairedMetrics(),
-			mode: "retrieval_only",
 		});
 		expect(result.passed).toBe(false);
 		expect(result.gates.projection_snapshot_current).toMatchObject({
