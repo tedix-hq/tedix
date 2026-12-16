@@ -75,11 +75,9 @@ import {
 	withoutIfYes,
 	yesNoAnswerLabel,
 } from "@/components/decision-card-labels";
-import {
-	DecisionFooter,
-	DecisionRequestBody,
-	type DecisionCardView,
-} from "@/components/decision-card-sections";
+import type { DecisionCardView } from "@/components/decision-card-sections";
+import { DecisionFooter } from "@/components/decision-footer";
+import { DecisionRequestBody } from "@/components/decision-request-body";
 
 export type DecisionCardKind =
 	| "outbound"
