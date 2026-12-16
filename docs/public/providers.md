@@ -38,13 +38,13 @@ From the top:
 
 The kinds are:
 
-| Kind                    | What it is                                                                                            | Who bills you           |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------- |
-| **Included with Tedix** | Models Tedix runs for you                                                                             | Tedix, in credits       |
-| **Own API key**         | Your key from Amazon Bedrock, Anthropic, OpenAI, Azure OpenAI, Google Gemini or Cloudflare Workers AI | The vendor              |
-| **Own AI gateway**      | Your Cloudflare AI Gateway, OpenRouter, LiteLLM or Portkey                                            | Your gateway            |
-| **Plan on a runner**    | A Codex, Claude, Devin or Antigravity plan signed in on a runner machine                              | Your plan               |
-| **On your machines**    | OpenCode with a model server on your own computers                                                    | Nobody; it runs locally |
+| Kind             | What it is                                                                                            | Who bills you           |
+| ---------------- | ----------------------------------------------------------------------------------------------------- | ----------------------- |
+| **Included**     | Models Tedix runs for you                                                                             | Tedix, in credits       |
+| **Your key**     | Your key from Amazon Bedrock, Anthropic, OpenAI, Azure OpenAI, Google Gemini or Cloudflare Workers AI | The vendor              |
+| **Your gateway** | Your Cloudflare AI Gateway, OpenRouter, LiteLLM or Portkey                                            | Your gateway            |
+| **Subscription** | A Codex, Claude, Devin or Antigravity plan signed in on a runner machine                              | Your plan               |
+| **This Mac**     | OpenCode with a model server on your own computers                                                    | Nobody; it runs locally |
 
 The status next to each provider says whether it works:
 
@@ -172,16 +172,17 @@ results and rules, and a drafted reply waits for your review.
 
 1. Open **Settings → Providers** and choose **Add provider → Your key**.
 2. Pick the **Vendor**, for example **Anthropic**.
-3. Give it a name your team will recognize, for example `Team Anthropic`.
+3. Enter a **Provider name** your team will recognize, for example
+   `Team Anthropic`.
 4. Fill in what the vendor needs:
    - **Anthropic**, **OpenAI** or **Google Gemini**: the **API key**.
-   - **Amazon Bedrock**: the **Access key id**, the **Secret access key** and,
-     if you like, a **Region** such as `us-east-1` and a test model or
-     inference profile.
+   - **Amazon Bedrock**: the **Access key ID**, the **Secret access key** and,
+     if you like, a **Region** such as `us-east-1` and a **Test model or
+     inference profile (optional)**.
    - **Azure OpenAI**: the **Endpoint**, the **Deployment**, and the
-     **API key**. Add the **Base model ID** if it differs from the deployment
-     name.
-   - **Cloudflare Workers AI**: the **Account id** and an **API token**. Calls
+     **API key**. Add the **Base model ID (optional)** if it differs from the
+     deployment name.
+   - **Cloudflare Workers AI**: the **Account ID** and an **API token**. Calls
      to fixed Workers AI models, such as `@cf/openai/gpt-oss-120b`, and speech
      (see above) then run on your Cloudflare account with your token. Auto
      Router calls still run on Tedix's account and use Tedix credits.
@@ -218,12 +219,12 @@ Only owners can use **Your gateway**. Signed-in owners and admins can use
 **Import from OpenCode** to add gateways and models from an existing setup.
 
 1. Choose **Add provider → Your gateway**.
-2. Pick the gateway type:
+2. Pick the **Gateway type**:
    - **OpenAI-compatible URL (OpenRouter, LiteLLM, Portkey)**: enter a
      **Name**, the **Address** (for example `https://openrouter.ai/api/v1`)
      and its **API key**.
    - **Cloudflare AI Gateway**: enter a **Name**, such as `Team Cloudflare`,
-     your **Account id** and **Gateway id**, and a Cloudflare **API token**
+     your **Account ID** and **Gateway ID**, and a Cloudflare **API token**
      that can run AI Gateway. In **Model to test**, enter a provider and model
      your gateway can call, such as `openai/gpt-5-mini`.
 3. If your gateway needs extra HTTP headers, add them under
