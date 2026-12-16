@@ -9,6 +9,7 @@ import {
 	type LocalModelServer,
 	validModelPort,
 } from "./local-model-client";
+import { log } from "./log";
 import { saveSettings, settings } from "./setup-runtime";
 
 let window: BrowserWindow | undefined;
@@ -67,7 +68,14 @@ export function openLocalModelChat(): void {
 			"local-model:save-preferences",
 			(event, preferences: LocalModelPreferences) => {
 				fromModelWindow(event);
-				saveSettings({ localModels: localPreferences(preferences) });
+				try {
+					saveSettings({ localModels: localPreferences(preferences) });
+				} catch (error) {
+					log(
+						`local-model: could not save settings (${(error as Error).message})`,
+					);
+					throw error;
+				}
 			},
 		);
 		ipcMain.handle(

@@ -115,7 +115,11 @@ function savePreferences() {
 	const ports = Object.fromEntries(
 		providers.map((entry) => [entry.provider, entry.port.valueAsNumber]),
 	) as LocalModelPreferences["ports"];
-	void api.savePreferences({ ports, modelKey: preferredModel }).catch(() => {});
+	void api
+		.savePreferences({ ports, modelKey: preferredModel })
+		.catch((error: unknown) => {
+			connection.textContent = `Could not save your settings. ${messageForError(error)}`;
+		});
 }
 
 function addMessage(role: "user" | "assistant", author: string, text = "") {
