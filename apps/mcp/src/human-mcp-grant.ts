@@ -97,7 +97,8 @@ export function humanMcpGrantFailureResponse(
 			},
 		);
 	}
-	const unavailableStatus = result.reason === "grant_store_busy" ? 429 : 503;
+	// A busy grant store is not a rate limit: agents back off a long time on 429.
+	const retryAfter = result.reason === "grant_store_busy" ? "2" : "5";
 	return Response.json(
 		result.unavailable
 			? {
@@ -106,7 +107,7 @@ export function humanMcpGrantFailureResponse(
 					message:
 						result.reason === "provider_unavailable"
 							? "The access check could not verify your consent or organization membership. Retry in 5 seconds. You can stay signed in."
-							: "The Tedix access check did not return a decision. Retry in 5 seconds. You can stay signed in.",
+							: `The Tedix access check did not return a decision. Retry in ${retryAfter} seconds. You can stay signed in.`,
 				}
 			: {
 					error: "human_mcp_grant_invalid",
@@ -117,11 +118,11 @@ export function humanMcpGrantFailureResponse(
 							: `Access denied (${result.reason}).`,
 				},
 		{
-			status: result.unavailable ? unavailableStatus : 403,
+			status: result.unavailable ? 503 : 403,
 			headers: {
 				// Read by the edge's `tedix.mcp.error` log event.
 				"X-Tedix-Grant-Reason": result.reason,
-				...(result.unavailable ? { "Retry-After": "5" } : {}),
+				...(result.unavailable ? { "Retry-After": retryAfter } : {}),
 			},
 		},
 	);

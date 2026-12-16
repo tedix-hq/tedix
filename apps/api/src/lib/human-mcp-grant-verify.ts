@@ -724,22 +724,39 @@ async function judgeLedger(
 		// A concurrent request may already have activated this revision, or a
 		// revoke may have won. Only an exact active grant can allow.
 		const touchDue = ledger.touchDue && !pending && !fromReplica;
-		finalized = await withTransientD1ReadRetry(
-			"mcp_grant.finalize",
-			() => finalizeMcpConsentGrant(db, grantKey, touchDue),
-			{
-				// Retry only a read that has already returned a transient error.
-				attempts: touchDue ? 1 : 2,
-				delayMs: 50 + Math.floor(Math.random() * 50),
-				timeoutMs: GRANT_FINALIZE_BUDGET_MS,
-				// This request already read the exact active grant from the
-				// primary; a stalled re-check serves that answer, not a busy deny.
-				onTimeout: () =>
-					active && !pending && !fromReplica
-						? (ledger.current ?? undefined)
-						: undefined,
-			},
-		);
+		const finalizeOnce = (label: string, touch: boolean, attempts: number) =>
+			withTransientD1ReadRetry(
+				label,
+				() => finalizeMcpConsentGrant(db, grantKey, touch),
+				{
+					// Retry only a read that has already returned a transient error.
+					attempts,
+					delayMs: 50 + Math.floor(Math.random() * 50),
+					timeoutMs: GRANT_FINALIZE_BUDGET_MS,
+					// This request already read the exact active grant from the
+					// primary; a stalled re-check serves that answer, not a busy deny.
+					onTimeout: () =>
+						active && !pending && !fromReplica
+							? (ledger.current ?? undefined)
+							: undefined,
+				},
+			);
+		try {
+			finalized = await finalizeOnce(
+				"mcp_grant.finalize",
+				touchDue,
+				touchDue ? 1 : 2,
+			);
+		} catch (error) {
+			if (!(
+				error instanceof D1ReadTimeoutError || isTransientD1ReadError(error)
+			))
+				throw error;
+			// A busy store clears quickly and the caller cannot tell it from
+			// a refusal, so look once more before answering busy. The retry
+			// is a plain read: the usage stamp waits for a later request.
+			finalized = await finalizeOnce("mcp_grant.finalize_retry", false, 1);
+		}
 	} catch (error) {
 		if (error instanceof D1ReadTimeoutError || isTransientD1ReadError(error))
 			return deny("grant_store_busy");

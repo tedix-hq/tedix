@@ -504,11 +504,11 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 });
 
 it.each([
-	["grant_store_busy", 429],
-	["provider_timeout", 503],
+	["grant_store_busy", "2"],
+	["provider_timeout", "5"],
 ] as const)(
 	"backs off %s without issuing an OAuth challenge",
-	async (reason, status) => {
+	async (reason, retryAfter) => {
 		const grant =
 			await vi.importActual<typeof import("./human-mcp-grant")>(
 				"./human-mcp-grant",
@@ -538,8 +538,8 @@ it.each([
 			result,
 			new URL(audience).hostname,
 		);
-		expect(response.status).toBe(status);
-		expect(response.headers.get("Retry-After")).toBe("5");
+		expect(response.status).toBe(503);
+		expect(response.headers.get("Retry-After")).toBe(retryAfter);
 		expect(response.headers.get("X-Tedix-Grant-Reason")).toBe(reason);
 		expect(response.headers.has("WWW-Authenticate")).toBe(false);
 		expect(await response.json()).toMatchObject({ reason });

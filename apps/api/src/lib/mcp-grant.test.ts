@@ -724,7 +724,31 @@ describe("verifyHumanMcpGrant", () => {
 		approvedScopes: input.tokenScopes,
 		expiresAt: "2999-01-01T00:00:00.000Z",
 	};
-	it("ends a stalled final check of a new approval as busy without replaying it", async () => {
+	it("ends a final check of a new approval that stalls twice as busy", async () => {
+		mocks.getMcpConsentSelection.mockResolvedValueOnce({
+			revision: "old",
+			status: "active",
+		});
+		mocks.getMcpConsentPending.mockResolvedValue(pending);
+		mocks.promoteMcpConsentPending.mockResolvedValue(true);
+		mocks.finalizeMcpConsentGrant
+			.mockImplementationOnce(() => new Promise(() => {}))
+			.mockImplementationOnce(() => new Promise(() => {}));
+		vi.useFakeTimers();
+		try {
+			const decision = verifyGrant();
+			await vi.advanceTimersByTimeAsync(2_500);
+			expect(mocks.finalizeMcpConsentGrant).toHaveBeenCalledTimes(2);
+			expect(VerifyHumanMcpGrantResultSchema.parse(await decision)).toEqual({
+				allowed: false,
+				reason: "grant_store_busy",
+				organizations: [],
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it("looks once more when the final check of a new approval stalls", async () => {
 		mocks.getMcpConsentSelection.mockResolvedValueOnce({
 			revision: "old",
 			status: "active",
@@ -738,12 +762,8 @@ describe("verifyHumanMcpGrant", () => {
 		try {
 			const decision = verifyGrant();
 			await vi.advanceTimersByTimeAsync(1_250);
-			expect(mocks.finalizeMcpConsentGrant).toHaveBeenCalledTimes(1);
-			expect(VerifyHumanMcpGrantResultSchema.parse(await decision)).toEqual({
-				allowed: false,
-				reason: "grant_store_busy",
-				organizations: [],
-			});
+			expect(mocks.finalizeMcpConsentGrant).toHaveBeenCalledTimes(2);
+			expect(await decision).toMatchObject({ allowed: true });
 		} finally {
 			vi.useRealTimers();
 		}
