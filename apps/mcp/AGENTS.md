@@ -223,8 +223,12 @@ any side effect, not left waiting.
 A `tools/call` to `/mcp` also has a deadline over every gateway stage before its
 tool starts, `PRE_TOOL_DEADLINE_MS` (4 s from request start,
 `withPreToolDeadline`). Past it the caller gets a retryable 503
-`gateway_pre_tool_deadline` and logs `tool_call.pre_tool_deadline` with the same
-marks; the stages finish in `waitUntil` to warm caches. The stages end the
+`gateway_pre_tool_deadline` and logs `tool_call.pre_tool_deadline` with flat
+fields the Workers log view keeps: `beforeToolMs`, `markAt<Mark>Ms` per mark
+(`markAtAuthGrantMs`), and `slowestStep`/`slowestStepMs`, the longest gap
+between marks named by the mark that ended it, or `after_<last mark>` when the
+stage still running at the deadline took longest. The stages finish in
+`waitUntil` to warm caches. The stages end the
 deadline with `reachTool()` (mount, just before dispatch), and
 `wrapToolCallTelemetry` refuses to run a tool for a call already refused, so a
 retry never repeats it. Any new path that runs a `tools/call` without going

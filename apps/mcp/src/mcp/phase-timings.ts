@@ -108,6 +108,43 @@ class PhaseTimings {
 			...(slowest[0] ? { slowestStep: slowest[0][0] } : {}),
 		};
 	}
+	/**
+	 * Flat fields for a call refused at the pre-tool deadline, so the Workers
+	 * log view keeps and filters each one. Each `markAt*Ms` is request start to that mark.
+	 * `slowestStep` is the longest gap between marks, named by the mark that
+	 * ended it, or `after_<last mark>` while the stage after it was still running.
+	 */
+	deadlineReport(): {
+		beforeToolMs: number;
+		slowestStep: string;
+		slowestStepMs: number;
+	} & Record<`markAt${string}Ms`, number> {
+		const elapsed = performance.now() - this.startedAt;
+		const marks = Object.entries(this.marks).sort((a, b) => a[1] - b[1]);
+		const stages = marks.map(([name, ms], index): [string, number] => [
+			name,
+			ms - (marks[index - 1]?.[1] ?? 0),
+		]);
+		const last = marks.at(-1);
+		stages.push([
+			`after_${last?.[0] ?? "request_start"}`,
+			elapsed - (last?.[1] ?? 0),
+		]);
+		const [slowestStep, slowestStepMs] = stages.reduce((slowest, stage) =>
+			stage[1] > slowest[1] ? stage : slowest,
+		);
+		return {
+			beforeToolMs: Math.round(elapsed),
+			slowestStep,
+			slowestStepMs: Math.round(slowestStepMs),
+			...Object.fromEntries(
+				marks.map(([name, ms]) => [
+					`markAt${name.replace(/(?:^|_)([a-z])/g, (_, c: string) => c.toUpperCase())}Ms`,
+					Math.round(ms),
+				]),
+			),
+		};
+	}
 	/** Accept only content-free create diagnostics from the API binding. */
 	recordApi(header: string): void {
 		for (const entry of header.split(",")) {
@@ -206,7 +243,7 @@ export function boundedStep<T>(
 export async function withPreToolDeadline(
 	ctx: ExecutionContext,
 	stages: () => Promise<Response>,
-	refusal: (report: ReturnType<PhaseTimings["slowReport"]>) => Response,
+	refusal: (report: ReturnType<PhaseTimings["deadlineReport"]>) => Response,
 	deadlineMs = PRE_TOOL_DEADLINE_MS,
 ): Promise<Response> {
 	const timings = requestPhaseTimings(ctx);
@@ -221,7 +258,7 @@ export async function withPreToolDeadline(
 		timer = setTimeout(
 			() => {
 				refused = timings.refuseBeforeTool();
-				if (refused) resolve(refusal(timings.slowReport()));
+				if (refused) resolve(refusal(timings.deadlineReport()));
 			},
 			Math.max(0, deadlineMs - (performance.now() - timings.startedAt)),
 		);

@@ -112,6 +112,10 @@ export type McpLogFields = {
 	deadlineMs: number;
 	/** Milliseconds from request start until the tool callback began. */
 	beforeToolMs: number;
+	/** Duration of `slowestStep`. */
+	slowestStepMs: number;
+	/** Flat request-start-to-mark milliseconds of a refused tools/call (`markAtAuthGrantMs`). */
+	[mark: `markAt${string}Ms`]: number;
 	/** Which part of a budgeted step ran out: `lane_wait`, `read`, `r2_head`. */
 	phase: string;
 	/** Time other code held the isolate before a read, or delayed its timer. */

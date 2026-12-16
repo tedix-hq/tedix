@@ -46,17 +46,35 @@ describe("pre-tool deadline", () => {
 			new Promise<Response>((resolve) => {
 				finish = () => resolve(new Response("tool ran"));
 			});
-		const outcome = withPreToolDeadline(
-			ctx,
-			stages,
-			() => new Response("refused", { status: 503 }),
-			100,
-		);
-		await vi.advanceTimersByTimeAsync(100);
+		const refusal = vi.fn(() => new Response("refused", { status: 503 }));
+		const outcome = withPreToolDeadline(ctx, stages, refusal, 100);
+		await vi.advanceTimersByTimeAsync(10);
+		timings.mark("auth_grant");
+		await vi.advanceTimersByTimeAsync(60);
+		timings.mark("catalog_prepared");
+		await vi.advanceTimersByTimeAsync(30);
 		expect((await outcome).status).toBe(503);
+		expect(refusal).toHaveBeenCalledWith({
+			beforeToolMs: 100,
+			slowestStep: "catalog_prepared",
+			slowestStepMs: 60,
+			markAtAuthGrantMs: 10,
+			markAtCatalogPreparedMs: 70,
+		});
 		expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
 		finish();
 		expect(timings.reachTool()).toBe(false);
+	});
+
+	it("names the stage still running at the deadline when it took longest", () => {
+		vi.useFakeTimers();
+		const timings = requestPhaseTimings({});
+		timings.mark("auth_done");
+		vi.advanceTimersByTime(4000);
+		expect(timings.deadlineReport()).toMatchObject({
+			slowestStep: "after_auth_done",
+			slowestStepMs: 4000,
+		});
 	});
 
 	it("leaves a call whose tool started before the deadline alone", async () => {
