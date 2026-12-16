@@ -74,6 +74,10 @@ export type McpLogFields = {
 	messageClass: string;
 	/** Wall-clock duration of the operation. */
 	durationMs: number;
+	/** Configured deadline for the operation, to tell a deadline hit from an early drop. */
+	timeoutMs: number;
+	/** Internal API endpoint a tool is configured to call. */
+	endpoint: string;
 	/** Time for the R2 epoch lookup to return metadata or report a miss. */
 	r2HeadersMs: number;
 	/** OAuth scopes required by the operation. Scope names, never a token. */

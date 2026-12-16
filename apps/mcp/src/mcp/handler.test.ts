@@ -165,6 +165,9 @@ describe("internal transport failures", () => {
 				toolName: "list_things",
 				traceId: "trace",
 				outcome,
+				endpoint: "things",
+				durationMs: expect.any(Number),
+				timeoutMs: expect.any(Number),
 			});
 			expect(JSON.stringify(entry)).not.toMatch(/Unexpected token|timed out/);
 		} finally {

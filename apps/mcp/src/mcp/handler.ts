@@ -530,6 +530,7 @@ export class ToolHandler {
 			}
 		}
 		const controller = new AbortController();
+		const startedAt = Date.now();
 		const timer = setTimeout(() => controller.abort(), timeout);
 		const signal = ctx.signal
 			? AbortSignal.any([ctx.signal, controller.signal])
@@ -690,6 +691,9 @@ export class ToolHandler {
 					...(ctx.traceId ? { traceId: ctx.traceId } : {}),
 					...(ctx.executionId ? { executionId: ctx.executionId } : {}),
 					outcome: "timeout",
+					endpoint,
+					durationMs: Date.now() - startedAt,
+					timeoutMs: timeout,
 					error: contentFreeMcpException(error),
 				});
 				return {
@@ -704,6 +708,9 @@ export class ToolHandler {
 				...(ctx.traceId ? { traceId: ctx.traceId } : {}),
 				...(ctx.executionId ? { executionId: ctx.executionId } : {}),
 				outcome: "unavailable",
+				endpoint,
+				durationMs: Date.now() - startedAt,
+				timeoutMs: timeout,
 				error: contentFreeMcpException(error),
 			});
 			// A parser failure echoes upstream body text; non-Errors carry no message.
