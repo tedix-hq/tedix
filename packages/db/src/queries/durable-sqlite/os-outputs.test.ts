@@ -198,16 +198,10 @@ describe("workspace object outputs", () => {
 		).toEqual({ count: 1 });
 	});
 
-	it("scopes reads to the organization and lists metadata-only library rows", async () => {
+	it("scopes reads to the organization", async () => {
 		const t = tenantDb();
-		const created = await seedTenant(t.db);
+		await seedTenant(t.db);
 		const anyone = { userIds: [] };
-		const library = await tenant.listOsOutputLibraryRows(t.db, "org-1", anyone);
-		expect(library).toHaveLength(1);
-		expect(library[0]!.output).toEqual(created.output);
-		const { content: _content, ...metadata } = created.revision;
-		expect(library[0]!.revision).toEqual(metadata);
-		expect(library[0]!.revision).not.toHaveProperty("content");
 		expect(await tenant.listOsOutputs(t.db, "org-2", anyone)).toHaveLength(0);
 		expect(
 			await tenant.listOsOutputs(t.db, "org-1", anyone, { kind: "sheet" }),

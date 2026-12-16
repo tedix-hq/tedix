@@ -92,12 +92,6 @@ export interface UpdateOsOutputPatch {
 	folderPath?: string | null;
 }
 
-export interface OsOutputLibraryRow {
-	output: OsOutputRow;
-	revision: OsOutputRevisionMetadataRow;
-	workspace: OsWorkspaceRow | null;
-}
-
 /**
  * Tenant-plane revision append. `content` is absent by design: the body the
  * caller uploaded to R2 is described by `bodyR2Key`, `contentSha256`, and
@@ -340,74 +334,6 @@ export function deleteOsOutputFolder(
 		)
 		.returning({ id: osOutputs.id })
 		.all().length;
-}
-
-/**
- * Read Outputs-library cards in one query. The workspace join is deliberately
- * optional and never filters workspace lifecycle: outputs are durable
- * deliverables and remain visible after their grouping workspace is archived
- * (or no longer exists).
- */
-export async function listOsOutputLibraryRows(
-	db: TenantStoreDb,
-	organizationId: string,
-	viewer: OsWorkspaceViewer,
-	options: Pick<
-		ListOsOutputsOptions,
-		"workspaceId" | "kind" | "status" | "limit"
-	> = {},
-): Promise<OsOutputLibraryRow[]> {
-	const conditions = [
-		eq(osOutputs.organizationId, organizationId),
-		osWorkspaceChildVisibleToPredicate(
-			db as unknown as DbQueryClient,
-			organizationId,
-			osOutputs.workspaceId,
-			viewer,
-		),
-	];
-	if (options.workspaceId) {
-		conditions.push(eq(osOutputs.workspaceId, options.workspaceId));
-	}
-	if (options.kind) conditions.push(eq(osOutputs.kind, options.kind));
-	if (options.status) conditions.push(eq(osOutputs.status, options.status));
-	const { content: _content, ...revisionMetadata } = prefixedColumns(
-		osOutputRevisions,
-		"revision",
-	);
-	const rows = db
-		.select({
-			output: prefixedColumns(osOutputs, "output"),
-			revision: revisionMetadata,
-			workspace: prefixedColumns(osWorkspaces, "workspace"),
-		})
-		.from(osOutputs)
-		.innerJoin(
-			osOutputRevisions,
-			and(
-				eq(osOutputRevisions.id, osOutputs.currentRevisionId),
-				eq(osOutputRevisions.organizationId, organizationId),
-			),
-		)
-		.leftJoin(
-			osWorkspaces,
-			and(
-				eq(osWorkspaces.id, osOutputs.workspaceId),
-				eq(osWorkspaces.organizationId, organizationId),
-			),
-		)
-		.where(and(...conditions))
-		.orderBy(desc(osOutputs.updatedAt), desc(osOutputs.id))
-		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500))
-		.all();
-	return rows.map((row) => ({
-		output: row.output as OsOutputRow,
-		revision: row.revision as OsOutputRevisionMetadataRow,
-		workspace:
-			row.workspace.id === null
-				? null
-				: (row.workspace as unknown as OsWorkspaceRow),
-	}));
 }
 
 export async function updateOsOutput(
