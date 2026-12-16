@@ -1,9 +1,9 @@
 /**
- * /apps/$appId/settings — app configuration in two tabs. General holds the
- * details form (with logo upload), MCP config display, MCP OAuth settings,
- * tedi assignments, secrets, and the name-confirmed danger zone. Config
- * versions lists versions with their state and creates, publishes and
- * activates them.
+ * /apps/$appId/settings — app configuration on one scrolling page under the
+ * app detail tabs: the details form (with logo upload), MCP config display,
+ * MCP OAuth settings, tedi assignments, config versions (create, publish,
+ * activate), the effective configuration, secrets, and the name-confirmed
+ * danger zone.
  *
  * The app record reads through the ONE generated entry
  * (`apps.getByIdWithTools`); every `apps.update` invalidates the apps domain
@@ -70,12 +70,6 @@ import { SettingsSection } from "@/components/kumo/page";
 import { SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { SettingsSectionLayout } from "@/components/settings-section-navigation";
-import {
-	Tabs,
-	TabsContent,
-	TabsList,
-	TabsTrigger,
-} from "@/components/kumo/tabs";
 import { TypedConfirmDialog } from "@/components/typed-confirm-dialog";
 import { osApi } from "@/lib/api";
 import {
@@ -126,6 +120,8 @@ const APP_SETTINGS_SECTION_ITEMS = [
 	["Details", "app-settings-details"],
 	["MCP & access", "app-settings-mcp"],
 	["Tedis", "app-settings-tedis"],
+	["Config versions", "app-settings-config-versions"],
+	["Effective config", "app-settings-effective-config"],
 	["Secrets", "app-settings-secrets"],
 	["Danger", "app-settings-danger"],
 ] as const;
@@ -156,26 +152,16 @@ function AgentAppSettings({ appId }: { appId: string }) {
 	return (
 		<Grid gap="none" className="gap-tedix-section">
 			<AppTabHeader title="Settings" />
-			<Tabs defaultValue="general">
-				<TabsList aria-label="App settings tabs" variant="line">
-					<TabsTrigger value="general">General</TabsTrigger>
-					<TabsTrigger value="config-versions">Config versions</TabsTrigger>
-				</TabsList>
-				<TabsContent value="general" className="pt-4">
-					<SecretsSection appId={appId} readOnly />
-				</TabsContent>
-				<TabsContent value="config-versions" className="pt-4">
-					{app ? (
-						<AppConfigVersions key={appId} app={app} canManage />
-					) : detail.isError ? (
-						<AppTabError title="App settings are unavailable" query={detail}>
-							{errorMessage(detail.error, "The app could not be read.")}
-						</AppTabError>
-					) : (
-						<AppTabLoading label="Loading config versions" />
-					)}
-				</TabsContent>
-			</Tabs>
+			<SecretsSection appId={appId} readOnly />
+			{app ? (
+				<AppConfigVersions key={appId} app={app} canManage />
+			) : detail.isError ? (
+				<AppTabError title="App settings are unavailable" query={detail}>
+					{errorMessage(detail.error, "The app could not be read.")}
+				</AppTabError>
+			) : (
+				<AppTabLoading label="Loading config versions" />
+			)}
 		</Grid>
 	);
 }
@@ -223,67 +209,51 @@ function AppSettings({ appId }: { appId: string }) {
 					after="— they may be out of date."
 				/>
 			) : null}
-			<Tabs defaultValue="general">
-				<TabsList aria-label="App settings tabs" variant="line">
-					<TabsTrigger value="general">General</TabsTrigger>
-					<TabsTrigger value="config-versions">Config versions</TabsTrigger>
-					<TabsTrigger value="effective-config">
-						Effective configuration
-					</TabsTrigger>
-				</TabsList>
-				<TabsContent key={appId} value="general" className="pt-4" keepMounted>
-					<SettingsSectionLayout
-						ariaLabel="App settings sections"
-						items={APP_SETTINGS_SECTION_ITEMS}
-					>
-						<div id="app-settings-gateway" className="scroll-mt-24">
-							<AppGatewayMembership appId={appId} canManage={canManage} />
-						</div>
-						<div id="app-settings-details" className="scroll-mt-24">
-							<AppDetailsForm app={app} canManage={canManage} />
-						</div>
-						<div id="app-settings-mcp" className="scroll-mt-24 space-y-6">
-							<McpConfigDisplay app={app} />
-							<McpScopeSyncStatus appId={appId} canManage={canManage} />
-							<Suspense fallback={<LoadingArea className="h-24" />}>
-								<McpOAuthSettings
-									appId={appId}
-									mcpConfig={app.metadata?.mcpConfig}
-									tools={tools}
-									metadata={app.metadata}
-									canManage={canManage}
-								/>
-							</Suspense>
-						</div>
-						<div id="app-settings-tedis" className="scroll-mt-24 space-y-6">
-							<Suspense fallback={<LoadingArea className="h-24" />}>
-								<AppTediAssignments appId={appId} />
-							</Suspense>
-							{isGatewayApp(app) ? (
-								<Suspense fallback={<LoadingArea className="h-24" />}>
-									<AppAggregatedTedis app={app} canManage={canManage} />
-								</Suspense>
-							) : null}
-						</div>
-						<div id="app-settings-secrets" className="scroll-mt-24">
-							<SecretsSection appId={appId} />
-						</div>
-						<div id="app-settings-danger" className="scroll-mt-24">
-							<DangerZone
-								appId={appId}
-								appName={app.name}
-								canManage={canManage}
-							/>
-						</div>
-					</SettingsSectionLayout>
-				</TabsContent>
-				<TabsContent value="config-versions" className="pt-4">
-					<AppConfigVersions key={appId} app={app} canManage={canManage} />
-				</TabsContent>
-				<TabsContent value="effective-config" className="pt-4">
+			<SettingsSectionLayout
+				key={appId}
+				ariaLabel="App settings sections"
+				items={APP_SETTINGS_SECTION_ITEMS}
+			>
+				<div id="app-settings-gateway" className="scroll-mt-24">
+					<AppGatewayMembership appId={appId} canManage={canManage} />
+				</div>
+				<div id="app-settings-details" className="scroll-mt-24">
+					<AppDetailsForm app={app} canManage={canManage} />
+				</div>
+				<div id="app-settings-mcp" className="scroll-mt-24 space-y-6">
+					<McpConfigDisplay app={app} />
+					<McpScopeSyncStatus appId={appId} canManage={canManage} />
+					<Suspense fallback={<LoadingArea className="h-24" />}>
+						<McpOAuthSettings
+							appId={appId}
+							mcpConfig={app.metadata?.mcpConfig}
+							tools={tools}
+							metadata={app.metadata}
+							canManage={canManage}
+						/>
+					</Suspense>
+				</div>
+				<div id="app-settings-tedis" className="scroll-mt-24 space-y-6">
+					<Suspense fallback={<LoadingArea className="h-24" />}>
+						<AppTediAssignments appId={appId} />
+					</Suspense>
+					{isGatewayApp(app) ? (
+						<Suspense fallback={<LoadingArea className="h-24" />}>
+							<AppAggregatedTedis app={app} canManage={canManage} />
+						</Suspense>
+					) : null}
+				</div>
+				<AppConfigVersions key={appId} app={app} canManage={canManage} />
+				<div id="app-settings-effective-config" className="scroll-mt-24">
 					<AppEffectiveConfig key={appId} appId={appId} />
-				</TabsContent>
-			</Tabs>
+				</div>
+				<div id="app-settings-secrets" className="scroll-mt-24">
+					<SecretsSection appId={appId} />
+				</div>
+				<div id="app-settings-danger" className="scroll-mt-24">
+					<DangerZone appId={appId} appName={app.name} canManage={canManage} />
+				</div>
+			</SettingsSectionLayout>
 		</Grid>
 	);
 }

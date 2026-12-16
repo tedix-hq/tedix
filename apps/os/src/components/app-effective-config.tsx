@@ -81,7 +81,6 @@ export function AppEffectiveConfig({ appId }: { appId: string }) {
 
 	return (
 		<SettingsSection
-			id="app-settings-effective-config"
 			heading="Effective configuration"
 			headingId="app-effective-config-heading"
 		>

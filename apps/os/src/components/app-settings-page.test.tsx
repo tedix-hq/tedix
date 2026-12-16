@@ -56,6 +56,9 @@ vi.mock("@/components/app-mcp-oauth-settings", () => ({
 vi.mock("@/components/app-tedi-assignments", () => ({
 	AppTediAssignments: () => null,
 }));
+vi.mock("@/components/app-effective-config", () => ({
+	AppEffectiveConfig: () => null,
+}));
 vi.mock("@/components/app-detail", () => ({
 	mcpEndpointUrl: () => "https://example.com/mcp",
 }));
@@ -176,7 +179,7 @@ it("shows a readable message when saving app settings fails", async () => {
 	expect(input(host, "Name").value).toBe("Updated app");
 });
 
-it("lists and publishes config versions without discarding General edits", async () => {
+it("lists and publishes config versions on the same page without discarding detail edits", async () => {
 	const draft = {
 		id: "33333333-3333-4333-8333-333333333333",
 		version: 2,
@@ -200,17 +203,9 @@ it("lists and publishes config versions without discarding General edits", async
 
 	const { host } = await mount();
 	const table = () => host.querySelector('table[aria-label="Config versions"]');
-	const tab = (name: string) =>
-		[...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(
-			(element) => element.textContent === name,
-		)!;
+	expect(host.querySelector('[role="tablist"]')).toBeNull();
 	await changeName(host);
-	expect(table()).toBeNull();
-	await act(async () => tab("Config versions").click());
 	await settles(() => {
-		expect(
-			host.querySelector('[role="tabpanel"]:not([hidden])')?.textContent,
-		).not.toContain("App details");
 		expect(table()?.textContent).toContain("Version 2Draft");
 		expect(table()?.textContent).toContain("Version 1PublishedActive");
 	});
@@ -225,7 +220,6 @@ it("lists and publishes config versions without discarding General edits", async
 	await settles(() =>
 		expect(table()?.textContent).toContain("Version 2Published"),
 	);
-	await act(async () => tab("General").click());
 	expect(input(host, "Name").value).toBe("Updated app");
 	expect(save(host).disabled).toBe(false);
 	expect(api.update).not.toHaveBeenCalled();
