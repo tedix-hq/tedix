@@ -69,3 +69,7 @@ export type Eligibility = {
 	envelopes: Awaited<ReturnType<typeof buildApplicableEnvelopesStatement>>;
 	rejection?: { code: WorkAdmissionRejectionCode; reason: string };
 };
+
+export type Checked<T> =
+	| { refusal: Eligibility }
+	| ({ refusal?: undefined } & T);
