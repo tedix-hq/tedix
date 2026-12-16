@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { selectRetrievedSkills } from "@tedix/context-core/skill-retrieval";
 import { selectSkillsWithJev } from "./jev-skill-ranking";
 const skills = Array.from({ length: 7 }, (_, i) => ({
 	id: `skill-${i}`,
@@ -213,3 +214,24 @@ assert.deepEqual(
 	skipped.map((m) => m.skill.id),
 	["skill-0", "skill-1"],
 );
+
+let unrankableCalls = 0;
+const unrankable = async () => {
+	unrankableCalls++;
+	throw new Error("rank must not be called");
+};
+// Requests outside RankSkillsInputSchema would get a 400; keep the baseline.
+assert.deepEqual(
+	await selectSkillsWithJev({ ...base, query: "Invoi", rank: unrankable }),
+	selectRetrievedSkills(skills, "Invoi", base.options),
+);
+const longRun = await selectSkillsWithJev({
+	...base,
+	runId: "r".repeat(301),
+	rank: unrankable,
+});
+assert.deepEqual(
+	longRun.map((m) => m.skill.id),
+	["skill-0", "skill-1"],
+);
+assert.equal(unrankableCalls, 0);

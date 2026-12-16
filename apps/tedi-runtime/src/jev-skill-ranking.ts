@@ -1,6 +1,7 @@
-import type {
-	RankSkillsInput,
-	RankSkillsOutput,
+import {
+	RankSkillsInputSchema,
+	type RankSkillsInput,
+	type RankSkillsOutput,
 } from "@tedix/api-contract/schemas/jev";
 import { RpcCallError } from "@tedix/api-client/internal";
 import {
@@ -46,7 +47,16 @@ export async function selectSkillsWithJev(input: {
 		input.query,
 		input.options,
 	);
-	if (!input.rank || !input.runId || baseline.length === 0) return baseline;
+	const query = input.query.slice(0, 2000);
+	// The route answers 400 to a request outside its schema, e.g. a long runId.
+	if (
+		!input.rank ||
+		!input.runId ||
+		baseline.length === 0 ||
+		!RankSkillsInputSchema.shape.runId.safeParse(input.runId).success ||
+		!RankSkillsInputSchema.shape.query.safeParse(query).success
+	)
+		return baseline;
 	const candidates = selectRetrievedSkillCandidates(input.skills, input.query, {
 		...input.options,
 		topK: 40,
@@ -67,7 +77,7 @@ export async function selectSkillsWithJev(input: {
 			input.rank(
 				{
 					runId: input.runId,
-					query: input.query.slice(0, 2000),
+					query,
 					skillIds: candidates.map((match) => match.skill.id),
 				},
 				controller.signal,
