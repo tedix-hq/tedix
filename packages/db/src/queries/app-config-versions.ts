@@ -7,19 +7,20 @@ import { appConfigVersions as schemaAppConfigVersions } from "../schema/app-conf
 import { apps as schemaApps } from "../schema/apps";
 import type { AppConfigVersion } from "../schema/app-config-versions";
 
+export const DEFAULT_APP_CONFIG_VERSION_LIMIT = 50;
+
 export async function listAppConfigVersions(
 	db: DbClient,
 	appId: string,
+	options: { limit?: number } = {},
 ): Promise<AppConfigVersion[]> {
 	const appConfigVersions = coreTable(db, schemaAppConfigVersions);
 	return db
 		.select()
 		.from(appConfigVersions)
 		.where(eq(appConfigVersions.appId, appId))
-		.orderBy(
-			desc(appConfigVersions.version),
-			desc(appConfigVersions.createdAt),
-		);
+		.orderBy(desc(appConfigVersions.version), desc(appConfigVersions.createdAt))
+		.limit(options.limit ?? DEFAULT_APP_CONFIG_VERSION_LIMIT);
 }
 
 export async function createAppConfigVersion(

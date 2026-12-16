@@ -136,6 +136,14 @@ describe("createAppConfigVersion on D1", () => {
 		expect(counter(sqlite)).toBe(2);
 	});
 
+	it("returns only the newest versions up to the limit", async () => {
+		const { db } = fixture();
+		for (let i = 0; i < 5; i++)
+			await createAppConfigVersion(db, { appId: "app-a", config: { i } });
+		const rows = await listAppConfigVersions(db, "app-a", { limit: 3 });
+		expect(rows.map((row) => row.version)).toEqual([5, 4, 3]);
+	});
+
 	it("rejects a missing app without creating a draft or changing another app", async () => {
 		const { db, sqlite } = fixture();
 		await expect(
