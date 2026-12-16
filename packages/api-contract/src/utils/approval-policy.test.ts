@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { decideAutoApproval } from "@tedix/api-contract/utils/approval-policy";
 import {
 	decideKernelWriteApproval,
 	parseKernelGovernancePolicy,
@@ -7,6 +8,44 @@ import {
 	resolveRuntimeApprovalAuthority,
 	resolveRuntimeApprovalTimeout,
 } from "@tedix/api-contract/utils/runtime-approval-authority";
+
+describe("decideAutoApproval standing rules", () => {
+	const decide = (riskTier: unknown) =>
+		decideAutoApproval({
+			kind: "standing_rule",
+			organizationId: "org-1",
+			actionType: "mcp.tool_call",
+			payloadKind: "mcp_tool_call",
+			riskTier,
+			declaredClass: null,
+			toolSlug: null,
+			verb: null,
+			forbiddenName: false,
+			rules: [
+				{
+					id: "rule-1",
+					organizationId: "org-1",
+					actionKind: "mcp.tool_call",
+					toolSlug: null,
+					verb: null,
+					enabled: true,
+					decision: "approve",
+				},
+			],
+		});
+
+	it("approves low and medium risk with a matching rule", () => {
+		expect(decide("low").autoApprove).toBe(true);
+		expect(decide("bounded_write").autoApprove).toBe(true);
+	});
+
+	it.each(["high", "high_impact_write", "external_side_effect", "critical"])(
+		"never auto-approves %s",
+		(riskTier) => {
+			expect(decide(riskTier).autoApprove).toBe(false);
+		},
+	);
+});
 
 describe("resolveRuntimeApprovalAuthority", () => {
 	it("fails closed for unattributed allow decisions", () => {

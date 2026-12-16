@@ -4,6 +4,7 @@ import {
 	platformAutonomousOperation,
 	type KernelGovernancePolicy,
 } from "@tedix/api-contract/utils/kernel-write-approval";
+import { organizationApprovalRisk } from "./organization-approval-policy";
 import {
 	declaredAutoApproval,
 	parseDeclaredToolClass,
@@ -86,15 +87,17 @@ export function decideAutoApproval(
 	if (input.kind === "standing_rule") {
 		const deny = { autoApprove: false, reason: "no eligible standing rule" };
 		const declared = parseDeclaredToolClass(input.declaredClass);
+		const riskTier = organizationApprovalRisk(input.riskTier);
 		if (
 			(declared && !declaredAutoApproval(declared).eligible) ||
 			input.forbiddenName ||
-			input.riskTier === "high"
+			riskTier === "high" ||
+			riskTier === "critical"
 		)
 			return deny;
 		if (
 			input.actionType === "home.tool_write" &&
-			(input.riskTier !== "low" ||
+			(riskTier !== "low" ||
 				!input.toolSlug ||
 				!input.verb ||
 				!["home_tool_write", "repo_commit_write"].includes(
