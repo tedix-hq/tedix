@@ -1,5 +1,5 @@
 import { RUNNER_STOP_DRAIN_MS } from "./supervise-runners";
-import { newerInstalledVersion } from "./update";
+import { newerInstalledVersion } from "./update-versions";
 import { type RunnerDeps } from "./runner-deps";
 import { runServeLifecycle } from "./lane-serve-lifecycle";
 import { WorkRunner } from "./work-runner";

@@ -38,7 +38,8 @@ import {
 	LIVE_HEALTH_INTERVAL_MS,
 	SUPERVISOR_BEAT_INTERVAL_MS,
 } from "./supervisor-health";
-import { installNewerRelease, newerInstalledVersion } from "./update";
+import { installNewerRelease } from "./update-install";
+import { newerInstalledVersion } from "./update-versions";
 
 /** How often the supervisor looks for a new stable CLI release. */
 const CLI_UPDATE_INTERVAL_MS = 60 * 60_000;

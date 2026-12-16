@@ -15,7 +15,8 @@ import { resolveCliSelectors, resolveCliTarget } from "./organization-target";
 import { parseRunnerPolicyResult } from "./runner-policy-client";
 import { CLI_VERSION, type CliOptions } from "./shared";
 import { storedLoginHealth } from "./stored-login-health";
-import { compareVersions, readLatestReleaseVersion } from "./update";
+import { readLatestReleaseVersion } from "./update-fetch";
+import { compareVersions } from "./update-versions";
 import { callConfiguredNativeTool } from "./work-native";
 
 type Status = "ok" | "warn" | "fail";

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { compareVersions } from "../src/update";
+import { compareVersions } from "../src/update-versions";
 
 interface LatestRelease {
 	version: string;

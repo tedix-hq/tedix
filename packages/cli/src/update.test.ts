@@ -17,12 +17,8 @@ import { describe, expect, spyOn, test, vi } from "bun:test";
 import { startCliUpdates } from "./supervise-command";
 import { reloadSupervisorAfterUpdate } from "./supervise-launch-agent";
 import { SUPERVISOR_UPDATE_PID } from "@tedix/api-contract/utils/desktop-shell";
-import {
-	installNewerRelease,
-	runRollbackCommand,
-	runUpdateCommand,
-	type UpdateRuntime,
-} from "./update";
+import { runUpdateCommand, type UpdateRuntime } from "./update";
+import { installNewerRelease, runRollbackCommand } from "./update-install";
 
 /** A release always newer than the CLI under test, whatever its own version. */
 const NEXT_VERSION = "99.0.0";
