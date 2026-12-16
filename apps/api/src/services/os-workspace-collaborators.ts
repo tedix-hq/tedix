@@ -45,7 +45,7 @@ import {
 import { getOrganizationProfile } from "@tedix/db/queries/organizations";
 import {
 	getOsGadget,
-	getOsGadgetRevision,
+	listOsGadgetRevisionsByIds,
 	listOsGadgets,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { type DbQueryClient } from "@tedix/db/query-client";
@@ -254,31 +254,32 @@ async function openedApps(database: DbQueryClient, workspace: OsWorkspaceRow) {
 		status: "active",
 		limit: 50,
 	});
-	return Promise.all(
-		gadgets.map(async (gadget) => {
-			const revision = gadget.currentRevisionId
-				? await getOsGadgetRevision(database, {
-						organizationId: workspace.organizationId,
-						revisionId: gadget.currentRevisionId,
-					})
+	const revisions = await listOsGadgetRevisionsByIds(database, {
+		organizationId: workspace.organizationId,
+		revisionIds: gadgets.flatMap((gadget) =>
+			gadget.currentRevisionId ? [gadget.currentRevisionId] : [],
+		),
+	});
+	return gadgets.map((gadget) => {
+		const revision = gadget.currentRevisionId
+			? revisions.get(gadget.currentRevisionId)
+			: undefined;
+		let entry: string | null = null;
+		try {
+			const manifest = revision
+				? (JSON.parse(revision.manifest) as { entry?: unknown })
 				: null;
-			let entry: string | null = null;
-			try {
-				const manifest = revision
-					? (JSON.parse(revision.manifest) as { entry?: unknown })
-					: null;
-				entry = typeof manifest?.entry === "string" ? manifest.entry : null;
-			} catch {
-				entry = null;
-			}
-			return {
-				id: gadget.id,
-				name: gadget.name,
-				description: gadget.description,
-				entry,
-			};
-		}),
-	);
+			entry = typeof manifest?.entry === "string" ? manifest.entry : null;
+		} catch {
+			entry = null;
+		}
+		return {
+			id: gadget.id,
+			name: gadget.name,
+			description: gadget.description,
+			entry,
+		};
+	});
 }
 
 /**

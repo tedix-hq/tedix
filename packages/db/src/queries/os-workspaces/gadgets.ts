@@ -5,6 +5,7 @@ import {
 	desc,
 	eq,
 	getColumns,
+	inArray,
 	isNotNull,
 	isNull,
 	sql,
@@ -395,6 +396,27 @@ export async function getOsGadgetRevision(
 		)
 		.limit(1);
 	return row;
+}
+
+/** Several revisions of one organization in a single query, keyed by revision id. */
+export async function listOsGadgetRevisionsByIds(
+	db: DbQueryClient,
+	params: { organizationId: string; revisionIds: string[] },
+): Promise<Map<string, OsGadgetRevisionRow>> {
+	if (params.revisionIds.length === 0) return new Map();
+	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
+	const rows = await db
+		.select()
+		.from(osGadgetRevisions)
+		.where(
+			and(
+				// Unary plus keeps SQLite on the primary key instead of the org index.
+				sql`+${osGadgetRevisions.organizationId} = ${params.organizationId}`,
+				// bound-params: callers pass at most one revision id per listed gadget (limit 50)
+				inArray(osGadgetRevisions.id, params.revisionIds),
+			),
+		);
+	return new Map(rows.map((row) => [row.id, row]));
 }
 
 /**

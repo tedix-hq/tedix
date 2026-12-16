@@ -548,6 +548,51 @@ describe("workspace collaborators", () => {
 		expect(kai.capability.operations).toContain("sharing.write");
 	});
 
+	it("loads an opened workspace's app revisions in one query", async () => {
+		const { env, sqlite, workspaceId } = await seed();
+		const db = context(env, ROBIN).db;
+		const entries = ["tedix:app/one", "tedix:app/two", "tedix:app/three"];
+		for (const [index, entry] of entries.entries()) {
+			const gadgetId = crypto.randomUUID();
+			const revisionId = crypto.randomUUID();
+			await db.insert(osGadgets).values({
+				id: gadgetId,
+				organizationId: "org-1",
+				workspaceId,
+				name: `App ${index + 1}`,
+				status: "active",
+				currentRevisionId: revisionId,
+				createdByKind: "user",
+				createdById: ROBIN,
+			});
+			await db.insert(osGadgetRevisions).values({
+				id: revisionId,
+				organizationId: "org-1",
+				gadgetId,
+				revision: 1,
+				manifest: JSON.stringify({ entry }),
+				createdByKind: "user",
+				createdById: ROBIN,
+			});
+		}
+		const prepare = sqlite.prepare.bind(sqlite);
+		const revisionQueries: string[] = [];
+		vi.spyOn(sqlite, "prepare").mockImplementation((query: string) => {
+			if (/from "?os_gadget_revisions"?/i.test(query))
+				revisionQueries.push(query);
+			return prepare(query);
+		});
+
+		const opened = await as(env, ROBIN).open({ workspaceId });
+		expect(revisionQueries).toHaveLength(1);
+		expect(opened.apps.map((app) => app.entry).sort()).toEqual(entries.sort());
+		expect(opened.apps.map((app) => app.name).sort()).toEqual([
+			"App 1",
+			"App 2",
+			"App 3",
+		]);
+	});
+
 	it("denies strangers without revealing the workspace", async () => {
 		const { env, workspaceId } = await seed();
 		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
