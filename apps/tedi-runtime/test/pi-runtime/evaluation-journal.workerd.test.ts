@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { getAgentByName } from "agents";
+import { and, eq } from "drizzle-orm";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
@@ -8,7 +9,6 @@ import { skillRuns, skillWorkflowSources } from "@tedix/db/schema/cognitive";
 import { workItems, workAttempts } from "@tedix/db/schema/work-items";
 import { createPinnedSkillRun } from "@tedix/db/queries/skill-runs/create";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { updateSkillRunStatus } from "@tedix/db/queries/skill-runs/lifecycle";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { admittedTediDo } from "../tedi-do";
@@ -123,7 +123,16 @@ for (const failure of [
 			workItemId: workId,
 			params,
 		});
-		await updateSkillRunStatus(db, id, "running", { error: null });
+		await db
+			.update(skillRuns)
+			.set({ status: "running", error: null })
+			.where(
+				and(
+					eq(skillRuns.id, id),
+					eq(skillRuns.organizationId, "fixture-org"),
+					eq(skillRuns.runtimeEnvironment, "production"),
+				),
+			);
 		const admission = {
 			...authorizeEvaluation({
 				request,

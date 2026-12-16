@@ -3,57 +3,11 @@ import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { coreStore, likeText } from "../../core-store/dialect";
-import {
-	type NewSkillRun,
-	type SkillRunStatus,
-	skillRuns as d1SkillRuns,
-} from "../../schema/cognitive";
-import { toJsonValue } from "../../utils/json";
+import { skillRuns as d1SkillRuns } from "../../schema/cognitive";
 import {
 	skillRunEnvironmentCondition,
 	type SkillRunRuntimeEnvironment,
 } from "./shared";
-
-export interface UpdateSkillRunFields {
-	result?: unknown;
-	error?: string | null;
-	completedAt?: string | null;
-	pausedAt?: string | null;
-	workflowInstanceId?: string;
-}
-
-export async function updateSkillRunStatus(
-	db: DbClient,
-	runId: string,
-	status: SkillRunStatus,
-	fields?: UpdateSkillRunFields,
-): Promise<void> {
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const patch: Partial<NewSkillRun> = { status };
-
-	if (fields?.result !== undefined) patch.result = toJsonValue(fields.result);
-	if (fields?.error !== undefined) patch.error = fields.error;
-	if (fields?.workflowInstanceId !== undefined) {
-		patch.workflowInstanceId = fields.workflowInstanceId;
-	}
-	if (fields?.pausedAt !== undefined) patch.pausedAt = fields.pausedAt;
-
-	if (fields?.completedAt !== undefined) {
-		patch.completedAt = fields.completedAt;
-	} else if (
-		status === "completed" ||
-		status === "failed" ||
-		status === "canceled"
-	) {
-		patch.completedAt = new Date().toISOString();
-	}
-
-	if (status === "paused" && fields?.pausedAt === undefined) {
-		patch.pausedAt = new Date().toISOString();
-	}
-
-	await db.update(skillRuns).set(patch).where(eq(skillRuns.id, runId));
-}
 
 /**
  * Permanently retire a terminal Workflow instance before source-keyed revoke

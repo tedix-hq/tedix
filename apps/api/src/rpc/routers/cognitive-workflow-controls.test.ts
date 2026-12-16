@@ -65,7 +65,6 @@ vi.mock("@tedix/db/queries/skill-runs/list", () => ({
 vi.mock("@tedix/db/queries/skill-runs/lifecycle", () => ({
 	retireSkillRunForRevocation: mocks.retireSkillRunForRevocation,
 	setSkillRunCostSummary: vi.fn(),
-	updateSkillRunStatus: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/skill-run-epochs", () => ({

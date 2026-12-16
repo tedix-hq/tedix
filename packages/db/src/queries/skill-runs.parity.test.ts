@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
@@ -35,10 +35,7 @@ import {
 	listSkillRunsForTedi,
 	listSkillWorkflowRetryCandidateRuns,
 } from "./skill-runs/list";
-import {
-	retireSkillRunForRevocation,
-	updateSkillRunStatus,
-} from "./skill-runs/lifecycle";
+import { retireSkillRunForRevocation } from "./skill-runs/lifecycle";
 
 const at = "2026-11-20T12:00:00.000Z";
 const env = "development";
@@ -193,15 +190,26 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("reports typed JSON summaries and applies tags, trigger, time and privacy filters", async () => {
-			await updateSkillRunStatus(db, "pinned", "completed", {
-				completedAt: at,
-				result: {
-					status: "delivered",
-					workItemId: "work",
-					summary: "Delivered",
-					cards: 2,
-				},
-			});
+			const runs = coreTable(db, skillRuns);
+			await db
+				.update(runs)
+				.set({
+					status: "completed",
+					completedAt: at,
+					result: {
+						status: "delivered",
+						workItemId: "work",
+						summary: "Delivered",
+						cards: 2,
+					},
+				})
+				.where(
+					and(
+						eq(runs.id, "pinned"),
+						eq(runs.organizationId, "org"),
+						eq(runs.runtimeEnvironment, env),
+					),
+				);
 			const options = {
 				skillTag: "tag",
 				trigger: "test" as const,
@@ -303,15 +311,24 @@ for (const store of ["d1", "postgres"] as const)
 				workflowInstanceId: "retry",
 				runtimeEnvironment: env,
 			});
+			const runs = coreTable(db, skillRuns);
+			const retryRun = and(
+				eq(runs.id, run.id),
+				eq(runs.organizationId, "org"),
+				eq(runs.runtimeEnvironment, env),
+			);
 			await db
-				.update(coreTable(db, skillRuns))
-				.set({ skillSlug: "quiet", skillRevision: 1, startedAt: at })
-				.where(eq(coreTable(db, skillRuns).id, run.id));
-			await updateSkillRunStatus(db, run.id, "failed", {
-				result: { summary: 123, cards: 1.5 },
-				error: "WORKFLOW_ADMISSION_CREATE_FAILED: unavailable",
-				completedAt: at,
-			});
+				.update(runs)
+				.set({
+					skillSlug: "quiet",
+					skillRevision: 1,
+					startedAt: at,
+					status: "failed",
+					result: { summary: 123, cards: 1.5 },
+					error: "WORKFLOW_ADMISSION_CREATE_FAILED: unavailable",
+					completedAt: at,
+				})
+				.where(retryRun);
 			expect(await listSkillRunsAwaitingReconcile(db, env, 10)).toMatchObject([
 				{ id: "retry" },
 			]);
@@ -341,10 +358,7 @@ for (const store of ["d1", "postgres"] as const)
 					expectedExecutionEpoch: 1,
 				}),
 			).toBe(false);
-			await updateSkillRunStatus(db, "retry", "failed", {
-				error: "Execution error",
-				completedAt: at,
-			});
+			await db.update(runs).set({ error: "Execution error" }).where(retryRun);
 			expect(
 				await retireSkillRunForRevocation(db, {
 					runId: "retry",
