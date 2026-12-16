@@ -1,8 +1,14 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readToolLoad } from "./lane-tool-load";
+import { readToolLoad, recordToolPick } from "./lane-tool-load";
 import { recordRouteResult } from "./lane-route-health";
 import type { Receipt } from "./lane-receipts";
 
@@ -10,6 +16,30 @@ const directories: string[] = [];
 afterEach(() => {
 	for (const dir of directories.splice(0))
 		rmSync(dir, { recursive: true, force: true });
+});
+
+it("prunes tool picks older than two UTC days when a new daily log is created", () => {
+	const root = mkdtempSync(join(tmpdir(), "tool-load-"));
+	directories.push(root);
+	const now = Date.parse("2026-01-02T00:01:00Z");
+	for (const name of [
+		"tool-picks-2025-12-30.jsonl",
+		"tool-picks-2025-12-31.jsonl",
+		"tool-picks-2026-01-01.jsonl",
+		"tool-picks-2025-12-30.jsonl.bak",
+	]) {
+		writeFileSync(join(root, name), "");
+	}
+
+	recordToolPick(root, "work", 1, "opencode", now);
+
+	expect(readdirSync(root).sort()).toEqual([
+		"tool-picks-2025-12-30.jsonl.bak",
+		"tool-picks-2025-12-31.jsonl",
+		"tool-picks-2026-01-01.jsonl",
+		"tool-picks-2026-01-02.jsonl",
+	]);
+	expect(readToolLoad(root, now, true, ["opencode"]).opencode.picks).toBe(1);
 });
 
 it("does not count a run refused for capacity as a failed run", () => {

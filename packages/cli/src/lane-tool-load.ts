@@ -1,4 +1,11 @@
-import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+} from "node:fs";
 import { join } from "node:path";
 import { agentTraits } from "./agent-traits";
 import { localExecutors, type LocalExecutor } from "./lane-routing";
@@ -42,14 +49,24 @@ export function recordToolPick(
 	now = Date.now(),
 	routing?: { provider: string; tier: string; workKind: string },
 ) {
+	const day = new Date(now).toISOString().slice(0, 10);
+	const path = join(directory, `tool-picks-${day}.jsonl`);
+	const newDay = !existsSync(path);
 	appendFileSync(
-		join(
-			directory,
-			`tool-picks-${new Date(now).toISOString().slice(0, 10)}.jsonl`,
-		),
+		path,
 		JSON.stringify({ itemId, version, executor, at: now, ...routing }) + "\n",
 		{ mode: 0o600 },
 	);
+	if (!newDay) return;
+
+	const cutoff = new Date(now - 2 * 86_400_000).toISOString().slice(0, 10);
+	for (const entry of readdirSync(directory, { withFileTypes: true })) {
+		const match = /^tool-picks-(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(entry.name);
+		if (entry.isFile() && match?.[1] && match[1] < cutoff) {
+			// Another dispatcher may have pruned this file already.
+			rmSync(join(directory, entry.name), { force: true });
+		}
+	}
 }
 
 type LoadReceipt = {
