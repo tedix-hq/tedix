@@ -85,8 +85,6 @@ import {
 	openAppDraft,
 	publishAppDraft,
 	discardAppDraft,
-	listWaitingAppChanges,
-	takeOverAppChange,
 	listAppOperations,
 	runAppOperation,
 	readableFileTitles,
@@ -95,6 +93,10 @@ import {
 	allowAppRead,
 	registerAppSchedule,
 } from "./data-port-apps";
+import {
+	listWaitingAppChanges,
+	takeOverAppChange,
+} from "./data-port-app-changes";
 import {
 	listWork,
 	listOpenWork,
