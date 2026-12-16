@@ -118,9 +118,18 @@ export async function runCostAnomalyCheck(
 		}
 
 		// Per-tedi
-		const orgs = await listOrganizations(db);
-		for (const org of orgs) {
-			const orgTedis = await getTedisByOrganization(db, org.id);
+		const organizationPageSize = 50;
+		const organizationIds: string[] = [];
+		for (let offset = 0; ; offset += organizationPageSize) {
+			const page = await listOrganizations(db, {
+				limit: organizationPageSize,
+				offset,
+			});
+			organizationIds.push(...page.map(({ id }) => id));
+			if (page.length < organizationPageSize) break;
+		}
+		for (const orgId of organizationIds) {
+			const orgTedis = await getTedisByOrganization(db, orgId);
 			for (const tedi of orgTedis) {
 				if (tedi.status === "paused") continue;
 				try {
@@ -162,7 +171,7 @@ export async function runCostAnomalyCheck(
 								scope: "tedi",
 								tediId: tedi.id,
 								tediSlug: tedi.slug,
-								orgId: org.id,
+								orgId,
 								asOf: rate.asOf,
 								daily_usd: Number(rate.daily_usd.toFixed(4)),
 								daily_calls: rate.daily_calls,
