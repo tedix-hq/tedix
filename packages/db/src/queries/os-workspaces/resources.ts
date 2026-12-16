@@ -273,6 +273,7 @@ export async function listOsWorkspaceResources(
 		status?: OsWorkspaceResourceRow["status"];
 		slots?: string[];
 		limit?: number;
+		offset?: number;
 		/** Leave out Tedix file and output references whose Output is archived or gone. */
 		hideInactiveOutputs?: boolean;
 	},
@@ -297,7 +298,8 @@ export async function listOsWorkspaceResources(
 		.from(osWorkspaceResources)
 		.where(and(...conditions))
 		.orderBy(asc(osWorkspaceResources.name), asc(osWorkspaceResources.id))
-		.limit(Math.min(Math.max(params.limit ?? 100, 1), 500));
+		.limit(Math.min(Math.max(params.limit ?? 100, 1), 500))
+		.offset(params.offset ?? 0);
 }
 
 /**

@@ -197,12 +197,19 @@ export const resourcesContract = oc.router({
 				),
 				slots: z.array(OsWorkspaceResourceSlotSchema).min(1).max(50).optional(),
 				limit: listLimitSchema,
+				offset: z
+					.number()
+					.int()
+					.nonnegative()
+					.optional()
+					.describe("Use nextOffset from the previous page"),
 			}),
 		)
 		.output(
 			z.object({
 				items: z.array(OsWorkspaceResourceSchema),
 				truncated: z.boolean(),
+				nextOffset: z.number().int().nonnegative().nullable(),
 			}),
 		),
 	create: oc

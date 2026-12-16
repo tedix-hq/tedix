@@ -22,6 +22,10 @@ import { listWorkspaceChatDestinations } from "../../services/workspace-chat-des
 
 import { userContext, clients } from "./__tests__/os-workspaces-env";
 import { providerInstallations } from "@tedix/db/schema/provider-installations";
+import {
+	osCollaborationProposals,
+	osWorkspaceResources,
+} from "@tedix/db/schema/os-workspaces";
 
 // Governed-dispatch collaborators. The paths a receipt records (preflight,
 // budget, approvals, skill lookup, tedi ownership) are mocked per test; the
@@ -550,7 +554,87 @@ describe("workspaces", () => {
 	});
 });
 
+it("pages collaboration proposals beyond the maximum page size", async () => {
+	const c = clients();
+	const { workspace } = await c.org1.workspaces.create({ name: "Proposals" });
+	const db = createDbClient(c.env.DB);
+	const documentId = crypto.randomUUID();
+	const baseRevisionId = crypto.randomUUID();
+	const ids = Array.from({ length: 202 }, () => crypto.randomUUID()).sort();
+	for (const id of ids) {
+		await db.insert(osCollaborationProposals).values({
+			id,
+			organizationId: workspace.organizationId,
+			workspaceId: workspace.id,
+			documentType: "output",
+			documentId,
+			baseRevisionId,
+			baseRevision: 1,
+			sourceKind: "user",
+			sourceId: "author",
+			content: "{}",
+			createdByKind: "service",
+			createdById: "author",
+			updatedAt: "2026-10-16T00:00:00Z",
+		});
+	}
+	const input = { workspaceId: workspace.id };
+	const first = await c.org1.collaboration.list({ ...input, limit: 200 });
+	expect(first).toMatchObject({ truncated: true, nextOffset: 200 });
+	const second = await c.org1.collaboration.list({
+		...input,
+		limit: 1,
+		offset: first.nextOffset!,
+	});
+	expect(second).toMatchObject({ truncated: true, nextOffset: 201 });
+	const last = await c.org1.collaboration.list({
+		...input,
+		limit: 1,
+		offset: second.nextOffset!,
+	});
+	expect(last).toMatchObject({ truncated: false, nextOffset: null });
+	expect(
+		[...first.items, ...second.items, ...last.items].map(({ id }) => id),
+	).toEqual(ids.reverse());
+});
+
 describe("Workspace resources", () => {
+	it("pages filtered resources in name and ID order", async () => {
+		const c = clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Resources" });
+		const db = createDbClient(c.env.DB);
+		const names = ["Beta", "Alpha", "Alpha", "Aardvark"];
+		const ids = names.map(() => crypto.randomUUID());
+		for (const [index, name] of names.entries()) {
+			await db.insert(osWorkspaceResources).values({
+				id: ids[index]!,
+				organizationId: workspace.organizationId,
+				workspaceId: workspace.id,
+				providerId: "github",
+				connectionScope: "tenant",
+				resourceType: "repository",
+				providerResourceId: `example/repo-${index}`,
+				name,
+				status: name === "Aardvark" ? "removed" : "active",
+				createdByKind: "service",
+				createdById: "author",
+			});
+		}
+		const input = { workspaceId: workspace.id, status: "active" as const };
+		const first = await c.org1.resources.list({ ...input, limit: 1 });
+		expect(first).toMatchObject({ truncated: true, nextOffset: 1 });
+		const last = await c.org1.resources.list({
+			...input,
+			limit: 2,
+			offset: first.nextOffset!,
+		});
+		expect(last).toMatchObject({ truncated: false, nextOffset: null });
+		expect([...first.items, ...last.items].map(({ id }) => id)).toEqual([
+			...ids.slice(1, 3).sort(),
+			ids[0],
+		]);
+	});
+
 	it("manages resource slots and connection bindings within tenant and owner boundaries", async () => {
 		const c = clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Resources" });

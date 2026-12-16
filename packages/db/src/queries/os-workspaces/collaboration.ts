@@ -22,6 +22,7 @@ export interface ListOsCollaborationProposalsOptions {
 	sourceKind?: OsCollaborationProposalRow["sourceKind"];
 	sourceId?: string;
 	limit?: number;
+	offset?: number;
 }
 
 async function createOsCollaborationProposalUnannounced(
@@ -104,6 +105,7 @@ export async function listOsCollaborationProposals(
 		// bound-params: subset of the closed proposal-status enum
 		conditions.push(inArray(osCollaborationProposals.status, options.statuses));
 	}
+	// The list endpoint needs one extra row to detect more than 200 results.
 	return db
 		.select()
 		.from(osCollaborationProposals)
@@ -112,7 +114,8 @@ export async function listOsCollaborationProposals(
 			desc(osCollaborationProposals.updatedAt),
 			desc(osCollaborationProposals.id),
 		)
-		.limit(Math.min(Math.max(options.limit ?? 50, 1), 200));
+		.limit(Math.min(Math.max(options.limit ?? 50, 1), 201))
+		.offset(options.offset ?? 0);
 }
 
 /**

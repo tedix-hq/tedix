@@ -483,6 +483,12 @@ export const osWorkspacesContract = oc
 								"Optional lifecycle filter; omitted includes every status",
 							),
 						limit: listLimitSchema,
+						offset: z
+							.number()
+							.int()
+							.nonnegative()
+							.optional()
+							.describe("Use nextOffset from the previous page"),
 					}),
 				)
 				.output(
@@ -493,6 +499,7 @@ export const osWorkspacesContract = oc
 							}),
 						),
 						truncated: z.boolean(),
+						nextOffset: z.number().int().nonnegative().nullable(),
 					}),
 				),
 			get: oc

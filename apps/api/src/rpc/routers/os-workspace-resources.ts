@@ -305,9 +305,11 @@ const list = readOs.resources.list.handler(async ({ input, context }) => {
 		status: input.status,
 		slots: input.slots,
 		limit: input.limit + 1,
+		offset: input.offset,
 		hideInactiveOutputs: true,
 	});
 	const resources = rows.slice(0, input.limit).map(mapWorkspaceResource);
+	const truncated = rows.length > input.limit;
 	const availabilities = await resolveWorkspaceResourceAvailabilities(
 		context,
 		resources,
@@ -319,7 +321,8 @@ const list = readOs.resources.list.handler(async ({ input, context }) => {
 				availability: availabilities[index],
 			}),
 		),
-		truncated: rows.length > input.limit,
+		truncated,
+		nextOffset: truncated ? (input.offset ?? 0) + input.limit : null,
 	};
 });
 

@@ -179,9 +179,11 @@ const collaborationList = readOs.collaboration.list.handler(
 				sourceKind: input.sourceKind,
 				sourceId: input.sourceId,
 				limit: input.limit + 1,
+				offset: input.offset,
 			},
 		);
 		const page = rows.slice(0, input.limit);
+		const truncated = rows.length > input.limit;
 		const idsFor = (kind: OsCollaborationProposalRow["createdByKind"]) => [
 			...new Set(
 				page
@@ -229,7 +231,8 @@ const collaborationList = readOs.collaboration.list.handler(
 				createdByName:
 					names[row.createdByKind].get(row.createdById)?.trim() || null,
 			})),
-			truncated: rows.length > input.limit,
+			truncated,
+			nextOffset: truncated ? (input.offset ?? 0) + input.limit : null,
 		};
 	},
 );
