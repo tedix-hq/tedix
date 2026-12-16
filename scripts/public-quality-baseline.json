@@ -29,7 +29,7 @@
 		"apps/os/src/account/launcher-routing.ts\tconfig-hardcoded-product-host",
 		"apps/os/src/account/product-login-routing.ts\tconfig-hardcoded-product-host",
 		"apps/os/src/components/agent-install-page.tsx\tconfig-hardcoded-product-host",
-		"apps/os/src/components/chat-thread.tsx\tconfig-hardcoded-product-host",
+		"apps/os/src/components/chat-thread-body.tsx\tconfig-hardcoded-product-host",
 		"apps/os/src/components/organization-danger-zone.tsx\tconfig-hardcoded-product-host",
 		"apps/os/src/oauth-client-metadata.ts\tconfig-hardcoded-product-host",
 		"apps/os/src/shared/os-tenant.ts\tconfig-hardcoded-product-host",
