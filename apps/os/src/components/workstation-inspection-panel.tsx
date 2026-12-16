@@ -17,6 +17,10 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
+import {
+	skipReasonLabel,
+	truncationReasonsLabel,
+} from "@/lib/workstation-inspection-labels";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { workstationInspectionStatusQueryOptions } from "@/lib/query-options/work";
@@ -265,8 +269,8 @@ export function WorkstationInspectionPanel({
 							{incompleteInventory ? (
 								<Text role="label">
 									Inventory incomplete ·{" "}
-									{status.data.truncationReasons.join(", ")}. Files shown may
-									not be the full change set.
+									{truncationReasonsLabel(status.data.truncationReasons)}. Files
+									shown may not be the full change set.
 								</Text>
 							) : null}
 						</div>
@@ -317,7 +321,7 @@ export function WorkstationInspectionPanel({
 							{selected.data.truncationReasons.length > 0 ? (
 								<Text role="label">
 									Partial inspection ·{" "}
-									{selected.data.truncationReasons.join(", ")}
+									{truncationReasonsLabel(selected.data.truncationReasons)}
 								</Text>
 							) : null}
 							{selected.data.timedOut || selected.data.exitCode !== 0 ? (
@@ -334,7 +338,8 @@ export function WorkstationInspectionPanel({
 								</Text>
 							) : selected.data.skipReason ? (
 								<Text role="label">
-									Structured view unavailable · {selected.data.skipReason}
+									Structured view unavailable ·{" "}
+									{skipReasonLabel(selected.data.skipReason)}
 								</Text>
 							) : selected.data.hunks?.length ? (
 								<div className="mt-2 grid gap-2">
