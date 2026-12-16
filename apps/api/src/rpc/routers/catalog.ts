@@ -14,19 +14,21 @@ import {
 	triggerSyncCatalog,
 } from "./catalog/discovery-sync";
 import { copyCompletedCatalogHistoryProcedure } from "./catalog/history-archive";
+import { createTenantOpenApiMcpAppProcedure } from "./catalog/catalog-governance-helpers";
+import {
+	checkIntegrityCatalog,
+	propagateToolsCatalog,
+	runOpenApiImportCatalog,
+	syncCatalogToolsToAppCatalog,
+} from "./catalog/catalog-integrity-procedures";
+import { triggerToolTestCatalog } from "./catalog/catalog-tool-tests";
 import {
 	backfillToolProvenanceCatalog,
-	checkIntegrityCatalog,
-	createTenantOpenApiMcpAppProcedure,
 	getAppChangelogRoute,
 	getDriftReportsRoute,
 	getRecentChangesRoute,
 	getToolTestStatsRoute,
 	getToolTestsRoute,
-	propagateToolsCatalog,
-	runOpenApiImportCatalog,
-	syncCatalogToolsToAppCatalog,
-	triggerToolTestCatalog,
 } from "./catalog/quality-governance";
 import { catalogOs } from "./catalog/policy-quality";
 import {

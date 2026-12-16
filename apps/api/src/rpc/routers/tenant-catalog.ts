@@ -1,4 +1,4 @@
-import { previewOpenApiImportCatalog } from "./catalog/quality-governance";
+import { previewOpenApiImportCatalog } from "./catalog/catalog-integrity-procedures";
 import {
 	installTenantMcpAppProcedure,
 	installTenantMcpAppsProcedure,
