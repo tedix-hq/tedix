@@ -1,0 +1,189 @@
+---
+sidebar:
+  order: 61
+title: "Find, test, schedule and archive skills"
+topic: "Platform"
+resource_type: guide
+description: "Use the Skills page in Tedix OS to find a skill, read its versions and files, run a test, change its schedule, move it to a folder and archive it."
+summary: "A guide for organization members using the Skills page and a skill's detail page"
+read_when:
+  - Looking for a skill your organization already has
+  - Checking what changed between two versions of a skill
+  - Running a test, changing a schedule, filing a skill in a folder or archiving it
+visibility: public
+---
+
+# Find, test, schedule and archive skills
+
+A skill is a saved procedure your tedis can follow. Some skills are
+instructions only. Others also include a script, which Tedix can run for you.
+This guide covers the **Skills** page in Tedix OS: how to find a skill, read
+its versions and files, run a test, schedule it, move it to a folder and
+archive it. To decide between a skill, an automation and a flow, read
+[Skills, automations, flows and runs](./skills-flows-workflows.md).
+
+## Who can do what
+
+Everyone in the organization who can open Tedix OS can find a skill and read
+its overview, runs, versions, settings and files. Changing a skill needs more:
+
+| You want to                                      | You need                  |
+| ------------------------------------------------ | ------------------------- |
+| Search, filter, open and read a skill            | Any member or viewer role |
+| Run a skill, copy it or move it to a folder      | The owner or admin role   |
+| Run a test, turn a skill off or back on, archive | The owner or admin role   |
+| Change a schedule                                | The owner or admin role   |
+
+If a button in this guide is missing, your role is usually the reason. Ask an
+owner or admin, or see [Manage organization settings and members](./organization-settings.md) for how roles are set.
+
+## Find a skill
+
+1. In the sidebar, under **Team**, choose **Skills**.
+2. Type in **Search skills** to match a skill's name or purpose. The count
+   next to the box shows how many skills match.
+3. Narrow the list with the three menus beside the search box:
+   - **Skill type**: **Reusable skills** (the default), **Learned lessons**
+     or **One-off scripts**.
+   - **Show**: **Current skills** (the default), **Including archived** or
+     **Low quality**. **Low quality** is for owners and admins.
+   - **Group by**: **No grouping** or **Group by folder**.
+4. Open a skill by choosing its name.
+
+Each row shows the skill's **Kind** (**Script** or **Instructions**), its
+**Owner** (a tedi, or **Shared with everyone**), its **Success rate**, when
+it was **Last used** and its **Status**, such as **Active**, **Proven** or
+**Draft**. The list shows 20 skills per page.
+
+The other tabs at the top are **Triggers**, **Automations** and **Tool
+coverage**. Open **Automations** to see the skills that run on their own. Only
+owners and admins see **Tool coverage**.
+
+## Read a skill
+
+A skill's page has a name, a short description, a status and five tabs. The
+box on the right shows its **Owner**, its **Version** and, if it is scheduled,
+its **Next run**.
+
+| Tab          | What it shows                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------ |
+| **Overview** | How it is doing over 24 hours, 7 days or 30 days, a typical run, recent runs and feedback. |
+| **Runs**     | Every run, with filters for status, what started it, time and version.                     |
+| **Versions** | Each saved version, newest first.                                                          |
+| **Settings** | The schedule, owner, what depends on the skill, connections and inputs.                    |
+| **Files**    | The saved instructions and script.                                                         |
+
+### Read its versions
+
+Open **Versions**. Each row is one revision, for example **Revision 10**. The
+newest is marked **Current**. A row shows:
+
+- the change note, or "No change note recorded."
+- when it changed, how many runs used it and how many completed.
+- a **Test passed** badge if a test run of that version passed. It links to
+  that run.
+
+Each row has these buttons:
+
+- **View source** opens the instructions and script that version ran with.
+- **Compare with previous** shows what changed from the version before it.
+  It appears once a version has been run.
+- **Make current** makes an older version the current one again. It appears
+  on older versions that have been run.
+- **Technical details** shows checksums, the run the files came from and any
+  notes on record.
+
+### Read its source
+
+Open **Files**. Choose a file in the list, such as `SKILL.md` or
+`scripts/workflow.ts`, to read it. Use **Copy** to copy its text. Below the
+files, **Workflow anatomy** lists what a run does step by step. Select a step
+for details. A skill with no script has only its instructions.
+
+## Run a test
+
+A test run tries one version of a skill once, with the permissions of a tedi
+you choose. It does what a normal run does, so choose the tedi and the values
+with care.
+
+**Test run** is offered for a skill that is a **Draft** and has a script. A
+draft is a skill that is turned off, for example a new one, or one that failed
+before. The banner on its page says why it is a draft and what to do next.
+
+1. Open the skill. As an owner or admin, choose **Test run**. If it is not the
+   main button, open **More skill actions** and choose **Test run**.
+2. In **Run as**, select the tedi.
+3. Fill in the values the skill asks for. A skill with no listed inputs shows
+   **Parameters (JSON object)** instead.
+4. Choose **Run test**. Tedix opens the run so you can follow it.
+
+The test counts only when the run finishes and reports that it passed. The
+version then shows **Test passed** on the **Versions** tab, and **Turn back
+on** is offered. If you choose **Turn back on** before a version has passed,
+the page asks you to run a test first.
+
+To run an active skill once without a test, choose **Run now**, select the
+tedi and fill in the values.
+
+## Schedule a skill
+
+Open the skill, then **Settings**. The **Schedule** section lists when the
+skill runs on its own, in your time zone. Each row shows the time in words, an
+**On** or **Off** badge, the next run, the last run and which tedi it runs as.
+
+- **Turn off** or **Turn on** pauses or resumes the schedule.
+- **Change time** opens **Change schedule**. Pick a new **Time** and choose
+  **Save**. A schedule that runs on a more complex pattern shows a field for
+  the schedule in UTC instead, with the five fields written out below it.
+- **Open latest run** opens the most recent scheduled run.
+
+Each change is saved as a new version of the skill. A skill with no schedule
+shows **No schedule**: it runs only when someone starts it. This page changes
+a schedule; it does not add one. A schedule is declared in the skill's
+`SKILL.md`, so ask the skill's author to add it.
+
+To stop all scheduled runs and keep the skill, open **More skill actions** and
+choose **Turn off**. The skill becomes a draft until you turn it back on.
+
+## Move a skill to a folder
+
+Folders keep a long list tidy. They do not change what a skill does.
+
+1. Open the skill.
+2. Open **More skill actions** and choose **Move to folder**.
+3. In the **Move** dialog, choose one of **Your folders**, or type a name under **Or type
+   a new folder**. Use lowercase letters, numbers and hyphens, and a slash for
+   a subfolder, such as `reports/weekly`.
+4. Choose **Move skill**. To take it out of a folder, choose **No folder**.
+
+To see the folders, set **Group by** to **Group by folder** on the Skills
+page.
+
+Do not confuse this with **Move to another tedi** in **Settings**, which hands
+the skill and its schedule to a different tedi after a set of checks.
+
+## Archive a skill
+
+Archive a skill you no longer use. It leaves the list and its schedule stops.
+You can bring it back later.
+
+1. Open the skill.
+2. Open **More skill actions** and choose **Archive**. You can also choose
+   **Actions** on its row in the list, then **Archive**.
+3. If something depends on the skill, the dialog lists it under "These stop
+   working if you archive it." Check the list. **Settings** also shows these
+   under **Used by**, marked **Stops if archived**.
+4. Choose **Archive**, or **Archive anyway** if the list is not empty.
+
+To archive several skills at once, tick their rows in the list and choose the
+button that shows how many are selected.
+
+To restore one, set **Show** to **Including archived**, open **Actions** on
+its row and choose **Restore**. On an archived skill's own page, choose
+**Restore**.
+
+## Related guides
+
+- [Skills, automations, flows and runs](./skills-flows-workflows.md)
+- [Understand factories, workspaces and projects](./factories-workspaces-projects.md)
+- [Look up Tedix terms](./concepts.md)

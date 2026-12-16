@@ -83,6 +83,8 @@ decision with the work.
 ## Repeat a task
 
 - [Choose between skills, automations, flows and runs](./skills-flows-workflows.md)
+- [Find, test, schedule and archive skills](./skills-page.md)
+- [Find, test, schedule and archive skills](./skills-page.md)
 - [Understand factories, workspaces and projects](./factories-workspaces-projects.md)
 - [Build and operate a factory](./build-operate-tune-factory.md)
 - [Set up a factory as an agent](./factory-agent-guide.md)
