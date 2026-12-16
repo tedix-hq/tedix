@@ -14,6 +14,12 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 
 /** The Jev settings timeout is at most 5 s; a slower route returns the baseline order. */
 export const JEV_SKILL_RANKING_DEADLINE_MS = 5000;
+/**
+ * The deadline timer cannot fire much later than its deadline unless the isolate
+ * was held by synchronous work (Workers' clock only advances on I/O, so that
+ * work also lands in `elapsedMs`). Past this margin a timeout is a stall.
+ */
+const STALL_MARGIN_MS = 500;
 /** A refused organization skips ranking for this long, so a billing reset resumes it soon. */
 const BILLING_REFUSAL_SKIP_MS = 10 * 60_000;
 const billingRefusedUntil = new Map<string, number>();
@@ -102,11 +108,16 @@ export async function selectSkillsWithJev(input: {
 		}
 		return ids.slice(0, baseline.length).map((id) => byId.get(id)!);
 	} catch (error) {
+		const elapsedMs = Date.now() - startedAt;
+		const reason = rankingFailureReason(error);
 		console.warn({
 			event: "jev.skill_ranking_failed",
-			reason: rankingFailureReason(error),
+			reason:
+				reason === "timeout" && elapsedMs > deadlineMs + STALL_MARGIN_MS
+					? "isolate_stalled"
+					: reason,
 			exception: exceptionTopology(error),
-			elapsedMs: Date.now() - startedAt,
+			elapsedMs,
 		});
 		return baseline;
 	} finally {

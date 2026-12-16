@@ -170,6 +170,28 @@ assert.equal(
 	"timeout",
 );
 
+const stalled: unknown[][] = [];
+console.warn = (...values: unknown[]) => {
+	stalled.push(values);
+};
+try {
+	await selectSkillsWithJev({
+		...base,
+		deadlineMs: 20,
+		rank: () => {
+			const until = Date.now() + 700;
+			while (Date.now() < until);
+			return new Promise(() => {});
+		},
+	});
+} finally {
+	console.warn = originalWarn;
+}
+assert.equal(
+	(stalled[0]?.[0] as { reason: string } | undefined)?.reason,
+	"isolate_stalled",
+);
+
 let refusedCalls = 0;
 const refused = {
 	...base,
