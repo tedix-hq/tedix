@@ -44,8 +44,15 @@ const CONVERSATION_ARG_NAMES = new Set([
 	"sessionkey",
 ]);
 
-/** Case-insensitive prefix-then-substring filter, de-duplicated, capped. */
-function filterCandidates(values: string[], partial: string): string[] {
+/**
+ * Case-insensitive prefix-then-substring filter, de-duplicated, capped. When
+ * matches are dropped by the cap, `total` is the pre-cap count and `hasMore`
+ * tells the client to type more.
+ */
+function filterCandidates(
+	values: string[],
+	partial: string,
+): McpCompletionResult {
 	const needle = partial.trim().toLowerCase();
 	const seen = new Set<string>();
 	const prefix: string[] = [];
@@ -61,7 +68,15 @@ function filterCandidates(values: string[], partial: string): string[] {
 		if (lower.startsWith(needle)) prefix.push(value);
 		else if (lower.includes(needle)) substring.push(value);
 	}
-	return [...prefix, ...substring].slice(0, MAX_COMPLETION_VALUES);
+	const matches = [...prefix, ...substring];
+	const result: McpCompletionResult = {
+		values: matches.slice(0, MAX_COMPLETION_VALUES),
+	};
+	if (matches.length > MAX_COMPLETION_VALUES) {
+		result.total = matches.length;
+		result.hasMore = true;
+	}
+	return result;
 }
 
 export interface AggregateCompletionDeps {
@@ -156,15 +171,11 @@ export function buildAggregateCompletionHandler(
 		const partial = argument.value ?? "";
 
 		if (SLUG_ARG_NAMES.has(argName)) {
-			return {
-				values: filterCandidates(tediSlugCandidates(aggregateTedis), partial),
-			};
+			return filterCandidates(tediSlugCandidates(aggregateTedis), partial);
 		}
 
 		if (TEDI_ID_ARG_NAMES.has(argName)) {
-			return {
-				values: filterCandidates(tediIdCandidates(aggregateTedis), partial),
-			};
+			return filterCandidates(tediIdCandidates(aggregateTedis), partial);
 		}
 
 		if (CONVERSATION_ARG_NAMES.has(argName)) {
@@ -174,12 +185,10 @@ export function buildAggregateCompletionHandler(
 			const conversationIds = organizationId
 				? await fetchConversationIds(env, organizationId, partial)
 				: [];
-			return {
-				values: filterCandidates(
-					[...sessionCandidates, ...conversationIds],
-					partial,
-				),
-			};
+			return filterCandidates(
+				[...sessionCandidates, ...conversationIds],
+				partial,
+			);
 		}
 
 		return { values: [] };
@@ -205,10 +214,10 @@ export function buildSkillCompletionHandler(deps: {
 		const argName = argument.name.trim().toLowerCase();
 		const partial = argument.value ?? "";
 		if (argName === "skill_name") {
-			return { values: filterCandidates(skillNames, partial) };
+			return filterCandidates(skillNames, partial);
 		}
 		if (argName === "app_slug") {
-			return { values: filterCandidates(appSlugs, partial) };
+			return filterCandidates(appSlugs, partial);
 		}
 		return null;
 	};
