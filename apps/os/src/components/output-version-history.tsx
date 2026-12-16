@@ -23,6 +23,7 @@ import { Text } from "@/components/kumo/text";
 import { SavedOutputContentView } from "@/components/output-content";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
+import { isConflictError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { describeVersionChanges } from "@/lib/version-changes";
 import { absoluteTime, relativeTime } from "@/lib/time";
@@ -38,6 +39,11 @@ interface VersionRow {
 	savedBy?: { name: string | null; email: string };
 }
 
+type RestoreRequest = {
+	revision: number;
+	base: { id: string; revision: number };
+};
+
 /** Who saved a version, in the words the list shows. */
 export function versionSavedBy(version: VersionRow): string {
 	if (version.savedBy)
@@ -52,11 +58,14 @@ export function versionSavedBy(version: VersionRow): string {
  * Save an earlier version's content as the file's newest version. History
  * only grows: the versions in between stay where they are.
  */
-async function restoreVersion(outputId: string, revision: number) {
-	const [current, earlier] = await Promise.all([
-		osApi.osWorkspaces.outputs.get({ outputId }),
-		osApi.osWorkspaces.outputs.history({ outputId, revision }),
-	]);
+async function restoreVersion(
+	outputId: string,
+	{ revision, base }: RestoreRequest,
+) {
+	const earlier = await osApi.osWorkspaces.outputs.history({
+		outputId,
+		revision,
+	});
 	const content = earlier.revisions.find(
 		(item) => item.revision === revision,
 	)?.content;
@@ -64,7 +73,8 @@ async function restoreVersion(outputId: string, revision: number) {
 	return osApi.osWorkspaces.outputs.revise({
 		outputId,
 		content,
-		expectedRevisionId: current.currentRevision.id,
+		expectedRevisionId: base.id,
+		expectedRevision: base.revision,
 		note: `Restored version ${revision}`,
 	});
 }
@@ -74,27 +84,13 @@ async function restoreVersion(outputId: string, revision: number) {
  * with words and symbols as well as colour.
  */
 function VersionChanges({
-	outputId,
+	current,
 	earlier,
 }: {
-	outputId: string;
+	current: Parameters<typeof describeVersionChanges>[0];
 	earlier: Parameters<typeof describeVersionChanges>[1];
 }) {
-	const current = useQuery(
-		osQuery.osWorkspaces.outputs.get.queryOptions({ input: { outputId } }),
-	);
-	const body = current.data?.currentRevision.content;
-	if (current.isPending) return <ListSkeleton rows={2} rowClassName="h-4" />;
-	if (current.isError || !body)
-		return (
-			<LoadError
-				title="Changes could not be loaded"
-				error={current.error}
-				onRetry={() => current.refetch()}
-				retrying={current.isFetching}
-			/>
-		);
-	const changes = describeVersionChanges(body, earlier);
+	const changes = describeVersionChanges(current, earlier);
 	return (
 		<section data-version-changes aria-label="Changes from the current version">
 			<Text as="h3" role="body" className="font-medium">
@@ -158,37 +154,74 @@ function VersionView({
 	outputId,
 	revision,
 	isCurrent,
+	onBack,
+	onRestore,
 }: {
 	outputId: string;
 	revision: number;
 	isCurrent: boolean;
+	onBack: () => void;
+	onRestore: (request: RestoreRequest) => void;
 }) {
 	const version = useQuery(
 		osQuery.osWorkspaces.outputs.history.queryOptions({
 			input: { outputId, revision },
 		}),
 	);
+	const current = useQuery(
+		osQuery.osWorkspaces.outputs.get.queryOptions({
+			input: { outputId },
+			enabled: !isCurrent,
+		}),
+	);
+	const base =
+		!isCurrent && !current.isError ? current.data?.currentRevision : undefined;
 	const content = version.data?.revisions[0]?.content;
-	if (version.isPending) return <LoadingArea label="Loading version" />;
-	if (version.isError || !content)
-		return (
-			<LoadError
-				title={
-					version.isError
-						? fileActionRefusal(version.error, "open this version")
-						: "That version is no longer available."
-				}
-				onRetry={() => version.refetch()}
-				retrying={version.isFetching}
-			/>
-		);
 	return (
-		<div className="grid gap-4">
-			{!isCurrent && <VersionChanges outputId={outputId} earlier={content} />}
-			<div data-version-content className="min-w-0 overflow-x-auto">
-				<SavedOutputContentView outputId={outputId} content={content} />
+		<>
+			<div className="flex flex-wrap items-center gap-2">
+				<Button variant="outline" size="sm" onClick={onBack}>
+					<ArrowLeft size={14} /> All versions
+				</Button>
+				{!version.isError && content && base?.content && (
+					<Button size="sm" onClick={() => onRestore({ revision, base })}>
+						Restore this version
+					</Button>
+				)}
 			</div>
-		</div>
+			{version.isPending ? (
+				<LoadingArea label="Loading version" />
+			) : version.isError || !content ? (
+				<LoadError
+					title={
+						version.isError
+							? fileActionRefusal(version.error, "open this version")
+							: "That version is no longer available."
+					}
+					onRetry={() => version.refetch()}
+					retrying={version.isFetching}
+				/>
+			) : (
+				<div className="grid gap-4">
+					{!isCurrent &&
+						(current.isPending ? (
+							<ListSkeleton rows={2} rowClassName="h-4" />
+						) : !base?.content ? (
+							<LoadError
+								title="Changes could not be loaded"
+								error={current.error}
+								onRetry={() => current.refetch()}
+								retrying={current.isFetching}
+							/>
+						) : (
+							<VersionChanges current={base.content} earlier={content} />
+						))}
+					<div data-version-content className="min-w-0 overflow-x-auto">
+						<SavedOutputContentView outputId={outputId} content={content} />
+					</div>
+				</div>
+			)}
+		</>
 	);
 }
 
@@ -207,8 +240,8 @@ export function OutputVersionHistoryDialog({
 }) {
 	const queryClient = useQueryClient();
 	const [viewing, setViewing] = useState<number | null>(null);
-	// The version asked about stays named while the confirmation closes.
-	const [asked, setAsked] = useState(0);
+	// Keep the previewed revision fixed while confirming, even if queries refresh.
+	const [asked, setAsked] = useState<RestoreRequest | null>(null);
 	const [confirming, setConfirming] = useState(false);
 	const history = useInfiniteQuery(
 		osQuery.osWorkspaces.outputs.history.infiniteOptions({
@@ -220,15 +253,10 @@ export function OutputVersionHistoryDialog({
 			getNextPageParam: (page) => page.nextBeforeRevision ?? undefined,
 		}),
 	);
-	const versions: VersionRow[] =
-		history.data?.pages.flatMap((page) => page.revisions) ?? [];
-	const currentRevision = versions[0]?.revision;
+	const versions = history.data?.pages.flatMap((page) => page.revisions) ?? [];
+	const currentRevision = versions[0];
 	const restore = useMutation({
-		mutationFn: (revision: number) => restoreVersion(outputId, revision),
-		onError: (error) =>
-			toast.error("Could not restore version", {
-				description: fileActionRefusal(error, "restore this version"),
-			}),
+		mutationFn: (request: RestoreRequest) => restoreVersion(outputId, request),
 		onSuccess: async () => {
 			toast.success(`Restored a version of “${title}”`);
 			setConfirming(false);
@@ -239,9 +267,10 @@ export function OutputVersionHistoryDialog({
 			});
 		},
 	});
-	const askRestore = (revision: number) => {
+	const conflict = isConflictError(restore.error);
+	const askRestore = (request: RestoreRequest) => {
 		restore.reset();
-		setAsked(revision);
+		setAsked(request);
 		setConfirming(true);
 	};
 	return (
@@ -260,27 +289,13 @@ export function OutputVersionHistoryDialog({
 					</DialogDescription>
 				</DialogHeader>
 				{viewing !== null ? (
-					<>
-						<div className="flex flex-wrap items-center gap-2">
-							<Button
-								variant="outline"
-								size="sm"
-								onClick={() => setViewing(null)}
-							>
-								<ArrowLeft size={14} /> All versions
-							</Button>
-							{viewing !== currentRevision && (
-								<Button size="sm" onClick={() => askRestore(viewing)}>
-									Restore this version
-								</Button>
-							)}
-						</div>
-						<VersionView
-							outputId={outputId}
-							revision={viewing}
-							isCurrent={viewing === currentRevision}
-						/>
-					</>
+					<VersionView
+						outputId={outputId}
+						revision={viewing}
+						isCurrent={viewing === currentRevision?.revision}
+						onBack={() => setViewing(null)}
+						onRestore={askRestore}
+					/>
 				) : history.isPending ? (
 					<ListSkeleton rows={2} rowClassName="h-12" />
 				) : history.isError ? (
@@ -303,7 +318,7 @@ export function OutputVersionHistoryDialog({
 											<Text as="span" role="body" className="font-medium">
 												Version {version.revision}
 											</Text>
-											{version.revision === currentRevision && (
+											{version.revision === currentRevision?.revision && (
 												<Badge variant="secondary">Current</Badge>
 											)}
 										</span>
@@ -336,16 +351,22 @@ export function OutputVersionHistoryDialog({
 										>
 											View
 										</Button>
-										{version.revision !== currentRevision && (
-											<Button
-												variant="outline"
-												size="sm"
-												aria-label={`Restore version ${version.revision}`}
-												onClick={() => askRestore(version.revision)}
-											>
-												Restore this version
-											</Button>
-										)}
+										{currentRevision &&
+											version.revision !== currentRevision.revision && (
+												<Button
+													variant="outline"
+													size="sm"
+													aria-label={`Restore version ${version.revision}`}
+													onClick={() =>
+														askRestore({
+															revision: version.revision,
+															base: currentRevision,
+														})
+													}
+												>
+													Restore this version
+												</Button>
+											)}
 									</div>
 								</Surface>
 							))}
@@ -368,12 +389,21 @@ export function OutputVersionHistoryDialog({
 				<ConfirmDialog
 					open={confirming}
 					onOpenChange={setConfirming}
-					title={`Restore version ${asked}?`}
-					description={`“${title}” goes back to what it was in version ${asked}, saved as a new version. Nothing is deleted: every version stays in the history, so you can return to today's version the same way.`}
-					confirmLabel={restore.isError ? "Try again" : "Restore"}
+					title={`Restore version ${asked?.revision}?`}
+					description={`“${title}” goes back to what it was in version ${asked?.revision}, saved as a new version. Nothing is deleted: every version stays in the history, so you can return to today's version the same way.`}
+					confirmLabel="Restore"
+					retryLabel={conflict ? undefined : "Try again"}
 					pendingLabel="Restoring…"
 					isPending={restore.isPending}
-					onConfirm={() => restore.mutate(asked)}
+					confirmDisabled={conflict}
+					error={
+						conflict
+							? "This file changed since you opened this view. Reopen version history to review the latest version before restoring."
+							: restore.isError
+								? fileActionRefusal(restore.error, "restore this version")
+								: undefined
+					}
+					onConfirm={() => asked && restore.mutate(asked)}
 				/>
 			</DialogContent>
 		</Dialog>

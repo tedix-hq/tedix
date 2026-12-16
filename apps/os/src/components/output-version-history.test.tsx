@@ -129,10 +129,59 @@ it("restores a version as a new version after a confirmation", async () => {
 		outputId,
 		content: content(1),
 		expectedRevisionId: "revision-3",
+		expectedRevision: 3,
 		note: "Restored version 1",
 	});
 	expect(view.invalidate).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+	{ entry: "history list", fromPreview: false, displayed: 3 },
+	{ entry: "version preview", fromPreview: true, displayed: 4 },
+])(
+	"shows a conflict after a concurrent save when restoring from the $entry",
+	async ({ fromPreview, displayed }) => {
+		const view = await setup();
+		if (fromPreview) {
+			api.get.mockResolvedValue({
+				currentRevision: { ...version(4), content: content(4) },
+			});
+			await view.click("View version 1");
+			await until(
+				() => document.querySelector("[data-version-changes]") !== null,
+			);
+			expect(
+				document.querySelector("[data-version-changes]")?.textContent,
+			).toContain("Removed by restoring: Body of version 4");
+		}
+
+		await view.click(
+			fromPreview ? "Restore this version" : "Restore version 1",
+		);
+		const saved = { ...version(5), content: content(5) };
+		api.get.mockResolvedValue({ currentRevision: saved });
+		api.revise.mockImplementationOnce(async ({ expectedRevisionId }) => {
+			if (expectedRevisionId !== saved.id)
+				throw Object.assign(new Error("Concurrent revision write"), {
+					code: "CONFLICT",
+				});
+			return {};
+		});
+
+		await view.click("Restore");
+		await until(() => document.querySelector("[data-confirm-error]") !== null);
+		expect(api.revise).toHaveBeenCalledWith(
+			expect.objectContaining({
+				expectedRevisionId: version(displayed).id,
+				expectedRevision: displayed,
+			}),
+		);
+		expect(
+			document.querySelector("[data-confirm-error]")?.textContent,
+		).toContain("This file changed");
+		expect(view.invalidate).not.toHaveBeenCalled();
+	},
+);
 
 it("refetches a failed version read when Retry is clicked", async () => {
 	const view = await setup();
