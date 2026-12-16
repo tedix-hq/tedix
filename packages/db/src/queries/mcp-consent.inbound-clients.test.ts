@@ -38,47 +38,6 @@ const base = {
 };
 
 describe("inbound client attempts", () => {
-	it("skips an identical repeat inside the interval and records a changed decision", async () => {
-		const { db } = fixture();
-		await recordMcpInboundClientAttempt(db, base);
-		await recordMcpInboundClientAttempt(db, {
-			...base,
-			at: "2026-10-26T10:01:00.000Z",
-		});
-		let [row] = await listMcpInboundClientAttempts(db, "org-a");
-		expect(row).toMatchObject({ attemptCount: 1, lastSeenAt: base.at });
-
-		await recordMcpInboundClientAttempt(db, {
-			...base,
-			clientName: null,
-			stage: "grant",
-			mode: "enforce",
-			allowed: false,
-			at: "2026-10-26T10:02:00.000Z",
-		});
-		[row] = await listMcpInboundClientAttempts(db, "org-a");
-		expect(row).toMatchObject({
-			clientName: "Agent",
-			lastStage: "grant",
-			lastMode: "enforce",
-			lastAllowed: false,
-			attemptCount: 2,
-			deniedCount: 1,
-			firstSeenAt: base.at,
-			lastSeenAt: "2026-10-26T10:02:00.000Z",
-		});
-
-		await recordMcpInboundClientAttempt(db, {
-			...base,
-			stage: "grant",
-			mode: "enforce",
-			allowed: false,
-			at: "2026-10-26T10:20:00.000Z",
-		});
-		[row] = await listMcpInboundClientAttempts(db, "org-a");
-		expect(row).toMatchObject({ attemptCount: 3, deniedCount: 2 });
-	});
-
 	it("lists only the asked organization", async () => {
 		const { db } = fixture();
 		await recordMcpInboundClientAttempt(db, base);

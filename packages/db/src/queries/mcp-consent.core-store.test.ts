@@ -409,7 +409,7 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 		expect(await listMcpConsentGrants(db, key)).toEqual([]);
 	});
 
-	it("skips an identical inbound decision inside the interval", async () => {
+	it("skips an identical inbound decision inside the interval and records a changed one", async () => {
 		const db = await fixture(store);
 		const base = {
 			organizationId: "org",
@@ -431,6 +431,8 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 		await recordMcpInboundClientAttempt(db, {
 			...base,
 			clientName: null,
+			stage: "grant",
+			mode: "enforce",
 			allowed: false,
 			at: "2026-10-26T10:02:00.000Z",
 		});
@@ -438,11 +440,24 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 			expect.objectContaining({
 				clientName: "Agent",
 				lastListed: false,
+				lastStage: "grant",
+				lastMode: "enforce",
 				lastAllowed: false,
 				attemptCount: 2,
 				deniedCount: 1,
+				firstSeenAt: base.at,
 				lastSeenAt: "2026-10-26T10:02:00.000Z",
 			}),
+		]);
+		await recordMcpInboundClientAttempt(db, {
+			...base,
+			stage: "grant",
+			mode: "enforce",
+			allowed: false,
+			at: "2026-10-26T10:20:00.000Z",
+		});
+		expect(await listMcpInboundClientAttempts(db, "org")).toEqual([
+			expect.objectContaining({ attemptCount: 3, deniedCount: 2 }),
 		]);
 	});
 });
