@@ -569,8 +569,14 @@ export function creditRefusalReason(
 
 /** Parse a plan's pinned FX rate; null when it is missing or malformed. */
 export function parseCreditFx(value: unknown): CreditFxRate | null {
-	const raw =
-		typeof value === "string" ? (JSON.parse(value) as unknown) : value;
+	let raw = value;
+	if (typeof value === "string") {
+		try {
+			raw = JSON.parse(value) as unknown;
+		} catch {
+			return null;
+		}
+	}
 	if (!raw || typeof raw !== "object") return null;
 	const fx = raw as Partial<CreditFxRate>;
 	return typeof fx.microUsdPerEur === "number" &&

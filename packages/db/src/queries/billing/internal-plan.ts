@@ -17,6 +17,7 @@ import {
 	type OrganizationFeaturePlanKey,
 } from "../../schema/organizations";
 import { getOrganizationById } from "../organizations";
+import { BillingConflictError } from "./credit-top-ups";
 import { getBillingEntitlement, requireActiveBillingPlan } from "./plans";
 
 export async function assignInternalPlan(
@@ -41,11 +42,13 @@ export async function assignInternalPlan(
 	const receipt = await readAuditEventById(db, input.organizationId, auditId);
 	if (receipt) {
 		if (receipt.metadata?.request !== request)
-			throw new Error("Plan assignment key reused with different input");
+			throw new BillingConflictError(
+				"Plan assignment key reused with different input",
+			);
 		return { alreadyAssigned: true };
 	}
 	const organization = await getOrganizationById(db, input.organizationId);
-	if (!organization) throw new Error("Organization not found");
+	if (!organization) throw new BillingConflictError("Organization not found");
 	const current = await getBillingEntitlement(db, input.organizationId);
 	if (
 		current &&
@@ -53,7 +56,9 @@ export async function assignInternalPlan(
 			current.account.stripeSubscriptionId ||
 			!["trial", "internal"].includes(current.account.billingMode))
 	) {
-		throw new Error("Internal assignment refuses externally billed accounts");
+		throw new BillingConflictError(
+			"Internal assignment refuses externally billed accounts",
+		);
 	}
 	const plan = await requireActiveBillingPlan(db, input.planKey, now);
 	const end = new Date(now);
@@ -167,10 +172,12 @@ export async function assignInternalPlan(
 	]);
 	const saved = await readAuditEventById(db, input.organizationId, auditId);
 	if (!saved)
-		throw new Error(
+		throw new BillingConflictError(
 			"Billing entitlement changed or has in-flight reservations; re-read before assignment",
 		);
 	if (saved.metadata?.request !== request)
-		throw new Error("Plan assignment key reused with different input");
+		throw new BillingConflictError(
+			"Plan assignment key reused with different input",
+		);
 	return { alreadyAssigned: false };
 }

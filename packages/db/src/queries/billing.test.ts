@@ -55,7 +55,7 @@ import {
 	insertUsageResetGrant,
 	listUsageResetGrants,
 } from "./billing/usage-reset-grants";
-import { getCreditPoolSnapshot } from "./billing/credit-pool";
+import { getCreditPoolSnapshot, parseCreditFx } from "./billing/credit-pool";
 import {
 	grantTopUpCredits,
 	listActiveTopUpPacks,
@@ -326,6 +326,9 @@ it("groups daily credits within the selected tenant and window", async () => {
 });
 
 describe("organization credit pool", () => {
+	it("treats a malformed pinned FX rate as missing", () => {
+		expect(parseCreditFx("{bad")).toBeNull();
+	});
 	it("draws credits once when both a wallet receipt and a flush arrive", async () => {
 		const { db, sqlite, now } = setup();
 		await recordWalletUsageCharge(db, {

@@ -9,6 +9,7 @@ import {
 	runtimeEntitlementIsActive,
 } from "@tedix/db/queries/runtime-entitlements";
 import {
+	BillingConflictError,
 	grantTopUpCredits,
 	setAccountCredits,
 } from "@tedix/db/queries/billing/credit-top-ups";
@@ -43,10 +44,9 @@ export const setAccountCreditsContract = os.setAccountCredits
 				now,
 			});
 		} catch (error) {
-			throw baseErrorConstructors.CONFLICT({
-				message:
-					error instanceof Error ? error.message : "Credit override failed",
-			});
+			if (error instanceof BillingConflictError)
+				throw baseErrorConstructors.CONFLICT({ message: error.message });
+			throw error;
 		}
 		if (!result) {
 			throw baseErrorConstructors.NOT_FOUND({
@@ -109,12 +109,9 @@ export const assignInternalPlanContract = os.assignInternalPlan
 				now,
 			);
 		} catch (error) {
-			throw baseErrorConstructors.CONFLICT({
-				message:
-					error instanceof Error
-						? error.message
-						: "Internal plan assignment failed",
-			});
+			if (error instanceof BillingConflictError)
+				throw baseErrorConstructors.CONFLICT({ message: error.message });
+			throw error;
 		}
 		const entitlement = await getBillingEntitlement(
 			context.db,

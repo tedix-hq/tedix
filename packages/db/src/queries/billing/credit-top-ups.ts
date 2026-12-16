@@ -20,6 +20,14 @@ import {
 	billingTopUpPackVersions as schemaBillingTopUpPackVersions,
 } from "../../schema/billing-credits";
 
+/** A billing change refused because current state conflicts; safe to show the caller. */
+export class BillingConflictError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "BillingConflictError";
+	}
+}
+
 /** Admin pay-as-you-go opt-in at EUR 0.01 per credit up to a monthly EUR cap. */
 export async function setPayAsYouGo(
 	db: DbClient,
@@ -137,7 +145,7 @@ export async function setAccountCredits(
 	]);
 	const saved = await readAuditEventById(db, input.organizationId, auditId);
 	if (!saved)
-		throw new Error(
+		throw new BillingConflictError(
 			"Billing entitlement changed concurrently; re-read and retry",
 		);
 	return { entitlementVersion: nextVersion, previous: current.previous };

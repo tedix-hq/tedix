@@ -1,4 +1,6 @@
 import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
+import { BillingConflictError } from "@tedix/db/queries/billing/credit-top-ups";
 import * as billingDashboard from "@tedix/db/queries/billing/dashboard";
 import * as callCosts from "@tedix/db/queries/tedi-usage";
 import * as attemptOutcomes from "@tedix/db/queries/work-items/attempt-outcomes";
@@ -325,6 +327,32 @@ describe("included credit override authority", () => {
 			}).setAccountCredits(input),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(creditStorage.setAccountCredits).not.toHaveBeenCalled();
+	});
+	it("returns CONFLICT only for a known conflict and hides storage failures", async () => {
+		const ctx = context(["platform:admin"]);
+		const client = createRouterClient(billingContractRouter, { context: ctx });
+		creditStorage.setAccountCredits.mockRejectedValueOnce(
+			new BillingConflictError("Billing entitlement changed concurrently"),
+		);
+		await expect(client.setAccountCredits(input)).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "Billing entitlement changed concurrently",
+		});
+		creditStorage.setAccountCredits.mockRejectedValueOnce(
+			new Error("D1_ERROR: database unavailable"),
+		);
+		const result = await new RPCHandler(billingContractRouter).handle(
+			new Request("https://api.tedix.test/rpc/setAccountCredits", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ json: input }),
+			}),
+			{ prefix: "/rpc", context: ctx },
+		);
+		expect(result.response?.status).toBe(500);
+		const body = await result.response!.text();
+		expect(body).toContain("INTERNAL_SERVER_ERROR");
+		expect(body).not.toContain("D1_ERROR");
 	});
 });
 
@@ -937,11 +965,13 @@ describe("complimentary internal plan authority", () => {
 	});
 	it("admits the platform operator and records its actor", async () => {
 		const ctx = context(["platform:admin"]);
-		internalPlanStorage.mockRejectedValueOnce(new Error("storage boundary"));
+		internalPlanStorage.mockRejectedValueOnce(
+			new BillingConflictError("Plan assignment key reused"),
+		);
 		const client = createRouterClient(billingContractRouter, { context: ctx });
 		await expect(client.assignInternalPlan(assignment)).rejects.toMatchObject({
 			code: "CONFLICT",
-			message: "storage boundary",
+			message: "Plan assignment key reused",
 		});
 		expect(internalPlanStorage).toHaveBeenCalledWith(
 			ctx.db,
