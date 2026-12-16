@@ -334,8 +334,12 @@ describe("workspace skill draft safety and usability", () => {
 		expect(readback?.textContent).toContain(
 			"agent@example.test · Research skill",
 		);
-		expect(readback?.textContent).toContain(RESOURCE_ID);
-		expect(readback?.textContent).toContain(expiresAt);
+		expect(readback?.textContent).not.toContain(WORKSPACE_ID);
+		expect(readback?.textContent).not.toContain(RESOURCE_ID);
+		expect(readback?.textContent).not.toContain(source.id);
+		expect(readback?.textContent).not.toContain(expiresAt);
+		expect(readback?.textContent).toContain("Skill: Research skill");
+		expect(readback?.textContent).toMatch(/Expires: \w+ \d{1,2}, 2026/);
 		expect(readback?.textContent).toContain("Draft access allowed.");
 		await click(button("Allow drafts for 7 days"));
 		expect(harness.setGrant).toHaveBeenCalledWith(

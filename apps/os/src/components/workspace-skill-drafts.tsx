@@ -40,6 +40,7 @@ import { membersListQueryOptions } from "@/lib/query-options/admin";
 import { osQuery } from "@/lib/os-query-options";
 import { skillDetailQueryOptions } from "@/lib/query-options/skills";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
+import { formatDateTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 export function WorkspaceSkillDrafts({
@@ -180,20 +181,22 @@ export function WorkspaceSkillDrafts({
 								{selectedMember?.email} · {resource.name}
 							</Text>
 							<Text as="p" role="label" tone="secondary">
-								Workspace: {workspaceId} · Resource: {resource.id}
 								{selectedAccess.isPending
-									? " · Checking access…"
+									? "Checking access…"
 									: selectedAccess.isError
-										? " · Access could not be checked."
+										? "Access could not be checked."
 										: selectedAccess.data?.effective
-											? " · Draft access allowed."
-											: " · No current draft access."}
+											? "Draft access allowed."
+											: "No current draft access."}
 							</Text>
 							{selectedAccess.data?.grant && (
 								<Text as="p" role="label" tone="secondary">
-									Skill: {selectedAccess.data.grant.skillId} · Expires:{" "}
+									Skill: {resource.name} · Expires:{" "}
 									<time dateTime={selectedAccess.data.grant.expiresAt}>
-										{selectedAccess.data.grant.expiresAt}
+										{formatDateTime(
+											new Date(selectedAccess.data.grant.expiresAt),
+											{ dateStyle: "medium" },
+										)}
 									</time>
 								</Text>
 							)}
