@@ -10,6 +10,23 @@ import { osQuery } from "@/lib/os-query-options";
 
 type Activity = z.infer<typeof SkillWorkflowStepTediActivitySchema>;
 
+const RUN_STATUS_LABELS = {
+	working: "Working",
+	input_required: "Input required",
+	completed: "Completed",
+	failed: "Failed",
+	cancelled: "Cancelled",
+} satisfies Record<NonNullable<Activity["runStatus"]>, string>;
+
+const ACTION_KIND_LABELS = {
+	"tool.started": "Started",
+	"tool.completed": "Completed",
+	"tool.failed": "Failed",
+	"subagent.started": "Started",
+	"subagent.completed": "Completed",
+	"subagent.failed": "Failed",
+} satisfies Record<Activity["actions"][number]["kind"], string>;
+
 function activityToolLabel(name: string | undefined) {
 	if (
 		!name ||
@@ -91,7 +108,7 @@ export function LinkedTediActivityDetails({
 			</Text>
 			{activity.runStatus && (
 				<Text as="p" tone="secondary">
-					Task status: {activity.runStatus.replaceAll("_", " ")}
+					Task status: {RUN_STATUS_LABELS[activity.runStatus]}
 				</Text>
 			)}
 			{activity.actions.length > 0 ? (
@@ -101,7 +118,7 @@ export function LinkedTediActivityDetails({
 							{action.kind.startsWith("tool.")
 								? activityToolLabel(action.toolName)
 								: "Delegation"}
-							{` · ${action.kind.split(".")[1]}`}
+							{` · ${ACTION_KIND_LABELS[action.kind]}`}
 						</li>
 					))}
 				</ul>
