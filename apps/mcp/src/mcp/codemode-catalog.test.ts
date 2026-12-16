@@ -24,7 +24,8 @@ import { enforceNativeToolScopeGate } from "./tool-registration-policy";
 import { catalogToolCallables } from "./codemode-catalog-authorization";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
 import { withRetiredToolAliases } from "./retired-tool-aliases";
-import { buildConnectPlatformGroup } from "./codemode-namespace-groups";
+import { addPlatformAliasGroups } from "./codemode-namespace-groups";
+import { platformCallableOwners } from "./codemode-connect-platform";
 import type { AppTool, ServerContext } from "./server-context";
 
 function tool(overrides: Partial<AppTool>): AppTool {
@@ -168,6 +169,7 @@ describe("discover.search on a multi-organization surface", () => {
 			return tool({
 				toolId: `${namespace}__list_records`,
 				config: {
+					endpoint: "billing/listRecords",
 					_aggregateNamespace: namespace,
 					_multiOrgOrganizationId: `org-${slug}`,
 				},
@@ -215,10 +217,7 @@ describe("discover.search on a multi-organization surface", () => {
 		expect(scoped.results[0]).toMatchObject({
 			callable: "tedix.list_records",
 			organization: "org-beta",
-			parameters: {
-				required: ["organization", "args"],
-				properties: { args: { required: ["beta"] } },
-			},
+			parameters: { required: ["beta"] },
 		});
 		expect(
 			await tools.describe!.execute({
@@ -230,22 +229,12 @@ describe("discover.search on a multi-organization surface", () => {
 			await tools.describe!.execute("beta_unified_tedix.list_records"),
 		).toMatchObject({ parameters: { required: ["beta"] } });
 
-		const alpha = vi.fn(async () => "alpha");
-		const beta = vi.fn(async () => "beta");
-		const groups = new Map([
+		const alpha = vi.fn(async (_args: unknown) => "alpha");
+		const beta = vi.fn(async (_args: unknown) => "beta");
+		const switchedGroups = new Map([
 			["alpha_unified_tedix", { fns: { list_records: alpha }, schemas: {} }],
 			["beta_unified_tedix", { fns: { list_records: beta }, schemas: {} }],
 		]);
-		const list = buildConnectPlatformGroup(context, groups)!.fns.list_records!;
-		expect(
-			await list({ organization: "tenant-beta", args: { beta: "sample" } }),
-		).toBe("beta");
-		await expect(list({ organization: "outsider", args: {} })).rejects.toThrow(
-			"not uniquely selected",
-		);
-		expect(alpha).not.toHaveBeenCalled();
-		expect(beta).toHaveBeenCalledExactlyOnceWith({ beta: "sample" });
-
 		const switched = {
 			...context,
 			callerIdentity: {
@@ -253,38 +242,60 @@ describe("discover.search on a multi-organization surface", () => {
 				connectDefaultOrganization: organizations[1],
 			},
 		};
-		const switchedList = buildConnectPlatformGroup(switched, groups)!.fns
-			.list_records!;
-		expect(await switchedList({ beta: "bare" })).toBe("beta");
-		expect(beta).toHaveBeenLastCalledWith({ beta: "bare" });
-		expect(await switchedList({ args: { beta: "default" } })).toBe("beta");
-		expect(
-			await switchedList({
-				organization: "alpha",
-				args: { alpha: "explicit" },
-			}),
-		).toBe("alpha");
-		for (const inputs of [
-			[["not an object"]],
-			[new Date(0)],
-			[{ args: null }],
-			[{ args: {}, beta: "mixed" }],
-			[{ beta: "first" }, { beta: "second" }],
-		]) {
-			await expect(
-				Reflect.apply(switchedList, undefined, inputs),
-			).rejects.toThrow(
-				'tedix.list_records({ organization: "your-org", args: {} })',
-			);
+		const owners = platformCallableOwners(switched, undefined, new Set());
+		expect(Object.fromEntries(owners)).toEqual({
+			"tedix.list_records": "beta_unified_tedix.list_records",
+			"billing.list_records": "beta_unified_tedix.list_records",
+		});
+		expect(addPlatformAliasGroups(switchedGroups, owners)).toEqual(
+			new Set(["tedix", "billing"]),
+		);
+		for (const callable of ["tedix", "billing"]) {
+			expect(
+				await switchedGroups.get(callable)!.fns.list_records!({ beta: "flat" }),
+			).toBe("beta");
 		}
+		expect(beta).toHaveBeenCalledTimes(2);
+		expect(beta).toHaveBeenLastCalledWith({ beta: "flat" });
+		expect(alpha).not.toHaveBeenCalled();
+		// Without a selected organization nothing is aliased.
+		expect(platformCallableOwners(context, undefined, new Set()).size).toBe(0);
 		const switchedCatalog = buildCatalogProvider(switched, undefined);
 		const defaultRows = await runSearch(switchedCatalog, "list records", 1, {
 			includeParameters: true,
 		});
 		expect(defaultRows.results[0]).toMatchObject({
 			organization: "org-beta",
-			parameters: { required: ["args"] },
+			parameters: { required: ["beta"] },
 		});
+	});
+
+	it("gives an organization gateway the same tedix alias with flat arguments", async () => {
+		const row = tool({
+			toolId: "tedix__list_usage_resets",
+			config: {
+				endpoint: "billing/listUsageResets",
+				_sourceAppSlug: "tedix",
+			},
+		});
+		const context = {
+			appSlug: "acme-unified",
+			loadedTools: new Map([[row.toolId, row]]),
+			callerIdentity: { authType: "oauth", scopes: [] },
+		} as unknown as ServerContext;
+		const owners = platformCallableOwners(context, undefined, new Set());
+		expect(Object.fromEntries(owners)).toEqual({
+			"tedix.list_usage_resets": "billing.list_usage_resets",
+		});
+		const list = vi.fn(async (_args: unknown) => "resets");
+		const groups = new Map([
+			["billing", { fns: { list_usage_resets: list }, schemas: {} }],
+		]);
+		expect(addPlatformAliasGroups(groups, owners)).toEqual(new Set(["tedix"]));
+		expect(await groups.get("tedix")!.fns.list_usage_resets!({})).toBe(
+			"resets",
+		);
+		expect(list).toHaveBeenCalledExactlyOnceWith({});
 	});
 });
 

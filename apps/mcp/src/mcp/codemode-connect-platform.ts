@@ -1,6 +1,9 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
 import { resolveConnectOrganization } from "../connect-organization";
 import { organizationAppNamespace } from "./aggregate-namespaces";
+import { projectedToolIdentity } from "./codemode-catalog-entries";
+import { PLATFORM_OPERATOR_ADMIN_APP_SLUG } from "./platform-operator-aggregation";
 import type { ServerContext } from "./server-context";
 
 export const CONNECT_PLATFORM_NAMESPACE = "tedix";
@@ -47,29 +50,61 @@ export function connectPlatformMounts(server: ServerContext) {
 	};
 }
 
-export function connectPlatformInputSchema(
-	input: unknown,
-	organizationRequired: boolean,
-) {
-	const schema = isRecord(input) ? input : { type: "object" };
-	const required = [
-		...(organizationRequired ? ["organization"] : []),
-		...(Array.isArray(schema.required) && schema.required.length
-			? ["args"]
-			: []),
-	];
-	return {
-		type: "object",
-		properties: {
-			organization: {
-				type: "string",
-				description: "Selected organization slug, ID or Descope tenant ID.",
-			},
-			args: schema,
-		},
-		...(required.length ? { required } : {}),
-		additionalProperties: false,
-		...(schema.$defs ? { $defs: schema.$defs } : {}),
-		...(schema.definitions ? { definitions: schema.definitions } : {}),
-	};
+/**
+ * Platform tools answer to the same callables and arguments on Connect and on
+ * an organization gateway: `tedix.<tool>` and its endpoint namespace, such as
+ * `billing.<tool>`. On Connect both run in the execution's organization (the
+ * code tool's `organization` option, else the default selection). Returns
+ * each alias callable with the projected owner key it runs; a mounted
+ * callable is never shadowed.
+ */
+export function platformCallableOwners(
+	server: ServerContext,
+	namespaceOverrides: Record<string, string> | undefined,
+	collisionKeys: ReadonlySet<string>,
+): Map<string, string> {
+	const owners = new Map<string, string>();
+	const mounts = connectPlatformMounts(server);
+	let mountNamespace: string | undefined;
+	if (mounts) {
+		try {
+			mountNamespace = mounts.resolve(undefined).namespace;
+		} catch {
+			return owners;
+		}
+	}
+	const mounted = new Set<string>();
+	const aliases: Array<[string, string]> = [];
+	for (const [toolId, tool] of server.loadedTools) {
+		const identity = projectedToolIdentity(toolId, tool, namespaceOverrides);
+		if (collisionKeys.has(identity.ownerKey)) continue;
+		mounted.add(identity.ownerKey);
+		const config = isRecord(tool.config) ? tool.config : {};
+		const platformTool = mountNamespace
+			? identity.namespace === mountNamespace
+			: config._sourceAppSlug === PLATFORM_OPERATOR_ADMIN_APP_SLUG &&
+				config._aggregateNamespace === undefined &&
+				config._multiOrgOrganizationId === undefined;
+		if (!platformTool) continue;
+		aliases.push([
+			`${CONNECT_PLATFORM_NAMESPACE}.${identity.safeName}`,
+			identity.ownerKey,
+		]);
+		if (mountNamespace) {
+			const { _aggregateNamespace: _mount, ...own } = config;
+			const endpointNamespace = resolveMcpToolNamespace({
+				toolId,
+				config: own,
+			});
+			aliases.push([
+				`${endpointNamespace}.${identity.safeName}`,
+				identity.ownerKey,
+			]);
+		}
+	}
+	for (const [callable, ownerKey] of aliases) {
+		if (!mounted.has(callable) && !owners.has(callable))
+			owners.set(callable, ownerKey);
+	}
+	return owners;
 }

@@ -1,5 +1,4 @@
 import { resolveToolTrustLabel } from "@tedix/mcp-shared/content-sanitize";
-import { connectPlatformMounts } from "./codemode-connect-platform";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
 import { withConnectorAccountSchema } from "./connector-account";
@@ -151,45 +150,47 @@ function splitToolArgs(args: Record<string, unknown>): {
 	};
 }
 
-export function buildConnectPlatformGroup(
-	server: ServerContext,
-	groups: ReadonlyMap<string, NamespaceGroup>,
-): NamespaceGroup | undefined {
-	const mounts = connectPlatformMounts(server);
-	if (!mounts) return undefined;
-	const names = new Set(
-		[...mounts.byNamespace.keys()].flatMap((namespace) =>
-			Object.keys(groups.get(namespace)?.fns ?? {}),
-		),
-	);
-	if (names.size === 0) return undefined;
-	return {
-		schemas: {},
-		fns: lazyRecord([...names], (name) => async (...inputs: unknown[]) => {
-			const input = recordFrom(inputs[0]);
-			const wrapped = input && Object.hasOwn(input, "args");
-			const args = wrapped ? recordFrom(input.args) : input;
-			const argsPrototype = args && Object.getPrototypeOf(args);
-			if (
-				inputs.length !== 1 ||
-				!args ||
-				(argsPrototype !== Object.prototype && argsPrototype !== null) ||
-				(wrapped &&
-					Object.keys(input).some(
-						(key) => key !== "organization" && key !== "args",
-					))
-			) {
-				throw new Error(
-					`Pass one argument, for example tedix.${name}({ organization: "your-org", args: {} }).`,
-				);
-			}
-			const target = mounts.resolve(wrapped ? input.organization : undefined);
-			const binding = groups.get(target.namespace)?.fns[name];
-			if (!binding)
-				throw new Error("Tool is unavailable in the selected organization.");
-			return binding(args);
-		}),
-	};
+/**
+ * Add the platform alias namespaces from `platformCallableOwners` to `groups`.
+ * An alias forwards its arguments unchanged to the owner's binding; a mounted
+ * tool of the same name wins. Returns the namespaces that exist only as
+ * aliases.
+ */
+export function addPlatformAliasGroups(
+	groups: Map<string, NamespaceGroup>,
+	owners: ReadonlyMap<string, string>,
+): Set<string> {
+	const byNamespace = new Map<string, Map<string, string>>();
+	for (const [callable, ownerKey] of owners) {
+		const dot = callable.indexOf(".");
+		const namespace = callable.slice(0, dot);
+		if (!byNamespace.has(namespace)) byNamespace.set(namespace, new Map());
+		byNamespace.get(namespace)!.set(callable.slice(dot + 1), ownerKey);
+	}
+	const aliasOnly = new Set<string>();
+	for (const [namespace, aliases] of byNamespace) {
+		const mounted = groups.get(namespace);
+		if (!mounted) aliasOnly.add(namespace);
+		const names = new Set([
+			...Object.keys(mounted?.fns ?? {}),
+			...aliases.keys(),
+		]);
+		groups.set(namespace, {
+			get schemas() {
+				return mounted?.schemas ?? {};
+			},
+			fns: lazyRecord([...names], (name) => {
+				if (mounted && Object.hasOwn(mounted.fns, name))
+					return mounted.fns[name]!;
+				const ownerKey = aliases.get(name)!;
+				const dot = ownerKey.indexOf(".");
+				return groups.get(ownerKey.slice(0, dot))!.fns[
+					ownerKey.slice(dot + 1)
+				]!;
+			}),
+		});
+	}
+	return aliasOnly;
 }
 
 export function buildLazyNamespaceGroups(

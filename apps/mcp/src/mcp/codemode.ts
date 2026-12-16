@@ -35,7 +35,7 @@ import {
 	namespaceGlobalsPrelude,
 } from "./codemode-execution";
 import {
-	buildConnectPlatformGroup,
+	addPlatformAliasGroups,
 	buildLazyNamespaceGroups,
 } from "./codemode-namespace-groups";
 import {
@@ -76,6 +76,7 @@ import { catalogToolCallables } from "./codemode-catalog-authorization";
 import {
 	CONNECT_PLATFORM_NAMESPACE,
 	connectPlatformMounts,
+	platformCallableOwners,
 } from "./codemode-connect-platform";
 import { extractCodeModeExecutionNamespacesFromCode } from "./code-mode-namespaces";
 import { configuredAggregateNamespaces } from "./aggregate-namespaces";
@@ -212,11 +213,13 @@ const CREDIT_RECOVERY_ENDPOINTS = new Set([
  * A direct call that needs no credits: discovery, the runtime identity
  * read, or a billing call that reads or lifts the organization's credit
  * limit, including the whole-organization usage reset.
- * On Connect, `tedix.<tool>` resolves to the selected organization's mount.
+ * A platform alias (`tedix.<tool>`, or `billing.<tool>` on Connect) is
+ * checked as the tool it runs.
  */
 function skipsCreditAdmission(
 	serverCtx: ServerContext,
 	namespaceOverrides: Record<string, string> | undefined,
+	platformOwners: ReadonlyMap<string, string>,
 	callable: string,
 	args: string,
 ): boolean {
@@ -231,18 +234,7 @@ function skipsCreditAdmission(
 	} catch {
 		return false;
 	}
-	const mounts = connectPlatformMounts(serverCtx);
-	if (mounts && callable.startsWith(`${CONNECT_PLATFORM_NAMESPACE}.`)) {
-		const wrapped =
-			isRecord(input) && Object.hasOwn(input, "args") ? input : undefined;
-		try {
-			const { namespace } = mounts.resolve(wrapped?.organization);
-			callable = `${namespace}${callable.slice(CONNECT_PLATFORM_NAMESPACE.length)}`;
-		} catch {
-			return false;
-		}
-		if (wrapped) input = wrapped.args;
-	}
+	callable = platformOwners.get(callable) ?? callable;
 	const endpoints = [...serverCtx.loadedTools]
 		.filter(
 			([toolId, tool]) =>
@@ -344,6 +336,11 @@ export async function registerCodeModeTools(
 	// Build namespace groups from D1 tools. Every owner of an ambiguous
 	// projected key is quarantined; choosing one by insertion order would route
 	// a model call to the wrong installed app.
+	const platformOwners = platformCallableOwners(
+		serverCtx,
+		namespaceOverrides,
+		collisionKeys,
+	);
 	const createExecution = () => {
 		const refs = createExecutionRefs();
 		const groups = buildLazyNamespaceGroups(
@@ -352,17 +349,26 @@ export async function registerCodeModeTools(
 			refs,
 			collisionKeys,
 		);
-		const platformGroup = buildConnectPlatformGroup(serverCtx, groups);
-		if (platformGroup) groups.set(CONNECT_PLATFORM_NAMESPACE, platformGroup);
-		return { refs, groups, platformGroup };
+		const aliasOnly = addPlatformAliasGroups(groups, platformOwners);
+		return { refs, groups, aliasOnly };
 	};
 	// Registration already needs the namespace index. Reuse it for the first
 	// call, then give subsequent calls their own refs, even after a timeout.
 	const initialExecution = createExecution();
 	let firstExecution: typeof initialExecution | undefined = initialExecution;
-	const namespaceGroups = initialExecution.groups;
 	const platformMounts = connectPlatformMounts(serverCtx);
-	const platformGroup = initialExecution.platformGroup;
+	const platformGroup = platformMounts
+		? initialExecution.groups.get(CONNECT_PLATFORM_NAMESPACE)
+		: undefined;
+	// Describe Connect's `tedix` namespace; other aliases stay callable but
+	// unlisted, like the tools they forward to.
+	const namespaceGroups = new Map(
+		[...initialExecution.groups].filter(
+			([ns]) =>
+				!initialExecution.aliasOnly.has(ns) ||
+				(platformMounts && ns === CONNECT_PLATFORM_NAMESPACE),
+		),
+	);
 	const hiddenMounts = [...namespaceGroups].filter(([ns]) =>
 		platformMounts?.byNamespace.has(ns),
 	);
@@ -399,7 +405,7 @@ export async function registerCodeModeTools(
 		mcpConfig ?? null,
 	);
 	const mountedNamespaces = new Set<string>([
-		...namespaceGroups.keys(),
+		...initialExecution.groups.keys(),
 		"discover",
 		CODEMODE_NAMESPACE,
 		UI_NAMESPACE,
@@ -869,19 +875,21 @@ export async function registerCodeModeTools(
 						let workerProviders = (selected: ResolvedProvider[]) => selected;
 						if (invocation) {
 							const [namespace, name] = invocation.callable.split(".");
-							const matches = getExecutionProviders().filter(
+							// Built-in helpers win over a same-named tool namespace, as
+							// they do in a program; provider names are otherwise unique.
+							const match = getExecutionProviders().find(
 								(provider) =>
 									provider.name === namespace &&
 									Object.hasOwn(provider.fns, name!),
 							);
-							if (matches.length !== 1)
+							if (!match)
 								return {
 									result: undefined,
-									error: "Structured callable is unavailable or ambiguous",
+									error: "Structured callable is unavailable",
 								};
 							direct = {
 								callable: invocation.callable,
-								fn: matches[0]!.fns[name!]!,
+								fn: match.fns[name!]!,
 								args: JSON.stringify([invocation.args]),
 							};
 						} else {
@@ -973,6 +981,7 @@ export async function registerCodeModeTools(
 							skipsCreditAdmission(
 								serverCtx,
 								namespaceOverrides,
+								platformOwners,
 								direct.callable,
 								direct.args,
 							)

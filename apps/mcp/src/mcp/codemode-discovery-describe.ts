@@ -9,10 +9,7 @@ import {
 import { withConnectorAccountSchema } from "./connector-account";
 import { type ServerContext } from "./server-context";
 import { tenantProfileDiscoveryPotential } from "./tenant-profile-candidate";
-import {
-	CONNECT_PLATFORM_NAMESPACE,
-	connectPlatformInputSchema,
-} from "./codemode-connect-platform";
+import { CONNECT_PLATFORM_NAMESPACE } from "./codemode-connect-platform";
 import type { CodeModeExecutionRefs } from "./codemode-execution";
 import {
 	type CatalogToolEntry,
@@ -37,7 +34,7 @@ export type DiscoveryAnnotations = ReturnType<typeof buildDiscoveryAnnotations>;
 
 export function buildDiscoveryAnnotations(
 	serverCtx: ServerContext,
-	{ entryFor, platformAliases, defaultOrganization }: MountedCatalog,
+	{ entryFor }: MountedCatalog,
 ) {
 	const annotateConditionalAccess = async (row: unknown) => {
 		if (
@@ -88,16 +85,6 @@ export function buildDiscoveryAnnotations(
 					}
 					if (includeOutputSchema && full.outputSchema)
 						row.outputSchema = full.outputSchema;
-				}
-				if (
-					includeParameters &&
-					platformAliases.size &&
-					entry?.namespace === CONNECT_PLATFORM_NAMESPACE
-				) {
-					row.parameters = connectPlatformInputSchema(
-						row.parameters,
-						!defaultOrganization,
-					);
 				}
 			}
 		}

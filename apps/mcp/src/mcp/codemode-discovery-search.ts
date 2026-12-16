@@ -335,9 +335,7 @@ export function buildDiscoverySearch(
 								...(namespaceOrganizations.size > 0 && skillOrganizationId
 									? { organization: skillOrganizationId }
 									: {}),
-								load: platformSkillLoader
-									? `${skillLoader}({ organization: ${JSON.stringify(skillOrganizationId)}, args: { slug: ${JSON.stringify(row.slug)} } })`
-									: `${skillLoader}({ slug: ${JSON.stringify(row.slug)} })`,
+								load: `${skillLoader}({ slug: ${JSON.stringify(row.slug)} })`,
 								...skillToolFields(
 									searchCatalog,
 									toolRefs.map((ref) => {

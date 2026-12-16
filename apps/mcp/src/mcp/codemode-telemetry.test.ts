@@ -427,6 +427,15 @@ describe("Code Mode tail telemetry", () => {
 				annotations: { readOnlyHint: false, destructiveHint: false },
 			}),
 		);
+		const listResets = tool({
+			toolId: "tedix__list_usage_resets",
+			config: {
+				transport: "rpc",
+				endpoint: "billing/listUsageResets",
+				_sourceAppSlug: "tedix",
+			},
+			annotations: { readOnlyHint: true, destructiveHint: false },
+		});
 		const ctx = makeServerCtx(
 			new Map([
 				["test__soft_fail", tool()],
@@ -434,6 +443,7 @@ describe("Code Mode tail telemetry", () => {
 				[useReset.toolId, useReset],
 				[grantReset.toolId, grantReset],
 				...recovery.map((row) => [row.toolId, row] as const),
+				[listResets.toolId, listResets],
 			]),
 		);
 		ctx.appMetadata!.mcpConfig!.toolScopes = {
@@ -444,6 +454,7 @@ describe("Code Mode tail telemetry", () => {
 			get_billing_overview: [],
 			create_top_up_checkout: [],
 			set_pay_as_you_go: [],
+			list_usage_resets: [],
 		};
 		Object.assign(ctx, {
 			callerIdentity: {
@@ -476,6 +487,11 @@ describe("Code Mode tail telemetry", () => {
 		);
 		const call = registered.get("code")!;
 
+		// The same platform callables and arguments work here and on Connect.
+		const platformCalls = [
+			{ callable: "tedix.list_usage_resets", args: {} },
+			{ callable: "billing.list_usage_resets", args: {} },
+		];
 		for (const invocation of [
 			{
 				callable: "billing.reset_credit_usage",
@@ -491,6 +507,7 @@ describe("Code Mode tail telemetry", () => {
 				callable: "billing.create_top_up_checkout",
 				args: { packKey: "credits-1000" },
 			},
+			...platformCalls,
 		]) {
 			const allowed = await call({ invocation });
 			expect(allowed.isError).not.toBe(true);
@@ -510,7 +527,7 @@ describe("Code Mode tail telemetry", () => {
 			const allowed = await call({ code });
 			expect(allowed.isError, JSON.stringify(allowed)).not.toBe(true);
 		}
-		expect(executeToolMock).toHaveBeenCalledTimes(5);
+		expect(executeToolMock).toHaveBeenCalledTimes(7);
 		expect(walletRoutes).toEqual([]);
 
 		for (const input of [
@@ -530,10 +547,10 @@ describe("Code Mode tail telemetry", () => {
 				"billing.create_top_up_checkout",
 			);
 		}
-		expect(executeToolMock).toHaveBeenCalledTimes(5);
+		expect(executeToolMock).toHaveBeenCalledTimes(7);
 		expect(walletRoutes).toEqual(["charge", "charge", "charge"]);
 
-		// On Connect, `tedix.*` forwards to the selected organization's mount.
+		// On Connect, `tedix.*` and `billing.*` run the selected organization's mount.
 		const mounted = (name: string, endpoint: string, readOnlyHint = false) =>
 			tool({
 				toolId: `acme_unified_tedix__${name}`,
@@ -587,27 +604,29 @@ describe("Code Mode tail telemetry", () => {
 		);
 		const connectCall = registered.get("code")!;
 		for (const invocation of [
-			{ callable: "tedix.list_usage_resets", args: {} },
+			...platformCalls,
 			{
 				callable: "tedix.grant_usage_reset",
-				args: {
-					organization: "acme",
-					args: { expiresAt: "2027-01-31T00:00:00.000Z" },
-				},
+				args: { expiresAt: "2027-01-31T00:00:00.000Z" },
 			},
-			{ callable: "tedix.use_usage_reset", args: {} },
+			{ callable: "billing.use_usage_reset", args: {} },
 		]) {
 			const allowed = await connectCall({ invocation });
 			expect(allowed.isError).not.toBe(true);
 		}
-		expect(executeToolMock).toHaveBeenCalledTimes(8);
+		expect(executeToolMock).toHaveBeenCalledTimes(11);
+		expect(executeToolMock.mock.lastCall).toContainEqual(
+			expect.objectContaining({
+				toolId: "acme_unified_tedix__use_usage_reset",
+			}),
+		);
 		expect(walletRoutes).toHaveLength(3);
 		const refused = await connectCall({
 			invocation: { callable: "tedix.soft_fail", args: {} },
 		});
 		expect(JSON.stringify(refused)).toContain("monthly_credit_limit_reached");
 		expect(walletRoutes).toHaveLength(4);
-		expect(executeToolMock).toHaveBeenCalledTimes(8);
+		expect(executeToolMock).toHaveBeenCalledTimes(11);
 	});
 });
 
