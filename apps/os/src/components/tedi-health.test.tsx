@@ -50,9 +50,8 @@ it("shows a read failure without reporting zero counts, then renders the retried
 				</QueryClientProvider>,
 			),
 		);
-		expect(host.querySelector('[role="status"]')?.textContent).toBe(
-			"Loading health…",
-		);
+		expect(host.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+		expect(host.textContent).not.toContain("Loading");
 		await vi.waitFor(() => {
 			expect(host.querySelector('[role="alert"]')?.textContent).toContain(
 				"Health could not be loaded",

@@ -7,6 +7,7 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { CopyableId } from "@/components/kumo/page-shell";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
@@ -33,11 +34,7 @@ export function TediHealth({ tediId }: { tediId: string }) {
 	return (
 		<PageSection aria-labelledby="tedi-health-title">
 			<SectionTitle id="tedi-health-title">Health</SectionTitle>
-			{query.isPending && (
-				<div role="status">
-					<Text role="label">Loading health…</Text>
-				</div>
-			)}
+			{query.isPending && <ListSkeleton rows={2} rowClassName="h-12" />}
 			{query.isError && (
 				<LoadError
 					title="Health could not be loaded"

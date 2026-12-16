@@ -22,7 +22,7 @@ import { TediLearning } from "./tedi-learning";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-it("announces the loading state as a status region", async () => {
+it("shows a skeleton while loading", async () => {
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -35,9 +35,8 @@ it("announces the loading state as a status region", async () => {
 				</QueryClientProvider>,
 			),
 		);
-		expect(host.querySelector('[role="status"]')?.textContent).toBe(
-			"Loading learning curves…",
-		);
+		expect(host.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+		expect(host.textContent).not.toContain("Loading");
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();

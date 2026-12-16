@@ -6,6 +6,7 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import {
 	formatCount,
@@ -56,11 +57,7 @@ export function TediLearning({ tediId }: { tediId: string }) {
 					{report?.windowDays ?? 30} days.
 				</SectionDescription>
 			</SectionHeading>
-			{query.isPending && (
-				<div role="status">
-					<Text role="label">Loading learning curves…</Text>
-				</div>
-			)}
+			{query.isPending && <ListSkeleton rows={3} />}
 			{query.isError && (
 				<LoadError
 					title="Learning curves could not be loaded"
