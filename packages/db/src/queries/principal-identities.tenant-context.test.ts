@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import type { OrganizationMetadata } from "@tedix/api-contract/schemas/organization";
+import type { OrganizationMetadata } from "@tedix/api-contract/schemas/organization-metadata";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {

@@ -301,7 +301,7 @@ export async function handleOsRequest(
 			return refuse(404, "No discovery document at this hostname.");
 		try {
 			const document = await callRpc<
-				| import("@tedix/api-contract/schemas/organization").PersonalAgentDiscovery
+				| import("@tedix/api-contract/schemas/organization-discovery").PersonalAgentDiscovery
 				| null
 			>(
 				"osTenant/personalAgentDiscovery",

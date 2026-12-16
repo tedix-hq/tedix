@@ -1,4 +1,4 @@
-import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization";
+import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization-discovery";
 import { POPPY_SCOPES } from "@tedix/api-contract/schemas/personal-agent-session";
 import {
 	createPersonalAgentAssertionVerifier,

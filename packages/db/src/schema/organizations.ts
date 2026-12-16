@@ -20,7 +20,7 @@ import type {
 	ApprovalMode,
 	ReadOnlyCommandPattern,
 } from "@tedix/api-contract/schemas/workspace-agent-access";
-import type { OrganizationMetadata as OrganizationContractMetadata } from "@tedix/api-contract/schemas/organization";
+import type { OrganizationMetadata as OrganizationContractMetadata } from "@tedix/api-contract/schemas/organization-metadata";
 import {
 	index,
 	integer,

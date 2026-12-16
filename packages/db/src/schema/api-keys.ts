@@ -6,7 +6,7 @@
  * and permission scopes. Keys are hashed for security - only the preview is stored.
  */
 
-import type { ApiKeyScope as ContractApiKeyScope } from "@tedix/api-contract/schemas/organization";
+import type { ApiKeyScope as ContractApiKeyScope } from "@tedix/api-contract/schemas/organization-api-keys";
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";

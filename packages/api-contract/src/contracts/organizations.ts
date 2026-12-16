@@ -62,21 +62,25 @@ import {
 	SuccessResponseSchema,
 } from "../schemas/common";
 import {
+	CreateOrganizationInputSchema,
+	MemberRoleSchema,
+	MemberSchema,
+	OrganizationListItemSchema,
+	OrganizationSchema,
+	OrganizationTypeSchema,
+	UpdateOrganizationInputSchema,
+} from "../schemas/organization";
+import {
 	ApiKeyEnvironmentSchema,
 	ApiKeySchema,
 	ApiKeyStatusSchema,
 	CreateApiKeyInputSchema,
-	CreateOrganizationInputSchema,
-	MemberRoleSchema,
-	MemberSchema,
+} from "../schemas/organization-api-keys";
+import {
 	OrganizationFeaturesSchema,
-	OrganizationListItemSchema,
-	OrganizationSchema,
-	OrganizationTypeSchema,
 	SsoSetupSuiteSettingsSchema,
 	SsoStatusSchema,
-	UpdateOrganizationInputSchema,
-} from "../schemas/organization";
+} from "../schemas/organization-metadata";
 
 /**
  * Organizations contract defining all organization-related endpoints

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import type { OrganizationMetadata } from "@tedix/api-contract/schemas/organization";
+import type { OrganizationMetadata } from "@tedix/api-contract/schemas/organization-metadata";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { apps } from "../schema/apps";

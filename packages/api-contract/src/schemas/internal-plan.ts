@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { OrganizationFeaturesSchema } from "./organization";
+import { OrganizationFeaturesSchema } from "./organization-metadata";
 import {
 	BillingSettlementModeSchema,
 	RuntimeEntitlementSchema,

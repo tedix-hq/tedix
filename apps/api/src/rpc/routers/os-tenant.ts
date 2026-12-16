@@ -9,7 +9,7 @@ import {
 	getOrganizationBySlug,
 	isOrganizationOffboarding,
 } from "@tedix/db/queries/organizations";
-import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization";
+import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization-discovery";
 import { type BaseContext } from "../orpc";
 import { withServiceAuth } from "../orpc-forwarded-identity";
 import { verifySignedOutPersonalAgentSession } from "../../services/personal-agent-session";

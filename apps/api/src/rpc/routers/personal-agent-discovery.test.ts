@@ -5,7 +5,7 @@ import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { OrganizationMetadataSchema } from "@tedix/api-contract/schemas/organization";
+import { OrganizationMetadataSchema } from "@tedix/api-contract/schemas/organization-metadata";
 import type { BaseContext } from "../orpc";
 import { osTenantContractRouter } from "./os-tenant";
 

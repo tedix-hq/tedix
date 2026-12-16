@@ -4,7 +4,7 @@ import {
 	ApiKeyScopeSchema,
 	PLATFORM_ONLY_API_KEY_SCOPES,
 	TENANT_DELEGABLE_API_KEY_SCOPES,
-} from "@tedix/api-contract/schemas/organization";
+} from "@tedix/api-contract/schemas/organization-api-keys";
 import {
 	isTenantGrantablePermission,
 	ROLE_PERMISSION_GRANTS,

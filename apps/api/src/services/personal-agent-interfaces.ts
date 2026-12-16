@@ -1,4 +1,4 @@
-import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization";
+import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization-discovery";
 import {
 	PersonalAgentAttributionSchema,
 	PersonalAgentFeedbackSchema,

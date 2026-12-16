@@ -1,4 +1,4 @@
-import { ProviderOnboardingSchema } from "@tedix/api-contract/schemas/organization";
+import { ProviderOnboardingSchema } from "@tedix/api-contract/schemas/organization-metadata";
 import {
 	getOrganizationById,
 	setProviderOnboardingConfiguration,

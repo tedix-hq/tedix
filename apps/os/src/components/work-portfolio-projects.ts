@@ -1,4 +1,4 @@
-import type { PortfolioBucket } from "@tedix/api-contract/schemas/organization";
+import type { PortfolioBucket } from "@tedix/api-contract/schemas/organization-metadata";
 import type {
 	Project,
 	ProjectPortfolioEntry,

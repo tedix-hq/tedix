@@ -1,5 +1,5 @@
 import { ListSkeleton } from "@/components/list-skeleton";
-import type { PortfolioBucket } from "@tedix/api-contract/schemas/organization";
+import type { PortfolioBucket } from "@tedix/api-contract/schemas/organization-metadata";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";

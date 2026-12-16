@@ -2,7 +2,7 @@ import type * as z from "zod";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbClient } from "@tedix/db/client";
-import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization";
+import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization-discovery";
 import {
 	PersonalAgentConversationResultSchema,
 	PoppyRuntimeRequestSchema,

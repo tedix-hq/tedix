@@ -4,7 +4,7 @@
  */
 
 import { useOsFormattingPreferences } from "@/lib/format";
-import type { ApiKey } from "@tedix/api-contract/schemas/organization";
+import type { ApiKey } from "@tedix/api-contract/schemas/organization-api-keys";
 import {
 	ArrowsClockwise,
 	DotsThree,

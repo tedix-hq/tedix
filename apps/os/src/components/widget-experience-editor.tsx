@@ -8,10 +8,8 @@ import {
 	type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-	OrganizationMetadataSchema,
-	type Organization,
-} from "@tedix/api-contract/schemas/organization";
+import { type Organization } from "@tedix/api-contract/schemas/organization";
+import { OrganizationMetadataSchema } from "@tedix/api-contract/schemas/organization-metadata";
 import { buildTranslate } from "@tedix/widget-i18n";
 import {
 	resolveWidgetCatalog,

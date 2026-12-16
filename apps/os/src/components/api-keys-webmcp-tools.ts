@@ -3,7 +3,7 @@ import {
 	CreateApiKeyInputSchema,
 	TENANT_DELEGABLE_API_KEY_SCOPES,
 	type ApiKey,
-} from "@tedix/api-contract/schemas/organization";
+} from "@tedix/api-contract/schemas/organization-api-keys";
 import type {
 	WebMcpToolDef,
 	WebMcpToolExecuteOptions,

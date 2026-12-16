@@ -9,7 +9,7 @@ import {
 	type ApiKey,
 	type ApiKeyScope,
 	TENANT_DELEGABLE_API_KEY_SCOPES,
-} from "@tedix/api-contract/schemas/organization";
+} from "@tedix/api-contract/schemas/organization-api-keys";
 import { formatDateTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 
 export type KeyAction = {

@@ -33,7 +33,7 @@ import { createR2ParquetLogArchiveSource } from "../services/r2-log-archive";
 import { getServiceBindingPrincipal } from "../service-principal";
 
 // Type-only: erased at compile time, so it costs the eager graph nothing.
-import type { ApiKeyPurpose } from "@tedix/api-contract/schemas/organization";
+import type { ApiKeyPurpose } from "@tedix/api-contract/schemas/organization-api-keys";
 import type { JWTPayload } from "@tedix/auth/types";
 import {
 	configureLogStore,

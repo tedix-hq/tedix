@@ -8,7 +8,7 @@ import {
 	PersonalAgentConversationRequestSchema,
 	PersonalAgentConversationResultSchema,
 } from "../schemas/personal-agent-conversation";
-import { PersonalAgentDiscoverySchema } from "../schemas/organization";
+import { PersonalAgentDiscoverySchema } from "../schemas/organization-discovery";
 import {
 	PersonalAgentSessionRequestSchema,
 	PersonalAgentSessionResultSchema,

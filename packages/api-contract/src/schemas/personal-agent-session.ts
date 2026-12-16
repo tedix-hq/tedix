@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { PersonalAgentExcludedTaskSchema } from "./organization";
+import { PersonalAgentExcludedTaskSchema } from "./organization-discovery";
 
 export const POPPY_SCOPES = {
 	mcp: "poppy:mcp",

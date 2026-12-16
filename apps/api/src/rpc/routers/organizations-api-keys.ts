@@ -1,7 +1,7 @@
 /** API key list/create/revoke/delete/rotate/expiring procedures. */
 import { osAudit } from "../os-audit";
 import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
-import { PLATFORM_ONLY_API_KEY_SCOPES } from "@tedix/api-contract/schemas/organization";
+import { PLATFORM_ONLY_API_KEY_SCOPES } from "@tedix/api-contract/schemas/organization-api-keys";
 import type { JWTPayload } from "@tedix/auth/types";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {

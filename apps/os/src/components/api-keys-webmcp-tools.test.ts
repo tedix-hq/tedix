@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { ApiKey } from "@tedix/api-contract/schemas/organization";
+import type { ApiKey } from "@tedix/api-contract/schemas/organization-api-keys";
 import {
 	buildApiKeysWebMcpTools,
 	type ApiKeysWebMcpContext,

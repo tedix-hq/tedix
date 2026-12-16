@@ -2,7 +2,7 @@ import {
 	createPersonalAgentSessionVerifier,
 	PersonalAgentSessionFailure,
 } from "@tedix/auth/personal-agent-session";
-import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization";
+import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization-discovery";
 import {
 	POPPY_SCOPES,
 	type PersonalAgentSessionRequestSchema,

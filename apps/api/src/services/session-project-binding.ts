@@ -1,4 +1,4 @@
-import type { OrganizationMetadata } from "@tedix/api-contract/schemas/organization";
+import type { OrganizationMetadata } from "@tedix/api-contract/schemas/organization-metadata";
 
 export function sessionProjectBinding(
 	label: string,

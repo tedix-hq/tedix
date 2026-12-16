@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { OrganizationMetadataSchema } from "@tedix/api-contract/schemas/organization";
+import { OrganizationMetadataSchema } from "@tedix/api-contract/schemas/organization-metadata";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";

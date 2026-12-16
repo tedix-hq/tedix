@@ -11,7 +11,7 @@ import {
 	type ApiKeyScope,
 	type ApiKeyScopeGroup,
 	TENANT_DELEGABLE_API_KEY_SCOPES,
-} from "@tedix/api-contract/schemas/organization";
+} from "@tedix/api-contract/schemas/organization-api-keys";
 import { CalendarDots } from "@phosphor-icons/react";
 import { useState } from "react";
 import * as z from "zod";

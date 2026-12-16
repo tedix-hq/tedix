@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ApiKeySchema } from "./organization";
+import { ApiKeySchema } from "./organization-api-keys";
 
 describe("API key creation and public metadata", () => {
 	const organizationId = "00000000-0000-4000-8000-000000000001";
