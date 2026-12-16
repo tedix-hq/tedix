@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "@/components/kumo/toast";
-import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -83,11 +83,12 @@ export function AppVersionHistoryDialog({
 				{history.isPending ? (
 					<ListSkeleton rows={2} rowClassName="h-12" />
 				) : history.isError ? (
-					<Alert variant="destructive">
-						<AlertDescription>
-							{fileActionRefusal(history.error, "show this app's versions")}
-						</AlertDescription>
-					</Alert>
+					<LoadError
+						title="Could not load versions"
+						help={fileActionRefusal(history.error, "show this app's versions")}
+						onRetry={() => history.refetch()}
+						retrying={history.isFetching}
+					/>
 				) : (
 					<ol className="grid gap-1" aria-label="Versions">
 						{versions.map((version) => (
