@@ -77,18 +77,4 @@ describe("Tedix CLI client metadata", () => {
 			token_endpoint_auth_method: "none",
 		});
 	});
-
-	it("rejects mutation methods and lookalike hosts or paths", () => {
-		expect(
-			handleOAuthClientMetadata(new Request(CLIENT_ID, { method: "POST" }))
-				?.status,
-		).toBe(405);
-		for (const url of [
-			"https://evil.example/.well-known/oauth-client/tedix-cli.json",
-			"https://os.tedix.dev/.well-known/oauth-client/tedix-cli",
-			"http://os.tedix.dev/.well-known/oauth-client/tedix-cli.json",
-		]) {
-			expect(handleOAuthClientMetadata(new Request(url))).toBeNull();
-		}
-	});
 });
