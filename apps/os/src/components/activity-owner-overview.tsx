@@ -24,6 +24,7 @@ import { ApprovalDecisionCard } from "./work-decision-stack";
 import { WorkReadFailure } from "./work-surface-primitives";
 import { Button } from "./kumo/button";
 import { Link } from "./kumo/link";
+import { ListSkeleton } from "./list-skeleton";
 
 function ownerQuestion(card: DeckCard) {
 	return (
@@ -45,6 +46,15 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 			<h2 className="text-lg font-semibold">{title}</h2>
 			{children}
 		</section>
+	);
+}
+
+function PendingRows({ label }: { label: string }) {
+	return (
+		<div role="status">
+			<span className="sr-only">{label}</span>
+			<ListSkeleton rows={2} rowClassName="h-10" />
+		</div>
 	);
 }
 
@@ -117,7 +127,7 @@ export function ActivityOwnerOverview({
 					/>
 				)}
 				{deck.isPending ? (
-					<p>Checking questions…</p>
+					<PendingRows label="Loading owner questions" />
 				) : (
 					!deck.isError &&
 					!questions.length && (
@@ -206,7 +216,7 @@ export function ActivityOwnerOverview({
 						onRetry={() => attention.refetch()}
 					/>
 				)}
-				{portfolio.isPending && <p>Checking areas…</p>}
+				{portfolio.isPending && <PendingRows label="Loading areas" />}
 				<ul className="grid gap-3">
 					{areas.map((area) => {
 						const latest = area.cards
@@ -260,9 +270,13 @@ export function ActivityOwnerOverview({
 				</ul>
 			</Section>
 			<Section title="Running by area">
-				{attention.isPending && <p>Checking running work…</p>}
+				{attention.isPending && <PendingRows label="Loading running work" />}
 				{attention.isError ? (
-					<p>Current running work is unknown.</p>
+					<WorkReadFailure
+						title="Running work unavailable"
+						error={attention.error}
+						onRetry={() => attention.refetch()}
+					/>
 				) : (
 					!attention.isPending &&
 					!running.length && <p>No running work reported.</p>
@@ -298,9 +312,13 @@ export function ActivityOwnerOverview({
 					prove it is live.
 				</p>
 				{portfolio.isError ? (
-					<p>Release reports are unavailable.</p>
+					<WorkReadFailure
+						title="Release reports unavailable"
+						error={portfolio.error}
+						onRetry={() => portfolio.refetch()}
+					/>
 				) : portfolio.isPending ? (
-					<p>Checking release reports…</p>
+					<PendingRows label="Loading release reports" />
 				) : (
 					!releases.length && (
 						<p>
