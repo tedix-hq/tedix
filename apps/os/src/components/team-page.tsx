@@ -46,10 +46,8 @@ import {
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
-import {
-	TeamMembersPanel,
-	type MemberFilters,
-} from "@/components/team-members";
+import type { MemberFilters } from "@/components/team-member-filters";
+import { TeamMembersPanel } from "@/components/team-members";
 import { TeamRolesPanel } from "@/components/team-roles";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { OsIdentityContext } from "@/lib/os-identity-context";
