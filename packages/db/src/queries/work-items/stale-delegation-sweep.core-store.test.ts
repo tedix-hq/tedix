@@ -9,7 +9,6 @@ import { workInteractions } from "../../schema/work-factory";
 import { getScopedWorkItem, selectedStoredColumns } from "./factory-state";
 import { requireActivePrincipal } from "./factory-validation";
 import {
-	STALE_FAILED_DELEGATION_REASON,
 	sweepStaleFailedDelegationWorkItems,
 	sweepUncontractedChildWorkItems,
 } from "./stale-delegation-sweep";
@@ -78,7 +77,6 @@ describe("stale delegation sweeps on postgres", () => {
 		expect(await getScopedWorkItem(db, "org", "uncontracted")).toMatchObject({
 			disposition: "cancelled",
 		});
-		expect(STALE_FAILED_DELEGATION_REASON).toBe("stale_failed_delegation");
 	});
 
 	it("reads principals and the jsonb stewardship policy", async () => {

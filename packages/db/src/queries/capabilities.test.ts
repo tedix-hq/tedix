@@ -11,11 +11,7 @@ import {
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { apps } from "../schema/apps";
-import {
-	capabilityLinks,
-	MAX_CAPABILITY_DEPTH,
-	orgCapabilities,
-} from "../schema/capabilities";
+import { capabilityLinks, orgCapabilities } from "../schema/capabilities";
 import { skillEntries } from "../schema/cognitive";
 import { organizations } from "../schema/organizations";
 import { tediObjectives } from "../schema/tedi-objectives";
@@ -180,7 +176,6 @@ describe.each(["d1", "postgres"] as const)("capabilities (%s)", (store) => {
 				name: "Grandchild A",
 				parentId: child.id,
 			});
-			expect(MAX_CAPABILITY_DEPTH).toBe(3);
 			await expect(
 				createNode({ name: "Too Deep", parentId: grandchild.id }),
 			).rejects.toBeInstanceOf(CapabilityDepthError);

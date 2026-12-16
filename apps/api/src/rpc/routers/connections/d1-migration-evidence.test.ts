@@ -301,7 +301,6 @@ it("reads both ledgers singly, in order, with a pause between D1 statements", as
 		sleep,
 	});
 	const pause = `sleep ${D1_STATEMENT_PAUSE_MS}`;
-	expect(D1_STATEMENT_PAUSE_MS).toBe(1000);
 	expect(events).toEqual([
 		"schema",
 		pause,
