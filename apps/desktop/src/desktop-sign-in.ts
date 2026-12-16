@@ -1,4 +1,10 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow, shell } from "electron";
@@ -11,6 +17,37 @@ import { focusLoginRecovery } from "./setup-login-recovery";
 import { saveSettings, settings } from "./setup-runtime";
 import { appSignInCode } from "./setup-sign-ins";
 import { type AppSignIn, setAppSignIn, setupState } from "./setup";
+
+interface BrowserSignIn {
+	privateKey: JsonWebKey;
+	publicKey: string;
+	expires: number;
+	/** The Tedix OS address the browser signs in at; the finish page loads there too. */
+	origin?: string;
+}
+
+/** A missing, unreadable or malformed file is no sign-in waiting. */
+export function readBrowserSignIn(path: string): BrowserSignIn | undefined {
+	try {
+		const pending: unknown = JSON.parse(readFileSync(path, "utf8"));
+		if (pending && typeof pending === "object") return pending as BrowserSignIn;
+	} catch {
+		/* No file or a partial one. */
+	}
+	return undefined;
+}
+
+/**
+ * The file holds the private key, so it is written owner-only beside the old
+ * one and renamed over it: an existing file never keeps wider permissions and
+ * a crash never leaves half of it.
+ */
+export function writeBrowserSignIn(path: string, pending: BrowserSignIn): void {
+	const temp = `${path}.tmp`;
+	writeFileSync(temp, JSON.stringify(pending), { mode: 0o600 });
+	chmodSync(temp, 0o600);
+	renameSync(temp, path);
+}
 
 export function createDesktopSignIn({
 	clearTrayCount,
@@ -48,27 +85,14 @@ export function createDesktopSignIn({
 	 * file in the app's own data folder, next to the session it leads to, so
 	 * quitting the app between the two steps does not lose it.
 	 */
-	interface BrowserSignIn {
-		privateKey: JsonWebKey;
-		publicKey: string;
-		expires: number;
-		/** The Tedix OS address the browser signs in at; the finish page loads there too. */
-		origin?: string;
-	}
 	const SIGN_IN_WAIT_MS = 30 * 60_000;
 	const ECDH = { name: "ECDH", namedCurve: "P-256" } as const;
 	const browserSignInFile = () =>
 		join(app.getPath("userData"), "browser-sign-in.json");
 
 	function pendingBrowserSignIn(): BrowserSignIn | undefined {
-		let pending: BrowserSignIn;
-		try {
-			pending = JSON.parse(
-				readFileSync(browserSignInFile(), "utf8"),
-			) as BrowserSignIn;
-		} catch {
-			return undefined;
-		}
+		const pending = readBrowserSignIn(browserSignInFile());
+		if (!pending) return undefined;
 		if (pending.expires > Date.now()) return pending;
 		rmSync(browserSignInFile(), { force: true });
 		log("sign-in: nobody finished the browser sign-in in 30 minutes");
@@ -215,9 +239,7 @@ export function createDesktopSignIn({
 		pending.origin =
 			viewing && isOsHost(viewing.host) ? viewing.origin : osOrigin();
 		pending.expires = Date.now() + SIGN_IN_WAIT_MS;
-		writeFileSync(browserSignInFile(), JSON.stringify(pending), {
-			mode: 0o600,
-		});
+		writeBrowserSignIn(browserSignInFile(), pending);
 		return pending;
 	}
 
