@@ -1,0 +1,64 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+import { AppOperationsList } from "./app-operations-list";
+
+const listOperations = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/query-options/workspace-apps", () => ({
+	appOperationsQueryOptions: (workspaceId: string, gadgetId: string) => ({
+		queryKey: ["app-operations", workspaceId, gadgetId],
+		queryFn: () => listOperations(workspaceId, gadgetId),
+		retry: false,
+	}),
+}));
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it("reloads the app's operations when Retry is clicked after a load error", async () => {
+	listOperations
+		.mockRejectedValueOnce(new Error("Request failed"))
+		.mockResolvedValueOnce({ revisionId: "revision", operations: [] });
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	const client = new QueryClient();
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<AppOperationsList workspaceId="workspace" gadgetId="app" />
+				</QueryClientProvider>,
+			);
+		});
+		const retry = await vi.waitFor(() => {
+			const error = container.querySelector('[data-slot="load-error"]');
+			expect(error?.textContent).toContain(
+				"Could not load this app's operations.",
+			);
+			const button = [...(error?.querySelectorAll("button") ?? [])].find(
+				(button) => button.textContent === "Retry",
+			);
+			if (!button) throw new Error("Retry button is missing");
+			expect(button.disabled).toBe(false);
+			return button;
+		});
+		await act(async () => retry.click());
+		await vi.waitFor(() => {
+			expect(container.textContent).toContain(
+				"This app declares no operations.",
+			);
+		});
+		expect(listOperations.mock.calls).toEqual([
+			["workspace", "app"],
+			["workspace", "app"],
+		]);
+		expect(container.querySelector('[data-slot="load-error"]')).toBeNull();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		container.remove();
+	}
+});

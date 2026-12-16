@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -52,11 +52,12 @@ export function AppOperationsList({
 	if (query.isPending) return <ListSkeleton />;
 	if (query.isError)
 		return (
-			<Alert variant="destructive">
-				<AlertDescription>
-					Could not load this app's operations.
-				</AlertDescription>
-			</Alert>
+			<LoadError
+				title="Could not load this app's operations."
+				error={query.error}
+				onRetry={() => void query.refetch()}
+				retrying={query.isFetching}
+			/>
 		);
 	const operations = query.data.operations;
 	if (operations.length === 0)
