@@ -12,7 +12,7 @@ import { basename, isAbsolute, join } from "node:path";
 import { claudeConfigDirectory } from "../claude-transcript";
 import { unpinnedModelVersion } from "../external-agent-session-start";
 import { fileGatewayCooldown } from "../gateway-cooldown";
-import { harnessOf } from "./agent-status";
+import { harnessOf } from "./agent-status-session";
 import { readCache, writeCache } from "./context-cache";
 import {
 	clearDelivery,

@@ -1,4 +1,4 @@
-import { asciiJson } from "./hooks/agent-status";
+import { asciiJson } from "./hooks/agent-status-report";
 import {
 	type Candidate,
 	inPool,

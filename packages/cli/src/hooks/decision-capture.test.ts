@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DETACHED } from "./agent-status";
+import { DETACHED } from "./agent-status-report";
 import { runDecisionCapture } from "./decision-capture";
 import { workToolCall } from "./decision-capture-calls";
 import type { JsonObject } from "./hook-io";

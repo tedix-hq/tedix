@@ -36,7 +36,7 @@
 import type { AgentSessionLesson } from "@tedix/api-contract/schemas/agent-session-lessons";
 import { forgetDelegations, readDelegations } from "../delegation-ledger";
 import { fileGatewayCooldown } from "../gateway-cooldown";
-import { harnessOf } from "./agent-status";
+import { harnessOf } from "./agent-status-session";
 import { readCache, readRecallCache, writeCache } from "./context-cache";
 import {
 	contextHash,

@@ -12,10 +12,9 @@ import {
 	DETACHED,
 	type DetachedOptions,
 	reportInput,
-	runAgentStatus,
-	type StatusDeps,
-	sessionName,
-} from "./agent-status";
+} from "./agent-status-report";
+import { runAgentStatus, type StatusDeps } from "./agent-status";
+import { sessionName } from "./agent-status-session";
 import type { JsonObject } from "./hook-io";
 
 /** Checks for the opt-in turn-status reporter: consent, classification, silence and safe reporting. */

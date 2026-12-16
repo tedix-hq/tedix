@@ -6,7 +6,7 @@ import {
 	writeHandoffReceipt,
 } from "./commit-handoff";
 import { readDelegations, recordDelegation } from "./delegation-ledger";
-import { statusEnded } from "./hooks/agent-status";
+import { statusEnded } from "./hooks/agent-status-files";
 import {
 	autoDeliverable,
 	autoDraftMessage,

@@ -1,7 +1,7 @@
 import type { OfficeObservation } from "@tedix/api-contract/schemas/office-activity";
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { statusEnded, statusSettings } from "./hooks/agent-status";
+import { statusEnded, statusSettings } from "./hooks/agent-status-files";
 import {
 	answersMessage,
 	answerDeliveryPath,

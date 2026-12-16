@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { asciiJson, type TriageResult } from "./agent-status";
+import { asciiJson } from "./agent-status-report";
+import { type TriageResult } from "./agent-status-text";
 import {
 	claim,
 	deliveredPath,

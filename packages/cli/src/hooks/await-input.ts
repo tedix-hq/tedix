@@ -3,7 +3,8 @@ import {
 	type InteractionWaitCursorSchema,
 } from "@tedix/api-contract/schemas/work-wait";
 import type * as z from "zod";
-import { harnessOf, recordAutoContinued } from "./agent-status";
+import { harnessOf } from "./agent-status-session";
+import { recordAutoContinued } from "./agent-status";
 import {
 	answersMessage,
 	claimHookAnswers,

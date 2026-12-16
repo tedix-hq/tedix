@@ -229,7 +229,8 @@ export async function runHooksCommand(args: string[]): Promise<number> {
 		}
 	}
 	if (name === "status") {
-		const { runAgentStatus, statusLog } = await import("./agent-status");
+		const { runAgentStatus } = await import("./agent-status");
+		const { statusLog } = await import("./agent-status-files");
 		// Never disturb the host turn: no stdout or stderr, failures go to the local log.
 		try {
 			await runAgentStatus({ env, stdin, cwd });
@@ -243,7 +244,7 @@ export async function runHooksCommand(args: string[]): Promise<number> {
 	}
 	if (name === "await-input") {
 		const { runAwaitInput } = await import("./await-input");
-		const { harnessOf } = await import("./agent-status");
+		const { harnessOf } = await import("./agent-status-session");
 		const result = await runAwaitInput(deps, { host: waitHost });
 		if (result.code === 2 && result.message) {
 			const { event } = hostEvent(stdin, env, CAPTURE_EVENT_LIMIT, {
@@ -262,7 +263,7 @@ export async function runHooksCommand(args: string[]): Promise<number> {
 	}
 	try {
 		if (name === "capture-stop") {
-			const { harnessOf } = await import("./agent-status");
+			const { harnessOf } = await import("./agent-status-session");
 			const { heartbeatLaneSession } = await import("../lane");
 			const { event, session } = hostEvent(deps.stdin, deps.env, limit);
 			if (session)

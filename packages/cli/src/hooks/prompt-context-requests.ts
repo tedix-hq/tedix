@@ -1,5 +1,5 @@
 import type { Delegation } from "../delegation-ledger";
-import { harnessOf } from "./agent-status";
+import { harnessOf } from "./agent-status-session";
 import {
 	answersMessage,
 	claimHookAnswers,

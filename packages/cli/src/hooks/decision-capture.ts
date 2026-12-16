@@ -35,14 +35,9 @@ import { existsSync, rmSync } from "node:fs";
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
 import { codexThreadPath } from "../codex-thread";
 import { AGENT_IDENTITY_ENV } from "../shared";
-import {
-	applyTriagedStop,
-	harnessOf,
-	type StatusDeps,
-	tailLines,
-	TRANSCRIPT_TAIL,
-	type TriageResult,
-} from "./agent-status";
+import { applyTriagedStop, type StatusDeps } from "./agent-status";
+import { harnessOf, tailLines, TRANSCRIPT_TAIL } from "./agent-status-session";
+import { type TriageResult } from "./agent-status-text";
 import {
 	acknowledgeDelivered,
 	bindingFor,

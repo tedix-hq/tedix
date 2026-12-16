@@ -1,6 +1,6 @@
 import type { SessionFacts } from "./learn-facts";
 import { words } from "./learn-context-candidates";
-import { asciiJson } from "./hooks/agent-status";
+import { asciiJson } from "./hooks/agent-status-report";
 import {
 	type PersonProfile,
 	usageStats,

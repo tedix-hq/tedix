@@ -1,4 +1,4 @@
-import { asciiJson } from "./hooks/agent-status";
+import { asciiJson } from "./hooks/agent-status-report";
 import { type ProjectInfo, projectCatalog } from "./learn-context-board";
 import type { SessionFacts } from "./learn-facts";
 import type { Workstream } from "./learn-profile-workstreams";

@@ -11,7 +11,7 @@ import {
 	type RecallSituation,
 } from "@tedix/context-core/situational-recall";
 import { fileGatewayCooldown } from "../gateway-cooldown";
-import { harnessOf } from "./agent-status";
+import { harnessOf } from "./agent-status-session";
 import { readCache, readRecallCache, writeCache } from "./context-cache";
 import { hostEvent, insideRoot, PROFILE, type HookDeps } from "./hook-io";
 import { repoSlug } from "./prompt-context-boundary";

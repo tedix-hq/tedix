@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { localSessionTraits } from "./agent-traits";
 import { readAuthStatus } from "./auth-resolve";
-import { pruneStatusFiles } from "./hooks/agent-status";
+import { pruneStatusFiles } from "./hooks/agent-status-files";
 import { codexQueuePath } from "./hooks/answer-delivery";
 import { AWAIT_DRAFT_MAX_MS, AWAIT_MAX_MS } from "./hooks/await-input";
 import { peek } from "./hooks/decision-capture-state";

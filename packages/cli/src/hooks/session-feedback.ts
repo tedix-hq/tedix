@@ -13,7 +13,7 @@ import { SessionFeedbackCandidateSchema } from "@tedix/api-contract/schemas/agen
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { humanText, scrub } from "../learn-import";
 import { localFeedbackModel } from "../learn-analyze-models";
-import { harnessOf } from "./agent-status";
+import { harnessOf } from "./agent-status-session";
 import { normalizeGitOrigin } from "../agent-context-git";
 import { bindingFor } from "./decision-capture-calls";
 import { redact } from "./decision-capture-redact";

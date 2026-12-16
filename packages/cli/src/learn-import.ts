@@ -33,7 +33,7 @@ import {
 	normalizeGitOrigin,
 	repositoryTargetsByOrigin,
 } from "./agent-context-git";
-import { asciiJson } from "./hooks/agent-status";
+import { asciiJson } from "./hooks/agent-status-report";
 import { classify, redact } from "./hooks/decision-capture-redact";
 import { cliRead, type ReadJson } from "./hooks/hook-io";
 
