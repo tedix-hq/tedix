@@ -803,6 +803,12 @@ describe("standing approval delegation", () => {
 		await expect(
 			delegate.reopenDelegatedApproval({ requestId: request.id, undo: true }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			owner.reopenDelegatedApproval({
+				requestId: crypto.randomUUID(),
+				undo: true,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
 	it("allows only the designated lead and rejects stale claims, another owner and another organization", async () => {

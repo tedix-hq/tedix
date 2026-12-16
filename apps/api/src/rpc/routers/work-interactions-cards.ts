@@ -334,8 +334,9 @@ export const regenerateCardProcedure = writeOs.regenerateCard.handler(
 			orgId,
 			interactionId: input.requestId,
 		});
+		if (!request)
+			throw createError(ErrorCodes.NOT_FOUND, "Work interaction not found");
 		if (
-			!request ||
 			actor.type !== "user" ||
 			request.targetType !== "user" ||
 			request.targetId !== actor.id
@@ -417,6 +418,8 @@ export const reopenDelegatedApprovalProcedure =
 			input.source === "runtime"
 				? await getDelegatedRuntimeApproval(context.db, orgId, input.requestId)
 				: null;
+		if (!original && !runtime)
+			throw createError(ErrorCodes.NOT_FOUND, "Work interaction not found");
 		const receipt = DelegatedApprovalReceiptSchema.safeParse(
 			original?.metadata.delegatedApproval ??
 				runtime?.payload.delegatedApproval,

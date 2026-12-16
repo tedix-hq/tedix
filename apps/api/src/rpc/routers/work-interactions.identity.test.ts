@@ -961,6 +961,9 @@ it("regenerates display copy only for the addressed person, preserving decisions
 	await expect(other.regenerateCard(input)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
+	await expect(
+		target.regenerateCard({ ...input, requestId: crypto.randomUUID() }),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
 	const generator = await import("../../services/decision-card-generator");
 	const spy = vi.spyOn(generator, "generateDecisionCard").mockResolvedValue({
 		version: 1,
