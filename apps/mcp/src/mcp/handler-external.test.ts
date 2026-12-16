@@ -77,6 +77,28 @@ describe("external gateway timeout retries", () => {
 			expect(providerFetch).toHaveBeenCalledTimes(2);
 		},
 	);
+
+	it("cancels the discarded 502 body before retrying", async () => {
+		const cancel = vi.fn();
+		const providerFetch = vi
+			.fn(async () => Response.json({ ok: true }))
+			.mockResolvedValueOnce(
+				new Response(new ReadableStream({ cancel }), { status: 502 }),
+			);
+		globalThis.fetch = providerFetch as typeof fetch;
+		const result = await new ToolHandler().execute(
+			{},
+			ctx({
+				transport: "external",
+				method: "GET",
+				baseUrl: "https://provider.example",
+				endpoint: "messages",
+			}),
+		);
+		expect(result.status).toBe(200);
+		expect(providerFetch).toHaveBeenCalledTimes(2);
+		expect(cancel).toHaveBeenCalledOnce();
+	});
 });
 
 describe("external response size limit", () => {
@@ -240,13 +262,14 @@ describe("external embedded delegation dispatch", () => {
 				return Response.json({ json: { accessToken: "provider-transport" } });
 			},
 		);
+		const redirectCancel = vi.fn();
 		globalThis.fetch = vi.fn(async (_url, init) => {
 			const headers = new Headers(init?.headers);
 			expect(headers.get("Authorization")).toBe("provider-transport");
 			expect(headers.get("X-Tedix-Host-Delegation")).toBe("provider-assertion");
 			expect(JSON.stringify(init)).not.toContain("private-browser-token");
 			expect(init?.redirect).toBe("manual");
-			return new Response(null, {
+			return new Response(new ReadableStream({ cancel: redirectCancel }), {
 				status: 302,
 				headers: { Location: "https://elsewhere.example" },
 			});
@@ -269,7 +292,9 @@ describe("external embedded delegation dispatch", () => {
 				requestMeta: { "tedix/embedded-session": "private-browser-token" },
 			},
 		);
-		expect(result.status).toBe(403);
+		expect(result.status).toBe(502);
+		expect(JSON.stringify(result.data)).toContain("not followed for security");
+		expect(redirectCancel).toHaveBeenCalledOnce();
 		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
 		expect(apiFetch).toHaveBeenCalledTimes(2);
 	});

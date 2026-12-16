@@ -782,6 +782,7 @@ export async function executeExternalTransport(
 					`[external-handler] ${url} → ${response.status}, retry ${attempt + 1}/2`,
 				);
 			}
+			await response.body?.cancel().catch(() => {});
 			await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
 			ctx.signal?.throwIfAborted();
 			response = await globalThis.fetch(url, {
@@ -800,6 +801,7 @@ export async function executeExternalTransport(
 
 		// Block redirects — prevents SSRF via open redirect
 		if (status >= 300 && status < 400) {
+			await response.body?.cancel().catch(() => {});
 			const location = response.headers.get("Location");
 			if (location) {
 				const redirectError = validateUrl(location, { allowHttp: isDev });
@@ -808,7 +810,7 @@ export async function executeExternalTransport(
 						data: {
 							error: `Redirect blocked by SSRF protection: ${redirectError}`,
 						},
-						status: 403,
+						status: 502,
 					};
 				}
 			}
@@ -816,7 +818,7 @@ export async function executeExternalTransport(
 				data: {
 					error: `External API returned redirect (${status}) — not followed for security`,
 				},
-				status: 403,
+				status: 502,
 			};
 		}
 
