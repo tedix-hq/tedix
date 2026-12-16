@@ -12,7 +12,12 @@ import {
 	SessionHarness,
 	toMessages,
 } from "@tedix/tedi-session/session-harness";
-import { routeAttemptPromptTokens } from "./context-compaction";
+import { safeRead } from "./context-app-capabilities";
+import {
+	applyPersistedHistoryCheckpoint,
+	type KernelHistoryCheckpoint,
+	routeAttemptPromptTokens,
+} from "./context-compaction";
 
 /**
  * Rows fetched from the canonical D1 ledger for one turn's replay projection.
@@ -263,6 +268,42 @@ export function readStepPromptTokens(
 export interface ConversationHistoryRead {
 	messages: TediSessionMessage[];
 	lastStepPromptTokens: number | null;
+}
+
+export function readContextHistory(
+	db: DbClient,
+	organizationId: string,
+	conversationId: string | undefined,
+	excludeMessageId?: string,
+): Promise<ConversationHistoryRead> {
+	const emptyHistory = { messages: [], lastStepPromptTokens: null };
+	return conversationId
+		? safeRead(
+				() =>
+					fetchConversationHistory(
+						db,
+						organizationId,
+						conversationId,
+						excludeMessageId,
+					),
+				emptyHistory,
+				"history",
+			)
+		: Promise.resolve(emptyHistory);
+}
+
+export function replayContextHistory(
+	{ messages }: ConversationHistoryRead,
+	checkpoint?: KernelHistoryCheckpoint | null,
+) {
+	// Reuse the persisted fold so compaction stays settled across turns.
+	const replay = checkpoint
+		? applyPersistedHistoryCheckpoint(messages, checkpoint)
+		: null;
+	return {
+		history: replay ?? messages,
+		...(replay && checkpoint ? { historyCheckpoint: checkpoint } : {}),
+	};
 }
 
 export async function fetchConversationHistory(

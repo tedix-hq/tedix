@@ -4,7 +4,7 @@ import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
-import { deriveApprovalAuthority } from "../kernel/context-assembly";
+import { deriveApprovalAuthority } from "../kernel/context-app-capabilities";
 import { authed } from "./policy-normalization";
 import { reviewDelegationAutonomy } from "./delegation-autonomy-review";
 import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";

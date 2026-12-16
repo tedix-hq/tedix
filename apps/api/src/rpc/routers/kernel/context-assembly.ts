@@ -10,112 +10,36 @@
  * Provider access remains bound to the admitted human request.
  */
 
-import { listRecentPeopleFacts } from "@tedix/db/queries/memory-entity-resolution-reads";
-import { resolveKernelConversationAccess } from "../../../kernel/conversation-access";
-import { readDraftPreferences } from "../../../services/decision-learning";
-import { type ContextCandidateRanker } from "./jev-context-ranking";
+import type { RetrievedSkillMatch } from "@tedix/context-core/skill-retrieval";
 import type { DbClient } from "@tedix/db/client";
-import { getAppsByOrganization } from "@tedix/db/queries/apps";
-import { getCapabilityByIdForOrganization } from "@tedix/db/queries/capabilities";
-import { listKernelWorkflowCatalog } from "@tedix/db/queries/cognitive/skill-catalog";
-import {
-	getSkillEntryBySlug,
-	isSkillReadableByTedi,
-} from "@tedix/db/queries/cognitive/skill-crud";
-import {
-	type RetrievedSkillMatch,
-	SKILL_RETRIEVAL_LIFECYCLE_PRIORITY,
-	SKILL_RETRIEVAL_MAX_TOP_K,
-	selectSkillsForTurn,
-} from "@tedix/context-core/skill-retrieval";
-import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
-import { listConversationCapabilities } from "@tedix/db/queries/conversation-capabilities";
-import { readConversationArtifactPins } from "../../../lib/conversation-artifact-pins";
-import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import {
-	summarizeTediSelectionPriors,
-	type TediSelectionPrior,
-} from "@tedix/db/queries/harness-version/subjects";
-import { getTopPlatformFacts } from "@tedix/db/queries/memory-graph/platform-facts";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
-import { listRationaleRecords } from "@tedix/db/queries/rationale-records";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
-import { listWorkItems } from "@tedix/db/queries/work-items/work-item-reads";
-import { selectKernelConversationIndexPage } from "./conversation-index";
-import {
-	mentionsWorkRequests,
-	type OpenWorkRequest,
-	readOpenWorkRequests,
-} from "./open-work-requests";
-import {
-	type ReferencedWorkItem,
-	readReferencedWorkItems,
-} from "./referenced-work-items";
 import type { App } from "@tedix/db/schema/apps";
 import type { TediSessionMessage } from "@tedix/tedi-session/session-harness";
-import {
-	type HistorySummarizer,
-	type KernelHistoryCheckpoint,
-	type StepPressure,
-	applyPersistedHistoryCheckpoint,
+import type {
+	HistorySummarizer,
+	KernelHistoryCheckpoint,
+	StepPressure,
 } from "./context-compaction";
-import {
-	type CacheTrace,
-	createCacheTrace,
-	type KernelContextCache,
+import type {
+	CacheTrace,
+	KernelContextCache,
 } from "../../../kernel/context-cache";
-import {
-	getTediCapabilityCards,
-	isKernelVisibleTedi,
-	type TediCapabilityCard,
-} from "./tedi-capabilities";
 import type { HomeInventorySnapshot } from "../../../kernel/inventory-snapshot";
-import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
-import { recallContextMemoryFacts } from "../../../services/memory-context-recall";
-
 import {
-	type ConversationHistoryRead,
-	fetchConversationHistory,
-} from "./context-history";
+	deriveApprovalAuthority,
+	kernelContextApps,
+} from "./context-app-capabilities";
+import { replayContextHistory } from "./context-history";
+import { blendHomeMemoryFacts } from "./context-memory";
+import { kernelContextWorkItems, readHomeContextInputs } from "./context-reads";
 import {
-	rankHomeContextCandidates,
 	applyHomeContextBudget,
-	selectionPriorsEnabled,
-	DEFAULT_MAX_PROMPT_TOKENS,
-	RELEVANCE_RECALL_TOP_K,
-	RELEVANCE_RECALL_MIN_CONFIDENCE,
-	MESSAGE_RECALL_BUDGET_MS,
+	rankHomeContextCandidates,
 } from "./context-relevance";
-
-// ============================================================================
-// Public types
-// ============================================================================
-
-/**
- * Chooses which of the person's own records Home reads before answering
- * (saved day, calendar, recent people, conversations, open requests). It
- * never changes the route, the tedi list or the reply.
- */
-export function asksPersonalRecall(
-	message: string | undefined,
-	memberName?: string | null,
-): boolean {
-	if (
-		!message ||
-		!/\b(commit(?:ments?|ted|s)?|promis(?:e|ed|es)|meet(?:ings?)?|met|people|follow[ -]?ups?|priorities|schedule|calendar|week|days?)\b/i.test(
-			message,
-		)
-	)
-		return false;
-	return (
-		/\b(I|my|me|mine)\b/i.test(message) ||
-		Boolean(
-			memberName &&
-			memberName.trim().length >= 2 &&
-			message.toLowerCase().includes(memberName.trim().toLowerCase()),
-		)
-	);
-}
+import { resolveReferencedSkills } from "./context-skill-references";
+import type { ContextCandidateRanker } from "./jev-context-ranking";
+import type { OpenWorkRequest } from "./open-work-requests";
+import type { ReferencedWorkItem } from "./referenced-work-items";
+import type { TediCapabilityCard } from "./tedi-capabilities";
 
 export interface KernelContext {
 	operatorUserId?: string;
@@ -307,580 +231,104 @@ export interface KernelContext {
 	inventoryChangeNote?: string;
 }
 
-// ============================================================================
-// Tuning constants (token-bounded prompt rendering)
-// ============================================================================
-
-const FACTS_LIMIT = 20;
-const WORK_ITEMS_LIMIT = 40;
-const RATIONALE_LIMIT = 15;
-// Query-scoped retrieval pool: read a wider candidate set, rank by relevance to
-// the operator message, and fill the same bounded render slots. The prompt
-// shape never grows — only what fills the slots changes (the docs-consistent
-// scale answer: bounded card + retrieval behind the card, one LLM pass).
-const WORKFLOW_CATALOG_POOL = 120;
-
-const RENDER_CAPABILITIES_CAP = 6;
-/**
- * Active (non-terminal) work item statuses. Terminal states (`done`,
- * `cancelled`, `stale`) are excluded so Home only sees live work.
- */
-const ACTIVE_WORK_ITEM_STATUSES = new Set(["proposed", "accepted"]);
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-type ContextReadSource =
-	| "tedis"
-	| "apps"
-	| "tediCapabilities"
-	| "referencedSkill"
-	| "referencedWorkItems"
-	| "workItems"
-	| "facts"
-	| "messageFacts"
-	| "rationale"
-	| "workflows"
-	| "speaker"
-	| "history"
-	| "selectionPriors"
-	| "conversationCapabilities"
-	| "conversationArtifactPins"
-	| "recentConversations"
-	| "openWorkRequests"
-	| "personalCalendar";
-
-/**
- * Run a read defensively: any failure degrades to the provided fallback
- * (an empty slice) rather than throwing, keeping the kernel fail-soft.
- */
-async function safeRead<T>(
-	read: () => Promise<T>,
-	fallback: T,
-	source: ContextReadSource,
-): Promise<T> {
-	try {
-		return await read();
-	} catch (error) {
-		console.warn({
-			component: "kernel.context",
-			event: "read_failed",
-			source,
-			exception: safeExceptionTopology(error),
-		});
-		return fallback;
-	}
-}
-
-/**
- * Derive a compact list of enabled capability flags from an app's structured
- * `AppMetadata.capabilities` object. We surface the primary vertical plus any
- * boolean feature whose `.enabled` flag is set (checkout, cart, wishlist, …)
- * and any top-level boolean flag — enough for the planner to reason about what
- * an app can do without dumping the whole config.
- */
-export function deriveAppCapabilities(app: App): string[] | undefined {
-	const caps = app.metadata?.capabilities;
-	const out: string[] = [];
-	if (caps && typeof caps === "object") {
-		if (typeof caps.vertical === "string" && caps.vertical.length > 0) {
-			out.push(caps.vertical);
-		}
-
-		for (const [key, value] of Object.entries(caps)) {
-			if (key === "vertical") continue;
-			if (value === true) {
-				out.push(key);
-				continue;
-			}
-			if (
-				value &&
-				typeof value === "object" &&
-				(value as { enabled?: unknown }).enabled === true
-			) {
-				out.push(key);
-			}
-		}
-	}
-
-	// Unified gateways expose tenant control-plane tools through Code Mode rather
-	// than app_tools rows. Surface narrow routing capabilities; injecting
-	// the full aggregate catalog would couple Home prompt size to tool inventory.
-	const mcpConfig =
-		app.metadata?.mcpConfig && typeof app.metadata.mcpConfig === "object"
-			? (app.metadata.mcpConfig as Record<string, unknown>)
-			: null;
-	const toolScopes =
-		mcpConfig?.toolScopes && typeof mcpConfig.toolScopes === "object"
-			? (mcpConfig.toolScopes as Record<string, unknown>)
-			: null;
-	const catalogScopes = Array.isArray(toolScopes?.catalog)
-		? toolScopes.catalog
-		: [];
-	if (
-		mcpConfig?.codeMode === true &&
-		catalogScopes.includes("mcp:catalog.write")
-	) {
-		out.push("catalog.install");
-	}
-
-	const workScopes = Array.isArray(toolScopes?.work) ? toolScopes.work : [];
-	if (mcpConfig?.codeMode === true && workScopes.includes("mcp:work.write")) {
-		out.push("work_items.create");
-	}
-
-	if (out.length === 0) return undefined;
-	return [...new Set(out)].slice(0, RENDER_CAPABILITIES_CAP);
-}
-
-function kernelContextApps(appRows: readonly App[]): KernelContext["apps"] {
-	return appRows.map((app) => {
-		const capabilities = deriveAppCapabilities(app);
-		const mcpConfig = app.metadata?.mcpConfig as
-			| { codeMode?: unknown }
-			| null
-			| undefined;
-		return {
-			slug: app.slug ?? app.id,
-			name: app.name,
-			...(capabilities ? { capabilities } : {}),
-			...(mcpConfig?.codeMode === true ? { codeMode: true as const } : {}),
-		};
-	});
-}
-
-/**
- * Derive the bounded approval-authority flag from the operator's org member
- * role. Owners and admins carry authority; members, viewers, and an absent
- * member do not. This is the real authority the delegation dispatch gate
- * consumes — not the coarse role-label heuristic it replaced — but it is still
- * only the bounded approval flag, not the full Speaker Authority envelope.
- */
-const APPROVAL_AUTHORITY_ROLES = new Set<string>(["owner", "admin"]);
-
-export function deriveApprovalAuthority(
-	role: string | null | undefined,
-): boolean {
-	return role ? APPROVAL_AUTHORITY_ROLES.has(role) : false;
-}
-
-// ============================================================================
-// ============================================================================
-// Assembly
-// ============================================================================
-
-const CONVERSATION_CAPABILITIES_LIMIT = 20;
-
-async function fetchActiveConversationCapabilities(
-	db: DbClient,
-	organizationId: string,
-	conversationId: string,
-): Promise<KernelContext["conversationCapabilities"]> {
-	const references = (
-		await listConversationCapabilities(db, { organizationId, conversationId })
-	).slice(0, CONVERSATION_CAPABILITIES_LIMIT);
-	const capabilities = await Promise.all(
-		references.map(async (reference) => {
-			const capability = await getCapabilityByIdForOrganization(
-				db,
-				organizationId,
-				reference.capabilityId,
-			);
-			if (!capability || capability.status !== "active") return null;
-			return {
-				id: reference.id,
-				capabilityId: reference.capabilityId,
-				replayName: reference.replayName,
-				name: capability.name,
-				slug: capability.slug,
-				whyPresent: {
-					type: reference.attachedByType,
-					actorId: reference.attachedById,
-					attachedAt: reference.createdAt,
-				},
-			};
-		}),
-	);
-	return capabilities.filter(
-		(value): value is NonNullable<typeof value> => value !== null,
-	);
-}
-
-/**
- * Can this row back an operator `/skill <slug>` reference on a Home turn?
- *
- * One predicate, used by both the enqueue-time validation and the planning-time
- * injection, so "the composer accepted it" and "the turn loaded it" can never
- * disagree. Two gates, both load-bearing:
- *
- *  - Scope: `isSkillReadableByTedi(row)` with no tedi — the un-widened half of
- *    `readableSkillCondition`. Home has no single fixed tedi, so only org-level
- *    non-private rows are readable. This is also what stops a reference from
- *    being used to probe another tedi's private library.
- *  - Lifecycle: the same `SKILL_RETRIEVAL_LIFECYCLE_PRIORITY` table the act-time
- *    retriever gates on. A draft, stale, or archived skill never passed the
- *    execute-to-promote gate and carries no evidence to steer a turn, so naming
- *    it explicitly does not make it injectable.
- */
-export function isInjectableSkillReference(
-	row:
-		| {
-				tediId?: string | null;
-				visibility: string;
-				lifecycleState?: string | null;
-		  }
-		| undefined,
-): boolean {
-	if (!row) return false;
-	if (
-		!isSkillReadableByTedi(row as Parameters<typeof isSkillReadableByTedi>[0])
-	)
-		return false;
-	return (
-		SKILL_RETRIEVAL_LIFECYCLE_PRIORITY[row.lifecycleState ?? ""] !== undefined
-	);
-}
-
-/**
- * Referenced slugs in `content` that do not resolve to an injectable skill.
- *
- * Used by the enqueue path to refuse a turn whose reference would silently do
- * nothing. Returns `[]` for a message with no references, and performs no reads
- * in that case — the overwhelmingly common path.
- */
-export async function unresolvedSkillReferences(
-	db: DbClient,
-	organizationId: string,
-	content: string,
-): Promise<string[]> {
-	const slugs = parseSkillReferences(content).slice(
-		0,
-		SKILL_RETRIEVAL_MAX_TOP_K,
-	);
-	if (slugs.length === 0) return [];
-	const rows = await Promise.all(
-		slugs.map((slug) =>
-			safeRead(
-				() => getSkillEntryBySlug(db, organizationId, slug),
-				undefined,
-				"referencedSkill",
-			),
-		),
-	);
-	return slugs.filter((_, index) => !isInjectableSkillReference(rows[index]));
-}
-
-/** Recent conversations rendered when the operator asks about them. */
-const RECENT_CONVERSATIONS_LIMIT = 40;
-const CONVERSATION_LIST_REQUEST_RE =
-	/\b(?:conversations|chats|threads|chat history|my (?:conversation|chat|thread))\b/i;
-
-/** Whether this message asks about the operator's conversations as a set. */
-export function asksAboutConversations(message: string | undefined): boolean {
-	return Boolean(message && CONVERSATION_LIST_REQUEST_RE.test(message));
+export interface AssembleHomeContextOptions {
+	delegationAvailable?: boolean;
+	descopeUserId?: string;
+	/** Whether the authenticated caller holds Work read authorization (`tedis:read` / `mcp:work.read`). */
+	canReadWorkItems?: boolean;
+	/** Home conversation id — enables the bounded turn-history section. */
+	conversationId?: string;
+	/** Ledger message id of the current turn's already-persisted user
+	 * message (persist-first ordering) — excluded from history so it is not
+	 * duplicated alongside the operator message. */
+	excludeMessageId?: string;
+	/**
+	 * Token budget for the assembled prompt (char/4 heuristic), measured
+	 * against the window of the model that will actually serve this turn.
+	 * Crossing COMPACTION_TRIGGER_RATIO of it folds the oldest turns into a
+	 * checkpoint; only a prompt whose fixed sections still will not fit falls
+	 * through to section truncation (history → facts → rationale).
+	 *
+	 * Defaults to {@link DEFAULT_MAX_PROMPT_TOKENS} (the Azure window minus the
+	 * completion reserve). Callers on the Workers AI fallback lane must pass
+	 * `maxPromptTokensForWindow(WORKERS_AI_CONTEXT_WINDOW_TOKENS)` — its window
+	 * is 24 000 tokens, and an Azure-sized prompt would overflow it.
+	 */
+	maxPromptTokens?: number;
+	/**
+	 * Model seam for history compaction. When the assembled prompt approaches
+	 * the budget, the oldest turns are folded into a checkpoint instead of
+	 * being erased; this call produces its summary. Fail-soft: absent, empty,
+	 * or throwing degrades to the deterministic extractive digest — the turn
+	 * never fails and history is never silently emptied while it still fits.
+	 */
+	summarizeHistory?: HistorySummarizer;
+	/**
+	 * Fold on this pass regardless of what the estimator measures. Set by the
+	 * caller's per-step re-check (`runKernel`) when the request it is about to
+	 * send crossed the trigger after assembly measured it — the pass that
+	 * detected the pressure ends without prompting, and this is the reload.
+	 */
+	forceCompaction?: boolean;
+	/**
+	 * Chars the caller will append to the prompt after assembly returns
+	 * (hydrated attachment bodies). Counted by the estimator so the trigger
+	 * measures the whole request, not the part assembly happens to own.
+	 */
+	extraPromptChars?: number;
+	/**
+	 * Override for the last persisted step's provider-reported prompt tokens.
+	 * `undefined` reads it from the ledger rows this pass already loads;
+	 * `null` states explicitly that the provider reported none (the caller then
+	 * gets the `remeasure` verdict). Used by the caller's second pass so a
+	 * reload does not re-derive a number it already holds.
+	 */
+	measuredPromptTokens?: number | null;
+	/**
+	 * The conversation's last persisted compaction checkpoint (KernelDO
+	 * storage). Replayed in place of the messages it folded when it still
+	 * lines up with the canonical history; otherwise ignored.
+	 */
+	previousHistoryCheckpoint?: KernelHistoryCheckpoint | null;
+	/**
+	 * Critical-path wait for the candidate-ranking wave, ms. Default
+	 * {@link CONTEXT_RANKING_BUDGET_MS}; `0` skips the reranks (lexical
+	 * orders, no Jev calls) for this turn.
+	 */
+	rankingBudgetMs?: number;
+	/** Injectable epoch-ms clock for recent activity (tests). */
+	now?: () => number;
+	/** The current operator's message text, used for local context ranking. */
+	operatorMessage?: string;
+	/** Optional paid relevance ordering; never changes candidate eligibility. */
+	candidateRanker?: ContextCandidateRanker;
+	readPersonalCalendar?: (apps: App[]) => Promise<string>;
+	/**
+	 * Per-org TTL cache for the slow-changing inputs (roster, apps, workflow
+	 * catalogue, priors, member row, workspace resources, capability-card
+	 * pieces). Supplied by the org `KernelDO`; absent (tests, the inline
+	 * fallback path) every read goes to D1 as before. Per-turn inputs —
+	 * history, work items, facts, recall, conversation state, referenced
+	 * skills, the selected document — are never cached.
+	 */
+	contextCache?: KernelContextCache;
 }
 
 export async function assembleHomeContext(
 	db: DbClient,
 	organizationId: string,
-	opts?: {
-		delegationAvailable?: boolean;
-		descopeUserId?: string;
-		/** Whether the authenticated caller holds Work read authorization (`tedis:read` / `mcp:work.read`). */
-		canReadWorkItems?: boolean;
-		/** Home conversation id — enables the bounded turn-history section. */
-		conversationId?: string;
-		/** Ledger message id of the current turn's already-persisted user
-		 * message (persist-first ordering) — excluded from history so it is not
-		 * duplicated alongside the operator message. */
-		excludeMessageId?: string;
-		/**
-		 * Token budget for the assembled prompt (char/4 heuristic), measured
-		 * against the window of the model that will actually serve this turn.
-		 * Crossing COMPACTION_TRIGGER_RATIO of it folds the oldest turns into a
-		 * checkpoint; only a prompt whose fixed sections still will not fit falls
-		 * through to section truncation (history → facts → rationale).
-		 *
-		 * Defaults to {@link DEFAULT_MAX_PROMPT_TOKENS} (the Azure window minus the
-		 * completion reserve). Callers on the Workers AI fallback lane must pass
-		 * `maxPromptTokensForWindow(WORKERS_AI_CONTEXT_WINDOW_TOKENS)` — its window
-		 * is 24 000 tokens, and an Azure-sized prompt would overflow it.
-		 */
-		maxPromptTokens?: number;
-		/**
-		 * Model seam for history compaction. When the assembled prompt approaches
-		 * the budget, the oldest turns are folded into a checkpoint instead of
-		 * being erased; this call produces its summary. Fail-soft: absent, empty,
-		 * or throwing degrades to the deterministic extractive digest — the turn
-		 * never fails and history is never silently emptied while it still fits.
-		 */
-		summarizeHistory?: HistorySummarizer;
-		/**
-		 * Fold on this pass regardless of what the estimator measures. Set by the
-		 * caller's per-step re-check (`runKernel`) when the request it is about to
-		 * send crossed the trigger after assembly measured it — the pass that
-		 * detected the pressure ends without prompting, and this is the reload.
-		 */
-		forceCompaction?: boolean;
-		/**
-		 * Chars the caller will append to the prompt after assembly returns
-		 * (hydrated attachment bodies). Counted by the estimator so the trigger
-		 * measures the whole request, not the part assembly happens to own.
-		 */
-		extraPromptChars?: number;
-		/**
-		 * Override for the last persisted step's provider-reported prompt tokens.
-		 * `undefined` reads it from the ledger rows this pass already loads;
-		 * `null` states explicitly that the provider reported none (the caller then
-		 * gets the `remeasure` verdict). Used by the caller's second pass so a
-		 * reload does not re-derive a number it already holds.
-		 */
-		measuredPromptTokens?: number | null;
-		/**
-		 * The conversation's last persisted compaction checkpoint (KernelDO
-		 * storage). Replayed in place of the messages it folded when it still
-		 * lines up with the canonical history; otherwise ignored.
-		 */
-		previousHistoryCheckpoint?: KernelHistoryCheckpoint | null;
-		/**
-		 * Critical-path wait for the candidate-ranking wave, ms. Default
-		 * {@link CONTEXT_RANKING_BUDGET_MS}; `0` skips the reranks (lexical
-		 * orders, no Jev calls) for this turn.
-		 */
-		rankingBudgetMs?: number;
-		/** Injectable epoch-ms clock for recent activity (tests). */
-		now?: () => number;
-		/** The current operator's message text, used for local context ranking. */
-		operatorMessage?: string;
-		/** Optional paid relevance ordering; never changes candidate eligibility. */
-		candidateRanker?: ContextCandidateRanker;
-		readPersonalCalendar?: (apps: App[]) => Promise<string>;
-		/**
-		 * Per-org TTL cache for the slow-changing inputs (roster, apps, workflow
-		 * catalogue, priors, member row, workspace resources, capability-card
-		 * pieces). Supplied by the org `KernelDO`; absent (tests, the inline
-		 * fallback path) every read goes to D1 as before. Per-turn inputs —
-		 * history, work items, facts, recall, conversation state, referenced
-		 * skills, the selected document — are never cached.
-		 */
-		contextCache?: KernelContextCache;
-	},
+	opts?: AssembleHomeContextOptions,
 ): Promise<KernelContext> {
-	const descopeUserId = opts?.descopeUserId;
-	const memberPromise = descopeUserId
-		? safeRead(
-				() => getMemberByUserId(db, organizationId, descopeUserId),
-				undefined,
-				"speaker",
-			)
-		: Promise.resolve(undefined);
-	const personalRecallPromise = memberPromise.then(
-		(member) =>
-			member?.status === "active" &&
-			asksPersonalRecall(opts?.operatorMessage, member.name),
-	);
-	const savedToday = personalRecallPromise.then((personalRecall) =>
-		descopeUserId &&
-		(personalRecall ||
-			/\b(today|progress|purpose|goals?)\b/i.test(opts?.operatorMessage ?? ""))
-			? import("./today-context")
-					.then(({ readSavedToday }) =>
-						readSavedToday(db, organizationId, descopeUserId),
-					)
-					.catch(() => null)
-			: null,
-	);
-	const peopleFactsPromise = personalRecallPromise.then((personalRecall) =>
-		personalRecall
-			? safeRead(
-					() =>
-						listRecentPeopleFacts(db, {
-							organizationId,
-							since: new Date(
-								(opts?.now?.() ?? Date.now()) - 7 * 24 * 60 * 60 * 1000,
-							).toISOString(),
-						}),
-					[],
-					"facts",
-				)
-			: [],
-	);
-	const contextCache = opts?.contextCache;
-	const cacheTrace = contextCache ? createCacheTrace() : undefined;
-	// Cached entries resolve immediately inside the same parallel wave; a miss
-	// runs the very same query the uncached path runs.
-	const cached = <T>(key: string, read: () => Promise<T>): Promise<T> =>
-		contextCache
-			? contextCache.read(organizationId, key, read, cacheTrace)
-			: read();
-	const conversationId = opts?.conversationId;
-	const maxPromptTokens = opts?.maxPromptTokens ?? DEFAULT_MAX_PROMPT_TOKENS;
-	const extraPromptChars = Math.max(0, opts?.extraPromptChars ?? 0);
-	const operatorMessage = opts?.operatorMessage;
-
-	// Start every independent read in the first D1 wave. Capability cards still
-	// depend on tedis + apps, but chaining that one read behind their promises
-	// avoids holding unrelated work/fact/rationale/workflow/member/history reads
-	// until the roster arrives. Production stage timings showed that the former
-	// two-wave barrier cost 4.2s before the planner could start.
-	const tediRowsPromise = safeRead(
-		() => cached("tedis", () => getTedisByOrganization(db, organizationId)),
-		[],
-		"tedis",
-	);
-	const appRowsPromise = safeRead(
-		() => cached("apps", () => getAppsByOrganization(db, organizationId)),
-		[],
-		"apps",
-	);
-	const personalCalendarPromise = Promise.all([
-		personalRecallPromise,
-		appRowsPromise,
-	]).then(([personalRecall, apps]) =>
-		personalRecall && opts?.readPersonalCalendar
-			? safeRead(
-					() => opts.readPersonalCalendar!(apps),
-					"Calendar read unavailable",
-					"personalCalendar",
-				)
-			: null,
-	);
-	// A person never sees another member's personal tedi in Home, whatever
-	// they typed.
-	const visibleTediRowsPromise = tediRowsPromise.then((rows) =>
-		rows.filter(
-			(tedi) =>
-				isKernelVisibleTedi(tedi) &&
-				(!descopeUserId ||
-					tedi.scope !== "personal" ||
-					tedi.ownerUserId === descopeUserId),
-		),
-	);
-
-	// Tedis + apps are read once and reused here, so capability enrichment adds
-	// only its own skills + policy-pack reads — no duplicate roster queries.
-	const capabilityCardsPromise = Promise.all([
-		visibleTediRowsPromise,
-		appRowsPromise,
-	]).then(([tedis, apps]) =>
-		safeRead(
-			() =>
-				getTediCapabilityCards(db, organizationId, {
-					tedis,
-					apps,
-					...(contextCache
-						? { cache: { cache: contextCache, trace: cacheTrace } }
-						: {}),
-				}),
-			[] as TediCapabilityCard[],
-			"tediCapabilities",
-		),
-	);
-	type FlatFact = { id: string; text: string; confidence?: number };
-	// Rank canonical D1 memory against THIS message: BM25, entity and calendar
-	// arms answer in milliseconds, so an exact topic or date cue reaches the
-	// prompt on the turn it is asked.
-	const messageFactsPromise: Promise<FlatFact[]> = operatorMessage?.trim()
-		? safeRead(
-				async () =>
-					(
-						await recallContextMemoryFacts(db, {
-							organizationId: organizationId,
-							query: operatorMessage,
-							topK: RELEVANCE_RECALL_TOP_K,
-							budgetMs: MESSAGE_RECALL_BUDGET_MS,
-							minConfidence: RELEVANCE_RECALL_MIN_CONFIDENCE,
-						})
-					)
-						.filter(({ fact }) =>
-							isMemorySearchFactEligible(fact, {
-								orgId: organizationId,
-								minConfidence: RELEVANCE_RECALL_MIN_CONFIDENCE,
-							}),
-						)
-						.map(({ fact }) => ({
-							id: fact.id,
-							text: fact.content,
-							confidence: fact.confidence,
-						})),
-				[],
-				"messageFacts",
-			)
-		: Promise.resolve([]);
-
-	// Operator skill references (`/skill <slug>`). Bounded by the shared top-K
-	// ceiling so a pasted wall of references cannot turn one turn into an
-	// unbounded fan-out of reads; the remainder is reported unresolved rather
-	// than silently ignored. Each read is a single indexed slug lookup and joins
-	// the same first wave as every other assembly read.
-	const referencedSlugs = parseSkillReferences(operatorMessage ?? "");
-	const injectableSlugs = referencedSlugs.slice(0, SKILL_RETRIEVAL_MAX_TOP_K);
-	const referencedSkillRowsPromise =
-		injectableSlugs.length > 0
-			? Promise.all(
-					injectableSlugs.map((slug) =>
-						safeRead(
-							() => getSkillEntryBySlug(db, organizationId, slug),
-							undefined,
-							"referencedSkill",
-						),
-					),
-				)
-			: Promise.resolve([]);
-
-	// Home has no conversation-list tool; the list rides in context instead,
-	// only on turns that ask about it.
-	const recentConversationsPromise = personalRecallPromise.then(
-		async (personalRecall) => {
-			if (!personalRecall && !asksAboutConversations(operatorMessage))
-				return null;
-			const rows = await safeRead(
-				() =>
-					selectKernelConversationIndexPage(db, {
-						organizationId,
-						cursor: null,
-						limit: personalRecall ? 12 : RECENT_CONVERSATIONS_LIMIT,
-					}),
-				[],
-				"recentConversations",
-			);
-			const cutoff = (opts?.now?.() ?? Date.now()) - 7 * 24 * 60 * 60 * 1000;
-			const eligible = personalRecall
-				? rows.filter(
-						(row) =>
-							row.lastMessageAt && Date.parse(row.lastMessageAt) >= cutoff,
-					)
-				: rows;
-			const access = await Promise.all(
-				eligible.map((row) =>
-					resolveKernelConversationAccess(db, {
-						organizationId,
-						conversationId: row.conversationId,
-						descopeUserId,
-						required: "read",
-					}),
-				),
-			);
-			return eligible.filter((_, index) => access[index]?.allowed);
-		},
-	);
-	const openWorkRequestsPromise = personalRecallPromise.then((personalRecall) =>
-		descopeUserId && (personalRecall || mentionsWorkRequests(operatorMessage))
-			? safeRead(
-					() => readOpenWorkRequests(db, { organizationId, descopeUserId }),
-					[],
-					"openWorkRequests",
-				)
-			: null,
-	);
-	// Its own two serial reads overlap the first wave instead of following it.
-	const draftPreferencesPromise = descopeUserId
-		? readDraftPreferences(db, organizationId, descopeUserId)
-		: Promise.resolve(null);
-
-	const readsStartedAtMs = Date.now();
-	const [
+	const {
+		descopeUserId,
+		savedToday,
+		peopleFactsPromise,
+		cacheTrace,
+		maxPromptTokens,
+		extraPromptChars,
+		operatorMessage,
+		personalCalendarPromise,
+		skillReferences,
 		visibleTediRows,
 		appRows,
 		capabilityCards,
@@ -896,168 +344,16 @@ export async function assembleHomeContext(
 		conversationArtifactPins,
 		referencedSkillRows,
 		referencedWorkItems,
-	] = await Promise.all([
-		visibleTediRowsPromise,
-		appRowsPromise,
-		capabilityCardsPromise,
-		opts?.canReadWorkItems === false
-			? Promise.resolve([])
-			: safeRead(
-					() =>
-						listWorkItems(db, {
-							orgId: organizationId,
-							limit: WORK_ITEMS_LIMIT,
-						}),
-					[],
-					"workItems",
-				),
-		safeRead(
-			() =>
-				getTopPlatformFacts(
-					db,
-					{ organizationId: organizationId },
-					{ limit: FACTS_LIMIT },
-				),
-			[],
-			"facts",
-		),
-		safeRead(
-			() =>
-				listRationaleRecords(db, {
-					orgId: organizationId,
-					limit: RATIONALE_LIMIT,
-				}),
-			{ data: [], total: 0 },
-			"rationale",
-		),
-		safeRead(
-			() =>
-				cached("workflows", () =>
-					listKernelWorkflowCatalog(db, organizationId, {
-						// Wider pool than the render cap — ranked down to
-						// WORKFLOW_CATALOG_LIMIT by relevance to the operator message below.
-						limit: WORKFLOW_CATALOG_POOL,
-					}),
-				),
-			[] as { slug: string; title: string }[],
-			"workflows",
-		),
-		memberPromise,
-		conversationId
-			? safeRead(
-					() =>
-						fetchConversationHistory(
-							db,
-							organizationId,
-							conversationId,
-							opts?.excludeMessageId,
-						),
-					{
-						messages: [] as TediSessionMessage[],
-						lastStepPromptTokens: null,
-					} satisfies ConversationHistoryRead,
-					"history",
-				)
-			: Promise.resolve({
-					messages: [] as TediSessionMessage[],
-					lastStepPromptTokens: null,
-				} satisfies ConversationHistoryRead),
-		// Per-tedi delegation success priors (one bounded indexed read). Gated by
-		// KERNEL_SELECTION_PRIORS; fail-soft → empty Map leaves the roster as-is.
-		selectionPriorsEnabled()
-			? safeRead(
-					() =>
-						cached("selectionPriors", () =>
-							summarizeTediSelectionPriors(db, { orgId: organizationId }),
-						),
-					new Map<string, TediSelectionPrior>(),
-					"selectionPriors",
-				)
-			: Promise.resolve(new Map<string, TediSelectionPrior>()),
-		messageFactsPromise,
-		conversationId
-			? safeRead(
-					() =>
-						fetchActiveConversationCapabilities(
-							db,
-							organizationId,
-							conversationId,
-						),
-					[],
-					"conversationCapabilities",
-				)
-			: Promise.resolve([] as KernelContext["conversationCapabilities"]),
-		conversationId
-			? safeRead(
-					() =>
-						readConversationArtifactPins(db, {
-							organizationId,
-							conversationId,
-						}),
-					[],
-					"conversationArtifactPins",
-				)
-			: Promise.resolve([] as KernelContext["conversationArtifactPins"]),
-		referencedSkillRowsPromise,
-		opts?.canReadWorkItems === true
-			? safeRead(
-					() =>
-						readReferencedWorkItems(db, {
-							organizationId,
-							message: operatorMessage,
-						}),
-					[] as ReferencedWorkItem[],
-					"referencedWorkItems",
-				)
-			: Promise.resolve([] as ReferencedWorkItem[]),
-	]);
-	const recentConversationRows = await recentConversationsPromise;
-	const openWorkRequests = await openWorkRequestsPromise;
-	const contextReadsMs = Date.now() - readsStartedAtMs;
-	/**
-	 * Resolve the operator's references through the shared retrieval seam — the
-	 * same retrieve leg the Agent runtime uses, given a stronger signal, not a
-	 * second injection path. A row that fails
-	 * {@link isInjectableSkillReference} is treated as absent and reported
-	 * unresolved.
-	 */
-	const referencedSkills: KernelContext["referencedSkills"] =
-		referencedSlugs.length > 0
-			? (() => {
-					const corpus = referencedSkillRows
-						.filter((row): row is NonNullable<typeof row> =>
-							isInjectableSkillReference(row),
-						)
-						.map((row) => ({
-							id: row.id,
-							slug: row.slug,
-							title: row.title,
-							summary: row.summary,
-							description: row.description,
-							tags: row.tags,
-							toolIds: row.toolIds,
-							lifecycleState: row.lifecycleState,
-							successCount: row.successCount,
-							failureCount: row.failureCount,
-							lastUsedAt: row.lastUsedAt,
-							content: row.content,
-							preconditions: row.preconditions,
-						}));
-					const selection = selectSkillsForTurn(corpus, operatorMessage ?? "", {
-						referencedSlugs: injectableSlugs,
-						topK: SKILL_RETRIEVAL_MAX_TOP_K,
-					});
-					return {
-						matches: selection.matches,
-						// References past the ceiling never got a read; they are
-						// unresolved for this turn and the operator is told so.
-						unresolved: [
-							...selection.unresolvedReferences,
-							...referencedSlugs.slice(SKILL_RETRIEVAL_MAX_TOP_K),
-						],
-					};
-				})()
-			: undefined;
+		recentConversationRows,
+		openWorkRequests,
+		contextReadsMs,
+		draftPreferencesPromise,
+	} = await readHomeContextInputs(db, organizationId, opts);
+	const referencedSkills = resolveReferencedSkills(
+		skillReferences,
+		referencedSkillRows,
+		operatorMessage,
+	);
 
 	const cardByTediId = new Map(
 		capabilityCards.map((card) => [card.tediId, card]),
@@ -1087,52 +383,14 @@ export async function assembleHomeContext(
 
 	const apps = kernelContextApps(appRows);
 
-	const workItems: KernelContext["workItems"] = workItemsResult
-		.filter((item) => ACTIVE_WORK_ITEM_STATUSES.has(item.disposition))
-		.slice(0, WORK_ITEMS_LIMIT)
-		.map((item) => ({
-			id: item.id,
-			title: item.title,
-			status: item.disposition,
-			updatedAt: item.updatedAt,
-		}));
+	const workItems = kernelContextWorkItems(workItemsResult);
 
-	// ── Relevance recall: bounded semantic search (fail-soft) ────────────────
-	// Results are blended ahead of the static top-N and deduped by factId so
-	// the total set fed into the render cap is relevance-first, then priority-
-	// ranked static facts for any remaining slots.
-	// Build flat static facts from getTopPlatformFacts (unchanged shape).
-	const staticFacts: FlatFact[] = factRows
-		.filter((row) =>
-			isMemorySearchFactEligible(row.fact, { orgId: organizationId }),
-		)
-		.map((row) => ({
-			id: row.fact.id,
-			text: row.fact.content,
-			...(typeof row.fact.confidence === "number"
-				? { confidence: row.fact.confidence }
-				: {}),
-		}));
-
-	// Blend people and message-matched facts ahead of static facts, deduped by id.
-	const seenFactIds = new Set<string>();
-	const blendedFacts: FlatFact[] = [];
-	const peopleFacts: FlatFact[] = (await peopleFactsPromise)
-		.filter((fact) =>
-			isMemorySearchFactEligible(fact, { orgId: organizationId }),
-		)
-		.slice(0, 8)
-		.map((fact) => ({
-			id: fact.id,
-			text: `[${fact.updatedAt ?? fact.createdAt}] ${fact.content}`,
-			confidence: fact.confidence,
-		}));
-	for (const f of [...peopleFacts, ...messageFacts, ...staticFacts]) {
-		if (!seenFactIds.has(f.id)) {
-			seenFactIds.add(f.id);
-			blendedFacts.push(f);
-		}
-	}
+	const blendedFacts = blendHomeMemoryFacts(
+		organizationId,
+		factRows,
+		await peopleFactsPromise,
+		messageFacts,
+	);
 
 	const rationale: KernelContext["rationale"] = rationaleResult.data.map(
 		(record) => ({
@@ -1179,15 +437,10 @@ export async function assembleHomeContext(
 	const preferences = await draftPreferencesPromise;
 	if (preferences) facts.unshift({ text: preferences });
 
-	// Persisted checkpoint first: the replay is the checkpoint message plus the
-	// messages after its fold, so a settled compaction stays settled across
-	// turns instead of being recomputed from the full ledger every time.
-	const persistedReplay = opts?.previousHistoryCheckpoint
-		? applyPersistedHistoryCheckpoint(
-				historyRead.messages,
-				opts.previousHistoryCheckpoint,
-			)
-		: null;
+	const history = replayContextHistory(
+		historyRead,
+		opts?.previousHistoryCheckpoint,
+	);
 	const draftCtx: KernelContext = {
 		...(member?.status === "active" && descopeUserId
 			? { operatorUserId: descopeUserId }
@@ -1222,10 +475,7 @@ export async function assembleHomeContext(
 			rankingTimedOut,
 			rankingSkipped,
 		},
-		history: persistedReplay ?? historyRead.messages,
-		...(persistedReplay && opts?.previousHistoryCheckpoint
-			? { historyCheckpoint: opts.previousHistoryCheckpoint }
-			: {}),
+		...history,
 		// On draftCtx deliberately, so `estimateContextChars` — which renders the
 		// context — measures the injected procedure as part of the real prompt
 		// and the compaction trigger fires against it like any other section.

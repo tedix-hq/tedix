@@ -28,12 +28,9 @@ import {
 	stripLocalTerminalContext,
 	dedupeConversationHistory,
 } from "./context-history";
-import {
-	assembleHomeContext,
-	deriveAppCapabilities,
-	type KernelContext,
-	unresolvedSkillReferences,
-} from "./context-assembly";
+import { deriveAppCapabilities } from "./context-app-capabilities";
+import { assembleHomeContext, type KernelContext } from "./context-assembly";
+import { unresolvedSkillReferences } from "./context-skill-references";
 import { SYSTEM_PROMPT_RESERVE_CHARS } from "./context-relevance";
 import { SYSTEM_PROMPT } from "./route-prompt";
 import {

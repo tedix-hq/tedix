@@ -30,7 +30,7 @@ import {
 	createDelegationWorkItem,
 	homeRequestingPerson,
 } from "../kernel/delegation-work-item";
-import { deriveApprovalAuthority } from "../kernel/context-assembly";
+import { deriveApprovalAuthority } from "../kernel/context-app-capabilities";
 import { ensureActiveKernelHarnessVersion } from "../../../services/harness-persistence";
 import { generateAndPersistHomeConversationTitle } from "../kernel/conversation-title";
 import {

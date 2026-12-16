@@ -14,7 +14,7 @@ import {
 	offsetIso,
 	resolveOrganizationId,
 } from "../kernel/runtime-shared";
-import { unresolvedSkillReferences } from "../kernel/context-assembly";
+import { unresolvedSkillReferences } from "../kernel/context-skill-references";
 import { activeTranscribeAudio } from "./kernel-test-hooks";
 import {
 	buildKernelCorrectionSignal,
