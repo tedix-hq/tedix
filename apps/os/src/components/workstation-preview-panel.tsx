@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -31,6 +32,7 @@ export function WorkstationPreviewPanel({
 		authority.permissions.includes("secrets:manage"),
 	);
 	const [open, setOpen] = useState(false);
+	const [confirmingRevoke, setConfirmingRevoke] = useState(false);
 	const previewOptions = workstationPreviewQueryOptions(workItemId, attemptId);
 	const capture = useQuery({ ...previewOptions, enabled: allowed });
 	const revoke = useMutation({
@@ -41,6 +43,7 @@ export function WorkstationPreviewPanel({
 				previewId,
 			}),
 		onSuccess: () => {
+			setConfirmingRevoke(false);
 			setOpen(false);
 			queryClient.removeQueries({ queryKey: previewOptions.queryKey });
 		},
@@ -73,8 +76,7 @@ export function WorkstationPreviewPanel({
 						<Button
 							size="sm"
 							variant="secondary"
-							loading={revoke.isPending}
-							onClick={() => revoke.mutate(preview.id)}
+							onClick={() => setConfirmingRevoke(true)}
 						>
 							Revoke
 						</Button>
@@ -105,13 +107,24 @@ export function WorkstationPreviewPanel({
 							{errorMessage(capture.error, "Preview unavailable.")}
 						</Text>
 					) : null}
-					{revoke.isError ? (
-						<Text role="label">
-							{errorMessage(revoke.error, "Revoke failed.")}
-						</Text>
-					) : null}
 				</div>
 			) : null}
+			<ConfirmDialog
+				open={confirmingRevoke}
+				onOpenChange={(next) => {
+					setConfirmingRevoke(next);
+					if (!next) revoke.reset();
+				}}
+				title={`Revoke preview of port ${preview.port}?`}
+				description="The preview is closed for good and cannot be reopened."
+				confirmLabel="Revoke"
+				pendingLabel="Revoking…"
+				retryLabel="Retry"
+				destructive
+				isPending={revoke.isPending}
+				error={revoke.error}
+				onConfirm={() => revoke.mutate(preview.id)}
+			/>
 		</div>
 	);
 }
