@@ -299,6 +299,42 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 		acceptanceContract: { doneLooksLike: "The test passes" },
 	});
 
+	const ownedBy = (id: string, owner: string) =>
+		sqlite
+			.prepare(
+				"INSERT INTO work_items(id,org_id,project_id,title,work_kind,disposition,risk_level,accountable_owner_type,accountable_owner_id,executor_type,executor_id,admission_spec_revision,created_at) VALUES(?,?,?,?,'coding','proposed','medium','user',?,'external_agent','codex','test','2026-12-16')",
+			)
+			.run(id, ORG_ID, PROJECT_ID, "Owner proposal", owner);
+	const ownerAccept = (id: string) => ({
+		id,
+		expectedWorkItemVersion: 1,
+		doneLooksLike: "The test passes",
+	});
+	const OWNER_ITEM_ID = "00000000-0000-4000-8000-000000000320";
+	const STRANGER_ITEM_ID = "00000000-0000-4000-8000-000000000321";
+	ownedBy(OWNER_ITEM_ID, "project-owner");
+	ownedBy(STRANGER_ITEM_ID, "someone-else");
+	// Without a project owner the user-owned proposal stays out of reach.
+	await expect(
+		starter.acceptTriage(ownerAccept(OWNER_ITEM_ID)),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	sqlite
+		.prepare("UPDATE projects SET owner_user_id = ? WHERE id = ?")
+		.run("project-owner", PROJECT_ID);
+	await expect(
+		starter.acceptTriage(ownerAccept(STRANGER_ITEM_ID)),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(
+		bystander.acceptTriage(ownerAccept(OWNER_ITEM_ID)),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(
+		starter.acceptTriage(ownerAccept(OWNER_ITEM_ID)),
+	).resolves.toMatchObject({
+		disposition: "accepted",
+		accountableOwnerType: "user",
+		accountableOwnerId: "project-owner",
+	});
+
 	sqlite
 		.prepare(
 			"INSERT INTO work_items(id,org_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision,created_at) VALUES(?,?,?,'coding','proposed','tedi',?,'test','2026-11-28')",

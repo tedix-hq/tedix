@@ -98,7 +98,9 @@ export const acceptTriageProcedure = triageWriteOs.acceptTriage.handler(
 	async ({ input, context }) => {
 		const item = await assertWorkItemAccess(context, input.id);
 		const triage = item.projectId
-			? await workTriageAuthority(context, item, item.projectId)
+			? await workTriageAuthority(context, item, item.projectId, {
+					projectOwnerCustody: true,
+				})
 			: undefined;
 		if (!triage)
 			throw createError(

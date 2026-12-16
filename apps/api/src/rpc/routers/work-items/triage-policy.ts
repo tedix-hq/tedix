@@ -65,11 +65,16 @@ export async function assertWorkTriageGrant(
 		throw createError(ErrorCodes.BAD_REQUEST, "Invalid Work triage grant");
 }
 
-/** Keep automatic triage on routine proposals and preserve existing custody. */
+/**
+ * Keep automatic triage on routine proposals and preserve existing custody.
+ * With `projectOwnerCustody`, a proposal owned by the project's human owner
+ * (who can grant triage) stays theirs; the tedi is only the accepting actor.
+ */
 export async function workTriageAuthority(
 	context: BaseContext,
 	item: WorkItem,
 	projectId: string,
+	options: { projectOwnerCustody?: boolean } = {},
 ) {
 	if (
 		!context.tediId ||
@@ -89,10 +94,7 @@ export async function workTriageAuthority(
 		item.requiredCapabilities.length ||
 		(item.stewardId &&
 			(item.stewardType !== "tedi" || item.stewardId !== context.tediId)) ||
-		item.reviewerId ||
-		(item.accountableOwnerId &&
-			(item.accountableOwnerType !== "tedi" ||
-				item.accountableOwnerId !== context.tediId))
+		item.reviewerId
 	)
 		return;
 	const actor = await verifiedActiveWorkActor(context, item.orgId);
@@ -102,6 +104,18 @@ export async function workTriageAuthority(
 		item.orgId,
 		projectId,
 	);
+	if (
+		item.accountableOwnerId &&
+		!(
+			(item.accountableOwnerType === "tedi" &&
+				item.accountableOwnerId === context.tediId) ||
+			(options.projectOwnerCustody &&
+				item.accountableOwnerType === "user" &&
+				project?.ownerUserId &&
+				item.accountableOwnerId === project.ownerUserId)
+		)
+	)
+		return;
 	const grant = workTriageGrant(project, actor.id);
 	if (grant) return { actor, grant };
 }

@@ -122,6 +122,7 @@ export const updateSpecificationProcedure =
 				context,
 				workItem,
 				input.projectId,
+				{ projectOwnerCustody: true },
 			);
 			if (triage) {
 				const executor = input.executorReference;
