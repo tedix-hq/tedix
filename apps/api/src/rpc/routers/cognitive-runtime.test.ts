@@ -2506,6 +2506,52 @@ describe("cognitive runtime router invariants", () => {
 		expect(db.events).toHaveLength(1);
 	});
 
+	it.each([
+		["size", { size: 99, contentType: "text/plain; charset=utf-8" }],
+		["content type", { size: 14, contentType: "application/json" }],
+	])(
+		"reports a stored body with a different %s as CONFLICT",
+		async (_label, stored) => {
+			const db = createRuntimeDb();
+			const get = vi.fn(async () => ({
+				arrayBuffer: async () =>
+					new TextEncoder().encode("governed bytes").buffer,
+			}));
+			const client = createRuntimeClient(
+				sourceDerivedContext(db, emptyEnvelope, {
+					put: vi.fn(async () => null),
+					head: vi.fn(async () => ({
+						size: stored.size,
+						httpMetadata: { contentType: stored.contentType },
+					})),
+					get,
+				}),
+			);
+
+			await expect(
+				client.recordArtifact({ ...governedFile, id: "derived-mismatch" }),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+			expect(get).not.toHaveBeenCalled();
+		},
+	);
+
+	it("does not report a failing R2 write as a CONFLICT", async () => {
+		const db = createRuntimeDb();
+		const client = createRuntimeClient(
+			sourceDerivedContext(db, emptyEnvelope, {
+				put: vi.fn(async () => {
+					throw new Error("R2 internal error");
+				}),
+			}),
+		);
+
+		await expect(
+			client.recordArtifact({ ...governedFile, id: "derived-put-throws" }),
+		).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+		expect(db.artifacts[0]).toMatchObject({ publicationState: "pending" });
+		expect(db.events).toHaveLength(0);
+	});
+
 	it("keeps malformed execution envelopes source-derived but unverifiable", async () => {
 		const db = createRuntimeDb();
 		const client = createRuntimeClient(

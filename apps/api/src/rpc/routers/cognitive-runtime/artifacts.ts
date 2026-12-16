@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { fencedOrganizationBucket } from "../../../services/organization-storage-write";
 import { AUTHZ } from "../../orpc-authorization";
@@ -214,16 +215,17 @@ export const recordArtifactRoute = authed.recordArtifact
 				});
 			const head = await bucket.head(key);
 			if (!head || head.size !== expected.sizeBytes) {
-				throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
-					message: "Stored artifact body does not match its immutable claim",
-				});
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Artifact body conflicts with immutable storage",
+				);
 			}
 			const storedType = head.httpMetadata?.contentType;
 			if (storedType !== expected.contentType) {
-				throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
-					message:
-						"Stored artifact content type does not match its immutable claim",
-				});
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Artifact body conflicts with immutable storage",
+				);
 			}
 			const stored = await bucket.get(key);
 			if (
@@ -231,9 +233,10 @@ export const recordArtifactRoute = authed.recordArtifact
 				(await bodySha256(new Uint8Array(await stored.arrayBuffer()))) !==
 					expected.sha256
 			) {
-				throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
-					message: "Stored artifact body does not match its immutable claim",
-				});
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Artifact body conflicts with immutable storage",
+				);
 			}
 		};
 		// Bundle mode: a multi-file deliverable (interactive dashboard / static
@@ -432,11 +435,12 @@ export const recordArtifactRoute = authed.recordArtifact
 		}
 		try {
 			await publishBody?.();
-		} catch {
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Artifact body conflicts with immutable storage",
-			);
+		} catch (error) {
+			if (error instanceof ORPCError) throw error;
+			throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
+				message: "Artifact body could not be written to storage",
+				cause: error,
+			});
 		}
 		if (publishBody) {
 			const published = await markTediArtifactPublished(context.db, {
