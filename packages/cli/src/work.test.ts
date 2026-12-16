@@ -1649,6 +1649,24 @@ describe("native Work transport", () => {
 		]);
 	});
 
+	test("structured verbs resolve a Work id prefix and admission-get needs no --input", async () => {
+		const { ctx, sources } = makeContext({}, undefined, (source) =>
+			source.startsWith("work.list_work_item_cli_rows(")
+				? {
+						view: "resolve",
+						data: [boardRow({})],
+						pagination: { limit: 2, offset: 0, total: 1, hasMore: false },
+					}
+				: { workItemId: ITEM },
+		);
+		const result = await capture("admission-get 11111111", ctx);
+		expect(result.code).toBe(0);
+		expect(sources).toEqual([
+			`work.list_work_item_cli_rows(${JSON.stringify({ idPrefix: "11111111", limit: 2, view: "resolve" })})`,
+			`work.get_work_admission_specification(${JSON.stringify({ id: ITEM })})`,
+		]);
+	});
+
 	test("work list rejects an out-of-range --limit before any board call", async () => {
 		for (const limit of [0, 101]) {
 			const { ctx, sources } = makeContext({ limit });

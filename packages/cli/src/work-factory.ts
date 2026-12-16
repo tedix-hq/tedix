@@ -265,6 +265,7 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		tool: "get_work_admission_specification",
 		write: false,
 		pathField: "id",
+		defaultInput: () => ({}),
 	},
 	"admission-replace": {
 		tool: "replace_work_admission_specification",
@@ -355,6 +356,8 @@ export async function workStructuredFactory(
 	if (ctx.work.executorTedi && verb !== "clusters")
 		throw new Error("--executor-tedi is only valid with work clusters");
 	let input = structuredFactoryInput(ctx, verb, spec, callable, pathId);
+	if (spec.pathField === "id" && pathId)
+		input = { ...input, id: await resolveWorkItemId(ctx, pathId) };
 	if (verb === "clusters") {
 		const embeddedExecutor = isRecord(input.executor)
 			? input.executor
