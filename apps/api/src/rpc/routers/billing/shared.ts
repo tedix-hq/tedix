@@ -3,7 +3,7 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { implement } from "@orpc/server";
 import { billingContract } from "@tedix/api-contract/contracts/billing";
-import { type BillingCredits } from "@tedix/api-contract/schemas/billing";
+import { type BillingCredits } from "@tedix/api-contract/schemas/billing-credits";
 import {
 	BILLING_METER_NAMES,
 	BILLING_METER_UNITS,

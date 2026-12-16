@@ -9,11 +9,11 @@
  * overview.
  */
 
+import type { BillingPlan } from "@tedix/api-contract/schemas/billing";
 import type {
 	BillingCredits,
-	BillingPlan,
 	BillingTopUpPack,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-credits";
 import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
 import { formatPercentPoints, formatCredits } from "@/lib/format";
 

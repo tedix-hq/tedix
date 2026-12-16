@@ -4,7 +4,7 @@ import {
 	FiniteExecutionAuthorizationSchema,
 	HistoricalExposureSchema,
 	HistoricalExposureInputSchema,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { historicalRequestHash } from "./billing/historical-exposure";
 import { is, Param, sql } from "drizzle-orm";
 import { SQLiteTable } from "drizzle-orm/sqlite-core";

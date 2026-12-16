@@ -29,7 +29,7 @@ import {
 	HistoricalExposureSchema,
 	HistoricalFreshDecisionSchema,
 	type HistoricalExposure,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-historical-exposure";
 import {
 	recordFiniteExecutionAuthorization,
 	recordFiniteExecutionRevocation,

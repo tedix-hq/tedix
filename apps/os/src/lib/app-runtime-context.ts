@@ -68,7 +68,7 @@ export async function readPlatformCosts(
 	)
 		return { ok: false, error: "not_permitted" };
 	const { PlatformCostMarginInputSchema } =
-		await import("@tedix/api-contract/schemas/billing");
+		await import("@tedix/api-contract/schemas/billing-provider-costs");
 	const parsed = PlatformCostMarginInputSchema.safeParse(args);
 	if (!parsed.success) return { ok: false, error: "bad_arguments" };
 	try {

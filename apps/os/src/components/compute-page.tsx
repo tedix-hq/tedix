@@ -1,7 +1,7 @@
 import {
 	AgentUsagePeriodSchema,
 	type AgentUsagePeriod,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-agent-usage";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { PlanLimits } from "@/components/compute/plan-limits";

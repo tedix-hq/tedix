@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { MAX_MEMBER_TOP_UP_CREDITS } from "@tedix/api-contract/schemas/billing";
+import { MAX_MEMBER_TOP_UP_CREDITS } from "@tedix/api-contract/schemas/billing-credits";
 import { useId, useState } from "react";
 import { BillingCard } from "@/components/billing-card";
 import {

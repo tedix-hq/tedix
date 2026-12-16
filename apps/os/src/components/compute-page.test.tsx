@@ -1,7 +1,5 @@
-import type {
-	AgentUsage,
-	BillingOverview,
-} from "@tedix/api-contract/schemas/billing";
+import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
+import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";

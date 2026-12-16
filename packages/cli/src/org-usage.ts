@@ -4,10 +4,10 @@ import type {
 	OrgUsageOutput,
 } from "@tedix/api-contract/contracts/org-usage";
 import {
-	type AgentUsage,
 	type BillingDailyUsage,
 	BillingDailyUsageSchema,
 } from "@tedix/api-contract/schemas/billing";
+import { type AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { agentHarnessName } from "@tedix/api-contract/utils/agent-harness-name";
 import { z } from "zod";
 import {

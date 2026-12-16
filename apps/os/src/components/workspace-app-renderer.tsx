@@ -9,13 +9,13 @@ import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-brow
 import {
 	AGENT_USAGE_ENTRY,
 	AgentUsagePeriodSchema,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-agent-usage";
 import {
 	WORKSPACE_ACTIVITY_ENTRY,
 	WorkspaceActivityConfigSchema,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
-import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing";
+import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing-credits";
 import {
 	RUNNER_SUPERVISOR_ENTRY,
 	RunnerSupervisorConfigSchema,

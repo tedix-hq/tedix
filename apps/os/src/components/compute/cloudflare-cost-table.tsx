@@ -1,4 +1,4 @@
-import type { AgentUsage } from "@tedix/api-contract/schemas/billing";
+import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { DataTable } from "@/components/kumo/data-table";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { TableCell, TableHead, TableRow } from "@/components/kumo/table";

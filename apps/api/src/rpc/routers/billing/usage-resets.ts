@@ -1,7 +1,7 @@
 /** Usage resets a platform admin grants and an organization uses before they expire. */
 
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import type { UsageResets } from "@tedix/api-contract/schemas/billing";
+import type { UsageResets } from "@tedix/api-contract/schemas/billing-credits";
 import { resetOrganizationCreditUsage } from "@tedix/db/queries/billing/credit-limits";
 import {
 	insertUsageResetGrant,

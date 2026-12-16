@@ -1,4 +1,4 @@
-import type { AgentUsage } from "@tedix/api-contract/schemas/billing";
+import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { DropdownMenuLinkItem } from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
 import { formatCount, formatUsd } from "@/lib/format";

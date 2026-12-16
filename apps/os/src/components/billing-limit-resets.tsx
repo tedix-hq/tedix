@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import type { UsageResets } from "@tedix/api-contract/schemas/billing";
+import type { UsageResets } from "@tedix/api-contract/schemas/billing-credits";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
 import { formatResetDate } from "@/components/billing-credit-usage";
 import { ConfirmDialog } from "@/components/confirm-dialog";

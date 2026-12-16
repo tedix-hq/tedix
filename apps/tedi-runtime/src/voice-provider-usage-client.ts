@@ -2,7 +2,7 @@ import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import type {
 	RecordVoiceProviderUsageInput,
 	RecordVoiceProviderUsageResponse,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-provider-costs";
 import {
 	exceptionTopology,
 	type ExceptionTopology,

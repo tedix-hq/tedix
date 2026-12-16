@@ -16,7 +16,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
-import type { CreditAllowance } from "@tedix/api-contract/schemas/billing";
+import type { CreditAllowance } from "@tedix/api-contract/schemas/billing-credits";
 import {
 	creditAllowancePercent,
 	creditAllowanceRenewal,

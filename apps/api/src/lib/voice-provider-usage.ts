@@ -1,4 +1,4 @@
-import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing";
+import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing-provider-costs";
 import type { DbClient } from "@tedix/db/client";
 import { recordBillingProviderUsage } from "@tedix/db/queries/billing/provider-usage";
 import { settleVoiceCallCostEstimate } from "@tedix/db/queries/tedi-usage";

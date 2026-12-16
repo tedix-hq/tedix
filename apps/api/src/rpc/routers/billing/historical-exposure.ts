@@ -9,7 +9,7 @@ import {
 	HistoricalFreshDecisionSchema,
 	type HistoricalFreshDecisionInput,
 	type HistoricalFreshRevocationInput,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-historical-exposure";
 import {
 	recordFiniteExecutionRevocation,
 	getFiniteExecutionAuthorization,

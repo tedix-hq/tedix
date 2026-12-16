@@ -5,7 +5,7 @@ import { ConnectedRunners } from "@/components/connected-runners";
 import { OrganizationStatusSummary } from "@/components/organization-status-summary";
 import { DesktopSettingsSections } from "@/components/desktop-settings";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
-import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing";
+import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing-credits";
 import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
 import { CODING_MODELS_ENTRY } from "@tedix/api-contract/schemas/runner-policy";
 import { WebPushSettings } from "@/components/web-push-settings";

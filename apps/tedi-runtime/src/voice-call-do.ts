@@ -34,7 +34,7 @@ import {
  * catalog — the SDK is not yet stable).
  */
 
-import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing";
+import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing-provider-costs";
 import { releaseVoiceHold, settleVoiceHold } from "@tedix/voice/billing";
 import { ACTING_USER_HEADER } from "./mcp-authorization";
 import { admitLiveVoice, billStreamingTranscription } from "./voice-billing";

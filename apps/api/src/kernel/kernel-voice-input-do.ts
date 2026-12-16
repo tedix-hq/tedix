@@ -1,5 +1,5 @@
 /** STT-only browser dictation for the Tedix OS composer. */
-import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing";
+import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing-provider-costs";
 import {
 	createInstrumentedVoiceTranscriber,
 	filterVoiceUtterance,

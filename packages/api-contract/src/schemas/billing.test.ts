@@ -1,8 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
-import {
-	HistoricalExposureInputSchema,
-	SetPayAsYouGoInputSchema,
-} from "./billing";
+import { SetPayAsYouGoInputSchema } from "./billing-credits";
+import { HistoricalExposureInputSchema } from "./billing-historical-exposure";
 
 describe("Tedix credit schemas", () => {
 	test("requires a monthly cap to turn on pay-as-you-go", () => {

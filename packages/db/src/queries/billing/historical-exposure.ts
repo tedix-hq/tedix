@@ -28,7 +28,7 @@ import {
 	type FiniteExecutionRevocation,
 	type HistoricalExposure,
 	type HistoricalFreshDecision,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-historical-exposure";
 
 export async function historicalRequestHash(input: unknown): Promise<string> {
 	return sha256Hex(JSON.stringify(input));

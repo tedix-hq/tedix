@@ -32,7 +32,9 @@ export const billingHistoricalExposures = sqliteTable(
 		requestHash: text("request_hash").notNull(),
 		exposure: text("exposure", { enum: ["UNKNOWN"] }).notNull(),
 		payload: text("payload", { mode: "json" })
-			.$type<import("@tedix/api-contract/schemas/billing").HistoricalExposure>()
+			.$type<
+				import("@tedix/api-contract/schemas/billing-historical-exposure").HistoricalExposure
+			>()
 			.notNull(),
 		observedBy: text("observed_by").notNull(),
 		observedUserId: text("observed_user_id").notNull(),
@@ -71,7 +73,7 @@ export const billingHistoricalDecisions = sqliteTable(
 		requestHash: text("request_hash").notNull(),
 		payload: text("payload", { mode: "json" })
 			.$type<
-				import("@tedix/api-contract/schemas/billing").HistoricalDecisionEvent
+				import("@tedix/api-contract/schemas/billing-historical-exposure").HistoricalDecisionEvent
 			>()
 			.notNull(),
 		recordedBy: text("recorded_by").notNull(),

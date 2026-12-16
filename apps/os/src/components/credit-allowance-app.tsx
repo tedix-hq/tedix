@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { CreditAllowance } from "@tedix/api-contract/schemas/billing";
+import type { CreditAllowance } from "@tedix/api-contract/schemas/billing-credits";
 import { formatResetDate } from "@/components/billing-credit-usage";
 import { LoadError } from "@/components/kumo/alert";
 import { Meter } from "@/components/kumo/meter";

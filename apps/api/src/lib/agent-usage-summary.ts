@@ -1,7 +1,7 @@
 import type {
 	AgentUsage,
 	AgentUsageSummary,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-agent-usage";
 import { agentHarnessName } from "@tedix/api-contract/utils/agent-harness-name";
 import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 

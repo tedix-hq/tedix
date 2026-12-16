@@ -3,7 +3,7 @@ import {
 	FiniteExecutionAuthorizationSchema,
 	HistoricalExposureSchema,
 	HistoricalFreshDecisionInputSchema,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-historical-exposure";
 import type { BaseContext } from "../../orpc";
 const mocks = vi.hoisted(() => ({
 	member: vi.fn(),

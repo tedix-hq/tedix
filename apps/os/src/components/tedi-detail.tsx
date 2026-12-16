@@ -17,7 +17,7 @@ import { TediSessions } from "@/components/tedi-sessions";
 import { TediArtifacts } from "@/components/tedi-artifacts";
 import { TediRecoveryDiagnostic } from "@/components/tedi-recovery-diagnostic";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
-import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing";
+import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing-credits";
 import { useQuery } from "@tanstack/react-query";
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
 import { Badge } from "@/components/kumo/badge";

@@ -1091,7 +1091,7 @@ it.each(["managed"] as const)(
 import {
 	FiniteExecutionAuthorizationSchema,
 	HistoricalExposureSchema,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-historical-exposure";
 import {
 	historicalRequestHash,
 	historicalExposureSet,

@@ -1,4 +1,4 @@
-import type { BillingMeter } from "@tedix/api-contract/schemas/billing";
+import type { BillingMeter } from "@tedix/api-contract/schemas/billing-credits";
 import { BillingCard } from "@/components/billing-card";
 import { DataTable, type TableColumn } from "@/components/kumo/data-table";
 import { Meter } from "@/components/kumo/meter";

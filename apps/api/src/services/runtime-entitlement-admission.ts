@@ -30,7 +30,7 @@ import {
 	localModelConfig,
 	type LocalModelEnv,
 } from "@tedix/api-contract/schemas/local-model";
-import { FiniteExecutionAuthorizationSchema } from "@tedix/api-contract/schemas/billing";
+import { FiniteExecutionAuthorizationSchema } from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { verifyRuntimeInferenceOrigin } from "@tedix/auth/runtime-inference-origin";
 import {
 	getFiniteExecutionAuthorization,

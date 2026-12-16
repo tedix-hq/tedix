@@ -1,4 +1,4 @@
-import type { AgentUsage } from "@tedix/api-contract/schemas/billing";
+import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { aiCreditsForProviderCost } from "@tedix/api-contract/utils/credit-pricing";
 import {
 	listCloudflareDailyCosts,

@@ -24,8 +24,8 @@ import { readFileSync } from "node:fs";
 import {
 	BILLING_CATALOG_PLAN_KEYS,
 	BillingPlanKeySchema,
-	GrantTopUpCreditsInputSchema,
 } from "@tedix/api-contract/schemas/billing";
+import { GrantTopUpCreditsInputSchema } from "@tedix/api-contract/schemas/billing-credits";
 import { TOP_UP_VALID_MONTHS } from "@tedix/api-contract/utils/credit-pricing";
 import { z } from "zod";
 

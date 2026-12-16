@@ -7,9 +7,11 @@ import {
 	BILLING_CATALOG_PLAN_KEYS,
 	type BillingCatalogPlan,
 	BillingPlanPricingMetadataSchema,
+} from "@tedix/api-contract/schemas/billing";
+import {
 	type CreditAllowance,
 	type CreditRefusalCode,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-credits";
 import { TOP_UP_VALID_MONTHS } from "@tedix/api-contract/utils/credit-pricing";
 import {
 	type CreditPoolSnapshot,

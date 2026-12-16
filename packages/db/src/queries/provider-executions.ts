@@ -8,7 +8,7 @@ import {
 import {
 	FiniteExecutionAuthorizationSchema,
 	type FiniteExecutionAuthorization,
-} from "@tedix/api-contract/schemas/billing";
+} from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { nativeExecutionEligibilityPredicate } from "./billing/historical-exposure";
 import { and, eq, sql, SQL, Param } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
