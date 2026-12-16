@@ -68,6 +68,28 @@ export class AuthRequiredError extends Error {
 	}
 }
 
+/**
+ * A local precondition failed before any request was sent (for example, a
+ * catalog scan with nothing configured to scan). The server was never probed,
+ * so this says nothing about the server or its protocol version.
+ */
+export class McpScanPreconditionError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "McpScanPreconditionError";
+	}
+}
+
+export function findScanPrecondition(
+	error: unknown,
+): McpScanPreconditionError | undefined {
+	for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
+		if (error instanceof McpScanPreconditionError) return error;
+		error = error.cause;
+	}
+	return undefined;
+}
+
 function detectWafProvider(
 	server: string,
 	body: string,
@@ -240,6 +262,8 @@ export async function createMcpSession(
 						...(prior ? { prior } : {}),
 					});
 				} catch (error) {
+					const precondition = findScanPrecondition(error);
+					if (precondition) throw precondition;
 					if (!pinned || challenge || isTimeout(sdk, error)) throw error;
 					throw new Error(
 						`Unsupported MCP server: server/discover must advertise ${MCP_MODERN_PROTOCOL_VERSION} (${errorMessage(sdk, error)})`,

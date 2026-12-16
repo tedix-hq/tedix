@@ -3,6 +3,7 @@ import {
 	createCatalogScanFetch,
 	externalCatalogScanHeaders,
 } from "./catalog-internal-scan";
+import { scanApp } from "../workflows/mcp-scan-app";
 import { connectMcpServer } from "./mcp-client-scan";
 
 const token = "platform-scan-token";
@@ -141,6 +142,54 @@ describe("catalog scan transport", () => {
 			fetch("https://builder.installation.example/mcp?org=other"),
 		).rejects.toThrow("endpoint changed");
 		expect(binding).toHaveBeenCalledOnce();
+	});
+
+	it("reports a missing CMS site as not configured, not an unsupported server", async () => {
+		const endpoint = "https://builder.tedix.dev/mcp";
+		const binding = vi.fn();
+		const result = await connectMcpServer(endpoint, {
+			fetchFn: createCatalogScanFetch(
+				endpoint,
+				{
+					PLATFORM_SERVICE_TOKEN: token,
+					CMS: { fetch: binding },
+				},
+				async () => undefined,
+			),
+		});
+		expect(result).toMatchObject({
+			success: false,
+			requiresAuth: false,
+			errorCode: "NOT_CONFIGURED",
+			error: "Catalog builder scan requires an active CMS site",
+		});
+		expect(result.error).not.toContain("Unsupported MCP server");
+		expect(binding).not.toHaveBeenCalled();
+
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		const scan = await scanApp(
+			{ PLATFORM_SERVICE_TOKEN: token } as CloudflareEnv,
+			{
+				id: "app_cms",
+				name: "CMS",
+				baseUrl: null,
+				mcpEndpointNormalized: endpoint,
+				mcpEndpointHash: "hash",
+				toolSource: "upstream_mcp",
+			},
+			1000,
+			createCatalogScanFetch(
+				endpoint,
+				{ PLATFORM_SERVICE_TOKEN: token, CMS: { fetch: binding } },
+				async () => undefined,
+			),
+		);
+		expect(scan.skipped).toBeDefined();
+		expect(scan.status).not.toBe("unhealthy");
+		const logged = log.mock.calls.flat().join("\n");
+		expect(logged).toContain("[MCP Scan] Skipped: CMS");
+		expect(logged).not.toContain("Unsupported MCP server");
+		log.mockRestore();
 	});
 
 	it("fails closed when the service binding is unavailable", async () => {

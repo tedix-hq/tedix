@@ -61,6 +61,8 @@ type ScanResourceTemplate = NonNullable<
 export type ScanResultWithCompleteness = McpScanResult & {
 	skills?: McpSkillManifest[];
 	listsTruncated?: McpScanListTruncation;
+	/** The scan could not run because the app is not configured to be scanned. */
+	skipped?: { reason: string };
 };
 
 interface PublicMcpManifest {
@@ -478,6 +480,16 @@ export async function scanApp(
 				supportsSampling,
 				supportsRoots,
 				checkedAt,
+			};
+		}
+
+		if (result.errorCode === "NOT_CONFIGURED") {
+			console.log(`[MCP Scan] Skipped: ${app.name} - ${result.error}`);
+			return {
+				status: "unknown",
+				authState: "none",
+				checkedAt,
+				skipped: { reason: result.error ?? "Not configured" },
 			};
 		}
 

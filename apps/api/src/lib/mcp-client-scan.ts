@@ -9,6 +9,7 @@ import {
 	createMcpSession,
 	defaultFetch,
 	type FetchFn,
+	findScanPrecondition,
 	type McpSession,
 } from "./mcp-client-connect";
 import { type McpServerInfo, readServerInfo } from "./mcp-client-listing";
@@ -138,6 +139,19 @@ export async function connectMcpServer(
 				authUrl: e.authUrl,
 				error: e.message,
 				errorCode: e.isWafBlock ? "WAF_BLOCKED" : "AUTH_REQUIRED",
+				connectTimeMs,
+				totalTimeMs: Date.now() - startTime,
+			};
+		}
+
+		const precondition = findScanPrecondition(e);
+		if (precondition) {
+			return {
+				success: false,
+				transport,
+				requiresAuth: false,
+				error: precondition.message,
+				errorCode: "NOT_CONFIGURED",
 				connectTimeMs,
 				totalTimeMs: Date.now() - startTime,
 			};

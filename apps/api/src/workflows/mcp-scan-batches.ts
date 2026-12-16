@@ -193,6 +193,9 @@ export async function processBatch(
 					? await scanApp(env, app, timeout, fetchFn)
 					: await projectApp(app, db);
 
+			// Not configured to be scanned: keep the last recorded health.
+			if ((result as ScanResultWithCompleteness).skipped) return;
+
 			// Update health metrics in D1
 			await updateCatalogAppHealthMetrics(db, app.id, result);
 

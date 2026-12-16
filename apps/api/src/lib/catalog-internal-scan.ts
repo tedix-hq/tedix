@@ -8,7 +8,11 @@ import {
 	type PlatformDomainEnv,
 	platformDomain,
 } from "@tedix/worker-kit/platform-hosts";
-import type { FetchFn, ServiceBindingFetcher } from "./mcp-client-connect";
+import {
+	type FetchFn,
+	McpScanPreconditionError,
+	type ServiceBindingFetcher,
+} from "./mcp-client-connect";
 
 type CatalogScanEnv = PlatformDomainEnv & {
 	MCP_URL?: string;
@@ -103,7 +107,9 @@ export function createCatalogScanFetch(
 				(url.searchParams.get("org") ||
 					(await (builderSite ??= resolveBuilderSite?.())));
 			if (!site)
-				throw new Error("Catalog builder scan requires an active CMS site");
+				throw new McpScanPreconditionError(
+					"Catalog builder scan requires an active CMS site",
+				);
 			headers.set("X-Tedix-Connection-Label", site);
 		}
 
