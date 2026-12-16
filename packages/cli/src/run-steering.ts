@@ -6,10 +6,8 @@ import { t3ProviderKey } from "@tedix/api-contract/utils/routing-route";
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import { runtimeAppEvidenceUri } from "./lane-runtime-app-proof";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	reviewCheckResultInstruction,
-	laneResultKeyInstruction,
-} from "./lane-result";
+import { reviewCheckResultInstruction } from "./lane-result";
+import { laneResultKeyInstruction } from "./lane-result-normalize";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { laneReservedActions, userPresenceStep } from "./lane-reserved-actions";

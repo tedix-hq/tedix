@@ -24,7 +24,7 @@ import {
 	gatewayCodingRoute,
 	ownKeyCodingRoute,
 } from "@tedix/api-contract/utils/runner-providers";
-import { LaneResultSchema } from "./lane-result";
+import { LaneResultSchema } from "./lane-result-schema";
 import { existsSync } from "node:fs";
 import {
 	policyExecutors,

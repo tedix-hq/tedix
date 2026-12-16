@@ -1,6 +1,7 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
-import { githubRepository, type LaneResultDeclaration } from "./lane-result";
+import { githubRepository } from "./lane-result";
+import type { LaneResultDeclaration } from "./lane-result-schema";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync, readFileSync, readdirSync } from "node:fs";

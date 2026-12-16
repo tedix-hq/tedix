@@ -11,11 +11,9 @@ import type {
 } from "./lane-local-branch-proof";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type * as z from "zod";
-import type {
-	verifyExistingLaneResult,
-	verifyRepositoryLaneResult,
-	LaneResult,
-} from "./lane-result";
+import type { verifyExistingLaneResult } from "./lane-result-ci-recovery";
+import type { verifyRepositoryLaneResult } from "./lane-result";
+import type { LaneResult } from "./lane-result-schema";
 import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
 import type { runnerPlanUsage } from "./lane-budget";

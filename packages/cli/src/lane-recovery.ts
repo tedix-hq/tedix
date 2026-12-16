@@ -4,16 +4,16 @@ import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comm
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
+import { LaneOutcomeReadError, validateCheckResult } from "./lane-result";
 import {
-	LaneOutcomeReadError,
-	validateCheckResult,
 	formatLaneResultValidationError,
 	parseLaneResult,
+} from "./lane-result-parse";
+import {
 	reconcileLaneResultFence,
 	LaneResultWorkMismatchError,
-	type LaneResult,
-	type LaneResultDeclaration,
-} from "./lane-result";
+} from "./lane-wait";
+import type { LaneResult, LaneResultDeclaration } from "./lane-result-schema";
 import { join } from "node:path";
 import {
 	openCodeProviderFailureNote,

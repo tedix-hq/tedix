@@ -12,7 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import { WorkAttemptOutcomeSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { NativeProviderActivitySchema } from "@tedix/api-contract/schemas/dispatcher-health";
-import { LaneResultSchema } from "./lane-result";
+import { LaneResultSchema } from "./lane-result-schema";
 import { tediLaneTurnReceiptSchema } from "./lane-receipt-schema";
 import type { Receipt } from "./lane-receipts";
 import { UUID_RE } from "./work-identity";

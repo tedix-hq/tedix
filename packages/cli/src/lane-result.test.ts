@@ -1,21 +1,21 @@
 import { describe, expect, it } from "bun:test";
 import * as z from "zod";
 import {
-	CodexLaneResultJsonSchema,
-	parseCodexLaneResult,
-	parseLaneResult,
+	reviewCheckResultInstruction,
+	validateCheckResult,
+	verifyRepositoryLaneResult,
+	type ExistingLaneResult,
+} from "./lane-result";
+import { CodexLaneResultJsonSchema } from "./lane-result-normalize";
+import { parseCodexLaneResult, parseLaneResult } from "./lane-result-parse";
+import type { LaneResult, LaneResultDeclaration } from "./lane-result-schema";
+import {
 	laneWaitResponse,
 	laneWaitTerminal,
 	reconcileLaneResultFence,
-	reviewCheckResultInstruction,
-	validateCheckResult,
 	LaneResultWorkMismatchError,
-	verifyRepositoryLaneResult,
-	type ExistingLaneResult,
-	type LaneResult,
-	type LaneResultDeclaration,
 	type LaneWait,
-} from "./lane-result";
+} from "./lane-wait";
 
 const wait: LaneWait = {
 	outcome: "waiting_on_user",

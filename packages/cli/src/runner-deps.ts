@@ -2,10 +2,8 @@ import { agentTraits } from "./agent-traits";
 import { discoverLocalModelServers } from "./local-model-servers";
 import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import { localBranchProof } from "./lane-local-branch-proof";
-import {
-	verifyExistingLaneResult,
-	verifyRepositoryLaneResult,
-} from "./lane-result";
+import { verifyExistingLaneResult } from "./lane-result-ci-recovery";
+import { verifyRepositoryLaneResult } from "./lane-result";
 import { existsSync, readdirSync, statfsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { cachedExecutorBudgets, readExecutorBudgets } from "./lane-budget";

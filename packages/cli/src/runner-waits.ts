@@ -3,11 +3,7 @@ import {
 	WorkWaitResultSchema,
 } from "@tedix/api-contract/schemas/work-wait";
 import * as z from "zod";
-import {
-	laneWaitResponse,
-	laneWaitTerminal,
-	type LaneWait,
-} from "./lane-result";
+import { laneWaitResponse, laneWaitTerminal, type LaneWait } from "./lane-wait";
 import { createHash } from "node:crypto";
 import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -10,7 +10,7 @@ import { resolveStoredLoginAuth } from "./auth-resolve";
 import { resolveCodeResult } from "./code-result";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
-import { boundLaneResultMessage } from "./lane-result";
+import { boundLaneResultMessage } from "./lane-result-parse";
 import { machineWriteUnavailable } from "./machine-tools-identity";
 import { machineWorkspaceFolder } from "./lane-machine-workspaces";
 import { parseOptions } from "./options";
