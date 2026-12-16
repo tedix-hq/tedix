@@ -8,7 +8,9 @@
 import type { DbQueryClient } from "../../query-client";
 import type { WorkWaitKind } from "@tedix/api-contract/schemas/work-readiness";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { coreStore } from "../../core-store/dialect";
 import type { WorkItem, WorkItemReadiness } from "../../schema/work-items";
+import { chunkForBoundParams } from "../../utils/batch";
 import {
 	listWorkItemsPage,
 	type ListWorkItemsPageOptions,
@@ -128,22 +130,14 @@ export async function readWorkListReadiness(
 ) {
 	const ids = [...new Set(params.workItemIds)];
 	const result = new Map<string, WorkListReadinessEntry>();
-	const starts = Array.from(
-		{ length: Math.ceil(ids.length / PROJECTION_PAGE) },
-		(_, i) => i * PROJECTION_PAGE,
-	);
-	// Pages are independent reads; run them together instead of one by one.
-	const pages = await Promise.all(
-		starts.map((start) =>
-			listWorkItemReadinessProjection(db, {
-				orgId: params.orgId,
-				workItemIds: ids.slice(start, start + PROJECTION_PAGE),
-				limit: PROJECTION_PAGE,
-				observedAt: params.observedAt,
-			}),
-		),
-	);
-	for (const page of pages)
+	const readPage = (workItemIds: string[]) =>
+		listWorkItemReadinessProjection(db, {
+			orgId: params.orgId,
+			workItemIds,
+			limit: PROJECTION_PAGE,
+			observedAt: params.observedAt,
+		});
+	const collect = (page: Awaited<ReturnType<typeof readPage>>) => {
 		for (const { workItem, readiness } of page.data) {
 			const summaryReason = readiness.listReason ?? readiness.state;
 			const reason = readiness.ready
@@ -161,6 +155,14 @@ export async function readWorkListReadiness(
 				summaryReason,
 			});
 		}
+	};
+	const pages = chunkForBoundParams(ids, PROJECTION_PAGE);
+	// Each projection already overlaps reads within the request's small Pg pool.
+	if (coreStore(db) === "postgres") {
+		for (const page of pages) collect(await readPage(page));
+	} else {
+		for (const page of await Promise.all(pages.map(readPage))) collect(page);
+	}
 	return result;
 }
 
@@ -263,8 +265,13 @@ export async function scanWorkListReadiness(
 	if (first.data.length && wanted > first.data.length) {
 		const offsets: number[] = [];
 		for (let o = LIST_PAGE; o < wanted; o += LIST_PAGE) offsets.push(o);
-		for (const page of await Promise.all(offsets.map(listPage)))
-			items.push(...page.data);
+		if (coreStore(db) === "postgres") {
+			for (const offset of offsets)
+				items.push(...(await listPage(offset)).data);
+		} else {
+			for (const page of await Promise.all(offsets.map(listPage)))
+				items.push(...page.data);
+		}
 	}
 	const readiness = await readWorkListReadiness(db, {
 		orgId: options.orgId,

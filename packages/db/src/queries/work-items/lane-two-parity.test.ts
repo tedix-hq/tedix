@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
@@ -31,6 +31,7 @@ import { getWorkApprovalProposal } from "./approval-reads";
 import { reassignIdleWork } from "./idle-reassignment";
 import { prepareWorkAdmission, previewWorkAdmission } from "./admission-record";
 import { deriveWorkItemReadiness } from "./readiness";
+import { readWorkListReadiness } from "./list-readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { listReadyWork } from "./scheduler";
 import { listWorkItemsPage } from "./work-item-reads";
@@ -71,11 +72,15 @@ const executor = { type: "tedi" as const, id: "gardener" };
 for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {
 		let db: DbQueryClient;
+		let postgresEngine: Awaited<
+			ReturnType<typeof createPGliteFacade>
+		>["engine"];
 		let close: () => void | Promise<void>;
 		beforeAll(async () => {
 			if (store === "postgres") {
 				const fixture = await createPGliteFacade();
 				db = fixture.db;
+				postgresEngine = fixture.engine;
 				close = fixture.close;
 				for (const migration of readMigrationFiles({
 					migrationsFolder: fileURLToPath(
@@ -150,6 +155,53 @@ for (const store of ["d1", "postgres"] as const)
 		afterAll(async () => {
 			await close?.();
 		});
+
+		it.skipIf(store !== "postgres")(
+			"bounds simultaneous Postgres reads across readiness pages",
+			async () => {
+				const workItemIds = Array.from(
+					{ length: 51 },
+					(_, index) => `readiness-${index}`,
+				);
+				await db.insert(coreTable(db, workItems)).values(
+					workItemIds.map((id) => ({
+						id,
+						orgId: "orchard",
+						title: id,
+						disposition: "accepted" as const,
+						createdAt: at,
+					})),
+				);
+				const query = postgresEngine.query.bind(postgresEngine);
+				let inFlight = 0;
+				let peak = 0;
+				const spy = vi
+					.spyOn(postgresEngine, "query")
+					.mockImplementation(async (...args) => {
+						inFlight++;
+						peak = Math.max(peak, inFlight);
+						try {
+							return await query(...args);
+						} finally {
+							inFlight--;
+						}
+					});
+				try {
+					const result = await readWorkListReadiness(db, {
+						orgId: "orchard",
+						workItemIds: ["task", ...workItemIds],
+						observedAt: at,
+					});
+					expect(result.size).toBe(52);
+					expect(result.get(workItemIds[50]!)?.row.ready).toBe(false);
+					expect(peak).toBe(2);
+				} finally {
+					spy.mockRestore();
+					const items = coreTable(db, workItems);
+					await db.delete(items).where(inArray(items.id, workItemIds));
+				}
+			},
+		);
 
 		it("waits for umbrella children in readiness, dispatch and Attempt start", async () => {
 			const items = coreTable(db, workItems);

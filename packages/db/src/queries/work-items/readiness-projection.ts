@@ -17,6 +17,7 @@ import {
 	workItems as d1WorkItems,
 	workItemStoredColumns,
 } from "../../schema/work-items";
+import { chunkForBoundParams } from "../../utils/batch";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import { WORK_ADMISSION_APPROVAL_ACTION } from "./admission-approval-policy";
 import { ensureWorkRiskApproval, workRunnerOwnerIds } from "./risk-approvals";
@@ -67,6 +68,8 @@ import { workRunBlockWait } from "./run-block";
 import { taskContractRefusal } from "./task-contract";
 
 const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
+// Leave a slot in the three-connection Pg pool to race a slow connect.
+const PG_READINESS_CONCURRENCY = 2;
 
 export async function deriveReadiness(
 	db: DbQueryClient,
@@ -286,9 +289,31 @@ export async function listWorkItemReadinessProjection(
 	if (items.length === 0)
 		return { data: [], nextCursor: null, hasMore: false, observedAt };
 
+	const postgres = coreStore(db) === "postgres";
+	async function readTogether<const T extends readonly PromiseLike<unknown>[]>(
+		reads: T,
+	): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
+		const concurrency = postgres ? PG_READINESS_CONCURRENCY : reads.length;
+		const results: unknown[] = [];
+		for (let offset = 0; offset < reads.length; offset += concurrency) {
+			const group = reads
+				.slice(offset, offset + concurrency)
+				.map((read) => Promise.resolve(read));
+			try {
+				results.push(...(await Promise.all(group)));
+			} catch (error) {
+				// Drain sibling reads before the request closes the pool.
+				await Promise.allSettled(group);
+				throw error;
+			}
+		}
+		// The groups preserve the order and types of the input queries.
+		return results as { -readonly [K in keyof T]: Awaited<T[K]> };
+	}
+
 	const itemIds = items.map((item) => item.id);
 	const [attemptRows, blockerRows, requirementRows, budgetRows, approvalRows] =
-		await Promise.all([
+		await readTogether([
 			db
 				.select({
 					workItemId: workAttempts.workItemId,
@@ -429,7 +454,7 @@ export async function listWorkItemReadinessProjection(
 	const requirements = new Set(requirementRows.map((row) => row.workItemId));
 	const budgets = new Set(budgetRows.map((row) => row.workItemId));
 	const boundedApprovalRows = approvalRows.length > 5000 ? [] : approvalRows;
-	const [approvalPolicy, spentCreditEnvelope] = await Promise.all([
+	const [approvalPolicy, spentCreditEnvelope] = await readTogether([
 		getOrganizationApprovalPolicy(db, params.orgId),
 		db
 			.select({ one: sql`1` })
@@ -445,70 +470,82 @@ export async function listWorkItemReadinessProjection(
 					sql`${workBudgetEnvelopes.alertedPercent}>=100`,
 				),
 			)
-			.limit(1),
+			.limit(1)
+			.execute(),
 	]);
-	const data = await Promise.all(
-		items.map(async (item, index): Promise<WorkItemReadinessProjectionRow> => ({
-			workItem: {
-				id: item.id,
-				title: item.title,
-				disposition: item.disposition,
-				workKind: item.workKind,
-				riskLevel: item.riskLevel,
-				priority: item.priority,
-				projectId: item.projectId,
-				accountableOwnerType: item.accountableOwnerType,
-				accountableOwnerId: item.accountableOwnerId,
-				createdAt: item.createdAt,
-				updatedAt: item.updatedAt,
-				version: item.version,
-			},
-			hasLiveAttempt: activeAttempts.has(item.id),
-			readiness: evaluateWorkItemReadiness({
-				approvalPolicy,
-				humanWait: Boolean(rows[index]?.humanWait),
-				runBlockWait: rows[index]?.runBlockWait,
-				reassignmentWait: rows[index]?.reassignmentWait,
-				deferralWait:
-					rows[index]?.runBlockWait ??
-					rows[index]?.laneRetryWait ??
-					(await workDeferralWait(db, item, observedAt)),
+	const projectItem = async (
+		item: (typeof items)[number],
+		index: number,
+	): Promise<WorkItemReadinessProjectionRow> => ({
+		workItem: {
+			id: item.id,
+			title: item.title,
+			disposition: item.disposition,
+			workKind: item.workKind,
+			riskLevel: item.riskLevel,
+			priority: item.priority,
+			projectId: item.projectId,
+			accountableOwnerType: item.accountableOwnerType,
+			accountableOwnerId: item.accountableOwnerId,
+			createdAt: item.createdAt,
+			updatedAt: item.updatedAt,
+			version: item.version,
+		},
+		hasLiveAttempt: activeAttempts.has(item.id),
+		readiness: evaluateWorkItemReadiness({
+			approvalPolicy,
+			humanWait: Boolean(rows[index]?.humanWait),
+			runBlockWait: rows[index]?.runBlockWait,
+			reassignmentWait: rows[index]?.reassignmentWait,
+			deferralWait:
+				rows[index]?.runBlockWait ??
+				rows[index]?.laneRetryWait ??
+				(await workDeferralWait(db, item, observedAt)),
+			item,
+			ownerDelegated: Boolean(rows[index]?.ownerDelegated),
+			attemptLimitAvailable: Boolean(rows[index]?.attemptLimitAvailable),
+			latestTaskFailureId: rows[index]?.latestTaskFailureId,
+			unverifiedLandingAttemptId: rows[index]?.unverifiedLandingAttemptId,
+			settledResult: rows[index] ? !rows[index].settledResultFree : false,
+			inheritedAuthority: await readinessInheritedAuthority(
+				db,
 				item,
-				ownerDelegated: Boolean(rows[index]?.ownerDelegated),
-				attemptLimitAvailable: Boolean(rows[index]?.attemptLimitAvailable),
-				latestTaskFailureId: rows[index]?.latestTaskFailureId,
-				unverifiedLandingAttemptId: rows[index]?.unverifiedLandingAttemptId,
-				settledResult: rows[index] ? !rows[index].settledResultFree : false,
-				inheritedAuthority: await readinessInheritedAuthority(
-					db,
-					item,
-					observedAt,
-				),
-				contractRefusal: await taskContractRefusal(db, item, observedAt),
-				derivedAt: observedAt,
-				activeAttemptId: activeAttempts.get(item.id)?.id,
-				reviewExecutorId: await currentReviewExecutor(db, item, observedAt),
-				openCheck: await openWorkCheck(db, item, observedAt),
-				blockingDependencyId: blockers.get(item.id),
-				waitsForChildren: Boolean(rows[index]?.waitsForChildren),
-				hasResourceRequirement: requirements.has(item.id),
-				hasBudgetEnvelope: budgets.has(item.id),
-				approvalReceipts: boundedApprovalRows,
-				// The same used-up credit budget check readiness makes for one item.
-				spentCreditBudget: spentCreditEnvelope.length
-					? await findSpentCreditBudget(db, {
-							orgId: params.orgId,
-							workItemId: item.id,
-						})
-					: null,
-				runnerOwnerIds: boundedApprovalRows.some(
-					(row) => row.workItemId === item.id && row.deciderType === "user",
-				)
-					? await workRunnerOwnerIds(db, item, observedAt)
-					: [],
-			}),
-		})),
-	);
+				observedAt,
+			),
+			contractRefusal: await taskContractRefusal(db, item, observedAt),
+			derivedAt: observedAt,
+			activeAttemptId: activeAttempts.get(item.id)?.id,
+			reviewExecutorId: await currentReviewExecutor(db, item, observedAt),
+			openCheck: await openWorkCheck(db, item, observedAt),
+			blockingDependencyId: blockers.get(item.id),
+			waitsForChildren: Boolean(rows[index]?.waitsForChildren),
+			hasResourceRequirement: requirements.has(item.id),
+			hasBudgetEnvelope: budgets.has(item.id),
+			approvalReceipts: boundedApprovalRows,
+			// The same used-up credit budget check readiness makes for one item.
+			spentCreditBudget: spentCreditEnvelope.length
+				? await findSpentCreditBudget(db, {
+						orgId: params.orgId,
+						workItemId: item.id,
+					})
+				: null,
+			runnerOwnerIds: boundedApprovalRows.some(
+				(row) => row.workItemId === item.id && row.deciderType === "user",
+			)
+				? await workRunnerOwnerIds(db, item, observedAt)
+				: [],
+		}),
+	});
+	const data: WorkItemReadinessProjectionRow[] = [];
+	const rowConcurrency = postgres ? PG_READINESS_CONCURRENCY : items.length;
+	for (const group of chunkForBoundParams(items, rowConcurrency)) {
+		const offset = data.length;
+		data.push(
+			...(await readTogether(
+				group.map((item, index) => projectItem(item, offset + index)),
+			)),
+		);
+	}
 	const last = data.at(-1)?.workItem;
 	return {
 		data,
