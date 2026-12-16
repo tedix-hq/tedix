@@ -8,7 +8,12 @@ import {
 } from "@tedix/db/queries/connection-providers";
 import { validateUrl } from "@tedix/ssrf-guard";
 import { getDescopeManagement } from "../../../lib/descope-management";
-import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import {
+	type BaseContext,
+	createError,
+	createUnavailableError,
+	ErrorCodes,
+} from "../../orpc";
 import {
 	inferOutboundConnectionType,
 	urlParamsArray,
@@ -61,6 +66,11 @@ export async function verifyTenantMcpBinding(
 	const client = getDescopeManagement(context.env, true);
 	const response =
 		await client.management.outboundApplication.loadAllApplications();
+	if (!response.ok)
+		throw createUnavailableError(
+			"descope_provider_lookup_failed",
+			"OAuth providers could not be checked right now. Try again shortly.",
+		);
 	const provider = response.data?.find((app) => app.id === providerId) as
 		| Record<string, unknown>
 		| undefined;
@@ -74,7 +84,6 @@ export async function verifyTenantMcpBinding(
 		);
 	};
 	if (
-		!response.ok ||
 		!provider ||
 		inferOutboundConnectionType(provider) !== "oauth" ||
 		!matchesResource(provider.authorizationUrlParams) ||

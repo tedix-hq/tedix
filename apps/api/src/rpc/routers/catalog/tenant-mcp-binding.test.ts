@@ -72,6 +72,15 @@ it("requires a tenant-owned grant configured for the rediscovered resource and i
 		),
 	).rejects.toThrow("exact MCP resource");
 	expect(mocks.discover).not.toHaveBeenCalled();
+	mocks.loadProviders.mockResolvedValueOnce({ ok: false, data: undefined });
+	await expect(
+		verifyTenantMcpBinding(context, base, "org-a", endpoint, providerId),
+	).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+	mocks.loadProviders.mockResolvedValueOnce({ ok: true, data: [] });
+	await expect(
+		verifyTenantMcpBinding(context, base, "org-a", endpoint, providerId),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(mocks.discover).not.toHaveBeenCalled();
 	mocks.discover.mockResolvedValueOnce({
 		discovery: {
 			...discovery,
