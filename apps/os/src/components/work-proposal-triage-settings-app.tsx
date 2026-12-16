@@ -8,8 +8,10 @@ import {
 import { WorkItemKindSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { LoadError } from "@/components/kumo/alert";
 import { Input } from "@/components/kumo/input";
 import { SectionTitle } from "@/components/kumo/page";
+import { formatNumber } from "@/lib/format";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
@@ -89,6 +91,9 @@ export function WorkProposalTriageSettingsApp({
 		setDraft({ ...policy, ...patch });
 	};
 	const valid = WorkProposalTriageSettingsSchema.safeParse(policy);
+	const invalidKeys = new Set(
+		valid.success ? [] : valid.error.issues.map((issue) => issue.path[0]),
+	);
 	return (
 		<section className="space-y-4" aria-label="Work proposal triage">
 			<SectionTitle>Work proposal triage</SectionTitle>
@@ -99,7 +104,12 @@ export function WorkProposalTriageSettingsApp({
 			{organization.isPending ? (
 				<p>Loading proposal settings…</p>
 			) : organization.isError ? (
-				<p role="alert">Proposal settings could not be loaded.</p>
+				<LoadError
+					title="Proposal settings unavailable"
+					error={organization.error}
+					onRetry={() => void organization.refetch()}
+					retrying={organization.isFetching}
+				/>
 			) : (
 				<form
 					className="space-y-4"
@@ -156,27 +166,45 @@ export function WorkProposalTriageSettingsApp({
 							))}
 						</fieldset>
 						<div className="grid gap-3 sm:grid-cols-2">
-							{numericFields.map(({ key, label, min, max, step }) => (
-								<label key={key} className="grid gap-1">
-									{label}
-									<Input
-										type="number"
-										min={min}
-										max={max}
-										step={step}
-										value={Number.isNaN(policy[key]) ? "" : (policy[key] ?? "")}
-										onChange={(event) =>
-											update({
-												[key]:
-													event.target.value === "" &&
-													(key === "maxCostUsd" || key === "maxTokens")
-														? null
-														: event.target.valueAsNumber,
-											})
-										}
-									/>
-								</label>
-							))}
+							{numericFields.map(({ key, label, min, max, step }) => {
+								const invalid = invalidKeys.has(key);
+								const errorId = `triage-${key}-error`;
+								const whole = step === 1;
+								return (
+									<label key={key} className="grid gap-1">
+										{label}
+										<Input
+											type="number"
+											min={min}
+											max={max}
+											step={step}
+											aria-invalid={invalid}
+											aria-describedby={invalid ? errorId : undefined}
+											value={
+												Number.isNaN(policy[key]) ? "" : (policy[key] ?? "")
+											}
+											onChange={(event) =>
+												update({
+													[key]:
+														event.target.value === "" &&
+														(key === "maxCostUsd" || key === "maxTokens")
+															? null
+															: event.target.valueAsNumber,
+												})
+											}
+										/>
+										{invalid ? (
+											<span
+												id={errorId}
+												className="text-kumo-danger type-tedix-caption"
+											>
+												Enter {whole ? "a whole number" : "a number"} from{" "}
+												{formatNumber(min)} to {formatNumber(max)}.
+											</span>
+										) : null}
+									</label>
+								);
+							})}
 						</div>
 					</fieldset>
 					<Button
