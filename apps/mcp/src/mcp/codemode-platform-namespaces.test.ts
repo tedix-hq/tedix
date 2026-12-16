@@ -22,6 +22,8 @@ function row(toolId: string, endpoint: string): AppTool {
 
 const ROWS = [
 	row("tedix__list_tedis", "tedis/list"),
+	row("tedix__list_tedi_email_addresses", "tediEmail/listAddresses"),
+	// A staff tool is in `platform` whatever its router, with no retired alias.
 	row(
 		"tedix__list_tedi_email_address_requests",
 		"tediEmail/listAddressRequests",
@@ -55,6 +57,7 @@ describe("platform product namespaces in Code Mode", () => {
 			tedis: 3,
 			apps: 2,
 			organizations: 1,
+			platform: 1,
 			skills: 1,
 			work: 1,
 		});
@@ -66,6 +69,7 @@ describe("platform product namespaces in Code Mode", () => {
 		expect([...groups.keys()].sort()).toEqual([
 			"apps",
 			"organizations",
+			"platform",
 			"skills",
 			"tedis",
 			"work",
@@ -80,7 +84,7 @@ describe("platform product namespaces in Code Mode", () => {
 			"get_agent_session_lessons",
 		]);
 		expect(Object.keys(aliased.get("tedi")!.fns)).toEqual([
-			"list_tedi_email_address_requests",
+			"list_tedi_email_addresses",
 		]);
 		expect(Object.keys(aliased.get("app")!.fns)).toEqual(["list_app_tools"]);
 		expect(aliased.has("tedis")).toBe(true);

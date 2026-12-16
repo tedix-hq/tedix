@@ -1,4 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { PLATFORM_ADMIN_NAMESPACE } from "@tedix/api-contract/utils/platform-namespaces";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
 import { resolveConnectOrganization } from "../connect-organization";
 import { organizationAppNamespace } from "./aggregate-namespaces";
@@ -53,7 +54,8 @@ export function connectPlatformMounts(server: ServerContext) {
 /**
  * Platform tools answer to the same callables and arguments on Connect and on
  * an organization gateway: `tedix.<tool>` and its endpoint namespace, such as
- * `billing.<tool>`. On Connect both run in the execution's organization (the
+ * `billing.<tool>`. Platform-audience tools have no alias: they are
+ * `platform.<tool>` everywhere. On Connect both run in the execution's organization (the
  * code tool's `organization` option, else the default selection). Returns
  * each alias callable with the projected owner key it runs; a mounted
  * callable is never shadowed.
@@ -85,7 +87,9 @@ export function platformCallableOwners(
 			: config._sourceAppSlug === PLATFORM_OPERATOR_ADMIN_APP_SLUG &&
 				config._aggregateNamespace === undefined &&
 				config._multiOrgOrganizationId === undefined;
-		if (!platformTool) continue;
+		// Staff tools answer only to `platform.<tool>`.
+		if (!platformTool || identity.namespace === PLATFORM_ADMIN_NAMESPACE)
+			continue;
 		aliases.push([
 			`${CONNECT_PLATFORM_NAMESPACE}.${identity.safeName}`,
 			identity.ownerKey,

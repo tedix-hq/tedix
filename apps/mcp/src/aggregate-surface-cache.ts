@@ -223,6 +223,7 @@ export function aggregateSurfaceCacheKey(
 		entries: entries.map((entry) => ({
 			slug: entry.slug,
 			...(entry.projection ? { projection: entry.projection } : {}),
+			...(entry.tenantMount ? { tenantMount: true } : {}),
 			// An id-linked entry resolves by id under its host's ownership rule, so
 			// it must never share a snapshot with a slug-keyed entry of that name.
 			appId: entry.appId ?? null,

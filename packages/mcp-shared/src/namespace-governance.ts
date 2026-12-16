@@ -27,6 +27,7 @@ const RESERVED = {
 	apps: ["mcp-platform", "platform", "tenant", "d1_config"],
 	tools: ["mcp-platform", "host", "tenant", "build"],
 	skills: ["mcp-platform", "platform", "tenant", "d1_config"],
+	platform: ["mcp-platform", "platform", "internal", "d1_config"],
 } as const satisfies Record<
 	string,
 	readonly [

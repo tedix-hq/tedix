@@ -177,11 +177,11 @@ Both paths retain the same caller checks, approvals, execution receipts and
 result bounds. Authored JavaScript always uses a fresh isolated Worker.
 Every run passes the organization wallet's credit admission first; a structured
 or literal single call loads no Worker and settles at zero credits. The
-exceptions are direct calls that lift an organization's monthly credit limit:
-`reset_credit_usage` with `subjectKind: "organization"`, `grant_usage_reset`
-and `use_usage_reset`. They skip admission so they work at the limit; the API
-still admits only platform admins to the first two and owners or admins to
-`use_usage_reset`.
+exceptions are direct calls to routes whose contract declares
+`mcp.metered: false`, such as `grant_usage_reset` and `use_usage_reset`, which
+lift an organization's monthly credit limit. They skip admission so they work
+at the limit; the API still admits only platform admins to `grant_usage_reset`
+and owners or admins to `use_usage_reset`.
 
 Widget tools such as Decisions and Activity are Code Mode callables by default: a `code`
 program that calls `<namespace>.show_deck()` returns the view's `ui://`

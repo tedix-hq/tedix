@@ -316,49 +316,8 @@ describe("included credit override authority", () => {
 });
 
 describe("organization usage reset authority", () => {
-	const input = { subjectKind: "organization", reason: "limit hit" } as const;
-	beforeEach(() => {
+	it("refuses an organization-wide reset, even from a platform admin", async () => {
 		creditStorage.resetOrganizationCreditUsage.mockReset();
-		// A stale period ends the call before the billing read-back.
-		creditStorage.resetOrganizationCreditUsage.mockResolvedValue(null);
-		creditStorage.getCreditPoolSnapshot.mockReset();
-		creditStorage.getCreditPoolSnapshot.mockResolvedValue({
-			periodStart: "2026-12-01T00:00:00.000Z",
-		});
-	});
-	it("refuses tenant owners and admins without platform admin", async () => {
-		for (const role of ["owner", "admin"]) {
-			const ctx = { ...context(["billing:manage"], true), userRole: role };
-			await expect(
-				createRouterClient(billingContractRouter, {
-					context: ctx as BaseContext,
-				}).resetCreditUsage(input),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		}
-		expect(creditStorage.resetOrganizationCreditUsage).not.toHaveBeenCalled();
-	});
-	it("refuses a tedi even when its token carries platform authority", async () => {
-		const ctx = {
-			...context(["billing:write"]),
-			authType: "tedi",
-			apiKey: undefined,
-			user: {
-				sub: "tedi-principal",
-				scopes: ["platform:admin"],
-				permissions: [],
-				roles: [],
-			},
-			tediScopes: ["platform:admin", "billing:write"],
-			tediId: "d3b0f0a2-51f6-4a7e-9a36-2a8f1f0b1f11",
-		} as BaseContext;
-		await expect(
-			createRouterClient(billingContractRouter, {
-				context: ctx,
-			}).resetCreditUsage(input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(creditStorage.resetOrganizationCreditUsage).not.toHaveBeenCalled();
-	});
-	it("lets a platform admin reset any organization and records the actor", async () => {
 		const ctx = context(["billing:manage"], true);
 		ctx.user = {
 			sub: "platform-human",
@@ -366,23 +325,15 @@ describe("organization usage reset authority", () => {
 			permissions: ["billing:manage"],
 			roles: [],
 		};
-		const other = "7a11c0de-0000-4000-8000-000000000077";
 		await expect(
 			createRouterClient(billingContractRouter, {
 				context: ctx,
-			}).resetCreditUsage({ ...input, organizationId: other }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(
-			creditStorage.resetOrganizationCreditUsage,
-		).toHaveBeenCalledExactlyOnceWith(
-			expect.anything(),
-			expect.objectContaining({
-				organizationId: other,
-				periodStart: "2026-12-01T00:00:00.000Z",
+			}).resetCreditUsage({
+				subjectKind: "organization",
 				reason: "limit hit",
-				actor: { id: "platform-human", type: "user" },
-			}),
-		);
+			} as never),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(creditStorage.resetOrganizationCreditUsage).not.toHaveBeenCalled();
 	});
 });
 

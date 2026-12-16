@@ -108,7 +108,7 @@ function appResponse(
 	};
 }
 
-async function mountedToolIds(hostSlug: string) {
+async function mountedToolIds(hostSlug: string, prefix = "vendor__") {
 	const response = await worker.fetch(
 		new Request(`https://${hostSlug}.mcp.tedix.tech/mcp`, {
 			method: "POST",
@@ -125,7 +125,7 @@ async function mountedToolIds(hostSlug: string) {
 	// Platform built-ins are always present; this asserts the aggregated surface.
 	return cached.tools
 		.map((entry) => entry.toolId)
-		.filter((toolId) => toolId.startsWith("vendor__"));
+		.filter((toolId) => toolId.startsWith(prefix));
 }
 
 describe("read-only aggregate mounting", () => {
@@ -205,6 +205,30 @@ describe("read-only aggregate mounting", () => {
 	it("mounts only the source's read tools when the entry declares readOnly", async () => {
 		expect(await mountedToolIds("gateway-rule")).toEqual([
 			"vendor__read_record",
+		]);
+	});
+
+	it("keeps staff tools out of every gateway but the platform operator's", async () => {
+		const rpc = (toolId: string, endpoint: string) => ({
+			...tool(toolId, "write"),
+			toolTypeId: "rpc",
+			config: { transport: "rpc", endpoint },
+		});
+		getBySlugWithTools.mockImplementation(async ({ slug }: { slug: string }) =>
+			slug === "tedix"
+				? appResponse("tedix", undefined, [
+						rpc("use_usage_reset", "billing/useUsageReset"),
+						rpc("grant_usage_reset", "billing/grantUsageReset"),
+					])
+				: appResponse(slug, { authMode: "public" }, []),
+		);
+		expect(await mountedToolIds("acme-unified", "tedix__")).toEqual([
+			"tedix__use_usage_reset",
+		]);
+		buildMcpServer.mockClear();
+		expect(await mountedToolIds("tedix-unified", "tedix__")).toEqual([
+			"tedix__use_usage_reset",
+			"tedix__grant_usage_reset",
 		]);
 	});
 });

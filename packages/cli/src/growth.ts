@@ -127,7 +127,7 @@ export async function runGrowthCommand(ctx: GrowthContext): Promise<number> {
 			try {
 				value = await readGatewayProjection(
 					ctx.client,
-					"memory.create_growth_snapshots",
+					"platform.create_growth_snapshots",
 					{ tediId, orgId, snapshotDate, metrics },
 				);
 			} catch (error) {

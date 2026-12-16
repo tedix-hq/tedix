@@ -47,6 +47,8 @@ export type AggregateAppEntry = {
 	 * refreshes silently withholds every tool added after it was taken.
 	 */
 	readOnly?: boolean;
+	/** The admin app inside a tenant gateway: its platform tools stay unmounted. */
+	tenantMount?: boolean;
 	forwardedQueryParams?: Record<string, string>;
 };
 

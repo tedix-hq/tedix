@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { formatDateTime } from "@/lib/time";
 import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
 import { Warning } from "@phosphor-icons/react";
@@ -76,11 +75,8 @@ const BILLING_STATUS = {
 
 export function BillingCreditUsage({
 	overview,
-	actions,
 }: {
 	overview: BillingOverview;
-	/** Header controls, such as the platform admin's usage reset. */
-	actions?: ReactNode;
 }) {
 	const { credits } = overview;
 	const usage = allowanceUsage(credits);
@@ -90,11 +86,7 @@ export function BillingCreditUsage({
 	const used = formatCount(credits.usedCredits);
 	const allowance = formatCredits(monthlyAllowanceCredits(credits));
 	return (
-		<BillingCard
-			title="This month"
-			actions={actions}
-			bodyClassName="grid gap-3"
-		>
+		<BillingCard title="This month" bodyClassName="grid gap-3">
 			{status && (
 				<Badge
 					className="justify-self-start"

@@ -378,7 +378,7 @@ export const billingContract = oc
 				path: "/usage-resets",
 				summary: "Reset credit usage this period",
 				description:
-					"Organization owner/admin: reset one tedi's or one member's credit usage for the current billing period to zero, so its monthly cap counts from zero again and a tedi or member stopped by its cap can run right away; the organization's used and remaining credits stay the same. Tedix platform admins only: subjectKind organization resets the whole organization's usage this period (organization, every tedi and every member), so an organization stopped at its monthly credit limit can run its next call right away. That reset restores the plan's included credits only: purchased top-ups already used stay used and pay-as-you-go spend stays counted against its cap. Each reset is written to the audit log with the usage it cleared.",
+					"Organization owner/admin: reset one tedi's or one member's credit usage for the current billing period to zero, so its monthly cap counts from zero again and a tedi or member stopped by its cap can run right away; the organization's used and remaining credits stay the same. To lift an organization stopped at its monthly credit limit, use use_usage_reset. Each reset is written to the audit log with the usage it cleared.",
 				mcp: { scope: "mcp:settings.admin" },
 			})
 			.input(ResetCreditUsageInputSchema)

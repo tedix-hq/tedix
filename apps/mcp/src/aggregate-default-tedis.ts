@@ -22,6 +22,7 @@ const RESERVED_NAMESPACES = new Set([
 	"home",
 	"kernel",
 	"skills",
+	"platform",
 ]);
 
 /** A tedi slug is lowercase letters, digits and hyphens; so is its namespace, with `_`. */

@@ -1,12 +1,10 @@
 /** Organization credit budgets: caps, member top-ups, usage resets, pay-as-you-go and service credit controls. */
 
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import type { ResetCreditUsageInput } from "@tedix/api-contract/schemas/billing";
 import {
 	grantMemberCreditTopUp,
 	listCreditSubjectUsage,
 	resetCreditSubjectUsage,
-	resetOrganizationCreditUsage,
 	setCreditCaps,
 } from "@tedix/db/queries/billing/credit-limits";
 import { setPayAsYouGo } from "@tedix/db/queries/billing/credit-top-ups";
@@ -17,14 +15,12 @@ import {
 import { getMembersByOrganization } from "@tedix/db/queries/organization-members";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { withAuthorization } from "../../orpc-authorization";
-import { type BaseContext, withFleetAuthority } from "../../orpc";
+import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import {
 	os,
 	requireOrganizationBillingAuthority,
-	requirePlatformBillingAuthority,
 	readBillingCredits,
-	refreshCreditWallet,
 	requireCreditPool,
 } from "./shared";
 
@@ -126,14 +122,12 @@ export const resetCreditUsageContract = os.resetCreditUsage
 				message: "A tedi cannot reset credit usage",
 			});
 		}
-		if (input.subjectKind === "organization")
-			return resetOrganizationUsage(context, input);
 		const { organizationId } = context;
 		if (!organizationId) {
 			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 		}
 		const subjectKind = input.subjectKind;
-		const subjectKey = input.subjectKey ?? "";
+		const subjectKey = input.subjectKey;
 		const actor = requireOrganizationBillingAuthority(context);
 		const now = new Date().toISOString();
 		const snapshot = await requireCreditPool(context, organizationId, now);
@@ -181,42 +175,6 @@ export const resetCreditUsageContract = os.resetCreditUsage
 			await requireCreditPool(context, organizationId, now),
 		);
 	});
-
-/**
- * Tedix platform admins only: an owner or admin who could reset the whole
- * organization would have unlimited free credits.
- */
-async function resetOrganizationUsage(
-	context: BaseContext,
-	input: ResetCreditUsageInput,
-) {
-	const actor = requirePlatformBillingAuthority(context);
-	const organizationId = input.organizationId ?? context.organizationId;
-	if (!organizationId) {
-		throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
-	}
-	const now = new Date().toISOString();
-	const snapshot = await requireCreditPool(context, organizationId, now);
-	const reset = await resetOrganizationCreditUsage(context.db, {
-		id: crypto.randomUUID(),
-		organizationId,
-		periodStart: snapshot.periodStart,
-		reason: input.reason ?? null,
-		actor: { id: actor, type: context.authType ?? "user" },
-		now,
-	});
-	if (!reset) {
-		throw baseErrorConstructors.CONFLICT({
-			message: "The billing period changed; re-read usage and retry",
-		});
-	}
-	await refreshCreditWallet(context, organizationId);
-	return readBillingCredits(
-		context,
-		organizationId,
-		await requireCreditPool(context, organizationId, now),
-	);
-}
 
 export const setPayAsYouGoContract = os.setPayAsYouGo
 	.use(withAuth)

@@ -714,46 +714,16 @@ export type TopUpMemberCreditsInput = z.infer<
 
 export const ResetCreditUsageInputSchema = z
 	.object({
-		subjectKind: z
-			.enum(["tedi", "member", "organization"])
-			.describe(
-				"tedi or member resets one cap; organization (Tedix platform admins only) resets the whole organization's usage this period",
-			),
+		subjectKind: z.enum(["tedi", "member"]),
 		/** The tedi id (tedis[].tediId) or the member's sign-in subject (members[].userId). */
 		subjectKey: z
 			.string()
 			.min(1)
 			.max(200)
-			.optional()
-			.describe(
-				"The tedi id or the member's userId; required for tedi and member, omitted for organization",
-			),
-		/** Organization resets only; defaults to the caller's organization. */
-		organizationId: z
-			.string()
-			.min(1)
-			.max(200)
-			.optional()
-			.describe(
-				"Organization resets only: the organization to reset; defaults to the current organization",
-			),
+			.describe("The tedi id or the member's userId"),
 		reason: z.string().max(500).optional(),
 	})
-	.strict()
-	.superRefine((value, ctx) => {
-		if (value.subjectKind !== "organization" && !value.subjectKey)
-			ctx.addIssue({
-				code: "custom",
-				path: ["subjectKey"],
-				message: "subjectKey is required for a tedi or member reset",
-			});
-		if (value.subjectKind !== "organization" && value.organizationId)
-			ctx.addIssue({
-				code: "custom",
-				path: ["organizationId"],
-				message: "organizationId applies only to an organization reset",
-			});
-	});
+	.strict();
 export type ResetCreditUsageInput = z.infer<typeof ResetCreditUsageInputSchema>;
 
 export const GrantUsageResetInputSchema = z

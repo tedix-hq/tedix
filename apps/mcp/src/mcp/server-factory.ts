@@ -24,6 +24,8 @@ import { setBoundedCacheEntry } from "../lib/bounded-cache";
 import { joinInFlightLoad } from "../lib/step-budget";
 import { withUpstreamRetry } from "../upstream";
 import { shouldBypassCodeModeForCaller } from "./caller-identity";
+import { hasPlatformMcpScope } from "./handler-caller-scope";
+import { isPlatformAudienceTool } from "@tedix/mcp-shared/auth/tool-scopes";
 import { buildServerInstructions } from "./server-instructions";
 import { buildCspForApp, fetchWidgetHtmlForApp } from "./server-widget-csp";
 import {
@@ -405,6 +407,11 @@ export async function buildMcpServer(
 			? new Set(callerIdentity.allowedTools)
 			: null;
 
+	// Staff tools are mounted only for platform principals and service calls.
+	const platformPrincipal =
+		callerIdentity?.authType === "service" ||
+		hasPlatformMcpScope(callerIdentity);
+
 	const codeModeRequested = cachedData.metadata?.mcpConfig?.codeMode === true;
 	// Programmatic direct tool calls should not materialize giant aggregate
 	// surfaces. They already identify the exact D1 tool they want; Code Mode
@@ -438,6 +445,7 @@ export async function buildMcpServer(
 			continue;
 		if (allowSet && !allowSet.has(tool.toolId)) continue;
 		if (grantAllowSet && !grantAllowSet.has(tool.toolId)) continue;
+		if (!platformPrincipal && isPlatformAudienceTool(tool)) continue;
 		serverCtx.loadedTools.set(tool.toolId, copyCatalogTool(tool));
 	}
 

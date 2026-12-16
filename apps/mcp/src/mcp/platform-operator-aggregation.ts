@@ -1,6 +1,7 @@
 import { GATEWAY_PLATFORM_MCP_NAMESPACES } from "@tedix/api-contract/utils/skill-manifest";
 import {
 	mergedPlatformNamespace,
+	PLATFORM_ADMIN_NAMESPACE,
 	routerRootNamespace,
 } from "@tedix/api-contract/utils/platform-namespaces";
 import {
@@ -22,6 +23,8 @@ export interface PlatformAggregateAppEntry {
 	organizationId?: string;
 	endpointPrefixes?: string[];
 	toolIds?: string[];
+	/** The admin app inside a tenant gateway: its platform tools stay unmounted. */
+	tenantMount?: boolean;
 }
 
 export const PLATFORM_OPERATOR_ADMIN_APP_SLUG = "tedix";
@@ -73,23 +76,38 @@ function computePlatformOperatorCodeModeNamespaces(): ReadonlySet<string> {
 	for (const namespace of GATEWAY_PLATFORM_MCP_NAMESPACES) {
 		namespaces.add(namespace);
 	}
+	namespaces.add(PLATFORM_ADMIN_NAMESPACE);
 	return namespaces;
 }
 
+/**
+ * Every unified gateway mounts the admin app. Only the platform operator's own
+ * gateway mounts its platform-audience tools; in any other app the entry is
+ * marked `tenantMount`, so its staff tools are left out.
+ */
 export function ensurePlatformOperatorAggregateApps<
 	T extends PlatformAggregateAppEntry,
 >(
 	appSlug: string,
 	entries: readonly T[],
-): Array<T | PlatformAggregateAppEntry> {
-	const adminAppIndex = entries.findIndex(
-		(entry) => entry.slug === PLATFORM_OPERATOR_ADMIN_APP_SLUG,
+): Array<
+	| (T & Pick<PlatformAggregateAppEntry, "tenantMount">)
+	| PlatformAggregateAppEntry
+> {
+	const tenantMount = appSlug !== PLATFORM_OPERATOR_APP_SLUG;
+	const marked = entries.map((entry): T & { tenantMount?: boolean } =>
+		tenantMount && entry.slug === PLATFORM_OPERATOR_ADMIN_APP_SLUG
+			? { ...entry, tenantMount: true }
+			: entry,
 	);
-	if (adminAppIndex >= 0) return [...entries];
-	if (appSlug !== PLATFORM_OPERATOR_APP_SLUG) {
-		if (!appSlug.endsWith("-unified")) return [...entries];
-		return [{ slug: PLATFORM_OPERATOR_ADMIN_APP_SLUG }, ...entries];
-	}
-
-	return [{ slug: PLATFORM_OPERATOR_ADMIN_APP_SLUG }, ...entries];
+	if (marked.some((entry) => entry.slug === PLATFORM_OPERATOR_ADMIN_APP_SLUG))
+		return marked;
+	if (tenantMount && !appSlug.endsWith("-unified")) return marked;
+	return [
+		{
+			slug: PLATFORM_OPERATOR_ADMIN_APP_SLUG,
+			...(tenantMount ? { tenantMount: true } : {}),
+		},
+		...marked,
+	];
 }

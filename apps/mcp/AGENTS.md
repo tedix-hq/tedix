@@ -75,6 +75,14 @@ namespace and `discover.describe` answer with the old callable, because
 released CLIs match rows by exact callable. `audit` and `rationale` stay
 separate because stored skill manifests declare them.
 
+Staff tools are the exception: a route with `mcp: { audience: "platform" }`
+is `platform.<tool>` whatever its router, with no alias (`isPlatformAudienceTool`
+in `@tedix/mcp-shared/auth/tool-scopes`). Only the platform operator's own
+gateway (`tedix-unified`) mounts them; every other gateway's admin app entry
+is marked `tenantMount` and leaves them out, and callers without
+`platform:admin` never load them. Authorization still reads the router root
+or aggregate mount, so the move changes no required scope.
+
 ## Every tool states its class
 
 A tool states a write class (`write_capability`: read, write, destructive)

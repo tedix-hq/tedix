@@ -295,16 +295,6 @@ used and remaining credits stay the same. Each reset is recorded in the
 audit history with who made it and how many credits it cleared. Agents
 connected to Tedix can do the same with the `reset_credit_usage` tool.
 
-Tedix platform admins can also reset a whole organization's usage for the
-month, for example when an organization is stopped at its monthly credit limit.
-**Reset usage** in the **This month** section at the top of **Billing**
-(or `reset_credit_usage` with `subjectKind: "organization"`) gives back the
-plan's included credits used this month and sets every tedi's and member's
-usage to 0, so new work runs right away. Credit packs already used stay used,
-and pay-as-you-go spend still counts toward its monthly cap, so no purchased
-credit is counted twice. The audit history records who reset it, the reason,
-and what was cleared. Organization owners and admins cannot do this.
-
 ### Limit resets
 
 Tedix can give your organization limit resets, each with an expiry date. You
@@ -320,7 +310,7 @@ monthly credit limit:
 1. Open **Billing → Limit resets**.
 2. Choose **Use reset**.
 
-Tedix uses the oldest reset you have. Like the platform reset above, it gives
+Tedix uses the oldest reset you have. It gives
 back this month's included credits and sets every tedi's and member's usage to
 0, so new work runs right away. Credit packs already used stay used, and
 pay-as-you-go spend still counts toward its cap. A reset is never used on its
@@ -332,10 +322,10 @@ list resets with `list_usage_resets`.
 Tedix platform admins grant a reset from the organization's **Billing → Limit
 resets** with **Grant reset**: pick the last day it can be used and, if you
 like, a reason. Agents with platform administration can call
-`grant_usage_reset` with `organizationId` and `expiresAt`. A reset can expire
+`platform.grant_usage_reset` with `organizationId` and `expiresAt`. A reset can expire
 at most a year after it is granted. A platform admin signed in to Tedix OS is
-recognized from their Tedix account, so **Grant reset** and the platform
-**Reset usage** appear for them without a separate sign-in.
+recognized from their Tedix account, so **Grant reset** appears for them
+without a separate sign-in.
 
 A cap can only lower what one tedi or person may use. It never adds credits to
 your organization, and it cannot be higher than your organization's credits

@@ -493,13 +493,9 @@ describe("Code Mode tail telemetry", () => {
 			{ callable: "billing.list_usage_resets", args: {} },
 		];
 		for (const invocation of [
-			{
-				callable: "billing.reset_credit_usage",
-				args: { subjectKind: "organization" },
-			},
 			{ callable: "billing.use_usage_reset", args: {} },
 			{
-				callable: "billing.grant_usage_reset",
+				callable: "platform.grant_usage_reset",
 				args: { expiresAt: "2027-01-31T00:00:00.000Z" },
 			},
 			{ callable: "billing.get_billing_overview", args: {} },
@@ -527,7 +523,7 @@ describe("Code Mode tail telemetry", () => {
 			const allowed = await call({ code });
 			expect(allowed.isError, JSON.stringify(allowed)).not.toBe(true);
 		}
-		expect(executeToolMock).toHaveBeenCalledTimes(7);
+		expect(executeToolMock).toHaveBeenCalledTimes(6);
 		expect(walletRoutes).toEqual([]);
 
 		for (const input of [
@@ -547,10 +543,11 @@ describe("Code Mode tail telemetry", () => {
 				"billing.create_top_up_checkout",
 			);
 		}
-		expect(executeToolMock).toHaveBeenCalledTimes(7);
+		expect(executeToolMock).toHaveBeenCalledTimes(6);
 		expect(walletRoutes).toEqual(["charge", "charge", "charge"]);
 
-		// On Connect, `tedix.*` and `billing.*` run the selected organization's mount.
+		// On Connect, `tedix.*` and `billing.*` run the selected organization's
+		// mount; a staff tool is `platform.*` only.
 		const mounted = (name: string, endpoint: string, readOnlyHint = false) =>
 			tool({
 				toolId: `acme_unified_tedix__${name}`,
@@ -606,7 +603,7 @@ describe("Code Mode tail telemetry", () => {
 		for (const invocation of [
 			...platformCalls,
 			{
-				callable: "tedix.grant_usage_reset",
+				callable: "platform.grant_usage_reset",
 				args: { expiresAt: "2027-01-31T00:00:00.000Z" },
 			},
 			{ callable: "billing.use_usage_reset", args: {} },
@@ -614,7 +611,14 @@ describe("Code Mode tail telemetry", () => {
 			const allowed = await connectCall({ invocation });
 			expect(allowed.isError).not.toBe(true);
 		}
-		expect(executeToolMock).toHaveBeenCalledTimes(11);
+		const staffAlias = await connectCall({
+			invocation: {
+				callable: "tedix.grant_usage_reset",
+				args: { expiresAt: "2027-01-31T00:00:00.000Z" },
+			},
+		});
+		expect(staffAlias.isError).toBe(true);
+		expect(executeToolMock).toHaveBeenCalledTimes(10);
 		expect(executeToolMock.mock.lastCall).toContainEqual(
 			expect.objectContaining({
 				toolId: "acme_unified_tedix__use_usage_reset",
@@ -626,7 +630,7 @@ describe("Code Mode tail telemetry", () => {
 		});
 		expect(JSON.stringify(refused)).toContain("monthly_credit_limit_reached");
 		expect(walletRoutes).toHaveLength(4);
-		expect(executeToolMock).toHaveBeenCalledTimes(11);
+		expect(executeToolMock).toHaveBeenCalledTimes(10);
 	});
 });
 

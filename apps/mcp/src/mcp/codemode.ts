@@ -214,7 +214,7 @@ function isCreditExemptEndpoint(endpoint: string): boolean {
 /**
  * A direct call that needs no credits: discovery, the runtime identity
  * read, or a billing call that reads or lifts the organization's credit
- * limit, including the whole-organization usage reset.
+ * limit.
  * A platform alias (`tedix.<tool>`, or `billing.<tool>` on Connect) is
  * checked as the tool it runs.
  */
@@ -223,19 +223,12 @@ function skipsCreditAdmission(
 	namespaceOverrides: Record<string, string> | undefined,
 	platformOwners: ReadonlyMap<string, string>,
 	callable: string,
-	args: string,
 ): boolean {
 	if (
 		callable.startsWith("discover.") ||
 		callable === `${CODEMODE_NAMESPACE}.__runtime`
 	)
 		return true;
-	let input: unknown;
-	try {
-		[input] = JSON.parse(args) as unknown[];
-	} catch {
-		return false;
-	}
 	callable = platformOwners.get(callable) ?? callable;
 	const endpoints = [...serverCtx.loadedTools]
 		.filter(
@@ -250,13 +243,9 @@ function skipsCreditAdmission(
 				: undefined,
 		);
 	if (endpoints.length === 0) return false;
-	if (
-		endpoints.every((endpoint) => endpoint && isCreditExemptEndpoint(endpoint))
-	)
-		return true;
-	if (!endpoints.every((endpoint) => endpoint === "billing/resetCreditUsage"))
-		return false;
-	return isRecord(input) && input.subjectKind === "organization";
+	return endpoints.every(
+		(endpoint) => endpoint && isCreditExemptEndpoint(endpoint),
+	);
 }
 
 // =============================================================================
@@ -993,7 +982,6 @@ export async function registerCodeModeTools(
 								namespaceOverrides,
 								platformOwners,
 								direct.callable,
-								direct.args,
 							)
 						)
 							return run(() => {});

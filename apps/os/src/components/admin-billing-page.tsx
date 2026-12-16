@@ -54,12 +54,6 @@ const BillingLimitResets = lazy(() =>
 	})),
 );
 
-const ResetOrganizationUsage = lazy(() =>
-	import("@/components/billing-organization-reset").then((module) => ({
-		default: module.ResetOrganizationUsage,
-	})),
-);
-
 const BillingTopUpSection = lazy(() =>
 	import("@/components/billing-top-up-section").then((module) => ({
 		default: module.BillingTopUpSection,
@@ -301,18 +295,7 @@ function AdminBillingBody({
 		);
 	}
 
-	const creditUsage = (
-		<BillingCreditUsage
-			overview={overview.data}
-			actions={
-				!readOnly && platformAdmin ? (
-					<Suspense fallback={null}>
-						<ResetOrganizationUsage />
-					</Suspense>
-				) : undefined
-			}
-		/>
-	);
+	const creditUsage = <BillingCreditUsage overview={overview.data} />;
 	const creditOverview = (
 		<>
 			<BillingDailyUsage />

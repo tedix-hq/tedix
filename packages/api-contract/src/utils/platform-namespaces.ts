@@ -68,6 +68,13 @@ export const PLATFORM_NAMESPACE_MERGES: Readonly<Record<string, string>> = {
 	descope: "control",
 };
 
+/**
+ * Code Mode namespace of every platform-audience tool (`mcp.audience:
+ * "platform"` on its contract route), whatever its router. Only platform
+ * principals mount it; tenant gateways never do.
+ */
+export const PLATFORM_ADMIN_NAMESPACE = "platform";
+
 /** Router roots that now share `namespace`, for legacy-name compatibility. */
 export function legacyPlatformNamespaces(namespace: string): string[] {
 	return Object.entries(PLATFORM_NAMESPACE_MERGES)
@@ -111,13 +118,20 @@ export function platformRouterRoot(
  * The namespace authorization should read for `namespace`: the router root
  * when `namespace` is the merged name of that root, otherwise unchanged
  * (a tenant override or an aggregate namespace is already the real name).
+ * The platform namespace reads the name the tool would otherwise have: its
+ * aggregate mount or its router root.
  */
 export function authorizationNamespace(
 	tool: PlatformNamespaceTool,
 	namespace: string,
 ): string {
+	const mount = tool.config?._aggregateNamespace;
+	if (namespace === PLATFORM_ADMIN_NAMESPACE && typeof mount === "string")
+		return mount.replace(/[^a-zA-Z0-9_]/g, "_");
 	const root = platformRouterRoot(tool);
-	return root !== undefined && mergedPlatformNamespace(root) === namespace
+	return root !== undefined &&
+		(mergedPlatformNamespace(root) === namespace ||
+			namespace === PLATFORM_ADMIN_NAMESPACE)
 		? root
 		: namespace;
 }

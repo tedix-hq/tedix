@@ -55,7 +55,7 @@ export async function runResidencyCommand(ctx: {
 				ResidencyProviderSchema.array(),
 				await readGatewayProjection(
 					ctx.client,
-					"organizations.list_residency_provider_catalog",
+					"platform.list_residency_provider_catalog",
 					{},
 				),
 				"The residency providers response",

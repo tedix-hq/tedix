@@ -37,6 +37,7 @@ import {
 	isOrganizationMountNamespace,
 } from "./mcp/aggregate-namespaces";
 import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
+import { isPlatformAudienceTool } from "@tedix/mcp-shared/auth/tool-scopes";
 
 const log = createMcpLogger("mcp.router");
 
@@ -602,9 +603,11 @@ async function aggregateAndPrefixToolsUncached(
 
 			// A tool with no recorded write capability is withheld, not exposed:
 			// the rule only ever admits what is positively known to be a read.
-			const mountable = entry.readOnly
-				? tools.filter((tool) => tool.writeCapability === "read")
-				: tools;
+			const mountable = tools.filter(
+				(tool) =>
+					(!entry.readOnly || tool.writeCapability === "read") &&
+					!(entry.tenantMount && isPlatformAudienceTool(tool)),
+			);
 			// The source app's current slug. An id-linked entry may still store the
 			// slug the app had when it was linked.
 			const sourceSlug = resolvedAppSlug ?? entry.slug;
@@ -652,6 +655,7 @@ async function aggregateAndPrefixToolsUncached(
 					endpointPrefixes: sub.endpointPrefixes,
 					...(entry.projection ? { projection: entry.projection } : {}),
 					readOnly: entry.readOnly === true || sub.readOnly === true,
+					...(sub.tenantMount ? { tenantMount: true } : {}),
 					// Apps inside a Connect organization mount keep their own
 					// namespace; deeper nesting still groups under its parent.
 					prefix: entry.organizationMount

@@ -33,7 +33,9 @@ describe("platform product namespaces", () => {
 	});
 
 	it.each([
-		["tediEmail/listAddressRequests", "tedis"],
+		["tediEmail/listAddresses", "tedis"],
+		["tediEmail/listAddressRequests", "platform"],
+		["billing/grantTopUpCredits", "platform"],
 		["tedis/list", "tedis"],
 		["appTools/list", "apps"],
 		["orgUsage/get", "organizations"],
@@ -53,6 +55,27 @@ describe("platform product namespaces", () => {
 		expect(resolveMcpToolNamespace(tool)).toBe("tool");
 	});
 
+	it("keeps staff tools in platform with the scopes of their own namespace", () => {
+		const direct = rpcTool("billing/grantTopUpCredits", "grant_top_up_credits");
+		const mounted = {
+			...direct,
+			toolId: "acme_unified_tedix__grant_top_up_credits",
+			config: { ...direct.config, _aggregateNamespace: "acme_unified_tedix" },
+		};
+		const config = { toolScopes: { "*": ["mcp:apps.read"] } };
+		for (const [tool, own] of [
+			[direct, "billing"],
+			[mounted, "acme_unified_tedix"],
+		] as const) {
+			expect(resolveMcpToolNamespace(tool, { billing: "money" })).toBe(
+				"platform",
+			);
+			expect(resolveMcpToolRequiredScopes(tool, "platform", config)).toEqual(
+				resolveMcpToolRequiredScopes(tool, own, config),
+			);
+		}
+	});
+
 	it("lets a tenant override win over the merge", () => {
 		expect(
 			resolveMcpToolNamespace(rpcTool("tediEmail/list"), { tedi: "mail" }),
@@ -61,7 +84,7 @@ describe("platform product namespaces", () => {
 
 	it("keeps every platform tool's required scopes on the router root", () => {
 		const config = { toolScopes: { tedi: ["mcp:tedis.read"] } };
-		const tool = rpcTool("tediEmail/listAddressRequests");
+		const tool = rpcTool("tediEmail/listAddresses");
 		expect(
 			resolveMcpToolRequiredScopes(tool, resolveMcpToolNamespace(tool), config),
 		).toEqual(["mcp:tedis.read"]);

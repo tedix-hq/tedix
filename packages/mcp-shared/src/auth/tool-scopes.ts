@@ -5,10 +5,14 @@ import {
 	toolToCapabilityScope,
 } from "@tedix/api-contract/schemas/mcp-capability-scopes";
 import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
-import { REVIEWED_RPC_ENDPOINT_SCOPES } from "./reviewed-rpc-endpoint-scopes";
+import {
+	PLATFORM_AUDIENCE_ENDPOINTS,
+	REVIEWED_RPC_ENDPOINT_SCOPES,
+} from "./reviewed-rpc-endpoint-scopes";
 import {
 	authorizationNamespace,
 	mergedPlatformNamespace,
+	PLATFORM_ADMIN_NAMESPACE,
 	platformRouterRoot,
 	routerRootNamespace,
 } from "@tedix/api-contract/utils/platform-namespaces";
@@ -689,6 +693,20 @@ export type ToolNamespaceShape = Pick<ToolAuthShape, "config" | "toolId"> & {
 };
 
 /**
+ * A Tedix RPC tool whose contract route is for platform operators
+ * (`mcp.audience: "platform"`), mounted directly or through an aggregate.
+ */
+export function isPlatformAudienceTool(tool: ToolNamespaceShape): boolean {
+	const config = tool.config;
+	const endpoint = config?.endpoint;
+	return (
+		typeof endpoint === "string" &&
+		PLATFORM_AUDIENCE_ENDPOINTS.has(endpoint) &&
+		(tool.toolTypeId === "rpc" || config?.transport === "rpc")
+	);
+}
+
+/**
  * Resolve the Code Mode/native authorization namespace from persisted tool
  * metadata. This is shared by discovery, dispatch, scope preview, and Descope
  * manifests so an RPC endpoint such as `appTools/list` never falls back to the
@@ -699,6 +717,9 @@ export function resolveMcpToolNamespace(
 	tool: ToolNamespaceShape,
 	namespaceOverrides?: Record<string, string>,
 ): string {
+	// Staff tools share one namespace wherever they are mounted; neither an
+	// aggregate prefix nor a tenant override moves them.
+	if (isPlatformAudienceTool(tool)) return PLATFORM_ADMIN_NAMESPACE;
 	const config = tool.config;
 	const aggregateNamespace =
 		typeof config?._aggregateNamespace === "string"
