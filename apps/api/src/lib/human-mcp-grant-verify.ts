@@ -53,9 +53,9 @@ const PROVIDER_BUDGET_MS = 2_000;
 /**
  * Each provider read ran once, until the deadline, so one stalled request cost
  * the whole check: 1.3% of grant checks answered `provider_timeout` at exactly
- * two seconds while the median read takes 130 ms (p95 330 ms). Cut an attempt
- * at 700 ms so a stalled read is sent again with time to answer. The reads
- * have no side effects.
+ * two seconds while the median read takes 130 ms (p95 330 ms). Send another
+ * copy of a read still outstanding after 700 ms; every copy may answer until
+ * the deadline (see `descopeFetch`). The reads have no side effects.
  */
 const PROVIDER_ATTEMPT = { timeoutMs: 700, minAttemptMs: 500 } as const;
 const GRANT_FINALIZE_BUDGET_MS = 1_250;
@@ -513,6 +513,25 @@ async function loadProviderFacts(
 				},
 			);
 		mark("provider");
+		const failed = (
+			[
+				["registered_scopes", scopeResult],
+				["client", clientResult],
+				["user", userResult],
+				["consent", consentResult],
+			] as const
+		)
+			.filter(([, result]) => result.status === "rejected")
+			.map(([phase]) => phase);
+		// Fixed phase names only, so the next stalled read names its endpoint.
+		if (failed.length > 0)
+			console.warn(
+				JSON.stringify({
+					_tr: "mcp_grant_provider_failed",
+					phases: failed,
+					past_deadline: Date.now() >= deadline,
+				}),
+			);
 		if (scopeResult.status === "rejected") return deny("provider_unavailable");
 		const supported = scopeResult.value;
 		if (!supported || input.tokenScopes.some((scope) => !supported.has(scope)))

@@ -121,6 +121,15 @@ export async function descopeFetch(
 	const canWait = (ms: number) =>
 		deadline === undefined || Date.now() + ms + minAttemptMs <= deadline;
 
+	if (idempotent && deadline !== undefined)
+		return hedgedRead(url, init, {
+			fetchImpl,
+			deadline,
+			timeoutMs,
+			maxAttempts,
+			minAttemptMs,
+		});
+
 	let lastThrown: unknown;
 
 	for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -187,6 +196,122 @@ export async function descopeFetch(
 	// Exhausted all attempts via thrown errors.
 	throw lastThrown instanceof Error
 		? lastThrown
+		: new Error("descopeFetch: all attempts failed");
+}
+
+/**
+ * A read with a deadline. Cutting a slow attempt and sending it again threw
+ * away an answer that was still on its way: after two 700 ms cuts the third
+ * attempt no longer fitted, so a check that had 300 ms left failed fast as
+ * unavailable. Instead every copy runs until the deadline, and a new copy is
+ * sent each `timeoutMs` while one is still outstanding. The first final
+ * response wins and the others are aborted. A 5xx, 429 or network error with
+ * no copy outstanding is sent again after the usual backoff.
+ */
+async function hedgedRead(
+	url: string,
+	init: RequestInit,
+	opts: {
+		fetchImpl: typeof fetch;
+		deadline: number;
+		timeoutMs: number;
+		maxAttempts: number;
+		minAttemptMs: number;
+	},
+): Promise<Response> {
+	const { fetchImpl, deadline, timeoutMs, maxAttempts, minAttemptMs } = opts;
+	if (deadline - Date.now() <= 0)
+		throw new Error("descopeFetch: deadline passed before the request");
+	type Settled = {
+		id: number;
+		response?: Response;
+		error?: unknown;
+	};
+	const controllers = new Map<number, AbortController>();
+	const pending = new Map<number, Promise<Settled>>();
+	const timer = setTimeout(
+		() => {
+			for (const controller of controllers.values()) controller.abort();
+		},
+		Math.max(0, deadline - Date.now()),
+	);
+	let sent = 0;
+	let nextAt = Date.now();
+	let last: Settled | undefined;
+	const launch = () => {
+		const id = sent++;
+		const controller = new AbortController();
+		controllers.set(id, controller);
+		pending.set(
+			id,
+			(async (): Promise<Settled> => {
+				try {
+					const response = await fetchImpl(url, {
+						...init,
+						signal: controller.signal,
+					});
+					return {
+						id,
+						response: response.body
+							? new Response(await response.arrayBuffer(), response)
+							: response,
+					};
+				} catch (error) {
+					return { id, error };
+				}
+			})(),
+		);
+		nextAt = Date.now() + timeoutMs;
+	};
+	try {
+		while (true) {
+			const canLaunch =
+				sent < maxAttempts &&
+				deadline - Math.max(nextAt, Date.now()) >= minAttemptMs;
+			if (sent === 0 || (canLaunch && Date.now() >= nextAt)) {
+				launch();
+				continue;
+			}
+			if (pending.size === 0 && !canLaunch) break;
+			let wake: ReturnType<typeof setTimeout> | undefined;
+			const races: Promise<Settled | null>[] = [...pending.values()];
+			if (canLaunch)
+				races.push(
+					new Promise((resolve) => {
+						wake = setTimeout(
+							() => resolve(null),
+							Math.max(0, nextAt - Date.now()),
+						);
+					}),
+				);
+			const settled = await Promise.race(races);
+			clearTimeout(wake);
+			if (!settled) continue;
+			pending.delete(settled.id);
+			controllers.delete(settled.id);
+			const status = settled.response?.status;
+			if (
+				settled.response &&
+				status !== 429 &&
+				!(status !== undefined && status >= 500 && status <= 599)
+			)
+				return settled.response;
+			if (last?.response) await discardBody(last.response);
+			last = settled;
+			if (pending.size > 0) continue;
+			const wait =
+				(settled.response && retryAfterMs(settled.response)) ??
+				backoffDelayMs(sent - 1);
+			if (wait > MAX_RETRY_AFTER_MS) break;
+			nextAt = Date.now() + wait;
+		}
+	} finally {
+		clearTimeout(timer);
+		for (const controller of controllers.values()) controller.abort();
+	}
+	if (last?.response) return last.response;
+	throw last?.error instanceof Error
+		? last.error
 		: new Error("descopeFetch: all attempts failed");
 }
 
