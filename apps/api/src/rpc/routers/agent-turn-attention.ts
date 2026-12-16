@@ -8,6 +8,7 @@ import {
 } from "@tedix/db/queries/work-items/run-block";
 import { needsHumanWorkAttention } from "@tedix/api-contract/utils/human-only-ask";
 import { implement } from "@orpc/server";
+import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
 import {
 	AGENT_REPLY_STEER_TURN_TYPE,
@@ -298,9 +299,11 @@ async function writeNeed(
 ): Promise<string | null> {
 	const prompt = defaults.attention.need.lines
 		.join("\n")
-		.replace(
-			"{{prompt}}",
-			text.length > PROMPT_TEXT_LIMIT ? text.slice(-PROMPT_TEXT_LIMIT) : text,
+		.replace("{{prompt}}", () =>
+			wrapUntrustedInput(
+				text.length > PROMPT_TEXT_LIMIT ? text.slice(-PROMPT_TEXT_LIMIT) : text,
+				"agent_turn",
+			),
 		);
 	const answer = await runDistillModel(env, prompt, {
 		maxTokens: 80,
@@ -454,8 +457,7 @@ export async function annotateAgentTurnAttention(
 			? {
 					kind: "needs_you",
 					need: cleanNeed(
-						steering.escalateNeed.replace(
-							"{{message}}",
+						steering.escalateNeed.replace("{{message}}", () =>
 							oneLine(
 								row.prompt.split(/\r?\n/).find((line) => line.trim()) ?? "",
 								160,
