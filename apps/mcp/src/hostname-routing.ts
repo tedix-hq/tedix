@@ -366,8 +366,16 @@ export async function routeByHostname({
 		// access, rate limit, origin); the object scopes the call to the app's
 		// organization and records the principal on every change record.
 		const workspaceMatch = url.pathname.match(/^\/mcp\/workspaces\/([^/]+)$/);
+		let routedWorkspaceId: string | null = null;
+		if (workspaceMatch) {
+			try {
+				routedWorkspaceId = decodeURIComponent(workspaceMatch[1] ?? "");
+			} catch {
+				routedWorkspaceId = null;
+			}
+		}
 		if (
-			!workspaceMatch &&
+			routedWorkspaceId === null &&
 			(url.pathname === "/mcp/workspaces" ||
 				url.pathname.startsWith("/mcp/workspaces/"))
 		)
@@ -377,7 +385,7 @@ export async function routeByHostname({
 			);
 		const workspaceRuntime = (env as { WORKSPACE_RUNTIME?: Fetcher })
 			.WORKSPACE_RUNTIME;
-		if (workspaceMatch) {
+		if (workspaceMatch && routedWorkspaceId !== null) {
 			if (request.method !== "POST") {
 				return new Response("Method not allowed", { status: 405 });
 			}
@@ -388,7 +396,7 @@ export async function routeByHostname({
 				);
 			const tediId = request.headers.get("x-tedix-auth-tedi-id");
 			const userId = request.headers.get("x-tedix-auth-user-id");
-			const workspaceId = decodeURIComponent(workspaceMatch[1] ?? "");
+			const workspaceId = routedWorkspaceId;
 			const access = await resolveWorkspaceRouteAccess(
 				apiWorkspaceLookup(env, workspaceId),
 				{
