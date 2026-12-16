@@ -56,8 +56,13 @@ claim that this hook revalidates the whole native schema.
   are the plugin source — edit them in place, then `bun run snapshot:template`.
   Their tests live in `src/template-plugins.test.ts`, which also puts them under
   the app's `tsc` (hence the `emdash` / `@orpc/client` devDependencies).
-- Hook handlers declare `errorPolicy: "continue"` and never throw
-  — a publish must not fail because a side-effect hook did.
+- Side-effect hook handlers declare `errorPolicy: "continue"` and never throw
+  — a publish must not fail because a side-effect hook did. Validation hooks
+  that must block the write declare `errorPolicy: "abort"` on purpose; there
+  are two: `content:beforePublish` in
+  `templates/tedix/src/plugins/tedix-homepage-policy/index.ts` and
+  `content:beforeSave` in
+  `templates/tedix/src/plugins/tedix-page-search/index.ts`.
 
 ## Bundle activation is atomic
 
