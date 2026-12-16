@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { UsageResets } from "@tedix/api-contract/schemas/billing";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
 import { formatResetDate } from "@/components/billing-credit-usage";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -57,7 +58,12 @@ export function BillingLimitResets({
 				queryKey: billingUsageResetsQueryOptions().queryKey,
 			}),
 	});
+	const [confirming, setConfirming] = useState(false);
+	// Kept from when the dialog opened, so its text does not change after use.
+	const [confirmExpiresAt, setConfirmExpiresAt] = useState("");
 	const available = resets.data?.available ?? [];
+	// The API lists available resets oldest first and uses that one.
+	const oldest = available[0];
 	const availableHeadingId = useId();
 	const historyHeadingId = useId();
 	return (
@@ -112,14 +118,34 @@ export function BillingLimitResets({
 									<Button
 										disabled={use.isPending}
 										loading={use.isPending}
-										onClick={() => use.mutate()}
+										onClick={() => {
+											use.reset();
+											setConfirmExpiresAt(oldest?.expiresAt ?? "");
+											setConfirming(true);
+										}}
 									>
 										Use reset
 									</Button>
 								</div>
 							</>
 						)}
-						{use.isError && (
+						<ConfirmDialog
+							open={confirming}
+							onOpenChange={setConfirming}
+							title="Use a limit reset?"
+							description={`This uses your oldest reset, which expires ${formatResetDate(confirmExpiresAt, true)}. It gives back this month's included credits and sets every tedi's and member's usage to 0. Credit packs already used stay used. This cannot be undone.`}
+							confirmLabel="Use reset"
+							pendingLabel="Using reset…"
+							retryLabel="Try again"
+							isPending={use.isPending}
+							error={use.isError ? use.error : undefined}
+							onConfirm={() =>
+								use.mutate(undefined, {
+									onSuccess: () => setConfirming(false),
+								})
+							}
+						/>
+						{use.isError && !confirming && (
 							<Text tone="error">
 								{errorMessage(use.error, "The reset could not be used")}
 							</Text>

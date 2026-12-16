@@ -308,7 +308,8 @@ To use a reset as an owner or admin, for example when work stopped at the
 monthly credit limit:
 
 1. Open **Billing → Limit resets**.
-2. Choose **Use reset**.
+2. Choose **Use reset**. A confirmation names the reset it will use and what
+   it clears. Choose **Use reset** again to use it, or **Cancel** to keep it.
 
 Tedix uses the oldest reset you have. It gives
 back this month's included credits and sets every tedi's and member's usage to
