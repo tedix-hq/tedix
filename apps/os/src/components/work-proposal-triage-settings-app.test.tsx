@@ -61,6 +61,20 @@ it("names the allowed range under an out-of-range input and links it", async () 
 	host.remove();
 });
 
+it("shows a labelled skeleton, not loading text, while settings load", async () => {
+	vi.mocked(osApi.organizations.get).mockReturnValue(
+		new Promise(() => {}) as ReturnType<typeof osApi.organizations.get>,
+	);
+	const { host, root } = await mount();
+	const status = host.querySelector('[role="status"]');
+	expect(status?.getAttribute("aria-label")).toBe("Loading proposal settings");
+	expect(status?.textContent).toContain("Minimum confidence");
+	expect(host.querySelector("input")).toBeNull();
+	expect(host.textContent).not.toContain("Loading proposal settings…");
+	await act(async () => root.unmount());
+	host.remove();
+});
+
 it("offers Retry when settings fail to load", async () => {
 	vi.mocked(osApi.organizations.get).mockRejectedValueOnce(new Error("boom"));
 	vi.mocked(osApi.organizations.get).mockResolvedValue({

@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { LoadError } from "@/components/kumo/alert";
 import { Input } from "@/components/kumo/input";
 import { SectionTitle } from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { formatNumber } from "@/lib/format";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
@@ -61,6 +62,43 @@ const numericFields = [
 	},
 ] as const;
 
+function SettingsFormSkeleton() {
+	return (
+		<div
+			role="status"
+			aria-busy="true"
+			aria-label="Loading proposal settings"
+			className="space-y-4"
+		>
+			<Skeleton className="h-5 w-64" />
+			<div className="space-y-2">
+				<span>Risk levels eligible for automatic acceptance</span>
+				<div className="flex gap-4">
+					<Skeleton className="h-5 w-20" />
+					<Skeleton className="h-5 w-20" />
+				</div>
+			</div>
+			<div className="space-y-2">
+				<span>Work kinds eligible for automatic decisions</span>
+				<div className="flex flex-wrap gap-4">
+					{WorkItemKindSchema.options.map((kind) => (
+						<Skeleton key={kind} className="h-5 w-20" />
+					))}
+				</div>
+			</div>
+			<div className="grid gap-3 sm:grid-cols-2">
+				{numericFields.map(({ key, label }) => (
+					<div key={key} className="grid gap-1">
+						{label}
+						<Skeleton className="h-9" />
+					</div>
+				))}
+			</div>
+			<Skeleton className="h-9 w-48" />
+		</div>
+	);
+}
+
 export function WorkProposalTriageSettingsApp({
 	organizationId,
 }: {
@@ -102,7 +140,7 @@ export function WorkProposalTriageSettingsApp({
 				critical risk proposals go to the owner for a decision.
 			</p>
 			{organization.isPending ? (
-				<p>Loading proposal settings…</p>
+				<SettingsFormSkeleton />
 			) : organization.isError ? (
 				<LoadError
 					title="Proposal settings unavailable"
