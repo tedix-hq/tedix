@@ -37,9 +37,10 @@ store.
 Open a workspace in Tedix OS and use its chat. An agent connected to your
 organization can ask the same workspace through its workspace tools.
 
-Use **Workspace resources** beside the message box to select up to five
-native documents, sheets or presentations for your next message. You can
-remove a selection before sending. The workspace checks access again when
+Click **Add files** (+) beside the message box to open **Add to your message**.
+Select a file from the list, choose **Browse all files** to see more, or choose
+**Upload files** to add files from your device. You can add up to five files
+and remove a selection before sending. The workspace checks access again when
 you send and includes the saved contents, up to 64 KB in total. The message
 records the selected file names and revision numbers; opening a file shows
 its current version. The conversation retains the contents used for that turn.
