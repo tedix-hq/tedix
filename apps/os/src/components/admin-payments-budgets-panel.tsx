@@ -101,7 +101,11 @@ export function BudgetPoliciesPanel({
 							>
 								<div className="flex items-start justify-between gap-3">
 									<div className="min-w-0">
-										<Text weight="medium" truncate>
+										<Text
+											weight="medium"
+											truncate
+											title={policy.toolId ?? undefined}
+										>
 											{policy.toolId ?? "All paid tools"}
 										</Text>
 										<Text role="label" tone="secondary" truncate>

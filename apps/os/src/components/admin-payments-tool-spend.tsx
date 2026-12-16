@@ -42,7 +42,12 @@ export function ToolSpendBreakdown({
 						<Text role="label" tone="secondary">
 							Top paid tool
 						</Text>
-						<Text weight="medium" truncate className="mt-1">
+						<Text
+							weight="medium"
+							truncate
+							className="mt-1"
+							title={topTool.toolId}
+						>
 							{topTool.toolId}
 						</Text>
 						<Text tone="secondary" className="mt-1">
@@ -67,7 +72,7 @@ export function ToolSpendBreakdown({
 							>
 								<div className="flex items-center justify-between gap-3">
 									<div className="min-w-0">
-										<Text weight="medium" truncate>
+										<Text weight="medium" truncate title={row.toolId}>
 											{row.toolId}
 										</Text>
 										<Text role="label" tone="secondary">
