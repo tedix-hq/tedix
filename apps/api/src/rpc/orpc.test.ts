@@ -934,6 +934,7 @@ describe("logProcedureCall", () => {
 	it.each([
 		["externalAgentIdentity.openSession", "D1_ERROR: Network connection lost"],
 		["billing.getAgentUsage", "timeout exceeded when trying to connect"],
+		["apps.getBySlugWithTools", "Connection terminated unexpectedly"],
 	])(
 		"classifies a %s database outage as unavailable without exposing its query",
 		async (path, cause) => {
@@ -951,6 +952,28 @@ describe("logProcedureCall", () => {
 			expect(JSON.stringify(log.mock.calls)).not.toContain("secret SQL");
 		},
 	);
+
+	it("keeps a non-connection Postgres error a 500", async () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const cause = Object.assign(new Error('relation "apps" does not exist'), {
+			code: "42P01",
+		});
+		await expect(
+			fail(
+				"apps.getBySlugWithTools",
+				new Error("Connection terminated unexpectedly in SQL text", {
+					cause,
+				}),
+			),
+		).rejects.not.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		expect(log.mock.calls[0]?.[1]).toMatchObject({
+			code: "INTERNAL_SERVER_ERROR",
+		});
+		expect(log.mock.calls[0]?.[1]).not.toHaveProperty(
+			"reason",
+			"database_unavailable",
+		);
+	});
 
 	it("classifies a Durable Object reset as retryable unavailability", async () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});

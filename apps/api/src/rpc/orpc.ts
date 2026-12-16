@@ -7,7 +7,7 @@
 
 import {
 	D1ReadTimeoutError,
-	isPostgresWaitTimeout,
+	isPostgresUnavailable,
 	isTransientD1ReadError,
 } from "@tedix/db/utils/d1-retry";
 import { ORPCError, os } from "@orpc/server";
@@ -339,7 +339,7 @@ export async function logProcedureCall(options: {
 		const databaseUnavailable =
 			error instanceof D1ReadTimeoutError ||
 			isTransientD1ReadError(error) ||
-			(route === "billing.getAgentUsage" && isPostgresWaitTimeout(error));
+			isPostgresUnavailable(error);
 		// A deploy or storage reset kills the Durable Object incarnation; a retry
 		// reaches the new one.
 		const objectReset =

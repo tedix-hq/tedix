@@ -30,14 +30,20 @@ export class D1ReadTimeoutError extends Error {
 	}
 }
 
-// Match a driver error, never a substring of Drizzle's SQL or parameters.
-export function isPostgresWaitTimeout(value: unknown): boolean {
+const POSTGRES_UNAVAILABLE = new Set([
+	"timeout exceeded when trying to connect",
+	"Connection terminated due to connection timeout",
+	"Connection terminated unexpectedly",
+	"Client has encountered a connection error and is not queryable",
+	"canceling statement due to statement timeout",
+]);
+
+// A lost or unreachable Postgres connection, or a statement timeout. Match a
+// driver error in the cause chain, never a substring of Drizzle's SQL or parameters.
+export function isPostgresUnavailable(value: unknown): boolean {
 	try {
-		return errorMessages(value).some(
-			(message) =>
-				message === "timeout exceeded when trying to connect" ||
-				message === "Connection terminated due to connection timeout" ||
-				message === "canceling statement due to statement timeout",
+		return errorMessages(value).some((message) =>
+			POSTGRES_UNAVAILABLE.has(message),
 		);
 	} catch {
 		return false;
