@@ -40,6 +40,7 @@ import {
 	type AdminPaymentsSearch,
 	paymentsTediFilter,
 } from "@/lib/admin-payments-search";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	mcpPaymentsEffectivePolicyQueryOptions,
 	mcpPaymentsRequestBudgetOverrideMutationOptions,
@@ -232,6 +233,17 @@ function policyScopeLabel(policy: McpPaymentPolicy) {
 	return "Organization";
 }
 
+const overrideStatusLabels: Record<
+	"pending" | "approved" | "rejected" | "cancelled" | "expired",
+	string
+> = {
+	pending: "It is waiting for review.",
+	approved: "It was approved.",
+	rejected: "It was declined.",
+	cancelled: "It was cancelled.",
+	expired: "It expired before anyone reviewed it.",
+};
+
 export function BudgetOverrideDialog({
 	event,
 	onClose,
@@ -301,7 +313,7 @@ export function BudgetOverrideDialog({
 								<AlertDescription>
 									{request.data.created
 										? "Request sent. It is waiting for review."
-										: `A request for this payment already exists (${request.data.status}).`}
+										: `A request for this payment already exists. ${overrideStatusLabels[request.data.status]}`}
 								</AlertDescription>
 							</Alert>
 						) : (
@@ -332,7 +344,12 @@ export function BudgetOverrideDialog({
 								</div>
 								{request.isError && (
 									<Alert variant="destructive">
-										<AlertDescription>{request.error.message}</AlertDescription>
+										<AlertDescription>
+											{errorMessage(
+												request.error,
+												"Could not send the request. Try again.",
+											)}
+										</AlertDescription>
 									</Alert>
 								)}
 								<DialogFooter>
