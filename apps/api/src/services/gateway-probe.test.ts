@@ -119,6 +119,26 @@ describe("probeGateway", () => {
 		expect(cancel).toHaveBeenCalledOnce();
 	});
 
+	it("never echoes an extra header value", async () => {
+		const failed = await probeGateway({
+			baseUrl: "https://llm.example.com/v1",
+			apiKey: "sk-secret",
+			extraHeaders: { "x-gateway-team": "team-secret", "x-empty": "" },
+			model: "m",
+			fetchImpl: async (url) => {
+				if (String(url).endsWith("/models"))
+					throw new Error("refused x-gateway-team: team-secret");
+				return new Response("bad x-gateway-team: team-secret sk-secret", {
+					status: 400,
+				});
+			},
+		});
+		expect(failed.call.error).toBe(
+			"HTTP 400: bad x-gateway-team: [header] [key]",
+		);
+		expect(failed.modelsError).toBe("refused x-gateway-team: [header]");
+	});
+
 	it("sends no chat call the guard refuses and records the usage of one it admits", async () => {
 		const chats: string[] = [];
 		const fetchImpl = vi.fn<typeof fetch>(async (url) => {

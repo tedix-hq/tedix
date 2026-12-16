@@ -26,9 +26,26 @@ const failedStatus = (http: number): Status =>
 
 const short = (text: string) => text.replace(/\s+/g, " ").slice(0, 300);
 
-/** Never echo the key, even when a gateway reflects its request. */
-const scrub = (text: string, apiKey: string) =>
-	apiKey ? short(text.split(apiKey).join("[key]")) : short(text);
+/** Never echo the key or an extra header value, even when a gateway reflects its request. */
+const scrub = (
+	text: string,
+	apiKey: string,
+	extraHeaders: Readonly<Record<string, string>> = {},
+) => {
+	const secrets: Array<[string, string]> = [
+		...Object.values(extraHeaders).map((value): [string, string] => [
+			value,
+			"[header]",
+		]),
+		[apiKey, "[key]"],
+	];
+	let scrubbed = text;
+	for (const [value, label] of secrets
+		.filter(([value]) => value)
+		.sort((a, b) => b[0].length - a[0].length))
+		scrubbed = scrubbed.split(value).join(label);
+	return short(scrubbed);
+};
 
 async function readGatewayJson(response: Response): Promise<unknown> {
 	const bytes = await readBytesCapped(response, MAX_JSON_BYTES);
@@ -235,6 +252,7 @@ export async function probeGateway(input: {
 		modelsError = scrub(
 			error instanceof Error ? error.message : "Model list failed",
 			input.apiKey,
+			input.extraHeaders,
 		);
 	}
 	const model = input.model ?? models[0] ?? null;
@@ -279,6 +297,7 @@ export async function probeGateway(input: {
 					error: scrub(
 						`HTTP ${response.status}: ${await readGatewayError(response)}`,
 						input.apiKey,
+						input.extraHeaders,
 					),
 				},
 			};
@@ -301,6 +320,7 @@ export async function probeGateway(input: {
 				error: scrub(
 					error instanceof Error ? error.message : "Call failed",
 					input.apiKey,
+					input.extraHeaders,
 				),
 			},
 		};
