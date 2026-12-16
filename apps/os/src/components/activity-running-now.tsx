@@ -10,7 +10,7 @@ import { useWorkPrincipalNames } from "./work-operations-shared";
 import { WorkActorAvatar } from "./work-actor-avatar";
 import { workActorReference } from "@/lib/work-actor";
 import { workPrincipalTooltip } from "@/lib/work-display";
-import { WorkReadFailure } from "./work-surface-primitives";
+import { WorkListSkeleton, WorkReadFailure } from "./work-surface-primitives";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
 import {
 	Collapsible,
@@ -176,14 +176,10 @@ export function ActivityRunningNow({
 								);
 							})}
 						</ul>
+					) : failed ? null : pending ? (
+						<WorkListSkeleton label="Loading running work" />
 					) : (
-						<Text tone="secondary">
-							{failed
-								? "Current activity is unknown."
-								: pending
-									? "Checking running work…"
-									: "No work is running here."}
-						</Text>
+						<Text tone="secondary">No work is running here.</Text>
 					)}
 					{work.length > 5 && (
 						<Button
