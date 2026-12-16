@@ -8,6 +8,7 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { WorkReadFailure } from "@/components/work-surface-primitives";
 import { osQuery } from "@/lib/os-query-options";
@@ -38,7 +39,20 @@ export function WorkContinuityPanel() {
 					retrying={query.isFetching}
 				/>
 			) : query.isPending ? (
-				<Text tone="secondary">Loading continuity…</Text>
+				<ul
+					role="status"
+					aria-busy="true"
+					aria-label="Loading continuity"
+					className="m-0 flex list-none flex-col gap-2 p-0"
+				>
+					{[0, 1, 2].map((row) => (
+						<li key={row} className="flex flex-wrap items-center gap-2">
+							<Skeleton className="h-5 w-16 rounded-full" />
+							<Skeleton className="h-4 w-32" />
+							<Skeleton className="h-4 w-48" />
+						</li>
+					))}
+				</ul>
 			) : stalls.length === 0 && promises.length === 0 ? (
 				<Text tone="secondary">No stalled recoveries or cadence promises.</Text>
 			) : (
