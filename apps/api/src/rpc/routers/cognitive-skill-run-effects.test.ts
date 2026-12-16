@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
@@ -139,6 +140,64 @@ const client = (authType?: BaseContext["authType"], orgId?: string) =>
 	createRouterClient(skillsContractRouter, {
 		context: context(authType, orgId),
 	});
+
+describe("workflow contract input limits", () => {
+	const runInput = { skillId: RUN, tediId: TEDI };
+	const eventInput = { runId: RUN, type: "content-approved" };
+	// The ASCII wrapper counts once per character, and each é takes two bytes.
+	const wrapperBytes = JSON.stringify({ text: "" }).length;
+	const atLimit = {
+		text: "é".repeat((64 * 1024 - wrapperBytes - 1) / 2) + "x",
+	};
+	const overLimit = { text: `${atLimit.text}x` };
+
+	it.each([
+		["skillId", "x".repeat(129)],
+		["slug", "x".repeat(161)],
+		["tediId", "x".repeat(129)],
+		["params", overLimit],
+	])("rejects oversized dispatch %s with BAD_REQUEST", async (field, value) => {
+		await expect(
+			client().runWorkflow({ ...runInput, [field]: value }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			cause: { issues: [expect.objectContaining({ path: [field] })] },
+		});
+		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["runId", "x".repeat(129)],
+		["tediId", "x".repeat(129)],
+		["type", "x".repeat(129)],
+		["payload", overLimit],
+	])("rejects oversized event %s with BAD_REQUEST", async (field, value) => {
+		await expect(
+			client().runWorkflowSendEvent({ ...eventInput, [field]: value }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			cause: { issues: [expect.objectContaining({ path: [field] })] },
+		});
+		expect(mocks.getSkillRun).not.toHaveBeenCalled();
+	});
+
+	it("accepts omitted records and records at exactly 64 KiB", async () => {
+		const runSchema = skillsContract.runWorkflow["~orpc"].inputSchemas[0]!;
+		const eventSchema =
+			skillsContract.runWorkflowSendEvent["~orpc"].inputSchemas[0]!;
+		for (const params of [undefined, atLimit]) {
+			expect(
+				await runSchema["~standard"].validate({ ...runInput, params }),
+			).toHaveProperty("value");
+			expect(
+				await eventSchema["~standard"].validate({
+					...eventInput,
+					payload: params,
+				}),
+			).toHaveProperty("value");
+		}
+	});
+});
 
 describe("reconnect events verify canonical credential ownership", () => {
 	const type = "connection_recovery_" + "a".repeat(24);

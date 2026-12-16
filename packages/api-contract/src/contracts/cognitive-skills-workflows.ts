@@ -34,6 +34,7 @@ import {
 	RunSensitiveDataLatchStateSchema,
 } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import {
+	SkillWorkflowInputDataSchema,
 	SkillWorkflowLifecycleOutputSchema,
 	SkillScheduleControlInputSchema,
 	SkillScheduleControlResultSchema,
@@ -99,18 +100,19 @@ export function createSkillWorkflowProcedures() {
 						),
 					skillId: z
 						.string()
+						.max(128)
 						.optional()
 						.describe("Skill UUID — provide either skillId or slug"),
 					slug: z
 						.string()
+						.max(160)
 						.optional()
 						.describe("Skill slug — alternative to skillId"),
-					tediId: z.string().describe("Tedi that owns this run"),
+					tediId: z.string().max(128).describe("Tedi that owns this run"),
 					resourceAccessEnvelope: OsDerivedAccessEnvelopeSchema.optional(),
-					params: z
-						.record(z.string(), z.unknown())
-						.optional()
-						.describe("Input params for the workflow"),
+					params: SkillWorkflowInputDataSchema.optional().describe(
+						"Input params for the workflow",
+					),
 				}),
 			)
 			.output(
@@ -269,15 +271,18 @@ export function createSkillWorkflowProcedures() {
 					reason: destructiveAuditReason(
 						"Audit reason for the confirmed workflow event",
 					),
-					runId: z.string(),
-					tediId: z.string().optional(),
+					runId: z.string().max(128),
+					tediId: z.string().max(128).optional(),
 					type: z
 						.string()
 						.min(1)
+						.max(128)
 						.describe(
 							"Event type matched by step.waitForEvent (e.g. 'content-approved')",
 						),
-					payload: z.record(z.string(), z.unknown()).optional(),
+					payload: SkillWorkflowInputDataSchema.optional().describe(
+						"Event payload, up to 65536 UTF-8 bytes of serialized JSON",
+					),
 				}),
 			)
 			.output(z.object({ ok: z.boolean() })),

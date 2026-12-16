@@ -15,6 +15,22 @@ import {
 } from "@tedix/api-contract/schemas/cognitive";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 
+const WORKFLOW_INPUT_MAX_BYTES = 64 * 1024;
+
+export const SkillWorkflowInputDataSchema = z
+	.record(z.string(), z.unknown())
+	.refine((value) => {
+		try {
+			const json = JSON.stringify(value);
+			return (
+				json !== undefined &&
+				new TextEncoder().encode(json).byteLength <= WORKFLOW_INPUT_MAX_BYTES
+			);
+		} catch {
+			return false;
+		}
+	}, `Must serialize to JSON within ${WORKFLOW_INPUT_MAX_BYTES} UTF-8 bytes`);
+
 /**
  * One structured finding from the write-time skill validation gate
  * (`validateSkillInput`). Errors reject the write via BAD_REQUEST; warnings
