@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { EventAccessDeniedError } from "./interaction-event-auth";
-import { eventArguments, pollEvent } from "./work-events";
+import { eventArguments } from "./work-event-arguments";
+import { pollEvent } from "./work-events";
 
 const ORG_A = "10000000-0000-4000-8000-00000000000a";
 const ORG_B = "10000000-0000-4000-8000-00000000000b";

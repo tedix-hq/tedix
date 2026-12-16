@@ -12,7 +12,7 @@ import {
 	subscribeEventWebhook,
 	unsubscribeEventWebhook,
 } from "./event-webhooks";
-import type { PollableEventName } from "./work-events";
+import type { PollableEventName } from "./work-event-definitions";
 import { EventAccessDeniedError } from "./interaction-event-auth";
 import { sendInteractionWebhook } from "./interaction-events";
 

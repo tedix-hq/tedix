@@ -15,16 +15,20 @@ import {
 	eventAuthorizationError,
 } from "./interaction-event-auth";
 import {
+	listUpstreamEventDefinitions,
+	upstreamEventArguments,
+} from "./upstream-events";
+import {
 	assertEventCursor,
 	eventArguments,
 	eventReadScopes,
+} from "./work-event-arguments";
+import {
 	isPollableEvent,
-	listUpstreamEventDefinitions,
 	type PollableEventName,
 	pollableEventDefinitions,
-	pollEvent,
-	upstreamEventArguments,
-} from "./work-events";
+} from "./work-event-definitions";
+import { pollEvent } from "./work-events";
 import type { EventStreamSubscription } from "./subscriptions";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ResolvedApp } from "./resolution";

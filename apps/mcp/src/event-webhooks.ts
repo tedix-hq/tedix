@@ -18,10 +18,12 @@ import {
 	assertEventCursor,
 	eventArguments,
 	eventReadScopes,
+} from "./work-event-arguments";
+import {
 	isPollableEvent,
 	type PollableEventName,
-	readEventFeed,
-} from "./work-events";
+} from "./work-event-definitions";
+import { readEventFeed } from "./work-events";
 
 /**
  * SEP-3415 webhook delivery for the ledger events (`work.item.state_changed`,
