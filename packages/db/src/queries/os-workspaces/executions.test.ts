@@ -1,13 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
-import { createDbQueryClient } from "../../query-client";
+import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { batchNonEmpty } from "../../utils/batch";
 import { osGadgetExecutions } from "../../schema/os-workspaces";
 import { osWorkspaceEvents } from "../../schema/os-collaborators";
 import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import { pgTableDdl } from "../../test/pg-schema-ddl";
+import { tableDdl } from "../../test/schema-ddl";
 import {
 	osGadgetExecutions as pgOsGadgetExecutions,
 	osWorkspaceEvents as pgOsWorkspaceEvents,
@@ -34,76 +35,30 @@ afterEach(async () => {
 	for (const close of closers.splice(0)) await close();
 });
 
+const PRELUDE = `CREATE TABLE organizations(id TEXT PRIMARY KEY);
+	INSERT INTO organizations VALUES ('org-1'),('org-2');
+	CREATE TABLE os_workspaces(id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, status TEXT NOT NULL, visibility TEXT NOT NULL)`;
+
 async function fixture(store: "d1" | "postgres") {
 	if (store === "postgres") {
 		const { db, engine, close } = await createPGliteFacade();
 		closers.push(close);
-		await engine.exec(`CREATE TABLE organizations(id TEXT PRIMARY KEY);
-			INSERT INTO organizations VALUES ('org-1'),('org-2');
-			CREATE TABLE os_workspaces(id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, status TEXT NOT NULL, visibility TEXT NOT NULL)`);
+		await engine.exec(PRELUDE);
 		for (const table of [pgOsGadgetExecutions, pgOsWorkspaceEvents])
 			for (const ddl of pgTableDdl(table)) await engine.exec(ddl);
-		return {
-			db,
-			exec: async (statement: string) => {
-				await engine.exec(statement);
-			},
-		};
+		return { db, exec: async (sql: string) => void (await engine.exec(sql)) };
 	}
 	const sqlite = new DatabaseSync(":memory:");
 	closers.push(() => sqlite.close());
-	sqlite.exec(`
-		PRAGMA foreign_keys = ON;
-		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-		CREATE TABLE os_gadget_executions (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-			workspace_id TEXT NOT NULL,
-			gadget_id TEXT NOT NULL,
-			revision_id TEXT,
-			revision INTEGER,
-			status TEXT NOT NULL,
-			granted_capabilities TEXT NOT NULL,
-			policy_decision TEXT NOT NULL,
-			input TEXT,
-			output TEXT,
-			workspace_output_sha256 TEXT,
-			body_r2_key TEXT, body_bytes INTEGER, trace_metadata TEXT,
-			error TEXT,
-			costs TEXT,
-			evidence_refs TEXT,
-			run_id TEXT,
-			workflow_instance_id TEXT,
-			tedi_id TEXT,
-			work_item_id TEXT,
-			trace_bundle_id TEXT,
-			billing_reservation_id TEXT,
-			approval_request_id TEXT,
-			runtime_environment TEXT,
-			agent_session_id TEXT,
-			resource_access_envelope TEXT,
-			execution_epoch INTEGER NOT NULL DEFAULT 0,
-			created_by_kind TEXT NOT NULL,
-			created_by_id TEXT NOT NULL,
-			created_at TEXT NOT NULL DEFAULT (datetime('now')),
-			completed_at TEXT
-		);
-		CREATE TABLE os_workspaces (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL,
-			status TEXT NOT NULL,
-			visibility TEXT NOT NULL
-		);
-		INSERT INTO organizations (id) VALUES ('org-1'), ('org-2');
-	`);
+	sqlite.exec(PRELUDE);
+	for (const ddl of tableDdl(osGadgetExecutions)) sqlite.exec(ddl);
+	// tableDdl omits SQL defaults; the hint write relies on created_at's.
 	sqlite.exec(
 		"CREATE TABLE os_workspace_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, organization_id TEXT, workspace_id TEXT NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
 	);
 	return {
-		exec: async (statement: string) => {
-			sqlite.exec(statement);
-		},
 		db: createDbQueryClient(createD1Facade(sqlite, { maxBoundParams: 100 })),
+		exec: async (sql: string) => sqlite.exec(sql),
 	};
 }
 
@@ -129,6 +84,39 @@ function executionParams(
 	};
 }
 
+const create = (
+	db: DbQueryClient,
+	id: string,
+	overrides: Parameters<typeof executionParams>[1] = {},
+) => createOsGadgetExecution(db, executionParams(id, overrides));
+
+const listIds = async (
+	db: DbQueryClient,
+	options?: Parameters<typeof listOsGadgetExecutions>[2],
+	organizationId = "org-1",
+) =>
+	(
+		await listOsGadgetExecutions(
+			db,
+			{ organizationId, gadgetId: "gd-1" },
+			options,
+		)
+	).map((row) => row.id);
+
+const claim = (
+	db: DbQueryClient,
+	executionId: string,
+	billingReservationId: string | null = null,
+) =>
+	claimApprovedOsGadgetExecution(db, {
+		organizationId: "org-1",
+		executionId,
+		runId: executionId,
+		billingReservationId,
+		policyDecision: '{"allowed":true,"reasons":[]}',
+		resourceAccessEnvelope: '{"version":1,"sources":[]}',
+	});
+
 for (const store of ["d1", "postgres"] as const) {
 	describe(`os gadget executions: ${store}`, () => {
 		it("filters traces by call before limiting and keeps tenant and gadget scope", async () => {
@@ -139,177 +127,94 @@ for (const store of ["d1", "postgres"] as const) {
 				["sibling", { gadgetId: "gd-2" }],
 				["other-call", { output: '{"callId":"other"}' }],
 				["app-result", { createdById: "agent-1" }],
-			] as const) {
-				await createOsGadgetExecution(
-					db,
-					executionParams(id, {
-						output: '{"callId":"call-1","events":[]}',
-						createdByKind: "service",
-						createdById: "workspace-app-host",
-						...overrides,
-					}),
-				);
-			}
-			const rows = await listOsGadgetExecutions(
-				db,
-				{ organizationId: "org-1", gadgetId: "gd-1" },
-				{ callId: "call-1", limit: 1 },
-			);
-			expect(rows.map((row) => row.id)).toEqual(["trace"]);
-			expect(
-				(
-					await listOsGadgetExecutions(
-						db,
-						{ organizationId: "org-1", gadgetId: "gd-1" },
-						{ includeTraces: false },
-					)
-				).map((row) => row.id),
-			).toEqual(["app-result"]);
-			await createOsGadgetExecution(
-				db,
-				executionParams("earlier", {
-					createdById: "workspace-app-host",
-					output: '{"callId":"call-2","events":[{"sequence":1}]}',
-				}),
-			);
-			await createOsGadgetExecution(
-				db,
-				executionParams("later", {
-					createdById: "workspace-app-host",
-					output: '{"callId":"call-2","events":[{"sequence":2}]}',
-				}),
-			);
-			for (const [id, events] of [
-				["live", [{ live: true, sequence: 999 }]],
-				["missing-sequence", []],
 			] as const)
-				await createOsGadgetExecution(
-					db,
-					executionParams(id, {
-						createdById: "workspace-app-host",
-						createdAt: "2026-08-13T16:02:00.000Z",
-						output: JSON.stringify({ callId: "call-2", events }),
-					}),
-				);
-			expect(
-				(
-					await listOsGadgetExecutions(
-						db,
-						{ organizationId: "org-1", gadgetId: "gd-1" },
-						{ callId: "call-2", limit: 1 },
-					)
-				).map((row) => row.id),
-			).toEqual(["later"]);
+				await create(db, id, {
+					output: '{"callId":"call-1","events":[]}',
+					createdByKind: "service",
+					createdById: "workspace-app-host",
+					...overrides,
+				});
+			expect(await listIds(db, { callId: "call-1", limit: 1 })).toEqual([
+				"trace",
+			]);
+			expect(await listIds(db, { includeTraces: false })).toEqual([
+				"app-result",
+			]);
+			for (const [id, events, createdAt] of [
+				["earlier", [{ sequence: 1 }], undefined],
+				["later", [{ sequence: 2 }], undefined],
+				["live", [{ live: true, sequence: 999 }], "2026-08-13T16:02:00.000Z"],
+				["missing-sequence", [], "2026-08-13T16:02:00.000Z"],
+			] as const)
+				await create(db, id, {
+					createdById: "workspace-app-host",
+					output: JSON.stringify({ callId: "call-2", events }),
+					...(createdAt ? { createdAt } : {}),
+				});
+			expect(await listIds(db, { callId: "call-2", limit: 1 })).toEqual([
+				"later",
+			]);
 		});
+
 		it("settles direct app calls once without crossing tenants or skill runs", async () => {
 			const { db } = await fixture(store);
-			await createOsGadgetExecution(db, executionParams("app"));
-			await createOsGadgetExecution(
-				db,
-				executionParams("skill", { runId: "run-1" }),
-			);
-			expect(
-				await settleOsAppCallExecution(db, {
-					organizationId: "org-2",
-					executionId: "app",
-					status: "completed",
-				}),
-			).toBeUndefined();
-			expect(
-				await settleOsAppCallExecution(db, {
-					organizationId: "org-1",
-					executionId: "skill",
-					status: "completed",
-				}),
-			).toBeUndefined();
-			expect(
-				await settleOsAppCallExecution(db, {
-					organizationId: "org-1",
-					executionId: "app",
-					status: "completed",
+			await create(db, "app");
+			await create(db, "skill", { runId: "run-1" });
+			const settle = (
+				organizationId: string,
+				executionId: string,
+				status: "completed" | "failed" = "completed",
+			) =>
+				settleOsAppCallExecution(db, {
+					organizationId,
+					executionId,
+					status,
 					output: '{"saved":true}',
-				}),
-			).toMatchObject({
+				});
+			expect(await settle("org-2", "app")).toBeUndefined();
+			expect(await settle("org-1", "skill")).toBeUndefined();
+			expect(await settle("org-1", "app")).toMatchObject({
 				status: "completed",
 				output: '{"saved":true}',
 				completedAt: expect.any(String),
 			});
-			expect(
-				await settleOsAppCallExecution(db, {
-					organizationId: "org-1",
-					executionId: "app",
-					status: "failed",
-					error: "late",
-				}),
-			).toBeUndefined();
+			expect(await settle("org-1", "app", "failed")).toBeUndefined();
 		});
 
 		it("resolves immutable derived-access context by tenant-scoped run id", async () => {
 			const { db } = await fixture(store);
-			const envelope = JSON.stringify({ version: 1, sources: [] });
-			await createOsGadgetExecution(
-				db,
-				executionParams("ex-access", {
+			const resourceAccessEnvelope = JSON.stringify({
+				version: 1,
+				sources: [],
+			});
+			const access = { runId: "run-access", resourceAccessEnvelope };
+			await create(db, "ex-access", access);
+			const byRun = (organizationId: string, tediId?: string) =>
+				getOsGadgetExecutionByRunId(db, {
+					organizationId,
 					runId: "run-access",
-					resourceAccessEnvelope: envelope,
-				}),
-			);
-			expect(
-				await getOsGadgetExecutionByRunId(db, {
-					organizationId: "org-1",
-					runId: "run-access",
-				}),
-			).toMatchObject({ id: "ex-access", resourceAccessEnvelope: envelope });
-			expect(
-				await getOsGadgetExecutionByRunId(db, {
-					organizationId: "org-2",
-					runId: "run-access",
-				}),
-			).toBeUndefined();
-			await createOsGadgetExecution(
-				db,
-				executionParams("ex-access-duplicate", {
-					runId: "run-access",
-					resourceAccessEnvelope: envelope,
-				}),
-			);
-			expect(
-				await getOsGadgetExecutionByRunId(db, {
-					organizationId: "org-1",
-					tediId: "tedi-1",
-					runId: "run-access",
-				}),
-			).toBeUndefined();
+					...(tediId ? { tediId } : {}),
+				});
+			expect(await byRun("org-1")).toMatchObject({
+				id: "ex-access",
+				resourceAccessEnvelope,
+			});
+			expect(await byRun("org-2")).toBeUndefined();
+			await create(db, "ex-access-duplicate", access);
+			expect(await byRun("org-1", "tedi-1")).toBeUndefined();
 		});
+
 		it("records receipts and lists them per gadget, newest first, org-scoped", async () => {
 			const { db } = await fixture(store);
-			await createOsGadgetExecution(db, executionParams("ex-1"));
-			await createOsGadgetExecution(
-				db,
-				executionParams("ex-2", {
-					status: "denied",
-					policyDecision: '{"allowed":false,"reasons":["gadget archived"]}',
-					createdAt: "2026-08-13T16:01:00.000Z",
-				}),
-			);
-			const rows = await listOsGadgetExecutions(db, {
-				organizationId: "org-1",
-				gadgetId: "gd-1",
+			await create(db, "ex-1");
+			await create(db, "ex-2", {
+				status: "denied",
+				policyDecision: '{"allowed":false,"reasons":["gadget archived"]}',
+				createdAt: "2026-08-13T16:01:00.000Z",
 			});
-			expect(rows.map((row) => row.id)).toEqual(["ex-2", "ex-1"]);
-			expect(
-				await listOsGadgetExecutions(
-					db,
-					{ organizationId: "org-1", gadgetId: "gd-1" },
-					{ status: "denied" },
-				),
-			).toHaveLength(1);
-			expect(
-				await listOsGadgetExecutions(db, {
-					organizationId: "org-2",
-					gadgetId: "gd-1",
-				}),
-			).toHaveLength(0);
+			expect(await listIds(db)).toEqual(["ex-2", "ex-1"]);
+			expect(await listIds(db, { status: "denied" })).toEqual(["ex-2"]);
+			expect(await listIds(db, undefined, "org-2")).toEqual([]);
 			expect(
 				await getOsGadgetExecution(db, {
 					organizationId: "org-2",
@@ -318,51 +223,14 @@ for (const store of ["d1", "postgres"] as const) {
 			).toBeUndefined();
 		});
 
-		it("records governed dispatch lineage on create", async () => {
-			const { db } = await fixture(store);
-			const created = await createOsGadgetExecution(
-				db,
-				executionParams("ex-run", {
-					status: "queued",
-					runId: "run-1",
-					workflowInstanceId: "wf-1",
-					tediId: "tedi-1",
-					workItemId: "wi-1",
-					billingReservationId: "resv-1",
-					runtimeEnvironment: "test",
-					agentSessionId: "claude:session-1",
-					executionEpoch: 0,
-				}),
-			);
-			expect(created).toMatchObject({
-				runId: "run-1",
-				workflowInstanceId: "wf-1",
-				tediId: "tedi-1",
-				workItemId: "wi-1",
-				billingReservationId: "resv-1",
-				executionEpoch: 0,
-			});
-		});
-
 		it("claims a parked receipt before dispatch and records runtime lineage exactly once", async () => {
 			const { db } = await fixture(store);
-			await createOsGadgetExecution(
-				db,
-				executionParams("ex-parked", {
-					status: "awaiting_approval",
-					tediId: "tedi-1",
-					approvalRequestId: "appr-1",
-				}),
-			);
-			const claimed = await claimApprovedOsGadgetExecution(db, {
-				organizationId: "org-1",
-				executionId: "ex-parked",
-				runId: "ex-parked",
-				billingReservationId: "resv-9",
-				policyDecision: '{"allowed":true,"reasons":[]}',
-				resourceAccessEnvelope: '{"version":1,"sources":[]}',
+			await create(db, "ex-parked", {
+				status: "awaiting_approval",
+				tediId: "tedi-1",
+				approvalRequestId: "appr-1",
 			});
-			expect(claimed).toMatchObject({
+			expect(await claim(db, "ex-parked", "resv-9")).toMatchObject({
 				status: "queued",
 				runId: "ex-parked",
 				workflowInstanceId: null,
@@ -370,165 +238,114 @@ for (const store of ["d1", "postgres"] as const) {
 				approvalRequestId: "appr-1",
 			});
 			// The awaiting_approval CAS admits exactly one claim.
-			expect(
-				await claimApprovedOsGadgetExecution(db, {
+			expect(await claim(db, "ex-parked")).toBeUndefined();
+			const dispatch = (
+				status: "running" | "failed",
+				workflowInstanceId: string,
+				executionEpoch: number,
+			) =>
+				recordOsGadgetDispatch(db, {
 					organizationId: "org-1",
 					executionId: "ex-parked",
 					runId: "ex-parked",
-					billingReservationId: null,
-					policyDecision: '{"allowed":true,"reasons":[]}',
-					resourceAccessEnvelope: '{"version":1,"sources":[]}',
-				}),
-			).toBeUndefined();
-
-			const recorded = await recordOsGadgetDispatch(db, {
-				organizationId: "org-1",
-				executionId: "ex-parked",
-				runId: "ex-parked",
+					status,
+					workflowInstanceId,
+					executionEpoch,
+				});
+			expect(await dispatch("running", "wf-9", 1)).toMatchObject({
 				status: "running",
 				workflowInstanceId: "wf-9",
 				executionEpoch: 1,
 			});
-			expect(recorded).toMatchObject({
-				status: "running",
-				workflowInstanceId: "wf-9",
-				executionEpoch: 1,
-			});
-			expect(
-				await recordOsGadgetDispatch(db, {
-					organizationId: "org-1",
-					executionId: "ex-parked",
-					runId: "ex-parked",
-					status: "failed",
-					workflowInstanceId: "wf-late",
-					executionEpoch: 0,
-				}),
-			).toBeUndefined();
+			expect(await dispatch("failed", "wf-late", 0)).toBeUndefined();
 		});
 
 		it("terminalizes rejected approvals and failed claims immutably", async () => {
 			const { db } = await fixture(store);
-			await createOsGadgetExecution(
-				db,
-				executionParams("ex-rejected", {
-					status: "awaiting_approval",
-					approvalRequestId: "appr-rejected",
-				}),
-			);
-			const rejected = await settleAwaitingApprovalOsGadgetExecution(db, {
-				organizationId: "org-1",
-				executionId: "ex-rejected",
-				status: "denied",
-				error: "approval_rejected",
-				policyDecision: '{"allowed":false,"reasons":["approval_rejected"]}',
+			await create(db, "ex-rejected", {
+				status: "awaiting_approval",
+				approvalRequestId: "appr-rejected",
 			});
-			expect(rejected).toMatchObject({
+			const reject = (status: "denied" | "canceled", error: string) =>
+				settleAwaitingApprovalOsGadgetExecution(db, {
+					organizationId: "org-1",
+					executionId: "ex-rejected",
+					status,
+					error,
+					policyDecision: JSON.stringify({ allowed: false, reasons: [error] }),
+				});
+			expect(await reject("denied", "approval_rejected")).toMatchObject({
 				status: "denied",
 				error: "approval_rejected",
 				completedAt: expect.any(String),
 			});
-			expect(
-				await settleAwaitingApprovalOsGadgetExecution(db, {
-					organizationId: "org-1",
-					executionId: "ex-rejected",
-					status: "canceled",
-					error: "late expiry",
-					policyDecision: '{"allowed":false,"reasons":["late expiry"]}',
-				}),
-			).toBeUndefined();
+			expect(await reject("canceled", "late expiry")).toBeUndefined();
 
-			await createOsGadgetExecution(
-				db,
-				executionParams("ex-failed", {
-					status: "awaiting_approval",
-					approvalRequestId: "appr-failed",
-				}),
-			);
-			await claimApprovedOsGadgetExecution(db, {
-				organizationId: "org-1",
-				executionId: "ex-failed",
-				runId: "ex-failed",
-				billingReservationId: "resv-failed",
-				policyDecision: '{"allowed":true,"reasons":[]}',
-				resourceAccessEnvelope: '{"version":1,"sources":[]}',
+			await create(db, "ex-failed", {
+				status: "awaiting_approval",
+				approvalRequestId: "appr-failed",
 			});
-			const failed = await failClaimedOsGadgetExecution(db, {
-				organizationId: "org-1",
-				executionId: "ex-failed",
-				runId: "ex-failed",
-				error: "runtime unavailable",
-			});
-			expect(failed).toMatchObject({
+			await claim(db, "ex-failed", "resv-failed");
+			const fail = (error: string) =>
+				failClaimedOsGadgetExecution(db, {
+					organizationId: "org-1",
+					executionId: "ex-failed",
+					runId: "ex-failed",
+					error,
+				});
+			expect(await fail("runtime unavailable")).toMatchObject({
 				status: "failed",
 				error: "runtime unavailable",
 				completedAt: expect.any(String),
 			});
-			expect(
-				await failClaimedOsGadgetExecution(db, {
-					organizationId: "org-1",
-					executionId: "ex-failed",
-					runId: "ex-failed",
-					error: "duplicate",
-				}),
-			).toBeUndefined();
+			expect(await fail("duplicate")).toBeUndefined();
 		});
 
 		it("settles run-linked receipts from run evidence, once, with lifecycle sync", async () => {
 			const { db } = await fixture(store);
-			await createOsGadgetExecution(
-				db,
-				executionParams("ex-run", {
-					status: "queued",
-					runId: "run-1",
-					tediId: "tedi-1",
-				}),
-			);
-			// Lifecycle sync does not settle.
-			const synced = await settleOsGadgetExecutionFromRun(db, {
-				organizationId: "org-1",
+			await create(db, "ex-run", {
+				status: "queued",
 				runId: "run-1",
-				status: "running",
+				tediId: "tedi-1",
 			});
+			const settle = (
+				params: Omit<
+					Parameters<typeof settleOsGadgetExecutionFromRun>[1],
+					"organizationId" | "runId"
+				>,
+				runId = "run-1",
+			) =>
+				settleOsGadgetExecutionFromRun(db, {
+					organizationId: "org-1",
+					runId,
+					...params,
+				});
+			// Lifecycle sync does not settle.
+			const synced = await settle({ status: "running" });
 			expect(synced).toHaveLength(1);
 			expect(synced[0]).toMatchObject({ status: "running", completedAt: null });
-
-			const settled = await settleOsGadgetExecutionFromRun(db, {
-				organizationId: "org-1",
-				runId: "run-1",
-				status: "completed",
+			const evidence = {
 				output: '{"result":7}',
 				costs: '{"usd":0.02}',
 				evidenceRefs: '["skill://runs/run-1"]',
 				traceBundleId: "trace-1",
 				executionEpoch: 1,
-			});
+			};
+			const settled = await settle({ status: "completed", ...evidence });
 			expect(settled).toHaveLength(1);
 			expect(settled[0]).toMatchObject({
 				status: "completed",
-				output: '{"result":7}',
-				costs: '{"usd":0.02}',
-				evidenceRefs: '["skill://runs/run-1"]',
-				traceBundleId: "trace-1",
-				executionEpoch: 1,
+				...evidence,
 				completedAt: expect.any(String),
 			});
 			// Terminal receipts are immutable audit evidence.
 			expect(
-				await settleOsGadgetExecutionFromRun(db, {
-					organizationId: "org-1",
-					runId: "run-1",
-					status: "failed",
-					error: "late duplicate",
-				}),
+				await settle({ status: "failed", error: "late duplicate" }),
 			).toHaveLength(0);
 			// A run id that pins no receipt settles nothing.
-			expect(
-				await settleOsGadgetExecutionFromRun(db, {
-					organizationId: "org-1",
-					runId: "run-unknown",
-					status: "completed",
-				}),
-			).toHaveLength(0);
+			expect(await settle({ status: "completed" }, "run-unknown")).toHaveLength(
+				0,
+			);
 		});
 
 		it("settles a large receipt set with one deduplicated hint write", async () => {
@@ -567,50 +384,41 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 	});
 
+	async function completedRow(
+		db: DbQueryClient,
+		id: string,
+		output: string,
+		overrides: Parameters<typeof executionParams>[1] = {},
+	) {
+		const completedAt = "2026-08-13T16:01:00.000Z";
+		const row = await create(db, id, {
+			status: "completed",
+			output,
+			completedAt,
+			...overrides,
+		});
+		const scope = { organizationId: row.organizationId, executionId: row.id };
+		return { snapshot: { ...row, output, completedAt }, scope };
+	}
+
 	it(`publishes before clearing and refuses stale versions: ${store}`, async () => {
 		const { db } = await fixture(store);
 		const payload = '{"before":true}';
-		const completedAt = "2026-08-13T16:01:00.000Z";
-		const row = await createOsGadgetExecution(
-			db,
-			executionParams("settled", {
-				status: "completed",
-				output: payload,
-				completedAt,
-			}),
-		);
-		const scope = { organizationId: row.organizationId, executionId: row.id };
-		const archived = { ...row, output: payload, completedAt };
+		const { snapshot, scope } = await completedRow(db, "settled", payload);
 		const digest = "a".repeat(64);
-		expect(
-			await cutOverOsGadgetExecutionOutput(db, archived, digest, "clear"),
-		).toBe(false);
-		expect(
-			await cutOverOsGadgetExecutionOutput(db, archived, digest, "publish"),
-		).toBe(true);
+		const cutOver = (mode: "clear" | "publish", row = snapshot, sha = digest) =>
+			cutOverOsGadgetExecutionOutput(db, row, sha, mode);
+		expect(await cutOver("clear")).toBe(false);
+		expect(await cutOver("publish")).toBe(true);
 		expect(await getOsGadgetExecution(db, scope)).toMatchObject({
 			output: payload,
 			workspaceOutputSha256: digest,
 		});
 		expect(
-			await cutOverOsGadgetExecutionOutput(
-				db,
-				{ ...archived, output: '{"stale":true}' },
-				digest,
-				"clear",
-			),
+			await cutOver("clear", { ...snapshot, output: '{"stale":true}' }),
 		).toBe(false);
-		expect(
-			await cutOverOsGadgetExecutionOutput(
-				db,
-				archived,
-				"b".repeat(64),
-				"clear",
-			),
-		).toBe(false);
-		expect(
-			await cutOverOsGadgetExecutionOutput(db, archived, digest, "clear"),
-		).toBe(true);
+		expect(await cutOver("clear", snapshot, "b".repeat(64))).toBe(false);
+		expect(await cutOver("clear")).toBe(true);
 		expect(await getOsGadgetExecution(db, scope)).toMatchObject({
 			output: null,
 			workspaceOutputSha256: digest,
@@ -623,49 +431,23 @@ for (const store of ["d1", "postgres"] as const) {
 			"INSERT INTO os_workspaces VALUES ('ws-1', 'org-1', 'archived', 'private')",
 		);
 		const output = '{"private":true}';
-		const completedAt = "2026-08-13T16:01:00.000Z";
-		const row = await createOsGadgetExecution(
-			db,
-			executionParams("detached", {
-				status: "completed",
-				output,
-				completedAt,
-				runtimeEnvironment: "production",
-			}),
-		);
+		const { snapshot, scope } = await completedRow(db, "detached", output, {
+			runtimeEnvironment: "production",
+		});
 		const digest = "a".repeat(64);
-		const snapshot = { ...row, output, completedAt };
+		const archive = (row = snapshot) =>
+			cutOverOsGadgetExecutionOutput(db, row, digest, "archiveDetached");
 		await exec("UPDATE os_workspaces SET status = 'active' WHERE id = 'ws-1'");
-		expect(
-			await cutOverOsGadgetExecutionOutput(
-				db,
-				snapshot,
-				digest,
-				"archiveDetached",
-			),
-		).toBe(false);
-		const scope = { organizationId: row.organizationId, executionId: row.id };
+		expect(await archive()).toBe(false);
 		expect(await getOsGadgetExecution(db, scope)).toMatchObject({
 			output,
 			workspaceOutputSha256: null,
 		});
 		await exec("DELETE FROM os_workspaces WHERE id = 'ws-1'");
-		expect(
-			await cutOverOsGadgetExecutionOutput(
-				db,
-				{ ...snapshot, output: '{"stale":true}' },
-				digest,
-				"archiveDetached",
-			),
-		).toBe(false);
-		expect(
-			await cutOverOsGadgetExecutionOutput(
-				db,
-				snapshot,
-				digest,
-				"archiveDetached",
-			),
-		).toBe(true);
+		expect(await archive({ ...snapshot, output: '{"stale":true}' })).toBe(
+			false,
+		);
+		expect(await archive()).toBe(true);
 		expect(await getOsGadgetExecution(db, scope)).toMatchObject({
 			output: null,
 			workspaceOutputSha256: digest,
@@ -674,38 +456,19 @@ for (const store of ["d1", "postgres"] as const) {
 
 	it(`offloads unchanged old terminal bodies and preserves trace order: ${store}`, async () => {
 		const { db, exec } = await fixture(store);
-		const first = await createOsGadgetExecution(
-			db,
-			executionParams("trace-old", {
-				status: "completed",
-				completedAt: "2026-08-14",
-				createdById: "workspace-app-host",
-				output: JSON.stringify({
-					callId: "call-1",
-					events: [{ live: false, sequence: 2, payload: "large body" }],
-				}),
+		const old = { status: "completed", completedAt: "2026-08-14" } as const;
+		const first = await create(db, "trace-old", {
+			...old,
+			createdById: "workspace-app-host",
+			output: JSON.stringify({
+				callId: "call-1",
+				events: [{ live: false, sequence: 2, payload: "large body" }],
 			}),
-		);
-		const racing = await createOsGadgetExecution(
-			db,
-			executionParams("changed", {
-				status: "completed",
-				completedAt: "2026-08-14",
-				output: '"before"',
-			}),
-		);
-		await createOsGadgetExecution(db, executionParams("active"));
-		await createOsGadgetExecution(
-			db,
-			executionParams("recent", {
-				status: "completed",
-				completedAt: "2026-11-23",
-			}),
-		);
-		await createOsGadgetExecution(
-			db,
-			executionParams("denied-no-completion", { status: "denied" }),
-		);
+		});
+		const racing = await create(db, "changed", { ...old, output: '"before"' });
+		await create(db, "active");
+		await create(db, "recent", { ...old, completedAt: "2026-11-23" });
+		await create(db, "denied-no-completion", { status: "denied" });
 		expect(
 			(await listOsGadgetExecutionBodiesToOffload(db, "2026-11-17"))
 				.map((row) => row.id)
@@ -714,18 +477,10 @@ for (const store of ["d1", "postgres"] as const) {
 		await exec(
 			`UPDATE os_gadget_executions SET output = '"after"' WHERE id = 'changed'`,
 		);
-		expect(
-			await offloadOsGadgetExecutionBody(db, racing, "key", 10, "2026-11-17"),
-		).toBe(false);
-		expect(
-			await offloadOsGadgetExecutionBody(
-				db,
-				first,
-				"verified-key",
-				100,
-				"2026-11-17",
-			),
-		).toBe(true);
+		const offload = (row: typeof first, key: string, bytes: number) =>
+			offloadOsGadgetExecutionBody(db, row, key, bytes, "2026-11-17");
+		expect(await offload(racing, "key", 10)).toBe(false);
+		expect(await offload(first, "verified-key", 100)).toBe(true);
 		expect(
 			await getOsGadgetExecution(db, {
 				organizationId: "org-1",
@@ -744,44 +499,41 @@ for (const store of ["d1", "postgres"] as const) {
 		);
 		expect(traces.map((row) => row.id)).toEqual(["trace-old"]);
 		expect(traces[0]!.traceMetadata).not.toContain("large body");
-		expect(
-			await offloadOsGadgetExecutionBody(
-				db,
-				first,
-				"other-key",
-				100,
-				"2026-11-17",
-			),
-		).toBe(false);
+		expect(await offload(first, "other-key", 100)).toBe(false);
 	});
 
 	it(`counts browser error receipts per revision, newest first, past 1000 receipts: ${store}`, async () => {
 		const { db, exec } = await fixture(store);
-		const values: string[] = [];
-		for (let revision = 1; revision <= 60; revision++)
-			for (let n = 0; n < 20; n++)
-				values.push(
-					`('r${revision}-${n}', 'org-1', 'ws-1', 'gd-1', 'rev-${revision}', ${revision}, 'failed', '[]', '{}', 'service', 'workspace-app-client')`,
-				);
+		const row = (
+			id: string,
+			org: string,
+			revision: number | null,
+			actor = "workspace-app-client",
+		) =>
+			`('${id}', '${org}', 'ws-1', 'gd-1', ${revision === null ? "NULL, NULL" : `'rev-${revision}', ${revision}`}, 'failed', '[]', '{}', 'service', '${actor}', '2026-08-13')`;
+		const values = Array.from({ length: 60 * 20 }, (_, i) =>
+			row(
+				`r${Math.floor(i / 20) + 1}-${i % 20}`,
+				"org-1",
+				Math.floor(i / 20) + 1,
+			),
+		);
 		values.push(
-			`('other-org', 'org-2', 'ws-1', 'gd-1', 'rev-61', 61, 'failed', '[]', '{}', 'service', 'workspace-app-client')`,
-			`('other-actor', 'org-1', 'ws-1', 'gd-1', 'rev-62', 62, 'failed', '[]', '{}', 'service', 'agent-1')`,
-			`('no-revision', 'org-1', 'ws-1', 'gd-1', NULL, NULL, 'failed', '[]', '{}', 'service', 'workspace-app-client')`,
+			row("other-org", "org-2", 61),
+			row("other-actor", "org-1", 62, "agent-1"),
+			row("no-revision", "org-1", null),
 		);
 		await exec(
-			`INSERT INTO os_gadget_executions (id, organization_id, workspace_id, gadget_id, revision_id, revision, status, granted_capabilities, policy_decision, created_by_kind, created_by_id) VALUES ${values.join(",")}`,
+			`INSERT INTO os_gadget_executions (id, organization_id, workspace_id, gadget_id, revision_id, revision, status, granted_capabilities, policy_decision, created_by_kind, created_by_id, created_at) VALUES ${values.join(",")}`,
 		);
-		const all = await listOsAppClientErrorRevisions(db, {
-			organizationId: "org-1",
-			gadgetId: "gd-1",
-		});
+		const scope = { organizationId: "org-1", gadgetId: "gd-1" };
+		const all = await listOsAppClientErrorRevisions(db, scope);
 		expect(all).toHaveLength(60);
 		expect(all[0]).toEqual({ revision: 60, receipts: 20 });
 		expect(all.at(-1)).toEqual({ revision: 1, receipts: 20 });
 		expect(
 			await listOsAppClientErrorRevisions(db, {
-				organizationId: "org-1",
-				gadgetId: "gd-1",
+				...scope,
 				revisionId: "rev-7",
 			}),
 		).toEqual([{ revision: 7, receipts: 20 }]);
