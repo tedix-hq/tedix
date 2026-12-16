@@ -34,6 +34,8 @@ import {
 	getRecentFailedByCategory,
 	listRationaleRecords,
 } from "@tedix/db/queries/rationale-records";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { getObjectiveById } from "@tedix/db/queries/tedi-objectives";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
@@ -250,6 +252,29 @@ const createProcedure = authOs.create
 		// Enforce org-from-context: a non-platform caller may only write for
 		// their own org; reject a client-supplied foreign orgId.
 		const orgId = resolveWriteOrgId(context, input.orgId);
+
+		// Every linked row must belong to the record's organization: completing
+		// the record later writes to the objective (gate graduation).
+		if (!(await getTediByIdForOrganization(context.db, input.tediId, orgId))) {
+			throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+		}
+		if (
+			input.objectiveId &&
+			!(await getObjectiveById(context.db, input.objectiveId, orgId))
+		) {
+			throw createError(ErrorCodes.NOT_FOUND, "Objective not found");
+		}
+		if (
+			input.approvalRequestId &&
+			!(await getApprovalRequestById(
+				context.db,
+				input.approvalRequestId,
+				orgId,
+			))
+		) {
+			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
+		}
+
 		const id = input.idempotencyKey
 			? await rationaleIdempotencyUuid({
 					organizationId: orgId,
@@ -658,6 +683,7 @@ const completeProcedure = authOs.complete
 			}
 			const graduationResult = await processGateGraduation(
 				context.db,
+				existing.orgId,
 				existing.objectiveId,
 				completed.outcomeStatus,
 				complexityScore,

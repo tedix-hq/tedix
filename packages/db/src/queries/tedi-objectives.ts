@@ -234,6 +234,7 @@ export async function updateObjective(
 	db: DbQueryClient,
 	id: string,
 	params: UpdateObjectiveParams,
+	orgId?: string,
 ): Promise<TediObjective | undefined> {
 	const tediObjectives = coreTable(db, d1TediObjectives);
 	const set: Record<string, unknown> = { updatedAt: params.updatedAt };
@@ -262,7 +263,12 @@ export async function updateObjective(
 	const results = await db
 		.update(tediObjectives)
 		.set(set)
-		.where(eq(tediObjectives.id, id))
+		.where(
+			and(
+				eq(tediObjectives.id, id),
+				orgId === undefined ? undefined : eq(tediObjectives.orgId, orgId),
+			),
+		)
 		.returning(objectiveColumns(db));
 	return results[0];
 }

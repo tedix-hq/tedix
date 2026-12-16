@@ -9,8 +9,9 @@
  * (same harness as work-items.test.ts); integrations are stubbed.
  */
 
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -36,29 +37,47 @@ vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const TEDI_ID = "44444444-4444-4444-8444-444444444444";
 
-const RATIONALE_DDL = `
-CREATE TABLE tedi_rationale_records (
-	id TEXT PRIMARY KEY,
-	tedi_id TEXT NOT NULL,
-	org_id TEXT NOT NULL,
-	action TEXT NOT NULL,
-	rationale TEXT NOT NULL,
-	category TEXT NOT NULL DEFAULT 'custom',
-	confidence REAL NOT NULL DEFAULT 0.5,
-	evidence TEXT NOT NULL DEFAULT '{}',
-	outcome TEXT,
-	outcome_status TEXT NOT NULL DEFAULT 'pending',
-	approval_request_id TEXT,
-	objective_id TEXT,
-	run_id TEXT,
-	work_item_id TEXT,
-	tool_call_refs TEXT,
-	proof_ref TEXT,
-	created_at TEXT NOT NULL,
-	completed_at TEXT,
-	blame_chain TEXT
-);
-`;
+const OTHER_ORG_ID = "22222222-2222-4222-8222-222222222222";
+const OTHER_TEDI_ID = "55555555-5555-4555-8555-555555555555";
+const OWN_OBJECTIVE_ID = "66666666-6666-4666-8666-666666666666";
+const OTHER_OBJECTIVE_ID = "77777777-7777-4777-8777-777777777777";
+const GATE_CONFIG = JSON.stringify({
+	gateType: "first_n",
+	autonomyLevel: "manual",
+	currentStreak: 0,
+});
+
+function seedTedi(id: string, organizationId: string) {
+	sqlite
+		.prepare(
+			"INSERT INTO tedis (id, organization_id, name, slug, created_at) VALUES (?, ?, ?, ?, ?)",
+		)
+		.run(id, organizationId, id, id, "2026-01-01T00:00:00.000Z");
+}
+
+function seedObjective(id: string, orgId: string) {
+	sqlite
+		.prepare(
+			`INSERT INTO tedi_objectives
+			 (id, org_id, title, type, accountable_owner_type, accountable_owner_id, gate_config, created_at, updated_at)
+			 VALUES (?, ?, 'Objective', 'standing', 'user', 'owner', ?, ?, ?)`,
+		)
+		.run(
+			id,
+			orgId,
+			GATE_CONFIG,
+			"2026-01-01T00:00:00.000Z",
+			"2026-01-01T00:00:00.000Z",
+		);
+}
+
+function gateConfigOf(id: string): string {
+	return (
+		sqlite
+			.prepare("SELECT gate_config FROM tedi_objectives WHERE id = ?")
+			.get(id) as { gate_config: string }
+	).gate_config;
+}
 
 let sqlite: DatabaseSync;
 let client: ReturnType<typeof makeClient>;
@@ -103,8 +122,11 @@ function baseCreateInput() {
 }
 
 beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(RATIONALE_DDL);
+	sqlite = createMigratedSqlite({ foreignKeys: false });
+	seedTedi(TEDI_ID, ORG_ID);
+	seedTedi(OTHER_TEDI_ID, OTHER_ORG_ID);
+	seedObjective(OWN_OBJECTIVE_ID, ORG_ID);
+	seedObjective(OTHER_OBJECTIVE_ID, OTHER_ORG_ID);
 	client = makeClient();
 });
 
@@ -177,5 +199,68 @@ describe("proof-gated complete_rationale", () => {
 			kind: "run",
 			ref: `${TEDI_ID}:mcp:300`,
 		});
+	});
+});
+
+describe("rationale links stay inside the caller's organization", () => {
+	it("rejects an objective or tedi from another organization on create", async () => {
+		await expect(
+			client.create({
+				...baseCreateInput(),
+				runId: "run-1",
+				objectiveId: OTHER_OBJECTIVE_ID,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			client.create({
+				...baseCreateInput(),
+				tediId: OTHER_TEDI_ID,
+				runId: "run-1",
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const count = sqlite
+			.prepare("SELECT count(*) AS cnt FROM tedi_rationale_records")
+			.get() as { cnt: number };
+		expect(count.cnt).toBe(0);
+	});
+
+	it("completing a success rationale never changes another org's objective", async () => {
+		// A record created before this check existed, already pointing across orgs.
+		sqlite
+			.prepare(
+				`INSERT INTO tedi_rationale_records
+				 (id, tedi_id, org_id, action, rationale, run_id, tool_call_refs, objective_id, created_at)
+				 VALUES (?, ?, ?, 'act', 'because', 'run-1', '["a","b"]', ?, ?)`,
+			)
+			.run(
+				"88888888-8888-4888-8888-888888888888",
+				TEDI_ID,
+				ORG_ID,
+				OTHER_OBJECTIVE_ID,
+				"2026-01-01T00:00:00.000Z",
+			);
+		await client.complete({
+			id: "88888888-8888-4888-8888-888888888888",
+			outcome: "done",
+			outcomeStatus: "success",
+			proofRef: { kind: "run", ref: "run-1" },
+		});
+		expect(gateConfigOf(OTHER_OBJECTIVE_ID)).toBe(GATE_CONFIG);
+	});
+
+	it("still graduates the caller's own objective", async () => {
+		const record = await client.create({
+			...baseCreateInput(),
+			runId: "run-2",
+			toolCallRefs: ["a", "b"],
+			objectiveId: OWN_OBJECTIVE_ID,
+		});
+		await client.complete({
+			id: record.id,
+			outcome: "done",
+			outcomeStatus: "success",
+			proofRef: { kind: "run", ref: "run-2" },
+		});
+		expect(gateConfigOf(OWN_OBJECTIVE_ID)).not.toBe(GATE_CONFIG);
 	});
 });

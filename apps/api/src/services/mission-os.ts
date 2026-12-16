@@ -117,7 +117,8 @@ export function computeGateGraduation(
 /**
  * Process gate graduation for an objective after a rationale record completes.
  *
- * Called from the rationale `complete` procedure. Loads the objective,
+ * Called from the rationale `complete` procedure. Loads the objective (scoped
+ * to `orgId`, so another organization's objective is never read or written),
  * computes graduation, persists the updated gateConfig, and returns the result.
  *
  * No-ops gracefully when:
@@ -127,13 +128,14 @@ export function computeGateGraduation(
  */
 export async function processGateGraduation(
 	db: DbClient,
+	orgId: string,
 	objectiveId: string | null | undefined,
 	outcomeStatus: RationaleOutcomeStatus,
 	complexityScore?: number,
 ): Promise<GateGraduationResult | null> {
 	if (!objectiveId) return null;
 
-	const objective = await getObjectiveById(db, objectiveId);
+	const objective = await getObjectiveById(db, objectiveId, orgId);
 	if (!objective) return null;
 
 	const currentConfig = parseGateConfig(objective.gateConfig);
@@ -152,10 +154,12 @@ export async function processGateGraduation(
 		newConfig.lastGraduatedAt !== currentConfig.lastGraduatedAt;
 
 	if (configChanged) {
-		await updateObjective(db, objectiveId, {
-			gateConfig: newConfig,
-			updatedAt: new Date().toISOString(),
-		});
+		await updateObjective(
+			db,
+			objectiveId,
+			{ gateConfig: newConfig, updatedAt: new Date().toISOString() },
+			orgId,
+		);
 	}
 
 	return {
