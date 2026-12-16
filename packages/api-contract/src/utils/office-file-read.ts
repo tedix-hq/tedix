@@ -2,13 +2,29 @@
  * Reads uploaded spreadsheets, Word documents and slide decks into plain
  * structures: rows per sheet, headings/paragraphs/tables, and slide text.
  *
- * Office files are zips of XML parts. The zip is read here and inflated with
+ * Office files are zips of XML parts. The zip is read and inflated with
  * the platform's own `DecompressionStream("deflate-raw")`, which Workers,
  * browsers and Node all provide, and the XML goes through a small tokenizer
- * below, so the same code runs in the API, the workspace object and the
+ * so the same code runs in the API, the workspace object and the
  * browser without a parsing dependency. Cell formatting and images are ignored;
  * supported native chart definitions are kept with their source ranges.
  */
+
+import {
+	attr,
+	childElements,
+	descendants,
+	firstChild,
+	folder,
+	localName,
+	parseXml,
+	relationshipId,
+	relationships,
+	relsPath,
+	scanXml,
+	type XmlElement,
+} from "./office-xml";
+import { ZipReader } from "./office-zip";
 
 export type OfficeFileFormat = "csv" | "xlsx" | "docx" | "pptx";
 export type OfficeCell = string | number | boolean | null;
@@ -104,311 +120,10 @@ export async function readOfficeFile(
 	format: OfficeFileFormat,
 ): Promise<OfficeFileContent> {
 	if (format === "csv") return readCsv(bytes);
-	const zip = new ZipReader(bytes);
+	const zip = new ZipReader(bytes, OFFICE_READ_LIMITS.inflatedBytes);
 	if (format === "xlsx") return readXlsx(zip);
 	if (format === "docx") return readDocx(zip);
 	return readPptx(zip);
-}
-
-// ---------------------------------------------------------------------------
-// Zip
-
-interface ZipFileEntry {
-	method: number;
-	compressedSize: number;
-	size: number;
-	offset: number;
-}
-
-class ZipReader {
-	readonly #bytes: Uint8Array;
-	readonly #view: DataView;
-	readonly #entries = new Map<string, ZipFileEntry>();
-	#inflated = 0;
-
-	constructor(bytes: Uint8Array) {
-		this.#bytes = bytes;
-		this.#view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-		const end = this.#findEnd();
-		let offset = this.#view.getUint32(end + 16, true);
-		const count = this.#view.getUint16(end + 10, true);
-		for (let index = 0; index < count; index += 1) {
-			if (this.#u32(offset) !== 0x02014b50)
-				throw new Error("This file is damaged or is not an Office file.");
-			const flags = this.#view.getUint16(offset + 8, true);
-			const nameLength = this.#view.getUint16(offset + 28, true);
-			const extraLength = this.#view.getUint16(offset + 30, true);
-			const commentLength = this.#view.getUint16(offset + 32, true);
-			const name = new TextDecoder().decode(
-				bytes.subarray(offset + 46, offset + 46 + nameLength),
-			);
-			if (flags & 1)
-				throw new Error("This file is password protected and cannot be read.");
-			this.#entries.set(name.replace(/^\/+/, ""), {
-				method: this.#view.getUint16(offset + 10, true),
-				compressedSize: this.#u32(offset + 20),
-				size: this.#u32(offset + 24),
-				offset: this.#u32(offset + 42),
-			});
-			offset += 46 + nameLength + extraLength + commentLength;
-		}
-	}
-
-	#u32(offset: number) {
-		if (offset < 0 || offset + 4 > this.#bytes.length)
-			throw new Error("This file is damaged or is not an Office file.");
-		return this.#view.getUint32(offset, true);
-	}
-
-	#findEnd() {
-		const stop = Math.max(0, this.#bytes.length - 65_557);
-		for (let offset = this.#bytes.length - 22; offset >= stop; offset -= 1) {
-			if (this.#view.getUint32(offset, true) === 0x06054b50) return offset;
-		}
-		throw new Error("This file is damaged or is not an Office file.");
-	}
-
-	has(name: string) {
-		return this.#entries.has(name);
-	}
-
-	async text(name: string): Promise<string | null> {
-		const entry = this.#entries.get(name);
-		if (!entry) return null;
-		if (entry.size === 0xffffffff || entry.compressedSize === 0xffffffff)
-			throw new Error("This file is too large to read.");
-		if (this.#u32(entry.offset) !== 0x04034b50)
-			throw new Error("This file is damaged or is not an Office file.");
-		const start =
-			entry.offset +
-			30 +
-			this.#view.getUint16(entry.offset + 26, true) +
-			this.#view.getUint16(entry.offset + 28, true);
-		const data = this.#bytes.subarray(start, start + entry.compressedSize);
-		const budget = OFFICE_READ_LIMITS.inflatedBytes - this.#inflated;
-		let content: Uint8Array;
-		if (entry.method === 0) content = data;
-		else if (entry.method === 8) content = await inflate(data, budget);
-		else
-			throw new Error("This file uses a compression method Tedix cannot read.");
-		this.#inflated += content.length;
-		if (this.#inflated > OFFICE_READ_LIMITS.inflatedBytes)
-			throw new Error("This file is too large to read.");
-		return new TextDecoder().decode(content);
-	}
-}
-
-async function inflate(data: Uint8Array, limit: number): Promise<Uint8Array> {
-	const source = new Response(data as BodyInit).body;
-	if (!source) throw new Error("This file could not be read.");
-	const reader = source
-		.pipeThrough(new DecompressionStream("deflate-raw"))
-		.getReader();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		total += value.length;
-		if (total > limit) {
-			await reader.cancel();
-			throw new Error("This file is too large to read.");
-		}
-		chunks.push(value);
-	}
-	const out = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		out.set(chunk, offset);
-		offset += chunk.length;
-	}
-	return out;
-}
-
-// ---------------------------------------------------------------------------
-// XML
-
-export interface XmlElement {
-	name: string;
-	attrs: Record<string, string>;
-	children: Array<XmlElement | string>;
-}
-
-const ENTITIES: Record<string, string> = {
-	lt: "<",
-	gt: ">",
-	amp: "&",
-	quot: '"',
-	apos: "'",
-};
-
-function decodeEntities(text: string) {
-	if (!text.includes("&")) return text;
-	return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, entity) => {
-		if (entity[0] === "#") {
-			const code =
-				entity[1] === "x" || entity[1] === "X"
-					? Number.parseInt(entity.slice(2), 16)
-					: Number.parseInt(entity.slice(1), 10);
-			return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
-				? String.fromCodePoint(code)
-				: match;
-		}
-		return ENTITIES[entity] ?? match;
-	});
-}
-
-const ATTRIBUTE = /([^\s=/>]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
-
-interface XmlHandlers {
-	open(name: string, attrs: Record<string, string>, selfClosing: boolean): void;
-	close(name: string): void;
-	text(text: string): void;
-}
-
-/** Streams tags and text. Entity declarations are never expanded. */
-export function scanXml(xml: string, handlers: XmlHandlers) {
-	let index = 0;
-	while (index < xml.length) {
-		const lt = xml.indexOf("<", index);
-		if (lt === -1) {
-			const tail = xml.slice(index);
-			if (tail) handlers.text(decodeEntities(tail));
-			break;
-		}
-		if (lt > index) handlers.text(decodeEntities(xml.slice(index, lt)));
-		if (xml.startsWith("<!--", lt)) {
-			const end = xml.indexOf("-->", lt + 4);
-			index = end === -1 ? xml.length : end + 3;
-		} else if (xml.startsWith("<![CDATA[", lt)) {
-			const end = xml.indexOf("]]>", lt + 9);
-			handlers.text(xml.slice(lt + 9, end === -1 ? xml.length : end));
-			index = end === -1 ? xml.length : end + 3;
-		} else if (xml[lt + 1] === "?" || xml[lt + 1] === "!") {
-			const end = xml.indexOf(">", lt);
-			index = end === -1 ? xml.length : end + 1;
-		} else if (xml[lt + 1] === "/") {
-			const end = xml.indexOf(">", lt);
-			handlers.close(xml.slice(lt + 2, end === -1 ? xml.length : end).trim());
-			index = end === -1 ? xml.length : end + 1;
-		} else {
-			let end = lt + 1;
-			let quote = "";
-			for (; end < xml.length; end += 1) {
-				const char = xml[end];
-				if (quote) {
-					if (char === quote) quote = "";
-				} else if (char === '"' || char === "'") quote = char;
-				else if (char === ">") break;
-			}
-			const raw = xml.slice(lt + 1, end);
-			const selfClosing = raw.endsWith("/");
-			const body = selfClosing ? raw.slice(0, -1) : raw;
-			const nameEnd = body.search(/[\s]/);
-			const name = nameEnd === -1 ? body : body.slice(0, nameEnd);
-			const attrs: Record<string, string> = {};
-			if (nameEnd !== -1) {
-				for (const match of body.slice(nameEnd).matchAll(ATTRIBUTE))
-					attrs[match[1]!] = decodeEntities(match[3] ?? match[4] ?? "");
-			}
-			handlers.open(name, attrs, selfClosing);
-			if (selfClosing) handlers.close(name);
-			index = end + 1;
-		}
-	}
-}
-
-export function parseXml(xml: string): XmlElement {
-	const root: XmlElement = { name: "#document", attrs: {}, children: [] };
-	const stack = [root];
-	scanXml(xml, {
-		open(name, attrs) {
-			const element: XmlElement = { name, attrs, children: [] };
-			stack.at(-1)!.children.push(element);
-			stack.push(element);
-		},
-		close() {
-			if (stack.length > 1) stack.pop();
-		},
-		text(text) {
-			stack.at(-1)!.children.push(text);
-		},
-	});
-	return root;
-}
-
-function localName(name: string) {
-	const colon = name.indexOf(":");
-	return colon === -1 ? name : name.slice(colon + 1);
-}
-
-function attr(element: XmlElement, name: string) {
-	for (const [key, value] of Object.entries(element.attrs))
-		if (localName(key) === name) return value;
-	return undefined;
-}
-
-/** The relationship id (`r:id`), not a plain `id` beside it. */
-function relationshipId(element: XmlElement) {
-	for (const [key, value] of Object.entries(element.attrs))
-		if (key.includes(":") && localName(key) === "id") return value;
-	return undefined;
-}
-
-function childElements(element: XmlElement, name?: string) {
-	return element.children.filter(
-		(child): child is XmlElement =>
-			typeof child !== "string" && (!name || localName(child.name) === name),
-	);
-}
-
-function firstChild(element: XmlElement, name: string) {
-	return childElements(element, name)[0];
-}
-
-function* descendants(
-	element: XmlElement,
-	name: string,
-): Generator<XmlElement> {
-	for (const child of childElements(element)) {
-		if (localName(child.name) === name) yield child;
-		yield* descendants(child, name);
-	}
-}
-
-function relationships(xml: string | null, base: string) {
-	const targets = new Map<string, { target: string; type: string }>();
-	if (!xml) return targets;
-	for (const rel of descendants(parseXml(xml), "Relationship")) {
-		const id = attr(rel, "Id");
-		const target = attr(rel, "Target");
-		if (!id || !target || attr(rel, "TargetMode") === "External") continue;
-		targets.set(id, {
-			target: resolvePart(base, target),
-			type: attr(rel, "Type") ?? "",
-		});
-	}
-	return targets;
-}
-
-/** Resolves a relationship target against the folder of the part that names it. */
-function resolvePart(base: string, target: string) {
-	const parts = target.startsWith("/") ? [] : base.split("/").filter(Boolean);
-	for (const segment of target.split("/")) {
-		if (!segment || segment === ".") continue;
-		if (segment === "..") parts.pop();
-		else parts.push(segment);
-	}
-	return parts.join("/");
-}
-
-function relsPath(part: string) {
-	const slash = part.lastIndexOf("/");
-	return `${part.slice(0, slash + 1)}_rels/${part.slice(slash + 1)}.rels`;
-}
-
-function folder(part: string) {
-	return part.slice(0, part.lastIndexOf("/") + 1);
 }
 
 // ---------------------------------------------------------------------------
