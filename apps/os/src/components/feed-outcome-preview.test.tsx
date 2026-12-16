@@ -184,3 +184,26 @@ it("keeps evidence from another attempt out of a result post", async () => {
 	await shows("No preview in the first five supporting records");
 	expect(api.previewEvidence).not.toHaveBeenCalled();
 });
+it("keeps a loaded preview unchanged while records refetch", async () => {
+	api.listEvidence.mockResolvedValue({ data: [imageRow], nextCursor: null });
+	await mount();
+	await vi.waitFor(async () => {
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(host.querySelector("img")).not.toBeNull();
+	});
+	let finish: (value: unknown) => void = () => {};
+	api.listEvidence.mockReturnValue(
+		new Promise((resolve) => (finish = resolve)),
+	);
+	api.previewEvidence.mockReturnValue(new Promise(() => {}));
+	await act(async () => {
+		void client.invalidateQueries();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+	expect(api.listEvidence).toHaveBeenCalledTimes(2);
+	expect(host.textContent).not.toContain("Loading");
+	expect(host.querySelector("img")).not.toBeNull();
+	finish({ data: [imageRow], nextCursor: null });
+});

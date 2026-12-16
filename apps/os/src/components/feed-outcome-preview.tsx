@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ActivityFeedItem } from "@tedix/api-contract/schemas/os-activity-feed";
 import { RichPreview } from "@/components/feed-deck-primitives";
 import { Button } from "@/components/kumo/button";
-import { Loader } from "@/components/kumo/loader";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 import { workEvidencePreviewQueryOptions } from "@/lib/query-options/work";
@@ -69,10 +69,7 @@ export function FeedOutcomePreview({
 	if (!title && (compact || !enabled)) return null;
 
 	const loading =
-		enabled &&
-		(evidence.isPending ||
-			evidence.isFetching ||
-			(image && (preview.isPending || preview.isFetching)));
+		enabled && (evidence.isPending || (image && preview.isPending));
 	const failed =
 		enabled &&
 		(evidence.isError ? evidence : image && preview.isError ? preview : null);
@@ -84,12 +81,10 @@ export function FeedOutcomePreview({
 	);
 	let message: string | null = null;
 	if (enabled) {
-		if (evidence.isPending || evidence.isFetching)
-			message = "Loading supporting records…";
+		if (evidence.isPending) message = "Loading supporting records…";
 		else if (evidence.isError)
 			message = "Could not verify the supporting records.";
-		else if (image && (preview.isPending || preview.isFetching))
-			message = "Loading image preview…";
+		else if (image && preview.isPending) message = "Loading image preview…";
 		else if (image && preview.isError)
 			message = "Image preview could not be verified.";
 		else if (
@@ -127,7 +122,7 @@ export function FeedOutcomePreview({
 					role="status"
 					aria-live="polite"
 				>
-					{loading && <Loader size={16} aria-hidden="true" />}
+					{loading && <Skeleton className="h-4 w-24" aria-hidden="true" />}
 					<Text
 						role="caption"
 						tone={failed && !loading ? "error" : "secondary"}
@@ -144,7 +139,7 @@ export function FeedOutcomePreview({
 									? "Reload supporting records"
 									: "Retry image preview"
 							}
-							disabled={Boolean(loading)}
+							disabled={failed.isFetching}
 							onClick={() => void failed.refetch()}
 						>
 							Retry
