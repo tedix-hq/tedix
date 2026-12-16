@@ -162,16 +162,72 @@ function discoveryUrlFor(service: GoogleDiscoveryServiceConfig): string {
 	);
 }
 
+const GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS = 15_000;
+const MAX_GOOGLE_DISCOVERY_BYTES = 5 * 1024 * 1024;
+
+async function readDiscoveryText(
+	response: Response,
+	label: string,
+): Promise<string> {
+	const declaredBytes = Number(response.headers.get("content-length"));
+	if (
+		Number.isFinite(declaredBytes) &&
+		declaredBytes > MAX_GOOGLE_DISCOVERY_BYTES
+	) {
+		await response.body?.cancel();
+		throw new Error(
+			`Google Discovery document for ${label} is ${declaredBytes} bytes; maximum is ${MAX_GOOGLE_DISCOVERY_BYTES}`,
+		);
+	}
+	const reader = response.body?.getReader();
+	if (!reader) {
+		throw new Error(`Google Discovery response for ${label} has no body`);
+	}
+	const decoder = new TextDecoder();
+	let receivedBytes = 0;
+	let text = "";
+	while (true) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		receivedBytes += value.byteLength;
+		if (receivedBytes > MAX_GOOGLE_DISCOVERY_BYTES) {
+			await reader.cancel();
+			throw new Error(
+				`Google Discovery document for ${label} exceeded ${MAX_GOOGLE_DISCOVERY_BYTES} bytes while downloading`,
+			);
+		}
+		text += decoder.decode(value, { stream: true });
+	}
+	return text + decoder.decode();
+}
+
 async function fetchDiscoveryDocument(
 	service: GoogleDiscoveryServiceConfig,
 ): Promise<GoogleDiscoveryDocument> {
-	const response = await fetch(discoveryUrlFor(service));
-	if (!response.ok) {
-		throw new Error(
-			`Google Discovery fetch failed for ${service.name} ${service.version}: HTTP ${response.status}`,
-		);
+	const label = `${service.name} ${service.version}`;
+	let text: string;
+	try {
+		const response = await fetch(discoveryUrlFor(service), {
+			signal: AbortSignal.timeout(GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS),
+		});
+		if (!response.ok) {
+			throw new Error(
+				`Google Discovery fetch failed for ${label}: HTTP ${response.status}`,
+			);
+		}
+		text = await readDiscoveryText(response, label);
+	} catch (error) {
+		if (
+			error instanceof Error &&
+			(error.name === "TimeoutError" || error.name === "AbortError")
+		) {
+			throw new Error(
+				`Google Discovery fetch timed out for ${label} after ${GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS}ms`,
+			);
+		}
+		throw error;
 	}
-	const body = (await response.json()) as unknown;
+	const body = JSON.parse(text) as unknown;
 	if (!isRecord(body)) {
 		throw new Error(
 			`Google Discovery document must be an object for ${service.name}`,
@@ -645,4 +701,6 @@ export async function runGoogleDiscoveryToolImport(
 /** @internal */
 export const googleDiscoveryToolImportTestInternals = {
 	requireGoogleConnectionProviderId,
+	GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS,
+	MAX_GOOGLE_DISCOVERY_BYTES,
 };

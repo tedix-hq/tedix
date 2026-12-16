@@ -82,6 +82,66 @@ describe("google discovery tool import", () => {
 			]),
 		);
 	});
+
+	it("fails with a timeout error when the discovery URL never responds", async () => {
+		vi.useFakeTimers();
+		try {
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(
+					(_url: string, init?: RequestInit) =>
+						new Promise((_resolve, reject) => {
+							init?.signal?.addEventListener("abort", () =>
+								reject(init.signal?.reason),
+							);
+						}),
+				),
+			);
+			const result = runGoogleDiscoveryToolImport({} as never, {
+				appId: "app-google",
+				services: [{ name: "acme", version: "v1" }],
+				connectionProviderId: "google-acme",
+				dryRun: true,
+			});
+			const assertion = expect(result).rejects.toThrow(
+				/timed out for acme v1 after 15000ms/,
+			);
+			await vi.advanceTimersByTimeAsync(
+				internals.GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS,
+			);
+			await assertion;
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("rejects an oversized body without parsing it", async () => {
+		const parse = vi.spyOn(JSON, "parse");
+		const chunk = new Uint8Array(1024 * 1024).fill(0x20);
+		let sent = 0;
+		const body = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				sent += 1;
+				controller.enqueue(chunk);
+				if (sent > 20) controller.close();
+			},
+		});
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(body)),
+		);
+		await expect(
+			runGoogleDiscoveryToolImport({} as never, {
+				appId: "app-google",
+				services: [{ name: "acme", version: "v1" }],
+				connectionProviderId: "google-acme",
+				dryRun: true,
+			}),
+		).rejects.toThrow(/exceeded 5242880 bytes/);
+		expect(parse).not.toHaveBeenCalled();
+		expect(sent).toBeLessThan(10);
+		parse.mockRestore();
+	});
 });
 
 afterEach(() => {
