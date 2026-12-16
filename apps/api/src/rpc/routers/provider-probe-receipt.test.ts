@@ -45,12 +45,14 @@ vi.mock("@tedix/db/queries/provider-probe-receipts", async (load) => ({
 }));
 import {
 	listMachineProviderProbes,
-	prepareMachineIdentityProbe,
 	probeProviderIdentityProfile,
+} from "./provider-identity-profiles";
+import {
+	prepareMachineIdentityProbe,
 	recordMachineProviderProbe,
 	redeemMachineIdentityProbe,
-	redeemProviderIdentityProbe,
-} from "./mcp-governance-profile-mount";
+} from "./machine-identity-probes";
+import { redeemProviderIdentityProbe } from "./mcp-governance-profile-mount";
 
 const procedures = {
 	listMachineProviderProbes,

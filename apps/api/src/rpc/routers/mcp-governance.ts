@@ -51,16 +51,20 @@ import {
 import {
 	prepareProviderIdentityProfile,
 	createProviderIdentityProfile,
-	listProviderIdentityProfiles,
 	revokeProviderIdentityProfile,
 	resolveProviderIdentityProfile,
-	probeProviderIdentityProfile,
 	redeemProviderIdentityProbe,
-	recordMachineProviderProbe,
+} from "./mcp-governance-profile-mount";
+import {
+	listProviderIdentityProfiles,
+	probeProviderIdentityProfile,
 	listMachineProviderProbes,
+} from "./provider-identity-profiles";
+import {
+	recordMachineProviderProbe,
 	prepareMachineIdentityProbe,
 	redeemMachineIdentityProbe,
-} from "./mcp-governance-profile-mount";
+} from "./machine-identity-probes";
 import {
 	listDeletedTenantPolicyFences,
 	listTenantToolPolicies,

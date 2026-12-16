@@ -22,10 +22,8 @@ import { isActiveOwnerOrAdmin } from "../org-membership";
 import type { BaseContext } from "../orpc";
 import { readGatewayAgentIdentityHeaders } from "../orpc-forwarded-identity";
 import { assertGatewayOrganization } from "./mcp-governance-context";
-import {
-	currentProbeProfile,
-	resourceGenerationDigest,
-} from "./mcp-governance-profile-mount";
+import { currentProbeProfile } from "./profile-mount-identity";
+import { resourceGenerationDigest } from "./native-rpc-mount";
 
 function restrictivePolicyEffect(
 	effects: Array<z.infer<typeof TenantToolPolicyEffectSchema>>,

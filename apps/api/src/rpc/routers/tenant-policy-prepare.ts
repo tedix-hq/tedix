@@ -18,10 +18,9 @@ import {
 	currentProbeProfile,
 	ownerReviewedAccountDigest,
 	profileMount,
-	nativeRpcMount,
 	probeReviewedProviderIdentity,
-	resourceGenerationDigest,
-} from "./mcp-governance-profile-mount";
+} from "./profile-mount-identity";
+import { nativeRpcMount, resourceGenerationDigest } from "./native-rpc-mount";
 
 export const prepareTenantToolPolicy = authOs.prepareTenantToolPolicy
 	.use(AUTHZ.settingsWrite)

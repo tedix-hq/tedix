@@ -38,12 +38,11 @@ import {
 } from "./tenant-policy-resolution";
 import {
 	currentProbeProfile,
-	resourceGenerationDigest,
 	ownerReviewedAccountDigest,
 	profileMount,
-	nativeRpcMount,
 	probeReviewedProviderIdentity,
-} from "./mcp-governance-profile-mount";
+} from "./profile-mount-identity";
+import { nativeRpcMount, resourceGenerationDigest } from "./native-rpc-mount";
 
 export const createTenantToolPolicy = authOs.createTenantToolPolicy
 	.use(AUTHZ.settingsWrite)
