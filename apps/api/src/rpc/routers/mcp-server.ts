@@ -345,6 +345,40 @@ function buildUpdatedMcpConfig(params: {
 	};
 }
 
+function isDescopeUnreachable(error: unknown): boolean {
+	if (error instanceof TypeError) return true;
+	return (
+		error instanceof Error &&
+		(error.name === "AbortError" || error.name === "TimeoutError")
+	);
+}
+
+function descopeGatewayError(error: unknown) {
+	return isDescopeUnreachable(error)
+		? createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Descope is temporarily unreachable. Try again shortly.",
+			)
+		: createError(
+				ErrorCodes.BAD_GATEWAY,
+				"Descope rejected the MCP server request.",
+			);
+}
+
+async function callDescope<T>(
+	operation: string,
+	call: () => Promise<T>,
+): Promise<T> {
+	try {
+		return await call();
+	} catch (error) {
+		console.error(`[MCP Server] Descope ${operation} failed`, {
+			exception: safeExceptionTopology(error),
+		});
+		throw descopeGatewayError(error);
+	}
+}
+
 async function persistMcpConfig(
 	db: DbClient,
 	appId: string,
@@ -381,27 +415,27 @@ export const registerProcedure = authedMcpServerOs.register
 
 		const scopes = await extractScopes(db, appId, mcpConfig);
 		if (mcpConfig?.descopeResourceId) {
-			const existing = await loadDescopeMcpServer(
-				env,
-				mcpConfig.descopeResourceId as string,
-			);
-			await updateMcpServerRegistration(
-				env,
-				hardenDescopeMcpServerRegistration(
-					{
-						...existing,
-						audienceWhitelist: buildTedixMcpAuthorizationAudiences(app.slug),
-						tags: reconcileTedixMcpOwnershipTags(existing.tags, {
-							app: app.slug,
-						}),
-						approvedScopes: {
-							...existing.approvedScopes,
-							connectionsScopes: toDescopeConnectionScopes(scopes, mcpConfig),
-						},
-					},
+			const registeredResourceId = mcpConfig.descopeResourceId as string;
+			await callDescope("registration refresh", async () => {
+				const existing = await loadDescopeMcpServer(env, registeredResourceId);
+				await updateMcpServerRegistration(
 					env,
-				),
-			);
+					hardenDescopeMcpServerRegistration(
+						{
+							...existing,
+							audienceWhitelist: buildTedixMcpAuthorizationAudiences(app.slug),
+							tags: reconcileTedixMcpOwnershipTags(existing.tags, {
+								app: app.slug,
+							}),
+							approvedScopes: {
+								...existing.approvedScopes,
+								connectionsScopes: toDescopeConnectionScopes(scopes, mcpConfig),
+							},
+						},
+						env,
+					),
+				);
+			});
 			return {
 				descopeResourceId: mcpConfig.descopeResourceId as string,
 				discoveryUrl: buildDescopeMcpDiscoveryUrl({
@@ -413,9 +447,8 @@ export const registerProcedure = authedMcpServerOs.register
 			};
 		}
 
-		let descopeResourceId: string | null = null;
-		try {
-			const server = await registerDescopeMcpResource(env, {
+		const server = await callDescope("registration", () =>
+			registerDescopeMcpResource(env, {
 				name: mcpConfig?.serverName ?? `${app.name} MCP`,
 				description: app.description ?? `MCP Server for ${app.name}`,
 				audienceWhitelist: [buildTedixMcpResourceUri(app.slug)],
@@ -423,28 +456,15 @@ export const registerProcedure = authedMcpServerOs.register
 					connectionsScopes: toDescopeConnectionScopes(scopes, mcpConfig),
 				},
 				tags: reconcileTedixMcpOwnershipTags([], { app: app.slug }),
-			});
-			descopeResourceId = server.id;
-		} catch (error) {
-			console.error("[MCP Server] Descope registration failed", {
-				exception: safeExceptionTopology(error),
-			});
-			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
-				error instanceof Error
-					? error.message
-					: "Descope MCP Server registration failed",
-			);
-		}
+			}),
+		);
+		const descopeResourceId = server.id;
 
 		if (!descopeResourceId) {
-			console.error(
-				"[MCP Server] Descope response missing server ID:",
-				JSON.stringify({ descopeResourceId }),
-			);
+			console.error("[MCP Server] Descope response missing server ID");
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
-				"Descope response missing MCP Server ID",
+				ErrorCodes.BAD_GATEWAY,
+				"Descope returned an incomplete MCP server response.",
 			);
 		}
 
@@ -494,7 +514,16 @@ export const adoptResourceProcedure = authedMcpServerOs.adoptResource
 		const app = await requireAppForOrgOrNotFound(db, orgId, input.appId);
 		const metadata = getAppMetadataJson(app);
 		const mcpConfig = metadata?.mcpConfig;
-		const resource = await loadDescopeMcpServer(env, input.descopeResourceId);
+		const projectId = env.DESCOPE_PROJECT_ID;
+		if (!projectId) {
+			throw createError(
+				ErrorCodes.INTERNAL_SERVER_ERROR,
+				"Descope configuration missing (DESCOPE_PROJECT_ID)",
+			);
+		}
+		const resource = await callDescope("resource load", () =>
+			loadDescopeMcpServer(env, input.descopeResourceId),
+		);
 		const expectedAudience = buildTedixMcpResourceUri(app.slug);
 		if (
 			resource.audienceWhitelist?.length !== 1 ||
@@ -507,14 +536,16 @@ export const adoptResourceProcedure = authedMcpServerOs.adoptResource
 		}
 
 		const scopes = await extractScopes(db, app.id, mcpConfig);
-		await updateMcpServerRegistration(env, {
-			...resource,
-			tags: reconcileTedixMcpOwnershipTags(resource.tags, { app: app.slug }),
-			approvedScopes: {
-				...resource.approvedScopes,
-				connectionsScopes: toDescopeConnectionScopes(scopes, mcpConfig),
-			},
-		});
+		await callDescope("resource adoption", () =>
+			updateMcpServerRegistration(env, {
+				...resource,
+				tags: reconcileTedixMcpOwnershipTags(resource.tags, { app: app.slug }),
+				approvedScopes: {
+					...resource.approvedScopes,
+					connectionsScopes: toDescopeConnectionScopes(scopes, mcpConfig),
+				},
+			}),
+		);
 
 		const previousDescopeResourceId =
 			typeof mcpConfig?.descopeResourceId === "string"
@@ -552,7 +583,7 @@ export const adoptResourceProcedure = authedMcpServerOs.adoptResource
 			previousDescopeResourceId,
 			discoveryUrl: buildDescopeMcpDiscoveryUrl({
 				baseUrl: getDescopeBaseUrl(env),
-				projectId: env.DESCOPE_PROJECT_ID!,
+				projectId,
 				resourceId: input.descopeResourceId,
 			}),
 		};
@@ -651,7 +682,7 @@ export const syncScopesProcedure = authedMcpServerOs.syncScopes
 					},
 				}),
 			);
-			throw createError(ErrorCodes.INTERNAL_SERVER_ERROR, message);
+			throw descopeGatewayError(error);
 		}
 
 		await persistMcpConfig(

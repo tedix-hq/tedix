@@ -1,0 +1,165 @@
+import { createRouterClient } from "@orpc/server";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { BaseContext } from "../orpc";
+
+const mocks = vi.hoisted(() => ({
+	requireAppForOrgOrNotFound: vi.fn(),
+	getToolsByAppId: vi.fn(),
+	updateApp: vi.fn(),
+	loadDescopeMcpServer: vi.fn(),
+	registerDescopeMcpResource: vi.fn(),
+	updateMcpServerRegistration: vi.fn(),
+}));
+
+vi.mock("../app-scope", () => ({
+	requireAppForOrgOrNotFound: mocks.requireAppForOrgOrNotFound,
+}));
+
+vi.mock("@tedix/db/queries/tools", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	getToolsByAppId: mocks.getToolsByAppId,
+}));
+
+vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	updateApp: mocks.updateApp,
+}));
+
+vi.mock("@tedix/auth/aih-client", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	loadDescopeMcpServer: mocks.loadDescopeMcpServer,
+	registerDescopeMcpResource: mocks.registerDescopeMcpResource,
+}));
+
+vi.mock("../../lib/provider-facts-cache", () => ({
+	updateMcpServerRegistration: mocks.updateMcpServerRegistration,
+}));
+
+import { mcpServerContractRouter } from "./mcp-server";
+
+const ORG_ID = "org-1";
+const APP_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
+const RAW = "descope secret detail K000123 at https://api.descope.com/v1/x";
+
+function makeClient(env: Record<string, unknown> = {}) {
+	const context = {
+		authType: "apikey",
+		db: {} as BaseContext["db"],
+		env: {
+			ENVIRONMENT: "test",
+			DESCOPE_PROJECT_ID: "P123",
+			...env,
+		} as unknown as CloudflareEnv,
+		headers: new Headers(),
+		organizationId: ORG_ID,
+		url: new URL("https://api.tedix.test/rpc/mcp-server"),
+		apiKey: { id: "key-1", scopes: ["apps:write", "platform:admin"] },
+		waitUntil: () => {},
+	} as unknown as BaseContext;
+	return createRouterClient(mcpServerContractRouter, { context });
+}
+
+function stubApp(mcpConfig?: Record<string, unknown>) {
+	mocks.requireAppForOrgOrNotFound.mockResolvedValue({
+		id: APP_ID,
+		slug: "acme",
+		name: "Acme",
+		description: null,
+		organizationId: ORG_ID,
+		metadata: mcpConfig ? { mcpConfig } : {},
+	});
+}
+
+async function rejection(promise: Promise<unknown>) {
+	try {
+		await promise;
+	} catch (error) {
+		return error as { code: string; message: string };
+	}
+	throw new Error("expected rejection");
+}
+
+beforeEach(() => {
+	vi.resetAllMocks();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	vi.spyOn(console, "log").mockImplementation(() => {});
+	mocks.getToolsByAppId.mockResolvedValue([]);
+	mocks.updateApp.mockResolvedValue(undefined);
+});
+
+describe("Descope failures surface as gateway errors", () => {
+	it("register: rejected registration is a 502 without the upstream message", async () => {
+		stubApp();
+		mocks.registerDescopeMcpResource.mockRejectedValue(new Error(RAW));
+		const error = await rejection(makeClient().register({ appId: APP_ID }));
+		expect(error.code).toBe("BAD_GATEWAY");
+		expect(error.message).not.toContain("K000123");
+		expect(error.message).not.toContain("descope secret");
+	});
+
+	it("register: a network failure is a 503", async () => {
+		stubApp();
+		mocks.registerDescopeMcpResource.mockRejectedValue(new TypeError(RAW));
+		const error = await rejection(makeClient().register({ appId: APP_ID }));
+		expect(error.code).toBe("SERVICE_UNAVAILABLE");
+		expect(error.message).not.toContain("K000123");
+	});
+
+	it("register: a response without an ID is a 502", async () => {
+		stubApp();
+		mocks.registerDescopeMcpResource.mockResolvedValue({ id: "" });
+		const error = await rejection(makeClient().register({ appId: APP_ID }));
+		expect(error.code).toBe("BAD_GATEWAY");
+	});
+
+	it("register: refreshing an already-registered server maps failures", async () => {
+		stubApp({ descopeResourceId: "res-1" });
+		mocks.loadDescopeMcpServer.mockRejectedValue(new Error(RAW));
+		const error = await rejection(makeClient().register({ appId: APP_ID }));
+		expect(error.code).toBe("BAD_GATEWAY");
+		expect(error.message).not.toContain("K000123");
+	});
+
+	it("syncScopes: a Descope failure is a 502, detail kept in lastError", async () => {
+		stubApp({
+			descopeResourceId: "res-1",
+			scopeSync: { strategy: "descope-api" },
+		});
+		mocks.loadDescopeMcpServer.mockRejectedValue(new Error(RAW));
+		const error = await rejection(makeClient().syncScopes({ appId: APP_ID }));
+		expect(error.code).toBe("BAD_GATEWAY");
+		expect(error.message).not.toContain("K000123");
+		expect(JSON.stringify(mocks.updateApp.mock.calls)).toContain("K000123");
+	});
+
+	it("adoptResource: load and update failures map to gateway errors", async () => {
+		stubApp();
+		mocks.loadDescopeMcpServer.mockRejectedValue(new Error(RAW));
+		const loadError = await rejection(
+			makeClient().adoptResource({ appId: APP_ID, descopeResourceId: "RS2" }),
+		);
+		expect(loadError.code).toBe("BAD_GATEWAY");
+		expect(loadError.message).not.toContain("K000123");
+
+		mocks.loadDescopeMcpServer.mockResolvedValue({
+			id: "RS2",
+			audienceWhitelist: ["https://mcp.tedix.test/acme"],
+		});
+		const audienceError = await rejection(
+			makeClient().adoptResource({ appId: APP_ID, descopeResourceId: "RS2" }),
+		);
+		expect(audienceError.code).toBe("BAD_REQUEST");
+	});
+
+	it("adoptResource: a missing DESCOPE_PROJECT_ID fails before calling Descope", async () => {
+		stubApp();
+		const error = await rejection(
+			makeClient({ DESCOPE_PROJECT_ID: undefined }).adoptResource({
+				appId: APP_ID,
+				descopeResourceId: "RS2",
+			}),
+		);
+		expect(error.code).toBe("INTERNAL_SERVER_ERROR");
+		expect(mocks.loadDescopeMcpServer).not.toHaveBeenCalled();
+	});
+});
