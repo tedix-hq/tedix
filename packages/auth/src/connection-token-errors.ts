@@ -127,14 +127,11 @@ export function isNamedConnectionExternalIdentifier(value: unknown): boolean {
 }
 
 /**
- * Descope answers a personal-token lookup for a user who never connected the
+ * Descope answers a token lookup for a user or tenant that never connected the
  * app with 401 E151103 rather than 404, while the same management key keeps
- * serving other users' tokens. That means "not connected", not an outage;
- * every other 401 (such as a rejected management key) stays a lookup failure.
+ * serving other tokens. That means "not connected", not an outage; every other
+ * 401 (such as a rejected management key) stays a lookup failure.
  */
-export function isMissingUserToken(
-	code: number | undefined,
-	errorCode: unknown,
-) {
+export function isMissingToken(code: number | undefined, errorCode: unknown) {
 	return code === 404 || (code === 401 && errorCode === "E151103");
 }

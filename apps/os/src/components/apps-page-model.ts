@@ -3,7 +3,10 @@ import type {
 	EligibilityResult,
 } from "@tedix/api-contract/schemas/app-gating";
 import type { AppListItem } from "@tedix/api-contract/schemas/app";
-import type { UserConnection } from "@tedix/api-contract/schemas/connections";
+import type {
+	UncheckedConnection,
+	UserConnection,
+} from "@tedix/api-contract/schemas/connections";
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
 
 export type ChipTone = "neutral" | "active" | "blocked" | "done" | "warn";
@@ -98,6 +101,14 @@ export function connectionTone(status: UserConnection["status"]): ChipTone {
 		case "revoked":
 			return "blocked";
 	}
+}
+
+/** A failed check says nothing about the account, so never call it "not connected". */
+export function uncheckedConnectionsMessage(
+	unchecked: readonly UncheckedConnection[],
+): string {
+	const names = [...new Set(unchecked.map((item) => item.providerName))];
+	return `Could not check ${names.join(", ")}. ${names.length === 1 ? "It" : "They"} may still be connected. Reload to try again.`;
 }
 
 export function grantedScopesLabel(connection: UserConnection): string {

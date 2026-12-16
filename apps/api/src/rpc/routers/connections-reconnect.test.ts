@@ -75,3 +75,59 @@ it.each([
 		});
 	},
 );
+
+it("get_user_connections reports a failed check as unchecked, not absent, and bounds parallel checks", async () => {
+	const apps = Array.from({ length: 20 }, (_, i) => ({
+		id: `app-${i}`,
+		name: `App ${i}`,
+	}));
+	let inFlight = 0;
+	let peak = 0;
+	const fetchTenantToken = vi.fn(async (appId: string) => {
+		inFlight++;
+		peak = Math.max(peak, inFlight);
+		await new Promise((resolve) => setTimeout(resolve, 1));
+		inFlight--;
+		if (appId === "app-3") return { ok: false, code: 503 };
+		if (appId === "app-4")
+			return { ok: false, code: 401, error: { errorCode: "E151103" } };
+		return { ok: false, code: 404 };
+	});
+	vi.spyOn(authClient, "getManagementClient").mockReturnValue({
+		management: {
+			outboundApplication: {
+				loadAllApplications: async () => ({ ok: true, data: apps }),
+				listAppsWithUserToken: async () => ({ ok: true, data: [] }),
+				fetchToken: async () => ({ ok: false, code: 404 }),
+				fetchTenantToken,
+			},
+		},
+	} as never);
+	vi.spyOn(organizations, "getOrganizationById").mockResolvedValue({
+		descopeTenantId: "tenant",
+	} as never);
+	vi.spyOn(providers, "listConnectionProviders").mockResolvedValue([]);
+	const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+	const client = createRouterClient(connectionsContractRouter, {
+		context: {
+			authType: "user",
+			organizationId: "org",
+			db: {},
+			headers: new Headers(),
+			env: { DESCOPE_PROJECT_ID: "project", DESCOPE_MANAGEMENT_KEY: "key" },
+			user: { sub: "owner", permissions: ["apps:read"], roles: [] },
+		} as BaseContext,
+	});
+	const result = await client.getUserConnections({});
+	expect(result.data).toEqual([]);
+	expect(result.unchecked).toEqual([
+		{ appId: "app-3", providerName: "App 3", tokenScope: "tenant" },
+	]);
+	expect(peak).toBeLessThanOrEqual(6);
+	expect(logged).toHaveBeenCalledTimes(1);
+	expect(logged.mock.calls[0]?.[1]).toMatchObject({
+		appId: "app-3",
+		upstreamStatus: 503,
+		lookupKind: "tenant_latest",
+	});
+});

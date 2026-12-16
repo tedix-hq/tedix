@@ -37,6 +37,7 @@ import {
 	StoredCredentialFieldsSchema,
 	PoppyConnectionTokenInputSchema,
 	PoppyConnectionTokenOutputSchema,
+	UncheckedConnectionSchema,
 	UserConnectionSchema,
 } from "../schemas/connections";
 import {
@@ -393,6 +394,7 @@ export const connectionsContract = oc
 			.output(
 				z.object({
 					data: z.array(UserConnectionSchema),
+					unchecked: z.array(UncheckedConnectionSchema).optional(),
 				}),
 			),
 

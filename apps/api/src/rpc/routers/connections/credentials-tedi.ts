@@ -34,9 +34,11 @@ import {
 } from "../../orpc";
 import { type ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
 import {
+	type ConnectionToken,
 	fetchConnectionToken,
 	fetchTenantConnectionToken,
 } from "@tedix/auth/connections";
+import { runTokenChecks } from "./token-checks";
 import {
 	uploadTenantApiKeyToken,
 	uploadUserApiKeyToken,
@@ -393,37 +395,38 @@ export const getTediConnections = mcpOrAuthOs.getTediConnections
 				}
 				const apps = response.data;
 				const connections: ReturnType<typeof mapConnectionRecord>[] = [];
-				const logTokenFailure =
-					(appId: string, tokenScope: "tenant" | "user") =>
-					(error: unknown) => {
-						console.error("[Connections] Failed to check tedi connection", {
-							appId,
-							tokenScope,
-							exception: safeExceptionTopology(error),
-						});
-						return null;
-					};
-
-				// Fan out the per-app token checks concurrently (mirrors
-				// getUserConnections) instead of awaiting each app sequentially.
-				const [tenantResults, userResults] = await Promise.all([
-					Promise.all(
-						apps.map((app) =>
-							fetchTenantConnectionToken(client, app.id, descopeTenantId).catch(
-								logTokenFailure(app.id, "tenant"),
-							),
-						),
-					),
-					Promise.all(
-						apps.map((app) =>
-							ownerUserId
-								? fetchConnectionToken(client, app.id, ownerUserId).catch(
-										logTokenFailure(app.id, "user"),
-									)
-								: Promise.resolve(null),
-						),
-					),
+				// Check a few apps at a time (mirrors getUserConnections).
+				const checks = apps.flatMap((app, index) => [
+					{
+						index,
+						appId: app.id,
+						tokenScope: "tenant" as const,
+						fetch: () =>
+							fetchTenantConnectionToken(client, app.id, descopeTenantId),
+					},
+					...(ownerUserId
+						? [
+								{
+									index,
+									appId: app.id,
+									tokenScope: "user" as const,
+									fetch: () =>
+										fetchConnectionToken(client, app.id, ownerUserId),
+								},
+							]
+						: []),
 				]);
+				const checked = await runTokenChecks(
+					checks,
+					"[Connections] Failed to check tedi connection",
+				);
+				const tenantResults: (ConnectionToken | null)[] = [];
+				const userResults: (ConnectionToken | null)[] = [];
+				checks.forEach((check, i) => {
+					(check.tokenScope === "tenant" ? tenantResults : userResults)[
+						check.index
+					] = checked[i]?.token ?? null;
+				});
 				const now = Math.floor(Date.now() / 1000);
 				for (let i = 0; i < apps.length; i++) {
 					const app = apps[i];

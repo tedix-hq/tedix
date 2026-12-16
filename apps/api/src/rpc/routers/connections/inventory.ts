@@ -4,7 +4,7 @@ import {
 } from "../../../lib/descope-management";
 import {
 	connectionRefreshState,
-	isMissingUserToken,
+	isMissingToken,
 	isNamedConnectionExternalIdentifier,
 } from "@tedix/auth/connection-token-errors";
 import { ConnectionProviderSchema } from "@tedix/api-contract/schemas/connections";
@@ -227,8 +227,7 @@ export function summarizeCredential(
 			...empty,
 			state:
 				response.code === 404 ||
-				(personal &&
-					isMissingUserToken(response.code, response.error?.errorCode))
+				(personal && isMissingToken(response.code, response.error?.errorCode))
 					? "missing"
 					: response.code === 401 || response.code === 403
 						? "restricted"

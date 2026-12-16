@@ -2,7 +2,7 @@ import {
 	ConnectionTokenLookupError,
 	connectionRefreshState,
 	extractAccessToken,
-	isMissingUserToken,
+	isMissingToken,
 	isNamedConnectionExternalIdentifier,
 } from "./connection-token-errors.ts";
 import {
@@ -62,8 +62,7 @@ export async function isPersonalConnectionAbsent(
 			{ forceRefresh: false, withRefreshToken: false },
 		);
 		return (
-			!response.ok &&
-			isMissingUserToken(response.code, response.error?.errorCode)
+			!response.ok && isMissingToken(response.code, response.error?.errorCode)
 		);
 	} catch {
 		return false;
@@ -112,7 +111,7 @@ export async function fetchConnectionTokenByScopes(
 			);
 
 		if (!response.ok || !response.data) {
-			if (!isMissingUserToken(response.code, response.error?.errorCode))
+			if (!isMissingToken(response.code, response.error?.errorCode))
 				lookupFailure = new ConnectionTokenLookupError(response.code, {
 					lookupKind: "user_scoped",
 					upstreamCode: response.error?.errorCode,
@@ -192,7 +191,7 @@ export async function fetchTenantConnectionTokenByScopes(
 			);
 
 		if (!response.ok || !response.data) {
-			if (response.code !== 404)
+			if (!isMissingToken(response.code, response.error?.errorCode))
 				lookupFailure = new ConnectionTokenLookupError(response.code, {
 					lookupKind: "tenant_scoped",
 					upstreamCode: response.error?.errorCode,

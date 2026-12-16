@@ -23,6 +23,7 @@ import {
 	listConnectionProviders,
 } from "@tedix/db/queries/connection-providers";
 import {
+	type ConnectionToken,
 	fetchConnectionToken,
 	fetchTenantConnectionToken,
 } from "@tedix/auth/connections";
@@ -41,12 +42,14 @@ import {
 	collectReferencedProviders,
 	loadExistingStaticOAuthProvider,
 } from "./provider-registration";
+import { runTokenChecks } from "./token-checks";
 import { getUrlParam, mapConnectionRecord } from "./url-and-scopes";
 
 /**
  * List the authenticated user's active connections.
  *
- * Loads all Descope outbound apps and fans out tenant/user token checks.
+ * Loads all Descope outbound apps and checks tenant/user tokens a few at a
+ * time. An app whose check failed is listed in `unchecked`, never as absent.
  * API-key providers are stored in Descope Token Vault through the user/tenant
  * API-key upload endpoints; project-specific credentials are represented by
  * project-specific outbound app IDs.
@@ -85,8 +88,13 @@ export const getUserConnections = authedOs.getUserConnections
 		const apps = appsResponse.data;
 		const descopeTenantId = org?.descopeTenantId;
 		const connections: ReturnType<typeof mapConnectionRecord>[] = [];
+		const unchecked: {
+			appId: string;
+			providerName: string;
+			tokenScope: "tenant" | "user";
+		}[] = [];
 
-		// Fan out Descope token checks in parallel: tenant-scoped + user-scoped.
+		// Check Descope tokens, a few at a time: tenant-scoped + user-scoped.
 		// User-scope checks ONLY run for providers that actually support user
 		// scope (OAuth, or registry-overridden) — otherwise we surface stale
 		// API-key tokens that snuck in before scope validation tightened, which
@@ -111,43 +119,49 @@ export const getUserConnections = authedOs.getUserConnections
 				const known = providerMap.get(app.id);
 				return known ? known.supportedScopes.includes("user") : isOAuth;
 			};
-			const logTokenFailure =
-				(appId: string, tokenScope: "tenant" | "user") => (error: unknown) => {
-					console.error("[Connections] Failed to check connection", {
-						appId,
-						tokenScope,
-						exception: safeExceptionTopology(error),
+			const connectedUserAppIds = userId
+				? await listUserConnectedAppIds(client, userId)
+				: null;
+			const checks = apps.flatMap((app, index) => [
+				{
+					index,
+					appId: app.id,
+					tokenScope: "tenant" as const,
+					fetch: () =>
+						fetchTenantConnectionToken(client, app.id, descopeTenantId),
+				},
+				...(userId &&
+				supportsUserScope(app) &&
+				(connectedUserAppIds === null || connectedUserAppIds.has(app.id))
+					? [
+							{
+								index,
+								appId: app.id,
+								tokenScope: "user" as const,
+								fetch: () => fetchConnectionToken(client, app.id, userId),
+							},
+						]
+					: []),
+			]);
+			const checked = await runTokenChecks(
+				checks,
+				"[Connections] Failed to check connection",
+			);
+			const tenantResults: (ConnectionToken | null)[] = [];
+			const userResults: (ConnectionToken | null)[] = [];
+			checks.forEach((check, i) => {
+				const result = checked[i];
+				if (!result) return;
+				(check.tokenScope === "tenant" ? tenantResults : userResults)[
+					check.index
+				] = result.token;
+				if (result.failed)
+					unchecked.push({
+						appId: check.appId,
+						providerName: apps[check.index]?.name ?? check.appId,
+						tokenScope: check.tokenScope,
 					});
-					return null;
-				};
-			const [tenantChecks, connectedUserAppIds] = await Promise.all([
-				Promise.resolve(
-					apps.map((app) =>
-						fetchTenantConnectionToken(client, app.id, descopeTenantId).catch(
-							logTokenFailure(app.id, "tenant"),
-						),
-					),
-				),
-				userId
-					? listUserConnectedAppIds(client, userId)
-					: Promise.resolve(null),
-			]);
-			const userChecks = userId
-				? apps.map((app) => {
-						const shouldProbe =
-							supportsUserScope(app) &&
-							(connectedUserAppIds === null || connectedUserAppIds.has(app.id));
-						return shouldProbe
-							? fetchConnectionToken(client, app.id, userId).catch(
-									logTokenFailure(app.id, "user"),
-								)
-							: Promise.resolve(null);
-					})
-				: apps.map(() => Promise.resolve(null));
-			const [tenantResults, userResults] = await Promise.all([
-				Promise.all(tenantChecks),
-				Promise.all(userChecks),
-			]);
+			});
 			const now = Math.floor(Date.now() / 1000);
 			for (let i = 0; i < apps.length; i++) {
 				const app = apps[i];
@@ -207,6 +221,7 @@ export const getUserConnections = authedOs.getUserConnections
 		}
 		return {
 			data: connections,
+			...(unchecked.length > 0 && { unchecked }),
 		};
 	});
 

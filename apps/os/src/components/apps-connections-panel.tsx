@@ -22,6 +22,7 @@ import {
 	connectionFailureMessage,
 	connectionTone,
 	grantedScopesLabel,
+	uncheckedConnectionsMessage,
 } from "@/components/apps-page-model";
 import {
 	DisconnectConnectionDialog,
@@ -149,6 +150,8 @@ export function ConnectionsPanel({
 		CONNECTIONS_LIMIT,
 	);
 
+	const unchecked = connections.data?.unchecked ?? [];
+
 	const rowActions = (connection: UserConnection): ReactNode => {
 		if (!manage) return null;
 		const provider = providers.data?.data.find(
@@ -264,6 +267,13 @@ export function ConnectionsPanel({
 					<AlertDescription>{contextNote}</AlertDescription>
 				</Alert>
 			) : null}
+			{unchecked.length > 0 && (
+				<Alert variant="warning">
+					<AlertDescription>
+						{uncheckedConnectionsMessage(unchecked)}
+					</AlertDescription>
+				</Alert>
+			)}
 			{manage && reconnectError && (
 				<Alert variant="destructive">
 					<AlertDescription>{reconnectError}</AlertDescription>
@@ -284,7 +294,7 @@ export function ConnectionsPanel({
 				label="connections"
 				rows={2}
 				errorHelp={connectionFailureMessage(Boolean(contextNote))}
-				isEmpty={shownConnections.length === 0}
+				isEmpty={shownConnections.length === 0 && unchecked.length === 0}
 				empty={<ConnectionsEmpty />}
 			>
 				{manage ? (

@@ -250,6 +250,15 @@ export const UserConnectionSchema = z.object({
 
 export type UserConnection = z.infer<typeof UserConnectionSchema>;
 
+/** An app whose credential check failed: its state is unknown, not absent. */
+export const UncheckedConnectionSchema = z.object({
+	appId: z.string(),
+	providerName: z.string(),
+	tokenScope: z.enum(["tenant", "user"]),
+});
+
+export type UncheckedConnection = z.infer<typeof UncheckedConnectionSchema>;
+
 /**
  * MCP 2026-07-28 deprecates Dynamic Client Registration in favor of client ID
  * metadata documents. Tedix registers an upstream OAuth client dynamically

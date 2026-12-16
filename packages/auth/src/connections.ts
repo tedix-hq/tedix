@@ -6,7 +6,7 @@ import {
 	ConnectionTokenLookupError,
 	connectionRefreshState,
 	extractAccessToken,
-	isMissingUserToken,
+	isMissingToken,
 	isNamedConnectionExternalIdentifier,
 } from "./connection-token-errors.ts";
 import type { DescopeClient } from "./descope.ts";
@@ -53,8 +53,7 @@ export async function fetchConnectionToken(
 		);
 
 		if (!response.ok) {
-			if (isMissingUserToken(response.code, response.error?.errorCode))
-				return null;
+			if (isMissingToken(response.code, response.error?.errorCode)) return null;
 			throw new ConnectionTokenLookupError(response.code, {
 				lookupKind: "user_latest",
 				upstreamCode: response.error?.errorCode,
@@ -124,7 +123,7 @@ export async function fetchTenantConnectionToken(
 			);
 
 		if (!response.ok) {
-			if (response.code === 404) return null;
+			if (isMissingToken(response.code, response.error?.errorCode)) return null;
 			throw new ConnectionTokenLookupError(response.code, {
 				lookupKind: "tenant_latest",
 				upstreamCode: response.error?.errorCode,
