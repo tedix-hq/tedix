@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { McpSubscriptionDurableObject } from "./subscriptions";
 
 async function readSseMessage(
@@ -107,6 +107,96 @@ describe("McpSubscriptionDurableObject — cross-tenant fan-out", () => {
 			expect(await publish.json()).toMatchObject({ ok: true, delivered: 0 });
 		} finally {
 			await reader.cancel().catch(() => undefined);
+		}
+	});
+});
+
+describe("McpSubscriptionDurableObject — task publish isolation", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("delivers to later subscriptions when one task-state fetch fails", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const signals: Array<AbortSignal | null | undefined> = [];
+		let healthyCalls = 0;
+		const taskState = (
+			status: string,
+			extra: Record<string, unknown> = {},
+		) => ({
+			taskId: "task-1",
+			status,
+			createdAt: "2026-01-01T00:00:00.000Z",
+			lastUpdatedAt:
+				"2026-01-01T00:00:0" + (status === "working" ? "1" : "2") + "Z",
+			ttlMs: null,
+			...extra,
+		});
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string, init?: RequestInit) => {
+				signals.push(init?.signal);
+				if (url.includes("broken")) throw new Error("boom");
+				healthyCalls++;
+				return Response.json({
+					jsonrpc: "2.0",
+					id: "x",
+					result:
+						healthyCalls === 1
+							? taskState("working")
+							: taskState("completed", { result: { ok: true } }),
+				});
+			}),
+		);
+		const durableObject = new McpSubscriptionDurableObject(
+			{} as DurableObjectState,
+			{} as CloudflareEnv,
+		);
+		const open = (requestId: string, host: string) =>
+			durableObject.fetch(
+				makeSubscriptionRequest({
+					requestId,
+					mcpUrl: `https://${host}.example/mcp`,
+					params: { notifications: { taskIds: ["task-1"] } },
+				}),
+			);
+		const broken = await open("sub-broken", "broken");
+		const healthy = await open("sub-healthy", "healthy");
+		const brokenReader = broken.body?.getReader();
+		const healthyReader = healthy.body?.getReader();
+		if (!brokenReader || !healthyReader) throw new Error("missing body");
+		const buffer = { buffer: "" };
+		try {
+			await readSseMessage(healthyReader, buffer); // ack
+			await readSseMessage(healthyReader, buffer); // initial poll: working
+			const publish = await durableObject.fetch(
+				new Request("https://mcp-subscriptions.internal/publish", {
+					method: "POST",
+					body: JSON.stringify({
+						organizationId: "org-1",
+						method: "notifications/tasks",
+						taskId: "task-1",
+					}),
+				}),
+			);
+			expect(await publish.json()).toMatchObject({ ok: true, delivered: 1 });
+			expect(await readSseMessage(healthyReader, buffer)).toMatchObject({
+				method: "notifications/tasks",
+				params: { taskId: "task-1", status: "completed" },
+			});
+			expect(
+				warn.mock.calls.some((call) =>
+					JSON.stringify(call[0]).includes(
+						"mcp.subscription.task_publish_fetch_failed",
+					),
+				),
+			).toBe(true);
+			expect(signals.length).toBeGreaterThan(0);
+			expect(signals.every((signal) => signal instanceof AbortSignal)).toBe(
+				true,
+			);
+		} finally {
+			warn.mockRestore();
+			await brokenReader.cancel().catch(() => undefined);
+			await healthyReader.cancel().catch(() => undefined);
 		}
 	});
 });

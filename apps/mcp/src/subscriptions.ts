@@ -23,6 +23,7 @@ const RESOURCE_UPDATED_METHOD = "notifications/resources/updated";
 const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const DEFAULT_TASK_POLL_INTERVAL_MS = 2_500;
 const KEEPALIVE_INTERVAL_MS = 15_000;
+const TASK_FETCH_TIMEOUT_MS = 10_000;
 const EVENTS_NOTIFICATION_METHOD = "notifications/events";
 const EVENT_STREAM_POLL_INTERVAL_MS = 5_000;
 const EVENT_STREAM_MAX_PAGES_PER_TICK = 5;
@@ -554,15 +555,26 @@ export class McpSubscriptionDurableObject {
 				continue;
 			}
 			if (event.method === TASK_NOTIFICATION_METHOD) {
-				const state = isCompleteTaskNotificationState(event.state)
-					? event.state
-					: event.taskId
-						? await this.fetchTaskState(
-								subscription.input,
-								subscription.requestMeta,
-								event.taskId,
-							)
-						: null;
+				let state: Record<string, unknown> | null = null;
+				try {
+					state = isCompleteTaskNotificationState(event.state)
+						? event.state
+						: event.taskId
+							? await this.fetchTaskState(
+									subscription.input,
+									subscription.requestMeta,
+									event.taskId,
+								)
+							: null;
+				} catch (error) {
+					log.warn("MCP subscription task publish fetch failed", {
+						event: "mcp.subscription.task_publish_fetch_failed",
+						taskId: event.taskId,
+						outcome: "unavailable",
+						error: contentFreeMcpException(error),
+					});
+					continue;
+				}
 				if (state && (await this.emitTaskState(subscription, state)))
 					delivered++;
 				continue;
@@ -690,6 +702,7 @@ export class McpSubscriptionDurableObject {
 	): Promise<Record<string, unknown> | null> {
 		const response = await fetch(input.mcpUrl, {
 			method: "POST",
+			signal: AbortSignal.timeout(TASK_FETCH_TIMEOUT_MS),
 			headers: {
 				...input.authHeaders,
 				"Content-Type": "application/json",
