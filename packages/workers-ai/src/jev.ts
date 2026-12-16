@@ -24,17 +24,44 @@ export interface JevClient extends WorkersAiClient {
 	env: JevEnv;
 }
 
+/** Largest serialized request body; the documented window is 32k tokens. */
+export const JEV_CONTEXT_BUDGET_BYTES = 30_000;
+
+/** Nothing was sent. `code` is safe to log; the message stays generic. */
+export class JevRequestError extends Error {
+	constructor(
+		readonly code:
+			| "unknown_model"
+			| "unknown_transport"
+			| "direct_model_unsupported"
+			| "invalid_request"
+			| "context_budget_exceeded"
+			| "missing_credential"
+			| "invalid_timeout",
+		message: string,
+	) {
+		super(message);
+		this.name = "JevRequestError";
+	}
+}
+
 export function resolveJevExecution(
 	env: JevEnv,
 	model: DecisionModel = JEV_MODEL,
 ) {
-	model = DecisionModelSchema.parse(model);
+	const parsed = DecisionModelSchema.safeParse(model);
+	if (!parsed.success)
+		throw new JevRequestError("unknown_model", "Unknown Jev decision model");
+	model = parsed.data;
 	const transport = env.JEV_TRANSPORT?.trim() || "cloudflare";
 	if (!["cloudflare", "direct"].includes(transport))
-		throw new Error("Unknown Jev transport");
+		throw new JevRequestError("unknown_transport", "Unknown Jev transport");
 	const direct = transport === "direct";
 	if (direct && model !== JEV_MODEL)
-		throw new Error("Direct transport supports only TypeSafe Jev");
+		throw new JevRequestError(
+			"direct_model_unsupported",
+			"Direct transport supports only TypeSafe Jev",
+		);
 	const workersAi = model !== JEV_MODEL;
 	return ProviderExecutionIdentitySchema.parse({
 		provider: workersAi ? "workers-ai" : "typesafe",
@@ -170,10 +197,16 @@ function serializeRequest(
 		!object(request.questions) ||
 		Object.keys(request.questions).length === 0
 	)
-		throw new Error("Jev requires JSON state and nonempty questions");
+		throw new JevRequestError(
+			"invalid_request",
+			"Jev requires JSON state and nonempty questions",
+		);
 	for (const [id, question] of Object.entries(request.questions)) {
 		if (!id.trim() || !object(question) || !entry(question.instructions))
-			throw new Error("Invalid Jev question instructions");
+			throw new JevRequestError(
+				"invalid_request",
+				"Invalid Jev question instructions",
+			);
 		if (question.type === "choice") {
 			if (
 				!object(question.criteria) ||
@@ -183,7 +216,10 @@ function serializeRequest(
 					([key, value]) => !key.trim() || (value !== null && !entry(value)),
 				)
 			)
-				throw new Error("Jev Choice requires 2–255 described options");
+				throw new JevRequestError(
+					"invalid_request",
+					"Jev Choice requires 2–255 described options",
+				);
 		} else if (question.type === "score") {
 			if (
 				!Array.isArray(question.criteria) ||
@@ -191,7 +227,10 @@ function serializeRequest(
 				question.criteria.length > 10 ||
 				!question.criteria.every(entry)
 			)
-				throw new Error("Jev Score requires 2–10 rubric levels");
+				throw new JevRequestError(
+					"invalid_request",
+					"Jev Score requires 2–10 rubric levels",
+				);
 		} else if (question.type === "noul") {
 			if (
 				question.criteria !== undefined &&
@@ -200,8 +239,12 @@ function serializeRequest(
 						([key, value]) => !["true", "false"].includes(key) || !entry(value),
 					))
 			)
-				throw new Error("Invalid Jev Noul criteria");
-		} else throw new Error("Unknown Jev question type");
+				throw new JevRequestError(
+					"invalid_request",
+					"Invalid Jev Noul criteria",
+				);
+		} else
+			throw new JevRequestError("invalid_request", "Unknown Jev question type");
 	}
 	const input = { state: request.state, questions: request.questions };
 	const body = JSON.stringify(
@@ -213,8 +256,11 @@ function serializeRequest(
 	);
 	// A conservative UTF-8 bound fits the documented 32k state+question window
 	// even when each byte is a token; never silently truncate evidence.
-	if (new TextEncoder().encode(body).byteLength > 30_000)
-		throw new Error("Jev request exceeds the 30000-byte context budget");
+	if (new TextEncoder().encode(body).byteLength > JEV_CONTEXT_BUDGET_BYTES)
+		throw new JevRequestError(
+			"context_budget_exceeded",
+			"Jev request exceeds the 30000-byte context budget",
+		);
 	return body;
 }
 
@@ -365,10 +411,13 @@ export async function callJev<const Q extends Record<string, JevQuestion>>(
 		(!token && !client.ownKeyFromProviders) ||
 		(!direct && (!accountId || !/^[a-zA-Z0-9_-]+$/.test(accountId)))
 	)
-		throw new Error("Jev transport credential or account is missing");
+		throw new JevRequestError(
+			"missing_credential",
+			"Jev transport credential or account is missing",
+		);
 	const timeoutMs = request.timeoutMs ?? 10_000;
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 60_000)
-		throw new Error("Invalid Jev timeout");
+		throw new JevRequestError("invalid_timeout", "Invalid Jev timeout");
 	requestSignal?.throwIfAborted();
 	const authorization = await client.authorize({
 		execution,

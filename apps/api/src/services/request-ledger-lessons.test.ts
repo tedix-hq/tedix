@@ -7,8 +7,23 @@ import {
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { memoryFacts } from "@tedix/db/schema/memory-graph";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { expect, it } from "vite-plus/test";
-import { recordLedgerLessonCandidates } from "./request-ledger-lessons";
+import { callJev, JevRequestError } from "@tedix/workers-ai/jev";
+import { expect, it, vi } from "vite-plus/test";
+import {
+	ledgerLessonNoveltyModel,
+	recordLedgerLessonCandidates,
+} from "./request-ledger-lessons";
+
+const mocks = vi.hoisted(() => ({ judge: vi.fn() }));
+vi.mock("./jev-judgment", () => ({ executeJevJudgment: mocks.judge }));
+vi.mock("./jev-memory-policy", () => ({
+	resolveMemoryJudgmentRoute: async () => ({
+		mode: "enforce",
+		model: "@cf/cloudflare/clef-flash",
+		transport: "cloudflare",
+		timeoutMs: 4000,
+	}),
+}));
 
 it("compares paraphrases against approved lessons, memory and earlier personal proposals without leaking private sources", async () => {
 	const sqlite = new DatabaseSync(":memory:");
@@ -99,4 +114,49 @@ it("compares paraphrases against approved lessons, memory and earlier personal p
 			.prepare("SELECT count(*) n FROM learning_improvement_proposals")
 			.get(),
 	).toEqual({ n: 1 });
+});
+
+it("sends lesson dedup a request callJev accepts even when stored memory exceeds its context budget", async () => {
+	const admitted = new Error("reached admission");
+	const client = (transport: string) => ({
+		env: {
+			JEV_TRANSPORT: transport,
+			CF_WORKERS_AI_TOKEN: "token",
+			AI_GATEWAY_ACCOUNT_ID: "account",
+			AI_GATEWAY_LLM_ID: "gateway",
+		},
+		authorize: async () => {
+			throw admitted;
+		},
+	});
+	mocks.judge.mockImplementation(async (request) =>
+		callJev(client(request.transport), request),
+	);
+	const existing = Array.from(
+		{ length: 400 },
+		(_, index) => `Stored memory ${index}: ${"unrelated detail ".repeat(8)}`,
+	);
+	existing.push("Native uploads avoid inline overflow");
+	const novelty = ledgerLessonNoveltyModel({} as never, {
+		db: {} as never,
+		organizationId: "org-example",
+		ownerUserId: "ada",
+	});
+	const prompt = JSON.stringify({
+		existing,
+		candidates: [{ index: 0, rule: "Inline overflow → use native uploads" }],
+	});
+	await expect(novelty(prompt)).rejects.toBe(admitted);
+	const sent = JSON.parse(mocks.judge.mock.calls[0]![0].state.input);
+	expect(sent.existing).toContain("Native uploads avoid inline overflow");
+	expect(sent.existing.length).toBeLessThan(existing.length);
+	await expect(
+		callJev(client("cloudflare"), {
+			...mocks.judge.mock.calls[0]![0],
+			state: { input: prompt },
+		}),
+	).rejects.toMatchObject({
+		constructor: JevRequestError,
+		code: "context_budget_exceeded",
+	});
 });

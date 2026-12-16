@@ -1,4 +1,4 @@
-import { JevResponseError } from "@tedix/workers-ai/jev";
+import { JevRequestError, JevResponseError } from "@tedix/workers-ai/jev";
 import { createDbClient } from "@tedix/db/client";
 import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -200,6 +200,22 @@ describe("shared Jev execution", () => {
 			onUnavailable,
 		});
 		expect(mocks.call).toHaveBeenCalledTimes(2);
+	});
+	it("names a failure before dispatch by its class and safe code", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		mocks.call.mockRejectedValue(
+			new JevRequestError("context_budget_exceeded", "too large"),
+		);
+		const onUnavailable = vi.fn();
+		expect(await execute({ onUnavailable })).toBeNull();
+		expect(onUnavailable).toHaveBeenCalledWith(
+			"request_context_budget_exceeded",
+		);
+		expect(warn.mock.calls[0]![0]).toContain(
+			"reason=request_context_budget_exceeded",
+		);
+		expect(warn.mock.calls[0]![0]).toContain("errorClass=JevRequestError");
+		expect(mocks.reserve).not.toHaveBeenCalled();
 	});
 	it("requires governed rate and admission even for default adopted purposes", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});

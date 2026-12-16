@@ -8,7 +8,10 @@ import { recordLearningInteraction } from "@tedix/db/queries/learning-interactio
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { listConfirmedOrgFactContents } from "@tedix/db/queries/memory-graph/fact-search";
 import * as z from "zod";
-import type { JevQuestion } from "@tedix/workers-ai/jev";
+import {
+	JEV_CONTEXT_BUDGET_BYTES,
+	type JevQuestion,
+} from "@tedix/workers-ai/jev";
 import { executeJevJudgment } from "./jev-judgment";
 import { resolveMemoryJudgmentRoute } from "./jev-memory-policy";
 import { observedLearningEventId } from "./learning-interaction-recorder";
@@ -33,6 +36,48 @@ const comparisonInput = z.strictObject({
 		}),
 	),
 });
+
+const encoder = new TextEncoder();
+const bytes = (value: unknown) =>
+	encoder.encode(JSON.stringify(value)).byteLength;
+const terms = (text: string) => text.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
+// Covers the model name and wrapper that callJev adds around state and questions.
+const ENVELOPE_BYTES = 256;
+
+/**
+ * callJev refuses a body over its context budget before dispatch, and stored
+ * memory alone can exceed it. Keep the existing entries that share the most
+ * words with the candidates; dropping the rest only weakens deduplication.
+ */
+function fitContextBudget(
+	input: z.infer<typeof comparisonInput>,
+	questions: Record<string, JevQuestion>,
+): z.infer<typeof comparisonInput> {
+	let size =
+		bytes({
+			state: { input: JSON.stringify({ ...input, existing: [] }) },
+			questions,
+		}) + ENVELOPE_BYTES;
+	const words = new Set(input.candidates.flatMap((c) => terms(c.rule)));
+	const ranked = input.existing
+		.map((text, index) => ({
+			index,
+			// Each entry is JSON inside a JSON string: two outer quotes go, a comma comes.
+			cost: bytes(JSON.stringify(text)) - 1,
+			overlap: terms(text).filter((word) => words.has(word)).length,
+		}))
+		.sort((a, b) => b.overlap - a.overlap || a.index - b.index);
+	const kept: number[] = [];
+	for (const entry of ranked) {
+		if (size + entry.cost > JEV_CONTEXT_BUDGET_BYTES) continue;
+		size += entry.cost;
+		kept.push(entry.index);
+	}
+	return {
+		...input,
+		existing: kept.sort((a, b) => a - b).map((index) => input.existing[index]!),
+	};
+}
 
 export function ledgerLessonNoveltyModel(
 	env: CloudflareEnv,
@@ -83,7 +128,7 @@ export function ledgerLessonNoveltyModel(
 			db: scope.db,
 			env,
 			context: { organizationId: scope.organizationId, sessionKey },
-			state: { input: JSON.stringify(input) },
+			state: { input: JSON.stringify(fitContextBudget(input, questions)) },
 			questions,
 			model: route.model,
 			transport: route.transport,

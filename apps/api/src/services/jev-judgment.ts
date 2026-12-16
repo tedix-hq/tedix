@@ -9,6 +9,7 @@ import {
 	callJev,
 	JEV_MODEL,
 	JevOffMenuError,
+	JevRequestError,
 	JevResponseError,
 } from "@tedix/workers-ai/jev";
 import { buildModelRef } from "@tedix/api-contract/schemas/model-catalog";
@@ -563,6 +564,7 @@ async function judgeOnSource<Q extends Record<string, JevQuestion>>(
 			reason = error.status
 				? `provider_http_${error.status}`
 				: "invalid_provider_response";
+		else if (error instanceof JevRequestError) reason = `request_${error.code}`;
 		else if (denial) reason = `billing_${denial}`;
 		else if (
 			error instanceof Error &&
@@ -573,15 +575,19 @@ async function judgeOnSource<Q extends Record<string, JevQuestion>>(
 		const elapsedMs = Math.round(performance.now() - callStartedAt);
 		if (error instanceof Error && error.message === "Jev request timed out")
 			startCooldown(options.cooldown, Date.now());
+		// The class name is safe to log; a message may carry provider or request text.
+		const errorClass = error instanceof Error ? error.name : typeof error;
 		console.warn(
-			`[jev-judgment] judgment unavailable reason=${reason} source=${source} elapsedMs=${elapsedMs} timeoutMs=${timeoutMs}`,
+			`[jev-judgment] judgment unavailable reason=${reason} source=${source} elapsedMs=${elapsedMs} timeoutMs=${timeoutMs} errorClass=${errorClass}`,
 			{
 				executionId: admitted?.executionId ?? null,
 				payer: planned.kind === "api_key" ? "tenant" : "tedix",
 				failure:
 					error instanceof JevResponseError
 						? "provider_response"
-						: "dispatch_or_admission",
+						: error instanceof JevRequestError
+							? "pre_dispatch"
+							: "dispatch_or_admission",
 				status:
 					error instanceof JevResponseError ? (error.status ?? null) : null,
 			},
