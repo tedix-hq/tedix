@@ -43,6 +43,8 @@ import {
 	conversationCapabilitiesQueryOptions,
 } from "@/lib/query-options/home";
 import { LoadingArea } from "@/components/loading-area";
+import { attributionLabel } from "@/lib/capability-attribution";
+import { useTediNames } from "@/lib/use-tedi-names";
 
 const REPLAY_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 
@@ -51,12 +53,15 @@ function replayNameFor(capability: Capability): string {
 	return /^[a-z]/.test(normalized) ? normalized : `cap_${normalized}`;
 }
 
-function provenanceLabel(capability: ConversationCapability): string {
+function provenanceLabel(
+	capability: ConversationCapability,
+	tediNames: Record<string, string>,
+): string {
 	const attachedAt = new Date(capability.whyPresent.attachedAt);
 	const when = Number.isNaN(attachedAt.getTime())
 		? capability.whyPresent.attachedAt
 		: formatDateTime(attachedAt);
-	return `Attached by ${capability.whyPresent.type} ${capability.whyPresent.actorId} on ${when}`;
+	return `${attributionLabel(capability.whyPresent, tediNames)} on ${when}`;
 }
 
 export function ConversationCapabilityPalette({
@@ -71,6 +76,7 @@ export function ConversationCapabilityPalette({
 	const [error, setError] = useState<string | null>(null);
 	const [artifactId, setArtifactId] = useState("");
 	const [artifactReplayName, setArtifactReplayName] = useState("");
+	const tediNames = useTediNames();
 	const attachedQuery = useQuery(
 		conversationCapabilitiesQueryOptions(conversationId),
 	);
@@ -275,7 +281,14 @@ export function ConversationCapabilityPalette({
 											{capability.replayName}
 										</Text>
 										<Text role="caption" tone="secondary">
-											{provenanceLabel(capability)}
+											{provenanceLabel(capability, tediNames)}
+										</Text>
+										<Text
+											role="caption"
+											tone="mono-secondary"
+											className="break-all"
+										>
+											ID {capability.whyPresent.actorId}
 										</Text>
 									</div>
 									<Button
@@ -355,12 +368,13 @@ export function ConversationCapabilityPalette({
 													tone="mono-secondary"
 													className="break-all"
 												>
-													{pin.replayName} · sha256:{pin.revision.digest}
+													{pin.replayName} · sha256:{pin.revision.digest} · ID{" "}
+													{pin.whyPresent.actorId}
 												</Text>
 											</CollapsibleDefaultContent>
 										</Collapsible>
 										<Text role="caption" tone="secondary">
-											Attached by {pin.whyPresent.type} {pin.whyPresent.actorId}
+											{attributionLabel(pin.whyPresent, tediNames)}
 										</Text>
 									</div>
 									<Button
