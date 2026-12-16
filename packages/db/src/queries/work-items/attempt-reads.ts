@@ -247,6 +247,24 @@ export async function listLatestWorkAttemptSummaries(
 	return summaries;
 }
 
+export async function getWorkItemIdForAttempt(
+	db: DbQueryClient,
+	params: { orgId: string; attemptId: string },
+): Promise<string | undefined> {
+	const workAttempts = coreTable(db, d1WorkAttempts);
+	const [attempt] = await db
+		.select({ workItemId: workAttempts.workItemId })
+		.from(workAttempts)
+		.where(
+			and(
+				eq(workAttempts.orgId, params.orgId),
+				eq(workAttempts.id, params.attemptId),
+			),
+		)
+		.limit(1);
+	return attempt?.workItemId;
+}
+
 /** Historical read; deliberately does not grant a live Attempt's write authority. */
 export async function getRecordedWorkItemAttempt(
 	db: DbQueryClient,

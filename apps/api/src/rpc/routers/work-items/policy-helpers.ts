@@ -32,7 +32,10 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { workItemCreatedByActor } from "@tedix/db/queries/work-items/specification-access";
 import { attemptSessionEditedWork } from "@tedix/db/queries/work-items/attempt-authority";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
+import {
+	getWorkItemIdForAttempt,
+	listWorkItemAttempts,
+} from "@tedix/db/queries/work-items/attempt-reads";
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
 import { requireOrgId } from "../../org-scope";
@@ -47,7 +50,18 @@ export const authOs = workItemsOs.use(withAuth);
 
 export async function assertWorkItemAccess(context: BaseContext, id: string) {
 	const workItem = await getWorkItemById(context.db, id);
-	if (!workItem) throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
+	if (!workItem) {
+		const orgId = context.organizationId;
+		const workItemId = orgId
+			? await getWorkItemIdForAttempt(context.db, { orgId, attemptId: id })
+			: undefined;
+		throw createError(
+			ErrorCodes.NOT_FOUND,
+			workItemId
+				? `That id is an Attempt of Work Item ${workItemId}; pass the Work Item id`
+				: "Work Item not found",
+		);
+	}
 	const callerOrgId = requireOrgId(context);
 	// Names only the CALLER's organization so an agent on the wrong
 	// `--organization` can correct itself. The item's org, title or any other

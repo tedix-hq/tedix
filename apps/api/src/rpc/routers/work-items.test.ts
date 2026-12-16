@@ -11,6 +11,7 @@ import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { createDbClient } from "@tedix/db/client";
 import { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
 import { ListWorkEventCliProjectionResultSchema } from "@tedix/api-contract/schemas/work-cli-projections";
@@ -314,6 +315,47 @@ describe("Work Item router canonical specification reads and writes", () => {
 			),
 		);
 	});
+	it("gives an Attempt ID hint only for the caller's organization", async () => {
+		const ownAttempt = "a1000000-0000-4000-8000-000000000001";
+		const foreignAttempt = "a1000000-0000-4000-8000-000000000002";
+		const unknown = "a1000000-0000-4000-8000-000000000003";
+		seed({ id: ITEM });
+		seed({ id: PARENT, orgId: OTHER_ORG_ID });
+		allowDirectAttemptSeeds();
+		const insertAttempt = sql(
+			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at) VALUES (?,?,?,'tedi','tedi-nova',1,?,?)",
+		);
+		insertAttempt.run(ownAttempt, ITEM, ORG_ID, AT, AT);
+		insertAttempt.run(foreignAttempt, PARENT, OTHER_ORG_ID, AT, AT);
+
+		const handler = new RPCHandler(workItemsContractRouter);
+		const ctx = context();
+		const cases = [
+			[
+				ownAttempt,
+				`That id is an Attempt of Work Item ${ITEM}; pass the Work Item id`,
+			],
+			[foreignAttempt, "Work Item not found"],
+			[unknown, "Work Item not found"],
+		];
+		for (const procedure of ["getById", "listAttempts"]) {
+			for (const [id, message] of cases) {
+				const result = await handler.handle(
+					new Request(`https://api.test/rpc/${procedure}`, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ json: { id } }),
+					}),
+					{ prefix: "/rpc", context: ctx },
+				);
+				expect(result.response?.status).toBe(404);
+				expect(await result.response?.json()).toMatchObject({
+					json: { code: "NOT_FOUND", message },
+				});
+			}
+		}
+	});
+
 	it("files unassigned proposals in the same organization Inbox on acceptance", async () => {
 		sql(
 			"INSERT INTO projects(id,org_id,key,name,created_at) VALUES (?,?,'INBOX','Inbox',?)",
