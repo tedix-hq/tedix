@@ -574,6 +574,32 @@ it("imports sent mail into only the requesting person's private profile", async 
 	}
 });
 
+it("returns a retryable error when Gmail never answers the sent-style import", async () => {
+	const { client } = fixture();
+	const timeout = vi
+		.spyOn(AbortSignal, "timeout")
+		.mockImplementation(() =>
+			AbortSignal.abort(new DOMException("timed out", "TimeoutError")),
+		);
+	const request = vi.spyOn(globalThis, "fetch").mockImplementation(
+		(_url, init) =>
+			new Promise((_resolve, reject) => {
+				const signal = init?.signal;
+				if (signal?.aborted) reject(signal.reason);
+				else signal?.addEventListener("abort", () => reject(signal.reason));
+			}),
+	);
+	try {
+		await expect(
+			client().importSentStyle({ connectionInstanceId: ACCOUNT }),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		expect(request.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+	} finally {
+		request.mockRestore();
+		timeout.mockRestore();
+	}
+});
+
 it.each([
 	[200, 200, "verified", "rosa@example.test"],
 	[200, 403, "denied", "rosa@example.test"],

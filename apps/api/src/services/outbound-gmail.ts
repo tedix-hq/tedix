@@ -2,7 +2,12 @@ import { scopesGrantingConsent } from "@tedix/api-contract/utils/provider-capabi
 import { fetchNamedConnection } from "../rpc/routers/connections/policy-resolution";
 import { getConnectionProviderByDescopeAppId } from "@tedix/db/queries/connection-providers";
 import type { OutboundDraft } from "@tedix/api-contract/schemas/outbound";
-import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
+import {
+	createError,
+	createUnavailableError,
+	ErrorCodes,
+	type BaseContext,
+} from "../rpc/orpc";
 
 /** No tenant/shared token fallback: this account must belong to the clicking human. */
 export async function outboundGmailCredential(
@@ -155,26 +160,38 @@ function gmailReadFailure(status: number): string {
 /** Bounded, owner-requested read. Attachments and HTML-only messages are excluded. */
 export async function readSentStyleExamples(token: string) {
 	const headers = { Authorization: `Bearer ${token}` };
-	const response = await fetch(
-		"https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=SENT&maxResults=10&fields=messages(id)",
-		{ headers },
-	);
-	if (!response.ok)
-		throw createError(ErrorCodes.CONFLICT, gmailReadFailure(response.status));
-	const result = (await response.json()) as { messages?: { id: string }[] };
-	const samples: { id: string; body: string }[] = [];
-	for (const message of (result.messages ?? []).slice(0, 10)) {
-		const read = await fetch(
-			`https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(message.id)}?format=full&fields=id,payload(mimeType,body(data),parts(mimeType,body(data),parts(mimeType,body(data))))`,
-			{ headers },
+	try {
+		const response = await fetch(
+			"https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=SENT&maxResults=10&fields=messages(id)",
+			{ headers, signal: AbortSignal.timeout(5000) },
 		);
-		if (!read.ok)
-			throw createError(ErrorCodes.CONFLICT, gmailReadFailure(read.status));
-		const mail = (await read.json()) as { payload?: GmailPart };
-		const body = mail.payload ? sentStyleText(mail.payload) : "";
-		if (body.trim()) samples.push({ id: message.id, body });
+		if (!response.ok)
+			throw createError(ErrorCodes.CONFLICT, gmailReadFailure(response.status));
+		const result = (await response.json()) as { messages?: { id: string }[] };
+		const samples: { id: string; body: string }[] = [];
+		for (const message of (result.messages ?? []).slice(0, 10)) {
+			const read = await fetch(
+				`https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(message.id)}?format=full&fields=id,payload(mimeType,body(data),parts(mimeType,body(data),parts(mimeType,body(data))))`,
+				{ headers, signal: AbortSignal.timeout(5000) },
+			);
+			if (!read.ok)
+				throw createError(ErrorCodes.CONFLICT, gmailReadFailure(read.status));
+			const mail = (await read.json()) as { payload?: GmailPart };
+			const body = mail.payload ? sentStyleText(mail.payload) : "";
+			if (body.trim()) samples.push({ id: message.id, body });
+		}
+		return samples;
+	} catch (error) {
+		if (
+			error instanceof Error &&
+			(error.name === "TimeoutError" || error.name === "AbortError")
+		)
+			throw createUnavailableError(
+				"gmail_sent_read_timeout",
+				"Gmail took too long to return sent mail. Try again.",
+			);
+		throw error;
 	}
-	return samples;
 }
 
 /** Verify an incoming reply in the provider thread; sent follow-ups never count. */
