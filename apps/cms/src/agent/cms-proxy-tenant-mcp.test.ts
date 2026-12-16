@@ -426,6 +426,44 @@ describe("generic native tenant MCP dispatch", () => {
 		]);
 	});
 
+	it("sends REST-kept calls with the PAT bearer and their REST-only filters", async () => {
+		const seen: Array<{ method: string; url: string; auth: string | null }> =
+			[];
+		const ctx = patContext(
+			dispatch(async (request) => {
+				const url = new URL(request.url);
+				seen.push({
+					method: request.method,
+					url: `${url.pathname}${url.search}`,
+					auth: request.headers.get("authorization"),
+				});
+				return Response.json({ success: true, data: { items: [] } });
+			}),
+		);
+
+		const published = await callCmsRest(ctx, "content_publish", post);
+		const listed = await callCmsRest(ctx, "content_list", {
+			collection: "posts",
+			q: "vorsorge",
+			limit: 5,
+		});
+
+		expect(published.isError).toBeUndefined();
+		expect(listed.isError).toBeUndefined();
+		expect(seen).toEqual([
+			{
+				method: "POST",
+				url: "/_emdash/api/content/posts/post_1/publish",
+				auth: `Bearer ${PAT}`,
+			},
+			{
+				method: "GET",
+				url: "/_emdash/api/content/posts?q=vorsorge&limit=5",
+				auth: `Bearer ${PAT}`,
+			},
+		]);
+	});
+
 	it("projects a native list payload into the REST list envelope", async () => {
 		const calls: ToolCall[] = [];
 		const data = {
