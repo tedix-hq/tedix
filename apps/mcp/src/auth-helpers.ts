@@ -553,6 +553,10 @@ function jwtValidationFailureResponse(
 		status: 401,
 		headers: {
 			"Content-Type": "application/json",
+			...(error instanceof TokenValidationError &&
+			error.code === "TOKEN_EXPIRED"
+				? { "X-Tedix-Auth-Reason": "token_expired" }
+				: {}),
 			"WWW-Authenticate": buildWwwAuthenticate(
 				hostname,
 				"invalid_token",

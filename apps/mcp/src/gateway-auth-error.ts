@@ -1,4 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { missingPermissionPlainText } from "./mcp/scope-challenge";
 
 const signIn = "Sign in to this MCP server from your client and retry.";
@@ -142,9 +143,15 @@ function readScopes(value: unknown): string[] | undefined {
 		: undefined;
 }
 
-/** Normalize the HTTP body once, including denials returned by gateway routes. */
+/**
+ * Normalize the HTTP body once, including denials returned by gateway routes.
+ * Every 401 carries a `WWW-Authenticate` challenge naming the protected-resource
+ * metadata, so a client refreshes or re-authorizes instead of treating the
+ * failure as final.
+ */
 export async function formatGatewayAuthResponse(
 	response: Response,
+	hostname: string,
 ): Promise<Response> {
 	const { status } = response;
 	if (status !== 401 && status !== 403) return response;
@@ -170,6 +177,15 @@ export async function formatGatewayAuthResponse(
 	const headers = new Headers(response.headers);
 	headers.set("Content-Type", "application/json");
 	headers.delete("Content-Length");
+	if (status === 401 && !headers.has("WWW-Authenticate")) {
+		headers.set(
+			"WWW-Authenticate",
+			buildWwwAuthenticate(
+				hostname,
+				fields.error.endsWith("_token") ? "invalid_token" : undefined,
+			),
+		);
+	}
 	return Response.json(
 		{ ...body, ...fields },
 		{ status, statusText: response.statusText, headers },

@@ -424,6 +424,9 @@ describe("expired MCP token", () => {
 		expect((result as Response).headers.get("WWW-Authenticate")).toContain(
 			"invalid_token",
 		);
+		expect((result as Response).headers.get("X-Tedix-Auth-Reason")).toBe(
+			"token_expired",
+		);
 		expect(apiFetch).not.toHaveBeenCalled();
 		expect(validateTokenMock).not.toHaveBeenCalled();
 	});

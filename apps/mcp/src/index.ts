@@ -303,7 +303,12 @@ async function fetchWithCorrelation(
 			},
 			{ analytics: { sink: env.D1_REQUESTS, worker: "tedix-mcp" } },
 		)
-			.then(formatGatewayAuthResponse)
+			.then((gatewayResponse) =>
+				formatGatewayAuthResponse(
+					gatewayResponse,
+					new URL(request.url).hostname,
+				),
+			)
 			.catch((error: unknown) => {
 				// An exception leaving the Worker is Cloudflare error 1101: an HTML
 				// page with no cause. Log the cause and answer as retryable instead.
@@ -325,10 +330,25 @@ async function fetchWithCorrelation(
 		!request.headers.has("Authorization") &&
 		!request.headers.has("X-API-Key") &&
 		!isServiceBinding(request.headers);
+	// A 401 for an expired token is the standard refresh challenge: the client
+	// replaces the token and retries. A rejected token (bad signature, wrong
+	// audience) is still a failure.
+	const expiredTokenChallenge =
+		response.status === 401 &&
+		response.headers.get("X-Tedix-Auth-Reason") === "token_expired";
 	if (takeUnmatchedRoute(response)) {
 		// Scanner probes (/, /robots.txt, unknown /.well-known/ paths) hit no route.
 		log.debug("[MCP] unmatched route", {
 			event: "tedix.mcp.unmatched_route",
+			traceId: response.headers.get("X-Tedix-Trace-Id") ?? undefined,
+			httpStatus: response.status,
+			method,
+			route: routeLabel,
+		});
+		void mcpRequest?.body?.cancel().catch(() => {});
+	} else if (expiredTokenChallenge) {
+		log.info("[MCP] expired token; client asked to refresh", {
+			event: "tedix.mcp.token_refresh_challenge",
 			traceId: response.headers.get("X-Tedix-Trace-Id") ?? undefined,
 			httpStatus: response.status,
 			method,
