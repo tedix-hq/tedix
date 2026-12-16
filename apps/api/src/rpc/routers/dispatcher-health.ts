@@ -554,7 +554,7 @@ async function probeOrganizationGateway(
 	);
 	if (!extra.ok)
 		throw baseErrorConstructors.NOT_FOUND({
-			message: `Add the organization secret for the ${extra.missing} header in Settings > Secrets first`,
+			message: `The ${extra.missing} header is missing. In Settings > Providers, choose Replace key for this gateway and enter the ${extra.missing} header again.`,
 		});
 	const providers = await getOrganizationProviders(context.db, organizationId);
 	const providerId =
@@ -590,7 +590,7 @@ const testRunnerGateway = os.testRunnerGateway
 			organizationId,
 			endpoint,
 			input.model,
-			`Add the organization secret ${endpoint.secretRef} in Settings > Secrets first`,
+			"The gateway key is missing. In Settings > Providers, choose Replace key for this gateway.",
 		);
 	});
 

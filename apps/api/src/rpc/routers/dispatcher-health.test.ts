@@ -200,6 +200,60 @@ describe("dispatcher health router", () => {
 
 	it.each([
 		{
+			missing: "key",
+			hasKey: false,
+			message:
+				"The gateway key is missing. In Settings > Providers, choose Replace key for this gateway.",
+		},
+		{
+			missing: "header",
+			hasKey: true,
+			message:
+				"The X-Gateway-Token header is missing. In Settings > Providers, choose Replace key for this gateway and enter the X-Gateway-Token header again.",
+		},
+	])(
+		"shows how to replace a missing gateway $missing",
+		async ({ hasKey, message }) => {
+			const org = "org-1";
+			const masterKey = btoa("s".repeat(32));
+			const base = context(org);
+			const client = createRouterClient(dispatcherHealthContractRouter, {
+				context: {
+					...base,
+					env: { ...base.env, SECRETS_MASTER_KEY: masterKey },
+					user: { ...base.user!, permissions: ["settings:manage"] },
+				},
+			});
+			membership.getRequestOrganizationMembership.mockResolvedValue({
+				status: "active",
+				role: "owner",
+				userId: "owner-id",
+			});
+			gatewayMocks.getOrgSecret
+				.mockReset()
+				.mockImplementation(async (_db, _org, ref) =>
+					hasKey && ref === "GATEWAY_KEY"
+						? {
+								encryptedValue: await encryptSecret(masterKey, org, "test-key"),
+							}
+						: null,
+				);
+
+			await expect(
+				client.testRunnerGateway({
+					gateway: {
+						type: "openai-compatible",
+						baseUrl: "https://gateway.example.com/v1",
+						keySecretRef: "GATEWAY_KEY",
+						headerSecretRefs: { "X-Gateway-Token": "GATEWAY_HEADER" },
+					},
+				}),
+			).rejects.toMatchObject({ code: "NOT_FOUND", message });
+		},
+	);
+
+	it.each([
+		{
 			providerId: "gateway/cloudflare-test",
 			gateway: {
 				type: "cloudflare-ai-gateway",
