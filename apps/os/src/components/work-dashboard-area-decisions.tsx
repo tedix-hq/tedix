@@ -7,6 +7,9 @@ import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { useDeckInbox } from "@/lib/shared-deck-inbox";
 import { useCardSchedule } from "@/lib/use-card-schedule";
 import { projectDecisionDeck } from "./decision-deck-projection";
+import { WorkListSkeleton, WorkReadFailure } from "./work-surface-primitives";
+
+const UNNAMED_AREA = "Unnamed area";
 
 const DECK_CONFIG = DecisionDeckConfigSchema.parse({
 	version: 1,
@@ -52,7 +55,7 @@ export function AreaDecisions({
 		const byArea = new Map<string, { area: string; count: number }>();
 		for (const row of rows) {
 			const entry = byArea.get(row.project) ?? {
-				area: names.get(row.project) ?? row.project,
+				area: names.get(row.project) ?? UNNAMED_AREA,
 				count: 0,
 			};
 			entry.count += 1;
@@ -71,8 +74,20 @@ export function AreaDecisions({
 		now,
 		timeZone,
 	]);
-	if (counts.length === 0)
+	if (projects.isPending && (counts.length > 0 || decisions.pending))
+		return <WorkListSkeleton rows={3} label="Reading open decisions" />;
+	if (counts.length === 0) {
+		if (decisions.failed)
+			return (
+				<WorkReadFailure
+					title="Open decisions could not be loaded"
+					onRetry={() => decisions.refetch()}
+				/>
+			);
+		if (decisions.pending)
+			return <WorkListSkeleton rows={3} label="Reading open decisions" />;
 		return <Text tone="secondary">No open decisions in any area.</Text>;
+	}
 	return (
 		<ul className="grid gap-1" data-area-decisions>
 			{counts.map(({ id, area, count }) => (
