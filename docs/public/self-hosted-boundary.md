@@ -127,7 +127,7 @@ reject. Tests enforce this for every procedure.
 A Tedix Cloud plan includes Tedix credits each month (1 credit = EUR 0.01).
 Work uses the month's included credits first, then any credit packs bought.
 Pay-as-you-go is off by default: while it is off, work stops when those credits
-run out, and nothing is metered to Stripe. An organization owner or admin can
+run out, and nothing is metered to Stripe. Only an organization owner can
 turn pay-as-you-go on in the billing settings of Tedix OS and must set a monthly
 cap in euros; while it is on, work continues at EUR 0.01 per credit and stops
 at that cap. See [Credits and billing](./credits-and-billing.md).

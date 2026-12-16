@@ -1,6 +1,6 @@
 /**
  * Pay-as-you-go. Off by default: when the included and top-up credits run
- * out, new work stops. An owner or admin can turn it on with a monthly euro
+ * out, new work stops. Only an owner can turn it on with a monthly euro
  * cap; extra credits are then billed at €0.01 each until the cap.
  */
 

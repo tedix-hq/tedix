@@ -434,7 +434,7 @@ export const billingContract = oc
 				path: "/pay-as-you-go",
 				summary: "Set pay-as-you-go",
 				description:
-					"Organization owner/admin: keep work running past the month's credits at EUR 0.01 per credit, up to a monthly EUR cap, or turn it off so usage stops at the limit.",
+					"Organization owner: keep work running past the month's credits at EUR 0.01 per credit, up to a monthly EUR cap, or turn it off so usage stops at the limit.",
 				mcp: {
 					endpointScope: true,
 					scope: "mcp:settings.admin",
