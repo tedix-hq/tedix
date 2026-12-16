@@ -65,13 +65,13 @@ turn on its model.
 
 Choose **Add provider** and pick one:
 
-| Choice                   | Use it for                                                               |
-| ------------------------ | ------------------------------------------------------------------------ |
-| **Your key**             | An Amazon Bedrock, Anthropic, OpenAI, Azure OpenAI or Google Gemini key  |
-| **Your gateway**         | Cloudflare AI Gateway, OpenRouter, LiteLLM or Portkey                    |
-| **Subscription**         | A Codex, Claude, Devin or Antigravity plan signed in on a runner machine |
-| **Local**                | OpenCode with a model server on your own machines                        |
-| **Import from OpenCode** | Gateways and models from an existing `opencode.json`                     |
+| Choice                   | Use it for                                                                                     |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| **Your key**             | An Amazon Bedrock, Anthropic, OpenAI, Azure OpenAI, Google Gemini or Cloudflare Workers AI key |
+| **Your gateway**         | Cloudflare AI Gateway, OpenRouter, LiteLLM or Portkey                                          |
+| **Subscription**         | A Codex, Claude, Devin or Antigravity plan signed in on a runner machine                       |
+| **Local**                | OpenCode with a model server on your own machines                                              |
+| **Import from OpenCode** | Gateways and models from an existing `opencode.json`                                           |
 
 The fields for each key and gateway are in
 [Add your own key](./providers.md#add-your-own-key) and
