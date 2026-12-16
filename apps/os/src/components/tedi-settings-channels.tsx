@@ -18,6 +18,9 @@ import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 type ManagedChannel = "telegram";
+const CHANNEL_LABELS: Record<ManagedChannel, string> = {
+	telegram: "Telegram",
+};
 const dmPolicySchema = z.enum(["allowlist", "disabled", "open"]);
 type DmPolicy = z.output<typeof dmPolicySchema>;
 type GroupPolicy = "allowlist" | "disabled" | "open";
@@ -400,7 +403,9 @@ export function useTediSettingsChannels(
 				(result) => result.status === "rejected",
 			).length;
 			if (failedSecrets)
-				issues.push(`${failedSecrets} credential writes failed`);
+				issues.push(
+					`${failedSecrets} credential ${failedSecrets === 1 ? "write" : "writes"} failed`,
+				);
 
 			const policyResults = await Promise.allSettled(
 				(["telegram"] as const).map((channel) =>
@@ -422,7 +427,9 @@ export function useTediSettingsChannels(
 				(result) => result.status === "rejected",
 			).length;
 			if (failedPolicies)
-				issues.push(`${failedPolicies} live channel policies did not save`);
+				issues.push(
+					`${failedPolicies} live channel ${failedPolicies === 1 ? "policy" : "policies"} did not save`,
+				);
 			try {
 				await osApi.tedis.syncConfig({ tediId });
 			} catch {
@@ -453,12 +460,13 @@ export function useTediSettingsChannels(
 			token: string;
 		}) => osApi.tedis.testChannelToken({ tediId, channel, token }),
 		onSuccess: (result, { channel }) => {
+			const label = CHANNEL_LABELS[channel];
 			if (result.valid) {
 				toast.success(
-					`${channel} credential is valid${result.botUsername ? ` for @${result.botUsername}` : ""}`,
+					`${label} credential is valid${result.botUsername ? ` for @${result.botUsername}` : ""}`,
 				);
 			} else {
-				toast.error(result.error ?? `${channel} credential is invalid`);
+				toast.error(result.error ?? `${label} credential is invalid`);
 			}
 		},
 		onError: (error) =>
