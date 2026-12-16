@@ -10,6 +10,7 @@ import {
 } from "@tedix/api-contract/schemas/os-theme";
 import { ArrowCounterClockwise, Check } from "@phosphor-icons/react";
 import { type CSSProperties, useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
@@ -136,6 +137,7 @@ export function OrganizationAppearanceForm({
 		initialTheme ?? DEFAULT_ORGANIZATION_OS_THEME,
 	);
 	const [saved, setSaved] = useState(false);
+	const [confirmingReset, setConfirmingReset] = useState(false);
 	const validation = OrganizationOsThemeSchema.safeParse(theme);
 	const save = useMutation({
 		mutationFn: (next: OrganizationOsTheme | null) =>
@@ -178,15 +180,39 @@ export function OrganizationAppearanceForm({
 					<Button
 						size="sm"
 						variant="ghost"
+						disabled={save.isPending}
 						onClick={() => {
-							setTheme(DEFAULT_ORGANIZATION_OS_THEME);
-							save.mutate(null);
+							save.reset();
+							setConfirmingReset(true);
 						}}
 					>
 						<ArrowCounterClockwise className="size-4" /> Reset
 					</Button>
 				</SectionActions>
 			</SectionHeader>
+			<ConfirmDialog
+				open={confirmingReset}
+				onOpenChange={(open) => {
+					setConfirmingReset(open);
+					if (!open) save.reset();
+				}}
+				title="Reset appearance?"
+				description="This publishes the default appearance to every member of the organization and replaces the current organization theme."
+				confirmLabel="Reset appearance"
+				pendingLabel="Resetting…"
+				retryLabel="Try again"
+				destructive
+				isPending={save.isPending}
+				error={save.error}
+				onConfirm={() =>
+					save.mutate(null, {
+						onSuccess: () => {
+							setTheme(DEFAULT_ORGANIZATION_OS_THEME);
+							setConfirmingReset(false);
+						},
+					})
+				}
+			/>
 			<SettingsSectionContent className="space-y-5">
 				<div className="grid gap-4 lg:grid-cols-2">
 					{(["light", "dark"] as const).map((mode) => (
