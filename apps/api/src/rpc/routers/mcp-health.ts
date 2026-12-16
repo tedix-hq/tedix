@@ -25,7 +25,11 @@ import {
 	getAppsByOrganization,
 } from "@tedix/db/queries/apps";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
+import {
+	getTediById,
+	getTediByIdForOrganization,
+} from "@tedix/db/queries/tedi-reads";
+import type { Tedi } from "@tedix/db/schema/tedis";
 import {
 	MCP_MODERN_PROTOCOL_VERSION,
 	MCP_SERVER_INFO_META_KEY,
@@ -87,8 +91,9 @@ export type AuthTokenResolution =
 	| { status: "none" }
 	| { status: "unavailable"; detail: string };
 
+type ProbeTedi = Pick<Tedi, "organizationId" | "ownerUserId">;
+
 interface AuthTokenLookup {
-	getTedi: typeof getTediById;
 	getOrganization: typeof getOrganizationById;
 	fetchUserToken: (
 		connectionId: string,
@@ -107,7 +112,6 @@ function descopeAuthTokenLookup(context: BaseContext): AuthTokenLookup {
 		DESCOPE_BASE_URL: context.env.DESCOPE_BASE_URL,
 	});
 	return {
-		getTedi: getTediById,
 		getOrganization: getOrganizationById,
 		fetchUserToken: (connectionId, userId) =>
 			fetchConnectionToken(client, connectionId, userId),
@@ -131,7 +135,7 @@ function lookupUnavailable(error: unknown): AuthTokenResolution {
  */
 export async function resolveAuthToken(
 	context: BaseContext,
-	tediId: string,
+	tedi: ProbeTedi | undefined,
 	connectionId: string,
 	scope: "tenant" | "user" = "tenant",
 	lookup?: AuthTokenLookup,
@@ -145,7 +149,6 @@ export async function resolveAuthToken(
 			? { status: "resolved", token: token.accessToken }
 			: { status: "none" };
 
-	const tedi = await deps.getTedi(context.db, tediId);
 	if (scope === "user") {
 		if (!tedi?.ownerUserId) return { status: "none" };
 		try {
@@ -643,6 +646,78 @@ function buildServiceMcpHeaders(
 	};
 }
 
+interface ProbeTediLookup {
+	global: typeof getTediById;
+	forOrganization: typeof getTediByIdForOrganization;
+}
+
+/**
+ * A member may name only a tedi of their own organization: its id selects the
+ * credentials (and the service header identity) the probe runs with.
+ */
+export async function resolveProbeTedi(
+	context: BaseContext,
+	tediId: string,
+	lookup: ProbeTediLookup = {
+		global: getTediById,
+		forOrganization: getTediByIdForOrganization,
+	},
+): Promise<ProbeTedi | undefined> {
+	if (isServiceOrPlatformPrincipal(context)) {
+		return lookup.global(context.db, tediId);
+	}
+	if (!context.organizationId) {
+		throw createError(ErrorCodes.FORBIDDEN, "Organization context required");
+	}
+	const tedi = await lookup.forOrganization(
+		context.db,
+		tediId,
+		context.organizationId,
+	);
+	if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+	return tedi;
+}
+
+export async function resolveProbeAuth(
+	context: BaseContext,
+	request: {
+		authStrategy: "auto" | "service" | "connection" | "none";
+		connectionId?: string;
+		tediId?: string;
+		scope?: "tenant" | "user";
+	},
+	app: { organizationId?: string | null; metadata: unknown } | null,
+	lookup?: { tedi?: ProbeTediLookup; tokens?: AuthTokenLookup },
+): Promise<{
+	authHeaders?: Record<string, string>;
+	credential?: AuthTokenResolution;
+}> {
+	const { authStrategy, connectionId, tediId, scope } = request;
+	if (authStrategy === "none") return {};
+	const tedi = tediId
+		? await resolveProbeTedi(context, tediId, lookup?.tedi)
+		: undefined;
+	const serviceHeaders = () =>
+		buildServiceMcpHeaders(context, {
+			organizationId: app?.organizationId,
+			tediId,
+		});
+	const connectionCredential = (id: string) =>
+		resolveAuthToken(context, tedi, id, scope ?? "tenant", lookup?.tokens);
+
+	if (authStrategy === "service") return { authHeaders: serviceHeaders() };
+	if (authStrategy === "connection" && connectionId && tediId) {
+		return { credential: await connectionCredential(connectionId) };
+	}
+	if (authStrategy === "auto") {
+		if (isProtectedMcpApp(app)) return { authHeaders: serviceHeaders() };
+		if (connectionId && tediId) {
+			return { credential: await connectionCredential(connectionId) };
+		}
+	}
+	return {};
+}
+
 function isProtectedMcpApp(app: { metadata: unknown } | null): boolean {
 	const metadata =
 		app?.metadata && typeof app.metadata === "object"
@@ -722,37 +797,13 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 			(app as { organizationId?: string | null } | null)?.organizationId ??
 				null,
 		);
-		let authHeaders: Record<string, string> | undefined;
-		let credential: AuthTokenResolution | undefined;
-
-		if (authStrategy === "service") {
-			authHeaders = buildServiceMcpHeaders(context, {
-				organizationId: app?.organizationId,
-				tediId,
-			});
-		} else if (authStrategy === "connection" && connectionId && tediId) {
-			credential = await resolveAuthToken(
-				context,
-				tediId,
-				connectionId,
-				scope ?? "tenant",
-			);
-		} else if (authStrategy === "auto") {
-			if (isProtectedMcpApp(app)) {
-				authHeaders = buildServiceMcpHeaders(context, {
-					organizationId: app?.organizationId,
-					tediId,
-				});
-			} else if (connectionId && tediId) {
-				credential = await resolveAuthToken(
-					context,
-					tediId,
-					connectionId,
-					scope ?? "tenant",
-				);
-			}
-		}
-
+		const probeAuth = await resolveProbeAuth(
+			context,
+			{ authStrategy, connectionId, tediId, scope },
+			app,
+		);
+		let authHeaders = probeAuth.authHeaders;
+		const credential = probeAuth.credential;
 		const mcpUrl = buildMcpUrl(mcpBaseUrl);
 		const mcpHost = buildMcpHost(appSlug, mcpBaseUrl);
 		if (credential?.status === "unavailable") {

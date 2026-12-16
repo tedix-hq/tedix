@@ -4,6 +4,7 @@ import {
 	credentialLookupUnavailableResult,
 	resolveAuthToken,
 	resolveHealthProbeApp,
+	resolveProbeAuth,
 	runHealthChecks,
 } from "./mcp-health";
 
@@ -231,16 +232,10 @@ describe("resolveAuthToken", () => {
 		let userLookups = 0;
 		const credential = await resolveAuthToken(
 			context,
-			"tedi-1",
+			{ organizationId: "org-acme", ownerUserId: "user-1" },
 			"initech",
 			"tenant",
 			{
-				getTedi: async () =>
-					({
-						id: "tedi-1",
-						organizationId: "org-acme",
-						ownerUserId: "user-1",
-					}) as never,
 				getOrganization: async () =>
 					({ id: "org-acme", descopeTenantId: "tenant-acme" }) as never,
 				fetchTenantToken: async () => {
@@ -275,6 +270,101 @@ describe("resolveAuthToken", () => {
 					detail: "credential lookup unavailable: Descope returned 503",
 				},
 			],
+		});
+	});
+});
+
+describe("resolveProbeAuth", () => {
+	const member = {
+		authType: "user",
+		organizationId: "org-acme",
+		db: {},
+		env: {},
+	} as BaseContext;
+	const ownTedi = {
+		id: "tedi-acme",
+		organizationId: "org-acme",
+		ownerUserId: "user-acme",
+	};
+	const tediLookup = {
+		global: async () => ({ id: "tedi-globex", organizationId: "org-globex" }),
+		forOrganization: async (
+			_db: BaseContext["db"],
+			id: string,
+			organizationId: string,
+		) =>
+			id === ownTedi.id && organizationId === ownTedi.organizationId
+				? ownTedi
+				: undefined,
+	} as never;
+	const tokenLookup = (calls: string[]) => ({
+		getOrganization: async (_db: unknown, id: string) =>
+			({ id, descopeTenantId: `tenant-${id}` }) as never,
+		fetchTenantToken: async (connectionId: string, tenantId: string) => {
+			calls.push(`tenant:${connectionId}:${tenantId}`);
+			return { accessToken: "token-acme" } as never;
+		},
+		fetchUserToken: async (connectionId: string, userId: string) => {
+			calls.push(`user:${connectionId}:${userId}`);
+			return null;
+		},
+	});
+	const unprotectedApp = {
+		organizationId: "org-acme",
+		metadata: { mcpConfig: { authMode: "public" } },
+	};
+	const protectedApp = { organizationId: "org-acme", metadata: {} };
+
+	it.each([
+		["connection", unprotectedApp],
+		["auto", unprotectedApp],
+		["auto", protectedApp],
+		["service", protectedApp],
+	] as const)(
+		"rejects another organization's tedi for %s probes before any credential use",
+		async (authStrategy, app) => {
+			const calls: string[] = [];
+			await expect(
+				resolveProbeAuth(
+					member,
+					{ authStrategy, connectionId: "notion", tediId: "tedi-globex" },
+					app,
+					{ tedi: tediLookup, tokens: tokenLookup(calls) },
+				),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+			expect(calls).toEqual([]);
+		},
+	);
+
+	it("probes with an own-organization tedi's tenant token", async () => {
+		const calls: string[] = [];
+		await expect(
+			resolveProbeAuth(
+				member,
+				{
+					authStrategy: "connection",
+					connectionId: "notion",
+					tediId: ownTedi.id,
+				},
+				unprotectedApp,
+				{ tedi: tediLookup, tokens: tokenLookup(calls) },
+			),
+		).resolves.toEqual({
+			credential: { status: "resolved", token: "token-acme" },
+		});
+		expect(calls).toEqual(["tenant:notion:tenant-org-acme"]);
+	});
+
+	it("forwards an own-organization tedi on service probes", async () => {
+		const result = await resolveProbeAuth(
+			member,
+			{ authStrategy: "auto", tediId: ownTedi.id },
+			protectedApp,
+			{ tedi: tediLookup, tokens: tokenLookup([]) },
+		);
+		expect(result.authHeaders).toMatchObject({
+			"X-Tedix-Org-Id": "org-acme",
+			"X-Tedix-Tedi-Id": ownTedi.id,
 		});
 	});
 });
