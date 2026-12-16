@@ -18,45 +18,20 @@ import {
 	matchWordOverlapRatio,
 } from "@tedix/context-core/text-utils";
 import type { Observation } from "@tedix/context-core/types";
-import { sha256Hex16 } from "./hash.js";
-import type { MemorySearchResult } from "./platform-client-memory.js";
 import type { PlatformClient } from "./platform-client.js";
-
-// ── Public retrieval shapes ─────────────────────────────────────────────────
-
-export interface RetrievedFactSource {
-	factId: string;
-	domain?: string;
-	confidence?: number;
-	score?: number;
-}
-
-export interface RetrievedEvidence {
-	factIds: string[];
-	sources: RetrievedFactSource[];
-	retrievalQuery: string;
-	retrievalMode: "assemble" | "search";
-	retrievedAt: string;
-}
-
-export interface RationaleCorrelation {
-	traceId?: string;
-	/**
-	 * WS1 execution link: the STABLE runtime runId of the turn being bridged —
-	 * the same id the ledger mirror writes the run's event chain under. Attached
-	 * to every record this bridge creates so episodes are span-checkable.
-	 */
-	runId?: string;
-	/**
-	 * WS1 execution link: tool-call refs from the runtime event ledger for THIS
-	 * turn (e.g. `{runId}:step:{stepNumber}:{toolName}`). Attached to every
-	 * record this bridge creates.
-	 */
-	toolCallRefs?: string[];
-	workItemId?: string;
-	objectiveId?: string;
-	sourceSessionId?: string;
-}
+import {
+	actionHash,
+	dedupeIds,
+	isRationaleLifecycleObservation,
+	isReadOnlyGuardrailObservation,
+	pickRationaleCategory,
+} from "./rationale-categories.js";
+import {
+	type RationaleCorrelation,
+	type RetrievedEvidence,
+	buildRationaleEvidence,
+	createTurnEvidenceLoader,
+} from "./rationale-evidence.js";
 
 // ── State ────────────────────────────────────────────────────────────────────
 
@@ -108,7 +83,6 @@ const SEMANTIC_DEDUP_THRESHOLD = 0.5;
  * (similarity-characterization.test.ts) pins it as well.
  */
 export const SEMANTIC_DUP_MAX_PER_PATTERN = NEVER_PROMOTION_THRESHOLD;
-const BRIDGE_EVIDENCE_SOURCE = "brain-bridge/rationale-bridge";
 
 function is404(err: unknown): boolean {
 	return err instanceof Error && err.message.includes("(404)");
@@ -141,252 +115,6 @@ function correlationMatches(
 		if (!recordValue) return true;
 		return currentValue === recordValue;
 	});
-}
-
-// ── Category selection ──────────────────────────────────────────────────────
-
-const CATEGORY_PATTERNS: ReadonlyArray<{
-	category: string;
-	match: (text: string) => boolean;
-}> = [
-	{
-		category: "skill_creation",
-		match: (t) =>
-			/\b(skill|muscle\s*memory|register|crystalliz)/i.test(t) &&
-			/\b(create|add|new|register|crystalliz|record)/i.test(t),
-	},
-	{
-		category: "skill_update",
-		match: (t) =>
-			/\b(skill|muscle\s*memory)/i.test(t) &&
-			/\b(update|improve|refine|edit|fix|tighten)/i.test(t),
-	},
-	{
-		category: "deployment",
-		match: (t) =>
-			!/\b(?:do\s+not|don'?t|without\s+(?:separate\s+)?approval|read[-\s]*only|no\s+public\s+change|no\s+publish(?:ing)?)\b.{0,120}\b(?:deploy|ship|push\s+to\s+main|release|publish|rollout|workflow_dispatch|gh\s+workflow|wrangler\s+deploy)\b/i.test(
-				t,
-			) &&
-			/\b(deploy|ship|push\s+to\s+main|release|publish|rollout|workflow_dispatch|gh\s+workflow|wrangler\s+deploy)\b/i.test(
-				t,
-			),
-	},
-	{
-		category: "content",
-		match: (t) =>
-			/\b(blog|article|post|aeo|seo|emdash|cms|content\s+(source|gap|operations))\b/i.test(
-				t,
-			),
-	},
-	{
-		category: "communication",
-		match: (t) =>
-			/\b(discord|telegram|whatsapp|slack|email|notify|message_send|run_tedi_turn)\b/i.test(
-				t,
-			),
-	},
-	{
-		category: "recovery",
-		match: (t) =>
-			/\b(error|failed|failure|500|404|broken|crash|exit|panic|wedge|stuck|fix(ed)?|workaround|recover|rollback)\b/i.test(
-				t,
-			),
-	},
-	{
-		category: "health_check",
-		match: (t) =>
-			/\b(health|healthy|uptime|alive|responsive|heartbeat|liveness|readiness|status\s+check)\b/i.test(
-				t,
-			),
-	},
-	{
-		category: "config_change",
-		match: (t) =>
-			/\b(config|configuration|setting|policy|preference|secret|env\s*var|wrangler\.jsonc)\b/i.test(
-				t,
-			),
-	},
-	{
-		category: "optimization",
-		match: (t) =>
-			/\b(optim|faster|slower|reduce|cache|index|throughput|latency|compress|dedup|prune|consolidate|compound)\b/i.test(
-				t,
-			),
-	},
-];
-
-const OBS_TYPE_FALLBACK: Record<string, string> = {
-	error: "recovery",
-	preference: "config_change",
-	pattern: "optimization",
-};
-
-function pickRationaleCategory(obs: {
-	type: string;
-	content: string;
-	details?: string[];
-}): string {
-	const text = [obs.content, ...(obs.details ?? [])].join(" ").slice(0, 2000);
-	for (const { category, match } of CATEGORY_PATTERNS) {
-		if (match(text)) return category;
-	}
-	return OBS_TYPE_FALLBACK[obs.type] ?? "custom";
-}
-
-/**
- * PERSISTED framing: keys `OpenRecord.actionHash` in the rationale state
- * store and the platform `turn-episode:` idempotency keys. Do not change.
- */
-function actionHash(text: string): string {
-	return sha256Hex16(text.toLowerCase().trim());
-}
-
-function isRationaleLifecycleObservation(obs: Observation): boolean {
-	const text = [obs.content, ...obs.details].join(" ").slice(0, 2000);
-	if (!/(?:^|[^a-z0-9])rationale[-_\s]*records?\b/i.test(text)) return false;
-	return /\b(complete(?:d)?|create(?:d)?|delete(?:d)?|list(?:ed)?|mutation|payload|returned|tedix\.(?:create|complete|delete|list)_rationale_records?)\b/i.test(
-		text,
-	);
-}
-
-function isReadOnlyGuardrailObservation(obs: Observation): boolean {
-	const text = [obs.content, ...obs.details].join(" ").slice(0, 2000);
-	return (
-		/\b(?:next\s+safe\s+action|safe\s+next\s+action|read[-\s]*only|separate\s+approval)\b/i.test(
-			text,
-		) &&
-		/\b(?:do\s+not|don'?t|without\s+(?:separate\s+)?approval|no\s+public\s+change|no\s+publish(?:ing)?|do\s+not\s+publish|do\s+not\s+mutate)\b/i.test(
-			text,
-		)
-	);
-}
-
-/** Order-preserving de-dupe of rationale-record ids. */
-function dedupeIds(ids: string[]): string[] {
-	const seen = new Set<string>();
-	const out: string[] = [];
-	for (const id of ids) {
-		if (!id || seen.has(id)) continue;
-		seen.add(id);
-		out.push(id);
-	}
-	return out;
-}
-
-// ── Evidence helpers ────────────────────────────────────────────────────────
-
-function buildRationaleEvidence(
-	retrievalEvidence: RetrievedEvidence | undefined,
-	obs: Observation,
-	correlation?: RationaleCorrelation,
-): Record<string, unknown> {
-	return {
-		source: BRIDGE_EVIDENCE_SOURCE,
-		...(correlation?.traceId ? { traceId: correlation.traceId } : {}),
-		...(correlation?.runId ? { runId: correlation.runId } : {}),
-		...(correlation?.sourceSessionId
-			? { sourceSessionId: correlation.sourceSessionId }
-			: {}),
-		...(correlation?.workItemId ? { workItemId: correlation.workItemId } : {}),
-		...(correlation?.objectiveId
-			? { objectiveId: correlation.objectiveId }
-			: {}),
-		observation: {
-			type: obs.type,
-			priority: obs.priority,
-			date: obs.date,
-			time: obs.time,
-		},
-		...(retrievalEvidence
-			? {
-					factIds: retrievalEvidence.factIds,
-					retrievedFacts: retrievalEvidence.sources,
-					retrievalQuery: retrievalEvidence.retrievalQuery,
-					retrievalMode: retrievalEvidence.retrievalMode,
-					retrievedAt: retrievalEvidence.retrievedAt,
-				}
-			: {}),
-	};
-}
-
-function evidenceFromSearchResult(
-	query: string,
-	result: MemorySearchResult,
-): RetrievedEvidence | undefined {
-	const sources: RetrievedFactSource[] = [];
-	for (const item of result.results ?? []) {
-		const factId = item.fact?.id ?? item.factId;
-		if (!factId) continue;
-		sources.push({
-			factId,
-			domain: item.fact?.domain,
-			confidence: item.fact?.confidence,
-			score: item.score,
-		});
-		if (sources.length >= 8) break;
-	}
-	if (sources.length === 0) return undefined;
-	return {
-		factIds: sources.map((source) => source.factId),
-		sources,
-		retrievalQuery: query,
-		retrievalMode: "search",
-		retrievedAt: new Date().toISOString(),
-	};
-}
-
-/** Upper bound on the recall query, matching the former per-observation cap. */
-const EVIDENCE_QUERY_MAX_CHARS = 500;
-
-/**
- * One bounded recall query for every observation that may open a record this
- * turn. A single observation keeps its exact former query (content + details);
- * several share the budget evenly by content so each one is represented.
- */
-function combinedEvidenceQuery(observations: Observation[]): string {
-	const [obs] = observations;
-	if (observations.length === 1 && obs) {
-		return [obs.content, ...obs.details]
-			.join(" ")
-			.slice(0, EVIDENCE_QUERY_MAX_CHARS);
-	}
-	const share = Math.floor(EVIDENCE_QUERY_MAX_CHARS / observations.length);
-	return observations
-		.map((obs) => obs.content.slice(0, share).trim())
-		.filter(Boolean)
-		.join(" ")
-		.slice(0, EVIDENCE_QUERY_MAX_CHARS);
-}
-
-/**
- * Per-turn evidence loader: at most ONE memory search per bridge run, issued
- * lazily on the first record that needs it and shared by every record the turn
- * opens. Caller-supplied retrieval evidence still wins and costs no search.
- */
-function createTurnEvidenceLoader(
-	platform: PlatformClient,
-	cachedEvidence: RetrievedEvidence | undefined,
-	candidates: Observation[],
-	logger: Logger,
-): () => Promise<RetrievedEvidence | undefined> {
-	let pending: Promise<RetrievedEvidence | undefined> | undefined;
-	return () => {
-		if (cachedEvidence?.factIds.length) return Promise.resolve(cachedEvidence);
-		pending ??= (async () => {
-			const query = combinedEvidenceQuery(candidates);
-			if (!query.trim()) return undefined;
-			try {
-				const result = await platform.memorySearch(query, 5);
-				return evidenceFromSearchResult(query, result);
-			} catch (err) {
-				logger.log(
-					`[brain-bridge] Rationale: targeted evidence search skipped (${err instanceof Error ? err.message : String(err)})`,
-				);
-				return undefined;
-			}
-		})();
-		return pending;
-	};
 }
 
 // ── Options + entrypoint ────────────────────────────────────────────────────
