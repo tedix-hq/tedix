@@ -1054,6 +1054,38 @@ test("a paused Attempt keeps its lease until its own holder resumes it on the sa
 		}),
 	).toMatchObject({ ok: { runtimeState: "running" } });
 
+	// Between start and confirmation a pause is refused, so confirmation cannot
+	// overwrite the pause hold and free the Attempt's reservations early.
+	await seedAttempt("pause-starting", "pause-starting-attempt");
+	const starting = await claim(owner, "pause-starting");
+	expect(
+		await owner.pilotAttemptPause({
+			...pause,
+			workItemId: "pause-starting",
+			attemptId: "pause-starting-attempt",
+		}),
+	).toEqual({ error: expect.objectContaining({ code: "NOT_READY" }) });
+	expect(
+		await db
+			.select({ state: workAttempts.runtimeState })
+			.from(workAttempts)
+			.where(eq(workAttempts.id, "pause-starting-attempt")),
+	).toEqual([{ state: "running" }]);
+	await owner.pilotAttemptConfirm({
+		orgId,
+		workItemId: "pause-starting",
+		fence: starting,
+		attemptId: "pause-starting-attempt",
+		expiresAt: leaseEnd,
+	});
+	expect(
+		await owner.pilotAttemptPause({
+			...pause,
+			workItemId: "pause-starting",
+			attemptId: "pause-starting-attempt",
+		}),
+	).toMatchObject({ ok: { attempt: { runtimeState: "waiting" } } });
+
 	// A Work revision during the pause refuses resume.
 	const revised = await claimConfirmed(owner, "pause-revised");
 	expect(

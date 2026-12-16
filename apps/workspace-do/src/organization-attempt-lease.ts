@@ -180,6 +180,8 @@ export function assertCurrentHolder(
 /**
  * A lease bound to another Attempt makes a caller naming this one stale,
  * whoever the caller is. A pause may come from someone other than the holder.
+ * A claim not yet confirmed is refused: confirmation would overwrite the
+ * pause hold with the start lease's expiry and free reservations early.
  */
 export function assertLeaseNamesAttempt(
 	sql: SqlStorage,
@@ -187,6 +189,8 @@ export function assertLeaseNamesAttempt(
 	attemptId: string,
 ) {
 	const row = readLease(sql, workItemId);
+	if (row?.state === "claiming")
+		refuse("NOT_READY", `Attempt ${attemptId} has not finished starting`);
 	if (row?.attempt_id != null && row.attempt_id !== attemptId)
 		refuse("STALE_ATTEMPT", `Attempt ${attemptId} is no longer authoritative`);
 }
