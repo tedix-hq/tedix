@@ -22,7 +22,11 @@ import {
 	PaymentsFilters,
 	paymentWindowLabel,
 } from "@/components/admin-payments-filters";
-import { asText, formatMoney } from "@/components/admin-payments-format";
+import {
+	asText,
+	budgetCheckDescription,
+	formatMoney,
+} from "@/components/admin-payments-format";
 import { ReceiptDetails } from "@/components/admin-payments-receipt";
 import { PaymentReservationsPanel } from "@/components/admin-payments-reservations-panel";
 import { ToolSpendBreakdown } from "@/components/admin-payments-tool-spend";
@@ -261,7 +265,7 @@ function AdminPaymentsBody({
 					}
 					description={
 						latestBudget
-							? `${latestBudget.scope} ${latestBudget.mode} budget`
+							? budgetCheckDescription(latestBudget.scope, latestBudget.mode)
 							: "No recent budget decision found"
 					}
 				/>

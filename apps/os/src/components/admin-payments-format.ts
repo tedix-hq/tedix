@@ -7,6 +7,21 @@ export const policyModeLabels: Record<McpPaymentPolicyMode, string> = {
 	warn: "Warns only",
 };
 
+const budgetScopeLabels: Record<string, string> = {
+	organization: "Organization budget",
+	tedi: "Tedi budget",
+	user: "Person budget",
+	app: "App budget",
+	tool: "Tool budget",
+};
+
+export function budgetCheckDescription(scope: string, mode: string) {
+	const scopeLabel = budgetScopeLabels[scope] ?? "Budget";
+	const modeLabel =
+		mode === "enforce" || mode === "warn" ? policyModeLabels[mode] : null;
+	return modeLabel ? `${scopeLabel} · ${modeLabel}` : scopeLabel;
+}
+
 export function asText(value: unknown): string {
 	return typeof value === "string" ? value : "";
 }
