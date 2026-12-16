@@ -18,6 +18,7 @@ import {
 	type runnerProviderModelSchema,
 	RunnerProviderApiKeySchema,
 	runnerProviderSchema,
+	RUNNER_POLICY_MAX_PROVIDERS,
 	type RunnerProvider,
 } from "./runner-providers";
 
@@ -129,6 +130,11 @@ export const organizationRunnerPolicySchema = z.strictObject({
 	/** Coding providers and their models, keyed by provider instance id. */
 	providers: z
 		.record(z.string().trim().min(1).max(80), runnerProviderSchema)
+		.refine(
+			(providers) =>
+				Object.keys(providers).length <= RUNNER_POLICY_MAX_PROVIDERS,
+			`At most ${RUNNER_POLICY_MAX_PROVIDERS} providers`,
+		)
 		.optional(),
 	/** Model for conversation titles, default routing and conversation summaries. */
 	backgroundModelRef: ModelRefSchema.optional(),

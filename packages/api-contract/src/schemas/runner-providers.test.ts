@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
-import { RunnerProviderGatewaySchema } from "./runner-providers";
+import {
+	RUNNER_POLICY_MAX_MODELS_PER_PROVIDER,
+	RUNNER_POLICY_MAX_PROVIDERS,
+	RunnerProviderGatewaySchema,
+} from "./runner-providers";
+import {
+	platformRunnerPolicy,
+	setRunnerPolicyInputSchema,
+} from "./runner-policy";
 
 const gateway = (baseUrl: string) =>
 	RunnerProviderGatewaySchema.safeParse({
@@ -23,5 +31,49 @@ describe("RunnerProviderGatewaySchema", () => {
 				"Use an HTTPS address without credentials, query parameters or a fragment",
 			);
 		}
+	});
+});
+
+describe("setRunnerPolicyInputSchema size limits", () => {
+	const provider = (modelCount: number) => ({
+		name: "Local",
+		kind: "local" as const,
+		enabled: true,
+		billing: "Own machine",
+		efforts: [],
+		models: Object.fromEntries(
+			Array.from({ length: modelCount }, (_, i) => [`m${i}`, {}]),
+		),
+	});
+	const input = (providers: Record<string, ReturnType<typeof provider>>) =>
+		setRunnerPolicyInputSchema.safeParse({
+			expectedRevision: 0,
+			policy: { ...platformRunnerPolicy, providers },
+		});
+	const providersOf = (count: number) =>
+		Object.fromEntries(
+			Array.from({ length: count }, (_, i) => [`p${i}`, provider(1)]),
+		);
+
+	it("accepts the maximum and rejects one more provider", () => {
+		expect(input(providersOf(RUNNER_POLICY_MAX_PROVIDERS)).success).toBe(true);
+		const result = input(providersOf(RUNNER_POLICY_MAX_PROVIDERS + 1));
+		expect(result.success).toBe(false);
+		expect(result.error?.issues[0]?.message).toBe(
+			`At most ${RUNNER_POLICY_MAX_PROVIDERS} providers`,
+		);
+	});
+
+	it("accepts the maximum and rejects one more model in a provider", () => {
+		expect(
+			input({ a: provider(RUNNER_POLICY_MAX_MODELS_PER_PROVIDER) }).success,
+		).toBe(true);
+		const result = input({
+			a: provider(RUNNER_POLICY_MAX_MODELS_PER_PROVIDER + 1),
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues[0]?.message).toBe(
+			`At most ${RUNNER_POLICY_MAX_MODELS_PER_PROVIDER} models per provider`,
+		);
 	});
 });

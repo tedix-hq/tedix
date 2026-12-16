@@ -198,6 +198,8 @@ export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 
 export const OPENCODE_IMPORT_MAX_GATEWAYS = 10;
 export const OPENCODE_IMPORT_MAX_MODELS_PER_GATEWAY = 100;
+export const RUNNER_POLICY_MAX_PROVIDERS = 64;
+export const RUNNER_POLICY_MAX_MODELS_PER_PROVIDER = 500;
 
 export const openCodeGatewayImportSchema = z.strictObject({
 	name: z.string().trim().min(1).max(80),
@@ -292,10 +294,13 @@ export const runnerProviderSchema = z
 			)
 			.optional(),
 		/** Models keyed by slug; for chat, by the catalog model id. */
-		models: z.record(
-			z.string().trim().min(1).max(200),
-			runnerProviderModelSchema,
-		),
+		models: z
+			.record(z.string().trim().min(1).max(200), runnerProviderModelSchema)
+			.refine(
+				(models) =>
+					Object.keys(models).length <= RUNNER_POLICY_MAX_MODELS_PER_PROVIDER,
+				`At most ${RUNNER_POLICY_MAX_MODELS_PER_PROVIDER} models per provider`,
+			),
 	})
 	.superRefine((provider, ctx) => {
 		if ((provider.kind === "api_key") !== Boolean(provider.apiKey))
