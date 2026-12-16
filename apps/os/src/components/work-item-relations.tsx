@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQueries,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import { Button } from "@/components/kumo/button";
@@ -21,11 +27,13 @@ import {
 	WorkListSkeleton,
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
-import { osQuery } from "@/lib/os-query-options";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
+import { osQuery, type ClientInput } from "@/lib/os-query-options";
 import {
 	workItemBlockersQueryOptions,
 	workItemChildrenQueryOptions,
 	workItemDetailQueryOptions,
+	workItemRelationPagesQueryOptions,
 } from "@/lib/query-options/work";
 import { OS_COPY } from "@/shared/os-copy";
 
@@ -39,16 +47,15 @@ function RelatedGroup({
 	label,
 	rows,
 	onRemove,
-	removeLabel,
 	disabled,
 }: {
 	label: string;
 	rows: Related[];
 	onRemove?: (row: Related) => void;
-	removeLabel?: string;
 	disabled?: boolean;
 }) {
 	if (rows.length === 0) return null;
+	const removeLabel = OS_COPY.work.relations.removeLink;
 	return (
 		<div>
 			<h3 className="type-tedix-control m-0 mb-1">{label}</h3>
@@ -67,6 +74,7 @@ function RelatedGroup({
 							<Button
 								size="sm"
 								variant="ghost"
+								aria-label={`${removeLabel} ${row.title}`}
 								disabled={disabled}
 								onClick={() => onRemove(row)}
 							>
@@ -82,7 +90,7 @@ function RelatedGroup({
 
 type LinkKind = "waiting" | "related";
 
-/** Parent, sub-tasks and blockers of one Work Item, with controls to change them. */
+/** Related tasks of one Work Item, with controls to change its links. */
 export function WorkItemRelations({ item }: { item: WorkItem }) {
 	const copy = OS_COPY.work.relations;
 	const parentId = item.parentWorkItemId;
@@ -96,11 +104,14 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 	const [linkTarget, setLinkTarget] = useState("");
 	const [linkKind, setLinkKind] = useState<LinkKind>("waiting");
 	const [requiresVerification, setRequiresVerification] = useState(false);
-	// Detail, children and blockers queries all live under this key.
+	const relationOptions = workItemRelationPagesQueryOptions(item.id);
 	const refresh = () =>
-		client.invalidateQueries({
-			queryKey: osQuery.workItems.key({ type: "query" }),
-		});
+		Promise.all([
+			client.invalidateQueries({
+				queryKey: osQuery.workItems.key({ type: "query" }),
+			}),
+			client.invalidateQueries({ queryKey: relationOptions.queryKey }),
+		]);
 	const setParent = useMutation({
 		mutationFn: (parentWorkItemId: string | null) =>
 			osApi.workItems.setParent({
@@ -136,12 +147,8 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 		},
 	});
 	const removeRelation = useMutation({
-		mutationFn: (blockerId: string) =>
-			osApi.workItems.removeRelation({
-				workItemId: blockerId,
-				relatedWorkItemId: item.id,
-				kind: "blocks",
-			}),
+		mutationFn: (input: ClientInput<typeof osApi.workItems.removeRelation>) =>
+			osApi.workItems.removeRelation(input),
 		onSuccess: refresh,
 	});
 	const busy =
@@ -149,6 +156,18 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 	const targets = picker.options.filter((option) => option.value !== item.id);
 	const children = useQuery(workItemChildrenQueryOptions(item.id));
 	const blockers = useQuery(workItemBlockersQueryOptions(item.id));
+	const relationPages = useInfiniteQuery(relationOptions);
+	useLoadRemainingPages(relationPages);
+	const referenceQueries = useQueries({
+		queries: (relationPages.data?.pages ?? [])
+			.flatMap((page) => page.relations)
+			.filter((relation) => relation.relationType === "references")
+			.map((relation) => workItemDetailQueryOptions(relation.toWorkItemId)),
+	});
+	const failedReference = referenceQueries.find((query) => query.isError);
+	const referenceRows: Related[] = referenceQueries.flatMap(({ data }) =>
+		data ? [data.workItem] : [],
+	);
 	const queries = [children, blockers, ...(parentId ? [parent] : [])];
 	const failed = queries.find((query) => query.isError);
 	const pending = queries.some((query) => query.isPending);
@@ -190,12 +209,55 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 						<RelatedGroup
 							label={copy.blockers}
 							rows={blockerRows}
-							onRemove={(row) => removeRelation.mutate(row.id)}
-							removeLabel={copy.removeLink}
+							onRemove={(row) =>
+								removeRelation.mutate({
+									workItemId: row.id,
+									relatedWorkItemId: item.id,
+									kind: "blocks",
+								})
+							}
 							disabled={busy}
 						/>
 						<RelatedGroup label={copy.parent} rows={parentRow} />
 						<RelatedGroup label={copy.subTasks} rows={childRows} />
+						<RelatedGroup
+							label={copy.related}
+							rows={referenceRows}
+							onRemove={(row) =>
+								removeRelation.mutate({
+									workItemId: item.id,
+									relatedWorkItemId: row.id,
+									kind: "references",
+								})
+							}
+							disabled={busy}
+						/>
+						{relationPages.isError ? (
+							<WorkReadFailure
+								title={copy.loadFailed}
+								error={relationPages.error}
+								onRetry={() =>
+									relationPages.isFetchNextPageError
+										? relationPages.fetchNextPage()
+										: relationPages.refetch({ cancelRefetch: false })
+								}
+								retrying={relationPages.isFetching}
+							/>
+						) : failedReference ? (
+							<WorkReadFailure
+								title={copy.loadFailed}
+								error={failedReference.error}
+								onRetry={() =>
+									failedReference.refetch({ cancelRefetch: false })
+								}
+								retrying={failedReference.isFetching}
+							/>
+						) : (
+							(relationPages.isPending ||
+								referenceQueries.some((query) => query.isPending)) && (
+								<WorkListSkeleton rows={1} label={copy.related} />
+							)
+						)}
 						<div className="flex flex-wrap items-end gap-2">
 							<OperationPicker
 								label={copy.parentPicker}

@@ -319,6 +319,15 @@ export const workItemRelationsQueryOptions = (
 ) =>
 	osQuery.workItems.listRelations.queryOptions({ input: { ...scope, limit } });
 
+/** Outgoing links from a Work Item, including links beyond the detail preview. */
+export const workItemRelationPagesQueryOptions = (workItemId: string) =>
+	osQuery.workItems.listRelations.infiniteOptions({
+		input: (offset: number) => ({ workItemId, limit: 50, offset }),
+		initialPageParam: 0,
+		getNextPageParam: (page, _pages, offset) =>
+			page.truncated ? offset + page.relations.length : undefined,
+	});
+
 /** Verification results (completed, reopened, would-block) for a window of up to 90 days. */
 export const workVerificationOutcomesQueryOptions = (window: {
 	since: string;
