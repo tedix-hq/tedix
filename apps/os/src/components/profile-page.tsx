@@ -13,7 +13,6 @@ import { OutboundStyleProfile } from "@/components/outbound-card";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { resolveOsTenant } from "@/shared/os-tenant";
-import { TedixBrandMark } from "@/shared/tedix-brand";
 import { buildBrokerStartPath } from "@/shared/session-status";
 import {
 	LoadError,
@@ -27,6 +26,7 @@ import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Loader } from "@/components/kumo/loader";
 import { SettingsSection } from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 
@@ -157,16 +157,6 @@ export function ProfilePage() {
 		uploadAvatar.mutate(file);
 	};
 
-	if (!localEvaluation && profile.isLoading) {
-		return (
-			<main className="centered-state" aria-busy="true">
-				<TedixBrandMark />
-				<Loader size="base" />
-				<p>Loading your profile…</p>
-			</main>
-		);
-	}
-
 	const frame = (children: ReactNode) => (
 		<AccountFrame
 			activePath="/account/profile"
@@ -178,6 +168,44 @@ export function ProfilePage() {
 			{children}
 		</AccountFrame>
 	);
+
+	if (!localEvaluation && profile.isLoading) {
+		return frame(
+			<>
+				<SettingsSection
+					heading="Photo"
+					headingId="profile-photo"
+					description="PNG, JPEG or WebP, up to 5 MB."
+				>
+					<div
+						role="status"
+						aria-busy="true"
+						aria-label="Loading your photo"
+						className="flex flex-wrap items-center gap-4"
+					>
+						<Skeleton className="size-20 rounded-full" />
+						<Skeleton className="h-8 w-28" />
+					</div>
+				</SettingsSection>
+				<SettingsSection
+					heading="Name and email"
+					headingId="profile-details"
+					description="Your sign-in provider confirms and manages your email."
+				>
+					<div
+						role="status"
+						aria-busy="true"
+						aria-label="Loading your name and email"
+						className="grid max-w-xl gap-4"
+					>
+						<Skeleton className="h-9 w-full" />
+						<Skeleton className="h-9 w-full" />
+						<Skeleton className="h-8 w-24" />
+					</div>
+				</SettingsSection>
+			</>,
+		);
+	}
 
 	if (!localEvaluation && profile.isError) {
 		return frame(
