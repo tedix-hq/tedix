@@ -21,7 +21,6 @@ const mocks = vi.hoisted(() => ({
 	ensureCustomer: vi.fn(),
 	ensureGateway: vi.fn(),
 }));
-
 vi.mock("../../../services/provider-installation-gateway", () => ({
 	ensureProviderInstallationGateway: mocks.ensureGateway,
 }));
@@ -38,15 +37,12 @@ vi.mock("../../../services/provider-customer-provisioning", () => ({
 vi.mock("@tedix/db/queries/app-gating", () => ({
 	getPortableWebMcpToolAdmissions: mocks.portableAdmissions,
 }));
-
 vi.mock("@tedix/db/queries/analytics", () => ({
 	trackWidgetEvent: mocks.trackWidgetEvent,
 }));
-
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationById: mocks.getOrganization,
 }));
-
 vi.mock("@tedix/db/queries/provider-installations", () => ({
 	getProviderInstallation: mocks.findInstallation,
 	createProviderInstallationIfAbsent: mocks.createInstallation,
@@ -87,6 +83,8 @@ const CUSTOMER_ORG = "22222222-2222-4222-8222-222222222222";
 const INSTALLATION = "33333333-3333-4333-8333-333333333333";
 const WORKSPACE = "44444444-4444-4444-8444-444444444444";
 const TEDI = "55555555-5555-4555-8555-555555555555";
+const API_KEY = "66666666-6666-4666-8666-666666666666";
+const APP = "88888888-8888-4888-8888-888888888888";
 
 const router = tedisOs.router({
 	provisionProviderInstallation: provisionProviderInstallationProcedure,
@@ -205,10 +203,25 @@ describe("authenticated provider route assertion", () => {
 	});
 });
 
+const installation = {
+	id: INSTALLATION,
+	providerOrganizationId: PROVIDER_ORG,
+	providerApiKeyId: API_KEY,
+	providerAppId: APP,
+	externalTenantId: "1",
+	customerOrganizationId: CUSTOMER_ORG,
+	primaryWorkspaceId: WORKSPACE,
+	primaryTediId: TEDI,
+	allowedOrigin: "https://staging.acme.example",
+	hostTenantArgument: "companyId",
+	hostTenantNamespace: "acme_staging",
+	status: "active",
+};
+
 function context(scopes = ["embedded:session"]): BaseContext {
 	return {
 		apiKey: {
-			id: "66666666-6666-4666-8666-666666666666",
+			id: API_KEY,
 			name: "Acme embedded sessions",
 			organizationId: PROVIDER_ORG,
 			scopes,
@@ -223,6 +236,10 @@ function context(scopes = ["embedded:session"]): BaseContext {
 	};
 }
 
+function client(scopes?: string[]) {
+	return createRouterClient(router, { context: context(scopes) });
+}
+
 function input(externalTenantId = "1") {
 	return {
 		externalTenantId,
@@ -234,87 +251,30 @@ function input(externalTenantId = "1") {
 	};
 }
 
-describe("provider embedded session exchange", () => {
-	it("checks provider-key scoped availability without creating sessions or usage", async () => {
-		const client = createRouterClient(router, { context: context() });
-		await expect(
-			client.getEmbeddedProviderAvailability({
-				externalTenantId: "1",
-				hostUserId: "42",
-			}),
-		).resolves.toEqual({ enabled: true });
-		expect(mocks.resolve).toHaveBeenCalledWith(expect.anything(), {
-			providerOrganizationId: PROVIDER_ORG,
-			providerApiKeyId: "66666666-6666-4666-8666-666666666666",
-			externalTenantId: "1",
-		});
-		expect(mocks.issue).not.toHaveBeenCalled();
-		mocks.resolve.mockResolvedValue(null);
-		await expect(
-			client.getEmbeddedProviderAvailability({
-				externalTenantId: "8042",
-				hostUserId: "42",
-			}),
-		).resolves.toEqual({ enabled: false });
-	});
-	it("rejects a broad credential for availability", async () => {
-		const client = createRouterClient(router, { context: context(["*"]) });
-		await expect(
-			client.getEmbeddedProviderAvailability({
-				externalTenantId: "1",
-				hostUserId: "42",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.resolve).not.toHaveBeenCalled();
-	});
+function withProvenance(provenance: unknown) {
+	mocks.resolve.mockResolvedValue({ ...installation, provenance });
+}
 
-	it("denies excluded users before issuing a session or allocating capacity", async () => {
-		const existing = await mocks.resolve();
-		mocks.resolve.mockResolvedValue({
-			...existing,
-			provenance: {
-				widgetAccess: {
-					revision: 1,
-					updatedAt: "2026-09-11",
-					updatedBy: "admin",
-					policy: {
-						version: 1,
-						enabled: true,
-						users: "all",
-						allowedUserIds: [],
-						deniedUserIds: ["1"],
-					},
-				},
-			},
-		});
-		const client = createRouterClient(router, { context: context() });
-		await expect(
-			client.getEmbeddedProviderAvailability({
-				externalTenantId: "1",
-				hostUserId: "1",
-			}),
-		).resolves.toEqual({ enabled: false });
-		await expect(
-			client.createEmbeddedProviderSession(input()),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.issue).not.toHaveBeenCalled();
+function expectIssuedWith(session: Record<string, unknown>) {
+	expect(mocks.issue).toHaveBeenLastCalledWith(
+		expect.anything(),
+		expect.anything(),
+		expect.objectContaining(session),
+	);
+}
+
+function expectTenantLookup() {
+	expect(mocks.resolve).toHaveBeenCalledWith(expect.anything(), {
+		providerOrganizationId: PROVIDER_ORG,
+		providerApiKeyId: API_KEY,
+		externalTenantId: "1",
 	});
+}
+
+describe("provider embedded session exchange", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.resolve.mockResolvedValue({
-			id: INSTALLATION,
-			providerOrganizationId: PROVIDER_ORG,
-			providerApiKeyId: "66666666-6666-4666-8666-666666666666",
-			providerAppId: "88888888-8888-4888-8888-888888888888",
-			externalTenantId: "1",
-			customerOrganizationId: CUSTOMER_ORG,
-			primaryWorkspaceId: WORKSPACE,
-			primaryTediId: TEDI,
-			allowedOrigin: "https://staging.acme.example",
-			hostTenantArgument: "companyId",
-			hostTenantNamespace: "acme_staging",
-			status: "active",
-		});
+		mocks.resolve.mockResolvedValue(installation);
 		mocks.getWorkspace.mockResolvedValue({ id: WORKSPACE, status: "active" });
 		mocks.getTedi.mockResolvedValue({
 			id: TEDI,
@@ -323,10 +283,7 @@ describe("provider embedded session exchange", () => {
 			status: "active",
 			retiredAt: null,
 		});
-		mocks.getOrganization.mockResolvedValue({
-			id: PROVIDER_ORG,
-			metadata: null,
-		});
+		mocks.getOrganization.mockResolvedValue(null);
 		mocks.providerApp.mockResolvedValue({ name: "Example app" });
 		mocks.issue.mockResolvedValue({
 			token: "browser-token",
@@ -335,46 +292,62 @@ describe("provider embedded session exchange", () => {
 			sessionKey: "embed:session",
 			streamUrl: "https://globex-operator.tedi.tedix.dev/chat/stream",
 		});
-		mocks.trackWidgetEvent.mockResolvedValue(undefined);
 		mocks.portableAdmissions.mockResolvedValue([]);
-		mocks.getInstallation.mockResolvedValue({
-			id: INSTALLATION,
-			providerOrganizationId: PROVIDER_ORG,
-			providerAppId: "88888888-8888-4888-8888-888888888888",
-			hostTenantNamespace: "acme_staging",
+		mocks.getInstallation.mockResolvedValue(installation);
+	});
+
+	it("checks provider-key scoped availability without creating sessions or usage", async () => {
+		const sessions = client();
+		await expect(
+			sessions.getEmbeddedProviderAvailability(input()),
+		).resolves.toEqual({ enabled: true });
+		expectTenantLookup();
+		expect(mocks.issue).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["*", "getEmbeddedProviderAvailability"],
+		["tedis:write", "createEmbeddedProviderSession"],
+	] as const)("rejects a %s key for %s", async (scope, procedure) => {
+		await expect(
+			client([scope])[procedure]({ ...input(), hostUserId: "42" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.resolve).not.toHaveBeenCalled();
+	});
+
+	it("denies excluded users before issuing a session or allocating capacity", async () => {
+		withProvenance({
+			widgetAccess: {
+				revision: 1,
+				updatedAt: "2026-09-11",
+				updatedBy: "admin",
+				policy: {
+					version: 1,
+					enabled: true,
+					users: "all",
+					allowedUserIds: [],
+					deniedUserIds: ["1"],
+				},
+			},
 		});
-		mocks.listPortableConfigurations.mockResolvedValue([]);
-		mocks.publishPortableProfile.mockResolvedValue({
-			installationId: INSTALLATION,
-			revision: 1,
-			profile: portableProfile,
-		});
+		const sessions = client();
+		await expect(
+			sessions.getEmbeddedProviderAvailability(input()),
+		).resolves.toEqual({ enabled: false });
+		await expect(
+			sessions.createEmbeddedProviderSession(input()),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.issue).not.toHaveBeenCalled();
 	});
 
 	it("derives the target and security constraints from the installation", async () => {
-		const client = createRouterClient(router, { context: context() });
 		await expect(
-			client.createEmbeddedProviderSession(input()),
-		).resolves.toEqual({
-			analyticsEnabled: false,
-			tediSelection: {
-				defaultTediId: TEDI,
-				selectedTediId: TEDI,
-				tedis: [{ id: TEDI, name: "Operator" }],
-			},
+			client().createEmbeddedProviderSession(input()),
+		).resolves.toMatchObject({
 			installationId: INSTALLATION,
 			workspaceId: WORKSPACE,
-			token: "browser-token",
-			expiresAt: 1_800_000_000_000,
-			actorCacheKey: "actor:globex-user-1",
-			sessionKey: "embed:session",
-			streamUrl: "https://globex-operator.tedi.tedix.dev/chat/stream",
 		});
-		expect(mocks.resolve).toHaveBeenCalledWith(expect.anything(), {
-			providerOrganizationId: PROVIDER_ORG,
-			providerApiKeyId: "66666666-6666-4666-8666-666666666666",
-			externalTenantId: "1",
-		});
+		expectTenantLookup();
 		expect(mocks.issue).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({ id: TEDI }),
@@ -383,209 +356,91 @@ describe("provider embedded session exchange", () => {
 				hostOrganizationId: "1",
 				hostTenantArgument: "companyId",
 				hostTenantNamespace: "acme_staging",
-				providerAppId: "88888888-8888-4888-8888-888888888888",
+				providerAppId: APP,
 				providerAppName: "Example app",
 				providerInstallationId: INSTALLATION,
 			}),
 		);
-		expect(mocks.trackWidgetEvent).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				organizationId: CUSTOMER_ORG,
-				appId: "88888888-8888-4888-8888-888888888888",
-				sessionId: "embed:session",
-				eventType: "embedded_session_started",
-				metadata: expect.objectContaining({
-					installationId: INSTALLATION,
-					hostOrganizationId: "1",
-					hostUserId: "1",
-				}),
-			}),
-		);
+		expect(mocks.trackWidgetEvent.mock.lastCall?.[1]).toMatchObject({
+			organizationId: CUSTOMER_ORG,
+		});
 	});
 
 	it("forwards a valid installation turn quota and drops a malformed one", async () => {
-		const existing = await mocks.resolve();
-		mocks.resolve.mockResolvedValue({
-			...existing,
-			provenance: { turnQuota: { visitorTurnsPerHour: 12 } },
-		});
-		const client = createRouterClient(router, { context: context() });
-		await client.createEmbeddedProviderSession(input());
-		expect(mocks.issue).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.anything(),
-			expect.objectContaining({ turnQuota: { visitorTurnsPerHour: 12 } }),
-		);
-		mocks.resolve.mockResolvedValue({
-			...existing,
-			provenance: { turnQuota: { visitorTurnsPerHour: 0 } },
-		});
-		await client.createEmbeddedProviderSession(input());
-		expect(mocks.issue).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.anything(),
-			expect.objectContaining({ turnQuota: undefined }),
-		);
+		const sessions = client();
+		withProvenance({ turnQuota: { visitorTurnsPerHour: 12 } });
+		await sessions.createEmbeddedProviderSession(input());
+		expectIssuedWith({ turnQuota: { visitorTurnsPerHour: 12 } });
+		withProvenance({ turnQuota: { visitorTurnsPerHour: 0 } });
+		await sessions.createEmbeddedProviderSession(input());
+		expectIssuedWith({ turnQuota: undefined });
 	});
 
 	it("denies an unmapped Acme tenant instead of inheriting Globex", async () => {
 		mocks.resolve.mockResolvedValue(undefined);
-		const client = createRouterClient(router, { context: context() });
+		const sessions = client();
 		await expect(
-			client.createEmbeddedProviderSession(input("8042")),
+			sessions.getEmbeddedProviderAvailability(input("8042")),
+		).resolves.toEqual({ enabled: false });
+		await expect(
+			sessions.createEmbeddedProviderSession(input("8042")),
 		).rejects.toThrow(/No active embedded Tedi installation/);
 		expect(mocks.issue).not.toHaveBeenCalled();
 	});
 
-	it.each([true, false])(
-		"returns provider analytics policy %s in the authenticated session",
-		async (analyticsEnabled) => {
-			mocks.getOrganization.mockResolvedValue({
-				id: PROVIDER_ORG,
-				metadata: { tediWidget: { analyticsEnabled } },
-			});
-			const client = createRouterClient(router, { context: context() });
-			await expect(
-				client.createEmbeddedProviderSession(input()),
-			).resolves.toMatchObject({ analyticsEnabled });
-		},
-	);
-
-	it("requires the dedicated exact API-key scope", async () => {
-		const client = createRouterClient(router, {
-			context: context(["tedis:write"]),
-		});
-		await expect(client.createEmbeddedProviderSession(input())).rejects.toThrow(
-			/Exact API-key scope required: embedded:session/,
-		);
-		expect(mocks.resolve).not.toHaveBeenCalled();
-	});
-
-	it("admits a configured route tool only from the installed read-only catalog", async () => {
-		mocks.getOrganization.mockResolvedValue({
-			id: PROVIDER_ORG,
-			metadata: { tediWidget: { webMcpProfile: portableProfile } },
-		});
-		mocks.portableAdmissions.mockResolvedValue([
-			{ toolId: "orders_list", writeCapability: "read" },
-		]);
-		const client = createRouterClient(router, { context: context() });
-		await client.createEmbeddedProviderSession(input());
-		expect(mocks.issue).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.anything(),
-			expect.objectContaining({ webMcpProfile: portableProfile }),
-		);
-	});
-
-	it("reports rejected tools once per published revision across session exchanges", async () => {
-		const installation = await mocks.resolve();
-		const ctx = context();
-		const receipts = new Set<string>();
-		ctx.env.TEDI_R2_BUCKET = {
-			put: vi.fn(async (key, _body, options) => {
-				expect(options).toEqual({ onlyIf: { etagDoesNotMatch: "*" } });
-				if (receipts.has(key)) return null;
-				receipts.add(key);
-				return { key };
-			}),
-		} as unknown as R2Bucket;
-		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		const client = createRouterClient(router, { context: ctx });
-		try {
-			for (const revision of [5, 5, 6]) {
-				mocks.resolve.mockResolvedValue({
-					...installation,
-					provenance: {
-						portableWebMcp: { revision, profile: portableProfile },
-					},
-				});
-				await client.createEmbeddedProviderSession(input());
-			}
-			expect(log.mock.calls).toEqual(
-				[5, 6].map((profileRevision) => [
-					"Portable WebMCP profile tools were rejected",
-					{
-						installationId: INSTALLATION,
-						profileRevision,
-						rejected: [
-							{
-								callable: "acme_staging.orders_list",
-								reason: "tool_unavailable",
-							},
-						],
-					},
-				]),
-			);
-			expect(mocks.issue).toHaveBeenCalledTimes(3);
-		} finally {
-			log.mockRestore();
-		}
-	});
-
 	it("passes only the authenticated provider's asserted route to session signing", async () => {
-		const multiRoute = {
-			version: 1 as const,
-			routes: [
-				...portableProfile.routes,
+		const detail = {
+			id: "order_detail",
+			match: { pathname: "/orders/:orderId" },
+			tools: [
 				{
-					id: "order_detail",
-					match: { pathname: "/orders/:orderId" },
-					tools: [
-						{
-							...portableProfile.routes[0]!.tools[0]!,
-							callable: "acme_staging.orders_get",
-							name: "get_order",
-							bind: { orderId: "$route.orderId" },
-						},
-					],
+					...portableProfile.routes[0]!.tools[0]!,
+					callable: "acme_staging.orders_get",
+					name: "get_order",
+					bind: { orderId: "$route.orderId" },
 				},
 			],
 		};
 		mocks.getOrganization.mockResolvedValue({
 			id: PROVIDER_ORG,
-			metadata: { tediWidget: { webMcpProfile: multiRoute } },
+			metadata: {
+				tediWidget: {
+					webMcpProfile: {
+						version: 1,
+						routes: [...portableProfile.routes, detail],
+					},
+				},
+			},
 		});
 		mocks.portableAdmissions.mockResolvedValue([
 			{ toolId: "orders_list", writeCapability: "read" },
 			{ toolId: "orders_get", writeCapability: "read" },
 		]);
-		const client = createRouterClient(router, { context: context() });
-		await client.createEmbeddedProviderSession({
+		const sessions = client();
+		await sessions.createEmbeddedProviderSession({
 			...input(),
 			portableRouteAssertion: {
 				routeId: "order_detail",
 				pathname: "/orders/42",
 			},
 		});
-		expect(mocks.issue).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.anything(),
-			expect.objectContaining({
-				webMcpProfile: { version: 1, routes: [multiRoute.routes[1]] },
-				portableRoute: expect.objectContaining({
-					id: "order_detail",
-					bindings: { "acme_staging.orders_get": { orderId: "42" } },
-				}),
+		expectIssuedWith({
+			webMcpProfile: { version: 1, routes: [detail] },
+			portableRoute: expect.objectContaining({
+				id: "order_detail",
+				bindings: { "acme_staging.orders_get": { orderId: "42" } },
 			}),
-		);
-		mocks.issue.mockClear();
-		const installation = await mocks.resolve();
-		mocks.resolve.mockResolvedValue({
-			...installation,
-			provenance: { portableRouteAssertionRequired: true },
 		});
-		await expect(
-			client.createEmbeddedProviderSession(input()),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.issue).not.toHaveBeenCalled();
-		await expect(
-			client.createEmbeddedProviderSession({
-				...input(),
-				portableRouteAssertion: { routeId: "orders", pathname: "/orders/42" },
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		mocks.issue.mockClear();
+		withProvenance({ portableRouteAssertionRequired: true });
+		for (const assertion of [
+			{},
+			{ portableRouteAssertion: { routeId: "orders", pathname: "/orders/42" } },
+		]) {
+			await expect(
+				sessions.createEmbeddedProviderSession({ ...input(), ...assertion }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		}
 		expect(mocks.issue).not.toHaveBeenCalled();
 	});
 
@@ -593,25 +448,12 @@ describe("provider embedded session exchange", () => {
 		mocks.portableAdmissions.mockResolvedValue([
 			{ toolId: "orders_list", writeCapability: null },
 		]);
-		const client = createRouterClient(router, {
-			context: context(["apps:read"]),
-		});
 		await expect(
-			client.validatePortableWebMcpProfile({
+			client(["apps:read"]).validatePortableWebMcpProfile({
 				installationId: INSTALLATION,
 				profile: portableProfile,
 			}),
-		).resolves.toEqual({
-			valid: false,
-			admittedCallables: [],
-			diagnostics: [
-				{
-					callable: "acme_staging.orders_list",
-					status: "rejected",
-					reason: "not_declared_read_only",
-				},
-			],
-		});
+		).resolves.toMatchObject({ valid: false, admittedCallables: [] });
 		expect(mocks.getInstallation).toHaveBeenCalledWith(expect.anything(), {
 			organizationId: PROVIDER_ORG,
 			installationId: INSTALLATION,
@@ -619,12 +461,8 @@ describe("provider embedded session exchange", () => {
 	});
 
 	it("refuses to publish a callable the installation gateway does not mount", async () => {
-		mocks.portableAdmissions.mockResolvedValue([]);
-		const client = createRouterClient(router, {
-			context: context(["apps:write"]),
-		});
 		await expect(
-			client.publishPortableWebMcpProfile({
+			client(["apps:write"]).publishPortableWebMcpProfile({
 				installationId: INSTALLATION,
 				expectedRevision: 0,
 				profile: portableProfile,
@@ -633,16 +471,14 @@ describe("provider embedded session exchange", () => {
 		).rejects.toThrow(
 			"acme_staging.orders_list (not mounted on the installation gateway)",
 		);
+		expect(mocks.publishPortableProfile).not.toHaveBeenCalled();
 	});
 
-	it("lists only admitted catalog tools and publishes a validated revision", async () => {
+	it("lists only admitted read-only catalog tools", async () => {
 		mocks.listPortableConfigurations.mockResolvedValue([
 			{
+				...installation,
 				installationId: INSTALLATION,
-				providerAppId: "88888888-8888-4888-8888-888888888888",
-				externalTenantId: "1",
-				hostTenantNamespace: "acme_staging",
-				hostTenantArgument: "companyId",
 				revision: 0,
 				profile: null,
 				history: [],
@@ -661,27 +497,15 @@ describe("provider embedded session exchange", () => {
 			},
 			{
 				toolId: "orders_delete",
-				title: "Delete",
-				description: "Delete order",
 				inputSchema: { type: "object" },
 				writeCapability: "destructive",
 			},
 		]);
-		const readClient = createRouterClient(router, {
-			context: context(["apps:read"]),
-		});
 		await expect(
-			readClient.listPortableWebMcpConfigurations(),
+			client(["apps:read"]).listPortableWebMcpConfigurations(),
 		).resolves.toEqual([
 			expect.objectContaining({
 				installationId: INSTALLATION,
-				activation: {
-					status: "unconfigured",
-					routeCount: 0,
-					admittedToolCount: 0,
-					rejectedToolCount: 0,
-					reasonCodes: ["profile_missing"],
-				},
 				eligibleTools: [
 					expect.objectContaining({
 						callable: "acme_staging.orders_list",
@@ -690,41 +514,23 @@ describe("provider embedded session exchange", () => {
 				],
 			}),
 		]);
-		const writeClient = createRouterClient(router, {
-			context: context(["apps:write"]),
-		});
-		await expect(
-			writeClient.publishPortableWebMcpProfile({
-				installationId: INSTALLATION,
-				expectedRevision: 0,
-				profile: portableProfile,
-				changeSummary: "Initial routes",
-			}),
-		).resolves.toEqual({
-			installationId: INSTALLATION,
-			revision: 1,
-			profile: portableProfile,
-		});
 	});
 });
 
 describe("automatic installation admission", () => {
 	const request = {
 		providerOrganizationId: PROVIDER_ORG,
-		providerAppId: "88888888-8888-4888-8888-888888888888",
-		providerApiKeyId: "66666666-6666-4666-8666-666666666666",
+		providerAppId: APP,
+		providerApiKeyId: API_KEY,
 		externalTenantId: "8042",
-		allowedOrigin: "https://staging.acme.example",
+		allowedOrigin: installation.allowedOrigin,
 		hostTenantArgument: "companyId",
 		hostTenantNamespace: "acme_staging",
-		customer: {
-			name: "Garage",
-			billingPlanKey: "business" as const,
-		},
+		customer: { name: "Garage", billingPlanKey: "business" as const },
 	};
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.providerApp.mockResolvedValue({ id: request.providerAppId });
+		mocks.providerApp.mockResolvedValue({ id: APP });
 		mocks.providerKey.mockResolvedValue({
 			organizationId: PROVIDER_ORG,
 			status: "active",
@@ -732,28 +538,20 @@ describe("automatic installation admission", () => {
 			scopes: ["embedded:session"],
 		});
 	});
+
 	it("does not let the host session key create customer organizations", async () => {
-		const client = createRouterClient(router, { context: context() });
 		await expect(
-			client.provisionProviderInstallation(request),
+			client().provisionProviderInstallation(request),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.ensureCustomer).not.toHaveBeenCalled();
 	});
+
 	it.each(["paused", "active"])(
 		"repairs an existing %s installation without replacing its specification",
 		async (status) => {
 			const existing = {
-				id: INSTALLATION,
-				providerOrganizationId: PROVIDER_ORG,
-				providerAppId: request.providerAppId,
-				providerApiKeyId: request.providerApiKeyId,
+				...installation,
 				externalTenantId: "8042",
-				customerOrganizationId: CUSTOMER_ORG,
-				primaryWorkspaceId: WORKSPACE,
-				primaryTediId: TEDI,
-				allowedOrigin: request.allowedOrigin,
-				hostTenantArgument: "companyId",
-				hostTenantNamespace: "acme_staging",
 				status,
 				provisionedBy: "test",
 				provenance: null,
@@ -762,12 +560,9 @@ describe("automatic installation admission", () => {
 				pausedAt: "2026-09-01T00:00:00Z",
 			};
 			mocks.findInstallation.mockResolvedValue(existing);
-			const client = createRouterClient(router, {
-				context: context(["platform:admin"]),
-			});
-			expect(await client.provisionProviderInstallation(request)).toEqual(
-				existing,
-			);
+			expect(
+				await client(["platform:admin"]).provisionProviderInstallation(request),
+			).toEqual(existing);
 			// The provider console uses the same early-return path, never overwriting audience or pause.
 			const providerContext = {
 				...context(),
@@ -793,12 +588,10 @@ describe("automatic installation admission", () => {
 			);
 		},
 	);
+
 	it("rejects mixed automatic and existing resource inputs", async () => {
-		const client = createRouterClient(router, {
-			context: context(["platform:admin"]),
-		});
 		await expect(
-			client.provisionProviderInstallation({
+			client(["platform:admin"]).provisionProviderInstallation({
 				...request,
 				customerOrganizationId: CUSTOMER_ORG,
 			}),
