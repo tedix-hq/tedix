@@ -425,6 +425,28 @@ export const SkillWorkflowImprovementGovernanceSchema = z.object({
 	certificationPassed: z.boolean(),
 });
 
+export const ProposeWorkflowImprovementInputSchema = z.object({
+	baselineRunId: z.string().min(1),
+	tediId: z.string().optional(),
+	reason: z.string().min(1).max(4000),
+	content: z
+		.string()
+		.min(1)
+		.max(200_000)
+		.describe("Candidate SKILL.md content"),
+	files: z
+		.record(z.string().min(1).max(300), z.string().max(500_000))
+		.refine((files) => Object.keys(files).length <= 50, {
+			message: "At most 50 files",
+		})
+		.refine((files) => "scripts/workflow.ts" in files, {
+			message: "files['scripts/workflow.ts'] is required",
+		}),
+	description: z.string().max(2000).optional(),
+	summary: z.string().max(2000).optional(),
+	tags: z.array(z.string().min(1).max(64)).max(20).optional(),
+});
+
 export const SkillWorkflowImprovementValidationSchema = z.object({
 	valid: z.boolean(),
 	errors: z.array(SkillValidationIssueSchema),

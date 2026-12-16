@@ -18,6 +18,7 @@ import {
 	WorkspaceSkillDraftListSchema,
 } from "@tedix/api-contract/schemas/cognitive";
 import {
+	ProposeWorkflowImprovementInputSchema,
 	SkillPremortemGateShape,
 	SkillWorkshopProposalRefSchema,
 	SkillWorkshopProposeInputSchema,
@@ -131,22 +132,7 @@ export function createSkillWorkshopProcedures() {
 				description:
 					"Creates a tedi-owned draft against the exact skill revision observed by baselineRunId. It cannot activate itself.",
 			})
-			.input(
-				z.object({
-					baselineRunId: z.string().min(1),
-					tediId: z.string().optional(),
-					reason: z.string().min(1).max(4000),
-					content: z.string().min(1).describe("Candidate SKILL.md content"),
-					files: z
-						.record(z.string(), z.string())
-						.refine((files) => "scripts/workflow.ts" in files, {
-							message: "files['scripts/workflow.ts'] is required",
-						}),
-					description: z.string().optional(),
-					summary: z.string().optional(),
-					tags: z.array(z.string()).optional(),
-				}),
-			)
+			.input(ProposeWorkflowImprovementInputSchema)
 			.output(
 				z.object({
 					proposal: SkillEntrySchema,
