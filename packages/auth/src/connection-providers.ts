@@ -213,6 +213,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 async function fetchLogoDataUri(logoUrl: string): Promise<string | null> {
 	try {
 		const response = await fetch(logoUrl, {
+			signal: AbortSignal.timeout(5000),
 			headers: {
 				Accept: "image/avif,image/webp,image/svg+xml,image/*,*/*;q=0.8",
 				"User-Agent": "Tedix Descope Logo Sync/1.0 (+https://tedix.dev)",
