@@ -26,12 +26,10 @@ import { outputRevisionBodyKey } from "../../../services/os-output-revision-body
 import type { BaseContext } from "../../orpc";
 import { workItemStewardActor } from "./policy-helpers";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
-import {
-	acceptProcedure,
-	cancelFactoryWorkItemProcedure,
-	completeProcedure,
-	updateSpecificationProcedure,
-} from "./factory-lifecycle";
+import { acceptProcedure } from "./work-item-accept";
+import { cancelFactoryWorkItemProcedure } from "./work-item-review";
+import { completeProcedure } from "./work-item-complete";
+import { updateSpecificationProcedure } from "./work-item-update-specification";
 import {
 	putBudgetEnvelopeProcedure,
 	putResourcePoolProcedure,

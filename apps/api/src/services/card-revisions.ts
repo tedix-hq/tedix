@@ -346,7 +346,7 @@ export async function reviseCardContent(
 		if (task.disposition !== "cancelled") {
 			const { call } = await import("@orpc/server");
 			const { cancelFactoryWorkItemProcedure } =
-				await import("../rpc/routers/work-items/factory-lifecycle");
+				await import("../rpc/routers/work-items/work-item-review");
 			await call(
 				cancelFactoryWorkItemProcedure,
 				{

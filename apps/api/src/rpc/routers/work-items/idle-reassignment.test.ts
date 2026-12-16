@@ -19,7 +19,7 @@ vi.mock("@tedix/db/queries/work-items/idle-reassignment", () => ({
 	idleTargetCapabilities: mocks.capabilities,
 	reassignIdleWork: mocks.reassign,
 }));
-import { updateSpecificationProcedure } from "./factory-lifecycle";
+import { updateSpecificationProcedure } from "./work-item-update-specification";
 const input = {
 	id: "11111111-1111-4111-8111-111111111111",
 	expectedWorkItemVersion: 3,

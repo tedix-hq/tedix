@@ -28,10 +28,8 @@ import {
 } from "./agent-runs";
 import { listCliProjectionProcedure } from "./work-cli-projections";
 import { createProcedure } from "./work-item-create";
-import {
-	acceptProcedure,
-	updateSpecificationProcedure,
-} from "./factory-lifecycle";
+import { acceptProcedure } from "./work-item-accept";
+import { updateSpecificationProcedure } from "./work-item-update-specification";
 import { getReadinessProcedure } from "./work-item-readiness";
 import { previewEvidenceProcedure } from "./work-item-evidence";
 import {

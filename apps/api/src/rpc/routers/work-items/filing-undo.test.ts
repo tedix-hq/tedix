@@ -26,7 +26,7 @@ vi.mock("@tedix/db/queries/work-items/purpose", async (original) => ({
 	assertValidWorkItemProject: mocks.project,
 	requireOrgObjective: mocks.objective,
 }));
-import { restoreFilingProcedure } from "./factory-lifecycle";
+import { restoreFilingProcedure } from "./work-item-review";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const item = { id: ID, orgId: "org-acme", version: 3 };

@@ -13,12 +13,12 @@ import {
 	workItemStewardActor,
 	verifiedWorkFactoryMutator,
 } from "./policy-helpers";
+import { acceptProcedure } from "./work-item-accept";
+import { completeProcedure } from "./work-item-complete";
 import {
-	acceptProcedure,
-	completeProcedure,
 	cancelFactoryWorkItemProcedure,
 	sendBackHandInProcedure,
-} from "./factory-lifecycle";
+} from "./work-item-review";
 import { projectsContractRouter } from "../projects";
 import { projectMetadataForUpdate } from "../../../lib/project-metadata";
 

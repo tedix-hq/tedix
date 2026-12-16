@@ -89,7 +89,7 @@ vi.mock("@tedix/db/queries/runner-policy", async (importOriginal) => {
 	};
 });
 
-import { completeProcedure } from "./factory-lifecycle";
+import { completeProcedure } from "./work-item-complete";
 import {
 	canCompleteOwnSucceededAttempt,
 	leadAgentCompletion,

@@ -29,7 +29,7 @@ vi.mock(
 		updateWorkItemSpecification: mocks.update,
 	}),
 );
-import { updateSpecificationProcedure } from "./factory-lifecycle";
+import { updateSpecificationProcedure } from "./work-item-update-specification";
 const item = {
 	id: "11111111-1111-4111-8111-111111111111",
 	orgId: "org-acme",

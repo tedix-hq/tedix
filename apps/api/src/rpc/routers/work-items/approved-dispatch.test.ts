@@ -15,7 +15,7 @@ vi.mock("./policy-helpers", async (original) => ({
 	})),
 }));
 import { getReadinessProcedure } from "./work-item-readiness";
-import { updateSpecificationProcedure } from "./factory-lifecycle";
+import { updateSpecificationProcedure } from "./work-item-update-specification";
 
 const ITEM = "11111111-1111-4111-8111-111111111111";
 const ORG = "org-fictional";

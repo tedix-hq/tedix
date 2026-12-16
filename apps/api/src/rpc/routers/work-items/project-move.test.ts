@@ -25,7 +25,7 @@ vi.mock("@tedix/db/queries/work-items/purpose", async (original) => ({
 	assertValidWorkItemProject: mocks.project,
 }));
 import { WorkItemProjectError } from "@tedix/db/queries/work-items/purpose";
-import { updateSpecificationProcedure } from "./factory-lifecycle";
+import { updateSpecificationProcedure } from "./work-item-update-specification";
 
 const TARGET = "22222222-2222-4222-8222-222222222222";
 const item = {

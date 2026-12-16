@@ -84,7 +84,7 @@ import {
 import { provisionWorkAttemptRepository } from "../../../services/work-artifacts-repository";
 import { runnerCostForecast } from "./work-item-readiness";
 import type { WorkActor } from "./work-item-evidence";
-import { recordWorkCompletedLearning } from "./factory-lifecycle";
+import { recordWorkCompletedLearning } from "./work-item-complete";
 
 export const WORK_ATTEMPT_LEASE_TTL_MS = 5 * 60_000;
 

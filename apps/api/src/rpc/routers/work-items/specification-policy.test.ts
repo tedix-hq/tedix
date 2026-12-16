@@ -9,10 +9,8 @@ import {
 	workItemSpecificationActor,
 	assertSpecificationContributorGrant,
 } from "./specification-policy";
-import {
-	acceptProcedure,
-	updateSpecificationProcedure,
-} from "./factory-lifecycle";
+import { acceptProcedure } from "./work-item-accept";
+import { updateSpecificationProcedure } from "./work-item-update-specification";
 import { addCommentProcedure } from "./lifecycle-marketing";
 
 const id = "11111111-1111-4111-8111-111111111111";

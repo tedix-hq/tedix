@@ -1,0 +1,200 @@
+import {
+	assertValidWorkItemProject,
+	requireOrgObjective,
+	WorkItemProjectError,
+	WorkItemPurposeError,
+} from "@tedix/db/queries/work-items/purpose";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/crud";
+import { restoreWorkItemFiling } from "@tedix/db/queries/work-items/work-item-specification";
+import {
+	decideEscalatedWorkReview,
+	openHistoricalWorkCheck,
+	sendBackWorkHandIn,
+} from "@tedix/db/queries/work-items/hand-in";
+import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
+import { verifiedActiveWorkActor } from "../work-items-principal";
+import {
+	assertWorkItemAccess,
+	authOs,
+	requireOwnerAdminWorkItemAuthor,
+	workItemStewardActor,
+	rethrowWorkItemWriteError,
+	factoryOs,
+} from "./policy-helpers";
+
+export const decideEscalatedReviewProcedure = authOs.decideEscalatedReview
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only the accountable human owner can decide an escalated hand-in",
+			},
+			"mcp:work.write",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const actor = await verifiedActiveWorkActor(context, item.orgId);
+		if (
+			actor.type !== "user" ||
+			item.accountableOwnerType !== "user" ||
+			item.accountableOwnerId !== actor.id
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the accountable owner can decide",
+			);
+		try {
+			return await decideEscalatedWorkReview(
+				context.db,
+				item,
+				actor.id,
+				input,
+				new Date().toISOString(),
+			);
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	});
+
+export const openHistoricalCheckProcedure = authOs.openHistoricalCheck
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only an organization owner or admin may request a Check of closed Work",
+			},
+			"mcp:work.write",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const actorId = await requireOwnerAdminWorkItemAuthor(
+			context,
+			item.orgId,
+			"Opening a Check for closed Work",
+		);
+		try {
+			return await openHistoricalWorkCheck(
+				context.db,
+				item,
+				actorId,
+				new Date().toISOString(),
+				input.reason,
+			);
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	});
+
+export const restoreFilingProcedure = factoryOs.restoreFiling.handler(
+	async ({ input, context }) => {
+		const workItem = await assertWorkItemAccess(context, input.id);
+		const userId = await requireOwnerAdminWorkItemAuthor(
+			context,
+			workItem.orgId,
+			"Restoring Work filing",
+		);
+		if (input.expectedWorkItemVersion !== workItem.version)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Work changed before filing restore",
+			);
+		try {
+			if (input.projectId)
+				await assertValidWorkItemProject(context.db, {
+					orgId: workItem.orgId,
+					projectId: input.projectId,
+				});
+			if (input.objectiveId) {
+				await requireOrgObjective(context.db, {
+					orgId: workItem.orgId,
+					objectiveId: input.objectiveId,
+				});
+			}
+			return await restoreWorkItemFiling(context.db, {
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				actor: { type: "user", id: userId },
+				expectedWorkItemVersion: input.expectedWorkItemVersion,
+				filing: {
+					projectId: input.projectId,
+					objectiveId: input.objectiveId,
+					workClass: input.workClass,
+					purposeExceptionExpiresAt: input.purposeExceptionExpiresAt,
+				},
+			});
+		} catch (error) {
+			if (error instanceof WorkItemProjectError)
+				throw createError(ErrorCodes.NOT_FOUND, "Project not found");
+			if (error instanceof WorkItemPurposeError)
+				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+			rethrowWorkItemWriteError(error);
+		}
+	},
+);
+
+export async function requireHandInReviewer(
+	context: BaseContext,
+	item: Awaited<ReturnType<typeof assertWorkItemAccess>>,
+) {
+	if (context.ownerHostSessionId)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only the assigned reviewer can decide this hand-in",
+		);
+	const actor = await verifiedActiveWorkActor(context, item.orgId);
+	if (
+		actor.type !== "user" ||
+		item.reviewerType !== "user" ||
+		item.reviewerId !== actor.id
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only the assigned reviewer can decide this hand-in",
+		);
+	return actor.id;
+}
+
+export const sendBackHandInProcedure = factoryOs.sendBackHandIn.handler(
+	async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const reviewerId = await requireHandInReviewer(context, item);
+		try {
+			return await sendBackWorkHandIn(context.db, item, {
+				reviewerId,
+				expectedVersion: input.expectedHandInVersion,
+				reason: input.reason,
+			});
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	},
+);
+
+export const cancelFactoryWorkItemProcedure = factoryOs.cancel.handler(
+	async ({ input, context }) => {
+		const workItem = await assertWorkItemAccess(context, input.id);
+		const actor = await workItemStewardActor(
+			context,
+			workItem,
+			"cancellation",
+			input.reason,
+		);
+		try {
+			return await cancelWorkItem(context.db, {
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				actor,
+				reason: input.reason,
+				expectedWorkItemVersion:
+					input.hygiene?.expectedWorkItemVersion ?? workItem.version,
+				hygiene: input.hygiene,
+				cancelledAt: new Date().toISOString(),
+			});
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	},
+);

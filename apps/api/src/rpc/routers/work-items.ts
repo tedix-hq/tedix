@@ -57,18 +57,20 @@ import {
 import { issueAttemptProviderCredentialProcedure } from "./work-items/attempt-provider-credential";
 import { requestWorkPlatformApprovalProcedure } from "./work-items/platform-approval";
 import { readAttemptResourceProcedure } from "./work-items/resource-read-grants";
+import { acceptProcedure } from "./work-items/work-item-accept";
 import {
-	acceptProcedure,
 	cancelFactoryWorkItemProcedure,
-	completeProcedure,
 	sendBackHandInProcedure,
-	getAdmissionSpecificationProcedure,
-	updateSpecificationProcedure,
 	decideEscalatedReviewProcedure,
 	openHistoricalCheckProcedure,
 	restoreFilingProcedure,
+} from "./work-items/work-item-review";
+import { completeProcedure } from "./work-items/work-item-complete";
+import {
+	getAdmissionSpecificationProcedure,
 	replaceAdmissionSpecificationProcedure,
 } from "./work-items/factory-lifecycle";
+import { updateSpecificationProcedure } from "./work-items/work-item-update-specification";
 import { getReadinessProcedure } from "./work-items/work-item-readiness";
 import {
 	heartbeatAttemptProcedure,
