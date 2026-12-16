@@ -1204,8 +1204,10 @@ plugin and changes nothing else. `--dry-run` shows the plan and
 The plugin brings the Tedix connection, skills, session context and the same
 lifecycle hooks as Claude Code; see the
 [OpenCode plugin guide](https://github.com/tedix-hq/tedix/blob/main/plugins/tedix/docs/opencode.md).
-Tedix cannot check a read inside OpenCode from outside it: start a new OpenCode
-session and ask it about your Tedix work.
+To check that OpenCode can really read from Tedix, run
+`tedix setup agents --opencode --verify`. It reads your Tedix profile with
+OpenCode's own Tedix sign-in and prints the account it read as; if the read
+fails, sign in again with `opencode mcp auth tedix`.
 
 ## Antigravity
 
