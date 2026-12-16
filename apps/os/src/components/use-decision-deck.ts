@@ -748,3 +748,5 @@ export function useDecisionDeck(
 		faceState,
 	};
 }
+
+export type DecisionDeck = ReturnType<typeof useDecisionDeck>;
