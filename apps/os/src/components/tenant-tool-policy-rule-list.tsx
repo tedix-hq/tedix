@@ -1,4 +1,5 @@
-import { errorMessage } from "@/lib/orpc-error";
+import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
 import { LoadError } from "@/components/kumo/alert";
@@ -46,6 +47,12 @@ export function TenantToolPolicyRuleList({
 			osApi.mcpGovernance.revokeTenantToolPolicy({ id }),
 		onSuccess: onChanged,
 	});
+	const [revokeTarget, setRevokeTarget] = useState<{
+		id: string;
+		toolLabel: string;
+		app: string;
+	} | null>(null);
+	const [revokeOpen, setRevokeOpen] = useState(false);
 	return (
 		<>
 			{(policies.data?.items.length ?? 0) > 0 ? (
@@ -69,6 +76,8 @@ export function TenantToolPolicyRuleList({
 			<ul className="m-0 grid list-none gap-2 p-0">
 				{(policies.data?.items ?? []).map((rule) => {
 					const mount = descriptorMount(rule.mountDescriptor);
+					const toolLabel =
+						mount?.mountedToolId ?? rule.toolRowId ?? "this tool";
 					return (
 						<li
 							key={rule.id}
@@ -155,8 +164,20 @@ export function TenantToolPolicyRuleList({
 								<Button
 									variant="ghost"
 									size="sm"
+									aria-label={`Revoke rule for ${toolLabel} (${rule.id.slice(0, 8)})`}
 									disabled={revoke.isPending}
-									onClick={() => revoke.mutate(rule.id)}
+									onClick={() => {
+										revoke.reset();
+										setRevokeTarget({
+											id: rule.id,
+											toolLabel,
+											app:
+												(mount && "providerId" in mount
+													? mount.providerId
+													: null) ?? "Internal action",
+										});
+										setRevokeOpen(true);
+									}}
 								>
 									Revoke rule
 								</Button>
@@ -192,11 +213,24 @@ export function TenantToolPolicyRuleList({
 					) : null}
 				</div>
 			))}
-			{revoke.error ? (
-				<Text as="p" role="label" tone="error">
-					{errorMessage(revoke.error, "The change could not be saved.")}
-				</Text>
-			) : null}
+			<ConfirmDialog
+				open={revokeOpen}
+				onOpenChange={setRevokeOpen}
+				title={`Revoke rule for ${revokeTarget?.toolLabel ?? ""}?`}
+				description={`This revokes the saved rule for ${revokeTarget?.toolLabel ?? ""} (${revokeTarget?.app ?? ""}). The rule stops applying; to use it again, review and save a new rule.`}
+				confirmLabel="Revoke rule"
+				pendingLabel="Revoking…"
+				retryLabel="Try again"
+				destructive
+				isPending={revoke.isPending}
+				error={revoke.error}
+				onConfirm={() => {
+					if (!revokeTarget) return;
+					revoke.mutate(revokeTarget.id, {
+						onSuccess: () => setRevokeOpen(false),
+					});
+				}}
+			/>
 		</>
 	);
 }

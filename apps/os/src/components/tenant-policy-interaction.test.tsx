@@ -311,6 +311,40 @@ async function reviewProfile(node: HTMLElement) {
 }
 
 describe("policy owner interaction", () => {
+	it("asks before revoking a rule and keeps it when cancelled", async () => {
+		h.revokeRule.mockResolvedValue({});
+		const node = mount(<TenantToolPolicies canChange />);
+		await flush();
+		const revoke = node.querySelector<HTMLButtonElement>(
+			'button[aria-label^="Revoke rule for"]',
+		)!;
+		expect(revoke.getAttribute("aria-label")).toContain("old-rule");
+		act(() => revoke.click());
+		await flush();
+		const dialog = document.body.querySelector('[role="alertdialog"]')!;
+		expect(dialog.textContent).toContain("Revoke rule for write");
+		expect(h.revokeRule).not.toHaveBeenCalled();
+		act(() =>
+			[...dialog.querySelectorAll("button")]
+				.find((b) => b.textContent?.trim() === "Cancel")!
+				.click(),
+		);
+		await flush();
+		expect(h.revokeRule).not.toHaveBeenCalled();
+		act(() => revoke.click());
+		await flush();
+		act(() =>
+			[
+				...document.body
+					.querySelector('[role="alertdialog"]')!
+					.querySelectorAll("button"),
+			]
+				.find((b) => b.textContent?.trim() === "Revoke rule")!
+				.click(),
+		);
+		await flush();
+		expect(h.revokeRule).toHaveBeenCalledWith({ id: "old-rule" });
+	});
 	it("re-reviews an edit and submits the exact previous revision", async () => {
 		h.prepareRule.mockResolvedValue({
 			preparationId: "receipt",
