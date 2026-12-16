@@ -39,6 +39,32 @@ export interface ExchangeClientCredentialsOptions {
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const TIMEOUT_ERROR = "Token exchange timed out";
+const MAX_TOKEN_RESPONSE_BYTES = 64 * 1024;
+const TOO_LARGE_ERROR = "Token exchange response too large";
+
+class TokenResponseTooLargeError extends Error {}
+
+async function readCappedText(resp: Response): Promise<string> {
+	if (Number(resp.headers.get("Content-Length")) > MAX_TOKEN_RESPONSE_BYTES) {
+		void resp.body?.cancel().catch(() => {});
+		throw new TokenResponseTooLargeError();
+	}
+	if (!resp.body) return "";
+	const reader = resp.body.getReader();
+	const decoder = new TextDecoder();
+	let bytes = 0;
+	let text = "";
+	for (;;) {
+		const next = await reader.read();
+		if (next.done) return text + decoder.decode();
+		bytes += next.value.byteLength;
+		if (bytes > MAX_TOKEN_RESPONSE_BYTES) {
+			void reader.cancel().catch(() => {});
+			throw new TokenResponseTooLargeError();
+		}
+		text += decoder.decode(next.value, { stream: true });
+	}
+}
 
 function basicCredential(credential: ClientCredential): string {
 	return typeof credential === "string"
@@ -91,14 +117,14 @@ export async function exchangeClientCredentials(
 		]);
 
 		if (!resp.ok) {
-			const body = await resp.text().catch(() => "");
+			const body = await readCappedText(resp).catch(() => "");
 			return {
 				ok: false,
 				error: `Token exchange failed (${resp.status}): ${body.slice(0, 200)}`,
 			};
 		}
 
-		const data = (await resp.json()) as {
+		const data = JSON.parse(await readCappedText(resp)) as {
 			access_token?: string;
 			expires_in?: number;
 			token_type?: string;
@@ -121,6 +147,9 @@ export async function exchangeClientCredentials(
 			},
 		};
 	} catch (err) {
+		if (err instanceof TokenResponseTooLargeError) {
+			return { ok: false, error: TOO_LARGE_ERROR };
+		}
 		if (signal.aborted) {
 			return { ok: false, error: TIMEOUT_ERROR };
 		}
