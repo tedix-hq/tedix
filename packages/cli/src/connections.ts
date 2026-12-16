@@ -11,6 +11,7 @@ import {
 	readGatewayProjection,
 	type GatewayProjectionClient,
 } from "./gateway-projection";
+import { parseServerResponse } from "./server-response";
 
 export interface ConnectionsContext {
 	client: GatewayProjectionClient;
@@ -293,7 +294,8 @@ async function runConnectionsAccounts(
 	let organizationId: string | undefined;
 	let verificationComplete = true;
 	for (let offset = 0; ; offset += ACCOUNT_PAGE_SIZE) {
-		const page = OrganizationAccountAccessSchema.parse(
+		const page = parseServerResponse(
+			OrganizationAccountAccessSchema,
 			await callGatewayTool(
 				client,
 				"connections.list_organization_account_access",
@@ -302,6 +304,7 @@ async function runConnectionsAccounts(
 					offset,
 				},
 			),
+			"The connected accounts response",
 		);
 		organizationId ??= page.organizationId;
 		if (organizationId !== page.organizationId)

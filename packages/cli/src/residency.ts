@@ -7,6 +7,7 @@ import {
 	type GatewayProjectionClient,
 	readGatewayProjection,
 } from "./gateway-projection";
+import { parseServerResponse } from "./server-response";
 
 export function residencyUsage(): string {
 	return [
@@ -35,12 +36,14 @@ export async function runResidencyCommand(ctx: {
 
 	try {
 		if (verb === "show") {
-			const policy = DataResidencyPolicySchema.parse(
+			const policy = parseServerResponse(
+				DataResidencyPolicySchema,
 				await readGatewayProjection(
 					ctx.client,
 					"organizations.get_data_residency",
 					{},
 				),
+				"The residency show response",
 			);
 			console.log(
 				ctx.json
@@ -48,12 +51,14 @@ export async function runResidencyCommand(ctx: {
 					: `Model data residency: ${policy.mode === "eu" ? "EU only" : "Unrestricted"}`,
 			);
 		} else {
-			const providers = ResidencyProviderSchema.array().parse(
+			const providers = parseServerResponse(
+				ResidencyProviderSchema.array(),
 				await readGatewayProjection(
 					ctx.client,
 					"organizations.list_residency_provider_catalog",
 					{},
 				),
+				"The residency providers response",
 			);
 			console.log(
 				ctx.json

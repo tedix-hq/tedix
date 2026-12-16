@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { runConnectionsCommand, summarizeConnections } from "./connections";
 
 const provider = { appId: "google-gmail", name: "Google Gmail OAuth" };
@@ -52,4 +52,30 @@ describe("connections list", () => {
 			}),
 		).toBe(2);
 	});
+});
+
+test("connections accounts gives update guidance when an expected field is missing", async () => {
+	const stderr = spyOn(console, "error").mockImplementation(() => {});
+	try {
+		const exitCode = await runConnectionsCommand({
+			client: {
+				runCode: async () => ({
+					organizationId: "11111111-1111-4111-8111-111111111111",
+					accounts: [],
+					hasMore: false,
+					inventoryStatus: "complete",
+				}),
+			},
+			json: true,
+			positionals: ["accounts"],
+		});
+		expect(exitCode).toBe(1);
+		expect(stderr.mock.calls).toEqual([
+			[
+				"The connected accounts response is not what this CLI expects: verificationComplete is missing. The server may be newer than this CLI; run `tedix update` and retry.",
+			],
+		]);
+	} finally {
+		stderr.mockRestore();
+	}
 });
