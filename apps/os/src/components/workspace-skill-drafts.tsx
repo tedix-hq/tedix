@@ -32,7 +32,7 @@ import { Textarea } from "@/components/kumo/textarea";
 import { Input } from "@/components/kumo/input";
 import { CodeBlock } from "@/components/kumo/code";
 import { SectionEyebrow } from "@/components/section-eyebrow";
-import { SkillWorkflowDraftDialog } from "@/components/skill-workflow-drafts";
+import { SkillWorkflowDraftDialog } from "@/components/skill-draft-dialog";
 import { osApi } from "@/lib/api";
 import { errorDetails, errorMessage } from "@/lib/orpc-error";
 import { useCanManageTedis } from "@/lib/tedi-permissions";

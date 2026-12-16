@@ -24,12 +24,12 @@ import {
 } from "@/components/kumo/collapsible";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
+import { SkillRollbackButton } from "@/components/skill-draft-actions";
 import {
 	SkillVersionCompareDialog,
 	SkillVersionSourceDialog,
 } from "@/components/skill-version-dialogs";
 import {
-	SkillRollbackButton,
 	SkillWorkflowDrafts,
 	useSkillWorkflowDrafts,
 } from "@/components/skill-workflow-drafts";
