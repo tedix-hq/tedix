@@ -47,6 +47,7 @@ it("keeps the inventory from organization admins and loads the next organization
 			organizations: [
 				{
 					organizationId: "org-a",
+					organizationName: "Alpha",
 					skillSchedules: 4,
 					factories: { healthy: 2, paused: 1 },
 					osAppTriggers: { enabled: 3, disabled: 2 },
@@ -58,6 +59,7 @@ it("keeps the inventory from organization admins and loads the next organization
 			organizations: [
 				{
 					organizationId: "org-b",
+					organizationName: "Beta",
 					skillSchedules: 0,
 					factories: { healthy: 0, paused: 0 },
 					osAppTriggers: { enabled: 0, disabled: 0 },
@@ -89,12 +91,14 @@ it("keeps the inventory from organization admins and loads the next organization
 
 		mocks.permissions = ["platform:admin"];
 		await render();
-		await vi.waitFor(() => expect(rows()).toEqual([["org-a", "4", "3", "5"]]));
+		await vi.waitFor(() =>
+			expect(rows()).toEqual([["Alphaorg-a", "4", "3", "5"]]),
+		);
 		await act(async () => host.querySelector("button")?.click());
 		await vi.waitFor(() =>
 			expect(rows()).toEqual([
-				["org-a", "4", "3", "5"],
-				["org-b", "0", "0", "0"],
+				["Alphaorg-a", "4", "3", "5"],
+				["Betaorg-b", "0", "0", "0"],
 			]),
 		);
 		expect(mocks.inventory.mock.calls.map(([input]) => input)).toEqual([

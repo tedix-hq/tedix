@@ -26,7 +26,10 @@ export async function listAutomationInventory(
 	now = new Date(),
 ) {
 	const orgs = await db
-		.select({ organizationId: organizations.id })
+		.select({
+			organizationId: organizations.id,
+			organizationName: organizations.name,
+		})
 		.from(organizations)
 		.where(input.after ? gt(organizations.id, input.after) : undefined)
 		.orderBy(asc(organizations.id))
@@ -40,7 +43,7 @@ export async function listAutomationInventory(
 		"json",
 	);
 	const rows = await Promise.all(
-		page.map(async ({ organizationId }) => {
+		page.map(async ({ organizationId, organizationName }) => {
 			const [
 				recurring,
 				wakes,
@@ -184,6 +187,7 @@ export async function listAutomationInventory(
 			for (const factory of health) factories[factory.verdict]++;
 			return {
 				organizationId,
+				organizationName,
 				osAppTriggers,
 				recurringWork: {
 					enabled: Number(recurring[0]!.enabled),

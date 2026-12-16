@@ -17,6 +17,7 @@ export const AutomationInventoryResultSchema = z.object({
 	organizations: z.array(
 		z.object({
 			organizationId: z.string(),
+			organizationName: z.string(),
 			osAppTriggers: switches.extend({ disabledSchedules: count }),
 			recurringWork: switches,
 			commitmentWakesPending: count,

@@ -55,7 +55,7 @@ export function AdminAutomationInventory() {
 				<Table scrollLabel="Automations by organization">
 					<TableHeader>
 						<TableRow>
-							<TableHead>Organization ID</TableHead>
+							<TableHead>Organization</TableHead>
 							<TableHead>Skill schedules</TableHead>
 							<TableHead>Factories</TableHead>
 							<TableHead>App triggers</TableHead>
@@ -64,7 +64,12 @@ export function AdminAutomationInventory() {
 					<TableBody>
 						{rows.map((row) => (
 							<TableRow key={row.organizationId}>
-								<TableCell>{row.organizationId}</TableCell>
+								<TableCell>
+									<Text weight="medium">{row.organizationName}</Text>
+									<Text role="label" tone="mono-secondary">
+										{row.organizationId}
+									</Text>
+								</TableCell>
 								<TableCell>{formatCount(row.skillSchedules)}</TableCell>
 								<TableCell>
 									{formatCount(

@@ -170,6 +170,7 @@ it("counts each automation source without leaking rows, separates delivery healt
 		organizations: [
 			{
 				organizationId: "a",
+				organizationName: "Private organization",
 				osAppTriggers: { enabled: 0, disabled: 1, disabledSchedules: 1 },
 				recurringWork: { enabled: 2, disabled: 1 },
 				commitmentWakesPending: 1,
