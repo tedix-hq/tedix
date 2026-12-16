@@ -1,6 +1,74 @@
-import { describe, expect, it } from "vite-plus/test";
-import { scheduledPersonalResourceEnvelope } from "./skill-scheduler";
+import { createDbClient } from "@tedix/db/client";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
 import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	dispatchDueSkillSchedules,
+	scheduledPersonalResourceEnvelope,
+} from "./skill-scheduler";
+
+it("dispatches a healthy schedule after advancing a full batch of stale owners", async () => {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	const insertSkill = sqlite.prepare(`
+		INSERT INTO skill_entries (id, organization_id, tedi_id, title, content, files, lifecycle_state)
+		VALUES (?, 'org-1', 'current-owner', 'Scheduled skill', ?, ?, 'active')
+	`);
+	const insertSchedule = sqlite.prepare(`
+		INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, next_fire_at)
+		VALUES (?, 'org-1', ?, ?, '0 * * * *', '{}', ?)
+	`);
+	const manifest =
+		'---\ncapabilities:\n  schedule:\n    cron: "0 * * * *"\n    enabled: true\n---';
+	const files = JSON.stringify({ "scripts/workflow.ts": "export default {};" });
+	for (let index = 0; index < 50; index++) {
+		const id = `stale-${index}`;
+		insertSkill.run(id, manifest, files);
+		insertSchedule.run(id, id, "former-owner", "2026-12-15T00:00:00.000Z");
+	}
+	insertSkill.run("healthy", manifest, files);
+	insertSchedule.run(
+		"healthy",
+		"healthy",
+		"current-owner",
+		"2026-12-16T04:00:00.000Z",
+	);
+
+	const binding = createD1Facade(sqlite);
+	const db = createDbClient(binding);
+	const fetch = vi.fn(async () =>
+		Response.json({
+			runId: "healthy-run",
+			workflowInstanceId: "healthy-workflow",
+		}),
+	);
+	const env = {
+		DB: binding,
+		SKILL_RUNTIME: { fetch },
+	} as unknown as CloudflareEnv;
+	const first = await dispatchDueSkillSchedules(env, Date.UTC(2026, 11, 16, 4));
+	expect(first).toMatchObject({ due: 50, dispatched: 0, failed: 50 });
+	expect(await getSkillSchedule(db, "stale-0", "org-1")).toMatchObject({
+		nextFireAt: "2026-12-16T05:00:00.000Z",
+		lastError: "scheduled skill or owning tedi no longer matches",
+		lastRunId: null,
+		lastFireAt: null,
+	});
+	expect(fetch).not.toHaveBeenCalled();
+
+	const second = await dispatchDueSkillSchedules(
+		env,
+		Date.UTC(2026, 11, 16, 4, 1),
+	);
+	expect(second).toMatchObject({
+		due: 1,
+		dispatched: 1,
+		failed: 0,
+		runs: [{ skillId: "healthy", runId: "healthy-run", status: "dispatched" }],
+	});
+	expect(fetch).toHaveBeenCalledTimes(1);
+});
 
 describe("scheduled personal consent envelope", () => {
 	const row = {

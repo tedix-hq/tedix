@@ -246,6 +246,15 @@ type ScheduleAdmission =
 			budget?: SkillScheduleScanResult["runs"][number]["budget"];
 	  };
 
+class PermanentScheduleAdmissionError extends Error {
+	constructor(
+		message: string,
+		readonly runsAt?: ReturnType<typeof readRunsAt>,
+	) {
+		super(message);
+	}
+}
+
 /** Check the skill, its budget and its manifest, then hand the run to the skill runtime. */
 async function admitScheduledRun(
 	env: CloudflareEnv & { SKILL_RUNTIME: Fetcher },
@@ -265,7 +274,9 @@ async function admitScheduledRun(
 		schedule.organizationId,
 	);
 	if (!skill || skill.tediId !== schedule.tediId) {
-		throw new Error("scheduled skill or owning tedi no longer matches");
+		throw new PermanentScheduleAdmissionError(
+			"scheduled skill or owning tedi no longer matches",
+		);
 	}
 	if (
 		skill.tags?.includes("workflow-improvement") ||
@@ -384,7 +395,10 @@ async function admitScheduledRun(
 	const files = skill.files as Record<string, string> | null;
 	const workflowSource = files?.["scripts/workflow.ts"];
 	if (!workflowSource) {
-		throw new Error("SKILL_NOT_EXECUTABLE: missing scripts/workflow.ts");
+		throw new PermanentScheduleAdmissionError(
+			"SKILL_NOT_EXECUTABLE: missing scripts/workflow.ts",
+			runsAt,
+		);
 	}
 	const skillDoc = skill.content ?? "";
 	const manifest = parseCapabilityManifest(skillDoc);
@@ -393,7 +407,10 @@ async function admitScheduledRun(
 		manifest.schedule.cron !== schedule.cron ||
 		manifest.schedule.enabled !== schedule.enabled
 	) {
-		throw new Error("skill schedule projection drifted from its manifest");
+		throw new PermanentScheduleAdmissionError(
+			"skill schedule projection drifted from its manifest",
+			runsAt,
+		);
 	}
 	// Owner consent covers this worker skill until revoked or expired; the
 	// credential path re-validates every use, so the scheduler only carries it forward.
@@ -571,9 +588,24 @@ export async function dispatchDueSkillSchedules(
 				status: "failed",
 				error: message,
 			});
-			await recordSkillScheduleError(db, schedule.id, message).catch(
-				() => undefined,
-			);
+			try {
+				// Skip the backlog for permanent errors. An outage retry must
+				// leave the next regular occurrence where the original run put it.
+				const nextFireAt =
+					error instanceof PermanentScheduleAdmissionError && !attempt.retryOf
+						? nextSkillScheduleFireAt(
+								schedule.cron,
+								scheduledTime,
+								error.runsAt,
+							)
+						: undefined;
+				await recordSkillScheduleError(db, schedule, message, nextFireAt);
+			} catch (recordError) {
+				console.warn("[skill-scheduler] schedule failure not recorded", {
+					scheduleId: schedule.id,
+					error: recordError instanceof Error ? recordError.name : "unknown",
+				});
+			}
 		}
 	}
 	return result;

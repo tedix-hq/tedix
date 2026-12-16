@@ -1,7 +1,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
-import { and, asc, eq, getColumns, gte, lte, sql } from "drizzle-orm";
+import { and, asc, eq, getColumns, gte, isNull, lte, sql } from "drizzle-orm";
 import { parseDocument } from "yaml";
 import type { SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../client";
@@ -532,19 +532,31 @@ export async function recordSkillScheduleRetry(
 
 export async function recordSkillScheduleError(
 	db: DbClient,
-	scheduleId: string,
+	schedule: SkillSchedule,
 	error: string,
+	nextFireAt?: string,
 ): Promise<void> {
 	const skillSchedules = coreTable(db, d1SkillSchedules);
 	await db
 		.update(skillSchedules)
 		.set({
 			lastError: error.slice(0, 1_000),
+			nextFireAt,
 			lastBudgetBlockedAt: null,
 			lastBudgetBlockedReason: null,
 			lastBudgetResetAt: null,
 			lastBudgetAdmissionClass: null,
 			updatedAt: new Date().toISOString(),
 		})
-		.where(eq(skillSchedules.id, scheduleId));
+		.where(
+			and(
+				eq(skillSchedules.id, schedule.id),
+				eq(skillSchedules.organizationId, schedule.organizationId),
+				eq(skillSchedules.enabled, schedule.enabled),
+				eq(skillSchedules.nextFireAt, schedule.nextFireAt),
+				schedule.updatedAt === null
+					? isNull(skillSchedules.updatedAt)
+					: eq(skillSchedules.updatedAt, schedule.updatedAt),
+			),
+		);
 }

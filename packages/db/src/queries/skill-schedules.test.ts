@@ -460,13 +460,14 @@ describe("skill schedule budget state", () => {
 			resetAt: "2026-07-26T00:00:00.000Z",
 			admissionClass: "background",
 		});
-		await recordSkillScheduleError(db, "schedule-1", "runtime unavailable");
+		const schedule = (await getSkillSchedule(db, "skill-1", "org-1"))!;
+		await recordSkillScheduleError(db, schedule, "runtime unavailable");
 		expect(
 			sqlite
 				.prepare(
 					`SELECT last_error, last_budget_blocked_at,
 						last_budget_blocked_reason, last_budget_reset_at,
-						last_budget_admission_class
+						last_budget_admission_class, next_fire_at
 					FROM skill_schedules WHERE id = 'schedule-1'`,
 				)
 				.get(),
@@ -476,6 +477,23 @@ describe("skill schedule budget state", () => {
 			last_budget_blocked_reason: null,
 			last_budget_reset_at: null,
 			last_budget_admission_class: null,
+			next_fire_at: "2026-07-25T05:00:00.000Z",
+		});
+	});
+
+	it("does not record a failure for a schedule that changed after the scan", async () => {
+		const schedule = (await getSkillSchedule(db, "skill-1", "org-1"))!;
+		await pauseSkillSchedule(db, "skill-1", "org-1");
+		await recordSkillScheduleError(
+			db,
+			schedule,
+			"stale admission failure",
+			"2026-07-25T05:00:00.000Z",
+		);
+		expect(await getSkillSchedule(db, "skill-1", "org-1")).toMatchObject({
+			enabled: false,
+			nextFireAt: schedule.nextFireAt,
+			lastError: null,
 		});
 	});
 });
