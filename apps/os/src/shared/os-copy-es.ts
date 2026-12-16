@@ -300,6 +300,13 @@ export const SPANISH_FEED_DECK_COPY = {
 				`La limpieza de Decisiones no se ejecuta desde hace más de ${hours} h. Pueden quedar tarjetas caducadas o duplicadas.`,
 			rules: "Reglas aprendidas",
 			remove: "Quitar",
+			removeRule: (sentence: string) => `Quitar regla: ${sentence}`,
+			confirmTitle: "¿Quitar esta regla aprendida?",
+			confirmDescription: (sentence: string) =>
+				`«${sentence}» dejará de influir en tus tarjetas. No se puede deshacer.`,
+			removing: "Quitando…",
+			cancel: "Cancelar",
+			loadFailed: "No se pudo cargar el estado de la limpieza",
 			metrics: (cards: number, notUseful: string) =>
 				`${cards} tarjetas a las 08:30 · ${notUseful} no útiles`,
 		},

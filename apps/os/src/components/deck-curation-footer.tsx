@@ -4,6 +4,9 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { ConfirmDialog } from "./confirm-dialog";
+import { LoadError } from "./kumo/alert";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { formatPercent, useOsFormattingPreferences } from "@/lib/format";
@@ -11,7 +14,6 @@ import { absoluteTime } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
 import { Button } from "./kumo/button";
 import { Text } from "./kumo/text";
-import { MutationError } from "./work-operations-shared";
 
 /** "Last cleaned HH:MM", the staleness alarm, week-1 numbers and removable learned rules. */
 export function DeckCurationFooter() {
@@ -22,13 +24,31 @@ export function DeckCurationFooter() {
 		...osQuery.attention.getDeckPipelineStatus.queryOptions({ input: {} }),
 		refetchInterval: 5 * 60_000,
 	});
+	const [pendingRule, setPendingRule] = useState<{
+		id: string;
+		sentence: string;
+	} | null>(null);
 	const remove = useMutation({
 		mutationFn: (ruleId: string) => osApi.attention.removeDeckRule({ ruleId }),
-		onSuccess: () =>
-			client.invalidateQueries({ queryKey: osQuery.attention.key() }),
+		onSuccess: async () => {
+			setPendingRule(null);
+			await client.invalidateQueries({ queryKey: osQuery.attention.key() });
+		},
 	});
 	const data = status.data;
-	if (!data) return null;
+	if (!data) {
+		if (!status.error) return null;
+		return (
+			<footer data-deck-curation>
+				<LoadError
+					title={copy.loadFailed}
+					error={status.error}
+					onRetry={() => status.refetch()}
+					retrying={status.isRefetching}
+				/>
+			</footer>
+		);
+	}
 	const metrics = data.metrics;
 	const share =
 		metrics && metrics.settled > 0
@@ -62,18 +82,38 @@ export function DeckCurationFooter() {
 									<Button
 										size="xs"
 										variant="ghost"
+										aria-label={copy.removeRule(rule.sentence)}
 										disabled={remove.isPending}
-										onClick={() => remove.mutate(rule.id)}
+										onClick={() => {
+											remove.reset();
+											setPendingRule({ id: rule.id, sentence: rule.sentence });
+										}}
 									>
 										{copy.remove}
 									</Button>
 								</li>
 							))}
 						</ul>
-						<MutationError error={remove.error} />
 					</CollapsibleDefaultContent>
 				</Collapsible>
 			)}
+			<ConfirmDialog
+				open={pendingRule !== null}
+				onOpenChange={(open) => {
+					if (!open) setPendingRule(null);
+				}}
+				title={copy.confirmTitle}
+				description={
+					pendingRule ? copy.confirmDescription(pendingRule.sentence) : ""
+				}
+				confirmLabel={copy.remove}
+				pendingLabel={copy.removing}
+				cancelLabel={copy.cancel}
+				destructive
+				isPending={remove.isPending}
+				error={remove.error}
+				onConfirm={() => pendingRule && remove.mutate(pendingRule.id)}
+			/>
 		</footer>
 	);
 }

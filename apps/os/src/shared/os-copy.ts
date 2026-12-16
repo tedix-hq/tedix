@@ -330,6 +330,13 @@ const ENGLISH_COPY = {
 				`Decisions cleanup has not run for over ${hours} h. Expired and duplicate cards may still show.`,
 			rules: "Learned rules",
 			remove: "Remove",
+			removeRule: (sentence: string) => `Remove rule: ${sentence}`,
+			confirmTitle: "Remove this learned rule?",
+			confirmDescription: (sentence: string) =>
+				`“${sentence}” will stop shaping your cards. This can't be undone.`,
+			removing: "Removing…",
+			cancel: "Cancel",
+			loadFailed: "Cleanup status couldn't be loaded",
 			metrics: (cards: number, notUseful: string) =>
 				`${cards} cards at 08:30 · ${notUseful} not useful`,
 		},
