@@ -265,8 +265,12 @@ async function decideRuntimeBudget(input: {
 				userId: input.request.userId,
 			},
 		});
+		if (!snapshot) {
+			done("billing_not_configured");
+			return { allowed: false, code: "billing_not_configured", entitlement };
+		}
 		const credits = await estimateAiCredits(input.db, {
-			creditFx: snapshot?.creditFx ?? null,
+			creditFx: snapshot.creditFx,
 			provider: input.request.provider,
 			model: input.request.model,
 			execution: input.execution,
@@ -274,10 +278,11 @@ async function decideRuntimeBudget(input: {
 			estimatedOutputTokens: input.request.estimatedOutputTokens,
 			now,
 		});
-		const refusal = creditRefusalReason(snapshot, {
-			now,
-			credits: credits ?? 1,
-		});
+		if (credits === null || !Number.isSafeInteger(credits) || credits < 0) {
+			done("pricing_unavailable");
+			return { allowed: false, code: "pricing_unavailable", entitlement };
+		}
+		const refusal = creditRefusalReason(snapshot, { now, credits });
 		done(refusal ?? "allowed_preflight");
 		if (refusal) return { allowed: false, code: refusal, entitlement };
 		return {
@@ -285,7 +290,7 @@ async function decideRuntimeBudget(input: {
 			settlementMode: mode,
 			reservationId: null,
 			expiresAt: null,
-			estimatedCredits: credits ?? 0,
+			estimatedCredits: credits,
 		};
 	}
 	const reserveAt = Date.now();

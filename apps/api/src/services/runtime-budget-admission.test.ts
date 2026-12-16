@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
 	getInferenceAdmissionReads: vi.fn(),
+	getCreditPoolSnapshot: vi.fn(),
 	estimateAiCredits: vi.fn(),
 	insertExecution: vi.fn(),
 	wallet: vi.fn(),
@@ -30,6 +31,12 @@ vi.mock("@tedix/db/queries/runtime-entitlements", () => ({
 }));
 vi.mock("@tedix/db/queries/billing/inference-admission", () => ({
 	getInferenceAdmissionReads: mocks.getInferenceAdmissionReads,
+}));
+vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/billing/credit-pool")
+	>()),
+	getCreditPoolSnapshot: mocks.getCreditPoolSnapshot,
 }));
 
 /** Both reads now arrive together; the checks on them still run in order. */
@@ -121,6 +128,39 @@ beforeEach(() => {
 });
 
 describe("runtime entitlement inference admission", () => {
+	it("refuses an unpriced model in preflight even when credits are available", async () => {
+		mocks.getCreditPoolSnapshot.mockResolvedValue({
+			status: "active",
+			periodStart: entitlement.effectivePeriod.startsAt,
+			periodEnd: entitlement.effectivePeriod.endsAt,
+			creditFx: plan.creditFx,
+			availableCredits: 10,
+			tediCap: null,
+			memberCap: null,
+		});
+		mocks.estimateAiCredits.mockReturnValue(null);
+
+		const result = await authorizeRuntimeBudget({
+			db: {} as never,
+			env: managedEnv,
+			request: {
+				...request("managed"),
+				provider: "azure-openai",
+				model: "gpt-5.6-sol",
+			},
+			preflightOnly: true,
+			nowMs,
+		});
+
+		expect(result).toEqual({
+			allowed: false,
+			code: "pricing_unavailable",
+			entitlement,
+		});
+		expect(mocks.wallet).not.toHaveBeenCalled();
+		expect(mocks.insertExecution).not.toHaveBeenCalled();
+	});
+
 	it("refuses a Tedix-paid call while the organization has Tedix credits off", async () => {
 		mocks.tedixCreditsOff.mockResolvedValue(true);
 		const result = await authorizeRuntimeBudget({
