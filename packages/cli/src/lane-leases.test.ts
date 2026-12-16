@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vite-plus/test";
 import { CliReadError } from "./hooks/hook-io";
-import { childLaneWorker, createLeaseWatch } from "./lane-leases";
+import {
+	childLaneWorker,
+	createLeaseWatch,
+	serveRunCalls,
+} from "./lane-leases";
 import type { createLaneHeartbeat } from "./lane-heartbeat";
 import { RunStepsUnavailableError } from "./lane-steps";
 
@@ -147,4 +151,60 @@ it("includes the latest runner sample on the next fenced renewal", async () => {
 	} finally {
 		watch.stop();
 	}
+});
+
+it("fails inspection reports and step sends locally once a run is rejected, even after the idle window", async () => {
+	const identity = {
+		itemId: "work",
+		attemptId: "attempt",
+		session: "codex:session",
+		executorKey: "runner",
+	};
+	let reports = 0;
+	let sends = 0;
+	let clock = 0;
+	const runs = serveRunCalls(
+		{
+			sendSteps: async () => {
+				sends++;
+				return {};
+			},
+			reportInspection: async () => {
+				reports++;
+			},
+		},
+		() => clock,
+	);
+	const inspection = {
+		kind: "inspection" as const,
+		receipt: identity,
+		input: { inspectionId: "i", result: {} },
+	};
+	const steps = {
+		kind: "steps" as const,
+		receipt: identity,
+		steps: [],
+		appliedMessageIds: [],
+	};
+	await runs.runCall(inspection);
+	expect(reports).toBe(1);
+
+	runs.reject(identity);
+	for (const elapsedMs of [0, 11 * 60_000]) {
+		clock += elapsedMs;
+		await expect(runs.runCall(inspection)).rejects.toMatchObject({
+			code: "INVALID_LEASE",
+		});
+		await expect(runs.runCall(steps)).rejects.toMatchObject({
+			code: "INVALID_LEASE",
+		});
+	}
+	expect(reports).toBe(1);
+	expect(sends).toBe(0);
+
+	await runs.runCall({
+		...inspection,
+		receipt: { ...identity, attemptId: "other" },
+	});
+	expect(reports).toBe(2);
 });

@@ -356,6 +356,8 @@ export function createLaneInspectionReporter(
 			executorKey,
 			Date.now() + RUN_STEP_SEND_BUDGET_MS,
 		);
+		if (receipt.leaseRejected)
+			throw new CliReadError("Attempt lease expired", "INVALID_LEASE");
 		const result = await boardCall(
 			ctx,
 			"work.report_attempt_repository_inspection",
