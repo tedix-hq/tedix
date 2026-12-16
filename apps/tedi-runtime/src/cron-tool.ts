@@ -142,7 +142,7 @@ async function executeCronTool(
 			// unbounded interval or an unbounded job count is unbounded spend.
 			// Checked against REAL schedule state, before anything is created.
 			const sessionKey = resolveCronSessionKey(
-				job?.sessionTarget,
+				job?.sessionTarget ?? job?.session,
 				boundSessionKey,
 			);
 			const name = job?.name?.trim() || `cron-${host.state.tediId || "tedi"}`;
@@ -294,7 +294,7 @@ async function executeCronTool(
 						? editableCronReceipt(saved)
 						: full
 							? scheduleToCronJob(full)
-							: { id: created.id, name },
+							: { id: created.id, name, sessionTarget: sessionKey },
 					sessionKey,
 				);
 			} catch (err) {
@@ -305,11 +305,12 @@ async function executeCronTool(
 			}
 		}
 		case "edit":
+		case "update":
 		case "pause":
 		case "resume":
 		case "remove":
 		case "run": {
-			const action = input.action;
+			const action = input.action === "update" ? "edit" : input.action;
 			const id = (input.id ?? input.jobId ?? "").trim();
 			if (!id) {
 				return { ok: false, error: `id (or jobId) is required for ${action}` };

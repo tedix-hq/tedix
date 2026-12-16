@@ -5,6 +5,7 @@ export const cronToolFields = {
 		"list",
 		"add",
 		"edit",
+		"update",
 		"pause",
 		"resume",
 		"remove",
@@ -36,7 +37,13 @@ export const cronToolFields = {
 				})
 				.optional(),
 			message: z.string().optional(),
-			sessionTarget: z.string().optional(),
+			sessionTarget: z
+				.string()
+				.optional()
+				.describe(
+					"Session key for an MCP cron add or edit, e.g. night-shadow.",
+				),
+			session: z.string().optional().describe("Alias for sessionTarget."),
 			expiresAt: z.string().optional(),
 		})
 		.optional(),
@@ -47,6 +54,6 @@ export const cronToolFields = {
 export const cronToolInput = z.object(cronToolFields);
 export type CronToolInput = z.infer<typeof cronToolInput>;
 
-export const CRON_TOOL_DESCRIPTION = `Manage this tedi's scheduled jobs. List or status shows jobs. Add requires job.message and job.schedule: {kind:"at",at:ISO}, {kind:"every",everyMs}, or {kind:"cron",expr,tz?}. Use "0 9 * * 1-5" with tz "Europe/Berlin" for 9:00 local on weekdays. Omit tz for UTC. A job added in chat fires in that conversation. Recurring jobs expire after 30 days by default; job.expiresAt can extend this up to 365 days from now.
+export const CRON_TOOL_DESCRIPTION = `Manage this tedi's scheduled jobs. List or status shows jobs. Add requires job.message and job.schedule: {kind:"at",at:ISO}, {kind:"every",everyMs}, or {kind:"cron",expr,tz?}. Use "0 9 * * 1-5" with tz "Europe/Berlin" for 9:00 local on weekdays. Omit tz for UTC. A job added in chat fires in that conversation. Through MCP, set job.sessionTarget (or job.session) to choose a session on add or edit. Recurring jobs expire after 30 days by default; job.expiresAt can extend this up to 365 days from now.
 
-Edit requires id and the job fields to change (for example job.message or job.schedule.expr). Pause and resume require id and keep the same job. A paused job can be edited. Run (fire now) and remove (delete) also require id. Policy-protected jobs cannot be changed here.`;
+Edit (also called update) requires id and the job fields to change (for example job.message or job.schedule.expr). Pause and resume require id and keep the same job. A paused job can be edited. Run (fire now) and remove (delete) also require id. Policy-protected jobs cannot be changed here.`;

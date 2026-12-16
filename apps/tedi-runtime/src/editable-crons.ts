@@ -119,10 +119,11 @@ export async function changeEditableCron(
 			? resolveCronExpiry(schedule.kind, patch?.expiresAt, now)
 			: { expiresAtMs: previous.payload.expiresAtMs };
 	if ("error" in expiry) throw new Error(expiry.error);
+	const sessionTarget = patch?.sessionTarget ?? patch?.session;
 	const sessionKey =
-		patch?.sessionTarget === undefined
+		sessionTarget === undefined
 			? previous.payload.sessionKey
-			: resolveCronSessionKey(patch.sessionTarget, boundSessionKey);
+			: resolveCronSessionKey(sessionTarget, boundSessionKey);
 	const payload: CronFirePayload = {
 		...previous.payload,
 		message,

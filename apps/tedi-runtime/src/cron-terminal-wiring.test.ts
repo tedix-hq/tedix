@@ -1122,13 +1122,20 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 				job: {
 					name: "morning",
 					message: "Review the queue",
+					session: "night-shadow",
 					schedule: { kind: "cron", expr: "0 9 * * 1-5", tz: "Europe/Berlin" },
 				},
 			}),
-			"chat:example",
 		);
 		assert.equal(added.ok, true, added.error);
 		const id = added.job.id;
+		assert.equal(added.created.sessionTarget, "night-shadow");
+		assert.equal(added.job.sessionTarget, "night-shadow");
+		const readSession = async () => {
+			const { jobs } = await agent.cronTool({ action: "list" });
+			return jobs.find((job: { id: string }) => job.id === id)?.sessionTarget;
+		};
+		assert.equal(await readSession(), "night-shadow");
 		const fire = async (iso: string) => {
 			assert.equal(wakes.size, 1);
 			const [wakeId, wake] = [...wakes][0]!;
@@ -1152,6 +1159,10 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		await fire("2026-03-27T08:00:00.000Z");
 		await fire("2026-03-30T07:00:00.000Z");
 		assert.equal(dispatched.length, 3);
+		assert.equal(
+			(dispatched[0]![1] as { sessionKey: string }).sessionKey,
+			"night-shadow",
+		);
 		assert.match(
 			(dispatched[2]![1] as { userText: string }).userText,
 			/Europe\/Berlin/,
@@ -1176,8 +1187,17 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		);
 		assert.equal(edited.job.id, id);
 		assert.equal(edited.job.paused, true);
-		assert.equal(edited.job.sessionTarget, "chat:example");
+		assert.equal(edited.job.sessionTarget, "night-shadow");
 		assert.equal(edited.job.tz, "Europe/Berlin");
+		const updated = await agent.cronTool(
+			cronToolInput.parse({
+				action: "update",
+				id,
+				job: { sessionTarget: "night-shadow-edited" },
+			}),
+		);
+		assert.equal(updated.job.sessionTarget, "night-shadow-edited");
+		assert.equal(await readSession(), "night-shadow-edited");
 		assert.equal(wakes.size, 0);
 		await agent.onEditableCronWake(stale);
 		assert.equal(dispatched.length, 3);
@@ -1190,6 +1210,10 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		assert.equal(resumed.job.paused, false);
 		await fire("2026-03-31T06:00:00.000Z");
 		assert.equal(dispatched.length, 4);
+		assert.equal(
+			(dispatched[3]![1] as { sessionKey: string }).sessionKey,
+			"night-shadow-edited",
+		);
 		assert.match(
 			(dispatched[3]![1] as { userText: string }).userText,
 			/Review the new queue/,
