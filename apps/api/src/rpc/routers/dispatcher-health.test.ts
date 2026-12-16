@@ -693,7 +693,7 @@ describe("dispatcher health router", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("restores only provider settings as an admin without reviving removed keys", async () => {
+	it("lets an owner restore provider settings and refuses an administrator any change setRunnerPolicy would refuse", async () => {
 		const base = context("org-1");
 		const client = createRouterClient(dispatcherHealthContractRouter, {
 			context: {
@@ -762,9 +762,19 @@ describe("dispatcher health router", () => {
 
 		await expect(
 			client.restoreRunnerProviders({ revision: 1, expectedRevision: 2 }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
+
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "owner",
+			userId: "owner-id",
+		});
+		await expect(
+			client.restoreRunnerProviders({ revision: 1, expectedRevision: 2 }),
 		).resolves.toMatchObject({
 			revision: 3,
-			updatedBy: "admin-id",
+			updatedBy: "owner-id",
 			reason: "Restored providers from revision #1",
 			policy: {
 				...current.policy,
@@ -779,6 +789,61 @@ describe("dispatcher health router", () => {
 			2,
 		);
 		expect(gatewayMocks.getOrgSecret).not.toHaveBeenCalled();
+
+		const keyId = "key/aws-bedrock-df628e42-4fb9-4c62-9ba7-4e16fd627199";
+		const ownKey = {
+			name: "Bedrock Europe",
+			kind: "api_key" as const,
+			enabled: true,
+			billing: "Your own key",
+			apiKey: {
+				vendor: "aws-bedrock" as const,
+				region: "eu-west-1",
+				secretRef: "PROVIDER_DF628E424FB94C629BA74E16FD627199_KEY",
+			},
+			efforts: [],
+			models: {},
+		};
+		const limited = { ...ownKey, monthlySpendLimitUsd: 10 };
+		const earlier = {
+			revision: 1,
+			policy: {
+				...platformRunnerPolicy,
+				providers: { [keyId]: { ...limited, useForCodingWork: true } },
+			},
+		};
+		const later = {
+			revision: 2,
+			policy: { ...platformRunnerPolicy, providers: { [keyId]: limited } },
+		};
+		runnerPolicy.listRunnerPolicyRevisions
+			.mockReset()
+			.mockImplementation(async (_db, _org, _limit, before) =>
+				before === 2 ? [earlier] : [later],
+			);
+		runnerPolicy.appendRunnerPolicyRevision.mockClear();
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "admin",
+			userId: "admin-id",
+		});
+		await expect(
+			client.restoreRunnerProviders({ revision: 1, expectedRevision: 2 }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		earlier.policy.providers[keyId] = ownKey;
+		await expect(
+			client.restoreRunnerProviders({ revision: 1, expectedRevision: 2 }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
+
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "owner",
+			userId: "owner-id",
+		});
+		await expect(
+			client.restoreRunnerProviders({ revision: 1, expectedRevision: 2 }),
+		).resolves.toMatchObject({ revision: 3, updatedBy: "owner-id" });
 	});
 
 	it("imports a gateway as an admin with its listed models and encrypted key, on only when its test passes", async () => {

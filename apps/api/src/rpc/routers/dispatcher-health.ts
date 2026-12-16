@@ -38,7 +38,10 @@ import {
 	SupervisorActivitySchema,
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import { isMachineWriteTool } from "@tedix/api-contract/schemas/machines";
-import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	type OrganizationRunnerPolicy,
+	platformRunnerPolicy,
+} from "@tedix/api-contract/schemas/runner-policy";
 import {
 	RUNNER_AWAKE_SLOT_MS,
 	RUNNER_HOUR_MS,
@@ -237,6 +240,41 @@ async function requireOwner(
 	};
 }
 
+/** What an administrator may change: add own key providers, or the machine write setting. */
+function administratorMayApply(
+	currentPolicy: OrganizationRunnerPolicy | undefined,
+	policy: OrganizationRunnerPolicy,
+) {
+	const {
+		machineWriteMode: previousMode,
+		providers: previousProviders,
+		...previous
+	} = currentPolicy ?? platformRunnerPolicy;
+	const { machineWriteMode, providers, ...next } = policy;
+	const settingChanged =
+		(machineWriteMode ?? "allow") !== (previousMode ?? "allow");
+	const before = effectiveProviders({ providers: previousProviders });
+	const after = effectiveProviders({ providers });
+	const added = Object.entries(after).filter(
+		([id]) => !Object.hasOwn(before, id),
+	);
+	const addsOwnKeys =
+		!settingChanged &&
+		added.length > 0 &&
+		Object.entries(before).every(
+			([id, provider]) =>
+				stableStringify(provider) === stableStringify(after[id]),
+		) &&
+		added.every(([id, provider]) => isOwnKeyInstance(id, provider));
+	const changesMachineWrites =
+		settingChanged &&
+		stableStringify(previousProviders) === stableStringify(providers);
+	return (
+		stableStringify(previous) === stableStringify(next) &&
+		(changesMachineWrites || addsOwnKeys)
+	);
+}
+
 const setRunnerPolicy = os.setRunnerPolicy
 	.use(withAuthorization("settings:manage", "work:write"))
 	.handler(async ({ context, input }) => {
@@ -261,34 +299,7 @@ const setRunnerPolicy = os.setRunnerPolicy
 				1,
 			);
 			if ((current?.revision ?? 0) !== input.expectedRevision) throw conflict();
-			const {
-				machineWriteMode: previousMode,
-				providers: previousProviders,
-				...previous
-			} = current?.policy ?? platformRunnerPolicy;
-			const { machineWriteMode, providers, ...next } = policy;
-			const settingChanged =
-				(machineWriteMode ?? "allow") !== (previousMode ?? "allow");
-			const before = effectiveProviders({ providers: previousProviders });
-			const after = effectiveProviders({ providers });
-			const added = Object.entries(after).filter(
-				([id]) => !Object.hasOwn(before, id),
-			);
-			const addsOwnKeys =
-				!settingChanged &&
-				added.length > 0 &&
-				Object.entries(before).every(
-					([id, provider]) =>
-						stableStringify(provider) === stableStringify(after[id]),
-				) &&
-				added.every(([id, provider]) => isOwnKeyInstance(id, provider));
-			const changesMachineWrites =
-				settingChanged &&
-				stableStringify(previousProviders) === stableStringify(providers);
-			if (
-				stableStringify(previous) !== stableStringify(next) ||
-				!(changesMachineWrites || addsOwnKeys)
-			)
+			if (!administratorMayApply(current?.policy, policy))
 				throw baseErrorConstructors.FORBIDDEN({
 					message:
 						"Administrators can add key providers and change machine write tools.",
@@ -313,7 +324,10 @@ const restoreRunnerProviders = os.restoreRunnerProviders
 				message:
 					"Only a signed-in organization owner or admin can restore providers",
 			});
-		const { organizationId, updatedBy } = await requireOwner(context, true);
+		const { organizationId, updatedBy, role } = await requireOwner(
+			context,
+			true,
+		);
 		if (isD1CoreStore(context.env))
 			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 				message: "Runner policy requires the Postgres core store",
@@ -372,6 +386,16 @@ const restoreRunnerProviders = os.restoreRunnerProviders
 			)
 				providers[id] = { ...provider, enabled: false };
 		}
+		const restored = {
+			...current.policy,
+			providers,
+			sourceOrder: previousPolicy.sourceOrder,
+		};
+		if (role === "admin" && !administratorMayApply(current.policy, restored))
+			throw baseErrorConstructors.FORBIDDEN({
+				message:
+					"Only an owner can restore a revision that changes more than added key providers.",
+			});
 		const saved = await appendRunnerPolicyRevision(context.db, {
 			organizationId,
 			expectedRevision: input.expectedRevision,
@@ -381,11 +405,7 @@ const restoreRunnerProviders = os.restoreRunnerProviders
 				input.revision === 0
 					? "Restored default providers"
 					: `Restored providers from revision #${input.revision}`,
-			policy: {
-				...current.policy,
-				providers,
-				sourceOrder: previousPolicy.sourceOrder,
-			},
+			policy: restored,
 		});
 		if (!saved) throw conflict();
 		return saved;
