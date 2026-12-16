@@ -314,4 +314,30 @@ describe("OS attempt repository review", () => {
 			code: "CONFLICT",
 		});
 	});
+
+	it("logs the original error class and keeps BAD_GATEWAY when the read throws", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const failure = new TypeError("secret detail");
+		mocks.artifactsGet.mockResolvedValue({
+			...repoHandle(),
+			info: async () => {
+				throw failure;
+			},
+		});
+		await expect(readAttemptRepository(args())).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+		});
+		const logged = JSON.stringify(warn.mock.calls);
+		expect(warn).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({
+				repositoryName: provenance.repositoryName,
+				operation: "log",
+				stage: "read",
+				exception: { type: "TypeError" },
+			}),
+		);
+		expect(logged).not.toContain("secret detail");
+		warn.mockRestore();
+	});
 });

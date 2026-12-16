@@ -5,6 +5,7 @@ import {
 	type WorkAttemptRepositoryReadResult,
 	type WorkAttemptRepositoryRequest,
 } from "@tedix/api-contract/schemas/work-attempts";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 type RepositoryHandle = Pick<ArtifactsRepo, "info" | "log" | "fork"> &
 	Partial<Disposable>;
@@ -267,8 +268,12 @@ const BINARY_SNIFF_BYTES = 8_192;
 
 export class WorkAttemptRepositoryReadError extends Error {
 	readonly code: "unavailable" | "not_found";
-	constructor(code: "unavailable" | "not_found", message: string) {
-		super(message);
+	constructor(
+		code: "unavailable" | "not_found",
+		message: string,
+		options?: { cause?: unknown },
+	) {
+		super(message, options);
 		this.name = "WorkAttemptRepositoryReadError";
 		this.code = code;
 	}
@@ -278,6 +283,20 @@ export interface ReadWorkAttemptRepositoryParams {
 	artifacts: ArtifactsBinding | undefined;
 	repository: WorkAttemptRepository;
 	request: WorkAttemptRepositoryReadRequest;
+}
+
+function logRepositoryReadFailure(
+	params: ReadWorkAttemptRepositoryParams,
+	stage: "lookup" | "read",
+	error: unknown,
+): void {
+	console.warn("[work-attempt-repository] read failed", {
+		repositoryName: params.repository.repositoryName,
+		operation: params.request.operation,
+		stage,
+		artifactsCode: artifactErrorCode(error),
+		exception: safeExceptionTopology(error),
+	});
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -348,11 +367,13 @@ export async function readWorkAttemptRepository(
 		repo = await artifacts.get(repository.repositoryName);
 	} catch (error) {
 		const code = artifactErrorCode(error);
+		if (code !== "NOT_FOUND") logRepositoryReadFailure(params, "lookup", error);
 		throw new WorkAttemptRepositoryReadError(
 			code === "NOT_FOUND" ? "not_found" : "unavailable",
 			code === "NOT_FOUND"
 				? "The recorded Artifacts repository no longer exists"
 				: `Cloudflare Artifacts rejected the repository lookup (${code ?? "unexpected"})`,
+			{ cause: error },
 		);
 	}
 	try {
@@ -449,11 +470,13 @@ export async function readWorkAttemptRepository(
 	} catch (error) {
 		if (error instanceof WorkAttemptRepositoryReadError) throw error;
 		const code = artifactErrorCode(error);
+		logRepositoryReadFailure(params, "read", error);
 		throw new WorkAttemptRepositoryReadError(
 			"unavailable",
 			code
 				? `Cloudflare Artifacts rejected the repository read (${code})`
 				: "Cloudflare Artifacts repository read failed",
+			{ cause: error },
 		);
 	} finally {
 		dispose(repo);
