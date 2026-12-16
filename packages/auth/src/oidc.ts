@@ -27,7 +27,7 @@ async function readBoundedOidcJson<T>(
 	}
 	if (!response.body) throw new Error(failure);
 	const reader = response.body.getReader();
-	const decoder = new TextDecoder("utf-8", { fatal: true });
+	const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
 	let bytes = 0;
 	let text = "";
 	try {
