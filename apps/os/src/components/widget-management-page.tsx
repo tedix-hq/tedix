@@ -195,7 +195,7 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 						<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
 							<WidgetSection
-								title="Tenant route profiles"
+								title="Site tool profiles"
 								description="Choose which read-only tools website chat can use on each customer's site. Each customer keeps its own published versions. To undo a change, pick the customer and select Restore revision to publish an earlier version again."
 							>
 								<PortableWebMcpBuilder fallbackProfile={config.webMcpProfile} />
@@ -257,13 +257,13 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 								</p>
 								<div className="flex flex-wrap items-center gap-2">
 									<p>
-										{rows.length} tenant installation
+										{rows.length} customer site
 										{rows.length === 1 ? "" : "s"}
 									</p>
 									<Badge variant="success">Embedded provider</Badge>
 								</div>
 								<Collection
-									aria-label="Tenant installations"
+									aria-label="Customer sites"
 									className="[&>li]:px-4 [&>li]:py-3"
 								>
 									{rows.map((row) => (
@@ -415,7 +415,7 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 											session {lifecycleHealth.data.avgSessionMs} ms · first
 											token {lifecycleHealth.data.avgFirstTokenMs} ms · answer{" "}
 											{lifecycleHealth.data.avgAnswerMs} ms. No transcript, tool
-											payload, or page URL is collected.
+											input or output, or page URL is collected.
 										</p>
 									</>
 								)}

@@ -719,7 +719,7 @@ export function WorkspaceResourcesPanel({
 							<Text role="body" tone="error">
 								{errorMessage(
 									startRepositoryWork.error,
-									"Could not create and dispatch repository work.",
+									"Could not create and start repository work.",
 								)}
 							</Text>
 						) : null}
@@ -739,7 +739,7 @@ export function WorkspaceResourcesPanel({
 							}
 							onClick={() => startRepositoryWork.mutate()}
 						>
-							Create and dispatch
+							Create and start
 						</Button>
 					</DialogFooter>
 				</DialogContent>

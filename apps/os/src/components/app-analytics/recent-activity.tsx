@@ -196,8 +196,8 @@ function TraceActivityPanel({ traceId }: { traceId: string }) {
 				</Text>{" "}
 				· {data.events.length} events ·{" "}
 				{data.payloadsConfigured
-					? `${data.payloads.length} ${data.payloads.length === 1 ? "payload" : "payloads"}`
-					: "payloads off"}
+					? `${data.payloads.length} saved ${data.payloads.length === 1 ? "call" : "calls"}`
+					: "call details off"}
 			</div>
 			{data.events.map((event, index) => (
 				<div

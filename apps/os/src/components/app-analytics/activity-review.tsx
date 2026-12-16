@@ -115,7 +115,7 @@ export function HumanActivityReviewSection({
 						title={
 							securityPosture.denialReasons.length > 0
 								? `Denied: ${securityPosture.denialReasons.join(", ")}`
-								: "No pre-dispatch MCP denials in this window"
+								: "No MCP calls were blocked before running in this window"
 						}
 					>
 						{securityPosture.deniedEvents} denied
@@ -294,8 +294,8 @@ function ActivityReviewRow({ group }: { group: ActivityReviewGroup }) {
 				<span>·</span>
 				<span>
 					{group.evidence.payloadsConfigured
-						? "payload capture on"
-						: "payload capture off"}
+						? "call details on"
+						: "call details off"}
 				</span>
 				<span>·</span>
 				<span

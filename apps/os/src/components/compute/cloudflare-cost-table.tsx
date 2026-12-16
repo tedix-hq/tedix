@@ -93,7 +93,7 @@ export function CloudflareCostTable({
 			) : (
 				products.length > 0 && (
 					<p className="type-tedix-body text-kumo-subtle">
-						Workers AI reconciliation is unavailable for this period.
+						The Workers AI cost check is unavailable for this period.
 					</p>
 				)
 			)}

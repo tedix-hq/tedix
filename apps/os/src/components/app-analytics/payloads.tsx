@@ -91,13 +91,13 @@ export function ToolCallPayloadRow({
 					{isPending && (
 						<LoadingArea
 							className="h-16"
-							label="Loading payload details"
+							label="Loading call details"
 							size="base"
 						/>
 					)}
 					{isError && (
 						<LoadError
-							title="Payload details could not be loaded"
+							title="Call details could not be loaded"
 							error={error}
 							onRetry={() => void refetch()}
 							retrying={isFetching}
@@ -105,12 +105,12 @@ export function ToolCallPayloadRow({
 					)}
 					{!isPending && data && data.configured === false && (
 						<Text as="p" role="label" tone="secondary" className="m-0">
-							Payload capture is not enabled for this environment.
+							Call detail capture is not enabled for this environment.
 						</Text>
 					)}
 					{!isPending && data?.configured && payloads.length === 0 && (
 						<Text as="p" role="label" tone="secondary" className="m-0">
-							No payload captured for this call.
+							No call details were saved for this call.
 						</Text>
 					)}
 					{!isPending &&
