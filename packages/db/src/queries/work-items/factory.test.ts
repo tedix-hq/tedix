@@ -734,6 +734,27 @@ describe("artifact-neutral work factory", () => {
 		);
 	});
 
+	it.each([
+		["expires_at", "work_admissions", "approval_blocked"],
+		["org_id", "work_events", "stale_specification"],
+	])("maps Postgres not-null violations on %s to %s", (column, table, code) => {
+		const message = `null value in column "${column}" of relation "${table}" violates not-null constraint`;
+		const wrapped = new Error("Failed query: insert into ...", {
+			cause: new Error(message),
+		});
+		const bare = new Error("Failed query: insert into ...", {
+			cause: Object.assign(new Error("constraint violation"), {
+				code: "23502",
+				column,
+				table,
+			}),
+		});
+		for (const error of [wrapped, bare])
+			expect(() => rethrowWorkAdmissionWriteError(error)).toThrow(
+				expect.objectContaining({ rejectionCode: code }),
+			);
+	});
+
 	it("resolves the selected executor's linked capabilities for readiness", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");

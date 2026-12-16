@@ -386,7 +386,7 @@ export function rethrowWorkAdmissionWriteError(error: unknown): never {
 	const detail = describeCause(error);
 	const gates: Array<[RegExp, WorkAdmissionRejectionCode, string]> = [
 		[
-			/NOT NULL constraint failed: work_admissions.expires_at/i,
+			/NOT NULL constraint failed: work_admissions.expires_at|null value in column "expires_at" of relation "work_admissions"/i,
 			"approval_blocked",
 			"Approval policy or a named decision changed before admission",
 		],
@@ -421,7 +421,7 @@ export function rethrowWorkAdmissionWriteError(error: unknown): never {
 			"Required approval is no longer valid",
 		],
 		[
-			/stale admission|admission receipt is not current|active admission|expired admission|inactive .*executor|NOT NULL constraint failed: work_events.org_id/i,
+			/stale admission|admission receipt is not current|active admission|expired admission|inactive .*executor|NOT NULL constraint failed: work_events.org_id|null value in column "org_id" of relation "work_events"/i,
 			"stale_specification",
 			"Work or executor eligibility changed before Attempt start",
 		],
@@ -449,6 +449,19 @@ function describeCause(error: unknown): string {
 	let current: unknown = error;
 	for (let depth = 0; current instanceof Error && depth < 5; depth += 1) {
 		parts.push(current.message);
+		const { code, column, table } = current as {
+			code?: unknown;
+			column?: unknown;
+			table?: unknown;
+		};
+		if (
+			code === "23502" &&
+			typeof column === "string" &&
+			typeof table === "string"
+		)
+			parts.push(
+				`null value in column "${column}" of relation "${table}" violates not-null constraint`,
+			);
 		current = current.cause;
 	}
 	return parts.join(" | ");
