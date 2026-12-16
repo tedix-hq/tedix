@@ -172,6 +172,42 @@ it("uses broader per-run prices for comparable routes and keeps a substantial su
 	expect(score(7_500).chosen).toBe("strong");
 });
 
+it("compares cost per landed Work, so retries can outweigh a lower price per run", () => {
+	const row = (model: string, successes: number, costMicros: number) => ({
+		tool: "codex",
+		model,
+		effort: null,
+		attempts: 10_000,
+		successes,
+		weightedAttempts: 10_000,
+		weightedSuccesses: successes,
+		costMicros,
+		pricedAttempts: costMicros ? 10_000 : 0,
+	});
+	const score = pickRoute({
+		choices: ["example/steady", "example/flaky", "example/unpriced"].map(
+			(model) => ({ key: model, tool: "codex", model, effort: null }),
+		),
+		outcomes: [
+			row("example/steady", 9_000, 10_000 * 1_000_000),
+			row("example/flaky", 8_600, 10_000 * 970_000),
+			row("example/unpriced", 5_000, 0),
+		],
+		providers: {},
+		seed: "work",
+	});
+	// $0.97 per run is cheaper, but $1.13 per landed Work is not.
+	expect(score.chosen).toBe("example/steady");
+	expect(score.choices[2]).toMatchObject({
+		expectedCostPerLandedUsd: null,
+		pricedAttempts: 0,
+		costUnknownReason: "unpriced_results",
+	});
+	expect(score.summary).toContain(
+		"Cost per landed Work: codex example/steady $1.11; codex example/flaky $1.13; codex example/unpriced unknown (none of 10000 results priced).",
+	);
+});
+
 it("adds a route's own results to its model family's prior", () => {
 	const row = (
 		tool: string,

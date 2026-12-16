@@ -1136,8 +1136,14 @@ balance does not exhaust an unused subscription allowance. Cost estimates
 are spending history, not a credit balance.
 
 Clef reserves hard-tier menu choices for hard Work. With recorded route or
-model-family results, it samples a route and can choose a lower-cost route whose
-estimated success is within five percentage points of that pick. With no
+model-family results, it samples a route and can choose a route with a lower
+expected cost per landed Work whose estimated success is within five
+percentage points of that pick. Cost per landed Work is the average cost per
+run, failed runs included, divided by the estimated success, so a cheap route
+that often needs a retry can cost more. A subscription route is valued at its
+share of the plan's allowance, shown as "plan share", and metered routes at
+their recorded spend. The routing reason lists the cost per landed Work for
+each scored route, or why it is unknown. With no
 such results, Clef weighs the estimated price per run when judging which
 route fits. Tedix uses that judgment at 30% probability or higher, with the
 routing profile's default available as a fallback. Checks use results from

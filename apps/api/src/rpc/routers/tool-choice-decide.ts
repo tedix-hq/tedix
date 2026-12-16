@@ -482,6 +482,11 @@ export async function decideTool(
 				provider: provider ?? null,
 				pace,
 				...(unitCost !== undefined ? { unitCost } : {}),
+				...(orgPricing?.basis === "subscription_share" || subscription
+					? { costBasis: "subscription_share" as const }
+					: orgPricing?.basis === "metered_rate"
+						? { costBasis: "metered_rate" as const }
+						: {}),
 			};
 		}),
 	);

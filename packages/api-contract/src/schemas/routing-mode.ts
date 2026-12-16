@@ -209,6 +209,18 @@ export const ScoredRoutingChoiceSchema = z.object({
 	/** Measured success rate; null without results. Older receipts omit this. */
 	successRate: z.number().min(0).max(1).nullable().optional(),
 	expectedCostUsd: z.number().nonnegative().nullable(),
+	/**
+	 * Expected spend until the Work lands: the cost per run, failed runs
+	 * included, over the success estimate. Null when the cost is unknown.
+	 * Older receipts omit it.
+	 */
+	expectedCostPerLandedUsd: z.number().nonnegative().nullable().optional(),
+	/** Own results with a recorded cost; against `attempts` this is the route's pricing coverage. */
+	pricedAttempts: z.number().int().nonnegative().optional(),
+	/** Why the cost is unknown: the route has no results yet, or none of its results is priced. */
+	costUnknownReason: z.enum(["no_results", "unpriced_results"]).optional(),
+	/** Metered spend (credits or provider bills), or a share of a subscription plan's allowance. */
+	costBasis: z.enum(["metered_rate", "subscription_share"]).optional(),
 	costSource: z.enum(["measured", "similar", "none"]).optional(),
 	/** Whether the route has its own measured results. */
 	measured: z.boolean(),

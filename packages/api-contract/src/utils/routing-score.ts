@@ -57,6 +57,8 @@ export interface ScoringChoice {
 	provider?: string | null;
 	/** Configured or plan-derived per-Attempt USD cost used when outcomes lack settled spend. */
 	unitCost?: number | null;
+	/** Whether the route spends metered credits or a subscription plan's allowance. */
+	costBasis?: "metered_rate" | "subscription_share";
 	pace?: {
 		allowanceLeftPercent: number;
 		resetsAt: string;
@@ -322,6 +324,7 @@ export function pickRoute(input: {
 			costMicros += row.costMicros;
 			pricedAttempts += row.pricedAttempts;
 		}
+		const ownPricedAttempts = pricedAttempts;
 		if (!pricedAttempts && input.costOutcomes !== input.outcomes) {
 			for (const row of input.costOutcomes ?? []) {
 				if (!row.pricedAttempts || !same(row, choice)) continue;
@@ -350,6 +353,9 @@ export function pickRoute(input: {
 			alpha = expectedSuccess * weight;
 			beta = (1 - expectedSuccess) * weight;
 		}
+		const expectedCostUsd = pricedAttempts
+			? costMicros / pricedAttempts / 1_000_000
+			: unitCost;
 		const scored = {
 			key: choice.key,
 			tool: choice.tool,
@@ -373,9 +379,16 @@ export function pickRoute(input: {
 					: all.attempts
 						? "all"
 						: "none",
-			expectedCostUsd: pricedAttempts
-				? costMicros / pricedAttempts / 1_000_000
-				: unitCost,
+			expectedCostUsd,
+			// Failed runs are in the per-run mean; dividing by the success
+			// estimate counts the retries a landing takes.
+			expectedCostPerLandedUsd:
+				expectedCostUsd === null ? null : expectedCostUsd / expectedSuccess,
+			pricedAttempts: ownPricedAttempts,
+			...(expectedCostUsd === null && {
+				costUnknownReason: attempts ? "unpriced_results" : "no_results",
+			}),
+			...(choice.costBasis && { costBasis: choice.costBasis }),
 			costSource: pricedAttempts ? "measured" : "none",
 			measured: attempts > 0,
 		} satisfies ScoredChoice;
@@ -411,8 +424,8 @@ export function pickRoute(input: {
 		};
 	type Candidate = (typeof candidates)[number];
 	const cheaper = (best: Candidate, candidate: Candidate) => {
-		const price = candidate.choice.expectedCostUsd;
-		const current = best.choice.expectedCostUsd;
+		const price = candidate.choice.expectedCostPerLandedUsd;
+		const current = best.choice.expectedCostPerLandedUsd;
 		return price !== null && current !== null && price < current
 			? candidate
 			: best;
@@ -488,14 +501,58 @@ export function pickRoute(input: {
 			: input.preferConfiguredOrder
 				? `${summary} Estimated cost is $${price.toPrecision(3)} per run.`
 				: `${summary}, about $${price.toPrecision(3)} per run`;
+	const fullSummary =
+		!input.preferConfiguredOrder && pick !== original && original.paced
+			? `${pricedSummary} (${original.paced})`
+			: pricedSummary;
 	return {
 		basis: all.attempts ? "sampled" : "default_route",
 		chosen: choice.key,
 		fallback: null,
 		choices,
-		summary:
-			!input.preferConfiguredOrder && pick !== original && original.paced
-				? `${pricedSummary} (${original.paced})`
-				: pricedSummary,
+		summary: `${fullSummary}${/\.$/.test(fullSummary) ? "" : "."} ${describeLandedCosts(choices)}`,
 	};
+}
+
+const LANDED_COST_ROUTES = 8;
+
+/** "Cost per landed Work: codex a $0.49; codex b $3.33 plan share; codex c unknown (no results yet)." */
+export function describeLandedCosts(
+	choices: readonly Pick<
+		ScoredChoice,
+		| "tool"
+		| "model"
+		| "effort"
+		| "expectedCostPerLandedUsd"
+		| "costUnknownReason"
+		| "costBasis"
+		| "attempts"
+		| "pricedAttempts"
+	>[],
+) {
+	const ranked = [...choices].sort(
+		(a, b) =>
+			(a.expectedCostPerLandedUsd ?? Infinity) -
+			(b.expectedCostPerLandedUsd ?? Infinity),
+	);
+	const parts = ranked.slice(0, LANDED_COST_ROUTES).map((choice) => {
+		const cost = choice.expectedCostPerLandedUsd;
+		if (cost === null || cost === undefined)
+			return `${routeLabel(choice)} unknown (${
+				choice.costUnknownReason === "unpriced_results"
+					? `none of ${choice.attempts} results priced`
+					: "no results yet"
+			})`;
+		const coverage =
+			choice.attempts &&
+			choice.pricedAttempts !== undefined &&
+			choice.pricedAttempts < choice.attempts
+				? `, ${choice.pricedAttempts} of ${choice.attempts} results priced`
+				: "";
+		return `${routeLabel(choice)} $${cost.toPrecision(3)}${
+			choice.costBasis === "subscription_share" ? " plan share" : ""
+		}${coverage}`;
+	});
+	const more = ranked.length - parts.length;
+	return `Cost per landed Work: ${parts.join("; ")}${more > 0 ? `; ${more} more` : ""}.`;
 }
