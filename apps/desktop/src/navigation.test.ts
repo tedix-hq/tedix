@@ -6,6 +6,7 @@ import {
 	mainPageAllowed,
 	workLinkPage,
 } from "./navigation";
+import { taskNoticeDestination } from "./task-notifications";
 
 test("only an explicit same-origin account reconnect opens the browser handoff", () => {
 	const from = "https://example.os.tedix.dev/account/settings";
@@ -73,6 +74,38 @@ test("tedix://work links open only a Work Item or run page on Tedix OS", () => {
 		assert.equal(workLinkPage(link, "tedix", origin), undefined, link);
 	assert.equal(
 		workLinkPage(`tedix://work?item=${item}`, "tedix", "https://tedix.dev"),
+		undefined,
+	);
+});
+
+test("a task alert binds the runner organization regardless of the open organization", async () => {
+	const itemId = "31ace919-ea92-486c-92a7-72f703fe4c9c";
+	const notice = {
+		itemId,
+		organization: "org_acme",
+		workspace: "connect",
+		end: "landed" as const,
+	};
+	const directory = [{ descopeTenantId: "org_acme", slug: "acme" }];
+	const destination = await taskNoticeDestination(
+		notice,
+		"tedix",
+		async () => directory,
+	);
+	assert.ok(destination);
+	const openOrganization = "https://another.os.tedix.dev";
+	assert.equal(
+		destination.page,
+		`https://acme.os.tedix.dev/work/items/${itemId}`,
+	);
+	assert.equal(
+		workLinkPage(destination.link, "tedix", openOrganization),
+		destination.page,
+	);
+	assert.equal(
+		await taskNoticeDestination(notice, "tedix", async () => [
+			{ descopeTenantId: "org_another", slug: "another" },
+		]),
 		undefined,
 	);
 });

@@ -118,6 +118,8 @@ export interface RunResult {
 export interface RunOptions {
 	cwd?: string;
 	env?: Record<string, string>;
+	/** Keep diagnostic stderr out of machine-readable output. */
+	stdoutOnly?: boolean;
 	/** Called with each new line of output while the command runs. */
 	onLine?: (line: string) => void;
 	/** Receives a function that stops the command. */
@@ -126,7 +128,7 @@ export interface RunOptions {
 	timeoutMs?: number;
 }
 
-/** Runs a command to its end with stdin closed; resolves with its exit status and combined output. */
+/** Runs a command to its end with stdin closed; by default, combines stdout and stderr. */
 export function run(
 	command: string,
 	args: string[],
@@ -170,7 +172,7 @@ export function run(
 				if (line.trim()) options.onLine(line.trim());
 		};
 		child.stdout.on("data", read);
-		child.stderr.on("data", read);
+		child.stderr.on("data", options.stdoutOnly ? () => {} : read);
 		child.on("error", (error) => {
 			clearTimeout(timer);
 			finish(false, error.message);

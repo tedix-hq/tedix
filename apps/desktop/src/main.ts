@@ -146,6 +146,7 @@ const {
 	clearTrayCount: (): void => clearTrayCount(),
 	readAppSignIn: (): Promise<void> => readAppSignIn(),
 	openAppLink: (link): void => openAppLink(link),
+	taskPageOpened: (url): void => panel.taskPageOpened(url),
 	signIn: (): Promise<void> => signIn(),
 	refresh: (): Promise<void> => panel.refresh(),
 	refreshSetupAndResume: (): Promise<void> => runners.refreshSetupAndResume(),
@@ -167,6 +168,7 @@ const { openAppLink, readAppSignIn, signIn } = desktopSignIn;
 const panel = createDesktopPanel({
 	cloudWaits,
 	openAppLink,
+	openOsPage,
 	updates: desktopUpdates,
 	menu: () => desktopMenu,
 });

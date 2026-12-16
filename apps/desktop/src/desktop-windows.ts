@@ -102,6 +102,7 @@ export function createDesktopWindows({
 	clearTrayCount,
 	readAppSignIn,
 	openAppLink,
+	taskPageOpened,
 	signIn,
 	refresh,
 	refreshSetupAndResume,
@@ -115,6 +116,7 @@ export function createDesktopWindows({
 	clearTrayCount: () => void;
 	readAppSignIn: () => Promise<void>;
 	openAppLink: (link: string | undefined) => void;
+	taskPageOpened: (url: string) => void;
 	signIn: () => Promise<void>;
 	refresh: () => Promise<void>;
 	refreshSetupAndResume: () => Promise<void>;
@@ -508,7 +510,9 @@ export function createDesktopWindows({
 				openSettings("coding-tools");
 		};
 		view.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
-			if (isMainFrame) openSetupChecklist(url);
+			if (!isMainFrame) return;
+			openSetupChecklist(url);
+			taskPageOpened(url);
 		});
 		// Page addresses without anything after `?` or `#`, to trace a sign-in.
 		view.webContents.on("did-navigate", (_event, url, status) => {
@@ -521,7 +525,10 @@ export function createDesktopWindows({
 			if (page?.protocol === "https:" && isOsHost(page.host) && status < 400)
 				if (settings().host !== page.host) saveSettings({ host: page.host });
 			void readAppSignIn();
-			if (status < 400) openSetupChecklist(url);
+			if (status < 400) {
+				openSetupChecklist(url);
+				taskPageOpened(url);
+			}
 		});
 		// After an update, the page that was open, behind "Restarting Tedix…"
 		// until it has loaded.

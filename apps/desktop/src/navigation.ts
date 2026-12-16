@@ -38,7 +38,7 @@ const ORGANIZATION_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 export function workLinkPage(
 	link: string,
 	protocol: string,
-	origin: string,
+	origin?: string,
 ): string | undefined {
 	const target = URL.parse(link);
 	if (target?.protocol !== `${protocol}:` || target.host !== "work") return;
@@ -53,6 +53,6 @@ export function workLinkPage(
 				? `/work/runs/${run}`
 				: undefined;
 	if (!path || (org !== null && !ORGANIZATION_SLUG.test(org))) return;
-	const page = new URL(path, org ? `https://${org}.os.tedix.dev` : origin);
-	return isOsPage(page.href) ? page.href : undefined;
+	const page = URL.parse(path, org ? `https://${org}.os.tedix.dev` : origin);
+	return page && isOsPage(page.href) ? page.href : undefined;
 }

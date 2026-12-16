@@ -20,7 +20,8 @@ import { settings } from "./setup-runtime";
 import { setupState } from "./setup";
 import { loadStatus, type Status, summary } from "./status";
 import {
-	taskNoticeLink,
+	type TaskNotice,
+	taskNoticeDestination,
 	TaskNotifier,
 	taskNoticeText,
 } from "./task-notifications";
@@ -41,11 +42,13 @@ export function applyAppearance(mode: Appearance): void {
 export function createDesktopPanel({
 	cloudWaits,
 	openAppLink,
+	openOsPage,
 	updates,
 	menu,
 }: {
 	cloudWaits: () => boolean;
 	openAppLink: (link: string) => void;
+	openOsPage: (path: string) => Promise<void>;
 	updates: Pick<
 		ReturnType<typeof createDesktopUpdates>,
 		| "updateView"
@@ -154,38 +157,77 @@ export function createDesktopPanel({
 	}
 
 	const taskNotifier = new TaskNotifier();
-	/** Shown notices, kept so macOS can still deliver their click. */
-	const taskNotices = new Set<Notification>();
+	// Keep shown notices alive for macOS, and let a newer result supersede a
+	// notice even if the older result's organization lookup is still running.
+	type PendingNotice = { notification?: Notification; page?: string };
+	const taskNotices = new Map<string, PendingNotice>();
+
+	function clearTaskNotice(key: string, pending: PendingNotice): void {
+		if (taskNotices.get(key) !== pending) return;
+		taskNotices.delete(key);
+		pending.notification?.close();
+	}
+
+	function taskPageOpened(url: string): void {
+		const page = URL.parse(url);
+		if (!page) return;
+		const address = `${page.origin}${page.pathname}`;
+		for (const [key, pending] of taskNotices)
+			if (pending.page === address) clearTaskNotice(key, pending);
+	}
+
+	function canShowTaskNotice(): boolean {
+		return (
+			settings().taskNotifications !== false &&
+			Notification.isSupported() &&
+			!BrowserWindow.getFocusedWindow()
+		);
+	}
+
+	async function presentTaskNotice(
+		notice: TaskNotice,
+		key: string,
+		pending: PendingNotice,
+	): Promise<void> {
+		const destination = await taskNoticeDestination(notice, desktopProtocol);
+		if (taskNotices.get(key) !== pending) return;
+		if (!canShowTaskNotice()) return clearTaskNotice(key, pending);
+
+		log(`task notice: ${notice.itemId} ${notice.end}`);
+		const notification = new Notification(taskNoticeText(notice));
+		pending.notification = notification;
+		pending.page = destination?.page;
+		notification.on("click", async () => {
+			if (taskNotices.get(key) !== pending) return;
+			clearTaskNotice(key, pending);
+			if (destination) return openAppLink(destination.link);
+			const response = await tell(
+				"Could not open this task directly",
+				"You can look for it in Work.",
+				["Open Work", "Cancel"],
+			);
+			if (response === 0) await openOsPage("/work");
+		});
+		notification.on("close", () => clearTaskNotice(key, pending));
+		notification.show();
+	}
 
 	/**
 	 * Tells the person when a task this app saw running on this Mac ends. Runs
 	 * still end quietly while the switch is off or a Tedix window has focus.
 	 */
 	function noticeTaskEnds(current: Status): void {
-		const notices = taskNotifier.observe(current.activeTasks);
-		if (
-			!notices.length ||
-			settings().taskNotifications === false ||
-			!Notification.isSupported() ||
-			BrowserWindow.getFocusedWindow()
-		)
-			return;
-		for (const notice of notices) {
-			log(`task notice: ${notice.itemId} ${notice.end}`);
-			const notification = new Notification(taskNoticeText(notice));
-			taskNotices.add(notification);
-			notification.on("click", async () => {
-				taskNotices.delete(notification);
-				const link = await taskNoticeLink(notice, desktopProtocol);
-				if (link) openAppLink(link);
-				else
-					void tell(
-						"Could not open the task",
-						"Tedix could not find the task’s organization. Check your sign-in in Settings and open the task from Work.",
-					);
+		for (const notice of taskNotifier.observe(current.activeTasks)) {
+			const key = JSON.stringify([notice.organization, notice.itemId]);
+			const previous = taskNotices.get(key);
+			if (previous) clearTaskNotice(key, previous);
+			if (!canShowTaskNotice()) continue;
+			const pending: PendingNotice = {};
+			taskNotices.set(key, pending);
+			void presentTaskNotice(notice, key, pending).catch((error: unknown) => {
+				clearTaskNotice(key, pending);
+				log(`task notice could not be shown: ${String(error)}`);
 			});
-			notification.on("close", () => taskNotices.delete(notification));
-			notification.show();
 		}
 	}
 
@@ -204,5 +246,6 @@ export function createDesktopPanel({
 		state,
 		publish,
 		refresh,
+		taskPageOpened,
 	};
 }

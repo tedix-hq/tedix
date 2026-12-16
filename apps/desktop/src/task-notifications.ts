@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { storedLoginEnv } from "./cli-profiles";
+import { workLinkPage } from "./navigation";
 import { configDir, findTedix, run } from "./shell";
 import type { RunningTask } from "./status";
 
@@ -72,7 +73,12 @@ async function readTaskOrganizations(workspace: string) {
 	const result = await run(
 		tedix,
 		["--workspace", workspace, "orgs", "--json"],
-		{ cwd: homedir(), env: storedLoginEnv, timeoutMs: 20_000 },
+		{
+			cwd: homedir(),
+			env: storedLoginEnv,
+			timeoutMs: 20_000,
+			stdoutOnly: true,
+		},
 	);
 	if (!result.ok) return [];
 	try {
@@ -83,12 +89,27 @@ async function readTaskOrganizations(workspace: string) {
 	}
 }
 
+const organizationReads = new Map<
+	string,
+	ReturnType<typeof readTaskOrganizations>
+>();
+
+function lookupTaskOrganizations(workspace: string) {
+	const pending = organizationReads.get(workspace);
+	if (pending) return pending;
+	const read = readTaskOrganizations(workspace).finally(() =>
+		organizationReads.delete(workspace),
+	);
+	organizationReads.set(workspace, read);
+	return read;
+}
+
 /** A runner's tenant ID can differ from the slug in its Tedix OS address. */
-export async function taskNoticeLink(
+export async function taskNoticeDestination(
 	notice: TaskNotice,
 	protocol: string,
-	readOrganizations = readTaskOrganizations,
-): Promise<string | undefined> {
+	readOrganizations = lookupTaskOrganizations,
+): Promise<{ link: string; page: string } | undefined> {
 	const { itemId, organization, workspace } = notice;
 	if (!organization || !workspace) return;
 	const rows = await readOrganizations(workspace);
@@ -101,7 +122,8 @@ export async function taskNoticeLink(
 	const link = new URL(`${protocol}://work`);
 	link.searchParams.set("item", itemId);
 	link.searchParams.set("org", slug);
-	return link.href;
+	const page = workLinkPage(link.href, protocol);
+	if (page) return { link: link.href, page };
 }
 
 /** One run's receipt: the same item can run again under another receipt. */
