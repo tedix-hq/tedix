@@ -17,7 +17,7 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import { getCreditPoolSnapshot } from "./credit-pool";
 import {
-	getMeterChargedCredits,
+	getOrgMeterRollup,
 	getOrgMeterUsage,
 	settleOrgBillingMeters,
 } from "./meters";
@@ -199,20 +199,21 @@ for (const store of ["d1", "postgres"] as const)
 				now,
 			});
 			expect(settled.chargedCredits).toBe(102);
+			const rollup = await getOrgMeterRollup(db, {
+				organizationId: "org-meter",
+				periodStart,
+				periodEnd,
+				planMetadata: {
+					meters: {
+						background_work: { includedPerAgent: 1, creditsPerUnit: 2 },
+					},
+				},
+			});
 			expect(
-				await getMeterChargedCredits(db, {
-					organizationId: "org-meter",
-					periodStart,
-					meter: "tool_runs",
-				}),
-			).toBe(50);
-			expect(
-				await getMeterChargedCredits(db, {
-					organizationId: "org-meter",
-					periodStart,
-					meter: "storage",
-				}),
-			).toBe(50);
+				Object.fromEntries(
+					rollup.meters.map((meter) => [meter.id, meter.chargedCredits]),
+				),
+			).toEqual({ tool_runs: 50, background_work: 2, storage: 50 });
 			const snapshot = await getCreditPoolSnapshot(db, {
 				organizationId: "org-meter",
 				now,

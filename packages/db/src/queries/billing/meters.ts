@@ -216,19 +216,6 @@ function meterChargedCreditsQuery(
 		);
 }
 
-/** Credits a meter already charged this period (settled and wallet-era). */
-export async function getMeterChargedCredits(
-	db: DbClient,
-	input: {
-		organizationId: string;
-		periodStart: string;
-		meter: BillingMeterId;
-	},
-): Promise<number> {
-	const [row] = await meterChargedCreditsQuery(db, input);
-	return Number(row?.total ?? 0);
-}
-
 /** Every meter's charged credits this period, read in one batch. */
 async function getChargedCreditsByMeter(
 	db: DbClient,
