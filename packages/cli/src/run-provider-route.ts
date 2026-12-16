@@ -6,7 +6,7 @@ import {
 	t3OptionsSchema,
 	laneLimitsSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
-import { RouteReasonSchema } from "@tedix/api-contract/schemas/agent-turn-triage";
+import { RouteReasonSchema } from "@tedix/api-contract/schemas/work-tool-choice";
 import { ResolvedRoutingModeSchema } from "@tedix/api-contract/schemas/routing-mode";
 import { ConfiguredLocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {

@@ -1,4 +1,4 @@
-import { RouteReasonSchema } from "@tedix/api-contract/schemas/agent-turn-triage";
+import { RouteReasonSchema } from "@tedix/api-contract/schemas/work-tool-choice";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { formatCount, formatUsd } from "@/lib/format";
 import { runnerExecutorName } from "@/lib/runner-names";

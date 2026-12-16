@@ -29,8 +29,6 @@ import {
 } from "../schemas/agent-session-decisions";
 import {
 	AgentTurnTriagePolicyStateSchema,
-	ChooseWorkToolInputSchema,
-	ChooseWorkToolResultSchema,
 	GetAgentReplyDraftAcceptanceInputSchema,
 	GetAgentReplyDraftAcceptanceResultSchema,
 	GetAgentReplyDraftLeaderboardInputSchema,
@@ -49,6 +47,10 @@ import {
 	TriageResultSchema,
 	UpdateAgentTurnTriagePolicyInputSchema,
 } from "../schemas/agent-turn-triage";
+import {
+	ChooseWorkToolInputSchema,
+	ChooseWorkToolResultSchema,
+} from "../schemas/work-tool-choice";
 
 /**
  * Urgency triage of agent turns (MCP: `triage_agent_turn`,

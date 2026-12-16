@@ -7,7 +7,7 @@ import type { ReportedProviderStatus } from "@tedix/api-contract/schemas/dispatc
 import {
 	ChooseWorkToolInputSchema,
 	ChooseWorkToolResultSchema,
-} from "@tedix/api-contract/schemas/agent-turn-triage";
+} from "@tedix/api-contract/schemas/work-tool-choice";
 import { recordRouteResult } from "./lane-route-health";
 import { runSessionProcess } from "./session-run";
 import { machineAdmission } from "./scheduler-admission";

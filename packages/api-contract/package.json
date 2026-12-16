@@ -524,6 +524,7 @@
 		"./schemas/factory-blueprints": "./src/schemas/factory-blueprints.ts",
 		"./schemas/factories": "./src/schemas/factories.ts",
 		"./schemas/work-wait": "./src/schemas/work-wait.ts",
+		"./schemas/work-tool-choice": "./src/schemas/work-tool-choice.ts",
 		"./schemas/local-executor": "./src/schemas/local-executor.ts",
 		"./schemas/work-item-verification": "./src/schemas/work-item-verification.ts",
 		"./schemas/work-item-record": "./src/schemas/work-item-record.ts",

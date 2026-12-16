@@ -1,7 +1,7 @@
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import { copyCatalogTool } from "./catalog-projection";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
-import { ChooseWorkToolResultSchema } from "@tedix/api-contract/schemas/agent-turn-triage";
+import { ChooseWorkToolResultSchema } from "@tedix/api-contract/schemas/work-tool-choice";
 import {
 	ListWorkAttemptCliProjectionResultSchema,
 	WorkAttemptCliRowSchema,

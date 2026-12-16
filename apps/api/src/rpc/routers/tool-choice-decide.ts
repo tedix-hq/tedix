@@ -32,7 +32,7 @@ import type {
 	ChooseWorkToolInput,
 	ChooseWorkToolResult,
 	RouteReason,
-} from "@tedix/api-contract/schemas/agent-turn-triage";
+} from "@tedix/api-contract/schemas/work-tool-choice";
 import {
 	runnerChoiceEffort,
 	type RunnerCapability,

@@ -6,7 +6,7 @@ import {
 	runnerChoiceEffort,
 	runnerRoutingPickSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
-import { type ChooseWorkToolResult } from "@tedix/api-contract/schemas/agent-turn-triage";
+import { type ChooseWorkToolResult } from "@tedix/api-contract/schemas/work-tool-choice";
 import {
 	localWorkExecutorReference,
 	laneDispatchModelRequirement,

@@ -10,7 +10,7 @@ import {
 	resolveRoutingModeFor,
 	resolveRoutingProfileFor,
 } from "./routing-mode";
-import type { RouteReason } from "@tedix/api-contract/schemas/agent-turn-triage";
+import type { RouteReason } from "@tedix/api-contract/schemas/work-tool-choice";
 import { runnerCapabilitiesSchema } from "@tedix/api-contract/schemas/runner-routing";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import { requireOrgId } from "../org-scope";
