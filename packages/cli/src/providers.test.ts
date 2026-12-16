@@ -6,6 +6,7 @@ import {
 import {
 	providersTable,
 	runProvidersCommand,
+	statusOf,
 	unknownProviderMessage,
 	type ProvidersCommandContext,
 } from "./providers";
@@ -41,7 +42,11 @@ test("providers list prints a header with a Name column, and a sentence when emp
 	]);
 });
 
-async function listProviders(policy: OrganizationRunnerPolicy, json: boolean) {
+async function listProviders(
+	policy: OrganizationRunnerPolicy,
+	json: boolean,
+	spend: { checks?: unknown[]; providers?: unknown[] } = {},
+) {
 	const call = spyOn(workNative, "callConfiguredNativeTool").mockImplementation(
 		async (_ctx, tool) => {
 			switch (tool) {
@@ -55,7 +60,21 @@ async function listProviders(policy: OrganizationRunnerPolicy, json: boolean) {
 						},
 					};
 				case "tedis.get_provider_key_spend":
-					return { since: "2026-12-01T00:00:00Z", checks: [], providers: [] };
+					return {
+						since: "2026-12-01T00:00:00Z",
+						checks: [],
+						providers: [],
+						excludes: [],
+						runnerBedrock: {
+							costUsd: 0,
+							calls: 0,
+							unpricedCalls: 0,
+							tokens: 0,
+							daily: [],
+							models: [],
+						},
+						...spend,
+					};
 				default:
 					throw new Error(`Unexpected tool ${tool}`);
 			}
@@ -99,6 +118,67 @@ test("providers list puts sources named in sourceOrder first", async () => {
 	);
 	const { providers } = JSON.parse(output) as { providers: { id: string }[] };
 	expect(providers.map(({ id }) => id)).toEqual(["tedi", "cursor", "codex"]);
+});
+
+test("providers list reports a spend limit and the latest check for a provider", async () => {
+	const { codex, cursor } = platformRunnerPolicy.providers!;
+	const output = await listProviders(
+		{
+			...platformRunnerPolicy,
+			providers: {
+				codex: { ...codex!, enabled: true, monthlySpendLimitUsd: 5 },
+				cursor: { ...cursor!, enabled: true },
+			},
+			sourceOrder: ["codex", "cursor"],
+		},
+		true,
+		{
+			checks: [
+				{ providerId: "codex", checkedAt: "2026-12-02T00:00:00Z", ok: true },
+				{ providerId: "cursor", checkedAt: "2026-12-02T00:00:00Z", ok: false },
+				{ providerId: "cursor", checkedAt: "2026-12-03T00:00:00Z", ok: true },
+			],
+			providers: [
+				{
+					providerId: "codex",
+					costUsd: 5,
+					calls: 1,
+					lastSuccessAt: "2026-12-02T00:00:00Z",
+					lastErrorAt: null,
+					lastErrorModel: null,
+					daily: [],
+					models: [],
+				},
+			],
+		},
+	);
+	const { providers } = JSON.parse(output) as {
+		providers: { id: string; status: string }[];
+	};
+	expect(providers.map(({ id, status }) => [id, status])).toEqual([
+		["codex", "spend limit reached"],
+		["cursor", "working"],
+	]);
+});
+
+test("provider status uses the spend limit first, then the latest scheduled check", () => {
+	const spend = {
+		providerId: "p",
+		costUsd: 10,
+		lastSuccessAt: "2026-12-01T00:00:00Z",
+		lastErrorAt: null,
+	} as Parameters<typeof statusOf>[1];
+	expect(statusOf(true, spend, [], 10)).toBe("spend limit reached");
+	expect(statusOf(true, spend, [], 10.01)).toBe("working");
+	expect(statusOf(false, spend, [], 1)).toBe("off");
+	const checks = [
+		{ providerId: "p", checkedAt: "2026-12-02T00:00:00Z", ok: false },
+		{ providerId: "p", checkedAt: "2026-12-03T00:00:00Z", ok: true },
+		{ providerId: "p", checkedAt: "2026-12-01T00:00:00Z", ok: false },
+	];
+	expect(statusOf(true, spend, checks)).toBe("working");
+	expect(statusOf(true, spend, checks.slice(0, 1))).toBe("error");
+	expect(statusOf(true, undefined, [])).toBe("not checked");
 });
 
 test("an unknown provider ID lists the testable providers, or says there are none", () => {

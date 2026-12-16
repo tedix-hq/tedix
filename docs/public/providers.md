@@ -357,8 +357,11 @@ the page:
 - `tedix providers list` shows each provider with its id, kind, whether it
   is on or off, its status and this month's estimated spend. Spend shows for
   your own keys and gateways; other kinds show `-`. The status (**working**,
-  **error**, **not checked** or **off**) comes only from the last recorded
-  calls, so it can differ from the page, which also reads runner reports.
+  **error**, **spend limit reached**, **not checked** or **off**) is **spend
+  limit reached** when this month's spend is at or over the provider's limit.
+  Otherwise it follows the latest scheduled connection check, and without one
+  the last recorded calls. It can still differ from the page, which also reads
+  runner reports.
 - `tedix providers test <id>` makes one short live call through your own key
   or gateway, the same test as **Test connection** on the page, and prints
   the model it called and the result. It needs an owner login, and it does

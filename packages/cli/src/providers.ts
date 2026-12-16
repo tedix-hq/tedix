@@ -27,7 +27,8 @@ and this month's estimated spend (own keys and gateways; other kinds show "-").
 It says so when there are no providers.
 test makes one short live call through an own-key or gateway provider, the same test as the
 Providers page, and prints the model it called and the result. Keys are never shown.
-Status uses the last recorded calls only; the Providers page also reads runner reports.
+Status is "spend limit reached" at or over the monthly limit, else the latest scheduled
+check, else the last recorded calls; the Providers page also reads runner reports.
 test needs an owner login and does not switch a provider on.`;
 }
 
@@ -68,8 +69,22 @@ async function readPolicy(ctx: NativeToolContext) {
 
 type Spend = z.infer<typeof providerKeySpendResultSchema>["providers"][number];
 
-function statusOf(enabled: boolean, spend: Spend | undefined): string {
+type Check = z.infer<typeof providerKeySpendResultSchema>["checks"][number];
+
+export function statusOf(
+	enabled: boolean,
+	spend: Spend | undefined,
+	checks: Check[] = [],
+	limitUsd?: number,
+): string {
 	if (!enabled) return "off";
+	if (limitUsd !== undefined && spend && spend.costUsd >= limitUsd)
+		return "spend limit reached";
+	const check = checks.reduce<Check | undefined>(
+		(latest, c) => (!latest || c.checkedAt > latest.checkedAt ? c : latest),
+		undefined,
+	);
+	if (check) return check.ok ? "working" : "error";
 	if (
 		spend?.lastErrorAt &&
 		(!spend.lastSuccessAt || spend.lastErrorAt > spend.lastSuccessAt)
@@ -164,7 +179,12 @@ export async function runProvidersCommand(
 					name: provider.name,
 					kind: provider.kind,
 					enabled: provider.enabled,
-					status: statusOf(provider.enabled, used),
+					status: statusOf(
+						provider.enabled,
+						used,
+						spend.checks.filter((c) => c.providerId === id),
+						provider.monthlySpendLimitUsd,
+					),
 					spendUsd: used ? used.costUsd : null,
 				};
 			});
