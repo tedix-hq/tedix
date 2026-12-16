@@ -28,6 +28,7 @@ import { invalidateKernelContextCache } from "../../../kernel/context-cache";
 import { TEDI_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@tedix/db/schema/tedi-secrets";
 import type { McpCapabilityProfile } from "@tedix/db/schema/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import { purgeMcpDiscoveryCache } from "../app-discovery-cache";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import {
@@ -160,6 +161,29 @@ export function createTediForPortableImport(
 	);
 }
 
+/**
+ * `tedis.slug` is unique across every organization, so the per-organization
+ * check above cannot see a slug held elsewhere. Report that clash as CONFLICT
+ * (D1 and Postgres) instead of a raw constraint failure, without naming the
+ * other organization.
+ */
+export async function createTediOrSlugConflict(
+	db: Parameters<typeof createTedi>[0],
+	data: Parameters<typeof createTedi>[1],
+) {
+	try {
+		return await createTedi(db, data);
+	} catch (error) {
+		if (isUniqueConstraintError(error)) {
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"A tedi with this slug already exists. Choose a different slug.",
+			);
+		}
+		throw error;
+	}
+}
+
 async function createTediResources(
 	context: BaseContext,
 	input: CreateTediInput,
@@ -287,7 +311,7 @@ async function createTediResources(
 			"A personal tedi needs a signed-in person to own it",
 		);
 	}
-	const tedi = await createTedi(context.db, {
+	const tedi = await createTediOrSlugConflict(context.db, {
 		id: crypto.randomUUID(),
 		organizationId: orgId,
 		name: input.name,
