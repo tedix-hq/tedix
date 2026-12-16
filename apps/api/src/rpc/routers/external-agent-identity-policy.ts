@@ -70,7 +70,12 @@ export function workloadAllowedScopes(metadata: unknown): string[] {
 
 export function rethrowWorkloadIdentityError(error: unknown): never {
 	if (!(error instanceof WorkloadIdentityError)) throw error;
-	throw createError(ErrorCodes.UNAUTHORIZED, error.message);
+	throw createError(
+		error.code === "unavailable"
+			? ErrorCodes.SERVICE_UNAVAILABLE
+			: ErrorCodes.UNAUTHORIZED,
+		error.message,
+	);
 }
 
 export function resolveExternalAgentMcpClientScopes(

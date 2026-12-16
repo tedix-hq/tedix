@@ -374,6 +374,132 @@ describe("external-agent M2M binding", () => {
 		).toEqual({ n: 0 });
 	});
 
+	describe("GitHub workload identity outages", () => {
+		const SUBJECT = "repo:example/project:ref:refs/heads/main";
+		const federation = {
+			clientId: "shared-client",
+			resource: RESOURCE,
+			repository: "example/project",
+			ref: "refs/heads/main",
+			workflowRef: "example/project/.github/workflows/ci.yml@refs/heads/main",
+		};
+		const encode = (value: unknown) =>
+			btoa(JSON.stringify(value))
+				.replaceAll("+", "-")
+				.replaceAll("/", "_")
+				.replace(/=+$/, "");
+		const githubToken = (aud: string) => {
+			const now = Math.floor(Date.now() / 1_000);
+			return `${encode({ alg: "RS256", kid: "github-key" })}.${encode({
+				iss: "https://token.actions.githubusercontent.com",
+				aud,
+				sub: SUBJECT,
+				jti: "run-1",
+				iat: now,
+				exp: now + 300,
+				repository: federation.repository,
+				ref: federation.ref,
+				workflow_ref: federation.workflowRef,
+			})}.${encode("signature")}`;
+		};
+		async function githubPrincipal(withFederation: boolean) {
+			const created = await bootstrapM2m();
+			sqlite
+				.prepare(
+					"UPDATE external_agent_principals SET credential_binding_type = 'github_actions_oidc', credential_binding_id = ?, metadata = ? WHERE id = ?",
+				)
+				.run(
+					SUBJECT,
+					JSON.stringify({
+						allowedScopes: ["mcp:work.read"],
+						...(withFederation ? { workloadFederation: federation } : {}),
+					}),
+					created.id,
+				);
+			return created.id;
+		}
+		const authorize = (principalId: string, subjectToken: string) =>
+			client(
+				context({ type: "service-binding", path: "authorizeWorkloadSession" }),
+			).authorizeWorkloadSession({
+				organizationId: ORG,
+				principalId,
+				subjectToken,
+				...tuple,
+				scopes: ["mcp:work.read"],
+			});
+		afterEach(() => vi.unstubAllGlobals());
+
+		it("reports an unreachable GitHub key set as unavailable, but a bad signature as unauthorized", async () => {
+			const principalId = await githubPrincipal(false);
+			vi.stubGlobal(
+				"fetch",
+				vi.fn().mockRejectedValue(new Error("network down")),
+			);
+			await expect(
+				authorize(principalId, githubToken("tedix-external-agent-workload")),
+			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+			vi.stubGlobal(
+				"fetch",
+				vi.fn().mockResolvedValue(new Response("", { status: 502 })),
+			);
+			await expect(
+				authorize(principalId, githubToken("tedix-external-agent-workload")),
+			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+
+			const { publicKey } = await crypto.subtle.generateKey(
+				{
+					name: "RSASSA-PKCS1-v1_5",
+					modulusLength: 2048,
+					publicExponent: new Uint8Array([1, 0, 1]),
+					hash: "SHA-256",
+				},
+				true,
+				["sign", "verify"],
+			);
+			const jwk = await crypto.subtle.exportKey("jwk", publicKey);
+			vi.stubGlobal(
+				"fetch",
+				vi.fn().mockResolvedValue(
+					Response.json({
+						keys: [{ ...jwk, kid: "github-key", alg: "RS256" }],
+					}),
+				),
+			);
+			await expect(
+				authorize(principalId, githubToken("tedix-external-agent-workload")),
+			).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		});
+
+		it.each([
+			["a 503 response", () => new Response("", { status: 503 })],
+			["a rejected request", () => Promise.reject(new Error("network down"))],
+		])(
+			"reports a Descope exchange failure (%s) as unavailable",
+			async (_, outcome) => {
+				const principalId = await githubPrincipal(true);
+				vi.stubGlobal(
+					"fetch",
+					vi.fn().mockImplementation(async () => outcome()),
+				);
+				await expect(
+					authorize(principalId, githubToken(federation.clientId)),
+				).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+			},
+		);
+
+		it("keeps a Descope rejection of the assertion unauthorized", async () => {
+			const principalId = await githubPrincipal(true);
+			vi.stubGlobal(
+				"fetch",
+				vi.fn().mockResolvedValue(new Response("", { status: 401 })),
+			);
+			await expect(
+				authorize(principalId, githubToken(federation.clientId)),
+			).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		});
+	});
+
 	it("exchanges only approved scopes when enrollment requests a scope the resource no longer approves", async () => {
 		const requestedScopes = ["mcp:work.read", "connections.execute"];
 		vi.mocked(loadDescopeMcpServer).mockResolvedValue({

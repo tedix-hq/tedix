@@ -31,7 +31,8 @@ export class WorkloadIdentityError extends Error {
 			| "invalid_token"
 			| "missing_jti"
 			| "scope_escalation"
-			| "subject_mismatch",
+			| "subject_mismatch"
+			| "unavailable",
 		public readonly cause?: unknown,
 	) {
 		super(message);
@@ -213,16 +214,22 @@ export async function verifyExternalAgentWorkloadGrant(
 async function githubJwk(kid: string): Promise<JsonWebKey> {
 	const now = Date.now();
 	if (!jwksCache || jwksCache.expiresAt <= now) {
-		const response = await fetch(GITHUB_ACTIONS_OIDC_JWKS_URL, {
-			headers: { Accept: "application/json" },
-			signal: AbortSignal.timeout(5_000),
-		});
-		if (!response.ok)
-			throw new Error(`GitHub JWKS returned ${response.status}`);
-		const body = (await response.json()) as {
-			keys?: Array<JsonWebKey & { kid?: string }>;
-		};
-		if (!Array.isArray(body.keys)) throw new Error("GitHub JWKS has no keys");
+		const unavailable = (message: string, cause?: unknown) =>
+			new WorkloadIdentityError(message, "unavailable", cause);
+		let body: { keys?: Array<JsonWebKey & { kid?: string }> };
+		try {
+			const response = await fetch(GITHUB_ACTIONS_OIDC_JWKS_URL, {
+				headers: { Accept: "application/json" },
+				signal: AbortSignal.timeout(5_000),
+			});
+			if (!response.ok)
+				throw unavailable(`GitHub JWKS returned ${response.status}`);
+			body = (await response.json()) as typeof body;
+		} catch (error) {
+			if (error instanceof WorkloadIdentityError) throw error;
+			throw unavailable("GitHub signing keys are unavailable", error);
+		}
+		if (!Array.isArray(body.keys)) throw unavailable("GitHub JWKS has no keys");
 		jwksCache = { expiresAt: now + 30_000, keys: body.keys };
 	}
 	const key = jwksCache.keys.find((candidate) => candidate.kid === kid);
@@ -413,22 +420,37 @@ export async function exchangeGithubActionsWorkloadToken(
 			!options.scopes.length
 		)
 			throw new Error("Workload repository, ref or workflow claim mismatch");
-		const response = await descopeFetch(
-			`${DESCOPE_MANAGEMENT_BASE_URL}/oauth2/v1/apps/token`,
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/x-www-form-urlencoded" },
-				body: new URLSearchParams({
-					grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-					assertion: token,
-					client_id: options.clientId,
-					resource: options.resource,
-					scope: options.scopes.join(" "),
-				}).toString(),
-			},
-			{ retries: 0 },
-		);
+		let response: Response;
+		try {
+			response = await descopeFetch(
+				`${DESCOPE_MANAGEMENT_BASE_URL}/oauth2/v1/apps/token`,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/x-www-form-urlencoded" },
+					body: new URLSearchParams({
+						grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+						assertion: token,
+						client_id: options.clientId,
+						resource: options.resource,
+						scope: options.scopes.join(" "),
+					}).toString(),
+				},
+				{ retries: 0 },
+			);
+		} catch (error) {
+			throw new WorkloadIdentityError(
+				"Descope workload federation is unavailable",
+				"unavailable",
+				error,
+			);
+		}
 		// Never include provider response bodies: they can contain assertions or tokens.
+		if (response.status >= 500 || response.status === 429)
+			throw new WorkloadIdentityError(
+				"Descope workload federation is unavailable",
+				"unavailable",
+				new Error(`Descope workload exchange failed (${response.status})`),
+			);
 		if (!response.ok)
 			throw new Error(
 				`Descope workload exchange rejected (${response.status})`,
