@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { errorMessage } from "../lib/orpc-error";
 import { LinkBreak, PlugsConnected, Robot } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6,6 +7,7 @@ import {
 	WORKSPACE_TEDI_RESOURCE,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { Text } from "@/components/kumo/text";
@@ -68,6 +70,7 @@ function RunnerRow({
 	workspaceId: string;
 }) {
 	const queryClient = useQueryClient();
+	const [confirmOpen, setConfirmOpen] = useState(false);
 	const isTedi = resource.resourceType === WORKSPACE_TEDI_RESOURCE.resourceType;
 	const Icon = isTedi ? Robot : PlugsConnected;
 	const unlink = useMutation({
@@ -77,10 +80,12 @@ function RunnerRow({
 				resourceId: resource.id,
 				expectedUpdatedAt: resource.updatedAt,
 			}),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
+		onSuccess: () => {
+			setConfirmOpen(false);
+			return queryClient.invalidateQueries({
 				queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
-			}),
+			});
+		},
 	});
 	return (
 		<div
@@ -110,10 +115,25 @@ function RunnerRow({
 				icon={<LinkBreak aria-hidden size={14} />}
 				aria-label={`Unlink ${resource.name} from this workspace`}
 				disabled={unlink.isPending}
-				onClick={() => unlink.mutate()}
+				onClick={() => {
+					unlink.reset();
+					setConfirmOpen(true);
+				}}
 			>
 				Unlink
 			</Button>
+			<ConfirmDialog
+				open={confirmOpen}
+				onOpenChange={setConfirmOpen}
+				title={`Unlink “${resource.name}”?`}
+				description={`This removes ${resource.name} from this workspace. The ${isTedi ? "tedi" : "connection"} itself is unchanged.`}
+				confirmLabel="Unlink"
+				pendingLabel="Unlinking…"
+				destructive
+				isPending={unlink.isPending}
+				error={unlink.isError ? unlink.error : undefined}
+				onConfirm={() => unlink.mutate()}
+			/>
 		</div>
 	);
 }
