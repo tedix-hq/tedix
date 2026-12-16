@@ -12,15 +12,17 @@ import {
 	splitCallable,
 } from "./codemode-catalog-entries";
 import {
-	SCHEMA_DISCOVERY_DEFAULT_LIMIT,
-	normalizeDiscoverySearchInput,
 	nearestCatalogNamespaces,
-	paginateCatalog,
 	searchQueryTerms,
 	scoreCatalogSearch,
 	catalogSearchesSchemas,
-	paginateCatalogEntries,
 	suggestedCatalogQueries,
+} from "./codemode-catalog-search";
+import {
+	SCHEMA_DISCOVERY_DEFAULT_LIMIT,
+	normalizeDiscoverySearchInput,
+	paginateCatalog,
+	paginateCatalogEntries,
 	compactCatalogDiscoveryResult,
 	type CatalogDiscoveryResult,
 	type DiscoveryDetail,

@@ -2,7 +2,7 @@
 export interface DiscoveryRankingEntry {
 	namespace: string;
 	tool: string;
-	/** Lexical relevance from codemode-discovery; rows arrive sorted by it. */
+	/** Lexical relevance from codemode-catalog-search; rows arrive sorted by it. */
 	score?: number;
 	meta: unknown;
 }

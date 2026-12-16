@@ -20,7 +20,7 @@ import {
 	nearestCatalogNamespaces,
 	normalizeSearchTerms,
 	scoreCatalogSearch,
-} from "./codemode-discovery";
+} from "./codemode-catalog-search";
 import {
 	CALLER_CATALOG_STATE,
 	type CallerCatalogEntry,

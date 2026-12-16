@@ -146,7 +146,7 @@ import {
 import {
 	enrichUnmountedNamespaceError,
 	enrichToolNotFoundError,
-} from "./codemode-discovery";
+} from "./codemode-tool-not-found";
 import {
 	structuredResultIdentity,
 	structuredUiResultProjection,
