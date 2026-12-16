@@ -489,6 +489,7 @@ export function gitRunner(cwd: string): GitRunner {
 			cwd,
 			encoding: "utf8",
 			maxBuffer: 64 * 1024 * 1024,
+			stdio: ["ignore", "pipe", "pipe"],
 		});
 }
 
