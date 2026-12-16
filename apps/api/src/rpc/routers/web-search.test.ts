@@ -153,7 +153,7 @@ it("charges a managed search through the web search rate card and releases a fai
 	await expect(client.search({ query: "release" })).resolves.toMatchObject({
 		status: "unavailable",
 		message:
-			"This month's Tedix credits are used up. Credits and caps renew on January 1, 2027 (UTC). An organization owner or admin can buy a top-up or turn on pay-as-you-go in Billing.",
+			"This month's Tedix credits are used up. Credits and caps renew on January 1, 2027 (UTC). An organization owner can buy a top-up or turn on pay-as-you-go in Billing.",
 	});
 	expect(mocks.search).toHaveBeenCalledTimes(2);
 });

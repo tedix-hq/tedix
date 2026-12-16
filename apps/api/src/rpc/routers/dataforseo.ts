@@ -156,7 +156,7 @@ function mapCreditDenial(
 			"SEO research is unavailable because the tenant subscription is inactive.",
 		billing_period_inactive:
 			"SEO research is unavailable outside the active billing period.",
-		monthly_credit_limit_reached: `This month's Tedix credits are used up. ${renews} An organization owner or admin can buy a top-up or turn on pay-as-you-go in Billing.`,
+		monthly_credit_limit_reached: `This month's Tedix credits are used up. ${renews} An organization owner can buy a top-up or turn on pay-as-you-go in Billing.`,
 		tedi_monthly_credit_cap_reached: `This tedi reached the monthly credit cap an admin set for it. ${renews} An organization owner or admin can raise the cap in Billing > Usage > Usage by tedi and member.`,
 		member_monthly_credit_cap_reached: `You reached the monthly credit cap an admin set for you. ${renews} An organization owner or admin can raise the cap or grant you extra credits in Billing > Usage > Usage by tedi and member.`,
 		service_disabled: "SEO research is disabled for this tenant.",

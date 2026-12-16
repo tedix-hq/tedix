@@ -151,7 +151,7 @@ const local = billingPolicyDeniedWorkflowResult(
 	),
 );
 assert.deepEqual(local, {
-	text: "I couldn't complete that turn. This month's Tedix credits are used up. An organization owner or admin can buy a top-up or turn on pay-as-you-go in Billing. (monthly_credit_limit_reached) Credits and caps renew on January 1, 2027 (UTC). An organization owner can review Billing at /admin/billing.",
+	text: "I couldn't complete that turn. This month's Tedix credits are used up. An organization owner can buy a top-up or turn on pay-as-you-go in Billing. (monthly_credit_limit_reached) Credits and caps renew on January 1, 2027 (UTC). An organization owner can review Billing at /admin/billing.",
 	stopReason: "billing_policy_denied",
 	error:
 		"Inference blocked by billing policy: monthly_credit_limit_reached — Credits and caps renew on January 1, 2027 (UTC).",

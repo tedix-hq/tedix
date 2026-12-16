@@ -155,7 +155,7 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	subscription_inactive: "Your subscription needs attention.",
 	billing_period_inactive: "Your billing period needs to be renewed.",
 	monthly_credit_limit_reached:
-		"This month's Tedix credits are used up. An organization owner or admin can buy a top-up or turn on pay-as-you-go in Billing.",
+		"This month's Tedix credits are used up. An organization owner can buy a top-up or turn on pay-as-you-go in Billing.",
 	tedi_monthly_credit_cap_reached:
 		"This tedi reached its monthly credit cap. An organization owner or admin can raise it in Billing > Usage > Usage by tedi and member.",
 	member_monthly_credit_cap_reached:

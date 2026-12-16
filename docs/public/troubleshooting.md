@@ -309,7 +309,7 @@ not resolve it.
 
 ## Credits run out
 
-### `This month's Tedix credits are used up. An admin can buy a top-up or turn on pay-as-you-go. (monthly_credit_limit_reached)`
+### `This month's Tedix credits are used up. An organization owner can buy a top-up or turn on pay-as-you-go in Billing. (monthly_credit_limit_reached)`
 
 **Cause:** Your organization has used this month's included credits and its
 pack credits, and pay-as-you-go is off or has reached its monthly cap. See

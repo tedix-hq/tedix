@@ -51,7 +51,7 @@ export function webSearchCreditMessage(
 	const renews = creditRenewalSentence(periodEnd);
 	switch (code) {
 		case "monthly_credit_limit_reached":
-			return `This month's Tedix credits are used up. ${renews} An organization owner or admin can buy a top-up or turn on pay-as-you-go in Billing.`;
+			return `This month's Tedix credits are used up. ${renews} An organization owner can buy a top-up or turn on pay-as-you-go in Billing.`;
 		case "tedi_monthly_credit_cap_reached":
 			return `This tedi reached the monthly credit cap an admin set for it. ${renews} An organization owner or admin can raise the cap in Billing > Usage > Usage by tedi and member.`;
 		case "member_monthly_credit_cap_reached":
