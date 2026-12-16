@@ -15,11 +15,9 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { createDbClient } from "@tedix/db/client";
 import { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
 import { ListWorkEventCliProjectionResultSchema } from "@tedix/api-contract/schemas/work-cli-projections";
-import {
-	WORK_ITEM_COMMENT_PAGE_SIZE,
-	WorkItemRelationEdgeSchema,
-	WorkItemSchema,
-} from "@tedix/api-contract/schemas/work-items";
+import { WORK_ITEM_COMMENT_PAGE_SIZE } from "@tedix/api-contract/schemas/work-item-comments";
+import { WorkItemRelationEdgeSchema } from "@tedix/api-contract/schemas/work-item-graph";
+import { WorkItemSchema } from "@tedix/api-contract/schemas/work-item-record";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { type BaseContext, logProcedureCall } from "../orpc";
 import { workItemsContractRouter } from "./work-items";

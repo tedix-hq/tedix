@@ -1,6 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { WorkAttemptRepositoryLifecycle } from "@tedix/api-contract/schemas/work-attempts";
-import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import {
 	WorkRunBlockSchema,
 	type WorkRunBlock,

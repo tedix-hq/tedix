@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import type * as z from "zod";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

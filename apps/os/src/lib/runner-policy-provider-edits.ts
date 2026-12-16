@@ -12,7 +12,7 @@ import {
 	type RunnerProvider,
 } from "@tedix/api-contract/schemas/runner-providers";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
-import { type WorkItem } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	effectiveProviders,
 	gatewayForModelRef,

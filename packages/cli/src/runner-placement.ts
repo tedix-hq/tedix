@@ -11,7 +11,7 @@ import {
 	localWorkExecutorReference,
 	laneDispatchModelRequirement,
 } from "@tedix/api-contract/schemas/work-execution";
-import { type WorkItemComment } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import { createHash } from "node:crypto";

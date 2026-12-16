@@ -1,5 +1,5 @@
 import { formatDateTime } from "@/lib/time";
-import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 
 export const canSchedule = (item: WorkItem) =>
 	item.disposition === "proposed" || item.disposition === "accepted";

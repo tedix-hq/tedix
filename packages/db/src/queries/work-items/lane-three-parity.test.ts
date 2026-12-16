@@ -7,7 +7,7 @@ import {
 	workDelegationAncestors,
 } from "./child-delegation";
 import { taskContractRefusal } from "./task-contract";
-import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
+import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { listWorkActivity } from "./activity";
 import { workAgentSessions } from "../../schema/work-agent-sessions";

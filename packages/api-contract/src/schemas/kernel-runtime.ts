@@ -10,7 +10,7 @@ import { HomeMessageSchema } from "./kernel-conversations";
 import { HomeRunSchema } from "./kernel-runs";
 import { KernelAcceptanceCheckSchema } from "./kernel-request";
 import { ModelRefSchema } from "./model-catalog";
-import { StewardCloseoutTargetsSchema } from "./work-items";
+import { StewardCloseoutTargetsSchema } from "./steward-closeout";
 
 const RuntimeMetadataSchema = z.record(z.string(), z.unknown());
 

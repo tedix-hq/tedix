@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
+import { AttachWorkItemSourceInputSchema } from "./work-item-sources";
 import {
-	AttachWorkItemSourceInputSchema,
 	CreateWorkItemInputSchema,
 	UpdateWorkItemInputSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "./work-item-input";
 import {
 	WorkAttemptRepositoryRequestSchema,
 	WorkAttemptRepositorySchema,

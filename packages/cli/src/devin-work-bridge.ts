@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
-import {
-	WorkItemCommentSchema,
-	WorkItemSchema,
-} from "@tedix/api-contract/schemas/work-items";
+import { WorkItemCommentSchema } from "@tedix/api-contract/schemas/work-item-comments";
+import { WorkItemSchema } from "@tedix/api-contract/schemas/work-item-record";
 import { parseServerResponse } from "./server-response";
 
 const bindingSchema = z.strictObject({

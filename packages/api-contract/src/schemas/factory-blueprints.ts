@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { WorkItemAcceptanceContractSchema } from "./work-items";
+import { WorkItemAcceptanceContractSchema } from "./work-item-record";
 import {
 	WorkItemKindSchema,
 	WorkItemRiskLevelSchema,

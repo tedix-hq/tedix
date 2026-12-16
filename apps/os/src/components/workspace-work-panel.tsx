@@ -1,5 +1,5 @@
 import { LinkSimple } from "@phosphor-icons/react";
-import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { useQueries } from "@tanstack/react-query";
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";

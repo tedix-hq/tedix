@@ -6,7 +6,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
-import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Link } from "@/components/kumo/link";

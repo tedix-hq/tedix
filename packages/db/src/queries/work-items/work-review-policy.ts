@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { getRunnerChecks } from "../runner-policy";
-import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {

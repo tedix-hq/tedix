@@ -1,4 +1,4 @@
-import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-items";
+import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-item-detail";
 import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specification-policy";
 import { ProjectReviewRuleSchema } from "@tedix/api-contract/schemas/work-attention";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";

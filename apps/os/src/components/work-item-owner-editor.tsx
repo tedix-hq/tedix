@@ -1,4 +1,4 @@
-import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";

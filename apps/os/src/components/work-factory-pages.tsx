@@ -17,9 +17,9 @@ import { workActorReference } from "@/lib/work-actor";
 import { WorkExecutorChoice } from "@/components/work-dispatch-app";
 import {
 	type GetWorkItemResult,
-	type WorkItem,
 	workCompletionNeedsCheckNote,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-detail";
+import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { useQuery } from "@tanstack/react-query";
 import * as z from "zod";
 import { WorkItemDescription } from "@/components/work-item-description";

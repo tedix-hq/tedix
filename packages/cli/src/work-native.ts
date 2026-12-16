@@ -17,7 +17,7 @@ import {
 import {
 	WorkItemVerificationInputSchema,
 	WorkItemVerificationResultSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-verification";
 import {
 	ListWorkInteractionCliInboxInputSchema,
 	ListWorkInteractionCliInboxResultSchema,

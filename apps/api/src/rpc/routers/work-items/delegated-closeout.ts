@@ -10,7 +10,7 @@ import {
 	NativeStewardCloseoutProofSchema,
 	StewardCloseoutTargetsSchema,
 	type NativeStewardCloseoutProof,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/steward-closeout";
 import { KernelRequestPolicySchema } from "@tedix/api-contract/schemas/kernel-request";
 import { getActiveOrganizationPolicyPack } from "@tedix/db/queries/kernel-runtime-support";
 import { getWorkItemCommentById } from "@tedix/db/queries/work-items/comments";

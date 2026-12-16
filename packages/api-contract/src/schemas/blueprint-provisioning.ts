@@ -4,7 +4,7 @@ import {
 	WorkItemKindSchema,
 	WorkItemRiskLevelSchema,
 } from "@tedix/api-contract/schemas/work-item-fields";
-import { WorkItemAcceptanceContractSchema } from "./work-items";
+import { WorkItemAcceptanceContractSchema } from "./work-item-record";
 
 const key = z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/);
 const text = z.string().min(1).max(20_000);

@@ -1,10 +1,8 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { Textarea } from "@/components/kumo/textarea";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import {
-	type GetWorkItemResult,
-	type WorkItem,
-} from "@tedix/api-contract/schemas/work-items";
+import { type GetWorkItemResult } from "@tedix/api-contract/schemas/work-item-detail";
+import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useContext, useState } from "react";
 import * as z from "zod";

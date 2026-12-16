@@ -2,7 +2,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import {
 	StewardCloseoutTargetsSchema,
 	type StewardCloseoutTargets,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/steward-closeout";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";

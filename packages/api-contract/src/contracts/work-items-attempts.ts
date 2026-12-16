@@ -36,10 +36,12 @@ import {
 import {
 	ListWorkItemAttemptsInputSchema,
 	ListWorkItemAttemptsResultSchema,
+} from "../schemas/work-item-detail";
+import {
 	WorkAttemptCloseoutResultSchema,
-	WorkItemReviewPolicySchema,
 	WorkItemSchema,
-} from "../schemas/work-items";
+} from "../schemas/work-item-record";
+import { WorkItemReviewPolicySchema } from "../schemas/work-item-verification";
 import {
 	ResolvedWorkEvidenceSchema,
 	WorkEvidenceKindSchema,

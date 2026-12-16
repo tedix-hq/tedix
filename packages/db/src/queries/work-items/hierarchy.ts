@@ -1,4 +1,4 @@
-import type { WorkItemAggregateDisposition } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItemAggregateDisposition } from "@tedix/api-contract/schemas/work-item-record";
 
 export interface WorkItemRollupTotals {
 	total: number;

@@ -3,7 +3,7 @@ import {
 	containsCardSecret,
 	CARD_SECRET_MESSAGE,
 } from "@tedix/api-contract/utils/card-secrets";
-import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-items";
+import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-item-detail";
 import { coreTable } from "../../core-store/client";
 import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";

@@ -1,4 +1,4 @@
-import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 
 type Attempt = {
 	workItemId: string;

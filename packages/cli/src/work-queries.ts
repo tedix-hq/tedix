@@ -6,7 +6,7 @@ import {
 import {
 	WorkItemReviewPolicySchema,
 	WorkItemVerificationResultSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-verification";
 import { WorkItemRiskLevelSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { WorkListReadinessCountsSchema } from "@tedix/api-contract/schemas/work-readiness";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

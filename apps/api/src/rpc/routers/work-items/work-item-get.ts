@@ -4,10 +4,8 @@ import {
 	normalizeNativeStewardCloseoutInput,
 } from "./delegated-closeout";
 import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
-import {
-	WORK_ITEM_COMMENT_PAGE_SIZE,
-	type WorkItemRelationEdge,
-} from "@tedix/api-contract/schemas/work-items";
+import { WORK_ITEM_COMMENT_PAGE_SIZE } from "@tedix/api-contract/schemas/work-item-comments";
+import { type WorkItemRelationEdge } from "@tedix/api-contract/schemas/work-item-graph";
 import { withAuthorization } from "../../orpc-authorization";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { listWorkCasesForWorkItem } from "@tedix/db/queries/work-items/cases";

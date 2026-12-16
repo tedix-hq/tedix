@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-items";
+import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import {
 	cardsFromSheet,
 	factoryCardDecisionEnvelope,

@@ -10,7 +10,7 @@ import { DispatcherRules } from "./lane-dispatch-rules";
 import { type ServeOptions } from "./lane-serve-options";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { WorkWaitResultSchema } from "@tedix/api-contract/schemas/work-wait";
-import { type WorkItemComment } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import * as z from "zod";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

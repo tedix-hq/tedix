@@ -4,7 +4,7 @@ import type {
 	DelegationContract,
 	DelegationWorkOrder as ContractDelegationWorkOrder,
 } from "@tedix/api-contract/schemas/kernel-delegation";
-import type { StewardCloseoutTargets } from "@tedix/api-contract/schemas/work-items";
+import type { StewardCloseoutTargets } from "@tedix/api-contract/schemas/steward-closeout";
 import {
 	verificationFailurePolicyClause,
 	verificationRequirementLines,

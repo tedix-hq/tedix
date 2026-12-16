@@ -21,7 +21,7 @@ import {
 	capApprovalMode,
 	type ApprovalMode,
 } from "@tedix/api-contract/schemas/workspace-agent-access";
-import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-items";
+import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
 import {

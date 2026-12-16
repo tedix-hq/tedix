@@ -2,7 +2,7 @@ import { createDbClient, type DbClient } from "@tedix/db/client";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
+import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type { BaseContext } from "../../orpc";
 import { expect, it } from "vite-plus/test";
 import { createProcedure } from "./work-item-create";

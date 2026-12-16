@@ -10,7 +10,7 @@ import type {
 import {
 	StewardCloseoutTargetsSchema,
 	type StewardCloseoutTargets,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/steward-closeout";
 
 /**
  * The error an API response carries. The RPC protocol wraps it as

@@ -1,7 +1,7 @@
 import {
 	WorkItemPrioritySchema,
 	WorkItemRelationTypeSchema,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-record";
 import { WorkItemRiskLevelSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { readFileSync } from "node:fs";
 import { green } from "./format";

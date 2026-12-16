@@ -32,12 +32,12 @@ import { WorkEvidenceKindSchema } from "@tedix/api-contract/schemas/work-evidenc
 import {
 	WorkItemClassSchema,
 	WorkItemPrioritySchema,
-	WorkItemReviewPolicySchema,
 	WorkItemSchema,
-	WorkItemTimestampSchema,
 	WorkPlanningLabelsSchema,
 	WorkSpecificationConflictSchema,
-} from "../schemas/work-items";
+} from "../schemas/work-item-record";
+import { WorkItemReviewPolicySchema } from "../schemas/work-item-verification";
+import { WorkItemTimestampSchema } from "../schemas/work-item-input";
 import {
 	WorkItemKindSchema,
 	WorkItemOwnerTypeSchema,

@@ -5,7 +5,7 @@ import {
 	ProjectReviewRuleSchema,
 	type ProjectReviewRule,
 } from "@tedix/api-contract/schemas/work-attention";
-import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import { normalizeWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";

@@ -1,6 +1,6 @@
 import { ORPCError, ValidationError } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
-import { GetWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
+import { GetWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-detail";
 import {
 	describeValidationIssues,
 	enrichInputValidationError,

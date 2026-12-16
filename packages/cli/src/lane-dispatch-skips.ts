@@ -6,10 +6,8 @@ import {
 	LaneDispatchPlanSchema,
 	laneDispatchModelRequirement,
 } from "@tedix/api-contract/schemas/work-execution";
-import {
-	type WorkItem,
-	type WorkItemComment,
-} from "@tedix/api-contract/schemas/work-items";
+import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 import {

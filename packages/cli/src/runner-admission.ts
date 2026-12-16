@@ -1,6 +1,6 @@
 import type { DispatcherRules } from "./lane-dispatch-rules";
 import { agentTraits } from "./agent-traits";
-import { type WorkItem } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	LocalExecutorPreflightError,
 	type LocalExecutor,

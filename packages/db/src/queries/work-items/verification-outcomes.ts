@@ -21,7 +21,7 @@ import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import type {
 	WorkItemReviewPolicy,
 	WorkVerificationMethod,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-verification";
 import { coreTable } from "../../core-store/client";
 import {
 	coreStore,

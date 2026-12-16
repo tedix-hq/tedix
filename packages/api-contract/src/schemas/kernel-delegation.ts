@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { ExecutionRequirementSchema } from "./execution-evidence";
-import { StewardCloseoutTargetsSchema } from "./work-items";
+import { StewardCloseoutTargetsSchema } from "./steward-closeout";
 
 const RuntimeMetadataSchema = z.record(z.string(), z.unknown());
 

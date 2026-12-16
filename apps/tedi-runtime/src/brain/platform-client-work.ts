@@ -16,10 +16,12 @@ import type {
 import type {
 	WorkItem,
 	WorkItemAcceptanceContractSchema,
-	NativeStewardCloseoutProof,
+} from "@tedix/api-contract/schemas/work-item-record";
+import type { NativeStewardCloseoutProof } from "@tedix/api-contract/schemas/steward-closeout";
+import type {
 	GetWorkItemResult,
 	ListWorkItemAttemptsResult,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-detail";
 import type {
 	ListAgentRunsResult,
 	TellPersonAboutAgentRunResult,

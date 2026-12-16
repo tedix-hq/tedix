@@ -27,7 +27,7 @@ import {
 	PaginationMetaSchema,
 	PaginationSchema,
 } from "../schemas/common";
-import { WorkItemAggregateDispositionSchema } from "../schemas/work-items";
+import { WorkItemAggregateDispositionSchema } from "../schemas/work-item-record";
 import {
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,

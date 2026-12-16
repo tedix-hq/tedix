@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { RunnerPlanUsageSchema } from "./runner-plan-usage";
-import { WorkItemPrioritySchema } from "./work-items";
+import { WorkItemPrioritySchema } from "./work-item-record";
 import { MachineNameSchema, ReportedMachineToolsSchema } from "./machines";
 
 const savedGatewayProviderIdSchema = z

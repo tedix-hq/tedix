@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
+import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type { LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";
 import type { BaseContext } from "../../orpc";
 import { expect, it } from "vite-plus/test";

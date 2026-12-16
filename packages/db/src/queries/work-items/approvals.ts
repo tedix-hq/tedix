@@ -11,7 +11,7 @@ import {
 	recordDecisionResolutionEdges,
 } from "../decision-graph-writers";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { WorkItemAcceptanceContractSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkItemAcceptanceContractSchema } from "@tedix/api-contract/schemas/work-item-record";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";

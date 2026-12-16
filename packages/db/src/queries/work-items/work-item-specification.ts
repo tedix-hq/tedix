@@ -4,10 +4,8 @@ import {
 	isLaneReadyExecutorReference,
 	laneDispatchModelRequirement,
 } from "@tedix/api-contract/schemas/work-execution";
-import {
-	type WorkItemReviewPolicy,
-	type WorkPlanningLabels,
-} from "@tedix/api-contract/schemas/work-items";
+import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
+import { type WorkPlanningLabels } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	type RuntimeAppProofTarget,
 	type WorkExecutorReference,

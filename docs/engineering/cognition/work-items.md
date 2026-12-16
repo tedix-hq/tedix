@@ -19,7 +19,7 @@ evidence gate between settlement and completion. Read
 before adding one.
 
 Code: `packages/db/src/queries/work-items/` (persistence and invariants),
-`packages/api-contract/src/{contracts,schemas}/work-items.ts`,
+`packages/api-contract/src/contracts/work-items.ts` and `packages/api-contract/src/schemas/work-item-*.ts`,
 `apps/api/src/rpc/routers/work-items/` and `work-approvals.ts` (derive the
 authenticated principal; never trust actor input).
 

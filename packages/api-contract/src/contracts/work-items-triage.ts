@@ -5,9 +5,9 @@ import { WebsiteAuthorizationSchema } from "../schemas/mcp-governance";
 import {
 	WorkItemAcceptanceContractSchema,
 	WorkItemPrioritySchema,
-	WorkItemReviewPolicySchema,
 	WorkItemSchema,
-} from "../schemas/work-items";
+} from "../schemas/work-item-record";
+import { WorkItemReviewPolicySchema } from "../schemas/work-item-verification";
 import { WorkItemIdOrPrefixSchema } from "../schemas/work-item-id";
 import { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import { WorkProposalVerdictStateSchema } from "../schemas/work-proposal-triage";

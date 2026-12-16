@@ -14,7 +14,7 @@ import {
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-attempts";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
-import { type WorkItemComment } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import {
 	offeredRouteIdentity,
 	t3ProviderKey,

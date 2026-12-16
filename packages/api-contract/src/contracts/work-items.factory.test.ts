@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as z from "zod";
 import { workItemAttemptsProcedures } from "@tedix/api-contract/contracts/work-items-attempts";
-import { CreateWorkItemInputSchema } from "../schemas/work-items";
+import { CreateWorkItemInputSchema } from "../schemas/work-item-input";
 
 describe("Work Item factory contract", () => {
 	function inputSchema(name: keyof typeof workItemAttemptsProcedures) {

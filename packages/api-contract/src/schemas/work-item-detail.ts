@@ -1,0 +1,159 @@
+import * as z from "zod";
+import { WorkItemIdOrPrefixSchema } from "./work-item-id";
+import { WorkItemCommentPageSchema } from "./work-item-comments";
+import { ListWorkItemRelationsResultSchema } from "./work-item-graph";
+import {
+	WorkItemRelationTypeSchema,
+	WorkItemSchema,
+	type WorkItem,
+} from "./work-item-record";
+import { NativeStewardCloseoutInputSchema } from "./steward-closeout";
+import { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
+import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
+import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
+import { ResolvedWorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
+
+export const PublicGetWorkItemInputSchema = z.object({
+	nativeStewardCloseout: z.never().optional(),
+	view: z
+		.enum(["item", "comments"])
+		.optional()
+		.describe(
+			"Return only the Work Item, or the item with its newest page of comments. Omit for related Work, evidence, project, and permissions.",
+		),
+	id: WorkItemIdOrPrefixSchema,
+});
+export const GetWorkItemInputSchema = z.union([
+	PublicGetWorkItemInputSchema,
+	NativeStewardCloseoutInputSchema,
+]);
+export const ListWorkItemAttemptsInputSchema = z.union([
+	z.object({
+		nativeStewardCloseout: z.never().optional(),
+		id: WorkItemIdOrPrefixSchema,
+		cursor: WorkFactoryProjectionCursorSchema.optional().describe(
+			"Opaque attempt-ledger cursor; omit to read the newest bounded page.",
+		),
+		limit: z.number().int().min(1).max(100).default(50),
+	}),
+	NativeStewardCloseoutInputSchema,
+]);
+/** Human closeout of an independent Check or Work waiting for one. */
+export function workCompletionNeedsCheckNote(
+	item: Pick<
+		WorkItem,
+		| "metadata"
+		| "handedInAt"
+		| "reviewPolicy"
+		| "reviewOfWorkItemId"
+		| "riskLevel"
+	>,
+): boolean {
+	return (
+		item.metadata?.reviewStep === "check" ||
+		(!item.reviewOfWorkItemId &&
+			item.riskLevel !== "critical" &&
+			item.metadata?.destructive !== true &&
+			!!item.handedInAt &&
+			(item.reviewPolicy === "check" || item.reviewPolicy === "review"))
+	);
+}
+
+export const CompleteWorkItemInputSchema = z.union([
+	z.object({
+		id: z.uuid(),
+		nativeStewardCloseout: z.never().optional(),
+		note: z.string().trim().min(1).max(4000).optional(),
+		expectedHandInVersion: z.never().optional(),
+	}),
+	z.object({
+		id: z.uuid(),
+		nativeStewardCloseout: z.never().optional(),
+		note: z.never().optional(),
+		expectedHandInVersion: z.number().int().positive(),
+	}),
+	NativeStewardCloseoutInputSchema,
+]);
+
+export const SendBackWorkHandInInputSchema = z.object({
+	id: z.uuid(),
+	expectedHandInVersion: z.number().int().positive(),
+	reason: z.string().trim().min(1).max(4000),
+});
+
+export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
+	workItem: WorkItemSchema,
+	relationPage: ListWorkItemRelationsResultSchema.optional().describe(
+		"The newest outgoing Work Item relations.",
+	),
+	canComplete: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether the signed-in user may mark this accepted Work Item complete.",
+		),
+	canDecideEscalatedReview: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether this Work Item waits on an escalated Check decision that the signed-in user, its accountable owner, may make.",
+		),
+	canRequestCheck: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether the signed-in owner or admin may request an independent Check of this completed Work Item.",
+		),
+	project: z
+		.object({
+			id: z.string(),
+			name: z.string(),
+			description: z.string().nullable(),
+		})
+		.nullable()
+		.describe(
+			"The Work Item's project brief (projects.description), so a fresh session reads its purpose without a search. Null when the item has no project.",
+		),
+	epics: z
+		.array(WorkCaseSchema)
+		.describe("Epics this Work Item is attached to, newest first."),
+	commentCount: z
+		.number()
+		.int()
+		.nonnegative()
+		.nullable()
+		.describe("Total comments on the Work Item. Null for the item-only view."),
+	checklistStates: z
+		.array(z.object({ key: z.string(), checked: z.boolean() }))
+		.optional()
+		.describe(
+			"Latest saved checklist states, including updates from older comments.",
+		),
+	evidence: z.array(ResolvedWorkEvidenceSchema),
+	evidenceNextCursor: WorkFactoryProjectionCursorSchema.nullable().describe(
+		"Null when the exact Work Item evidence ledger has no further bounded page.",
+	),
+});
+export type GetWorkItemResult = z.infer<typeof GetWorkItemResultSchema>;
+
+export const ListWorkItemAttemptsResultSchema = z.object({
+	data: z.array(WorkAttemptSchema),
+	nextCursor: WorkFactoryProjectionCursorSchema.nullable().describe(
+		"Null when the Work Item has no further attempt page.",
+	),
+});
+export type ListWorkItemAttemptsResult = z.infer<
+	typeof ListWorkItemAttemptsResultSchema
+>;
+
+export const SetWorkItemParentInputSchema = z.object({
+	id: z.uuid(),
+	parentWorkItemId: z.uuid().nullable(),
+	expectedWorkItemVersion: z.number().int().positive().optional(),
+});
+
+export const RemoveWorkRelationInputSchema = z.object({
+	workItemId: z.uuid(),
+	relatedWorkItemId: z.uuid(),
+	kind: WorkItemRelationTypeSchema,
+});

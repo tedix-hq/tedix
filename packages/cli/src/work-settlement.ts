@@ -1,8 +1,6 @@
 import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
-import {
-	WorkItemPrioritySchema,
-	WorkItemReviewPolicySchema,
-} from "@tedix/api-contract/schemas/work-items";
+import { WorkItemPrioritySchema } from "@tedix/api-contract/schemas/work-item-record";
+import { WorkItemReviewPolicySchema } from "@tedix/api-contract/schemas/work-item-verification";
 import { resolveCommitFlag } from "./local-context";
 import { errorText, green } from "./format";
 import { isAttemptConflict } from "./lease-renewer";

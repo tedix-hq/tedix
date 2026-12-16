@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 // Contract modules are pure zod/oRPC metadata — safe at module scope (the
 // import-inertness rule bans only the app-bootstrap modules).
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
-import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
+import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type {
 	WebMcpToolDef,
 	WebMcpToolExecuteOptions,

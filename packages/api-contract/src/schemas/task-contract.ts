@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { WorkItemSchema } from "./work-items";
+import { WorkItemSchema } from "./work-item-record";
 import {
 	TaskContractTermsSchema,
 	TaskReturnedValueSchema,

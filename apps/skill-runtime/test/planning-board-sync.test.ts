@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
+import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import { reconcileFields } from "../examples/planning-board-sync/scripts/board-fields";
 import { externalId } from "../examples/planning-board-sync/scripts/board-reads";
 import { reasoningSources } from "../examples/planning-board-sync/scripts/enrich-project";

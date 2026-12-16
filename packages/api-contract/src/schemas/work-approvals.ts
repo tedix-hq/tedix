@@ -2,7 +2,10 @@ import * as z from "zod";
 
 import { BoundedJsonObjectSchema } from "./bounded-json";
 import { ServedObjectiveSchema } from "./organization-purpose";
-import { WorkItemSchema, WorkItemAcceptanceContractSchema } from "./work-items";
+import {
+	WorkItemSchema,
+	WorkItemAcceptanceContractSchema,
+} from "./work-item-record";
 import { WorkAdmissionSpecificationReceiptSchema } from "@tedix/api-contract/schemas/work-readiness";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import { WorkPrincipalTypeSchema } from "@tedix/api-contract/schemas/work-item-fields";

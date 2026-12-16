@@ -1,4 +1,4 @@
-import type { StewardCloseoutTargets } from "@tedix/api-contract/schemas/work-items";
+import type { StewardCloseoutTargets } from "@tedix/api-contract/schemas/steward-closeout";
 import { OPERATOR_RECORD_TOOLS } from "@tedix/api-contract/schemas/operator-records";
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
 import { withoutQuotedCommitSubjects } from "@tedix/api-contract/utils/delegation-autonomy-policy";

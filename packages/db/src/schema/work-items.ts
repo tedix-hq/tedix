@@ -5,7 +5,7 @@
  * conversations, TaskFlow runtime state, and external task/project providers.
  */
 
-import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import type { WorkResourceReadGrant } from "@tedix/api-contract/schemas/work-readiness";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";

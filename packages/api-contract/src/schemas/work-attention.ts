@@ -7,7 +7,7 @@ import {
 	WorkItemKindSchema,
 	WorkItemRiskLevelSchema,
 } from "@tedix/api-contract/schemas/work-item-fields";
-import { WorkItemPrioritySchema } from "./work-items";
+import { WorkItemPrioritySchema } from "./work-item-record";
 import { ProductionVerificationCadenceSchema } from "./runner-policy";
 import { WorkRulesSchema } from "./work-rules";
 export const AttentionColumnSchema = z.enum([

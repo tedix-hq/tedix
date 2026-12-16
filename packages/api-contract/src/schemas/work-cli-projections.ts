@@ -1,7 +1,4 @@
-import {
-	WorkItemClassSchema,
-	WorkItemSchema,
-} from "@tedix/api-contract/schemas/work-items";
+import { WorkItemClassSchema, WorkItemSchema } from "./work-item-record";
 import * as z from "zod";
 import {
 	WorkListReadinessCountsSchema,

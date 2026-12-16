@@ -13,7 +13,7 @@ import {
 } from "./acceptance-labels";
 import { coreTable } from "../../core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { isLaneReadyExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

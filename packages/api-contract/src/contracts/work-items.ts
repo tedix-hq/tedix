@@ -23,29 +23,37 @@ import {
 } from "../schemas/os-work-dashboard";
 import {
 	AuthorizeOwnedChannelInputSchema,
+	RevokeOwnedChannelInputSchema,
+} from "../schemas/work-item-marketing";
+import {
 	CompleteWorkItemInputSchema,
-	CreateWorkItemInputSchema,
 	GetWorkItemInputSchema,
 	GetWorkItemResultSchema,
-	ListWorkItemCommentsInputSchema,
-	ListWorkItemCommentsResultSchema,
 	RemoveWorkRelationInputSchema,
-	RevokeOwnedChannelInputSchema,
 	SendBackWorkHandInInputSchema,
 	SetWorkItemParentInputSchema,
-	WorkItemClassSchema,
+} from "../schemas/work-item-detail";
+import { CreateWorkItemInputSchema } from "../schemas/work-item-input";
+import {
+	ListWorkItemCommentsInputSchema,
+	ListWorkItemCommentsResultSchema,
 	WorkItemCommentIdSchema,
 	WorkItemCommentMentionSchema,
 	WorkItemCommentSchema,
+} from "../schemas/work-item-comments";
+import {
+	WorkItemClassSchema,
 	WorkItemPrioritySchema,
-	WorkItemRelationSchema,
 	WorkItemRelationTypeSchema,
 	WorkItemSchema,
+} from "../schemas/work-item-record";
+import { WorkItemRelationSchema } from "../schemas/work-item-graph";
+import {
 	WorkItemVerificationInputSchema,
 	WorkItemVerificationResultSchema,
 	WorkVerificationOutcomesInputSchema,
 	WorkVerificationOutcomesResultSchema,
-} from "../schemas/work-items";
+} from "../schemas/work-item-verification";
 import {
 	DelegationAutonomyFeedbackInputSchema,
 	DelegationAutonomyFeedbackResultSchema,

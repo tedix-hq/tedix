@@ -1,7 +1,7 @@
 // Artifact-neutral Work factory tools plus graph and source reads.
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { dispatcherHealthContract } from "@tedix/api-contract/contracts/dispatcher-health";
-import { PublicGetWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
+import { PublicGetWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-detail";
 import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";

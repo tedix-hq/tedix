@@ -1,7 +1,7 @@
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {

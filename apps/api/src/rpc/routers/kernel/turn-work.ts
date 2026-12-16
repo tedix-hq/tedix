@@ -21,7 +21,7 @@
  *    module, so a value import back would create a cycle.
  */
 
-import { StewardCloseoutTargetsSchema } from "@tedix/api-contract/schemas/work-items";
+import { StewardCloseoutTargetsSchema } from "@tedix/api-contract/schemas/steward-closeout";
 import {
 	billingPolicyDenialDetail,
 	runtimeInferenceDenialMessage,

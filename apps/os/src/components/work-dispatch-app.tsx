@@ -6,7 +6,7 @@ import {
 	workExecutorReference,
 	type WorkExecutor,
 } from "@tedix/api-contract/schemas/work-execution";
-import { type WorkItem } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkDispatchConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";

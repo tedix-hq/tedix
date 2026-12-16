@@ -1,6 +1,6 @@
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { type WorkItemComment } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { agentTraits } from "./agent-traits";

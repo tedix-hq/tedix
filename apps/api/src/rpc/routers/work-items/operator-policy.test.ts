@@ -1,4 +1,4 @@
-import { GetWorkItemResultSchema } from "@tedix/api-contract/schemas/work-items";
+import { GetWorkItemResultSchema } from "@tedix/api-contract/schemas/work-item-detail";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";

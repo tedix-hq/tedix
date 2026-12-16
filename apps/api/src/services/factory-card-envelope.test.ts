@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
+import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import { createDbClient } from "@tedix/db/client";
 import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-workspaces";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

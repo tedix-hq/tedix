@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { WorkItemDispositionSchema } from "@tedix/api-contract/schemas/work-item-fields";
-import { WorkItemPrioritySchema } from "./work-items";
+import { WorkItemPrioritySchema } from "./work-item-record";
 
 export const WorkMapReadInputSchema = z
 	.object({

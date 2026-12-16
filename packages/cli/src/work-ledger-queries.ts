@@ -6,7 +6,7 @@ import {
 	WORK_ITEM_COMMENT_PAGE_SIZE,
 	WorkItemCommentCursorSchema,
 	type WorkItemComment,
-} from "@tedix/api-contract/schemas/work-items";
+} from "@tedix/api-contract/schemas/work-item-comments";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ZodType } from "zod";
 import { stripControlChars } from "./terminal";

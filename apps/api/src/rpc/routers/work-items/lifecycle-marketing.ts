@@ -13,7 +13,7 @@ import {
 } from "@tedix/db/queries/work-items/comments";
 import { workObservationPrincipal } from "../work-items-principal";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { type WorkItemCommentMention } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItemCommentMention } from "@tedix/api-contract/schemas/work-item-comments";
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import {

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type WorkExecutor } from "@tedix/api-contract/schemas/work-execution";
 import { WorkItemKindSchema } from "@tedix/api-contract/schemas/work-item-fields";
-import { type WorkItem } from "@tedix/api-contract/schemas/work-items";
+import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { FunnelSimple } from "@phosphor-icons/react";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/kumo/button";

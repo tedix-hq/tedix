@@ -1,4 +1,4 @@
-import { WorkItemClassSchema } from "@tedix/api-contract/schemas/work-items";
+import { WorkItemClassSchema } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,

@@ -18,7 +18,7 @@ import {
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import { toast } from "@/components/kumo/toast";
 import { copyText } from "@/hooks/use-copy-text";
-import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { Project } from "@tedix/api-contract/contracts/projects";
 import { type ReactNode, useState } from "react";
 import { OS_COPY } from "@/shared/os-copy";

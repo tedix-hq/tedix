@@ -16,7 +16,7 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
-import type { WorkItemCommentMention } from "@tedix/api-contract/schemas/work-items";
+import type { WorkItemCommentMention } from "@tedix/api-contract/schemas/work-item-comments";
 
 function moveMentions(
 	mentions: WorkItemCommentMention[],

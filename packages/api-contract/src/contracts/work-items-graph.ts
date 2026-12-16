@@ -3,13 +3,15 @@ import "../utils/mcp-route-meta";
 import {
 	AttachWorkItemSourceInputSchema,
 	AttachWorkItemSourceResultSchema,
-	ListWorkItemRelationsInputSchema,
-	ListWorkItemRelationsResultSchema,
 	ListWorkItemSourcesInputSchema,
 	ListWorkItemSourcesResultSchema,
 	ReconcileWorkItemSourcesInputSchema,
 	ReconcileWorkItemSourcesResultSchema,
-} from "../schemas/work-items";
+} from "../schemas/work-item-sources";
+import {
+	ListWorkItemRelationsInputSchema,
+	ListWorkItemRelationsResultSchema,
+} from "../schemas/work-item-graph";
 import {
 	GetOrgGraphHealthInputSchema,
 	GetWorkGraphHealthInputSchema,

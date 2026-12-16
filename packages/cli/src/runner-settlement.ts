@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { WorkAttemptCloseoutResultSchema } from "@tedix/api-contract/schemas/work-items";
+import type { WorkAttemptCloseoutResultSchema } from "@tedix/api-contract/schemas/work-item-record";
 import type * as z from "zod";
 import { recordDispatcherCompletion } from "./dispatcher-health-record";
 import { CliReadError } from "./hooks/hook-io";
