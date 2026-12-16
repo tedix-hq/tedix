@@ -9,6 +9,7 @@ import { osApi } from "@/lib/api";
 import { formatCount, formatNumber, formatPercent } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
+import { shortDeadline } from "@/lib/time";
 
 type Method = "META" | "DNS_TXT";
 
@@ -115,8 +116,8 @@ export function SiteSearchConsole({
 		return (
 			<div className="space-y-3">
 				<Text as="p" role="body" tone="secondary">
-					Last 28 days ({range.startDate} to {range.endDate}) for{" "}
-					{analytics.data.siteUrl}
+					Last 28 days ({shortDeadline(range.startDate)} –{" "}
+					{shortDeadline(range.endDate)}) for {analytics.data.siteUrl}
 				</Text>
 				{row ? (
 					<div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
