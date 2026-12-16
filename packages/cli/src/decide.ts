@@ -13,6 +13,34 @@ import type { NativeToolContext } from "./work";
 import { resolveAgentSession } from "./work-identity";
 import { boardErrorFromValue } from "./work-native";
 
+function parseDecisionInput<T>(
+	schema: {
+		safeParse(
+			value: unknown,
+		):
+			| { success: true; data: T }
+			| { success: false; error: { issues: readonly ZodIssueLike[] } };
+	},
+	value: unknown,
+): T {
+	const parsed = schema.safeParse(value);
+	if (parsed.success) return parsed.data;
+	throw new Error(
+		parsed.error.issues
+			.map((issue) =>
+				issue.path.length
+					? `${issue.path.join(".")}: ${issue.message}`
+					: issue.message,
+			)
+			.join("; "),
+	);
+}
+
+interface ZodIssueLike {
+	path: readonly PropertyKey[];
+	message: string;
+}
+
 export function decideUsage(): string {
 	return `tedix decide '<decision-json>' [--json]
 tedix decide outcome <decision-id> <worked|reverted|partial> '<evidence>' [person] [--json]
@@ -49,7 +77,7 @@ export async function runDecideCommand(
 			if (!decisionId || !outcome || !evidence || rest.length)
 				throw new Error(decideUsage());
 			if (by !== undefined && by !== "person") throw new Error(decideUsage());
-			input = RecordAgentDecisionOutcomeInputSchema.parse({
+			input = parseDecisionInput(RecordAgentDecisionOutcomeInputSchema, {
 				decisionId,
 				outcome,
 				evidence,
@@ -59,7 +87,8 @@ export async function runDecideCommand(
 			schema = RecordAgentDecisionOutcomeResultSchema;
 		} else if (first === "list") {
 			if (args.length > 1) throw new Error(decideUsage());
-			input = ListAgentDecisionsInputSchema.parse(
+			input = parseDecisionInput(
+				ListAgentDecisionsInputSchema,
 				ctx.limit !== undefined ? { limit: ctx.limit } : {},
 			);
 			tool = "list_agent_decisions";
@@ -67,12 +96,20 @@ export async function runDecideCommand(
 		} else {
 			if (!first?.startsWith("{") || args.length !== 1)
 				throw new Error(decideUsage());
-			const raw = JSON.parse(first) as Record<string, unknown>;
+			let raw: Record<string, unknown>;
+			try {
+				raw = JSON.parse(first) as Record<string, unknown>;
+			} catch {
+				throw new Error("Decision JSON is not valid JSON");
+			}
 			const agentSession =
 				typeof raw.agentSession === "string"
 					? raw.agentSession
 					: resolveAgentSession()?.session;
-			input = RecordAgentDecisionInputSchema.parse({ ...raw, agentSession });
+			input = parseDecisionInput(RecordAgentDecisionInputSchema, {
+				...raw,
+				agentSession,
+			});
 			tool = "record_agent_decision";
 			schema = RecordAgentDecisionResultSchema;
 		}
