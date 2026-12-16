@@ -82,18 +82,28 @@ export async function runDecisionCardCopyModel(
 			return null;
 		}
 		callTimeout = AbortSignal.timeout(remaining);
-		const rewritten = await tracedAi.generateText({
-			maxOutputTokens: options.maxTokens,
-			maxRetries: 0,
-			instructions: options.system,
-			runtimeContext: {
-				orgId: options.orgId,
-				source,
-			},
-			model: selected.model,
-			prompt,
-			abortSignal: callTimeout,
-		});
+		const languageModel = selected.model;
+		const abortSignal = callTimeout;
+		const generate = (retry: boolean) =>
+			tracedAi.generateText({
+				// A reasoning model can spend its whole output budget thinking and
+				// leave no answer text; the retry gives it more room and less thinking.
+				maxOutputTokens: retry ? options.maxTokens * 2 : options.maxTokens,
+				maxRetries: 0,
+				instructions: options.system,
+				runtimeContext: {
+					orgId: options.orgId,
+					source,
+				},
+				model: languageModel,
+				prompt,
+				abortSignal,
+				...(retry
+					? { providerOptions: { workersAi: { reasoningEffort: "low" } } }
+					: {}),
+			});
+		let rewritten = await generate(false);
+		if (!rewritten.text) rewritten = await generate(true);
 		if (!rewritten.text) {
 			options.onFailure?.("model_response_empty");
 			return null;
