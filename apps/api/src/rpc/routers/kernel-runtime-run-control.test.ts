@@ -1,6 +1,7 @@
 import "./__tests__/kernel-runtime-work-mocks";
 import { reconcileInboxWakeRuns } from "./kernel-runtime/inbox-wake-reconcile";
 import { describe, expect, it, vi } from "vite-plus/test";
+import * as homePlan from "./kernel/home-plan";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import {
 	ORG_ID,
@@ -12,6 +13,22 @@ import {
 	createKernelRuntimeClient,
 	childRuntimeEvent,
 } from "./__tests__/kernel-runtime-db";
+
+const childStatusRead = vi.hoisted(() => ({
+	override: null as null | typeof homePlan.readChildRunStatusesForRunRows,
+}));
+vi.mock("./kernel/home-plan", async (importOriginal) => {
+	const original = await importOriginal<typeof homePlan>();
+	return {
+		...original,
+		readChildRunStatusesForRunRows: (
+			...args: Parameters<typeof original.readChildRunStatusesForRunRows>
+		) =>
+			(childStatusRead.override ?? original.readChildRunStatusesForRunRows)(
+				...args,
+			),
+	};
+});
 
 describe("kernel runtime router: run-control", () => {
 	it.each(["member", "admin"] as const)(
@@ -120,6 +137,55 @@ describe("kernel runtime router: run-control", () => {
 			}
 		},
 	);
+
+	it("holds a child status read that outlives the cancel on waitUntil", async () => {
+		const db = createKernelRuntimeDb();
+		db.runs.push(
+			normalizeKernelRuntimeRunInsert({
+				id: "slow-status",
+				organizationId: ORG_ID,
+				conversationId: "home:slow-status",
+				status: "running",
+				delegatedTediId: "tedi-cto",
+				childRunId: "child-slow-status",
+			}),
+		);
+		kernelRuntimeTestHooks.setChildStopperForTest(async () => ({
+			attempted: true,
+			outcome: "succeeded" as const,
+		}));
+		let settleRead: () => void = () => {};
+		const read = new Promise<void>((resolve) => {
+			settleRead = resolve;
+		}).then(() => ({
+			childRunStatuses: new Map<string, Record<string, unknown>>(),
+			unavailableChildRunKeys: new Set<string>(),
+		}));
+		childStatusRead.override = () => read;
+		const context = createContext(db) as ReturnType<typeof createContext> & {
+			waitUntilPromises: Promise<unknown>[];
+		};
+		vi.useFakeTimers();
+		try {
+			const result = createKernelRuntimeClient(context).cancelRun({
+				runId: "slow-status",
+			});
+			await vi.advanceTimersByTimeAsync(3_001);
+			expect((await result).run.status).toBe("canceled");
+			let held = false;
+			void Promise.all(context.waitUntilPromises).then(() => {
+				held = true;
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			expect(held).toBe(false);
+			settleRead();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(held).toBe(true);
+		} finally {
+			childStatusRead.override = null;
+			vi.useRealTimers();
+		}
+	});
 
 	it("#3 steerRun forwards the instruction to a live delegated child and records the outcome", async () => {
 		const db = createKernelRuntimeDb();

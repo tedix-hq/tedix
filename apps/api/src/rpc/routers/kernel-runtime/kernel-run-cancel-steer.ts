@@ -76,14 +76,22 @@ async function cancelKernelRunCore(
 		reason: input.reason ?? null,
 	});
 	if (existingRun.childRunId && existingRun.delegatedTediId) {
+		// A timed-out read keeps running after the cancel answers. Holding it on
+		// waitUntil keeps the request's Postgres client open until it settles.
+		const childStatusRead = readChildRunStatusesForRunRows(context, [
+			existingRun,
+		]);
 		const { childRunStatuses, unavailableChildRunKeys } = await withTimeout(
-			readChildRunStatusesForRunRows(context, [existingRun]),
+			childStatusRead,
 			3_000,
 			"Child status before cancel",
-		).catch(() => ({
-			childRunStatuses: new Map<string, Record<string, unknown>>(),
-			unavailableChildRunKeys: new Set<string>(),
-		}));
+		).catch(() => {
+			context.waitUntil?.(childStatusRead.catch(() => undefined));
+			return {
+				childRunStatuses: new Map<string, Record<string, unknown>>(),
+				unavailableChildRunKeys: new Set<string>(),
+			};
+		});
 		const childRunStatus = childRunStatuses.get(
 			childRunStatusKey(existingRun.delegatedTediId, existingRun.childRunId),
 		);
