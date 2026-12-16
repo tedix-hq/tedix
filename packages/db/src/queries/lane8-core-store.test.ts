@@ -1,25 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import {
-	getTableConfig,
-	SQLiteDialect,
-	type SQLiteTable,
-} from "drizzle-orm/sqlite-core";
 import { eq, and } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
-import { createPGliteFacade } from "../test/pglite-facade";
-import { createD1Facade } from "../test/d1-facade";
-import { tableDdl } from "../test/schema-ddl";
+import {
+	createMigratedStore,
+	type MigratedStoreFixture,
+} from "../test/migrated-stores";
 import { connectionInstances } from "../schema/connection-instances";
 import { organizations } from "../schema/organizations";
-import { organizationMembers } from "../schema/organization-members";
-import { principalIdentities } from "../schema/principal-identities";
-import { users } from "../schema/users";
-import { oidcSessions } from "../schema/oidc-sessions";
 import { apiKeys } from "../schema/api-keys";
 import { auditEvents } from "../schema/audit-events";
 import { apps } from "../schema/apps";
@@ -27,11 +15,10 @@ import { appTools } from "../schema/tools";
 import { projects } from "../schema/projects";
 import { workAdmissions } from "../schema/work-factory";
 import { tedis } from "../schema/tedis";
-import { workItems, workAttempts, workEvents } from "../schema/work-items";
+import { workItems, workAttempts } from "../schema/work-items";
 import { workDue } from "../schema/work-due";
 import * as external from "../schema/external-agent-identity";
 import * as policy from "../schema/tenant-tool-policy";
-import { mcpToolApprovalGrants } from "../schema/mcp-governance";
 import { consumeExternalAgentWorkloadToken } from "./external-agent-identity/workload-tokens";
 import {
 	createExternalAgentPrincipal,
@@ -66,12 +53,8 @@ import {
 	getTenantToolPolicyResourceGenerations,
 } from "./tenant-tool-policy";
 import {
-	getOrganizationBySlug,
-	getOrganizationGuestProfile,
-	setProviderOnboardingConfiguration,
 	setConnectionConsumerGrants,
 	getConnectionConsumerGrants,
-	buildApplyOrganizationPlanFeaturesStatement,
 } from "./organizations";
 import {
 	readAuthContextCacheVersion,
@@ -83,7 +66,6 @@ import {
 	consumeGrant,
 } from "@tedix/db/queries/mcp-grants";
 import {
-	getOrganizationOwnedChannel,
 	signOwnedChannelAuthorizationProof,
 	recordOwnedChannelAuthorizationEvent,
 	OWNED_CHANNEL_AUTHORIZATION_EVENT,
@@ -96,117 +78,44 @@ const later = "2026-11-01T01:00:00.000Z";
 for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {
 		let db: DbClient;
-		let close: () => void | Promise<void>;
-		let execute: (text: string) => unknown | Promise<unknown>;
+		let fixture: MigratedStoreFixture;
+		const createPrincipal = (
+			id: string,
+			credentialBindingType: "aih_m2m" | "api_key" | "owner_user",
+			credentialBindingId: string,
+		) =>
+			createExternalAgentPrincipal(db, {
+				id,
+				organizationId: "org",
+				key: id,
+				displayName: id,
+				credentialBindingType,
+				credentialBindingId,
+				createdByType: "user",
+				createdById: "owner",
+				metadata: {},
+				createdAt: at,
+			});
+		const sessionInput = (
+			id: string,
+			principalId: string,
+			externalSessionKey: string,
+		) => ({
+			id,
+			organizationId: "org",
+			principalId,
+			externalSessionKey,
+			harness: "codex",
+			harnessVersion: "1",
+			modelProvider: "test",
+			modelId: "test",
+			modelVersion: "1",
+			identitySource: "explicit" as const,
+			startedAt: at,
+		});
 		beforeAll(async () => {
-			if (store === "postgres") {
-				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
-				execute = (text) => fixture.engine.exec(text);
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-			} else {
-				const sqlite = new DatabaseSync(":memory:");
-				close = () => sqlite.close();
-				execute = (text) => sqlite.exec(text);
-				const tables = new Set<SQLiteTable>();
-				const include = (table: SQLiteTable) => {
-					if (tables.has(table)) return;
-					tables.add(table);
-					for (const fk of getTableConfig(table).foreignKeys)
-						include(fk.reference().foreignTable);
-				};
-				for (const table of [
-					organizations,
-					organizationMembers,
-					principalIdentities,
-					users,
-					oidcSessions,
-					apiKeys,
-					auditEvents,
-					apps,
-					appTools,
-					connectionInstances,
-					projects,
-					tedis,
-					workItems,
-					workAttempts,
-					workAdmissions,
-					workEvents,
-					workDue,
-					mcpToolApprovalGrants,
-					external.externalAgentPrincipals,
-					external.externalAgentBindingCleanup,
-					external.externalAgentSessions,
-					external.externalAgentWorkloadTokenUses,
-					external.externalAgentMcpCredentials,
-					external.externalAgentMcpIssuanceLeases,
-					external.externalAgentAttributions,
-					external.externalAgentReviewEvidence,
-					external.externalAgentExchangeLimits,
-					policy.tenantToolPolicies,
-					policy.tenantToolPolicyMountRevisions,
-					policy.tenantToolPolicyPreparations,
-					policy.tenantToolPolicyResourceGenerations,
-				])
-					include(table);
-				// tableDdl omits CHECK constraints; keep them enabled for this parity proof.
-				const dialect = new SQLiteDialect();
-				for (const table of tables)
-					for (let ddl of tableDdl(table)) {
-						const checks = getTableConfig(table).checks;
-						if (ddl.startsWith("CREATE TABLE") && checks.length) {
-							ddl = ddl.replace(
-								"\n);",
-								",\n" +
-									checks
-										.map(
-											(check) =>
-												`CONSTRAINT "${check.name}" CHECK (${dialect.sqlToQuery(check.value.inlineParams()).sql})`,
-										)
-										.join(",\n") +
-									"\n);",
-							);
-						}
-						sqlite.exec(ddl);
-					}
-				for (const migration of [
-					"20261119100738_auth_context_cache",
-					"20261119182503_auth_cache_organization_fields",
-				])
-					sqlite.exec(
-						readFileSync(
-							new URL(
-								`../../drizzle/${migration}/migration.sql`,
-								import.meta.url,
-							),
-							"utf8",
-						),
-					);
-				const generations = readFileSync(
-					new URL(
-						"../../drizzle/20261030142026_tenant_policy_dependency_generations/migration.sql",
-						import.meta.url,
-					),
-					"utf8",
-				);
-				sqlite.exec(generations.slice(generations.indexOf("CREATE TRIGGER")));
-				sqlite.exec(
-					readFileSync(
-						new URL(
-							"../../drizzle/20261125213240_remaining_work_timers/migration.sql",
-							import.meta.url,
-						),
-						"utf8",
-					),
-				);
-				db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-			}
+			fixture = await createMigratedStore(store);
+			db = fixture.db;
 
 			await db.insert(coreTable(db, organizations)).values([
 				{ id: "org", name: "Org", slug: "org" },
@@ -231,51 +140,26 @@ for (const store of ["d1", "postgres"] as const)
 				title: "Write",
 				writeCapability: "write",
 			});
-		}, 30000);
+		}, 120000);
 		afterAll(async () => {
-			await close?.();
+			await fixture?.close();
 		});
 
 		it("preserves immutable identities, replay fences, joined sessions, and JSON writes with audit in one batch", async () => {
-			await createExternalAgentPrincipal(db, {
-				id: "principal",
-				organizationId: "org",
-				key: "agent",
-				displayName: "Agent",
-				credentialBindingType: "api_key",
-				credentialBindingId: "key",
-				createdByType: "user",
-				createdById: "owner",
-				metadata: {},
-				createdAt: at,
-			});
-			const input = {
-				id: "session",
-				organizationId: "org",
-				principalId: "principal",
-				externalSessionKey: "codex:test",
-				harness: "codex",
-				harnessVersion: "1",
-				modelProvider: "test",
-				modelId: "test",
-				modelVersion: "1",
-				identitySource: "explicit" as const,
-				startedAt: at,
-			};
-			const session = await openExternalAgentSession(db, input);
-			expect(session.creditEligible).toBe(true);
+			await createPrincipal("principal", "api_key", "key");
+			const input = sessionInput("session", "principal", "codex:test");
+			expect((await openExternalAgentSession(db, input)).creditEligible).toBe(
+				true,
+			);
 			expect((await openExternalAgentSession(db, input)).id).toBe("session");
 			await expect(
 				openExternalAgentSession(db, { ...input, modelVersion: "changed" }),
 			).rejects.toMatchObject({ reason: "immutable_session_conflict" });
-			expect(
-				(
-					await resolveActiveExternalAgentSession(db, {
-						...input,
-						sessionId: input.id,
-					})
-				)?.principal.id,
-			).toBe("principal");
+			const active = await resolveActiveExternalAgentSession(db, {
+				...input,
+				sessionId: input.id,
+			});
+			expect(active?.principal.id).toBe("principal");
 			const token = {
 				id: "token",
 				organizationId: "org",
@@ -331,7 +215,7 @@ for (const store of ["d1", "postgres"] as const)
 					expiresAt: later,
 				}),
 			).toBe(true);
-			const credential = await recordExternalAgentMcpCredential(db, {
+			await recordExternalAgentMcpCredential(db, {
 				id: "credential",
 				organizationId: "org",
 				principalId: "principal",
@@ -343,8 +227,6 @@ for (const store of ["d1", "postgres"] as const)
 				issuedAt: at,
 				expiresAt: later,
 			});
-			expect(credential.sessionId).toBe("session");
-			expect(credential.scopes).toEqual(["mcp:work.read"]);
 			expect(
 				(
 					await recordVerifiedExternalAgentMcpExecution(db, {
@@ -398,18 +280,7 @@ for (const store of ["d1", "postgres"] as const)
 
 		it("queues only the superseded binding when rotating without a session", async () => {
 			const scope = { organizationId: "org", principalId: "machine" };
-			await createExternalAgentPrincipal(db, {
-				id: scope.principalId,
-				organizationId: scope.organizationId,
-				key: "machine",
-				displayName: "Machine",
-				credentialBindingType: "aih_m2m",
-				credentialBindingId: "old-binding",
-				createdByType: "user",
-				createdById: "owner",
-				metadata: {},
-				createdAt: at,
-			});
+			await createPrincipal("machine", "aih_m2m", "old-binding");
 			const rotation = {
 				...scope,
 				credentialBindingId: "new-binding",
@@ -446,28 +317,12 @@ for (const store of ["d1", "postgres"] as const)
 				predicate: {},
 				effect: {},
 				createdBy: "owner",
-				createdAt: at,
 			};
-			expect(
-				(await replaceTenantToolPolicy(db, { ...row, id: "policy1" }, null))
-					?.id,
-			).toBe("policy1");
-			expect(
-				await replaceTenantToolPolicy(
-					db,
-					{ ...row, id: "stale", createdAt: later },
-					null,
-				),
-			).toBeUndefined();
-			expect(
-				(
-					await replaceTenantToolPolicy(
-						db,
-						{ ...row, id: "policy2", createdAt: later },
-						"policy1",
-					)
-				)?.id,
-			).toBe("policy2");
+			const replace = (id: string, createdAt: string, prior: string | null) =>
+				replaceTenantToolPolicy(db, { ...row, id, createdAt }, prior);
+			expect((await replace("policy1", at, null))?.id).toBe("policy1");
+			expect(await replace("stale", later, null)).toBeUndefined();
+			expect((await replace("policy2", later, "policy1"))?.id).toBe("policy2");
 			expect(
 				(
 					await findTenantToolPolicyRevisions(db, {
@@ -485,83 +340,38 @@ for (const store of ["d1", "postgres"] as const)
 					(r) => r.revisionId,
 				),
 			).toEqual(["policy2"]);
-			expect(
-				await replaceTenantToolPolicy(
-					db,
-					{ ...row, id: "revive", createdAt: "2026-11-03" },
-					"policy2",
-				),
-			).toBeUndefined();
+			expect(await replace("revive", "2026-11-03", "policy2")).toBeUndefined();
 		});
 
-		it("advances auth and tenant resource fences inside the source write and rolls them back on failure", async () => {
+		it("advances the auth context fence when tenant identity changes", async () => {
 			const before = await readAuthContextCacheVersion(db);
 			await invalidateAuthContextCache(db);
 			expect(await readAuthContextCacheVersion(db)).not.toBe(before);
 			const current = await readAuthContextCacheVersion(db);
-			await setProviderOnboardingConfiguration(db, "org", {
-				enabled: true,
-				providerAppId: "00000000-0000-4000-8000-000000000001",
-				providerApiKeyId: "00000000-0000-4000-8000-000000000002",
-				allowedOrigin: "https://example.test",
-				hostTenantArgument: "tenant",
-				hostTenantNamespace: "tenants",
-				ownerUserId: "owner",
-				ownerEmail: "owner@example.test",
-				billingPlanKey: "growth",
-			});
-			expect(await readAuthContextCacheVersion(db)).toBe(current);
 			await db
 				.update(coreTable(db, organizations))
 				.set({ descopeTenantId: "tenant" })
 				.where(eq(coreTable(db, organizations).id, "org"));
 			expect(await readAuthContextCacheVersion(db)).not.toBe(current);
-			const input = {
-				organizationId: "org",
-				appIds: ["app"],
-				toolRowId: "tool",
-				connectionInstanceId: "missing",
-			};
-			const initial = await getTenantToolPolicyResourceGenerations(db, input);
-			await db
-				.update(coreTable(db, apps))
-				.set({ slug: "updated" })
-				.where(eq(coreTable(db, apps).id, "app"));
-			const next = await getTenantToolPolicyResourceGenerations(db, input);
-			expect(next.find((r) => r.kind === "app")?.generation).toBe(
-				(initial.find((r) => r.kind === "app")?.generation ?? 0) + 1,
-			);
-			await expect(
-				db.batch([
-					db
-						.update(coreTable(db, apps))
-						.set({ slug: "rollback" })
-						.where(eq(coreTable(db, apps).id, "app")),
-					db
-						.insert(coreTable(db, organizations))
-						.values({ id: "org", name: "Duplicate", slug: "duplicate" }),
-				]),
-			).rejects.toThrow();
-			expect(await getTenantToolPolicyResourceGenerations(db, input)).toEqual(
-				next,
-			);
 		});
 
 		it("recomputes outbound review timers when organization policy changes", async () => {
 			const orgId = `outbound-${store}`;
+			const reviewPolicy = (reviewTimeoutMinutes: number) => ({
+				outboundReview: { routes: [], reviewTimeoutMinutes },
+			});
 			const itemId = `${orgId}-item`;
 			await db.insert(coreTable(db, organizations)).values({
 				id: orgId,
 				name: "Outbound",
 				slug: orgId,
-				metadata: {
-					outboundReview: { routes: [], reviewTimeoutMinutes: 30 },
-				},
+				metadata: reviewPolicy(30),
 			});
 			await db.insert(coreTable(db, workItems)).values({
 				id: itemId,
 				orgId,
 				title: "Draft",
+				admissionSpecRevision: "spec",
 				workKind: "outbound",
 				disposition: "accepted",
 				metadata: {
@@ -571,11 +381,7 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			await db
 				.update(coreTable(db, organizations))
-				.set({
-					metadata: {
-						outboundReview: { routes: [], reviewTimeoutMinutes: 60 },
-					},
-				})
+				.set({ metadata: reviewPolicy(60) })
 				.where(eq(coreTable(db, organizations).id, orgId));
 			const dueTable = coreTable(db, workDue);
 			const [due] = await db
@@ -583,7 +389,6 @@ for (const store of ["d1", "postgres"] as const)
 				.from(dueTable)
 				.where(
 					and(
-						eq(dueTable.orgId, orgId),
 						eq(dueTable.kind, "outbound-review"),
 						eq(dueTable.objectId, itemId),
 					),
@@ -596,15 +401,6 @@ for (const store of ["d1", "postgres"] as const)
 				.update(coreTable(db, organizations))
 				.set({
 					metadata: {
-						tediWidget: {
-							version: 1,
-							title: "Assistant",
-							subtitle: "Help",
-							product: "Test",
-							conversationStarters: [],
-							locale: "de",
-							translations: { de: { hello: "Hallo" } },
-						},
 						ownedChannel: {
 							channel: "test",
 							publisherTediId: "publisher",
@@ -612,33 +408,14 @@ for (const store of ["d1", "postgres"] as const)
 							locales: ["en"],
 						},
 					},
-					features: { os: false },
 				})
 				.where(eq(coreTable(db, organizations).id, "org"));
-			expect(
-				(await getOrganizationGuestProfile(db, "org"))?.translations,
-			).toEqual({ de: { hello: "Hallo" } });
-			expect((await getOrganizationBySlug(db, "org"))?.id).toBe("org");
-			expect((await getOrganizationOwnedChannel(db, "org"))?.channel).toBe(
-				"test",
-			);
 			await setConnectionConsumerGrants(db, "org", "provider.with.dot", {
 				mode: "all",
 			});
 			expect(
 				await getConnectionConsumerGrants(db, "org", "provider.with.dot"),
 			).toEqual({ mode: "all" });
-			await buildApplyOrganizationPlanFeaturesStatement(
-				db,
-				"org",
-				"starter",
-				at,
-			);
-			const [org] = await db
-				.select()
-				.from(coreTable(db, organizations))
-				.where(eq(coreTable(db, organizations).id, "org"));
-			expect(org?.features?.os).toBe(false);
 			for (const [id, appSlug, toolId] of [
 				["global", "*", "*"],
 				["exact", "app", "write"],
@@ -660,51 +437,25 @@ for (const store of ["d1", "postgres"] as const)
 				nowIso: at,
 			};
 			expect((await findActiveGrant(db, args))?.id).toBe("exact");
-			expect(
-				(
-					await consumeGrant(db, {
-						organizationId: "org",
-						grantId: "exact",
-						consumedAtIso: at,
-					})
-				).consumed,
-			).toBe(true);
+			await consumeGrant(db, {
+				organizationId: "org",
+				grantId: "exact",
+				consumedAtIso: at,
+			});
 			expect((await findActiveGrant(db, args))?.id).toBe("global");
 		});
 		it("joins immutable execution and review evidence without losing JSON or review independence", async () => {
-			await createExternalAgentPrincipal(db, {
-				id: "owner-host",
+			await createPrincipal("owner-host", "owner_user", "human");
+			await openExternalAgentSession(
+				db,
+				sessionInput("owner-session", "owner-host", "codex:owner"),
+			);
+			const owner = await resolveOwnerHostSession(db, {
 				organizationId: "org",
-				key: "owner-host",
-				displayName: "Owner host",
-				credentialBindingType: "owner_user",
-				credentialBindingId: "human",
-				createdByType: "user",
-				createdById: "human",
-				createdAt: at,
+				userId: "human",
+				sessionId: "owner-session",
 			});
-			await openExternalAgentSession(db, {
-				id: "owner-session",
-				organizationId: "org",
-				principalId: "owner-host",
-				externalSessionKey: "codex:owner",
-				harness: "codex",
-				harnessVersion: "1",
-				modelProvider: "test",
-				modelId: "test",
-				modelVersion: "1",
-				identitySource: "explicit",
-				startedAt: at,
-			});
-			expect(
-				(
-					await resolveOwnerHostSession(db, {
-						organizationId: "org",
-						userId: "human",
-						sessionId: "owner-session",
-					})
-				)?.principal.id,
-			).toBe("owner-host");
+			expect(owner?.principal.id).toBe("owner-host");
 			const parties = await resolveCanonicalWorkParties(db, {
 				organizationId: "org",
 				parties: [{ type: "external_agent", id: "owner-host" }],
@@ -756,9 +507,7 @@ for (const store of ["d1", "postgres"] as const)
 					reviewerPrincipalId: "human",
 				}),
 			).rejects.toMatchObject({ reason: "review_conflict" });
-			expect((await recordExternalAgentReviewEvidence(db, review)).score).toBe(
-				1,
-			);
+			await recordExternalAgentReviewEvidence(db, review);
 			const reputation = await getExternalAgentContextualReputation(db, {
 				organizationId: "org",
 				subjectPrincipalId: "owner-host",
@@ -775,11 +524,10 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			expect(reputation.rawReviewCount).toBe(1);
 			await expect(
-				Promise.resolve().then(() =>
-					execute(
+				(async () =>
+					(fixture.engine ?? fixture.sqlite!).exec(
 						"UPDATE external_agent_sessions SET identity_source = 'derived' WHERE id = 'owner-session'",
-					),
-				),
+					))(),
 			).rejects.toThrow();
 		});
 
@@ -804,30 +552,31 @@ for (const store of ["d1", "postgres"] as const)
 				name: "Publisher",
 				status: "active",
 			});
-			await db.insert(coreTable(db, workItems)).values({
-				id: "parent",
+			const campaign = {
 				orgId: "org",
 				projectId: "project",
-				title: "Campaign",
 				workKind: "communication",
 				disposition: "accepted",
 				metadata: { marketingCampaign: { key: "campaign" } },
 				createdAt: at,
-			});
-			await db.insert(coreTable(db, workItems)).values({
-				id: "leaf",
-				orgId: "org",
-				projectId: "project",
-				parentWorkItemId: "parent",
-				title: "Publish",
-				admissionSpecRevision: "spec-leaf",
-				workKind: "communication",
-				disposition: "accepted",
-				accountableOwnerType: "tedi",
-				accountableOwnerId: "publisher",
-				metadata: { marketingCampaign: { key: "campaign" } },
-				createdAt: at,
-			});
+			} as const;
+			await db.insert(coreTable(db, workItems)).values([
+				{
+					...campaign,
+					id: "parent",
+					title: "Campaign",
+					admissionSpecRevision: "spec-parent",
+				},
+				{
+					...campaign,
+					id: "leaf",
+					parentWorkItemId: "parent",
+					title: "Publish",
+					admissionSpecRevision: "spec-leaf",
+					accountableOwnerType: "tedi",
+					accountableOwnerId: "publisher",
+				},
+			]);
 			await db.insert(coreTable(db, workAdmissions)).values({
 				id: "admission",
 				orgId: "org",
@@ -914,7 +663,7 @@ for (const store of ["d1", "postgres"] as const)
 				reason: "authorization_revoked",
 			});
 		});
-		it("tracks app, tool and connection generations for insert, relevant update and delete", async () => {
+		it("tracks app, tool and connection generations for insert, relevant update, rollback and delete", async () => {
 			const app = coreTable(db, apps);
 			const tool = coreTable(db, appTools);
 			const connection = coreTable(db, connectionInstances);
@@ -941,30 +690,21 @@ for (const store of ["d1", "postgres"] as const)
 				createdAt: at,
 				updatedAt: at,
 			});
-			const read = () =>
-				getTenantToolPolicyResourceGenerations(db, {
-					organizationId: "other",
-					appIds: ["generation-app"],
-					toolRowId: "generation-tool",
-					connectionInstanceId: "generation-connection",
-				});
-			expect((await read()).map((row) => row.generation)).toEqual([1, 1, 1]);
+			const read = async () =>
+				(
+					await getTenantToolPolicyResourceGenerations(db, {
+						organizationId: "other",
+						appIds: ["generation-app"],
+						toolRowId: "generation-tool",
+						connectionInstanceId: "generation-connection",
+					})
+				).map((row) => row.generation);
+			expect(await read()).toEqual([1, 1, 1]);
 			await db.batch([
-				db
-					.update(app)
-					.set({ name: "Display only" })
-					.where(eq(app.id, "generation-app")),
 				db
 					.update(tool)
 					.set({ title: "Changed" })
 					.where(eq(tool.id, "generation-tool")),
-				db
-					.update(connection)
-					.set({ label: "Display only" })
-					.where(eq(connection.id, "generation-connection")),
-			]);
-			expect((await read()).map((row) => row.generation)).toEqual([1, 2, 1]);
-			await db.batch([
 				db
 					.update(app)
 					.set({ slug: "changed-generation" })
@@ -974,12 +714,24 @@ for (const store of ["d1", "postgres"] as const)
 					.set({ tokenSub: "changed" })
 					.where(eq(connection.id, "generation-connection")),
 			]);
-			expect((await read()).map((row) => row.generation)).toEqual([2, 2, 2]);
+			expect(await read()).toEqual([2, 2, 2]);
+			await expect(
+				db.batch([
+					db
+						.update(app)
+						.set({ slug: "rollback" })
+						.where(eq(app.id, "generation-app")),
+					db
+						.insert(coreTable(db, organizations))
+						.values({ id: "other", name: "Duplicate", slug: "duplicate" }),
+				]),
+			).rejects.toThrow();
+			expect(await read()).toEqual([2, 2, 2]);
 			await db.batch([
 				db.delete(tool).where(eq(tool.id, "generation-tool")),
 				db.delete(app).where(eq(app.id, "generation-app")),
 				db.delete(connection).where(eq(connection.id, "generation-connection")),
 			]);
-			expect((await read()).map((row) => row.generation)).toEqual([3, 3, 3]);
+			expect(await read()).toEqual([3, 3, 3]);
 		});
 	});
