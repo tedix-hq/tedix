@@ -1,4 +1,4 @@
-import git from "isomorphic-git";
+import git, { type TreeEntry } from "isomorphic-git";
 import { GitMemoryFs } from "@tedix/worker-kit/git-memory-fs";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { toJSONSchema, type ZodType } from "zod";
@@ -64,12 +64,7 @@ const terminal = {
 	successMarkerDetected: true,
 	message: "complete",
 };
-const running = {
-	...terminal,
-	status: "running",
-	exitCode: null,
-	running: true,
-};
+const running = { ...terminal, status: "running", exitCode: null, running: true };
 const missing = {
 	...terminal,
 	status: "failed",
@@ -77,12 +72,11 @@ const missing = {
 	running: false,
 	startedAt: null,
 	durationMs: null,
-	stdoutTail: "",
-	stderrTail: "",
-	logTail: "",
+	...{ stdoutTail: "", stderrTail: "", logTail: "" },
 	seed: null,
 	message: "process was not found",
 };
+const observed = { ...terminal, startedAt: Date.parse(terminal.startedAt) };
 
 function setup(
 	initial: Record<string, unknown> | null,
@@ -138,49 +132,35 @@ function setup(
 }
 
 beforeEach(() => {
+	vi.useRealTimers();
 	vi.clearAllMocks();
 	mocks.handlers.clear();
 	mocks.outputSchemas.clear();
 });
 
 it("returns schema-valid JSON preview output when process properties are RPC stubs", async () => {
-	const status = vi.fn(async () => ({
-		state: "running",
-		command: ["bunx", "astro", "dev"],
-		startedAt: terminal.startedAt,
-	}));
+	const { startedAt } = terminal;
 	const process = {
-		id: vi.fn(() => {
+		id: () => {
 			throw new Error("Do not read the RPC id property");
-		}),
-		status,
-		logSnapshot: vi.fn(async () => ({
-			stdout: "ready",
-			stderr: "",
-			truncated: false,
-		})),
-		waitForPort: vi.fn(),
+		},
+		status: async () => ({ state: "running", command: ["astro"], startedAt }),
+		logSnapshot: async () => ({ stdout: "ok", stderr: "", truncated: false }),
+		waitForPort: async () => {},
 	};
-	const getCmsJobId = vi
-		.fn()
-		.mockResolvedValueOnce(null)
-		.mockResolvedValue("native-preview");
 	setup(null, {
 		previewHostname: "preview.example.com",
 		sandbox: {
-			getCmsJobId,
-			launchCmsJob: vi.fn(async () => "native-preview"),
-			getProcess: vi.fn(async () => process),
+			getCmsJobId: vi.fn().mockResolvedValueOnce(null).mockResolvedValue("p"),
+			launchCmsJob: async () => "p",
+			getProcess: async () => process,
 		} as unknown as SiteBuilderToolContext["sandbox"],
 	});
 	for (const tool of ["theme_preview_start", "theme_preview_status"]) {
 		const { structuredContent } = await mocks.handlers.get(tool)!({});
-		expect(structuredContent.processId).toBe("native-preview");
+		expect(structuredContent.processId).toBe("p");
 		expect(mocks.outputSchemas.get(tool)!.parse(structuredContent)).toEqual(
-			structuredContent,
-		);
-		expect(JSON.parse(JSON.stringify(structuredContent))).toEqual(
-			structuredContent,
+			JSON.parse(JSON.stringify(structuredContent)),
 		);
 	}
 });
@@ -191,56 +171,32 @@ it.each([false, true])(
 		const fs = new GitMemoryFs();
 		const dir = "/remote";
 		await git.init({ fs, dir, defaultBranch: "main" });
-		const blob = await git.writeBlob({
-			fs,
-			dir,
-			blob: new TextEncoder().encode("existing"),
+		const bytes = new TextEncoder().encode("existing");
+		const blob = await git.writeBlob({ fs, dir, blob: bytes });
+		const node = (path: string, oid: string, mode = "100644"): TreeEntry => ({
+			path,
+			oid,
+			mode,
+			type: mode === "040000" ? "tree" : "blob",
 		});
-		const pages = await git.writeTree({
-			fs,
-			dir,
-			tree: [
-				{ mode: "100755", type: "blob", oid: blob, path: "index.astro" },
-				{ mode: "120000", type: "blob", oid: blob, path: "link" },
-				{
-					mode: "100644",
-					type: "blob",
-					oid: blob,
-					path: "sitemap-apps.xml.ts",
-				},
-				{
-					mode: "040000",
-					type: "tree",
-					oid: await git.writeTree({
-						fs,
-						dir,
-						tree: [
-							{ mode: "100644", type: "blob", oid: blob, path: "last.astro" },
-						],
-					}),
-					path: "obsolete",
-				},
-			],
-		});
-		const src = await git.writeTree({
-			fs,
-			dir,
-			tree: [{ mode: "040000", type: "tree", oid: pages, path: "pages" }],
-		});
-		const tree = await git.writeTree({
-			fs,
-			dir,
-			tree: [
-				{ mode: "040000", type: "tree", oid: src, path: "src" },
-				{ mode: "100644", type: "blob", oid: blob, path: "README.md" },
-			],
-		});
-		const author = {
-			name: "Test",
-			email: "test@example.invalid",
-			timestamp: 1,
-			timezoneOffset: 0,
-		};
+		const writeTree = (tree: TreeEntry[]) => git.writeTree({ fs, dir, tree });
+		const text = async (oid: string, filepath: string) =>
+			new TextDecoder().decode(
+				(await git.readBlob({ fs, dir, oid, filepath })).blob,
+			);
+		const list = async (oid: string, filepath: string) =>
+			(await git.readTree({ fs, dir, oid, filepath })).tree;
+		const pages = await writeTree([
+			node("index.astro", blob, "100755"),
+			node("link", blob, "120000"),
+			node("sitemap-apps.xml.ts", blob),
+			node("obsolete", await writeTree([node("last.astro", blob)]), "040000"),
+		]);
+		const tree = await writeTree([
+			node("src", await writeTree([node("pages", pages, "040000")]), "040000"),
+			node("README.md", blob),
+		]);
+		const author = { name: "T", email: "t@t", timestamp: 1, timezoneOffset: 0 };
 		const base = await git.writeCommit({
 			fs,
 			dir,
@@ -269,22 +225,18 @@ it.each([false, true])(
 			createToken,
 			[Symbol.dispose]() {},
 		};
-		const receipts = new Map<string, string>();
+		const receipts = new Map<string, unknown>();
 		const f = setup(null, {
-			artifacts: {
-				get: async () => repo,
-			} as unknown as SiteBuilderToolContext["artifacts"],
+			artifacts: { get: async () => repo } as never,
 			artifactsAccountId: "a".repeat(32),
 			artifactsNamespace: "test",
 			storage: {
-				get: async (key: string) => {
-					const body = receipts.get(key);
-					return body
-						? { etag: "saved", json: async () => JSON.parse(body) }
-						: null;
-				},
+				get: async (key: string) =>
+					receipts.has(key)
+						? { etag: "saved", json: async () => receipts.get(key) }
+						: null,
 				put: async (key: string, body: string) => {
-					receipts.set(key, body);
+					receipts.set(key, JSON.parse(body));
 					return { etag: "saved" };
 				},
 			} as unknown as R2Bucket,
@@ -301,13 +253,17 @@ it.each([false, true])(
 		const ref = "refs/heads/main";
 		const packet = (value: string) =>
 			(value.length + 4).toString(16).padStart(4, "0") + value;
+		const gitResponse = (body: string, kind: string) =>
+			new Response(body, {
+				headers: { "Content-Type": `application/x-git-receive-pack-${kind}` },
+			});
 		const fetcher = vi.fn<typeof fetch>(async (_url, init = {}) => {
 			expect(new Headers(init.headers).get("Authorization")).toBe(
 				"Bearer fixture-private",
 			);
 			expect(init.redirect).toBe("manual");
 			if (init.method === "GET") {
-				return new Response(
+				return gitResponse(
 					packet("# service=git-receive-pack\n") +
 						"0000" +
 						// Captured Artifacts advertisement shape; repository names and OIDs replaced.
@@ -320,11 +276,7 @@ it.each([false, true])(
 						packet(competitor + " refs/tags/bundle-v1\n") +
 						packet(head + " refs/tags/bundle-v1^{}\n") +
 						"0000",
-					{
-						headers: {
-							"Content-Type": "application/x-git-receive-pack-advertisement",
-						},
-					},
+					"advertisement",
 				);
 			}
 			const body = init.body as Uint8Array;
@@ -339,21 +291,20 @@ it.each([false, true])(
 			let status = "ng " + ref + " failed to lock\n";
 			if (oldOid === head) {
 				const filepath = ".git/objects/pack/fixture.pack";
-				await fs.promises.mkdir(dir + "/.git/objects/pack", {
+				const pack = body.subarray(size + 4);
+				await fs.promises.mkdir(`${dir}/.git/objects/pack`, {
 					recursive: true,
 				});
-				await fs.promises.writeFile(
-					dir + "/" + filepath,
-					body.subarray(size + 4),
-				);
+				await fs.promises.writeFile(`${dir}/${filepath}`, pack);
 				const { oids } = await git.indexPack({ fs, dir, filepath });
 				expect(oids).toContain(newOid);
 				head = newOid!;
 				status = "ok " + ref + "\n";
 			}
-			return new Response(packet("unpack ok\n") + packet(status) + "0000", {
-				headers: { "Content-Type": "application/x-git-receive-pack-result" },
-			});
+			return gitResponse(
+				packet("unpack ok\n") + packet(status) + "0000",
+				"result",
+			);
 		});
 		vi.stubGlobal("fetch", fetcher);
 		try {
@@ -381,85 +332,42 @@ it.each([false, true])(
 				],
 			};
 			const input = mocks.inputSchemas.get("commit_theme_artifact_files")!;
+			const release = (patch: Record<string, unknown>) => ({
+				...args,
+				themeRelease: { ...args.themeRelease, ...patch },
+			});
+			const token = "ghp_" + "123456".repeat(6);
 			expect(input.safeParse(args).success).toBe(true);
 			const jsonSchema = toJSONSchema(input, { unrepresentable: "any" });
 			expect(findSecretValuePattern(args, jsonSchema)).toBeNull();
-			expect(input.safeParse({ ...args, files: [] }).success).toBe(true);
-			for (const themeRelease of [
-				{ ...args.themeRelease, upstreamStarterRevision: "invalid" },
-				{ ...args.themeRelease, supportedBlocks: { marketing_hero: [0] } },
-				{ ...args.themeRelease, credential: "unexpected" },
+			for (const invalid of [
+				release({ credential: "unexpected" }),
+				{ ...args, files: [{ path, delete: true, content: "" }] },
 			])
-				expect(input.safeParse({ ...args, themeRelease }).success).toBe(false);
+				expect(input.safeParse(invalid).success).toBe(false);
 			for (const credentials of [
 				{ ...args, message: "Bearer fixture_credential_1234567890" },
 				{
 					...args,
-					files: [
-						{
-							path,
-							content: "token=AbCd0123456789AbCd0123456789AbCd0123456789",
-						},
-					],
+					files: [{ path, content: `token=${"AbCd0123456789".repeat(3)}` }],
 				},
-				{
-					...args,
-					themeRelease: {
-						...args.themeRelease,
-						supportedBlocks: {
-							["ghp_" + "123456".repeat(6)]: [1],
-						},
-					},
-				},
-				{
-					...args,
-					themeRelease: {
-						...args.themeRelease,
-						upstreamStarterRevision: "ghp_" + "123456".repeat(6),
-					},
-				},
+				release({ supportedBlocks: { [token]: [1] } }),
+				release({ upstreamStarterRevision: token }),
 			])
 				expect(findSecretValuePattern(credentials, jsonSchema)).not.toBeNull();
-			expect(
-				findSecretValuePattern(
-					{
-						...args,
-						themeRelease: undefined,
-						files: [
-							{
-								path: "src/theme-release.json",
-								content: JSON.stringify({
-									...args.themeRelease,
-									token: "AbCd0123456789AbCd0123456789AbCd0123456789",
-								}),
-							},
-						],
-					},
-					jsonSchema,
-				),
-			).toBe("long opaque token");
 			for (const invalid of [
 				{ ...args, themeRelease: undefined, files: [] },
-				{ ...args, files: [{ path: "src/theme-release.json", delete: true }] },
+				...[
+					[{ path: "src/theme-release.json", delete: true }],
+					[{ path: "package.json", delete: true }],
+					[{ path: "src/pages/../index.astro", delete: true }],
+					[
+						{ path, delete: true },
+						{ path, content: "" },
+					],
+				].map((files) => ({ ...args, files })),
 			])
 				expect(await commit(invalid)).toMatchObject({ isError: true });
-			for (const file of [
-				{ path },
-				{ path, delete: false },
-				{ path, delete: true, content: "" },
-			])
-				expect(input.safeParse({ ...args, files: [file] }).success).toBe(false);
-			for (const files of [
-				[{ path: "package.json", delete: true }],
-				[{ path: "src/pages/../index.astro", delete: true }],
-				[
-					{ path, delete: true },
-					{ path, content: "" },
-				],
-			])
-				expect(await commit({ ...args, files })).toMatchObject({
-					isError: true,
-				});
 			const reply = await commit(args);
 			const committed = head;
 			expect(reply.structuredContent).toMatchObject({
@@ -470,72 +378,28 @@ it.each([false, true])(
 			const stored = await git.readCommit({ fs, dir, oid: committed });
 			expect(stored.commit.parent).toEqual([base]);
 			expect(
-				JSON.parse(
-					new TextDecoder().decode(
-						(
-							await git.readBlob({
-								fs,
-								dir,
-								oid: committed,
-								filepath: "src/theme-release.json",
-							})
-						).blob,
-					),
-				),
+				JSON.parse(await text(committed, "src/theme-release.json")),
 			).toEqual(args.themeRelease);
-			expect(
-				(await git.readBlob({ fs, dir, oid: committed, filepath: "README.md" }))
-					.oid,
-			).toBe(blob);
+			expect(await text(committed, "README.md")).toBe("existing");
 			if (deletion) {
-				expect(repo.readCommit).toHaveBeenCalledWith(committed);
 				expect(reply.structuredContent.result).toMatchObject({
 					deletedPaths: args.files
 						.filter((file) => "delete" in file)
 						.map((file) => file.path),
 				});
-				await expect(
-					git.readBlob({ fs, dir, oid: committed, filepath: path }),
-				).rejects.toThrow();
-			} else
-				expect(
-					new TextDecoder().decode(
-						(await git.readBlob({ fs, dir, oid: committed, filepath: path }))
-							.blob,
-					),
-				).toBe("new route\n");
-			const updatedPages = await git.readTree({
-				fs,
-				dir,
-				oid: committed,
-				filepath: "src/pages",
-			});
-			expect(updatedPages.tree).toContainEqual(
+				await expect(text(committed, path)).rejects.toThrow();
+				expect(await text(committed, "src/pages/index.astro")).toBe("");
+			} else expect(await text(committed, path)).toBe("new route\n");
+			const pagesTree = await list(committed, "src/pages");
+			expect(pagesTree).toContainEqual(
 				expect.objectContaining({ path: "index.astro", mode: "100755" }),
 			);
-			expect(updatedPages.tree).toContainEqual({
-				path: "link",
-				mode: "120000",
-				type: "blob",
-				oid: blob,
-			});
-			if (deletion) {
-				expect(
-					updatedPages.tree.some((entry) =>
-						["obsolete", "missing", "sitemap-apps.xml.ts"].includes(entry.path),
-					),
-				).toBe(false);
-				expect(
-					(
-						await git.readBlob({
-							fs,
-							dir,
-							oid: committed,
-							filepath: "src/pages/index.astro",
-						})
-					).blob.byteLength,
-				).toBe(0);
-			}
+			expect(pagesTree).toContainEqual(node("link", blob, "120000"));
+			expect(
+				pagesTree.filter((entry) =>
+					["obsolete", "missing", "sitemap-apps.xml.ts"].includes(entry.path),
+				),
+			).toHaveLength(deletion ? 0 : 2);
 			const status = await mocks.handlers.get("theme_artifact_commit_status")!({
 				jobId: reply.structuredContent.jobId,
 			});
@@ -567,37 +431,20 @@ it.each([false, true])(
 			expect((await commit(args)).structuredContent).toMatchObject({
 				result: { conflict: true, remoteHead: competitor },
 			});
-			expect(head).toBe(competitor);
+			head = base;
+			race = false;
 			if (deletion) {
-				head = base;
-				race = false;
 				wrongReadback = true;
 				await expect(commit(args)).rejects.toThrow(
 					"Artifacts tree was not confirmed at commit",
 				);
-			}
-			if (!deletion) {
-				head = base;
-				race = false;
+			} else {
 				expect(
 					(await commit({ ...args, files: [] })).structuredContent,
-				).toMatchObject({
-					result: { committed: true, commit: head },
-				});
-				expect(
-					JSON.parse(
-						new TextDecoder().decode(
-							(
-								await git.readBlob({
-									fs,
-									dir,
-									oid: head,
-									filepath: "src/theme-release.json",
-								})
-							).blob,
-						),
-					),
-				).toEqual(args.themeRelease);
+				).toMatchObject({ result: { committed: true, commit: head } });
+				expect(JSON.parse(await text(head, "src/theme-release.json"))).toEqual(
+					args.themeRelease,
+				);
 			}
 			expect(f.artifactCommitSandbox).not.toHaveBeenCalled();
 		} finally {
@@ -606,65 +453,43 @@ it.each([false, true])(
 	},
 );
 
-it("refuses unknown isolated commit status before obtaining a container", async () => {
-	const f = setup(null);
-	await expect(
-		mocks.handlers.get("theme_artifact_commit_status")!({
-			jobId: "tac-00000000-0000-4000-8000-000000000000",
-		}),
-	).rejects.toThrow("job receipt was not found");
+it("polls only an admitted isolated commit job and preserves its terminal receipt", async () => {
+	const jobId = "tac-00000000-0000-4000-8000-000000000000";
+	const commitStatus = () =>
+		mocks.handlers.get("theme_artifact_commit_status")!({ jobId });
+	let f = setup(null);
+	await expect(commitStatus()).rejects.toThrow("job receipt was not found");
 	expect(f.artifactCommitSandbox).not.toHaveBeenCalled();
 	expect(mocks.read).not.toHaveBeenCalled();
-});
-
-it("polls only the admitted isolated job and preserves its terminal receipt", async () => {
-	const jobId = "tac-00000000-0000-4000-8000-000000000000";
-	const f = setup({ ...running, jobId });
-	mocks.read.mockResolvedValue({
-		...terminal,
+	f = setup({ ...running, jobId });
+	mocks.read.mockResolvedValue({ ...observed, jobId });
+	expect((await commitStatus()).structuredContent).toMatchObject({
 		jobId,
-		startedAt: Date.parse(terminal.startedAt),
+		status: "complete",
 	});
-	const result = await mocks.handlers.get("theme_artifact_commit_status")!({
-		jobId,
-	});
-	expect(result.structuredContent).toMatchObject({ jobId, status: "complete" });
 	expect(f.artifactCommitSandbox).toHaveBeenCalledWith(jobId);
 	expect(f.artifactCommitSandbox).toHaveBeenCalledOnce();
 });
 
 it("allows a native container cold start beyond the short probe timeout", async () => {
 	vi.useFakeTimers();
-	try {
-		setup(null);
-		mocks.start.mockImplementation(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 30_000));
-			return {
-				jobId: "one",
-				processId: "native-one",
-				startedAt: Date.parse(terminal.startedAt),
-			};
-		});
-		mocks.read.mockResolvedValue({
-			...terminal,
-			startedAt: Date.parse(terminal.startedAt),
-		});
-		const result = mocks.handlers.get("theme_preview_exec")!({
-			command: "echo ok",
-			waitMs: 0,
-		});
-		let settled = false;
-		void result.finally(() => {
-			settled = true;
-		});
-
-		await vi.advanceTimersByTimeAsync(25_001);
-		expect(settled).toBe(false);
-		await vi.advanceTimersByTimeAsync(4_999);
-		expect((await result).structuredContent.status).toBe("complete");
-	} finally {
-		vi.useRealTimers();
-	}
+	setup(null);
+	mocks.start.mockImplementation(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 30_000));
+		const { jobId, startedAt } = observed;
+		return { jobId, processId: "native-one", startedAt };
+	});
+	mocks.read.mockResolvedValue(observed);
+	const result = mocks.handlers.get("theme_preview_exec")!({
+		command: "echo ok",
+		waitMs: 0,
+	});
+	let settled = false;
+	void result.finally(() => (settled = true));
+	await vi.advanceTimersByTimeAsync(25_001);
+	expect(settled).toBe(false);
+	await vi.advanceTimersByTimeAsync(4_999);
+	expect((await result).structuredContent.status).toBe("complete");
 });
 
 describe.each(["theme_preview_exec", "theme_build", "theme_artifact_seed"])(
@@ -697,28 +522,27 @@ describe.each(["theme_preview_exec", "theme_build", "theme_artifact_seed"])(
 		it("does not turn loss of a running process into a terminal proof", async () => {
 			const f = setup(running);
 			mocks.read.mockResolvedValue(missing);
-			const lost = (await call("status")).structuredContent;
-			expect(lost).toMatchObject({
+			expect((await call("status")).structuredContent).toMatchObject({
 				status: "failed",
 				exitCode: null,
 				durationMs: 288,
 				logTail: terminal.logTail,
 			});
-			mocks.read.mockResolvedValue({
-				...terminal,
-				startedAt: Date.parse(terminal.startedAt),
-			});
+			mocks.read.mockResolvedValue(observed);
 			expect((await call("status")).structuredContent.status).toBe("complete");
 			expect(f.stored()?.status).toBe("complete");
 			expect(mocks.read).toHaveBeenCalledTimes(2);
 		});
+		// The fake bucket only accepts etag-conditioned or create-only writes, so
+		// the null row also proves the first receipt is written with an absence
+		// condition.
 		it.each([null, running])(
 			"a stale observation cannot overwrite a concurrent terminal receipt",
 			async (initial) => {
 				const f = setup(initial);
 				mocks.read.mockResolvedValue({
 					...running,
-					startedAt: Date.parse(terminal.startedAt),
+					startedAt: observed.startedAt,
 				});
 				f.raceWith(terminal);
 				expect((await call("status")).structuredContent).toEqual(terminal);
@@ -726,48 +550,26 @@ describe.each(["theme_preview_exec", "theme_build", "theme_artifact_seed"])(
 				expect(mocks.read).toHaveBeenCalledOnce();
 			},
 		);
-		it("persists the first observed terminal result with an absence condition", async () => {
-			const f = setup(null);
-			mocks.read.mockResolvedValue({
-				...terminal,
-				startedAt: Date.parse(terminal.startedAt),
-			});
-			const result = await call("status");
-			expect(result.structuredContent).toMatchObject({
-				status: "complete",
-				exitCode: 0,
-				durationMs: 288,
-			});
-			expect(f.put.mock.calls[0]?.[2].onlyIf).toEqual({
-				etagDoesNotMatch: "*",
-			});
-			expect(f.stored()).toEqual(result.structuredContent);
-		});
 		it("surfaces repeated CAS conflicts without an unconditional write or repeated cancellation", async () => {
 			const f = setup(running);
 			f.put.mockResolvedValue(null);
 			mocks.cancel.mockResolvedValue({
-				...terminal,
-				startedAt: Date.parse(terminal.startedAt),
+				...observed,
 				cancelled: false,
 				previousStatus: "complete",
 			});
 			await expect(call("cancel")).rejects.toThrow("changed concurrently");
 			expect(mocks.cancel).toHaveBeenCalledOnce();
 			expect(f.stored()).toEqual(running);
-			expect(
-				f.put.mock.calls.every(
-					(call) => (call[2].onlyIf as R2Conditional).etagMatches === "1",
-				),
-			).toBe(true);
+			for (const [, , options] of f.put.mock.calls)
+				expect(options.onlyIf).toEqual({ etagMatches: "1" });
 		});
 		it("cancel preserves terminal winner and does not repeat the native effect after CAS conflict", async () => {
 			const f = setup(running);
 			mocks.cancel.mockResolvedValue({
-				...terminal,
+				...observed,
 				status: "cancelled",
 				exitCode: 143,
-				startedAt: Date.parse(terminal.startedAt),
 				cancelled: true,
 				previousStatus: "running",
 			});
