@@ -52,6 +52,7 @@ decision with the work.
 - [Catch up on requests and unread updates in the Inbox](./inbox.md)
 - [Answer questions and review decisions in Needs you](./needs-you.md)
 - [Add and manage tedis on the Team page](./team.md)
+- [Set up a tedi's email address and read its inbox](./tedi-mailbox.md)
 - [See what your agents know in Brain](./brain.md)
 - [What an agent may do and who approves](./workers-and-governance.md)
 - [Publish and activate policy packs for your tedis](./policy-packs.md)
