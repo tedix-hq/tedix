@@ -480,6 +480,104 @@ it("does not save a listed model and keeps a new id until the save succeeds", as
 	}
 });
 
+it("refreshes models up to the provider limit and reports what was left out", async () => {
+	const providerId = "gateway/example";
+	const previousUrl = location.href;
+	history.replaceState(
+		null,
+		"",
+		"/account/settings/models?provider=gateway%2Fexample",
+	);
+	const policy: OrganizationRunnerPolicy = {
+		...platformRunnerPolicy,
+		providers: {
+			[providerId]: {
+				name: "Example gateway",
+				kind: "gateway",
+				enabled: true,
+				billing: "Your gateway",
+				efforts: [],
+				gateway: {
+					type: "openai-compatible",
+					baseUrl: "https://example.com/v1",
+					keySecretRef: "EXAMPLE_GATEWAY_KEY",
+				},
+				models: { "openai/existing": { goodAt: "Coding" } },
+			},
+		},
+	};
+	const listed = Array.from({ length: 500 }, (_, i) => `openai/model-${i}`);
+	const getRunnerPolicy = { current: { revision: 1, policy } };
+	const save = vi.fn(({ policy }: { policy: OrganizationRunnerPolicy }) => {
+		getRunnerPolicy.current = { revision: 2, policy };
+		return getRunnerPolicy.current;
+	});
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": getRunnerPolicy,
+		"dispatcherHealth.setRunnerPolicy": save,
+		"dispatcherHealth.testRunnerGateway": { status: "ok", models: listed },
+		"dispatcherHealth.list": { data: [] },
+		"dispatcherHealth.getProviderKeySpend": { providers: [] },
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"routingMode.get": { canEdit: true },
+		"userSettings.getContext": {},
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const click = async (selector: string, label: string) => {
+		const button = await vi.waitFor(() => {
+			const match = [
+				...document.querySelectorAll<HTMLButtonElement>(selector),
+			].find((node) => node.textContent?.trim() === label && !node.disabled);
+			expect(match).toBeDefined();
+			return match!;
+		});
+		await act(async () => button.click());
+	};
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			),
+		);
+		await click('[role="tab"]', "Models");
+		await click("button", "Refresh models");
+		await vi.waitFor(() => {
+			expect(document.body.textContent).toContain("Added 499 models");
+			expect(document.body.textContent).toContain("1 model left out");
+		});
+		const savedModels =
+			save.mock.calls[0]![0].policy.providers![providerId]!.models;
+		expect(savedModels).toEqual({
+			"openai/existing": { goodAt: "Coding" },
+			...Object.fromEntries(
+				listed.slice(0, 499).map((id) => [id, { hidden: true }]),
+			),
+		});
+
+		await click("button", "Refresh models");
+		await vi.waitFor(() => {
+			expect(document.body.textContent).toContain("1 model left out");
+			expect(document.body.textContent).not.toContain("Added 499 models");
+		});
+		expect(save).toHaveBeenCalledTimes(1);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		history.replaceState(null, "", previousUrl);
+		vi.unstubAllGlobals();
+	}
+});
+
 it("shows thousands separators for call counts on the Usage tab", () => {
 	const host = document.createElement("div");
 	host.innerHTML = renderToStaticMarkup(

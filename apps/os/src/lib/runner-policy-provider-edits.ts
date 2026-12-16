@@ -5,6 +5,7 @@ import {
 	type RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
 import {
+	RUNNER_POLICY_MAX_MODELS_PER_PROVIDER,
 	type ApiKeyVendor,
 	type RunnerProvider,
 } from "@tedix/api-contract/schemas/runner-providers";
@@ -386,18 +387,24 @@ export function setModelLimitsAndPrices(
 
 /**
  * Add listed models that the provider does not have yet, hidden until
- * someone turns them on. Models already listed keep their settings.
+ * someone turns them on. Keep existing settings and count new models that don't fit.
  */
 export function addListedProviderModels(
 	policy: OrganizationRunnerPolicy,
 	providerId: string,
 	listed: string[],
-): { policy: OrganizationRunnerPolicy; added: string[] } {
+): { policy: OrganizationRunnerPolicy; added: string[]; leftOut: number } {
 	const known = effectiveProviders(policy)[providerId]?.models ?? {};
-	const added = [
+	const newModels = [
 		...new Set(listed.map((id) => id.trim()).filter((id) => id)),
 	].filter((id) => id.length <= 200 && !/\s/.test(id) && !(id in known));
-	if (added.length === 0) return { policy, added };
+	const available = Math.max(
+		0,
+		RUNNER_POLICY_MAX_MODELS_PER_PROVIDER - Object.keys(known).length,
+	);
+	const added = newModels.slice(0, available);
+	const leftOut = newModels.length - added.length;
+	if (added.length === 0) return { policy, added, leftOut };
 	return {
 		policy: withProviders(policy, (providers) => {
 			const provider = providers[providerId];
@@ -405,5 +412,6 @@ export function addListedProviderModels(
 			for (const id of added) provider.models[id] = { hidden: true };
 		}),
 		added,
+		leftOut,
 	};
 }

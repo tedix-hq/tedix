@@ -596,14 +596,21 @@ export function CodingModelsApp() {
 				providerId: id,
 			}));
 		}
-		const { policy: next, added } = addListedProviderModels(policy, id, models);
-		if (added.length === 0) return "No new models. The list is up to date.";
+		const {
+			policy: next,
+			added,
+			leftOut,
+		} = addListedProviderModels(policy, id, models);
+		const limitMessage = `${leftOut} ${leftOut === 1 ? "model" : "models"} left out because the provider reached its model limit.`;
+		if (added.length === 0)
+			return leftOut ? limitMessage : "No new models. The list is up to date.";
 		await save.mutateAsync({
 			previous: policy,
 			policy: next,
 			expectedRevision,
 		});
-		return `Added ${added.length} ${added.length === 1 ? "model" : "models"}, hidden until you turn them on.`;
+		const addedMessage = `Added ${added.length} ${added.length === 1 ? "model" : "models"}, hidden until you turn them on.`;
+		return leftOut ? `${addedMessage} ${limitMessage}` : addedMessage;
 	};
 	/** One short call through the provider; lists the models it can use. */
 	const runTest = (id: string) => {
