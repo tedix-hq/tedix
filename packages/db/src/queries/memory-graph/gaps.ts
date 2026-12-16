@@ -4,6 +4,7 @@
  */
 
 import { coreTable } from "../../core-store/client";
+import { jsonRead } from "../../core-store/dialect";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 import { and, desc, eq, isNull, not, sql } from "drizzle-orm";
@@ -39,21 +40,18 @@ export async function listGaps(
 		conditions.push(eq(memoryFacts.tediId, options.tediId));
 	}
 
-	const gaps = await db
+	if (options?.severity) {
+		conditions.push(
+			sql`${jsonRead(db, memoryFacts.metadata, ["severity"])} = ${options.severity}`,
+		);
+	}
+
+	return db
 		.select()
 		.from(memoryFacts)
 		.where(and(...conditions))
 		.orderBy(desc(memoryFacts.confidence), desc(memoryFacts.createdAt))
 		.limit(options?.limit ?? 50);
-
-	// Filter by severity in metadata if specified
-	if (options?.severity) {
-		return gaps.filter((g) => {
-			const meta = g.metadata as Record<string, unknown> | null;
-			return meta?.severity === options.severity;
-		});
-	}
-	return gaps;
 }
 
 export async function getGapStats(

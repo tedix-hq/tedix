@@ -113,7 +113,7 @@ for (const store of ["d1", "postgres"] as const)
 			| undefined;
 		beforeAll(async () => {
 			const parents =
-				"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other'),('citations','Citations','citations'),('ports','Ports','ports'),('decay','Decay','decay')";
+				"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other'),('citations','Citations','citations'),('ports','Ports','ports'),('decay','Decay','decay'),('gap-severity','Gap severity','gap-severity')";
 			if (store === "d1") {
 				const sqlite = createMigratedSqlite();
 				sqlite.exec(parents);
@@ -955,6 +955,32 @@ for (const store of ["d1", "postgres"] as const)
 				totalGaps: 1,
 				curiosityQueue: { queued: 0, exploring: 0, completedTotal: 1 },
 			});
+		});
+		it("filters gaps by severity before applying the limit", async () => {
+			const scope = { organizationId: "gap-severity" };
+			const domain = await getOrCreateDomain(db, scope, "Severity");
+			for (let i = 0; i < 60; i++)
+				await createFact(db, {
+					id: `minor-${i}`,
+					...scope,
+					domainId: domain.id,
+					content: `Minor ${i}`,
+					factType: "gap",
+					confidence: 0.9,
+					metadata: { severity: "minor" },
+				});
+			await createFact(db, {
+				id: "critical-low-rank",
+				...scope,
+				domainId: domain.id,
+				content: "Critical",
+				factType: "gap",
+				confidence: 0.1,
+				metadata: { severity: "critical" },
+			});
+			expect(
+				(await listGaps(db, scope, { severity: "critical" })).map((r) => r.id),
+			).toEqual(["critical-low-rank"]);
 		});
 		it("rechecks auto-link permissions and source content inside the write", async () => {
 			const scope = { organizationId: "org" };
