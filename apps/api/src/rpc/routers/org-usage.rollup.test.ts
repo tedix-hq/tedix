@@ -29,12 +29,13 @@ import { createD1Facade } from "../../../../../packages/db/src/test/d1-facade";
 import { schemaDdl } from "../../../../../packages/db/src/test/schema-ddl";
 import { rebuildClosedCostRollups } from "../../jobs/daily-billing-and-catalog-maintenance";
 import type { BaseContext } from "../orpc";
-import { orgUsageContractRouter, projectOrgUsageBreakdowns } from "./org-usage";
-import { normalizeLedgerRows } from "./usage-ledger";
+import { orgUsageContractRouter } from "./usage-ledger";
+import { projectOrgUsageBreakdowns } from "./usage-ledger/org-usage";
+import { normalizeLedgerRows } from "./usage-ledger/normalize";
 import {
 	buildCostDrilldown,
 	mergeCostDrilldowns,
-} from "./usage-ledger-drilldown";
+} from "./usage-ledger/drilldown";
 
 const reads = vi.hoisted(() => ({ raw: 0, rollup: 0 }));
 vi.mock("@tedix/db/queries/usage-ledger", async (original) => {

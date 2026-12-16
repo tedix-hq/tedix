@@ -27,7 +27,7 @@ import {
 	assertInvitationAddressedToCaller,
 	assertInvitationLinkTarget,
 } from "../../lib/member-roles";
-import { requireBillingOrganization } from "./org-usage";
+import { requireBillingOrganization } from "./usage-ledger/shared";
 import { requireOrganizationAccess } from "./organizations-base";
 
 const ORG_A = "org-aaaa";

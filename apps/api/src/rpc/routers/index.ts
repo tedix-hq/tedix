@@ -161,7 +161,7 @@ export const apiRouter = {
 		import("./tedi-secrets").then((m) => m.tediSecretsContractRouter),
 	),
 	orgUsage: lazyRouter(() =>
-		import("./org-usage").then((m) => m.orgUsageContractRouter),
+		import("./usage-ledger").then((m) => m.orgUsageContractRouter),
 	),
 	tediUsage: lazyRouter(() =>
 		import("./tedi-usage").then((m) => m.tediUsageContractRouter),
