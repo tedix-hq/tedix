@@ -105,6 +105,34 @@ describe("owner-host session resolution", () => {
 		).toMatchObject({ id: principal.id });
 	});
 
+	it("finds a chat's hook-opened session by its unsuffixed key, newest first", async () => {
+		const db = fixture();
+		const principal = await ownerPrincipal(db);
+		const chat = "codex:chat-1:owner-host";
+		const resolve = (chatSessionKey: string, userId = OWNER) =>
+			resolveOwnerHostSession(db, {
+				organizationId: ORG,
+				userId,
+				chatSessionKey,
+			});
+		await session(db, principal.id, {
+			id: "00000000-0000-4000-8000-000000000030",
+			key: `${chat}:aaaaaaaaaaaa`,
+		});
+		expect((await resolve(chat))?.session.id).toBe(
+			"00000000-0000-4000-8000-000000000030",
+		);
+		await session(db, principal.id, {
+			id: "00000000-0000-4000-8000-000000000031",
+			key: "codex:chat-10:owner-host:bbbbbbbbbbbb",
+		});
+		expect((await resolve(chat))?.session.id).toBe(
+			"00000000-0000-4000-8000-000000000030",
+		);
+		expect(await resolve("codex:chat-1:owner-hos")).toBeNull();
+		expect(await resolve(chat, OTHER_USER)).toBeNull();
+	});
+
 	it("rejects another user's session", async () => {
 		const db = fixture();
 		const principal = await ownerPrincipal(db);

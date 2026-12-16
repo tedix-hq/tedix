@@ -14,8 +14,8 @@ import type { BaseContext } from "../rpc/orpc";
 import { pollHomeRunFinished } from "./home-run-finished";
 
 const resolveOwnerHostSession = vi.hoisted(() =>
-	vi.fn(async (_db, input: { externalSessionKey?: string }) =>
-		input.externalSessionKey === "claude-code:session:owner-host"
+	vi.fn(async (_db, input: { chatSessionKey?: string }) =>
+		input.chatSessionKey === "claude-code:session:owner-host"
 			? { session: { id: "owner-session" }, principal: { id: "principal" } }
 			: null,
 	),
@@ -138,7 +138,7 @@ describe("Home completion feed visibility", () => {
 		expect(resolveOwnerHostSession).toHaveBeenCalledWith(expect.anything(), {
 			organizationId: "org-example",
 			userId: "user-owner",
-			externalSessionKey: "claude-code:session:owner-host",
+			chatSessionKey: "claude-code:session:owner-host",
 		});
 	});
 

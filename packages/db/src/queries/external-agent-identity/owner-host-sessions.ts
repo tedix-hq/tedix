@@ -7,7 +7,7 @@ import { coreTable } from "../../core-store/client";
  * exact owning user, organization, and active principal/session pair.
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	type ExternalAgentPrincipal,
@@ -49,8 +49,14 @@ type ResolveOwnerHostSessionOwner = {
 
 export type ResolveOwnerHostSessionParams = ResolveOwnerHostSessionOwner &
 	(
-		| { sessionId: string; externalSessionKey?: never }
-		| { sessionId?: never; externalSessionKey: string }
+		| { sessionId: string; externalSessionKey?: never; chatSessionKey?: never }
+		| { sessionId?: never; externalSessionKey: string; chatSessionKey?: never }
+		/**
+		 * `<harness>:<chat>:owner-host`: matches that exact key or any
+		 * `<chatSessionKey>:<tuple hash>` the session-start hook opened for the
+		 * chat; the most recently started active one wins.
+		 */
+		| { sessionId?: never; externalSessionKey?: never; chatSessionKey: string }
 	);
 
 export type ResolveOwnerHostSessionResult = {
@@ -91,10 +97,18 @@ export async function resolveOwnerHostSession(
 				eq(externalAgentSessions.organizationId, params.organizationId),
 				params.sessionId
 					? eq(externalAgentSessions.id, params.sessionId)
-					: eq(
-							externalAgentSessions.externalSessionKey,
-							params.externalSessionKey as string,
-						),
+					: params.chatSessionKey
+						? or(
+								eq(
+									externalAgentSessions.externalSessionKey,
+									params.chatSessionKey,
+								),
+								sql`substr(${externalAgentSessions.externalSessionKey}, 1, ${params.chatSessionKey.length + 1}) = ${`${params.chatSessionKey}:`}`,
+							)
+						: eq(
+								externalAgentSessions.externalSessionKey,
+								params.externalSessionKey as string,
+							),
 				eq(externalAgentSessions.status, "active"),
 				eq(externalAgentPrincipals.status, "active"),
 				eq(
@@ -104,6 +118,7 @@ export async function resolveOwnerHostSession(
 				eq(externalAgentPrincipals.credentialBindingId, params.userId),
 			),
 		)
+		.orderBy(desc(externalAgentSessions.startedAt))
 		.limit(1);
 	const row = rows[0];
 	if (!row) return null;

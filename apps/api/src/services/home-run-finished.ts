@@ -80,7 +80,7 @@ export async function pollHomeRunFinished(
 		const recipient = await resolveOwnerHostSession(context.db, {
 			organizationId,
 			userId: member.userId,
-			externalSessionKey: input.agentSessionKey,
+			chatSessionKey: input.agentSessionKey,
 		});
 		if (!recipient)
 			throw new ORPCError("FORBIDDEN", {
