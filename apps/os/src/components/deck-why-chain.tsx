@@ -10,8 +10,9 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
-import { Button } from "@/components/kumo/button";
+import { LoadError } from "@/components/kumo/alert";
 import { Link } from "@/components/kumo/link";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -61,24 +62,26 @@ export function DeckWhyChain({ cardId }: { cardId: string }) {
 		}),
 		...(rail && !rail.open ? { enabled: false } : {}),
 	});
+	// A retry with no cached data resets the query status to pending.
+	if (!query.data && query.isFetched)
+		return (
+			<LoadError
+				title="Couldn’t load linked decisions."
+				onRetry={() => query.refetch()}
+				retrying={query.isFetching}
+			/>
+		);
 	if (!query.data)
 		return (
-			<div className="grid min-w-0 gap-1">
-				<Text role="label" tone="secondary" aria-live="polite">
-					{query.isError
-						? "Couldn’t load linked decisions."
-						: "Loading linked decisions…"}
-				</Text>
-				{query.isError && (
-					<Button
-						variant="ghost"
-						size="sm"
-						className="w-fit"
-						onClick={() => void query.refetch()}
-					>
-						Try again
-					</Button>
-				)}
+			<div
+				role="status"
+				aria-label="Decision chain"
+				aria-busy="true"
+				className="grid min-w-0 gap-2 py-2 pl-4"
+			>
+				<Skeleton aria-hidden className="h-4 w-4/5" />
+				<Skeleton aria-hidden className="h-4 w-3/5" />
+				<Skeleton aria-hidden className="h-4 w-2/3" />
 			</div>
 		);
 	const { context, explanation } = query.data;

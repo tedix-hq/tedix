@@ -41,6 +41,41 @@ async function settle() {
 	});
 }
 
+it("shows skeleton steps, then keeps Retry busy until linked decisions load", async () => {
+	const firstRead = Promise.withResolvers<typeof GITHUB_DECISION_CONTEXT>();
+	const retry = Promise.withResolvers<typeof GITHUB_DECISION_CONTEXT>();
+	getContext
+		.mockReturnValueOnce(firstRead.promise)
+		.mockReturnValueOnce(retry.promise);
+	await mount();
+
+	expect(
+		host.querySelectorAll('[role="status"] [data-slot="skeleton"]').length,
+	).toBeGreaterThan(1);
+
+	await act(async () => firstRead.reject(new Error("Request failed")));
+	const retryButton = () =>
+		host.querySelector<HTMLButtonElement>('[data-slot="load-error"] button');
+	await vi.waitFor(() => {
+		expect(retryButton()?.textContent).toBe("Retry");
+		expect(retryButton()?.disabled).toBe(false);
+		expect(host.querySelector('[data-slot="skeleton"]')).toBeNull();
+	});
+
+	await act(async () => retryButton()!.click());
+	await vi.waitFor(() => {
+		expect(retryButton()?.getAttribute("aria-busy")).toBe("true");
+		expect(retryButton()?.disabled).toBe(true);
+	});
+	expect(getContext).toHaveBeenCalledTimes(2);
+
+	await act(async () => retry.resolve(GITHUB_DECISION_CONTEXT));
+	await vi.waitFor(() => {
+		expect(retryButton()).toBeNull();
+		expect(host.textContent).toContain(GITHUB_DECISION_CONTEXT.explanation);
+	});
+});
+
 it("keeps unsafe evidence references out of links and encodes record ids", async () => {
 	const data = structuredClone(GITHUB_DECISION_CONTEXT);
 	data.context.chain[1]!.edge.evidenceRef = "javascript:alert(1)";
