@@ -51,6 +51,7 @@ export async function listProviderKeyModels(input: {
 		url: URL,
 		headers: HeadersInit,
 		schema: z.ZodType<T>,
+		refused?: T,
 	) => {
 		const response = await fetchImpl(url.href, {
 			headers,
@@ -59,11 +60,16 @@ export async function listProviderKeyModels(input: {
 		}).catch(() => {
 			throw unavailable();
 		});
-		if (response.status === 401 || response.status === 403)
+		if (response.status === 401 || response.status === 403) {
+			if (refused !== undefined) {
+				void response.body?.cancel().catch(() => undefined);
+				return refused;
+			}
 			throw baseErrorConstructors.BAD_GATEWAY({
 				message:
 					"The provider refused access to its model list. Check the key and its permissions.",
 			});
+		}
 		if (!response.ok) throw unavailable();
 		const bytes = await readBytesCapped(response, MAX_PAGE_BYTES).catch(() => {
 			throw unavailable();
@@ -142,7 +148,11 @@ export async function listProviderKeyModels(input: {
 					"/inference-profiles",
 					token ? { nextToken: token } : undefined,
 				);
-				const page = await read(request.url, request.headers, bedrockProfiles);
+				// A key may list foundation models without ListInferenceProfiles.
+				const page = await read(request.url, request.headers, bedrockProfiles, {
+					inferenceProfileSummaries: [],
+					nextToken: null,
+				});
 				for (const profile of page.inferenceProfileSummaries)
 					ids.push(profile.inferenceProfileId);
 				if (!page.nextToken) return [...new Set(ids)];

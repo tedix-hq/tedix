@@ -159,4 +159,34 @@ describe("listProviderKeyModels for aws-bedrock", () => {
 		expect(requested[2]?.searchParams.get("nextToken")).toBe("page-2");
 		expect(requested[1]?.searchParams.has("nextToken")).toBe(false);
 	});
+
+	it.each([401, 403])(
+		"returns foundation models when inference profiles return %s",
+		async (status) => {
+			const fetchImpl = vi.fn(async (href: string) =>
+				new URL(href).pathname === "/foundation-models"
+					? json({ modelSummaries: [{ modelId: "amazon.nova-micro-v1:0" }] })
+					: new Response("denied", { status }),
+			);
+
+			await expect(
+				listProviderKeyModels({ apiKey: key, secret, fetchImpl }),
+			).resolves.toEqual(["amazon.nova-micro-v1:0"]);
+		},
+	);
+
+	it("still throws when foundation models are refused", async () => {
+		const fetchImpl = vi.fn(
+			async () => new Response("denied", { status: 403 }),
+		);
+
+		await expect(
+			listProviderKeyModels({ apiKey: key, secret, fetchImpl }),
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message:
+				"The provider refused access to its model list. Check the key and its permissions.",
+		});
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
+	});
 });
