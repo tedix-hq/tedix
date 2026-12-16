@@ -1,0 +1,344 @@
+import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
+import { oc } from "@orpc/contract";
+import * as z from "zod";
+
+const GraphGdsMaintenanceTaskStatusSchema = z.enum([
+	"queued",
+	"running",
+	"cancel_requested",
+	"completed",
+	"failed",
+	"cancelled",
+]);
+
+const GraphGdsMaintenanceTaskSchema = z.object({
+	id: z.string().min(1),
+	workflowId: z.string().min(1),
+	status: GraphGdsMaintenanceTaskStatusSchema,
+	kind: z.literal("gds_refresh").optional(),
+	createdAt: z.string(),
+	startedAt: z.string().nullable().optional(),
+	lastUpdatedAt: z.string(),
+	pollWith: z.literal("tasks/get"),
+	pollIntervalMs: z.number().int().positive(),
+	result: z
+		.object({
+			operation: z.literal("gds_refresh"),
+			organizationId: z.string(),
+			watermark: z.number().int().nonnegative(),
+			epoch: z.string().min(1),
+		})
+		.nullable(),
+	error: z.string().nullable(),
+});
+
+export const GraphProjectionCoverageDiagnosticSchema = z.object({
+	authority: z.literal("d1"),
+	gateStatus: z.enum([
+		"passing",
+		"failing",
+		"unavailable",
+		"insufficient_data",
+	]),
+	passesGate: z.boolean(),
+	checkedAt: z.string(),
+	sampleLimit: z.number().int().positive(),
+	sampleSize: z.number().int().nonnegative(),
+	projectedCount: z.number().int().nonnegative(),
+	missingCount: z.number().int().nonnegative(),
+	staleCount: z.number().int().nonnegative(),
+	overdueCount: z.number().int().nonnegative(),
+	sampleCoverageRatio: z.number().min(0).max(1).nullable(),
+	newestCanonicalAt: z.string().nullable(),
+	newestProjectedAt: z.string().nullable(),
+	maxObservedLagMs: z.number().nonnegative().nullable(),
+	thresholds: z.object({
+		minSampleCoverageRatio: z.number().min(0).max(1),
+		maxProjectionLagMs: z.number().int().positive(),
+	}),
+	facts: z.array(
+		z.object({
+			factId: z.string(),
+			canonicalUpdatedAt: z.string().nullable(),
+			projectedUpdatedAt: z.string().nullable(),
+			lagMs: z.number().nonnegative().nullable(),
+			status: z.enum([
+				"current",
+				"within_lag_allowance",
+				"missing_overdue",
+				"stale_overdue",
+			]),
+		}),
+	),
+});
+
+export const MemoryGraphHealthOutputSchema = z.object({
+	healthy: z.boolean(),
+	configured: z.boolean(),
+	passesGate: z.boolean(),
+	checkedAt: z.string(),
+	projection: GraphProjectionCoverageDiagnosticSchema,
+	edges: z.object({
+		authority: z.literal("d1"),
+		passesGate: z.boolean(),
+		sampleSize: z.number().int().nonnegative(),
+		projectedCount: z.number().int().nonnegative(),
+		missingCount: z.number().int().nonnegative(),
+		mismatchCount: z.number().int().nonnegative(),
+		sampleCoverageRatio: z.number().min(0).max(1).nullable(),
+		edges: z.array(
+			z.object({
+				edgeId: z.string(),
+				sourceFactId: z.string(),
+				targetFactId: z.string(),
+				relationType: z.string(),
+				status: z.enum(["current", "missing", "mismatched"]),
+			}),
+		),
+	}),
+	lifecycle: z.object({
+		authority: z.literal("d1"),
+		passesGate: z.boolean(),
+		sampleSize: z.number().int().nonnegative(),
+		projectedCount: z.number().int().nonnegative(),
+		missingCount: z.number().int().nonnegative(),
+		mismatchCount: z.number().int().nonnegative(),
+		facts: z.array(
+			z.object({
+				factId: z.string(),
+				canonicalValidTo: z.string().nullable(),
+				projectedValidTo: z.string().nullable(),
+				canonicalArchivedAt: z.string().nullable(),
+				projectedArchivedAt: z.string().nullable(),
+				status: z.enum(["current", "missing", "mismatched"]),
+			}),
+		),
+	}),
+	managedCounts: z.object({
+		authority: z.literal("d1"),
+		passesGate: z.boolean(),
+		canonical: z.record(z.string(), z.number().int().nonnegative()),
+		projected: z.record(z.string(), z.number().int().nonnegative()),
+		mismatches: z.array(
+			z.object({
+				kind: z.string(),
+				canonicalCount: z.number().int().nonnegative(),
+				projectedCount: z.number().int().nonnegative(),
+				delta: z.number().int(),
+			}),
+		),
+	}),
+	schema: z.object({
+		version: z.string(),
+		constraints: z.array(z.string()),
+		complete: z.boolean(),
+	}),
+	readiness: z
+		.object({
+			state: z.enum(["disabled", "catching_up", "ready", "degraded"]),
+			reason: z.string().nullable(),
+			persistedWatermark: z.number().int().nonnegative(),
+			gdsWatermark: z.number().int().nonnegative(),
+			projectionEpoch: z.string().nullable(),
+			gdsEpoch: z.string().nullable(),
+			nodeMismatchCount: z.number().int().nonnegative().nullable(),
+			edgeMismatchCount: z.number().int().nonnegative().nullable(),
+			lifecycleMismatchCount: z.number().int().nonnegative().nullable(),
+			repairId: z.string().nullable(),
+			repairPhase: z
+				.enum([
+					"domains",
+					"facts",
+					"edges",
+					"tedis",
+					"decisions",
+					"decision_predecessors",
+					"knowledge_entries",
+					"skills",
+					"tedi_expertise",
+					"capabilities",
+					"capability_links",
+					"entities",
+					"entity_resolutions",
+					"projects",
+					"work_items",
+					"work_item_sources",
+					"sweep",
+					"complete",
+				])
+				.nullable(),
+			repairCursor: z.string().nullable(),
+			repairHighWater: z.number().int().nonnegative().nullable(),
+			repairStartedAt: z.string().nullable(),
+			lastCertifiedAt: z.string().nullable(),
+		})
+		.nullable(),
+	backlog: z.object({
+		cursor: z.number().int().nonnegative(),
+		highWaterSequence: z.number().int().nonnegative(),
+		pendingCount: z.number().int().nonnegative(),
+		retryCount: z.number().int().nonnegative(),
+		poisonedCount: z.number().int().nonnegative(),
+		oldestPendingAt: z.string().nullable(),
+	}),
+});
+
+export const MemoryGraphSyncDrainOutputSchema = z.object({
+	batches: z.number().int().nonnegative(),
+	processed: z.number().int().nonnegative(),
+	blocked: z.string().nullable(),
+	budgetExhausted: z.boolean(),
+});
+
+export const memoryGraphMaintenance = {
+	/** Graph DB health check */
+	health: oc
+		.route({
+			method: "GET",
+			path: "/memory/graph/health",
+			tags: ["memory-graph"],
+			mcp: { kind: "read", scope: "mcp:memory.read" },
+		})
+		.output(MemoryGraphHealthOutputSchema),
+
+	/** Resume or restart the governed baseline repair, then drain its strict outbox prefix. */
+	sync: oc
+		.route({
+			method: "POST",
+			path: "/memory/graph/sync",
+			tags: ["memory-graph"],
+			mcp: { kind: "destructive", scope: "mcp:memory.admin" },
+		})
+		.input(
+			z.object({
+				orgId: z.string().uuid().optional(),
+				pageSize: z.number().int().min(1).max(500).default(500),
+				maxPages: z.number().int().min(1).max(50).default(10),
+				drainBatches: z.number().int().min(1).max(20).default(5),
+				restart: z.boolean().default(false),
+			}),
+		)
+		.output(
+			z.object({
+				organizationId: z.string(),
+				repair: z.object({
+					id: z.string(),
+					phase: z.enum([
+						"domains",
+						"facts",
+						"edges",
+						"tedis",
+						"decisions",
+						"decision_predecessors",
+						"knowledge_entries",
+						"skills",
+						"tedi_expertise",
+						"capabilities",
+						"capability_links",
+						"entities",
+						"entity_resolutions",
+						"projects",
+						"work_items",
+						"work_item_sources",
+						"sweep",
+						"complete",
+					]),
+					cursor: z.string().nullable(),
+					highWaterSequence: z.number().int().nonnegative(),
+					startedAt: z.string(),
+					pagesProcessed: z.number().int().nonnegative(),
+					domainsProjected: z.number().int().nonnegative(),
+					factsProjected: z.number().int().nonnegative(),
+					edgesProjected: z.number().int().nonnegative(),
+					projectedByKind: z.record(z.string(), z.number().int().nonnegative()),
+				}),
+				drain: MemoryGraphSyncDrainOutputSchema,
+				readiness: MemoryGraphHealthOutputSchema.shape.readiness,
+				backlog: MemoryGraphHealthOutputSchema.shape.backlog,
+				passesGate: z.boolean(),
+			}),
+		),
+
+	/** Graph maintenance operations (orphan cleanup, dedup detection, stats) */
+	maintenance: oc
+		.route({
+			method: "POST",
+			path: "/memory/graph/maintenance",
+			tags: ["memory-graph"],
+			mcp: { kind: "destructive", scope: "mcp:memory.admin" },
+		})
+		.input(
+			z.object({
+				operations: z
+					.array(
+						z.enum(["orphan_cleanup", "dedup_detection", "stats", "reindex"]),
+					)
+					.default(["stats"]),
+				idempotencyKey: z
+					.string()
+					.min(8)
+					.max(200)
+					.optional()
+					.describe(
+						"Caller-stable key for duplicate-safe asynchronous GDS refresh dispatch",
+					),
+			}),
+		)
+		.output(
+			z.object({
+				orphansRemoved: z.number(),
+				duplicatesFound: z.number(),
+				gdsRefreshed: z.boolean(),
+				gdsWatermark: z.number().int().nonnegative().nullable(),
+				gdsEpoch: z.string().nullable(),
+				task: GraphGdsMaintenanceTaskSchema.nullable(),
+				deduplicated: z.boolean(),
+				stats: z
+					.object({
+						totalNodes: z.number(),
+						totalRelationships: z.number(),
+						factCount: z.number(),
+						domainCount: z.number(),
+						tediCount: z.number(),
+						decisionCount: z.number(),
+					})
+					.optional(),
+			}),
+		),
+	maintenanceTaskStatus: oc
+		.route({
+			method: "GET",
+			path: "/memory/graph/maintenance/task/status",
+			tags: ["memory-graph"],
+			mcp: {
+				tool: "get_graph_gds_refresh_task",
+				kind: "read",
+				scope: "mcp:memory.admin",
+			},
+		})
+		.input(z.object({ taskId: z.string().min(1) }))
+		.output(GraphGdsMaintenanceTaskSchema),
+	maintenanceTaskList: oc
+		.route({
+			method: "GET",
+			path: "/memory/graph/maintenance/task/list",
+			tags: ["memory-graph"],
+			mcp: { scope: "mcp:memory.admin" },
+		})
+		.input(z.object({}))
+		.output(z.object({ tasks: z.array(GraphGdsMaintenanceTaskSchema) })),
+	maintenanceTaskCancel: oc
+		.route({
+			method: "POST",
+			path: "/memory/graph/maintenance/task/cancel",
+			tags: ["memory-graph"],
+			mcp: {
+				tool: "cancel_graph_gds_refresh_task",
+				kind: "destructive",
+				scope: "mcp:memory.admin",
+			},
+		})
+		.input(z.object({ taskId: z.string().min(1) }))
+		.output(GraphGdsMaintenanceTaskSchema),
+};
