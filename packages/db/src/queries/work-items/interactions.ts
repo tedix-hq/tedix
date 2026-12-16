@@ -105,6 +105,14 @@ export async function createWorkInteraction(
 		orgId: p.orgId,
 		type: p.targetType,
 		id: p.targetId,
+	}).catch((error: unknown) => {
+		// A missing recipient is a bad request field, not a permission denial.
+		if (error instanceof WorkControlError && error.code === "INVALID_PRINCIPAL")
+			throw new WorkControlError(
+				"NOT_ELIGIBLE",
+				`requestedFrom ${p.targetType}:${p.targetId} is not an active member of this organization`,
+			);
+		throw error;
 	});
 	const [work] = await Promise.all([
 		p.workItemId

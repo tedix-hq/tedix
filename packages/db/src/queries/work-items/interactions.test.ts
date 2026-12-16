@@ -1696,6 +1696,36 @@ describe("structured interaction clearing conditions", () => {
 		sqlite.close();
 	});
 
+	it("rejects an inactive recipient as a field error and an inactive creator as a denial", async () => {
+		const { db, sqlite } = clearingFixture();
+		sqlite.exec(
+			"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker','org','Worker','worker','active')",
+		);
+		const input = {
+			id: "ask",
+			orgId: "org",
+			workItemId: "work",
+			kind: "question" as const,
+			subject: "Inspect access?",
+			prompt: "Check the access probe.",
+			creator: { type: "tedi" as const, id: "worker" },
+			targetType: "user" as const,
+			targetId: "departed",
+			now: NOW,
+		};
+		await expect(createWorkInteraction(db, input)).rejects.toMatchObject({
+			code: "NOT_ELIGIBLE",
+			message: expect.stringContaining("requestedFrom user:departed"),
+		});
+		await expect(
+			createWorkInteraction(db, {
+				...input,
+				creator: { type: "tedi", id: "ghost" },
+			}),
+		).rejects.toMatchObject({ code: "INVALID_PRINCIPAL" });
+		sqlite.close();
+	});
+
 	it.each(["blocker_resolved", "ci_green"])(
 		"reconciles legacy machine asks from their structured %s source",
 		async (kind) => {
