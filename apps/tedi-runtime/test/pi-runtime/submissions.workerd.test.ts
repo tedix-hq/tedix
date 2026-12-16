@@ -1155,6 +1155,36 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 				`runtime-compaction:${uncertain}`,
 			),
 		).toMatchObject({ stage: "completed", result: null });
+		// A branch rewritten before the callback runs can never extend the source.
+		for (let n = 0; n < 4; n++)
+			parent.sessionRepo.appendTurn({
+				sessionKey: "rewritten",
+				role: n % 2 ? "assistant" : "user",
+				content: `rewritten source ${n}`,
+				ts: n + 1,
+			});
+		const rewritten = await parent.prepareCompaction("rewritten", {
+			keepRecentTokens: 0,
+		});
+		parent.sessionRepo.appendTurn({
+			sessionKey: "rewritten",
+			role: "user",
+			content: "older entry rewrites the branch",
+			ts: 0,
+		});
+		warn.mockClear();
+		await parent.onCompactSession({
+			sessionKey: "rewritten",
+			operationId: rewritten,
+		});
+		expect(modelCalls).toBe(1);
+		expect(warned()).toEqual([]);
+		expect(adapter.gate.claim(rewritten)?.status).toBe("completed");
+		expect(
+			state.storage.kv.get<{ stage: string; result: unknown }>(
+				`runtime-compaction:${rewritten}`,
+			),
+		).toMatchObject({ stage: "completed", result: null });
 		warn.mockClear();
 		const knownOutcomes = ["empty-reply", "moved-on", "moved-during-receipt"];
 		for (const known of knownOutcomes)

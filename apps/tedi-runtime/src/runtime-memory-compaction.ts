@@ -256,8 +256,16 @@ export async function runCompaction(
 		// Turns that arrived after the source only extend it; the pass still
 		// summarizes complete history. Requiring an identical branch meant a
 		// busy session never compacted and re-ran the model after every turn.
-		if (!this.sessionRepo.branchExtends(sessionKey, expectedSource))
-			throw new Error("Compaction source branch changed");
+		// A rewritten branch can never extend the source again, so a retry
+		// cannot succeed: settle the pass as an expected skip.
+		if (!this.sessionRepo.branchExtends(sessionKey, expectedSource)) {
+			this.ctx.storage.kv.put(key, {
+				...current,
+				stage: "completed",
+				result: null,
+			});
+			return false;
+		}
 		this.ctx.storage.kv.put(key, { ...current, stage: "running" });
 		return true;
 	});
