@@ -3,8 +3,10 @@ import type {
 	GovernanceControlStatus,
 	GovernanceOverview as GovernanceOverviewData,
 } from "@tedix/api-contract/contracts/governance";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";
 
@@ -45,13 +47,16 @@ export function GovernanceOverview() {
 				organization's AI work, and whether Tedix enforces it.
 			</Text>
 			{overview.isPending ? (
-				<Text as="p" className="m-0" role="label" tone="secondary">
-					Loading…
-				</Text>
+				<div aria-busy="true" aria-label="Loading governance overview">
+					<ListSkeleton rows={4} rowClassName="h-10" />
+				</div>
 			) : overview.isError || !data ? (
-				<Text as="p" className="m-0" role="label" tone="error">
-					The governance overview could not be loaded.
-				</Text>
+				<LoadError
+					title="The governance overview could not be loaded"
+					error={overview.error}
+					onRetry={() => void overview.refetch()}
+					retrying={overview.isFetching}
+				/>
 			) : (
 				<OverviewBody data={data} />
 			)}

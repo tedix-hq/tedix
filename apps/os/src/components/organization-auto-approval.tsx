@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -60,13 +62,16 @@ export function OrganizationAutoApproval({
 				deleting and access changes always ask.
 			</Text>
 			{settings.isPending ? (
-				<Text as="p" className="m-0" role="label" tone="secondary">
-					Loading…
-				</Text>
+				<div aria-busy="true" aria-label="Loading settings">
+					<ListSkeleton rows={3} rowClassName="h-10" />
+				</div>
 			) : settings.isError || !data ? (
-				<Text as="p" className="m-0" role="label" tone="error">
-					These settings could not be loaded.
-				</Text>
+				<LoadError
+					title="These settings could not be loaded"
+					error={settings.error}
+					onRetry={() => void settings.refetch()}
+					retrying={settings.isFetching}
+				/>
 			) : (
 				<>
 					<ul aria-label="Default groups" className="m-0 grid list-none p-0">
