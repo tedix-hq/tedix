@@ -126,7 +126,7 @@ export function deckGateMessage(
 	rule: DeckLearnedRule | null | undefined,
 ) {
 	const needs: Record<DeckGateRequirement, string> = {
-		ask: "a clear ask (what the person must decide or do)",
+		ask: "a clear ask (what the person must decide or do): state it as a question in subject, add the details in prompt and the choices in metadata.decisionDeck",
 		recommendation:
 			"your recommendation (metadata.decisionDeck.recommendation or metadata.recommendation)",
 		evidence: "evidence (a Work Item, metadata.evidenceRefs or a source link)",
