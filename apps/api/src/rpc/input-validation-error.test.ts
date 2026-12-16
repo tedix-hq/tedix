@@ -70,6 +70,19 @@ describe("describeValidationIssues hints", () => {
 		expect(described).not.toContain("list_work_item_cli_rows");
 	});
 
+	it("only points Work Item UUIDs at the Work board", () => {
+		const issue = { code: "invalid_format", message: "Invalid UUID" };
+		expect(describeValidationIssues([{ ...issue, path: ["attemptId"] }])).toBe(
+			"attemptId: Invalid UUID",
+		);
+		expect(describeValidationIssues([{ ...issue, path: ["id"] }])).toContain(
+			"list_work_item_cli_rows",
+		);
+		expect(
+			describeValidationIssues([{ ...issue, path: ["workItemIds", 0] }]),
+		).toContain("list_work_item_cli_rows");
+	});
+
 	it("caps the description at 300 characters and clips long key names", () => {
 		const described = describeValidationIssues([
 			{

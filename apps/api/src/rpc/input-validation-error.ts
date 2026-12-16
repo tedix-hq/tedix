@@ -32,6 +32,15 @@ const MAX_KEY_NAME_LENGTH = 40;
 const UUID_HINT_SUFFIX =
 	'must be a full UUID; resolve a short id with list_work_item_cli_rows({ view: "board", idPrefix })';
 
+const WORK_ITEM_ID_FIELDS = new Set([
+	"id",
+	"workItemId",
+	"parentWorkItemId",
+	"toWorkItemId",
+	"relatedWorkItemId",
+	"workItemIds",
+]);
+
 /** UUID fields whose id comes from somewhere other than the Work board. */
 const UUID_FIELD_HINTS = new Map([
 	[
@@ -186,8 +195,17 @@ function tooBigMaximum(issue: SchemaIssue): string | null {
 function hintForIssue(issue: SchemaIssue): string | null {
 	const field = lastPathKey(issue.path);
 	const message = typeof issue.message === "string" ? issue.message : "";
-	if (field && message.includes("UUID"))
-		return UUID_FIELD_HINTS.get(field) ?? `${field} ${UUID_HINT_SUFFIX}`;
+	if (field && message.includes("UUID")) {
+		const fieldHint = UUID_FIELD_HINTS.get(field);
+		if (fieldHint) return fieldHint;
+		if (WORK_ITEM_ID_FIELDS.has(field)) return `${field} ${UUID_HINT_SUFFIX}`;
+		if (
+			/^\d+$/.test(field) &&
+			lastPathKey(issue.path?.slice(0, -1)) === "workItemIds"
+		) {
+			return `workItemIds ${UUID_HINT_SUFFIX}`;
+		}
+	}
 	if (
 		field === "limit" &&
 		(issue.code === "too_big" || /too big/i.test(message))
@@ -219,7 +237,7 @@ function formatIssuePath(
 /**
  * Render schema issues as `field: message; field: message`, de-duplicated and
  * field-first, followed by what to send instead where the issue allows it:
- * a short-id hint for UUID fields, the paging hint for `limit` over its
+ * a short-id hint for Work Item UUID fields, the paging hint for `limit` over its
  * maximum, and `received keys`/`expected` for a wrong root shape. Only key
  * names appear, never submitted values, and the whole text is capped at
  * {@link MAX_DESCRIPTION_LENGTH}. Returns null when there is nothing nameable
