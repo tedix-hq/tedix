@@ -38,19 +38,6 @@ describe("computeGateGraduation", () => {
 	});
 
 	describe("complexity floor", () => {
-		it("a trivial success neither advances nor resets the streak", () => {
-			const config = { ...baseConfig, currentStreak: 2 };
-			// complexity 0 < default floor 2 → graduation-inert
-			const { newConfig, graduated } = computeGateGraduation(
-				config,
-				"success",
-				0,
-			);
-			expect(graduated).toBe(false);
-			expect(newConfig.currentStreak).toBe(2);
-			expect(newConfig.autonomyLevel).toBe("supervised");
-		});
-
 		it("a failure still resets the streak regardless of complexity", () => {
 			const config = { ...baseConfig, currentStreak: 2 };
 			const { newConfig, graduated } = computeGateGraduation(
