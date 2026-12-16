@@ -1,4 +1,5 @@
 /** Read-only, opt-in Tedix preflight for local Codex and Claude sessions. */
+import { createHash } from "node:crypto";
 import {
 	closeSync,
 	openSync,
@@ -595,15 +596,22 @@ export function hostTuple(
 		modelProvider = "anthropic";
 	}
 	if (!harnessVersion || !modelProvider) return undefined;
+	const modelVersion = unpinnedModelVersion(harness, harnessVersion, modelId);
+	// A session's tuple is immutable, so resuming this chat on another model or
+	// harness release needs its own key; the same tuple reopens the same one.
+	const tupleHash = createHash("sha256")
+		.update(JSON.stringify([harnessVersion, modelId, modelVersion]))
+		.digest("hex")
+		.slice(0, 12);
 	return {
 		harness,
 		// Its own key: `<harness>:<chat id>` belongs to this chat's machine
 		// credential (`tedix agent start`), which a shared key would lock out.
-		externalSessionKey: `${harness}:${session}:owner-host`,
+		externalSessionKey: `${harness}:${session}:owner-host:${tupleHash}`,
 		harnessVersion,
 		modelProvider,
 		modelId,
-		modelVersion: unpinnedModelVersion(harness, harnessVersion, modelId),
+		modelVersion,
 	};
 }
 

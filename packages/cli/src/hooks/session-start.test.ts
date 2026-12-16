@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonObject } from "./hook-io";
-import { runSessionStart } from "./session-start";
+import { hostTuple, runSessionStart } from "./session-start";
 
 /** Behavior checks for the bounded, read-only session brief. */
 const WORK_ID = "ac651d65-a993-4e57-aa05-d4c45c78cfda";
@@ -208,5 +208,37 @@ describe("tedix hooks session-start", () => {
 		expect(text).toContain("Verify current identity and fence before write");
 		expect(text).toContain("lease=expired");
 		expect(text).toContain("requires fresh admission");
+	});
+});
+
+describe("owner-host Agent-Session key", () => {
+	const opencode = (event: JsonObject) =>
+		hostTuple(
+			{ model: "claude-sonnet", model_provider: "anthropic", ...event },
+			{ TEDIX_HOOK_HOST: "opencode" },
+			"ses_chat",
+			process.cwd(),
+		);
+
+	test("the same tuple keeps its key; a new model or harness version gets its own", () => {
+		const first = opencode({ harness_version: "1.0.0" });
+		expect(first?.externalSessionKey).toMatch(
+			/^opencode:ses_chat:owner-host:[0-9a-f]{12}$/,
+		);
+		expect(opencode({ harness_version: "1.0.0" })?.externalSessionKey).toBe(
+			first?.externalSessionKey,
+		);
+		const upgraded = opencode({ harness_version: "1.1.0" });
+		const switched = opencode({
+			harness_version: "1.0.0",
+			model: "claude-opus",
+		});
+		expect(
+			new Set([
+				first?.externalSessionKey,
+				upgraded?.externalSessionKey,
+				switched?.externalSessionKey,
+			]).size,
+		).toBe(3);
 	});
 });
