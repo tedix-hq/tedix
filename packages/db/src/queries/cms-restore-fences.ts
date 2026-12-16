@@ -554,20 +554,6 @@ export async function getCmsRestoreEpoch(
 	return site?.restoreEpoch ?? null;
 }
 
-/** Deprovision drains by immutable site ID, including permits entered under an older slug. */
-export async function countCmsRestorePermitsForSite(
-	db: DbQueryClient,
-	siteId: string,
-): Promise<number> {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
-	await deleteExpiredCmsRestorePermitLeases(db, { siteId, limit: 1_000 });
-	const [permits] = await db
-		.select({ inFlight: count() })
-		.from(cmsRestorePermits)
-		.where(eq(cmsRestorePermits.siteId, siteId));
-	return permits?.inFlight ?? 0;
-}
-
 /** Administrative claims are not revocable: unknown provider outcomes block restore. */
 export async function countCmsRestoreAdministrativePermitsForSite(
 	db: DbQueryClient,

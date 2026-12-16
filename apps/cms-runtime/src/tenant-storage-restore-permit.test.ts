@@ -11,7 +11,6 @@ import {
 import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	closeCmsRestoreFence,
-	countCmsRestorePermitsForSite,
 	getCmsRestoreEpoch,
 	getCmsRestoreFenceState,
 	releaseCmsRestoreFence,
@@ -37,6 +36,14 @@ import {
 } from "./native-page-cache";
 
 const platformD1 = (env as unknown as { PLATFORM_DB: D1Database }).PLATFORM_DB;
+
+async function countPermits(siteId: string): Promise<number> {
+	const row = await platformD1
+		.prepare("SELECT COUNT(*) AS n FROM cms_restore_permits WHERE site_id = ?")
+		.bind(siteId)
+		.first<{ n: number }>();
+	return row?.n ?? 0;
+}
 const db = createDbQueryClient(platformD1);
 
 beforeAll(async () => {
@@ -432,7 +439,7 @@ describe("nested tenant storage restore permits", () => {
 			expect(await closing).toBe(true);
 			expect(await getCmsRestoreEpoch(db, identity)).toBe(1);
 			// The orphan and idle shared row remain: neither participates in close.
-			expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(2);
+			expect(await countPermits(identity.siteId)).toBe(2);
 			await expect(
 				tenantSession(identity, { put: lateWrite }).put("stale", "value"),
 			).rejects.toBeInstanceOf(CmsRestoreFenceUnavailableError);
@@ -873,15 +880,15 @@ describe("nested tenant storage restore permits", () => {
 		);
 		expect(put).toHaveBeenCalledTimes(3);
 		// Two borrowers still run: the row outlives the reuse window.
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(1);
+		expect(await countPermits(identity.siteId)).toBe(1);
 		expect(await releaseCmsRestoreFence(db, fence)).toBe(false);
 		finishers[2]!();
 		await third;
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(1);
+		expect(await countPermits(identity.siteId)).toBe(1);
 		expect(await releaseCmsRestoreFence(db, fence)).toBe(false);
 		finishers[1]!();
 		await second;
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
+		expect(await countPermits(identity.siteId)).toBe(0);
 		expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
 		// The rotated epoch admits only callers pinned to the new epoch.
 		await expect(session.put("stale", "value")).rejects.toBeInstanceOf(
@@ -927,10 +934,10 @@ describe("nested tenant storage restore permits", () => {
 				CmsRestoreFenceUnavailableError,
 			);
 			expect(put).toHaveBeenCalledTimes(1);
-			expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(1);
+			expect(await countPermits(identity.siteId)).toBe(1);
 			finish();
 			await pending;
-			expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
+			expect(await countPermits(identity.siteId)).toBe(0);
 		},
 		30_000,
 	);

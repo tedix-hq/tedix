@@ -7,7 +7,6 @@ import { beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	claimCmsCaptureCronPause,
-	countCmsRestorePermitsForSite,
 	confirmCmsCaptureCronPause,
 } from "@tedix/db/queries/cms-restore-fences";
 import {
@@ -27,6 +26,15 @@ const bindings = env as unknown as {
 };
 const db = createDbQueryClient(bindings.PLATFORM_DB);
 const storage = bindings.RECOVERY_STORAGE;
+
+async function countPermits(siteId: string): Promise<number> {
+	const row = await bindings.PLATFORM_DB.prepare(
+		"SELECT COUNT(*) AS n FROM cms_restore_permits WHERE site_id = ?",
+	)
+		.bind(siteId)
+		.first<{ n: number }>();
+	return row?.n ?? 0;
+}
 
 const leaseContext = { waitUntil(_task: Promise<unknown>) {}, abort: vi.fn() };
 function withScheduledCmsRestorePermit<T>(
@@ -143,14 +151,14 @@ describe("scheduled restore permit ownership", () => {
 		};
 		expect(await request.enter(db, permit)).toBe(true);
 		await request.leave(db, permit);
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(1);
+		expect(await countPermits(identity.siteId)).toBe(1);
 		await bindings.PLATFORM_DB.prepare(
 			"UPDATE cms_restore_permits SET entered_at = '2000-01-01' WHERE site_id = ?",
 		)
 			.bind(identity.siteId)
 			.run();
 		expect(await sweepCmsRestorePermitLeases(db, true)).toBe(1);
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
+		expect(await countPermits(identity.siteId)).toBe(0);
 	});
 
 	test("releases owner-confirmed completion even when the final RPC response is lost", async () => {
@@ -166,7 +174,7 @@ describe("scheduled restore permit ownership", () => {
 				},
 			),
 		).rejects.toThrow("final RPC response lost");
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
+		expect(await countPermits(identity.siteId)).toBe(0);
 	});
 
 	test("allows capture after the completion receipt write response is lost", async () => {
@@ -190,7 +198,7 @@ describe("scheduled restore permit ownership", () => {
 		await expect(
 			withScheduledCmsRestorePermit(db, storage, identity, async () => result),
 		).resolves.toEqual({ admitted: true, value: result });
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
+		expect(await countPermits(identity.siteId)).toBe(0);
 	});
 
 	test("allows capture during a running callback without reclaiming it", async () => {
@@ -239,13 +247,16 @@ describe("scheduled restore permit ownership", () => {
 			await withScheduledCmsRestorePermit(db, storage, identity, run),
 		).toEqual({ admitted: false });
 		expect(run).not.toHaveBeenCalled();
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(1);
+		expect(await countPermits(identity.siteId)).toBe(1);
 		await bindings.PLATFORM_DB.prepare(
 			"UPDATE cms_restore_permits SET entered_at = '2000-01-01' WHERE site_id = ?",
 		)
 			.bind(identity.siteId)
 			.run();
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
+		expect(await sweepCmsRestorePermitLeases(db, true)).toBeGreaterThanOrEqual(
+			1,
+		);
+		expect(await countPermits(identity.siteId)).toBe(0);
 	});
 });
 
@@ -319,9 +330,7 @@ describe("scheduled tenant runs", () => {
 					identity,
 					{
 						ready: async () => {
-							expect(
-								await countCmsRestorePermitsForSite(db, identity.siteId),
-							).toBe(0);
+							expect(await countPermits(identity.siteId)).toBe(0);
 						},
 						scheduled: async () => {
 							started.push(index);
@@ -340,12 +349,12 @@ describe("scheduled tenant runs", () => {
 		await allReceiptsStarted.promise;
 		expect([...started].sort()).toEqual([0, 1, 2, 3]);
 		for (const identity of sites.slice(0, 4)) {
-			expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(1);
+			expect(await countPermits(identity.siteId)).toBe(1);
 		}
 		receipts[0]!.resolve();
 		await tailCompleted.promise;
-		expect(await countCmsRestorePermitsForSite(db, sites[0]!.siteId)).toBe(0);
-		expect(await countCmsRestorePermitsForSite(db, sites[4]!.siteId)).toBe(1);
+		expect(await countPermits(sites[0]!.siteId)).toBe(0);
+		expect(await countPermits(sites[4]!.siteId)).toBe(1);
 		for (const receipt of receipts.slice(1)) receipt.resolve();
 		expect(await fanout).toEqual({
 			attempted: 6,
@@ -355,7 +364,7 @@ describe("scheduled tenant runs", () => {
 		});
 		expect(errors).toHaveBeenCalledExactlyOnceWith(sites[4], expect.any(Error));
 		for (const identity of sites.filter((_, index) => index !== 4)) {
-			expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
+			expect(await countPermits(identity.siteId)).toBe(0);
 		}
 	});
 
@@ -369,7 +378,7 @@ describe("scheduled tenant runs", () => {
 				tenant(`throw new Error("bundle broken"); export default {};`),
 			),
 		).rejects.toThrow();
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
+		expect(await countPermits(identity.siteId)).toBe(0);
 		const capture = { ...identity, captureId: "capture" };
 		expect(await claimCmsCaptureCronPause(db, capture)).toBe(true);
 		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
@@ -387,7 +396,7 @@ describe("scheduled tenant runs", () => {
 			}),
 		).rejects.toThrow("loader factory failed");
 		expect(scheduled).not.toHaveBeenCalled();
-		expect(await countCmsRestorePermitsForSite(db, identity.siteId)).toBe(0);
+		expect(await countPermits(identity.siteId)).toBe(0);
 	});
 
 	test("a throwing handler settles through the envelope and releases its permit", async () => {

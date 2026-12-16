@@ -17,11 +17,17 @@ import {
 } from "./cms-deprovision-operations";
 import {
 	closeCmsRestoreFence,
-	countCmsRestorePermitsForSite,
 	enterCmsRestorePermit,
 	leaveCmsRestorePermit,
 	releaseCmsRestoreFence,
 } from "./cms-restore-fences";
+
+function countPermits(sqlite: DatabaseSync, siteId: string): number {
+	const row = sqlite
+		.prepare("SELECT COUNT(*) AS n FROM cms_restore_permits WHERE site_id = ?")
+		.get(siteId) as { n: number };
+	return row.n;
+}
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
@@ -234,7 +240,7 @@ describe("CMS deprovision operation ledger", () => {
 		expect(await reserveCmsDeprovisionOperation(db, input)).toMatchObject({
 			status: "queued",
 		});
-		expect(await countCmsRestorePermitsForSite(db, input.siteId)).toBe(1);
+		expect(countPermits(sqlite, input.siteId)).toBe(1);
 		expect(
 			await enterCmsRestorePermit(db, { ...input, permitId: "too-late" }),
 		).toBe(false);
@@ -248,7 +254,7 @@ describe("CMS deprovision operation ledger", () => {
 		expect(
 			await leaveCmsRestorePermit(db, { ...input, permitId: "in-flight" }),
 		).toBe(true);
-		expect(await countCmsRestorePermitsForSite(db, input.siteId)).toBe(0);
+		expect(countPermits(sqlite, input.siteId)).toBe(0);
 		await updateCmsDeprovisionOperation(db, {
 			siteId: input.siteId,
 			organizationId: input.organizationId,
@@ -296,8 +302,8 @@ describe("CMS deprovision operation ledger", () => {
 			VALUES ('site-2', 'org-2', 'other', NULL, 'active', '2026-01-01');
 			INSERT INTO cms_restore_permits (id, site_id, slug, kind) VALUES ('old-slug-permit', 'site-2', 'old', 'outer');
 		`);
-		expect(await countCmsRestorePermitsForSite(db, "site-2")).toBe(1);
-		expect(await countCmsRestorePermitsForSite(db, input.siteId)).toBe(0);
+		expect(countPermits(sqlite, "site-2")).toBe(1);
+		expect(countPermits(sqlite, input.siteId)).toBe(0);
 		expect(await reserveCmsDeprovisionOperation(db, input)).toMatchObject({
 			id: "site-1",
 		});

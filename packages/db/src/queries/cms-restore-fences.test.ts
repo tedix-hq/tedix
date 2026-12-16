@@ -12,7 +12,6 @@ import {
 	claimCmsCaptureCronPause,
 	checkCmsRestoreWriteAdmission,
 	closeCmsRestoreFence,
-	countCmsRestorePermitsForSite,
 	countCmsRestoreAdministrativePermitsForSite,
 	deleteCmsRestoreRuntimePermits,
 	deleteExpiredCmsBundleRetentionPermits,
@@ -30,6 +29,13 @@ import {
 	releaseCmsCaptureCronPause,
 	releaseCmsRestoreFence,
 } from "./cms-restore-fences";
+
+function countPermits(sqlite: DatabaseSync, siteId: string): number {
+	const row = sqlite
+		.prepare("SELECT COUNT(*) AS n FROM cms_restore_permits WHERE site_id = ?")
+		.get(siteId) as { n: number };
+	return row.n;
+}
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
@@ -132,9 +138,9 @@ describe("CMS restore fence", () => {
 				generation: "wrong",
 			}),
 		).toBe(0);
-		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(4);
+		expect(countPermits(sqlite, one.siteId)).toBe(4);
 		expect(await deleteCmsRestoreRuntimePermits(db, closed)).toBe(3);
-		expect(await countCmsRestorePermitsForSite(db, two.siteId)).toBe(1);
+		expect(countPermits(sqlite, two.siteId)).toBe(1);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
 		expect(await leaveCmsRestorePermit(db, admin)).toBe(true);
 		expect(
@@ -277,7 +283,7 @@ describe("CMS restore fence", () => {
 	});
 
 	it("releases completed scheduled owners idempotently without deleting conflicts", async () => {
-		const { db } = fixture();
+		const { db, sqlite } = fixture();
 		const permit = {
 			...one,
 			kind: "scheduled" as const,
@@ -293,7 +299,7 @@ describe("CMS restore fence", () => {
 		expect(
 			await leaveCompletedCmsScheduledPermit(db, { ...permit, kind: "nested" }),
 		).toBe(false);
-		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(1);
+		expect(countPermits(sqlite, one.siteId)).toBe(1);
 		expect(await leaveCompletedCmsScheduledPermit(db, permit)).toBe(true);
 		expect(await leaveCompletedCmsScheduledPermit(db, permit)).toBe(true);
 	});
@@ -312,7 +318,7 @@ describe("CMS restore fence", () => {
 	});
 
 	it("captures with leftover permits while excluding new exact-site scheduled admissions", async () => {
-		const { db } = fixture();
+		const { db, sqlite } = fixture();
 		const capture = {
 			siteId: one.siteId,
 			slug: one.slug,
@@ -339,15 +345,15 @@ describe("CMS restore fence", () => {
 		expect(
 			await enterCmsRestorePermit(db, { ...one, permitId: "public-read" }),
 		).toBe(true);
-		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(2);
+		expect(countPermits(sqlite, one.siteId)).toBe(2);
 		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
 		expect(await assertCmsCaptureCronPause(db, capture)).toBe(true);
 		expect(
 			await releaseCmsCaptureCronPause(db, { ...capture, captureId: "wrong" }),
 		).toBe(false);
 		expect(await releaseCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(1);
-		expect(await countCmsRestorePermitsForSite(db, two.siteId)).toBe(1);
+		expect(countPermits(sqlite, one.siteId)).toBe(1);
+		expect(countPermits(sqlite, two.siteId)).toBe(1);
 		// A lost D1 response can replay the same exact release.
 		expect(await releaseCmsCaptureCronPause(db, capture)).toBe(true);
 		expect(
@@ -406,7 +412,7 @@ describe("CMS restore fence", () => {
 		).toBe(0);
 		expect(await abortCmsCaptureCronPause(db, capture)).toBe(1);
 		expect(await abortCmsCaptureCronPause(db, capture)).toBe(0);
-		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(0);
+		expect(countPermits(sqlite, one.siteId)).toBe(0);
 		expect(
 			await enterCmsRestorePermit(db, { ...scheduled, permitId: "new-cron" }),
 		).toBe(true);
@@ -449,7 +455,7 @@ describe("CMS restore fence", () => {
 	});
 
 	it("reconciles only stale outer permits after nested work drains", async () => {
-		const { db } = fixture();
+		const { db, sqlite } = fixture();
 		expect(await enterCmsRestorePermit(db, { ...one, permitId: "outer" })).toBe(
 			true,
 		);
@@ -470,7 +476,7 @@ describe("CMS restore fence", () => {
 			}),
 		).toBe(true);
 		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(1);
-		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(0);
+		expect(countPermits(sqlite, one.siteId)).toBe(0);
 		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(0);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
 	});
@@ -526,7 +532,7 @@ describe("CMS restore fence", () => {
 			}),
 		).toBe(true);
 		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(0);
-		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(1);
+		expect(countPermits(sqlite, one.siteId)).toBe(1);
 	});
 
 	it("pins new permits to a typed epoch and rotates once across close and release", async () => {
@@ -567,7 +573,7 @@ describe("CMS restore fence", () => {
 				kind: "nested",
 			}),
 		).toBe(false);
-		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(2);
+		expect(countPermits(sqlite, one.siteId)).toBe(2);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
 		expect(
 			await leaveCmsRestorePermit(db, {
@@ -791,7 +797,7 @@ describe("CMS restore fence", () => {
 		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
 		sqlite.exec(`INSERT INTO cms_restore_permits (id, site_id, slug, kind)
 			VALUES ('old-slug-permit', 'site-1', 'before-rename', 'outer')`);
-		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(1);
+		expect(countPermits(sqlite, one.siteId)).toBe(1);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
 		sqlite.exec("DELETE FROM cms_restore_permits WHERE id = 'old-slug-permit'");
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
@@ -955,7 +961,11 @@ describe("CMS restore fence advisory locks on Postgres", () => {
 				cmsRestoreLeasePermit({ ...one, permitId: "late" }),
 			),
 		).toBe(false);
-		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(1);
+		const remaining = await engine.query(
+			"SELECT COUNT(*)::int AS n FROM cms_restore_permits WHERE site_id = $1",
+			[one.siteId],
+		);
+		expect((remaining.rows[0] as { n: number }).n).toBe(1);
 		await engine.close();
 	});
 });

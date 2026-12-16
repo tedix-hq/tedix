@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
 	closeFence: vi.fn(),
 	fallback: vi.fn(async () => ({ generation: null })),
 	getFence: vi.fn(),
-	countPermits: vi.fn(),
 	countAdministrativePermits: vi.fn(),
 	deleteRuntimePermits: vi.fn(),
 	releaseFence: vi.fn(),
@@ -25,7 +24,6 @@ vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: vi.fn(() => ({})) }));
 vi.mock("@tedix/db/queries/cms-restore-fences", () => ({
 	closeCmsRestoreFence: mocks.closeFence,
-	countCmsRestorePermitsForSite: mocks.countPermits,
 	countCmsRestoreAdministrativePermitsForSite: mocks.countAdministrativePermits,
 	deleteCmsRestoreRuntimePermits: mocks.deleteRuntimePermits,
 	getCmsRestoreFenceState: mocks.getFence,
@@ -251,7 +249,6 @@ describe("general CMS site restore", () => {
 			},
 			inFlight: 0,
 		});
-		mocks.countPermits.mockResolvedValue(27);
 		mocks.countAdministrativePermits.mockResolvedValue(0);
 		const schedule = vi
 			.fn()
@@ -361,7 +358,6 @@ describe("general CMS site restore", () => {
 				},
 				inFlight: 27,
 			});
-			mocks.countPermits.mockResolvedValue(27);
 			mocks.countAdministrativePermits
 				.mockResolvedValueOnce(0)
 				.mockResolvedValue(administrativeClaim ? 1 : 0);
@@ -448,7 +444,6 @@ describe("general CMS site restore", () => {
 			expect(schedule).toHaveBeenCalledTimes(2);
 			expect(restart).toHaveBeenCalledTimes(2);
 			expect(mocks.assertMedia).toHaveBeenCalledTimes(3);
-			expect(mocks.countPermits).not.toHaveBeenCalled();
 			expect(mocks.deleteRuntimePermits).toHaveBeenCalledWith(
 				{},
 				expect.objectContaining(identity),
