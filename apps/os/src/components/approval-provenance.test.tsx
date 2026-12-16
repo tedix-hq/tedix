@@ -68,7 +68,7 @@ it("labels each past decision badge Approved, Rejected, Cancelled or Expired", a
 	}
 });
 
-it("shows plain-word receipt outcomes and keeps the JSON behind Raw receipt", async () => {
+it("shows plain-word run outcomes and keeps the JSON behind Raw record", async () => {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 	});
@@ -113,7 +113,7 @@ it("shows plain-word receipt outcomes and keeps the JSON behind Raw receipt", as
 		expect(host.textContent).not.toContain("not_checked");
 		expect(host.textContent).not.toContain("observedResult");
 		const raw = Array.from(host.querySelectorAll("button")).find(
-			(button) => button.textContent === "Raw receipt",
+			(button) => button.textContent === "Raw record",
 		)!;
 		await act(async () => raw.click());
 		expect(host.textContent).toContain("observedResult");

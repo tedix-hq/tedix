@@ -36,7 +36,7 @@ export function MembershipReconciliationSummary({
 	});
 
 	return (
-		<Card aria-label="Membership reconciliation">
+		<Card aria-label="Membership check">
 			<CardHeader>
 				<CardTitle>Membership check</CardTitle>
 				<CardDescription>

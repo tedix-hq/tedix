@@ -243,7 +243,7 @@ export function OutboundReviewCard({
 		]);
 		if (result.outbound.status === "send_unknown")
 			throw new Error(
-				"Delivery is unconfirmed. Sending is locked while Gmail is reconciled.",
+				"We could not confirm this was sent. Check Gmail to see whether it went out; sending is paused so it is not sent twice.",
 			);
 		return result;
 	};
@@ -287,8 +287,8 @@ export function OutboundReviewCard({
 						) : state.status === "send_unknown" ||
 						  state.status === "sending" ? (
 							<p>
-								Delivery needs reconciliation in Gmail. Sending is locked to
-								prevent a duplicate.
+								Check Gmail to see whether this was sent; sending is paused so
+								it is not sent twice.
 							</p>
 						) : null}
 					</div>
@@ -317,7 +317,7 @@ export function OutboundReviewCard({
 							<p key={risk}>{risk}</p>
 						))}
 						{state.providerReceipt ? (
-							<p>Delivery receipt: {state.providerReceipt}</p>
+							<p>Gmail message ID: {state.providerReceipt}</p>
 						) : null}
 						<Link href={`/work/items/${record.workItemId}`}>View Work</Link>
 					</div>

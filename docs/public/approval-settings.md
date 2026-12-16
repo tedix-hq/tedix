@@ -63,7 +63,7 @@ disabled rule keeps the record of past approvals.
 
 Under **Work → Needs you → Approvals**, choose **History**. An automatic
 approval for an action type names the organization setting that allowed it.
-For an individual request, expand **Receipts for past decisions**, choose
+For an individual request, expand **Past decisions and what ran**, choose
 **Approved** and find the request. Open **Observed execution** to see whether
-there is a receipt for what the agent did after approval. The decision alone
+Tedix recorded what the agent did after approval. The decision alone
 does not show that the action succeeded.

@@ -47,7 +47,7 @@ export function ApprovalProvenanceHistory() {
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
 			<CollapsibleDefaultTrigger>
-				Receipts for past decisions
+				Past decisions and what ran
 			</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent keepMounted>
 				{open ? <ApprovalHistoryRequests /> : null}
@@ -67,8 +67,8 @@ function ApprovalHistoryRequests() {
 	return (
 		<Surface className="mt-2 grid gap-3 p-3">
 			<Text as="p" role="body">
-				Inspect past requests and their recorded execution receipts. History is
-				read-only; approval alone does not prove execution.
+				See past requests and what we recorded when each one ran. This history
+				is read-only. An approved request may not have run yet.
 			</Text>
 			<SegmentedControl
 				ariaLabel="History status"
@@ -213,8 +213,8 @@ function ApprovalProvenanceDetails({
 			</Text>
 			{executionReceipts.records.length === 0 ? (
 				<Text as="p" role="body">
-					No recorded execution receipts. Approval alone does not prove
-					execution.
+					We have no record that this ran yet. Approving a request does not mean
+					it ran.
 				</Text>
 			) : (
 				executionReceipts.records.map((record) => (
@@ -227,7 +227,7 @@ function ApprovalProvenanceDetails({
 							{BASELINE_OUTCOME_LABELS[record.baselineFenceOutcome]}
 						</Text>
 						<Collapsible>
-							<CollapsibleDefaultTrigger>Raw receipt</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultTrigger>Raw record</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent>
 								<CodeBlock
 									lang="json"
@@ -250,7 +250,7 @@ function ApprovalProvenanceDetails({
 					disabled={query.isFetching || receiptCursors.length === 1}
 					onClick={() => setReceiptCursors((previous) => previous.slice(0, -1))}
 				>
-					Previous receipts
+					Earlier runs
 				</Button>
 				<Button
 					variant="outline"
@@ -263,7 +263,7 @@ function ApprovalProvenanceDetails({
 							]);
 					}}
 				>
-					Next receipts
+					Later runs
 				</Button>
 			</Surface>
 		</Surface>
