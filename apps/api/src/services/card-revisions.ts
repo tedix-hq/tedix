@@ -25,7 +25,7 @@ import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import { requireOrgId } from "../rpc/org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 
 export async function cardOwningTedi(
 	context: Pick<BaseContext, "db">,

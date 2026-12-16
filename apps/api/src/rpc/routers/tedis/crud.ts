@@ -1,4 +1,4 @@
-import { listTediRoster } from "@tedix/db/queries/tedis";
+import { listTediRoster } from "@tedix/db/queries/tedi-roster";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { DbClient } from "@tedix/db/client";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";

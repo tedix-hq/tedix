@@ -36,8 +36,8 @@ vi.mock("@tedix/db/queries/organizations", () => ({
 		descopeTenantId: "org_customer",
 	}),
 }));
-vi.mock("@tedix/db/queries/tedis", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediByIdForOrganization: async () => ({
 		id: tediId,
 		organizationId: orgId,

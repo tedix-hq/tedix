@@ -4,7 +4,7 @@ import {
 	confirmOrphanWorkflowCleanup,
 	listPendingOrphanWorkflowCleanups,
 } from "@tedix/db/queries/cognitive-runtime-orphan-cleanup";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { cleanupOrphanRuntimeTurn } from "@tedix/provisioning";
 import { getProvisioningConfig } from "../rpc/routers/tedis/helpers";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";

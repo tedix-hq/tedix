@@ -53,7 +53,9 @@ vi.mock(
 		createOsWorkspace: mocks.createWorkspace,
 	}),
 );
-vi.mock("@tedix/db/queries/tedis", () => ({ getTediBySlug: mocks.tedi }));
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
+	getTediBySlug: mocks.tedi,
+}));
 
 import {
 	ensureProviderCustomer,

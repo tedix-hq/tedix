@@ -34,7 +34,7 @@ import {
 	getRecentFailedByCategory,
 	listRationaleRecords,
 } from "@tedix/db/queries/rationale-records";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	emitFactFeedbackForOutcome,

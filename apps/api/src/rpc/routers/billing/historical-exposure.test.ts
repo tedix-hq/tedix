@@ -30,7 +30,7 @@ vi.mock(
 		getFiniteExecutionAuthorization: mocks.finiteGet,
 	}),
 );
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
 import {

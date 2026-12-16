@@ -77,7 +77,7 @@ vi.mock("@tedix/db/queries/app-records", async (importOriginal) => {
 	return { ...actual, getAppById: mocks.getAppById };
 });
 
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => {
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return { ...actual, getTediById: mocks.getTediById };
 });

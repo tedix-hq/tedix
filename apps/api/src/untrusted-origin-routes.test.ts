@@ -64,8 +64,8 @@ vi.mock("@tedix/db/client", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	createDbClient: () => ({}),
 }));
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<Record<string, unknown>>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: async () => ({ id: "tedi-1", organizationId: "org-1" }),
 }));
 vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({

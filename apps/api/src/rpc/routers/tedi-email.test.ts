@@ -39,9 +39,14 @@ vi.mock("@tedix/db/queries/tedi-email/addresses", async (importOriginal) => ({
 	updateTediEmailAddressStatus: queries.updateAddressStatus,
 	deleteTediEmailAddress: queries.deleteAddress,
 }));
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<object>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: queries.tedi,
+}));
+vi.mock("@tedix/db/queries/tedi-slug-lookups", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/tedi-slug-lookups")
+	>()),
 	getActiveTediSlugById: queries.activeSlug,
 }));
 vi.mock("@tedix/db/queries/tedi-email/delivery", async (importOriginal) => ({

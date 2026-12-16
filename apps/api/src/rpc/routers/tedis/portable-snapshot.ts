@@ -13,7 +13,7 @@ import {
 	listPortableTediRationalePage,
 	listPortableTediSkillsPage,
 } from "@tedix/db/queries/portable-tedi/snapshot";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	AUTHZ,
 	authedTedisOs,

@@ -13,7 +13,7 @@ import { getLatestGrowthSnapshot } from "@tedix/db/queries/growth-snapshots";
 import { listOptimizationSignals } from "@tedix/db/queries/memory-graph/optimization-signals";
 import { listRationaleRecords } from "@tedix/db/queries/rationale-records";
 import { listObjectives } from "@tedix/db/queries/tedi-objectives";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { AUTHZ, authedTedisOs, createError, ErrorCodes } from "./helpers";
 import { requireOrgId } from "../../org-scope";
 

@@ -63,7 +63,7 @@ import {
 	isPostgresUniqueViolation,
 	isUniqueConstraintError,
 } from "@tedix/db/utils/unique-constraint";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import type {

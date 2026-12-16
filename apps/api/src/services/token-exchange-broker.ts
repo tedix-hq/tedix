@@ -29,7 +29,7 @@ import {
 	insertAuditEvent,
 } from "@tedix/db/queries/audit";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	buildInsertTokenExchangeGrantStatement,
 	consumeTokenExchangeGrant,

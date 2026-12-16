@@ -11,8 +11,8 @@ import {
 import { requireTediAccess } from "../tedi-access";
 import { TEDI_SECRETS_TEDI_ACCESS } from "./tedi-secrets";
 
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: lookupTediAccessTarget,
 	getTediByIdForOrganization: lookupTediAccessTargetForOrganization,
 }));

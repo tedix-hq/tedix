@@ -11,8 +11,8 @@ const { fetchAdmin, getTedi } = vi.hoisted(() => ({
 	getTedi: vi.fn(),
 }));
 vi.mock("./tedis/runtime-admin", () => ({ agentAdminFetch: fetchAdmin }));
-vi.mock("@tedix/db/queries/tedis", async (original) => ({
-	...(await original<object>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediByIdForOrganization: getTedi,
 }));
 

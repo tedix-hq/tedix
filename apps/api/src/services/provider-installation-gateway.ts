@@ -23,11 +23,11 @@ import {
 } from "@tedix/db/queries/aggregate-app-links";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import type { getProviderInstallation } from "@tedix/db/queries/provider-installations";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
-	getTediByIdForOrganization,
 	releaseTediRuntimeLease,
 	tryAcquireTediRuntimeLease,
-} from "@tedix/db/queries/tedis";
+} from "@tedix/db/queries/tedi-runtime-leases";
 
 type ProviderInstallation = NonNullable<
 	Awaited<ReturnType<typeof getProviderInstallation>>

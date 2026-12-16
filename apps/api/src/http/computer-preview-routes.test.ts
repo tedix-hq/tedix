@@ -17,7 +17,7 @@ vi.mock("@tedix/db/queries/organization-members", () => ({
 		orgId === "own-org" ? { status: "active", role: "owner" } : null,
 	),
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: vi.fn(async () => ({ id: "tedi", slug: "tedi" })),
 }));
 

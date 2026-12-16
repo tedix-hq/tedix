@@ -13,7 +13,7 @@ import { isPlatformAdmin, isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	getTediById,
 	getTediByIdForOrganization,
-} from "@tedix/db/queries/tedis";
+} from "@tedix/db/queries/tedi-reads";
 import { getTrustedMcpHostAppContext } from "./mcp-host-context";
 import { requireOrgId } from "./org-scope";
 import { type BaseContext, createError, ErrorCodes } from "./orpc";

@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { getAppByIdForOrganization } from "./app-records";
-import { getTediByIdForOrganization } from "./tedis";
+import { getTediByIdForOrganization } from "./tedi-reads";
 
 function relationDb(
 	table: "apps" | "tedis",

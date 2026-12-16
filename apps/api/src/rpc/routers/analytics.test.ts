@@ -48,7 +48,7 @@ vi.mock("@tedix/db/queries/provider-installations", () => ({
 		mocks.resolveActiveProviderInstallationForOutcome,
 }));
 
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediById: mocks.getTediById,
 	getTediByIdForOrganization: async (
 		db: unknown,

@@ -189,7 +189,8 @@ export async function runAlwaysOnKeepalive(
 ): Promise<void> {
 	try {
 		const { coreDb } = await import("@tedix/db/core-store/scope");
-		const { getAlwaysOnTedis } = await import("@tedix/db/queries/tedis");
+		const { getAlwaysOnTedis } =
+			await import("@tedix/db/queries/tedi-runtime-leases");
 		const db = coreDb(env);
 		const alwaysOn = await getAlwaysOnTedis(db);
 		const tediSvc = env.TEDI_SERVICE;

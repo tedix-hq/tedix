@@ -11,8 +11,8 @@ import {
 import { requireTediAccess } from "../tedi-access";
 import { HARNESS_TEDI_ACCESS } from "./harness";
 
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: lookupTediAccessTarget,
 	getTediByIdForOrganization: lookupTediAccessTargetForOrganization,
 }));

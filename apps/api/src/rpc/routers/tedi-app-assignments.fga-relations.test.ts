@@ -53,13 +53,14 @@ vi.mock("@tedix/db/queries/apps", async (importOriginal) => {
 	return { ...actual, getAppsByOrganization: mocks.getAppsByOrganization };
 });
 
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => {
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
-	return {
-		...actual,
-		getTediById: mocks.getTediById,
-		getTedisByOrganization: mocks.getTedisByOrganization,
-	};
+	return { ...actual, getTediById: mocks.getTediById };
+});
+
+vi.mock("@tedix/db/queries/tedi-roster", async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return { ...actual, getTedisByOrganization: mocks.getTedisByOrganization };
 });
 
 import {

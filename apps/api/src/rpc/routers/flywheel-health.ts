@@ -36,7 +36,7 @@ import { getFlywheelPulse } from "@tedix/db/queries/flywheel/pulse";
 import { getKnowledgeMarketReport } from "@tedix/db/queries/knowledge-market";
 import { getReferenceClassEstimate } from "@tedix/db/queries/reference-class";
 import { getStrategyMapValidation } from "@tedix/db/queries/strategy-map";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";

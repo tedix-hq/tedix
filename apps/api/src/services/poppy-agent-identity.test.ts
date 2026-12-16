@@ -59,7 +59,7 @@ vi.mock("@tedix/db/queries/tedi-secrets", () => ({
 	upsertTediSecret: mocks.upsertTediSecret,
 	deleteTediSecret: mocks.deleteTediSecret,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-slug-lookups", () => ({
 	getTediByGlobalSlug: mocks.getTediByGlobalSlug,
 }));
 

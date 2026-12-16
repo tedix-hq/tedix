@@ -46,7 +46,7 @@ import {
 	updateProject,
 } from "@tedix/db/queries/projects";
 import { getObjectiveById } from "@tedix/db/queries/tedi-objectives";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import {
 	pauseFactoryProcedure,
 	resumeFactoryProcedure,

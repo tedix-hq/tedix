@@ -9,7 +9,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { createDbSession } from "@tedix/db/client";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { withWorkspaceCoreStore } from "./core-store";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import {
 	findCatalogEntry,

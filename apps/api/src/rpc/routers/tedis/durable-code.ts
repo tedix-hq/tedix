@@ -9,7 +9,7 @@ import {
 } from "@tedix/api-contract/schemas/tedi-durable-code";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getRequestOrganizationMembership } from "../../org-membership";
 import { buildRuntimeUrl } from "@tedix/db/utils/tedi-routing";
 import {

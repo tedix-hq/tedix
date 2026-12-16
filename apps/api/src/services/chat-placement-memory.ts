@@ -7,7 +7,7 @@
  */
 
 import { createRouterClient } from "@orpc/server";
-import { listPersonalTediIdsOwnedBy } from "@tedix/db/queries/tedis";
+import { listPersonalTediIdsOwnedBy } from "@tedix/db/queries/tedi-reads";
 import type { BaseContext } from "../rpc/orpc";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";

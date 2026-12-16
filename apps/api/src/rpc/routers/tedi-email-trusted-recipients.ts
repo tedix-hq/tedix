@@ -13,7 +13,7 @@ import {
 	listTediEmailTrustedRecipients,
 	revokeTediEmailTrustedRecipient,
 } from "@tedix/db/queries/tedi-email/trusted-recipients";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";

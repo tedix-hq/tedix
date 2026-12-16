@@ -18,7 +18,7 @@ import {
 } from "@tedix/db/queries/work-items/route-ownership-request";
 import { reviewWorkInteraction } from "@tedix/db/queries/work-items/interaction-reviews";
 import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/interaction-deliveries";
-import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
+import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-drafts";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";

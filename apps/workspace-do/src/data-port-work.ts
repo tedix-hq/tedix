@@ -19,7 +19,7 @@ import {
 	listDispatcherHealthReports,
 } from "@tedix/db/queries/work-items/dispatcher-health";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";
-import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
+import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import {
 	addWorkItemComment,

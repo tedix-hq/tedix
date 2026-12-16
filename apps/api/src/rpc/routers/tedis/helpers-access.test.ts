@@ -16,8 +16,8 @@ import {
 import { requireTediAccess } from "./helpers";
 
 const { getTediById } = vi.hoisted(() => ({ getTediById: vi.fn() }));
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById,
 	getTediByIdForOrganization: async (db: unknown, id: string, org: string) => {
 		const tedi = await getTediById(db, id);

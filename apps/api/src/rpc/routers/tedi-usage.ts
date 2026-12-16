@@ -15,7 +15,7 @@ import {
 	getCallCostHistory,
 	getCallCostTotals,
 } from "@tedix/db/queries/tedi-usage-reports";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getUserToolCallMetrics } from "../../lib/analytics-engine";
 import {
 	hasAEConfig,

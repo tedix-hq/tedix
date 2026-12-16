@@ -40,8 +40,8 @@ vi.mock(
 	}),
 );
 const tediLookup = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: tediLookup.get,
 }));
 const principal = vi.hoisted(() => ({ actor: vi.fn() }));

@@ -3,7 +3,7 @@ import {
 	REPO_COMMIT_WRITE_KIND,
 	type RepoCommitWritePayload,
 } from "@tedix/api-contract/schemas/repo-commit-write";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { drainRepoCommitApproval } from "@tedix/provisioning";
 import type { BaseContext } from "../../orpc";
 import { getProvisioningConfig } from "../tedis/helpers";

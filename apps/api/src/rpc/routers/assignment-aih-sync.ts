@@ -1,7 +1,7 @@
 import type { TediAppAssignmentAihClientSyncResult } from "@tedix/api-contract/schemas/tedi-app-assignments";
 import { getManagementClient } from "@tedix/auth/client";
 import type { getAppById } from "@tedix/db/queries/app-records";
-import type { getTediById } from "@tedix/db/queries/tedis";
+import type { getTediById } from "@tedix/db/queries/tedi-reads";
 import {
 	deleteTediAihClientForAssignment,
 	syncTediAihClientForAssignment,

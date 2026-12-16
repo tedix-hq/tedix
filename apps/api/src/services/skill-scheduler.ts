@@ -25,7 +25,7 @@ import {
 import { isPlatformSkillFailure } from "@tedix/db/queries/skill-failure-signals";
 import { raiseSkillStoppedNotice } from "@tedix/db/queries/skill-stop-notice";
 import type { SkillSchedule } from "@tedix/db/schema/cognitive";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { recordTediSubmissionStarted } from "../kernel/runtime-submission-bridge";
 import { tediHost } from "../lib/platform-hosts";
 import { readRunsAt } from "./workspace-schedules";

@@ -935,7 +935,7 @@ vi.mock(
 		getHistoricalBillingMember: historicalMember,
 	}),
 );
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: async () => null,
 }));
 describe("historical records require actual human membership, never platform bypass", () => {

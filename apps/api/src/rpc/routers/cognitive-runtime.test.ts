@@ -74,12 +74,14 @@ vi.mock(
 	},
 );
 
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediById: mocks.getTediById,
 	getTediByIdForOrganization: async (db: unknown, id: string, org: string) => {
 		const tedi = await mocks.getTediById(db, id);
 		return tedi?.organizationId === org ? tedi : undefined;
 	},
+}));
+vi.mock("@tedix/db/queries/tedis", () => ({
 	updateTediRuntimeActivity: mocks.updateTediRuntimeActivity,
 }));
 

@@ -8,7 +8,7 @@ import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-iden
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { listOpenSkillRunsForSkill } from "@tedix/db/queries/skill-runs/create";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { recordTediSubmissionStarted } from "../../../kernel/runtime-submission-bridge";

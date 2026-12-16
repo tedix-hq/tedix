@@ -8,7 +8,7 @@ import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/exte
 import { resolveOwnerHostSession } from "@tedix/db/queries/external-agent-identity/owner-host-sessions";
 import { getExternalAgentPrincipalByCredential } from "@tedix/db/queries/external-agent-identity/principals";
 import { getRequestOrganizationMembership } from "../org-membership";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import {
 	type BaseContext,
 	createError,

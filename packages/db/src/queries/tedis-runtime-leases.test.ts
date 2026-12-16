@@ -7,7 +7,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { tryAcquireTediRuntimeLease } from "./tedis";
+import { tryAcquireTediRuntimeLease } from "./tedi-runtime-leases";
 
 const parent =
 	"CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL); INSERT INTO tedis VALUES ('test-tedi');";

@@ -16,7 +16,9 @@ vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/external-agent-identity/sessions", () => ({
 	resolveActiveExternalAgentSession: mocks.session,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({ getTediById: mocks.tedi }));
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
+	getTediById: mocks.tedi,
+}));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.work,
 }));

@@ -11,12 +11,12 @@ import {
 	upsertTediSecret,
 	upsertTediAccessKeySecrets,
 } from "@tedix/db/queries/tedi-secrets";
+import { getTediBySlug } from "@tedix/db/queries/tedi-reads";
+import { updateTedi } from "@tedix/db/queries/tedis";
 import {
-	getTediBySlug,
-	updateTedi,
 	tryAcquireTediRuntimeLease,
 	releaseTediRuntimeLease,
-} from "@tedix/db/queries/tedis";
+} from "@tedix/db/queries/tedi-runtime-leases";
 import { TEDI_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@tedix/db/schema/tedi-secrets";
 import {
 	encryptTediSecret,

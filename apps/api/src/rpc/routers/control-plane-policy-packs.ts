@@ -10,7 +10,7 @@ import {
 	rebindTediControlPlaneRevision,
 	rollbackPolicyPackRevision,
 } from "@tedix/db/queries/control-plane/revisions";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { PolicyPackDefinition } from "@tedix/db/schema/control-plane";
 import { invalidateConfig, triggerCronSync } from "@tedix/provisioning";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";

@@ -11,7 +11,10 @@ import { organizations } from "../schema/organizations";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { listCallableTedisBySlugs, listTediRuntimeMetaBySlugs } from "./tedis";
+import {
+	listCallableTedisBySlugs,
+	listTediRuntimeMetaBySlugs,
+} from "./tedi-slug-lookups";
 
 /**
  * Minimal drizzle double: `select().from().where()` resolves to `rows`.

@@ -11,7 +11,7 @@ import {
 	revokeAppAccess,
 } from "@tedix/auth/fga";
 import { getAppById } from "@tedix/db/queries/app-records";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { withOrg } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";

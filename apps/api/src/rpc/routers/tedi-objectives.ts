@@ -25,7 +25,7 @@ import {
 	listObjectives,
 	updateObjective,
 } from "@tedix/db/queries/tedi-objectives";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 
 import { getRequestOrganizationMembership } from "../org-membership";

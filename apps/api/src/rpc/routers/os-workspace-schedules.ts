@@ -40,7 +40,7 @@ import {
 	revokePersonalResourceDelegation,
 } from "@tedix/db/queries/personal-resource-delegations";
 import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
 

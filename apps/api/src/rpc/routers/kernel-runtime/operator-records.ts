@@ -9,7 +9,7 @@ import { DelegationWorkOrderSchema } from "@tedix/api-contract/schemas/kernel-de
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getPersonalRequestConsent } from "@tedix/db/queries/personal-request-consent";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { insertTediRuntimeEvent } from "@tedix/db/queries/tedi-runtime-events";
 import { resolveKernelConversationAccess } from "../../../kernel/conversation-access";
 import { requireOrgId, requireTediRequestIdentity } from "../../org-scope";

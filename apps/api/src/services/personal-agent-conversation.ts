@@ -9,7 +9,7 @@ import {
 	type PersonalAgentConversationRequestSchema,
 } from "@tedix/api-contract/schemas/personal-agent-conversation";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { buildRuntimeUrl } from "@tedix/db/utils/tedi-routing";
 import {
 	createWorkInteraction,

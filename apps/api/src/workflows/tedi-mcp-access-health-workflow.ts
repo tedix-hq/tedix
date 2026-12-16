@@ -22,7 +22,8 @@ import {
 	getOrganizationById,
 	listOrganizations,
 } from "@tedix/db/queries/organizations";
-import { getTediById, getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import {
 	runTediMcpAccessBatchOnTargets,
 	type TediMcpAccessHealthResult,

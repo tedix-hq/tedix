@@ -18,7 +18,7 @@ import {
 } from "@tedix/db/queries/deletion-inventory";
 import { readLogPartition } from "@tedix/db/queries/log-partitions";
 import { listRowDependents } from "@tedix/db/queries/row-dependents";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { BaseContext } from "../rpc/orpc";

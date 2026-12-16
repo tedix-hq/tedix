@@ -25,8 +25,8 @@ vi.mock("@tedix/db/queries/workstation-lease-bundle", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getWorkstationInspectionAuthority: mocks.authority,
 }));
-vi.mock("@tedix/db/queries/tedis", async (original) => ({
-	...(await original<Record<string, unknown>>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediByIdForOrganization: mocks.tedi,
 }));
 vi.mock("@tedix/db/queries/work-items/evidence", async (original) => ({

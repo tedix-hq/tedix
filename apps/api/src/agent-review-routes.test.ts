@@ -18,7 +18,7 @@ vi.mock("@tedix/db/queries/billing/credit-pool", () => ({
 vi.mock("@tedix/db/queries/projects", () => ({
 	getProjectById: mocks.project,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
 vi.mock("@tedix/db/queries/work-items/agent-review-intake", () => ({

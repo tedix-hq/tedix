@@ -32,7 +32,7 @@ import {
 import {
 	getTediByIdForOrganization,
 	getTediBySlug,
-} from "@tedix/db/queries/tedis";
+} from "@tedix/db/queries/tedi-reads";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import {
 	hasTedisCreateAuthorization,

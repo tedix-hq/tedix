@@ -67,7 +67,7 @@ import {
 	type ActiveDelegationEntrustmentProjection,
 	getActiveDelegationEntrustmentProjections,
 } from "@tedix/db/queries/earned-delegation/entrustments";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { resolveWebSearchAccess } from "@tedix/api-contract/schemas/web-search";
 import {

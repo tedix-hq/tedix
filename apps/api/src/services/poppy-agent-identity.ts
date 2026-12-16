@@ -11,7 +11,7 @@ import {
 import type { DbClient } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { getTediByGlobalSlug } from "@tedix/db/queries/tedis";
+import { getTediByGlobalSlug } from "@tedix/db/queries/tedi-slug-lookups";
 import {
 	deleteTediSecret,
 	getTediSecret,

@@ -41,7 +41,7 @@ import { getActivePolicyPackDefinition } from "@tedix/db/queries/kernel-runtime-
 import { listOrganizationAutoApproval } from "@tedix/db/queries/mcp-auto-approval";
 import { resolveToolApprovalGrant } from "@tedix/db/queries/mcp-grants";
 import { resolveWorkItemAuthorization } from "@tedix/db/queries/mcp-governance";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { readDelegationAutonomyLessons } from "@tedix/db/queries/work-items/delegation-autonomy";
 import {
 	serviceOs,

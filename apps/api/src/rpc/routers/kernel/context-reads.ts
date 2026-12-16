@@ -7,7 +7,7 @@ import {
 } from "@tedix/db/queries/harness-version/subjects";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { listRationaleRecords } from "@tedix/db/queries/rationale-records";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { listWorkItems } from "@tedix/db/queries/work-items/work-item-reads";
 import { selectKernelConversationIndexPage } from "./conversation-index";
 import { resolveKernelConversationAccess } from "../../../kernel/conversation-access";

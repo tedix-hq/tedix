@@ -9,7 +9,7 @@ import { listSkillRetrievalUtility } from "@tedix/db/queries/skill-retrieval-uti
 import {
 	getTediById,
 	getTediByIdForOrganization,
-} from "@tedix/db/queries/tedis";
+} from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { auditActor } from "../audit-helpers";
 import { AUTHZ } from "../orpc-authorization";

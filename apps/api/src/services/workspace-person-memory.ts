@@ -9,7 +9,7 @@ import { listPrivateFactsOfTedis } from "@tedix/db/queries/memory-graph/fact-sea
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { listPersonalTediIdsOwnedBy } from "@tedix/db/queries/tedis";
+import { listPersonalTediIdsOwnedBy } from "@tedix/db/queries/tedi-reads";
 import { rankByQueryRelevance } from "../rpc/routers/kernel/context-relevance";
 import { isMemorySearchFactEligible } from "./memory-search-filter";
 

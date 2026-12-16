@@ -19,11 +19,13 @@ import {
 	createRuntimeSnapshot,
 	createUsageEvents,
 	getLatestRuntimeSnapshot,
+	listUsageEvents,
+} from "@tedix/db/queries/tedi-runtime-records";
+import {
 	listCallableTedisBySlugs,
 	listTediRuntimeMetaBySlugs,
-	listUsageEvents,
-	updateTediHeartbeat,
-} from "@tedix/db/queries/tedis";
+} from "@tedix/db/queries/tedi-slug-lookups";
+import { updateTediHeartbeat } from "@tedix/db/queries/tedis";
 import { ModelGenerationPolicySchema } from "@tedix/api-contract/schemas/model-generation";
 import { resolveWorkspaceFiles } from "@tedix/context-core/tedi-workspace";
 import {

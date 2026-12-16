@@ -20,7 +20,7 @@ import {
 	historicalRequestHash,
 	recordHistoricalDecision,
 } from "@tedix/db/queries/billing/historical-exposure";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { requireOrgId } from "../../org-scope";
 import { userHoldsPermission } from "../../orpc-authorization";
 import { type BaseContext } from "../../orpc";

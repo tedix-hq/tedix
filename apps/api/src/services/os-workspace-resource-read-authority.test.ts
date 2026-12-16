@@ -23,7 +23,7 @@ vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 vi.mock("@tedix/db/queries/os-workspaces/resources", () => ({
 	getOsWorkspaceResource: mocks.resource,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
 vi.mock("@tedix/db/queries/apps", () => ({

@@ -25,7 +25,7 @@ import {
 } from "@tedix/api-contract/schemas/work-attempts";
 import { delegatedApprover } from "@tedix/db/queries/work-items/delegated-approvals";
 import { requireActivePrincipal } from "@tedix/db/queries/work-items/factory-validation";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";

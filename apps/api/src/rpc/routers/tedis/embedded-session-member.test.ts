@@ -9,13 +9,16 @@ const mocks = vi.hoisted(() => ({
 	getTedis: vi.fn(),
 	getOrganization: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: mocks.getTedi,
 	getTediByIdForOrganization: async (db: unknown, id: string, org: string) => {
 		const tedi = await mocks.getTedi(db, id);
 		return tedi?.organizationId === org ? tedi : null;
 	},
+}));
+vi.mock("@tedix/db/queries/tedi-roster", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-roster")>()),
 	getTedisByOrganization: mocks.getTedis,
 }));
 vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({

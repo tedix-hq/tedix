@@ -10,7 +10,7 @@ import {
 	getSystemDefaultRuntimeProfile,
 } from "@tedix/db/queries/control-plane/definitions";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import type { ModelPolicy } from "@tedix/db/schema/control-plane";
 import type { Decision } from "./os-blueprint-preflight";
 

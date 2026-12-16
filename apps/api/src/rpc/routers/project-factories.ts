@@ -34,7 +34,7 @@ import {
 } from "@tedix/db/queries/projects";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
 import { createObjective } from "@tedix/db/queries/tedi-objectives";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {

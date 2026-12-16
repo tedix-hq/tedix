@@ -1,4 +1,4 @@
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import type { BaseContext } from "../../orpc";
 import {
 	deterministicUuidFromKeyedDigest,

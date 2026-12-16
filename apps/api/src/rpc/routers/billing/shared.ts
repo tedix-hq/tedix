@@ -21,7 +21,7 @@ import {
 } from "@tedix/db/queries/billing/credit-limits";
 import { getBillingEntitlement } from "@tedix/db/queries/billing/plans";
 import { getMembersByOrganization } from "@tedix/db/queries/organization-members";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
 import { type BaseContext } from "../../orpc";
 import { boundWalletRpc } from "../../../lib/wallet-rpc";

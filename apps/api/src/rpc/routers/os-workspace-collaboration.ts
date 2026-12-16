@@ -27,7 +27,7 @@ import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { listAnalyticsOrganizationMembers } from "@tedix/db/queries/analytics-hydration";
 import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-agent-identity/principals";
-import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
+import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import {
 	catchUpOsAppDrafts,
 	mergeOsCollaborationProposal as mergeGadgetProposal,

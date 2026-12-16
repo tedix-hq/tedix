@@ -34,8 +34,8 @@ vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
 	getAppsByOrganization: mocks.getAppsByOrganization,
 }));
 
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-roster", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-roster")>()),
 	getTedisByOrganization: mocks.getTedisByOrganization,
 }));
 

@@ -1,7 +1,5 @@
-import {
-	getTedisByOrganization,
-	getTediByIdForOrganization,
-} from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { validateEmbeddedTediSelection } from "../../../services/embedded-tedi-selection";
 import { ensureProviderInstallationGateway } from "../../../services/provider-installation-gateway";
 import { getOrganizationById } from "@tedix/db/queries/organizations";

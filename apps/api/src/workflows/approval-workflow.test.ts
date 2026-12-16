@@ -19,7 +19,9 @@ vi.mock("@tedix/db/queries/approvals", () => ({
 vi.mock("@tedix/db/queries/approval-reads", () => ({
 	getApprovalRequestById: mocks.getApproval,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({ getTediById: mocks.getTedi }));
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
+	getTediById: mocks.getTedi,
+}));
 vi.mock("@tedix/db/queries/audit", () => ({
 	insertAuditEvent: mocks.audit,
 }));

@@ -8,7 +8,8 @@ import {
 } from "@tedix/auth/tedi-identity";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
-import { getTediById, retireTedi } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
+import { retireTedi } from "@tedix/db/queries/tedis";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { assertRowDependentsClear } from "../../row-dependents";
 import {

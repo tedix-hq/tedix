@@ -48,7 +48,7 @@ vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
 	listArchivedLearningFeedLessons: vi.fn(async () => []),
 	listStaleLearningFeedLessons: vi.fn(async () => []),
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-roster", () => ({
 	getTedisByOrganization: vi.fn(async () => []),
 }));
 vi.mock("@tedix/db/queries/work-items/activity", () => ({
@@ -70,7 +70,7 @@ import {
 	findCurrentFactsByTopicKey,
 	findFactBySourceHash,
 } from "@tedix/db/queries/memory-graph/facts";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import { buildDecisionLessons } from "./learning-feed-lessons";

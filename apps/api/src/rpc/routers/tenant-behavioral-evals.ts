@@ -13,7 +13,7 @@ import {
 	startTenantBehavioralEvalRun,
 	TenantBehavioralEvalRunConflictError,
 } from "@tedix/db/queries/tenant-behavioral-evals";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import {

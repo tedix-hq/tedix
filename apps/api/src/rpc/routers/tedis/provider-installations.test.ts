@@ -56,8 +56,10 @@ vi.mock("@tedix/db/queries/provider-installations", () => ({
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 	getOsWorkspace: mocks.getWorkspace,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.getTedi,
+}));
+vi.mock("@tedix/db/queries/tedi-roster", () => ({
 	getTedisByOrganization: async (...args: unknown[]) => {
 		const tedi = await mocks.getTedi(...args);
 		return tedi ? [tedi] : [];

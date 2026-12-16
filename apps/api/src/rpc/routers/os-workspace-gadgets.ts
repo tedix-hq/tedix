@@ -22,7 +22,7 @@ import {
 	createOsGadgetExecution,
 	getOsGadgetExecution,
 } from "@tedix/db/queries/os-workspaces/executions";
-import { getTediOrganizationId } from "@tedix/db/queries/tedis";
+import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	createOsGadget,

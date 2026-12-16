@@ -26,7 +26,7 @@ vi.mock("@tedix/db/queries/tedi-secrets", () => ({
 	getTediSecretById: mocks.getSecretById,
 	replaceTediAccessKeySecrets: mocks.replaceSecrets,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-runtime-leases", () => ({
 	tryAcquireTediRuntimeLease: mocks.acquireLease,
 	releaseTediRuntimeLease: mocks.releaseLease,
 }));

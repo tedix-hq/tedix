@@ -3,7 +3,7 @@ import {
 	EmbeddedTediSelectionPolicySchema,
 	type EmbeddedTediSelectionPolicy,
 } from "@tedix/api-contract/schemas/embedded-widget-access";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import type { BaseContext } from "../rpc/orpc";
 
 export async function resolveEmbeddedTediSelection(

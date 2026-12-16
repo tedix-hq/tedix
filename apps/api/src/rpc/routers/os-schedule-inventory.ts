@@ -17,10 +17,8 @@ import {
 	listSentProviderEventDeliveries,
 } from "@tedix/db/queries/provider-events";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules";
-import {
-	getTediByIdForOrganization,
-	listTediRoster,
-} from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+import { listTediRoster } from "@tedix/db/queries/tedi-roster";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type * as z from "zod";

@@ -10,8 +10,8 @@ import {
 } from "../tedi-access-test-cases";
 import { requireFlywheelTediAccess } from "./flywheel-health";
 
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: lookupTediAccessTarget,
 	getTediByIdForOrganization: lookupTediAccessTargetForOrganization,
 }));

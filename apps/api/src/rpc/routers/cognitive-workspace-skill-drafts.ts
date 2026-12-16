@@ -5,7 +5,7 @@ import { getMemberByIdForOrganization } from "@tedix/db/queries/organization-mem
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import type { SkillCollaborationQuery } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
 import { workspaceSkillCollaboration } from "../../services/workspace-skill-collaboration";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";

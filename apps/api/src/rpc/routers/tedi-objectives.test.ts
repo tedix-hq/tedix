@@ -25,8 +25,8 @@ vi.mock("@tedix/db/queries/tedi-objectives", async (original) => ({
 	updateObjective: mocks.updateObjective,
 }));
 
-vi.mock("@tedix/db/queries/tedis", async (original) => ({
-	...(await original<Record<string, unknown>>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediByIdForOrganization: mocks.getTediByIdForOrganization,
 }));
 

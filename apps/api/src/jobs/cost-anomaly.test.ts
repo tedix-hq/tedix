@@ -10,7 +10,7 @@ vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: () => ({}) }));
 vi.mock("@tedix/db/queries/organizations", () => ({
 	listOrganizations: mocks.listOrganizations,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-roster", () => ({
 	getTedisByOrganization: async (_db: unknown, orgId: string) => [
 		{ id: `tedi-${orgId}`, status: "active" },
 	],

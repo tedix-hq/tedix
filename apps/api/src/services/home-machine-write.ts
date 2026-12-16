@@ -8,7 +8,7 @@ import {
 import { findHomeMachineWriteGrant } from "@tedix/db/queries/approval-reads";
 import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
 import { getOrganizationApprovalPolicy } from "@tedix/db/queries/os-approval-rules";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";

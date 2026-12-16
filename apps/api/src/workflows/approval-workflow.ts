@@ -21,7 +21,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { expireStaleApprovals } from "@tedix/db/queries/approvals";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { browserTakeoverWakeRequest } from "../services/browser-takeover";

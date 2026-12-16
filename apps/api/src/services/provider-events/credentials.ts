@@ -10,7 +10,7 @@ import {
 	getConnectionConsumerGrants,
 	getOrganizationDescopeTenantId,
 } from "@tedix/db/queries/organizations";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import type { BaseContext } from "../../rpc/orpc";
 import type { Subscription } from "./types";

@@ -2,7 +2,7 @@ import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import * as providerEvents from "@tedix/db/queries/provider-events";
 import * as appRecords from "@tedix/db/queries/app-records";
 import * as organizations from "@tedix/db/queries/organizations";
-import * as tedis from "@tedix/db/queries/tedis";
+import * as tedis from "@tedix/db/queries/tedi-reads";
 import * as connectionProviders from "@tedix/db/queries/connection-providers";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";

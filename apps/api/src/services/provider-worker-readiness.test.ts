@@ -21,9 +21,13 @@ vi.mock("@tedix/auth/tedi-identity", () => ({
 vi.mock("@tedix/db/queries/principal-identities", () => ({
 	bindPrincipalIdentity: mocks.bind,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediBySlug: mocks.get,
+}));
+vi.mock("@tedix/db/queries/tedis", () => ({
 	updateTedi: mocks.update,
+}));
+vi.mock("@tedix/db/queries/tedi-runtime-leases", () => ({
 	tryAcquireTediRuntimeLease: mocks.acquire,
 	releaseTediRuntimeLease: mocks.release,
 }));

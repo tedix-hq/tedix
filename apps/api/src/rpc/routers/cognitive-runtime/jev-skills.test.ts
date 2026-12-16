@@ -5,7 +5,9 @@ const mocks = vi.hoisted(() => ({
 	rank: vi.fn(),
 	factory: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({ getTediById: mocks.tedi }));
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
+	getTediById: mocks.tedi,
+}));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
 	listRankableSkillEntries: mocks.skills,
 }));

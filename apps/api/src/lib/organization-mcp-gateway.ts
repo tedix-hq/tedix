@@ -28,7 +28,7 @@ import {
 	updateApp,
 } from "@tedix/db/queries/app-records";
 import { getAppBySlug, getAppsByOrganization } from "@tedix/db/queries/apps";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import type { AppMetadata } from "@tedix/db/schema/apps";
 import { skillRunGateway } from "../services/skill-tedi-move";
 import { syncTediAihClientForAssignment } from "../services/tedi-mcp-access";

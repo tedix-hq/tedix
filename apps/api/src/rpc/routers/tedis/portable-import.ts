@@ -7,7 +7,7 @@ import {
 	insertPortableTediSkillsPage,
 	linkPortableTediSkillsPage,
 } from "@tedix/db/queries/portable-tedi/import";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { DbClient } from "@tedix/db/client";
 import type * as z from "zod";
 import { createError, ErrorCodes } from "./helpers";

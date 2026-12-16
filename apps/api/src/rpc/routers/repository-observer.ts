@@ -2,7 +2,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { implement } from "@orpc/server";
 import { repositoryObserverContract } from "@tedix/api-contract/contracts/repository-observer";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import * as observations from "@tedix/db/queries/repository-observations";
 import { configureRepositoryObserver } from "@tedix/db/queries/repository-observer-claims";
 import { withAuth } from "../orpc-forwarded-identity";

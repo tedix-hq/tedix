@@ -3,7 +3,7 @@ import { roleImpliesPermission } from "@tedix/auth/rbac";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { type DbClient } from "@tedix/db/client";
 import { resolveActiveExternalAgentSession } from "@tedix/db/queries/external-agent-identity/sessions";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import {
 	getMemberAccessByUserId,
 	getMemberByCanonicalUserId,

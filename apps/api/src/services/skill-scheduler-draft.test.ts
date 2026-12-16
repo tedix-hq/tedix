@@ -30,7 +30,9 @@ vi.mock("@tedix/db/queries/skill-schedules", async (load) => ({
 vi.mock("../kernel/runtime-submission-bridge", () => ({
 	recordTediSubmissionStarted: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({ getTediById: vi.fn() }));
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
+	getTediById: vi.fn(),
+}));
 import { dispatchDueSkillSchedules } from "./skill-scheduler";
 it.each([
 	{ lifecycleState: "draft", tags: null },

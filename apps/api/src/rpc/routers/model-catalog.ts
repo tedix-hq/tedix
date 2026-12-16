@@ -1,7 +1,7 @@
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
 import { implement } from "@orpc/server";
 import { modelCatalogContract } from "@tedix/api-contract/contracts/model-catalog";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { isPlatformAdmin } from "@tedix/auth/types";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { buildModelCatalogProjection } from "../../services/model-catalog-projection";

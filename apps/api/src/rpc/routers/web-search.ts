@@ -14,7 +14,7 @@ import {
 } from "@tedix/db/queries/billing-service-credits";
 import { creditRenewalSentence } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
 import { emitCallCostDataPoints } from "../../lib/analytics-engine-call-costs";

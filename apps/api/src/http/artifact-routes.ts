@@ -132,7 +132,7 @@ export function registerArtifactRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		const { getTediArtifactById } =
 			await import("@tedix/db/queries/kernel-runtime-events");
 		const db = coreDb(c.env);
-		const { getTediById } = await import("@tedix/db/queries/tedis");
+		const { getTediById } = await import("@tedix/db/queries/tedi-reads");
 		const tedi = await getTediById(db, tediId);
 		if (!tedi) return c.text("Artifact not found", 404);
 		const artifact = await getTediArtifactById(db, {

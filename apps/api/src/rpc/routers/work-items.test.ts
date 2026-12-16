@@ -23,8 +23,8 @@ import { type BaseContext, logProcedureCall } from "../orpc";
 import { workItemsContractRouter } from "./work-items";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: vi.fn(async (_db, id: string) => ({
 		id,
 		organizationId: "11111111-1111-4111-8111-111111111111",

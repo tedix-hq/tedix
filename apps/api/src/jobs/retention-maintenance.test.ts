@@ -32,7 +32,7 @@ vi.mock("@tedix/db/queries/catalog/maintenance", async (importOriginal) => {
 		deleteOldTraceBundles: vi.fn().mockResolvedValue(0),
 	};
 });
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-runtime-records", () => ({
 	cleanupOldSnapshots: vi.fn().mockResolvedValue(0),
 }));
 vi.mock("@tedix/db/queries/platform-cron-executions", () => ({

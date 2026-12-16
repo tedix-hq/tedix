@@ -6,7 +6,7 @@ import { requireTediAccess } from "./tedi-access";
 import { tediAccessContext } from "./tedi-access-test-cases";
 
 const reads = vi.hoisted(() => ({ global: vi.fn(), tenant: vi.fn() }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediById: reads.global,
 	getTediByIdForOrganization: reads.tenant,
 }));

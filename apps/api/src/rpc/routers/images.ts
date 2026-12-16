@@ -25,7 +25,7 @@ import {
 	getOrganizationById,
 	isOrganizationOffboarding,
 } from "@tedix/db/queries/organizations";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import {
 	buildDeliveryUrl,

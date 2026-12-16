@@ -26,13 +26,10 @@ import { tediRationaleRecords } from "../schema/rationale-records";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import {
-	deleteTedi,
-	getTediById,
-	getTediByGlobalSlug,
-	getTedisByOrganization,
-	retireTedi,
-} from "./tedis";
+import { deleteTedi, retireTedi } from "./tedis";
+import { getTediById } from "./tedi-reads";
+import { getTediByGlobalSlug } from "./tedi-slug-lookups";
+import { getTedisByOrganization } from "./tedi-roster";
 
 const RETIRED_AT = "2026-08-16T12:00:00.000Z";
 

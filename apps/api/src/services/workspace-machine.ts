@@ -19,7 +19,7 @@ import {
 	readWorkspaceSessionRole,
 } from "@tedix/db/queries/os-workspace-access";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import {
 	listOrganizationMachines,
 	queueMachineToolCall,

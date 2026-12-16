@@ -7,7 +7,7 @@ import { reviewedProviderCostSummary } from "@tedix/api-contract/schemas/cost-pr
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
 import { getRuntimeEntitlement } from "@tedix/db/queries/runtime-entitlements";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";

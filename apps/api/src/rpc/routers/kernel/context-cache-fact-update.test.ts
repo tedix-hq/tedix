@@ -3,7 +3,7 @@ import { createDbClient } from "@tedix/db/client";
 import * as appQueries from "@tedix/db/queries/apps";
 import * as workflowQueries from "@tedix/db/queries/cognitive/skill-catalog";
 import { createFact, updateFact } from "@tedix/db/queries/memory-graph/facts";
-import * as tediQueries from "@tedix/db/queries/tedis";
+import * as tediQueries from "@tedix/db/queries/tedi-roster";
 import { memoryFactCitations } from "@tedix/db/schema";
 import { memoryDomains, memoryFacts } from "@tedix/db/schema/memory-graph";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

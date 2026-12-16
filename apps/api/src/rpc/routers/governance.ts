@@ -60,7 +60,7 @@ import {
 	getSkillPortfolioBalanceByTedi,
 } from "@tedix/db/queries/skill-portfolio";
 import { listObjectives } from "@tedix/db/queries/tedi-objectives";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { DEFAULT_PACE_LAYER_POLICY } from "@tedix/db/schema/control-plane";
 import type { TediObjective } from "@tedix/db/schema/tedi-objectives";
 import { requireOrgIdOrInput } from "../org-scope";

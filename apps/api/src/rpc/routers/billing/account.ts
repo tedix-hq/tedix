@@ -29,7 +29,7 @@ import {
 	getActiveBillingPlanByKey,
 	getBillingEntitlement,
 } from "@tedix/db/queries/billing/plans";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getStripe } from "../../../lib/stripe";
 import {
 	getStripeEnvironmentConfig,

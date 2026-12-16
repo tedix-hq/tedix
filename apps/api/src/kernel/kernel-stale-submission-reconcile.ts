@@ -408,7 +408,7 @@ export async function reconcileStaleSubmissions(
 				if (decision === "requeue") {
 					const requeueDeps: TediRequeueDeps = {
 						loadTedi: async (tediId) =>
-							(await import("@tedix/db/queries/tedis")).getTediById(
+							(await import("@tedix/db/queries/tedi-reads")).getTediById(
 								context.db,
 								tediId,
 							),

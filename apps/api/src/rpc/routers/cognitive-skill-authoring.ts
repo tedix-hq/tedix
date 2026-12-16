@@ -15,7 +15,7 @@ import {
 	disableSkillScheduleInContent,
 	getSkillSchedule,
 } from "@tedix/db/queries/skill-schedules";
-import { getTediOrganizationId } from "@tedix/db/queries/tedis";
+import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";

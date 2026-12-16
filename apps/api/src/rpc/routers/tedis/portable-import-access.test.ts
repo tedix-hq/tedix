@@ -8,7 +8,9 @@ vi.mock("./create", () => ({
 		id: "22222222-2222-4222-8222-222222222222",
 	})),
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({ updateTedi: vi.fn() }));
+vi.mock("@tedix/db/queries/tedis", () => ({
+	updateTedi: vi.fn(),
+}));
 
 describe("portable import Git access", () => {
 	it("uses the remote returned by the installation's Artifacts binding", async () => {

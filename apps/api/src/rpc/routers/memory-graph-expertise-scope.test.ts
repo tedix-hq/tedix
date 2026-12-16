@@ -18,8 +18,8 @@ const mocks = vi.hoisted(() => ({
 	getExpertise: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: mocks.getTediById,
 }));
 vi.mock("@tedix/db/queries/memory-graph/expertise", async (importOriginal) => ({

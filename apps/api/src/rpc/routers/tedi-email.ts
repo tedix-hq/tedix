@@ -28,7 +28,7 @@ import {
 	searchTediEmail,
 	TediEmailTargetNotFoundError,
 } from "@tedix/db/queries/tedi-email/threads";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import {
 	decideIngress,
 	evaluateSenderTrust,

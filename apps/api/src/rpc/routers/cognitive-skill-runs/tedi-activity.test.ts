@@ -31,8 +31,8 @@ vi.mock("@tedix/db/queries/tedi-conversations", async (load) => ({
 	...(await load<typeof import("@tedix/db/queries/tedi-conversations")>()),
 	isTediConversationDeleted: mocks.deleted,
 }));
-vi.mock("@tedix/db/queries/tedis", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediByIdForOrganization: mocks.tediForOrg,
 	getTediById: mocks.tedi,
 }));

@@ -22,7 +22,7 @@ vi.mock("@tedix/db/queries/billing-service-credits", () => ({
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationById: mocks.organization,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
 vi.mock("@tedix/db/queries/connection-providers", () => ({

@@ -51,9 +51,9 @@ vi.mock("@tedix/db/queries/tedi-objectives", async (importOriginal) => {
 	return { ...actual, listObjectives: mocks.listObjectives };
 });
 
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => {
+vi.mock("@tedix/db/queries/tedi-roster", async (importOriginal) => {
 	const actual =
-		await importOriginal<typeof import("@tedix/db/queries/tedis")>();
+		await importOriginal<typeof import("@tedix/db/queries/tedi-roster")>();
 	return { ...actual, getTedisByOrganization: mocks.getTedisByOrganization };
 });
 

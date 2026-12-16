@@ -18,11 +18,8 @@ import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { bindPrincipalIdentity } from "@tedix/db/queries/principal-identities";
 import { upsertTediSecret } from "@tedix/db/queries/tedi-secrets";
-import {
-	createTedi,
-	getTedisByOrganization,
-	updateTedi,
-} from "@tedix/db/queries/tedis";
+import { createTedi, updateTedi } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import {
 	getSystemDefaultPolicyPack,
 	getSystemDefaultRuntimeProfile,

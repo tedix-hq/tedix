@@ -424,7 +424,7 @@ export const createProcedure = writeOs.create.handler(
 			}
 			if (delegated?.actorType === "tedi" && context.env.TEDI_SERVICE) {
 				const { getTediByIdForOrganization } =
-					await import("@tedix/db/queries/tedis");
+					await import("@tedix/db/queries/tedi-reads");
 				const tedi = await getTediByIdForOrganization(
 					context.db,
 					delegated.actorId,

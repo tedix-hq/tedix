@@ -24,8 +24,8 @@ const mocks = vi.hoisted(() => ({
 	getTediById: vi.fn(),
 	auditMemoryGraph: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/tedis", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: mocks.getTediById,
 }));
 vi.mock("@tedix/db/queries/memory-audit", async (original) => ({

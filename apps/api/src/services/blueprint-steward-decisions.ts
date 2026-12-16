@@ -7,7 +7,7 @@ import { getPolicyPackBySlugForOrganization } from "@tedix/db/queries/control-pl
 import {
 	getTediByIdForOrganization,
 	getTediBySlug,
-} from "@tedix/db/queries/tedis";
+} from "@tedix/db/queries/tedi-reads";
 import type { Decision } from "./os-blueprint-preflight";
 
 export async function resolvePolicyDecisions(input: {

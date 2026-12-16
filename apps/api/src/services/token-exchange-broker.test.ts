@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 	tedi: vi.fn(),
 	member: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
 vi.mock("@tedix/db/queries/organization-members", () => ({

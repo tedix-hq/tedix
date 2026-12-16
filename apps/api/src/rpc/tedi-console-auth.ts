@@ -1,7 +1,7 @@
 import { verifyTediConsoleSession } from "@tedix/auth/tedi-console-session";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getTediConsoleGrant } from "@tedix/db/queries/tedi-console";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { createError, ErrorCodes, type BaseContext } from "./orpc";
 export async function authenticateTediConsoleSession(
 	context: BaseContext,

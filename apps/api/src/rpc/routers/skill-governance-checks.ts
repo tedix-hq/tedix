@@ -13,7 +13,7 @@ import {
 import { getPolicyPackById } from "@tedix/db/queries/control-plane/definitions";
 import { SkillLifecycleTransitionError } from "@tedix/db/queries/skill-lifecycle";
 import { SkillPaceLayerOverrideError } from "@tedix/db/queries/skill-pace-layer";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import type {
 	SkillEntry,
 	SkillPaceLayer,

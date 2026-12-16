@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({ skill: vi.fn(), tedi: vi.fn() }));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
 	getSkillEntry: mocks.skill,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
 

@@ -4,7 +4,7 @@ import { verifyGatewayBrowserToken } from "@tedix/auth/gateway-browser-token";
 import { getAppById, getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getProviderInstallationById } from "@tedix/db/queries/provider-installations";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { tedisOs, withServiceAuth, createError, ErrorCodes } from "./helpers";
 
 /** Secret-bearing internal response. Never exposed as a user or model tool. */

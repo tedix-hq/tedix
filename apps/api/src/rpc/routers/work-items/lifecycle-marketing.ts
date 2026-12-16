@@ -16,10 +16,8 @@ import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { type WorkItemCommentMention } from "@tedix/api-contract/schemas/work-item-comments";
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
-import {
-	getTediByIdForOrganization,
-	getTedisByOrganization,
-} from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { mentionedExecutor } from "../../../services/lane-dispatch-plan";
 import { mentionedIds } from "@tedix/api-contract/utils/mentioned-people";
 import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";

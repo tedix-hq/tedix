@@ -3,7 +3,7 @@ import { CALLER_TRUST_HEADER } from "@tedix/mcp-shared/auth/caller-trust";
 
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	listPendingTediWorkApprovals,
 	type PendingTediWorkApproval,

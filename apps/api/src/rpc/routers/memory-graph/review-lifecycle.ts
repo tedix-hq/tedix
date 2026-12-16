@@ -23,7 +23,7 @@ import {
 	searchFacts,
 } from "@tedix/db/queries/memory-graph/fact-search";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { withOrg } from "../../org-scope";
 import { authed, resolveMemoryFactReviewUpdates } from "./policy-operations";
 

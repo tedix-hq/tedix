@@ -85,7 +85,7 @@ vi.mock("@tedix/db/query-client", () => ({
 vi.mock("@tedix/db/queries/os-workspaces/resources", () => ({
 	getOsWorkspaceResource: mocks.resource,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: async () => ({ status: "active" }),
 }));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({

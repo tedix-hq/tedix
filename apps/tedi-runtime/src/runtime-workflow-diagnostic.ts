@@ -34,7 +34,7 @@ export async function readOwnedRuntimeWorkflow(input: {
 		throw new Error("RUNTIME_WORKFLOW_OWNER_MISMATCH");
 	const db = (await import("@tedix/db/core-store/scope")).coreDb(input.env);
 	const { getTediByIdForOrganization } =
-		await import("@tedix/db/queries/tedis");
+		await import("@tedix/db/queries/tedi-reads");
 	let owner;
 	try {
 		owner = await getTediByIdForOrganization(db, input.tediId, input.orgId);

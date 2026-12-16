@@ -22,7 +22,7 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 vi.mock("@tedix/db/queries/work-items/stewardship", () => ({
 	resolveWorkItemSteward: mocks.steward,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-roster", () => ({
 	getTedisByOrganization: mocks.tedis,
 }));
 vi.mock("../rpc/routers/work-items", () => ({

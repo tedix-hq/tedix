@@ -35,7 +35,7 @@ vi.mock("@tedix/db/queries/control-plane/definitions", () => ({
 	getSystemDefaultRuntimeProfile: async () =>
 		world.profiles.get("system-default") ?? null,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediBySlug: async (_db: unknown, org: string, slug: string) =>
 		[...world.tedis.values()].find(
 			(tedi) => tedi.organizationId === org && tedi.slug === slug,

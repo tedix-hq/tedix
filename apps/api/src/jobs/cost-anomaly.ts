@@ -15,7 +15,8 @@ export async function runCostAnomalyCheck(
 			await import("@tedix/db/queries/tedi-usage-spend");
 		const { listOrganizations } =
 			await import("@tedix/db/queries/organizations");
-		const { getTedisByOrganization } = await import("@tedix/db/queries/tedis");
+		const { getTedisByOrganization } =
+			await import("@tedix/db/queries/tedi-roster");
 		const { hasAEConfig } = await import("../lib/analytics-engine-query");
 		const db = coreDb(env);
 		// Platform cost views aggregate `call_cost` Analytics Engine datapoints

@@ -28,8 +28,10 @@ vi.mock("@tedix/db/queries/apps", () => ({
 vi.mock("@tedix/db/queries/app-gating", () => ({
 	getPortableWebMcpToolAdmissions: mocks.tools,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
+}));
+vi.mock("@tedix/db/queries/tedi-runtime-leases", () => ({
 	tryAcquireTediRuntimeLease: mocks.acquire,
 	releaseTediRuntimeLease: mocks.release,
 }));

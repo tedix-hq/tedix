@@ -6,7 +6,7 @@ import {
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import { listOsWorkspaceIdsLinkingSkill } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 
 import { resolveOsWorkspacePrincipal } from "./os-workspace-visibility";
 import type { BaseContext } from "../rpc/orpc";

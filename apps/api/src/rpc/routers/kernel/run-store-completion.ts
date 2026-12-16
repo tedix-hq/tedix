@@ -15,7 +15,7 @@ import {
 	readChildRunFullResult,
 } from "./child-run-reads";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	delegatedStopFromSummary,
 	extractTechnicalReport,

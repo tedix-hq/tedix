@@ -1,5 +1,5 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { requireOrganizationAccess, requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 

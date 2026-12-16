@@ -7,7 +7,7 @@ import {
 } from "@tedix/db/queries/work-items/comments";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { resolveWorkItemSteward } from "@tedix/db/queries/work-items/stewardship";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";
 

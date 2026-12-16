@@ -5,7 +5,9 @@ import {
 	validateEmbeddedTediSelection,
 } from "./embedded-tedi-selection";
 const roster = vi.hoisted(() => vi.fn());
-vi.mock("@tedix/db/queries/tedis", () => ({ getTedisByOrganization: roster }));
+vi.mock("@tedix/db/queries/tedi-roster", () => ({
+	getTedisByOrganization: roster,
+}));
 const one = "11111111-1111-4111-8111-111111111111",
 	two = "22222222-2222-4222-8222-222222222222";
 const policy = { defaultTediId: one, allowedTediIds: [one, two] };

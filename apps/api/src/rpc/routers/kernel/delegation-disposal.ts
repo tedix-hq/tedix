@@ -13,7 +13,7 @@ import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comment
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";
 import { readChildRunResultAndLiveness } from "./child-run-reads";

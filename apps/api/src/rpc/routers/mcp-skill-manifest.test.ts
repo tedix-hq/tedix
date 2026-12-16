@@ -7,7 +7,7 @@ import {
 	skillMcpProxyIncludesSource,
 	resolveSkillMcpNamespaceSlugs,
 } from "@tedix/db/queries/cognitive/skill-mcp-bindings";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { BaseContext } from "../orpc";
 import { mcpGovernanceContractRouter } from "./mcp-governance";
 
@@ -21,7 +21,7 @@ vi.mock("@tedix/db/queries/cognitive/skill-mcp-bindings", () => ({
 	skillMcpProxyIncludesSource: vi.fn(),
 	resolveSkillMcpNamespaceSlugs: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: vi.fn(),
 }));
 

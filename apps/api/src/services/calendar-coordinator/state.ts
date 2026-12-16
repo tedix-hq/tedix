@@ -4,7 +4,7 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import * as ledger from "@tedix/db/queries/calendar-coordinator";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { requireTediRequestIdentity } from "../../rpc/org-scope";
 import { effectiveCalendarConfiguration } from "./types";
 import type { BaseContext } from "../../rpc/orpc";

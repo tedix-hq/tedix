@@ -218,7 +218,7 @@ async function handleComputerPreview(c: PreviewContext) {
 
 	const { coreDb } = await import("@tedix/db/core-store/scope");
 	const { getTediByIdForOrganization } =
-		await import("@tedix/db/queries/tedis");
+		await import("@tedix/db/queries/tedi-reads");
 	const tedi = await getTediByIdForOrganization(coreDb(c.env), tediId!, orgId!);
 	if (!tedi?.slug || !c.env.TEDI_SERVICE)
 		return refuse(404, "Preview not found");

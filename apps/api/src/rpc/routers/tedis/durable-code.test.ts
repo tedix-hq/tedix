@@ -23,7 +23,7 @@ const { lookup, membership, fetcher } = vi.hoisted(() => ({
 	membership: vi.fn(),
 	fetcher: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: lookup,
 }));
 vi.mock("@tedix/db/queries/organization-members", () => ({

@@ -23,7 +23,7 @@ import {
 	validateLearningMeasurementPair,
 } from "@tedix/db/queries/learning-measurements";
 import { LearningFeedbackIdempotencyConflictError } from "@tedix/db/queries/learning-feedback-errors";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	attributeLearningFeedback,

@@ -11,7 +11,7 @@ vi.mock("@tedix/db/queries/cognitive-runtime-orphan-cleanup", () => ({
 	claimOrphanWorkflowCleanup: mocks.claim,
 	confirmOrphanWorkflowCleanup: mocks.confirm,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
 vi.mock("@tedix/provisioning", () => ({

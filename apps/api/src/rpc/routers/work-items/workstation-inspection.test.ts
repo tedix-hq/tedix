@@ -31,7 +31,7 @@ vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 vi.mock("@tedix/db/queries/workstation-lease-bundle", () => ({
 	getWorkstationInspectionAuthority: mocks.authority,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-inspections", () => ({

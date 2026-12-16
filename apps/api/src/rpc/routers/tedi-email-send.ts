@@ -3,7 +3,7 @@ import { tediEmailContract } from "@tedix/api-contract/contracts/tedi-email";
 import { getAppBySlug } from "@tedix/db/queries/apps";
 import { createOutboundTediEmailMessage } from "@tedix/db/queries/tedi-email/delivery";
 import { getTediEmailMessage } from "@tedix/db/queries/tedi-email/messages";
-import { getActiveTediSlugById } from "@tedix/db/queries/tedis";
+import { getActiveTediSlugById } from "@tedix/db/queries/tedi-slug-lookups";
 import { sendTransactionalEmail } from "../../lib/email";
 import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

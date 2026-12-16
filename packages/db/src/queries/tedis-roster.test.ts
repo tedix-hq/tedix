@@ -13,7 +13,9 @@ import { roleTemplates } from "../schema/role-templates";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { createTedi, getTediById, listTediRoster, updateTedi } from "./tedis";
+import { createTedi, updateTedi } from "./tedis";
+import { getTediById } from "./tedi-reads";
+import { listTediRoster } from "./tedi-roster";
 
 describe("listTediRoster", () => {
 	it("searches and pages beyond 50 live tedis with tenant and retirement boundaries", async () => {

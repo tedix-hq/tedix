@@ -4,7 +4,7 @@ import {
 	listConnectionProviders,
 } from "@tedix/db/queries/connection-providers";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { getTediOrganizationId } from "@tedix/db/queries/tedis";
+import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import {
 	type BaseContext,
 	ErrorCodes,

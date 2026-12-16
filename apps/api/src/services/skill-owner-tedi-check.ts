@@ -8,7 +8,7 @@
 
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import type { SkillValidationIssue } from "@tedix/db/queries/cognitive/skill-validation";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { DbClient } from "@tedix/db/client";
 import {
 	skillManifestNamespaces,

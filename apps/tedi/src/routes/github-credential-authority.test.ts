@@ -14,7 +14,7 @@ vi.mock("@tedix/db/client", () => ({
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationById: mocks.getOrganization,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.getTedi,
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({

@@ -4,7 +4,7 @@ import {
 	getSkillEntry,
 	getSkillEntryBySlug,
 } from "@tedix/db/queries/cognitive/skill-crud";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { createError, ErrorCodes } from "../orpc";
 import type { BaseContext } from "../orpc";
 import type {

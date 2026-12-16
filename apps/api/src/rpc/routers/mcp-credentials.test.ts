@@ -10,11 +10,13 @@ import {
 } from "./mcp-credentials";
 import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
 
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediById: async () => ({
 		organizationId: "org-a",
 		descopeUserId: "user-a",
 	}),
+}));
+vi.mock("@tedix/db/queries/tedi-slug-lookups", () => ({
 	getTediByGlobalSlug: async () => {
 		throw new Error("D1_ERROR: database unavailable");
 	},

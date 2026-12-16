@@ -1,5 +1,5 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 
 function isInternalServicePrincipal(context: BaseContext): boolean {

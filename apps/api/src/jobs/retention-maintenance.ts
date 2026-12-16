@@ -385,7 +385,8 @@ function retentionCleanupSteps(
 		{
 			id: "tedi-snapshots",
 			run: async () => {
-				const { cleanupOldSnapshots } = await import("@tedix/db/queries/tedis");
+				const { cleanupOldSnapshots } =
+					await import("@tedix/db/queries/tedi-runtime-records");
 				return { snapshotsDeleted: await cleanupOldSnapshots(db, 7) };
 			},
 		},

@@ -7,7 +7,7 @@ import { voiceContract } from "@tedix/api-contract/contracts/voice";
 import {
 	getTediById,
 	getTediByIdForOrganization,
-} from "@tedix/db/queries/tedis";
+} from "@tedix/db/queries/tedi-reads";
 import { synthesizeSpeech, type VoiceTtsEnv } from "@tedix/voice/tts";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

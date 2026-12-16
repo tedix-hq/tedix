@@ -32,7 +32,7 @@ export async function runTediAccessKeyRotationTick(
 		replaceTediAccessKeySecrets,
 	} = await import("@tedix/db/queries/tedi-secrets");
 	const { releaseTediRuntimeLease, tryAcquireTediRuntimeLease } =
-		await import("@tedix/db/queries/tedis");
+		await import("@tedix/db/queries/tedi-runtime-leases");
 	const { decryptTediSecret, encryptTediSecret } =
 		await import("@tedix/db/utils/secrets-encryption");
 	const { invalidateConfig } = await import("@tedix/provisioning");

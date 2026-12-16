@@ -12,7 +12,7 @@ import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import {
 	getTediByIdForOrganization,
 	getTediBySlug,
-} from "@tedix/db/queries/tedis";
+} from "@tedix/db/queries/tedi-reads";
 import {
 	TediMemoryAdapter,
 	TediMemoryRevisionError,

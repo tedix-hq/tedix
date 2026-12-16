@@ -1,6 +1,6 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { controlRuntimeRunSteering } from "@tedix/provisioning";
 import { getProvisioningConfig } from "../tedis/helpers";
 import { resolveKernelConversationOrigin } from "../kernel/conversation-origin";

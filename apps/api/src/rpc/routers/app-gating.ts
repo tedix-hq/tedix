@@ -11,7 +11,7 @@
 
 import { implement } from "@orpc/server";
 import { appGatingContract } from "@tedix/api-contract/contracts/app-gating";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	checkAppEligibilityById,
 	checkInstallEligibility,

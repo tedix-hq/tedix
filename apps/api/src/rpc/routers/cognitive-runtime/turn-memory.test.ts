@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({ tedi: vi.fn(), memory: vi.fn() }));
-vi.mock("@tedix/db/queries/tedis", () => ({ getTediById: mocks.tedi }));
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
+	getTediById: mocks.tedi,
+}));
 vi.mock("../../../services/task-memory-state", () => ({
 	readTurnMemory: mocks.memory,
 }));

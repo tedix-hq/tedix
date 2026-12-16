@@ -71,8 +71,8 @@ vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
 	>()),
 	getSkillEntryBySlug: mocks.getSkillEntryBySlug,
 }));
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: mocks.getTediById,
 	getTediBySlug: mocks.getTediBySlug,
 	getTediOrganizationId: mocks.getTediOrganizationId,

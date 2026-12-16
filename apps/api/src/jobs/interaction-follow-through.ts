@@ -1,5 +1,5 @@
 import { coreDb } from "@tedix/db/core-store/scope";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	latestCardChangeRequest,
 	listCardRevisions,

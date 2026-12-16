@@ -1,4 +1,4 @@
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import type { TurnMemoryInputSchema } from "@tedix/api-contract/schemas/turn-memory";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { serviceAuthed } from "./events-policy";

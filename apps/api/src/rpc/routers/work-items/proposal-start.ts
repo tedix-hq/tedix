@@ -10,7 +10,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { ProposalStart } from "@tedix/api-contract/schemas/work-interactions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { call } from "@orpc/server";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import {
 	addWorkItemCommentIfAbsent,
 	getWorkItemCommentById,

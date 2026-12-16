@@ -7,7 +7,7 @@ import {
 	getOrCreateDomain,
 	listDomains,
 } from "@tedix/db/queries/memory-graph/domains";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { withOrg } from "../../org-scope";
 import { authed } from "./policy-operations";
 
@@ -69,7 +69,7 @@ const expertiseProcedure = authed.expertise
 		// Auto-resolve: if no tediId from input or context, find the org's first tedi
 		if (!tediId) {
 			const { getTedisByOrganization } =
-				await import("@tedix/db/queries/tedis");
+				await import("@tedix/db/queries/tedi-roster");
 			const orgTedis = await getTedisByOrganization(context.db, orgId);
 			if (orgTedis.length > 0) {
 				tediId = orgTedis[0]!.id;

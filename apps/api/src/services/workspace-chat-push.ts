@@ -22,7 +22,7 @@ import {
 	getMemberByUserId,
 } from "@tedix/db/queries/organization-members";
 import { isOsWorkspaceVisibleTo } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	hasVisiblePushConversation,
 	listPushConfigs,

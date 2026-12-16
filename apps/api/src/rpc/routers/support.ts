@@ -18,7 +18,7 @@ import {
 	createWorkInteraction,
 	getWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import {
 	changeSupportTicket,

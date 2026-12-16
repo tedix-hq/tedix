@@ -6,7 +6,7 @@ import {
 } from "@tedix/db/queries/cognitive/learned-capabilities";
 import { listTediSelectionCapabilityEvidence } from "@tedix/db/queries/harness-version/subjects";
 import { listKernelRuntimeRunObjectiveSourcesByIds } from "@tedix/db/queries/kernel-run-reads";
-import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
+import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import { runDistillModel } from "../services/lesson-distiller";
 import { organizationModelEnv } from "../services/unrouted-model-egress";
 import { asRecord } from "@tedix/api-contract/utils/is-record";

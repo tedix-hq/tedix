@@ -7,7 +7,7 @@ import {
 	isOsWorkspaceVisibleTo,
 	type OsWorkspaceViewer,
 } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { isOsWorkspaceBuildCollaborator } from "./workspace-collaborator-access";

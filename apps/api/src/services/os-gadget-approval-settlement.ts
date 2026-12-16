@@ -32,7 +32,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";

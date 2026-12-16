@@ -10,7 +10,7 @@ import {
 	getSystemDefaultPolicyPack,
 	getSystemDefaultRuntimeProfile,
 } from "@tedix/db/queries/control-plane/definitions";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import {

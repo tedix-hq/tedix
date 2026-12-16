@@ -4,7 +4,7 @@ import type {
 	RankSkillsOutput,
 } from "@tedix/api-contract/schemas/jev";
 import { listRankableSkillEntries } from "@tedix/db/queries/cognitive/skill-crud";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { createJevContextRanker } from "../kernel/jev-context-ranking";
 import { JevUsagePersistenceError } from "../../../services/jev-judgment";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";

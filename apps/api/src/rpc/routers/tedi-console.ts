@@ -9,7 +9,7 @@ import {
 	getTediConsoleGrant,
 	setTediConsoleGrant,
 } from "@tedix/db/queries/tedi-console";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { listOsOutputs } from "../../services/workspace-output-storage";

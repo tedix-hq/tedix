@@ -45,10 +45,8 @@ import {
 } from "@tedix/api-contract/schemas/automation-events";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { getChatDispatchMappingByIdempotencyKey } from "@tedix/db/queries/kernel-runtime-events";
-import {
-	getTediByIdForOrganization,
-	getTedisByOrganization,
-} from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { learnedClassDelivery } from "@tedix/api-contract/utils/decision-class-policy";
 import { listWorkAgentSessions } from "@tedix/db/queries/work-agent-sessions";

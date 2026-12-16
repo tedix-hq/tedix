@@ -25,7 +25,7 @@ import {
 	getAppsByOrganization,
 } from "@tedix/db/queries/apps";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
 import {
 	MCP_MODERN_PROTOCOL_VERSION,
 	MCP_SERVER_INFO_META_KEY,

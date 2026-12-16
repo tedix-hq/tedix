@@ -3,7 +3,8 @@ import { tediAppAssignmentsContract } from "@tedix/api-contract/contracts/tedi-a
 import { getAssignedAppRoles } from "@tedix/auth/fga";
 import { getAppById } from "@tedix/db/queries/app-records";
 import { getAppBySlug, getAppsByOrganization } from "@tedix/db/queries/apps";
-import { getTediById, getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { validateTediAihClientForApp } from "../../lib/tedi-aih-client-sync";
 import {
 	runTediMcpAccessBatchOnTargets,

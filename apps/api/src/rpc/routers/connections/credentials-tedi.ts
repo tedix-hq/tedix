@@ -46,7 +46,7 @@ import {
 	createConnectionProviderWithId,
 } from "@tedix/auth/connection-providers";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { type OrgContext, withOrg } from "../../org-scope";
 import {

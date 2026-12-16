@@ -1,4 +1,4 @@
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	RevokeAttemptWorkstationPreviewResultSchema,
 	WorkstationPreviewOpenResultSchema,

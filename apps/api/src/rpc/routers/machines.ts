@@ -31,7 +31,7 @@ import {
 	revokeMachineToolGrant,
 } from "@tedix/db/queries/machine-grants";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toMachineToolGrant } from "../../services/machine-grants";
 import { machineOwner } from "../../services/machine-owner";
 import {

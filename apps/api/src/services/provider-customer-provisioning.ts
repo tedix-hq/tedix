@@ -10,7 +10,7 @@ import {
 	createOsWorkspace,
 	getOsWorkspace,
 } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getTediBySlug } from "@tedix/db/queries/tedis";
+import { getTediBySlug } from "@tedix/db/queries/tedi-reads";
 import type { BaseContext } from "../rpc/orpc";
 import { ensureProviderWorkerReady } from "./provider-worker-readiness";
 

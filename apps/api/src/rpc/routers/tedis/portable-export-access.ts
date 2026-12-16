@@ -1,7 +1,7 @@
 import { getManagementClient } from "@tedix/auth/client";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getPortableTediControlBindings } from "@tedix/db/queries/portable-tedi/snapshot";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { issuePortableSnapshotTicket } from "../../../lib/portable-snapshot-ticket";

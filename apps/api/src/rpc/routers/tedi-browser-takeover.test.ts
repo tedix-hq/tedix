@@ -23,10 +23,13 @@ vi.mock("@tedix/db/queries/approvals", async (original) => ({
 	resolveApprovalRequest: mocks.resolve,
 	createApprovalRequest: mocks.create,
 }));
-vi.mock("@tedix/db/queries/tedis", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/tedis")>()),
+vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediByIdForOrganization: mocks.getTedi,
 	getTediById: mocks.getTedi,
+}));
+vi.mock("@tedix/db/queries/tedis", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/tedis")>()),
 	updateTedi: mocks.update,
 }));
 vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));

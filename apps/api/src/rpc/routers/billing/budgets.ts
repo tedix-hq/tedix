@@ -13,7 +13,7 @@ import {
 	setBillingServiceCreditControls,
 } from "@tedix/db/queries/billing-service-credits";
 import { getMembersByOrganization } from "@tedix/db/queries/organization-members";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";

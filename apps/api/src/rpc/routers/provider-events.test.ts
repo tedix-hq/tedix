@@ -37,7 +37,7 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationDescopeTenantId: mocks.tenant,
 }));
-vi.mock("@tedix/db/queries/tedis", () => ({
+vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({

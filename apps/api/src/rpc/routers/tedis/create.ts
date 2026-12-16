@@ -18,12 +18,9 @@ import {
 import { listPolicyPackRevisions } from "@tedix/db/queries/control-plane/revisions";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { bindPrincipalIdentity } from "@tedix/db/queries/principal-identities";
-import {
-	createTedi,
-	getTediBySlug,
-	getTedisByOrganization,
-	updateTedi,
-} from "@tedix/db/queries/tedis";
+import { createTedi, updateTedi } from "@tedix/db/queries/tedis";
+import { getTediBySlug } from "@tedix/db/queries/tedi-reads";
+import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { invalidateKernelContextCache } from "../../../kernel/context-cache";
 import { TEDI_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@tedix/db/schema/tedi-secrets";
 import type { McpCapabilityProfile } from "@tedix/db/schema/tedis";

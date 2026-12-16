@@ -28,7 +28,7 @@ import {
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	hasVisiblePushConversation,
 	listPushConfigs,
