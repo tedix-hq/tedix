@@ -72,6 +72,13 @@ const barHue = (
 	hue: (typeof laneHues)[number],
 ) => (outcome === "failure" ? "red" : hue);
 
+const outcomeLabel = (outcome: SkillWorkflowTimelineEvent["outcome"]) =>
+	outcome === "failure"
+		? "Failed"
+		: outcome === "pending"
+			? "Waiting"
+			: "Finished";
+
 function barStyle(
 	outcome: SkillWorkflowTimelineEvent["outcome"],
 	laneColor: (typeof laneHues)[number],
@@ -344,8 +351,8 @@ function RunTimelineChart({
 									variant="ghost"
 									size="sm"
 									multiline
-									aria-label={`${event.name} · ${event.status} · ${formatDurationMs(event.durationMs) ?? "duration unknown"}`}
-									title={`${event.name} · ${event.status}`}
+									aria-label={`${event.name} · ${outcomeLabel(event.outcome)} · ${formatDurationMs(event.durationMs) ?? "duration unknown"}`}
+									title={`${event.name} · ${outcomeLabel(event.outcome)}`}
 									onClick={() => select(event)}
 									data-timeline-event={event.id}
 									data-outcome={event.outcome}
@@ -401,7 +408,7 @@ function RunTimelineChart({
 								className="max-w-full"
 								multiline
 							>
-								{event.name} · {event.status}
+								{event.name} · {outcomeLabel(event.outcome)}
 							</Button>
 						))}
 					</div>
@@ -652,13 +659,7 @@ export function RunTimelineStep({
 								: "success"
 					}
 				>
-					{awaitingAnswer
-						? "Request accepted"
-						: event.outcome === "failure"
-							? "Failed"
-							: event.outcome === "pending"
-								? "Waiting"
-								: "Finished"}
+					{awaitingAnswer ? "Request accepted" : outcomeLabel(event.outcome)}
 				</Badge>
 				<Text as="span" tone="secondary">
 					{formatDurationMs(event.durationMs) ?? "Time not recorded"}
