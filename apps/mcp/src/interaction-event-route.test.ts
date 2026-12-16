@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
-import { maybeHandleInteractionEvents } from "./mcp-events-routes";
+import {
+	handleInternalSubscriptionPublish,
+	maybeHandleInteractionEvents,
+} from "./mcp-events-routes";
 
 const mocks = vi.hoisted(() => ({
 	listUpstreamProviderEvents: vi.fn(async () => ({
@@ -96,4 +99,50 @@ it("requires the caller's grant before listing an organization's upstream events
 		true,
 	);
 	expect(await malformed!.json()).toMatchObject({ error: { code: -32602 } });
+});
+
+function replyPublish(body: Record<string, unknown>, binding: unknown) {
+	return handleInternalSubscriptionPublish(
+		new Request("https://mcp/__internal/subscriptions/publish", {
+			method: "POST",
+			headers: { "X-Service-Binding": "true" },
+			body: JSON.stringify({ kind: "interaction_response", ...body }),
+		}),
+		{ MCP_SUBSCRIPTIONS: binding } as unknown as CloudflareEnv,
+	);
+}
+
+it("answers 503 and logs when the reply publish fails after validation, but 400 for a malformed target", async () => {
+	const reply = {
+		organizationId: ORG,
+		requestId: "20000000-0000-4000-8000-000000000002",
+		responseId: "30000000-0000-4000-8000-000000000003",
+		respondedAt: "2026-01-01T00:00:00.000Z",
+	};
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const failing = {
+			getByName: () => ({
+				fetch: async () => {
+					throw new Error("Durable Object reset");
+				},
+			}),
+		};
+		const response = await replyPublish(reply, failing);
+		expect(response.status).toBe(503);
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "mcp.interaction_reply.publish_failed",
+			}),
+		);
+		expect(
+			(await replyPublish({ ...reply, organizationId: "nope" }, failing))
+				.status,
+		).toBe(400);
+		expect(
+			(await replyPublish({ ...reply, requestId: "nope" }, failing)).status,
+		).toBe(400);
+	} finally {
+		warn.mockRestore();
+	}
 });

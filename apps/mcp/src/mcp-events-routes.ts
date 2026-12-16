@@ -38,6 +38,9 @@ import {
 	webhookEventErrorCode,
 } from "./mcp-events-errors";
 import { getAllowedMcpOrigins, normalizeOrigin } from "./mcp-origin";
+import { contentFreeMcpException, createMcpLogger } from "./log";
+
+const log = createMcpLogger("mcp.events");
 /**
  * MCP event surfaces the Worker answers before building a server: the
  * interaction-event extension, `subscriptions/listen`, and the internal
@@ -428,10 +431,20 @@ export async function handleInternalSubscriptionPublish(
 				{ ok: response.ok && !result.error, accepted: result.accepted ?? 0 },
 				{ status: response.ok && !result.error ? 200 : 503 },
 			);
-		} catch {
+		} catch (error) {
+			if (error instanceof InteractionEventError)
+				return Response.json(
+					{ ok: false, error: "Invalid reply event" },
+					{ status: 400 },
+				);
+			log.warn("MCP interaction reply publish failed", {
+				event: "mcp.interaction_reply.publish_failed",
+				outcome: "unavailable",
+				error: contentFreeMcpException(error),
+			});
 			return Response.json(
-				{ ok: false, error: "Invalid reply event" },
-				{ status: 400 },
+				{ ok: false, error: "Event delivery unavailable" },
+				{ status: 503 },
 			);
 		}
 	}
