@@ -8,6 +8,9 @@ import { osGadgetStateMutations } from "@tedix/db/schema/os-gadget-state";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { getPlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-executions";
+import { listOrgIdsWithOpenWorkItems } from "@tedix/db/queries/work-graph-steward";
+import { settleLapsedChecks } from "@tedix/db/queries/work-items/lapsed-check-settlement";
 import {
 	runRetentionMaintenance,
 	runRetentionSteps,
@@ -249,5 +252,54 @@ describe("retention step runner", () => {
 			],
 		});
 		expect(JSON.stringify(entry)).not.toMatch(/private_table|secret|select/);
+	});
+});
+
+describe("work-graph steward organization paging", () => {
+	const orgIds = Array.from(
+		{ length: 150 },
+		(_, index) => `org-${String(index).padStart(3, "0")}`,
+	);
+	const runSteward = async (cursor: string | null) => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		vi.mocked(listOrgIdsWithOpenWorkItems).mockImplementation(
+			async (_db, params) =>
+				orgIds
+					.filter((id) => !params?.afterOrgId || id > params.afterOrgId)
+					.slice(0, params?.limit ?? 100),
+		);
+		vi.mocked(getPlatformCronCheckpoint).mockImplementation(async (_db, id) =>
+			id === "work-graph-steward:after-org" ? cursor : null,
+		);
+		vi.mocked(settleLapsedChecks).mockClear();
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			await runRetentionMaintenance(
+				{
+					DB: createD1Facade(sqlite),
+					R2_BUCKET: emptyBucket(),
+				} as unknown as CloudflareEnv,
+				{
+					scheduledTime: Date.parse("2026-09-21T03:00:00Z"),
+				} as ScheduledController,
+				"steward-paging-test",
+				0,
+			);
+		} finally {
+			sqlite.close();
+		}
+		return vi.mocked(settleLapsedChecks).mock.calls.map((call) => call[1]);
+	};
+
+	it("visits every organization, including those sorting after the 100th", async () => {
+		const visited = await runSteward(null);
+		expect(visited).toEqual(orgIds);
+	});
+
+	it("resumes after the saved organization and wraps around to the start", async () => {
+		const visited = await runSteward("org-099");
+		expect(visited).toEqual([...orgIds.slice(100), ...orgIds.slice(0, 99)]);
 	});
 });

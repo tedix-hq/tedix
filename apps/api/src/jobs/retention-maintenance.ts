@@ -65,6 +65,9 @@ export const RETENTION_CLEANUP_STEP_PAUSE_MS = 1_000;
 export const RETENTION_CLEANUP_CHECKPOINT_ID = "retention-cleanup:next-step";
 
 const CHECKPOINT_IO_TIMEOUT_MS = 10_000;
+/** platform_cron_checkpoints row holding the last org the steward visited before its deadline. */
+const WORK_GRAPH_STEWARD_CURSOR_ID = "work-graph-steward:after-org";
+const WORK_GRAPH_STEWARD_ORG_PAGE_SIZE = 100;
 
 export interface RetentionStepContext {
 	/** Epoch ms after which a step that loops should stop early. */
@@ -711,13 +714,17 @@ function retentionCleanupSteps(
 		// Work-graph steward: daily deterministic coherence sweep per org (link
 		// near-duplicate clusters, leave `steward_flag` comments on naming
 		// defects or expired attempts). Never cancels a duplicate or rewrites a
-		// title; those stay human calls. The org list is capped and the loop
-		// stops at the step deadline.
+		// title; those stay human calls. Organizations are visited in org-id
+		// order, one page at a time. At the step deadline the last visited id is
+		// kept in a checkpoint, so the next run resumes after it and wraps
+		// around instead of starving the same tail.
 		{
 			id: "work-graph-steward",
 			run: async ({ deadlineMs }) => {
 				const { listOrgIdsWithOpenWorkItems, runWorkGraphSteward } =
 					await import("@tedix/db/queries/work-graph-steward");
+				const { getPlatformCronCheckpoint, putPlatformCronCheckpoint } =
+					await import("@tedix/db/queries/platform-cron-executions");
 				const { recordOverdueWorkReviews } =
 					await import("@tedix/db/queries/work-items/hand-in");
 				const { settleLapsedChecks } =
@@ -725,7 +732,31 @@ function retentionCleanupSteps(
 				const { triageHeldWorkQuestions } =
 					await import("../rpc/routers/agent-turn-attention");
 				const stewardNow = scheduledDate.toISOString();
-				const orgIds = await listOrgIdsWithOpenWorkItems(db, { limit: 100 });
+				let resumeAfter: string | null = null;
+				try {
+					resumeAfter =
+						(await getPlatformCronCheckpoint(
+							db,
+							WORK_GRAPH_STEWARD_CURSOR_ID,
+						)) || null;
+				} catch (cursorReadError) {
+					console.warn("[Scheduled] Work-graph steward cursor read failed", {
+						exception: safeExceptionTopology(cursorReadError),
+					});
+				}
+				const saveCursor = async (cursor: string) => {
+					try {
+						await putPlatformCronCheckpoint(
+							db,
+							WORK_GRAPH_STEWARD_CURSOR_ID,
+							cursor,
+						);
+					} catch (cursorWriteError) {
+						console.warn("[Scheduled] Work-graph steward cursor write failed", {
+							exception: safeExceptionTopology(cursorWriteError),
+						});
+					}
+				};
 				let dupLinks = 0;
 				let flags = 0;
 				let idleAccepted = 0;
@@ -734,9 +765,9 @@ function retentionCleanupSteps(
 				let attachedRunQuestions = 0;
 				let stewardErrorCount = 0;
 				let visited = 0;
-				for (const orgId of orgIds) {
-					if (Date.now() >= deadlineMs) break;
-					visited++;
+				let lastOrgId = null as string | null;
+				let deadlineHit = false as boolean;
+				const stewardOrg = async (orgId: string) => {
 					// Organizations without a runner policy; the hourly sweep
 					// settles the rest. Kept apart so a failure here cannot
 					// skip the overdue notices and steward below.
@@ -785,7 +816,35 @@ function retentionCleanupSteps(
 							exception: safeExceptionTopology(orgStewardError),
 						});
 					}
-				}
+				};
+				// Walk org ids in order from `after`, stopping before `before`.
+				const sweep = async (after: string | null, before: string | null) => {
+					let pageAfter = after;
+					for (;;) {
+						const page = await listOrgIdsWithOpenWorkItems(db, {
+							limit: WORK_GRAPH_STEWARD_ORG_PAGE_SIZE,
+							afterOrgId: pageAfter,
+						});
+						for (const orgId of page) {
+							if (before !== null && orgId >= before) return;
+							if (Date.now() >= deadlineMs) {
+								deadlineHit = true;
+								return;
+							}
+							visited++;
+							await stewardOrg(orgId);
+							lastOrgId = orgId;
+						}
+						if (page.length < WORK_GRAPH_STEWARD_ORG_PAGE_SIZE) return;
+						pageAfter = page[page.length - 1]!;
+						await saveCursor(pageAfter);
+					}
+				};
+				await sweep(resumeAfter, null);
+				if (resumeAfter !== null && !deadlineHit)
+					await sweep(null, resumeAfter);
+				if (!deadlineHit) await saveCursor("");
+				else if (lastOrgId !== null) await saveCursor(lastOrgId);
 				if (attachedRunQuestions)
 					console.log("[Scheduled] Work blocker questions assigned", {
 						attachedRunQuestions,

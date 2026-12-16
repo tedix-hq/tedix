@@ -15,7 +15,7 @@
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {
 	workItemComments,
@@ -279,18 +279,24 @@ export async function runWorkGraphSteward(
 /**
  * Distinct org ids that currently hold at least one non-terminal work item —
  * the fleet enumeration the daily steward cron loops over (mirrors the
- * fact-lifecycle sweep's per-org groupBy). Capped so one dark org can't unbound
- * the scheduled handler.
+ * fact-lifecycle sweep's per-org groupBy). Ordered by org id, one page per
+ * call; pass the last id of the previous page as `afterOrgId` to continue.
  */
 export async function listOrgIdsWithOpenWorkItems(
 	db: DbClient,
-	params?: { limit?: number },
+	params?: { limit?: number; afterOrgId?: string | null },
 ): Promise<string[]> {
 	const rows = await db
 		.select({ orgId: workItems.orgId })
 		.from(workItems)
-		.where(inArray(workItems.disposition, NON_TERMINAL_STATUSES))
+		.where(
+			and(
+				inArray(workItems.disposition, NON_TERMINAL_STATUSES),
+				params?.afterOrgId ? gt(workItems.orgId, params.afterOrgId) : undefined,
+			),
+		)
 		.groupBy(workItems.orgId)
+		.orderBy(asc(workItems.orgId))
 		.limit(params?.limit ?? 100);
 	return rows.map((row) => row.orgId);
 }

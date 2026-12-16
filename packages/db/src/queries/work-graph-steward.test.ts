@@ -15,7 +15,10 @@ import {
 	findIdleAcceptedWorkItems,
 	getWorkGraphHealth,
 } from "./work-graph-health";
-import { runWorkGraphSteward } from "./work-graph-steward";
+import {
+	listOrgIdsWithOpenWorkItems,
+	runWorkGraphSteward,
+} from "./work-graph-steward";
 import {
 	clusterDuplicateTitles,
 	jaccardSimilarity,
@@ -89,6 +92,23 @@ describe("work graph steward canonical detectors", () => {
 		);
 		expect(clusters).toHaveLength(1);
 		expect(clusters[0]?.workItemIds).toEqual(["a", "b"]);
+	});
+
+	it("pages organizations with open Work in stable org-id order", async () => {
+		const { db, seed } = fixture();
+		for (const org of ["org-c", "org-a", "org-b", "org-d"])
+			seed(`w-${org}`, { org });
+		seed("done", { org: "org-e", disposition: "done" });
+		expect(await listOrgIdsWithOpenWorkItems(db, { limit: 2 })).toEqual([
+			"org-a",
+			"org-b",
+		]);
+		expect(
+			await listOrgIdsWithOpenWorkItems(db, { limit: 2, afterOrgId: "org-b" }),
+		).toEqual(["org-c", "org-d"]);
+		expect(
+			await listOrgIdsWithOpenWorkItems(db, { afterOrgId: "org-d" }),
+		).toEqual([]);
 	});
 
 	it("finds idle accepted specifications without mutating disposition", async () => {
