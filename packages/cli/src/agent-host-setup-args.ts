@@ -22,12 +22,14 @@ Usage:
   tedix setup agents --devin --verify Read the profile with Devin's Tedix sign-in
   tedix setup agents --opencode --verify Read the profile with OpenCode's Tedix sign-in
   tedix setup agents --cursor --verify  Read the profile inside a Cursor agent turn
+  tedix setup agents --antigravity --verify Read the profile inside an Antigravity agent turn
+  tedix setup agents --t3 --verify   Check that Tedix is enabled and an agent is ready
   tedix setup agents --update        Preview and refresh installed host plugins
   tedix setup agents --dry-run       Show planned host commands without installing
   tedix setup agents --sign-ins --json Print this Mac's Tedix sign-ins per agent
                                      (--files-only skips the Keychain)
   tedix setup agents --remove --codex Remove Tedix from one agent (also --claude,
-                                     --cursor, --antigravity, --devin, --opencode) so it can be connected fresh
+                                     --cursor, --antigravity, --devin, --opencode, --t3) so it can be connected fresh
 
 The host plugin bundles Tedix skills and a remote MCP connection. The copy the
 Tedix Mac app installs also adds lifecycle hooks that run "tedix hooks <name>"

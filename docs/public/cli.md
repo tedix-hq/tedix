@@ -358,12 +358,13 @@ then `tedix setup agents --t3 --yes`. Setup adds the Tedix connection to that
 app's settings file after backing up the previous one; open the app to start a
 new session with Tedix. `tedix setup agents --t3 --status` shows whether the app
 is found, whether the Tedix connection is set up, and whether its local server
-is running. `--t3` accepts only `--yes`, `--dry-run` and `--status`.
+is running. Run `tedix setup agents --t3 --verify` to check that the Tedix
+connection is enabled and at least one agent is ready to use in that app.
 
 To check that an agent can really read from Tedix, run
 `tedix setup agents --verify` with exactly one host: `--codex`, `--claude`,
-`--cursor`, `--antigravity`, `--devin`, `--opencode` or `--t3`. It makes one
-profile read inside that agent and prints the account it read as, when the agent
+`--cursor`, `--antigravity`, `--devin` or `--opencode`. It makes one profile
+read inside that agent and prints the account it read as, when the agent
 reports one.
 
 To list the Tedix sign-ins stored for your agents, run
