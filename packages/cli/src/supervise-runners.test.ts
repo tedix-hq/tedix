@@ -13,6 +13,8 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { writeDispatcherHealthSource } from "./dispatcher-health-source";
 import { beginFileLock } from "./local-file-lock";
+import { parseServeOptions } from "./lane-serve-options";
+import { laneChildEnv } from "./lane-child-env";
 import { buildStatusReport, renderStatusReport } from "./status";
 import {
 	laneProcessIdentity,
@@ -28,6 +30,7 @@ import {
 } from "./supervise-runner-records";
 import {
 	type RunnerChild,
+	runnerDutyFromServeOptions,
 	runnerLogPath,
 	runnerServeArgs,
 } from "./supervise-runner-process";
@@ -498,4 +501,45 @@ describe("running the dispatchers", () => {
 			setLaneProcessReaders();
 		}
 	});
+});
+
+test("keeps the selected organization and workspace when dropping inherited identity", () => {
+	const args = [
+		"--executor",
+		"codex",
+		"--rules",
+		"11111111-1111-4111-8111-111111111111",
+	];
+	const env = { TEDIX_WORKSPACE: "acme", TEDIX_ORGANIZATION: "org_acme" };
+	expect(() =>
+		parseServeOptions(
+			[...args, "--organization", "org_acme", "--organization", "org_other"],
+			env,
+		),
+	).toThrow("Conflicting");
+	const duty = runnerDutyFromServeOptions(
+		parseServeOptions(
+			[
+				...args,
+				"--repo",
+				"/repo/a&b",
+				"--placement-config",
+				"/repo/routes.json",
+			],
+			env,
+		),
+	);
+	const served = runnerServeArgs(duty);
+	expect(
+		runnerDutyFromServeOptions(
+			parseServeOptions([...served.slice(0, 4), ...served.slice(6)], {}),
+		),
+	).toEqual(duty);
+	expect(
+		laneChildEnv({
+			...env,
+			CODEX_THREAD_ID: "parent",
+			TEDIX_EXTERNAL_AGENT: "parent",
+		}),
+	).toEqual(env);
 });
