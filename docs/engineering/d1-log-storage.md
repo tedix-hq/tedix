@@ -477,8 +477,7 @@ main-only authority in a single statement or batch:
   and provider attribution health. `billing/provider-cost-evidence.ts` verifies
   source snapshots and approval/admission authority in the same database.
 - `billing/cost-rollups.ts` rebuilds a closed day's aggregates with a main D1
-  delete/insert-select batch. `billing/model-fit-report.ts` joins provider
-  execution, Work and admission records.
+  delete/insert-select batch.
 - `tedi-usage.ts` serves 30-day freshness, admission budgets, anomaly windows
   and per-tedi totals/history; `work-agent-sessions.ts` joins costs to recent
   lane sources. `usage-ledger.ts` supports arbitrary billing windows and now
