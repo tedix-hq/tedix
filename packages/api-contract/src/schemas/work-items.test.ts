@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { AttachWorkItemSourceInputSchema } from "@tedix/api-contract/schemas/work-items";
 import {
 	WorkAttemptRepositoryRequestSchema,
 	WorkAttemptRepositorySchema,
@@ -69,5 +70,42 @@ describe("Work Attempt Artifacts repository", () => {
 				merge: { ...lifecycle.merge, commitSha: null },
 			}),
 		).toThrow();
+	});
+});
+
+describe("AttachWorkItemSourceInputSchema", () => {
+	const base = {
+		workItemId: "22222222-2222-4222-8222-222222222222",
+		provider: "github",
+		externalId: "issue-1",
+	};
+
+	it("accepts a URL and metadata within the limit", () => {
+		expect(
+			AttachWorkItemSourceInputSchema.safeParse({
+				...base,
+				externalUrl: "https://example.com/issues/1",
+				metadata: { labels: ["a"], n: 1 },
+			}).success,
+		).toBe(true);
+		expect(AttachWorkItemSourceInputSchema.safeParse(base).success).toBe(true);
+	});
+
+	it("rejects a non-URL externalUrl", () => {
+		expect(
+			AttachWorkItemSourceInputSchema.safeParse({
+				...base,
+				externalUrl: "not a url",
+			}).success,
+		).toBe(false);
+	});
+
+	it("rejects metadata above the serialized-size limit", () => {
+		expect(
+			AttachWorkItemSourceInputSchema.safeParse({
+				...base,
+				metadata: { blob: "x".repeat(16_384) },
+			}).success,
+		).toBe(false);
 	});
 });

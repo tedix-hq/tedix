@@ -790,6 +790,8 @@ export const WorkItemSourceSchema = z.object({
 	updatedAt: z.string().nullable(),
 });
 
+const SOURCE_METADATA_MAX_CHARS = 16_384;
+
 export const AttachWorkItemSourceInputSchema = z
 	.object({
 		projectId: z
@@ -818,7 +820,7 @@ export const AttachWorkItemSourceInputSchema = z
 			"Type of external source.",
 		),
 		externalUrl: z
-			.string()
+			.url()
 			.max(2000)
 			.optional()
 			.describe("URL for opening the source at its provider."),
@@ -834,9 +836,14 @@ export const AttachWorkItemSourceInputSchema = z
 			.describe(
 				"Caller-computed digest of the source content. Tedix compares it for changes without interpreting it.",
 			),
-		metadata: JsonRecordSchema.optional().describe(
-			"Additional attributes of the source; omit the source content.",
-		),
+		metadata: JsonRecordSchema.refine(
+			(value) => JSON.stringify(value).length <= SOURCE_METADATA_MAX_CHARS,
+			`Metadata must stay under ${SOURCE_METADATA_MAX_CHARS} characters when serialized`,
+		)
+			.optional()
+			.describe(
+				"Additional attributes of the source; omit the source content.",
+			),
 	})
 	.refine((v) => Boolean(v.projectId || v.workItemId), {
 		message: "A source must attach to a project, a work item, or both.",

@@ -11091,7 +11091,8 @@
 					"externalUrl": {
 						"description": "URL for opening the source at its provider.",
 						"type": "string",
-						"maxLength": 2000
+						"maxLength": 2000,
+						"format": "uri"
 					},
 					"title": {
 						"description": "Display title of the source.",
