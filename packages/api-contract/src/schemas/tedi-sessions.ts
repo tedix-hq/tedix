@@ -31,7 +31,7 @@ export const TediSessionStatePatchSchema = z.object({
 	derivedTitle: z.string().trim().min(1).max(80).optional(),
 	pinned: z.boolean().optional(),
 	deleted: z.boolean().optional(),
-	lastSeenAt: z.number().nullable().optional(),
+	lastSeenAt: z.number().int().nonnegative().optional(),
 });
 export type TediSessionStatePatch = z.infer<typeof TediSessionStatePatchSchema>;
 

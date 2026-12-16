@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { TediSessionStatePatchSchema } from "@tedix/api-contract/schemas/tedi-sessions";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { organizations } from "../schema/organizations";
@@ -115,6 +116,29 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await listTediConversationActivity(db, scope)).toEqual([
 				{ id: "chat", lastActivityIso: "2026-01-02" },
 			]);
+		});
+
+		it("keeps the newest lastSeenAt when an older value arrives later", async () => {
+			const key = { ...scope, sessionKey: "seen" };
+			await upsertTediSessionState(db, { ...key, lastSeenAt: 200 });
+			await upsertTediSessionState(db, { ...key, lastSeenAt: 100 });
+			expect(await getTediSessionState(db, key)).toMatchObject({
+				lastSeenAt: 200,
+			});
+			await upsertTediSessionState(db, { ...key, lastSeenAt: 300 });
+			expect(await getTediSessionState(db, key)).toMatchObject({
+				lastSeenAt: 300,
+			});
+		});
+
+		it("rejects negative and fractional lastSeenAt", () => {
+			for (const lastSeenAt of [-1, 1.5, null])
+				expect(
+					TediSessionStatePatchSchema.safeParse({ lastSeenAt }).success,
+				).toBe(false);
+			expect(
+				TediSessionStatePatchSchema.safeParse({ lastSeenAt: 0 }).success,
+			).toBe(true);
 		});
 
 		it("deletes a large key set once, keeps other users and creates tombstones", async () => {

@@ -53,7 +53,7 @@ export async function upsertTediSessionState(
 		derivedTitle?: string;
 		pinned?: boolean;
 		deleted?: boolean;
-		lastSeenAt?: number | null;
+		lastSeenAt?: number;
 	},
 ): Promise<TediSessionState | null> {
 	const tediSessionStates = coreTable(db, schemaTediSessionStates);
@@ -66,7 +66,7 @@ export async function upsertTediSessionState(
 	const hasLastSeenAt = input.lastSeenAt !== undefined;
 	const updateValues: {
 		deletedAt?: string | null;
-		lastSeenAt?: number | null;
+		lastSeenAt?: SQL;
 		pinnedAt?: string | null;
 		title?: SQL | string | null;
 		updatedAt: string;
@@ -85,7 +85,16 @@ export async function upsertTediSessionState(
 	}
 	if (hasPinned) updateValues.pinnedAt = input.pinned ? now : null;
 	if (hasDeleted) updateValues.deletedAt = input.deleted ? now : null;
-	if (hasLastSeenAt) updateValues.lastSeenAt = input.lastSeenAt ?? null;
+	if (hasLastSeenAt) {
+		updateValues.lastSeenAt = sql`
+			case
+				when ${tediSessionStates.lastSeenAt} is null
+					or ${tediSessionStates.lastSeenAt} < ${input.lastSeenAt}
+				then ${input.lastSeenAt}
+				else ${tediSessionStates.lastSeenAt}
+			end
+		`;
+	}
 
 	const rows = await db
 		.insert(tediSessionStates)
@@ -98,7 +107,7 @@ export async function upsertTediSessionState(
 			title: hasTitle ? input.title : normalizedDerivedTitle,
 			pinnedAt: input.pinned ? now : null,
 			deletedAt: input.deleted ? now : null,
-			lastSeenAt: hasLastSeenAt ? input.lastSeenAt : null,
+			lastSeenAt: input.lastSeenAt ?? null,
 			createdAt: now,
 			updatedAt: now,
 		})
