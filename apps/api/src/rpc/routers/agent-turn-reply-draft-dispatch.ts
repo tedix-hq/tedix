@@ -49,7 +49,7 @@ import {
 	getTediByIdForOrganization,
 	getTedisByOrganization,
 } from "@tedix/db/queries/tedis";
-import { listLearningInteractions } from "@tedix/db/queries/learning-feedback";
+import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { learnedClassDelivery } from "@tedix/api-contract/utils/decision-class-policy";
 import { listWorkAgentSessions } from "@tedix/db/queries/work-agent-sessions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";

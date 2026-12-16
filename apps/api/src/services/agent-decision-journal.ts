@@ -64,10 +64,8 @@ import {
 	upsertDecisionEdges,
 } from "@tedix/db/queries/decision-graph";
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
-import {
-	LearningFeedbackIdempotencyConflictError,
-	recordLearningInteraction,
-} from "@tedix/db/queries/learning-feedback";
+import { LearningFeedbackIdempotencyConflictError } from "@tedix/db/queries/learning-feedback-errors";
+import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	createWorkInteraction,

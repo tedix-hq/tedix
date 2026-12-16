@@ -24,7 +24,7 @@ import {
 	listFactoryWeightProposals,
 	saveFactoryWeightProposals,
 } from "@tedix/db/queries/factory-weights";
-import { listFactoryVerdictEvents } from "@tedix/db/queries/learning-feedback";
+import { listFactoryVerdictEvents } from "@tedix/db/queries/learning-interactions";
 import {
 	createOsGadgetRevision,
 	listCardSourceApps,

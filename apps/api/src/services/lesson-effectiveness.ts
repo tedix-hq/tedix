@@ -38,7 +38,7 @@ import {
 	listLearningInteractions,
 	listLearningInteractionsForReflection,
 	recordLearningInteraction,
-} from "@tedix/db/queries/learning-feedback";
+} from "@tedix/db/queries/learning-interactions";
 import {
 	listApprovedAgentLessons,
 	listCurrentLearningFeedLessons,

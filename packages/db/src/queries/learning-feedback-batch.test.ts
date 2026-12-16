@@ -10,7 +10,7 @@ import {
 	listLearningOwnersForReflection,
 	listOwnerLearningInteractionsPage,
 	recordLearningInteractionsBatch,
-} from "./learning-feedback";
+} from "./learning-interactions";
 
 function makeDb() {
 	const sqlite = new DatabaseSync(":memory:");

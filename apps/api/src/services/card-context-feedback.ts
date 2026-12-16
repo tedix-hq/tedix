@@ -11,7 +11,7 @@ import { getUserConfig, putUserConfig } from "@tedix/db/queries/user-configs";
 import {
 	recordLearningInteraction,
 	listLearningInteractions,
-} from "@tedix/db/queries/learning-feedback";
+} from "@tedix/db/queries/learning-interactions";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import {
 	createFact,

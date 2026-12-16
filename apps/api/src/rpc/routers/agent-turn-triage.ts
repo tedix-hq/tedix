@@ -24,7 +24,7 @@ import type {
 	AgentTurnTriagePolicy,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { LearningFeedbackIdempotencyConflictError } from "@tedix/db/queries/learning-feedback";
+import { LearningFeedbackIdempotencyConflictError } from "@tedix/db/queries/learning-feedback-errors";
 import { putUserConfig } from "@tedix/db/queries/user-configs";
 import { getCaptureHealth } from "@tedix/db/queries/work-items/capture-health";
 import { runClef } from "../../lib/clef";

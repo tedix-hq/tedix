@@ -1,6 +1,6 @@
 import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { recordLearningInteraction } from "@tedix/db/queries/learning-feedback";
+import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";
 import {
 	beginDecisionLabelSweep,
 	finishDecisionLabelSweep,

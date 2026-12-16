@@ -61,11 +61,13 @@ import type { Tedi } from "@tedix/db/schema/tedis";
 import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
 import {
 	listLearningImprovementProposals,
-	listLearningInteractionsForReflection,
 	proposeLearningImprovement,
-	recordLearningInteraction,
 	summarizeRecurringLearningIssues,
 } from "@tedix/db/queries/learning-feedback";
+import {
+	listLearningInteractionsForReflection,
+	recordLearningInteraction,
+} from "@tedix/db/queries/learning-interactions";
 import {
 	decisionLessonEvidence,
 	listArchivedLearningFeedLessons,

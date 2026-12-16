@@ -7,7 +7,7 @@ vi.mock("@tedix/db/queries/user-configs", () => ({
 	getUserConfig: mocks.get,
 	putUserConfig: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/learning-feedback", () => ({
+vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	recordLearningInteraction: mocks.record,
 	listLearningInteractions: vi.fn(),
 }));

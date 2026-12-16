@@ -13,7 +13,7 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	recordLearningInteraction,
 	listOwnerLearningInteractionsPage,
-} from "@tedix/db/queries/learning-feedback";
+} from "@tedix/db/queries/learning-interactions";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
 import type { BaseContext } from "../orpc";
 import { learningFeedbackContractRouter } from "./learning-feedback";

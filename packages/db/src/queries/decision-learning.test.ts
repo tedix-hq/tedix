@@ -14,7 +14,7 @@ import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decisi
 import {
 	recordLearningInteraction,
 	listLearningInteractions,
-} from "./learning-feedback";
+} from "./learning-interactions";
 import { learnDecisions } from "@tedix/api-contract/utils/decision-learning";
 
 it("limits learning history after filtering by tenant, personal scope and surface", async () => {

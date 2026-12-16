@@ -8,16 +8,22 @@ import {
 	attributeLearningFeedback as attributeLearningFeedbackRows,
 	getLearningAttributionById as getLearningAttributionRowById,
 	getLearningAttributionsForEvents as getLearningAttributionRowsForEvents,
+} from "@tedix/db/queries/learning-attribution";
+import {
 	getLearningImprovementProposal as getLearningImprovementProposalRow,
-	getLearningInteractionsByIds as getLearningInteractionRowsByIds,
-	getLearningMeasurementsByIds as getLearningMeasurementRowsByIds,
 	listLearningImprovementProposals as listLearningImprovementProposalRows,
-	listLearningInteractions as listLearningInteractionRows,
 	proposeLearningImprovement as proposeLearningImprovementRow,
-	recordLearningInteraction as recordLearningInteractionRow,
-	recordLearningMeasurement as recordLearningMeasurementRow,
 	updateLearningImprovementProposal as updateLearningImprovementProposalRow,
 } from "@tedix/db/queries/learning-feedback";
+import {
+	getLearningInteractionsByIds as getLearningInteractionRowsByIds,
+	listLearningInteractions as listLearningInteractionRows,
+	recordLearningInteraction as recordLearningInteractionRow,
+} from "@tedix/db/queries/learning-interactions";
+import {
+	getLearningMeasurementsByIds as getLearningMeasurementRowsByIds,
+	recordLearningMeasurement as recordLearningMeasurementRow,
+} from "@tedix/db/queries/learning-measurements";
 import type {
 	LearningFeedbackAttributionRow,
 	LearningFeedbackMeasurementRow,

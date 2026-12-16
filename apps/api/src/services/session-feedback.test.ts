@@ -1,6 +1,6 @@
 vi.mock("./lesson-evidence", () => ({ holdLessonsForCorrection: vi.fn() }));
 import { beforeEach, expect, it, vi } from "vite-plus/test";
-vi.mock("@tedix/db/queries/learning-feedback", () => ({
+vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	recordLearningInteraction: vi.fn(),
 	getLearningInteractionsByIds: vi.fn(),
 }));
@@ -21,7 +21,7 @@ vi.mock("./jev-judgment", async (original) => ({
 import {
 	getLearningInteractionsByIds,
 	recordLearningInteraction,
-} from "@tedix/db/queries/learning-feedback";
+} from "@tedix/db/queries/learning-interactions";
 import {
 	listCurrentLessonsForComparison,
 	listApprovedLessonsForComparison,

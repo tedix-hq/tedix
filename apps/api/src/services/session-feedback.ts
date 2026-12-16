@@ -4,7 +4,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	getLearningInteractionsByIds,
 	recordLearningInteraction,
-} from "@tedix/db/queries/learning-feedback";
+} from "@tedix/db/queries/learning-interactions";
 import {
 	listApprovedLessonsForComparison,
 	listCurrentLessonsForComparison,

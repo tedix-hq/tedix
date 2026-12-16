@@ -8,7 +8,7 @@ import {
 	getDecisionLearningConfig,
 	listDecisionLearningInputs,
 } from "@tedix/db/queries/decision-learning";
-import { listLearningInteractions } from "@tedix/db/queries/learning-feedback";
+import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import type { DecisionLearningConfig } from "@tedix/api-contract/schemas/decision-learning";
 import {
 	learnDecisions,

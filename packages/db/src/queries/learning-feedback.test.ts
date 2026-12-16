@@ -5,12 +5,12 @@ import type {
 } from "@tedix/api-contract/schemas/learning-feedback";
 import { describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
+import { recordLearningInteraction } from "./learning-interactions";
 import {
-	recordLearningInteraction,
 	summarizeLearningFeedback,
-	summarizeRecurringLearningIssues,
 	validateLearningMeasurementPair,
-} from "./learning-feedback";
+} from "./learning-measurements";
+import { summarizeRecurringLearningIssues } from "./learning-feedback";
 
 function makeDb(script: {
 	insert?: unknown[][];

@@ -1,4 +1,4 @@
-import { buildDecisionLearningHistoryStatement } from "./learning-feedback";
+import { buildDecisionLearningHistoryStatement } from "./learning-interactions";
 import {
 	buildApprovedAgentLessonsStatement,
 	filterApprovedAgentLessons,

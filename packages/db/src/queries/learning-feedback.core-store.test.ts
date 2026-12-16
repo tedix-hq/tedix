@@ -16,11 +16,17 @@ import {
 	listLearningInteractionsForReflection,
 	listFactoryVerdictEvents,
 	getLearningInteractionsByIds,
+} from "./learning-interactions";
+import {
 	attributeLearningFeedback,
 	getLearningAttributionsForEvents,
+} from "./learning-attribution";
+import {
 	recordLearningMeasurement,
 	getLearningMeasurementsByIds,
 	getLearningFeedbackSummary,
+} from "./learning-measurements";
+import {
 	proposeLearningImprovement,
 	updateLearningImprovementProposal,
 	getLearningImprovementProposal,

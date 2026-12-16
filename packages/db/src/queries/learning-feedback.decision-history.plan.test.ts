@@ -5,7 +5,7 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	buildDecisionLearningHistoryStatement,
 	listLearningInteractions,
-} from "./learning-feedback";
+} from "./learning-interactions";
 
 // The surfaces named in the WHERE of the two indexes.
 const DECISION_LEARNING_SURFACES = [

@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { listLearningOwnersForReflection } from "@tedix/db/queries/learning-feedback";
+import { listLearningOwnersForReflection } from "@tedix/db/queries/learning-interactions";
 import {
 	type CurrentLearningFeedLessonRow,
 	filterEvidenceBackedLessons,

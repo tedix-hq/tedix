@@ -20,8 +20,10 @@ vi.mock("@tedix/db/queries/work-items/card-revisions", () => ({
 	latestCardChangeRequest: vi.fn(),
 	cardChangeHasRevision: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/learning-feedback", () => ({
+vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	recordLearningInteraction: mocks.recordInteraction,
+}));
+vi.mock("@tedix/db/queries/learning-feedback", () => ({
 	getLearningImprovementProposal: vi.fn(),
 	proposeLearningImprovement: vi.fn(),
 	updateLearningImprovementProposal: vi.fn(),

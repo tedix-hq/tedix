@@ -15,7 +15,7 @@ import type {
 	LearningSignalClass,
 } from "@tedix/api-contract/schemas/learning-feedback";
 import type { DbClient } from "@tedix/db/client";
-import { recordLearningInteraction } from "@tedix/db/queries/learning-feedback";
+import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../rpc/orpc";
 

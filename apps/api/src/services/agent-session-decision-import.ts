@@ -19,7 +19,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	listLearningEventTimesInThreads,
 	recordLearningInteractionsBatch,
-} from "@tedix/db/queries/learning-feedback";
+} from "@tedix/db/queries/learning-interactions";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	DECISION_CAPTURE_LEARNING_SURFACE,

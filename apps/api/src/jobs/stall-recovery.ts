@@ -16,10 +16,8 @@ import {
 	readStallRecoveryPage,
 } from "@tedix/db/queries/work-items/stall-recovery-checkpoints";
 import { type ContinuityScope } from "@tedix/db/queries/work-items/stall-recovery";
-import {
-	recordLearningInteraction,
-	proposeLearningImprovement,
-} from "@tedix/db/queries/learning-feedback";
+import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";
+import { proposeLearningImprovement } from "@tedix/db/queries/learning-feedback";
 import {
 	buildTediContextWakeRequest,
 	deliverTediContextWake,

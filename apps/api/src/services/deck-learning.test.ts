@@ -26,7 +26,7 @@ vi.mock("./learning-interaction-recorder", () => ({
 	observedLearningActor: () => ({ actorType: "user", actorId: "sub-1" }),
 	recordObservedLearningInteraction: mocks.record,
 }));
-vi.mock("@tedix/db/queries/learning-feedback", () => ({
+vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	listLearningInteractions: mocks.history,
 }));
 vi.mock("@tedix/db/queries/decision-learning", () => ({

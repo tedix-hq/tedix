@@ -3,8 +3,8 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	listLearningImprovementProposals,
 	proposeLearningImprovement,
-	recordLearningInteraction,
 } from "@tedix/db/queries/learning-feedback";
+import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { listConfirmedOrgFactContents } from "@tedix/db/queries/memory-graph/fact-search";
 import * as z from "zod";

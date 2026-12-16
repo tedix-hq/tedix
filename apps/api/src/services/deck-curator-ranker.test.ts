@@ -27,7 +27,7 @@ vi.mock("./attention-projection", () => ({
 vi.mock("@tedix/db/queries/decision-learning", () => ({
 	getDecisionLearningConfig: mocks.config,
 }));
-vi.mock("@tedix/db/queries/learning-feedback", () => ({
+vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	listLearningInteractions: mocks.history,
 }));
 vi.mock("@tedix/db/queries/deck-curator-budget", () => ({

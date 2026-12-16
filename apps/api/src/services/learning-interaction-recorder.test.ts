@@ -4,7 +4,7 @@ const { recordLearningInteraction } = vi.hoisted(() => ({
 	recordLearningInteraction: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/learning-feedback", () => ({
+vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	recordLearningInteraction,
 }));
 

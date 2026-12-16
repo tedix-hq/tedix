@@ -12,7 +12,7 @@ import {
 	isCriticalDeckCard,
 } from "@tedix/api-contract/utils/deck-curator";
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
-import { listLearningInteractions } from "@tedix/db/queries/learning-feedback";
+import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { reserveDeckRankingBudget } from "@tedix/db/queries/deck-curator-budget";
 import { requireOrgId } from "../rpc/org-scope";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";

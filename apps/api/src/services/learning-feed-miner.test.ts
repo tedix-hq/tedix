@@ -6,13 +6,15 @@ import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
 vi.mock("@tedix/db/queries/memory-graph/rules", () => ({
 	listRuleMiningGuards: vi.fn(async () => []),
 }));
+vi.mock("@tedix/db/queries/learning-interactions", () => ({
+	listLearningInteractionsForReflection: vi.fn(),
+	recordLearningInteraction: vi.fn(),
+}));
 vi.mock("@tedix/db/queries/learning-feedback", async (importActual) => {
 	const actual =
 		await importActual<typeof import("@tedix/db/queries/learning-feedback")>();
 	return {
 		summarizeRecurringLearningIssues: actual.summarizeRecurringLearningIssues,
-		listLearningInteractionsForReflection: vi.fn(),
-		recordLearningInteraction: vi.fn(),
 		proposeLearningImprovement: vi.fn(),
 		listLearningImprovementProposals: vi.fn(),
 	};
@@ -57,10 +59,8 @@ vi.mock("@tedix/db/queries/read-marks", () => ({
 	unusedReportNote: vi.fn((window: string) => `note:${window}`),
 }));
 
-import {
-	listLearningImprovementProposals,
-	listLearningInteractionsForReflection,
-} from "@tedix/db/queries/learning-feedback";
+import { listLearningImprovementProposals } from "@tedix/db/queries/learning-feedback";
+import { listLearningInteractionsForReflection } from "@tedix/db/queries/learning-interactions";
 import {
 	listArchivedLearningFeedLessons,
 	listStaleLearningFeedLessons,

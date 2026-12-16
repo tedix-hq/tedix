@@ -15,8 +15,8 @@ import {
 	latestCardChangeRequest,
 	cardChangeHasRevision,
 } from "@tedix/db/queries/work-items/card-revisions";
+import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";
 import {
-	recordLearningInteraction,
 	getLearningImprovementProposal,
 	proposeLearningImprovement,
 	updateLearningImprovementProposal,

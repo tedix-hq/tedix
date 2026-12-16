@@ -15,14 +15,14 @@ import type {
 	LearningScopeKind,
 	LearningSubjectKind,
 } from "@tedix/api-contract/schemas/learning-feedback";
+import { recordLearningInteractionsBatch } from "@tedix/db/queries/learning-interactions";
+import { analyzeRecurringLearningIssues } from "@tedix/db/queries/learning-feedback";
 import {
-	recordLearningInteractionsBatch,
-	analyzeRecurringLearningIssues,
 	getLearningFeedbackSummary,
-	LearningFeedbackIdempotencyConflictError,
 	summarizeLearningFeedback,
 	validateLearningMeasurementPair,
-} from "@tedix/db/queries/learning-feedback";
+} from "@tedix/db/queries/learning-measurements";
+import { LearningFeedbackIdempotencyConflictError } from "@tedix/db/queries/learning-feedback-errors";
 import { getTediById } from "@tedix/db/queries/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
