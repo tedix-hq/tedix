@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	buildToolCallPayloadsQuery,
 	getToolCallPayloadsFromR2,
+	R2_SQL_TIMEOUT_MS,
+	R2SqlQueryError,
 } from "./r2-sql";
 
 const TABLE = "default.mcp_tool_calls";
@@ -46,6 +48,39 @@ describe("getToolCallPayloadsFromR2", () => {
 			]);
 		},
 	);
+
+	it("raises R2SqlQueryError when the request hangs past the timeout", async () => {
+		const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+		const timeoutSpy = vi
+			.spyOn(AbortSignal, "timeout")
+			.mockImplementation(() => realTimeout(20));
+		const fetch = vi.fn(
+			(_url: string, init: RequestInit) =>
+				new Promise<Response>((_resolve, reject) => {
+					init.signal?.addEventListener("abort", () =>
+						reject(init.signal?.reason),
+					);
+				}),
+		);
+		vi.stubGlobal("fetch", fetch);
+
+		try {
+			const error = await getToolCallPayloadsFromR2(
+				{
+					CF_ACCOUNT_ID: "test-account",
+					CF_R2_SQL_TOKEN: "test-only",
+					R2_SQL_WAREHOUSE: "payloads",
+				} as CloudflareEnv,
+				{ organizationId: ORG, traceId: "trace-001" },
+			).catch((e: unknown) => e);
+
+			expect(timeoutSpy).toHaveBeenCalledWith(R2_SQL_TIMEOUT_MS);
+			expect(error).toBeInstanceOf(R2SqlQueryError);
+			expect(error).toMatchObject({ status: 504 });
+		} finally {
+			timeoutSpy.mockRestore();
+		}
+	});
 });
 
 describe("buildToolCallPayloadsQuery", () => {

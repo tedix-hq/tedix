@@ -84,6 +84,23 @@ export function isMissingR2SqlStore(error: unknown): boolean {
 	return error instanceof R2SqlQueryError && error.status === 404;
 }
 
+/** Upper bound for one R2 SQL request, including reading the response body. */
+export const R2_SQL_TIMEOUT_MS = 30_000;
+
+function queryTransportError(
+	signal: AbortSignal,
+	cause: unknown,
+): R2SqlQueryError {
+	if (signal.aborted) {
+		return new R2SqlQueryError(
+			`R2 SQL request timed out after ${R2_SQL_TIMEOUT_MS}ms`,
+			504,
+			{ cause },
+		);
+	}
+	return new R2SqlQueryError("R2 SQL request failed", 502, { cause });
+}
+
 /** Execute a SQL query against Cloudflare Basin SQL (formerly R2 SQL). */
 async function queryR2Sql<T = Record<string, unknown>>(
 	env: CloudflareEnv,
@@ -100,14 +117,22 @@ async function queryR2Sql<T = Record<string, unknown>>(
 	const warehouse = `${accountPrefix}${bucket}`;
 	const url = `https://api.sql.cloudflarestorage.com/api/v1/accounts/${env.CF_ACCOUNT_ID}/basin-sql/query/${encodeURIComponent(bucket)}`;
 
-	const response = await fetch(url, {
-		method: "POST",
-		headers: {
-			Authorization: `Bearer ${token}`,
-			"Content-Type": "application/json",
-		},
-		body: JSON.stringify({ warehouse, query: sql }),
-	});
+	const signal = AbortSignal.timeout(R2_SQL_TIMEOUT_MS);
+
+	let response: Response;
+	try {
+		response = await fetch(url, {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${token}`,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({ warehouse, query: sql }),
+			signal,
+		});
+	} catch (cause) {
+		throw queryTransportError(signal, cause);
+	}
 
 	if (!response.ok) {
 		throw new R2SqlQueryError("R2 SQL HTTP request failed", response.status);
@@ -117,6 +142,7 @@ async function queryR2Sql<T = Record<string, unknown>>(
 	try {
 		json = (await response.json()) as R2SqlResponse<T>;
 	} catch (cause) {
+		if (signal.aborted) throw queryTransportError(signal, cause);
 		throw new R2SqlQueryError(
 			"R2 SQL response was unreadable",
 			response.status,
