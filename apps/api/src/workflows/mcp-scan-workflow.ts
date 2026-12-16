@@ -23,7 +23,6 @@ import {
 	type WorkflowStep,
 } from "cloudflare:workers";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { hashMcpEndpoint } from "@tedix/db/queries/catalog/endpoint-normalization";
 import {
 	getCatalogAppsNeedingScan,
 	getCatalogScanBacklogSummary,
@@ -122,19 +121,14 @@ export class McpScanWorkflow extends WorkflowEntrypoint<
 					});
 
 					// Extract only the fields needed for scanning (avoids 1MiB step output limit)
-					// Compute missing endpoint hashes on the fly instead of silently dropping apps
 					const minimalApps: AppScanInfo[] = [];
 					for (const app of fullApps) {
 						if (!app.mcpEndpointNormalized) continue;
-						const hash =
-							app.mcpEndpointHash ??
-							(await hashMcpEndpoint(app.mcpEndpointNormalized));
 						minimalApps.push({
 							id: app.id,
 							name: app.name,
 							baseUrl: app.baseUrl ?? null,
 							mcpEndpointNormalized: app.mcpEndpointNormalized,
-							mcpEndpointHash: hash,
 							toolSource: app.toolSource,
 							healthStatus: app.healthStatus ?? null,
 							scanAuthHeaders: app.scanAuthHeaders ?? null,

@@ -33,7 +33,6 @@ export interface AppScanInfo {
 	name: string;
 	baseUrl: string | null;
 	mcpEndpointNormalized: string;
-	mcpEndpointHash: string;
 	toolSource: CatalogToolSource;
 	healthStatus?: HealthStatus | null;
 	scanAuthHeaders?: string | null; // Encrypted auth headers (snapshot, may expire)

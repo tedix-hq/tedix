@@ -130,6 +130,7 @@ export interface SyncCatalogToolsToAppResultItem {
 	reason?: string;
 	rowId?: string;
 	schemaSourceHash?: string;
+	schemaChanged?: true;
 	diff?: ToolReviewDiff;
 }
 
@@ -752,6 +753,9 @@ export async function syncCatalogToolsToApp(
 				action: "updated",
 				rowId: existing.id,
 				schemaSourceHash,
+				...(schemaChanged || outputSchemaChanged
+					? { schemaChanged: true }
+					: {}),
 				diff,
 			});
 		}

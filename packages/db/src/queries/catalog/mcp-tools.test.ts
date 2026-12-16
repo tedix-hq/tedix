@@ -18,6 +18,7 @@ import {
 	syncCatalogMcpResourceTemplates,
 } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
+import { listInstalledMcpCatalogApps } from "./health-metrics";
 
 const CATALOG_APP_ID = "catalog-dataforseo";
 
@@ -44,7 +45,71 @@ function setup() {
 	return { db: createDbClient(facade), batchCalls: () => batchCalls };
 }
 
+it("pages through enabled upstream catalog entries once regardless of install count", async () => {
+	const { db } = setup();
+	const catalog = {
+		name: "Example",
+		connectorType: "MCP" as const,
+		toolSource: "upstream_mcp" as const,
+		status: "ENABLED" as const,
+		lastSyncedAt: "2026-09-20T00:00:00.000Z",
+		mcpEndpointNormalized: "https://example.test/mcp",
+	};
+	await db.insert(appCatalog).values([
+		{ ...catalog, id: "a", slug: "a" },
+		{ ...catalog, id: "b", slug: "b" },
+		{ ...catalog, id: "c", slug: "c" },
+	]);
+	const install = { name: "Example", organizationId: "org" };
+	await db.insert(apps).values([
+		{ ...install, id: "a1", slug: "a1", catalogAppId: "a" },
+		{ ...install, id: "a2", slug: "a2", catalogAppId: "a" },
+		{ ...install, id: "c1", slug: "c1", catalogAppId: "c" },
+	]);
+	expect(
+		(await listInstalledMcpCatalogApps(db, "", 1)).map(({ id }) => id),
+	).toEqual(["a"]);
+	expect(
+		(await listInstalledMcpCatalogApps(db, "a", 5)).map(({ id }) => id),
+	).toEqual(["c"]);
+});
+
 describe("syncCatalogMcpTools", () => {
+	it("persists output-only drift and reports it only when the schema changes", async () => {
+		const { db } = setup();
+		await db.insert(appCatalog).values({
+			id: CATALOG_APP_ID,
+			name: "Search",
+			slug: "search",
+			connectorType: "MCP",
+			lastSyncedAt: "2026-09-20T00:00:00.000Z",
+		});
+		const before = {
+			type: "object",
+			additionalProperties: false,
+			properties: {},
+		};
+		const after = {
+			...before,
+			properties: { maxCreditsReached: { type: "boolean" } },
+		};
+		await syncCatalogMcpTools(db, CATALOG_APP_ID, [
+			{ name: "search_pages", outputSchema: before },
+		]);
+		const liveTools = [{ name: "search_pages", outputSchema: after }];
+		const result = await syncCatalogMcpTools(db, CATALOG_APP_ID, liveTools);
+		expect(
+			result.drifts.filter((drift) => drift.driftType === "schema_changed"),
+		).toMatchObject([
+			{ toolName: "search_pages", upstreamOutputSchema: after },
+		]);
+		const [stored] = await db.select().from(appCatalogMcpTools);
+		expect(stored?.outputSchema).toEqual(after);
+		expect(
+			(await syncCatalogMcpTools(db, CATALOG_APP_ID, liveTools)).drifts,
+		).toEqual([]);
+	});
+
 	it("reconciles write labels through full and partial inventories", async () => {
 		const { db } = setup();
 		await db.insert(appCatalog).values({

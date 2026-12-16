@@ -1,7 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+vi.mock("cloudflare:workflows", () => ({
+	NonRetryableError: class NonRetryableError extends Error {},
+}));
+
 const mocks = vi.hoisted(() => ({
 	apps: vi.fn(),
+	installedApps: vi.fn(),
+	catalogToolSync: vi.fn(),
+	catalogSyncLog: vi.fn(),
 	baseApps: vi.fn(),
 	backlog: vi.fn(),
 	complete: vi.fn(),
@@ -21,27 +28,36 @@ vi.mock("@tedix/db/queries/apps", () => ({
 vi.mock("@tedix/db/queries/catalog/health-metrics", () => ({
 	getCatalogAppsNeedingScan: mocks.apps,
 	getCatalogScanBacklogSummary: mocks.backlog,
+	listInstalledMcpCatalogApps: mocks.installedApps,
 	updateCatalogAppHealthMetrics: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/catalog/scheduled-maintenance", () => ({
+	getCatalogSnapshotStats: async () => ({
+		total: 2,
+		mcpCount: 2,
+		enabledCount: 2,
+	}),
+}));
+vi.mock("@tedix/db/queries/catalog/sync-logs", () => ({
+	disableOrphanedCatalogApps: async () => 0,
+	updateAppCatalogSyncLog: mocks.catalogSyncLog,
 }));
 vi.mock("@tedix/db/queries/catalog/health-history", () => ({
 	insertCatalogHealthHistory: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/catalog/catalog-tool-sync", () => ({
-	syncCatalogMcpTools: vi.fn(async () => ({
-		drifts: [],
-		added: 0,
-		removed: 0,
-		updated: 0,
-	})),
+	syncCatalogMcpTools: mocks.catalogToolSync,
 }));
 vi.mock("@tedix/db/queries/catalog/drift-reports", () => ({
 	resolveDriftReport: mocks.resolveDrift,
+	saveDriftReport: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/catalog/sync-tools-to-app", () => ({
 	syncCatalogToolsToApp: mocks.sync,
 }));
 vi.mock("@tedix/db/queries/catalog/vendor-variants", () => ({
 	refreshCatalogShadowedVariantsForApps: mocks.refresh,
+	refreshCatalogShadowedVariantChunk: async () => ({ nextAfterId: null }),
 }));
 vi.mock("@tedix/db/queries/workflow-runs", () => ({
 	createWorkflowRunRecord: async () => ({ id: "run" }),
@@ -68,7 +84,30 @@ vi.mock("../services/tool-review-approvals", () => ({
 	ensurePendingToolReviewApprovals: mocks.review,
 }));
 vi.mock("./mcp-scan-app", () => ({ scanApp: mocks.scanApp }));
+vi.mock("./catalog-sync-files", () => ({
+	processAndSyncUploadData: async () => ({
+		source: "claude",
+		appsCount: 2,
+		inserted: 0,
+		updated: 0,
+		failed: 0,
+		errors: [],
+		sourceAppIds: [],
+	}),
+	isCatalogSyncDeployReset: () => false,
+}));
+vi.mock("./catalog-sync-search", () => ({
+	reconcileSearch: async () => ({ complete: true }),
+}));
+import { CatalogSyncWorkflow } from "./catalog-sync-workflow";
 import { McpScanWorkflow } from "./mcp-scan-workflow";
+
+const workflowStep = {
+	do: async (_name: string, ...args: unknown[]) => {
+		const callback = args.at(-1) as () => Promise<unknown>;
+		return callback();
+	},
+} as never;
 
 async function run() {
 	const workflow = new McpScanWorkflow(
@@ -77,12 +116,7 @@ async function run() {
 	);
 	return workflow.run(
 		{ instanceId: "workflow", payload: {} } as never,
-		{
-			do: async (_name: string, ...args: unknown[]) => {
-				const callback = args.at(-1) as () => Promise<unknown>;
-				return callback();
-			},
-		} as never,
+		workflowStep,
 	);
 }
 
@@ -99,7 +133,6 @@ beforeEach(() => {
 			name: "Fictional",
 			toolSource: "upstream_mcp",
 			mcpEndpointNormalized: "https://fictional.example/mcp",
-			mcpEndpointHash: "hash",
 		},
 	]);
 	mocks.baseApps.mockResolvedValue([
@@ -107,9 +140,86 @@ beforeEach(() => {
 		{ id: "other-base", name: "Other", organizationId: "org", metadata: {} },
 	]);
 	mocks.backlog.mockResolvedValue({ dueNow: 0 });
+	mocks.catalogToolSync.mockResolvedValue({
+		drifts: [],
+		added: 0,
+		removed: 0,
+		updated: 0,
+	});
 	mocks.sync.mockResolvedValue({ errors: [] });
 	mocks.listChanged.mockResolvedValue(undefined);
 	mocks.refresh.mockResolvedValue({ flagged: 1, cleared: 0 });
+});
+
+it("records live catalog and installed schema changes, leaving manifest-only tools alone", async () => {
+	const [app] = await mocks.apps();
+	mocks.installedApps.mockResolvedValue([
+		app,
+		{ ...app, id: "blocked-catalog", name: "Blocked provider" },
+	]);
+	const outputSchema = {
+		type: "object",
+		additionalProperties: false,
+		properties: { maxCreditsReached: { type: "boolean" } },
+	};
+	const tools = [{ name: "search_pages", outputSchema }];
+	mocks.scanApp.mockImplementation(async (_env, target) => ({
+		status: target.id === app.id ? "healthy" : "blocked",
+		checkedAt: "2026-11-18T00:00:00.000Z",
+		tools,
+	}));
+	mocks.catalogToolSync.mockResolvedValueOnce({
+		drifts: [
+			{ toolName: "search_pages", driftType: "schema_changed" },
+			{ toolName: "list_docs", driftType: "description_changed" },
+		],
+		added: 0,
+		removed: 0,
+		updated: 2,
+	});
+	mocks.sync.mockResolvedValueOnce({
+		errors: [],
+		results: [
+			{ toolName: "search_pages", action: "updated", schemaChanged: true },
+			{ toolName: "find_pages", action: "updated", schemaChanged: true },
+			{ toolName: "list_docs", action: "updated" },
+		],
+	});
+	const workflow = new CatalogSyncWorkflow(
+		{} as ExecutionContext,
+		{} as CloudflareEnv,
+	);
+	const result = await workflow.run(
+		{ payload: { syncType: "upload", data: {}, syncLogId: "sync" } } as never,
+		workflowStep,
+	);
+	expect(result.success).toBe(true);
+	expect(mocks.catalogToolSync).toHaveBeenCalledExactlyOnceWith(
+		{},
+		app.id,
+		tools,
+	);
+	expect(mocks.sync).toHaveBeenCalledTimes(2);
+	expect(mocks.catalogSyncLog).toHaveBeenLastCalledWith(
+		{},
+		"sync",
+		expect.objectContaining({
+			details: expect.objectContaining({
+				mcpSchemaRefresh: {
+					appsScanned: 2,
+					appsNotRefreshed: 1,
+					changes: [
+						{
+							catalogAppId: app.id,
+							name: app.name,
+							toolNames: ["find_pages", "search_pages"],
+						},
+					],
+					omittedToolChanges: 0,
+				},
+			}),
+		}),
+	);
 });
 
 describe("MCP scan sync failures", () => {

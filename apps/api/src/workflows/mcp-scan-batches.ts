@@ -63,7 +63,15 @@ export interface BatchResult {
 	errors: string[];
 	/** Absent in step outputs recorded before this field existed. */
 	unhealthyApps?: McpScanUnhealthyApp[];
+	toolSchemaRefreshes?: ToolSchemaRefresh[];
 }
+
+type ToolSchemaRefresh = {
+	catalogAppId: string;
+	name: string;
+	refreshed: boolean;
+	toolNames: string[];
+};
 
 export interface McpScanUnhealthyApp {
 	id: string;
@@ -165,6 +173,7 @@ export async function processBatch(
 	batchIndex: number,
 	apps: AppScanInfo[],
 	timeout: number,
+	options: { liveToolsOnly?: boolean } = {},
 ): Promise<BatchResult> {
 	const startedAt = Date.now();
 	const db = coreDb(env);
@@ -174,8 +183,11 @@ export async function processBatch(
 	let blocked = 0;
 	const errors: string[] = [];
 	const unhealthyApps: McpScanUnhealthyApp[] = [];
+	const toolSchemaRefreshes: ToolSchemaRefresh[] = [];
 
 	await runMcpScanBatchConcurrently(apps, async (app) => {
+		const changedToolNames = new Set<string>();
+		let toolsRefreshed = false;
 		try {
 			const fetchFn = createCatalogScanFetch(
 				app.mcpEndpointNormalized,
@@ -241,8 +253,19 @@ export async function processBatch(
 			let baseAppSync: { ok: true } | { ok: false; error: unknown } = {
 				ok: true,
 			};
-			if (Array.isArray(result.tools) && authoritative("tools")) {
+			// A WAF-blocked scan can return a public manifest instead of tools/list.
+			const hasLiveTools =
+				result.status === "healthy" || result.status === "degraded";
+			if (
+				Array.isArray(result.tools) &&
+				authoritative("tools") &&
+				(!options.liveToolsOnly || hasLiveTools)
+			) {
 				const toolSync = await syncCatalogMcpTools(db, app.id, result.tools);
+				for (const drift of toolSync.drifts) {
+					if (drift.driftType === "schema_changed")
+						changedToolNames.add(drift.toolName);
+				}
 				if (toolSync.drifts.length > 0) {
 					const parts: string[] = [];
 					if (toolSync.added) parts.push(`${toolSync.added} added`);
@@ -267,6 +290,7 @@ export async function processBatch(
 						env,
 						db,
 						app,
+						changedToolNames,
 						fetchFn
 							? await verifyFirstPartyToolRelease(
 									app.mcpEndpointNormalized,
@@ -278,6 +302,7 @@ export async function processBatch(
 						(error: unknown) => ({ ok: false, error }) as const,
 					);
 				}
+				toolsRefreshed = baseAppSync.ok;
 			}
 
 			let resourceListChanged = false;
@@ -385,6 +410,15 @@ export async function processBatch(
 			const errorMessage = `App ${app.name} (${app.id}): ${error instanceof Error ? error.message : String(error)}`;
 			errors.push(errorMessage);
 			console.error(`[MCP Scan] ${errorMessage}`);
+		} finally {
+			if (options.liveToolsOnly) {
+				toolSchemaRefreshes.push({
+					catalogAppId: app.id,
+					name: app.name,
+					refreshed: toolsRefreshed,
+					toolNames: [...changedToolNames].sort(),
+				});
+			}
 		}
 	});
 
@@ -397,6 +431,7 @@ export async function processBatch(
 		blocked,
 		errors,
 		unhealthyApps,
+		...(options.liveToolsOnly ? { toolSchemaRefreshes } : {}),
 	};
 }
 
@@ -404,6 +439,7 @@ async function syncAutoSyncBaseApps(
 	env: CloudflareEnv,
 	db: DbClient,
 	app: AppScanInfo,
+	changedToolNames: Set<string>,
 	firstPartyRelease?: FirstPartyRelease,
 ): Promise<void> {
 	const mcpServerUrl = app.mcpEndpointNormalized || app.baseUrl;
@@ -427,6 +463,9 @@ async function syncAutoSyncBaseApps(
 			dryRun: false,
 			disableRemoved: true,
 		});
+		for (const result of sync.results ?? []) {
+			if (result.schemaChanged) changedToolNames.add(result.toolName);
+		}
 		if (
 			sync.results?.some((result) =>
 				["created", "updated", "disabled"].includes(result.action),

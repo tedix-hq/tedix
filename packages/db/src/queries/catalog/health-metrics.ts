@@ -11,8 +11,11 @@ import {
 	and,
 	count,
 	eq,
+	exists,
+	gt,
 	inArray,
 	isNotNull,
+	isNull,
 	notInArray,
 	or,
 	sql,
@@ -239,6 +242,46 @@ export async function updateCatalogAppHealthMetrics(
 		.where(eq(appCatalog.id, catalogAppId));
 
 	return getCatalogAppById(db, catalogAppId);
+}
+
+export function listInstalledMcpCatalogApps(
+	db: Database,
+	afterId: string,
+	limit: number,
+) {
+	const { appCatalog, apps } = catalogTables(db);
+	const eligible = and(
+		eq(appCatalog.status, "ENABLED"),
+		eq(appCatalog.toolSource, "upstream_mcp"),
+		isNotNull(appCatalog.mcpEndpointNormalized),
+	);
+	return db
+		.select()
+		.from(appCatalog)
+		.where(
+			and(
+				gt(appCatalog.id, afterId),
+				// Keep D1 on the ordered ID seek. A secondary catalog index
+				// would read and sort the remaining cohort on every page.
+				coreStore(db) === "postgres"
+					? eligible
+					: sql`CASE WHEN ${eligible} THEN 1 END = 1`,
+				exists(
+					db
+						.select({ id: apps.id })
+						.from(apps)
+						.where(
+							and(
+								eq(apps.catalogAppId, appCatalog.id),
+								isNull(apps.sourceAppId),
+							),
+						)
+						.limit(1),
+				),
+			),
+		)
+		.orderBy(appCatalog.id)
+		.limit(limit);
 }
 
 /**
