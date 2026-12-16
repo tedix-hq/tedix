@@ -1303,6 +1303,14 @@ describe("cognitive runtime router invariants", () => {
 				payload: { error: "runtime busy", reason: "dispatch_failed" },
 			}),
 		]);
+		const scoped = await client.listEvents({
+			tediId: TEDI_ID,
+			conversationId: "agent:main:qa",
+			limit: 20,
+		});
+		expect(scoped.events).toEqual([
+			expect.objectContaining({ kind: "run.failed", runId: "enqueue-key" }),
+		]);
 		// The pre-admitted submission is settled, not left running until the sweep.
 		expect(settleSubmission).toHaveBeenCalledWith(
 			expect.anything(),
