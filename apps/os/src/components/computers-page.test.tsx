@@ -4,8 +4,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
-import { ComputersPage, attemptOutcomeBadge } from "./computers-page";
 import type { WorkAttemptProjection } from "@/lib/work-runners";
+import { attemptOutcomeBadge } from "./computers-badges";
+import { ComputersPage } from "./computers-page";
 
 it("flags a computer after a policy change until its dispatcher reports the new revision", async () => {
 	const now = new Date().toISOString();
