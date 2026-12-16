@@ -158,6 +158,58 @@ export async function tenantMachinePolicyFallbackBlocked(
 	}
 }
 
+const NATIVE_MOUNT_TTL_MS = 10_000;
+const NATIVE_MOUNT_MAX_ENTRIES = 100;
+type NativeMount = Awaited<ReturnType<typeof prepareTenantNativePolicyMount>>;
+const nativeMountCache = new Map<
+	string,
+	{ expiresAt: number; pending: Promise<NativeMount> }
+>();
+
+/**
+ * The first lookup of a call may reuse a mount resolved in the last ten seconds
+ * (the same lag a transport policy change already has). The full traversal
+ * reloads the mounted tool from the database, which is what held the call up.
+ * `revalidate` always resolves afresh before the tool runs, so a changed mount
+ * refuses the call. Only a resolved mount is kept; a failure or null is not.
+ */
+function prepareNativeMountCached(
+	input: Parameters<typeof prepareTenantNativePolicyMount>[0],
+): Promise<NativeMount> {
+	const entries = (input.requestTedis?.entries ?? [])
+		.map(
+			(entry) => `${entry.slug}:${entry.tediId ?? ""}:${entry.surface ?? ""}`,
+		)
+		.sort()
+		.join(",");
+	const key = [
+		input.organizationId,
+		input.rootAppId,
+		input.mountedToolId,
+		entries,
+	].join("|");
+	const now = Date.now();
+	const hit = nativeMountCache.get(key);
+	if (hit && hit.expiresAt > now) return hit.pending;
+	const pending = prepareTenantNativePolicyMount(input).then(
+		(mount) => {
+			if (!mount && nativeMountCache.get(key)?.pending === pending)
+				nativeMountCache.delete(key);
+			return mount;
+		},
+		(error: unknown) => {
+			if (nativeMountCache.get(key)?.pending === pending)
+				nativeMountCache.delete(key);
+			throw error;
+		},
+	);
+	nativeMountCache.delete(key);
+	nativeMountCache.set(key, { expiresAt: now + NATIVE_MOUNT_TTL_MS, pending });
+	while (nativeMountCache.size > NATIVE_MOUNT_MAX_ENTRIES)
+		nativeMountCache.delete(nativeMountCache.keys().next().value!);
+	return pending;
+}
+
 /** A native rule never grants scopes; it only supplies an approval decision. */
 export async function resolveNativePolicyCandidate(
 	agent: ServerContext,
@@ -209,11 +261,13 @@ export async function resolveNativePolicyCandidate(
 	if (!fenced) return null;
 	const inputArgs = JSON.parse(JSON.stringify(args));
 	const argsDigest = await tenantPolicyDescriptorDigest(inputArgs);
-	const snapshot = async () => {
+	const snapshot = async (fresh: boolean) => {
 		if ((await tenantPolicyDescriptorDigest(args)) !== argsDigest) return null;
 		const [authority, mount] = await Promise.all([
 			resolveFreshExternalAgentAihAuthority(agent.env, identity),
-			prepareTenantNativePolicyMount(mountInput),
+			fresh
+				? prepareTenantNativePolicyMount(mountInput)
+				: prepareNativeMountCached(mountInput),
 		]);
 		if (
 			!authority ||
@@ -274,7 +328,7 @@ export async function resolveNativePolicyCandidate(
 			return null;
 		return candidate;
 	};
-	const candidate = await snapshot();
+	const candidate = await snapshot(false);
 	if (!candidate || (!candidate.effect && !candidate.defaultAsk)) return null;
 	return {
 		...candidate,
@@ -284,7 +338,7 @@ export async function resolveNativePolicyCandidate(
 			blastRadius: "external_system" as const,
 		},
 		revalidate: async () => {
-			const next = await snapshot();
+			const next = await snapshot(true);
 			return (
 				!!next &&
 				next.revisionId === candidate.revisionId &&
