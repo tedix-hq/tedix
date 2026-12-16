@@ -50,7 +50,7 @@ import {
 	recordObservedLearningInteraction,
 } from "../../../services/learning-interaction-recorder";
 import { parseCodemodeExecuteWritePayload } from "@tedix/api-contract/schemas/codemode-execute-write";
-import { parseHomeToolWritePayload } from "../kernel/write-executor";
+import { parseHomeToolWritePayload } from "../kernel/write-executor-owner-tool";
 import { readOptionalHomePlanFromRun } from "../kernel/home-plan";
 import { authed } from "./policy-normalization";
 import type { KernelDO } from "../../../kernel/kernel-do";

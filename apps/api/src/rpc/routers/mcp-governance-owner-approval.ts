@@ -14,7 +14,7 @@ import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import {
 	approvingUserId,
 	parseHomeToolWritePayload,
-} from "./kernel/write-executor";
+} from "./kernel/write-executor-owner-tool";
 import { initiatingAgentMayStillAct } from "./kernel/write-initiator-access";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";

@@ -4,7 +4,7 @@ import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { externalSessionHoldsCurrentWorkAttempt } from "@tedix/db/queries/work-items/attempt-steps";
 import type { BaseContext } from "../rpc/orpc";
 import { parseOwnerToolCallPayload } from "../rpc/routers/kernel/owner-tool-continuations";
-import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor";
+import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor-owner-tool";
 
 type Approval = Pick<
 	TediApprovalRequest,

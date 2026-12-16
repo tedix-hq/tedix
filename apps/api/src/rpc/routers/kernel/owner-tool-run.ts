@@ -36,12 +36,14 @@ import {
 	parseOwnerToolContinuation,
 } from "./owner-tool-continuations";
 import { errorMessage, nowIso } from "./runtime-shared";
+import type {
+	KernelWriteExecutorTimings,
+	WriteExecutorEnv,
+} from "./write-executor";
 import {
 	approvingUserId,
 	executeApprovedOwnerToolCall,
-	type KernelWriteExecutorTimings,
-	type WriteExecutorEnv,
-} from "./write-executor";
+} from "./write-executor-owner-tool";
 
 let activeOwnerToolExecutor: typeof executeApprovedOwnerToolCall =
 	executeApprovedOwnerToolCall;

@@ -1,6 +1,6 @@
 import { canonicalDigest, canonicalJson } from "../../lib/blueprint-digest";
 import type { WorkItem } from "@tedix/db/schema/work-items";
-import { approvingUserId } from "./kernel/write-executor";
+import { approvingUserId } from "./kernel/write-executor-owner-tool";
 
 /**
  * The call an owner approval binds, independent of where it was mounted: the

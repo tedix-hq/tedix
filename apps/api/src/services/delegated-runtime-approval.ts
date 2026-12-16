@@ -9,7 +9,7 @@ import {
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
-import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor";
+import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor-owner-tool";
 import type { BaseContext } from "../rpc/orpc";
 
 /** Resolve checks the caller; execution checks the saved decider again. */

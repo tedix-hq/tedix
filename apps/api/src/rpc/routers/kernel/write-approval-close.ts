@@ -4,7 +4,7 @@ import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import type { BaseContext } from "../../orpc";
 import { insertKernelRuntimeEvent } from "./run-store";
 import { homeRunProgress } from "./runtime-shared";
-import type { HomeToolWritePayload } from "./write-executor";
+import type { HomeToolWritePayload } from "./write-executor-owner-tool";
 
 export interface HomeWriteSettleScope {
 	payload: HomeToolWritePayload;

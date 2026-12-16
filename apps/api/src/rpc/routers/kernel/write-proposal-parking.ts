@@ -18,7 +18,7 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { pilotTediApprovalProposals } from "../../../services/organization-interactions";
 import type { KernelResult } from "./index";
 import { configuredKernelPlanningModel, type KernelEnv } from "./llm";
-import type { HomeToolWritePayload } from "./write-executor";
+import type { HomeToolWritePayload } from "./write-executor-owner-tool";
 import {
 	type KernelWriteProposal,
 	type KernelWriteProposalDeclined,

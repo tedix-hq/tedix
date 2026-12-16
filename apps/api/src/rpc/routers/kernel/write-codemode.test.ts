@@ -14,7 +14,7 @@ import {
 import {
 	replayToolBaseName,
 	resolveReplayCatalogEntry,
-} from "./write-executor";
+} from "./write-executor-replay";
 
 async function runGenerated(params: Record<string, unknown>, discover: object) {
 	const args = params.arguments as { code: string };

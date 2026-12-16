@@ -2,12 +2,14 @@ import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	executeApprovedKernelWrite,
+	type WriteExecutorEnv,
+} from "./write-executor";
+import {
 	executeApprovedOwnerToolCall,
 	type HomeToolWritePayload,
 	parseHomeToolWritePayload,
-	resolveReplayCatalogEntry,
-	type WriteExecutorEnv,
-} from "./write-executor";
+} from "./write-executor-owner-tool";
+import { resolveReplayCatalogEntry } from "./write-executor-replay";
 
 /** Approved-write executor tests; `MCP_SERVICE.fetch` stands in for the provider. */
 

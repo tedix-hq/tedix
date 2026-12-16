@@ -35,7 +35,7 @@ import {
 	getMemberByUserId,
 	getMembersByOrganization,
 } from "@tedix/db/queries/organization-members";
-import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor";
+import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor-owner-tool";
 import { sendOpsAlert } from "./ops-alert-egress";
 
 /** Env slice the notifier needs — the same two channels the ops digests use. */

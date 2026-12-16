@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
-import type { HomeToolWritePayload } from "./write-executor";
+import type { HomeToolWritePayload } from "./write-executor-owner-tool";
 
 const mocks = vi.hoisted(() => ({
 	member: vi.fn(),

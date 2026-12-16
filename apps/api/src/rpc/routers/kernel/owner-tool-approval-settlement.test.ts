@@ -86,7 +86,7 @@ import {
 	settleOwnerToolCallApproval,
 } from "./owner-tool-settle";
 import { settleHomeToolWriteApproval } from "./write-approval-settlement";
-import { resolveReplayTool } from "./write-executor";
+import { resolveReplayTool } from "./write-executor-replay";
 
 type ApprovalRow = typeof tediApprovalRequests.$inferSelect;
 const context = {

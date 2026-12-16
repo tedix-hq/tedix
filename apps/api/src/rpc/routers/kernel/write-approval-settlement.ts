@@ -22,7 +22,10 @@ import {
 	type HomeWriteSettleScope,
 } from "./write-approval-close";
 import { executeAndSettleHomeWrite } from "./write-approval-execute";
-import { approvingUserId, parseHomeToolWritePayload } from "./write-executor";
+import {
+	approvingUserId,
+	parseHomeToolWritePayload,
+} from "./write-executor-owner-tool";
 import {
 	initiatingAgentMayStillAct,
 	principalMayStillAct,

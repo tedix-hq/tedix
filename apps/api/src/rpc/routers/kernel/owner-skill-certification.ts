@@ -1,10 +1,8 @@
 import { createRouterClient } from "@orpc/server";
 import { getRequestOrganizationMembership } from "../../org-membership";
 import type { BaseContext } from "../../orpc";
-import type {
-	HomeToolWritePayload,
-	KernelWriteExecutionResult,
-} from "./write-executor";
+import type { KernelWriteExecutionResult } from "./write-executor";
+import type { HomeToolWritePayload } from "./write-executor-owner-tool";
 
 /** Execute only after the stored Home write has passed approval and its claim. */
 export async function executeOwnerSkillCertification(

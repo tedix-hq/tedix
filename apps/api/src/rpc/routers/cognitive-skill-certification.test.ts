@@ -37,7 +37,7 @@ vi.mock("../../kernel/runtime-submission-bridge", async (load) => ({
 }));
 import { skillsRunWorkflow } from "./cognitive-skill-runs/run-start";
 import { executeOwnerSkillCertification } from "./kernel/owner-skill-certification";
-import type { HomeToolWritePayload } from "./kernel/write-executor";
+import type { HomeToolWritePayload } from "./kernel/write-executor-owner-tool";
 
 const input = {
 	skillId: "skill-1",
