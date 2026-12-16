@@ -142,15 +142,13 @@ export function setGatewayProvider(
 			if (id && !/\s/.test(id) && !models[id]) models[id] = {};
 		}
 		providers[input.id] = {
+			billing: "Your own gateway: it bills you, Tedix adds no fee",
+			efforts: [],
+			...existing,
 			name: input.name.trim(),
 			kind: "gateway",
 			enabled: input.enabled,
-			billing: "Your own gateway: it bills you, Tedix adds no fee",
-			...(existing?.monthlySpendLimitUsd
-				? { monthlySpendLimitUsd: existing.monthlySpendLimitUsd }
-				: {}),
 			gateway: input.gateway,
-			efforts: [],
 			models,
 		};
 	});
