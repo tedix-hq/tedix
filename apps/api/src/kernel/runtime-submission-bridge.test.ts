@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	claimKernelExecutionPolicy,
 	assertKernelExecutionPolicyClaim,
+	KernelExecutionPolicyConflictError,
 	kernelSubmissionId,
 } from "./runtime-submission-bridge";
 import {
@@ -39,7 +40,7 @@ describe("runtime-submission-bridge", () => {
 		});
 		await expect(
 			claimKernelExecutionPolicy(db, { ...args, executionPolicy: "normal" }),
-		).rejects.toThrow(/execution policy conflicts/);
+		).rejects.toBeInstanceOf(KernelExecutionPolicyConflictError);
 	});
 
 	it("rejects a lost-policy redrive against a persisted observe-only claim", async () => {

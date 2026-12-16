@@ -1,6 +1,9 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
-import { claimKernelExecutionPolicy } from "../../../kernel/runtime-submission-bridge";
+import {
+	claimKernelExecutionPolicy,
+	KernelExecutionPolicyConflictError,
+} from "../../../kernel/runtime-submission-bridge";
 import { authed } from "./policy-normalization";
 import { checkMessageInput, prepareMessageInput } from "./message-input-checks";
 import { resolveMessageTargetRouting } from "./message-target-routing";
@@ -30,7 +33,8 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				delegatedTediId: input.delegateToTediId,
 				executionPolicy: input.executionPolicy,
 			});
-		} catch {
+		} catch (error) {
+			if (!(error instanceof KernelExecutionPolicyConflictError)) throw error;
 			throw createError(
 				ErrorCodes.CONFLICT,
 				"This idempotency key is already bound to a different Home execution policy or identity",

@@ -54,6 +54,16 @@ function storedExecutionPolicy(
 	return "normal";
 }
 
+/** The idempotency key is already bound to a different identity or policy. */
+export class KernelExecutionPolicyConflictError extends Error {
+	constructor() {
+		super(
+			"Kernel submission identity or execution policy conflicts with its immutable claim",
+		);
+		this.name = "KernelExecutionPolicyConflictError";
+	}
+}
+
 /** Atomic, fail-closed authority claim made before Home performs effects. */
 export async function claimKernelExecutionPolicy(
 	db: DbClient,
@@ -88,11 +98,7 @@ export async function claimKernelExecutionPolicy(
 		submission.idempotencyKey === (args.idempotencyKey ?? args.runId) &&
 		(submission.tediId ?? null) === (args.delegatedTediId ?? null) &&
 		storedExecutionPolicy(submission) === args.executionPolicy;
-	if (!matches) {
-		throw new Error(
-			"Kernel submission identity or execution policy conflicts with its immutable claim",
-		);
-	}
+	if (!matches) throw new KernelExecutionPolicyConflictError();
 	return submission;
 }
 
