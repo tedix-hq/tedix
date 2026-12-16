@@ -10,7 +10,10 @@ import {
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { probeGatewayConnection } from "../services/gateway-probe";
 import { resolveGatewayHeaders } from "../services/provider-key-admission";
-import { testProviderKey } from "../services/provider-key-test";
+import {
+	bedrockKeyTestModel,
+	testProviderKey,
+} from "../services/provider-key-test";
 import { providerTestGuard } from "../services/provider-test-guard";
 import { PlatformCronPathError } from "./platform-cron-receipts";
 
@@ -34,8 +37,10 @@ export async function runProviderConnectionChecks(
 	const masterKey = env.SECRETS_MASTER_KEY;
 	if (due.length && !masterKey)
 		throw new Error("Provider checks require SECRETS_MASTER_KEY");
-	const bedrockModel = due.some(
-		(candidate) => candidate.provider.apiKey?.vendor === "aws-bedrock",
+	const catalogBedrockModel = due.some(
+		(candidate) =>
+			candidate.provider.apiKey?.vendor === "aws-bedrock" &&
+			!bedrockKeyTestModel(candidate.provider.models, undefined),
 	)
 		? (await getPublishedModelCatalog(db))?.entries.find(
 				(entry) => entry.provider === "aws-bedrock",
@@ -89,7 +94,10 @@ export async function runProviderConnectionChecks(
 			const result = await testProviderKey({
 				apiKey: key,
 				secret: value,
-				model: key.vendor === "aws-bedrock" ? bedrockModel : undefined,
+				model:
+					key.vendor === "aws-bedrock"
+						? bedrockKeyTestModel(provider.models, catalogBedrockModel)
+						: undefined,
 				connectionOnly: true,
 				guard,
 			});

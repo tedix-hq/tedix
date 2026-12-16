@@ -31,6 +31,20 @@ const DEFAULT_MODELS: Record<RunnerProviderApiKey["vendor"], string> = {
 };
 
 /**
+ * The model a Bedrock key is tested on: the key's first model that is turned
+ * on, else the catalog's first Bedrock model for a key that lists none.
+ */
+export function bedrockKeyTestModel(
+	models: Record<string, { hidden?: boolean }> | undefined,
+	catalogModel: string | undefined,
+): string | undefined {
+	return (
+		Object.keys(models ?? {}).find((slug) => !models?.[slug]?.hidden) ??
+		catalogModel
+	);
+}
+
+/**
  * The cheapest current model in a vendor's model list: the smallest tier
  * (Haiku; nano, then mini; Flash-Lite, then Flash), newest first within it.
  */

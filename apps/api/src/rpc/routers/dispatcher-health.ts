@@ -19,7 +19,10 @@ import {
 	resolveGatewayHeaders,
 } from "../../services/provider-key-admission";
 import { probeGateway } from "../../services/gateway-probe";
-import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
+import {
+	bedrockKeyTestModel,
+	testProviderKey as runProviderKeyTest,
+} from "../../services/provider-key-test";
 import { providerTestGuard } from "../../services/provider-test-guard";
 import { listProviderKeyModels as listVendorModels } from "../../services/provider-key-models";
 import {
@@ -647,22 +650,27 @@ const testProviderKey = os.testProviderKey
 			secretRef,
 			`Save the key first: the organization secret ${secretRef} does not exist`,
 		);
-		// A Bedrock key is tested on the Bedrock model chat runs on it.
-		const model =
-			input.model ??
-			(input.apiKey.vendor === "aws-bedrock"
-				? (
-						await getPublishedModelCatalog(context.db).catch(() => null)
-					)?.entries.find((entry) => entry.provider === "aws-bedrock")?.modelId
-				: undefined);
 		const providers = await getOrganizationProviders(
 			context.db,
 			organizationId,
 		);
-		const providerId =
+		const [providerId, provider] =
 			Object.entries(providers).find(
-				([, provider]) => provider.apiKey?.secretRef === secretRef,
-			)?.[0] ?? null;
+				([, candidate]) => candidate.apiKey?.secretRef === secretRef,
+			) ?? [];
+		// A Bedrock key is tested on a model it has turned on, else the
+		// catalog's first Bedrock model.
+		const model =
+			input.model ??
+			(input.apiKey.vendor === "aws-bedrock"
+				? bedrockKeyTestModel(
+						provider?.models,
+						(
+							await getPublishedModelCatalog(context.db).catch(() => null)
+						)?.entries.find((entry) => entry.provider === "aws-bedrock")
+							?.modelId,
+					)
+				: undefined);
 		const { refused: _refused, ...result } = await runProviderKeyTest({
 			apiKey: input.apiKey,
 			secret,
@@ -672,7 +680,7 @@ const testProviderKey = os.testProviderKey
 				env: context.env,
 				organizationId,
 				providers,
-				providerId,
+				providerId: providerId ?? null,
 			}),
 		});
 		return result;
