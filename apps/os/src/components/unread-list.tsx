@@ -18,6 +18,7 @@ import {
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
@@ -418,9 +419,13 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 	const markAll = useMarkAllRead();
 	if (list.isPending)
 		return (
-			<Text className="m-0 px-4 py-6" role="label" tone="secondary">
-				Checking what is new…
-			</Text>
+			<div
+				role="status"
+				aria-label="Loading unread items"
+				className="px-4 py-3"
+			>
+				<ListSkeleton rows={3} />
+			</div>
 		);
 	if (list.isLoadingError)
 		return (
