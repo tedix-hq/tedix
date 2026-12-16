@@ -16,12 +16,6 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
-import {
-	Tabs,
-	TabsContent,
-	TabsList,
-	TabsTrigger,
-} from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
@@ -64,6 +58,8 @@ export function BillingLimitResets({
 			}),
 	});
 	const available = resets.data?.available ?? [];
+	const availableHeadingId = useId();
+	const historyHeadingId = useId();
 	return (
 		<BillingCard
 			title="Limit resets"
@@ -79,14 +75,17 @@ export function BillingLimitResets({
 					onRetry={() => void resets.refetch()}
 				/>
 			) : (
-				<Tabs defaultValue="available">
-					<TabsList aria-label="Limit resets" variant="filter">
-						<TabsTrigger value="available">
-							Available {available.length}
-						</TabsTrigger>
-						<TabsTrigger value="history">History</TabsTrigger>
-					</TabsList>
-					<TabsContent value="available" className="grid gap-3 pt-2">
+				<div className="grid gap-6">
+					<section className="grid gap-3" aria-labelledby={availableHeadingId}>
+						<Text
+							as="h3"
+							id={availableHeadingId}
+							role="section"
+							weight="semibold"
+							tone="strong"
+						>
+							Available ({available.length})
+						</Text>
 						{available.length === 0 ? (
 							<Text tone="secondary">
 								No resets right now. When you get one, it shows up here with its
@@ -130,8 +129,17 @@ export function BillingLimitResets({
 								Reset used. This month's included credits are available again.
 							</Text>
 						)}
-					</TabsContent>
-					<TabsContent value="history" className="pt-2">
+					</section>
+					<section className="grid gap-3" aria-labelledby={historyHeadingId}>
+						<Text
+							as="h3"
+							id={historyHeadingId}
+							role="section"
+							weight="semibold"
+							tone="strong"
+						>
+							History
+						</Text>
 						{resets.data.history.length === 0 ? (
 							<Text tone="secondary">No resets in the past 30 days.</Text>
 						) : (
@@ -149,8 +157,8 @@ export function BillingLimitResets({
 								))}
 							</ul>
 						)}
-					</TabsContent>
-				</Tabs>
+					</section>
+				</div>
 			)}
 		</BillingCard>
 	);
