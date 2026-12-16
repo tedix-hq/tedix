@@ -102,6 +102,35 @@ export const providerKeySpendResultSchema = z.strictObject({
 			),
 		}),
 	),
+	/** Calls the providers' figures leave out, so a quiet key is not read as an idle one. */
+	excludes: z.array(z.string()),
+	/**
+	 * Bedrock usage of runner Attempts this month, the same Attempt usage
+	 * get_agent_usage totals, including calls made with credentials on the
+	 * runner's own host that the ledger never sees.
+	 */
+	runnerBedrock: z.strictObject({
+		costUsd: z.number().nonnegative(),
+		calls: z.int().nonnegative(),
+		/** Attempts with no price; their cost is not in costUsd. */
+		unpricedCalls: z.int().nonnegative(),
+		tokens: z.int().nonnegative(),
+		daily: z.array(
+			z.strictObject({
+				day: z.string(),
+				costUsd: z.number().nonnegative(),
+				calls: z.int().nonnegative(),
+			}),
+		),
+		models: z.array(
+			z.strictObject({
+				model: z.string(),
+				tokens: z.int().nonnegative(),
+				calls: z.int().nonnegative(),
+				costUsd: z.number().nonnegative(),
+			}),
+		),
+	}),
 });
 
 export const restoreRunnerProvidersInputSchema = z.strictObject({

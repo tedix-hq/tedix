@@ -200,7 +200,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-policy/provider-key-spend",
 				summary: "This month's estimated spend of each own-key provider",
 				description:
-					"Sums the priced calls each own-key provider paid for since the first of the month (UTC), from the AI Gateway cost ledger. Also returns each enabled own key or gateway's latest scheduled connection check.",
+					"Sums the priced calls each own-key provider paid for since the first of the month (UTC), from the AI Gateway cost ledger. The ledger leaves out Bedrock calls a runner makes with credentials on its own host; the excludes field says so and runnerBedrock totals those from Attempt usage, matching get_agent_usage per UTC day. Also returns each enabled own key or gateway's latest scheduled connection check.",
 			})
 			.input(z.object({}).strict())
 			.output(providerKeySpendResultSchema),

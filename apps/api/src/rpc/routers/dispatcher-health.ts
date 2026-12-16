@@ -29,6 +29,11 @@ import {
 	providerKeySpendMonthStart,
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
+import { readRunnerUsage } from "@tedix/db/queries/work-items/work-cost-queries";
+import {
+	RUNNER_BEDROCK_EXCLUDES,
+	summarizeRunnerBedrock,
+} from "../../lib/runner-bedrock-spend";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { getRunnerRules } from "@tedix/db/queries/runner-rules";
 import { implement } from "@orpc/server";
@@ -780,7 +785,19 @@ const getProviderKeySpend = os.getProviderKeySpend
 				}),
 			),
 		]);
-		return { since, checks, providers: spend };
+		const runner = await readRunnerUsage(context.db, {
+			orgId: organizationId,
+			from: since,
+			to: new Date().toISOString(),
+			hourly: false,
+		});
+		return {
+			since,
+			checks,
+			providers: spend,
+			excludes: [...RUNNER_BEDROCK_EXCLUDES],
+			runnerBedrock: summarizeRunnerBedrock(runner.groups),
+		};
 	});
 
 export const listDispatcherHealthProcedure = os.list
