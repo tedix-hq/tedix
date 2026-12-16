@@ -435,6 +435,8 @@ export async function executeExternalTransport(
 			let references: string | null = null;
 			let threadId = params.threadId ? String(params.threadId) : null;
 
+			let lookupFailure: string | null = null;
+
 			if (inputMessageId) {
 				// Fetch original message metadata to auto-populate reply headers
 				try {
@@ -496,10 +498,32 @@ export async function executeExternalTransport(
 							toAddr = deduped.join(", ");
 							ccAddr = null; // merged into To
 						}
+					} else {
+						lookupFailure = `original message lookup failed with status ${metadataResp.status}`;
 					}
 				} catch (error) {
 					if (error instanceof ResponseTooLargeError) throw error;
-					// Non-fatal: proceed with whatever caller-supplied values we have
+					lookupFailure = `original message lookup failed: ${
+						error instanceof Error ? error.message : String(error)
+					}`;
+				}
+				if (lookupFailure) {
+					console.warn(
+						`[external-handler] ${ctx.toolId} ${lookupFailure}; ${
+							toAddr
+								? "sending without threading headers"
+								: "refusing to send without a recipient"
+						}`,
+					);
+					if (!toAddr) {
+						clearTimeout(timer);
+						return {
+							data: {
+								error: `Could not ${isDraft ? "save the draft" : "send the reply"}: ${lookupFailure}, and no "to" was given. Nothing was sent to Gmail.`,
+							},
+							status: 502,
+						};
+					}
 				}
 			}
 

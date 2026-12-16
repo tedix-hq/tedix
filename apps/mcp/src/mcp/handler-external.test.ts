@@ -116,6 +116,62 @@ describe("external response size limit", () => {
 	});
 });
 
+describe("gmail reply recipient lookup", () => {
+	afterEach(() => {
+		globalThis.fetch = originalFetch;
+		vi.restoreAllMocks();
+	});
+
+	const replyCtx = () => ({
+		...ctx({
+			transport: "external",
+			baseUrl: "https://gmail.googleapis.com",
+			endpoint: "gmail/v1/users/me/messages/send",
+			bodyEncoding: "gmail-rfc2822",
+		}),
+		toolId: "gmail_reply",
+	});
+
+	it("sends nothing and names the failure when the original lookup 404s and no to is given", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const providerFetch = vi.fn(async (_url: string) =>
+			Response.json({ error: { code: 404 } }, { status: 404 }),
+		);
+		globalThis.fetch = providerFetch as typeof fetch;
+
+		const result = await new ToolHandler().execute(
+			{ messageId: "msg_1", body: "hi" },
+			replyCtx(),
+		);
+
+		expect(result.status).toBe(502);
+		expect(result.data).toMatchObject({
+			error: expect.stringContaining("status 404"),
+		});
+		expect(providerFetch).toHaveBeenCalledTimes(1);
+		expect(String(providerFetch.mock.calls[0]?.[0])).toContain(
+			"format=metadata",
+		);
+		expect(warn).toHaveBeenCalledOnce();
+	});
+
+	it("still sends to the caller's recipient when the lookup fails", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const providerFetch = vi
+			.fn(async () => Response.json({ id: "sent_1" }))
+			.mockResolvedValueOnce(Response.json({}, { status: 404 }));
+		globalThis.fetch = providerFetch as typeof fetch;
+
+		const result = await new ToolHandler().execute(
+			{ messageId: "msg_1", to: "a@example.com", body: "hi" },
+			replyCtx(),
+		);
+
+		expect(result.status).toBe(200);
+		expect(providerFetch).toHaveBeenCalledTimes(2);
+	});
+});
+
 describe("external embedded delegation dispatch", () => {
 	afterEach(() => {
 		globalThis.fetch = originalFetch;
