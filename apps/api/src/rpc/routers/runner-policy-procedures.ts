@@ -1,0 +1,256 @@
+import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
+import {
+	effectiveProviders,
+	isOwnKeyInstance,
+} from "@tedix/api-contract/utils/runner-providers";
+import { listOrgSecrets } from "@tedix/db/queries/organization-secrets";
+import {
+	type OrganizationRunnerPolicy,
+	platformRunnerPolicy,
+} from "@tedix/api-contract/schemas/runner-policy";
+import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { isD1CoreStore } from "@tedix/db/core-store/scope";
+import {
+	appendRunnerPolicyRevision,
+	listRunnerPolicyRevisions,
+} from "@tedix/db/queries/runner-policy";
+import { getRequestOrganizationMembership } from "../org-membership";
+import { requireOrgId } from "../org-scope";
+import { withAuthorization } from "../orpc-authorization";
+import { os } from "./dispatcher-health-os";
+
+export const getRunnerPolicy = os.getRunnerPolicy
+	.use(withAuthorization("tedis:read", "work:read"))
+	.handler(async ({ context }) => {
+		const organizationId = requireOrgId(context);
+		const [current] = isD1CoreStore(context.env)
+			? []
+			: await listRunnerPolicyRevisions(context.db, organizationId, 1);
+		return current
+			? { current }
+			: { current: null, inherited: platformRunnerPolicy };
+	});
+
+export const policyHistory = os.listRunnerPolicyRevisions
+	.use(withAuthorization("tedis:read", "work:read"))
+	.handler(async ({ context, input }) => {
+		const organizationId = requireOrgId(context);
+		if (isD1CoreStore(context.env)) return { revisions: [] };
+		return {
+			revisions: await listRunnerPolicyRevisions(
+				context.db,
+				organizationId,
+				input.limit,
+				input.beforeRevision,
+			),
+		};
+	});
+
+export async function requireOwner(
+	context: Parameters<typeof requireOrgId>[0],
+	allowMachineWritesAdmin = false,
+) {
+	const organizationId = requireOrgId(context);
+	const subject = context.user?.sub;
+	const member =
+		context.authType === "user" && subject
+			? await getRequestOrganizationMembership(
+					context,
+					organizationId,
+					subject,
+					{
+						canonicalUserId: context.userId ?? undefined,
+					},
+				)
+			: null;
+	if (
+		!subject ||
+		member?.status !== "active" ||
+		(member.role !== "owner" &&
+			!(
+				allowMachineWritesAdmin &&
+				member.role === "admin" &&
+				!context.externalAgentPrincipalId
+			))
+	)
+		throw baseErrorConstructors.FORBIDDEN({
+			message: "Only an organization owner can change runner policy",
+		});
+	return {
+		organizationId,
+		updatedBy: member.userId ?? subject,
+		role: member.role,
+	};
+}
+
+/** What an administrator may change: add own key providers, or the machine write setting. */
+function administratorMayApply(
+	currentPolicy: OrganizationRunnerPolicy | undefined,
+	policy: OrganizationRunnerPolicy,
+) {
+	const {
+		machineWriteMode: previousMode,
+		providers: previousProviders,
+		...previous
+	} = currentPolicy ?? platformRunnerPolicy;
+	const { machineWriteMode, providers, ...next } = policy;
+	const settingChanged =
+		(machineWriteMode ?? "allow") !== (previousMode ?? "allow");
+	const before = effectiveProviders({ providers: previousProviders });
+	const after = effectiveProviders({ providers });
+	const added = Object.entries(after).filter(
+		([id]) => !Object.hasOwn(before, id),
+	);
+	const addsOwnKeys =
+		!settingChanged &&
+		added.length > 0 &&
+		Object.entries(before).every(
+			([id, provider]) =>
+				stableStringify(provider) === stableStringify(after[id]),
+		) &&
+		added.every(([id, provider]) => isOwnKeyInstance(id, provider));
+	const changesMachineWrites =
+		settingChanged &&
+		stableStringify(previousProviders) === stableStringify(providers);
+	return (
+		stableStringify(previous) === stableStringify(next) &&
+		(changesMachineWrites || addsOwnKeys)
+	);
+}
+
+export const setRunnerPolicy = os.setRunnerPolicy
+	.use(withAuthorization("settings:manage", "work:write"))
+	.handler(async ({ context, input }) => {
+		const { organizationId, updatedBy, role } = await requireOwner(
+			context,
+			true,
+		);
+		if (isD1CoreStore(context.env))
+			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+				message: "Runner policy requires the Postgres core store",
+			});
+		const policy = input.policy;
+		const conflict = () =>
+			baseErrorConstructors.CONFLICT({
+				message:
+					"Runner policy changed. Read its current revision before saving again.",
+			});
+		if (role === "admin") {
+			const [current] = await listRunnerPolicyRevisions(
+				context.db,
+				organizationId,
+				1,
+			);
+			if ((current?.revision ?? 0) !== input.expectedRevision) throw conflict();
+			if (!administratorMayApply(current?.policy, policy))
+				throw baseErrorConstructors.FORBIDDEN({
+					message:
+						"Administrators can add key providers and change machine write tools.",
+				});
+		}
+		const revision = await appendRunnerPolicyRevision(context.db, {
+			organizationId,
+			...input,
+			policy,
+			updatedAt: new Date().toISOString(),
+			updatedBy,
+		});
+		if (!revision) throw conflict();
+		return revision;
+	});
+
+export const restoreRunnerProviders = os.restoreRunnerProviders
+	.use(withAuthorization("settings:manage", "work:write"))
+	.handler(async ({ context, input }) => {
+		if (context.externalAgentPrincipalId)
+			throw baseErrorConstructors.FORBIDDEN({
+				message:
+					"Only a signed-in organization owner or admin can restore providers",
+			});
+		const { organizationId, updatedBy, role } = await requireOwner(
+			context,
+			true,
+		);
+		if (isD1CoreStore(context.env))
+			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+				message: "Runner policy requires the Postgres core store",
+			});
+		const conflict = () =>
+			baseErrorConstructors.CONFLICT({
+				message:
+					"Providers changed. Review the current revision before restoring.",
+			});
+		const [current] = await listRunnerPolicyRevisions(
+			context.db,
+			organizationId,
+			1,
+		);
+		if (!current || current.revision !== input.expectedRevision)
+			throw conflict();
+		const [target] =
+			input.revision === 0
+				? []
+				: await listRunnerPolicyRevisions(
+						context.db,
+						organizationId,
+						1,
+						input.revision + 1,
+					);
+		if (
+			input.revision >= current.revision ||
+			(input.revision !== 0 && target?.revision !== input.revision)
+		)
+			throw baseErrorConstructors.NOT_FOUND({
+				message: "Choose an earlier provider revision.",
+			});
+
+		const previousPolicy = target?.policy ?? platformRunnerPolicy;
+		const providers = { ...effectiveProviders(previousPolicy) };
+		const active = effectiveProviders(current.policy);
+		const names = new Set(
+			(await listOrgSecrets(context.db, organizationId)).map(
+				({ name }) => name,
+			),
+		);
+		for (const [id, provider] of Object.entries(providers)) {
+			const gateway = provider.gateway && gatewayEndpoint(provider.gateway);
+			const refs = gateway
+				? [gateway.secretRef, ...Object.values(gateway.headerSecretRefs)]
+				: provider.apiKey
+					? [provider.apiKey.secretRef]
+					: [];
+			if (refs.length === 0) continue;
+			// A stored key may have changed since this snapshot. Do not send it to a
+			// historical endpoint or re-enable a provider whose key was removed.
+			if (
+				refs.some((ref) => !names.has(ref)) ||
+				stableStringify(provider.gateway ?? provider.apiKey) !==
+					stableStringify(active[id]?.gateway ?? active[id]?.apiKey)
+			)
+				providers[id] = { ...provider, enabled: false };
+		}
+		const restored = {
+			...current.policy,
+			providers,
+			sourceOrder: previousPolicy.sourceOrder,
+		};
+		if (role === "admin" && !administratorMayApply(current.policy, restored))
+			throw baseErrorConstructors.FORBIDDEN({
+				message:
+					"Only an owner can restore a revision that changes more than added key providers.",
+			});
+		const saved = await appendRunnerPolicyRevision(context.db, {
+			organizationId,
+			expectedRevision: input.expectedRevision,
+			updatedBy,
+			updatedAt: new Date().toISOString(),
+			reason:
+				input.revision === 0
+					? "Restored default providers"
+					: `Restored providers from revision #${input.revision}`,
+			policy: restored,
+		});
+		if (!saved) throw conflict();
+		return saved;
+	});

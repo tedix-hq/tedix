@@ -225,8 +225,10 @@ const RUNNER_MACHINES_READ = 5;
  * machine recorded per UTC hour. Work titles stay out: the app shows counts.
  */
 async function readRunnerActivity(context: BaseContext) {
-	const { listDispatcherHealthProcedure, listRunnerThroughput } =
+	const { listDispatcherHealthProcedure } =
 		await import("../rpc/routers/dispatcher-health");
+	const { listRunnerThroughput } =
+		await import("../rpc/routers/runner-throughput");
 	const health = await call(listDispatcherHealthProcedure, undefined, {
 		context,
 	});
