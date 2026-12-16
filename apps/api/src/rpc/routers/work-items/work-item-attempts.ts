@@ -477,13 +477,18 @@ export const grantLaneAttemptProcedure = authOs
 export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 	async ({ input, context }) => {
 		const startedAt = Date.now();
+		let authenticatedAt: number | undefined;
+		let refusedAt: number | undefined;
+		let workAccessStartedAt: number | undefined;
+		let phase: "organization" | "shared" | undefined;
+		let outcome = "success";
 		try {
 			const orgId = requireOrgId(context);
 			const { executor, external } = await resolveAttemptIdentity(
 				context,
 				orgId,
 			);
-			const authenticatedAt = Date.now();
+			authenticatedAt = Date.now();
 			const heartbeat = {
 				orgId,
 				workItemId: input.id,
@@ -498,40 +503,54 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 				runnerSample: input.runnerSample,
 			};
 			const pilot = organizationAttemptPilot(context.env, orgId);
+			phase = pilot ? "organization" : "shared";
 			// Both routes end in the scoped renewal. Its composite Work Item FK
 			// guarantees the returned Attempt belongs to this organization's Work.
-			const attempt = pilot
+			return pilot
 				? unwrapOrganizationAttempt(
 						await pilot.organizationAttemptHeartbeat(heartbeat),
 					)
 				: await heartbeatWorkItemAttempt(context.db, heartbeat);
-			const finishedAt = Date.now();
-			const handlerMs = finishedAt - startedAt;
-			if (handlerMs >= 200 || Math.random() < 0.05)
-				console.info({
-					event: "work_attempt_heartbeat_timing",
-					phase: pilot ? "organization" : "shared",
-					executorAuthMs: authenticatedAt - startedAt,
-					fencedRenewalMs: finishedAt - authenticatedAt,
-					handlerMs,
-				});
-			return attempt;
 		} catch (error) {
-			// Keep the existing missing-Work and wrong-organization errors.
-			await assertWorkItemAccess(context, input.id);
-			if (error instanceof WorkFactoryError && error.code === "STALE_ATTEMPT")
-				throw createErrorWithData(
-					ErrorCodes.CONFLICT,
-					`STALE_ATTEMPT: Attempt ${input.attemptId} is no longer current. Stop this run and do not retry the heartbeat. Check the Work Item before requesting a new Attempt.`,
-					{ reason: error.code, attemptId: input.attemptId, retryable: false },
-				);
-			if (error instanceof WorkFactoryError && error.code === "ATTEMPT_PAUSED")
-				throw createErrorWithData(ErrorCodes.CONFLICT, error.message, {
-					reason: error.code,
+			refusedAt = Date.now();
+			const factoryError =
+				error instanceof WorkFactoryError ? error : undefined;
+			const reason = factoryError?.code;
+			outcome = reason ?? "error";
+			// The paused row already establishes the organization and Work scope.
+			if (factoryError?.code === "ATTEMPT_PAUSED")
+				throw createErrorWithData(ErrorCodes.CONFLICT, factoryError.message, {
+					reason: factoryError.code,
 					attemptId: input.attemptId,
 					retryable: false,
 				});
+			// Keep the existing missing-Work and wrong-organization errors.
+			workAccessStartedAt = Date.now();
+			await assertWorkItemAccess(context, input.id);
+			if (reason === "STALE_ATTEMPT")
+				throw createErrorWithData(
+					ErrorCodes.CONFLICT,
+					`STALE_ATTEMPT: Attempt ${input.attemptId} is no longer current. Stop this run and do not retry the heartbeat. Check the Work Item before requesting a new Attempt.`,
+					{ reason, attemptId: input.attemptId, retryable: false },
+				);
 			rethrowWorkItemWriteError(error);
+		} finally {
+			const finishedAt = Date.now();
+			const handlerMs = finishedAt - startedAt;
+			const renewalEndedAt = refusedAt ?? finishedAt;
+			if (refusedAt !== undefined || handlerMs >= 200 || Math.random() < 0.05)
+				console.info({
+					event: "work_attempt_heartbeat_timing",
+					phase,
+					outcome,
+					executorAuthMs: (authenticatedAt ?? renewalEndedAt) - startedAt,
+					fencedRenewalMs: renewalEndedAt - (authenticatedAt ?? renewalEndedAt),
+					workAccessMs:
+						workAccessStartedAt === undefined
+							? 0
+							: finishedAt - workAccessStartedAt,
+					handlerMs,
+				});
 		}
 	},
 );

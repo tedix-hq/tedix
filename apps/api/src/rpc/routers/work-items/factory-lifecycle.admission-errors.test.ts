@@ -277,6 +277,39 @@ it("returns a terminal conflict for the exact stale heartbeat", async () => {
 	);
 });
 
+it("returns a paused conflict without reading Work and logs one timing event", async () => {
+	mocks.external.mockResolvedValue({
+		executor: { type: "external_agent", id: "agent-1", sessionId: "session-1" },
+		externalSessionKey: "t3:session-1",
+	});
+	mocks.heartbeat.mockRejectedValue(
+		new WorkFactoryError("ATTEMPT_PAUSED", "resume before heartbeating"),
+	);
+	const info = vi.spyOn(console, "info").mockImplementation(() => {});
+	try {
+		await expect(heartbeat()).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: {
+				reason: "ATTEMPT_PAUSED",
+				attemptId: heartbeatAttemptId,
+				retryable: false,
+			},
+		});
+		expect(mocks.access).not.toHaveBeenCalled();
+		expect(info).toHaveBeenCalledExactlyOnceWith({
+			event: "work_attempt_heartbeat_timing",
+			phase: "shared",
+			outcome: "ATTEMPT_PAUSED",
+			executorAuthMs: expect.any(Number),
+			fencedRenewalMs: expect.any(Number),
+			workAccessMs: 0,
+			handlerMs: expect.any(Number),
+		});
+	} finally {
+		info.mockRestore();
+	}
+});
+
 describe("verified executor readiness", () => {
 	it("previews the credential-derived external session without accepting caller facts", async () => {
 		mocks.external.mockResolvedValue({
