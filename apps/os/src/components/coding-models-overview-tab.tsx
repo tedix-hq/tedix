@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { formatUsd } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
@@ -123,11 +124,26 @@ export function OverviewTab({
 					<Fact term="Address">{gateway.baseUrl}</Fact>
 				)}
 				{hasOwnCredential(provider) &&
-					(spendState.isPending || spendState.isError ? (
+					(spendState.isPending ? (
 						<Fact term="This month">
-							{spendState.isPending
-								? "Loading this month's usage…"
-								: "Usage could not be loaded"}
+							<Skeleton
+								className="h-5 w-48"
+								role="status"
+								aria-busy="true"
+								aria-label="Loading this month's usage"
+							/>
+						</Fact>
+					) : spendState.isError ? (
+						<Fact term="This month">
+							<span>Usage could not be loaded</span>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={spendState.isFetching}
+								onClick={() => spendState.refetch()}
+							>
+								Retry
+							</Button>
 						</Fact>
 					) : (
 						<>
@@ -238,7 +254,14 @@ function KeyFact({
 				</Text>
 			);
 		case "loading":
-			return <span>Loading…</span>;
+			return (
+				<Skeleton
+					className="h-5 w-24"
+					role="status"
+					aria-busy="true"
+					aria-label="Loading the key"
+				/>
+			);
 		case "unavailable":
 			return (
 				<>

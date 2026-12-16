@@ -34,6 +34,7 @@ vi.mock("@/lib/api", () => {
 
 const { CodingModelsApp } = await import("./coding-models-app");
 const { UsageTab } = await import("./coding-models-usage-tab");
+const { OverviewTab } = await import("./coding-models-overview-tab");
 const { ProviderKeyDialog } = await import("./provider-key-dialog");
 const { ProviderGatewayDialog } = await import("./provider-gateway-dialog");
 
@@ -655,6 +656,83 @@ it("shows a skeleton while the Usage tab spend is pending", () => {
 	expect(host.textContent).not.toContain("Loading this month's usage…");
 });
 
+const overviewProvider = {
+	name: "Example provider",
+	kind: "api_key" as const,
+	enabled: true,
+	billing: "Your own key",
+	apiKey: { vendor: "anthropic" as const, secretRef: "EXAMPLE_KEY" },
+	efforts: [],
+	models: {},
+};
+
+function renderOverview(
+	spendState: Parameters<typeof OverviewTab>[0]["spendState"],
+) {
+	return (
+		<OverviewTab
+			id="key/example"
+			provider={overviewProvider}
+			live={undefined}
+			spend={undefined}
+			spendState={spendState}
+			keyHint={{ state: "loading" }}
+			test={null}
+			canEdit={false}
+			busy={false}
+			catalog={[]}
+			onEfforts={vi.fn()}
+			onAddModels={vi.fn()}
+		/>
+	);
+}
+
+it("shows skeletons instead of Loading text on the Overview tab", () => {
+	const host = document.createElement("div");
+	host.innerHTML = renderToStaticMarkup(
+		renderOverview({
+			isPending: true,
+			isError: false,
+			isFetching: true,
+			refetch: vi.fn(),
+		}),
+	);
+
+	expect(host.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(2);
+	expect(host.textContent).not.toContain("Loading");
+});
+
+it("offers Retry on the Overview tab when the spend read fails", async () => {
+	const refetch = vi.fn();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () =>
+			root.render(
+				renderOverview({
+					isPending: false,
+					isError: true,
+					isFetching: false,
+					refetch,
+				}),
+			),
+		);
+		expect(host.textContent).toContain("Usage could not be loaded");
+		const retry = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent?.trim() === "Retry",
+		);
+		expect(retry).toBeDefined();
+		await act(async () => retry!.click());
+		expect(refetch).toHaveBeenCalledTimes(1);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("retries the Usage tab when the spend read fails", async () => {
 	const providerId = "gateway/example";
 	const previousUrl = location.href;
@@ -1005,7 +1083,8 @@ it("explains when the key hint is unavailable and lets the user retry a failed l
 			"Only owners and admins see the hint",
 		);
 		const pending = await keyFact("admin", () => new Promise(() => {}));
-		expect(pending.fact.textContent).toContain("Loading…");
+		expect(pending.fact.querySelector('[aria-busy="true"]')).not.toBeNull();
+		expect(pending.fact.textContent).not.toContain("Loading");
 		expect(pending.fact.textContent).not.toContain("Hidden");
 		const listSecrets = vi
 			.fn()
