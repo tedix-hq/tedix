@@ -98,6 +98,7 @@ export class RunnerSettlement {
 		path: string,
 		repo: string,
 		session: string,
+		interruptedTicket?: string,
 	) {
 		if (!(await this.host.deps.canPushRetained(repo, receipt.itemId, session)))
 			return;
@@ -107,8 +108,6 @@ export class RunnerSettlement {
 		await credential?.renewal.ensure();
 		if (leaseWritesStopped(receipt)) return;
 		const scope = this.host.options.scope;
-		receipt.missingResultPush = "attempted";
-		this.host.save(path, receipt);
 		const refusal = await this.host.deps.pushRetained(repo, {
 			...laneChildEnv(this.host.ownerEnv),
 			TEDIX_WORK_ID: receipt.itemId,
@@ -123,11 +122,15 @@ export class RunnerSettlement {
 			receipt.itemId,
 			session,
 		);
+		const replacement = push?.id === interruptedTicket ? undefined : push;
+		receipt.missingResultPush = "attempted";
 		receipt.missingResultPushRefusal =
 			refusal ??
-			(!push ? "The runner's push did not register a ticket." : undefined);
+			(!replacement
+				? "The runner's push did not register a ticket."
+				: undefined);
 		this.host.save(path, receipt);
-		return push;
+		return replacement;
 	}
 
 	private recordRouteResult(receipt: Receipt) {
@@ -237,9 +240,45 @@ export class RunnerSettlement {
 			(receipt.outcome === "failed" || receipt.outcome === "succeeded")
 		) {
 			push = await this.host.deps.inspectPush(repo, receipt.itemId, session);
-			if (!push && receipt.missingResultPush === "pending") {
+			const remaining =
+				receipt.laneResult?.outcome === "incomplete"
+					? receipt.laneResult.remaining
+					: undefined;
+			const stoppedFollower =
+				receipt.outcome === "failed" &&
+				(!receipt.laneResult || remaining !== undefined) &&
+				!remaining?.trimStart().startsWith("Push refused:") &&
+				(remaining ?? receipt.note ?? "").includes(
+					'script "push" was terminated by signal SIGTERM',
+				);
+			if (stoppedFollower) {
+				// A dead follower reports the shell's exit, not the queue's verdict.
+				delete receipt.laneResult;
+				receipt.note =
+					"The foreground push stopped before reporting its result.";
+				receipt.missingResultPush ??= "pending";
+			}
+			const interruptedPush =
+				push?.state === "interrupted" &&
+				!push.refusal?.startsWith("Push refused:") &&
+				!remaining?.trimStart().startsWith("Push refused:");
+			if (interruptedPush && !receipt.laneResult)
+				receipt.missingResultPush ??= "pending";
+			if (
+				(!push || interruptedPush) &&
+				receipt.missingResultPush === "pending"
+			) {
 				try {
-					push = await this.queueRetainedPush(receipt, path, repo, session);
+					this.host.save(path, receipt);
+					const replacement = await this.queueRetainedPush(
+						receipt,
+						path,
+						repo,
+						session,
+						push?.id,
+					);
+					if (replacement || receipt.missingResultPushRefusal)
+						push = replacement;
 				} catch (error) {
 					if (
 						error instanceof LaneResultRevisionError ||
@@ -282,7 +321,8 @@ export class RunnerSettlement {
 		// A ticket already owns this delivery, even if its follower left no result.
 		if (push || receipt.missingResultPush === "attempted")
 			await this.host.recordUnpushedCommits(receipt);
-		delete receipt.missingResultPush;
+		if (receipt.missingResultPush === "pending")
+			delete receipt.missingResultPush;
 		const pushRefusal = push ? push.refusal : receipt.missingResultPushRefusal;
 		if (pushRefusal) {
 			receipt.missingResultPushRefusal = pushRefusal;

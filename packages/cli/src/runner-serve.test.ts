@@ -2865,7 +2865,10 @@ describe("push conflict recovery", () => {
 });
 
 describe("push recovery after an agent turn ends", () => {
-	it.each(["passed", "failed"] as const)(
+	const stoppedPush =
+		'error: script "push" was terminated by signal SIGTERM (Polite quit request)';
+
+	it.each(["passed", "failed", "interrupted"] as const)(
 		"keeps the Attempt open for a queued push that later %s",
 		async (terminalState) => {
 			const f = fixture();
@@ -2878,9 +2881,11 @@ describe("push recovery after an agent turn ends", () => {
 				return repo;
 			};
 			f.control.declareCompleted = false;
-			f.control.finalMessage = "Claude exited without a result";
-			f.control.telemetryOutcome = "failed";
-			f.control.exitCode = 1;
+			f.control.codexResultFile = JSON.stringify({
+				...completedResult(work),
+				outcome: "incomplete",
+				remaining: stoppedPush,
+			});
 			f.control.duringTurn = () => {
 				const start = f.events.find((event) => event.verb === "start")!;
 				f.control.history.data = [
@@ -2892,18 +2897,31 @@ describe("push recovery after an agent turn ends", () => {
 					},
 				];
 			};
-			f.control.recoveryPush = async () => {
-				throw new Error("Must not replace an existing push ticket");
+			const landedSha = "c".repeat(40);
+			let pushes = 0;
+			f.control.recoveryPush = async (_repo, env) => {
+				expect(state).toBe("interrupted");
+				expect(env.TEDIX_AGENT_SESSION).toBe(waiting.session);
+				expect(env.TEDIX_EXTERNAL_AGENT).toBe(waiting.executorKey);
+				expect(env.TEDIX_LANE_AGENT_STORE).toBe(store);
+				expect(renewals).toHaveLength(2);
+				pushes++;
+				state = "pending";
 			};
-			let state: "pending" | typeof terminalState = "pending";
+			let state: "pending" | "passed" | "failed" | "interrupted" = "pending";
 			const id = "1234-5678";
+			const replacementId = "1235-5679";
 			const refusal = refusalSentence({ reason: "conflict" });
 			f.deps.inspectPush = async (_repo, workId, session) => {
 				expect(workId).toBe(work.id);
 				expect(session).toBe(
 					String(f.control.history.data[0]?.externalSessionKey),
 				);
-				return { id, state, refusal: state === "failed" ? refusal : undefined };
+				return {
+					id: pushes ? replacementId : id,
+					state,
+					refusal: state === "failed" ? refusal : undefined,
+				};
 			};
 			const dispatcher = f.restart();
 			await dispatcher.tick();
@@ -2941,17 +2959,43 @@ describe("push recovery after an agent turn ends", () => {
 			expect(renewals).toEqual([`${waiting.session}:${store}`]);
 
 			state = terminalState;
-			if (state === "passed") f.control.commits = ["c".repeat(40)];
+			if (state === "passed") f.control.commits = [landedSha];
 			writeFileSync(path, JSON.stringify({ ...waiting, recheckAt: 0 }));
 			const restarted = f.restart();
 			await restarted.tick();
 			await restarted.drain();
+			if (terminalState === "interrupted") {
+				expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+				const recheck = () => {
+					const saved = JSON.parse(readFileSync(path, "utf8"));
+					writeFileSync(path, JSON.stringify({ ...saved, recheckAt: 0 }));
+					return saved;
+				};
+				recheck();
+				const replacement = f.restart();
+				await replacement.tick();
+				await replacement.drain();
+				expect(recheck().waitingForLanding).toBe(replacementId);
+				state = "passed";
+				f.control.commits = [landedSha];
+				await replacement.tick();
+				await replacement.drain();
+			}
 			const settlements = f.events.filter((event) => event.verb === "settle");
 			expect(settlements).toHaveLength(1);
 			const settle = settlements[0]!;
 			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
-				state === "passed" ? "landed_unverified" : "failed",
+				state === "failed" ? "failed" : "landed_unverified",
 			);
+			expect(pushes).toBe(terminalState === "interrupted" ? 1 : 0);
+			expect(settle.args[settle.args.indexOf("--note") + 1]).not.toContain(
+				stoppedPush,
+			);
+			if (state !== "failed")
+				expect(settle.input?.settlement).toEqual({
+					mode: "commit",
+					commitShas: [landedSha],
+				});
 			if (state === "failed") {
 				expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
 					refusal,
@@ -2964,6 +3008,7 @@ describe("push recovery after an agent turn ends", () => {
 	);
 
 	it.each([
+		{ message: stoppedPush, exit: 1, lands: true },
 		{ message: "Committed the fix locally.", exit: 0, lands: true },
 		{ message: "Ready to push.", exit: 0, lands: true, incomplete: true },
 		{ message: "Error: Codex app-server closed", exit: 1, lands: true },

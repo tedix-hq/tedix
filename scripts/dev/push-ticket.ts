@@ -67,6 +67,8 @@ export function isAlive(pid: number): boolean {
 
 export function pushTicketState(ticket: PushTicket) {
 	if (ticket.exitCode === 0) return "passed";
+	// The queue worker exits with 130 when it receives a shutdown signal.
+	if (ticket.exitCode === 130) return "interrupted";
 	if (ticket.exitCode !== undefined) return "failed";
 	return isAlive(Number(ticket.id.split("-")[1])) ? "pending" : "interrupted";
 }
