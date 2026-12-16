@@ -16,7 +16,10 @@ interface R2SqlDependencies {
 		warehouse?: string;
 	};
 	getOrgId(): string | undefined;
+	timeoutMs?: number;
 }
+
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 /**
  * `r2_sql_query` tool input. One of three safe modes:
@@ -28,7 +31,10 @@ type R2SqlQueryInput = R2SqlRowQuery & {
 };
 
 export function createR2SqlTools(deps: R2SqlDependencies): ToolSet {
-	async function r2SqlQueryTool(input: R2SqlQueryInput): Promise<unknown> {
+	async function r2SqlQueryTool(
+		input: R2SqlQueryInput,
+		abortSignal?: AbortSignal,
+	): Promise<unknown> {
 		const config = deps.getConfig();
 		const configured = Boolean(
 			config.accountId && config.token && config.warehouse,
@@ -96,78 +102,115 @@ export function createR2SqlTools(deps: R2SqlDependencies): ToolSet {
 					"provide `action: describe_columns` or structured row-query fields (select/where/group_by/order_by)",
 			};
 		}
-		const response = await fetch(
-			`https://api.sql.cloudflarestorage.com/api/v1/accounts/${config.accountId}/r2-sql/query/${config.warehouse}`,
-			{
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${config.token}`,
-					"Content-Type": "application/json",
+		const timeout = AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+		const signal = abortSignal
+			? AbortSignal.any([timeout, abortSignal])
+			: timeout;
+		const callProvider = async (): Promise<unknown> => {
+			const response = await fetch(
+				`https://api.sql.cloudflarestorage.com/api/v1/accounts/${config.accountId}/r2-sql/query/${config.warehouse}`,
+				{
+					method: "POST",
+					headers: {
+						Authorization: `Bearer ${config.token}`,
+						"Content-Type": "application/json",
+					},
+					body: JSON.stringify({ query }),
+					signal,
 				},
-				body: JSON.stringify({ query }),
-			},
-		);
-		if (!response.ok) {
-			return {
-				ok: false,
-				configured: true,
-				status: response.status,
-				error: `analytics provider returned HTTP ${response.status}`,
+			);
+			if (!response.ok) {
+				return {
+					ok: false,
+					configured: true,
+					status: response.status,
+					error: `analytics provider returned HTTP ${response.status}`,
+				};
+			}
+			let json: unknown;
+			try {
+				json = await response.json();
+			} catch {
+				return {
+					ok: false,
+					configured: true,
+					error: "analytics provider returned an unreadable response",
+				};
+			}
+			if (json === null || typeof json !== "object" || Array.isArray(json)) {
+				return {
+					ok: false,
+					configured: true,
+					error: "analytics provider returned an unsupported response",
+				};
+			}
+			const envelope = json as {
+				success?: boolean;
 			};
-		}
-		let json: unknown;
+			if (envelope.success === false) {
+				return {
+					ok: false,
+					configured: true,
+					error: "analytics provider rejected the query",
+				};
+			}
+			const rowsEnvelope = json as {
+				result?: { rows?: unknown[] } | unknown[];
+				rows?: unknown[];
+			};
+			let rows: unknown[] | undefined;
+			if (Array.isArray(rowsEnvelope.result)) {
+				rows = rowsEnvelope.result;
+			} else if (
+				rowsEnvelope.result !== undefined &&
+				typeof rowsEnvelope.result === "object" &&
+				rowsEnvelope.result !== null &&
+				!Array.isArray(rowsEnvelope.result) &&
+				Array.isArray(rowsEnvelope.result.rows)
+			) {
+				rows = rowsEnvelope.result.rows;
+			} else if (Array.isArray(rowsEnvelope.rows)) {
+				rows = rowsEnvelope.rows;
+			}
+			if (!rows) {
+				return {
+					ok: false,
+					configured: true,
+					error: "analytics provider returned an unsupported response",
+				};
+			}
+			return { ok: true, configured: true, table: config.table, query, rows };
+		};
+		const failure = (error: string) => ({
+			ok: false,
+			configured: true,
+			error,
+		});
+		const stopped = () =>
+			failure(
+				timeout.aborted
+					? "analytics provider timed out"
+					: "analytics query was cancelled",
+			);
+		// A provider that stalls without honouring the signal must still end the turn.
+		let onAbort: (() => void) | undefined;
+		const aborted = new Promise<unknown>((resolve) => {
+			onAbort = () => resolve(stopped());
+			if (signal.aborted) onAbort();
+			else signal.addEventListener("abort", onAbort, { once: true });
+		});
 		try {
-			json = await response.json();
-		} catch {
-			return {
-				ok: false,
-				configured: true,
-				error: "analytics provider returned an unreadable response",
-			};
+			return await Promise.race([
+				callProvider().catch(() =>
+					signal.aborted
+						? stopped()
+						: failure("analytics provider request failed"),
+				),
+				aborted,
+			]);
+		} finally {
+			if (onAbort) signal.removeEventListener("abort", onAbort);
 		}
-		if (json === null || typeof json !== "object" || Array.isArray(json)) {
-			return {
-				ok: false,
-				configured: true,
-				error: "analytics provider returned an unsupported response",
-			};
-		}
-		const envelope = json as {
-			success?: boolean;
-		};
-		if (envelope.success === false) {
-			return {
-				ok: false,
-				configured: true,
-				error: "analytics provider rejected the query",
-			};
-		}
-		const rowsEnvelope = json as {
-			result?: { rows?: unknown[] } | unknown[];
-			rows?: unknown[];
-		};
-		let rows: unknown[] | undefined;
-		if (Array.isArray(rowsEnvelope.result)) {
-			rows = rowsEnvelope.result;
-		} else if (
-			rowsEnvelope.result !== undefined &&
-			typeof rowsEnvelope.result === "object" &&
-			rowsEnvelope.result !== null &&
-			!Array.isArray(rowsEnvelope.result) &&
-			Array.isArray(rowsEnvelope.result.rows)
-		) {
-			rows = rowsEnvelope.result.rows;
-		} else if (Array.isArray(rowsEnvelope.rows)) {
-			rows = rowsEnvelope.rows;
-		}
-		if (!rows) {
-			return {
-				ok: false,
-				configured: true,
-				error: "analytics provider returned an unsupported response",
-			};
-		}
-		return { ok: true, configured: true, table: config.table, query, rows };
 	}
 
 	return {
@@ -204,7 +247,8 @@ export function createR2SqlTools(deps: R2SqlDependencies): ToolSet {
 					.describe('Row mode: e.g. ["created_at desc"].'),
 				limit: z.number().int().positive().max(100).optional(),
 			}),
-			execute: async (input) => r2SqlQueryTool(input),
+			execute: async (input, { abortSignal }) =>
+				r2SqlQueryTool(input, abortSignal),
 		}),
 	};
 }

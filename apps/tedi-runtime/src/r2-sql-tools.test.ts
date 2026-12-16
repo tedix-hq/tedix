@@ -22,8 +22,11 @@ type R2SqlResult = {
 	table?: string;
 };
 
-const toolFor = (getOrgId: () => string | undefined = () => "org-example") =>
-	createR2SqlTools({ getConfig: () => config, getOrgId })
+const toolFor = (
+	getOrgId: () => string | undefined = () => "org-example",
+	timeoutMs?: number,
+) =>
+	createR2SqlTools({ getConfig: () => config, getOrgId, timeoutMs })
 		.r2_sql_query as unknown as {
 		execute(
 			input: Record<string, unknown>,
@@ -117,6 +120,37 @@ try {
 		configured: true,
 		status: 503,
 		error: "analytics provider returned HTTP 503",
+	});
+
+	globalThis.fetch = () => new Promise<Response>(() => {});
+	assert.deepEqual(
+		await toolFor(() => "org-example", 20).execute(
+			{ select: ["count(*)"] },
+			options,
+		),
+		{ ok: false, configured: true, error: "analytics provider timed out" },
+	);
+
+	globalThis.fetch = async () => {
+		throw new TypeError("fetch failed");
+	};
+	assert.deepEqual(await toolFor().execute({ select: ["count(*)"] }, options), {
+		ok: false,
+		configured: true,
+		error: "analytics provider request failed",
+	});
+
+	globalThis.fetch = () => new Promise<Response>(() => {});
+	const controller = new AbortController();
+	const cancelled = toolFor().execute({ select: ["count(*)"] }, {
+		...options,
+		abortSignal: controller.signal,
+	} as typeof options);
+	controller.abort();
+	assert.deepEqual(await cancelled, {
+		ok: false,
+		configured: true,
+		error: "analytics query was cancelled",
 	});
 
 	let fetchCount = 0;
