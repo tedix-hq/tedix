@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportPortableTedi } from "./portable-tedi";
+import {
+	exportPortableTedi,
+	gatewayPortableTediDestination,
+	gatewayPortableTediSource,
+	type PortableTediSource,
+} from "./portable-tedi";
 
 const tediId = "a4d6765f-786b-446b-b9d1-3573b4330b9a";
 
@@ -118,6 +123,54 @@ describe("portable tedi Git bundle", () => {
 				}),
 			).rejects.toThrow(/credential-shaped content/);
 		} finally {
+			await rm(base, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("portable tedi signed requests", () => {
+	test("fail export and import plainly when the server never answers", async () => {
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = ((_url: unknown, init?: RequestInit) =>
+			new Promise((_resolve, reject) => {
+				init?.signal?.addEventListener("abort", () =>
+					reject(init.signal?.reason),
+				);
+			})) as typeof fetch;
+		const base = await mkdtemp(join(tmpdir(), "tedix-portable-test-"));
+		try {
+			const client = {} as never;
+			const fixture = mockSource(null) as unknown as {
+				gitAccess: PortableTediSource["gitAccess"];
+			};
+			await expect(
+				exportPortableTedi({
+					tediId,
+					outputPath: join(base, "tedi.bundle"),
+					source: {
+						...gatewayPortableTediSource(client, { requestTimeoutMs: 20 }),
+						gitAccess: fixture.gitAccess,
+					},
+				}),
+			).rejects.toThrow("Portable snapshot memoryDomains timed out");
+			await expect(
+				gatewayPortableTediDestination(client, {
+					requestTimeoutMs: 20,
+				}).upload({
+					access: {
+						tediId,
+						manifestSha256: "0".repeat(64),
+						snapshot: {
+							url: `https://api.tedix.dev/portable/tedis/${tediId}/import`,
+							token: "test-import-token",
+						},
+					} as never,
+					section: "memoryFacts",
+					rows: [],
+				}),
+			).rejects.toThrow("Portable import memoryFacts timed out");
+		} finally {
+			globalThis.fetch = realFetch;
 			await rm(base, { recursive: true, force: true });
 		}
 	});

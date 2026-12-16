@@ -47,6 +47,26 @@ function portableGatewayValue(raw: unknown): unknown {
 	return value;
 }
 
+const PORTABLE_REQUEST_TIMEOUT_MS = 120_000;
+
+/** Bound one signed HTTP request, including its body, so a stalled server fails plainly. */
+async function withRequestTimeout<T>(
+	label: string,
+	timeoutMs: number,
+	run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+	try {
+		return await run(AbortSignal.timeout(timeoutMs));
+	} catch (error) {
+		if (error instanceof Error && error.name === "TimeoutError") {
+			throw new Error(
+				`${label} timed out after ${Math.ceil(timeoutMs / 1000)}s; retry when Tedix responds`,
+			);
+		}
+		throw error;
+	}
+}
+
 export interface PortableTediSource {
 	gitAccess(tediId: string): Promise<GitAccess>;
 	readPage(input: {
@@ -75,8 +95,9 @@ export interface PortableTediDestination {
 
 export function gatewayPortableTediDestination(
 	client: TedixHomeClient,
+	{ requestTimeoutMs = PORTABLE_REQUEST_TIMEOUT_MS } = {},
 ): PortableTediDestination {
-	const readback = gatewayPortableTediSource(client);
+	const readback = gatewayPortableTediSource(client, { requestTimeoutMs });
 	return {
 		async begin(manifest, destinationSlug) {
 			const value = portableGatewayValue(
@@ -102,20 +123,29 @@ export function gatewayPortableTediDestination(
 				throw new Error("Portable import URL does not match the destination");
 			}
 			const url = new URL(`${base.pathname}/${section}`, base.origin);
-			const response = await fetch(url, {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${access.snapshot.token}`,
-					"X-Tedix-Portable-Manifest": access.manifestSha256,
-					"Content-Type": "application/json",
+			const receipt = await withRequestTimeout(
+				`Portable import ${section}`,
+				requestTimeoutMs,
+				async (signal) => {
+					const response = await fetch(url, {
+						method: "POST",
+						headers: {
+							Authorization: `Bearer ${access.snapshot.token}`,
+							"X-Tedix-Portable-Manifest": access.manifestSha256,
+							"Content-Type": "application/json",
+						},
+						body: JSON.stringify({ section, rows }),
+						redirect: "error",
+						signal,
+					});
+					if (!response.ok) {
+						throw new Error(
+							`Portable import ${section} HTTP ${response.status}`,
+						);
+					}
+					return (await response.json()) as unknown;
 				},
-				body: JSON.stringify({ section, rows }),
-				redirect: "error",
-			});
-			if (!response.ok) {
-				throw new Error(`Portable import ${section} HTTP ${response.status}`);
-			}
-			const receipt = (await response.json()) as unknown;
+			);
 			if (!isRecord(receipt) || receipt.acceptedRows !== rows.length) {
 				throw new Error(`Portable import ${section} receipt mismatch`);
 			}
@@ -162,6 +192,7 @@ export function gatewayPortableTediDestination(
 /** Code Mode authorizes the transfer; bounded bulk pages use its signed URL. */
 export function gatewayPortableTediSource(
 	client: TedixHomeClient,
+	{ requestTimeoutMs = PORTABLE_REQUEST_TIMEOUT_MS } = {},
 ): PortableTediSource {
 	async function runGatewayCode(code: string): Promise<unknown> {
 		for (let attempt = 0; attempt < 4; attempt++) {
@@ -210,15 +241,24 @@ export function gatewayPortableTediSource(
 			const url = new URL(`${base.pathname}/${section}`, base.origin);
 			url.searchParams.set("limit", "500");
 			if (afterId) url.searchParams.set("afterId", afterId);
-			const response = await fetch(url, {
-				headers: { Authorization: `Bearer ${access.snapshot.token}` },
-				redirect: "error",
-			});
-			if (!response.ok) {
-				throw new Error(`Portable snapshot ${section} HTTP ${response.status}`);
-			}
 			const page = PortableTediSnapshotPageOutputSchema.parse(
-				await response.json(),
+				await withRequestTimeout(
+					`Portable snapshot ${section}`,
+					requestTimeoutMs,
+					async (signal) => {
+						const response = await fetch(url, {
+							headers: { Authorization: `Bearer ${access.snapshot.token}` },
+							redirect: "error",
+							signal,
+						});
+						if (!response.ok) {
+							throw new Error(
+								`Portable snapshot ${section} HTTP ${response.status}`,
+							);
+						}
+						return response.json();
+					},
+				),
 			);
 			if (page.section !== section) {
 				throw new Error(`Portable snapshot ${section} response mismatch`);
@@ -521,9 +561,11 @@ export async function exportPortableTedi(options: {
 				"Artifacts Git already contains a portable export directory",
 			);
 		} catch (error) {
-			if (
-				!(error instanceof Error && "code" in error && error.code === "ENOENT")
-			) {
+			if (!(
+				error instanceof Error &&
+				"code" in error &&
+				error.code === "ENOENT"
+			)) {
 				throw error;
 			}
 		}
