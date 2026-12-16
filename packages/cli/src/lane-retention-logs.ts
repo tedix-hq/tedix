@@ -165,7 +165,7 @@ export function rotateLogs(
 }
 
 export const SERVICE_LOG =
-	/^(?:supervisor(?:\.launchd)?|dev\.tedix\.lane-serve\..*)\.log$/;
+	/^(?:supervisor(?:\.(?:app|launchd))?|dev\.tedix\.lane-serve\..*)\.log$/;
 
 export function capServiceLogs(env: NodeJS.ProcessEnv) {
 	const dir = tedixConfigDir(env);

@@ -17,6 +17,7 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { runRetention } from "./lane-retention";
+import { capServiceLogs } from "./lane-retention-logs";
 import { createRestorePoint } from "./lane-retention-restore";
 import { RunMaintenance } from "./lane-run-maintenance";
 import { tryRunFolderLock } from "./lane-run-guard";
@@ -88,6 +89,24 @@ function fixture(options: { settled?: boolean } = {}): Fixture {
 function envOf(f: Fixture): NodeJS.ProcessEnv {
 	return { TEDIX_CONFIG_DIR: f.configDir };
 }
+
+test("capServiceLogs rotates an oversized desktop supervisor log", () => {
+	const configDir = mkdtempSync(join(tmpdir(), "tedix-retention-test-"));
+	fixtureDirectories.push(configDir);
+	const cap = 1024;
+	writeFileSync(
+		join(configDir, "retention.json"),
+		JSON.stringify({ logMaxMB: cap / (1024 * 1024) }),
+	);
+	const log = join(configDir, "supervisor.app.log");
+	const tail = "x".repeat(cap);
+	writeFileSync(log, `older output\n${tail}`);
+
+	capServiceLogs({ TEDIX_CONFIG_DIR: configDir });
+
+	expect(lstatSync(log).size).toBeLessThanOrEqual(cap);
+	expect(readFileSync(`${log}.1`, "utf8")).toBe(tail);
+});
 
 describe("runRetention compaction", () => {
 	test("an unsettled Attempt keeps its idle folder after its process exits", async () => {
