@@ -26,7 +26,11 @@ export interface SendOpsAlertOptions {
 	fromName?: string;
 	/** Structured fields folded into the webhook JSON payload. */
 	meta?: Record<string, unknown>;
+	/** Webhook POST timeout in ms; defaults to 5000. */
+	webhookTimeoutMs?: number;
 }
+
+const DEFAULT_WEBHOOK_TIMEOUT_MS = 5_000;
 
 export interface SendOpsAlertResult {
 	emailed: boolean;
@@ -80,7 +84,11 @@ export async function sendOpsAlert(
 					...(opts.meta ? { meta: opts.meta } : {}),
 					sentAt: new Date().toISOString(),
 				}),
+				signal: AbortSignal.timeout(
+					opts.webhookTimeoutMs ?? DEFAULT_WEBHOOK_TIMEOUT_MS,
+				),
 			});
+			await res.body?.cancel().catch(() => {});
 			result.webhookPosted = res.ok;
 			if (!res.ok) {
 				console.warn(`[ops-alert] webhook non-2xx: ${res.status}`);
