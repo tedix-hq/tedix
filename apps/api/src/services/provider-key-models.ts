@@ -79,7 +79,14 @@ export async function listProviderKeyModels(input: {
 				},
 				modelData,
 			);
-			return data.map((model) => model.id);
+			// OpenAI's model list does not include capability metadata.
+			const nonChatFamily =
+				/^(?:text-embedding|whisper|tts|dall-e|gpt-image|chatgpt-image|sora|text-moderation|omni-moderation|gpt-(?:audio|realtime))(?:-|$)/;
+			const specialized4o =
+				/^gpt-4o(?:-mini)?-(?:audio|realtime|transcribe|tts)(?:-|$)/;
+			return data
+				.map((model) => model.id)
+				.filter((id) => !nonChatFamily.test(id) && !specialized4o.test(id));
 		}
 		case "aws-bedrock": {
 			const credentials = parseAwsKeySecret(secret);
@@ -103,7 +110,10 @@ export async function listProviderKeyModels(input: {
 					service: "bedrock",
 				}).sign();
 			};
-			const signed = await sign("/foundation-models");
+			const signed = await sign("/foundation-models", {
+				byOutputModality: "TEXT",
+				byInferenceType: "ON_DEMAND",
+			});
 			const { modelSummaries } = await read(
 				signed.url,
 				signed.headers,

@@ -14,6 +14,33 @@ function json(body: unknown) {
 	});
 }
 
+it("keeps OpenAI chat models and drops known non-chat families", async () => {
+	const chatModels = ["gpt-4o-mini", "o3", "ft:gpt-4.1-mini:example:chat"];
+	const nonChatModels = [
+		"text-embedding-3-small",
+		"whisper-1",
+		"dall-e-3",
+		"tts-1-hd",
+		"gpt-image-1",
+		"omni-moderation-latest",
+		"gpt-4o-mini-transcribe",
+		"gpt-4o-mini-tts",
+		"gpt-audio-mini",
+		"gpt-realtime",
+	];
+	const fetchImpl = vi.fn(async () =>
+		json({ data: [...chatModels, ...nonChatModels].map((id) => ({ id })) }),
+	);
+
+	await expect(
+		listProviderKeyModels({
+			apiKey: { vendor: "openai" } as RunnerProviderApiKey,
+			secret: "test-key",
+			fetchImpl,
+		}),
+	).resolves.toEqual(chatModels);
+});
+
 describe("listProviderKeyModels for aws-bedrock", () => {
 	it("merges foundation models with inference profiles across nextToken pages", async () => {
 		const fetchImpl = vi.fn(async (href: string) => {
@@ -58,6 +85,8 @@ describe("listProviderKeyModels for aws-bedrock", () => {
 			"/inference-profiles",
 			"/inference-profiles",
 		]);
+		expect(requested[0]?.searchParams.get("byOutputModality")).toBe("TEXT");
+		expect(requested[0]?.searchParams.get("byInferenceType")).toBe("ON_DEMAND");
 		expect(requested[2]?.searchParams.get("nextToken")).toBe("page-2");
 		expect(requested[1]?.searchParams.has("nextToken")).toBe(false);
 	});
