@@ -16,7 +16,7 @@
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { HarnessEvalRunReport } from "@tedix/api-contract/schemas/harness-version";
+import type { HarnessEvalRunReport } from "@tedix/api-contract/schemas/harness-eval-report";
 import { sql } from "drizzle-orm";
 import {
 	index,

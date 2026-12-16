@@ -431,6 +431,7 @@
 		"./schemas/execution-evidence": "./src/schemas/execution-evidence.ts",
 		"./schemas/external-agent-identity": "./src/schemas/external-agent-identity.ts",
 		"./schemas/extraction-config": "./src/schemas/extraction-config.ts",
+		"./schemas/harness-eval-report": "./src/schemas/harness-eval-report.ts",
 		"./schemas/harness-version": "./src/schemas/harness-version.ts",
 		"./schemas/jev": "./src/schemas/jev.ts",
 		"./schemas/kernel-child-runs": "./src/schemas/kernel-child-runs.ts",

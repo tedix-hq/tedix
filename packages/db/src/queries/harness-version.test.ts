@@ -6,17 +6,17 @@
  * Drizzle wrappers around these folds plus a single ordered select.
  */
 
+import {
+	type HarnessEvalRunReport,
+	summarizeHarnessEvalTrials,
+} from "@tedix/api-contract/schemas/harness-eval-report";
 import type {
 	HarnessEvalResult,
 	HarnessEvalRun,
-	HarnessEvalRunReport,
 	HarnessSubjectEvalRun,
 	TraceBundle,
 } from "@tedix/api-contract/schemas/harness-version";
-import {
-	DEFAULT_EVAL_LANE,
-	summarizeHarnessEvalTrials,
-} from "@tedix/api-contract/schemas/harness-version";
+import { DEFAULT_EVAL_LANE } from "@tedix/api-contract/schemas/harness-version";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
