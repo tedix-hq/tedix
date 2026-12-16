@@ -838,11 +838,11 @@ For CLI or MCP, search for the image upload tool:
 tedix -w connect code 'async () => await discover.search({ query: "upload image", limit: 1 })'
 ```
 
-Use the exact callable from search to inspect its inputs. For example, on a
-gateway with the images namespace:
+Use the exact callable from search to inspect its inputs. For example, the
+tool is `content.upload_images`:
 
 ```sh
-tedix -w connect code 'async () => await discover.describe("images.upload_images")'
+tedix -w connect code 'async () => await discover.describe("content.upload_images")'
 ```
 
 Call the returned tool with `entityType: "organization"`, the target organization's
@@ -850,7 +850,7 @@ UUID as `entityId`, base64 image bytes as `fileData`, a supported `contentType`,
 and a `filename`:
 
 ```sh
-tedix -w connect code 'async () => await images.upload_images({entityType:"organization",entityId:"<organization-uuid>",fileData:"<base64-image-bytes>",contentType:"image/png",filename:"logo.png"})'
+tedix -w connect code 'async () => await content.upload_images({entityType:"organization",entityId:"<organization-uuid>",fileData:"<base64-image-bytes>",contentType:"image/png",filename:"logo.png"})'
 ```
 
 Use the human owner's existing OAuth connection with `mcp:apps.write`.
