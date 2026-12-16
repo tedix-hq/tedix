@@ -100,20 +100,21 @@ describe("calendar coordinator privacy and consent", () => {
 	});
 });
 
+const configuration = {
+	id: "44444444-4444-4444-8444-444444444444",
+	revision: 7,
+	mode: "active",
+	actions: ["create"],
+	tediId: "worker",
+	skillId: "skill",
+	skillRevision: 2,
+	rollingDays: 30,
+	calendars: [],
+};
+
 it.each(["not_installed", "needs_attention"])(
 	"turns on monitoring from %s using the saved review and shows the refreshed status",
 	async (monitoring) => {
-		const configuration = {
-			id: "44444444-4444-4444-8444-444444444444",
-			revision: 7,
-			mode: "active",
-			actions: ["create"],
-			tediId: "worker",
-			skillId: "skill",
-			skillRevision: 2,
-			rollingDays: 30,
-			calendars: [],
-		};
 		const status = {
 			configuration,
 			monitoring,
@@ -167,6 +168,56 @@ it.each(["not_installed", "needs_attention"])(
 		}
 	},
 );
+
+it("retries a failed status read and shows the last result in plain words", async () => {
+	mocks.list.mockReset().mockResolvedValue([configuration]);
+	mocks.status
+		.mockReset()
+		.mockRejectedValueOnce(new Error("Status unavailable"))
+		.mockResolvedValue({
+			configuration,
+			monitoring: "active",
+			message: "Calendar blocking enabled.",
+			lastReceipt: { outcome: "conflict", mutations: [] },
+		});
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.appendChild(host);
+	const root = createRoot(host);
+	const retryButton = () =>
+		Array.from(host.querySelectorAll("button")).find(
+			(button) => button.textContent === "Retry",
+		);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceCalendarCoordinator workspaceId={WORKSPACE} />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => expect(retryButton()?.disabled).toBe(false));
+		expect(host.textContent).toContain(
+			"Monitoring status could not be checked",
+		);
+		expect(mocks.status).toHaveBeenCalledExactlyOnceWith({
+			id: configuration.id,
+		});
+		await act(async () => retryButton()!.click());
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain(
+				"Last result: Some changes conflicted.",
+			);
+			expect(retryButton()).toBeUndefined();
+		});
+		expect(mocks.status).toHaveBeenCalledTimes(2);
+		expect(mocks.status).toHaveBeenLastCalledWith({ id: configuration.id });
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
 
 it("shows a readable grant expiry and revokes only after confirmation", async () => {
 	const expiresAt = "2026-12-24T09:30:00.000Z";

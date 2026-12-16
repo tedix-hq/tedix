@@ -1,6 +1,6 @@
 import { errorMessage } from "../lib/orpc-error";
 import { formatDateTime } from "@/lib/time";
-import { Alert } from "@/components/kumo/alert";
+import { Alert, LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -13,6 +13,15 @@ import { CalendarRemovalReceipt } from "./calendar-preview";
 import type { useCalendarCoordinatorData } from "./use-calendar-coordinator-data";
 
 type Status = ReturnType<typeof useCalendarCoordinatorData>["status"];
+type Outcome = NonNullable<
+	NonNullable<Status["data"]>["lastReceipt"]
+>["outcome"];
+
+const outcomeLabels: Record<Outcome, string> = {
+	confirmed: "All changes confirmed",
+	partial: "Only some changes were confirmed",
+	conflict: "Some changes conflicted",
+};
 
 export function CalendarStatusSummary({
 	configuration,
@@ -29,6 +38,10 @@ export function CalendarStatusSummary({
 	monitoringError: unknown;
 	onEnableMonitoring: (configuration: Configuration) => void;
 }) {
+	const lastReceipt = status.data?.lastReceipt;
+	const lastResult = lastReceipt
+		? outcomeLabels[lastReceipt.outcome]
+		: "No calendar check recorded";
 	return (
 		<>
 			<Badge
@@ -64,14 +77,16 @@ export function CalendarStatusSummary({
 			)}
 			{status.data && (
 				<Text as="p" tone="secondary">
-					{status.data.message} Last result:{" "}
-					{status.data.lastReceipt?.outcome ?? "No reconciliation recorded"}.
+					{status.data.message} Last result: {lastResult}.
 				</Text>
 			)}
 			{status.isError && (
-				<Text as="p" tone="error">
-					Monitoring status could not be checked.
-				</Text>
+				<LoadError
+					title="Monitoring status could not be checked"
+					error={status.error}
+					onRetry={() => status.refetch()}
+					retrying={status.isFetching}
+				/>
 			)}
 		</>
 	);
