@@ -176,3 +176,58 @@ test.each(["answered", "interrupted", "unconfirmed"] as const)(
 		expect(closes).toBe(1);
 	},
 );
+
+test("retries a turn once when the host's session store fails a statement", async () => {
+	const events = new AgentEvents();
+	let pending: AgentSessionSnapshot["pending"];
+	const sent: string[] = [];
+	const session: AgentSession = {
+		events,
+		async startTurn({ text, marker }) {
+			sent.push(text);
+			const turnId = `turn-${sent.length}`;
+			pending = { marker, turnId };
+			events.push({ type: "turn_started", turnId, marker });
+			if (sent.length === 1)
+				events.push({
+					type: "turn_terminal",
+					turnId,
+					status: "failed",
+					failure: {
+						kind: "fatal",
+						retryable: false,
+						phase: "turn",
+						message: "Failed to execute statement",
+					},
+				});
+			else {
+				events.push({
+					type: "message",
+					turnId,
+					role: "assistant",
+					text: "done",
+					phase: "final",
+				});
+				events.push({ type: "turn_terminal", turnId, status: "completed" });
+			}
+		},
+		async recover() {
+			throw new Error("Unexpected recovery");
+		},
+		async interrupt() {},
+		snapshot: () => ({
+			version: 1,
+			sessionId: "test",
+			cwd: "/test",
+			settings: {},
+			pending,
+		}),
+		async close() {
+			events.end();
+		},
+	};
+	const result = await runSessionTurn(await manage(session), "brief", {});
+	expect(result).toMatchObject({ exit: 0, message: "done" });
+	expect(sent).toHaveLength(2);
+	expect(sent[1]).toContain("Failed to execute statement");
+});

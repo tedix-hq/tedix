@@ -6,6 +6,7 @@ import type { Receipt } from "./lane-receipts";
 import { gitOutput } from "./lane-git";
 import {
 	archiveEndedT3Threads,
+	deleteAgedT3Threads,
 	pruneArchivedT3Checkpoints,
 	removeRunT3Projects,
 } from "./t3-thread-archive";
@@ -217,5 +218,44 @@ describe("removeRunT3Projects", () => {
 		expect(removed).toEqual(["ended", "gone-elsewhere"]);
 		expect([...refused]).toEqual(["has-threads"]);
 		expect(result).toEqual({ removed: 2, remaining: 0 });
+	});
+});
+
+describe("deleteAgedT3Threads", () => {
+	test("deletes only ended runs' threads archived longer ago than the retention", async () => {
+		const now = Date.parse("2026-12-16T12:00:00Z");
+		const day = 24 * 60 * 60_000;
+		const at = (daysAgo: number) => new Date(now - daysAgo * day).toISOString();
+		const deleted: string[] = [];
+		const result = await deleteAgedT3Threads(
+			{
+				list: async () => [
+					{ id: "old", worktreePath: run(1), busy: false, archivedAt: at(4) },
+					{
+						id: "recent",
+						worktreePath: run(1),
+						busy: false,
+						archivedAt: at(1),
+					},
+					{ id: "held", worktreePath: run(2), busy: false, archivedAt: at(9) },
+					{
+						id: "user-thread",
+						worktreePath: "/home/runner/code",
+						busy: false,
+						archivedAt: at(9),
+					},
+				],
+				delete: async (id) => void deleted.push(id),
+			},
+			{
+				directory,
+				receipts: [],
+				holdsWork: (id) => id === work(2),
+				refused: new Set(),
+			},
+			{ now },
+		);
+		expect(deleted).toEqual(["old"]);
+		expect(result).toEqual({ deleted: 1, remaining: 0 });
 	});
 });

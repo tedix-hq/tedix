@@ -11,6 +11,9 @@ import type { T3ProjectRow, T3ThreadRow } from "./t3";
 /** Archives per sweep; the T3 host's store fails statements under heavy write load. */
 export const T3_ARCHIVE_BATCH = 200;
 
+/** Deletes per sweep; each one rewrites the T3 host's store, which fails statements under write load. */
+const T3_DELETE_BATCH = 25;
+
 function realPath(path: string) {
 	try {
 		return realpathSync(path);
@@ -73,7 +76,7 @@ export function archivableT3Threads(
  * of this runner's run folders whose Work no live or preparing run holds,
  * `elsewhere` for another dispatcher's run folder whose checkout is gone.
  */
-function endedRunFolder(context: {
+export function endedRunFolder(context: {
 	directory: string;
 	holdsWork: (itemId: string) => boolean;
 	exists?: (path: string) => boolean;
@@ -130,6 +133,49 @@ export async function archiveEndedT3Threads(
 		tried++;
 	}
 	return { archived, remaining: due.length - tried };
+}
+
+/** How long an archived runner thread keeps its transcript before it is deleted. */
+export const T3_TRANSCRIPT_KEPT_MS = 3 * 24 * 60 * 60_000;
+
+/**
+ * Delete ended runs' threads once they have been archived for `keptMs`.
+ * Archiving hides a thread but keeps its transcript, so the T3 host's store grows
+ * with every run until the oldest transcripts go. Only threads that
+ * `archivableT3Threads` would archive are deleted, so a person's own thread
+ * is never touched. A thread T3 refuses is added to `refused`.
+ */
+export async function deleteAgedT3Threads(
+	store: {
+		list(view: "archived"): Promise<T3ThreadRow[]>;
+		delete(threadId: string): Promise<void>;
+	},
+	context: Parameters<typeof archivableT3Threads>[1] & {
+		refused: Set<string>;
+	},
+	options: { keptMs?: number; now?: number; batch?: number } = {},
+) {
+	const cutoff =
+		(options.now ?? Date.now()) - (options.keptMs ?? T3_TRANSCRIPT_KEPT_MS);
+	const aged = (await store.list("archived")).filter((thread) => {
+		const at = Date.parse(thread.archivedAt ?? "");
+		return Number.isFinite(at) && at < cutoff;
+	});
+	const due = archivableT3Threads(aged, context).filter(
+		(thread) => !context.refused.has(thread.id),
+	);
+	const batch = options.batch ?? T3_DELETE_BATCH;
+	let deleted = 0;
+	for (const thread of due.slice(0, batch)) {
+		try {
+			await store.delete(thread.id);
+			deleted++;
+		} catch (error) {
+			if (error instanceof AgentUnavailable) throw error;
+			context.refused.add(thread.id);
+		}
+	}
+	return { deleted, remaining: Math.max(0, due.length - batch) };
 }
 
 /** Remove the root-run checkpoint refs once the T3 host confirms their threads are archived. */

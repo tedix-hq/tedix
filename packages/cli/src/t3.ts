@@ -58,6 +58,8 @@ export interface T3Adapter extends AgentAdapter {
 	listThreads?(view?: "archived"): Promise<T3ThreadRow[]>;
 	/** Archive keeps the transcript; an archived thread is done. */
 	archiveThread?(threadId: string): Promise<void>;
+	/** Deletes a thread and its stored transcript from the T3 host's store. */
+	deleteThread?(threadId: string): Promise<void>;
 	/** Projects, each with the folder it is rooted in. */
 	listProjects?(): Promise<T3ProjectRow[]>;
 	/** Removes a project without threads; its folder stays. */
@@ -73,6 +75,8 @@ export interface T3ThreadRow {
 	id: string;
 	worktreePath: string | null;
 	busy: boolean;
+	/** When the thread was archived, for threads listed in the archived view. */
+	archivedAt?: string;
 }
 
 declare const __TEDIX_T3_MODULE__: string;

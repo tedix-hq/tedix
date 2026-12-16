@@ -25,6 +25,7 @@ import {
 import { configSchema, type T3Config, type T3ThreadState } from "./t3-schemas";
 import {
 	archiveT3Thread,
+	deleteT3Thread,
 	listT3Projects,
 	createT3LaneThread,
 	interruptT3Turn,
@@ -202,6 +203,7 @@ const adapter: T3Adapter = {
 	},
 	listThreads: listT3Threads,
 	archiveThread: archiveT3Thread,
+	deleteThread: deleteT3Thread,
 	listProjects: listT3Projects,
 	removeProject: removeT3Project,
 	productName: T3_PRODUCT_NAME,

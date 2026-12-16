@@ -15,6 +15,11 @@ import { laneLimitReason, type LaneLimitState } from "./lane-limits";
 
 export class AgentTurnUnconfirmedError extends Error {}
 
+/** The agent host's local session store failed a statement; the same turn usually works moments later. */
+const storeFailure = /Failed to execute statement/i;
+const storeFailureRetry =
+	'Your previous turn stopped because the local session store failed a statement ("Failed to execute statement"). Check the checkout and the Work for what is already done, then continue from there without repeating finished work.';
+
 export interface ManagedLaneSession {
 	runtime: AgentRuntime;
 	session: AgentSession;
@@ -54,7 +59,7 @@ export async function runSessionTurn(
 		turns: 0,
 		tokens: 0,
 	};
-	const { turns: baseTurns, tokens: baseTokens } = state;
+	let { turns: baseTurns, tokens: baseTokens } = state;
 	const { timeoutSec, maxTokens, maxCostUsd, usdPerMillionTokens } = limits;
 	const finalLimits = {
 		timeoutSec,
@@ -67,6 +72,7 @@ export async function runSessionTurn(
 	let stopped = false;
 	let stalled = false;
 	let waiting = false;
+	let storeRetried = false;
 	let message = "";
 	let finalMessage: string | undefined;
 	let stopTimer: ReturnType<typeof setTimeout> | undefined;
@@ -179,7 +185,7 @@ export async function runSessionTurn(
 				async (snapshot) => save(snapshot),
 			);
 		}
-		const turnId = session.snapshot().pending?.turnId;
+		let turnId = session.snapshot().pending?.turnId;
 		if (!turnId) throw new Error("Agent did not confirm the turn ID");
 		delivery.onTurnStarted?.();
 		const checkStop = () => {
@@ -249,8 +255,43 @@ export async function runSessionTurn(
 				break;
 			} else if (event.type === "turn_terminal") {
 				if (event.status === "interrupted") return finishInterrupted();
-				if (event.status === "failed")
+				if (event.status === "failed") {
+					if (
+						!storeRetried &&
+						!stopped &&
+						!checkLimits(true) &&
+						!delivery.shouldStop?.() &&
+						storeFailure.test(event.failure.message)
+					) {
+						storeRetried = true;
+						console.error(
+							`[agent] retrying once after: ${event.failure.message.slice(0, 200)}`,
+						);
+						baseTurns += telemetry?.turns ?? 0;
+						baseTokens += telemetry?.usage
+							? telemetry.usage.input + telemetry.usage.output
+							: 0;
+						telemetry = undefined;
+						// Let the failed turn's observer finish before a new turn starts.
+						await sleep(500);
+						for (let wait = 0; session.isIdle && wait < 30; wait++) {
+							if (await runtime.read(session.isIdle)) break;
+							await sleep(1000);
+						}
+						await runtime.startTurn(
+							session,
+							{
+								text: storeFailureRetry,
+								marker: `[Tedix turn ${randomUUID()}]`,
+							},
+							async (snapshot) => save(snapshot),
+						);
+						turnId = session.snapshot().pending?.turnId;
+						if (!turnId) throw new Error("Agent did not confirm the turn ID");
+						continue;
+					}
 					return finishTurn(false, event.failure.message);
+				}
 				return finishTurn(true, message);
 			}
 		}

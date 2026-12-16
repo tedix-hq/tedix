@@ -111,6 +111,7 @@ export interface RunnerDeps {
 	t3Threads: {
 		list(view?: "archived"): Promise<T3ThreadRow[]>;
 		archive(threadId: string): Promise<void>;
+		delete(threadId: string): Promise<void>;
 		listProjects(): Promise<T3ProjectRow[]>;
 		removeProject(projectId: string): Promise<void>;
 	};
@@ -265,6 +266,12 @@ export const defaultDeps: RunnerDeps = {
 			if (!host.archiveThread)
 				throw new Error("This T3 adapter cannot archive threads");
 			await host.archiveThread(threadId);
+		},
+		async delete(threadId) {
+			const host = await loadT3();
+			if (!host.deleteThread)
+				throw new Error("This T3 adapter cannot delete threads");
+			await host.deleteThread(threadId);
 		},
 		async listProjects() {
 			const host = await loadT3();

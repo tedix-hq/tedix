@@ -214,6 +214,7 @@ export function fixture({
 		t3Threads: {
 			list: async () => [],
 			archive: async () => {},
+			delete: async () => {},
 			listProjects: async () => [],
 			removeProject: async () => {},
 		},

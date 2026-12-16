@@ -38,7 +38,12 @@ import {
 import { alive } from "./lane-processes";
 import { staleFolder } from "./lane-worktree-cleanup";
 import {
+	pruneOpenCodeSessions,
+	sharedOpenCodeDatabase,
+} from "./opencode-session-prune";
+import {
 	archiveEndedT3Threads,
+	deleteAgedT3Threads,
 	pruneArchivedT3Checkpoints,
 	removeRunT3Projects,
 } from "./t3-thread-archive";
@@ -73,6 +78,8 @@ export class RunMaintenance {
 	private t3ThreadSweep: Promise<void> | undefined;
 	private readonly t3ThreadsRefused = new Set<string>();
 	private readonly t3ProjectsRefused = new Set<string>();
+	private readonly t3DeletesRefused = new Set<string>();
+	private readonly openCodeRefused = new Set<string>();
 	private runsSweepChanged?: Set<string>;
 	/** Measured run directory sizes, kept across restarts in `run-sizes.state`. */
 	private runSizes: Record<
@@ -879,7 +886,36 @@ export class RunMaintenance {
 						undefined,
 						`${projects.removed} ended run folders' projects removed; ${projects.remaining} remain`,
 					);
-				return threadsLeft + projects.remaining;
+				// Deleting rewrites the stores that live runs write to, so only
+				// an idle runner does it.
+				let aged = 0;
+				if (!this.runs.running.size && !this.runs.preparing.size) {
+					const deleted = await deleteAgedT3Threads(this.deps.t3Threads, {
+						...context,
+						refused: this.t3DeletesRefused,
+					});
+					if (deleted.deleted)
+						this.log(
+							"t3-threads-deleted",
+							undefined,
+							`${deleted.deleted} archived runs' threads deleted; ${deleted.remaining} remain`,
+						);
+					const sessions = await pruneOpenCodeSessions(
+						sharedOpenCodeDatabase(),
+						{ ...context, refused: this.openCodeRefused },
+					).catch((error) => {
+						this.log("opencode-sessions-deferred", undefined, String(error));
+						return { deleted: 0, remaining: 0 };
+					});
+					if (sessions.deleted)
+						this.log(
+							"opencode-sessions-deleted",
+							undefined,
+							`${sessions.deleted} ended runs' OpenCode sessions deleted; ${sessions.remaining} remain`,
+						);
+					aged = deleted.remaining + sessions.remaining;
+				}
+				return threadsLeft + projects.remaining + aged;
 			})
 			.then((remaining) => {
 				// Work off a backlog a batch a minute instead of every ten.

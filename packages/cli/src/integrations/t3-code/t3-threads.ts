@@ -409,6 +409,7 @@ export async function listT3Threads(view?: "archived", strict = false) {
 			{
 				id: thread.id,
 				worktreePath: thread.worktreePath,
+				...(thread.archivedAt ? { archivedAt: thread.archivedAt } : {}),
 				busy:
 					thread.status === "running" ||
 					thread.activeRunId !== null ||
@@ -462,6 +463,33 @@ export async function archiveT3Thread(threadId: string) {
 		);
 	} catch (error) {
 		if (error instanceof Error && /is already archived/.test(error.message))
+			return;
+		throw error;
+	}
+}
+
+/**
+ * Delete removes the thread's stored transcript, which archiving keeps. T3
+ * reuses the freed pages, so its store stops growing. A thread that is
+ * already gone counts as done.
+ */
+export async function deleteT3Thread(threadId: string) {
+	try {
+		await t3Rpc(
+			await t3Endpoint(),
+			"orchestration.dispatchCommand",
+			{
+				type: "thread.delete",
+				commandId: randomUUID(),
+				threadId: listedThreadId.parse(normalizeT3ThreadId(threadId)),
+			},
+			"write",
+		);
+	} catch (error) {
+		if (
+			error instanceof Error &&
+			/not found|does not exist|is deleted/i.test(error.message)
+		)
 			return;
 		throw error;
 	}
