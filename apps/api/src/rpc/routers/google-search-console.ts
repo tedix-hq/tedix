@@ -11,6 +11,32 @@ interface GscEnv extends CloudflareEnv {
 	GSC_PROVIDER_ID?: string;
 }
 
+export const GOOGLE_REQUEST_TIMEOUT_MS = 15_000;
+
+async function googleFetch(
+	url: string,
+	init: RequestInit,
+	label: string,
+): Promise<Response> {
+	try {
+		return await fetch(url, {
+			...init,
+			signal: AbortSignal.timeout(GOOGLE_REQUEST_TIMEOUT_MS),
+		});
+	} catch (error) {
+		if (
+			error instanceof Error &&
+			(error.name === "TimeoutError" || error.name === "AbortError")
+		) {
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				`${label} timed out after ${GOOGLE_REQUEST_TIMEOUT_MS}ms`,
+			);
+		}
+		throw error;
+	}
+}
+
 const GOOGLE_SA_SCOPES =
 	"https://www.googleapis.com/auth/webmasters https://www.googleapis.com/auth/siteverification";
 
@@ -79,11 +105,15 @@ async function getGoogleAccessTokenViaServiceAccount(
 	);
 	const jwt = `${unsigned}.${base64url(signature)}`;
 
-	const resp = await fetch("https://oauth2.googleapis.com/token", {
-		method: "POST",
-		headers: { "Content-Type": "application/x-www-form-urlencoded" },
-		body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`,
-	});
+	const resp = await googleFetch(
+		"https://oauth2.googleapis.com/token",
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/x-www-form-urlencoded" },
+			body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`,
+		},
+		"Google service-account token request",
+	);
 	const body = (await resp.json()) as {
 		access_token?: string;
 		expires_in?: number;
@@ -222,17 +252,21 @@ export async function requestSiteVerificationToken(
 	method: GoogleVerificationMethod,
 	accessToken: string,
 ): Promise<string> {
-	const resp = await fetch(`${SV_BASE}/token`, {
-		method: "POST",
-		headers: {
-			Authorization: `Bearer ${accessToken}`,
-			"Content-Type": "application/json",
+	const resp = await googleFetch(
+		`${SV_BASE}/token`,
+		{
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${accessToken}`,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({
+				verificationMethod: method,
+				site: { type: site.type, identifier: site.identifier },
+			}),
 		},
-		body: JSON.stringify({
-			verificationMethod: method,
-			site: { type: site.type, identifier: site.identifier },
-		}),
-	});
+		"siteVerification token request",
+	);
 	const body = (await resp.json()) as VerificationTokenResponse;
 	if (!resp.ok || !body.token) {
 		throw createError(
@@ -257,7 +291,7 @@ export async function claimSiteVerification(
 	method: GoogleVerificationMethod,
 	accessToken: string,
 ): Promise<{ ok: boolean; owners?: string[]; error?: string }> {
-	const resp = await fetch(
+	const resp = await googleFetch(
 		`${SV_BASE}/webResource?verificationMethod=${method}`,
 		{
 			method: "POST",
@@ -269,6 +303,7 @@ export async function claimSiteVerification(
 				site: { type: site.type, identifier: site.identifier },
 			}),
 		},
+		"siteVerification claim request",
 	);
 	const body = (await resp
 		.json()
@@ -297,7 +332,11 @@ export async function gscFetch(
 		headers["Content-Type"] = "application/json";
 		body = JSON.stringify(opts.body);
 	}
-	const response = await fetch(url, { method, headers, body });
+	const response = await googleFetch(
+		url,
+		{ method, headers, body },
+		`GSC API ${method} request`,
+	);
 	if (!response.ok) {
 		const text = await response.text().catch(() => "");
 		throw createError(
