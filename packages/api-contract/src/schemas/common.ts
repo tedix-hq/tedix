@@ -44,6 +44,14 @@ export type StockStatus = z.infer<typeof StockStatusSchema>;
 // =============================================================================
 
 /**
+ * Boolean query-string flag: accepts a boolean or the strings "true"/"false".
+ */
+export const QueryBooleanSchema = z.union([
+	z.boolean(),
+	z.enum(["true", "false"]).transform((v) => v === "true"),
+]);
+
+/**
  * Pagination input parameters
  * Standard pagination for list endpoints
  */

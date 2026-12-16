@@ -13,6 +13,7 @@ import {
 	CatalogMcpSkillSchema,
 	CatalogMcpToolWithMetricsSchema,
 } from "@tedix/api-contract/schemas/catalog-mcp-surface";
+import { QueryBooleanSchema } from "@tedix/api-contract/schemas/common";
 import * as z from "zod";
 
 // ============================================================
@@ -266,11 +267,6 @@ export type CatalogAppDetail = z.infer<typeof CatalogAppDetailSchema>;
 // ============================================================
 // List Apps Input/Output
 // ============================================================
-
-const QueryBooleanSchema = z.union([
-	z.boolean(),
-	z.enum(["true", "false"]).transform((v) => v === "true"),
-]);
 
 export const ListCatalogAppsInputSchema = z.object({
 	search: z.string().optional(),

@@ -20,6 +20,7 @@ import {
 	JsonValueSchema,
 	PaginationMetaSchema,
 	PaginationSchema,
+	QueryBooleanSchema,
 	SuccessResponseSchema,
 } from "../schemas/common";
 import {
@@ -203,12 +204,9 @@ export const tedisContract = oc
 					 * ones. The two sets are disjoint so a retired worker can never be
 					 * mistaken for an operating one in the default view.
 					 */
-					includeRetired: z
-						.boolean()
-						.optional()
-						.describe(
-							"Lifecycle: absent/false lists the organization's live tedis; true lists ONLY its retired ones. The two sets are disjoint so a retired worker can never be mistaken for an operating one in the default view.",
-						),
+					includeRetired: QueryBooleanSchema.optional().describe(
+						"Lifecycle: absent/false lists the organization's live tedis; true lists ONLY its retired ones. The two sets are disjoint so a retired worker can never be mistaken for an operating one in the default view.",
+					),
 					search: z
 						.string()
 						.max(200)
@@ -218,7 +216,7 @@ export const tedisContract = oc
 						)
 						.optional(),
 					status: TediStatusSchema.or(z.literal("unknown")).optional(),
-					includePrimaryModel: z.boolean().optional(),
+					includePrimaryModel: QueryBooleanSchema.optional(),
 					sort: TediRosterSortSchema.optional().describe(
 						"Order of live tedis: name (display name, else name), status, or lastActivity (last activity, else last seen; tedis with neither come last). Absent keeps the slug order. Ignored with includeRetired.",
 					),
