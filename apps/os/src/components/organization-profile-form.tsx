@@ -18,6 +18,7 @@ import {
 	resolveDispatcherHealthSettings,
 	type DispatcherHealthSettings,
 } from "@tedix/api-contract/schemas/dispatcher-health";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormInput } from "@/components/forms/form-input";
 import { FormTextarea } from "@/components/forms/form-textarea";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -429,6 +430,7 @@ export function OrganizationLogoUpload({
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 	const [failure, setFailure] = useState<string | null>(null);
+	const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
 
 	const displayUrl = previewUrl || currentImageUrl;
 	const initials = fallbackText
@@ -458,10 +460,9 @@ export function OrganizationLogoUpload({
 		onSuccess: () => {
 			setPreviewUrl(null);
 			setFailure(null);
+			setConfirmRemoveOpen(false);
 			onChanged();
 		},
-		onError: (error) =>
-			setFailure(mutationErrorMessage(error, "Delete failed")),
 	});
 
 	const handleFile = useCallback(
@@ -520,7 +521,10 @@ export function OrganizationLogoUpload({
 							variant="ghost"
 							size="sm"
 							disabled={isPending}
-							onClick={() => deleteMutation.mutate()}
+							onClick={() => {
+								deleteMutation.reset();
+								setConfirmRemoveOpen(true);
+							}}
 						>
 							<Trash className="mr-1.5 h-3.5 w-3.5" />
 							Remove
@@ -545,6 +549,19 @@ export function OrganizationLogoUpload({
 					{failure}
 				</Text>
 			) : null}
+			<ConfirmDialog
+				open={confirmRemoveOpen}
+				onOpenChange={setConfirmRemoveOpen}
+				title="Remove organization logo?"
+				description="This removes the current logo. You can upload a new one at any time."
+				confirmLabel="Remove logo"
+				pendingLabel="Removing…"
+				retryLabel="Try again"
+				destructive
+				isPending={deleteMutation.isPending}
+				error={deleteMutation.error}
+				onConfirm={() => deleteMutation.mutate()}
+			/>
 		</div>
 	);
 }
