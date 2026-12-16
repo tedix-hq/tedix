@@ -14,6 +14,7 @@ import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decisio
 import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { DECISION_DECK_EXAMPLES } from "../../dev/decision-deck-fixture";
 import { DecisionDeckApp } from "./decision-deck-app";
+import { DeckAttentionMetrics } from "./deck-attention-metrics";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { osQuery } from "@/lib/os-query-options";
 import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
@@ -74,9 +75,7 @@ vi.mock("@/lib/api", async (original) => {
 										})),
 										// The Deck visit receipt invalidates learning reads; refetches
 										// must return the seeded state, not drop it.
-										listInteractions: vi.fn(async () => ({
-											events: writes.learning.events,
-										})),
+										listInteractions: writes.listInteractions,
 										getCalibration:
 											actual.osApi.learningFeedback.getCalibration,
 										getInstrumentation:
@@ -88,18 +87,22 @@ vi.mock("@/lib/api", async (original) => {
 		}),
 	};
 });
-const writes = vi.hoisted(() => ({
-	save: vi.fn(),
-	getCard: vi.fn(),
-	dismissReminders: vi.fn(),
-	listInbox: vi.fn(),
-	record: vi.fn(async (_input: { surface?: string }) => ({})),
-	routings: vi.fn(async (_input: { routes: { id: string }[] }) => ({})),
-	learning: {
+const writes = vi.hoisted(() => {
+	const learning = {
 		events: [] as LearningInteractionEvent[],
 		model: undefined as ReturnType<typeof learnDecisions> | undefined,
-	},
-}));
+	};
+	return {
+		save: vi.fn(),
+		getCard: vi.fn(),
+		dismissReminders: vi.fn(),
+		listInbox: vi.fn(),
+		record: vi.fn(async (_input: { surface?: string }) => ({})),
+		routings: vi.fn(async (_input: { routes: { id: string }[] }) => ({})),
+		listInteractions: vi.fn(async () => ({ events: learning.events })),
+		learning,
+	};
+});
 vi.mock("@/components/kumo/toast", () => ({
 	toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -163,6 +166,7 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 	writes.dismissReminders.mockReset();
 	writes.listInbox.mockReset();
+	writes.listInteractions.mockReset();
 });
 async function mount(
 	input: {
@@ -318,6 +322,71 @@ async function key(key: string) {
 			.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })),
 	);
 }
+
+it.each([
+	[1_500_000, "25m"],
+	[4_200, "4.2s"],
+])(
+	"retries attention metrics and shows %i ms as %s",
+	async (elapsedMs, duration) => {
+		client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		writes.listInteractions.mockRejectedValueOnce(
+			new Error("Temporary metrics failure"),
+		);
+		writes.learning.events = [
+			{
+				id: "fictional-action",
+				organizationId: "fictional-acme",
+				actorType: "user",
+				actorId: "fictional-acme-user",
+				tediId: null,
+				clientEventId: "fictional-action",
+				signalClass: "quality",
+				eventKind: "accepted",
+				scopeKind: "personal",
+				scopeId: "fictional-acme-user",
+				issueKey: null,
+				surface: "decision_deck_action",
+				targetType: null,
+				targetId: null,
+				threadId: null,
+				runId: null,
+				metadata: { firstViewedAt: 0, elapsedMs },
+				occurredAt: "2026-08-03T12:00:00Z",
+				createdAt: "2026-08-03T12:00:00Z",
+			},
+		];
+
+		host = document.createElement("div");
+		document.body.append(host);
+		root = createRoot(host);
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<DeckAttentionMetrics />
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(host.textContent).toContain(
+				"Decision attention could not be loaded.",
+			);
+		});
+		await click("Try again", host);
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			const medianTile = host.querySelector(
+				'[aria-label="Decision attention"] [data-slot="metric-item"]',
+			);
+			expect(medianTile?.textContent ?? "").toContain("Median decision time");
+			expect(medianTile?.textContent ?? "").toContain(duration);
+		});
+		expect(writes.listInteractions).toHaveBeenCalledTimes(2);
+	},
+);
 
 it("requires confirmation after a consequential right swipe or keyboard approval", async () => {
 	const respond = vi

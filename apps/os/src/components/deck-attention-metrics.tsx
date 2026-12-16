@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { MetricTile as MetricTileData } from "@tedix/api-contract/schemas/metric-tile";
 import { osQuery } from "@/lib/os-query-options";
 import { attentionMetrics } from "@/lib/deck-attention";
+import { LoadError } from "@/components/kumo/alert";
 import { MetricGrid } from "@/components/kumo/metric-grid";
 import { MetricTile } from "@/components/metric-tile";
 import { Text } from "@/components/kumo/text";
@@ -10,6 +11,7 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
+import { formatDurationMs } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
 
 const DECK_EVENTS = "Decisions events";
@@ -51,9 +53,19 @@ export function DeckAttentionMetrics() {
 		}),
 	);
 	const copy = OS_COPY.decisionDeck.metrics;
-	if (query.isError) return <Text>{copy.unavailable}</Text>;
+	if (query.isError)
+		return (
+			<LoadError
+				title={copy.unavailable}
+				error={query.error}
+				onRetry={query.refetch}
+				retryLabel="Try again"
+				retrying={query.isFetching}
+			/>
+		);
 	if (!query.data) return null;
 	const metrics = attentionMetrics(query.data.events);
+	const medianDuration = formatDurationMs(metrics.medianMs);
 	const rate = (
 		label: string,
 		value: number | null,
@@ -66,11 +78,11 @@ export function DeckAttentionMetrics() {
 	const decisionsWindow = `latest ${formatCount(metrics.decisionCount)} decisions`;
 	const actionsWindow = `latest ${formatCount(metrics.actionCount)} Decisions actions`;
 	const tiles: MetricTileData[] = [
-		metrics.medianMs === null
+		medianDuration === null
 			? empty("Median decision time", "No timed decisions recorded yet")
 			: measured(
 					"Median decision time",
-					`${Math.round(metrics.medianMs / 1000)}s`,
+					medianDuration,
 					`latest ${formatCount(metrics.measuredDecisions)} timed decisions`,
 				),
 		rate(
