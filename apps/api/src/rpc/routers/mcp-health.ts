@@ -405,19 +405,15 @@ async function runProtocolChecks(
 	// 3. List resources
 	results.push(
 		await runCheck("list-resources", async () => {
-			try {
-				const data = await rpc("resources/list");
-				if (data.error) return "resources not supported (OK for some servers)";
-				if (!hasCacheHint(data.result)) {
-					throw baseErrorConstructors.BAD_GATEWAY({
-						message: "resources/list result is missing ttlMs/cacheScope",
-					});
-				}
-				const res = data.result as { resources?: McpResource[] };
-				return `${res?.resources?.length ?? 0} resources`;
-			} catch {
-				return "resources not supported (OK for some servers)";
+			const data = await rpc("resources/list");
+			if (data.error) return "resources not supported (OK for some servers)";
+			if (!hasCacheHint(data.result)) {
+				throw baseErrorConstructors.BAD_GATEWAY({
+					message: "resources/list result is missing ttlMs/cacheScope",
+				});
 			}
+			const res = data.result as { resources?: McpResource[] };
+			return `${res?.resources?.length ?? 0} resources`;
 		}),
 	);
 

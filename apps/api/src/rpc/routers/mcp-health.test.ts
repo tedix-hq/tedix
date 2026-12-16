@@ -179,6 +179,50 @@ describe("runHealthChecks", () => {
 			"missing-protocol-probe",
 		);
 	});
+
+	it("fails list-resources when resources/list has no cache hint", async () => {
+		const fetcher = {
+			fetch: async (requestOrUrl: Request | string, init?: RequestInit) => {
+				const request =
+					requestOrUrl instanceof Request
+						? requestOrUrl
+						: new Request(requestOrUrl, init);
+				const body = (await request.json()) as { id: number; method: string };
+				const hint = { ttlMs: 60_000, cacheScope: "private" };
+				const result =
+					body.method === "server/discover"
+						? {
+								resultType: "complete",
+								supportedVersions: ["2026-07-28"],
+								capabilities: { extensions: {} },
+							}
+						: body.method === "tools/list"
+							? {
+									resultType: "complete",
+									tools: [
+										{ name: "get_info", inputSchema: { type: "object" } },
+									],
+									...hint,
+								}
+							: body.method === "resources/list"
+								? { resultType: "complete", resources: [] }
+								: { resultType: "complete", ...hint };
+				return Response.json({ jsonrpc: "2.0", id: body.id, result });
+			},
+		} as unknown as Fetcher;
+
+		const checks = await runHealthChecks(
+			"https://mcp.tedix.dev/mcp",
+			"example.mcp.tedix.dev",
+			{},
+			fetcher,
+		);
+
+		const check = checks.find((c) => c.name === "list-resources");
+		expect(check?.passed).toBe(false);
+		expect(check?.detail).toContain("resources/list");
+		expect(check?.detail).toContain("ttlMs");
+	});
 });
 
 describe("resolveAuthToken", () => {
