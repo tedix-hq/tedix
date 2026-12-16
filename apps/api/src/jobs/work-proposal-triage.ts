@@ -18,7 +18,7 @@ import {
 	jaccardSimilarity,
 	normalizeWorkItemTitle,
 	tokenSet,
-} from "@tedix/db/queries/work-graph-steward";
+} from "@tedix/db/queries/work-title-similarity";
 import { missingForAcceptance } from "@tedix/db/queries/work-items/acceptance-rule";
 import {
 	findSpentCreditBudget,

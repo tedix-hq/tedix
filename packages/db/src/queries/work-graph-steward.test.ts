@@ -11,15 +11,17 @@ import {
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
-	clusterDuplicateTitles,
 	findExpiredAttempts,
 	findIdleAcceptedWorkItems,
 	getWorkGraphHealth,
+} from "./work-graph-health";
+import { runWorkGraphSteward } from "./work-graph-steward";
+import {
+	clusterDuplicateTitles,
 	jaccardSimilarity,
 	normalizeWorkItemTitle,
-	runWorkGraphSteward,
 	tokenSet,
-} from "./work-graph-steward";
+} from "./work-title-similarity";
 
 const NOW = "2026-08-20T12:00:00.000Z";
 const OLD = "2026-07-01T00:00:00.000Z";
