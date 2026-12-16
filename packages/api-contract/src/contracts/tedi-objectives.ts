@@ -13,6 +13,7 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
+import { BoundedJsonObjectSchema } from "../schemas/bounded-json";
 import {
 	JsonValueSchema,
 	PaginationMetaSchema,
@@ -173,15 +174,12 @@ export const ObjectiveSchema = z.object({
 export type Objective = z.infer<typeof ObjectiveSchema>;
 
 /** Run limits only; an objective's money limit is its credit budget. */
-const ObjectiveBudgetConfigInputSchema = z
-	.record(z.string(), z.unknown())
-	.refine(
-		(config) => !("maxCostCents" in config),
-		"maxCostCents is no longer used: set an objective credit budget with put_work_budget_envelope (scopeType objective, currency credits)",
-	)
-	.describe(
-		"Run limits such as maxTokens, maxTimeMs and maxActions. Money limits are objective credit budgets (put_work_budget_envelope), which the organization wallet enforces.",
-	);
+const ObjectiveBudgetConfigInputSchema = BoundedJsonObjectSchema.refine(
+	(config) => !("maxCostCents" in config),
+	"maxCostCents is no longer used: set an objective credit budget with put_work_budget_envelope (scopeType objective, currency credits)",
+).describe(
+	"Run limits such as maxTokens, maxTimeMs and maxActions. Money limits are objective credit budgets (put_work_budget_envelope), which the organization wallet enforces.",
+);
 
 // =============================================================================
 // CONTRACT
@@ -216,7 +214,7 @@ export const tediObjectivesContract = oc
 					type: ObjectiveTypeSchema.default("standing"),
 					riskLevel: ObjectiveRiskLevelSchema.default("medium"),
 					priority: z.number().min(0).max(999).default(0),
-					gateConfig: z.record(z.string(), z.unknown()).optional(),
+					gateConfig: BoundedJsonObjectSchema.optional(),
 					budgetConfig: ObjectiveBudgetConfigInputSchema.optional(),
 				}),
 			)
@@ -281,9 +279,9 @@ export const tediObjectivesContract = oc
 					status: ObjectiveStatusSchema.optional(),
 					riskLevel: ObjectiveRiskLevelSchema.optional(),
 					priority: z.number().min(0).max(999).optional(),
-					gateConfig: z.record(z.string(), z.unknown()).optional(),
+					gateConfig: BoundedJsonObjectSchema.optional(),
 					budgetConfig: ObjectiveBudgetConfigInputSchema.optional(),
-					progress: z.record(z.string(), z.unknown()).optional(),
+					progress: BoundedJsonObjectSchema.optional(),
 				}),
 			)
 			.output(ObjectiveSchema),
