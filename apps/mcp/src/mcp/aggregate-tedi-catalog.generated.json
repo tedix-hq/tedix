@@ -2590,11 +2590,13 @@
 					},
 					"skillId": {
 						"description": "Skill UUID — provide either skillId or slug",
-						"type": "string"
+						"type": "string",
+						"maxLength": 128
 					},
 					"slug": {
 						"description": "Skill slug — alternative to skillId",
-						"type": "string"
+						"type": "string",
+						"maxLength": 160
 					},
 					"resourceAccessEnvelope": {
 						"type": "object",
@@ -2698,7 +2700,7 @@
 						"additionalProperties": false
 					},
 					"params": {
-						"description": "Input params for the workflow",
+						"description": "Workflow input params, up to 64 KiB of serialized UTF-8 JSON",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"
@@ -3901,14 +3903,17 @@
 						"maxLength": 4000
 					},
 					"runId": {
-						"type": "string"
+						"type": "string",
+						"maxLength": 128
 					},
 					"type": {
 						"type": "string",
 						"minLength": 1,
+						"maxLength": 128,
 						"description": "Event type matched by step.waitForEvent (e.g. 'content-approved')"
 					},
 					"payload": {
+						"description": "Event payload, up to 64 KiB of serialized UTF-8 JSON",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"
@@ -16836,11 +16841,13 @@
 					},
 					"skillId": {
 						"description": "Skill UUID — provide either skillId or slug",
-						"type": "string"
+						"type": "string",
+						"maxLength": 128
 					},
 					"slug": {
 						"description": "Skill slug — alternative to skillId",
-						"type": "string"
+						"type": "string",
+						"maxLength": 160
 					},
 					"resourceAccessEnvelope": {
 						"type": "object",
@@ -16944,7 +16951,7 @@
 						"additionalProperties": false
 					},
 					"params": {
-						"description": "Input params for the workflow",
+						"description": "Workflow input params, up to 64 KiB of serialized UTF-8 JSON",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"
@@ -18147,14 +18154,17 @@
 						"maxLength": 4000
 					},
 					"runId": {
-						"type": "string"
+						"type": "string",
+						"maxLength": 128
 					},
 					"type": {
 						"type": "string",
 						"minLength": 1,
+						"maxLength": 128,
 						"description": "Event type matched by step.waitForEvent (e.g. 'content-approved')"
 					},
 					"payload": {
+						"description": "Event payload, up to 64 KiB of serialized UTF-8 JSON",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"

@@ -111,7 +111,7 @@ export function createSkillWorkflowProcedures() {
 					tediId: z.string().max(128).describe("Tedi that owns this run"),
 					resourceAccessEnvelope: OsDerivedAccessEnvelopeSchema.optional(),
 					params: SkillWorkflowInputDataSchema.optional().describe(
-						"Input params for the workflow",
+						"Workflow input params, up to 64 KiB of serialized UTF-8 JSON",
 					),
 				}),
 			)
@@ -281,7 +281,7 @@ export function createSkillWorkflowProcedures() {
 							"Event type matched by step.waitForEvent (e.g. 'content-approved')",
 						),
 					payload: SkillWorkflowInputDataSchema.optional().describe(
-						"Event payload, up to 65536 UTF-8 bytes of serialized JSON",
+						"Event payload, up to 64 KiB of serialized UTF-8 JSON",
 					),
 				}),
 			)
