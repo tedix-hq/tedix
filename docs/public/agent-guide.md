@@ -874,8 +874,9 @@ under a runner's external-agent session.
 Each verified agent session has its own request budget of 100 calls per
 minute, so parallel sessions no longer slow each other down. All sessions under
 one agent principal share a ceiling of 600 calls per minute. A call refused by
-a session's own budget does not count against that ceiling. The owner's own
-logins, tedis and unverified sessions keep the earlier per-principal budget.
+a session's own budget does not count against that ceiling. A signed-in user
+login gets 600 calls per minute, shared across every session on that login.
+Tedis and unverified callers keep a budget of 100 calls per minute.
 
 When a budget is spent, the gateway answers HTTP 429 with a wait time. The CLI
 waits and retries up to twice within the command's deadline, including writes
