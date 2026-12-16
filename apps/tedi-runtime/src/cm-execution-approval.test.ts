@@ -9,6 +9,8 @@
 import assert from "node:assert/strict";
 import { CmSessionGate } from "./cm-execution-gate";
 import {
+	CM_EXECUTION_RETENTION_MS,
+	CM_RESULT_STORE_MAX_CHARS,
 	CmExecutionStore,
 	type CmResolvedBy,
 	hashCode,
@@ -125,6 +127,39 @@ function makeKvStore(): {
 	assert.equal(row.resolved_by, "policy" satisfies CmResolvedBy);
 	assert.equal(row.result, JSON.stringify({ value: 42 }));
 	assert.ok(row.resolved_at !== null, "resolved_at set after resolve");
+}
+
+// ── 4b. Oversized results are stored bounded; old rows are pruned ────────────
+{
+	const runner = makeSqlRunner();
+	const store = new CmExecutionStore(runner);
+	const id = crypto.randomUUID();
+	store.markAuthorizedPre({ id, sessionId: "session-big", codeHash: "big" });
+	const huge = "x".repeat(5 * 1024 * 1024);
+	store.resolve({
+		id,
+		status: "authorized_ran",
+		resolvedBy: "policy",
+		result: { huge },
+	});
+	const row = store.get(id);
+	if (!row?.result) throw new Error("big row not stored");
+	assert.equal(row.status, "authorized_ran");
+	assert.ok(row.result.length <= CM_RESULT_STORE_MAX_CHARS);
+	const stub = JSON.parse(row.result);
+	assert.equal(stub.truncated, true);
+	assert.ok(stub.originalChars > 5 * 1024 * 1024);
+
+	const oldId = crypto.randomUUID();
+	store.markAuthorizedPre({ id: oldId, sessionId: "s", codeHash: "old" });
+	store.pruneExpired(Date.now() + CM_EXECUTION_RETENTION_MS + 1000);
+	assert.equal(store.get(oldId), null, "rows past the window are deleted");
+	assert.equal(store.get(id), null);
+
+	const freshId = crypto.randomUUID();
+	store.markAuthorizedPre({ id: freshId, sessionId: "s", codeHash: "new" });
+	store.pruneExpired();
+	assert.ok(store.get(freshId), "recent rows are kept");
 }
 
 // ── 5. CmExecutionStore: error resolve ───────────────────────────────────────

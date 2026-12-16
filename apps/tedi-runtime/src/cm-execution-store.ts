@@ -16,7 +16,8 @@
  * the same `execute` code, which consumes the one-shot grant and runs inline.
  * The parked code is never re-run here.
  *
- * Follow-on: TTL eviction on old rows.
+ * Stored results are capped at CM_RESULT_STORE_MAX_CHARS and rows older than
+ * CM_EXECUTION_RETENTION_MS are deleted by `pruneExpired`.
  */
 
 import type { DoSqlRunner } from "./brain-bridge-do";
@@ -67,6 +68,30 @@ export interface CmExecutionResolve {
 	resolvedBy: CmResolvedBy;
 	result?: unknown;
 	error?: string;
+}
+
+/** Upper bound on the serialized result kept in DO-SQLite per execution. */
+export const CM_RESULT_STORE_MAX_CHARS = 64 * 1024;
+
+/** Rows older than this are deleted by `pruneExpired`. */
+export const CM_EXECUTION_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** Serialize a result for storage, replacing an oversized one with a stub. */
+export function boundStoredResult(result: unknown): string | null {
+	if (result === undefined) return null;
+	let text: string | undefined;
+	try {
+		text = JSON.stringify(result);
+	} catch {
+		return JSON.stringify({ truncated: true, reason: "unserializable" });
+	}
+	if (text === undefined) return null;
+	if (text.length <= CM_RESULT_STORE_MAX_CHARS) return text;
+	return JSON.stringify({
+		truncated: true,
+		originalChars: text.length,
+		preview: text.slice(0, CM_RESULT_STORE_MAX_CHARS - 1024),
+	});
 }
 
 /** Simple SHA-256 hex of UTF-8 code (platform-neutral). */
@@ -176,8 +201,7 @@ export class CmExecutionStore {
 	resolve(input: CmExecutionResolve): void {
 		this.ensureSchema();
 		const now = Date.now();
-		const resultText =
-			input.result !== undefined ? JSON.stringify(input.result) : null;
+		const resultText = boundStoredResult(input.result);
 		this.runner.sql`
 			UPDATE cm_executions
 			SET status = ${input.status},
@@ -186,6 +210,15 @@ export class CmExecutionStore {
 			    error = ${input.error ?? null},
 			    resolved_by = ${input.resolvedBy}
 			WHERE id = ${input.id}
+		`;
+	}
+
+	/** Delete rows created before the retention window. Returns nothing. */
+	pruneExpired(now = Date.now()): void {
+		this.ensureSchema();
+		const cutoff = now - CM_EXECUTION_RETENTION_MS;
+		this.runner.sql`
+			DELETE FROM cm_executions WHERE created_at < ${cutoff}
 		`;
 	}
 

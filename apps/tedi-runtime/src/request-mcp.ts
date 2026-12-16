@@ -15,7 +15,11 @@ import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import * as z from "zod";
 import { sanitizeChatAttachments } from "./chat-attachments";
 import { CmSessionGate } from "./cm-execution-gate";
-import { CmExecutionStore, hashCode } from "./cm-execution-store";
+import {
+	CmExecutionStore,
+	type CmExecutionResolve,
+	hashCode,
+} from "./cm-execution-store";
 import {
 	computerRepositoryReader,
 	computerRepositoryGitReader,
@@ -343,6 +347,11 @@ export async function serveMcp(
 						const codeHash = await hashCode(code);
 
 						const execStore = new CmExecutionStore(host.getSqlRunner());
+						try {
+							execStore.pruneExpired();
+						} catch {
+							// retention is best-effort; never block execution
+						}
 						const sessionGate = new CmSessionGate(host.ctx.storage);
 
 						// Self-heal the direct (/mcp callTool) path: drain here so a
@@ -447,65 +456,51 @@ export async function serveMcp(
 									: {}),
 							}),
 						);
+						const resolvedBy = replayGrant ? "operator" : "policy";
+						// Audit-row failures must not turn code that already ran into an error.
+						const recordResolution = (
+							resolution: Omit<CmExecutionResolve, "id" | "resolvedBy">,
+						) => {
+							try {
+								execStore.resolve({
+									id: executionId,
+									resolvedBy,
+									...resolution,
+								});
+							} catch (storeErr) {
+								console.log(
+									JSON.stringify({
+										_cm: "execute_store_failed",
+										executionId,
+										error: (storeErr instanceof Error
+											? storeErr.message
+											: String(storeErr)
+										).slice(0, 200),
+									}),
+								);
+							}
+						};
+						const errorResponse = (message: string) => ({
+							content: [
+								{
+									type: "text" as const,
+									text: `Execution error: ${message}`,
+								},
+							],
+							isError: true,
+							structuredContent: {
+								executionId,
+								error: message,
+							},
+						});
+
+						let result: Awaited<ReturnType<typeof runStatelessCodeMode>>;
 						try {
-							const result = await runStatelessCodeMode({
+							result = await runStatelessCodeMode({
 								code,
 								executor: runtime.executor,
 								providers: runtime.createProviders(context),
 							});
-							console.log(
-								JSON.stringify({
-									_cm: "execute_end",
-									executionId,
-									success: !result.error,
-									error: result.error?.slice(0, 200),
-								}),
-							);
-							if (result.error) {
-								execStore.resolve({
-									id: executionId,
-									status: "error",
-									resolvedBy: replayGrant ? "operator" : "policy",
-									error: result.error,
-								});
-								return {
-									content: [
-										{
-											type: "text" as const,
-											text: `Execution error: ${result.error}`,
-										},
-									],
-									isError: true,
-									structuredContent: {
-										executionId,
-										error: result.error,
-									},
-								};
-							}
-							execStore.resolve({
-								id: executionId,
-								status: "authorized_ran",
-								resolvedBy: replayGrant ? "operator" : "policy",
-								result: result.result ?? null,
-							});
-							const output: Record<string, unknown> = {
-								executionId,
-								result: shapeBoundedCodeModeResult(result.result ?? null),
-							};
-							if (replayGrant) {
-								output.replayedApprovedExecution = true;
-							}
-							if (result.logs?.length)
-								output.logs = boundCodeModeLogs(result.logs);
-							return {
-								content: [
-									{
-										type: "text" as const,
-										text: JSON.stringify(output, null, 2),
-									},
-								],
-								structuredContent: output,
-							};
 						} catch (err) {
 							const message = err instanceof Error ? err.message : String(err);
 							console.log(
@@ -516,26 +511,43 @@ export async function serveMcp(
 									error: message.slice(0, 200),
 								}),
 							);
-							execStore.resolve({
-								id: executionId,
-								status: "error",
-								resolvedBy: replayGrant ? "operator" : "policy",
-								error: message,
-							});
-							return {
-								content: [
-									{
-										type: "text" as const,
-										text: `Execution error: ${message}`,
-									},
-								],
-								isError: true,
-								structuredContent: {
-									executionId,
-									error: message,
-								},
-							};
+							recordResolution({ status: "error", error: message });
+							return errorResponse(message);
 						}
+						console.log(
+							JSON.stringify({
+								_cm: "execute_end",
+								executionId,
+								success: !result.error,
+								error: result.error?.slice(0, 200),
+							}),
+						);
+						if (result.error) {
+							recordResolution({ status: "error", error: result.error });
+							return errorResponse(result.error);
+						}
+						recordResolution({
+							status: "authorized_ran",
+							result: result.result ?? null,
+						});
+						const output: Record<string, unknown> = {
+							executionId,
+							result: shapeBoundedCodeModeResult(result.result ?? null),
+						};
+						if (replayGrant) {
+							output.replayedApprovedExecution = true;
+						}
+						if (result.logs?.length)
+							output.logs = boundCodeModeLogs(result.logs);
+						return {
+							content: [
+								{
+									type: "text" as const,
+									text: JSON.stringify(output, null, 2),
+								},
+							],
+							structuredContent: output,
+						};
 					},
 				);
 			},
