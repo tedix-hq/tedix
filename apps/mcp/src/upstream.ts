@@ -200,6 +200,17 @@ export function upstreamUnavailableResponse(): Response {
 }
 
 /**
+ * A `tools/call` the gateway could not prepare in time. Nothing ran, so the
+ * caller may resend it at once.
+ */
+export function preToolDeadlineResponse(): Response {
+	return retryableResponse(
+		"gateway_pre_tool_deadline",
+		"The gateway could not prepare this call in time. No action was executed. Please retry shortly.",
+	);
+}
+
+/**
  * The same retryable `503` for an exception no route handled. Its own error
  * code keeps clients from resending automatically: unlike a pre-dispatch
  * refusal, a tool may already have run.

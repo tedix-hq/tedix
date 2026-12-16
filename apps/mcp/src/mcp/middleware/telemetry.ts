@@ -126,6 +126,10 @@ export function wrapToolCallTelemetry(
 		Partial<Pick<import("../server-context").AppTool, "config" | "toolId">>,
 ): ToolCallback {
 	return async (args, extra) => {
+		// A call the pre-tool deadline refused was answered unavailable; work
+		// that outlived it must not run the tool a retry will run.
+		if (!requestPhaseTimings(serverCtx.ctx).reachTool())
+			throw new Error("The call was refused before its tool started");
 		countToolCall(serverCtx.env, serverCtx.ctx, tool?.toolId ?? toolName);
 		const startTime = Date.now();
 		const beforeToolMs =

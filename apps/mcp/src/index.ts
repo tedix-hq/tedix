@@ -38,7 +38,12 @@
  * rules: `apps/mcp/AGENTS.md`.
  */
 import { withD1Ledger } from "@tedix/db/slow-query";
-import { requestPhaseTimings } from "./mcp/phase-timings";
+import {
+	PRE_TOOL_DEADLINE_MS,
+	requestPhaseTimings,
+	withPreToolDeadline,
+} from "./mcp/phase-timings";
+import { extractMcpToolCallName } from "./mcp-access";
 import {
 	requestTraceId,
 	correlatedErrorResponse,
@@ -60,7 +65,10 @@ import { safeOperationId } from "./mcp/security-decision";
 import { scrubSensitiveLogText } from "./mcp/handler-log-redaction";
 import { handleExternalAgentSessionExchange } from "./external-agent-session";
 import { type PoppyDoorTraffic } from "./poppy-door-traffic";
-import { unexpectedGatewayErrorResponse } from "./upstream";
+import {
+	preToolDeadlineResponse,
+	unexpectedGatewayErrorResponse,
+} from "./upstream";
 import { handleInternalSubscriptionPublish } from "./mcp-events-routes";
 import { deferAggregateRevalidation } from "./aggregate-surface";
 import { routeByHostname } from "./hostname-routing";
@@ -148,30 +156,47 @@ const worker = {
 		);
 		if (publicResponse) return publicResponse;
 
-		const auth = await authenticateRequest(
-			request,
-			url,
-			hostname,
-			env,
-			ctx,
-			phaseTimings,
-			authPhaseStartedAt,
-		);
-		if (auth instanceof Response) return auth;
-
-		return deferAggregateRevalidation(ctx, () =>
-			routeByHostname({
-				auth,
+		const serve = async () => {
+			const auth = await authenticateRequest(
+				request,
 				url,
 				hostname,
-				clientIp,
-				isDev,
 				env,
 				ctx,
 				phaseTimings,
-				traffic,
-			}),
-		);
+				authPhaseStartedAt,
+			);
+			if (auth instanceof Response) return auth;
+			phaseTimings.mark("auth_done");
+
+			return deferAggregateRevalidation(ctx, () =>
+				routeByHostname({
+					auth,
+					url,
+					hostname,
+					clientIp,
+					isDev,
+					env,
+					ctx,
+					phaseTimings,
+					traffic,
+				}),
+			);
+		};
+		if (
+			url.pathname === "/mcp" &&
+			(await extractMcpToolCallName(request)) !== undefined
+		)
+			return withPreToolDeadline(ctx, serve, (report) => {
+				log.warn("Tool call refused before its tool started", {
+					event: "tool_call.pre_tool_deadline",
+					outcome: "unavailable",
+					deadlineMs: PRE_TOOL_DEADLINE_MS,
+					...report,
+				});
+				return preToolDeadlineResponse();
+			});
+		return serve();
 	},
 };
 

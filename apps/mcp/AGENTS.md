@@ -207,13 +207,27 @@ minutes; writes and every other failure still return 503/403.
 
 A `tools/call` that runs past three seconds logs `tool_call.slow` with its
 trace id, `beforeToolMs` (gateway time before the callback began), `phaseMs`,
-`stepMs` with `slowestStep`, and `markMs` (request start to `catalog_ready`;
-`beforeToolMs` minus that is mount and dispatch). Name new gateway lookups with
+`stepMs` with `slowestStep`, and `markMs` (request start to each gateway point:
+`auth_*` stages, `auth_done`, `rate_limit_done`, `access_done`, `caller_ready`,
+`catalog_prepared`, `catalog_hydrated`, `catalog_ready`; the largest gap between
+two marks names the stage that waited). `phaseMs.identity` is the auth phase
+(the log pipeline masks a field named `auth`). Name new gateway lookups with
 `requestPhaseTimings(ctx).step(...)` or `timedStep`. The lookups that run
 before a tool executes (native policy candidate, tenant policy fallback,
 transport policy, sensitive-data latch, automatic-approval record) use
 `boundedStep`: after three seconds the call is refused as unavailable before
 any side effect, not left waiting.
+
+A `tools/call` to `/mcp` also has a deadline over every gateway stage before its
+tool starts, `PRE_TOOL_DEADLINE_MS` (4 s from request start,
+`withPreToolDeadline`). Past it the caller gets a retryable 503
+`gateway_pre_tool_deadline` and logs `tool_call.pre_tool_deadline` with the same
+marks; the stages finish in `waitUntil` to warm caches. The stages end the
+deadline with `reachTool()` (mount, just before dispatch), and
+`wrapToolCallTelemetry` refuses to run a tool for a call already refused, so a
+retry never repeats it. Any new path that runs a `tools/call` without going
+through that mount or wrapper must call `reachTool()` first. The
+external-agent session check also has its own 3 s budget.
 
 ## Sensitive-data latch
 

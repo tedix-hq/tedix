@@ -106,6 +106,10 @@ export type McpLogFields = {
 	phaseMs: Record<string, number | null>;
 	stepMs: Record<string, number>;
 	slowestStep: string;
+	/** Milliseconds from request start to named gateway points. */
+	markMs: Record<string, number>;
+	/** The pre-tool deadline a refused tools/call waited for. */
+	deadlineMs: number;
 	/** Milliseconds from request start until the tool callback began. */
 	beforeToolMs: number;
 	/** Which part of a budgeted step ran out: `lane_wait`, `read`, `r2_head`. */

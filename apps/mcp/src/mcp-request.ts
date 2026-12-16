@@ -68,6 +68,7 @@ export async function handleMcpRequest(
 		readBody,
 	);
 	if (auth instanceof Response) return auth;
+	phaseTimings.mark("caller_ready");
 	if (auth.gateway) {
 		return handleMcpRequest(
 			auth.scopedRequest,
@@ -168,6 +169,7 @@ export async function handleMcpRequest(
 		multiOrgSelection: effectiveMultiOrgSelection,
 		requestedToolName,
 	});
+	phaseTimings.mark("catalog_prepared");
 	const trace = await resolveMcpRequestTrace(request, envelope.readEnvelope);
 	const bearerToken = resolveMcpBearerToken(request, callerIdentity);
 	const { cachedData } = preparedCatalog;
@@ -192,6 +194,7 @@ export async function handleMcpRequest(
 		preparedCatalog,
 	});
 	if (catalog instanceof Response) return catalog;
+	phaseTimings.mark("catalog_hydrated");
 
 	// connectionLabel: header takes precedence, then mcpConfig fallback for
 	// forked D1 tools that inherit app-level connection routing.

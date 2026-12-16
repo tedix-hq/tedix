@@ -9,6 +9,13 @@ type Phase =
 export const SLOW_TOOL_CALL_MS = 3000;
 /** Longest one gateway policy or approval lookup may hold a call before it fails closed. */
 export const GATEWAY_STEP_DEADLINE_MS = 3000;
+/**
+ * Longest a `tools/call` may wait for the gateway (authentication, access,
+ * catalog) before its tool starts. A later answer is refused as unavailable
+ * with nothing executed, so the caller retries instead of waiting on a stalled
+ * dependency. Measured from request start, as `beforeToolMs` is.
+ */
+export const PRE_TOOL_DEADLINE_MS = 4000;
 const MAX_STEPS = 24;
 const REPORTED_STEPS = 8;
 
@@ -24,6 +31,8 @@ class PhaseTimings {
 	private readonly steps = new Map<string, number>();
 	/** Milliseconds from request start to named points; the gap to the tool's start is mount and dispatch. */
 	private readonly marks: Record<string, number> = {};
+	private toolReached = false;
+	private refused = false;
 	readonly phases: Record<Phase, number | null> = {
 		auth: null,
 		policy: null,
@@ -59,6 +68,21 @@ class PhaseTimings {
 	mark(name: string): void {
 		this.marks[name] = performance.now() - this.startedAt;
 	}
+	/**
+	 * The gateway is ready to start the tool. False when the pre-tool deadline
+	 * already refused the call: the work that outlived it must not run the tool.
+	 */
+	reachTool(): boolean {
+		if (this.refused) return false;
+		this.toolReached = true;
+		return true;
+	}
+	/** Refuse the call unless its tool already started. */
+	refuseBeforeTool(): boolean {
+		if (this.toolReached) return false;
+		this.refused = true;
+		return true;
+	}
 	/** Longest steps first, whole milliseconds. */
 	slowestSteps(limit = REPORTED_STEPS): Array<[string, number]> {
 		return [...this.steps]
@@ -70,9 +94,10 @@ class PhaseTimings {
 	slowReport() {
 		const slowest = this.slowestSteps();
 		return {
+			// Not `auth`: the log pipeline masks any field of that name.
 			phaseMs: Object.fromEntries(
 				Object.entries(this.phases).map(([name, ms]) => [
-					name,
+					name === "auth" ? "identity" : name,
 					ms === null ? null : Math.round(ms),
 				]),
 			),
@@ -169,4 +194,42 @@ export function boundedStep<T>(
 			pending.catch(() => {});
 		}
 	});
+}
+
+/**
+ * Run the gateway stages of a `tools/call` with a deadline of
+ * {@link PRE_TOOL_DEADLINE_MS} from request start. The stages call `reachTool`
+ * once the tool is about to start, which ends the deadline. If it passes first,
+ * the caller gets `refusal` and the stages keep running in the background to
+ * warm caches; they refuse to start the tool, so a retry cannot repeat it.
+ */
+export async function withPreToolDeadline(
+	ctx: ExecutionContext,
+	stages: () => Promise<Response>,
+	refusal: (report: ReturnType<PhaseTimings["slowReport"]>) => Response,
+	deadlineMs = PRE_TOOL_DEADLINE_MS,
+): Promise<Response> {
+	const timings = requestPhaseTimings(ctx);
+	const pending = stages();
+	const settled = pending.then(
+		() => undefined,
+		() => undefined,
+	);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let refused = false;
+	const expired = new Promise<Response>((resolve) => {
+		timer = setTimeout(
+			() => {
+				refused = timings.refuseBeforeTool();
+				if (refused) resolve(refusal(timings.slowReport()));
+			},
+			Math.max(0, deadlineMs - (performance.now() - timings.startedAt)),
+		);
+	});
+	try {
+		return await Promise.race([pending, expired]);
+	} finally {
+		clearTimeout(timer);
+		if (refused) ctx.waitUntil(settled);
+	}
 }

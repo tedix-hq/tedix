@@ -46,9 +46,17 @@ import {
 } from "./resolution";
 import type { HostnameInfo } from "./hostname";
 import type { requestPhaseTimings } from "./mcp/phase-timings";
+import { withStepBudget } from "./lib/step-budget";
 import { createMcpLogger } from "./log";
 
 const log = createMcpLogger("mcp.auth");
+
+/**
+ * Longest one external-agent session check may hold a call. Past it the call
+ * is refused as unavailable, with the caller told to retry; the check reads
+ * the API, which has answered in over 20 s while its database was saturated.
+ */
+const EXTERNAL_AGENT_SESSION_BUDGET_MS = 3_000;
 
 export interface RequestAuthState {
 	request: Request;
@@ -213,6 +221,7 @@ export async function authenticateRequest(
 		const now = Date.now();
 		authStages[`${stage}_ms`] = now - authLast;
 		authLast = now;
+		phaseTimings.mark(`auth_${stage}`);
 	};
 	if (
 		isMcpPath &&
@@ -659,22 +668,33 @@ export async function authenticateRequest(
 					}
 					if (aihM2mClient.externalAgent) {
 						const validationStartedAt = performance.now();
+						const externalAgentIdentity = aihM2mClient.externalAgent;
 						let externalAgent: Awaited<
 							ReturnType<typeof resolveExternalAgentSessionAuth>
 						>;
 						try {
-							externalAgent = await resolveExternalAgentSessionAuth(
-								{
-									...env,
-									API_SERVICE: aihM2mClient.clientRecordId.startsWith(
-										"session:",
-									)
-										? env.API_SERVICE
-										: (gatewayReadBinding(env.API_SERVICE) as Fetcher),
-								},
-								aihM2mClient.externalAgent,
-								aihM2mClient.clientRecordId,
-								aihM2mClient.scopes,
+							externalAgent = await phaseTimings.step(
+								"external_agent_session",
+								() =>
+									withStepBudget(
+										"external_agent_session_auth",
+										EXTERNAL_AGENT_SESSION_BUDGET_MS,
+										resolveExternalAgentSessionAuth(
+											{
+												...env,
+												API_SERVICE: aihM2mClient.clientRecordId.startsWith(
+													"session:",
+												)
+													? env.API_SERVICE
+													: (gatewayReadBinding(env.API_SERVICE) as Fetcher),
+											},
+											externalAgentIdentity,
+											aihM2mClient.clientRecordId,
+											aihM2mClient.scopes,
+										),
+										undefined,
+										"warn",
+									),
 							);
 						} catch (error) {
 							recordExternalAgentValidation({
@@ -694,6 +714,7 @@ export async function authenticateRequest(
 							organizationId: externalAgent.principal.organizationId,
 							durationMs: performance.now() - validationStartedAt,
 						});
+						markAuth("session");
 						headers.delete("x-tedix-auth-user-id");
 						headers.delete("x-tedix-auth-tedi-id");
 						headers.set("x-tedix-auth-type", "external_agent");

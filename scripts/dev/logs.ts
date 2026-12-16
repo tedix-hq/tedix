@@ -413,6 +413,15 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					column: source.column,
 				}
 			: {}),
+		...(source.event === "tool_call.slow" ||
+		source.event === "tool_call.pre_tool_deadline"
+			? {
+					phaseMs: source.phaseMs,
+					stepMs: source.stepMs,
+					markMs: source.markMs,
+					slowestStep: source.slowestStep,
+				}
+			: {}),
 		...(typeof source.dispatchFailure === "string"
 			? {
 					dispatchFailure: source.dispatchFailure,

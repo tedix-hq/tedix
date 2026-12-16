@@ -44,7 +44,7 @@ import { maybeHandleBootstrapFastMcp } from "./codemode-fast-paths";
 import { enforceMcpAccess } from "./mcp-access";
 import { handleMcpRequest } from "./mcp-request";
 import { resolvePrimaryTedi } from "./mcp-request-tedis";
-import type { requestPhaseTimings } from "./mcp/phase-timings";
+import { requestPhaseTimings } from "./mcp/phase-timings";
 import { requestBodyTooLargeResponse } from "./json-rpc-envelope";
 import { honoApp } from "./public-routes";
 import type { RequestAuthState } from "./request-auth-stage";
@@ -206,6 +206,7 @@ export async function routeByHostname({
 			});
 			return mcpRateLimitResponse(rateLimit);
 		}
+		requestPhaseTimings(ctx).mark("rate_limit_done");
 
 		// authz: API verifies the Poppy Session and any issuer scope before dispatch.
 		if (poppyInterface) {
@@ -273,6 +274,7 @@ export async function routeByHostname({
 					});
 				return accessError.response;
 			}
+			requestPhaseTimings(ctx).mark("access_done");
 		}
 
 		// Resolve tediId for human callers (no tediId in JWT, org known from app).

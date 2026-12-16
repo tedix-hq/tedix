@@ -52,6 +52,7 @@ import {
 import { assertCodeModeInnerToolAuthorized } from "./mcp/codemode-auth";
 import { buildAggregateCompletionHandler } from "./mcp/completions";
 import type { requestPhaseTimings } from "./mcp/phase-timings";
+import { preToolDeadlineResponse } from "./upstream";
 import { buildBootstrapInfo } from "./mcp/registration/bootstrap";
 import {
 	buildEdgeListCacheHints,
@@ -197,6 +198,7 @@ export async function mountMcpRequest({
 		codeModeCatalogComplete,
 	} = catalog;
 	if (requestedToolName === "get_info") {
+		if (!phaseTimings.reachTool()) return preToolDeadlineResponse();
 		const envelope = await readEnvelope();
 		if (envelope && "error" in envelope) return envelope.error;
 		if (!envelope) return new Response("Invalid MCP request", { status: 400 });
@@ -393,6 +395,7 @@ export async function mountMcpRequest({
 	);
 	phaseTimings.add("catalogResolution", catalogStartedAt);
 	phaseTimings.mark("catalog_ready");
+	if (!phaseTimings.reachTool()) return preToolDeadlineResponse();
 	const listTransform = buildMcpRequestListTransform(
 		cachedData,
 		request,
