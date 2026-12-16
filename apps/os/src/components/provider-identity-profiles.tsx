@@ -5,6 +5,10 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import {
+	accountCheckChoices,
+	AccountCheckDetails,
+} from "@/components/account-check-display";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -136,37 +140,32 @@ export function ProviderIdentityProfiles({
 				}
 			>
 				<ul className="m-0 grid list-none gap-2 p-0">
-					{(profiles.data?.items ?? []).map((item) => {
-						const connectionLabel = `${item.mount.connectionScope} connection ${item.mount.connectionInstanceId ?? "selected at use"}`;
-						const checkLabel = `${item.mount.mountedToolId} (${connectionLabel})`;
-						return (
+					{accountCheckChoices(profiles.data?.items ?? [], appOptions).map(
+						({ item, label }) => (
 							<li
 								key={item.id}
 								className="grid gap-1 border-b border-kumo-hairline pb-2"
 							>
-								<span>
-									{item.mount.mountedToolId} ·{" "}
-									{item.revokedAt ? "Revoked" : "Reviewed"}
-								</span>
-								<Text as="span" role="label" tone="secondary">
-									{item.mount.providerId}: check {item.profile.operation} ·
-									fields{" "}
+								<Text as="span" role="body" weight="semibold">
+									{label} · {item.revokedAt ? "Revoked" : "Reviewed"}
+								</Text>
+								<Text as="span" role="caption" tone="secondary">
+									Check {item.profile.operation} · fields{" "}
 									{item.profile.selectors
 										.map((path) => path.join("."))
-										.join(", ")}{" "}
-									· {item.mount.connectionScope} connection{" "}
-									{item.mount.connectionInstanceId ?? "selected at use"}
+										.join(", ")}
 								</Text>
+								<AccountCheckDetails mount={item.mount} label={label} />
 								{canChange && !item.revokedAt ? (
 									<Button
 										size="sm"
 										variant="ghost"
-										aria-label={`Revoke account check for ${checkLabel}`}
+										aria-label={`Revoke account check for ${label}`}
 										loading={revoke.isPending && revoke.variables === item.id}
 										disabled={revoke.isPending}
 										onClick={() => {
 											revoke.reset();
-											setRevokeTarget({ id: item.id, label: checkLabel });
+											setRevokeTarget({ id: item.id, label });
 											setRevokeOpen(true);
 										}}
 									>
@@ -174,8 +173,8 @@ export function ProviderIdentityProfiles({
 									</Button>
 								) : null}
 							</li>
-						);
-					})}
+						),
+					)}
 				</ul>
 			</ListState>
 			<ConfirmDialog

@@ -218,6 +218,7 @@ vi.mock("@/lib/os-query-options", () => {
 								mountedToolId: "write",
 								providerId: "example",
 								connectionScope: "tenant",
+								connectionInstanceId: "picker-connection-id",
 							},
 							profile: { operation: "identity", selectors: [["id"]] },
 						},
@@ -231,9 +232,11 @@ vi.mock("@/lib/os-query-options", () => {
 	};
 });
 vi.mock("@/lib/query-options/apps", () => ({
-	appListQueryOptions: () => ({
+	installedAppsQueryOptions: () => ({
 		queryKey: ["apps"],
 		queryFn: async () => ({ data: [{ id: "root", name: "Sample app" }] }),
+		initialPageParam: 0,
+		getNextPageParam: () => undefined,
 	}),
 }));
 import { TenantToolPolicies } from "./tenant-tool-policies";
@@ -305,7 +308,13 @@ async function reviewProfile(node: HTMLElement) {
 	const select = [...node.querySelectorAll("select")].find((entry) =>
 		[...entry.options].some((option) => option.value === "old-profile"),
 	)!;
+	expect(select.querySelector('option[value="old-profile"]')?.textContent).toBe(
+		"Sample app · Write · tenant connection",
+	);
 	change(select, "old-profile");
+	expect(node.textContent).not.toContain("picker-connection-id");
+	click(node, "Connection details for Sample app · Write · tenant connection");
+	expect(node.textContent).toContain("picker-connection-id");
 	click(node, "Verify account and review action");
 	await flush();
 }

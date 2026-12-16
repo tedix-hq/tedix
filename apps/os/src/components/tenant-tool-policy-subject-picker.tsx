@@ -1,4 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import {
+	accountCheckChoices,
+	AccountCheckDetails,
+} from "@/components/account-check-display";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Label } from "@/components/kumo/label";
@@ -35,6 +39,7 @@ export function useTenantToolPolicySubjects() {
 /** Chooses who a tool rule is reviewed for: a person's account check, a machine verification, or an agent session. */
 export function TenantToolPolicySubjectPicker({
 	subjectQueries,
+	apps,
 	nativeRule,
 	setNativeRule,
 	nativeSelection,
@@ -51,6 +56,7 @@ export function TenantToolPolicySubjectPicker({
 	onChange,
 }: {
 	subjectQueries: ReturnType<typeof useTenantToolPolicySubjects>;
+	apps: readonly { id: string; name: string }[];
 	nativeRule: boolean;
 	setNativeRule: (native: boolean) => void;
 	nativeSelection: string;
@@ -68,6 +74,10 @@ export function TenantToolPolicySubjectPicker({
 	onChange: () => void;
 }) {
 	const { profiles, machineProofs, machineInventory } = subjectQueries;
+	const choices = accountCheckChoices(profiles.data?.items ?? [], apps).filter(
+		({ item }) => !item.revokedAt,
+	);
+	const selectedCheck = choices.find(({ item }) => item.id === profileId);
 	return (
 		<>
 			{!nativeRule ? (
@@ -97,31 +107,28 @@ export function TenantToolPolicySubjectPicker({
 						<SelectTrigger aria-label="Account check">
 							<SelectValue>
 								{profileId
-									? (() => {
-											const profile = profiles.data?.items.find(
-												(item) => item.id === profileId && !item.revokedAt,
-											);
-											return profile
-												? `${profile.mount.providerId}: ${profile.mount.mountedToolId}`
-												: "Selected account check unavailable";
-										})()
+									? (selectedCheck?.label ??
+										"Selected account check unavailable")
 									: "Choose an account check"}
 							</SelectValue>
 						</SelectTrigger>
 						<SelectContent>
 							<SelectItem value="none">Choose an account check</SelectItem>
-							{(profiles.data?.items ?? [])
-								.filter((item) => !item.revokedAt)
-								.map((item) => (
-									<SelectItem key={item.id} value={item.id}>
-										{item.mount.providerId}: {item.mount.mountedToolId}
-									</SelectItem>
-								))}
+							{choices.map(({ item, label }) => (
+								<SelectItem key={item.id} value={item.id}>
+									{label}
+								</SelectItem>
+							))}
 						</SelectContent>
 					</Select>
-					{!profiles.isLoading &&
-					!profiles.isError &&
-					!(profiles.data?.items ?? []).some((item) => !item.revokedAt) ? (
+					{selectedCheck ? (
+						<AccountCheckDetails
+							key={selectedCheck.item.id}
+							mount={selectedCheck.item.mount}
+							label={selectedCheck.label}
+						/>
+					) : null}
+					{!profiles.isLoading && !profiles.isError && choices.length === 0 ? (
 						<Text as="p" role="label" tone="secondary">
 							No account check is available. Close this panel and choose Add
 							account check in Account checks first.

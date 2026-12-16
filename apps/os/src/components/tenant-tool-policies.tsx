@@ -1,5 +1,10 @@
 import { errorMessage } from "@/lib/orpc-error";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import {
 	PrepareTenantToolPolicyInputSchema,
 	TenantToolPolicySetSchema,
@@ -23,9 +28,10 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { osApi } from "@/lib/api";
 import { absoluteTime } from "@/lib/time";
-import { appListQueryOptions } from "@/lib/query-options/apps";
+import { installedAppsQueryOptions } from "@/lib/query-options/apps";
 import { osQuery } from "@/lib/os-query-options";
 import { machineInventoryKey } from "@/components/machine-inventory-picker";
 import {
@@ -63,7 +69,9 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 	const deletedPolicies = useQuery(
 		osQuery.mcpGovernance.listDeletedTenantPolicyFences.queryOptions(),
 	);
-	const apps = useQuery(appListQueryOptions(100));
+	const apps = useInfiniteQuery(installedAppsQueryOptions());
+	useLoadRemainingPages(apps);
+	const appOptions = apps.data?.pages.flatMap((page) => page.data) ?? [];
 	const subjectQueries = useTenantToolPolicySubjects();
 	const machineInventory = subjectQueries.machineInventory;
 	const [nativeRule, setNativeRule] = useState(false);
@@ -475,13 +483,13 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 									<SelectTrigger aria-label="App">
 										<SelectValue placeholder="Choose an app">
 											{rootAppId
-												? (apps.data?.data.find((app) => app.id === rootAppId)
+												? (appOptions.find((app) => app.id === rootAppId)
 														?.name ?? "Selected app unavailable")
 												: null}
 										</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
-										{(apps.data?.data ?? []).map((app) => (
+										{appOptions.map((app) => (
 											<SelectItem key={app.id} value={app.id}>
 												{app.name}
 											</SelectItem>
@@ -525,6 +533,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 								/>
 								<TenantToolPolicySubjectPicker
 									subjectQueries={subjectQueries}
+									apps={appOptions}
 									nativeRule={nativeRule}
 									setNativeRule={setNativeRule}
 									nativeSelection={nativeSelection}

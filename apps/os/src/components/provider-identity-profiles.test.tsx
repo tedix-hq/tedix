@@ -65,6 +65,7 @@ vi.mock("@/lib/os-query-options", () => {
 			mountedToolId: tool,
 			providerId: "example",
 			connectionScope: "tenant",
+			connectionInstanceId: `connection-id-${id}`,
 		},
 		profile: { operation: "identity", selectors: [["id"]] },
 	});
@@ -124,7 +125,7 @@ function mount() {
 const buttons = (node: HTMLElement) => [...node.querySelectorAll("button")];
 
 describe("account check buttons", () => {
-	it("confirms the selected check and keeps the dialog open on failure", async () => {
+	it("names and discloses account check details and confirms revocation", async () => {
 		let finish!: () => void;
 		h.revoke
 			.mockRejectedValueOnce(new Error("Account check could not be revoked"))
@@ -140,8 +141,19 @@ describe("account check buttons", () => {
 		]);
 		const names = revokes.map((b) => b.getAttribute("aria-label"));
 		expect(new Set(names).size).toBe(2);
-		expect(names[0]).toContain("write_one");
-		expect(names[1]).toContain("write_two");
+		expect(names[0]).toContain("Sample app · Write one");
+		expect(names[1]).toContain("Sample app · Write two");
+
+		const firstRow = node.querySelector("li")!;
+		expect(firstRow.textContent).toMatch(/^Sample app · Write one/);
+		expect(firstRow.textContent).not.toContain("connection-id-one");
+		const details = firstRow.querySelector<HTMLButtonElement>(
+			'button[aria-expanded="false"]',
+		)!;
+		act(() => details.click());
+		expect(details.getAttribute("aria-expanded")).toBe("true");
+		expect(firstRow.textContent).toContain("connection-id-one");
+		expect(firstRow.textContent).toContain("write_one");
 
 		const dialog = () =>
 			document.body.querySelector<HTMLElement>('[role="alertdialog"]');
@@ -154,7 +166,8 @@ describe("account check buttons", () => {
 
 		act(() => revokes[1]!.click());
 		await flush();
-		expect(dialog()?.textContent).toContain("write_two");
+		expect(dialog()?.textContent).toContain("Sample app · Write two");
+		expect(dialog()?.textContent).not.toContain("connection-id-two");
 		expect(h.revoke).not.toHaveBeenCalled();
 		clickDialogButton("Cancel");
 		await flush();
