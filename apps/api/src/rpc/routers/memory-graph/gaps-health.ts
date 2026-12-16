@@ -11,6 +11,7 @@ import {
 	getOrCreateDomain,
 	listDomains,
 } from "@tedix/db/queries/memory-graph/domains";
+import { ErrorCodes, createError } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authed } from "./policy-operations";
 
@@ -148,8 +149,12 @@ export const gapsResolve = authed.gaps.resolve
 	.handler(async ({ input, context }) => {
 		const scope = { organizationId: context.organizationId };
 		const gap = await getFactById(context.db, scope, input.gapId);
-		if (!gap || gap.organizationId !== scope.organizationId) {
-			throw new Error(`Gap not found: ${input.gapId}`);
+		if (
+			!gap ||
+			gap.organizationId !== scope.organizationId ||
+			gap.factType !== "gap"
+		) {
+			throw createError(ErrorCodes.NOT_FOUND, `Gap not found: ${input.gapId}`);
 		}
 		const resolvedBy = await getFactById(
 			context.db,
@@ -157,7 +162,10 @@ export const gapsResolve = authed.gaps.resolve
 			input.resolvedByFactId,
 		);
 		if (!resolvedBy || resolvedBy.organizationId !== scope.organizationId) {
-			throw new Error(`Resolving fact not found: ${input.resolvedByFactId}`);
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				`Resolving fact not found: ${input.resolvedByFactId}`,
+			);
 		}
 		const now = new Date().toISOString();
 		await organizationMemoryWriter(context, "memory_graph_gaps_resolve").update(

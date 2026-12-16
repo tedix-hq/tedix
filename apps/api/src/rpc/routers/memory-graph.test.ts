@@ -519,6 +519,19 @@ it("records procedure fact lifecycles with matching revisions and preserves fact
 	const { gapsFound } = await client.gapsDetect({ domain: "guides" });
 	expect(gapsFound).toHaveLength(1);
 	const gap = gapsFound[0]!;
+	await expect(
+		client.gapsResolve({ gapId: "missing-gap", resolvedByFactId: promoted.id }),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
+	await expect(
+		client.gapsResolve({ gapId: gap.id, resolvedByFactId: "missing-fact" }),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
+	await expect(
+		client.gapsResolve({ gapId: promoted.id, resolvedByFactId: gap.id }),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
+	const notAGap = await db.query.memoryFacts.findFirst({
+		where: { id: promoted.id, organizationId },
+	});
+	expect(notAGap?.archivedAt).toBeNull();
 	await client.gapsResolve({ gapId: gap.id, resolvedByFactId: promoted.id });
 	const archivedLesson = await db.query.memoryFacts.findFirst({
 		where: { id: learned.id, organizationId },
