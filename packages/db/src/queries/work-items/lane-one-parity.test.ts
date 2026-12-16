@@ -91,7 +91,7 @@ import {
 	upsertDecisionEdges,
 	getDeckDecisionContexts,
 	getDecisionContext,
-	listCardSourceWork,
+	buildCardSourceWorkStatement,
 	terminalWorkItemIds,
 } from "../decision-graph";
 
@@ -585,9 +585,13 @@ for (const store of ["d1", "postgres"] as const)
 				...Array.from({ length: 150 }, (_, i) => `missing-${i}`),
 				"graph-card",
 			];
-			expect(await listCardSourceWork(db, "orchard", ids)).toEqual(
-				new Map([["graph-card", "source"]]),
-			);
+			expect(
+				new Map(
+					(await buildCardSourceWorkStatement(db, "orchard", ids)).map(
+						(row) => [row.cardId, row.workId],
+					),
+				),
+			).toEqual(new Map([["graph-card", "source"]]));
 			expect(
 				await terminalWorkItemIds(db, "orchard", [...ids, "foreign"]),
 			).toEqual(new Set());

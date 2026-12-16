@@ -312,19 +312,6 @@ export function buildCardSourceWorkStatement(
 		.where(eq(ranked.rank, 1));
 }
 
-/** The newest source Work item for each card, read as one set. */
-export async function listCardSourceWork(
-	db: DbQueryClient,
-	orgId: string,
-	cardIds: readonly string[],
-) {
-	const result = new Map<string, string>();
-	if (!cardIds.length) return result;
-	const rows = await buildCardSourceWorkStatement(db, orgId, cardIds);
-	for (const row of rows) result.set(row.cardId, row.workId);
-	return result;
-}
-
 /** Only same_as establishes duplicate identity; a shared Work is context. */
 export async function findDuplicateCards(
 	db: DbQueryClient,
