@@ -961,6 +961,34 @@ describe("gadgets", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
+	it("rejects a duplicate app name on rename and keeps the original name", async () => {
+		const { gadget: existing } = await c.org1.gadgets.create({
+			workspaceId,
+			name: "Inbox Triage",
+		});
+		const { gadget } = await c.org1.gadgets.create({
+			workspaceId,
+			name: "Revenue Overview",
+		});
+
+		await expect(
+			c.org1.gadgets.rename({
+				workspaceId,
+				gadgetId: gadget.id,
+				name: existing.name,
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "An app with this name already exists in the workspace",
+		});
+
+		const fetched = await c.org1.gadgets.get({
+			workspaceId,
+			gadgetId: gadget.id,
+		});
+		expect(fetched.gadget.name).toBe(gadget.name);
+	});
+
 	it("appends revisions, advances the pointer, and surfaces a lost CAS as typed CONFLICT", async () => {
 		const { gadget } = await c.org1.gadgets.create({
 			workspaceId,

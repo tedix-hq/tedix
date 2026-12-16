@@ -381,15 +381,22 @@ export const gadgetsRename = authorOs.gadgets.rename.handler(
 			input.workspaceId,
 			input.gadgetId,
 		);
-		const row = await updateOsGadget(
-			queryDb(context),
-			{ organizationId: gadget.organizationId, gadgetId: gadget.id },
-			{ name: input.name },
-		);
-		if (!row) {
-			throw createError(ErrorCodes.NOT_FOUND, "OS app not found");
+		try {
+			const row = await updateOsGadget(
+				queryDb(context),
+				{ organizationId: gadget.organizationId, gadgetId: gadget.id },
+				{ name: input.name },
+			);
+			if (!row) {
+				throw createError(ErrorCodes.NOT_FOUND, "OS app not found");
+			}
+			return { gadget: mapGadget(row) };
+		} catch (error) {
+			rethrowNameConflict(
+				error,
+				"An app with this name already exists in the workspace",
+			);
 		}
-		return { gadget: mapGadget(row) };
 	},
 );
 
