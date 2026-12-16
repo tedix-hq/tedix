@@ -275,7 +275,11 @@ export function useConversationActions({
 								void downloadConversationMarkdown(
 									conversation.id,
 									conversationTitle(conversation),
-								).catch(() => undefined),
+								).catch(() =>
+									toast.error(
+										"Could not download the conversation. Try again.",
+									),
+								),
 						},
 					]),
 			{

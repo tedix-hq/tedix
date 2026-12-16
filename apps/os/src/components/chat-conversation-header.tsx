@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { osApi } from "@/lib/api";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
@@ -211,7 +212,10 @@ export function ChatConversationHeader({
 						aria-label="Download as Markdown"
 						onClick={() =>
 							void downloadConversationMarkdown(conversationId, title).catch(
-								() => undefined,
+								() =>
+									toast.error(
+										"Could not download the conversation. Try again.",
+									),
 							)
 						}
 						size="icon-sm"
