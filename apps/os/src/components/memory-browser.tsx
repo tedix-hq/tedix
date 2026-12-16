@@ -12,7 +12,11 @@ import { RunLinkChip, type CardRunLinkProps } from "./chat-cards";
 import type { Fact } from "@tedix/api-contract/schemas/memory-graph";
 import { MemoryConsolidationSchema } from "@tedix/api-contract/schemas/memory-observations";
 import { osQuery } from "@/lib/os-query-options";
-import { formatPercent, useOsFormattingPreferences } from "@/lib/format";
+import {
+	formatPercent,
+	sentenceCase,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import {
 	MEMORY_PAGE_SIZE,
@@ -248,18 +252,18 @@ function factRow(fact: Fact, onWalk: (fact: RelatedFact) => void): Row {
 	};
 }
 
-function decisionRow(record: RationaleRecord): Row {
+export function decisionRow(record: RationaleRecord): Row {
 	return {
 		id: record.id,
 		title: record.action,
 		body: record.rationale ?? "",
-		source: record.outcomeStatus,
+		source: sentenceCase(record.outcomeStatus),
 		updated: record.completedAt ?? record.createdAt,
 		confidence: record.confidence,
 		details: (
 			<div className="grid gap-4">
 				<Text className="wrap-anywhere">{record.rationale}</Text>
-				<Text>Outcome: {record.outcomeStatus}</Text>
+				<Text>Outcome: {sentenceCase(record.outcomeStatus)}</Text>
 				{record.outcome && <Text>{record.outcome}</Text>}
 				<MemoryCausalChain key={record.id} decisionId={record.id} />
 				<MemorySimilarDecisions decisionId={record.id} />

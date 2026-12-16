@@ -7,7 +7,11 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
-import { formatPercent, useOsFormattingPreferences } from "@/lib/format";
+import {
+	formatPercent,
+	sentenceCase,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 
 export function ObservationEvidence({ fact }: { fact: Fact }) {
@@ -25,7 +29,7 @@ export function ObservationEvidence({ fact }: { fact: Fact }) {
 						? "Standing summary"
 						: "Observation"}
 				</Badge>
-				<Badge>{meta.state}</Badge>
+				<Badge>{sentenceCase(meta.state)}</Badge>
 				<Text role="caption">
 					Version {meta.revision} · {meta.evidence.supportCount} sources ·{" "}
 					{formatPercent(fact.confidence)} confidence
