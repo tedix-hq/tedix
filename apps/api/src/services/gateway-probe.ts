@@ -62,6 +62,29 @@ async function readGatewayJson(response: Response): Promise<unknown> {
 const readGatewayError = (response: Response) =>
 	readTextPrefix(response, MAX_ERROR_BYTES);
 
+async function readGatewayModels(response: Response): Promise<string[] | null> {
+	const body = await readGatewayJson(response).catch((error: unknown) => {
+		if (error instanceof SyntaxError) return null;
+		throw error;
+	});
+	if (
+		!body ||
+		typeof body !== "object" ||
+		!("data" in body) ||
+		!Array.isArray(body.data)
+	)
+		return null;
+
+	const models: string[] = [];
+	for (const entry of body.data as unknown[]) {
+		if (!entry || typeof entry !== "object" || !("id" in entry)) continue;
+		if (typeof entry.id !== "string" || entry.id.length === 0) continue;
+		models.push(entry.id);
+		if (models.length === 500) break;
+	}
+	return body.data.length > 0 && models.length === 0 ? null : models;
+}
+
 async function send(
 	fetchImpl: typeof fetch,
 	url: string,
@@ -218,14 +241,14 @@ export async function probeGateway(input: {
 			input.extraHeaders ?? {},
 		);
 		if (response.ok) {
-			const body = (await readGatewayJson(response)) as {
-				data?: Array<{ id?: unknown }>;
-			};
-			models = (body.data ?? [])
-				.map((entry) => entry.id)
-				.filter((id): id is string => typeof id === "string" && id.length > 0)
-				.slice(0, 500);
-			listed = true;
+			const modelList = await readGatewayModels(response);
+			if (modelList === null) {
+				modelsError =
+					"Could not read the gateway's model list. Check the gateway address.";
+			} else {
+				models = modelList;
+				listed = true;
+			}
 		} else {
 			void response.body?.cancel().catch(() => undefined);
 			const failed = failedStatus(response.status);

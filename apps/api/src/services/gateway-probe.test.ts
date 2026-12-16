@@ -73,6 +73,43 @@ it.each([
 );
 
 describe("probeGateway", () => {
+	it.each([
+		["an HTML page", () => new Response("<html>Gateway home</html>")],
+		["a null body", () => json(null)],
+		["missing data", () => json({})],
+		["non-array data", () => json({ data: {} })],
+		["an array without usable entries", () => json({ data: [null] })],
+	])(
+		"gives address guidance when the model list returns %s",
+		async (_, response) => {
+			const result = await probeGateway({
+				baseUrl: "https://llm.example.com/v1",
+				apiKey: "test-key",
+				fetchImpl: async () => response(),
+			});
+			expect(result).toMatchObject({
+				status: "unreachable",
+				models: [],
+				modelsError:
+					"Could not read the gateway's model list. Check the gateway address.",
+			});
+		},
+	);
+
+	it("skips malformed entries when the list contains a usable model", async () => {
+		const result = await probeGateway({
+			baseUrl: "https://llm.example.com/v1",
+			apiKey: "test-key",
+			fetchImpl: async (url) =>
+				String(url).endsWith("/models")
+					? json({ data: [null, "other", { id: "m" }, { id: 42 }] })
+					: json({}),
+		});
+		expect(result.models).toEqual(["m"]);
+		expect(result.modelsError).toBeUndefined();
+		expect(result.call).toMatchObject({ ok: true, model: "m" });
+	});
+
 	it("cuts off an oversized chat error and redacts the key", async () => {
 		const { response, pull, cancel } = streamedResponse(
 			["bad key sk-secret ".padEnd(4096, "x"), "unread"],
