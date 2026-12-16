@@ -46,6 +46,65 @@ function stub() {
 }
 
 describe("SQL MemoryAdapter", () => {
+	test("lists current and approved heads with one SQL statement regardless of key count", async () => {
+		await runInDurableObject(stub(), async (_instance, state) => {
+			const storage = storageFor(state.storage);
+			const { exec } = storage;
+			let statements = 0;
+			storage.exec = <T>(sql: string, ...params: unknown[]) => {
+				statements += 1;
+				return exec<T>(sql, ...params);
+			};
+			const memory = new SqlMemoryAdapter(storage);
+
+			expect(await memory.list()).toEqual([]);
+			expect(statements).toBe(1);
+
+			const write = (key: string, value: string) =>
+				memory.write({ key, value, provenance });
+			const first = await write("a-policy", "first");
+			await memory.review(first.revisionId, "approve", reviewer);
+			const second = await write("a-policy", "second");
+			const approved = await memory.review(
+				second.revisionId,
+				"approve",
+				reviewer,
+			);
+			const third = await write("a-policy", "wrong");
+			const rejected = await memory.review(
+				third.revisionId,
+				"reject",
+				reviewer,
+			);
+			const policy = { key: "a-policy", current: rejected, approved };
+			statements = 0;
+			expect(await memory.list()).toEqual([policy]);
+			expect(statements).toBe(1);
+
+			const pending = await write("b-preference", "pending");
+			const last = await write("c-policy", "current and approved");
+			const approvedHead = await memory.review(
+				last.revisionId,
+				"approve",
+				reviewer,
+			);
+			statements = 0;
+			expect(await memory.list()).toEqual([
+				policy,
+				{ key: "b-preference", current: pending },
+				{ key: "c-policy", current: approvedHead, approved: approvedHead },
+			]);
+			expect(statements).toBe(1);
+
+			statements = 0;
+			expect(await memory.list("", 2)).toEqual([
+				policy,
+				{ key: "b-preference", current: pending },
+			]);
+			expect(statements).toBe(1);
+		});
+	});
+
 	test("moves JSON-lines history from memory to SQL and back", async () => {
 		await runInDurableObject(stub(), async (_instance, state) => {
 			const source = new InMemoryMemoryAdapter();

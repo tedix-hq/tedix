@@ -68,6 +68,8 @@ export function appFocusPrompt(focus: WorkspaceChatFocus | undefined): string {
 /** The most waiting requests one hello carries. */
 const WAITING_APPROVALS_LIMIT = 200;
 
+const WORKSPACE_MEMORY_CANDIDATE_LIMIT = 200;
+
 /** What one turn needs that does not change while it runs. */
 export interface TurnPlan {
 	scope: WorkspaceScope;
@@ -419,7 +421,11 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			!local && input.tediId && input.actorKind === "user"
 				? host.guestCatalog(scope, turnId)
 				: null,
-			local ? [] : host.memory.list().catch(() => []),
+			local
+				? []
+				: host.memory
+						.list("", WORKSPACE_MEMORY_CANDIDATE_LIMIT)
+						.catch(() => []),
 		]);
 		const { history, otherReplyAuthors } = await attributedHistory(
 			conversationId,

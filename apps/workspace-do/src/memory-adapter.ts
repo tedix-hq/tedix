@@ -94,19 +94,45 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		};
 	}
 
-	async list(prefix = ""): Promise<MemoryEntry[]> {
+	// SQLite's LIMIT -1 preserves the full list for callers such as memory export.
+	async list(prefix = "", limit = -1): Promise<MemoryEntry[]> {
 		// substr preserves literal %, _ and case, unlike SQLite LIKE.
-		const keys = this.storage.exec<{ key: string }>(
-			"SELECT DISTINCT key FROM workspace_memory_revisions WHERE substr(key, 1, length(?)) = ? ORDER BY key",
+		const rows = this.storage.exec<{
+			key: string;
+			current: string;
+			approved: string | null;
+		}>(
+			`WITH selected_keys AS (
+				SELECT DISTINCT key FROM workspace_memory_revisions
+				WHERE substr(key, 1, length(?)) = ?
+				ORDER BY key LIMIT ?
+			), ranked AS (
+				SELECT revisions.key, revisions.revision,
+					ROW_NUMBER() OVER (PARTITION BY revisions.key ORDER BY revision DESC) AS position,
+					MAX(revision) FILTER (WHERE review = 'approved')
+						OVER (PARTITION BY revisions.key) AS approved_revision
+				FROM selected_keys
+				JOIN workspace_memory_revisions AS revisions USING (key)
+			)
+			SELECT ranked.key, head.record AS current, approved.record AS approved
+			FROM ranked
+			JOIN workspace_memory_revisions AS head
+				ON head.key = ranked.key AND head.revision = ranked.revision
+			LEFT JOIN workspace_memory_revisions AS approved
+				ON approved.key = ranked.key AND approved.revision = ranked.approved_revision
+			WHERE ranked.position = 1
+			ORDER BY ranked.key`,
 			prefix,
 			prefix,
+			limit,
 		);
-		const entries: MemoryEntry[] = [];
-		for (const { key } of keys) {
-			const entry = await this.read(key);
-			if (entry) entries.push(entry);
-		}
-		return entries;
+		return rows.map(({ key, current, approved }) => ({
+			key,
+			current: JSON.parse(current) as MemoryRevision,
+			...(approved === null
+				? {}
+				: { approved: JSON.parse(approved) as MemoryRevision }),
+		}));
 	}
 
 	async history(key: string): Promise<MemoryRevision[]> {
