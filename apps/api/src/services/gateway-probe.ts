@@ -1,5 +1,5 @@
 import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
-import { readBytesCapped } from "@tedix/worker-kit/capped-body";
+import { readBytesCapped, readTextPrefix } from "@tedix/worker-kit/capped-body";
 import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
 import type { z } from "zod";
 import type { testRunnerGatewayResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
@@ -59,26 +59,8 @@ async function readGatewayJson(response: Response): Promise<unknown> {
 	return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-async function readGatewayError(response: Response): Promise<string> {
-	if (!response.body) return "";
-	const reader = response.body.getReader();
-	const decoder = new TextDecoder();
-	let remaining = MAX_ERROR_BYTES;
-	let text = "";
-	try {
-		while (remaining > 0) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			const prefix = value.subarray(0, remaining);
-			text += decoder.decode(prefix, { stream: true });
-			remaining -= prefix.byteLength;
-		}
-		return text + decoder.decode();
-	} finally {
-		void reader.cancel().catch(() => undefined);
-		reader.releaseLock();
-	}
-}
+const readGatewayError = (response: Response) =>
+	readTextPrefix(response, MAX_ERROR_BYTES);
 
 async function send(
 	fetchImpl: typeof fetch,

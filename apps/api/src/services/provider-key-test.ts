@@ -7,6 +7,7 @@ import {
 	parseAwsKeySecret,
 } from "@tedix/api-contract/utils/runner-providers";
 import type { z } from "zod";
+import { readBytesCapped, readTextPrefix } from "@tedix/worker-kit/capped-body";
 import type { ResidencyDestination } from "./data-residency";
 import { listProviderKeyModels } from "./provider-key-models";
 import { testCallUsage, type ProviderTestGuard } from "./provider-test-usage";
@@ -14,6 +15,8 @@ import { testCallUsage, type ProviderTestGuard } from "./provider-test-usage";
 export type ProviderKeyTestResult = z.infer<typeof testProviderKeyResultSchema>;
 
 const TEST_TIMEOUT_MS = 20_000;
+const MAX_JSON_BYTES = 1024 * 1024;
+const MAX_ERROR_BYTES = 4 * 1024;
 const PROMPT = "Reply with the single word OK.";
 
 /**
@@ -161,13 +164,30 @@ class VendorHttpError extends Error {
 	}
 }
 
+/** The success body as JSON, or null when it is oversized or not JSON. */
+async function readSuccessJson(response: Response): Promise<unknown> {
+	try {
+		const bytes = await readBytesCapped(response, MAX_JSON_BYTES);
+		if (!bytes) {
+			if (!response.bodyUsed)
+				void response.body?.cancel().catch(() => undefined);
+			return null;
+		}
+		return JSON.parse(new TextDecoder().decode(bytes));
+	} catch {
+		return null;
+	}
+}
+
 async function failure(
 	response: Response,
 	secrets: string[],
 	vendor: RunnerProviderApiKey["vendor"],
 	model: string,
 ) {
-	const detail = await response.text().catch(() => "");
+	const detail = await readTextPrefix(response, MAX_ERROR_BYTES).catch(
+		() => "",
+	);
 	return {
 		status: failedStatus(response.status),
 		error: describeFailure(
@@ -200,7 +220,7 @@ async function awsAccount(
 		body,
 		signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
 	});
-	const text = await response.text();
+	const text = await readTextPrefix(response, MAX_ERROR_BYTES);
 	const account = /<Account>(\d{12})<\/Account>/.exec(text)?.[1];
 	if (!response.ok)
 		throw new VendorHttpError(
@@ -452,7 +472,7 @@ export async function testProviderKey(input: {
 						...(await failure(response, secrets, apiKey.vendor, model)),
 						...account,
 					});
-		const usage = testCallUsage(await response.json().catch(() => null));
+		const usage = testCallUsage(await readSuccessJson(response));
 		if (usage && guard)
 			await guard.record(call.destination, usage).catch((cause: unknown) =>
 				console.warn("Provider test usage row failed", {

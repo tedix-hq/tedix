@@ -33,6 +33,34 @@ export async function readBytesCapped(
 	return bytes;
 }
 
+/**
+ * Read at most the first `maxBytes` of a response body as text, then cancel the
+ * rest. Unlike `readBytesCapped`, an oversized body is cut short, not refused.
+ */
+export async function readTextPrefix(
+	response: Response,
+	maxBytes: number,
+): Promise<string> {
+	if (!response.body) return "";
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	let remaining = maxBytes;
+	let text = "";
+	try {
+		while (remaining > 0) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			const prefix = value.subarray(0, remaining);
+			text += decoder.decode(prefix, { stream: true });
+			remaining -= prefix.byteLength;
+		}
+		return text + decoder.decode();
+	} finally {
+		void reader.cancel().catch(() => undefined);
+		reader.releaseLock();
+	}
+}
+
 export async function readTextCapped(
 	request: Request,
 	maxBytes: number,

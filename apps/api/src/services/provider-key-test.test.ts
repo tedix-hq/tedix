@@ -90,6 +90,31 @@ describe("failed key tests", () => {
 		},
 	);
 
+	it("reads only a bounded prefix of an oversize vendor error body", async () => {
+		let pulled = 0;
+		let cancelled = false;
+		const chunk = new TextEncoder().encode("x".repeat(1024));
+		const body = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				pulled += 1;
+				controller.enqueue(chunk);
+			},
+			cancel() {
+				cancelled = true;
+			},
+		});
+		vi.stubGlobal(
+			"fetch",
+			async () => new Response(body, { status: 500, statusText: "Boom" }),
+		);
+		const result = await run();
+		expect(result.status).toBe("unreachable");
+		expect(result.error?.length).toBeLessThanOrEqual(300);
+		expect(cancelled).toBe(true);
+		// Unbounded reading would pull forever; the cap stops it after a few chunks.
+		expect(pulled).toBeLessThan(16);
+	});
+
 	it("reports a 429 as rate_limited, not unreachable", async () => {
 		vi.stubGlobal(
 			"fetch",
