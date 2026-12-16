@@ -154,11 +154,17 @@ export const createProcedure = writeOs.create.handler(
 			input.requestedFrom.type === "user"
 				? await blockerAttentionRouting(context, orgId, actor, input)
 				: null;
-		if (blockerRoute && !input.dueAt)
-			input = {
-				...input,
-				dueAt: new Date(Date.now() + 86_400_000).toISOString(),
-			};
+		if (blockerRoute && !input.dueAt) {
+			const now = Date.now();
+			const callerExpiry = input.expiresAt
+				? Date.parse(input.expiresAt)
+				: Number.NaN;
+			const dueAt = Math.min(
+				now + 86_400_000,
+				callerExpiry > now ? callerExpiry : Number.POSITIVE_INFINITY,
+			);
+			input = { ...input, dueAt: new Date(dueAt).toISOString() };
+		}
 		let target =
 			blockerRoute?.target ??
 			(capturedWithoutTriage || internalRoute ? actor : input.requestedFrom);
@@ -247,7 +253,11 @@ export const createProcedure = writeOs.create.handler(
 				"Work interaction expiry must be in the future",
 			);
 		}
-		if (input.dueAt && expiresAt && expiresAt < input.dueAt) {
+		if (
+			input.dueAt &&
+			expiresAt &&
+			Date.parse(expiresAt) < Date.parse(input.dueAt)
+		) {
 			throw createError(
 				ErrorCodes.UNPROCESSABLE_CONTENT,
 				"Work interaction expiry cannot precede its due time",

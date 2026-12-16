@@ -267,6 +267,25 @@ it.each([false, true])(
 	},
 );
 
+it("caps the default blocker due time at the caller's expiry", async () => {
+	mocks.work.mockResolvedValue({
+		id: workItemId,
+		stewardType: "tedi",
+		stewardId: "repair-owner",
+	});
+	const expiresAt = new Date(Date.now() + 86_400_000 - 3_000).toISOString();
+	await client.create({
+		...input,
+		subject: "Clean up the tests?",
+		prompt: "Inspect the failed test and repair the fixture.",
+		reason: "Tests need repair.",
+		expiresAt,
+	});
+	const created = mocks.create.mock.calls[0]![1];
+	expect(created.targetId).toBe("repair-owner");
+	expect(Date.parse(created.dueAt)).toBeLessThanOrEqual(Date.parse(expiresAt));
+});
+
 it("routes fact gathering to the Work agent without granting a requested operation", async () => {
 	mocks.work.mockResolvedValue({
 		id: workItemId,
