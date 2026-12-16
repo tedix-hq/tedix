@@ -116,7 +116,32 @@ async function mount() {
 }
 
 describe("personal read on a scheduled skill", () => {
-	it("stops an active read by revoking the owner's grant", async () => {
+	const dialogButton = (label: string) =>
+		[...document.body.querySelectorAll("[role=alertdialog] button")].find(
+			(button) => button.textContent?.trim() === label,
+		) as HTMLButtonElement | undefined;
+
+	it("asks before stopping, and Cancel does not revoke the grant", async () => {
+		mocks.list.mockResolvedValue({
+			items: [schedule({ ...gmail, grantId: GRANT_ID, level: "read" })],
+		});
+		const view = await mount();
+		try {
+			await act(async () => view.button("Stop")!.click());
+			await settle();
+			expect(document.body.textContent).toContain(
+				"This skill loses read access to your Gmail until you allow it again.",
+			);
+			expect(mocks.revoke).not.toHaveBeenCalled();
+			await act(async () => dialogButton("Cancel")!.click());
+			await settle();
+			expect(mocks.revoke).not.toHaveBeenCalled();
+		} finally {
+			await view.close();
+		}
+	});
+
+	it("stops an active read by revoking the owner's grant once confirmed", async () => {
 		mocks.list
 			.mockResolvedValueOnce({
 				items: [schedule({ ...gmail, grantId: GRANT_ID, level: "read" })],
@@ -126,6 +151,9 @@ describe("personal read on a scheduled skill", () => {
 		const view = await mount();
 		try {
 			await act(async () => view.button("Stop")!.click());
+			await settle();
+			expect(mocks.revoke).not.toHaveBeenCalled();
+			await act(async () => dialogButton("Stop access")!.click());
 			await settle();
 			expect(mocks.revoke).toHaveBeenCalledWith({ id: GRANT_ID });
 			expect(view.button("Let this read my Gmail (read-only)")).toBeDefined();

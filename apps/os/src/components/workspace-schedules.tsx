@@ -374,6 +374,7 @@ function PersonalReadControl({
 	workspaceId: string;
 }) {
 	const queryClient = useQueryClient();
+	const [confirmingStop, setConfirmingStop] = useState(false);
 	const refresh = () =>
 		Promise.all([
 			queryClient.invalidateQueries({
@@ -397,9 +398,12 @@ function PersonalReadControl({
 	const stop = useMutation({
 		mutationFn: (id: string) =>
 			osApi.personalResourceDelegations.revoke({ id }),
-		onSuccess: refresh,
+		onSuccess: async () => {
+			await refresh();
+			setConfirmingStop(false);
+		},
 	});
-	const error = allow.error ?? stop.error;
+	const error = allow.error ?? (confirmingStop ? undefined : stop.error);
 	if (access.grantId) {
 		const grantId = access.grantId;
 		return (
@@ -417,10 +421,26 @@ function PersonalReadControl({
 					size="xs"
 					variant="ghost"
 					disabled={stop.isPending}
-					onClick={() => stop.mutate(grantId)}
+					onClick={() => {
+						stop.reset();
+						setConfirmingStop(true);
+					}}
 				>
 					Stop
 				</Button>
+				<ConfirmDialog
+					open={confirmingStop}
+					onOpenChange={setConfirmingStop}
+					title={`Stop reading your ${access.providerName}?`}
+					description={`This skill loses read access to your ${access.providerName} until you allow it again.`}
+					confirmLabel="Stop access"
+					pendingLabel="Stopping…"
+					retryLabel="Try again"
+					destructive
+					isPending={stop.isPending}
+					error={stop.error}
+					onConfirm={() => stop.mutate(grantId)}
+				/>
 				{error && (
 					<span role="alert">
 						<Text as="span" role="label" tone="error">
