@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Loader } from "@/components/kumo/loader";
 import { osQuery } from "@/lib/os-query-options";
+import { absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 function RecoveryDiagnosticResult({
@@ -49,7 +50,7 @@ function RecoveryDiagnosticResult({
 				submissions: {data.submissionCount}.
 			</p>
 			<p>
-				Observed {data.sampledAt}.{" "}
+				Observed {absoluteTime(data.sampledAt)}.{" "}
 				{data.operation
 					? `Operation ${data.operation.operationId}: ${data.operation.status}.`
 					: "No individual operation requested."}
@@ -60,7 +61,7 @@ function RecoveryDiagnosticResult({
 					{task.blockedReason ? ` (${task.blockedReason})` : ""}
 					{task.view === "sleeping"
 						? task.sleepUntil !== undefined
-							? `; sleeping until ${new Date(task.sleepUntil).toISOString()}`
+							? `; sleeping until ${absoluteTime(new Date(task.sleepUntil).toISOString())}`
 							: "; sleep deadline unknown"
 						: ""}
 					{task.restarts !== undefined
