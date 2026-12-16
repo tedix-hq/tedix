@@ -14,7 +14,6 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	type HarnessEvalResultRow,
 	type HarnessEvalRunRow,
-	type HarnessSubjectEvalResultRow,
 	harnessEvalResults,
 	harnessEvalRuns,
 	harnessVersions,
@@ -23,8 +22,6 @@ import {
 } from "../../schema/harness-versions";
 import { tedis } from "../../schema/tedis";
 import { optionalJsonObject } from "./persistence-json";
-import type { HarnessSubjectRef } from "./subjects";
-import { effectiveKernelEvalRows } from "./effective-kernel-evals";
 
 // Core Postgres stores these columns as jsonb, which reorders object keys, so
 // compare key-order-insensitively or every write reads back as a conflict.
@@ -485,41 +482,4 @@ export async function recordSubjectEvalRun(
 		sameJson(persisted.metadata, expectedMetadata) &&
 		persisted.createdAt === run.createdAt
 	);
-}
-
-export interface ListSubjectEvalResultsOptions extends HarnessSubjectRef {
-	harnessVersionId?: string;
-	limit?: number;
-}
-
-/**
- * Subject eval results filtered by subject key and optionally harness version,
- * newest first.
- */
-export async function listSubjectEvalResults(
-	db: DbClient,
-	options: ListSubjectEvalResultsOptions,
-): Promise<HarnessSubjectEvalResultRow[]> {
-	const conditions = [
-		eq(harnessSubjectEvalResults.subjectKind, options.subjectKind),
-		eq(harnessSubjectEvalResults.subjectId, options.subjectId),
-	];
-	if (options.harnessVersionId) {
-		conditions.push(
-			eq(harnessSubjectEvalResults.harnessVersionId, options.harnessVersionId),
-		);
-	}
-	const limit = options.limit ?? 200;
-	const rows = await db
-		.select()
-		.from(harnessSubjectEvalResults)
-		.where(and(...conditions))
-		.orderBy(
-			desc(harnessSubjectEvalResults.createdAt),
-			desc(harnessSubjectEvalResults.id),
-		)
-		.limit(options.subjectKind === "kernel" ? limit * 2 : limit);
-	return options.subjectKind === "kernel"
-		? effectiveKernelEvalRows(rows, limit)
-		: rows;
 }

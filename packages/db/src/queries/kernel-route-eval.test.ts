@@ -19,10 +19,7 @@ import {
 	listTediSelectionCapabilityEvidence,
 	summarizeTediSelectionPriors,
 } from "./harness-version/subjects";
-import {
-	listSubjectEvalResults,
-	recordSubjectEvalResult,
-} from "./harness-version/evaluations";
+import { recordSubjectEvalResult } from "./harness-version/evaluations";
 import { effectiveKernelEvalRows } from "./harness-version/effective-kernel-evals";
 
 function fixture() {
@@ -141,11 +138,17 @@ describe("kernel route correction query boundary", () => {
 			('tsel:v1:old','kernel','tedi-selection:org-1','tedi-1','org-1','v1',1,'{}',1,'production','tedi-selection-v1','{"runId":"old","delegatedTediId":"tedi-1"}','2026-09-23T00:00:00.000Z'),
 			('tsel-correction:ev','kernel','tedi-selection:org-1','tedi-1','org-1','v1',0.66,'{"notCorrected":false}',0,'production','tedi-selection-v1','{"runId":"old","delegatedTediId":"tedi-1","correctionEventId":"ev"}','2026-09-24T00:00:00.000Z');
 		`);
-		const route = await listSubjectEvalResults(db, {
-			subjectKind: "kernel",
-			subjectId: "kernel:org-1",
-			harnessVersionId: "v1",
-		});
+		const route = effectiveKernelEvalRows(
+			(
+				await listKernelEvalResultsForPriorRun(db, {
+					organizationId: "org-1",
+					runId: "old",
+				})
+			)
+				.filter((row) => row.subjectId === "kernel:org-1")
+				.reverse(),
+			10,
+		);
 		expect(route.map((row) => [row.id, row.passed])).toEqual([
 			["kser-correction:ev", false],
 		]);
@@ -197,12 +200,14 @@ describe("kernel route correction query boundary", () => {
 				.get(),
 		).toMatchObject({ n: 2 });
 		expect(
-			(
-				await listSubjectEvalResults(db, {
-					subjectKind: "kernel",
-					subjectId: "kernel:org-1",
-					harnessVersionId: "v1",
-				})
+			effectiveKernelEvalRows(
+				(
+					await listKernelEvalResultsForPriorRun(db, {
+						organizationId: "org-1",
+						runId: "old",
+					})
+				).reverse(),
+				10,
 			).map((row) => row.id),
 		).toEqual(["kser-correction:event-1"]);
 	});
