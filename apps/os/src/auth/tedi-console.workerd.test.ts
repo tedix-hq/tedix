@@ -203,11 +203,11 @@ describe("agent Workspace checks", () => {
 						metadata: { credential: "discarded" },
 					},
 				},
-				[`adapter.list_adapters_using_secret(${JSON.stringify({ secretId, secretScope: "app" })})`]:
+				[`apps.list_adapters_using_secret(${JSON.stringify({ secretId, secretScope: "app" })})`]:
 					{
 						adapterIds: [adapterId],
 					},
-				[`adapter.list_adapter_bindings_by_adapter(${JSON.stringify({ adapterId })})`]:
+				[`apps.list_adapter_bindings_by_adapter(${JSON.stringify({ adapterId })})`]:
 					{ bindings: [] },
 				[`apps.list_config_versions(${JSON.stringify({ appId })})`]: [version],
 				[`apps.create_config_version(${JSON.stringify({ appId, config: { check: true } })})`]:
@@ -427,7 +427,7 @@ describe("agent Workspace checks", () => {
 		const ledgerInput = { organizationId, period: "30d", limit: 50 };
 		await call(ledger, ledgerInput);
 		expect(toolCalls.at(-1)).toContain(
-			`org.get_billing_ledger(${JSON.stringify(ledgerInput)})`,
+			`organizations.get_billing_ledger(${JSON.stringify(ledgerInput)})`,
 		);
 		gateway.mockClear();
 		expect(
@@ -510,9 +510,9 @@ describe("agent Workspace checks", () => {
 				});
 			const code = body.params.arguments.code;
 			toolCalls.push(code);
-			const value = code.includes("members.list_capability_scopes(")
+			const value = code.includes("organizations.list_capability_scopes(")
 				? { data: scopes }
-				: code.includes("members.get_member(")
+				: code.includes("organizations.get_member(")
 					? { data: member }
 					: {
 							data: [member],
@@ -558,7 +558,7 @@ describe("agent Workspace checks", () => {
 				executionId,
 			);
 			expect(toolCalls.at(-1)).toContain(
-				`members.list_members(${JSON.stringify({ organizationId, limit: 1, offset: 0 })})`,
+				`organizations.list_members(${JSON.stringify({ organizationId, limit: 1, offset: 0 })})`,
 			);
 		}
 		const list = await call("/api/rpc/members/listMembers", {

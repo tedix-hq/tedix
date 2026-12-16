@@ -298,7 +298,7 @@ async function fixtureRead(
 			const { adapterBindingsContract } =
 				await import("@tedix/api-contract/contracts/adapter-bindings");
 			return read(
-				"adapter.list_adapters_using_secret",
+				"apps.list_adapters_using_secret",
 				z.strictObject({
 					secretId: z.literal(secretIds),
 					secretScope: z.literal("app"),
@@ -312,7 +312,7 @@ async function fixtureRead(
 			const { adapterBindingsContract } =
 				await import("@tedix/api-contract/contracts/adapter-bindings");
 			return read(
-				"adapter.list_adapter_bindings_by_adapter",
+				"apps.list_adapter_bindings_by_adapter",
 				z.strictObject({
 					adapterId: z.literal(adapterIds),
 				}),
@@ -412,7 +412,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		[
 			membersPath,
 			read(
-				"members.list_members",
+				"organizations.list_members",
 				members.listMembers["~orpc"],
 				keepMemberListView,
 				memberListView["~standard"].validate,
@@ -421,7 +421,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		[
 			memberPath,
 			read(
-				"members.get_member",
+				"organizations.get_member",
 				members.getMember["~orpc"],
 				`({ data }) => ({ data: (${keepMemberView})(data) })`,
 				memberView["~standard"].validate,
@@ -430,7 +430,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		[
 			capabilityScopesPath,
 			read(
-				"members.list_capability_scopes",
+				"organizations.list_capability_scopes",
 				members.listCapabilityScopes["~orpc"],
 			),
 		],
@@ -490,7 +490,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		[
 			agentBillingLedgerPath,
 			{
-				tool: "org.get_billing_ledger",
+				tool: "organizations.get_billing_ledger",
 				input: async (raw) => billingLedgerInput.parse(raw),
 				output:
 					orgUsageContract.getBillingLedger["~orpc"].outputSchemas![0]![
@@ -614,7 +614,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		[
 			"/api/rpc/dispatcherHealth/list",
 			{
-				tool: "dispatcher.list_dispatcher_health",
+				tool: "tedis.list_dispatcher_health",
 				output: health.outputSchemas![0]!["~standard"].validate,
 				keep: keepReadProviders,
 			},
