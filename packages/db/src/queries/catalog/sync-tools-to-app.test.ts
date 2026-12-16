@@ -249,6 +249,7 @@ describe("syncCatalogToolsToApp", () => {
 				type: "connection",
 				connectionId: "dataforseo-api-key",
 				scope: "tenant",
+				credentialScope: "tenant",
 				header: "Authorization",
 				template: "Basic {token}",
 			});
