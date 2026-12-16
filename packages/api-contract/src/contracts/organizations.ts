@@ -58,6 +58,7 @@ import {
 import {
 	createPaginatedResponseSchema,
 	PaginationSchema,
+	QueryBooleanSchema,
 	SlugParamSchema,
 	SuccessResponseSchema,
 } from "../schemas/common";
@@ -310,7 +311,7 @@ export const organizationsContract = oc
 			})
 			.input(
 				PaginationSchema.extend({
-					activeOnly: z.boolean().optional().default(true),
+					activeOnly: QueryBooleanSchema.optional().default(true),
 				}),
 			)
 			.output(
@@ -350,7 +351,7 @@ export const organizationsContract = oc
 			})
 			.input(
 				PaginationSchema.extend({
-					activeOnly: z.boolean().optional().default(true),
+					activeOnly: QueryBooleanSchema.optional().default(true),
 				}),
 			)
 			.output(

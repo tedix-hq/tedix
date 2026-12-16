@@ -109,3 +109,23 @@ describe.each(cases)("$name pagination input", ({ procedure, input }) => {
 			);
 	});
 });
+
+describe.each([
+	["listMine", organizationsContract.listMine],
+	["listAllMine", organizationsContract.listAllMine],
+])("organizations.%s activeOnly query string", (_name, procedure) => {
+	const schema = procedure["~orpc"].inputSchemas[0]!;
+
+	test("accepts REST query strings and keeps the default", () => {
+		expect(schema.parse({ activeOnly: "false" })).toMatchObject({
+			activeOnly: false,
+		});
+		expect(schema.parse({ activeOnly: "true" })).toMatchObject({
+			activeOnly: true,
+		});
+		expect(schema.parse({ activeOnly: false })).toMatchObject({
+			activeOnly: false,
+		});
+		expect(schema.parse({})).toMatchObject({ activeOnly: true });
+	});
+});
