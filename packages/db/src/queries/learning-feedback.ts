@@ -147,12 +147,15 @@ export async function recordLearningInteraction(
 		runId?: string | null;
 		metadata?: Record<string, JsonValue> | null;
 		occurredAt: string;
+		/** The same event may arrive from another thread; keep the first one. */
+		replayAcrossThreads?: boolean;
 	},
 ): Promise<{ event: LearningInteractionEventRow; duplicate: boolean }> {
 	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
+	const { replayAcrossThreads, ...values } = input;
 	const inserted = await db
 		.insert(learningInteractionEvents)
-		.values({ ...input, signalClass: input.signalClass ?? "quality" })
+		.values({ ...values, signalClass: input.signalClass ?? "quality" })
 		.onConflictDoNothing({
 			target: [
 				learningInteractionEvents.organizationId,
@@ -191,7 +194,8 @@ export async function recordLearningInteraction(
 		existingRow.surface !== input.surface ||
 		existingRow.targetType !== (input.targetType ?? null) ||
 		existingRow.targetId !== (input.targetId ?? null) ||
-		existingRow.threadId !== (input.threadId ?? null) ||
+		(!replayAcrossThreads &&
+			existingRow.threadId !== (input.threadId ?? null)) ||
 		existingRow.runId !== (input.runId ?? null)
 	) {
 		throw new LearningFeedbackIdempotencyConflictError("interaction");

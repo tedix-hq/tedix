@@ -301,7 +301,7 @@ export async function recordSessionFeedback(
 		const hex = identity.split(":")[1]!;
 		// A deterministic primary key fences concurrent hooks and retries atomically.
 		const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-		const { event } = await write(
+		const { event, duplicate } = await write(
 			recordLearningInteraction(db, {
 				organizationId: scope.organizationId,
 				actorType: "user",
@@ -315,6 +315,7 @@ export async function recordSessionFeedback(
 				targetId: id,
 				threadId: candidate.sessionKey,
 				occurredAt: candidate.occurredAt,
+				replayAcrossThreads: true,
 				metadata: {
 					answer: quote,
 					scope: { repo },
@@ -395,7 +396,12 @@ export async function recordSessionFeedback(
 		lessons.push({
 			id: row.id,
 			text: row.content,
-			status: row.reviewStatus === "confirmed" ? "confirmed" : "pending",
+			status:
+				duplicate && event.threadId !== candidate.sessionKey
+					? "duplicate"
+					: row.reviewStatus === "confirmed"
+						? "confirmed"
+						: "pending",
 		});
 	}
 	return { lessons, ...(slowStep ? { slowStep } : {}) };

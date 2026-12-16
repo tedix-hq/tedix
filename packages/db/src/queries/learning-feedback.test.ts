@@ -312,4 +312,30 @@ describe("recordLearningInteraction", () => {
 			/different interaction/,
 		);
 	});
+
+	it("treats the same event from another thread as a duplicate only when allowed", async () => {
+		const existing = {
+			...input,
+			id: "event-1",
+			targetType: null,
+			targetId: null,
+			threadId: "session-a",
+			runId: null,
+			metadata: null,
+			createdAt: "2026-07-16T12:00:01.000Z",
+			signalClass: "quality",
+		};
+		const later = { ...input, threadId: "session-b" };
+		await expect(
+			recordLearningInteraction(
+				makeDb({ insert: [[]], select: [[existing]] }),
+				later,
+			),
+		).rejects.toThrow(/different interaction/);
+		const result = await recordLearningInteraction(
+			makeDb({ insert: [[]], select: [[existing]] }),
+			{ ...later, replayAcrossThreads: true },
+		);
+		expect(result).toMatchObject({ duplicate: true, event: { id: "event-1" } });
+	});
 });

@@ -104,6 +104,23 @@ it("project notes stay pending and a replay uses the same fact identity", async 
 		first.id,
 	);
 });
+it("reports the saved lesson as a duplicate when another session sends it again", async () => {
+	vi.mocked(recordLearningInteraction).mockResolvedValue({
+		event: { id: "fixture-evidence", threadId: "fixture-earlier-session" },
+		duplicate: true,
+	} as never);
+	const result = await recordSessionFeedback(
+		{} as never,
+		scope,
+		[candidate],
+		async () => '{"novel":[0]}',
+	);
+	expect(result.lessons[0]?.status).toBe("duplicate");
+	expect(vi.mocked(recordLearningInteraction).mock.calls[0]![1]).toMatchObject({
+		threadId: candidate.sessionKey,
+		replayAcrossThreads: true,
+	});
+});
 it("keeps feedback the comparison judges unclear for review instead of failing", async () => {
 	vi.mocked(executeJevJudgment).mockResolvedValue({
 		answers: {

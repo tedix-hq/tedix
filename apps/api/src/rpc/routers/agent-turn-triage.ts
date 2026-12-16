@@ -24,6 +24,7 @@ import type {
 	AgentTurnTriagePolicy,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { LearningFeedbackIdempotencyConflictError } from "@tedix/db/queries/learning-feedback";
 import { putUserConfig } from "@tedix/db/queries/user-configs";
 import { getCaptureHealth } from "@tedix/db/queries/work-items/capture-health";
 import { runClef } from "../../lib/clef";
@@ -206,6 +207,8 @@ const recordSessionFeedbackProcedure = writeOs.recordSessionFeedback.handler(
 					`Session feedback step ${error.step} took longer than ${error.budgetMs} ms; retry the same feedback`,
 					error.step,
 				);
+			if (error instanceof LearningFeedbackIdempotencyConflictError)
+				throw createError(ErrorCodes.CONFLICT, error.message);
 			throw error;
 		}
 	},
