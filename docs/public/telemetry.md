@@ -65,8 +65,8 @@ below means that file.
 - The tenant product and CLI do not include third-party analytics,
   advertising, or error-reporting services.
 - The CLI contacts the release server when you run `tedix update`,
-  `tedix update --check`, or `tedix setup`. The one background check is
-  `tedix host-agent`, the background service for runner machines. Once an
+  `tedix update --check`, `tedix doctor`, or `tedix setup`. The one background
+  check is `tedix host-agent`, the background service for runner machines. Once an
   hour it reads `latest.json` with a plain `GET` and installs a newer
   stable release. It retries failed checks after five minutes. Set
   `TEDIX_AUTO_UPDATE=0` for the host agent to turn this off.
@@ -106,6 +106,7 @@ infrastructure, override them:
 | CLI       | `https://api.tedix.dev` (workspace lookup)                  | Your token                             | `TEDIX_API_URL`                               |
 | CLI       | `https://os.tedix.dev/cli/login`                            | Browser login                          | `TEDIX_LOGIN_URL`                             |
 | CLI       | `https://downloads.tedix.dev` (`tedix update`, host agent)  | A plain `GET` for release metadata     | `TEDIX_CLI_BASE_URL`                          |
+| CLI       | `https://downloads.tedix.dev` (`tedix doctor`)              | A plain `GET` for release metadata     | `TEDIX_CLI_BASE_URL`                          |
 | CLI       | `https://downloads.tedix.dev` (`tedix setup`)               | A plain `GET` for the release manifest | None yet                                      |
 | Widget    | `https://api.tedix.dev/widget/branding/<tenant>`            | Tenant id and locale                   | `data-tedix-api-origin`, or `branding: false` |
 | Widget    | `https://mcp-ui.tedix.dev` (MCP app frames)                 | Frame loads for MCP app widgets        | None yet                                      |
