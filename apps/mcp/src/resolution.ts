@@ -68,6 +68,8 @@ interface CachedResolvedApp {
 	value: ResolvedApp | null;
 	expiresAt: number;
 	epoch: string | null;
+	/** When apps/api produced the value; bounds how long a stale copy may be served. */
+	cachedAt: number;
 }
 
 interface ResolutionEpoch {
@@ -75,10 +77,19 @@ interface ResolutionEpoch {
 	epoch: string | null | undefined;
 	expiresAt: number;
 	refreshAt: number;
+	/** The read in flight, so a request without a confirmed epoch can wait for it. */
+	pending?: Promise<void>;
 }
 
 const APP_RESOLUTION_TTL_MS = 60_000;
 const APP_RESOLUTION_EPOCH_TTL_MS = 5_000;
+/**
+ * A request that finds no confirmed epoch waits this long for the read already in
+ * flight rather than resolving the app live. Without it every cold isolate and
+ * every host idle for five seconds paid a full apps/api round trip, which took
+ * 20 s while apps/api was busy.
+ */
+const APP_RESOLUTION_EPOCH_WAIT_MS = 1_000;
 const APP_RESOLUTION_NEGATIVE_TTL_MS = 5_000;
 const MAX_APP_RESOLUTION_CACHE_ENTRIES = 500;
 const appResolutionCache = new Map<string, CachedResolvedApp>();
@@ -192,7 +203,7 @@ function currentResolutionEpoch(
 	// Refresh halfway through the window on active hosts. Other requests
 	// never join the read or extend the five-second deadline on a hit.
 	if (ctx && (!cached || now >= cached.refreshAt)) {
-		const entry = {
+		const entry: ResolutionEpoch = {
 			epoch,
 			expiresAt: cached?.expiresAt ?? 0,
 			refreshAt: now + APP_RESOLUTION_EPOCH_TTL_MS / 2,
@@ -203,9 +214,38 @@ function currentResolutionEpoch(
 			entry,
 			MAX_APP_RESOLUTION_CACHE_ENTRIES,
 		);
-		ctx.waitUntil(refreshResolutionEpoch(bucket, cacheKey, entry, now));
+		const pending = refreshResolutionEpoch(
+			bucket,
+			cacheKey,
+			entry,
+			now,
+		).finally(() => {
+			entry.pending = undefined;
+		});
+		entry.pending = pending;
+		ctx.waitUntil(pending);
 	}
 	return epoch;
+}
+
+async function confirmedResolutionEpoch(
+	env: CloudflareEnv,
+	cacheKey: string,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
+): Promise<string | null | undefined> {
+	const epoch = currentResolutionEpoch(env, cacheKey, ctx);
+	if (epoch !== undefined) return epoch;
+	const pending = resolutionEpochs.get(cacheKey)?.pending;
+	if (!pending) return undefined;
+	await withStepBudget(
+		"app_resolution_epoch_wait",
+		APP_RESOLUTION_EPOCH_WAIT_MS,
+		pending,
+		cacheKey,
+	).catch(() => {});
+	// A purge detaches the entry; a failed or late read leaves it unconfirmed.
+	const entry = resolutionEpochs.get(cacheKey);
+	return entry && entry.expiresAt > Date.now() ? entry.epoch : undefined;
 }
 
 /**
@@ -274,7 +314,7 @@ async function readAppResolutionR2(
 	cacheKey: string,
 	epoch: string | null,
 	options?: { allowExpired?: boolean },
-): Promise<{ value: ResolvedApp; stale: boolean } | null> {
+): Promise<{ value: ResolvedApp; stale: boolean; cachedAt: number } | null> {
 	try {
 		if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return null;
 		const bucket = env.AGGREGATE_CACHE;
@@ -300,13 +340,13 @@ async function readAppResolutionR2(
 		const value = wrapped?.app;
 		if (!value?.app) return null;
 		if ((wrapped.epoch ?? null) !== epoch) return null;
-		const age =
-			Date.now() -
-			(typeof wrapped.cachedAt === "number" ? wrapped.cachedAt : 0);
+		const cachedAt =
+			typeof wrapped.cachedAt === "number" ? wrapped.cachedAt : 0;
+		const age = Date.now() - cachedAt;
 		if (age >= APP_RESOLUTION_R2_HARD_TTL_MS && !options?.allowExpired) {
 			return null;
 		}
-		return { value, stale: age >= APP_RESOLUTION_TTL_MS };
+		return { value, stale: age >= APP_RESOLUTION_TTL_MS, cachedAt };
 	} catch (error) {
 		// A budget trip already emitted its structured diagnosis line.
 		if (!(error instanceof StepBudgetExceededError)) {
@@ -354,12 +394,13 @@ function setCachedResolvedApp(
 	key: string,
 	value: ResolvedApp | null,
 	epoch: string | null,
+	cachedAt = Date.now(),
 ): void {
 	const ttl = value ? APP_RESOLUTION_TTL_MS : APP_RESOLUTION_NEGATIVE_TTL_MS;
 	setBoundedCacheEntry(
 		appResolutionCache,
 		key,
-		{ value, expiresAt: Date.now() + ttl, epoch },
+		{ value, expiresAt: cachedAt + ttl, epoch, cachedAt },
 		MAX_APP_RESOLUTION_CACHE_ENTRIES,
 	);
 }
@@ -394,6 +435,7 @@ async function serveStaleResolutionOrThrow(
 				value: fallback.value,
 				expiresAt: Date.now() + APP_RESOLUTION_NEGATIVE_TTL_MS,
 				epoch: epoch ?? null,
+				cachedAt: fallback.cachedAt,
 			},
 			MAX_APP_RESOLUTION_CACHE_ENTRIES,
 		);
@@ -464,42 +506,16 @@ async function resolveHostnameSnapshot(
 ): Promise<ResolvedApp | null> {
 	const cacheKey = resolutionCacheKey(hostnameInfo);
 	// A failed marker read permits a live lookup but cannot authorize cache use.
-	const epoch = currentResolutionEpoch(env, cacheKey, ctx);
+	const epoch = await confirmedResolutionEpoch(env, cacheKey, ctx);
 	const canUseCache = epoch !== undefined;
-	const cached = appResolutionCache.get(cacheKey);
-	if (canUseCache && cached) {
-		if (Date.now() < cached.expiresAt && cached.epoch === epoch)
-			return cached.value;
-		appResolutionCache.delete(cacheKey);
-	}
 	const loadKey = canUseCache
 		? `${cacheKey}\nepoch:${epoch ?? "legacy"}`
 		: `${cacheKey}\nepoch-unavailable`;
-	const pending = appResolutionInFlight.get(loadKey);
+	const refreshKey = `${loadKey}\nrefresh`;
 	const joinOptions = {
 		step: "app_resolution_join",
 		budgetMs: 8_000,
 		resource: cacheKey,
-	};
-	if (pending) {
-		return joinInFlightLoad(
-			appResolutionInFlight,
-			loadKey,
-			pending,
-			joinOptions,
-		);
-	}
-
-	const client = getApiClient({
-		serviceFetch: env.API_SERVICE,
-		headers: { "X-Tedix-Tedi-Scopes": "apps:read" },
-	});
-
-	// A stale snapshot is only eligible for fallback if the live lookup fails.
-	const fromDurable = async (): Promise<ResolvedApp | null | undefined> => {
-		if (!canUseCache) return undefined;
-		const durable = await readAppResolutionR2(env, cacheKey, epoch);
-		return durable && !durable.stale ? durable.value : undefined;
 	};
 
 	// Bounded retry lives inside the resolver so it is shared by the single
@@ -509,8 +525,12 @@ async function resolveHostnameSnapshot(
 	// A thunk, not an eagerly-started promise. `withUpstreamRetry` is async, so
 	// calling it fires the request immediately — which would hit apps/api on every
 	// resolve and make the L2 read pointless.
-	const runLive = () =>
-		withUpstreamRetry(
+	const runLive = () => {
+		const client = getApiClient({
+			serviceFetch: env.API_SERVICE,
+			headers: { "X-Tedix-Tedi-Scopes": "apps:read" },
+		});
+		return withUpstreamRetry(
 			async () => {
 				if (hostnameInfo.type === "subdomain" && hostnameInfo.appSlug) {
 					const result = await client.apps.getBySlugWithTools({
@@ -559,24 +579,94 @@ async function resolveHostnameSnapshot(
 			},
 			{ operation: "resolve_app", resource: cacheKey },
 		);
+	};
+
+	const publish = (
+		resolved: ResolvedApp | null,
+		cachedAt: number,
+		live: boolean,
+	) => {
+		if (
+			canUseCache &&
+			(!env.AGGREGATE_CACHE || resolutionEpochs.get(cacheKey)?.epoch === epoch)
+		) {
+			setCachedResolvedApp(cacheKey, resolved, epoch, cachedAt);
+			// Only live, epoch-checked results may reset the R2 snapshot age.
+			if (ctx && resolved && live) {
+				ctx.waitUntil(
+					writeAppResolutionR2(env, cacheKey, resolved, epoch, ctx),
+				);
+			}
+		}
+	};
+
+	// A snapshot past its TTL but inside the hard TTL and still on the current
+	// epoch is served while one shared live lookup replaces it, so no request
+	// waits on apps/api for an app it already has. A purge rolls the epoch, which
+	// ends the snapshot's use at once.
+	const refreshInBackground = () => {
+		if (!ctx || appResolutionInFlight.has(refreshKey)) return;
+		const refresh = runLive().then(
+			(resolved) => {
+				publish(resolved, Date.now(), true);
+				return resolved;
+			},
+			(error: unknown) => {
+				log.warn("App resolution refresh failed", {
+					event: "resolution.refresh_failed",
+					outcome: "unavailable",
+					error: contentFreeMcpException(error),
+				});
+				return null;
+			},
+		);
+		trackInFlightLoad(appResolutionInFlight, refreshKey, refresh, {
+			step: "app_resolution_refresh",
+			wedgeEvictMs: APP_RESOLUTION_WEDGE_EVICT_MS,
+			resource: cacheKey,
+		});
+		ctx.waitUntil(refresh);
+	};
+
+	const cached = appResolutionCache.get(cacheKey);
+	if (canUseCache && cached) {
+		if (cached.epoch === epoch) {
+			if (Date.now() < cached.expiresAt) return cached.value;
+			if (
+				ctx &&
+				cached.value &&
+				Date.now() - cached.cachedAt < APP_RESOLUTION_R2_HARD_TTL_MS
+			) {
+				refreshInBackground();
+				return cached.value;
+			}
+		}
+		appResolutionCache.delete(cacheKey);
+	}
+	const pending = appResolutionInFlight.get(loadKey);
+	if (pending) {
+		return joinInFlightLoad(
+			appResolutionInFlight,
+			loadKey,
+			pending,
+			joinOptions,
+		);
+	}
 
 	const resolver = (async (): Promise<ResolvedApp | null> => {
 		try {
-			const durable = await fromDurable();
-			const resolved = durable ?? (await runLive());
-			if (
-				canUseCache &&
-				(!env.AGGREGATE_CACHE ||
-					resolutionEpochs.get(cacheKey)?.epoch === epoch)
-			) {
-				setCachedResolvedApp(cacheKey, resolved, epoch);
-				// Only live, epoch-checked results may reset the R2 snapshot age.
-				if (ctx && resolved && durable === undefined) {
-					ctx.waitUntil(
-						writeAppResolutionR2(env, cacheKey, resolved, epoch, ctx),
-					);
-				}
+			// A snapshot inside the hard TTL is served even when stale, and
+			// refreshed behind the request.
+			const durable = canUseCache
+				? await readAppResolutionR2(env, cacheKey, epoch)
+				: null;
+			if (durable && (!durable.stale || ctx)) {
+				publish(durable.value, durable.cachedAt, false);
+				if (durable.stale) refreshInBackground();
+				return durable.value;
 			}
+			const resolved = await runLive();
+			publish(resolved, Date.now(), true);
 			return resolved;
 		} catch (error) {
 			return serveStaleResolutionOrThrow(env, cacheKey, epoch, error);

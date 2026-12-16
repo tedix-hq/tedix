@@ -392,6 +392,7 @@ export async function mountMcpRequest({
 		(env as McpSubscriptionBindingEnv).MCP_SUBSCRIPTIONS,
 	);
 	phaseTimings.add("catalogResolution", catalogStartedAt);
+	phaseTimings.mark("catalog_ready");
 	const listTransform = buildMcpRequestListTransform(
 		cachedData,
 		request,

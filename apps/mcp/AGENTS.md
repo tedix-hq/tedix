@@ -167,6 +167,14 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
   revalidations and cold isolates do not reload every schema row from D1.
   A traversal that needs fresh rows passes `cacheable: false` and bypasses it.
 
+App resolution (`src/resolution.ts`) never makes a request wait on apps/api
+for an app it already holds. A request with no confirmed epoch waits up to one
+second for the epoch read already in flight, then uses the isolate copy or the
+R2 snapshot. A copy past its one-minute TTL but under ten minutes old, on the
+current epoch, is served while one shared live lookup replaces it. A purge rolls
+the epoch and ends use of the old copy at once. Only a host with no usable copy
+resolves live.
+
 Org-visible skill discovery uses `src/mcp/skill-discovery-cache.ts`: one minute,
 300 organizations, concurrent reads coalesced, each load limited to 2.5 s,
 keyed by the API client's exact organization header. API skill writes update an org generation in the existing
@@ -197,7 +205,8 @@ minutes; writes and every other failure still return 503/403.
 
 A `tools/call` that runs past three seconds logs `tool_call.slow` with its
 trace id, `beforeToolMs` (gateway time before the callback began), `phaseMs`,
-and `stepMs` with `slowestStep`. Name new gateway lookups with
+`stepMs` with `slowestStep`, and `markMs` (request start to `catalog_ready`;
+`beforeToolMs` minus that is mount and dispatch). Name new gateway lookups with
 `requestPhaseTimings(ctx).step(...)` or `timedStep`. The lookups that run
 before a tool executes (native policy candidate, tenant policy fallback,
 transport policy, sensitive-data latch, automatic-approval record) use

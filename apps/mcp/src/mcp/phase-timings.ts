@@ -22,6 +22,8 @@ class PhaseTimings {
 	private readonly api: Record<string, number> = {};
 	/** Named gateway steps inside the phases; each name is a fixed label. */
 	private readonly steps = new Map<string, number>();
+	/** Milliseconds from request start to named points; the gap to the tool's start is mount and dispatch. */
+	private readonly marks: Record<string, number> = {};
 	readonly phases: Record<Phase, number | null> = {
 		auth: null,
 		policy: null,
@@ -54,6 +56,9 @@ class PhaseTimings {
 				);
 		}
 	}
+	mark(name: string): void {
+		this.marks[name] = performance.now() - this.startedAt;
+	}
 	/** Longest steps first, whole milliseconds. */
 	slowestSteps(limit = REPORTED_STEPS): Array<[string, number]> {
 		return [...this.steps]
@@ -72,6 +77,9 @@ class PhaseTimings {
 				]),
 			),
 			stepMs: Object.fromEntries(slowest),
+			markMs: Object.fromEntries(
+				Object.entries(this.marks).map(([name, ms]) => [name, Math.round(ms)]),
+			),
 			...(slowest[0] ? { slowestStep: slowest[0][0] } : {}),
 		};
 	}

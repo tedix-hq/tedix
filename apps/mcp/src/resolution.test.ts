@@ -27,62 +27,90 @@ function backgroundTasks() {
 	};
 }
 
-it("shares the cold app load and reuses it until the epoch changes", async () => {
+function memoryBucket() {
+	const objects = new Map<string, string>();
+	const metadata = new Map<string, Record<string, string>>();
+	const bucket = {
+		get: vi.fn(async (key: string) => {
+			const body = objects.get(key);
+			if (body === undefined) return null;
+			const customMetadata = metadata.get(key);
+			return customMetadata
+				? {
+						customMetadata,
+						body: new ReadableStream(),
+						json: async () => JSON.parse(body),
+					}
+				: { json: async () => JSON.parse(body) };
+		}),
+		put: vi.fn(async (key: string, value: string, options?: R2PutOptions) => {
+			objects.set(key, value);
+			if (options?.customMetadata) metadata.set(key, options.customMetadata);
+		}),
+		delete: async (keys: string[]) => {
+			for (const key of keys) objects.delete(key);
+		},
+	};
+	return { bucket, objects };
+}
+
+it("serves an expired app while one refresh replaces it", async () => {
 	vi.useFakeTimers();
-	const host = { type: "subdomain", appSlug: "slow-fence" } as const;
-	const headers = Promise.withResolvers<null>();
-	const firstApp = Promise.withResolvers<{ app: { id: string } }>();
-	const body = Promise.withResolvers<{ epoch: string }>();
-	const epochKey = "app-resolution-epoch/v1/mcp-subdomain%3Aslow-fence";
-	const get = vi
-		.fn(async (key: string) => {
-			if (key !== epochKey) return null;
-			return { json: () => body.promise };
-		})
-		.mockReturnValueOnce(headers.promise);
-	const put = vi.fn();
-	const env = { AGGREGATE_CACHE: { get, put } } as unknown as CloudflareEnv;
+	const host = { type: "subdomain", appSlug: "swr" } as const;
+	const { bucket } = memoryBucket();
+	const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
 	const ctx = backgroundTasks();
 	const resolve = () => resolveAppFromHostname(host, env, ctx);
-	getBySlugWithTools
-		.mockReturnValueOnce(firstApp.promise)
-		.mockResolvedValueOnce({ app: { id: "cached" } })
-		.mockResolvedValue({ app: { id: "updated" } });
 
-	const cold = Promise.all([resolve(), resolve()]);
+	getBySlugWithTools.mockResolvedValueOnce({ app: { id: "v1" } });
+	const cold = resolve();
 	await vi.advanceTimersByTimeAsync(0);
-	expect(get).toHaveBeenCalledExactlyOnceWith(epochKey);
+	await expect(cold).resolves.toMatchObject({ app: { id: "v1" } });
+	await ctx.drain();
+	await expect(resolve()).resolves.toMatchObject({ app: { id: "v1" } });
 	expect(getBySlugWithTools).toHaveBeenCalledOnce();
-	firstApp.resolve({ app: { id: "cold" } });
-	await expect(cold).resolves.toMatchObject([
-		{ app: { id: "cold" } },
-		{ app: { id: "cold" } },
-	]);
-	expect(put).not.toHaveBeenCalled();
-	headers.resolve(null);
-	await ctx.drain();
 
-	await expect(Promise.all([resolve(), resolve()])).resolves.toMatchObject([
-		{ app: { id: "cached" } },
-		{ app: { id: "cached" } },
-	]);
-	await vi.advanceTimersByTimeAsync(3_000);
-	await expect(resolve()).resolves.toMatchObject({ app: { id: "cached" } });
+	const refresh = Promise.withResolvers<{ app: { id: string } }>();
+	getBySlugWithTools.mockReturnValueOnce(refresh.promise);
+	await vi.advanceTimersByTimeAsync(61_000);
+	const during = await Promise.all([resolve(), resolve()]);
+	expect(during).toMatchObject([{ app: { id: "v1" } }, { app: { id: "v1" } }]);
 	expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
-	await vi.advanceTimersByTimeAsync(2_000);
-	await expect(Promise.all([resolve(), resolve()])).resolves.toMatchObject([
-		{ app: { id: "updated" } },
-		{ app: { id: "updated" } },
-	]);
-	expect(getBySlugWithTools).toHaveBeenCalledTimes(3);
-	body.resolve({ epoch: "next" });
+	refresh.resolve({ app: { id: "v2" } });
 	await ctx.drain();
-	await expect(resolve()).resolves.toMatchObject({ app: { id: "updated" } });
-	await expect(resolve()).resolves.toMatchObject({ app: { id: "updated" } });
+	await expect(resolve()).resolves.toMatchObject({ app: { id: "v2" } });
+	expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
+});
+
+it("serves a stale snapshot to a cold isolate and stops using it once a purge rolls the epoch", async () => {
+	vi.useFakeTimers();
+	const host = { type: "subdomain", appSlug: "cold-snapshot" } as const;
+	const { bucket, objects } = memoryBucket();
+	objects.set(
+		"app-resolution/v1/mcp-subdomain%3Acold-snapshot",
+		JSON.stringify({
+			cachedAt: Date.now() - 300_000,
+			app: { app: { id: "snapshot" } },
+			epoch: null,
+		}),
+	);
+	const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
+	const ctx = backgroundTasks();
+	const resolve = () => resolveAppFromHostname(host, env, ctx);
+	getBySlugWithTools.mockResolvedValue({ app: { id: "live" } });
+
+	const cold = resolve();
+	await vi.advanceTimersByTimeAsync(0);
+	await expect(cold).resolves.toMatchObject({ app: { id: "snapshot" } });
 	await ctx.drain();
-	expect(getBySlugWithTools).toHaveBeenCalledTimes(4);
-	expect(put).toHaveBeenCalledTimes(2);
-	expect(JSON.parse(put.mock.calls.at(-1)![1]).epoch).toBe("next");
+	expect(getBySlugWithTools).toHaveBeenCalledOnce();
+	await expect(resolve()).resolves.toMatchObject({ app: { id: "live" } });
+
+	await purgeAppResolutionCacheKeys(env, ["mcp-subdomain:cold-snapshot"]);
+	getBySlugWithTools.mockResolvedValue({ app: { id: "after-purge" } });
+	const next = resolve();
+	await vi.advanceTimersByTimeAsync(0);
+	await expect(next).resolves.toMatchObject({ app: { id: "after-purge" } });
 });
 
 it("shares the slug snapshot with custom hosts and rejects a reassigned slug", async () => {
@@ -115,34 +143,18 @@ it("shares the slug snapshot with custom hosts and rejects a reassigned slug", a
 	await expect(resolveAppFromHostname(hostname, env)).resolves.toBeNull();
 });
 
-it("rejects a late epoch refresh and snapshot write after a purge", async () => {
+it("rejects a snapshot write that lands after a purge", async () => {
 	vi.useFakeTimers();
 	const host = { type: "subdomain", appSlug: "late-write" } as const;
 	const write = Promise.withResolvers<void>();
-	const refresh = Promise.withResolvers<null>();
-	const objects = new Map<string, string>();
-	const metadata = new Map<string, Record<string, string>>();
-	const readEpochBody = vi.fn(() => {
-		throw new Error("The new epoch body should not be read");
+	const { bucket, objects } = memoryBucket();
+	const put = bucket.put.getMockImplementation()!;
+	let blockWrites = false;
+	bucket.put.mockImplementation(async (key, value, options) => {
+		if (blockWrites && key.startsWith("app-resolution/v1/"))
+			await write.promise;
+		return put(key, value, options);
 	});
-	const bucket = {
-		get: vi.fn(async (key: string) => {
-			const body = objects.get(key);
-			if (body === undefined) return null;
-			const customMetadata = metadata.get(key);
-			return customMetadata
-				? { customMetadata, body: new ReadableStream(), json: readEpochBody }
-				: { json: async () => JSON.parse(body) };
-		}),
-		put: async (key: string, value: string, options?: R2PutOptions) => {
-			if (key.startsWith("app-resolution/v1/")) await write.promise;
-			objects.set(key, value);
-			if (options?.customMetadata) metadata.set(key, options.customMetadata);
-		},
-		delete: async (keys: string[]) => {
-			for (const key of keys) objects.delete(key);
-		},
-	};
 	const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
 	const ctx = backgroundTasks();
 	const resolve = () => resolveAppFromHostname(host, env, ctx);
@@ -153,13 +165,14 @@ it("rejects a late epoch refresh and snapshot write after a purge", async () => 
 
 	await resolve();
 	await ctx.drain();
+	await vi.advanceTimersByTimeAsync(61_000);
+	blockWrites = true;
+	await expect(resolve()).resolves.toMatchObject({ app: { id: "cold" } });
+	await vi.advanceTimersByTimeAsync(0);
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "before" } });
-	await vi.advanceTimersByTimeAsync(3_000);
-	bucket.get.mockReturnValueOnce(refresh.promise);
-	await expect(resolve()).resolves.toMatchObject({ app: { id: "before" } });
+
 	await purgeAppResolutionCacheKeys(env, ["mcp-subdomain:late-write"]);
 	write.resolve();
-	refresh.resolve(null);
 	await ctx.drain();
 	expect(objects.has("app-resolution/v1/mcp-subdomain%3Alate-write")).toBe(
 		true,
@@ -167,9 +180,5 @@ it("rejects a late epoch refresh and snapshot write after a purge", async () => 
 
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "after" } });
 	await ctx.drain();
-	await expect(resolveAppFromHostname(host, env)).resolves.toMatchObject({
-		app: { id: "after" },
-	});
-	expect(getBySlugWithTools).toHaveBeenCalledTimes(4);
-	expect(readEpochBody).not.toHaveBeenCalled();
+	expect(getBySlugWithTools).toHaveBeenCalledTimes(3);
 });
