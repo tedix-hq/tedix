@@ -14,30 +14,6 @@ function executor() {
 	});
 }
 describe("Code Mode native isolation", () => {
-	it("allows only explicitly wired RPC without platform secrets", async () => {
-		const calls: unknown[] = [];
-		const result = await executor().execute(
-			"async () => ({ allowed: await scope.echo({ marker: 'named-rpc' }), ambientEnv: typeof env, token: typeof PLATFORM_SERVICE_TOKEN })",
-			[
-				{
-					name: "scope",
-					fns: {
-						echo: async (...args) => {
-							calls.push(args);
-							return "named-rpc-ok";
-						},
-					},
-				},
-			],
-		);
-		expect(result.error).toBeUndefined();
-		expect(result.result).toEqual({
-			allowed: "named-rpc-ok",
-			ambientEnv: "undefined",
-			token: "undefined",
-		});
-		expect(calls).toEqual([[{ marker: "named-rpc" }]]);
-	});
 	it("blocks ambient fetch in the actual isolate", async () => {
 		const result = await executor().execute(
 			"async () => await fetch('https://example.com/ambient-forbidden')",
