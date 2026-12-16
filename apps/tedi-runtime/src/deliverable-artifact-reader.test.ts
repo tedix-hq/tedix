@@ -16,6 +16,7 @@ import {
 } from "./deliverable-artifact-reader";
 
 const TEDIX_ARTIFACTS_R2_BUCKET_NAME = "test-tedi-artifacts";
+type ByteRange = { offset?: number; length?: number };
 
 const tediId = "5eed0043-0000-4000-8000-000000000043";
 const artifactId = "run-a:artifact:v2:deliverable:acme-commercial-briefing.md";
@@ -423,4 +424,109 @@ assert.deepEqual(fallbackCalls, ["list", stdoutArtifact.id, "list"]);
 	assert.equal(second.cursor, null);
 	assert.equal(listCalls[0]?.cursor, undefined);
 	assert.equal(listCalls[1]?.cursor, "page-2");
+}
+
+// A 10 MB object is read only through its first maxChars*4 bytes, and its
+// full body is never loaded for a digest.
+{
+	const size = 10 * 1024 * 1024;
+	const maxChars = 1000;
+	const bigKey = `${tediId}/artifacts/deliverable/big.md`;
+	const bigArtifact: TediArtifact = {
+		...artifact,
+		id: artifactId,
+		uri: `r2://${TEDIX_ARTIFACTS_R2_BUCKET_NAME}/${bigKey}`,
+		sizeBytes: size,
+	};
+	const ranges: Array<ByteRange | undefined> = [];
+	const bigDeps = {
+		...dependencies({ artifact: bigArtifact }),
+		bucket: {
+			get: async (key: string, options?: R2GetOptions) => {
+				assert.equal(key, bigKey);
+				const range = options?.range as ByteRange | undefined;
+				ranges.push(range);
+				const length = range?.length ?? size;
+				return {
+					size,
+					arrayBuffer: async () => new Uint8Array(length).fill(0x61).buffer,
+				} as unknown as R2ObjectBody;
+			},
+		} as unknown as R2Bucket,
+	};
+	const big = await readDeliverableArtifact(bigDeps, { artifactId, maxChars });
+	assert.equal(big.ok, true);
+	assert.equal(big.truncated, true);
+	assert.equal(big.byteLength, size);
+	assert.equal(big.sha256, null, "a 10 MB body is above the digest cap");
+	assert.equal(
+		big.content,
+		wrapUntrustedInput("a".repeat(maxChars), "artifact"),
+	);
+
+	const tools = createDeliverableArtifactTools(bigDeps);
+	const readText = tools.deliverable_read_text as unknown as {
+		execute: (
+			input: { path: string; maxChars: number },
+			options: { toolCallId: string; messages: [] },
+		) => Promise<Record<string, unknown>>;
+	};
+	const textRead = await readText.execute(
+		{ path: "deliverable/big.md", maxChars },
+		{ toolCallId: "read-text", messages: [] },
+	);
+	assert.equal(textRead.truncated, true);
+	assert.equal(textRead.chars, 4 * maxChars);
+	assert.equal((textRead.content as string).length, maxChars);
+
+	const readRecorded = tools.deliverable_read_artifact as unknown as {
+		execute: (
+			input: { artifactId: string; maxChars: number },
+			options: { toolCallId: string; messages: [] },
+		) => Promise<Record<string, unknown>>;
+	};
+	const recordedRead = await readRecorded.execute(
+		{ artifactId, maxChars },
+		{ toolCallId: "read-artifact-big", messages: [] },
+	);
+	assert.equal(recordedRead.truncated, true);
+	assert.equal(recordedRead.sha256, null);
+	assert.deepEqual(
+		ranges,
+		Array.from({ length: 3 }, () => ({ offset: 0, length: 4 * maxChars })),
+		"every read of the 10 MB object requests only maxChars*4 bytes",
+	);
+
+	const midBody = "x".repeat(100);
+	const midRanges: Array<ByteRange | undefined> = [];
+	const midRead = await readDeliverableArtifact(
+		{
+			...dependencies({ artifact: bigArtifact }),
+			bucket: {
+				get: async (_key: string, options?: R2GetOptions) => {
+					const range = options?.range as ByteRange | undefined;
+					midRanges.push(range);
+					const bytes = new TextEncoder().encode(midBody);
+					const body = range
+						? bytes.slice(
+								range.offset ?? 0,
+								(range.offset ?? 0) + (range.length ?? 0),
+							)
+						: bytes;
+					return {
+						size: bytes.byteLength,
+						arrayBuffer: async () => body.buffer,
+					} as unknown as R2ObjectBody;
+				},
+			} as unknown as R2Bucket,
+		},
+		{ artifactId, maxChars: 1 },
+	);
+	assert.equal(midRead.truncated, true);
+	assert.equal(
+		midRead.sha256,
+		digest(midBody),
+		"a 100-byte body is hashed whole",
+	);
+	assert.deepEqual(midRanges, [{ offset: 0, length: 4 }, undefined]);
 }

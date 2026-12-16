@@ -6,6 +6,7 @@ import { createObjectStoreTools } from "./object-store-tools";
 const root = "tedi-example/objects/";
 const peerRoot = "tedi-peer/objects/";
 const uploaded = new Date("2026-01-01T00:00:00.000Z");
+type ByteRange = { offset?: number; length?: number };
 const options = {
 	toolCallId: "object-store-test",
 	messages: [],
@@ -247,6 +248,52 @@ await check("schema and direct execution preserve bounded limits", async () => {
 		assert.equal(f.calls.at(-1)!.limit, expected);
 	}
 });
+
+await check(
+	"reading a 10 MB object requests only maxChars*4 bytes",
+	async () => {
+		const size = 10 * 1024 * 1024;
+		const maxChars = 1000;
+		const ranges: Array<ByteRange | undefined> = [];
+		const tools = createObjectStoreTools({
+			withWrite: (write) => write(),
+			bucketName: "test-tedi-artifacts",
+			bucket: {
+				async get(key: string, options?: R2GetOptions) {
+					assert.equal(key, `tedi-example/objects/big.txt`);
+					const range = options?.range as ByteRange | undefined;
+					ranges.push(range);
+					const length = range?.length ?? size;
+					return {
+						size,
+						arrayBuffer: async () => new Uint8Array(length).fill(0x61).buffer,
+					} as unknown as R2ObjectBody;
+				},
+			} as unknown as R2Bucket,
+			ensureIdentity: async () => undefined,
+			getTediId: () => "tedi-example",
+			getSlug: () => "example",
+			getPlatformClient: async () => null,
+			recordArtifact: async () =>
+				assert.fail("reading must not record artifacts"),
+		});
+		const read = tools.object_store_read_text!
+			.execute as unknown as ToolExecuteFunction<
+			{ path: string; maxChars: number },
+			unknown,
+			unknown
+		>;
+		const result = (await read({ path: "big.txt", maxChars }, options)) as {
+			ok: boolean;
+			content: string;
+			truncated: boolean;
+		};
+		assert.equal(result.ok, true);
+		assert.equal(result.truncated, true);
+		assert.equal(result.content, "a".repeat(maxChars));
+		assert.deepEqual(ranges, [{ offset: 0, length: 4 * maxChars }]);
+	},
+);
 
 if (failures.length)
 	throw new AggregateError(failures, "object store listing regressions");

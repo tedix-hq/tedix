@@ -3,6 +3,7 @@ import * as z from "zod";
 import { normalizePortablePath } from "./portable-path";
 import {
 	createDeliverableArtifactTools,
+	readBoundedObject,
 	type DeliverableArtifactReaderDependencies,
 } from "./deliverable-artifact-reader";
 
@@ -87,17 +88,18 @@ export function createObjectStoreTools(deps: ObjectStoreDependencies): ToolSet {
 			OBJECT_STORE_MAX_TEXT_CHARS,
 			OBJECT_STORE_MAX_TEXT_CHARS,
 		);
-		const object = await deps.bucket.get(key);
-		if (!object) return { ok: false, error: "not_found", key };
-		const content = await object.text();
+		const read = await readBoundedObject(deps.bucket, key, maxChars, {
+			digest: false,
+		});
+		if (!read) return { ok: false, error: "not_found", key };
 		return {
 			ok: true,
 			key,
-			content: content.slice(0, maxChars),
-			chars: content.length,
-			truncated: content.length > maxChars,
-			httpMetadata: object.httpMetadata ?? null,
-			customMetadata: object.customMetadata ?? null,
+			content: read.text.slice(0, maxChars),
+			chars: read.text.length,
+			truncated: !read.complete || read.text.length > maxChars,
+			httpMetadata: read.httpMetadata,
+			customMetadata: read.customMetadata,
 		};
 	}
 

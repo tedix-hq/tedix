@@ -12,6 +12,58 @@ import * as z from "zod";
 
 const MAX_TEXT_CHARS = 200_000;
 const DELIVERABLE_STORE_PREFIX = "artifacts/";
+/** UTF-8 encodes a code point in at most four bytes, so this many bytes cover `maxChars` characters. */
+const MAX_UTF8_BYTES_PER_CHAR = 4;
+/** Above this size the full body is not read just to compute its digest. */
+const MAX_HASHED_BODY_BYTES = 8 * 1024 * 1024;
+
+export interface BoundedObjectRead {
+	text: string;
+	/** Full object size in bytes, even when only a prefix was read. */
+	size: number;
+	/** False when `text` decodes only a prefix of the object. */
+	complete: boolean;
+	/** Digest of the whole object, or null when not requested or above the cap. */
+	sha256: string | null;
+	httpMetadata: R2HTTPMetadata | null;
+	customMetadata: Record<string, string> | null;
+}
+
+/**
+ * Read at most `maxChars * MAX_UTF8_BYTES_PER_CHAR` bytes of an object. The
+ * bytes beyond that never enter Durable Object memory.
+ */
+export async function readBoundedObject(
+	bucket: R2Bucket,
+	key: string,
+	maxChars: number,
+	options: { digest: boolean },
+): Promise<BoundedObjectRead | null> {
+	const object = await bucket.get(key, {
+		range: { offset: 0, length: maxChars * MAX_UTF8_BYTES_PER_CHAR },
+	});
+	if (!object) return null;
+	const prefix = new Uint8Array(await object.arrayBuffer());
+	const size = object.size ?? prefix.byteLength;
+	const complete = prefix.byteLength >= size;
+	let sha256: string | null = null;
+	if (options.digest && complete) {
+		sha256 = await sha256Hex(prefix);
+	} else if (options.digest && size <= MAX_HASHED_BODY_BYTES) {
+		const whole = await bucket.get(key);
+		if (whole) {
+			sha256 = await sha256Hex(new Uint8Array(await whole.arrayBuffer()));
+		}
+	}
+	return {
+		text: new TextDecoder().decode(prefix),
+		size,
+		complete,
+		sha256,
+		httpMetadata: object.httpMetadata ?? null,
+		customMetadata: object.customMetadata ?? null,
+	};
+}
 
 export interface DeliverableArtifactReaderDependencies {
 	bucket: R2Bucket;
@@ -102,21 +154,22 @@ async function readDeliverablePath(
 	const path = normalizePortablePath(input.path);
 	if (!path) return { ok: false, error: "path must be a safe object path" };
 	const key = `${tediId}/${DELIVERABLE_STORE_PREFIX}${path}`;
-	const object = await deps.bucket.get(key);
-	if (!object) return { ok: false, error: "not_found", key };
 	const maxChars = Math.min(
 		MAX_TEXT_CHARS,
 		Math.max(1, Math.floor(input.maxChars ?? MAX_TEXT_CHARS)),
 	);
-	const content = await object.text();
+	const read = await readBoundedObject(deps.bucket, key, maxChars, {
+		digest: false,
+	});
+	if (!read) return { ok: false, error: "not_found", key };
 	return {
 		ok: true,
 		key,
-		content: content.slice(0, maxChars),
-		chars: content.length,
-		truncated: content.length > maxChars,
-		httpMetadata: object.httpMetadata ?? null,
-		customMetadata: object.customMetadata ?? null,
+		content: read.text.slice(0, maxChars),
+		chars: read.text.length,
+		truncated: !read.complete || read.text.length > maxChars,
+		httpMetadata: read.httpMetadata,
+		customMetadata: read.customMetadata,
 	};
 }
 
@@ -162,30 +215,30 @@ async function readRecordedArtifactBody(
 			artifactId: artifact.id,
 		};
 	}
-	const object = await deps.bucket.get(key);
-	if (!object) {
+	const maxChars = Math.min(
+		MAX_TEXT_CHARS,
+		Math.max(1, Math.floor(requestedMaxChars ?? MAX_TEXT_CHARS)),
+	);
+	const read = await readBoundedObject(deps.bucket, key, maxChars, {
+		digest: true,
+	});
+	if (!read) {
 		return {
 			ok: false,
 			error: "artifact_content_not_found",
 			artifactId: artifact.id,
 		};
 	}
-	const maxChars = Math.min(
-		MAX_TEXT_CHARS,
-		Math.max(1, Math.floor(requestedMaxChars ?? MAX_TEXT_CHARS)),
-	);
-	const body = await object.arrayBuffer();
-	const content = new TextDecoder().decode(body);
 	return {
 		ok: true,
 		artifactId: artifact.id,
 		name: artifact.name,
 		mimeType: artifact.mimeType ?? null,
-		content: wrapUntrustedInput(content.slice(0, maxChars), "artifact"),
-		chars: content.length,
-		truncated: content.length > maxChars,
-		sha256: await sha256Hex(body),
-		byteLength: body.byteLength,
+		content: wrapUntrustedInput(read.text.slice(0, maxChars), "artifact"),
+		chars: read.text.length,
+		truncated: !read.complete || read.text.length > maxChars,
+		sha256: read.sha256,
+		byteLength: read.size,
 	};
 }
 
