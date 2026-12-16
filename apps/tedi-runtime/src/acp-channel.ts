@@ -94,6 +94,12 @@ export class NativeAcpChannel {
 			`pi:acp:session:${connection.id}`,
 			`pi:acp:active:${connection.id}`,
 		]);
+		const cancelEntries = await this.host.storage.list({
+			prefix: `pi:acp:${connection.id}:`,
+		});
+		const cancelKeys = [...cancelEntries.keys()];
+		for (let offset = 0; offset < cancelKeys.length; offset += 128)
+			await this.host.storage.delete(cancelKeys.slice(offset, offset + 128));
 	}
 	async onMessage(
 		connection: AcpConnection,

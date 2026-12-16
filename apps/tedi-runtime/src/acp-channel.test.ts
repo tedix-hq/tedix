@@ -177,12 +177,23 @@ function probe() {
 	const p = probe();
 	await p.connect();
 	await p.submit();
+	await p.submit("hello", {}, "second-request");
 	await p.finish();
 	for (const kind of ["identity", "session", "active"])
 		assert.ok(p.data.has(`pi:acp:${kind}:connection`), kind);
+	const prefix = `pi:acp:${p.connection.id}:`;
+	assert.ok(p.data.has(`${prefix}r`));
+	assert.ok(p.data.has(`${prefix}second-request`));
+	const peerCancelKey = "pi:acp:connection-peer:r";
+	p.data.set(peerCancelKey, p.data.get(`${prefix}r`));
 	await p.channel.onClose(p.connection);
 	for (const kind of ["identity", "session", "active"])
 		assert.equal(p.data.has(`pi:acp:${kind}:connection`), false, kind);
+	assert.deepEqual(
+		[...p.data.keys()].filter((key) => key.startsWith(prefix)),
+		[],
+	);
+	assert.ok(p.data.has(peerCancelKey));
 }
 {
 	const p = probe();
