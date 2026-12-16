@@ -302,6 +302,16 @@ export type ConnectionProviderDcrExceptionRecord =
 		recordedBy: string | null;
 	};
 
+/** Opaque API key value stored in the token vault. */
+export const StoredApiKeySchema = z.string().min(1).max(8192);
+
+/** Provider-specific credential field values stored in the token vault. */
+export const StoredCredentialFieldsSchema = z
+	.record(z.string().min(1).max(100), z.string().max(8192))
+	.refine((fields) => Object.keys(fields).length <= 20, {
+		message: "At most 20 credential fields are allowed",
+	});
+
 export const ConnectionProviderConfigSchema = z.object({
 	/** Optional custom ID — set during creation only, immutable after */
 	id: z.string().min(1).max(100).optional(),

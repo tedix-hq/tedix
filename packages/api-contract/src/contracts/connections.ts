@@ -33,6 +33,8 @@ import {
 	SaveExportToDriveInputSchema,
 	SaveExportToDriveOutputSchema,
 	SelectedConnectionCredentialSchema,
+	StoredApiKeySchema,
+	StoredCredentialFieldsSchema,
 	PoppyConnectionTokenInputSchema,
 	PoppyConnectionTokenOutputSchema,
 	UserConnectionSchema,
@@ -778,13 +780,13 @@ export const connectionsContract = oc
 						/** Descope outbound app ID for the provider */
 						providerId: z.string().min(1),
 						/** Opaque API key value to store when the provider has a single field. */
-						apiKey: z.string().min(1).optional(),
+						apiKey: StoredApiKeySchema.optional(),
 						/**
 						 * Provider-specific field values. The API composes these into the
 						 * exact opaque value stored in Descope Token Vault using the
 						 * provider credential profile.
 						 */
-						credentialFields: z.record(z.string(), z.string()).optional(),
+						credentialFields: StoredCredentialFieldsSchema.optional(),
 						/** Credential scope: "tenant" (org-shared, default) or "user" (personal) */
 						tokenScope: z.enum(["tenant", "user"]).default("tenant").optional(),
 					})
@@ -967,13 +969,13 @@ export const connectionsContract = oc
 						/** Descope outbound app ID for the provider */
 						providerId: z.string().min(1),
 						/** Opaque API key value to store when the provider has a single field. */
-						apiKey: z.string().min(1).optional(),
+						apiKey: StoredApiKeySchema.optional(),
 						/**
 						 * Provider-specific field values. The API composes these into the
 						 * exact opaque value stored in Descope Token Vault using the
 						 * provider credential profile.
 						 */
-						credentialFields: z.record(z.string(), z.string()).optional(),
+						credentialFields: StoredCredentialFieldsSchema.optional(),
 					})
 					.refine(
 						(input) =>
