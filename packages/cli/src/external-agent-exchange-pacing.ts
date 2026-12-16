@@ -6,9 +6,9 @@ import { credentialDirectory } from "./credential-store";
 import type { StoredExternalAgentProfile } from "./external-agent-store";
 import { beginFileLock } from "./local-file-lock";
 
-// The API allows 30 exchanges per principal per UTC minute. Leave room for
-// timing variation and callers outside this CLI.
-const exchangeSpacingMs = 2_500;
+// The API allows 30 exchanges per principal per UTC minute. At most 28 slots
+// fit in a minute, which leaves room for callers outside this CLI.
+const exchangeSpacingMs = 2_200;
 
 /** The principal's next free slot is past this caller's deadline. */
 export class ExchangeSlotUnavailableError extends Error {

@@ -102,7 +102,7 @@ describe("lane credential handoff", () => {
 		await expect(
 			pacedExternalAgentExchange(profile, signal, send, Date.now() + 1_000),
 		).rejects.toBeInstanceOf(ExchangeSlotUnavailableError);
-		// Had the refused caller kept its slot, this one would wait 5 s.
+		// Had the refused caller kept its slot, this one would wait 4.4 s.
 		expect(
 			await pacedExternalAgentExchange(
 				profile,
@@ -132,14 +132,18 @@ describe("lane credential handoff", () => {
 					);
 				return {
 					expiresAt: Date.now() + 240_000,
-					usableUntil: Date.now() + 555_000,
+					usableUntil: Date.now() + 255_000,
 				};
 			},
 			() => true,
 			(error) => errors.push(error),
 		);
 		await renewal.ensure();
-		setSystemTime(new Date(Date.now() + 155_000));
+		// A five-minute credential renews no earlier than 165 s after issue.
+		setSystemTime(new Date(Date.now() + 160_000));
+		renewal.tick();
+		expect(writes).toBe(1);
+		setSystemTime(new Date(Date.now() + 35_000));
 		const slow = renewal.tick();
 		await started.promise;
 		try {

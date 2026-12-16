@@ -76,6 +76,8 @@ export interface ExchangePhases {
 	requestMs: number;
 	requests: number;
 	lastStatus?: number;
+	/** When the last request was sent; the issued lifetime starts after it. */
+	lastSentAt?: number;
 }
 
 export function newExchangePhases(): ExchangePhases {
@@ -245,6 +247,7 @@ async function exchangeSessionRequest(
 				const sentAt = Date.now();
 				phases.queuedMs += sentAt - queuedAt;
 				phases.requests += 1;
+				phases.lastSentAt = sentAt;
 				const response = await fetcher(endpoint, request);
 				const payload: unknown = await response.json().catch(() => undefined);
 				phases.requestMs += Date.now() - sentAt;

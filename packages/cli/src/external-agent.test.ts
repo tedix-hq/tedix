@@ -423,8 +423,8 @@ describe("one profile shared by parallel harness sessions", () => {
 			]);
 			expect(sent).toHaveLength(3);
 			expect(sent[1]!.at).toBeGreaterThanOrEqual(nextMinute + 250);
-			// Slots are 2.5 s apart; a send may start a few ms after its slot.
-			expect(sent[2]!.at - sent[1]!.at).toBeGreaterThanOrEqual(2_450);
+			// Slots are 2.2 s apart; a send may start a few ms after its slot.
+			expect(sent[2]!.at - sent[1]!.at).toBeGreaterThanOrEqual(2_150);
 			expect(
 				sent.filter(({ key }) => key === sent[0]!.key).map(({ body }) => body),
 			).toEqual([sent[0]!.body, sent[0]!.body]);

@@ -287,8 +287,16 @@ async function issueSessionCredential(
 				if (remainingMs <= 0) {
 					throw new Error(CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE);
 				}
+				// The lifetime starts once the last request is sent; time queued for
+				// the principal's exchange slot before it would only shorten it.
 				const cache = (exchange: ExternalAgentSessionExchangeOutput) =>
-					cacheExchangedCredential(slot, profile, stored, exchange, startedAt);
+					cacheExchangedCredential(
+						slot,
+						profile,
+						stored,
+						exchange,
+						phases.lastSentAt ?? startedAt,
+					);
 				const exchange = await exchangeStoredSession(
 					slot,
 					profile,

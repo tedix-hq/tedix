@@ -1,8 +1,13 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import {
-	CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE,
-	RUNNER_CREDENTIAL_EXCHANGE_MS,
-} from "./external-agent-session-exchange";
+import { CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE } from "./external-agent-session-exchange";
+
+/**
+ * How long before the lane's token stops being usable a renewal starts.
+ * The server issues five-minute credentials, so an earlier start renews
+ * more often: at about every two minutes, five dozen Attempts outran one
+ * principal's exchange pacing and every renewal timed out in its queue.
+ */
+const LANE_RENEWAL_LEAD_MS = 60_000;
 
 /** One schedule and one outstanding exchange per admitted Attempt. */
 export function laneCredentialRenewal(
@@ -19,12 +24,10 @@ export function laneCredentialRenewal(
 		try {
 			const credential = await write();
 			usableUntil = credential.usableUntil;
-			// Spread starts across 30 seconds. Even the latest start has a full
-			// exchange window before the host's conservative renewal point.
-			renewAt =
-				credential.expiresAt -
-				RUNNER_CREDENTIAL_EXCHANGE_MS -
-				Math.random() * 30_000;
+			// Spread starts across 30 seconds. A slow exchange that outlasts the
+			// lead is still adopted when it finishes, and the gateway honors the
+			// token for 45 seconds past the lane's usable point.
+			renewAt = usableUntil - LANE_RENEWAL_LEAD_MS - Math.random() * 30_000;
 			failures = 0;
 		} catch (error) {
 			const delay = Math.min(5_000 * 2 ** failures, 30_000);
