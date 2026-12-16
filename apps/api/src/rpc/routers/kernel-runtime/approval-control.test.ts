@@ -25,6 +25,7 @@ import {
 } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../../test-context";
 import { approveHomePlanAssignmentsCore } from "./home-plan-approval";
+import type { DelegationApprovalInput } from "./delegation-approval-load";
 import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";
 import { respondApprovalRoute } from "./approval-response-route";
 import { cancelRunRoute } from "./run-steering-routes";
@@ -165,11 +166,7 @@ async function fixture(
 		{ respond: respondApprovalRoute },
 		{ context },
 	);
-	const respond = (
-		input: Partial<
-			Parameters<typeof respondKernelDelegationRecommendationApprovalCore>[1]
-		>,
-	) =>
+	const respond = (input: Partial<DelegationApprovalInput>) =>
 		respondKernelDelegationRecommendationApprovalCore(context, {
 			organizationId: ORG,
 			run,
