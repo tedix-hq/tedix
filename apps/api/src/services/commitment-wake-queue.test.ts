@@ -14,6 +14,8 @@ const after = "2026-10-22T08:00:00.000Z";
 const changed = "2026-10-22T08:01:00.000Z";
 const through = "2026-10-22T08:02:00.000Z";
 const now = Date.parse(through) + 30_000;
+// Older than the commitment run cooldown, so only an unfinished run keeps a tedi busy.
+const busySince = "2026-10-22T05:00:00.000Z";
 createMigratedSqlite({ foreignKeys: false }).close();
 
 function fixture() {
@@ -240,6 +242,43 @@ describe("commitment writer outbox", () => {
 		},
 	);
 
+	it("files the owner's follow-up but wakes the tedi only for requests it can read", async () => {
+		const f = fixture();
+		for (const trigger of [
+			"work_interaction_insert_guard",
+			"work_interaction_update_guard",
+		])
+			f.sqlite.exec(`DROP TRIGGER ${trigger}`);
+		f.sqlite.exec(
+			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,due_at,created_at) VALUES
+			 ('owners-ask','org-one','work','question','open','Owner ask','Ready?','user','other','user','human','${changed}','${after}');`,
+		);
+		await advanceCommitmentWakeCheckpoint(f.db, after);
+		await dispatchCommitmentWakes(f.env, now);
+		const handle = async (id: string) =>
+			handleAutomationEventMessage(f.env, { kind: "commitment_wake", id });
+		const wake = `interaction:owners-ask:${changed}`;
+		expect(await handle(wake)).toBe("ack");
+		expect(f.fetch).not.toHaveBeenCalled();
+		expect(console.log).toHaveBeenCalledWith(
+			"commitment.wake.receipt",
+			expect.objectContaining({
+				id: wake,
+				observed: 1,
+				nothingToAct: 1,
+				dispatched: 0,
+				outcome: "ack",
+			}),
+		);
+
+		// The same request created by the tedi is its own to read.
+		f.sqlite.exec(
+			`UPDATE work_interactions SET creator_type='tedi', creator_id='personal'; UPDATE commitment_wake_outbox SET completed_at=NULL WHERE id='${wake}'`,
+		);
+		expect(await handle(wake)).toBe("ack");
+		expect(f.fetch).toHaveBeenCalledOnce();
+	});
+
 	it("folds Work events a busy session missed past the age limit into one wake delivered when it is idle", async () => {
 		const f = fixture();
 		const later = "2026-10-22T08:01:30.000Z";
@@ -254,7 +293,7 @@ describe("commitment writer outbox", () => {
 			conversationId: "worker:commitments:worker",
 			runId: "previous-wake",
 			runtimeBackend: "cloudflare-agents" as const,
-			createdAt: changed,
+			createdAt: busySince,
 		};
 		await f.db
 			.insert(tediRuntimeEvents)

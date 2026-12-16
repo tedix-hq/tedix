@@ -125,8 +125,8 @@ export async function handleCommitmentWakeMessage(
 				!isCommitmentSessionWake(source) &&
 				now - Date.parse(source.dueAt) >= MAX_WAKE_AGE_MS
 			) {
-				// A busy tedi still owes its Work events: fold them into its session wake.
-				const coalesced = source.sourceKind === "work_event" ? busy : [];
+				// A busy tedi still owes its changes: fold them into its session wake.
+				const coalesced = busy;
 				for (const change of coalesced)
 					await coalesceCommitmentSessionWake(db, {
 						orgId: change.orgId,

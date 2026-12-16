@@ -19,6 +19,7 @@ import {
 import { PlatformCronPathError } from "./platform-cron-receipts";
 import { listCommitmentChanges } from "@tedix/db/queries/work-items/commitment-change-list";
 import { type CommitmentChange } from "@tedix/db/queries/work-items/commitment-changes";
+import { listTediReadableInteractionIds } from "@tedix/db/queries/work-items/commitment-digests";
 import {
 	advanceCommitmentWakeCheckpoint,
 	advanceCommitmentWakeCursor,
@@ -57,6 +58,7 @@ class CommitmentWakeTimeoutError extends Error {
 }
 
 type CommitmentWakeStep =
+	| "readable"
 	| "run_state"
 	| "followup"
 	| "delivery"
@@ -234,6 +236,7 @@ export async function processCommitmentWakePage(
 	let deduplicated = 0;
 	let deferred = 0;
 	let runStateUnavailable = 0;
+	let nothingToAct = 0;
 	let completed = 0;
 	let retried = 0;
 	let failed = 0;
@@ -249,6 +252,7 @@ export async function processCommitmentWakePage(
 		deduplicated,
 		deferred,
 		busy: deferred - runStateUnavailable,
+		nothingToAct,
 		runStateUnavailable,
 		completed,
 		retried,
@@ -391,8 +395,43 @@ export async function processCommitmentWakePage(
 				: cursor || changes.length === limit
 					? `${window.through}:${JSON.stringify([changes[0]!.key, changes.at(-1)!.key, changes.at(-1)!.tediId])}`
 					: window.through;
-			let step: CommitmentWakeStep = "run_state";
+			let step: CommitmentWakeStep = "readable";
+			const followUp = async () => {
+				step = "followup";
+				for (const change of batch)
+					await bounded(() =>
+						ensureCommitmentFollowup(
+							db,
+							change,
+							new Date(scheduledTime).toISOString(),
+						),
+					);
+			};
 			try {
+				// A personal tedi is woken for its owner's requests, which it may not read.
+				const interactionIds = batch
+					.filter((change) => change.kind === "interaction")
+					.map((change) => change.objectId);
+				const readable = interactionIds.length
+					? await bounded(() =>
+							listTediReadableInteractionIds(db, {
+								orgId: first.orgId,
+								tediId: first.tediId,
+								ids: interactionIds,
+							}),
+						)
+					: new Set<string>();
+				const actionable = batch.filter(
+					(change) =>
+						change.kind !== "interaction" || readable.has(change.objectId),
+				);
+				if (!actionable.length) {
+					// Its owner's digest still needs filing; the tedi has nothing to do.
+					await followUp();
+					nothingToAct++;
+					return;
+				}
+				step = "run_state";
 				let defer: boolean;
 				let unavailable = false;
 				try {
@@ -414,15 +453,7 @@ export async function processCommitmentWakePage(
 					if (!unavailable) options.onBusy?.(first);
 					return;
 				}
-				step = "followup";
-				for (const change of batch)
-					await bounded(() =>
-						ensureCommitmentFollowup(
-							db,
-							change,
-							new Date(scheduledTime).toISOString(),
-						),
-					);
+				await followUp();
 				step = "delivery";
 				const deliver = () =>
 					bounded(
@@ -431,7 +462,7 @@ export async function processCommitmentWakePage(
 								orgId: first.orgId,
 								tediId: first.tediId,
 								request: buildCommitmentWakeRequest(
-									batch,
+									actionable,
 									deliveryBoundary,
 									env,
 								),

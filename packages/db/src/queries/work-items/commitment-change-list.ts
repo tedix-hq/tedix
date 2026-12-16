@@ -57,7 +57,7 @@ export async function listCommitmentChanges(
 	const limit = page ? Math.max(1, Math.min(100, Math.floor(page.limit))) : 100;
 	const cursor = page?.cursor;
 	const source = page?.source;
-	// A session wake covers every Work event for one tedi in its window.
+	// A session wake covers every change for one tedi in its window.
 	const sessionTedi =
 		source?.id && isCommitmentSessionWake({ id: source.id })
 			? source.sourceId
@@ -65,10 +65,10 @@ export async function listCommitmentChanges(
 	const sourceFilter = (kind: CommitmentWakeSource, orgColumn: string) =>
 		!source
 			? sql`TRUE`
-			: source.sourceKind !== kind
-				? sql`FALSE`
-				: sessionTedi
-					? sql`${sql.identifier(orgColumn)} = ${source.orgId}`
+			: sessionTedi
+				? sql`${sql.identifier(orgColumn)} = ${source.orgId}`
+				: source.sourceKind !== kind
+					? sql`FALSE`
 					: sql`${sql.identifier(orgColumn)} = ${source.orgId} AND id = ${source.sourceId}`;
 	const columns = {
 		key: sql.identifier("key"),
@@ -242,6 +242,18 @@ export async function listCommitmentChanges(
 		state: sql<string>`${state}`.as("state"),
 		changedAt: sql<string>`${changedAt}`.as("changedAt"),
 	});
+	const builderSource = (
+		kind: CommitmentWakeSource,
+		orgColumn: SQLWrapper,
+		idColumn: SQLWrapper,
+	): SQL | undefined =>
+		!source
+			? undefined
+			: sessionTedi
+				? sql`${orgColumn} = ${source.orgId}`
+				: source.sourceKind === kind
+					? sql`${orgColumn} = ${source.orgId} AND ${idColumn} = ${source.sourceId}`
+					: sql`FALSE`;
 	const builders = [
 		db
 			.select(
@@ -262,11 +274,7 @@ export async function listCommitmentChanges(
 					eq(t.scope, "personal"),
 					eq(t.status, "active"),
 					notInArray(w.disposition, ["completed", "cancelled"]),
-					source
-						? source.sourceKind === "work_item"
-							? and(eq(w.orgId, source.orgId), eq(w.id, source.sourceId))
-							: sql`FALSE`
-						: undefined,
+					builderSource("work_item", w.orgId, w.id),
 					sql`${workDue} > ${after}`,
 					sql`${workDue} <= ${through}`,
 				),
@@ -290,11 +298,7 @@ export async function listCommitmentChanges(
 					eq(t.scope, "personal"),
 					eq(t.status, "active"),
 					eq(w.disposition, "accepted"),
-					source
-						? source.sourceKind === "work_item"
-							? and(eq(w.orgId, source.orgId), eq(w.id, source.sourceId))
-							: sql`FALSE`
-						: undefined,
+					builderSource("work_item", w.orgId, w.id),
 					sql`${workTouched} > ${idleAfter}`,
 					sql`${workTouched} <= ${idleThrough}`,
 					notExists(
@@ -338,11 +342,7 @@ export async function listCommitmentChanges(
 				and(
 					eq(t.scope, "personal"),
 					eq(t.status, "active"),
-					source
-						? source.sourceKind === "interaction"
-							? and(eq(wi.orgId, source.orgId), eq(wi.id, source.sourceId))
-							: sql`FALSE`
-						: undefined,
+					builderSource("interaction", wi.orgId, wi.id),
 					isNull(wi.dueAt),
 					gt(wi.createdAt, idleAfter),
 					lte(wi.createdAt, idleThrough),
@@ -387,14 +387,7 @@ export async function listCommitmentChanges(
 			.where(
 				and(
 					// Not in the typed fact-type enum, but stored by commitment capture.
-					source
-						? source.sourceKind === "memory"
-							? and(
-									eq(mf.organizationId, source.orgId),
-									eq(mf.id, source.sourceId),
-								)
-							: sql`FALSE`
-						: undefined,
+					builderSource("memory", mf.organizationId, mf.id),
 					sql`${mf.factType} = 'commitment'`,
 					isNull(mf.archivedAt),
 					isNull(mf.validTo),
@@ -408,6 +401,7 @@ export async function listCommitmentChanges(
 	for (const [index, statement] of statements.entries()) {
 		if (
 			source &&
+			!sessionTedi &&
 			![
 				["work_event", "work_approval", "tedi_approval"],
 				["interaction_response", "interaction", "gadget", "skill"],
@@ -425,6 +419,7 @@ export async function listCommitmentChanges(
 	for (const [index, builder] of builders.entries()) {
 		if (
 			source &&
+			!sessionTedi &&
 			["work_item", "work_item", "interaction", "memory"][index] !==
 				source.sourceKind
 		)
@@ -438,6 +433,7 @@ export async function listCommitmentChanges(
 				.where(
 					and(
 						source?.changeKey ? eq(changes.key, source.changeKey) : undefined,
+						sessionTedi ? eq(changes.tediId, sessionTedi) : undefined,
 						cursor
 							? sql`(${changes.changedAt}, ${changes.key}, ${changes.tediId}) > (${cursor.changedAt}, ${cursor.key}, ${cursor.tediId})`
 							: undefined,

@@ -135,6 +135,35 @@ describe("member commitment changes", () => {
 		).toEqual(["idle"]);
 	});
 
+	it("reads every kind of change for one tedi through its session wake", async () => {
+		const { sqlite, db } = fixture();
+		sqlite.exec(`UPDATE work_items SET accepted_at='${after}', deadline='${due}';
+		INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,due_at,created_at)
+		VALUES ('ask','org-one','idle','question','open','Proposal','Ready?','user','human','user','human','${due}','${after}');`);
+		const session = (tediId: string) => ({
+			id: `commitment_session:org-one:${tediId}`,
+			orgId: "org-one",
+			sourceKind: "work_event" as const,
+			sourceId: tediId,
+			changeKey: null,
+		});
+		const read = (tediId: string) =>
+			listCommitmentChanges(db, after, through, "production", {
+				limit: 25,
+				cursor: null,
+				source: session(tediId),
+			});
+		expect(
+			(await read("personal"))
+				.map(({ objectId, state }) => [objectId, state])
+				.sort(),
+		).toEqual([
+			["ask", "overdue"],
+			["idle", "overdue"],
+		]);
+		expect(await read("other")).toEqual([]);
+	});
+
 	it("returns unanswered interactions without a deadline after 48 hours", async () => {
 		const { sqlite, db } = fixture();
 		sqlite.exec(`UPDATE work_items SET accepted_at='${after}';

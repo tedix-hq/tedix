@@ -3,6 +3,7 @@ import {
 	eq,
 	exists,
 	gt,
+	inArray,
 	isNull,
 	lte,
 	notExists,
@@ -15,6 +16,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { jsonRead, jsonWrite } from "../../core-store/dialect";
+import { chunkForBoundParams } from "../../utils/batch";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
 import { workInteractions } from "../../schema/work-factory";
@@ -190,6 +192,31 @@ export async function getCommitmentFollowupTarget(
 		.orderBy(sql`${interactions.createdAt} DESC`, interactions.id)
 		.limit(1);
 	return { ...work, openInteractionId: open?.id ?? null };
+}
+
+/** A tedi may read the requests it created or that are addressed to it. */
+export async function listTediReadableInteractionIds(
+	db: DbClient,
+	p: { orgId: string; tediId: string; ids: string[] },
+): Promise<Set<string>> {
+	const i = coreTable(db, workInteractions);
+	const readable = new Set<string>();
+	for (const ids of chunkForBoundParams(p.ids, 50))
+		for (const row of await db
+			.select({ id: i.id })
+			.from(i)
+			.where(
+				and(
+					eq(i.orgId, p.orgId),
+					inArray(i.id, ids),
+					or(
+						and(eq(i.creatorType, "tedi"), eq(i.creatorId, p.tediId)),
+						and(eq(i.targetType, "tedi"), eq(i.targetId, p.tediId)),
+					),
+				),
+			))
+			readable.add(row.id);
+	return readable;
 }
 
 export async function listCommitmentDigestItems(

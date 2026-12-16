@@ -225,13 +225,16 @@ for (const store of ["d1", "postgres"] as const)
 				dueAt: due,
 				cursor: { changedAt: after, key: "", tediId: "" },
 			});
+			// The folded window reads every kind of change for that tedi.
 			expect(
-				await listCommitmentChanges(db, after, due, "production", {
-					limit: 10,
-					cursor: row!.cursor,
-					source: row!,
-				}),
-			).toEqual([expect.objectContaining({ key: "work:failed" })]);
+				(
+					await listCommitmentChanges(db, after, due, "production", {
+						limit: 10,
+						cursor: row!.cursor,
+						source: row!,
+					})
+				).map((change) => change.key),
+			).toEqual(["interaction:answer", `overdue:late:${due}`, "work:failed"]);
 			await recordCommitmentWakeProgress(db, row!, null, through);
 			expect(await listDueCommitmentWakes(db, through, "production")).toEqual(
 				[],
