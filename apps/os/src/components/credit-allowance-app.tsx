@@ -112,7 +112,6 @@ export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
 						void query.refetch();
 					}}
 					retrying={query.isFetching}
-					help="Refresh the page to try again."
 				/>
 			)}
 			{!unavailable && query.data && (

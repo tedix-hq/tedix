@@ -43,7 +43,6 @@ export function PersonalAgentValue() {
 						void query.refetch();
 					}}
 					retrying={query.isFetching}
-					help="Refresh the page to try again."
 				/>
 			)}
 			{!query.isPending && !query.isError && query.data?.length === 0 && (

@@ -171,7 +171,6 @@ export function PersonalAgentEnrollments() {
 						void list.refetch();
 					}}
 					retrying={list.isFetching}
-					help="Refresh the page to try again."
 				/>
 			)}
 			{list.data && list.data.length === 0 && (
