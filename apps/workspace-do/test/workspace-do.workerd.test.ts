@@ -7105,7 +7105,9 @@ test("purge rolls back on failure, then fences late writes across eviction", asy
 	await runInDurableObject(ws, async (instance) => {
 		const store = runtime(instance);
 		await Promise.all([
-			store.outputQuery(own, { op: "purge" }),
+			expect(store.outputQuery(own, { op: "purge" })).resolves.toEqual(
+				expect.arrayContaining(["out-doc", "out-sheet"]),
+			),
 			expect(store.outputQuery(own, create("late-resource"))).rejects.toThrow(
 				"permanently purged",
 			),
@@ -7131,7 +7133,8 @@ test("purge rolls back on failure, then fences late writes across eviction", asy
 			}),
 		).rejects.toThrow("permanently purged");
 	});
-	await ws.outputQuery(own, { op: "purge" });
+	const purgedIds = await ws.outputQuery(own, { op: "purge" });
+	expect(purgedIds.sort()).toEqual(["out-doc", "out-sheet"]);
 	expect(await list()).toEqual([]);
 });
 

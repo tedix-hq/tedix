@@ -280,7 +280,11 @@ export async function deleteOrganizationWorkspaceDocuments(
 			throw new Error("Unexpected workspace deletion target");
 		const { workspaceId } = target;
 		if (completed.has(workspaceId)) continue;
-		await deleteObjectWorkspaceDocuments(core, { organizationId, workspaceId });
+		await deleteObjectWorkspaceDocuments(
+			core,
+			{ organizationId, workspaceId },
+			env.SKILL_ARTIFACTS,
+		);
 		await recordWorkspaceDeletionReceipt(ledger, {
 			organizationId,
 			workspaceId,

@@ -913,7 +913,7 @@ export function mergeOsOutputProposal(
 export function purgeWorkspaceDocuments(
 	db: TenantStoreDb,
 	scope: { organizationId: string; workspaceId: string },
-): void {
+): string[] {
 	const documents = db
 		.select({ id: osOutputs.id })
 		.from(osOutputs)
@@ -940,12 +940,15 @@ export function purgeWorkspaceDocuments(
 			),
 		)
 		.run();
-	db.delete(osOutputs)
+	return db
+		.delete(osOutputs)
 		.where(
 			and(
 				eq(osOutputs.organizationId, scope.organizationId),
 				eq(osOutputs.workspaceId, scope.workspaceId),
 			),
 		)
-		.run();
+		.returning({ id: osOutputs.id })
+		.all()
+		.map(({ id }) => id);
 }

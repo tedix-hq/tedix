@@ -44,8 +44,11 @@ export function createWorkspaceOutputQuery(host: Host) {
 			const operation = query as OutputQuery;
 			if (operation.op === "purge")
 				return host.projection.serializeOutput(async () => {
-					if (host.store.get("output-purge-receipt"))
-						return undefined as OutputQueryResult<K>;
+					const receipt = host.store.get<string[] | true>(
+						"output-purge-receipt",
+					);
+					if (receipt)
+						return (receipt === true ? [] : receipt) as OutputQueryResult<K>;
 					if (
 						Object.keys(host.outputTransfers()).length ||
 						["document-transfer-owner:", "incoming-output:"].some(
@@ -59,8 +62,8 @@ export function createWorkspaceOutputQuery(host: Host) {
 						);
 					// Let a projection already writing to core finish before the caller deletes the index.
 					await host.projection.published();
-					host.ctx.storage.transactionSync(() => {
-						purgeWorkspaceDocuments(host.db, scope);
+					const outputIds = host.ctx.storage.transactionSync(() => {
+						const purgedIds = purgeWorkspaceDocuments(host.db, scope);
 						purgeWorkspaceSkillCollaboration(host.db, scope);
 						host.store.delete("pending-output-projections");
 						for (const [key] of host.ctx.storage.kv.list({
@@ -75,9 +78,11 @@ export function createWorkspaceOutputQuery(host: Host) {
 							prefix: gadgetStatePrefix,
 						}))
 							host.store.delete(key);
-						host.store.put("output-purge-receipt", true);
+						// A retry can still clean up the images after the rows are gone.
+						host.store.put("output-purge-receipt", purgedIds);
+						return purgedIds;
 					});
-					return undefined as OutputQueryResult<K>;
+					return outputIds as OutputQueryResult<K>;
 				});
 			if (operation.op === "initialize")
 				return "object" as OutputQueryResult<K>;

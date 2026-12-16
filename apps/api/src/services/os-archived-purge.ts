@@ -322,7 +322,11 @@ async function purgeWorkspaces(run: PurgeRun, tally: KindTally) {
 				tally.pass(workspace.id);
 				if (run.dryRun) return;
 				try {
-					await deleteObjectWorkspaceDocuments(db(context), scope);
+					await deleteObjectWorkspaceDocuments(
+						db(context),
+						scope,
+						context.env.SKILL_ARTIFACTS,
+					);
 					if (
 						await deleteOsWorkspace(db(context), {
 							...scope,

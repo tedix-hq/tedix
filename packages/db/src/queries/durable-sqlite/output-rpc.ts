@@ -99,7 +99,7 @@ export interface OutputQueryInputs {
 
 export interface OutputQueryResults {
 	resources: ResourceQueryResult;
-	purge: void;
+	purge: ReturnType<typeof outputs.purgeWorkspaceDocuments>;
 	initialize: "object";
 	placementPlan: DocumentTransfer[];
 	snapshot: Awaited<ReturnType<typeof outputs.snapshotOutput>>;

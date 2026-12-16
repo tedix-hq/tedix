@@ -840,6 +840,7 @@ const deleteWorkspace = adminOs.workspaces.delete.handler(
 			removed = await deleteWorkspaceWithDocuments(
 				queryDb(context),
 				workspace,
+				context.env.SKILL_ARTIFACTS,
 				preferenceNamespace(workspace.organizationId),
 			);
 		} catch (error) {

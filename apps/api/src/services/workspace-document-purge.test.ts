@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { expect, it, vi, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -31,6 +32,7 @@ import { auditEvents } from "@tedix/db/schema/audit-events";
 import { userConfigs } from "@tedix/db/schema/user-configs";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import { env as workerEnv } from "../../test/stubs/cloudflare-workers";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
 import { createOsOutput } from "./workspace-output-storage";
 import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";
@@ -39,6 +41,7 @@ import { purgeArchivedOsItems } from "./os-archived-purge";
 import { userContext } from "../rpc/routers/__tests__/os-workspaces-env";
 import { createRouterClient } from "@orpc/server";
 import { osWorkspacesContractRouter } from "../rpc/routers/os-workspaces";
+import { outputAssetKey } from "./os-output-assets";
 
 function fixture() {
 	const sql = new DatabaseSync(":memory:");
@@ -70,8 +73,22 @@ function fixture() {
 	const binding = createD1Facade(sql);
 	const db = createDbQueryClient(binding);
 	const store = workspaceOutputFixture(sql, { uninitialized: true });
+	const fileObjects = new Map<string, ArrayBuffer>();
+	const fileBucket = {
+		async list({ prefix }: { prefix: string }) {
+			return {
+				objects: [...fileObjects.keys()]
+					.filter((key) => key.startsWith(prefix))
+					.map((key) => ({ key })),
+				truncated: false,
+			};
+		},
+		async delete(keys: string[]) {
+			for (const key of keys) fileObjects.delete(key);
+		},
+	};
 	const context = userContext({
-		env: { DB: binding } as CloudflareEnv,
+		env: { DB: binding, SKILL_ARTIFACTS: fileBucket } as CloudflareEnv,
 		organizationId: "org-1",
 	});
 	const client = createRouterClient(osWorkspacesContractRouter, { context });
@@ -136,19 +153,53 @@ function fixture() {
 			.all()
 			.map((row) => row.id);
 	}
-	return { ...store, db, sql, seed, ids, context, client };
+	async function seedR2(workspaceId: string, organizationId = "org-1") {
+		const outputId = `doc-${workspaceId}`;
+		const imageBucket = workerEnv.R2_BUCKET;
+		const imageKey = outputAssetKey(
+			{ organizationId, outputId },
+			"a".repeat(64),
+		);
+		const filePrefix = workspaceFileKey(organizationId, workspaceId, "");
+		const bytes = new Uint8Array([1]).buffer;
+		await imageBucket.put(imageKey, bytes);
+		onTestFinished(() => imageBucket.delete([imageKey]));
+		fileObjects.set(
+			workspaceFileKey(organizationId, workspaceId, "upload"),
+			bytes,
+		);
+		return {
+			images: () =>
+				imageBucket.list({
+					prefix: `os-output-assets/v1/${organizationId}/${outputId}/`,
+				}),
+			files: () => fileBucket.list({ prefix: filePrefix }),
+		};
+	}
+	return { ...store, db, sql, seed, seedR2, ids, context, client, fileBucket };
 }
 
-it("permanent delete clears only the owning workspace's documents, revisions, resources and index", async () => {
+it("permanent delete clears only the owning workspace's rows and R2 objects", async () => {
 	const f = fixture();
 	const deletedId = "00000000-0000-4000-8000-000000000001";
 	await f.seed(deletedId);
 	await f.seed("keep");
 	await f.seed("foreign", "org-2");
+	const removed = await f.seedR2(deletedId);
+	const neighbor = await f.seedR2(`${deletedId}-other`);
+	const foreign = await f.seedR2(deletedId, "org-2");
+	expect((await removed.images()).objects).toHaveLength(1);
+	expect((await removed.files()).objects).toHaveLength(1);
 	const query = vi.spyOn(f.runtime, "outputQuery");
 	await expect(
 		f.client.workspaces.delete({ workspaceId: deletedId }),
 	).resolves.toEqual({ deleted: true });
+	expect((await removed.images()).objects).toEqual([]);
+	expect((await removed.files()).objects).toEqual([]);
+	for (const kept of [neighbor, foreign]) {
+		expect((await kept.images()).objects).toHaveLength(1);
+		expect((await kept.files()).objects).toHaveLength(1);
+	}
 	expect(f.ids("os_outputs")).toEqual(["doc-foreign", "doc-keep"]);
 	expect(f.ids("os_output_revisions")).toEqual(["rev-foreign", "rev-keep"]);
 	expect(f.ids("os_workspace_resources")).toEqual([
@@ -165,9 +216,40 @@ it("permanent delete clears only the owning workspace's documents, revisions, re
 	]);
 });
 
+it.each(["images", "files"] as const)(
+	"permanent delete succeeds and cleans up the other prefix when R2 rejects deleting %s",
+	async (failed) => {
+		const f = fixture();
+		const workspaceId = "00000000-0000-4000-8000-000000000003";
+		await f.seed(workspaceId);
+		const objects = await f.seedR2(workspaceId);
+		const bucket = failed === "images" ? workerEnv.R2_BUCKET : f.fileBucket;
+		const remove = vi
+			.spyOn(bucket, "delete")
+			.mockRejectedValueOnce(new Error("R2 unavailable"));
+		onTestFinished(() => remove.mockRestore());
+		await expect(f.client.workspaces.delete({ workspaceId })).resolves.toEqual({
+			deleted: true,
+		});
+		expect(await f.db.select().from(osWorkspaces)).toHaveLength(0);
+		expect((await objects.images()).objects).toHaveLength(
+			failed === "images" ? 1 : 0,
+		);
+		expect((await objects.files()).objects).toHaveLength(
+			failed === "files" ? 1 : 0,
+		);
+	},
+);
+
 it("keeps the directory and index on object failure, and retries index cleanup after a committed purge", async () => {
 	const f = fixture();
 	const workspace = await f.seed("retry");
+	const remove = () =>
+		deleteWorkspaceWithDocuments(
+			f.db,
+			workspace,
+			f.context.env.SKILL_ARTIFACTS,
+		);
 	const original = f.runtime.outputQuery.bind(f.runtime);
 	let fail = true;
 	vi.spyOn(f.runtime, "outputQuery").mockImplementation(
@@ -179,23 +261,19 @@ it("keeps the directory and index on object failure, and retries index cleanup a
 			return original(scope, query);
 		},
 	);
-	await expect(deleteWorkspaceWithDocuments(f.db, workspace)).rejects.toThrow(
-		"object unavailable",
-	);
+	await expect(remove()).rejects.toThrow("object unavailable");
 	expect(f.ids("os_outputs")).toEqual(["doc-retry"]);
 	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
 	const batch = vi
 		.spyOn(f.db, "batch")
 		.mockRejectedValueOnce(new Error("index unavailable"));
-	await expect(deleteWorkspaceWithDocuments(f.db, workspace)).rejects.toThrow(
-		"index unavailable",
-	);
+	await expect(remove()).rejects.toThrow("index unavailable");
 	expect(f.ids("os_outputs")).toEqual([]);
 	expect(await f.db.select().from(osWorkspaces)).toHaveLength(1);
 	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
 	batch.mockRestore();
-	expect(await deleteWorkspaceWithDocuments(f.db, workspace)).toBe(true);
-	expect(await deleteWorkspaceWithDocuments(f.db, workspace)).toBe(false);
+	expect(await remove()).toBe(true);
+	expect(await remove()).toBe(false);
 	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(0);
 });
 
@@ -203,6 +281,7 @@ it("archiving keeps private documents and resources; preview keeps them; archive
 	const f = fixture();
 	const privateId = "00000000-0000-4000-8000-000000000002";
 	await f.seed(privateId);
+	const objects = await f.seedR2(privateId);
 	await f.client.workspaces.restore({ workspaceId: privateId });
 	await f.client.workspaces.archive({ workspaceId: privateId });
 	const query = vi.spyOn(f.runtime, "outputQuery");
@@ -219,6 +298,8 @@ it("archiving keeps private documents and resources; preview keeps them; archive
 		},
 	);
 	expect(preview.workspaces).toMatchObject({ eligible: 1, deleted: 0 });
+	expect((await objects.images()).objects).toHaveLength(1);
+	expect((await objects.files()).objects).toHaveLength(1);
 	expect(query.mock.calls.filter(([, op]) => op.op === "purge")).toHaveLength(
 		0,
 	);
@@ -235,6 +316,8 @@ it("archiving keeps private documents and resources; preview keeps them; archive
 		skipped: 0,
 		remaining: 0,
 	});
+	expect((await objects.images()).objects).toEqual([]);
+	expect((await objects.files()).objects).toEqual([]);
 	expect(f.ids("os_outputs")).toEqual([]);
 	expect(f.ids("os_output_revisions")).toEqual([]);
 	expect(f.ids("os_workspace_resources")).toEqual([]);
