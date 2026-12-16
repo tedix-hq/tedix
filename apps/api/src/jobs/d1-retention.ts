@@ -23,6 +23,7 @@ import {
 
 import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { readD1SizeBytes } from "@tedix/db/queries/d1-size";
+import { pruneExpiredConnectionConnectTickets } from "@tedix/db/queries/connection-connect-tickets";
 import { pruneExpiredMcpTasks } from "@tedix/db/queries/mcp-tasks";
 import { pruneExpiredOfficeSnapshots } from "@tedix/db/queries/office-activity";
 import { createDbQueryClient } from "@tedix/db/query-client";
@@ -188,9 +189,21 @@ async function runD1RetentionArchives(
 			...mcpTasks,
 		}),
 	);
+	const connectTickets = await pruneExpiredConnectionConnectTickets(
+		coreQueryDb(env),
+		now,
+	);
+	console.log(
+		JSON.stringify({
+			event: "connection_connect_tickets.expired_cleanup",
+			...scheduledRun,
+			...connectTickets,
+		}),
+	);
 	return {
 		officeExpiredSnapshotsDeleted: officeDeleted,
 		mcpExpiredTasksDeleted: mcpTasks.deletedRows,
+		connectTicketsDeleted: connectTickets.deletedRows,
 		...gadgetBodies,
 		...sessionBodyRetention,
 		...d1RetentionCounts(result),

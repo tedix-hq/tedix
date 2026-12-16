@@ -16,6 +16,7 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	getConnectionConnectTicketByHash,
+	pruneExpiredConnectionConnectTickets,
 	redeemConnectionConnectTicket,
 	stageConnectionConnectTicket,
 } from "./connection-connect-tickets";
@@ -120,6 +121,56 @@ describe.each(["d1", "postgres"] as const)(
 					now: "2026-11-28T19:31:00.000Z",
 				}),
 			).toBeUndefined();
+		});
+
+		it("prunes expired staged and old redeemed tickets but keeps unexpired ones", async () => {
+			const base = {
+				organizationId: "org-1",
+				userId: "user-1",
+				providerId: "github",
+				scope: "user" as const,
+				connectionInstanceId: null,
+				createdAt: "2026-12-10T00:00:00.000Z",
+			};
+			await stageConnectionConnectTicket(db, {
+				...base,
+				id: "expired-staged",
+				ticketHash: "h-1",
+				status: "staged",
+				expiresAt: "2026-12-10T00:10:00.000Z",
+				redeemedAt: null,
+			});
+			await stageConnectionConnectTicket(db, {
+				...base,
+				id: "old-redeemed",
+				ticketHash: "h-2",
+				status: "redeemed",
+				expiresAt: "2026-12-10T00:10:00.000Z",
+				redeemedAt: "2026-12-10T00:05:00.000Z",
+			});
+			await stageConnectionConnectTicket(db, {
+				...base,
+				id: "unexpired",
+				ticketHash: "h-3",
+				status: "staged",
+				expiresAt: "2026-12-16T12:10:00.000Z",
+				redeemedAt: null,
+			});
+
+			const result = await pruneExpiredConnectionConnectTickets(
+				db,
+				new Date("2026-12-16T12:00:00.000Z"),
+			);
+			expect(result).toEqual({
+				deletedRows: 2,
+				batches: 1,
+				stoppedBy: "drained",
+			});
+			expect(await getConnectionConnectTicketByHash(db, "h-1")).toBeUndefined();
+			expect(await getConnectionConnectTicketByHash(db, "h-2")).toBeUndefined();
+			expect((await getConnectionConnectTicketByHash(db, "h-3"))?.id).toBe(
+				"unexpired",
+			);
 		});
 	},
 );

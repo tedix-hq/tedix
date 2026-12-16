@@ -236,7 +236,7 @@ export const connectionsContract = oc
 			})
 			.input(
 				z.object({
-					appId: z.string().min(1),
+					appId: z.string().min(1).max(200),
 					scope: z.enum(["tenant", "user"]).default("user"),
 					connectionInstanceId: z.uuid().optional(),
 				}),

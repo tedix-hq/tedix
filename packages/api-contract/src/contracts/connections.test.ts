@@ -50,3 +50,13 @@ describe.each(cases)("$name credential size limits", ({ procedure, base }) => {
 		);
 	});
 });
+
+describe("stageConnectTicket appId limit", () => {
+	const schema =
+		connectionsContract.stageConnectTicket["~orpc"].inputSchemas[0]!;
+
+	it("rejects a 201-character appId", () => {
+		expect(schema.safeParse({ appId: "a".repeat(200) }).success).toBe(true);
+		expect(schema.safeParse({ appId: "a".repeat(201) }).success).toBe(false);
+	});
+});
