@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { WorkReadFailure } from "@/components/work-surface-primitives";
 import { osQuery } from "@/lib/os-query-options";
@@ -26,7 +27,11 @@ export function ProjectTodayTotalsApp({ projectId }: { projectId: string }) {
 		query.data && "work" in query.data ? query.data.work : undefined;
 
 	return (
-		<section className="grid gap-2" aria-label="Today's Work">
+		<section
+			className="grid gap-2"
+			aria-label="Today's Work"
+			aria-busy={query.isPending || undefined}
+		>
 			<Text as="h2" role="section">
 				Today
 			</Text>
@@ -41,9 +46,16 @@ export function ProjectTodayTotalsApp({ projectId }: { projectId: string }) {
 					<MetricItem label="Opened" value={counts.opened} emphasis="metric" />
 				</MetricGrid>
 			) : query.isPending ? (
-				<Text role="caption" tone="secondary">
-					Loading today’s totals…
-				</Text>
+				<MetricGrid columns={3} appearance="bounded" aria-hidden>
+					{["completed", "landed", "opened"].map((metric) => (
+						<MetricItem
+							key={metric}
+							label={<Skeleton className="h-4 w-16 max-w-full" />}
+							value={<Skeleton className="h-8 w-10 max-w-full" />}
+							emphasis="metric"
+						/>
+					))}
+				</MetricGrid>
 			) : (
 				<WorkReadFailure
 					title="Today’s totals unavailable"
