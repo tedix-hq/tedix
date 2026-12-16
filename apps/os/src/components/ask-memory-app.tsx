@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -52,13 +53,25 @@ export function AskMemoryApp() {
 				</div>
 			</form>
 			{ask.isPending && (
-				<div role="status" className="mt-3">
-					<Text tone="secondary">Looking for an answer…</Text>
+				<div
+					role="status"
+					aria-busy="true"
+					aria-label="Looking for an answer"
+					className="mt-3 grid gap-2"
+				>
+					<Skeleton className="h-4 w-full" />
+					<Skeleton className="h-4 w-5/6" />
+					<Skeleton className="h-4 w-2/3" />
 				</div>
 			)}
 			{ask.isError && (
 				<div className="mt-3">
-					<LoadError title="Memory could not answer" error={ask.error} />
+					<LoadError
+						title="Memory could not answer"
+						error={ask.error}
+						onRetry={() => ask.mutate(ask.variables)}
+						retrying={ask.isPending}
+					/>
 				</div>
 			)}
 			<div aria-live="polite">
