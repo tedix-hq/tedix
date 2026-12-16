@@ -8,6 +8,7 @@ import {
 	ExternalAgentSessionExchangeInputSchema,
 	ExternalAgentSessionExchangeOutputSchema,
 } from "@tedix/api-contract/contracts/external-agent-identity";
+import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-protocol";
 
 const RESPONSE_HEADERS = {
 	"Cache-Control": "no-store",
@@ -136,9 +137,13 @@ export async function handleExternalAgentSessionExchange(
 		);
 	}
 
+	const body = await readBoundedRequestBody(request);
+	if (body.tooLarge) {
+		return jsonResponse({ error: "Request body too large" }, 413);
+	}
 	let input: unknown;
 	try {
-		input = await request.json();
+		input = JSON.parse(body.text);
 	} catch {
 		return jsonResponse({ error: "Invalid JSON body" }, 400);
 	}

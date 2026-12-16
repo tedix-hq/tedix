@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { MCP_REQUEST_BODY_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { validateAuth } from "./auth-helpers";
 import { handleExternalAgentSessionExchange } from "./external-agent-session";
 
@@ -117,6 +118,21 @@ describe("external-agent session exchange", () => {
 		);
 		expect(invalid.status).toBe(400);
 		expect(callRpc).not.toHaveBeenCalled();
+	});
+	it("refuses an oversized body with 413 before parsing it", async () => {
+		const parse = vi.spyOn(JSON, "parse");
+		const response = await handleExternalAgentSessionExchange(
+			new Request("https://gateway/external-agents/session", {
+				method: "POST",
+				headers: { Authorization: "Bearer m2m-token" },
+				body: "x".repeat(MCP_REQUEST_BODY_MAX_BYTES + 1),
+			}),
+			{ API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher },
+		);
+		expect(response.status).toBe(413);
+		expect(parse).not.toHaveBeenCalled();
+		expect(callRpc).not.toHaveBeenCalled();
+		parse.mockRestore();
 	});
 	it("continues to reject raw sk keys as /mcp identity", async () => {
 		const result = await validateAuth(
