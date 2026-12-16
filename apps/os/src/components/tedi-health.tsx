@@ -51,8 +51,8 @@ export function TediHealth({ tediId }: { tediId: string }) {
 					</SectionDescription>
 					{snapshot.truncated && (
 						<Text role="body" tone="secondary">
-							The snapshot reached its record limit. The counts and recent
-							activity may be incomplete.
+							Showing only the latest records; older activity is not counted.
+							The totals and recent activity may be incomplete.
 						</Text>
 					)}
 					<dl className="flex flex-wrap gap-x-8 gap-y-2">
@@ -72,7 +72,7 @@ export function TediHealth({ tediId }: { tediId: string }) {
 					<h3 className="type-tedix-body font-semibold">Recent activity</h3>
 					{snapshot.traces.length === 0 ? (
 						<Text role="body" tone="secondary">
-							No activity in this snapshot.
+							No activity in the last 24 hours.
 						</Text>
 					) : (
 						<ul className="divide-y divide-kumo-line">

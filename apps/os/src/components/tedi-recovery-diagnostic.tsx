@@ -87,8 +87,8 @@ function RecoveryDiagnosticResult({
 				</p>
 			)}
 			<p>
-				This snapshot is a diagnostic read. Normal agent recovery can continue
-				when an existing session wakes.
+				This view only reads the current state. Normal agent recovery can
+				continue when an existing session wakes.
 			</p>
 		</div>
 	);

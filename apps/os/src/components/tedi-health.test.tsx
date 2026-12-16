@@ -76,7 +76,7 @@ it("shows a read failure without reporting zero counts, then renders the retried
 		expect(getSnapshot.mock.calls[1]?.[0]).toEqual(input);
 		expect(host.querySelector('[role="alert"]')).toBeNull();
 		expect(host.textContent).toContain(
-			"The counts and recent activity may be incomplete.",
+			"Showing only the latest records; older activity is not counted.",
 		);
 		const entry = host.querySelector("li");
 		expect(entry?.firstElementChild?.textContent).toBe(

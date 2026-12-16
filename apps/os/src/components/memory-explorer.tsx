@@ -325,7 +325,7 @@ function KnowledgeMap({ layout }: { layout: KnowledgeLayout }) {
 		const node = byId.get(id);
 		return node
 			? `${node.label} (${sentenceCase(node.type)}; ${id})`
-			: `Unavailable in this snapshot (${id})`;
+			: `Not shown on this map (${id})`;
 	};
 	return (
 		<div className="min-w-0 space-y-2">
@@ -396,7 +396,7 @@ function KnowledgeMap({ layout }: { layout: KnowledgeLayout }) {
 						className="grid max-h-96 min-w-0 gap-3 overflow-y-auto rounded-md px-2 pb-2 wrap-anywhere focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus focus-visible:ring-inset"
 					>
 						<Text as="p" role="label" tone="secondary" className="m-0">
-							Only nodes and relationships in this snapshot are listed. IDs
+							Only nodes and relationships shown on this map are listed. IDs
 							distinguish nodes with the same name.
 						</Text>
 						<div className="space-y-1">
@@ -445,7 +445,7 @@ function KnowledgeMap({ layout }: { layout: KnowledgeLayout }) {
 							<Text as="p" role="label" tone="secondary" className="m-0">
 								{formatCount(layout.unresolvedEdgeCount)} relationships were
 								omitted from the layout. Their endpoint names and relationship
-								details are unavailable in this snapshot.
+								details are not shown on this map.
 							</Text>
 						)}
 					</div>

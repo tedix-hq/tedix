@@ -422,7 +422,7 @@ export function RunReconciliationPanel({
 				)}
 				{engineStatus && (
 					<li>
-						Engine snapshot <strong>{engineStatus}</strong>
+						Engine status <strong>{engineStatus}</strong>
 					</li>
 				)}
 			</ul>
