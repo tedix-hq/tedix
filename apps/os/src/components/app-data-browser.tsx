@@ -8,7 +8,7 @@ import { OsGadgetStateKeySchema } from "@tedix/api-contract/schemas/os-gadget-st
 import { type ReactNode, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "@/components/kumo/toast";
-import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
@@ -315,11 +315,12 @@ export function AppDataBrowser({
 			) : records.isPending ? (
 				<ListSkeleton rows={3} rowClassName="h-12" />
 			) : records.isError ? (
-				<Alert variant="destructive">
-					<AlertDescription>
-						{fileActionRefusal(records.error, "show this app's data")}
-					</AlertDescription>
-				</Alert>
+				<LoadError
+					help={fileActionRefusal(records.error, "show this app's data")}
+					onRetry={() => void records.refetch()}
+					retryLabel="Try again"
+					retrying={records.isFetching}
+				/>
 			) : rows.length === 0 ? (
 				<Text as="p" role="body" tone="secondary" data-app-data-empty>
 					{prefix
@@ -339,7 +340,10 @@ export function AppDataBrowser({
 						>
 							<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
 								<div className="grid min-w-0 gap-0.5">
-									<code className="truncate font-mono text-sm">
+									<code
+										className="truncate font-mono type-tedix-body"
+										title={record.key}
+									>
 										{record.key}
 									</code>
 									<Text as="span" role="label" tone="secondary">

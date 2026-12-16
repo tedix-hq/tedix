@@ -156,6 +156,7 @@ type LoadErrorProps = Omit<ComponentProps<"div">, "title"> & {
 	details?: ReactNode;
 	traceId?: string;
 	onRetry?: () => unknown;
+	retryLabel?: string;
 	retrying?: boolean;
 	retryDisabled?: boolean;
 };
@@ -168,6 +169,7 @@ function LoadError({
 	details,
 	traceId,
 	onRetry,
+	retryLabel = "Retry",
 	retrying = false,
 	retryDisabled = false,
 	className,
@@ -219,7 +221,7 @@ function LoadError({
 						aria-busy={retrying}
 						className="col-span-2 w-full sm:col-span-1 sm:w-auto"
 					>
-						{retrying ? "Trying again…" : "Retry"}
+						{retrying ? "Trying again…" : retryLabel}
 					</Button>
 				)}
 			</div>

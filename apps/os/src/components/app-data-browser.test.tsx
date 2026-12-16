@@ -91,6 +91,37 @@ async function setup() {
 }
 
 describe("AppDataBrowser", () => {
+	it("reloads failed records on Try again and shows their full key titles", async () => {
+		const keys = [
+			"sync:cursor",
+			`sync:checkpoint/${"segment/".repeat(12)}latest`,
+		];
+		api.list.mockRejectedValueOnce(new Error("Records unavailable"));
+		api.list.mockResolvedValueOnce({
+			items: keys.map((key) => record(key)),
+			nextAfter: null,
+		});
+		const tryAgain = () =>
+			Array.from(document.querySelectorAll("button")).find(
+				(element) => element.textContent === "Try again",
+			);
+		const savedRecords = () =>
+			document.querySelector('ol[aria-label="Saved records"]');
+
+		await setup();
+		await until(() => !!tryAgain());
+		expect(api.list).toHaveBeenCalledTimes(1);
+		expect(savedRecords()).toBeNull();
+		await act(async () => tryAgain()!.click());
+		await until(() => !!savedRecords());
+
+		expect(api.list).toHaveBeenCalledTimes(2);
+		expect(tryAgain()).toBeUndefined();
+		const keyElements = [...savedRecords()!.querySelectorAll("code")];
+		expect(keyElements.map((element) => element.textContent)).toEqual(keys);
+		expect(keyElements.map((element) => element.title)).toEqual(keys);
+	});
+
 	it("deletes with the revision it saw and reports a conflict without retrying it", async () => {
 		api.list.mockResolvedValue({
 			items: [record("sync:cursor", 4)],
