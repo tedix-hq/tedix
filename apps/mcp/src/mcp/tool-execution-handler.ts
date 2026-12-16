@@ -396,6 +396,12 @@ function shapeToolError(
 		...(errorDetail
 			? { reason: errorDetail.code, status: errorDetail.status }
 			: {}),
+		...(outputMismatch
+			? {
+					schemaPath: error.failure.path,
+					schemaKeyword: error.failure.keyword,
+				}
+			: {}),
 		...mcpFailureClass(error),
 		error: contentFreeMcpException(error),
 	});

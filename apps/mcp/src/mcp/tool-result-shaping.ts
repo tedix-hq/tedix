@@ -60,6 +60,7 @@ import { resolveToolWidgetRoute } from "./utils/render-widget";
 import {
 	selectNativeStructuredContent,
 	validateStructuredContentAgainstOutputSchema,
+	withoutUndeclaredUpstreamFields,
 } from "./utils/schema";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { executeTool as executeToolEntry } from "./tool-execution";
@@ -275,6 +276,23 @@ export async function shapeToolResult(input: {
 			structuredContent,
 			tool.outputSchema,
 		);
+	}
+
+	if (toolConfig.transport === "mcp" && tool.schemaSource === "mcp") {
+		const projected = withoutUndeclaredUpstreamFields(
+			tool.outputSchema,
+			structuredContent,
+		);
+		if (projected.dropped.length > 0) {
+			structuredContent = projected.structuredContent;
+			log.warn("Upstream MCP result has fields its stored schema lacks", {
+				event: "tool_execution.output_schema_drift",
+				appId: agent.appId,
+				toolName: tool.toolId,
+				traceId: agent.traceId,
+				droppedFields: projected.dropped.slice(0, 20),
+			});
+		}
 	}
 
 	// Widget-only metadata — not included in text content (model context)

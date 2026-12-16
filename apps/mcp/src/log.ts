@@ -145,6 +145,11 @@ export type McpLogFields = {
 	eventName: string;
 	/** Why an operation was denied or blocked. Short, stable, non-interpolated. */
 	reason: string;
+	/** First failing JSON pointer and keyword of an output schema check; never the value. */
+	schemaPath: string;
+	schemaKeyword: string;
+	/** Top-level result field names a stored upstream schema does not declare. */
+	droppedFields: string[];
 };
 
 /**

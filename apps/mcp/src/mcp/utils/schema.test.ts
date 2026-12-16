@@ -8,6 +8,7 @@ import {
 	jsonSchemaToInputSchema,
 	ToolOutputSchemaMismatchError,
 	validateStructuredContentAgainstOutputSchema,
+	withoutUndeclaredUpstreamFields,
 } from "./schema";
 
 describe("validateStructuredContentAgainstOutputSchema", () => {
@@ -33,16 +34,54 @@ describe("validateStructuredContentAgainstOutputSchema", () => {
 	};
 
 	it("rejects structuredContent that violates outputSchema", () => {
-		expect(() =>
+		let thrown: unknown;
+		try {
 			validateStructuredContentAgainstOutputSchema(
 				outputSchema,
 				{
 					success: true,
-					items: [{ id: "market-a", count: "2" }],
+					items: [{ id: "market-a", count: "secret-2" }],
 				},
 				"invalid_tool",
+			);
+		} catch (error) {
+			thrown = error;
+		}
+		expect(thrown).toBeInstanceOf(ToolOutputSchemaMismatchError);
+		expect((thrown as ToolOutputSchemaMismatchError).failure).toEqual({
+			path: "#/items/0/count",
+			keyword: "type",
+		});
+	});
+
+	it("drops top-level fields a closed upstream snapshot does not declare", () => {
+		const projected = withoutUndeclaredUpstreamFields(outputSchema, {
+			success: true,
+			items: [],
+			lane: "instant",
+		});
+		expect(projected).toEqual({
+			structuredContent: { success: true, items: [] },
+			dropped: ["lane"],
+		});
+		expect(() =>
+			validateStructuredContentAgainstOutputSchema(
+				outputSchema,
+				projected.structuredContent,
+				"upstream_tool",
 			),
-		).toThrow(ToolOutputSchemaMismatchError);
+		).not.toThrow();
+		expect(() =>
+			validateStructuredContentAgainstOutputSchema(
+				outputSchema,
+				{ success: true, items: [], lane: "instant" },
+				"upstream_tool",
+			),
+		).toThrow(
+			expect.objectContaining({
+				failure: { path: "#/lane", keyword: "additionalProperties" },
+			}),
+		);
 	});
 });
 
