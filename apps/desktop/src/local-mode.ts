@@ -20,6 +20,7 @@ import {
 	bundledLocalRunning,
 	cloudflareAccounts,
 	type CloudflareAccount,
+	cloudflareSignedOut,
 	demoInference,
 	type DemoCloudflare,
 	signInToCloudflare,
@@ -43,6 +44,7 @@ import {
 	runFolderTasks,
 	type TaskSource,
 } from "./local-tasks";
+import { log } from "./log";
 import { saveSettings, settings } from "./setup-runtime";
 
 const PARTITION = "persist:tedix-local";
@@ -273,8 +275,10 @@ async function loadCloudflare(signIn = false) {
 		"This connects Cloudflare for chat in your local workspace.",
 	);
 	const page = setupPage;
+	let signedIn = false;
 	try {
 		if (signIn) await signInToCloudflare();
+		signedIn = signIn;
 		const available = await cloudflareAccounts();
 		if (window !== owner || setupPage !== page) return;
 		accounts = available;
@@ -284,14 +288,26 @@ async function loadCloudflare(signIn = false) {
 				"cloudflare",
 			);
 		selectCloudflare();
-	} catch {
+	} catch (error) {
+		const signedOut = cloudflareSignedOut(error);
+		const detail = (error instanceof Error ? error.message : String(error))
+			.replace(/\s+/g, " ")
+			.slice(0, 500);
+		log(
+			`local: ${signIn && !signedIn ? "Cloudflare sign-in" : "reading Cloudflare accounts"} failed${signedOut ? " (signed out)" : ""}: ${detail}`,
+		);
 		if (window !== owner || setupPage !== page) return;
-		if (signIn)
+		if (signIn && (!signedIn || signedOut))
 			showError(
 				"Cloudflare sign-in did not finish. Check your browser and try again.",
 				"cloudflare",
 			);
-		else selectCloudflare(true);
+		else if (signedOut) selectCloudflare(true);
+		else
+			showError(
+				"Tedix could not read your Cloudflare accounts. Try again in a moment.",
+				"cloudflare",
+			);
 	}
 }
 

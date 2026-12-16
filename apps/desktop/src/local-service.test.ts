@@ -51,7 +51,8 @@ mock.module("node:fs", () => ({
 		(log = openLog(...args)),
 }));
 
-const { startBundledLocal } = await import("./local-service");
+const { cloudflareSignedOut, startBundledLocal } =
+	await import("./local-service");
 
 test("startup.log keeps startup diagnostics but excludes output after readiness", async () => {
 	const state = join(folder, "Local Workspace");
@@ -71,4 +72,23 @@ test("startup.log keeps startup diagnostics but excludes output after readiness"
 	expect(await readFile(join(state, "startup.log"), "utf8")).toBe(
 		`startup diagnostic\n${readyMarker}`,
 	);
+});
+
+test("only Wrangler's signed-out answer leads to the Cloudflare sign-in prompt", () => {
+	const failed = (stdout: string, extra = {}) =>
+		Object.assign(new Error("Command failed: wrangler whoami --json"), {
+			code: 1,
+			stdout,
+			stderr: "",
+			...extra,
+		});
+	expect(cloudflareSignedOut(failed('\n{"loggedIn":false}\n'))).toBe(true);
+	for (const error of [
+		failed("", { stderr: "TypeError: wrangler crashed" }),
+		failed("", { code: null, killed: true, signal: "SIGTERM" }),
+		failed("not json"),
+		failed('{"loggedIn":true}'),
+		new SyntaxError("Unexpected token"),
+	])
+		expect(cloudflareSignedOut(error)).toBe(false);
 });

@@ -145,6 +145,21 @@ export async function cloudflareAccounts(): Promise<CloudflareAccount[]> {
 	);
 }
 
+/**
+ * Whether a failed `wrangler whoami --json` means no one is signed in, which
+ * Wrangler reports as `{"loggedIn":false}` on stdout with a non-zero exit.
+ * A crash, timeout or unreadable output is a different failure.
+ */
+export function cloudflareSignedOut(error: unknown): boolean {
+	const stdout = (error as { stdout?: unknown } | null)?.stdout;
+	if (typeof stdout !== "string") return false;
+	try {
+		return (JSON.parse(stdout) as { loggedIn?: unknown })?.loggedIn === false;
+	} catch {
+		return false;
+	}
+}
+
 export async function signInToCloudflare(): Promise<void> {
 	await wrangler(
 		[
