@@ -113,7 +113,7 @@ export const attentionContractRouter = os.router({
 	}),
 	showFeed: read.showFeed.handler(async ({ input, context }) => {
 		const { loadForYouProjection } =
-			await import("../../services/attention-projection");
+			await import("../../services/attention-for-you");
 		const { feedDisplayCard, attentionMarkdown } =
 			await import("@tedix/api-contract/utils/attention-app-view");
 		const projection = await loadForYouProjection(context, input);
@@ -782,7 +782,7 @@ export const attentionContractRouter = os.router({
 	),
 	listFeedForYou: read.listFeedForYou.handler(async ({ input, context }) => {
 		const { loadForYouProjection } =
-			await import("../../services/attention-projection");
+			await import("../../services/attention-for-you");
 		return loadForYouProjection(context, input);
 	}),
 });

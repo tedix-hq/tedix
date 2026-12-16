@@ -33,6 +33,8 @@ vi.mock("./work-items-principal", () => ({
 }));
 vi.mock("../../services/attention-projection", () => ({
 	loadDeckProjection: mocks.loadDeckProjection,
+}));
+vi.mock("../../services/attention-for-you", () => ({
 	loadForYouProjection: mocks.loadForYouProjection,
 }));
 vi.mock("../../services/deck-card-absence", () => ({
