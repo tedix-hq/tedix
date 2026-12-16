@@ -192,6 +192,45 @@ describe("OAuth metadata scope advertisement", () => {
 		]);
 	});
 
+	it("falls back to stored scopes when the Descope lookup never resolves", async () => {
+		const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+		const timeoutSpy = vi
+			.spyOn(AbortSignal, "timeout")
+			.mockImplementation(() => realTimeout(20));
+		const fetchMock = vi.fn(
+			(_url: unknown, init?: RequestInit) =>
+				new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener("abort", () =>
+						reject(init.signal?.reason),
+					);
+				}),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+		getBySlugWithTools.mockResolvedValue({
+			app: {
+				id: "app_1",
+				slug: "acme",
+				metadata: {
+					mcpConfig: {
+						descopeResourceId: "res_1",
+						toolScopes: { get_docs_file: ["mcp:content.read"] },
+					},
+				},
+			},
+			tools: [],
+		});
+
+		const res = await handleWellKnown(oauthUrl, HOST, createEnv());
+
+		expect(fetchMock).toHaveBeenCalledOnce();
+		expect(fetchMock.mock.calls[0]![1]?.signal).toBeInstanceOf(AbortSignal);
+		expect(timeoutSpy).toHaveBeenCalledWith(3_000);
+		timeoutSpy.mockRestore();
+		expect(res?.status).toBe(200);
+		const body = (await res?.json()) as { scopes_supported: string[] };
+		expect(body.scopes_supported).toEqual(["mcp:content.read"]);
+	});
+
 	it("binds copied protected-resource overrides to the serving tenant host", async () => {
 		getBySlugWithTools.mockResolvedValue({
 			app: {

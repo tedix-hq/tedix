@@ -550,6 +550,8 @@ async function resolveAppMcpConfig(
 	};
 }
 
+const DESCOPE_SCOPES_TIMEOUT_MS = 3_000;
+
 async function loadDescopeSupportedScopes(params: {
 	projectId: string;
 	resourceId: string;
@@ -563,6 +565,7 @@ async function loadDescopeSupportedScopes(params: {
 	try {
 		const response = await fetch(discoveryUrl, {
 			headers: { Accept: "application/json" },
+			signal: AbortSignal.timeout(DESCOPE_SCOPES_TIMEOUT_MS),
 		});
 		if (!response.ok) return null;
 
