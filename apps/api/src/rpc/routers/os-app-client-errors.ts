@@ -6,6 +6,7 @@ import {
 	createOsGadgetExecution,
 	getOsGadgetExecution,
 	listOsAppClientErrorRevisions,
+	listOsGadgetExecutionsByIds,
 	OS_APP_CLIENT_ERROR_RECEIPT_ACTOR,
 	OS_APP_CLIENT_ERROR_RECEIPTS_PER_REVISION,
 	recordOsAppClientErrorReceipt,
@@ -76,17 +77,27 @@ export const reportClientErrors = read.reportClientErrors.handler(
 		});
 		let receipts = known.reduce((total, row) => total + row.receipts, 0);
 		let saved = 0;
-		for (const error of distinct.values()) {
-			const id = await clientErrorReceiptId([
-				scope.gadgetId,
-				scope.revisionId,
-				error.kind,
-				error.line ?? 0,
-			]);
-			const exists = await getOsGadgetExecution(db, {
-				organizationId: scope.organizationId,
-				executionId: id,
-			});
+		const pending = await Promise.all(
+			[...distinct.values()].map(async (error) => ({
+				error,
+				id: await clientErrorReceiptId([
+					scope.gadgetId,
+					scope.revisionId,
+					error.kind,
+					error.line ?? 0,
+				]),
+			})),
+		);
+		const existing = new Map(
+			(
+				await listOsGadgetExecutionsByIds(db, {
+					organizationId: scope.organizationId,
+					executionIds: pending.map(({ id }) => id),
+				})
+			).map((row) => [row.id, row]),
+		);
+		for (const { error, id } of pending) {
+			const exists = existing.get(id);
 			if (!exists && receipts >= OS_APP_CLIENT_ERROR_RECEIPTS_PER_REVISION)
 				continue;
 			const now = new Date().toISOString();
@@ -121,6 +132,7 @@ export const reportClientErrors = read.reportClientErrors.handler(
 					completedAt: now,
 				},
 				error.count,
+				exists,
 			);
 			if (result === "created") receipts++;
 			saved++;

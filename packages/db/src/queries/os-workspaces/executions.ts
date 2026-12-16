@@ -610,22 +610,54 @@ export async function listOsAppClientErrorRevisions(
 	}));
 }
 
+/** The receipts with these ids, in one select. */
+export async function listOsGadgetExecutionsByIds(
+	db: DbQueryClient,
+	params: { organizationId: string; executionIds: string[] },
+): Promise<OsGadgetExecutionRow[]> {
+	if (params.executionIds.length === 0) return [];
+	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
+	return db
+		.select()
+		.from(osGadgetExecutions)
+		.where(
+			and(
+				// bound-params: one report carries at most 20 distinct errors.
+				inArray(osGadgetExecutions.id, params.executionIds),
+				eq(osGadgetExecutions.organizationId, params.organizationId),
+			),
+		);
+}
+
 /**
- * Adds `occurrences` to the receipt with this id, or creates it. Concurrent
- * reports may undercount by a few; the receipt stays one row per error.
+ * Adds `occurrences` to the receipt with this id, or creates it. Pass
+ * `known` when the caller already loaded the row. A concurrent first report
+ * loses the insert and counts instead; concurrent reports may undercount by
+ * a few, but the receipt stays one row per error.
  */
 export async function recordOsAppClientErrorReceipt(
 	db: DbQueryClient,
 	receipt: NewOsGadgetExecutionRow,
 	occurrences: number,
+	known?: OsGadgetExecutionRow,
 ): Promise<"created" | "counted"> {
-	const existing = await getOsGadgetExecution(db, {
-		organizationId: receipt.organizationId,
-		executionId: receipt.id as string,
-	});
+	let existing = known;
 	if (!existing) {
-		await createOsGadgetExecution(db, receipt);
-		return "created";
+		const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
+		const [inserted] = await db
+			.insert(osGadgetExecutions)
+			.values(receipt)
+			.onConflictDoNothing()
+			.returning();
+		if (inserted) {
+			await announceOsWorkspaceChange(db, inserted.workspaceId, "runs");
+			return "created";
+		}
+		existing = await getOsGadgetExecution(db, {
+			organizationId: receipt.organizationId,
+			executionId: receipt.id as string,
+		});
+		if (!existing) return "counted";
 	}
 	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const previous = JSON.parse(existing.output ?? "{}") as { count?: number };

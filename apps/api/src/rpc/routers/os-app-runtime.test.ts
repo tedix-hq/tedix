@@ -746,6 +746,47 @@ describe("workspace app runtime API admission", () => {
 			failingSinceRevision: 60,
 		});
 	});
+	it("loads existing receipts once per report and survives a concurrent first report", async () => {
+		const { db, router, env } = await fixture();
+		const reader = createRouterClient(router, {
+			context: {
+				...userContext({ env, sub: "user-2" }),
+				rateLimiter: { limit: async () => ({ success: true }) },
+			} as ReturnType<typeof userContext>,
+		});
+		const { session } = await reader.open(scope);
+		const prepare = vi.spyOn(
+			env.DB as unknown as { prepare: (query: string) => unknown },
+			"prepare",
+		);
+		await reader.reportClientErrors({
+			...scope,
+			session,
+			errors: [1, 2, 3, 4, 5].map((line) => ({
+				kind: "error" as const,
+				message: "x",
+				line,
+			})),
+		});
+		const existenceSelects = prepare.mock.calls.filter(
+			([query]) =>
+				/^select .* from "os_gadget_executions"/i.test(query) &&
+				/"id" in \(/i.test(query),
+		);
+		expect(existenceSelects).toHaveLength(1);
+		prepare.mockRestore();
+		const same = [{ kind: "error" as const, message: "x", line: 99 }];
+		const results = await Promise.all([
+			reader.reportClientErrors({ ...scope, session, errors: same }),
+			reader.reportClientErrors({ ...scope, session, errors: same }),
+		]);
+		expect(results).toEqual([{ saved: 1 }, { saved: 1 }]);
+		const rows = await db
+			.select()
+			.from(osGadgetExecutions)
+			.where(eq(osGadgetExecutions.createdById, "workspace-app-client"));
+		expect(rows).toHaveLength(6);
+	});
 });
 
 describe("workspace app runtime API under attack", () => {
