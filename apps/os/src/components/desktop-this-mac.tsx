@@ -519,6 +519,14 @@ export function ThisMacBody({
 					title={version.title}
 					tone={version.tone}
 				/>
+				{state.app.updateCheckFailure && (
+					<PanelItem
+						api={api}
+						sub={state.app.updateCheckFailure}
+						title="Last update check failed"
+						tone="warn"
+					/>
+				)}
 				<PanelItem
 					api={api}
 					controls={check.controls}

@@ -575,7 +575,13 @@ export async function lookForCliUpdate(): Promise<string | undefined> {
  */
 export function updateCli(): Promise<void> {
 	return track(async (say) => {
+		if (!linkedToApp())
+			throw new Error("Tedix no longer manages the command-line tool in use.");
 		const have = await versionOf(staged());
+		if (!have)
+			throw new Error(
+				"Could not read the installed command-line tool version.",
+			);
 		const version = await offered(have);
 		if (!version) return `Version ${have} is the newest command-line tool.`;
 		const source = bundled();
@@ -586,6 +592,8 @@ export function updateCli(): Promise<void> {
 			say(`Downloading command-line tool ${version}…`);
 			bytes = await fetchRelease(version);
 		}
+		if (!linkedToApp())
+			throw new Error("Tedix no longer manages the command-line tool in use.");
 		say(`Putting version ${version} in place…`);
 		await install(bytes, version);
 		if (linkedToApp() && supervisorWatchesUpdates())

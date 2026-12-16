@@ -24,6 +24,7 @@ import { log } from "./log";
 import { isOsPage } from "./navigation";
 import { refreshSetup, setupState } from "./setup-state";
 import {
+	discardOutdatedUpdate,
 	downloadPercent,
 	downloadUpdate,
 	type FoundUpdate,
@@ -97,8 +98,10 @@ export function createDesktopUpdates({
 	let applying: string | undefined;
 	/** Why applying an update did not finish. */
 	let failure: string | undefined;
-	/** Why the last download, or a check the person asked for, failed. */
+	/** Why the last download or restart into the downloaded app failed. */
 	let fetchFailure: string | undefined;
+	/** A check failure is actionable only when no verified update is ready. */
+	let checkFailure: string | undefined;
 	/** A manual check can join a background check already in progress. */
 	let updateCheck: { requestedFrom?: "menu" | "settings" } | undefined;
 	/** The version this start updated to, for the one-time "Updated to …" line. */
@@ -107,8 +110,8 @@ export function createDesktopUpdates({
 
 	/** A newer command-line tool, when `~/.local/bin/tedix` is the app's copy. */
 	function cliOffer(): string | undefined {
-		const { kind, offer } = setupState().cli;
-		return kind === "included" ? offer : undefined;
+		const { kind, offer, version } = setupState().cli;
+		return kind === "included" && version ? offer : undefined;
 	}
 
 	/** The marker an older app left to tell this Mac's runners to take no new tasks. */
@@ -150,12 +153,19 @@ export function createDesktopUpdates({
 			const text = "Checking for updates…";
 			return { ...view, kind: "working", text, label: text };
 		}
-		if (updatedTo) {
+		if (updatedTo && !readyVersion() && !cliOffer() && !checkFailure) {
 			const text = `Updated to ${updatedTo}`;
 			return { ...view, kind: "done", text, label: text };
 		}
 		if (!readyVersion() && !cliOffer())
-			return { ...view, kind: "hidden", text: "", label: "" };
+			return checkFailure
+				? {
+						...view,
+						kind: "failed",
+						text: "Couldn’t check for updates",
+						label: "Couldn’t check for updates. Try again",
+					}
+				: { ...view, kind: "hidden", text: "", label: "" };
 		return {
 			...view,
 			kind: "ready",
@@ -506,8 +516,10 @@ export function createDesktopUpdates({
 		if (applying) return;
 		// After a failed download or check, a click looks and downloads again,
 		// then updates.
-		if (fetchFailure && !failure) {
-			fetchFailure = undefined;
+		if (
+			!failure &&
+			(fetchFailure || (checkFailure && !readyVersion() && !cliOffer()))
+		) {
 			return checkForUpdates(true);
 		}
 		// After a failed update, a click tries again; runners that stayed down
@@ -523,6 +535,7 @@ export function createDesktopUpdates({
 						throw new Error("Tasks on this Mac did not start again.");
 					reportUpdateResult("Tasks run again.");
 				});
+			if (!readyVersion() && !cliOffer()) return checkForUpdates(true);
 		}
 		// No question: the person chose to update, and running tasks keep going
 		// (their runner restarts on the new version when the task ends).
@@ -531,10 +544,10 @@ export function createDesktopUpdates({
 
 	/** Downloads and checks the found app in the background. */
 	async function download(found: FoundUpdate): Promise<boolean> {
+		fetchFailure = undefined;
 		try {
 			// The menus and the entry show how far it is, about ten times a second.
 			await downloadUpdate(found, publishUpdate);
-			fetchFailure = undefined;
 			publishUpdate();
 			return true;
 		} catch (error) {
@@ -556,12 +569,12 @@ export function createDesktopUpdates({
 		asked: boolean,
 		inSettings = false,
 	): Promise<void> {
-		if (updateCheck?.requestedFrom || (!asked && cloudWaits())) return;
+		if (applying || updateCheck?.requestedFrom || (!asked && cloudWaits()))
+			return;
 		const running = updateCheck;
 		const check = (updateCheck ??= {});
 		if (asked) {
 			check.requestedFrom = inSettings ? "settings" : "menu";
-			fetchFailure = undefined;
 			publishUpdate();
 		}
 		if (running) return;
@@ -569,21 +582,24 @@ export function createDesktopUpdates({
 		log(
 			`update: checking (${!asked ? "by itself" : inSettings ? "asked in Settings" : "asked from the menu"})`,
 		);
-		let problem = "";
-		let failed = false;
+		let unavailable: string | undefined;
+		let checkProblem: string | undefined;
+		let fetched = Promise.resolve(true);
 		try {
 			let found: FoundUpdate | undefined;
 			try {
 				const result = await findUpdate();
-				if (result.kind === "unavailable") problem = result.reason;
-				found = result.kind === "found" ? result.update : undefined;
+				if (result.kind === "unavailable") unavailable = result.reason;
+				if (!applying && !windowState.quitting) {
+					found = result.kind === "found" ? result.update : undefined;
+					discardOutdatedUpdate(found);
+				}
 			} catch (error) {
-				problem = `Could not check for updates: ${error instanceof Error ? error.message : String(error)}. Try again later.`;
-				failed = true;
+				checkProblem = `Could not check for updates: ${error instanceof Error ? error.message : String(error)}. Try again later.`;
 			}
 			// The app downloads while the command-line tool is looked up; the
 			// download shows its own percent, so the check does not wait on it.
-			const fetched =
+			fetched =
 				found && readyVersion() !== found.version
 					? download(found)
 					: Promise.resolve(true);
@@ -600,40 +616,41 @@ export function createDesktopUpdates({
 					setTimeout(
 						() => done("The command-line tool check timed out. Try again."),
 						CHECK_MS,
-					),
+					).unref(),
 				),
 			]);
-			if (cliProblem) {
-				problem ||= cliProblem;
-				failed = true;
-			}
-			if (!(await fetched)) {
-				problem ||= "The update did not download. Try again later.";
-				failed = true;
-			}
+			checkProblem ??= cliProblem;
 		} catch (error) {
-			problem ||= `Could not check for updates: ${error instanceof Error ? error.message : String(error)}. Try again later.`;
-			failed = true;
-		} finally {
-			updateCheck = undefined;
+			checkProblem ??= `Could not check for updates: ${error instanceof Error ? error.message : String(error)}. Try again later.`;
 		}
-		lastCheck = problem || "Up to date";
+		const downloadFailed = !(await fetched);
+		updateCheck = undefined;
+		checkFailure = checkProblem;
+		const failed = Boolean(checkProblem || downloadFailed);
+		const problem = fetchFailure ?? checkProblem ?? unavailable;
+		lastCheck = checkProblem ?? unavailable ?? "Up to date";
 		lastCheckAt = Date.now();
 		log(
 			`update: check ended in ${Math.round((Date.now() - from) / 1000)} s: ${problem || (readyVersion() ? `${readyVersion()} is ready` : "up to date")}`,
 		);
-		// A failed look the person asked for shows on the entry, like a failed
-		// download; a failed look by itself is tried again in a few minutes.
+		// Retry transient checks and downloads sooner than the hourly check.
 		clearTimeout(checkAgain);
 		if (failed)
-			checkAgain = setTimeout(() => void checkForUpdates(false), 5 * 60_000);
-		// A failed CLI lookup must not hide a verified app or install it automatically.
-		if (!problem || readyVersion()) fetchFailure = undefined;
-		else if (failed && check.requestedFrom) fetchFailure ??= problem;
+			checkAgain = setTimeout(
+				() => void checkForUpdates(false),
+				5 * 60_000,
+			).unref();
 		publishUpdate();
 		if (check.requestedFrom !== "menu" || windowState.quitting)
 			return void publish();
-		if (!failed && (readyVersion() || cliOffer())) return applyUpdate();
+		if (!failed && (readyVersion() || cliOffer())) {
+			fetchFailure = undefined;
+			return applyUpdate();
+		}
+		if (failed && (readyVersion() || cliOffer()) && !fetchFailure) {
+			openSettings("this-mac");
+			return void publish();
+		}
 		// Setup and local workspaces have no Tedix OS sidebar to show the result.
 		if (cloudWaits() || !windowState.mainWindow?.isVisible()) {
 			void publish();
@@ -642,9 +659,11 @@ export function createDesktopUpdates({
 					"Tedix is up to date",
 					`You’re using ${desktopName} ${app.getVersion()}.`,
 				);
-			} else if (failed) {
+			} else if (failed || fetchFailure) {
 				const retry = await tell(
-					"Couldn’t finish checking for updates",
+					fetchFailure
+						? "Update failed"
+						: "Couldn’t finish checking for updates",
 					problem,
 					["Try again", "Cancel"],
 				);
@@ -692,11 +711,11 @@ export function createDesktopUpdates({
 			publishUpdate();
 		} else {
 			await working("Updating…", async () => {
-				fetchFailure = await lookForCliUpdate();
+				checkFailure = await lookForCliUpdate();
 				await refreshSetup(false, cloudWaits());
-				if (fetchFailure) {
+				if (checkFailure && !cliOffer()) {
 					reportUpdateResult(
-						`Tedix ${app.getVersion()} is installed. ${fetchFailure}`,
+						`Tedix ${app.getVersion()} is installed. ${checkFailure}`,
 						true,
 					);
 					return;
@@ -803,6 +822,9 @@ export function createDesktopUpdates({
 		},
 		get fetchFailure() {
 			return fetchFailure;
+		},
+		get checkFailure() {
+			return checkFailure;
 		},
 		get question() {
 			return question;

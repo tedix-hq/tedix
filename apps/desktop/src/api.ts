@@ -41,6 +41,8 @@ export interface PanelState {
 		checked?: string;
 		/** Why the last update did not finish. */
 		updateFailure?: string;
+		/** Why the latest update check failed. */
+		updateCheckFailure?: string;
 		/** When the last look for updates ended, in ms. */
 		checkedAt?: number;
 		/** What the update entry in the sidebar says now. */

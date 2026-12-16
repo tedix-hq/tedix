@@ -228,6 +228,7 @@ export interface PanelState {
 		cliOffer?: string;
 		checked?: string;
 		updateFailure?: string;
+		updateCheckFailure?: string;
 		checkedAt?: number;
 		update: { kind: string; text: string };
 		appearance: Appearance;

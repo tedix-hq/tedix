@@ -68,6 +68,7 @@ export function createDesktopPanel({
 		| "lastCheckAt"
 		| "failure"
 		| "fetchFailure"
+		| "checkFailure"
 	>;
 	menu: () => Pick<
 		ReturnType<typeof createDesktopMenu>,
@@ -143,6 +144,7 @@ export function createDesktopPanel({
 				checked: updates.lastCheck,
 				checkedAt: updates.lastCheckAt,
 				updateFailure: updates.failure ?? updates.fetchFailure,
+				updateCheckFailure: updates.checkFailure,
 				update: { kind: update.kind, text: update.text },
 				appearance: settings().appearance ?? "system",
 				localWorkspace,

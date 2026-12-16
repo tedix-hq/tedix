@@ -1,0 +1,215 @@
+/// <reference types="bun-types" />
+import { afterAll, expect, mock, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { MenuItemConstructorOptions } from "electron";
+import type { UpdateView } from "./api";
+import type { SetupState } from "./setup-state";
+
+const temp = mkdtempSync(join(tmpdir(), "tedix-update-flow-"));
+afterAll(() => rmSync(temp, { recursive: true, force: true }));
+const installed = join(temp, "Tedix.app", "Contents", "MacOS");
+mkdirSync(installed, { recursive: true });
+const bytes = "release archive";
+const sha256 = createHash("sha256").update(bytes).digest("hex");
+let release: string | undefined;
+let brokenDownload = false;
+let cliProblem: string | undefined;
+let cli: SetupState["cli"] = {
+	kind: "included",
+	version: "1.0.0",
+	canRestore: false,
+};
+let menuItems: MenuItemConstructorOptions[] = [];
+const updateCli = mock(async () => {});
+const showRestarting = mock(async () => {
+	throw new Error("Could not start the installer");
+});
+
+mock.module("electron", () => ({
+	BaseWindow: class {},
+	BrowserWindow: class {},
+	ipcMain: {},
+	screen: {},
+	clipboard: {},
+	Notification: class {},
+	nativeImage: {},
+	shell: {},
+	Tray: class {},
+	app: {
+		getPath: (key: string) => (key === "exe" ? join(installed, "Tedix") : temp),
+		getVersion: () => "1.0.0",
+		isPackaged: true,
+		isReady: () => true,
+	},
+	Menu: {
+		buildFromTemplate: (items: MenuItemConstructorOptions[]) => {
+			menuItems = items;
+			return { items: [] };
+		},
+		setApplicationMenu: () => {},
+	},
+	nativeTheme: { shouldUseDarkColors: false },
+	net: {
+		fetch: async (url: string) => {
+			if (!release) return new Response("Offline", { status: 503 });
+			if (url.endsWith("/latest.json"))
+				return Response.json({ version: release });
+			if (url.endsWith("/manifest.json"))
+				return Response.json({
+					version: release,
+					assets: [
+						{ name: `Tedix-${release}-darwin-${process.arch}.zip`, sha256 },
+					],
+				});
+			return new Response(brokenDownload ? "broken archive" : bytes);
+		},
+	},
+}));
+const childProcess = await import("node:child_process");
+mock.module("node:child_process", () => ({
+	...childProcess,
+	execFile: (
+		_file: string,
+		args: string[],
+		_options: unknown,
+		callback: (error: Error | null) => void,
+	) => {
+		const contents = join(args[3]!, "Tedix.app", "Contents");
+		mkdirSync(contents, { recursive: true });
+		writeFileSync(join(contents, "Info.plist"), "");
+		callback(null);
+	},
+}));
+mock.module("./cli", () => ({
+	cliProgress: () => ({ reloadedAt: 0 }),
+	lookForCliUpdate: async () => cliProblem,
+	noteUpdateClick: () => {},
+	restartSupervisor: async () => ({ ok: true }),
+	takeUpdateClick: () => undefined,
+	updateCli,
+}));
+mock.module("./desktop-windows", () => ({
+	tell: async () => 1,
+	windowColour: () => "#fff",
+	windowState: { mainWindow: { isVisible: () => true }, layoutMain: () => {} },
+}));
+mock.module("./setup-state", () => ({
+	refreshSetup: async () => {},
+	setupState: () => ({ cli }),
+}));
+mock.module("./setup-runtime", () => ({ settings: () => ({}) }));
+mock.module("./local-mode", () => ({ reloadLocalTedix: () => false }));
+mock.module("./runners", () => ({
+	runnersPaused: () => false,
+	runnersProblem: () => undefined,
+	runnersRunning: () => false,
+}));
+
+const { createDesktopUpdates } = await import("./desktop-updates");
+const { createDesktopMenu } = await import("./desktop-menu");
+const { readyVersion } = await import("./update");
+
+test("update entry and menu retain valid offers and keep failed steps actionable", async () => {
+	const noop = () => {};
+	const asyncNoop = async () => {};
+	const createUpdates = (refreshMenu: () => void) => {
+		const updates = createDesktopUpdates({
+			root: temp,
+			localPage: {},
+			quit: { source: "" },
+			cloudWaits: () => false,
+			refreshMenu,
+			publish: asyncNoop,
+			refresh: async () => updates.publishUpdate(),
+			openSettings: noop,
+			showRestarting,
+			hideRestarting: noop,
+			waitForPage: asyncNoop,
+		});
+		return updates;
+	};
+	const updates = createUpdates(() => menu.refreshMenu());
+	const menu = createDesktopMenu({
+		root: temp,
+		getStatus: () => undefined,
+		getAppSignIn: () => ({
+			state: "unknown",
+			name: "",
+			email: "",
+			waiting: false,
+		}),
+		openInputBar: noop,
+		openSettings: noop,
+		openSetup: noop,
+		reopenTedix: noop,
+		openOsPage: asyncNoop,
+		getHelp: asyncNoop,
+		pauseAsked: asyncNoop,
+		pauseMachineTools: asyncNoop,
+		restartRunners: asyncNoop,
+		registerNewChatHotkey: noop,
+		quitFrom: noop,
+		zoomItems: () => [],
+		updates,
+	});
+	function expectEntry(kind: UpdateView["kind"], label: string) {
+		expect(updates.updateView().kind).toBe(kind);
+		const items = menuItems[0]?.submenu as MenuItemConstructorOptions[];
+		expect(items.find((item) => item.label === label)?.click).toBeFunction();
+	}
+
+	await updates.checkForUpdates(false);
+	expectEntry("failed", "Couldn’t Check · Try Again");
+	expect(updates.checkFailure).toContain("503");
+
+	release = "2.0.0";
+	await updates.checkForUpdates(true, true);
+	expect(updates.checkFailure).toBeUndefined();
+	expect(readyVersion()).toBe("2.0.0");
+	release = undefined;
+	await updates.checkForUpdates(true, true);
+	expectEntry("ready", "Update Tedix");
+	expect(updates.checkFailure).toContain("503");
+	await updates.applyUpdate();
+	expect(showRestarting).toHaveBeenCalledTimes(1);
+	expectEntry("failed", "Update Failed · Try Again");
+	expect(updates.failure).toBe("Could not start the installer");
+	await updates.applyUpdate();
+	expect(showRestarting).toHaveBeenCalledTimes(2);
+
+	// Use a fresh controller for a new check after the failed installation.
+	const next = createUpdates(noop);
+	release = "1.0.0";
+	await next.checkForUpdates(true, true);
+	expect(readyVersion()).toBeUndefined();
+	expect(next.updateView().kind).toBe("hidden");
+
+	cli = { ...cli, offer: "1.1.0" };
+	cliProblem = "The command-line tool check failed.";
+	await next.checkForUpdates(true, true);
+	expect(next.updateView().kind).toBe("ready");
+	expect(next.checkFailure).toBe(cliProblem);
+	await next.applyUpdate();
+	expect(updateCli).toHaveBeenCalledTimes(1);
+
+	release = "2.0.0";
+	brokenDownload = true;
+	await next.checkForUpdates(true, true);
+	expect(next.updateView().kind).toBe("failed");
+	expect(next.fetchFailure).toContain("checksum");
+	release = undefined;
+	await next.checkForUpdates(true, true);
+	expect(next.fetchFailure).toContain("checksum");
+	expect(next.checkFailure).toContain("503");
+
+	release = "2.0.0";
+	brokenDownload = false;
+	cliProblem = undefined;
+	await next.applyUpdate();
+	expect(next.fetchFailure).toBeUndefined();
+	expect(readyVersion()).toBe("2.0.0");
+	expect(showRestarting).toHaveBeenCalledTimes(3);
+});

@@ -49,7 +49,7 @@ export interface DownloadProgress {
 }
 
 /** A downloaded, checked and unpacked newer app, waiting for a restart. */
-let ready: { version: string; bundle: string } | undefined;
+let ready: { version: string; sha256: string; bundle: string } | undefined;
 let downloading:
 	| {
 			progress: DownloadProgress;
@@ -213,7 +213,7 @@ async function fetchApp(
 		const bundle = join(folder, `${desktopName}.app`);
 		if (!existsSync(join(bundle, "Contents", "Info.plist")))
 			throw new Error(`The download holds no ${desktopName}.app`);
-		ready = { version, bundle };
+		ready = { version, sha256, bundle };
 		log(`update: ${version} is downloaded, checked and ready`);
 	} catch (error) {
 		rmSync(folder, { recursive: true, force: true });
@@ -229,7 +229,8 @@ export function downloadUpdate(
 	update: FoundUpdate,
 	changed: () => void,
 ): Promise<void> {
-	if (ready?.version === update.version) return Promise.resolve();
+	if (ready?.version === update.version && ready.sha256 === update.sha256)
+		return Promise.resolve();
 	if (downloading) return downloading.done;
 	const progress = {
 		version: update.version,
@@ -252,6 +253,24 @@ export function downloadPercent(): number | undefined {
 	if (!downloading) return undefined;
 	const { received, total } = downloading.progress;
 	return total > 0 ? Math.min(99, Math.floor((received / total) * 100)) : 0;
+}
+
+/** A successful check can withdraw or replace a staged release. */
+export function discardOutdatedUpdate(found: FoundUpdate | undefined): void {
+	if (
+		!ready ||
+		(found?.version === ready.version && found.sha256 === ready.sha256)
+	)
+		return;
+	const { bundle } = ready;
+	ready = undefined;
+	const folder = dirname(bundle);
+	const stagedInTemp = basename(folder).startsWith("tedix-update-");
+	try {
+		rmSync(stagedInTemp ? folder : bundle, { recursive: true, force: true });
+	} catch (error) {
+		log(`update: could not remove old staging files (${String(error)})`);
+	}
 }
 
 /** The version waiting for a restart, if any. */

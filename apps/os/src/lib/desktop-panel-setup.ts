@@ -62,16 +62,18 @@ export function versionItem(now: PanelState): VersionItem {
 	const sub = working
 		? working
 		: update.kind === "failed"
-			? (now.app.updateFailure ?? "The update did not finish.")
+			? (now.app.updateFailure ?? update.text)
 			: update.kind === "done"
 				? update.text
 				: ready
 					? `Update ready${now.app.updateReady ? ` · ${now.app.updateReady}` : ""}`
-					: now.app.checked && now.app.checked !== "Up to date"
-						? now.app.checked
-						: ["Up to date", whenChecked(now.app.checkedAt)]
-								.filter(Boolean)
-								.join(" · ");
+					: now.app.updateCheckFailure
+						? ""
+						: now.app.checked && now.app.checked !== "Up to date"
+							? now.app.checked
+							: ["Up to date", whenChecked(now.app.checkedAt)]
+									.filter(Boolean)
+									.join(" · ");
 	return {
 		title: `Tedix ${now.app.version}`,
 		sub,
@@ -103,6 +105,10 @@ export function versionItem(now: PanelState): VersionItem {
 								"primary",
 							)
 						: check("Check for updates"),
+			!working &&
+				ready &&
+				update.kind === "ready" &&
+				check("Check for updates"),
 			failedCli &&
 				cli.other && {
 					label: "Go back",

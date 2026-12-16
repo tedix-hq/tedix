@@ -70,6 +70,7 @@ export function createDesktopMenu({
 		| "updateCheck"
 		| "failure"
 		| "fetchFailure"
+		| "checkFailure"
 		| "applyUpdate"
 		| "checkForUpdates"
 		| "cliOffer"
@@ -102,15 +103,22 @@ export function createDesktopMenu({
 			return busy(
 				updates.applying === "Updating…" ? "Updating Tedix…" : updates.applying,
 			);
+		if (updates.failure || updates.fetchFailure)
+			return [
+				{ label: "Update Failed · Try Again", click: () => void applyUpdate() },
+			];
 		if (readyVersion() || cliOffer())
 			return [{ label: "Update Tedix", click: () => void applyUpdate() }];
 		const percent = downloadPercent();
 		if (percent !== undefined) return busy(`Downloading Update… ${percent}%`);
 		if (updates.updateCheck?.requestedFrom)
 			return busy("Checking for Updates…");
-		if (updates.failure || updates.fetchFailure)
+		if (updates.checkFailure)
 			return [
-				{ label: "Update Failed · Try Again", click: () => void applyUpdate() },
+				{
+					label: "Couldn’t Check · Try Again",
+					click: () => void applyUpdate(),
+				},
 			];
 		return withCheck
 			? [
