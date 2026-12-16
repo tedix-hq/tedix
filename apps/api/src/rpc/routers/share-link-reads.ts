@@ -17,7 +17,7 @@ import {
 	stoppedByPrivateWorkspace,
 } from "../../lib/os-share-guest-access";
 import { workspaceShareSummary } from "../../lib/os-share-workspace-summary";
-import { listWorkspaceAccessHolders } from "../../services/os-workspace-collaborators";
+import { listWorkspaceAccessHolders } from "../../services/workspace-collaborator-access";
 import { requireLink, requireResource } from "./share-link-guards";
 import {
 	authorOs,

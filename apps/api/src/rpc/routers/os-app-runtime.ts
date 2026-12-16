@@ -1,6 +1,6 @@
 import { call as callProcedure } from "@orpc/server";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
-import { openWorkspaceAsCollaborator } from "../../services/os-workspace-collaborators";
+import { openWorkspaceAsCollaborator } from "../../services/workspace-collaborator-open";
 import {
 	reportClientErrors,
 	clientErrorStatus,

@@ -2,7 +2,7 @@ import type { WorkResourceReadGrant } from "@tedix/api-contract/schemas/work-rea
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { hasWorkAttemptReadGrant } from "@tedix/db/queries/work-items/admission-specifications";
-import { requireWorkspaceCollaboratorAccess } from "../../../services/os-workspace-collaborators";
+import { requireWorkspaceCollaboratorAccess } from "../../../services/workspace-collaborator-access";
 import { requireOrgId } from "../../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import {

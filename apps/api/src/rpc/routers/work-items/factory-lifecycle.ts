@@ -228,7 +228,7 @@ export const updateSpecificationProcedure =
 					"Work already uses a different artifact proof type",
 				);
 			const { requireWorkspaceCollaboratorAccess } =
-				await import("../../../services/os-workspace-collaborators");
+				await import("../../../services/workspace-collaborator-access");
 			const { workspace } = await requireWorkspaceCollaboratorAccess(
 				context,
 				input.runtimeAppProof.workspaceId,

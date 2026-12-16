@@ -8,7 +8,7 @@ import { sumRunCredits } from "@tedix/db/queries/billing/spending";
 import {
 	requireCollaboratorIdentity,
 	requireWorkspaceCollaboratorAccess,
-} from "../../services/os-workspace-collaborators";
+} from "../../services/workspace-collaborator-access";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { implement, ORPCError } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";

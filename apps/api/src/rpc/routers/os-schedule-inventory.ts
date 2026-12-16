@@ -30,7 +30,7 @@ import {
 	checkInDeliveryId,
 	hasWakeOnceCheckIn,
 } from "../../services/provider-events/check-in";
-import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
+import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import { type PersonChatsRuntime } from "../../services/workspace-recent-chats";
 import { requireOrgId } from "../org-scope";

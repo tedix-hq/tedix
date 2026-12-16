@@ -1,7 +1,7 @@
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
+import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { requireOrgId } from "../org-scope";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";

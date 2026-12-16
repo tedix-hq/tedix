@@ -15,22 +15,28 @@ import { subscribeToChangeSignal } from "../../services/work-change-signal";
 
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import {
+	setWorkspaceCollaboratorRole,
+	updateWorkspaceShareLink,
+} from "../../services/os-workspace-collaborators";
+import {
+	requireCollaboratorIdentity,
+	requireWorkspaceCollaboratorAccess,
+} from "../../services/workspace-collaborator-access";
+import {
+	getWorkspacePresenceIdentity,
+	openWorkspaceAsCollaborator,
+} from "../../services/workspace-collaborator-open";
+import {
 	addWorkspaceCollaborator,
 	copyWorkspaceShareLink,
 	createWorkspaceShareLink,
-	getWorkspacePresenceIdentity,
 	leaveWorkspace,
 	listSharedWorkspaces,
 	listWorkspaceSharing,
-	openWorkspaceAsCollaborator,
 	previewWorkspaceRemoval,
 	removeWorkspaceAccess,
-	requireCollaboratorIdentity,
-	requireWorkspaceCollaboratorAccess,
-	setWorkspaceCollaboratorRole,
-	updateWorkspaceShareLink,
 	workspaceLeaveStatus,
-} from "../../services/os-workspace-collaborators";
+} from "../../services/workspace-sharing";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

@@ -28,7 +28,7 @@ import {
 	authorizeGadgetStateSources,
 	mergeGadgetStateSources,
 } from "../../services/os-gadget-state-authority";
-import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
+import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 const os = implement(osGadgetStateContract).$context<BaseContext>();

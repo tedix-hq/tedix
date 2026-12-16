@@ -27,7 +27,7 @@ vi.mock(
 		getOsWorkspace: mocks.getOsWorkspace,
 	}),
 );
-vi.mock("../../services/os-workspace-collaborators", () => ({
+vi.mock("../../services/workspace-collaborator-access", () => ({
 	isOsWorkspaceBuildCollaborator: vi.fn(async () => false),
 }));
 

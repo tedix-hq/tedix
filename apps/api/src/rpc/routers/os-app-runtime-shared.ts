@@ -5,7 +5,7 @@ import {
 	type WorkspaceAppSession,
 } from "@tedix/auth/workspace-app-session";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
-import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
+import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import {
 	loadAppRuntimeRevision,
 	loadAppRuntimeDraft,

@@ -10,7 +10,7 @@ import {
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
-import { isOsWorkspaceBuildCollaborator } from "./os-workspace-collaborators";
+import { isOsWorkspaceBuildCollaborator } from "./workspace-collaborator-access";
 import { inspectedWorkspaceId } from "./os-workspace-inspection";
 
 /** Human calls retain their verified identity; autonomous tedis use the role graph. */

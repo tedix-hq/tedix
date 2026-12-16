@@ -6,7 +6,7 @@ import {
 	appDraftCatchUpHooks,
 	closeAppDraft,
 } from "../../services/os-app-draft-lifecycle";
-import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
+import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { resolveOsWorkspacePrincipal } from "../../services/os-workspace-visibility";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import { implement } from "@orpc/server";

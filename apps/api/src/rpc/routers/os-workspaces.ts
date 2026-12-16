@@ -3,7 +3,7 @@ import { osAgentBrowserChatProcedures } from "./os-agent-browser-chat";
 import { osWorkspaceChatTurnProcedures } from "./os-workspace-chat-turn";
 import { readWorkApps } from "../../services/work-apps";
 import { env } from "cloudflare:workers";
-import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
+import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { getRequestOrganizationMembership } from "../org-membership";
 import type {
 	OsWorkspaceChangeRecordsQuery,

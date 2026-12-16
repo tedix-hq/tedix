@@ -1,4 +1,4 @@
-import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
+import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { ensureWorkspaceTediRole } from "../../services/os-workspace-tedi-role";
 import {
 	authorizeWorkflowOutput,

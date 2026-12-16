@@ -70,7 +70,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/workspaces";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
-import { getWorkspacePresenceIdentity } from "../../services/os-workspace-collaborators";
+import { getWorkspacePresenceIdentity } from "../../services/workspace-collaborator-open";
 import { ensureWorkspaceTediRole } from "../../services/os-workspace-tedi-role";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import type { BaseContext } from "../orpc";

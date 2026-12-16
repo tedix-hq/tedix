@@ -53,7 +53,7 @@ import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { hasTedisWriteAuthorization } from "../rpc/orpc-authorization";
 import { HOME_MAIN_CONVERSATION_ID } from "../rpc/routers/kernel/conversation-index";
 import { cleanupExactKernelToolResults } from "./kernel-tool-result-retention";
-import { requireWorkspaceCollaboratorAccess } from "./os-workspace-collaborators";
+import { requireWorkspaceCollaboratorAccess } from "./workspace-collaborator-access";
 import {
 	assertOsWorkspaceChildVisible,
 	assertOsWorkspaceVisible,
