@@ -1,5 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect } from "react";
+import { Button } from "@/components/kumo/button";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -48,19 +50,32 @@ export function SecretAdapterUsage({
 	}, [data, fetchNextPage, hasMissingNames, hasNextPage, isFetching, isError]);
 
 	if (usage.isError || (hasMissingNames && isError)) {
-		return <UsageLine>Adapter use could not be read.</UsageLine>;
+		const failed = usage.isError ? usage : adapters;
+		return (
+			<UsageError
+				label="Adapter use could not be read."
+				retrying={failed.isFetching}
+				onRetry={() => void failed.refetch()}
+			/>
+		);
 	}
 	if (
 		usage.isPending ||
 		(hasMissingNames && (adapters.isPending || hasNextPage || isFetching))
 	) {
-		return <UsageLine>Checking which adapters use it…</UsageLine>;
+		return <UsageLoading label="Checking which adapters use it…" />;
 	}
 	if (adapterIds.length === 0) {
 		return <UsageLine>Not used by any adapter.</UsageLine>;
 	}
 	if (hasMissingNames) {
-		return <UsageLine>Adapter use could not be read.</UsageLine>;
+		return (
+			<UsageError
+				label="Adapter use could not be read."
+				retrying={adapters.isFetching}
+				onRetry={() => void adapters.refetch()}
+			/>
+		);
 	}
 	return <UsageLine>Used by {names.join(", ")}</UsageLine>;
 }
@@ -75,10 +90,16 @@ export function AdapterBoundSecrets({ adapterId }: { adapterId: string }) {
 	});
 
 	if (bindings.isPending) {
-		return <UsageLine>Loading bound secrets…</UsageLine>;
+		return <UsageLoading label="Loading bound secrets…" />;
 	}
 	if (bindings.isError) {
-		return <UsageLine>Bound secrets could not be read.</UsageLine>;
+		return (
+			<UsageError
+				label="Bound secrets could not be read."
+				retrying={bindings.isFetching}
+				onRetry={() => void bindings.refetch()}
+			/>
+		);
 	}
 	if (bindings.data.bindings.length === 0) {
 		return <UsageLine>No secrets bound.</UsageLine>;
@@ -106,5 +127,39 @@ function UsageLine({ children }: { children: ReactNode }) {
 		<Text as="p" role="label" tone="secondary" className="m-0">
 			{children}
 		</Text>
+	);
+}
+
+function UsageLoading({ label }: { label: string }) {
+	return (
+		<div role="status" aria-busy="true" aria-label={label}>
+			<Skeleton className="h-4 w-48 max-w-full" />
+		</div>
+	);
+}
+
+function UsageError({
+	label,
+	retrying,
+	onRetry,
+}: {
+	label: string;
+	retrying: boolean;
+	onRetry: () => void;
+}) {
+	return (
+		<div className="flex flex-wrap items-center gap-2">
+			<UsageLine>{label}</UsageLine>
+			<Button
+				type="button"
+				size="xs"
+				variant="outline"
+				onClick={onRetry}
+				disabled={retrying}
+				aria-busy={retrying}
+			>
+				{retrying ? "Trying again…" : "Retry"}
+			</Button>
+		</div>
 	);
 }
