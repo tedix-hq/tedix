@@ -219,6 +219,14 @@ export type ToolExecutionTaskSupport =
 	(typeof TOOL_EXECUTION_TASK_SUPPORT_VALUES)[number];
 
 /**
+ * Tool visibility sent to MCP clients as `openai/visibility`. Egress checks
+ * compare it to exactly "public", so a near-miss such as "Public" must be
+ * rejected on write.
+ */
+export const TOOL_VISIBILITY_VALUES = ["public", "private"] as const;
+export type ToolVisibility = (typeof TOOL_VISIBILITY_VALUES)[number];
+
+/**
  * Tool schema storage dialect. All app_tools schemas are MCP JSON Schema.
  */
 export const TOOL_SCHEMA_DIALECT_VALUES = ["json-schema-2020-12"] as const;

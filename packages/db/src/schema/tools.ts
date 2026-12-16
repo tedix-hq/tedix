@@ -19,6 +19,7 @@ import type {
 	ToolJsonSchema,
 	ToolSchemaDialect,
 	ToolSchemaSource,
+	ToolVisibility,
 } from "@tedix/api-contract/schemas/tools";
 
 import { RESULT_STRATEGY_VALUES } from "@tedix/api-contract/schemas/tool-adapter-config";
@@ -26,6 +27,7 @@ import {
 	TOOL_EXECUTION_TASK_SUPPORT_VALUES,
 	TOOL_SCHEMA_DIALECT_VALUES,
 	TOOL_SCHEMA_SOURCE_VALUES,
+	TOOL_VISIBILITY_VALUES,
 } from "@tedix/api-contract/schemas/tools";
 import { TOOL_WRITE_CAPABILITY_VALUES } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { sql } from "drizzle-orm";
@@ -164,7 +166,9 @@ export const appTools = sqliteTable(
 		authRequired: integer("auth_required", { mode: "boolean" }).default(false),
 
 		// Apps SDK / MCP metadata (config-driven)
-		visibility: text("visibility").default("public"),
+		visibility: text("visibility", { enum: TOOL_VISIBILITY_VALUES })
+			.$type<ToolVisibility>()
+			.default("public"),
 		/** MCP tool icons. Auto-(de)serialized via mode: "json". */
 		icons: text("icons", { mode: "json" }).$type<ToolIcon[]>(),
 		/** Stored upstream/catalog execution.taskSupport, not runtime Tasks advertisement. */

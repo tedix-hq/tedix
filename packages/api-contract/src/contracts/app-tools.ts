@@ -22,6 +22,7 @@ import {
 	TOOL_EXECUTION_TASK_SUPPORT_VALUES,
 	TOOL_SCHEMA_DIALECT_VALUES,
 	TOOL_SCHEMA_SOURCE_VALUES,
+	TOOL_VISIBILITY_VALUES,
 	ToolIconSchema,
 	ToolInputJsonSchemaSchema,
 	ToolJsonSchemaSchema,
@@ -74,7 +75,7 @@ export const CreateAppToolInputSchema = z.object({
 	widgetKey: z.string().nullable().optional(),
 	widgetAccessible: z.boolean().default(true),
 	authRequired: z.boolean().default(false),
-	visibility: z.string().default("public"),
+	visibility: z.enum(TOOL_VISIBILITY_VALUES).default("public"),
 	icons: z.array(ToolIconSchema).nullable().optional(),
 	executionTaskSupport: z
 		.enum(TOOL_EXECUTION_TASK_SUPPORT_VALUES)
@@ -149,7 +150,7 @@ export const UpdateAppToolInputSchema = z.object({
 	widgetKey: z.string().nullable().optional(),
 	widgetAccessible: z.boolean().optional(),
 	authRequired: z.boolean().optional(),
-	visibility: z.string().optional(),
+	visibility: z.enum(TOOL_VISIBILITY_VALUES).optional(),
 	icons: z.array(ToolIconSchema).nullable().optional(),
 	executionTaskSupport: z
 		.enum(TOOL_EXECUTION_TASK_SUPPORT_VALUES)

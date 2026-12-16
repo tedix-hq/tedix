@@ -391,6 +391,38 @@ describe("app-tools mutation subscription publishes", () => {
 		expect(mocks.upsertTool).not.toHaveBeenCalled();
 	});
 
+	it("rejects a visibility other than public or private and saves private", async () => {
+		const { client } = makeHarness();
+		mocks.upsertTool.mockResolvedValue(makeToolRow({ toolId: "list_things" }));
+		const input = {
+			appId: APP_ID,
+			toolId: "list_things",
+			toolTypeId: "rpc",
+			title: "List things",
+			writeCapability: "read" as const,
+		};
+
+		await expect(
+			client.create({ ...input, visibility: "Public" as "public" }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			cause: {
+				issues: [
+					expect.objectContaining({
+						path: ["visibility"],
+						message: expect.stringMatching(/public.*private/),
+					}),
+				],
+			},
+		});
+		expect(mocks.upsertTool).not.toHaveBeenCalled();
+
+		await client.create({ ...input, visibility: "private" });
+		expect(mocks.upsertTool.mock.calls[0]?.[1]).toMatchObject({
+			visibility: "private",
+		});
+	});
+
 	it("allows an existing non-conforming logical id to be re-submitted", async () => {
 		const { client } = makeHarness();
 		const existing = makeToolRow({
