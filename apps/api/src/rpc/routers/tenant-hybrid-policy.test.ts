@@ -601,7 +601,8 @@ describe("profile-bound tenant policy", () => {
 					: [row, sessionRow],
 		);
 		mocks.sourceCandidates.mockImplementation(async () => [row, sessionRow]);
-		expect((await anyRoot())?.effect?.disposition).toBe("deny");
+		const overlapping = await anyRoot();
+		expect(overlapping?.effect?.disposition).toBe("deny");
 		sessionRow = await sessionRule({
 			...policySet,
 			rules: [
@@ -609,11 +610,14 @@ describe("profile-bound tenant policy", () => {
 				{ ...rule("ask", "high_impact_write", "tenant"), id: "high-ask" },
 			],
 		});
-		expect((await anyRoot())?.effect).toMatchObject({
+		const higher = await anyRoot();
+		expect(higher?.effect).toMatchObject({
 			disposition: "ask",
 			riskTier: "high_impact_write",
 			blastRadius: "tenant",
 		});
+		// Machine approvals bind this digest, so a session rule change must change it.
+		expect(higher?.ruleDigest).not.toBe(overlapping?.ruleDigest);
 		sessionRow = await sessionRule({
 			...policySet,
 			rules: [
