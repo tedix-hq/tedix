@@ -8,7 +8,7 @@
  * limits; when the budget or the time runs out the call stops cleanly and
  * reports how many archived items it did not reach and the id to resume
  * after. An approved call continues from there under the same approval (see
- * `owner-tool-approval-settlement.ts`).
+ * `owner-tool-continuations.ts`).
  */
 import type {
 	OsArchivedPurgeInput,

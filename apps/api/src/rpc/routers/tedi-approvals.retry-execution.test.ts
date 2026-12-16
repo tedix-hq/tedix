@@ -73,11 +73,11 @@ vi.mock("../../services/lesson-incremental-dispatch", () => ({
 	startIncrementalLessons: vi.fn(),
 }));
 
+import { setOwnerToolExecutorForTest } from "./kernel/owner-tool-run";
 import {
 	runQueuedOwnerToolApprovals,
 	settleOwnerToolCallApproval,
-	setOwnerToolExecutorForTest,
-} from "./kernel/owner-tool-approval-settlement";
+} from "./kernel/owner-tool-settle";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 
 const APPROVAL_ID = "11111111-1111-4111-8111-111111111111";

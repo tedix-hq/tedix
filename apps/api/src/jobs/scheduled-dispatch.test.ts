@@ -89,7 +89,7 @@ vi.mock("./work-due", () => ({
 		return { due: 0 };
 	}),
 }));
-vi.mock("../rpc/routers/kernel/owner-tool-approval-settlement", () => ({
+vi.mock("../rpc/routers/kernel/owner-tool-settle", () => ({
 	runQueuedOwnerToolApprovals: vi.fn().mockResolvedValue(0),
 }));
 vi.mock("../rpc/context", () => ({ createContext: vi.fn() }));

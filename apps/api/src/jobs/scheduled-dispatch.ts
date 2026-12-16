@@ -177,7 +177,7 @@ const dispatchScheduled = async (
 			await trackPlatformCronPath(env, event, "owner-tool-queue", async () => {
 				const { createContext } = await import("../rpc/context");
 				const { runQueuedOwnerToolApprovals } =
-					await import("../rpc/routers/kernel/owner-tool-approval-settlement");
+					await import("../rpc/routers/kernel/owner-tool-settle");
 				return {
 					retried: await runQueuedOwnerToolApprovals(
 						createContext(

@@ -9,7 +9,7 @@ import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
-import { settleOwnerToolCallApproval } from "./owner-tool-approval-settlement";
+import { settleOwnerToolCallApproval } from "./owner-tool-settle";
 import { settleRepoCommitApprovalIfNeeded } from "./repo-commit-approval-settle";
 import {
 	errorMessage,

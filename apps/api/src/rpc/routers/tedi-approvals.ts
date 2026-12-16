@@ -60,7 +60,7 @@ import {
 	settleHomeToolWriteApproval,
 	signalApprovalWorkflow,
 } from "./kernel/write-approval-settlement";
-import { retryOwnerToolCallExecution } from "./kernel/owner-tool-approval-settlement";
+import { retryOwnerToolCallExecution } from "./kernel/owner-tool-settle";
 import { STALE_OWNER_TOOL_RUN_MS } from "@tedix/api-contract/utils/owner-tool-execution";
 import { requireOrgId } from "../org-scope";
 import { isSameBrowserTakeover } from "../../services/browser-takeover";
