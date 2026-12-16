@@ -451,6 +451,7 @@ export class BillingWallet {
 		const { budget, spentMicros } = refusal;
 		if (!budget) return { allowed: false, code: refusal.code };
 		if (
+			budget.limitMicros > 0 &&
 			budget.alertedPercent < 100 &&
 			this.#queueAlert(budget, 100, spentMicros ?? 0, workItemId, nowMs)
 		) {

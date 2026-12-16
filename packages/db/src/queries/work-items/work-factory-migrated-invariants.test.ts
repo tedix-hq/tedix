@@ -949,6 +949,44 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		expect(await deliverCreditBudgetAlert(db, alert)).toBe(0);
 	});
 
+	it("offers a positive raise for a used-up stop credit budget with a zero limit", async () => {
+		const sqlite = migrated();
+		seedCore(sqlite);
+		sqlite.exec("UPDATE organization_members SET role='owner';");
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		const now = "2026-08-20T00:00:00.000Z";
+		const envelope = await createWorkBudgetEnvelope(db, {
+			id: "00000000-0000-4000-8000-00000000b0d7",
+			orgId: "org",
+			scopeType: "project",
+			scopeId: "project",
+			limitMicros: 0,
+			reservationMicros: 0,
+			currency: "credits",
+			mode: "stop",
+			now,
+		});
+		expect(
+			await deliverCreditBudgetAlert(db, {
+				orgId: "org",
+				envelopeId: envelope.id,
+				limitMicros: 0,
+				percent: 100,
+				spentMicros: 0,
+				workItemId: null,
+				now,
+			}),
+		).toBe(1);
+		const [card] = sqlite
+			.prepare(
+				"SELECT metadata FROM work_interactions WHERE json_extract(metadata,'$.envelopeId')=?",
+			)
+			.all(envelope.id) as Array<{ metadata: string }>;
+		expect(
+			JSON.parse(card!.metadata).decisionDeck.options[0].effect,
+		).toMatchObject({ expectedLimitMicros: 0, limitMicros: 1_000_000 });
+	});
+
 	it("filters the project before bounding scheduler candidates and rejects ended external sessions", async () => {
 		const sqlite = migratedWithTedi();
 		sqlite.exec(

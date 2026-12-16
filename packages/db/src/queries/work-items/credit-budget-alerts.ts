@@ -133,7 +133,8 @@ function alertDecision(
 				? "Tedis, tool runs and agents working on it can't spend more credits, and new tasks under it wait, until someone raises the limit."
 				: "At 100%, tedis, tool runs and agents working on it stop spending until someone raises the limit."
 	}`;
-	const raised = alert.limitMicros * 2;
+	// A zero limit doubles to zero, which no raise effect accepts.
+	const raised = Math.max(alert.limitMicros * 2, MICROS_PER_CREDIT);
 	const options = stopped
 		? [
 				{

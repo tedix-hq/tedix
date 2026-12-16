@@ -227,6 +227,33 @@ describe("billing wallet", () => {
 		getCreditPoolSnapshot.mockResolvedValue(snapshot);
 		getCreditBudgetsForWorkItem.mockResolvedValue([]);
 	});
+	it("refuses a hold against a zero-limit stop budget without queueing an alert", async () => {
+		getCreditBudgetsForWorkItem.mockResolvedValue([
+			{
+				id: "budget-zero",
+				scopeType: "project",
+				scopeId: "project-1",
+				limitMicros: 0,
+				mode: "stop",
+				alertedPercent: 0,
+			},
+		]);
+		expect(
+			await wallet.hold({
+				organizationId: "org-1",
+				holdId: "hold-zero",
+				idempotencyKey: "zero",
+				tediId: null,
+				userId: "member-1",
+				credits: 1,
+				expiresAt: "2099-01-01T00:00:00.000Z",
+				workItemId: "work-1",
+			}),
+		).toMatchObject({ allowed: false, code: "work_budget_exhausted" });
+		await wallet.alarm();
+		expect(deliverCreditBudgetAlert).not.toHaveBeenCalled();
+		getCreditBudgetsForWorkItem.mockResolvedValue([]);
+	});
 	it("adopts the migration chain in wallets made before it, keeping their charges", async () => {
 		// A wallet from 23 Nov before the model-call columns, with one
 		// unsettled run, and its budget spend as the old constructor made them.
