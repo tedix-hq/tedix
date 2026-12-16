@@ -206,11 +206,13 @@ it("detaches an epic link without touching the Work, and it can be re-attached",
 	expect(sqlite.prepare("SELECT COUNT(*) AS n FROM work_items").get()).toEqual({
 		n: 3,
 	});
-	const event = sqlite
+	const events = sqlite
 		.prepare(
 			"SELECT payload FROM work_events WHERE event_type='work.case_detached'",
 		)
-		.get() as { payload: string };
+		.all() as { payload: string }[];
+	expect(events).toHaveLength(1);
+	const event = events[0]!;
 	expect(JSON.parse(event.payload)).toMatchObject({
 		caseId: "epic",
 		rationale: "why",
@@ -236,4 +238,53 @@ it("detaches an epic link without touching the Work, and it can be re-attached",
 	expect(
 		sqlite.prepare("SELECT COUNT(*) AS n FROM work_case_items").get(),
 	).toEqual({ n: 1 });
+});
+
+it("keeps the epic link and writes no event when the Work Item version moves during detach", async () => {
+	const { sqlite, db } = setup();
+	await createWorkCase(db, {
+		id: "epic",
+		orgId: "org",
+		title: "Epic",
+		kind: "other",
+		accountableOwnerType: "system",
+		accountableOwnerId: "tedix",
+		openedAt: NOW,
+		now: NOW,
+	});
+	await linkWorkItemToCase(db, {
+		id: "link-1",
+		orgId: "org",
+		caseId: "epic",
+		workItemId: "free",
+		rationale: "why",
+		discoveredAt: NOW,
+	});
+	// Bump the version after the read but before the batch.
+	const realBatch = db.batch.bind(db);
+	db.batch = ((statements: Parameters<typeof realBatch>[0]) => {
+		sqlite
+			.prepare("UPDATE work_items SET version = version + 1 WHERE id='free'")
+			.run();
+		return realBatch(statements);
+	}) as unknown as typeof db.batch;
+	await expect(
+		detachWorkItemFromCase(db, {
+			orgId: "org",
+			caseId: "epic",
+			workItemId: "free",
+			actor,
+			now: NOW,
+		}),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+	expect(
+		sqlite.prepare("SELECT COUNT(*) AS n FROM work_case_items").get(),
+	).toEqual({ n: 1 });
+	expect(
+		sqlite
+			.prepare(
+				"SELECT COUNT(*) AS n FROM work_events WHERE event_type='work.case_detached'",
+			)
+			.get(),
+	).toEqual({ n: 0 });
 });

@@ -2,7 +2,18 @@ import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, asc, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	exists,
+	gt,
+	inArray,
+	lt,
+	or,
+	sql,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { prefixedColumns } from "../../utils/select";
@@ -519,7 +530,8 @@ export async function detachWorkItemFromCase(
 			"NOT_FOUND",
 			`Work Item ${p.workItemId} is not attached to epic ${p.caseId}`,
 		);
-	await db.batch([
+	const storeWorkItems = coreTable(db, d1WorkItems);
+	const [, deleted] = await db.batch([
 		lifecycleEventInsert(db, {
 			orgId: p.orgId,
 			workItemId: p.workItemId,
@@ -535,8 +547,30 @@ export async function detachWorkItemFromCase(
 				discoveredAt: link.discoveredAt,
 			},
 		}),
-		db.delete(workCaseItems).where(eq(workCaseItems.id, link.id)),
+		db
+			.delete(workCaseItems)
+			.where(
+				and(
+					eq(workCaseItems.id, link.id),
+					exists(
+						db
+							.select({ id: storeWorkItems.id })
+							.from(storeWorkItems)
+							.where(
+								and(
+									eq(storeWorkItems.orgId, p.orgId),
+									eq(storeWorkItems.id, p.workItemId),
+									eq(storeWorkItems.disposition, item.disposition),
+									eq(storeWorkItems.version, item.version),
+								),
+							),
+					),
+				),
+			)
+			.returning({ id: workCaseItems.id }),
 	]);
+	if (deleted.length === 0)
+		throw new WorkControlError("CONFLICT", "Work Item version changed");
 	return link;
 }
 export async function listWorkCaseItems(
