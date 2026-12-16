@@ -1,6 +1,7 @@
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
 import { VENDOR_KEY_ORIGINS } from "@tedix/api-contract/schemas/provider-execution";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
+import { formatSpendUsd as usd } from "./format-spend-usd";
 import type { DbClient } from "@tedix/db/client";
 import {
 	PROVIDER_TEST_GATEWAY_ID,
@@ -27,8 +28,6 @@ import type {
 	ProviderTestGuard,
 	ProviderTestUsage,
 } from "./provider-test-usage";
-
-const usd = (value: number) => `$${value.toFixed(2)}`;
 
 /**
  * The guard for one provider of an organization. `providerId` is the saved

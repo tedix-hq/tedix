@@ -6,6 +6,7 @@ import {
 	workersAiKeyExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
+import { formatSpendUsd as usd } from "./format-spend-usd";
 import type { ModelPayer } from "@tedix/api-contract/schemas/model-catalog";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
 import type {
@@ -69,9 +70,6 @@ const deny = (code: Denied["code"], message: string): KeyRefusal => ({
 	kind: "denied",
 	response: { allowed: false, code, message, entitlement: null },
 });
-
-const usd = (value: number) =>
-	`$${value < 1 ? value.toFixed(4).replace(/0{1,2}$/, "") : value.toFixed(2)}`;
 
 /**
  * The key vendor that pays each execution provider's calls. The Gemini API

@@ -12,6 +12,7 @@ import {
 import { AwsV4Signer } from "aws4fetch";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
+import { formatSpendUsd as usd } from "./format-spend-usd";
 import type { DbClient } from "@tedix/db/client";
 import {
 	OWN_KEY_ATTEMPT_GATEWAY_ID,
@@ -109,8 +110,6 @@ async function verifyAttemptGatewayKey(
 		return null;
 	return payload as unknown as AttemptGatewayClaims;
 }
-
-const usd = (value: number) => `$${value.toFixed(2)}`;
 
 type RelayRoute = {
 	providerId: string;
