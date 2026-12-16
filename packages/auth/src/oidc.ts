@@ -10,6 +10,47 @@ type OidcFetch = (
 	init?: RequestInit,
 ) => Promise<Response>;
 
+const OIDC_RESPONSE_MAX_BYTES = 64 * 1024;
+
+/** Reads an issuer response as JSON, refusing bodies over the cap before parsing. */
+async function readBoundedOidcJson<T>(
+	response: Response,
+	failure: string,
+): Promise<T> {
+	const declaredLength = Number(response.headers.get("Content-Length"));
+	if (
+		Number.isFinite(declaredLength) &&
+		declaredLength > OIDC_RESPONSE_MAX_BYTES
+	) {
+		void response.body?.cancel().catch(() => undefined);
+		throw new Error(failure);
+	}
+	if (!response.body) throw new Error(failure);
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder("utf-8", { fatal: true });
+	let bytes = 0;
+	let text = "";
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			bytes += value.byteLength;
+			if (bytes > OIDC_RESPONSE_MAX_BYTES) throw new Error(failure);
+			text += decoder.decode(value, { stream: true });
+		}
+		text += decoder.decode();
+	} catch {
+		throw new Error(failure);
+	} finally {
+		void reader.cancel().catch(() => undefined);
+	}
+	try {
+		return JSON.parse(text) as T;
+	} catch {
+		throw new Error(failure);
+	}
+}
+
 export function oidcRandom() {
 	return base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
 }
@@ -68,7 +109,10 @@ export async function discoverOidc(
 		{ redirect: "manual", signal: AbortSignal.timeout(10_000) },
 	);
 	if (!response.ok) throw new Error("OIDC discovery failed");
-	const metadata = (await response.json()) as OidcMetadata;
+	const metadata = await readBoundedOidcJson<OidcMetadata>(
+		response,
+		"OIDC discovery failed",
+	);
 	if (metadata.issuer !== config.issuer)
 		throw new Error("OIDC issuer mismatch");
 	for (const endpoint of [
@@ -111,17 +155,20 @@ export async function exchangeOidcCode(input: {
 		}),
 	});
 	if (!response.ok) throw new Error("OIDC code exchange failed");
-	const tokens = (await response.json()) as {
+	const tokens = await readBoundedOidcJson<{
 		id_token?: string;
 		scope?: string;
-	};
+	}>(response, "OIDC code exchange failed");
 	if (!tokens.id_token) throw new Error("OIDC ID token missing");
 	const keysResponse = await fetcher(metadata.jwks_uri, {
 		redirect: "manual",
 		signal: AbortSignal.timeout(10_000),
 	});
 	if (!keysResponse.ok) throw new Error("OIDC keys unavailable");
-	const jwks = (await keysResponse.json()) as JSONWebKeySet;
+	const jwks = await readBoundedOidcJson<JSONWebKeySet>(
+		keysResponse,
+		"OIDC keys unavailable",
+	);
 	const { payload } = await jwtVerify(
 		tokens.id_token,
 		createLocalJWKSet(jwks),
