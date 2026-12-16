@@ -79,6 +79,22 @@ const STATUS_BADGE: Record<string, { variant: BadgeVariant; label: string }> = {
 	stale: { variant: "secondary", label: "Stale" },
 };
 
+export const SOURCE_TYPE_LABELS = {
+	webpage: "Webpage",
+	website: "Website",
+	sitemap: "Sitemap",
+	rss: "RSS feed",
+	manual: "Manual",
+	pdf: "PDF",
+} as const;
+
+type SourceType = keyof typeof SOURCE_TYPE_LABELS;
+
+const SOURCE_TYPES = Object.keys(SOURCE_TYPE_LABELS) as [
+	SourceType,
+	...SourceType[],
+];
+
 type SourceRowData = Awaited<
 	ReturnType<typeof osApi.content.listSources>
 >["sources"][number];
@@ -308,7 +324,7 @@ export function AppContentPage() {
 	);
 }
 
-function SourceRow({
+export function SourceRow({
 	source,
 	appId,
 	canManage,
@@ -386,7 +402,10 @@ function SourceRow({
 						>
 							{source.title || source.sourceUrl}
 						</Text>
-						<Badge variant="outline">{source.sourceType}</Badge>
+						<Badge variant="outline">
+							{SOURCE_TYPE_LABELS[source.sourceType as SourceType] ??
+								source.sourceType}
+						</Badge>
 						<Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>
 					</div>
 					{source.title && (
@@ -488,9 +507,7 @@ function SourceRow({
 
 const AddSourceSchema = z.object({
 	sourceUrl: z.string().url("Must be a valid URL"),
-	sourceType: z
-		.enum(["webpage", "website", "sitemap", "rss", "manual", "pdf"])
-		.default("webpage"),
+	sourceType: z.enum(SOURCE_TYPES).default("webpage"),
 	title: z.string().max(200).optional().or(z.literal("")),
 });
 
@@ -509,7 +526,7 @@ function AddSourceDialog({
 	const addMutation = useMutation({
 		mutationFn: (values: {
 			sourceUrl: string;
-			sourceType: "webpage" | "website" | "sitemap" | "rss" | "manual" | "pdf";
+			sourceType: SourceType;
 			title?: string;
 		}) =>
 			osApi.content.addSource({
@@ -591,12 +608,11 @@ function AddSourceDialog({
 								errorId={meta.errorId}
 								placeholder="Select type"
 							>
-								<SelectItem value="webpage">Webpage</SelectItem>
-								<SelectItem value="website">Website</SelectItem>
-								<SelectItem value="sitemap">Sitemap</SelectItem>
-								<SelectItem value="rss">RSS feed</SelectItem>
-								<SelectItem value="manual">Manual</SelectItem>
-								<SelectItem value="pdf">PDF</SelectItem>
+								{SOURCE_TYPES.map((type) => (
+									<SelectItem key={type} value={type}>
+										{SOURCE_TYPE_LABELS[type]}
+									</SelectItem>
+								))}
 							</FormSelect>
 						)}
 					</FormField>
