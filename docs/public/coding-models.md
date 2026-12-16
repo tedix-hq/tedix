@@ -176,6 +176,8 @@ provider on; do that with the switch.
 ## Check from the command line
 
 `tedix providers list` shows each provider with its status and this month's
-spend. `tedix models list --provider <id>` lists a provider's models. Neither
-shows a key. See
+spend. `tedix models list` lists the models in the chat picker. Add
+`--provider <vendor>` to show only one vendor's models, for example
+`tedix models list --provider anthropic`. It takes a vendor name, not an id from
+`tedix providers list`. Neither command shows a key. See
 [Check providers and models from the command line](./providers.md#check-providers-and-models-from-the-command-line).
