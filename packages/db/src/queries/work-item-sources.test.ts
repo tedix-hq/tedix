@@ -87,6 +87,19 @@ describe("attachWorkItemSource", () => {
 		expect(total).toBe(1);
 	});
 
+	it("concurrent attaches of the same source both succeed and leave one row", async () => {
+		const { db, sqlite } = fixture();
+		const [a, b] = await Promise.all([
+			attach(db, { id: "s-a" }),
+			attach(db, { id: "s-b" }),
+		]);
+		expect(a.id).toBe(b.id);
+		const count = sqlite
+			.prepare("SELECT count(*) AS n FROM work_item_sources")
+			.get() as { n: number };
+		expect(count.n).toBe(1);
+	});
+
 	it("flags a moved content hash as changed and stamps when it moved", async () => {
 		const { db } = fixture();
 		await attach(db);

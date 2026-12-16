@@ -143,13 +143,14 @@ export async function attachWorkItemSource(
 	const projectId = input.projectId?.trim() || null;
 	const workItemId = input.workItemId?.trim() || null;
 
-	const existing = await findSource(db, {
+	const lookup = {
 		orgId: input.orgId,
 		provider: input.provider,
 		externalId: input.externalId,
 		projectId,
 		workItemId,
-	});
+	};
+	let existing = await findSource(db, lookup);
 
 	if (!existing) {
 		const values: NewWorkItemSource = {
@@ -170,9 +171,24 @@ export async function attachWorkItemSource(
 			createdAt: input.now,
 			updatedAt: input.now,
 		};
-		const [row] = await db.insert(workItemSources).values(values).returning();
-		noteWorkItemChange(input.orgId, workItemId);
-		return row!;
+		// A concurrent attach can insert between the read above and this write;
+		// the partial unique indexes make that insert a no-op, and we fall through
+		// to the update path on the row that won.
+		const [inserted] = await db
+			.insert(workItemSources)
+			.values(values)
+			.onConflictDoNothing()
+			.returning();
+		if (inserted) {
+			noteWorkItemChange(input.orgId, workItemId);
+			return inserted;
+		}
+		existing = await findSource(db, lookup);
+		if (!existing) {
+			throw new Error(
+				`Work item source ${input.provider}:${input.externalId} conflicted on insert but could not be read back.`,
+			);
+		}
 	}
 
 	const hashMoved =
