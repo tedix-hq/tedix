@@ -32,7 +32,7 @@ import { deleteAppRelation } from "@tedix/auth/fga";
 import { loadDescopeAihD1SnapshotRows } from "@tedix/db/queries/descope-aih-drift";
 import { getAppById, getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppBySlug } from "@tedix/db/queries/apps";
-import { getDescopeAihDriftReport } from "../../services/descope-aih-drift";
+import { getDescopeAihDriftReport } from "../../services/descope-aih-drift-load";
 import { forgetMcpServerClients } from "../../lib/provider-facts-cache";
 import { syncDeclaredConnectionScopes } from "../../services/connection-scope-sync";
 import {
