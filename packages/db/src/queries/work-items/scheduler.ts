@@ -15,7 +15,10 @@ import {
 	ownerWorkApprovalIsCurrent,
 	ownerWorkDelegation,
 } from "./planning-approval";
-import { ensureWorkRiskApproval } from "./risk-approvals";
+import {
+	ensureWorkRiskApproval,
+	loadWorkRiskApprovalSnapshots,
+} from "./risk-approvals";
 import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -349,7 +352,15 @@ export async function listReadyWork(
 			truncatedFacts: [] as WorkAdmissionFactKind[],
 		};
 	}
-	for (const item of candidates) await ensureWorkRiskApproval(db, item, p.now);
+	const riskSnapshots = await loadWorkRiskApprovalSnapshots(
+		db,
+		p.orgId,
+		candidates,
+		p.now,
+	);
+	for (const item of candidates)
+		if (item.riskLevel === "high" || item.riskLevel === "critical")
+			await ensureWorkRiskApproval(db, item, p.now, riskSnapshots.get(item.id));
 	const approvalPolicy = await getOrganizationApprovalPolicy(db, p.orgId);
 	const ids = candidates.map((x) => x.id),
 		idChunks = chunkForBoundParams(ids, 40);
