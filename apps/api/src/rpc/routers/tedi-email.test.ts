@@ -1,5 +1,9 @@
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
+import {
+	TediEmailAddressConflictError,
+	TediEmailAddressInvalidError,
+} from "@tedix/db/queries/tedi-email/addresses";
 import { TediEmailTargetNotFoundError } from "@tedix/db/queries/tedi-email/threads";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -487,6 +491,26 @@ describe("tenant self-serve mailbox addresses", () => {
 			);
 		}
 		expect(queries.createAddress).not.toHaveBeenCalled();
+	});
+
+	it("maps a duplicate to CONFLICT, a malformed address to BAD_REQUEST, and rethrows other failures", async () => {
+		const create = {
+			tediId: TEDI,
+			address: "worker@tedix.tech",
+			kind: "primary" as const,
+		};
+		queries.createAddress.mockRejectedValueOnce(
+			new TediEmailAddressConflictError(create.address),
+		);
+		await rejectsWith(orgAdmin().createAddress(create), "CONFLICT");
+		queries.createAddress.mockRejectedValueOnce(
+			new TediEmailAddressInvalidError(),
+		);
+		await rejectsWith(orgAdmin().createAddress(create), "BAD_REQUEST");
+		queries.createAddress.mockRejectedValueOnce(new Error("connection lost"));
+		await expect(orgAdmin().createAddress(create)).rejects.toMatchObject({
+			message: "connection lost",
+		});
 	});
 
 	it("keeps custom-domain activation behind platform authority", async () => {

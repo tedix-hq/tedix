@@ -6,6 +6,8 @@ import {
 } from "@tedix/api-contract/schemas/common";
 import {
 	createTediEmailAddress,
+	TediEmailAddressConflictError,
+	TediEmailAddressInvalidError,
 	deleteTediEmailAddress,
 	getTediEmailAddressById,
 	listTediEmailAddresses,
@@ -175,10 +177,13 @@ export const createAddress = authed.createAddress
 			});
 			return { address: created };
 		} catch (err) {
-			throw createError(
-				ErrorCodes.CONFLICT,
-				err instanceof Error ? err.message : "Email address conflict",
-			);
+			if (err instanceof TediEmailAddressInvalidError) {
+				throw createError(ErrorCodes.BAD_REQUEST, err.message);
+			}
+			if (err instanceof TediEmailAddressConflictError) {
+				throw createError(ErrorCodes.CONFLICT, err.message);
+			}
+			throw err;
 		}
 	});
 

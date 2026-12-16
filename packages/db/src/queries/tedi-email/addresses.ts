@@ -12,6 +12,7 @@ import {
 	type TediEmailAddressStatus,
 	tediEmailAddresses,
 } from "../../schema/tedi-email";
+import { isUniqueConstraintError } from "../../utils/unique-constraint";
 import { normalizeEmailAddress, parseAddressParts } from "./recipients";
 import { clampLimit } from "./storage-normalization";
 
@@ -106,6 +107,20 @@ export async function getTediEmailAddressById(
 	);
 }
 
+export class TediEmailAddressInvalidError extends Error {
+	constructor() {
+		super("Email address must include local part and domain");
+		this.name = "TediEmailAddressInvalidError";
+	}
+}
+
+export class TediEmailAddressConflictError extends Error {
+	constructor(address: string) {
+		super(`Email address is already assigned: ${address}`);
+		this.name = "TediEmailAddressConflictError";
+	}
+}
+
 export async function createTediEmailAddress(
 	db: DbClient,
 	input: {
@@ -121,7 +136,7 @@ export async function createTediEmailAddress(
 	const address = normalizeEmailAddress(input.address);
 	const parts = parseAddressParts(address);
 	if (!parts.localPart || !parts.domain) {
-		throw new Error("Email address must include local part and domain");
+		throw new TediEmailAddressInvalidError();
 	}
 
 	try {
@@ -141,7 +156,8 @@ export async function createTediEmailAddress(
 			})
 			.returning();
 		return rows[0]!;
-	} catch {
+	} catch (err) {
+		if (!isUniqueConstraintError(err)) throw err;
 		const existing = await db.query.tediEmailAddresses.findFirst({
 			where: { address },
 		});
@@ -152,7 +168,7 @@ export async function createTediEmailAddress(
 		) {
 			return existing;
 		}
-		throw new Error(`Email address is already assigned: ${address}`);
+		throw new TediEmailAddressConflictError(address);
 	}
 }
 

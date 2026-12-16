@@ -3,8 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import {
+	createTediEmailAddress,
 	deleteTediEmailAddress,
 	getTediEmailAddressById,
+	TediEmailAddressConflictError,
+	TediEmailAddressInvalidError,
 	updateTediEmailAddressStatus,
 } from "./addresses";
 
@@ -56,5 +59,52 @@ describe("tedi email address tenant-scoped writes", () => {
 			}),
 		).resolves.toMatchObject({ id: "addr-1", address: "worker@tedix.tech" });
 		await expect(getTediEmailAddressById(db, "addr-1")).resolves.toBeNull();
+	});
+});
+
+describe("createTediEmailAddress failures", () => {
+	const input = {
+		tediId: "tedi-1",
+		organizationId: "org-1",
+		kind: "primary" as const,
+	};
+
+	it("reports a conflict only for a real duplicate and is idempotent for the owner", async () => {
+		const { db } = fixture();
+		await expect(
+			createTediEmailAddress(db, { ...input, address: "Worker@tedix.tech" }),
+		).resolves.toMatchObject({ id: "addr-1" });
+		await expect(
+			createTediEmailAddress(db, {
+				...input,
+				tediId: "tedi-2",
+				address: "worker@tedix.tech",
+			}),
+		).rejects.toBeInstanceOf(TediEmailAddressConflictError);
+	});
+
+	it("rethrows a non-unique insert failure instead of reporting a conflict", async () => {
+		const { db } = fixture();
+		const failure = new Error("D1_ERROR: network connection lost");
+		const broken = Object.create(db, {
+			insert: {
+				value: () => {
+					throw failure;
+				},
+			},
+		});
+		await expect(
+			createTediEmailAddress(broken, {
+				...input,
+				address: "worker@tedix.tech",
+			}),
+		).rejects.toBe(failure);
+	});
+
+	it("rejects an address without a domain", async () => {
+		const { db } = fixture();
+		await expect(
+			createTediEmailAddress(db, { ...input, address: "worker" }),
+		).rejects.toBeInstanceOf(TediEmailAddressInvalidError);
 	});
 });
