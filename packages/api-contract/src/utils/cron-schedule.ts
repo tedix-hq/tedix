@@ -120,6 +120,15 @@ export function nextSkillScheduleFireAt(
 			at += 60000
 		) {
 			const wallClock = local(at);
+			const previous = local(at - 60000);
+			// A spring-forward gap skips slots; fire them at the first valid minute.
+			const skipped = runsAt.times.some(
+				(time) =>
+					previous.slice(0, -5) === wallClock.slice(0, -5) &&
+					previous.slice(-5) < time &&
+					time < wallClock.slice(-5),
+			);
+			if (skipped) return new Date(at).toISOString();
 			if (!runsAt.times.includes(wallClock.slice(-5))) continue;
 			// A fall-back repeats the local time; fire only on its first occurrence.
 			if (wallClock === local(at - 30 * 60000)) continue;
