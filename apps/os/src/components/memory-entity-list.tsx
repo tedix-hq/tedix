@@ -1,5 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import type { MemoryEntitySchema } from "@tedix/api-contract/contracts/memory-entities";
+import type { z } from "zod";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -24,33 +26,45 @@ import {
 	type MemoryEntityFilters,
 } from "@/lib/query-options/memory";
 
+type MemoryEntity = z.infer<typeof MemoryEntitySchema>;
+
 const ALL = "all";
+
+const TYPE_LABELS: Record<MemoryEntity["entityType"], string> = {
+	person: "Person",
+	organization: "Organization",
+	product: "Product",
+	service: "Service",
+	tool: "Tool",
+	api: "API",
+	repository: "Repository",
+	document: "Document",
+	domain: "Domain",
+	location: "Location",
+	event: "Event",
+	concept: "Concept",
+	other: "Other",
+};
+
+const STATUS_LABELS: Record<MemoryEntity["status"], string> = {
+	active: "Active",
+	merged: "Merged",
+	deprecated: "Deprecated",
+};
+
+function labelChoices(labels: Record<string, string>) {
+	return Object.entries(labels).map(([value, label]) => ({ value, label }));
+}
 
 const TYPE_CHOICES = [
 	{ value: ALL, label: "All types" },
-	...[
-		"person",
-		"organization",
-		"product",
-		"service",
-		"tool",
-		"api",
-		"repository",
-		"document",
-		"domain",
-		"location",
-		"event",
-		"concept",
-		"other",
-	].map((value) => ({ value, label: value })),
-] as const;
+	...labelChoices(TYPE_LABELS),
+];
 
 const STATUS_CHOICES = [
 	{ value: ALL, label: "Any status" },
-	{ value: "active", label: "active" },
-	{ value: "merged", label: "merged" },
-	{ value: "deprecated", label: "deprecated" },
-] as const;
+	...labelChoices(STATUS_LABELS),
+];
 
 function FilterSelect({
 	label,
@@ -150,9 +164,11 @@ export function MemoryEntityList() {
 							>
 								<div className="flex flex-wrap items-center gap-2">
 									<Text className="wrap-anywhere">{entity.displayName}</Text>
-									<Badge>{entity.entityType}</Badge>
+									<Badge>{TYPE_LABELS[entity.entityType]}</Badge>
 									{entity.status !== "active" && (
-										<Badge variant="secondary">{entity.status}</Badge>
+										<Badge variant="secondary">
+											{STATUS_LABELS[entity.status]}
+										</Badge>
 									)}
 									<Button
 										size="sm"
