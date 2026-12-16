@@ -26,6 +26,7 @@ import {
 	RepoTreeTruncatedError,
 	RepoUnsafeRefError,
 } from "./repo-api";
+import { withTimeout } from "./with-timeout";
 
 export const REPO_LOAD_MAX_FILES = 200;
 export const REPO_LOAD_MAX_TOTAL_BYTES = 5_000_000;
@@ -423,6 +424,7 @@ export const REPO_CLONE_VFS_DIR = "/workspace/repo";
  * quarter of the envelope rather than near it.
  */
 export const REPO_CLONE_MAX_CHECKOUT_KB = 32_000; // ~32 MB materialised
+const REPO_CHECKOUT_PROBE_TIMEOUT_MS = 3_000;
 
 /** Why a repository was judged too large for the in-DO clone path. */
 export type RepoCheckoutOversizeReason = "tree_bytes" | "tree_truncated";
@@ -470,21 +472,31 @@ export async function probeRepoCheckoutKb(
 	const refs = safeRef && safeRef !== "HEAD" ? [safeRef, "HEAD"] : ["HEAD"];
 	try {
 		for (const ref of refs) {
-			const res = await fetchImpl(
-				`https://api.github.com/repos/${auth.owner}/${auth.repo}/git/trees/${ref}?recursive=1`,
-				{
-					headers: {
-						Authorization: `Bearer ${auth.token}`,
-						Accept: "application/vnd.github+json",
-						"User-Agent": "tedix-repo-clone",
-					},
-				},
+			const signal = AbortSignal.timeout(REPO_CHECKOUT_PROBE_TIMEOUT_MS);
+			// Bound the entire attempt even if the fetch or body reader ignores abort.
+			const body = await withTimeout(
+				(async () => {
+					const res = await fetchImpl(
+						`https://api.github.com/repos/${auth.owner}/${auth.repo}/git/trees/${ref}?recursive=1`,
+						{
+							headers: {
+								Authorization: `Bearer ${auth.token}`,
+								Accept: "application/vnd.github+json",
+								"User-Agent": "tedix-repo-clone",
+							},
+							signal,
+						},
+					);
+					if (!res.ok) return undefined;
+					return (await res.json()) as {
+						tree?: unknown;
+						truncated?: unknown;
+					};
+				})(),
+				REPO_CHECKOUT_PROBE_TIMEOUT_MS,
+				"GitHub checkout-size probe",
 			);
-			if (!res.ok) continue;
-			const body = (await res.json()) as {
-				tree?: unknown;
-				truncated?: unknown;
-			};
+			if (body === undefined) continue;
 			if (body.truncated === true) {
 				return {
 					ok: false,

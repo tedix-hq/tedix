@@ -42,6 +42,7 @@ import {
 	WorkspacePathError,
 	type WorkspaceVfsStorage,
 } from "./workspace-fs";
+import { withTimeout } from "./with-timeout";
 import { getTediWorkspaceClient } from "../test/workspace-client";
 
 // ── In-memory DO-storage fixture (bun:sqlite port) ──────────────────
@@ -774,6 +775,25 @@ assert.ok(
 		{ ok: true, checkoutKb: null },
 		"a probe failure must never carry the PAT out, and must fail open",
 	);
+
+	let fetchSignal: AbortSignal | null | undefined;
+	const [stalledFetch, stalledBody] = await withTimeout(
+		Promise.all([
+			probeRepoCheckoutKb(probeAuth, ((_, init) => {
+				fetchSignal = init?.signal;
+				return new Promise<Response>(() => {});
+			}) as typeof fetch),
+			probeRepoCheckoutKb(
+				probeAuth,
+				(async () => new Response(new ReadableStream())) as typeof fetch,
+			),
+		]),
+		5_000,
+		"stalled checkout-size probes must return",
+	);
+	assert.ok(fetchSignal?.aborted, "the stalled fetch receives an abort");
+	assert.deepEqual(stalledFetch, { ok: true, checkoutKb: null });
+	assert.deepEqual(stalledBody, { ok: true, checkoutKb: null });
 }
 
 // ── Checkout-size ceiling → typed workstation escalation ─────────────
