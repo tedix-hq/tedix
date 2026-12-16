@@ -60,7 +60,7 @@ function probe() {
 		},
 	} as unknown as DurableObjectStorage;
 	const facet = {
-		historyMessages: async () => [],
+		historyMessages: async () => [{ id: "secret", role: "user", parts: [] }],
 		cancelPiTurn: async () => {},
 		clearHistory: async () => {
 			clearCount++;
@@ -114,14 +114,16 @@ function probe() {
 		subject = "owner",
 		query = "sessionKey=session",
 		approve = true,
+		orgId = "org",
+		tediId = "tedi",
 	) =>
 		channel.onConnect(
 			connection,
 			new Request(`https://runtime/acp?${query}`, {
 				headers: {
 					"X-Tedi-Auth-Subject": subject,
-					"X-Tedi-Auth-OrgId": "org",
-					"X-Tedi-Auth-TediId": "tedi",
+					"X-Tedi-Auth-OrgId": orgId,
+					"X-Tedi-Auth-TediId": tediId,
 					"X-Tedix-Can-Approve-Tools": String(approve),
 				},
 			}),
@@ -330,4 +332,21 @@ function probe() {
 	const p = probe();
 	await p.connect("owner", "conversationId=obsolete");
 	assert.equal(p.data.get("pi:acp:session:connection"), DEFAULT_SESSION_KEY);
+}
+{
+	const p = probe();
+	await p.connect();
+	assert.equal(p.frames.at(-1)?.type, TYPES.CHAT_MESSAGES);
+	assert.deepEqual(
+		(p.frames.at(-1)?.messages as { id: string }[]).map(({ id }) => id),
+		["secret"],
+	);
+	for (const [orgId, tediId] of [
+		["other-org", "tedi"],
+		["org", "other-tedi"],
+	]) {
+		await p.connect("owner", "sessionKey=session", true, orgId, tediId);
+		assert.equal(p.frames.at(-1)?.type, TYPES.CHAT_MESSAGES);
+		assert.deepEqual(p.frames.at(-1)?.messages, []);
+	}
 }

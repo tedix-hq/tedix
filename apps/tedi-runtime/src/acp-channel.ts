@@ -68,17 +68,31 @@ export class NativeAcpChannel {
 	constructor(private readonly host: NativeAcpHost) {}
 	async onConnect(connection: AcpConnection, request: Request): Promise<void> {
 		const headers = request.headers;
-		await this.host.storage.put(`pi:acp:identity:${connection.id}`, {
+		const identity: AcpIdentity = {
 			subject: headers.get("X-Tedi-Auth-Subject") ?? "",
 			actingUserId: headers.get(ACTING_USER_HEADER) ?? undefined,
 			orgId: headers.get("X-Tedi-Auth-OrgId") ?? "",
 			tediId: headers.get("X-Tedi-Auth-TediId") ?? "",
 			canApprove: headers.get("X-Tedix-Can-Approve-Tools") === "true",
-		});
+		};
+		await this.host.storage.put(`pi:acp:identity:${connection.id}`, identity);
 		const url = new URL(request.url);
 		const sessionKey =
 			url.searchParams.get("sessionKey") ?? DEFAULT_SESSION_KEY;
 		await this.host.storage.put(`pi:acp:session:${connection.id}`, sessionKey);
+		if (
+			!identity.subject ||
+			identity.orgId !== this.host.identity().orgId ||
+			identity.tediId !== this.host.identity().tediId
+		) {
+			connection.send(
+				JSON.stringify({
+					type: CHAT_MESSAGE_TYPES.CHAT_MESSAGES,
+					messages: [],
+				}),
+			);
+			return;
+		}
 		const facet = await this.host.facet(sessionKey);
 		using _facet = releaseOnExit(facet);
 		connection.send(
