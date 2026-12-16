@@ -22,7 +22,7 @@ workstation request    → apps/tedi → apps/tedi-workstation-runtime/TediWorks
 ┌──────────────▼──────────────────────────────┐
 │  Tedi edge Worker (this app)                │
 │  - Parse subdomain ({tedi}.{owner})         │
-│  - @tedix/db: getTediByRuntimeSlug()        │
+│  - @tedix/db: lookupTediByHostname()        │
 │  - Auth, admin API, runtime proxy           │
 │  - Agent runtime service binding            │
 │  - Workstation DO binding by script_name    │
@@ -46,11 +46,14 @@ workstation request    → apps/tedi → apps/tedi-workstation-runtime/TediWorks
 
 ## Monorepo Integration
 
-| Package                              | Usage                                                           |
-| ------------------------------------ | --------------------------------------------------------------- |
-| `@tedix/db`                          | D1 schema, `getTediByRuntimeSlug()` query, tedi types           |
-| `@tedix/context-core/tedi-workspace` | Render SOUL.md, IDENTITY.md, USER.md from D1-supplied templates |
-| `drizzle-orm`                        | D1 client for tedi resolution                                   |
+| Package                            | Usage                                                               |
+| ---------------------------------- | ------------------------------------------------------------------- |
+| `@tedix/db`                        | D1 schema, `lookupTediByHostname()` routing, tedi and lease queries |
+| `@tedix/api-contract`              | Workstation request and response schemas                            |
+| `@tedix/auth/tedi-identity`        | Tedi body-generation identity tokens                                |
+| `@tedix/worker-kit`                | Service-binding auth, error handling, logging, Durable Object stubs |
+| `@tedix/container-runtime`         | Sandbox process types for workstation execution                     |
+| `@tedix/context-core/trace-safety` | Scrubs sensitive text before it is recorded                         |
 
 ## Relationship to Other Apps
 
