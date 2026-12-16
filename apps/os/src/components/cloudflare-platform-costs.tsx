@@ -6,6 +6,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { BillingCard } from "@/components/billing-card";
 import { LoadError } from "@/components/kumo/alert";
+import { Skeleton } from "@/components/kumo/skeleton";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,
@@ -63,7 +64,16 @@ export function CloudflarePlatformCosts() {
 				clearable={false}
 			/>
 			{query.isPending ? (
-				<p>Loading Cloudflare costs…</p>
+				<div
+					className="grid gap-2"
+					role="status"
+					aria-busy="true"
+					aria-label="Loading Cloudflare costs"
+				>
+					<Skeleton className="h-8" />
+					<Skeleton className="h-8" />
+					<Skeleton className="h-8" />
+				</div>
 			) : query.isError ? (
 				<LoadError
 					title="Cloudflare costs unavailable"

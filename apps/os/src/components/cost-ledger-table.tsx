@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import { Skeleton } from "@/components/kumo/skeleton";
 import {
 	Table,
 	TableBody,
@@ -53,7 +54,16 @@ export function CostLedgerTable({
 					onRetry={() => void query.refetch()}
 				/>
 			) : !data ? (
-				<p>Loading recent calls…</p>
+				<div
+					className="grid gap-2"
+					role="status"
+					aria-busy="true"
+					aria-label="Loading recent calls"
+				>
+					<Skeleton className="h-8" />
+					<Skeleton className="h-8" />
+					<Skeleton className="h-8" />
+				</div>
 			) : data.rows.length === 0 ? (
 				<p>No calls in this period.</p>
 			) : (

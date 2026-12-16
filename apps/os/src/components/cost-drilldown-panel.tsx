@@ -11,6 +11,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { Skeleton } from "@/components/kumo/skeleton";
 import {
 	Table,
 	TableBody,
@@ -150,7 +151,16 @@ export function CostDrilldownPanel({
 					onRetry={() => void query.refetch()}
 				/>
 			) : !data ? (
-				<p>Loading cost breakdown…</p>
+				<div
+					className="grid gap-3"
+					role="status"
+					aria-busy="true"
+					aria-label="Loading cost breakdown"
+				>
+					<Skeleton className="h-5 w-40" />
+					<Skeleton className="h-32" />
+					<Skeleton className="h-32" />
+				</div>
 			) : (
 				<>
 					<p>
