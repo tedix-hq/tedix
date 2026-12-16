@@ -1684,7 +1684,9 @@ describe("structured interaction clearing conditions", () => {
 				id: "malformed",
 				metadata: { resolveWhen: { kind: "ci_green", workItemId: "missing" } },
 			}),
-		).rejects.toThrow("Invalid interaction clearing condition");
+		).rejects.toThrow(
+			"metadata.resolveWhen must be {kind: 'blocker_resolved' | 'ci_green', workItemId: <uuid>}",
+		);
 		sqlite
 			.prepare("UPDATE work_items SET org_id='other' WHERE id=?")
 			.run(blockerId);

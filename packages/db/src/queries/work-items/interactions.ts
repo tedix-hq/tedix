@@ -173,7 +173,7 @@ export async function createWorkInteraction(
 		if (!condition.success)
 			throw new WorkControlError(
 				"NOT_ELIGIBLE",
-				"Invalid interaction clearing condition",
+				"Invalid interaction clearing condition: metadata.resolveWhen must be {kind: 'blocker_resolved' | 'ci_green', workItemId: <uuid>}",
 			);
 		await requireWorkItem(db, p.orgId, condition.data.workItemId);
 	}
