@@ -396,9 +396,9 @@ records:
 | MCP gateway / Code Mode | Agent-native discovery, exact schemas, direct composition, and typed calls                        | Use `discover.search()` and the returned namespaced callable; broad discovery and large returns waste context.         |
 | Tedix OS                | Visual skill authoring, workspace references, approvals, run inspection, artifacts, and promotion | Apps and Templates are views and composition aids; Tedix remains authoritative for skills, runs, policy, and evidence. |
 
-The canonical MCP families are `flow.*` for one-off convenience,
-`skills.*` for persistent skill lifecycle and dynamic-run inspection, and
-`workflows.*` for read-only engine observability. Identity-specific tedi
+The canonical MCP families are `flow.*` for one-off convenience and
+`skills.*` for persistent skill lifecycle, dynamic-run inspection, and
+read-only workflow engine observability. Identity-specific tedi
 callables are equivalent execution owners, not a second automation system.
 
 Continue with [Getting started](./getting-started.md), [Install the Tedix CLI](./cli.md), or [Core concepts](./concepts.md).
