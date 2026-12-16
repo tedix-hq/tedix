@@ -21,6 +21,7 @@ import {
 const TEDIS_PER_TICK = 40;
 const EVENTS_PER_TEDI = 80;
 const RUN_BUDGET_MS = 30_000;
+const ORGANIZATION_PAGE_SIZE = 50;
 
 export async function reflectOnQuietConversations(input: {
 	db: DbClient;
@@ -131,34 +132,42 @@ async function enrichMemory(
 		await import("@tedix/db/queries/memory-graph/hybrid-recall");
 	const db = coreDb(env);
 
-	const orgs = await listOrganizations(db);
 	let searchRowsBackfilled = 0;
-	for (const org of orgs) {
-		try {
-			searchRowsBackfilled += await backfillFactSearch(db, {
-				organizationId: org.id,
-			});
-		} catch (error) {
-			console.warn("[Scheduled] Memory search backfill unavailable", {
-				orgId: org.id,
-				error: error instanceof Error ? error.name : "unknown",
-			});
-		}
-		const instance = await env.MEMORY_REFLECTION_WORKFLOW.create({
-			id: `reflection-${org.id}-${runId}`,
-			params: {
-				organizationId: org.id,
-				scope: "full" as const,
-			},
+	let organizationsDispatched = 0;
+	for (let offset = 0; ; offset += ORGANIZATION_PAGE_SIZE) {
+		const orgs = await listOrganizations(db, {
+			limit: ORGANIZATION_PAGE_SIZE,
+			offset,
 		});
-		console.log(
-			`[Scheduled] MemoryReflectionWorkflow started for org ${org.id}: ${instance.id}`,
-		);
+		for (const org of orgs) {
+			try {
+				searchRowsBackfilled += await backfillFactSearch(db, {
+					organizationId: org.id,
+				});
+			} catch (error) {
+				console.warn("[Scheduled] Memory search backfill unavailable", {
+					orgId: org.id,
+					error: error instanceof Error ? error.name : "unknown",
+				});
+			}
+			const instance = await env.MEMORY_REFLECTION_WORKFLOW.create({
+				id: `reflection-${org.id}-${runId}`,
+				params: {
+					organizationId: org.id,
+					scope: "full" as const,
+				},
+			});
+			console.log(
+				`[Scheduled] MemoryReflectionWorkflow started for org ${org.id}: ${instance.id}`,
+			);
+		}
+		organizationsDispatched += orgs.length;
+		if (orgs.length < ORGANIZATION_PAGE_SIZE) break;
 	}
 
 	return {
 		searchRowsBackfilled,
-		organizationsDispatched: orgs.length,
-		workflowsDispatched: orgs.length,
+		organizationsDispatched,
+		workflowsDispatched: organizationsDispatched,
 	};
 }
