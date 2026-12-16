@@ -45,6 +45,7 @@ export class AEQueryError extends Error {
 // A page load fans out dozens of queries (one per Code Mode execution chunk,
 // per period, per panel). Cap how many reach the SQL API at once per isolate.
 const MAX_CONCURRENT_AE_QUERIES = 6;
+const AE_QUERY_TIMEOUT_MS = 15_000;
 let activeAEQueries = 0;
 const waitingAEQueries: Array<() => void> = [];
 
@@ -74,6 +75,10 @@ export async function queryAE<T = Record<string, unknown>>(
 	const url = `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`;
 
 	await acquireAEQuerySlot();
+	// The timer starts once the query holds a slot and covers the body read, so
+	// a stalled response cannot hold the slot indefinitely.
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), AE_QUERY_TIMEOUT_MS);
 	try {
 		let response: Response;
 		try {
@@ -84,29 +89,46 @@ export async function queryAE<T = Record<string, unknown>>(
 					"Content-Type": "text/plain",
 				},
 				body: sql,
+				signal: controller.signal,
 			});
 		} catch (error) {
-			throw new AEQueryError(
-				queryName,
-				undefined,
-				"AE SQL API request failed",
-				{ cause: error },
-			);
+			throw aeRequestError(queryName, controller.signal, error);
 		}
 
-		if (!response.ok) {
-			const text = await response.text();
-			throw new AEQueryError(
-				queryName,
-				response.status,
-				`AE SQL API error (${response.status}): ${text}`,
-			);
-		}
+		try {
+			if (!response.ok) {
+				const text = await response.text();
+				throw new AEQueryError(
+					queryName,
+					response.status,
+					`AE SQL API error (${response.status}): ${text}`,
+				);
+			}
 
-		return (await response.json()) as AEQueryResult<T>;
+			return (await response.json()) as AEQueryResult<T>;
+		} catch (error) {
+			if (error instanceof AEQueryError) throw error;
+			throw aeRequestError(queryName, controller.signal, error);
+		}
 	} finally {
+		clearTimeout(timer);
 		releaseAEQuerySlot();
 	}
+}
+
+function aeRequestError(
+	queryName: string,
+	signal: AbortSignal,
+	cause: unknown,
+): AEQueryError {
+	return new AEQueryError(
+		queryName,
+		undefined,
+		signal.aborted
+			? `AE SQL API request timed out after ${AE_QUERY_TIMEOUT_MS}ms`
+			: "AE SQL API request failed",
+		{ cause },
+	);
 }
 
 /**
