@@ -2,11 +2,14 @@ import { Plugs } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { osApi } from "@/lib/api";
+import { isAuthorizationError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 
@@ -141,13 +144,38 @@ export function WorkspaceConnectionLinkCard({
 	);
 	const sources = useQuery(workspaceResourcesQueryOptions(workspaceId));
 	if (inventory.isPending || sources.isPending)
-		return <Text role="caption">Checking connection choices…</Text>;
-	if (inventory.isError || sources.isError)
 		return (
-			<Text role="caption" tone="error">
-				Connection choices could not be checked. You need workspace edit access.
-			</Text>
+			<ChatCard
+				data-testid="workspace-chat-link"
+				icon={<Plugs />}
+				title="Add connections to workspace"
+				aria-busy
+			>
+				<Skeleton className="h-5 w-3/4" />
+				<Skeleton className="h-5 w-1/2" />
+			</ChatCard>
 		);
+	if (inventory.isError || sources.isError) {
+		const error = inventory.error ?? sources.error;
+		const refused = isAuthorizationError(error);
+		return (
+			<LoadError
+				title="Connection choices could not be checked"
+				help={
+					refused
+						? "You need workspace edit access to add connections."
+						: undefined
+				}
+				error={error}
+				onRetry={
+					refused
+						? undefined
+						: () => Promise.all([inventory.refetch(), sources.refetch()])
+				}
+				retrying={inventory.isFetching || sources.isFetching}
+			/>
+		);
+	}
 	const ids = new Set(request.connections);
 	const added = (sources.data?.items ?? [])
 		.filter(
