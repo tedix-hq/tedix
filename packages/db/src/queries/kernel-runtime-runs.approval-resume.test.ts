@@ -12,8 +12,8 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
 import {
-	updateKernelRuntimeRun,
 	transitionKernelRuntimeRunStatus,
+	updateKernelRuntimeRunForOrg,
 } from "./kernel-run-updates";
 import {
 	compareAndTouchKernelRuntimeRun,
@@ -547,7 +547,7 @@ it("denies resume after a fresh reread of an in-flight normal resolution", async
 		}),
 	).not.toBeNull();
 });
-it.each(["unscoped", "transition"] as const)(
+it.each(["scoped update", "transition"] as const)(
 	"preserves trusted resume proof during %s stale cancellation and late ACK",
 	async (kind) => {
 		const f = await claimedFixture();
@@ -557,8 +557,12 @@ it.each(["unscoped", "transition"] as const)(
 			status: "canceled" as const,
 			metadata: { ...stale, homeDelegationResume: { claimId: "injected" } },
 		};
-		if (kind === "unscoped")
-			await updateKernelRuntimeRun(f.db, f.params.runId, patch);
+		if (kind === "scoped update")
+			await updateKernelRuntimeRunForOrg(f.db, {
+				id: f.params.runId,
+				organizationId: f.params.organizationId,
+				patch,
+			});
 		else
 			expect(
 				await transitionKernelRuntimeRunStatus(f.db, {
@@ -588,11 +592,15 @@ it.each(["unscoped", "transition"] as const)(
 );
 it("strips caller-injected reserved claims when no trusted claim exists", async () => {
 	const f = await fixture();
-	await updateKernelRuntimeRun(f.db, f.params.runId, {
-		metadata: {
-			keep: "safe",
-			homeDelegationResume: { claimId: "fake" },
-			homeDelegationResolutionClaim: { claimId: "fake" },
+	await updateKernelRuntimeRunForOrg(f.db, {
+		id: f.params.runId,
+		organizationId: f.params.organizationId,
+		patch: {
+			metadata: {
+				keep: "safe",
+				homeDelegationResume: { claimId: "fake" },
+				homeDelegationResolutionClaim: { claimId: "fake" },
+			},
 		},
 	});
 	expect((await f.read())!.metadata).toEqual({ keep: "safe" });
@@ -690,8 +698,10 @@ it("refuses partial or malformed persisted resume scope", () => {
 it("keeps normal ownership during stale metadata cancellation and refuses release after abort", async () => {
 	const f = await fixture();
 	expect(await f.normalClaim({ updatedAt: f.params.now })).toBe(true);
-	await updateKernelRuntimeRun(f.db, f.params.runId, {
-		metadata: f.params.expectedMetadata,
+	await updateKernelRuntimeRunForOrg(f.db, {
+		id: f.params.runId,
+		organizationId: f.params.organizationId,
+		patch: { metadata: f.params.expectedMetadata },
 	});
 	expect((await f.read())!.metadata).toMatchObject({
 		homeDelegationResolutionClaim: {
@@ -765,9 +775,13 @@ it.each(["live", "canceled", "aborted"] as const)(
 			unknown.run!.metadata!.homeDelegationResume as Record<string, unknown>
 		).observation;
 		if (kind === "canceled")
-			await updateKernelRuntimeRun(f.db, f.params.runId, {
-				status: "canceled",
-				metadata: f.params.expectedMetadata,
+			await updateKernelRuntimeRunForOrg(f.db, {
+				id: f.params.runId,
+				organizationId: f.params.organizationId,
+				patch: {
+					status: "canceled",
+					metadata: f.params.expectedMetadata,
+				},
 			});
 		if (kind === "aborted") await f.abort();
 		const late = await recordApprovedHomeDelegationResumeDispatch(f.db, {
@@ -820,9 +834,13 @@ it.each(["initial", "late"] as const)(
 				outcome: "unknown",
 				observedChildRunId: null,
 			});
-		await updateKernelRuntimeRun(f.db, f.params.runId, {
-			status: "canceled",
-			metadata: f.params.expectedMetadata,
+		await updateKernelRuntimeRunForOrg(f.db, {
+			id: f.params.runId,
+			organizationId: f.params.organizationId,
+			patch: {
+				status: "canceled",
+				metadata: f.params.expectedMetadata,
+			},
 		});
 		await recordApprovedHomeDelegationResumeDispatch(f.db, f.record);
 		const { stop } = f;
@@ -902,7 +920,11 @@ it.each([
 			...f.record,
 			observedChildRunId: observed,
 		});
-	await updateKernelRuntimeRun(f.db, f.params.runId, { status: "canceled" });
+	await updateKernelRuntimeRunForOrg(f.db, {
+		id: f.params.runId,
+		organizationId: f.params.organizationId,
+		patch: { status: "canceled" },
+	});
 	expect(
 		await recordApprovedHomeDelegationResumeStopOutcome(f.db, {
 			...f.stop,

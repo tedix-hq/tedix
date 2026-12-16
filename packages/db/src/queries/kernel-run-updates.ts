@@ -13,7 +13,10 @@ import {
 	jsonSetPaths,
 	jsonRemovePath,
 } from "./kernel-run-json";
-import { type KernelRuntimeRun, type KernelRuntimeRunUpdate } from "./kernel-runtime-runs";
+import {
+	type KernelRuntimeRun,
+	type KernelRuntimeRunUpdate,
+} from "./kernel-runtime-runs";
 
 function preserveStoredRunMetadata(db: StoreDb, patch: KernelRuntimeRunUpdate) {
 	if (patch.metadata === undefined) return patch;
@@ -28,18 +31,6 @@ function preserveStoredRunMetadata(db: StoreDb, patch: KernelRuntimeRunUpdate) {
 		metadata = sql`case when ${jsonType(db, kernelRuntimeRuns.metadata, path)} = 'object' then ${jsonSetPaths(db, sql`case when ${jsonDocumentKind(db, metadata)} = 'object' then ${metadata} else ${emptyJsonDocument(db)} end`, [[path, jsonRead(db, kernelRuntimeRuns.metadata, path, "json")]])} else ${jsonRemovePath(db, metadata, path)} end`;
 	}
 	return { ...patch, metadata };
-}
-
-export async function updateKernelRuntimeRun(
-	db: DbClient,
-	id: string,
-	patch: KernelRuntimeRunUpdate,
-): Promise<void> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	await db
-		.update(kernelRuntimeRuns)
-		.set(preserveStoredRunMetadata(db, patch))
-		.where(eq(kernelRuntimeRuns.id, id));
 }
 
 export async function updateKernelRuntimeRunForOrg(

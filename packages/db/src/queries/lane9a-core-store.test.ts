@@ -31,7 +31,6 @@ import {
 } from "./kernel-run-reads";
 import {
 	transitionKernelRuntimeRunStatus,
-	updateKernelRuntimeRun,
 	updateKernelRuntimeRunForOrg,
 } from "./kernel-run-updates";
 import {
@@ -246,9 +245,13 @@ for (const store of stores) {
 				)?.preview,
 			).toBeNull();
 
-			await updateKernelRuntimeRun(db, "run-ifabsent", {
-				preview: "patched",
-				metadata: { homeDelegation: { note: "rewritten" } },
+			await updateKernelRuntimeRunForOrg(db, {
+				id: value.id,
+				organizationId: value.organizationId,
+				patch: {
+					preview: "patched",
+					metadata: { homeDelegation: { note: "rewritten" } },
+				},
 			});
 			const patched = await getKernelRuntimeRun(db, {
 				id: "run-ifabsent",
