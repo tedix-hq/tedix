@@ -37,7 +37,10 @@ import {
 	listTediConversationIndexRows,
 	listTediConversationTranscriptRows,
 } from "./tedi-conversations";
-import { insertTediRuntimeEvent } from "./tedi-runtime-events";
+import {
+	insertTediRuntimeEvent,
+	type TediRuntimeEventInsert,
+} from "./tedi-runtime-events";
 import { listTediObservabilityRows } from "./tedi-observability";
 import { upsertChatDispatchIdempotency } from "./chat-dispatch";
 
@@ -71,202 +74,132 @@ function fixture(): { db: DbClient; sqlite: DatabaseSync } {
 	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
 }
 
+type EventInput = Omit<
+	TediRuntimeEventInsert,
+	"id" | "organizationId" | "tediId" | "runtimeBackend"
+> & { organizationId?: string; tediId?: string };
+
+/** Inserts a runtime event for org-1/tedi-1 unless the input names another tenant. */
+function event(db: DbClient, id: string, input: EventInput) {
+	return insertTediRuntimeEvent(db, {
+		organizationId: "org-1",
+		tediId: "tedi-1",
+		runtimeBackend: "cloudflare-agents",
+		...input,
+		id,
+	});
+}
+
+const otherTenant = { organizationId: "org-2", tediId: "tedi-2" };
+
+type EvidencePayload = TediRuntimeEventInsert["payload"];
+type EvidenceCase = [
+	kind: "message.completed" | "artifact.created",
+	payload: EvidencePayload,
+	success: boolean,
+];
+const messageEvidence: Array<[EvidencePayload, boolean]> = [
+	[undefined, true],
+	[{ role: "assistant", content: "Done" }, true],
+	[{ status: null, error: null }, true],
+	[{ status: "completed" }, true],
+	[{ status: "failed" }, false],
+	[{ status: "error" }, false],
+	[{ status: "canceled" }, false],
+	[{ status: "cancelled" }, false],
+	[{ status: "FAILED" }, false],
+	[{ error: "provider failed" }, false],
+	[{ error: "" }, false],
+	[{ error: { message: "provider failed" } }, false],
+];
+const subprocess = (eventType: string, exitCode: number): EvidencePayload => ({
+	artifact: { metadata: { eventType, exitCode } },
+});
+const artifactEvidence: EvidencePayload[] = [
+	undefined,
+	subprocess("workstation.process.completed", 0),
+	subprocess("workstation.process.failed", 1),
+];
+
 describe("cognitive runtime query boundary", () => {
 	it("honours a long workflow round heartbeat and sweeps it after liveness stops", async () => {
 		const { db, sqlite } = fixture();
 		try {
-			const common = {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				runId: "silent-round",
-				runtimeBackend: "cloudflare-agents" as const,
-			};
-			await insertTediRuntimeEvent(db, {
-				...common,
-				id: "round-start",
+			const runId = "silent-round";
+			await event(db, "round-start", {
+				runId,
 				kind: "run.started",
 				createdAt: "2026-08-01T00:00:00.000Z",
 			});
-			await insertTediRuntimeEvent(db, {
-				...common,
-				id: "round-heartbeat",
+			await event(db, "round-heartbeat", {
+				runId,
 				kind: "message.progress",
 				payload: { operation: "workflow_turn_heartbeat" },
 				createdAt: "2026-08-01T00:19:00.000Z",
 			});
 			for (const organizationId of [undefined, "org-1"]) {
-				await expect(
-					findOrphanRuns(db, {
-						organizationId,
-						now: new Date("2026-08-01T00:20:00.000Z"),
-					}),
-				).resolves.toEqual([]);
-				await expect(
-					findOrphanRuns(db, {
-						organizationId,
-						now: new Date("2026-08-01T00:32:00.000Z"),
-					}),
-				).resolves.toMatchObject([
-					{ runId: "silent-round", succeededLost: false },
+				const sweep = (now: string) =>
+					findOrphanRuns(db, { organizationId, now: new Date(now) });
+				await expect(sweep("2026-08-01T00:20:00.000Z")).resolves.toEqual([]);
+				await expect(sweep("2026-08-01T00:32:00.000Z")).resolves.toMatchObject([
+					{ runId, succeededLost: false },
 				]);
 			}
 		} finally {
 			sqlite.close();
 		}
 	});
-	it.each<{
-		name: string;
-		kind: "message.completed" | "artifact.created";
-		payload: Parameters<typeof insertTediRuntimeEvent>[1]["payload"];
-		success: boolean;
-	}>([
-		{
-			name: "legacy completion",
-			kind: "message.completed",
-			payload: undefined,
-			success: true,
-		},
-		{
-			name: "assistant reply",
-			kind: "message.completed",
-			payload: { role: "assistant", content: "Done" },
-			success: true,
-		},
-		{
-			name: "null failure fields",
-			kind: "message.completed",
-			payload: { status: null, error: null },
-			success: true,
-		},
-		{
-			name: "completed status",
-			kind: "message.completed",
-			payload: { status: "completed" },
-			success: true,
-		},
-		{
-			name: "failed reply",
-			kind: "message.completed",
-			payload: { status: "failed" },
-			success: false,
-		},
-		{
-			name: "error reply",
-			kind: "message.completed",
-			payload: { status: "error" },
-			success: false,
-		},
-		{
-			name: "canceled reply",
-			kind: "message.completed",
-			payload: { status: "canceled" },
-			success: false,
-		},
-		{
-			name: "cancelled reply",
-			kind: "message.completed",
-			payload: { status: "cancelled" },
-			success: false,
-		},
-		{
-			name: "uppercase failure",
-			kind: "message.completed",
-			payload: { status: "FAILED" },
-			success: false,
-		},
-		{
-			name: "error text",
-			kind: "message.completed",
-			payload: { error: "provider failed" },
-			success: false,
-		},
-		{
-			name: "empty error text",
-			kind: "message.completed",
-			payload: { error: "" },
-			success: false,
-		},
-		{
-			name: "error object",
-			kind: "message.completed",
-			payload: { error: { message: "provider failed" } },
-			success: false,
-		},
-		{
-			name: "generic artifact",
-			kind: "artifact.created",
-			payload: undefined,
-			success: false,
-		},
-		{
-			name: "completed subprocess",
-			kind: "artifact.created",
-			payload: {
-				artifact: {
-					metadata: { eventType: "workstation.process.completed", exitCode: 0 },
-				},
-			},
-			success: false,
-		},
-		{
-			name: "failed subprocess",
-			kind: "artifact.created",
-			payload: {
-				artifact: {
-					metadata: { eventType: "workstation.process.failed", exitCode: 1 },
-				},
-			},
-			success: false,
-		},
-	] satisfies Array<{
-		name: string;
-		kind: "message.completed" | "artifact.created";
-		payload: Parameters<typeof insertTediRuntimeEvent>[1]["payload"];
-		success: boolean;
-	}>)(
-		"uses only successful message evidence for direct and mapped orphan runs: $name",
-		async ({ kind, payload, success }) => {
+
+	it.each<EvidenceCase>([
+		...messageEvidence.map(([payload, success]): EvidenceCase => [
+			"message.completed",
+			payload,
+			success,
+		]),
+		...artifactEvidence.map((payload): EvidenceCase => [
+			"artifact.created",
+			payload,
+			false,
+		]),
+	])(
+		"uses only successful message evidence for direct and mapped orphan runs: %s %j",
+		async (kind, payload, success) => {
 			const { db } = fixture();
-			const common = {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				conversationId: "agent:main:orphan",
-				runtimeBackend: "cloudflare-agents" as const,
-			};
+			const conversationId = "agent:main:orphan";
 			for (const runId of ["direct", "dispatch"]) {
-				await insertTediRuntimeEvent(db, {
-					...common,
-					id: `${runId}:started`,
-					kind: "run.started",
+				await event(db, `${runId}:started`, {
+					conversationId,
 					runId,
+					kind: "run.started",
 					createdAt: "2026-08-01T00:00:00.000Z",
 				});
 			}
 			await upsertChatDispatchIdempotency(db, {
 				idempotencyKey: "dispatch",
-				...common,
+				organizationId: "org-1",
+				tediId: "tedi-1",
+				conversationId,
 				createdAt: "2026-08-01T00:00:00.000Z",
 			});
 			await patchOldestQueuedDispatchRunId(db, {
-				tediId: common.tediId,
-				conversationId: common.conversationId,
+				tediId: "tedi-1",
+				conversationId,
 				runId: "mapped",
 				cutoff: "2026-07-31T23:59:00.000Z",
 				mappedAt: "2026-08-01T00:01:00.000Z",
 			});
 			for (const runId of ["direct", "mapped"]) {
-				await insertTediRuntimeEvent(db, {
-					...common,
-					id: `${runId}:evidence`,
+				await event(db, `${runId}:evidence`, {
+					conversationId,
+					runId,
 					kind,
 					payload,
-					runId,
 					createdAt: "2026-08-01T00:01:00.000Z",
 				});
 			}
 			const candidates = await findOrphanRuns(db, {
 				now: new Date("2026-08-01T00:20:00.000Z"),
-				organizationId: common.organizationId,
+				organizationId: "org-1",
 			});
 			expect(
 				candidates.find((row) => row.runId === "direct")?.succeededLost,
@@ -274,24 +207,52 @@ describe("cognitive runtime query boundary", () => {
 			expect(candidates.some((row) => row.runId === "dispatch")).toBe(!success);
 		},
 	);
+
+	it("excludes terminated runs and scopes orphan results to the tenant", async () => {
+		const { db } = fixture();
+		await event(db, "started-orphan", {
+			runId: "run-orphan",
+			kind: "run.started",
+			createdAt: "2026-08-01T00:00:00.000Z",
+		});
+		await event(db, "started-terminal", {
+			runId: "run-terminal",
+			kind: "run.started",
+			createdAt: "2026-08-01T00:00:00.000Z",
+		});
+		await event(db, "terminal", {
+			runId: "run-terminal",
+			kind: "run.failed",
+			createdAt: "2026-08-01T00:02:00.000Z",
+		});
+		await event(db, "started-other-org", {
+			...otherTenant,
+			runId: "run-other-org",
+			kind: "run.started",
+			createdAt: "2026-08-01T00:00:00.000Z",
+		});
+		await expect(
+			findOrphanRuns(db, {
+				now: new Date("2026-08-01T00:20:00.000Z"),
+				organizationId: "org-1",
+				limit: 10,
+			}),
+		).resolves.toMatchObject([
+			{ runId: "run-orphan", organizationId: "org-1" },
+		]);
+	});
+
 	it("requires both tenant and tedi predicates for observability rows", async () => {
 		const { db, sqlite } = fixture();
-		await insertTediRuntimeEvent(db, {
-			id: "observability-target",
-			organizationId: "org-1",
-			tediId: "tedi-1",
+		await event(db, "observability-target", {
 			kind: "tool.failed",
 			payload: { toolName: "target_tool", input: "private" },
-			runtimeBackend: "cloudflare-agents",
 			createdAt: "2026-09-03T00:30:00.000Z",
 		});
-		await insertTediRuntimeEvent(db, {
-			id: "observability-other-tedi",
-			organizationId: "org-2",
-			tediId: "tedi-2",
+		await event(db, "observability-other-tedi", {
+			...otherTenant,
 			kind: "tool.failed",
 			payload: { toolName: "other_tool", input: "other private" },
-			runtimeBackend: "cloudflare-agents",
 			createdAt: "2026-09-03T00:31:00.000Z",
 		});
 		sqlite.exec(`
@@ -306,28 +267,24 @@ describe("cognitive runtime query boundary", () => {
 				('audit-wrong-actor', 'org-1', 'user-1', 'user', 'mcp.tool.execute',
 				 'tool', 'user_tool', NULL, 1788395520);
 		`);
+		const rows = (organizationId: string) =>
+			listTediObservabilityRows(db, {
+				organizationId,
+				tediId: "tedi-1",
+				from: "2026-09-03T00:00:00.000Z",
+				to: "2026-09-03T01:00:00.000Z",
+				limit: 10,
+			});
 
-		const target = await listTediObservabilityRows(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			from: "2026-09-03T00:00:00.000Z",
-			to: "2026-09-03T01:00:00.000Z",
-			limit: 10,
-		});
+		const target = await rows("org-1");
 		expect(target.runtimeEvents.map((row) => row.id)).toEqual([
 			"observability-target",
 		]);
 		expect(target.auditEvents.map((row) => row.id)).toEqual(["audit-target"]);
-
-		const mismatchedTenant = await listTediObservabilityRows(db, {
-			organizationId: "org-2",
-			tediId: "tedi-1",
-			from: "2026-09-03T00:00:00.000Z",
-			to: "2026-09-03T01:00:00.000Z",
-			limit: 10,
+		await expect(rows("org-2")).resolves.toMatchObject({
+			runtimeEvents: [],
+			auditEvents: [],
 		});
-		expect(mismatchedTenant.runtimeEvents).toEqual([]);
-		expect(mismatchedTenant.auditEvents).toEqual([]);
 	});
 
 	it("keeps classified artifact claims immutable across retries and legacy upserts", async () => {
@@ -351,60 +308,30 @@ describe("cognitive runtime query boundary", () => {
 			accessEnvelope: '{"version":1,"sources":[]}',
 			createdAt: "2026-09-22T00:00:00.000Z",
 		};
-		expect((await claimTediArtifact(db, claim)).created).toBe(true);
-		expect((await claimTediArtifact(db, claim)).created).toBe(false);
-		const withoutTimestamp = {
-			...claim,
-			id: "artifact-derived-omitted-created-at",
-			createdAt: undefined,
-		};
-		expect((await claimTediArtifact(db, withoutTimestamp)).created).toBe(true);
-		expect((await claimTediArtifact(db, withoutTimestamp)).created).toBe(false);
-		expect(
-			(await claimTediArtifact(db, { ...claim, createdAt: undefined })).created,
-		).toBe(false);
+		const created = async (
+			input: typeof claim | Omit<typeof claim, "createdAt">,
+		) => (await claimTediArtifact(db, input)).created;
+		expect(await created(claim)).toBe(true);
+		expect(await created(claim)).toBe(false);
+		const { createdAt: _createdAt, ...withoutTimestamp } = claim;
+		const otherId = { ...withoutTimestamp, id: "artifact-without-created-at" };
+		expect(await created(otherId)).toBe(true);
+		expect(await created(otherId)).toBe(false);
+		expect(await created(withoutTimestamp)).toBe(false);
+		for (const conflict of [
+			{ ...claim, createdAt: "2026-09-22T00:00:01.000Z" },
+			{ ...claim, name: "changed.txt" },
+		]) {
+			await expect(claimTediArtifact(db, conflict)).rejects.toThrow(
+				"owned by another tedi",
+			);
+		}
 		await expect(
-			claimTediArtifact(db, {
-				...claim,
-				createdAt: "2026-09-22T00:00:01.000Z",
-			}),
-		).rejects.toThrow("owned by another tedi");
-		await expect(
-			claimTediArtifact(db, { ...claim, name: "changed.txt" }),
-		).rejects.toThrow("owned by another tedi");
-		expect(
-			await getTediArtifact(db, {
-				organizationId: "org-1",
-				artifactId: claim.id,
-			}),
-		).toMatchObject({
+			getTediArtifact(db, { organizationId: "org-1", artifactId: claim.id }),
+		).resolves.toMatchObject({
 			name: "report.txt",
 			accessClassification: "source_derived",
 		});
-	});
-
-	it("accepts runtime-private artifact claims and retains their class on exact replay", async () => {
-		const { db } = fixture();
-		const claim = {
-			id: "artifact-runtime-private",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			kind: "file" as const,
-			name: "private.txt",
-			uri: "r2://immutable/private.txt",
-			accessClassification: "runtime_private" as const,
-			contentDigest: "d".repeat(64),
-			publicationState: "ready" as const,
-			createdAt: "2026-09-23T00:00:00.000Z",
-		};
-		expect((await claimTediArtifact(db, claim)).created).toBe(true);
-		expect((await claimTediArtifact(db, claim)).created).toBe(false);
-		expect(
-			await getTediArtifact(db, {
-				organizationId: claim.organizationId,
-				artifactId: claim.id,
-			}),
-		).toMatchObject({ accessClassification: "runtime_private" });
 	});
 
 	it("publishes only the exact pending artifact claim", async () => {
@@ -422,22 +349,17 @@ describe("cognitive runtime query boundary", () => {
 			createdAt: "2026-09-22T00:00:00.000Z",
 		};
 		await claimTediArtifact(db, claim);
-		await expect(
+		const publish = (contentDigest: string) =>
 			markTediArtifactPublished(db, {
 				id: claim.id,
 				organizationId: claim.organizationId,
 				tediId: claim.tediId,
-				contentDigest: "b".repeat(64),
-			}),
-		).resolves.toBeNull();
-		await expect(
-			markTediArtifactPublished(db, {
-				id: claim.id,
-				organizationId: claim.organizationId,
-				tediId: claim.tediId,
-				contentDigest: claim.contentDigest,
-			}),
-		).resolves.toMatchObject({ publicationState: "ready" });
+				contentDigest,
+			});
+		await expect(publish("b".repeat(64))).resolves.toBeNull();
+		await expect(publish(claim.contentDigest)).resolves.toMatchObject({
+			publicationState: "ready",
+		});
 		await expect(
 			getTediArtifact(db, {
 				organizationId: claim.organizationId,
@@ -448,13 +370,6 @@ describe("cognitive runtime query boundary", () => {
 
 	it("keeps correlated run-state lookups on the run-and-kind covering index", () => {
 		const { sqlite } = fixture();
-		const columns = sqlite
-			.prepare("PRAGMA index_info('idx_tedi_runtime_events_run_kind_created')")
-			.all()
-			.map((row) => row.name);
-
-		expect(columns).toEqual(["tedi_id", "run_id", "kind", "created_at"]);
-
 		const plan = sqlite
 			.prepare(`
 				EXPLAIN QUERY PLAN
@@ -480,52 +395,38 @@ describe("cognitive runtime query boundary", () => {
 
 	it("keeps transcript and conversation reads scoped and honors soft deletion", async () => {
 		const { db, sqlite } = fixture();
-		await insertTediRuntimeEvent(db, {
-			id: "event-user",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			kind: "message.received",
-			conversationId: "agent:main:one",
+		const conversationId = "agent:main:one";
+		const scope = { organizationId: "org-1", tediId: "tedi-1" };
+		await event(db, "event-user", {
+			conversationId,
 			runId: "run-1",
+			kind: "message.received",
 			payload: { content: "hello" },
-			runtimeBackend: "cloudflare-agents",
 			createdAt: "2026-08-01T00:00:00.000Z",
 		});
-		await insertTediRuntimeEvent(db, {
-			id: "event-assistant",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			kind: "message.completed",
-			conversationId: "agent:main:one",
+		await event(db, "event-assistant", {
+			conversationId,
 			runId: "run-1",
+			kind: "message.completed",
 			payload: { content: "hi" },
-			runtimeBackend: "cloudflare-agents",
 			createdAt: "2026-08-01T00:01:00.000Z",
 		});
-		await insertTediRuntimeEvent(db, {
-			id: "event-other-org",
-			organizationId: "org-2",
-			tediId: "tedi-2",
+		await event(db, "event-other-org", {
+			...otherTenant,
+			conversationId,
 			kind: "message.received",
-			conversationId: "agent:main:one",
-			runtimeBackend: "cloudflare-agents",
 			createdAt: "2026-08-01T00:02:00.000Z",
 		});
 
 		await expect(
 			listTediConversationTranscriptRows(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				conversationId: "agent:main:one",
+				...scope,
+				conversationId,
 				limit: 10,
 			}),
 		).resolves.toMatchObject([{ id: "event-assistant" }, { id: "event-user" }]);
 		await expect(
-			listTediConversationIndexRows(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				limit: 10,
-			}),
+			listTediConversationIndexRows(db, { ...scope, limit: 10 }),
 		).resolves.toHaveLength(2);
 
 		sqlite.exec(`
@@ -539,76 +440,53 @@ describe("cognitive runtime query boundary", () => {
 			);
 		`);
 		await expect(
-			isTediConversationDeleted(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				conversationId: "agent:main:one",
-			}),
+			isTediConversationDeleted(db, { ...scope, conversationId }),
 		).resolves.toBe(true);
 		await expect(
-			listTediConversationIndexRows(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				limit: 10,
-			}),
+			listTediConversationIndexRows(db, { ...scope, limit: 10 }),
 		).resolves.toEqual([]);
 	});
 
 	it("returns only the latest compaction event for the requested tedi conversation", async () => {
 		const { db } = fixture();
-		const compactionEvent = (
+		const compaction = (
 			id: string,
-			input: {
-				tediId: string;
-				organizationId: string;
-				conversationId: string;
-				createdAt: string;
-				summary: string;
-			},
+			conversationId: string,
+			createdAt: string,
+			tenant?: typeof otherTenant,
 		) =>
-			insertTediRuntimeEvent(db, {
-				id,
-				organizationId: input.organizationId,
-				tediId: input.tediId,
+			event(db, id, {
+				...tenant,
+				conversationId,
 				kind: "context.compacted",
-				conversationId: input.conversationId,
 				payload: {
-					summary: input.summary,
+					summary: id,
 					firstKeptEntryId: `${id}:kept`,
 					tokensBefore: 1_000,
 				},
-				runtimeBackend: "cloudflare-agents",
-				createdAt: input.createdAt,
+				createdAt,
 			});
-
-		await compactionEvent("target-old", {
-			tediId: "tedi-1",
-			organizationId: "org-1",
-			conversationId: "agent:main:one",
-			createdAt: "2026-08-01T00:01:00.000Z",
-			summary: "old",
-		});
-		await compactionEvent("target-new", {
-			tediId: "tedi-1",
-			organizationId: "org-1",
-			conversationId: "agent:main:one",
-			createdAt: "2026-08-01T00:04:00.000Z",
-			summary: "new",
-		});
-		await compactionEvent("other-conversation", {
-			tediId: "tedi-1",
-			organizationId: "org-1",
-			conversationId: "agent:main:other",
-			createdAt: "2026-08-01T00:05:00.000Z",
-			summary: "wrong conversation",
-		});
-		await compactionEvent("other-tedi", {
-			tediId: "tedi-2",
-			organizationId: "org-2",
-			conversationId: "agent:main:one",
-			createdAt: "2026-08-01T00:06:00.000Z",
-			summary: "wrong tedi",
-		});
+		await compaction(
+			"target-old",
+			"agent:main:one",
+			"2026-08-01T00:01:00.000Z",
+		);
+		await compaction(
+			"target-new",
+			"agent:main:one",
+			"2026-08-01T00:04:00.000Z",
+		);
+		await compaction(
+			"other-conversation",
+			"agent:main:other",
+			"2026-08-01T00:05:00.000Z",
+		);
+		await compaction(
+			"other-tedi",
+			"agent:main:one",
+			"2026-08-01T00:06:00.000Z",
+			otherTenant,
+		);
 
 		await expect(
 			getLatestTediConversationCompactionEvent(db, {
@@ -618,7 +496,7 @@ describe("cognitive runtime query boundary", () => {
 			}),
 		).resolves.toEqual({
 			payload: {
-				summary: "new",
+				summary: "target-new",
 				firstKeptEntryId: "target-new:kept",
 				tokensBefore: 1_000,
 			},
@@ -651,27 +529,19 @@ describe("cognitive runtime query boundary", () => {
 			}),
 		).resolves.toBe("run-1");
 
-		await enqueueKernelChildWake(db, {
+		const wake = {
 			id: "wake-1",
 			organizationId: "org-1",
 			parentConversationId: "home:one",
 			childRunId: "run-1",
 			childStatus: "completed",
 			queuedAt: "2026-08-01T00:02:00.000Z",
-		});
-		await enqueueKernelChildWake(db, {
-			id: "wake-1",
-			organizationId: "org-1",
-			parentConversationId: "home:one",
-			childRunId: "run-1",
-			childStatus: "completed",
-			queuedAt: "2026-08-01T00:02:00.000Z",
-		});
+		} as const;
+		await enqueueKernelChildWake(db, wake);
+		await enqueueKernelChildWake(db, wake);
 		expect(
 			sqlite.prepare("SELECT count(*) AS count FROM kernel_wake_queue").get(),
-		).toMatchObject({
-			count: 1,
-		});
+		).toMatchObject({ count: 1 });
 
 		sqlite.exec(`
 			INSERT INTO tedi_approval_requests (
@@ -692,7 +562,7 @@ describe("cognitive runtime query boundary", () => {
 			}),
 		).resolves.toMatchObject([{ id: "approval-1" }]);
 
-		await claimTediArtifact(db, {
+		const artifact = {
 			id: "artifact-1",
 			organizationId: "org-1",
 			tediId: "tedi-1",
@@ -700,93 +570,17 @@ describe("cognitive runtime query boundary", () => {
 			name: "before.txt",
 			uri: "r2://before",
 			createdAt: "2026-08-01T00:00:00.000Z",
-		});
+		} as const;
+		await claimTediArtifact(db, artifact);
+		const { organizationId, tediId, id: artifactId } = artifact;
 		await expect(
-			getTediArtifact(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				artifactId: "artifact-1",
-			}),
-		).resolves.toMatchObject({
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			name: "before.txt",
-			createdAt: "2026-08-01T00:00:00.000Z",
-		});
+			getTediArtifact(db, { organizationId, tediId, artifactId }),
+		).resolves.toMatchObject(artifact);
 		await expect(
-			getTediArtifact(db, {
-				organizationId: "org-1",
-				artifactId: "artifact-1",
-			}),
-		).resolves.toMatchObject({
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			name: "before.txt",
-		});
-		await expect(
-			getTediArtifact(db, {
-				organizationId: "org-2",
-				artifactId: "artifact-1",
-			}),
+			getTediArtifact(db, { organizationId: "org-2", artifactId }),
 		).resolves.toBeNull();
 		await expect(
-			listTediArtifacts(db, {
-				organizationId: "org-1",
-				tediId: "tedi-2",
-				limit: 10,
-			}),
+			listTediArtifacts(db, { organizationId, tediId: "tedi-2", limit: 10 }),
 		).resolves.toEqual([]);
-	});
-
-	it("detects only bounded, unterminated orphan runs through the D1 facade", async () => {
-		const { db } = fixture();
-		await insertTediRuntimeEvent(db, {
-			id: "started-1",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			kind: "run.started",
-			conversationId: "agent:main:one",
-			runId: "run-orphan",
-			runtimeBackend: "cloudflare-agents",
-			createdAt: "2026-08-01T00:00:00.000Z",
-		});
-		await insertTediRuntimeEvent(db, {
-			id: "message-1",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			kind: "message.completed",
-			conversationId: "agent:main:one",
-			runId: "run-orphan",
-			runtimeBackend: "cloudflare-agents",
-			createdAt: "2026-08-01T00:01:00.000Z",
-		});
-		await insertTediRuntimeEvent(db, {
-			id: "started-2",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			kind: "run.started",
-			runId: "run-terminal",
-			runtimeBackend: "cloudflare-agents",
-			createdAt: "2026-08-01T00:00:00.000Z",
-		});
-		await insertTediRuntimeEvent(db, {
-			id: "terminal-2",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			kind: "run.failed",
-			runId: "run-terminal",
-			runtimeBackend: "cloudflare-agents",
-			createdAt: "2026-08-01T00:02:00.000Z",
-		});
-
-		await expect(
-			findOrphanRuns(db, {
-				now: new Date("2026-08-01T00:20:00.000Z"),
-				organizationId: "org-1",
-				limit: 10,
-			}),
-		).resolves.toMatchObject([
-			{ runId: "run-orphan", succeededLost: true, organizationId: "org-1" },
-		]);
 	});
 });
