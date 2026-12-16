@@ -37,8 +37,8 @@ bounds. Rowids can have gaps and can appear out of order. Use the actual
 count, rather than subtracting the bounds.
 
 The job processes up to 16 objects at once when writing export chunks,
-reading receipts, converting chunks or downloading Parquet for replay; the
-next object starts as soon as one finishes. The paced export reads the D1
+reading receipts or converting chunks; the next object starts as soon as
+one finishes. The paced export reads the D1
 databases side by side. Within one database, tables run in turn, smallest
 rowid span first, and each page read starts at least 1 s after the previous
 read ended, so writing a page to R2 overlaps the pause.
@@ -125,10 +125,13 @@ Pass the full binding list from the release receipt, including all additional
 shards. Configure `CLOUDFLARE_ACCOUNT_ID`, `LAKE_PARQUET_BUCKET` and the
 approved lake-only Object Read Only `LAKE_REPLAY_ACCESS_KEY_ID` and
 `LAKE_REPLAY_SECRET_ACCESS_KEY` in that environment. The replay reads only
-the named manifest and exact Parquet keys it pins. It verifies the manifest
-digest and source revision, rejects missing or incomplete paced exports, and
-runs DuckDB checks on the mirrored files. Do not attach the Parquet files,
-raw report results, or credentials to Work.
+the named manifest and the Parquet and reject keys it pins. It verifies the manifest
+digest and source revision and rejects missing or incomplete paced exports.
+DuckDB uses its `httpfs` extension to check the Parquet files directly in the
+EU lake, without downloading a local copy of the lake. The first replay needs
+access to DuckDB's extension repository to install `httpfs` if it isn't already
+installed. Do not attach the Parquet files, raw report results, or credentials
+to Work.
 
 ### Manual analytics
 

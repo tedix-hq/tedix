@@ -1,5 +1,5 @@
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { S3Client } from "bun";
 import { z } from "zod";
@@ -165,9 +165,19 @@ export function verifyReplayManifest(
 	};
 }
 
+interface LakeReplayReader {
+	read: (key: string) => Pick<Blob, "arrayBuffer">;
+	parquetRoot: string;
+	duckdbSetup: string;
+}
+
+function sqlString(value: string) {
+	return `'${value.replaceAll("'", "''")}'`;
+}
+
 export async function replayArchiveLake(
 	request: z.input<typeof replayInput>,
-	read: (key: string) => Pick<Blob, "arrayBuffer" | "stream">,
+	{ read, parquetRoot, duckdbSetup }: LakeReplayReader,
 ) {
 	const input = replayInput.parse(request);
 	const manifestBytes = new Uint8Array(
@@ -192,39 +202,32 @@ export async function replayArchiveLake(
 				);
 		},
 	);
-	const mirror = await mkdtemp(join(tmpdir(), "archive-lake-replay-"));
+	const scratch = await mkdtemp(join(tmpdir(), "archive-lake-replay-"));
 	try {
-		const manifestPath = join(mirror, input.manifestKey);
+		const manifestPath = join(scratch, input.manifestKey);
 		await mkdir(dirname(manifestPath), { recursive: true });
-		// DuckDB uses the same parsed paths the replay checked and downloaded.
+		// Keep only the manifest locally. DuckDB reads its exact Parquet keys remotely.
 		await Bun.write(manifestPath, JSON.stringify(manifest));
-		await mapLakeObjects(files, async (file) => {
-			const path = join(mirror, file.key);
-			await mkdir(dirname(path), { recursive: true });
-			await resend(() => Bun.write(path, read(file.key).stream()));
-		});
 		const sql = await Bun.file(
 			join(import.meta.dir, "archive-lake-analytics.sql"),
 		).bytes();
-		const duckdb = Bun.spawnSync(
-			[
-				"duckdb",
-				"-batch",
-				"-bail",
-				"-init",
-				"/dev/null",
-				"-cmd",
-				`SET VARIABLE lake_manifest = '${input.manifestKey}'`,
-			],
+		const duckdb = Bun.spawn(
+			["duckdb", "-batch", "-bail", "-init", "/dev/null"],
 			{
-				cwd: mirror,
-				env: { PATH: process.env.PATH },
-				stdin: sql,
+				cwd: scratch,
+				env: { PATH: process.env.PATH, HOME: homedir() },
+				// Send the temporary read-only secret over stdin, never in process arguments.
+				stdin: new Blob([
+					`INSTALL httpfs; LOAD httpfs;\n${duckdbSetup}\n`,
+					`SET VARIABLE lake_manifest = ${sqlString(input.manifestKey)};\n`,
+					`SET VARIABLE lake_parquet_root = ${sqlString(parquetRoot)};\n`,
+					sql,
+				]),
 				stdout: "ignore",
 				stderr: "ignore",
 			},
 		);
-		if (duckdb.exitCode !== 0)
+		if ((await duckdb.exited) !== 0)
 			throw new Error("DuckDB archive-lake replay failed");
 		return {
 			...receipt,
@@ -234,7 +237,7 @@ export async function replayArchiveLake(
 			replaySqlSha256: sha256(sql),
 		};
 	} finally {
-		await rm(mirror, { recursive: true, force: true });
+		await rm(scratch, { recursive: true, force: true });
 	}
 }
 
@@ -245,19 +248,35 @@ function required(name: string) {
 	return value;
 }
 
-export function createLakeReplayReader(account: string, bucket: string) {
+export function createLakeReplayReader(
+	account: string,
+	bucket: string,
+): LakeReplayReader {
+	if (!/^[a-f0-9]{32}$/.test(account) || !/^[a-z0-9-]{3,63}$/.test(bucket))
+		throw new Error("Invalid replay account ID or bucket name");
 	const accessKeyId = required("LAKE_REPLAY_ACCESS_KEY_ID");
 	if (accessKeyId === process.env.LAKE_PARQUET_ACCESS_KEY_ID)
 		throw new Error("Use a separate lake read-only credential for replay");
+	const secretAccessKey = required("LAKE_REPLAY_SECRET_ACCESS_KEY");
+	const endpoint = `${account}.eu.r2.cloudflarestorage.com`;
+	const parquetRoot = `s3://${bucket}/`;
 	const lake = new S3Client({
 		bucket,
-		endpoint: `https://${account}.eu.r2.cloudflarestorage.com`,
+		endpoint: `https://${endpoint}`,
 		region: "auto",
 		accessKeyId,
-		secretAccessKey: required("LAKE_REPLAY_SECRET_ACCESS_KEY"),
+		secretAccessKey,
 	});
 	if (!Bun.which("duckdb")) throw new Error("Install DuckDB for lake replay");
-	return (key: string) => lake.file(key);
+	return {
+		read: (key) => lake.file(key),
+		parquetRoot,
+		duckdbSetup: `CREATE TEMPORARY SECRET lake_replay (
+			TYPE S3, KEY_ID ${sqlString(accessKeyId)}, SECRET ${sqlString(secretAccessKey)},
+			REGION 'auto', ENDPOINT ${sqlString(endpoint)}, URL_STYLE 'path',
+			SCOPE ${sqlString(parquetRoot)}
+		);`,
+	};
 }
 
 async function main() {
@@ -270,10 +289,11 @@ async function main() {
 		expectedBindings,
 	});
 	const account = required("CLOUDFLARE_ACCOUNT_ID");
-	if (!/^[a-f0-9]{32}$/.test(account))
-		throw new Error("Invalid Cloudflare account ID");
-	const read = createLakeReplayReader(account, required("LAKE_PARQUET_BUCKET"));
-	console.log(JSON.stringify(await replayArchiveLake(input, read)));
+	const reader = createLakeReplayReader(
+		account,
+		required("LAKE_PARQUET_BUCKET"),
+	);
+	console.log(JSON.stringify(await replayArchiveLake(input, reader)));
 }
 
 if (import.meta.main) await main();

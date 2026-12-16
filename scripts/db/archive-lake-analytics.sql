@@ -1,5 +1,5 @@
--- Run in DuckDB from the root of a private mirror of the EU lake.
 -- Set lake_manifest to the relative path of the run manifest before running.
+-- Set lake_parquet_root for remote Parquet reads, or run from a private mirror.
 -- Archive and logs-database copies of one row both land in the lake; the
 -- DISTINCT and count(DISTINCT) below collapse identical copies.
 SET TimeZone = 'UTC';
@@ -17,7 +17,9 @@ SELECT entry."table" AS table_name, entry.sourceObjects AS source_objects, len(e
 FROM lake_run, unnest(tables) AS t(entry);
 
 CREATE TEMP TABLE lake_files AS
-SELECT entry."table" AS table_name, file.*
+SELECT entry."table" AS table_name,
+    coalesce(getvariable('lake_parquet_root')::VARCHAR, '') || file.key AS key,
+    file.* EXCLUDE (key)
 FROM lake_run, unnest(tables) AS t(entry), unnest(entry.files) AS f(file);
 
 -- Source rows are represented in Parquet files or counted in the audit rejects.
@@ -36,12 +38,15 @@ SELECT CASE WHEN
 THEN error('Run manifest has incomplete coverage or repeated Parquet keys') END;
 
 SET VARIABLE lake_partition_files = (SELECT list(key) FROM lake_files);
-SET VARIABLE lake_postgres_file = (SELECT workCompletions.key FROM lake_run);
+SET VARIABLE lake_postgres_file = (
+    SELECT coalesce(getvariable('lake_parquet_root')::VARCHAR, '') || workCompletions.key
+    FROM lake_run
+);
 
 WITH expected AS (
     SELECT key, parquetSha256 FROM lake_files
     UNION ALL
-    SELECT workCompletions.key, workCompletions.parquetSha256 FROM lake_run
+    SELECT getvariable('lake_postgres_file'), workCompletions.parquetSha256 FROM lake_run
 ), observed AS (
     SELECT filename, sha256(content) AS digest
     FROM read_blob(list_append(getvariable('lake_partition_files'), getvariable('lake_postgres_file')))
