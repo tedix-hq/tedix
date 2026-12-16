@@ -1,13 +1,10 @@
 import { WorkItemSourceError } from "@tedix/db/queries/work-item-sources";
 import { expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
-import {
-	attachWorkItemSourceProcedure,
-	getByIdProcedure,
-	getManyProcedure,
-	listCliProjectionProcedure,
-	listProcedure,
-} from "./creation-reads";
+import { attachWorkItemSourceProcedure } from "./creation-reads";
+import { listCliProjectionProcedure } from "./work-cli-projections";
+import { getByIdProcedure } from "./work-item-get";
+import { getManyProcedure, listProcedure } from "./work-item-list";
 
 const mocks = vi.hoisted(() => ({
 	listPage: vi.fn(),

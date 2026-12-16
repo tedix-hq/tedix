@@ -1,0 +1,379 @@
+import { ownKeyCodingRoute } from "@tedix/api-contract/utils/runner-providers";
+import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
+import { createChildWorkItem } from "@tedix/db/queries/work-items/child-delegation";
+import { verifiedActiveWorkActor } from "../work-items-principal";
+import {
+	type LaneDispatchPlan,
+	isLaneReadyExecutorReference,
+} from "@tedix/api-contract/schemas/work-execution";
+import { isWorkReminder } from "../../../services/work-reminders";
+import {
+	defaultAccountableOwner,
+	externalAgentWorkCreator,
+	workItemCreationActor,
+} from "./creation-actor";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import {
+	getWorkItemBySourceIntentId,
+	getWorkItemsByIds,
+} from "@tedix/db/queries/work-items/work-item-reads";
+import {
+	assertValidWorkItemProject,
+	resolveWorkItemPurpose,
+	WorkItemProjectError,
+	WorkItemPurposeError,
+} from "@tedix/db/queries/work-items/purpose";
+import { toJsonRecord } from "@tedix/db/utils/json";
+import {
+	prepareFactoryCycle,
+	replayFactoryCycle,
+} from "../../../services/factory-cycle";
+import { requireOrgId } from "../../org-scope";
+import { ErrorCodes, createError } from "../../orpc";
+import {
+	assertActiveWorkItemOwner,
+	assertOwnerSetLaneExecution,
+	assertWorkItemAccess,
+	authOs,
+	ownerHeldRiskLevel,
+	rethrowWorkControlError,
+	rethrowWorkItemWriteError,
+} from "./policy-helpers";
+
+function rethrowWorkItemContextError(error: unknown): never {
+	if (error instanceof WorkItemProjectError) {
+		throw createError(
+			error.code === "not_found" ? ErrorCodes.NOT_FOUND : ErrorCodes.FORBIDDEN,
+			error.message,
+		);
+	}
+	if (error instanceof WorkItemPurposeError) {
+		throw createError(
+			error.code === "objective_not_found"
+				? ErrorCodes.NOT_FOUND
+				: error.code === "objective_wrong_org"
+					? ErrorCodes.FORBIDDEN
+					: ErrorCodes.BAD_REQUEST,
+			error.message,
+		);
+	}
+	rethrowWorkControlError(error);
+}
+
+/** Provenance a tedi's open_work_item chat tool stamps; its retries replay. */
+const OPEN_WORK_ITEM_SOURCE = "tedi.open_work_item";
+
+export const createProcedure = authOs.create.handler(
+	async ({ input, context }) => {
+		const orgId = requireOrgId(context);
+		if (
+			[input.sourceSessionKey, input.sourceIntentId].some((key) =>
+				key?.startsWith("workspace:"),
+			)
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Workspace chat sets its own conversation keys",
+			);
+		const callerInput = input;
+		input = await prepareFactoryCycle(context.db, orgId, input);
+		if (input.factoryCard) {
+			const { prepareFactoryCard } =
+				await import("../../../services/factory-card-envelope");
+			input = await prepareFactoryCard(context, orgId, input);
+		}
+		await assertOwnerSetLaneExecution(
+			context,
+			orgId,
+			callerInput.metadata,
+			callerInput,
+		);
+		let attemptedCreate = false;
+		try {
+			const project = input.projectId
+				? await assertValidWorkItemProject(context.db, {
+						orgId,
+						projectId: input.projectId,
+					})
+				: null;
+			const parent = input.parentWorkItemId
+				? await assertWorkItemAccess(context, input.parentWorkItemId)
+				: null;
+			const purpose = await resolveWorkItemPurpose(context.db, {
+				orgId,
+				now: new Date().toISOString(),
+				objectiveId: input.objectiveId,
+				workClass: input.workClass,
+				purposeExceptionExpiresAt: input.purposeExceptionExpiresAt,
+				parent,
+				project,
+			});
+			const existing = await replayFactoryCycle(context.db, orgId, input);
+			if (existing) return existing;
+			attemptedCreate = true;
+			const executorReference = input.executorReference;
+			if (
+				parent &&
+				(context.externalAgentPrincipalId ||
+					context.ownerHostSessionId ||
+					context.tediId)
+			) {
+				const actor = await verifiedActiveWorkActor(context, orgId);
+				const child = await createChildWorkItem(context.db, {
+					input: { ...input, executorReference },
+					parent,
+					actor,
+					externalSessionKey:
+						actor.type === "external_agent"
+							? actor.externalSessionKey
+							: undefined,
+					now: new Date().toISOString(),
+				});
+				if (child) return child;
+			}
+			if (input.blockedByWorkItemIds?.length)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Creation-time predecessors require a child of your running Attempt",
+				);
+			const executor = executorReference?.id;
+			const laneExecution = input.metadata?.laneExecution as
+				| { delegationDepth?: number; maxAttempts?: number }
+				| undefined;
+			const factoryCycle = input.metadata?.factoryCycle as
+				| { maxAttempts?: number }
+				| undefined;
+			const metadata = { ...input.metadata };
+			delete metadata.executor;
+			delete metadata.laneDispatch;
+			if (laneExecution) {
+				const {
+					delegationDepth: _depth,
+					maxAttempts: _attempts,
+					...policy
+				} = laneExecution;
+				metadata.laneExecution = policy;
+			}
+			if (factoryCycle) {
+				const { maxAttempts: _attempts, ...cycle } = factoryCycle;
+				metadata.factoryCycle = cycle;
+			}
+			let modelPin: { executor: string; model: string } | undefined;
+			if (input.executorModel) {
+				if (!executor || executorReference?.type !== "external_agent")
+					throw createError(
+						ErrorCodes.BAD_REQUEST,
+						"A model needs a local executor to run it; pass the executor too",
+					);
+				if (input.executorModel.startsWith("key/")) {
+					const route = ownKeyCodingRoute(
+						await getOrganizationProviders(context.db, orgId),
+						input.executorModel,
+					);
+					if (!route || "problem" in route)
+						throw createError(
+							ErrorCodes.BAD_REQUEST,
+							route?.problem ??
+								`${input.executorModel} is not one of the organization's own-key models`,
+						);
+				}
+				modelPin = {
+					executor: String(executor),
+					model: input.executorModel,
+				};
+			}
+			const laneProject =
+				executorReference?.type === "external_agent" &&
+				["codex", "claude-code"].includes(String(executor)) &&
+				input.projectId
+					? await getProjectByIdForOrganization(
+							context.db,
+							orgId,
+							input.projectId,
+						)
+					: undefined;
+			const laneSteward =
+				!input.stewardType && !input.stewardId
+					? laneProject?.leadTediId
+					: undefined;
+			const laneDispatch: LaneDispatchPlan | undefined =
+				isLaneReadyExecutorReference(executorReference)
+					? { state: "ready" as const }
+					: undefined;
+			if (
+				Boolean(input.accountableOwnerType) !==
+				Boolean(input.accountableOwnerId)
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"accountableOwnerType and accountableOwnerId must be provided together",
+				);
+			const createdBy = await workItemCreationActor(context, orgId);
+			if (
+				!parent &&
+				isWorkReminder(input.title) &&
+				input.workKind !== "coding" &&
+				(context.authType === "tedi" ||
+					createdBy?.type === "tedi" ||
+					(await externalAgentWorkCreator(context, orgId, createdBy)))
+			) {
+				const ids = `${input.title}\n${input.description ?? ""}`.match(
+					/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi,
+				);
+				const targets = await getWorkItemsByIds(context.db, {
+					orgId,
+					ids: [...new Set(ids ?? [])].slice(0, 10),
+				});
+				if (!targets.length)
+					throw createError(
+						ErrorCodes.BAD_REQUEST,
+						"Automated reminders and receipt follow-ups must name an existing Work Item.",
+					);
+			}
+			const owner =
+				input.accountableOwnerType || input.accountableOwnerId
+					? undefined
+					: await defaultAccountableOwner(context, orgId, createdBy);
+			const accountableOwnerType = input.accountableOwnerType ?? owner?.type;
+			const accountableOwnerId = input.accountableOwnerId || owner?.id;
+			if (
+				(!accountableOwnerType || !accountableOwnerId) &&
+				(await externalAgentWorkCreator(context, orgId, createdBy))
+			)
+				// Acceptance refuses Work without an accountable owner and only
+				// a person can assign one afterwards, so ownerless routine Work
+				// an agent files fails here with the one thing it can supply.
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Creating Work as an external agent requires an accountable owner. Pass accountableOwnerType and accountableOwnerId naming the person or tedi that answers for it.",
+				);
+			await assertActiveWorkItemOwner(
+				context.db,
+				orgId,
+				accountableOwnerType,
+				accountableOwnerId,
+			);
+			await assertActiveWorkItemOwner(
+				context.db,
+				orgId,
+				input.approvalReviewerId ? "user" : undefined,
+				input.approvalReviewerId,
+			);
+			return await createWorkItem(context.db, {
+				id: crypto.randomUUID(),
+				orgId,
+				createdBy,
+				title: input.title,
+				description: input.description,
+				workKind: input.workKind,
+				riskLevel: ownerHeldRiskLevel(context.authType, input.riskLevel),
+				reviewPolicy: input.reviewPolicy,
+				approvalReviewerId: input.approvalReviewerId,
+				requiredCapabilities: input.requiredCapabilities,
+				requiredAuthorities: input.requiredAuthorities,
+				priority: input.priority,
+				accountableOwnerType,
+				accountableOwnerId,
+				stewardType: input.stewardType ?? (laneSteward ? "tedi" : undefined),
+				stewardId: input.stewardId ?? laneSteward ?? undefined,
+				objectiveId: purpose.objectiveId ?? undefined,
+				workClass: purpose.workClass,
+				purposeExceptionExpiresAt:
+					purpose.purposeExceptionExpiresAt ?? undefined,
+				projectId: input.projectId,
+				parentWorkItemId: input.parentWorkItemId,
+				executorType: executorReference?.type,
+				executorId: executor === undefined ? undefined : String(executor),
+				dispatchState: laneDispatch?.state,
+				delegationDepth:
+					input.delegationDepth ?? laneExecution?.delegationDepth,
+				maxAttempts:
+					input.maxAttempts ??
+					laneExecution?.maxAttempts ??
+					factoryCycle?.maxAttempts,
+				rootWorkItemId: input.rootWorkItemId,
+				rootGoal: input.rootGoal,
+				budgetShareMicros: input.budgetShareMicros,
+				sourceSessionKey: input.sourceSessionKey,
+				sourceIntentId: input.sourceIntentId,
+				dueDate: input.dueDate,
+				deadline: input.deadline,
+				startAt: input.startAt,
+				durationDays: input.durationDays,
+				provenance:
+					input.provenance === undefined
+						? undefined
+						: toJsonRecord(input.provenance),
+				metadata: toJsonRecord({
+					...metadata,
+					// A person who names the tool keeps the task on it.
+					...(executor !== undefined &&
+					executor !== "any-local" &&
+					createdBy?.type === "user"
+						? { onlyExecutor: true }
+						: {}),
+					...(laneDispatch?.score === undefined &&
+					!laneDispatch?.reason &&
+					!laneDispatch?.note &&
+					!modelPin
+						? {}
+						: {
+								laneDispatch: {
+									...(modelPin ?? {}),
+									...(laneDispatch?.score === undefined
+										? {}
+										: { score: laneDispatch.score }),
+									...(laneDispatch?.reason
+										? { reason: laneDispatch.reason }
+										: {}),
+									...(laneDispatch?.note ? { note: laneDispatch.note } : {}),
+								},
+							}),
+				}),
+				createdAt: new Date().toISOString(),
+			});
+		} catch (error) {
+			// The organization/source-intent unique index arbitrates concurrent intake.
+			if (attemptedCreate) {
+				const winner = await replayFactoryCycle(context.db, orgId, input);
+				if (winner) return winner;
+				// A tedi's chat retry sends the same key for the same chat: hand back
+				// the Work Item the first send made instead of a second one.
+				const prior = input.sourceIntentId
+					? await getWorkItemBySourceIntentId(context.db, {
+							orgId,
+							sourceIntentId: input.sourceIntentId,
+						})
+					: null;
+				if (
+					prior &&
+					prior.provenance?.source === OPEN_WORK_ITEM_SOURCE &&
+					input.provenance?.source === OPEN_WORK_ITEM_SOURCE &&
+					prior.sourceSessionKey === input.sourceSessionKey
+				)
+					return prior;
+			}
+			// Any other caller that reuses a key gets a reason instead of a
+			// database failure.
+			for (let cause = error; cause instanceof Error; cause = cause.cause)
+				if (
+					/unique constraint failed: work_items\.org_id, work_items\.source_intent_id|duplicate key value violates unique constraint "uniq_work_items_org_source_intent"/i.test(
+						cause.message,
+					) ||
+					((cause as { code?: unknown }).code === "23505" &&
+						(cause as { constraint?: unknown }).constraint ===
+							"uniq_work_items_org_source_intent")
+				)
+					throw createError(
+						ErrorCodes.CONFLICT,
+						"A Work Item with this sourceIntentId already exists in this organization",
+					);
+			try {
+				rethrowWorkItemWriteError(error);
+			} catch (mapped) {
+				rethrowWorkItemContextError(mapped);
+			}
+		}
+	},
+);

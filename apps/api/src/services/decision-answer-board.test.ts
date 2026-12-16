@@ -21,7 +21,7 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 vi.mock("@tedix/db/queries/work-items/work-item-specification", () => ({
 	updateWorkItemSpecification: mocks.own,
 }));
-vi.mock("../rpc/routers/work-items/creation-reads", () => ({
+vi.mock("../rpc/routers/work-items/work-item-create", () => ({
 	createProcedure: "create",
 }));
 vi.mock("../rpc/routers/work-items", () => ({

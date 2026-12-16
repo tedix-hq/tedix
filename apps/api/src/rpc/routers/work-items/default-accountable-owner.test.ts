@@ -10,7 +10,7 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
-import { createProcedure } from "./creation-reads";
+import { createProcedure } from "./work-item-create";
 
 const { session, insertFailure } = vi.hoisted(() => ({
 	session: vi.fn(),

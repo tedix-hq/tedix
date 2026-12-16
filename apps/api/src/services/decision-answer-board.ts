@@ -109,7 +109,7 @@ export async function recordDecisionAnswerOnBoard(
 			let work = await lookup();
 			if (!work) {
 				const { createProcedure } =
-					await import("../rpc/routers/work-items/creation-reads");
+					await import("../rpc/routers/work-items/work-item-create");
 				try {
 					work = await call(
 						createProcedure,

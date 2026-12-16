@@ -5,7 +5,7 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
 import type { BaseContext } from "../../orpc";
 import { expect, it } from "vite-plus/test";
-import { createProcedure } from "./creation-reads";
+import { createProcedure } from "./work-item-create";
 import { workItemSpecificationActor } from "./specification-policy";
 import { applyInboundTrustHeaderHygiene } from "@tedix/worker-kit/request-auth";
 

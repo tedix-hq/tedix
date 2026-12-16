@@ -525,7 +525,7 @@ async function materializeWorkProposal(
 	orgId: string,
 	proposal: ReturnType<typeof WorkProposalMetadataSchema.parse>["proposal"],
 ) {
-	const { createProcedure } = await import("./work-items/creation-reads");
+	const { createProcedure } = await import("./work-items/work-item-create");
 	async function create(item: typeof proposal.item, parentWorkItemId?: string) {
 		const lookup = () =>
 			getWorkItemBySourceIntentId(context.db, {

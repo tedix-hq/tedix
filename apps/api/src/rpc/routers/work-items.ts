@@ -1,9 +1,9 @@
 import {
 	listCliProjectionProcedure,
 	getCheckpointProjectionProcedure,
-	getManyProcedure,
-	listCommentsProcedure,
-} from "./work-items/creation-reads";
+} from "./work-items/work-cli-projections";
+import { getManyProcedure } from "./work-items/work-item-list";
+import { listCommentsProcedure } from "./work-items/work-item-get";
 import {
 	authorizeOwnedChannelProcedure,
 	revokeOwnedChannelProcedure,
@@ -27,7 +27,7 @@ import {
 	listRoute,
 	runWorkGraphStewardRoute,
 } from "./work-items/coordination-git";
-import { createProcedure } from "./work-items/creation-reads";
+import { createProcedure } from "./work-items/work-item-create";
 import {
 	addCommentProcedure,
 	deleteCommentProcedure,

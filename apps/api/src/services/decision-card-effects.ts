@@ -53,7 +53,7 @@ async function dispatchEffect(
 			let task = await lookup();
 			if (!task) {
 				const { createProcedure } =
-					await import("../rpc/routers/work-items/creation-reads");
+					await import("../rpc/routers/work-items/work-item-create");
 				try {
 					task = await call(
 						createProcedure,

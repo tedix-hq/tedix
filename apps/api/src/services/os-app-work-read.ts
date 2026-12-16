@@ -193,7 +193,7 @@ async function readWorkData(
 		};
 	} else {
 		const { listCliProjectionProcedure } =
-			await import("../rpc/routers/work-items/creation-reads");
+			await import("../rpc/routers/work-items/work-cli-projections");
 		const page = await call(
 			listCliProjectionProcedure,
 			{

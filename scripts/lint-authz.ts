@@ -59,7 +59,13 @@ export const HAND_ROLLED_AUTHZ: Record<string, string> = {
 	"work-items/coordination-git.ts":
 		"Board coordination and Git settlement use the principal-shaped authOs policy in policy-helpers: external agents, tedis and operators get different verbs, and the claim CAS is enforced in the write predicate.",
 	"work-items/creation-reads.ts":
-		"Board creation and reads use the principal-shaped authOs policy in policy-helpers, which branches on context.authType and inspects API-key scopes before handlers run.",
+		"Work source writes use the principal-shaped authOs policy in policy-helpers.",
+	"work-items/work-graph-reads.ts":
+		"Work graph procedures use the principal-shaped authOs policy in policy-helpers.",
+	"work-items/work-item-create.ts":
+		"Work creation uses the principal-shaped authOs policy in policy-helpers.",
+	"work-items/work-item-get.ts":
+		"Work detail reads use the principal-shaped authOs policy in policy-helpers and check access to the requested Work Item.",
 	"work-items/lifecycle-marketing.ts":
 		"Board lifecycle and marketing writes use the principal-shaped authOs policy in policy-helpers, plus operation-specific CMO and evidence gates in handler bodies.",
 };

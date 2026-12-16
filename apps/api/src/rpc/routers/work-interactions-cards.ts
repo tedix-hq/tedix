@@ -480,7 +480,7 @@ export const reopenDelegatedApprovalProcedure =
 				orgId,
 				sourceIntentId,
 			});
-			const { createProcedure } = await import("./work-items/creation-reads");
+			const { createProcedure } = await import("./work-items/work-item-create");
 			const work =
 				existing ??
 				(await call(

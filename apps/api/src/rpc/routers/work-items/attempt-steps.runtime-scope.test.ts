@@ -26,7 +26,8 @@ import {
 	listAgentRunsProcedure,
 	tellPersonAboutAgentRunProcedure,
 } from "./agent-runs";
-import { createProcedure, listCliProjectionProcedure } from "./creation-reads";
+import { listCliProjectionProcedure } from "./work-cli-projections";
+import { createProcedure } from "./work-item-create";
 import {
 	acceptProcedure,
 	updateSpecificationProcedure,

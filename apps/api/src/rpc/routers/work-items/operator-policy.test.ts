@@ -7,7 +7,7 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../../orpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { assertWorkOperatorGrant } from "./operator-policy";
-import { getByIdProcedure } from "./creation-reads";
+import { getByIdProcedure } from "./work-item-get";
 import {
 	workItemAcceptanceActor,
 	workItemStewardActor,

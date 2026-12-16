@@ -28,7 +28,7 @@ vi.mock("../rpc/routers/kernel/tedi-capabilities", () => ({
 vi.mock("../rpc/routers/work-items-principal", () => ({
 	verifiedActiveWorkActor: vi.fn(),
 }));
-vi.mock("../rpc/routers/work-items/creation-reads", () => ({
+vi.mock("../rpc/routers/work-items/work-item-create", () => ({
 	createProcedure: { canonical: true },
 }));
 

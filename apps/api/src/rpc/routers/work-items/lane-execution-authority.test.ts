@@ -6,7 +6,7 @@ import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item
 import type { LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";
 import type { BaseContext } from "../../orpc";
 import { expect, it } from "vite-plus/test";
-import { createProcedure } from "./creation-reads";
+import { createProcedure } from "./work-item-create";
 
 const org = "11111111-1111-4111-8111-111111111111";
 const project = "22222222-2222-4222-8222-222222222222";
