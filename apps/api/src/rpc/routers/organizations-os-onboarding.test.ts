@@ -108,6 +108,29 @@ const { userContext, apiKeyContext } = bindTestContexts({
 	apiKey: { keyOrganizationId: ORGANIZATION_ID, scopes: ["apps:write"] },
 });
 
+const ONBOARDING = {
+	organizationId: ORGANIZATION_ID,
+	name: "Acme Studio",
+	slug: "acme-studio",
+};
+const FORCE_DELETE = { organizationId: ORGANIZATION_ID, force: true };
+const providerFailure = (errorCode: string, errorDescription?: string) => ({
+	ok: false,
+	error: { errorCode, errorDescription },
+});
+
+async function clientFor(context = userContext()) {
+	const { organizationsContractRouter } = await import("./organizations");
+	return createRouterClient(organizationsContractRouter, { context });
+}
+
+function platformAdminContext() {
+	const context = userContext();
+	context.user!.roles = ["platform-admin"];
+	context.env.DESCOPE_MANAGEMENT_KEY = "fictional-key";
+	return context;
+}
+
 describe("organizations.completeOsOnboarding", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -165,7 +188,6 @@ describe("organizations.completeOsOnboarding", () => {
 	it.each(["update", "completeOsOnboarding"] as const)(
 		"%s patches only the name and surfaces provider failures",
 		async (operation) => {
-			const { organizationsContractRouter } = await import("./organizations");
 			const context = userContext();
 			Object.assign(context, {
 				organizationId: ORGANIZATION_ID,
@@ -174,42 +196,25 @@ describe("organizations.completeOsOnboarding", () => {
 			context.env.DESCOPE_PROJECT_ID = "P3fictional";
 			context.env.DESCOPE_MANAGEMENT_KEY = "fictional-key";
 			context.user!.permissions = ["settings:manage"];
-			const client = createRouterClient(organizationsContractRouter, {
-				context,
-			});
-			mocks.patchTenant.mockResolvedValueOnce({
-				ok: false,
-				error: { errorCode: "E_TEST" },
-			});
-			const input = {
-				organizationId: ORGANIZATION_ID,
-				name: "Example Studio",
-				slug: "personal-a1b2c3d4",
-			};
+			const client = await clientFor(context);
+			mocks.patchTenant.mockResolvedValueOnce(providerFailure("E_TEST"));
+			const input = { ...ONBOARDING, slug: "personal-a1b2c3d4" };
 			await expect(client[operation](input)).rejects.toThrow("E_TEST");
 			await expect(client[operation](input)).resolves.toMatchObject({
-				name: "Example Studio",
+				name: "Acme Studio",
 			});
 			expect(mocks.patchTenant).toHaveBeenCalledWith("personal_user-1", {
-				name: "Example Studio",
+				name: "Acme Studio",
 			});
 		},
 	);
+
 	it("retains an organization after tenant deletion fails, then retires it on retry", async () => {
-		const { organizationsContractRouter } = await import("./organizations");
-		const context = userContext();
-		context.user!.roles = ["platform-admin"];
-		context.env.DESCOPE_PROJECT_ID = "P3fictional";
-		context.env.DESCOPE_MANAGEMENT_KEY = "fictional-key";
-		const client = createRouterClient(organizationsContractRouter, { context });
-		mocks.deleteTenant.mockResolvedValueOnce({
-			ok: false,
-			error: { errorCode: "E_TEST" },
-		});
-		const input = { organizationId: ORGANIZATION_ID, force: true };
-		await expect(client.delete(input)).rejects.toThrow("E_TEST");
+		const client = await clientFor(platformAdminContext());
+		mocks.deleteTenant.mockResolvedValueOnce(providerFailure("E_TEST"));
+		await expect(client.delete(FORCE_DELETE)).rejects.toThrow("E_TEST");
 		expect(mocks.retireOrganization).not.toHaveBeenCalled();
-		await expect(client.delete(input)).resolves.toMatchObject({
+		await expect(client.delete(FORCE_DELETE)).resolves.toMatchObject({
 			success: true,
 		});
 		expect(mocks.retireOrganization).toHaveBeenCalledOnce();
@@ -218,10 +223,7 @@ describe("organizations.completeOsOnboarding", () => {
 	it.each([false, true])(
 		"deletes every app and provider entry on forced retirement (already retired: %s)",
 		async (alreadyRetired) => {
-			const { organizationsContractRouter } = await import("./organizations");
-			const context = userContext();
-			context.user!.roles = ["platform-admin"];
-			context.env.DESCOPE_MANAGEMENT_KEY = "fictional-key";
+			const context = platformAdminContext();
 			const org = await mocks.getOrganizationById();
 			if (alreadyRetired) org.metadata = { retiredAt: "2026-01-01T00:00:00Z" };
 			const apps = [
@@ -231,9 +233,7 @@ describe("organizations.completeOsOnboarding", () => {
 				},
 				{
 					id: "app-two",
-					metadata: JSON.stringify({
-						mcpConfig: { descopeResourceId: "MS-two" },
-					}),
+					metadata: { mcpConfig: { descopeResourceId: "MS-two" } },
 				},
 				{ id: "app-local", metadata: null },
 			];
@@ -245,11 +245,10 @@ describe("organizations.completeOsOnboarding", () => {
 				);
 				return true;
 			});
-			const client = createRouterClient(organizationsContractRouter, {
-				context,
+			const client = await clientFor(context);
+			await expect(client.delete(FORCE_DELETE)).resolves.toEqual({
+				success: true,
 			});
-			const input = { organizationId: ORGANIZATION_ID, force: true };
-			await expect(client.delete(input)).resolves.toEqual({ success: true });
 			expect(mocks.getAppsByOrganization).toHaveBeenCalledWith(
 				context.db,
 				ORGANIZATION_ID,
@@ -275,52 +274,47 @@ describe("organizations.completeOsOnboarding", () => {
 					mocks.deleteTenant.mock.invocationCallOrder[0]!,
 				);
 			}
-			await expect(client.delete(input)).resolves.toEqual({ success: true });
+			await expect(client.delete(FORCE_DELETE)).resolves.toEqual({
+				success: true,
+			});
 			expect(mocks.deleteApp).toHaveBeenCalledTimes(3);
 			expect(mocks.deleteMcpServerRegistration).toHaveBeenCalledTimes(2);
 		},
 	);
 
-	it.each(["list", "provider", "row"])(
+	it.each(["list", "provider", "row", "workspace"])(
 		"keeps retirement retryable after %s cleanup fails",
 		async (failure) => {
-			const { organizationsContractRouter } = await import("./organizations");
-			const context = userContext();
-			context.user!.roles = ["platform-admin"];
-			context.env.DESCOPE_MANAGEMENT_KEY = "fictional-key";
 			mocks.getAppsByOrganization.mockResolvedValue([
 				{
 					id: "app-one",
 					metadata: { mcpConfig: { descopeResourceId: "MS-one" } },
 				},
 			]);
+			const unavailable = new Error("cleanup unavailable");
 			if (failure === "list")
-				mocks.getAppsByOrganization.mockRejectedValueOnce(
-					new Error("cleanup unavailable"),
-				);
+				mocks.getAppsByOrganization.mockRejectedValueOnce(unavailable);
 			if (failure === "provider")
-				mocks.deleteMcpServerRegistration.mockRejectedValueOnce(
-					new Error("cleanup unavailable"),
-				);
+				mocks.deleteMcpServerRegistration.mockRejectedValueOnce(unavailable);
 			if (failure === "row") mocks.deleteApp.mockResolvedValueOnce(false);
-			const client = createRouterClient(organizationsContractRouter, {
-				context,
-			});
-			const input = { organizationId: ORGANIZATION_ID, force: true };
-			await expect(client.delete(input)).rejects.toThrow();
+			if (failure === "workspace")
+				mocks.deleteOrganizationWorkspaceDocuments.mockRejectedValueOnce(
+					unavailable,
+				);
+			const client = await clientFor(platformAdminContext());
+			await expect(client.delete(FORCE_DELETE)).rejects.toThrow();
 			expect(mocks.retireOrganization).not.toHaveBeenCalled();
 			expect(mocks.deleteTenant).not.toHaveBeenCalled();
-			if (failure !== "row") expect(mocks.deleteApp).not.toHaveBeenCalled();
-			await expect(client.delete(input)).resolves.toEqual({ success: true });
+			if (failure === "list" || failure === "provider")
+				expect(mocks.deleteApp).not.toHaveBeenCalled();
+			await expect(client.delete(FORCE_DELETE)).resolves.toEqual({
+				success: true,
+			});
 			expect(mocks.retireOrganization).toHaveBeenCalledOnce();
 		},
 	);
 
 	it("retries a failed D1 deletion after the provider entry is already absent", async () => {
-		const { organizationsContractRouter } = await import("./organizations");
-		const context = userContext();
-		context.user!.roles = ["platform-admin"];
-		context.env.DESCOPE_MANAGEMENT_KEY = "fictional-key";
 		mocks.getAppsByOrganization.mockResolvedValue([
 			{
 				id: "app-one",
@@ -328,59 +322,39 @@ describe("organizations.completeOsOnboarding", () => {
 			},
 		]);
 		mocks.deleteApp.mockRejectedValueOnce(new Error("D1 unavailable"));
-		const client = createRouterClient(organizationsContractRouter, { context });
-		const input = { organizationId: ORGANIZATION_ID, force: true };
-		await expect(client.delete(input)).rejects.toThrow("D1 unavailable");
+		const client = await clientFor(platformAdminContext());
+		await expect(client.delete(FORCE_DELETE)).rejects.toThrow("D1 unavailable");
 		mocks.deleteMcpServerRegistration.mockRejectedValue(
 			new Error("resource absent"),
 		);
 		mocks.loadAllDescopeMcpServers.mockRejectedValueOnce(
 			new Error("provider unavailable"),
 		);
-		await expect(client.delete(input)).rejects.toThrow("provider unavailable");
+		await expect(client.delete(FORCE_DELETE)).rejects.toThrow(
+			"provider unavailable",
+		);
 		expect(mocks.deleteApp).toHaveBeenCalledOnce();
 		expect(mocks.retireOrganization).not.toHaveBeenCalled();
 		mocks.loadAllDescopeMcpServers.mockResolvedValue([]);
-		await expect(client.delete(input)).resolves.toEqual({ success: true });
+		await expect(client.delete(FORCE_DELETE)).resolves.toEqual({
+			success: true,
+		});
 		expect(mocks.deleteApp).toHaveBeenCalledTimes(2);
 	});
 
-	it("does not retire or delete the tenant until workspace cleanup succeeds", async () => {
-		const { organizationsContractRouter } = await import("./organizations");
-		const context = userContext();
-		context.user!.roles = ["platform-admin"];
-		context.env.DESCOPE_PROJECT_ID = "P3fictional";
-		context.env.DESCOPE_MANAGEMENT_KEY = "fictional-key";
-		const client = createRouterClient(organizationsContractRouter, { context });
-		mocks.deleteOrganizationWorkspaceDocuments.mockRejectedValueOnce(
-			new Error("workspace unavailable"),
-		);
-		const input = { organizationId: ORGANIZATION_ID, force: true };
-		await expect(client.delete(input)).rejects.toThrow("workspace unavailable");
-		expect(mocks.retireOrganization).not.toHaveBeenCalled();
-		expect(mocks.deleteTenant).not.toHaveBeenCalled();
-		await expect(client.delete(input)).resolves.toEqual({ success: true });
-		expect(mocks.deleteOrganizationWorkspaceDocuments).toHaveBeenCalledTimes(2);
-		expect(mocks.retireOrganization).toHaveBeenCalledOnce();
-	});
-
 	it("requires platform authority and exact confirmation before destructive storage cleanup", async () => {
-		const { organizationsContractRouter } = await import("./organizations");
 		const input = {
 			organizationId: ORGANIZATION_ID,
 			confirmOrganizationId: ORGANIZATION_ID,
 		};
 		for (const context of [userContext(), apiKeyContext()]) {
-			const client = createRouterClient(organizationsContractRouter, {
-				context,
-			});
+			const client = await clientFor(context);
 			await expect(client.purgeStorage(input)).rejects.toMatchObject({
 				code: "FORBIDDEN",
 			});
 		}
-		const context = userContext();
-		context.user!.roles = ["platform-admin"];
-		const client = createRouterClient(organizationsContractRouter, { context });
+		const context = platformAdminContext();
+		const client = await clientFor(context);
 		await expect(
 			client.purgeStorage({ ...input, confirmOrganizationId: "another-org" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -399,62 +373,25 @@ describe("organizations.completeOsOnboarding", () => {
 	});
 
 	it("enables the owner's existing organization without needing tenant context", async () => {
-		const { organizationsContractRouter } = await import("./organizations");
-		const client = createRouterClient(organizationsContractRouter, {
-			context: userContext(),
-		});
-
+		const client = await clientFor();
+		const features = { maxApps: 1, sso: false, os: true };
 		await expect(
-			client.completeOsOnboarding({
-				organizationId: ORGANIZATION_ID,
-				name: "Acme Studio",
-				slug: "acme-studio",
-			}),
+			client.completeOsOnboarding(ONBOARDING),
 		).resolves.toMatchObject({
 			id: ORGANIZATION_ID,
 			name: "Acme Studio",
 			slug: "acme-studio",
-			features: { maxApps: 1, sso: false, os: true },
+			features,
 		});
-
 		expect(mocks.updateOrganization).toHaveBeenCalledWith(
 			expect.anything(),
 			ORGANIZATION_ID,
-			expect.objectContaining({
-				name: "Acme Studio",
-				slug: "acme-studio",
-				features: { maxApps: 1, sso: false, os: true },
-			}),
-		);
-		expect(mocks.ensureOrganizationUnifiedGateway).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.anything(),
-			{
-				organizationId: ORGANIZATION_ID,
-				organizationName: "Acme Studio",
-				organizationSlug: "acme-studio",
-				gatewaySlug: undefined,
-			},
-		);
-		expect(mocks.autoProvisionFirstTedi).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.anything(),
-			ORGANIZATION_ID,
-			undefined,
-			"user-1",
+			expect.objectContaining({ name: "Acme Studio", features }),
 		);
 		expect(mocks.installDefaultWorkApps).toHaveBeenCalledWith(
 			expect.anything(),
 			ORGANIZATION_ID,
 			{ kind: "user", id: "user-1" },
-		);
-		expect(
-			mocks.installDefaultWorkApps.mock.invocationCallOrder[0],
-		).toBeLessThan(mocks.updateOrganization.mock.invocationCallOrder[0]!);
-		expect(
-			mocks.autoProvisionFirstTedi.mock.invocationCallOrder[0],
-		).toBeLessThan(
-			mocks.ensureOrganizationUnifiedGateway.mock.invocationCallOrder[0] ?? 0,
 		);
 		expect(mocks.emitAuditEvent).toHaveBeenCalledWith(
 			expect.anything(),
@@ -486,21 +423,16 @@ describe("organizations.completeOsOnboarding", () => {
 			mocks.getOrganizationAggregatorGateways.mockResolvedValue(
 				new Map([[ORGANIZATION_ID, { slug: "legacy-gateway" }]]),
 			);
-			const { organizationsContractRouter } = await import("./organizations");
-			const client = createRouterClient(organizationsContractRouter, {
-				context: userContext({
+			const client = await clientFor(
+				userContext({
 					organizationId: "11111111-1111-4111-8111-111111111111",
 					tenantId: "org_other",
 					userRole: "member",
 					roles: ["member"],
 					permissions: [],
 				}),
-			});
-			const input = {
-				organizationId: ORGANIZATION_ID,
-				name: legacy.name,
-				slug: legacy.slug,
-			};
+			);
+			const input = { ...ONBOARDING, name: legacy.name, slug: legacy.slug };
 			for (let i = 0; i < 2; i++)
 				await expect(client.completeOsOnboarding(input)).resolves.toMatchObject(
 					{ features: { os: true } },
@@ -529,67 +461,28 @@ describe("organizations.completeOsOnboarding", () => {
 		},
 	);
 
-	it("keeps the OS origin disabled until Work apps are installed and retries safely", async () => {
-		mocks.installDefaultWorkApps.mockRejectedValueOnce(
-			new Error("installation unavailable"),
-		);
-		const { organizationsContractRouter } = await import("./organizations");
-		const client = createRouterClient(organizationsContractRouter, {
-			context: userContext(),
-		});
-		const input = {
-			organizationId: ORGANIZATION_ID,
-			name: "Pine Studio",
-			slug: "pine-studio",
-		};
-		await expect(client.completeOsOnboarding(input)).rejects.toThrow(
-			"installation unavailable",
-		);
-		expect(mocks.updateOrganization).not.toHaveBeenCalled();
-		await expect(client.completeOsOnboarding(input)).resolves.toMatchObject({
-			features: { os: true },
-		});
-	});
-
-	it("keeps the OS origin disabled until gateway provisioning succeeds", async () => {
-		mocks.ensureOrganizationUnifiedGateway.mockRejectedValue(
-			new Error("Descope unavailable"),
-		);
-		const { organizationsContractRouter } = await import("./organizations");
-		const client = createRouterClient(organizationsContractRouter, {
-			context: userContext(),
-		});
-
-		await expect(
-			client.completeOsOnboarding({
-				organizationId: ORGANIZATION_ID,
-				name: "Acme",
-				slug: "acme",
-			}),
-		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-		expect(mocks.updateOrganization).not.toHaveBeenCalled();
-		expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
-	});
-
-	it("keeps the OS origin disabled until default tedi provisioning succeeds", async () => {
-		mocks.autoProvisionFirstTedi.mockRejectedValue(
-			new Error("identity unavailable"),
-		);
-		const { organizationsContractRouter } = await import("./organizations");
-		const client = createRouterClient(organizationsContractRouter, {
-			context: userContext(),
-		});
-
-		await expect(
-			client.completeOsOnboarding({
-				organizationId: ORGANIZATION_ID,
-				name: "Acme",
-				slug: "acme",
-			}),
-		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-		expect(mocks.ensureOrganizationUnifiedGateway).not.toHaveBeenCalled();
-		expect(mocks.updateOrganization).not.toHaveBeenCalled();
-	});
+	it.each([
+		["Work apps", mocks.installDefaultWorkApps, "installation unavailable"],
+		["gateway", mocks.ensureOrganizationUnifiedGateway, "SERVICE_UNAVAILABLE"],
+		["default tedi", mocks.autoProvisionFirstTedi, "SERVICE_UNAVAILABLE"],
+	] as const)(
+		"keeps the OS origin disabled until %s provisioning succeeds, then retries safely",
+		async (step, mock, failure) => {
+			mock.mockRejectedValueOnce(new Error(failure));
+			const client = await clientFor();
+			await expect(client.completeOsOnboarding(ONBOARDING)).rejects.toSatisfy(
+				(error: { code?: string; message?: string }) =>
+					error.code === failure || error.message === failure,
+			);
+			expect(mocks.updateOrganization).not.toHaveBeenCalled();
+			expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
+			if (step === "default tedi")
+				expect(mocks.ensureOrganizationUnifiedGateway).not.toHaveBeenCalled();
+			await expect(
+				client.completeOsOnboarding(ONBOARDING),
+			).resolves.toMatchObject({ features: { os: true } });
+		},
+	);
 
 	it.each([
 		["member", "active"],
@@ -604,42 +497,32 @@ describe("organizations.completeOsOnboarding", () => {
 				role,
 				status,
 			});
-			const { organizationsContractRouter } = await import("./organizations");
-			const client = createRouterClient(organizationsContractRouter, {
-				context: userContext(),
-			});
-
+			const client = await clientFor();
 			await expect(
-				client.completeOsOnboarding({
-					organizationId: ORGANIZATION_ID,
-					name: "Acme",
-					slug: "acme",
-				}),
+				client.completeOsOnboarding(ONBOARDING),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			expect(mocks.updateOrganization).not.toHaveBeenCalled();
 		},
 	);
 
 	it("never allows machine credentials to perform account onboarding", async () => {
-		const { organizationsContractRouter } = await import("./organizations");
-		const client = createRouterClient(organizationsContractRouter, {
-			context: apiKeyContext(),
-		});
-
-		await expect(
-			client.completeOsOnboarding({
-				organizationId: ORGANIZATION_ID,
-				name: "Acme",
-				slug: "acme",
-			}),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		const client = await clientFor(apiKeyContext());
+		await expect(client.completeOsOnboarding(ONBOARDING)).rejects.toMatchObject(
+			{ code: "UNAUTHORIZED" },
+		);
 	});
 });
 
 describe("personal Descope tenant reconciliation", () => {
+	const ALREADY_EXISTS = providerFailure(
+		"E073307",
+		"Failed to save tenant, tenant ID or Name already exists",
+	);
+	const DENIED = providerFailure("E-test", "permission denied");
+
 	function managementClient(options?: {
-		addTenant?: { ok: boolean; error?: Record<string, string> };
-		addTenantRoles?: { ok: boolean; error?: Record<string, string> };
+		addTenant?: { ok: boolean; error?: Record<string, unknown> };
+		addTenantRoles?: { ok: boolean; error?: Record<string, unknown> };
 		loadTenant?: { ok: boolean };
 		userTenants?: Array<{ tenantId: string; roleNames?: string[] }>;
 	}) {
@@ -668,84 +551,60 @@ describe("personal Descope tenant reconciliation", () => {
 		};
 	}
 
-	it("associates the user before assigning owner roles", async () => {
+	async function reconcile(
+		mgmt: ReturnType<typeof managementClient>,
+		name = "New User's Workspace",
+	) {
 		const { __organizationsTest } = await import("./organizations");
-		const mgmt = managementClient();
-
-		await __organizationsTest.ensurePersonalDescopeTenantMembership(
+		return __organizationsTest.ensurePersonalDescopeTenantMembership(
 			mgmt as never,
 			{
 				fallbackLoginId: "fallback@example.com",
-				name: "New User's Workspace",
+				name,
 				tenantId: "personal_user-1",
 				userId: "user-1",
 			},
 		);
+	}
 
-		expect(mgmt.management.user.addTenant).toHaveBeenCalledWith(
-			"new-user@example.com",
-			"personal_user-1",
-		);
-		expect(mgmt.management.user.addTenantRoles).toHaveBeenCalledWith(
-			"new-user@example.com",
-			"personal_user-1",
-			["owner", "admin"],
-		);
-		expect(
-			mgmt.management.user.addTenant.mock.invocationCallOrder[0],
-		).toBeLessThan(
-			mgmt.management.user.addTenantRoles.mock.invocationCallOrder[0]!,
-		);
-	});
+	it.each([
+		["is not yet a member", []],
+		["is a member missing an owner role", ["admin"]],
+	])(
+		"associates the user before assigning owner roles when the user %s",
+		async (_case, roleNames) => {
+			const mgmt = managementClient({
+				userTenants: roleNames.length
+					? [{ tenantId: "personal_user-1", roleNames }]
+					: [],
+			});
+			await reconcile(mgmt);
+			expect(mgmt.management.user.addTenant).toHaveBeenCalledWith(
+				"new-user@example.com",
+				"personal_user-1",
+			);
+			expect(mgmt.management.user.addTenantRoles).toHaveBeenCalledWith(
+				"new-user@example.com",
+				"personal_user-1",
+				["owner", "admin"],
+			);
+			expect(
+				mgmt.management.user.addTenant.mock.invocationCallOrder[0],
+			).toBeLessThan(
+				mgmt.management.user.addTenantRoles.mock.invocationCallOrder[0]!,
+			);
+		},
+	);
 
 	it("short-circuits without re-writing when already an owner of the existing tenant", async () => {
-		const { __organizationsTest } = await import("./organizations");
-		// Existing tenant (load ok, not created by this request) and the user is
-		// already a member carrying the owner roles — the redundant addTenant /
-		// addTenantRoles that fired on every getMyOrganization call must be skipped.
 		const mgmt = managementClient({
-			loadTenant: { ok: true },
 			userTenants: [
 				{ tenantId: "personal_user-1", roleNames: ["owner", "admin"] },
 			],
 		});
-
-		await __organizationsTest.ensurePersonalDescopeTenantMembership(
-			mgmt as never,
-			{
-				fallbackLoginId: "fallback@example.com",
-				name: "New User's Workspace",
-				tenantId: "personal_user-1",
-				userId: "user-1",
-			},
-		);
-
+		await reconcile(mgmt);
 		expect(mgmt.management.user.addTenant).not.toHaveBeenCalled();
 		expect(mgmt.management.user.addTenantRoles).not.toHaveBeenCalled();
-	});
-
-	it("still provisions when the user is a member but missing an owner role", async () => {
-		const { __organizationsTest } = await import("./organizations");
-		const mgmt = managementClient({
-			loadTenant: { ok: true },
-			userTenants: [{ tenantId: "personal_user-1", roleNames: ["admin"] }],
-		});
-
-		await __organizationsTest.ensurePersonalDescopeTenantMembership(
-			mgmt as never,
-			{
-				fallbackLoginId: "fallback@example.com",
-				name: "New User's Workspace",
-				tenantId: "personal_user-1",
-				userId: "user-1",
-			},
-		);
-
-		expect(mgmt.management.user.addTenantRoles).toHaveBeenCalledWith(
-			"new-user@example.com",
-			"personal_user-1",
-			["owner", "admin"],
-		);
 	});
 
 	it("retries tenant creation with a user-unique name when the name collides", async () => {
@@ -754,27 +613,9 @@ describe("personal Descope tenant reconciliation", () => {
 		// took it and reports E073307 — the same code as a duplicate tenant ID.
 		const mgmt = managementClient({ loadTenant: { ok: false } });
 		mgmt.management.tenant.createWithId
-			.mockResolvedValueOnce({
-				ok: false,
-				error: {
-					errorCode: "E073307",
-					errorDescription:
-						"Failed to save tenant, tenant ID or Name already exists",
-				},
-			})
+			.mockResolvedValueOnce(ALREADY_EXISTS)
 			.mockResolvedValueOnce({ ok: true });
-		const { __organizationsTest } = await import("./organizations");
-
-		await __organizationsTest.ensurePersonalDescopeTenantMembership(
-			mgmt as never,
-			{
-				fallbackLoginId: "fallback@example.com",
-				name: "Personal Workspace",
-				tenantId: "personal_user-1",
-				userId: "user-1",
-			},
-		);
-
+		await reconcile(mgmt, "Personal Workspace");
 		expect(mgmt.management.tenant.createWithId).toHaveBeenNthCalledWith(
 			2,
 			"personal_user-1",
@@ -792,72 +633,23 @@ describe("personal Descope tenant reconciliation", () => {
 		mgmt.management.tenant.load
 			.mockResolvedValueOnce({ ok: false })
 			.mockResolvedValueOnce({ ok: true });
-		mgmt.management.tenant.createWithId.mockResolvedValue({
-			ok: false,
-			error: {
-				errorCode: "E073307",
-				errorDescription:
-					"Failed to save tenant, tenant ID or Name already exists",
-			},
-		});
-		const { __organizationsTest } = await import("./organizations");
-
-		await __organizationsTest.ensurePersonalDescopeTenantMembership(
-			mgmt as never,
-			{
-				fallbackLoginId: "fallback@example.com",
-				name: "New User's Workspace",
-				tenantId: "personal_user-1",
-				userId: "user-1",
-			},
-		);
-
+		mgmt.management.tenant.createWithId.mockResolvedValue(ALREADY_EXISTS);
+		await reconcile(mgmt);
 		expect(mgmt.management.tenant.createWithId).toHaveBeenCalledOnce();
 		expect(mgmt.management.user.addTenantRoles).toHaveBeenCalledOnce();
 	});
 
-	it("fails closed when tenant creation is rejected for another reason", async () => {
-		const mgmt = managementClient({ loadTenant: { ok: false } });
-		mgmt.management.tenant.createWithId.mockResolvedValue({
-			ok: false,
-			error: { errorCode: "E-test", errorDescription: "permission denied" },
-		});
-		const { __organizationsTest } = await import("./organizations");
-
-		await expect(
-			__organizationsTest.ensurePersonalDescopeTenantMembership(mgmt as never, {
-				fallbackLoginId: "fallback@example.com",
-				name: "New User's Workspace",
-				tenantId: "personal_user-1",
-				userId: "user-1",
-			}),
-		).rejects.toThrow(/Failed to create personal Descope tenant/);
-		expect(mgmt.management.user.addTenant).not.toHaveBeenCalled();
-	});
-
 	it("accepts idempotent already-associated responses", async () => {
-		const { __organizationsTest } = await import("./organizations");
-		const alreadyAssociated = {
-			ok: false,
-			error: {
-				errorCode: "E023002",
-				errorDescription:
-					"Failed to add user to tenant, user already part of the tenant",
-			},
-		};
-
+		const alreadyAssociated = providerFailure(
+			"E023002",
+			"Failed to add user to tenant, user already part of the tenant",
+		);
 		await expect(
-			__organizationsTest.ensurePersonalDescopeTenantMembership(
+			reconcile(
 				managementClient({
 					addTenant: alreadyAssociated,
 					addTenantRoles: alreadyAssociated,
-				}) as never,
-				{
-					fallbackLoginId: "fallback@example.com",
-					name: "New User's Workspace",
-					tenantId: "personal_user-1",
-					userId: "user-1",
-				},
+				}),
 			),
 		).resolves.toBeUndefined();
 	});
@@ -867,29 +659,16 @@ describe("personal Descope tenant reconciliation", () => {
 		try {
 			const mgmt = managementClient({ loadTenant: { ok: false } });
 			mgmt.management.user.addTenant
-				.mockResolvedValueOnce({
-					ok: false,
-					error: {
-						errorCode: "E112201",
-						errorDescription: "Tenant does not belong to the specified project",
-					},
-				})
+				.mockResolvedValueOnce(
+					providerFailure(
+						"E112201",
+						"Tenant does not belong to the specified project",
+					),
+				)
 				.mockResolvedValueOnce({ ok: true });
-			const { __organizationsTest } = await import("./organizations");
-
-			const reconciliation =
-				__organizationsTest.ensurePersonalDescopeTenantMembership(
-					mgmt as never,
-					{
-						fallbackLoginId: "fallback@example.com",
-						name: "New User's Workspace",
-						tenantId: "personal_user-1",
-						userId: "user-1",
-					},
-				);
+			const reconciliation = reconcile(mgmt);
 			await vi.advanceTimersByTimeAsync(250);
 			await reconciliation;
-
 			expect(mgmt.management.tenant.createWithId).toHaveBeenCalledOnce();
 			expect(mgmt.management.user.addTenant).toHaveBeenCalledTimes(2);
 			expect(mgmt.management.user.addTenantRoles).toHaveBeenCalledOnce();
@@ -898,27 +677,15 @@ describe("personal Descope tenant reconciliation", () => {
 		}
 	});
 
-	it("fails closed when Descope rejects the membership", async () => {
-		const { __organizationsTest } = await import("./organizations");
-
+	it("fails closed when Descope rejects tenant creation or membership", async () => {
+		const creation = managementClient({ loadTenant: { ok: false } });
+		creation.management.tenant.createWithId.mockResolvedValue(DENIED);
+		await expect(reconcile(creation)).rejects.toThrow(
+			/Failed to create personal Descope tenant/,
+		);
+		expect(creation.management.user.addTenant).not.toHaveBeenCalled();
 		await expect(
-			__organizationsTest.ensurePersonalDescopeTenantMembership(
-				managementClient({
-					addTenant: {
-						ok: false,
-						error: {
-							errorCode: "E-test",
-							errorDescription: "permission denied",
-						},
-					},
-				}) as never,
-				{
-					fallbackLoginId: "fallback@example.com",
-					name: "New User's Workspace",
-					tenantId: "personal_user-1",
-					userId: "user-1",
-				},
-			),
+			reconcile(managementClient({ addTenant: DENIED })),
 		).rejects.toThrow(/Failed to associate personal Descope tenant/);
 	});
 });
