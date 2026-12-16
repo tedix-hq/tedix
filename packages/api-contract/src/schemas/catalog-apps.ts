@@ -287,8 +287,8 @@ export const ListCatalogAppsInputSchema = z.object({
 		.enum(["sourceCreatedAt", "updatedAt", "lastSyncedAt", "name", "relevance"])
 		.optional(),
 	sortDir: z.enum(["asc", "desc"]).optional(),
-	limit: z.coerce.number().min(1).max(200).default(50),
-	offset: z.coerce.number().min(0).default(0),
+	limit: z.coerce.number().int().min(1).max(200).default(50),
+	offset: z.coerce.number().int().min(0).default(0),
 	includeVariants: QueryBooleanSchema.optional().describe(
 		"Include non-runnable listings (listing-only, store-brokered, no MCP endpoint) that a runnable same-vendor app already covers. Hidden by default.",
 	),
