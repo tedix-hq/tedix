@@ -1361,7 +1361,7 @@ authoring steps. Preview capabilities allow resource reads only; preview
 ratings are separate from the committed app's storage and are not migrated.
 
 When the installation binds `APP_DRAFT_ROOM` to the OS collaboration room,
-builders can choose **Edit together** on an open draft. Agents join that same
+builders can choose **Edit** on an open draft. Agents join that same
 stream through `osAppRuntime.readDraftRoom` and `submitDraftChange`, using
 `workspaceId`, `gadgetId`, `proposalId`, `expectedRevisionId` (the proposal's
 base) and `expectedSequence`. Reading returns the current file map, including

@@ -66,8 +66,8 @@ unavailable after you attach an image, choose another model or remove the
 image.
 
 The **+** menu also lets you **Use a skill…**, **Read from connected app**, or
-ask for **Create document**, **Create sheet** or **Create presentation**. Each
-of these adds a sentence to your message so you can add your own details
+ask for **Create Document**, **Create Spreadsheet** or **Create Presentation**.
+Each of these adds a sentence to your message so you can add your own details
 before you send.
 
 ## Answer an approval card
