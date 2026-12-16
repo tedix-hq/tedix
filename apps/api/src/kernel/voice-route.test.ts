@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { handleKernelVoiceInput } from "./voice-input-route";
 import { handleKernelVoiceCall } from "./voice-route";
 import { mintKernelWsToken } from "./ws-token";
-const membership = vi.hoisted(() => vi.fn(async () => true));
+const membership = vi.hoisted(() =>
+	vi.fn<() => Promise<boolean | null>>(async () => true),
+);
 vi.mock("./voice-membership", () => ({ hasActiveVoiceMembership: membership }));
 const ORG = "11111111-2222-3333-4444-555555555555",
 	KEY = "test-key";
@@ -60,6 +62,19 @@ describe.each([
 			env,
 		);
 		expect(response.status).toBe(403);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+	it("answers 503 without forwarding when membership cannot be read", async () => {
+		const { env, fetch } = capturingEnv();
+		const { token } = await scopedToken();
+		membership.mockResolvedValueOnce(null);
+		const response = await handle(
+			new Request(endpoint, {
+				headers: { Upgrade: "websocket", Authorization: `Bearer ${token}` },
+			}),
+			env,
+		);
+		expect(response.status).toBe(503);
 		expect(fetch).not.toHaveBeenCalled();
 	});
 	it.each(["", "?jwt=secret", "?token=secret"])(

@@ -1,11 +1,15 @@
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import { logKernelVoiceFailure } from "./kernel-voice-log";
 
-/** Shared by voice token issuance, upgrades and already-open voice sockets. */
+/**
+ * Shared by voice token issuance, upgrades and already-open voice sockets.
+ * Resolves `null` when the membership store could not be read.
+ */
 export async function hasActiveVoiceMembership(
 	env: CoreStoreEnv,
 	organizationId: string,
 	descopeUserId: string,
-): Promise<boolean> {
+): Promise<boolean | null> {
 	try {
 		// Voice DOs are eagerly exported; keep the database graph off startup.
 		const [
@@ -34,8 +38,9 @@ export async function hasActiveVoiceMembership(
 			);
 			return owner?.status === "active" && owner.kind === "human";
 		});
-	} catch {
-		return false;
+	} catch (error) {
+		logKernelVoiceFailure("membership_check_failed", error, { organizationId });
+		return null;
 	}
 }
 
@@ -53,7 +58,7 @@ export async function watchVoiceMembership(
 		organizationId && userId
 			? hasActiveVoiceMembership(env, organizationId, userId)
 			: Promise.resolve(false);
-	if (!(await active())) {
+	if ((await active()) === false) {
 		connection.close(4003, "Organization access changed; reconnect.");
 		return null;
 	}
@@ -67,7 +72,7 @@ export async function watchVoiceMembership(
 		if (stopped || checking) return;
 		checking = true;
 		try {
-			if (!(await active()) && !stopped) {
+			if ((await active()) === false && !stopped) {
 				stop();
 				connection.close(4003, "Organization access changed; reconnect.");
 			}

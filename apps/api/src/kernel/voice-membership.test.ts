@@ -111,14 +111,19 @@ describe("live voice membership", () => {
 		for (const stop of stops) stop?.();
 	});
 
-	it("closes an open socket when the membership store becomes unavailable", async () => {
+	it("keeps an open socket when the membership store becomes unavailable", async () => {
 		const { env, request, sqlite } = await fixture();
 		vi.useFakeTimers();
+		vi.spyOn(console, "error").mockImplementation(() => {});
 		const connection = { close: vi.fn() };
-		await watchVoiceMembership(connection, request, env);
+		const stop = await watchVoiceMembership(connection, request, env);
 		sqlite.exec("DROP TABLE organization_members");
-		await vi.advanceTimersByTimeAsync(VOICE_MEMBERSHIP_CHECK_MS);
-		expect(connection.close).toHaveBeenCalledWith(4003, expect.any(String));
-		expect(vi.getTimerCount()).toBe(0);
+		expect(await hasActiveVoiceMembership(env, "org", "juniper-provider")).toBe(
+			null,
+		);
+		await vi.advanceTimersByTimeAsync(VOICE_MEMBERSHIP_CHECK_MS * 2);
+		expect(connection.close).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(1);
+		stop?.();
 	});
 });

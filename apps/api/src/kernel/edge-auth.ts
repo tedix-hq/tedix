@@ -148,7 +148,21 @@ async function authorizeVoiceIdentity(
 	organizationId: string,
 	descopeUserId: string,
 ): Promise<KernelAuthResult> {
-	if (!(await hasActiveVoiceMembership(env, organizationId, descopeUserId)))
+	const active = await hasActiveVoiceMembership(
+		env,
+		organizationId,
+		descopeUserId,
+	);
+	if (active === null)
+		return {
+			ok: false,
+			response: jsonError(
+				503,
+				"Service Unavailable",
+				"Organization membership check unavailable; retry.",
+			),
+		};
+	if (!active)
 		return {
 			ok: false,
 			response: jsonError(
