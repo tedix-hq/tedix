@@ -1,5 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
+import * as childProcess from "node:child_process";
 import {
+	keychainStore,
 	readAgentHostProfile,
 	revokeAgentHostGrants,
 } from "./agent-host-grant";
@@ -71,5 +73,46 @@ describe("removing one agent's stored Tedix sign-in", () => {
 			).rejects.toThrow("connection was kept");
 			expect(writes).toBe(0);
 		}
+	});
+});
+
+describe("updating an agent's Keychain sign-in", () => {
+	it("sends the credential on stdin and bounds every security call", () => {
+		const secret = 'private-refresh-"quoted"';
+		const calls: {
+			args: readonly string[];
+			options: { input?: unknown; timeout?: number };
+		}[] = [];
+		const spawn = spyOn(childProcess, "spawnSync").mockImplementation(((
+			_command: string,
+			args: readonly string[],
+			options: { input?: unknown; timeout?: number },
+		) => {
+			calls.push({ args, options });
+			const stdout = args.includes("-w")
+				? JSON.stringify({ refresh_token: secret })
+				: '"acct"<blob>="agent"';
+			return { status: 0, stdout, stderr: "" };
+		}) as unknown as typeof childProcess.spawnSync);
+		try {
+			const store = keychainStore("Agent credentials");
+			store?.write({ refresh_token: secret });
+			store?.write(undefined);
+		} finally {
+			spawn.mockRestore();
+		}
+		expect(calls.map(({ args }) => args[0])).toEqual([
+			"find-generic-password",
+			"find-generic-password",
+			"-i",
+			"delete-generic-password",
+		]);
+		for (const { args, options } of calls) {
+			expect(args.join(" ")).not.toContain("private-refresh");
+			expect(options.timeout).toBe(10_000);
+		}
+		expect(String(calls[2]?.options.input)).toBe(
+			'"add-generic-password" "-U" "-s" "Agent credentials" "-a" "agent" "-w" "{\\"refresh_token\\":\\"private-refresh-\\\\\\"quoted\\\\\\"\\"}"\n',
+		);
 	});
 });

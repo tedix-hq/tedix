@@ -134,13 +134,23 @@ function namedStores(parent: Store, container?: string): Store[] {
 		}));
 }
 
-function keychainStore(service: string, account?: string): Store | undefined {
+const SECURITY_TIMEOUT_MS = 10_000;
+/** `security -i` cuts longer lines and `-U` then saves the truncated part. */
+const SECURITY_LINE_LIMIT = 4096;
+const securityQuote = (value: string) =>
+	`"${value.replace(/[\\"]/g, (character) => `\\${character}`)}"`;
+
+/** Credentials go to `security -i` on stdin, never into its arguments. */
+export function keychainStore(
+	service: string,
+	account?: string,
+): Store | undefined {
 	const selector = ["-s", service, ...(account ? ["-a", account] : [])];
 	if (!account) {
 		const attributes = spawnSync(
 			"/usr/bin/security",
 			["find-generic-password", ...selector],
-			{ encoding: "utf8" },
+			{ encoding: "utf8", timeout: SECURITY_TIMEOUT_MS },
 		);
 		if (attributes.status === 44) return;
 		const encoded = attributes.stdout.match(
@@ -156,7 +166,7 @@ function keychainStore(service: string, account?: string): Store | undefined {
 		const result = spawnSync(
 			"/usr/bin/security",
 			["find-generic-password", ...selector, "-w"],
-			{ encoding: "utf8" },
+			{ encoding: "utf8", timeout: SECURITY_TIMEOUT_MS },
 		);
 		if (result.status === 44) return undefined;
 		if (result.status !== 0)
@@ -169,25 +179,25 @@ function keychainStore(service: string, account?: string): Store | undefined {
 	return {
 		read,
 		write: (value) => {
-			const result =
+			const command =
 				value === undefined
+					? undefined
+					: `${["add-generic-password", "-U", ...selector, "-w", JSON.stringify(value)].map(securityQuote).join(" ")}\n`;
+			const result =
+				command === undefined
 					? spawnSync(
 							"/usr/bin/security",
 							["delete-generic-password", ...selector],
-							{ stdio: "pipe" },
+							{ stdio: "pipe", timeout: SECURITY_TIMEOUT_MS },
 						)
-					: spawnSync(
-							"/usr/bin/security",
-							[
-								"add-generic-password",
-								"-U",
-								...selector,
-								"-w",
-								JSON.stringify(value),
-							],
-							{ stdio: "pipe" },
-						);
-			if (result.status !== 0)
+					: Buffer.byteLength(command) > SECURITY_LINE_LIMIT
+						? undefined
+						: spawnSync("/usr/bin/security", ["-i"], {
+								input: command,
+								stdio: "pipe",
+								timeout: SECURITY_TIMEOUT_MS,
+							});
+			if (result?.status !== 0)
 				throw new Error(
 					"Tedix sign-in ended on the server, but the agent's local sign-in could not be cleared.",
 				);
