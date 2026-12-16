@@ -966,27 +966,74 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
+					"recordAccess": {
+						"description": "Skip optional recall access metrics; results and access checks are unchanged",
+						"type": "boolean",
+						"const": false
+					},
 					"query": {
-						"type": "string"
+						"description": "Natural language search query",
+						"type": "string",
+						"minLength": 1
+					},
+					"topicKey": {
+						"description": "Exact topic key lookup for stateful memory baselines",
+						"type": "string",
+						"minLength": 1
 					},
 					"domain": {
+						"description": "Filter by domain name",
 						"type": "string"
+					},
+					"visibility": {
+						"description": "Filter by visibility level",
+						"type": "string",
+						"enum": ["private", "shared", "org"]
 					},
 					"factType": {
-						"type": "string"
+						"type": "string",
+						"enum": [
+							"technical",
+							"strategic",
+							"pattern",
+							"decision",
+							"preference",
+							"feedback",
+							"procedural",
+							"gap",
+							"opinion",
+							"question",
+							"episode"
+						]
+					},
+					"priority": {
+						"description": "Filter by priority level",
+						"type": "string",
+						"enum": ["core", "active", "background"]
 					},
 					"minConfidence": {
-						"type": "number"
+						"default": 0.3,
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1
 					},
 					"topK": {
-						"type": "number"
+						"default": 10,
+						"type": "number",
+						"minimum": 1,
+						"maximum": 50
 					},
 					"includeRelated": {
+						"default": false,
+						"description": "Include related facts via graph edges",
+						"type": "boolean"
+					},
+					"includeGraphAnchors": {
+						"default": false,
+						"description": "Include graph-anchor facts that are normally excluded from recall",
 						"type": "boolean"
 					}
-				},
-				"required": ["query"],
-				"additionalProperties": false
+				}
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -15433,27 +15480,74 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
+					"recordAccess": {
+						"description": "Skip optional recall access metrics; results and access checks are unchanged",
+						"type": "boolean",
+						"const": false
+					},
 					"query": {
-						"type": "string"
+						"description": "Natural language search query",
+						"type": "string",
+						"minLength": 1
+					},
+					"topicKey": {
+						"description": "Exact topic key lookup for stateful memory baselines",
+						"type": "string",
+						"minLength": 1
 					},
 					"domain": {
+						"description": "Filter by domain name",
 						"type": "string"
+					},
+					"visibility": {
+						"description": "Filter by visibility level",
+						"type": "string",
+						"enum": ["private", "shared", "org"]
 					},
 					"factType": {
-						"type": "string"
+						"type": "string",
+						"enum": [
+							"technical",
+							"strategic",
+							"pattern",
+							"decision",
+							"preference",
+							"feedback",
+							"procedural",
+							"gap",
+							"opinion",
+							"question",
+							"episode"
+						]
+					},
+					"priority": {
+						"description": "Filter by priority level",
+						"type": "string",
+						"enum": ["core", "active", "background"]
 					},
 					"minConfidence": {
-						"type": "number"
+						"default": 0.3,
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1
 					},
 					"topK": {
-						"type": "number"
+						"default": 10,
+						"type": "number",
+						"minimum": 1,
+						"maximum": 50
 					},
 					"includeRelated": {
+						"default": false,
+						"description": "Include related facts via graph edges",
+						"type": "boolean"
+					},
+					"includeGraphAnchors": {
+						"default": false,
+						"description": "Include graph-anchor facts that are normally excluded from recall",
 						"type": "boolean"
 					}
-				},
-				"required": ["query"],
-				"additionalProperties": false
+				}
 			},
 			"annotations": {
 				"readOnlyHint": true

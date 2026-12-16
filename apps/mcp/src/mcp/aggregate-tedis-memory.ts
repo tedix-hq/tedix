@@ -1,23 +1,22 @@
 // Memory, brain diagnostics, rationale, and muscle-memory tool specs.
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { memoryGraphContract } from "@tedix/api-contract/contracts/memory-graph";
 import { memoryEntitiesContract } from "@tedix/api-contract/contracts/memory-entities";
 import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import { READ_ONLY, type TediToolSpec } from "./aggregate-tedis-shared";
 
+// Built from the contract so the tool rejects what memoryGraph/search rejects.
+// The selected tedi's id is injected, so it is not part of the tool input.
+const memorySearchInput = zodToToolInputJsonSchema(
+	procedureInputSchema(memoryGraphContract.search),
+);
+const { tediId: _tediId, ...memorySearchProperties } =
+	memorySearchInput.properties ?? {};
 export const MEMORY_SEARCH_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		query: { type: "string" },
-		domain: { type: "string" },
-		factType: { type: "string" },
-		minConfidence: { type: "number" },
-		topK: { type: "number" },
-		includeRelated: { type: "boolean" },
-	},
-	required: ["query"],
-	additionalProperties: false,
+	...memorySearchInput,
+	properties: memorySearchProperties,
 };
 
 export const REVIEW_MEMORY_FACT_SCHEMA: ToolInputJsonSchema = {

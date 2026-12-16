@@ -4,8 +4,10 @@ import { TurnExecutionRestrictionSchema } from "@tedix/api-contract/schemas/turn
 import { EvaluationRequestSchema } from "@tedix/api-contract/schemas/evaluation-context";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import { describe, expect, it } from "vite-plus/test";
+import * as z from "zod";
 import { hydrateAggregateRuntimeKinds } from "../mcp-request-tedis";
 import { buildAggregateTediTools } from "./aggregate-tedis";
+import { MEMORY_SEARCH_SCHEMA } from "./aggregate-tedis-memory";
 import { SKILL_WORKFLOW_TOOLS } from "./aggregate-tedis-skill-workflows";
 import { resolveToolRiskPolicy } from "./tool-risk-policy";
 import {
@@ -130,5 +132,27 @@ describe("aggregate mailbox read tools", () => {
 				id,
 			).toBe(true);
 		}
+	});
+});
+
+describe("search_memory tool input schema", () => {
+	const schema = z.fromJSONSchema(
+		MEMORY_SEARCH_SCHEMA as z.core.JSONSchema.JSONSchema,
+	);
+
+	it("accepts a valid search and hides the injected tediId", () => {
+		expect(
+			schema.safeParse({ query: "launch", factType: "decision" }).success,
+		).toBe(true);
+		expect(MEMORY_SEARCH_SCHEMA.properties).not.toHaveProperty("tediId");
+	});
+
+	it.each([
+		["topK above 50", { query: "x", topK: 100 }],
+		["minConfidence above 1", { query: "x", minConfidence: 2 }],
+		["an unknown factType", { query: "x", factType: "bogus" }],
+		["an empty query", { query: "" }],
+	])("rejects %s", (_name, input) => {
+		expect(schema.safeParse(input).success).toBe(false);
 	});
 });
