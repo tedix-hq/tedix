@@ -10,11 +10,8 @@ import type {
 	TediSessionDurableState,
 } from "./session-harness";
 import { SessionHarness } from "./session-harness";
-import {
-	branchFingerprint,
-	deriveIdempotencyKey,
-	TediSessionRepo,
-} from "./session-repo";
+import { branchFingerprint } from "./session-branch";
+import { deriveIdempotencyKey, TediSessionRepo } from "./session-repo";
 
 interface StoredRow {
 	id: string;

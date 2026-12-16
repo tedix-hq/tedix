@@ -1,10 +1,12 @@
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import {
 	branchFingerprint,
-	type CompactionResult,
-	DEFAULT_KEEP_RECENT_TOKENS,
 	type SessionBranchFingerprint,
 	type SessionEntry,
+} from "@tedix/tedi-session/session-branch";
+import {
+	type CompactionResult,
+	DEFAULT_KEEP_RECENT_TOKENS,
 } from "@tedix/tedi-session/session-repo";
 import { resolveMaxAiRequestBytes } from "./ai-request-guard";
 import { buildCompactionLedgerPayload } from "./compaction-ledger";
