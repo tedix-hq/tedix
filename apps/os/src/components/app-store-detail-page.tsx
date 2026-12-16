@@ -29,7 +29,7 @@ import {
 } from "@/components/kumo/page-shell";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { copyText } from "@/hooks/use-copy-text";
-import { orpcErrorCode } from "@/lib/orpc-error";
+import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link as KumoLink } from "@/components/kumo/link";
@@ -393,7 +393,7 @@ function InstallButton({
 			);
 		},
 		onError: (error) =>
-			toast.error(error instanceof Error ? error.message : "Install failed"),
+			toast.error(errorMessage(error, `Could not install ${name}`)),
 		onSettled: async () => {
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.apps() }),
