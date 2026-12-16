@@ -1573,6 +1573,43 @@ it("guards owner follow-through on a human ask with migrated D1 triggers", async
 	});
 });
 
+it("reports an unknown ask as not found but refuses another caller on a real ask", async () => {
+	const sqlite = migratedWithTedi();
+	sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const ask = await createWorkInteraction(db, {
+		id: "owned-ask",
+		...tediQuestion,
+		subject: "Review the handoff",
+		prompt: "Is this still needed?",
+		now: "2026-08-20T22:00:00.000Z",
+	});
+	const review = {
+		orgId: "org",
+		expectedVersion: 1,
+		action: "close",
+		note: "Review decision",
+		now: "2026-08-24T08:00:00.000Z",
+	} as const;
+	await expect(
+		reviewWorkInteraction(db, {
+			...review,
+			interactionId: "random-request-id",
+			actor: tediActor,
+		}),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
+	await expect(
+		reviewWorkInteraction(db, {
+			...review,
+			interactionId: ask.id,
+			actor: userActor,
+		}),
+	).rejects.toMatchObject({
+		code: "INVALID_PRINCIPAL",
+		message: expect.stringContaining("Only the original ask owner"),
+	});
+});
+
 it.each([
 	["close", "cancelled"],
 	["reask", "open"],

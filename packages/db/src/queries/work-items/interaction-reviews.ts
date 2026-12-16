@@ -83,8 +83,9 @@ export async function reviewWorkInteraction(
 	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
 	await validateActor(db, p.orgId, p.actor);
 	const request = await getWorkInteraction(db, p);
+	if (!request)
+		throw new WorkControlError("NOT_FOUND", "Work interaction not found");
 	if (
-		!request ||
 		request.creatorType !== p.actor.type ||
 		request.creatorId !== p.actor.id ||
 		(request.creatorType === "external_agent" &&
