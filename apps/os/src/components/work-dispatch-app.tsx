@@ -8,6 +8,7 @@ import {
 } from "@tedix/api-contract/schemas/work-execution";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkDispatchConfig } from "@tedix/api-contract/schemas/os-session-apps";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import { Input } from "@/components/kumo/input";
@@ -19,6 +20,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
@@ -352,17 +354,34 @@ export function WorkExecutorChoice({
 										</Text>
 									))
 								: null}
-							{!starting && (readiness.isPending || readiness.isError) ? (
-								<Text tone="secondary">Waiting reason is unavailable.</Text>
+							{!starting && readiness.isPending ? (
+								<Skeleton
+									role="status"
+									aria-label="Loading waiting reason"
+									className="h-5 w-48 max-w-full"
+								/>
+							) : null}
+							{!starting && readiness.isError ? (
+								<LoadError
+									title="Waiting reason is unavailable."
+									onRetry={() => readiness.refetch()}
+									retrying={readiness.isFetching}
+								/>
 							) : null}
 						</div>
 					) : attempts.isPending ? (
-						<Text tone="secondary">Checking session status.</Text>
+						<Skeleton
+							role="status"
+							aria-label="Checking session status"
+							className="h-5 w-48 max-w-full"
+						/>
 					) : null}
 					{attempts.isError ? (
-						<Text tone="error">
-							Session status is unavailable. Refresh to retry.
-						</Text>
+						<LoadError
+							title="Session status is unavailable."
+							onRetry={() => attempts.refetch()}
+							retrying={attempts.isFetching}
+						/>
 					) : null}
 					{start.isError ? (
 						<Text tone="error">

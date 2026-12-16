@@ -10,16 +10,17 @@ import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { WorkExecutorChoice } from "./work-dispatch-app";
 
-const mocks = vi.hoisted(() => ({ update: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	updateSpecification: vi.fn(),
+	listAttempts: vi.fn(),
+	getReadiness: vi.fn(),
+}));
 vi.mock("@/lib/api", async (original) => {
 	const actual = await original<typeof import("@/lib/api")>();
-	// The oRPC client is a proxy, so replace Work procedures without spreading
-	// it; reads other than seeded cache entries stay pending, never on the network.
+	// The oRPC client is a proxy, so replace Work procedures without spreading it.
 	const workItems = new Proxy(actual.osApi.workItems, {
 		get: (_target, key) =>
-			key === "updateSpecification"
-				? mocks.update
-				: () => new Promise(() => {}),
+			mocks[key as keyof typeof mocks] ?? (() => new Promise(() => {})),
 	});
 	return {
 		...actual,
@@ -46,13 +47,14 @@ const ready: WorkItemReadiness = {
 	gates: [],
 };
 let cleanup: (() => Promise<void>) | undefined;
+const noAttempts = { data: [], nextCursor: null };
 afterEach(async () => {
 	await cleanup?.();
 	cleanup = undefined;
-	mocks.update.mockReset();
+	vi.resetAllMocks();
 });
 
-async function render() {
+async function render({ seedStatus = true } = {}) {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false, retryOnMount: false, staleTime: Infinity },
@@ -61,12 +63,14 @@ async function render() {
 	client.setQueryData(userProfileQueryOptions().queryKey, {
 		id: "owner",
 	} as never);
-	client.setQueryData(
-		osQuery.workItems.listAttempts.queryOptions({ input: { id, limit: 1 } })
-			.queryKey,
-		{ data: [], nextCursor: null } as never,
-	);
-	client.setQueryData(workItemReadinessQueryOptions(id).queryKey, ready);
+	if (seedStatus) {
+		client.setQueryData(
+			osQuery.workItems.listAttempts.queryOptions({ input: { id, limit: 1 } })
+				.queryKey,
+			noAttempts,
+		);
+		client.setQueryData(workItemReadinessQueryOptions(id).queryKey, ready);
+	}
 	const item = {
 		id,
 		version: 3,
@@ -108,7 +112,7 @@ async function open(container: HTMLElement) {
 
 describe("Start session", () => {
 	it("queues the chosen host with the edited brief on the current version", async () => {
-		mocks.update.mockResolvedValue({});
+		mocks.updateSpecification.mockResolvedValue({});
 		const container = await render();
 		await open(container);
 		const brief = container.querySelector<HTMLTextAreaElement>(
@@ -126,12 +130,61 @@ describe("Start session", () => {
 		await act(async () =>
 			button(container, "Start Claude Code session")?.click(),
 		);
-		expect(mocks.update).toHaveBeenCalledWith({
+		expect(mocks.updateSpecification).toHaveBeenCalledWith({
 			id,
 			expectedWorkItemVersion: 3,
 			executorReference: { type: "external_agent", id: "claude-code" },
 			laneDispatch: { state: "ready" },
 			description: "Ship it and attach the proof.",
 		});
+	});
+
+	it("loads and retries session status and the queued waiting reason independently", async () => {
+		const attemptsRequest = Promise.withResolvers<typeof noAttempts>();
+		const readinessRequest = Promise.withResolvers<WorkItemReadiness>();
+		mocks.listAttempts
+			.mockReturnValueOnce(attemptsRequest.promise)
+			.mockResolvedValueOnce(noAttempts);
+		mocks.getReadiness
+			.mockReturnValueOnce(readinessRequest.promise)
+			.mockResolvedValueOnce(ready);
+		const container = await render({ seedStatus: false });
+		const sessionError = "Session status is unavailable.";
+		const waitingError = "Waiting reason is unavailable.";
+		const waitingSkeleton =
+			'[data-slot="skeleton"][aria-label="Loading waiting reason"]';
+
+		expect(
+			container.querySelector(
+				'[data-slot="skeleton"][aria-label="Checking session status"]',
+			),
+		).not.toBeNull();
+		expect(container.textContent).not.toContain(sessionError);
+
+		await act(async () => attemptsRequest.reject(new Error("Attempts failed")));
+		await vi.waitFor(() =>
+			expect(container.textContent).toContain(sessionError),
+		);
+		await act(async () => button(container, "Retry")?.click());
+		await vi.waitFor(() =>
+			expect(container.querySelector(waitingSkeleton)).not.toBeNull(),
+		);
+		expect(mocks.listAttempts).toHaveBeenCalledTimes(2);
+		expect(container.textContent).not.toContain(sessionError);
+		expect(container.textContent).not.toContain(waitingError);
+
+		await act(async () =>
+			readinessRequest.reject(new Error("Readiness failed")),
+		);
+		await vi.waitFor(() =>
+			expect(container.textContent).toContain(waitingError),
+		);
+		expect(container.querySelector(waitingSkeleton)).toBeNull();
+		await act(async () => button(container, "Retry")?.click());
+		await vi.waitFor(() =>
+			expect(container.textContent).not.toContain(waitingError),
+		);
+		expect(mocks.getReadiness).toHaveBeenCalledTimes(2);
+		expect(mocks.listAttempts).toHaveBeenCalledTimes(2);
 	});
 });
