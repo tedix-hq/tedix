@@ -463,13 +463,17 @@ export async function loadStatus(localOnly: boolean): Promise<Status> {
 	};
 	const tedix = findTedix();
 	if (!tedix) return { ...status, cliFound: false };
-	status.cliVersion = lastLine((await run(tedix, ["--version"])).output);
+	const [version, runnerList] = await Promise.all([
+		run(tedix, ["--version"], { timeoutMs: 20_000 }),
+		run(tedix, ["supervise", "runners"], { timeoutMs: 20_000 }),
+	]);
+	if (version.ok) status.cliVersion = lastLine(version.output);
 
 	// `tedix supervise runners` prints the saved runners in file order with
 	// whether each is running, plus the supervisor's duty-status file.
 	let report: { runners?: unknown[]; duties?: unknown[] } = {};
 	try {
-		report = JSON.parse((await run(tedix, ["supervise", "runners"])).output);
+		report = JSON.parse(runnerList.output);
 	} catch {
 		status.notes.push("Could not read the runner list from the CLI");
 	}

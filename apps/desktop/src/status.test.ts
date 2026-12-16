@@ -1,16 +1,49 @@
+/// <reference types="bun-types" />
+import { spyOn } from "bun:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readRunnerFile } from "./runners-file";
+import * as shell from "./shell";
 import {
 	type DispatcherHealthReport,
+	loadStatus,
 	localReporterId,
 	readActiveRuns,
 	readRunnerHealth,
 	resolveRunnerOnlineStatus,
 } from "./status";
+
+test("loadStatus returns when the version and runner-list children hang", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "tedix-status-timeout-"));
+	const tedix = join(dir, "tedix");
+	const configDir = spyOn(shell, "configDir").mockReturnValue(dir);
+	const findTedix = spyOn(shell, "findTedix").mockReturnValue(tedix);
+	const run = shell.run;
+	const runCommand = spyOn(shell, "run").mockImplementation(
+		(command, args, options) =>
+			command === tedix
+				? run(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], {
+						// Exercise the real child timeout without waiting 20 seconds.
+						timeoutMs: options?.timeoutMs && 50,
+					})
+				: run(command, args, options),
+	);
+	try {
+		const status = await loadStatus(true);
+		assert.equal(status.cliVersion, "");
+		assert.deepEqual(status.notes, [
+			"Could not read the runner list from the CLI",
+		]);
+	} finally {
+		runCommand.mockRestore();
+		findTedix.mockRestore();
+		configDir.mockRestore();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test("readActiveRuns observes a retained turn receipt using the dispatcher's PID", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "tedix-status-test-"));
