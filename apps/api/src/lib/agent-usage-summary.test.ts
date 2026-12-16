@@ -30,6 +30,10 @@ describe("agent usage summary", () => {
 				group("2026-12-01", "claude", "opus", 2, 100),
 				group("2026-12-01", "claude-code", "opus", null, null),
 				group("2026-12-03", "codex", "gpt", 5, 50),
+				{
+					...group("2026-12-03", "tedi", "tedi-model", 3, 20),
+					creditBackedCostUsd: 2,
+				},
 			],
 			credits: [{ bucket: "2026-12-03", credits: 1_000 }],
 			creditFx: {
@@ -40,10 +44,12 @@ describe("agent usage summary", () => {
 		});
 		expect(summary.harnesses).toEqual([
 			{ harness: "Codex", runs: 1, unpricedRuns: 0, tokens: 50, costUsd: 5 },
+			{ harness: "Tedis", runs: 1, unpricedRuns: 0, tokens: 20, costUsd: 3 },
 			{ harness: "Claude", runs: 2, unpricedRuns: 1, tokens: 100, costUsd: 2 },
 		]);
 		expect(summary.models.map((row) => [row.model, row.runs])).toEqual([
 			["gpt", 1],
+			["tedi-model", 1],
 			["opus", 2],
 		]);
 		expect(
@@ -51,16 +57,16 @@ describe("agent usage summary", () => {
 		).toEqual([
 			["2026-12-01", 2, 2],
 			["2026-12-02", 0, null],
-			["2026-12-03", 1, 16],
+			["2026-12-03", 2, 17],
 			["2026-12-04", 0, null],
 		]);
 		expect(summary.total).toMatchObject({
-			runs: 3,
+			runs: 4,
 			unpricedRuns: 1,
-			costUsd: 7,
+			costUsd: 10,
 			credits: 1_000,
 			creditsUsd: 11,
-			estimatedUsd: 18,
+			estimatedUsd: 19,
 		});
 	});
 });

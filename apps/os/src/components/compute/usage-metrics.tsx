@@ -443,6 +443,11 @@ export function UsageMetrics({
 											{formatDateTime(new Date(row.startedAt))} ·{" "}
 											<WorkLink id={row.workItemId} />
 										</span>
+										{row.reason && (
+											<span className="text-kumo-subtle">
+												{UNPRICED_REASONS[row.reason] ?? row.reason}
+											</span>
+										)}
 									</li>
 								))}
 							</ul>
@@ -453,6 +458,17 @@ export function UsageMetrics({
 		</>
 	);
 }
+
+const UNPRICED_REASONS: Record<string, string> = {
+	provider_receipt_unpriced: "Provider receipt has no usable price",
+	missing_provider_receipt: "Provider receipt is missing",
+	expired_without_usage: "Run expired before usage was recorded",
+	missing_usage: "Token usage was not recorded",
+	missing_model_or_provider: "Model or provider was not recorded",
+	no_metered_cost: "No metered price was recorded",
+	no_subscription_allocation: "No plan cost could be allocated",
+	missing_subscription_usage: "Subscription usage was not recorded",
+};
 
 function WorkLink({ id }: { id: string }) {
 	return (

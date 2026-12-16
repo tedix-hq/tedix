@@ -39,6 +39,13 @@ function withCredits(
 	const row = usageTotals(groups);
 	const creditsUsd =
 		usdPerCredit === null || credits === 0 ? null : credits * usdPerCredit;
+	const modelUsd = groups.reduce(
+		(sum, group) =>
+			sum +
+			(group.costUsd ?? 0) -
+			(usdPerCredit === null ? 0 : (group.creditBackedCostUsd ?? 0)),
+		0,
+	);
 	return {
 		...row,
 		credits,
@@ -46,7 +53,7 @@ function withCredits(
 		estimatedUsd:
 			row.costUsd === null && creditsUsd === null
 				? null
-				: (row.costUsd ?? 0) + (creditsUsd ?? 0),
+				: Math.max(0, modelUsd) + (creditsUsd ?? 0),
 	};
 }
 

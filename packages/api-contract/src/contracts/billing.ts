@@ -31,6 +31,7 @@ import {
 	HistoricalFreshDecisionSchema,
 	AgentUsagePeriodSchema,
 	AgentUsageSchema,
+	AgentUsageUnpricedCursorSchema,
 	BillingDailyUsageSchema,
 	BillingInvoicePageSchema,
 	BillingPaymentDetailsSchema,
@@ -308,10 +309,15 @@ export const billingContract = oc
 				path: "/agent-usage",
 				summary: "Get agent run costs, tokens, plan readings and budget alerts",
 				description:
-					'Agent run costs and usage for period "24h", "7d", "30d" or "90d"; no other period is accepted. Use this for cost and usage reviews that match Settings → Usage (/usage). For a 7-day review use period "7d" and read summary, for example with _fields ["from", "to", "summary"]: it already totals the runs by harness, by model and by UTC bucket (summary.trend, hourly for 24h) as /usage does. Tokens are input + output; cached tokens are already part of input. costUsd is estimated USD from priced runs; unpricedRuns have no cost. The metered_rate basis uses provider rates; subscription_share allocates a plan cost. Both are estimates. credits are metered Tedix credits, creditsUsd their value at 0.01 EUR each, and estimatedUsd the /usage cost estimate (costUsd plus creditsUsd). groups, credits and the other arrays hold the underlying rows. For the tedi rows, also call billing.get_billing_overview and use credits.tedis, labelled with account.periodStart and account.periodEnd because those figures cover the billing period. Present tedi, harness and model lines in one table, include the daily trend, and link /usage.',
+					'Agent run costs and usage for period "24h", "7d", "30d" or "90d". Use _fields ["from", "to", "summary"] for totals by harness, model and UTC bucket (hourly for 24h). Tokens are input + output; cached tokens are part of input. costUsd is estimated USD from priced runs. unpriced gives up to 50 runs with a reason per run; pass unpricedNextCursor as unpricedCursor with the same period for the next page. groups gives reason counts across the whole period. metered_rate uses provider rates; subscription_share uses observed quota; subscription_estimate uses a recorded plan estimate; provider_receipt uses attributed provider calls; no_agent_turn costs zero because execution never started. credits are metered Tedix credits, creditsUsd their USD value, and estimatedUsd the combined usage estimate. For billed tedi rows, call billing.get_billing_overview and label credits.tedis with account.periodStart and account.periodEnd. Link Settings → Usage (/usage).',
 				mcp: { scope: "mcp:billing.read" },
 			})
-			.input(z.object({ period: AgentUsagePeriodSchema }))
+			.input(
+				z.object({
+					period: AgentUsagePeriodSchema,
+					unpricedCursor: AgentUsageUnpricedCursorSchema.optional(),
+				}),
+			)
 			.output(AgentUsageSchema),
 
 		listTopUpPurchases: oc

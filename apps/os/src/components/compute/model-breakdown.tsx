@@ -7,6 +7,9 @@ export function ModelBreakdown({ rows }: { rows: AgentUsage["groups"] }) {
 	const basisLabels: Record<string, string> = {
 		metered_rate: "Metered estimate",
 		subscription_share: "Subscription estimate",
+		subscription_estimate: "Recorded plan estimate",
+		provider_receipt: "Provider receipt",
+		no_agent_turn: "Agent turn did not start",
 	};
 	return (
 		<ul className="divide-y divide-kumo-hairline type-tedix-body">

@@ -95,6 +95,7 @@ function start(
 	workItemId: string,
 	admission: string,
 	startedAt: string,
+	runId?: string,
 ) {
 	return startWorkItemAttempt(db, {
 		priceRunnerSample: async () => null,
@@ -102,6 +103,7 @@ function start(
 		workItemId,
 		admissionId: `admission-${workItemId}-${admission}`,
 		executor: { type: "tedi", id: "worker" },
+		runId,
 		startedAt,
 		expiresAt: "2099-01-01T00:00:00.000Z",
 	});
@@ -223,7 +225,9 @@ describe("attempt outcome records", () => {
 				}),
 			]),
 		);
-		expect(read.unpriced.map((row) => row.workItemId)).toEqual(["unpriced"]);
+		expect(read.unpriced).toMatchObject([
+			{ workItemId: "unpriced", reason: "missing_model_or_provider" },
+		]);
 		expect(read.projects).toEqual([
 			{
 				projectId: "alpha",
@@ -240,6 +244,112 @@ describe("attempt outcome records", () => {
 				costUsd: null,
 			},
 		]);
+	});
+
+	it("uses only exact native run receipts and leaves a partially priced run unpriced", async () => {
+		const { sqlite, db } = fixture();
+		for (const id of ["complete", "partial", "never-started"]) {
+			seed(sqlite, id);
+			const { attempt } = await start(db, id, "a1", NOW, `run-${id}`);
+			await settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: id,
+				attemptId: attempt.id,
+				executor: { type: "tedi", id: "worker" },
+				outcome: "failed",
+				settledAt: "2026-10-01T12:15:00.000Z",
+				metadata: id === "never-started" ? { agentTurnStarted: false } : {},
+			});
+		}
+		const insert = sqlite.prepare(
+			`INSERT INTO tedi_call_costs
+			 (id, gateway_log_id, gateway_id, org_id, tedi_id, run_id, work_item_id, snapshot_at, model, input_tokens, output_tokens, estimated_cost_usd, cost_basis, billing_reservation_id)
+			 VALUES (?, ?, 'test', ?, ?, ?, ?, ?, 'test-model', 8, 2, ?, ?, ?)`,
+		);
+		for (const [i, org, tedi, run, item, cost] of [
+			[1, "org", "worker", "run-complete", "complete", 0.25],
+			[2, "org", "worker", "run-partial", "partial", 0.5],
+			[3, "org", "worker", "run-partial", "partial", null],
+			[4, "other", "other-worker", "run-complete", "complete", 42],
+			[5, "org", "worker", "different-attempt", "complete", 42],
+		] as const) {
+			insert.run(
+				`call-${i}`,
+				`log-${i}`,
+				org,
+				tedi,
+				run,
+				item,
+				NOW,
+				cost,
+				cost === null ? "unknown" : "governed_estimate",
+				i === 1 ? "test-reservation" : null,
+			);
+		}
+		const plans: string[][] = [];
+		const reportDb = createDbQueryClient(
+			createD1Facade(sqlite, {
+				onPrepare(query) {
+					if (!query.includes("native_runner_receipts")) return;
+					const rows = sqlite
+						.prepare(`EXPLAIN QUERY PLAN ${query}`)
+						.all(...Array(query.match(/\?/g)?.length ?? 0).fill(null));
+					plans.push(rows.map((row) => String(row.detail)));
+				},
+			}),
+		);
+		const input = {
+			orgId: "org",
+			from: NOW,
+			to: "2026-10-01T13:00:00.000Z",
+			hourly: true,
+		};
+		const report = await readRunnerUsage(reportDb, input);
+		expect(plans).toHaveLength(3);
+		for (const plan of plans) {
+			expect(plan).toEqual(
+				expect.arrayContaining([
+					expect.stringMatching(
+						/SEARCH tedi_call_costs USING INDEX idx_call_costs_(run|work_item)/,
+					),
+				]),
+			);
+		}
+		expect(report.groups).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					basis: "provider_receipt",
+					costUsd: 0.25,
+					creditBackedCostUsd: 0.25,
+					runs: 1,
+					input: 8,
+					output: 2,
+					model: "test-model",
+				}),
+				expect.objectContaining({
+					basis: "no_agent_turn",
+					costUsd: 0,
+					runs: 1,
+				}),
+				expect.objectContaining({
+					costUsd: null,
+					unpricedReason: "provider_receipt_unpriced",
+					runs: 1,
+				}),
+			]),
+		);
+		expect(report.unpriced).toMatchObject([
+			{ workItemId: "partial", reason: "provider_receipt_unpriced" },
+		]);
+		expect(report.projects).toMatchObject([
+			{ runs: 3, unpricedRuns: 1, costUsd: 0.25 },
+		]);
+		const page = await readRunnerUsage(db, {
+			...input,
+			unpricedBefore: report.unpriced[0],
+		});
+		expect(page.unpriced).toEqual([]);
+		expect(page.groups).toEqual(report.groups);
 	});
 
 	it("attributes expired external_agent runs to their routed harness instead of external_agent", async () => {
@@ -542,9 +652,13 @@ describe("attempt outcome records", () => {
 			expect(
 				priced.find((group) => group.harness === "claude-code")?.costUsd,
 			).toBeCloseTo(3.266667);
-			expect(unpriced.map((row) => row.workItemId)).toEqual([
-				"hosted-flat-tail",
-			]);
+			expect(
+				groups.find((group) => group.basis === "subscription_estimate"),
+			).toMatchObject({
+				input: 900,
+				costUsd: 1,
+			});
+			expect(unpriced).toEqual([]);
 			expect(groups.reduce((sum, group) => sum + group.runs, 0)).toBe(6);
 			// Allocated subscription cost lands in the same project rollup.
 			expect(
@@ -554,10 +668,10 @@ describe("attempt outcome records", () => {
 					unpricedRuns,
 				]),
 			).toEqual([
-				["alpha", 5, 1],
+				["alpha", 5, 0],
 				[null, 1, 0],
 			]);
-			expect(projects[0]!.costUsd).toBeCloseTo(7);
+			expect(projects[0]!.costUsd).toBeCloseTo(8);
 			expect(projects[1]!.costUsd).toBeCloseTo(3.266667);
 		}
 	});

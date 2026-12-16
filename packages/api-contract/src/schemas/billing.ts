@@ -332,6 +332,11 @@ export const AgentUsagePeriodSchema = z
 		"The last 24 hours, 7, 30 or 90 days. For the current billing period use get_billing_overview.",
 	);
 export type AgentUsagePeriod = z.infer<typeof AgentUsagePeriodSchema>;
+export const AgentUsageUnpricedCursorSchema = z.object({
+	to: z.iso.datetime(),
+	startedAt: z.iso.datetime(),
+	attemptId: z.string().min(1).max(300),
+});
 const AgentUsageModelSchema = z.object({
 	harness: z.string(),
 	model: z.string().nullable(),
@@ -349,7 +354,7 @@ const AgentUsageCreditTotalsSchema = AgentUsageTotalsSchema.extend({
 	credits: z.number().nonnegative(),
 	/** USD value of `credits`; null without a credit exchange rate. */
 	creditsUsd: z.number().nonnegative().nullable(),
-	/** `costUsd` plus `creditsUsd`, the /usage cost estimate; null when neither is known. */
+	/** Provider estimates plus credit value, without counting credit-backed provider costs twice. */
 	estimatedUsd: z.number().nonnegative().nullable(),
 });
 /**
@@ -374,8 +379,12 @@ export const AgentUsageSchema = z.object({
 		AgentUsageModelSchema.extend({
 			bucket: z.string(),
 			basis: z.string().nullable(),
+			/** Reason shared by all runs in this group, null for priced runs. */
+			unpricedReason: z.string().nullable().optional(),
 			runs: z.number().int().positive(),
 			costUsd: z.number().nonnegative().nullable(),
+			/** Portion of `costUsd` backed by Tedix credit reservations. */
+			creditBackedCostUsd: z.number().nonnegative().nullable().optional(),
 			input: z.number().nonnegative().nullable(),
 			output: z.number().nonnegative().nullable(),
 			cached: z.number().nonnegative().nullable(),
@@ -387,8 +396,11 @@ export const AgentUsageSchema = z.object({
 			attemptId: z.string(),
 			workItemId: z.string(),
 			startedAt: z.string(),
+			/** Always returned for unpriced runs; optional for older API responses. */
+			reason: z.string().optional(),
 		}),
 	),
+	unpricedNextCursor: AgentUsageUnpricedCursorSchema.optional(),
 	/**
 	 * The same runs as `groups`, by the project of their Work Item; `projectId`
 	 * null is Work filed under no project. Costs sum to the `groups` cost.

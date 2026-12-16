@@ -181,3 +181,54 @@ it("leaves a lost prompt delivery unknown and never replays it", async () => {
 	expect(sends).toBe(1);
 	await adapter.shutdown();
 });
+
+it("publishes persisted usage once before a failed ACP turn", async () => {
+	const connection: AcpConnection = {
+		async call(method) {
+			if (method === "initialize") return {};
+			if (method === "session/new") return { sessionId: "fixture" };
+			const error = new Error("ACP child exited");
+			connection.onExit?.(error);
+			throw error;
+		},
+		notify() {},
+		async stop() {},
+	};
+	const reads: string[] = [];
+	const adapter = new AcpAgentAdapter(acpAgents.devin, {
+		connect: () => connection,
+		async readUsage({ marker }) {
+			reads.push(marker);
+			return [
+				{
+					model: "test-model",
+					input: 120,
+					output: 20,
+					cached: 12,
+					cacheWrite: 0,
+					reasoning: 0,
+				},
+			];
+		},
+	});
+	try {
+		const session = await adapter.openSession({
+			cwd: "/fictional",
+			settings: {},
+		});
+		await session.startTurn({ text: "brief", marker: "failed-turn" });
+		const observed: unknown[] = [];
+		for await (const event of session.events) {
+			if (event.type === "usage" || event.type === "turn_terminal")
+				observed.push(event);
+			if (event.type === "turn_terminal") break;
+		}
+		expect(reads).toEqual(["failed-turn"]);
+		expect(observed).toMatchObject([
+			{ type: "usage", inputTokens: 120, outputTokens: 20 },
+			{ type: "turn_terminal", status: "failed" },
+		]);
+	} finally {
+		await adapter.shutdown();
+	}
+});

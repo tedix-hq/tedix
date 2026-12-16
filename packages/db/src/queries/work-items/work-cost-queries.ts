@@ -7,13 +7,14 @@ import {
 	gte,
 	inArray,
 	isNull,
+	isNotNull,
 	lt,
 	lte,
 	or,
 	sql,
 } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
+import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkItemKind,
@@ -28,6 +29,7 @@ import {
 	workBudgetReservations as d1WorkBudgetReservations,
 } from "../../schema/work-factory";
 import { projects as d1Projects } from "../../schema/projects";
+import { tediCallCosts as d1TediCallCosts } from "../../schema/tedis";
 import { allocateSubscriptionCosts } from "./subscription-costs";
 
 /** Post once when this settlement takes cumulative Work spend over the limit. */
@@ -158,12 +160,14 @@ export async function readRunnerUsage(
 		to: string;
 		hourly: boolean;
 		attemptPricing?: RoutingPolicy["attemptPricing"];
+		unpricedBefore?: { startedAt: string; attemptId: string };
 	},
 ) {
 	const attempts = coreTable(db, d1WorkAttempts);
 	const items = coreTable(db, d1WorkItems);
 	const projects = coreTable(db, d1Projects);
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const calls = coreTable(db, d1TediCallCosts);
 	const metric = (key: string) =>
 		jsonRead(db, attempts.metadata, ["runnerMetrics", key]);
 	const numeric = (...path: string[]) =>
@@ -173,9 +177,13 @@ export async function readRunnerUsage(
 	// price of its last usage sample on the outcome row instead.
 	const expiryCost = sql`CASE WHEN ${jsonRead(db, outcomes.metadata, ["costBasis"])} = 'metered_rate'
 		AND ${outcomes.estimatedCostUsd} >= 0 THEN ${outcomes.estimatedCostUsd} END`;
-	const cost = sql`coalesce(CASE WHEN ${basis} = 'metered_rate'
+	const runnerCost = sql`coalesce(CASE WHEN ${basis} = 'metered_rate'
 		AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END,
 		${expiryCost})`;
+	const noTurnField = ["agentTurnStarted"];
+	const noTurn = sql`${jsonType(db, attempts.metadata, noTurnField)} = 'boolean'
+		AND ${jsonRead(db, attempts.metadata, noTurnField, "boolean")} = false`;
+	const nativeRun = sql`${attempts.executorType} = 'tedi' AND ${attempts.runId} IS NOT NULL`;
 	const provider = sql<string | null>`coalesce(
 		${jsonRead(db, attempts.metadata, ["routing", "modelProvider"])},
 		${jsonRead(db, attempts.metadata, ["runnerTelemetry", "provider"])}
@@ -184,14 +192,15 @@ export async function readRunnerUsage(
 	// Older settlement code could fall back to API prices on subscription runs.
 	// A plan-route run without a cost basis (an expired one keeps only its last
 	// usage sample) takes its share of the plan's observed movement.
-	const subscription = sql`(${basis} = 'subscription_share' OR
+	const subscription = sql`(NOT (${nativeRun}) AND
+		(${basis} = 'subscription_share' OR
 		(${jsonRead(db, attempts.metadata, ["runnerCostBasis"])} = 'subscription_share'
 		AND (coalesce(${basis}, 'unknown') = 'unknown' OR ${planProvider})) OR
 		(coalesce(${basis}, 'unknown') = 'unknown' AND ${expiryCost} IS NULL
-		AND ${planProvider}))`;
+		AND ${planProvider})))`;
 	const other = sql`NOT coalesce(${subscription}, false)`;
-	const inputTokens = sql`coalesce(${numeric("usage", "input")}, ${numeric("tokensIn")})`;
-	const outputTokens = sql`coalesce(${numeric("usage", "output")}, ${numeric("tokensOut")})`;
+	const runnerInput = sql`coalesce(${numeric("usage", "input")}, ${numeric("tokensIn")})`;
+	const runnerOutput = sql`coalesce(${numeric("usage", "output")}, ${numeric("tokensOut")})`;
 	const cachedTokens = sql`coalesce(${numeric("usage", "cached")}, ${numeric("cachedTokens")})`;
 	const bucketLength = input.hourly ? 13 : 10;
 	const bucket = sql<string>`substr(${attempts.startedAt}, 1, ${bucketLength})`;
@@ -200,9 +209,9 @@ export async function readRunnerUsage(
 		${jsonRead(db, attempts.metadata, ["routing", "executor"])},
 		${jsonRead(db, attempts.metadata, ["runnerTelemetry", "executor"])},
 		${metric("tool")},
+		${jsonRead(db, attempts.metadata, ["agentHarness"])},
 		${attempts.executorType}
 	)`;
-	const model = sql<string | null>`${metric("modelId")}`;
 	const settledScope = and(
 		eq(attempts.orgId, input.orgId),
 		lt(attempts.startedAt, input.to),
@@ -233,58 +242,159 @@ export async function readRunnerUsage(
 		eq(outcomes.orgId, attempts.orgId),
 		eq(outcomes.attemptId, attempts.id),
 	);
+	// Join exact native runs, never all calls on a Work Item (which can have retries).
+	const pricedCall = sql`${calls.dataQuality} = 'ok' AND
+		${calls.costBasis} IN ('gateway_reported', 'governed_estimate', 'legacy_estimate')
+		AND coalesce(${calls.costReason}, '') <> 'tenant_paid'
+		AND ${calls.estimatedCostUsd} >= 0`;
+	const receipts = db.$with("native_runner_receipts").as(
+		db
+			.select({
+				attemptId: sql<string>`${attempts.id}`.as("receipt_attempt_id"),
+				costUsd: sql<
+					number | null
+				>`CASE WHEN COUNT(*) = COUNT(CASE WHEN ${pricedCall} THEN 1 END)
+					THEN SUM(${calls.estimatedCostUsd}) END`.as("receipt_cost_usd"),
+				creditBackedCostUsd: sql<
+					number | null
+				>`SUM(CASE WHEN ${calls.billingReservationId} IS NOT NULL
+					THEN ${calls.estimatedCostUsd} END)`.as("receipt_credit_backed_cost"),
+				input: sql<number>`SUM(${calls.inputTokens})`.as("receipt_input"),
+				output: sql<number>`SUM(${calls.outputTokens})`.as("receipt_output"),
+				cached: sql<number>`SUM(${calls.cacheReadTokens})`.as("receipt_cached"),
+				model: sql<string | null>`CASE WHEN COUNT(DISTINCT ${calls.model}) = 1
+					THEN MIN(${calls.model}) END`.as("receipt_model"),
+			})
+			.from(attempts)
+			.innerJoin(
+				calls,
+				and(
+					eq(calls.runId, attempts.runId),
+					eq(calls.orgId, attempts.orgId),
+					eq(calls.tediId, attempts.executorId),
+					eq(calls.workItemId, attempts.workItemId),
+				),
+			)
+			.where(
+				and(
+					startedInReport,
+					eq(attempts.executorType, "tedi"),
+					isNotNull(attempts.runId),
+				),
+			)
+			.groupBy(attempts.id),
+	);
+	const receiptOf = eq(receipts.attemptId, attempts.id);
+	const confirmedNoTurn = sql`${noTurn} AND ${receipts.attemptId} IS NULL
+		AND ${runnerInput} IS NULL AND ${runnerOutput} IS NULL`;
+	const cost = sql`coalesce(${runnerCost}, ${receipts.costUsd},
+		CASE WHEN ${confirmedNoTurn} THEN 0 END)`;
+	const inputTokens = sql`coalesce(${runnerInput}, ${receipts.input})`;
+	const outputTokens = sql`coalesce(${runnerOutput}, ${receipts.output})`;
+	const recordedModel = sql<
+		string | null
+	>`coalesce(${metric("modelId")}, ${outcomes.model},
+		${jsonRead(db, attempts.metadata, ["runnerTelemetry", "model"])},
+		${jsonRead(db, attempts.metadata, ["routing", "model"])},
+		${jsonRead(db, attempts.metadata, ["routing", "configuredModel"])})`;
+	const model = sql<
+		string | null
+	>`coalesce(${receipts.model}, ${recordedModel})`;
+	const missingCostReason = sql<string>`CASE
+		WHEN ${receipts.attemptId} IS NOT NULL THEN 'provider_receipt_unpriced'
+		WHEN ${nativeRun} THEN 'missing_provider_receipt'
+		WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL AND ${attempts.outcome} = 'expired' THEN 'expired_without_usage'
+		WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL THEN 'missing_usage'
+		WHEN ${model} IS NULL OR ${provider} IS NULL THEN 'missing_model_or_provider'
+		ELSE 'no_metered_cost'
+	END`;
+	const unpricedReason = sql<
+		string | null
+	>`CASE WHEN ${cost} IS NULL THEN ${missingCostReason} END`;
+	const before = input.unpricedBefore;
+	const unpricedPageSize = 50;
 	const [groups, unpriced, subscriptionRuns, projectGroups] = await db.batch([
 		db
+			.with(receipts)
 			.select({
 				bucket: bucket.as("usage_bucket"),
 				harness: harness.as("usage_harness"),
 				model: model.as("usage_model"),
 				basis: sql<
 					string | null
-				>`CASE WHEN ${cost} IS NOT NULL THEN 'metered_rate' END`.as(
-					"usage_basis",
-				),
+				>`CASE WHEN ${runnerCost} IS NOT NULL THEN 'metered_rate'
+					WHEN ${receipts.costUsd} IS NOT NULL THEN 'provider_receipt'
+					WHEN ${confirmedNoTurn} THEN 'no_agent_turn' END`.as("usage_basis"),
+				unpricedReason: unpricedReason.as("usage_unpriced_reason"),
 				runs: sql<number>`count(*)`.mapWith(Number).as("usage_runs"),
 				costUsd: sql<number | null>`sum(${cost})`
 					.mapWith(Number)
 					.as("usage_cost_usd"),
+				creditBackedCostUsd: sql<
+					number | null
+				>`sum(CASE WHEN ${runnerCost} IS NULL
+					AND ${receipts.costUsd} IS NOT NULL THEN ${receipts.creditBackedCostUsd} END)`
+					.mapWith(Number)
+					.as("usage_credit_backed_cost_usd"),
 				input: sql<number | null>`sum(${inputTokens})`
 					.mapWith(Number)
 					.as("usage_input"),
 				output: sql<number | null>`sum(${outputTokens})`
 					.mapWith(Number)
 					.as("usage_output"),
-				cached: sql<number | null>`sum(${cachedTokens})`
+				cached: sql<
+					number | null
+				>`sum(coalesce(${cachedTokens}, ${receipts.cached}))`
 					.mapWith(Number)
 					.as("usage_cached"),
 				cacheEligibleInput: sql<
 					number | null
-				>`sum(CASE WHEN ${cachedTokens} IS NOT NULL THEN ${inputTokens} END)`
+				>`sum(CASE WHEN coalesce(${cachedTokens}, ${receipts.cached}) IS NOT NULL THEN ${inputTokens} END)`
 					.mapWith(Number)
 					.as("usage_cache_eligible_input"),
 			})
 			.from(attempts)
 			.leftJoin(outcomes, outcomeOf)
-			.where(and(startedInReport, other))
+			.leftJoin(receipts, receiptOf)
+			.where(and(startedInReport, or(other, sql`${confirmedNoTurn}`)))
 			.groupBy(
 				sql.raw("usage_bucket"),
 				sql.raw("usage_harness"),
 				sql.raw("usage_model"),
 				sql.raw("usage_basis"),
+				sql.raw("usage_unpriced_reason"),
 			),
 		db
+			.with(receipts)
 			.select({
 				attemptId: attempts.id,
 				workItemId: attempts.workItemId,
 				startedAt: attempts.startedAt,
 				harness: harness.as("unpriced_harness"),
 				model: model.as("unpriced_model"),
+				reason: missingCostReason.as("unpriced_reason"),
 			})
 			.from(attempts)
 			.leftJoin(outcomes, outcomeOf)
-			.where(and(startedInReport, other, sql`${cost} IS NULL`))
+			.leftJoin(receipts, receiptOf)
+			.where(
+				and(
+					startedInReport,
+					other,
+					sql`${cost} IS NULL`,
+					before
+						? or(
+								lt(attempts.startedAt, before.startedAt),
+								and(
+									eq(attempts.startedAt, before.startedAt),
+									lt(attempts.id, before.attemptId),
+								),
+							)
+						: undefined,
+				),
+			)
 			.orderBy(desc(attempts.startedAt), desc(attempts.id))
-			.limit(50),
+			.limit(unpricedPageSize + 1),
 		db
 			.select({
 				attemptId: attempts.id,
@@ -296,12 +406,12 @@ export async function readRunnerUsage(
 					"finishedAt",
 				]).as("subscription_turn_finished"),
 				harness: harness.as("subscription_harness"),
-				model: model.as("subscription_model"),
+				model: recordedModel.as("subscription_model"),
 				provider: provider.as("subscription_provider"),
-				input: sql<number | null>`${inputTokens}`
+				input: sql<number | null>`${runnerInput}`
 					.mapWith(Number)
 					.as("subscription_input"),
-				output: sql<number | null>`${outputTokens}`
+				output: sql<number | null>`${runnerOutput}`
 					.mapWith(Number)
 					.as("subscription_output"),
 				cached: sql<number | null>`${cachedTokens}`
@@ -340,11 +450,13 @@ export async function readRunnerUsage(
 				and(
 					settledScope,
 					subscription,
+					sql`NOT coalesce(${noTurn} AND ${runnerInput} IS NULL AND ${runnerOutput} IS NULL, false)`,
 					gte(attempts.finishedAt, quotaHistoryStart),
 				),
 			),
 		// One row per project, so the read stays bounded by the org's projects.
 		db
+			.with(receipts)
 			.select({
 				projectId: sql<string | null>`${items.projectId}`.as(
 					"project_usage_id",
@@ -363,7 +475,8 @@ export async function readRunnerUsage(
 			.leftJoin(items, workOf)
 			.leftJoin(projects, projectOf)
 			.leftJoin(outcomes, outcomeOf)
-			.where(and(startedInReport, other))
+			.leftJoin(receipts, receiptOf)
+			.where(and(startedInReport, or(other, sql`${confirmedNoTurn}`)))
 			.groupBy(sql.raw("project_usage_id"), sql.raw("project_usage_name")),
 	]);
 	const { costs, planMovement } = allocateSubscriptionCosts(
@@ -375,9 +488,16 @@ export async function readRunnerUsage(
 	const key = (
 		row: Pick<
 			(typeof groups)[number],
-			"bucket" | "harness" | "model" | "basis"
+			"bucket" | "harness" | "model" | "basis" | "unpricedReason"
 		>,
-	) => JSON.stringify([row.bucket, row.harness, row.model, row.basis]);
+	) =>
+		JSON.stringify([
+			row.bucket,
+			row.harness,
+			row.model,
+			row.basis,
+			row.unpricedReason,
+		]);
 	const byGroup = new Map(groups.map((group) => [key(group), group]));
 	const byProject = new Map(projectGroups.map((row) => [row.projectId, row]));
 	const add = (a: number | null, b: number | null) =>
@@ -391,6 +511,7 @@ export async function readRunnerUsage(
 		input: tokensIn,
 		output,
 		cached,
+		settledCostUsd,
 		projectId,
 		projectName,
 	} of subscriptionRuns) {
@@ -399,13 +520,28 @@ export async function readRunnerUsage(
 			allocation ? allocation.chargedAt < reportStart : startedAt < input.from
 		)
 			continue;
-		const costUsd = allocation?.usd ?? null;
+		const costUsd = allocation?.usd ?? settledCostUsd;
 		const bucket = (
 			allocation ? new Date(allocation.chargedAt).toISOString() : startedAt
 		).slice(0, bucketLength);
-		const basis = costUsd === null ? null : "subscription_share";
+		const basis = allocation
+			? "subscription_share"
+			: costUsd === null
+				? null
+				: "subscription_estimate";
+		const missingPlanCostReason =
+			(tokensIn ?? 0) + (output ?? 0) > 0
+				? "no_subscription_allocation"
+				: "missing_subscription_usage";
+		const reason = costUsd === null ? missingPlanCostReason : null;
 		const cacheEligibleInput = cached === null ? null : tokensIn;
-		const groupKey = key({ bucket, harness, model, basis });
+		const groupKey = key({
+			bucket,
+			harness,
+			model,
+			basis,
+			unpricedReason: reason,
+		});
 		const group = byGroup.get(groupKey);
 		if (group) {
 			group.runs++;
@@ -423,8 +559,10 @@ export async function readRunnerUsage(
 				harness,
 				model,
 				basis,
+				unpricedReason: reason,
 				runs: 1,
 				costUsd,
+				creditBackedCostUsd: null,
 				input: tokensIn,
 				output,
 				cached,
@@ -445,17 +583,38 @@ export async function readRunnerUsage(
 				costUsd,
 			});
 		}
-		if (costUsd === null)
-			unpriced.push({ attemptId, workItemId, startedAt, harness, model });
+		if (
+			costUsd === null &&
+			(!before ||
+				startedAt < before.startedAt ||
+				(startedAt === before.startedAt && attemptId < before.attemptId))
+		)
+			unpriced.push({
+				attemptId,
+				workItemId,
+				startedAt,
+				harness,
+				model,
+				reason: missingPlanCostReason,
+			});
 	}
 	unpriced.sort(
 		(a, b) =>
 			b.startedAt.localeCompare(a.startedAt) ||
 			b.attemptId.localeCompare(a.attemptId),
 	);
+	const lastUnpriced =
+		unpriced.length > unpricedPageSize
+			? unpriced[unpricedPageSize - 1]
+			: undefined;
 	return {
 		groups: [...byGroup.values()],
-		unpriced: unpriced.slice(0, 50),
+		unpriced: unpriced.slice(0, unpricedPageSize),
+		unpricedNextCursor: lastUnpriced && {
+			to: input.to,
+			startedAt: lastUnpriced.startedAt,
+			attemptId: lastUnpriced.attemptId,
+		},
 		projects: [...byProject.values()].sort(
 			(a, b) =>
 				(b.costUsd ?? -1) - (a.costUsd ?? -1) ||

@@ -59,6 +59,7 @@ interface Opened {
 	snapshot: AgentSessionSnapshot;
 	events: AgentEvents;
 	active: boolean;
+	finishing?: boolean;
 	interrupted: boolean;
 	seen: Set<string>;
 	/** Markers whose turn this process ran. */
@@ -325,7 +326,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 				params.sessionId !== opened.snapshot.sessionId
 			) {
 				if (opened.active)
-					this.finish(
+					void this.finish(
 						opened,
 						undefined,
 						new Error("ACP update belongs to a different native session"),
@@ -356,7 +357,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 			}
 		};
 		connection.onExit = (error) => {
-			if (opened.active) this.finish(opened, undefined, error);
+			void this.finish(opened, undefined, error);
 		};
 		try {
 			const initialized = await step(
@@ -593,19 +594,30 @@ export class AcpAgentAdapter implements AgentAdapter {
 			opened.events.push({ type: "activity", turnId });
 	}
 
-	private finish(
+	private async finish(
 		opened: Opened,
 		result?: Record<string, unknown>,
 		error?: unknown,
-		samples?: AgentTurnTelemetry["usageSamples"],
 	) {
-		if (!opened.active) return;
-		opened.active = false;
+		if (!opened.active || opened.finishing) return;
+		opened.finishing = true;
 		clearTimeout(opened.cancelTimer);
 		opened.cancelTimer = undefined;
-		if (result) opened.seen.add(opened.snapshot.pending!.marker);
-		opened.reported.add(opened.snapshot.pending!.marker);
+		const { marker } = opened.snapshot.pending!;
 		const turnId = opened.snapshot.pending!.turnId!;
+		// A failed prompt can still have completed billable steps in its native
+		// session. Read the marked turn before publishing any terminal event.
+		const samples = await this.config
+			.readUsage?.({
+				sessionId: opened.snapshot.sessionId,
+				cwd: opened.snapshot.cwd,
+				marker,
+			})
+			.catch(() => undefined);
+		opened.active = false;
+		opened.finishing = false;
+		if (result) opened.seen.add(marker);
+		opened.reported.add(marker);
 		const usage = record(result?.usage);
 		for (const sample of samples ?? [])
 			opened.events.push({
@@ -722,17 +734,14 @@ export class AcpAgentAdapter implements AgentAdapter {
 						],
 					})
 					.then(
-						async (result) => {
-							const samples = await this.config
-								.readUsage?.({
-									sessionId: opened.snapshot.sessionId,
-									cwd: opened.snapshot.cwd,
-									marker: turn.marker,
-								})
-								.catch(() => undefined);
-							this.finish(opened, result, undefined, samples);
+						(result) => {
+							if (opened.snapshot.pending?.turnId === turnId)
+								return this.finish(opened, result);
 						},
-						(error) => this.finish(opened, undefined, error),
+						(error) => {
+							if (opened.snapshot.pending?.turnId === turnId)
+								return this.finish(opened, undefined, error);
+						},
 					);
 			},
 			interrupt: async () => {

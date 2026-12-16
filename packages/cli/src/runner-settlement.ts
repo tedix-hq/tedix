@@ -341,7 +341,8 @@ export class RunnerSettlement {
 						: {}),
 					routing: receipt.routing ?? null,
 					session: receipt.session,
-					usage: receipt.telemetry?.usage ?? null,
+					usage:
+						receipt.telemetry?.usage ?? receipt.runnerSample?.usage ?? null,
 					...(receipt.pricing
 						? { runnerCostBasis: receipt.pricing.basis }
 						: {}),

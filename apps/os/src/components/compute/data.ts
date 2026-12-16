@@ -90,10 +90,17 @@ export function usageChartData(
 		usdPerCredit === null || creditCount === 0
 			? null
 			: creditCount * usdPerCredit;
+	const reportCost = (row: AgentUsage["groups"][number]) =>
+		row.costUsd === null || usdPerCredit === null
+			? row.costUsd
+			: Math.max(0, row.costUsd - (row.creditBackedCostUsd ?? 0));
 	const totalCost =
 		summary.cost === null && creditCost === null
 			? null
-			: (summary.cost ?? 0) + (creditCost ?? 0);
+			: usage.groups.reduce(
+					(sum, row) => sum + (reportCost(row) ?? 0),
+					creditCost ?? 0,
+				);
 	const series = Array.from(
 		new Set([
 			...usage.groups.map((row) => providerName(row.harness)),
@@ -114,7 +121,9 @@ export function usageChartData(
 		const bucket = buckets.get(bucketKey(row.bucket));
 		if (!bucket) continue;
 		const provider = providerName(row.harness);
-		const value = showCost ? row.costUsd : (row.input ?? 0) + (row.output ?? 0);
+		const value = showCost
+			? reportCost(row)
+			: (row.input ?? 0) + (row.output ?? 0);
 		if (value !== null)
 			bucket.set(provider, (bucket.get(provider) ?? 0) + value);
 	}

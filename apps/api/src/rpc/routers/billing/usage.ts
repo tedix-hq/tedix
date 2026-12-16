@@ -145,9 +145,12 @@ export const getAgentUsageContract = os.getAgentUsage
 	.handler(async ({ context, input }) => {
 		const orgId = requireOrgId(context);
 		const now = Date.now();
-		const to = new Date(now).toISOString();
+		const reportEnd = input.unpricedCursor
+			? Math.min(now, Date.parse(input.unpricedCursor.to))
+			: now;
+		const to = new Date(reportEnd).toISOString();
 		const from = new Date(
-			now - agentUsageDays[input.period] * DAY_MS,
+			reportEnd - agentUsageDays[input.period] * DAY_MS,
 		).toISOString();
 		const hourly = input.period === "24h";
 		const managed = resolveBillingSettlementMode(context.env) === "managed";
@@ -170,6 +173,7 @@ export const getAgentUsageContract = os.getAgentUsage
 					to,
 					hourly,
 					attemptPricing,
+					unpricedBefore: input.unpricedCursor,
 				}),
 			),
 			listDispatcherHealthReports(context.db, orgId),
