@@ -10,7 +10,12 @@ import type { MemorySearchResult } from "./brain/platform-client-memory";
 import { logTediSourceFailure } from "./context-failure-log";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 
-export const MEMORY_RECALL_BUDGET_MS = 800;
+/**
+ * The memory search stops itself at 750 ms (`HYBRID_RECALL_BUDGET_MS` in the
+ * API), so a budget at or under that left no room for the request round trip.
+ * On 16 Dec 7 of 22 turns timed out at 800 ms; the budget adds that headroom.
+ */
+export const MEMORY_RECALL_BUDGET_MS = 1_200;
 const MEMORY_RECALL_LIMIT = 6;
 /**
  * A Home delegation has no one waiting on its first token, and its answer
@@ -162,6 +167,7 @@ export async function recallLongTermMemoryBlock(input: {
 		| { kind: "result"; result: MemorySearchResult | null }
 		| { kind: "failed" }
 		| { kind: "timed_out" };
+	let budgetElapsed = false;
 	const search: Promise<Settled> = Promise.resolve()
 		.then(() =>
 			input.search(
@@ -173,13 +179,19 @@ export async function recallLongTermMemoryBlock(input: {
 		.then(
 			(result): Settled => ({ kind: "result", result }),
 			(error): Settled => {
-				logTediSourceFailure("memory_recall", "query", error);
+				// The transport cap is the budget: a rejection after the turn
+				// stopped waiting is that timeout, already reported as `timed_out`.
+				if (!budgetElapsed)
+					logTediSourceFailure("memory_recall", "query", error);
 				return { kind: "failed" };
 			},
 		);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<Settled>((resolve) => {
-		timer = setTimeout(() => resolve({ kind: "timed_out" }), budgetMs);
+		timer = setTimeout(() => {
+			budgetElapsed = true;
+			resolve({ kind: "timed_out" });
+		}, budgetMs);
 	});
 	try {
 		const settled = await Promise.race([search, timeout]);

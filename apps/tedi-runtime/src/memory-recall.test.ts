@@ -55,8 +55,6 @@ for (const meaningful of [
 	);
 }
 
-assert.equal(MEMORY_RECALL_BUDGET_MS, 800);
-
 const result: MemorySearchResult = {
 	results: [
 		{
@@ -160,7 +158,7 @@ const result: MemorySearchResult = {
 	lateResolve?.(result); // settles later without affecting the turn
 }
 
-// ── Cap at the default 800 ms budget with a 10 s fake search ─────────────────
+// ── Cap at the default budget with a 10 s fake search ────────────────────────
 {
 	const started = performance.now();
 	const out = await recallLongTermMemoryBlock({
@@ -174,7 +172,10 @@ const result: MemorySearchResult = {
 	const elapsed = performance.now() - started;
 	assert.equal(out.outcome, "timed_out");
 	assert.equal(out.block, "");
-	assert.ok(elapsed >= 750 && elapsed < 1_500, `resolved in ${elapsed}ms`);
+	assert.ok(
+		elapsed >= MEMORY_RECALL_BUDGET_MS - 50 && elapsed < 2_000,
+		`resolved in ${elapsed}ms`,
+	);
 }
 
 // ── A late rejection after the cap is swallowed, not unhandled ───────────────
@@ -182,7 +183,8 @@ const result: MemorySearchResult = {
 	let rejectLate: ((error: unknown) => void) | undefined;
 	let transportCap = 0;
 	const originalWarn = console.warn;
-	console.warn = () => {};
+	const warnings: unknown[] = [];
+	console.warn = (entry) => warnings.push(entry);
 	try {
 		const out = await recallLongTermMemoryBlock({
 			userText: "What are Acme's payment terms?",
@@ -198,6 +200,8 @@ const result: MemorySearchResult = {
 		assert.equal(transportCap, 10);
 		rejectLate?.(new Error("late"));
 		await new Promise((resolve) => setTimeout(resolve, 10));
+		// The late timeout is already the `timed_out` outcome, not a source failure.
+		assert.deepEqual(warnings, []);
 	} finally {
 		console.warn = originalWarn;
 	}
