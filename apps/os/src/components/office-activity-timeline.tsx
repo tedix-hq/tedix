@@ -180,7 +180,7 @@ const HOSTS = {
 	devin: "Devin",
 	opencode: "OpenCode",
 };
-const OUTCOMES = {
+const OUTCOMES: Record<string, string> = {
 	all: "Every outcome",
 	observed: "Observed",
 	success: "Succeeded",
@@ -325,7 +325,7 @@ export function OfficeActivityTimeline() {
 													: ""}
 												{SOURCES[row.source]}
 											</Badge>
-											<Badge>{row.outcome}</Badge>
+											<Badge>{OUTCOMES[row.outcome] ?? row.outcome}</Badge>
 										</div>
 										<Text as="p">{row.title}</Text>
 										{(row.source === "hook" || row.source === "supervisor") &&
