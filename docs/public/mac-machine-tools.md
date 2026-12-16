@@ -216,7 +216,8 @@ For the organization-wide record of who did what, see
 - **A grant lets one tedi skip the wait for one kind of call.** Under
   **Machine grants**, in the Desktop app's This Mac settings (Advanced) or on a
   tedi's page in Tedix OS, the Mac's owner can let one tedi use one tool on
-  that Mac for 2, 8 or 24 hours. For commands, name the command: `git status`
+  that Mac for 2 hours (the default), 8 hours, 24 hours, 7 days or 30 days. For
+  commands, name the command: `git status`
   allows only that command, and `git status:*` also allows arguments, such as
   `git status --short`. A command that chains or redirects, such as
   `git status; rm -rf ~`, is never covered. Any other call still needs a chat
