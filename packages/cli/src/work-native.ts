@@ -35,6 +35,7 @@ import {
 	McpNativeDescriptorSchema,
 } from "@tedix/api-contract/schemas/mcp-native-transport";
 import * as z from "zod";
+import { normalizeCodeResult } from "./code-result";
 import { errorText } from "./format";
 import { workErrorReason } from "./work-error";
 import {
@@ -819,6 +820,12 @@ export async function boardCall(
 			return { value, error };
 		}
 		nativeOptions(ctx);
+		if (expectedEndpoint === "attention/decideDeckCard") {
+			const decision = normalizeCodeResult(value).value;
+			// The advertised schema describes successful saves. Let the command
+			// report an unsaved decision before validating against that schema.
+			if (!isRecord(decision) || decision.saved !== true) return { value };
+		}
 		validateNativeOutput(callable, detail.outputSchema, value);
 		// The bundled projection names the fields this CLI reads; a field the
 		// server added since this release is ignored instead of refused.

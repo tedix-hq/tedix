@@ -13,6 +13,7 @@ import {
 	SnoozeWorkInteractionInputSchema,
 	WorkInteractionRequestSchema,
 } from "@tedix/api-contract/schemas/work-interactions";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format";
 import { parseServerResponse } from "./server-response";
@@ -233,14 +234,15 @@ export async function runAttentionCommand(
 					`The ${callable} response`,
 				)
 			: normalized.value;
-		if (
-			!schema &&
-			(!value ||
-				typeof value !== "object" ||
-				!("saved" in value) ||
-				value.saved !== true)
-		)
-			throw new Error(errorText(value));
+		if (callable === "os.decide_deck_card") {
+			const decision = asRecord(value);
+			if (decision?.saved !== true) {
+				const { message, error } = decision ?? {};
+				if (typeof message === "string") throw new Error(message);
+				if (typeof error === "string") throw new Error(error);
+				throw new Error("The decision was not saved.");
+			}
+		}
 		if (ctx.json) console.log(JSON.stringify(value, null, 2));
 		else if (
 			value &&

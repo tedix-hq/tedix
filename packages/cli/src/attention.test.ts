@@ -3,7 +3,11 @@ import { runAttentionCommand } from "./attention";
 import { parseOptions } from "./options";
 import type { NativeToolContext } from "./work";
 
-type ToolFixture = { endpoint: string; response: unknown };
+type ToolFixture = {
+	endpoint: string;
+	response: unknown;
+	outputSchema?: Record<string, unknown>;
+};
 
 function fixture(
 	options: {
@@ -40,7 +44,7 @@ function fixture(
 		callable,
 		authorized: true,
 		native: descriptor(`tedix__${callable.split(".")[1]}`, tool.endpoint),
-		outputSchema: { type: "object" },
+		outputSchema: tool.outputSchema ?? { type: "object" },
 	}));
 	const client = {
 		getTimeoutMs: () => 10000,
@@ -211,6 +215,56 @@ describe("Deck CLI native transport", () => {
 			errors.mockRestore();
 		}
 	});
+
+	test.each([
+		[{ saved: false, message: "stale version" }, "stale version"],
+		[{ saved: false, message: 1, error: "card closed" }, "card closed"],
+		[{ saved: false, error: {} }, "The decision was not saved."],
+		[false, "The decision was not saved."],
+	] as const)(
+		"prints the reason for an unsaved decision (%j)",
+		async (response, message) => {
+			const cardId = "11111111-1111-4111-8111-111111111111";
+			const { ctx } = fixture({
+				tools: {
+					"os.decide_deck_card": {
+						endpoint: "attention/decideDeckCard",
+						response,
+						outputSchema: {
+							type: "object",
+							properties: {
+								saved: { const: true },
+								cardId: { type: "string" },
+							},
+							required: ["saved", "cardId"],
+						},
+					},
+				},
+			});
+			ctx.json = false;
+			ctx.positionals = [
+				"decide",
+				cardId,
+				JSON.stringify({
+					kind: "interaction",
+					decision: {
+						requestId: cardId,
+						expectedRequestVersion: 3,
+						responseKind: "answer",
+						body: "Proceed",
+						metadata: {},
+					},
+				}),
+			];
+			const stderr = spyOn(console, "error").mockImplementation(() => {});
+			try {
+				expect(await runAttentionCommand("deck", ctx)).toBe(2);
+				expect(stderr.mock.calls).toEqual([[message]]);
+			} finally {
+				stderr.mockRestore();
+			}
+		},
+	);
 
 	test("snoozes the interaction at its displayed version for two hours", async () => {
 		const cardId = "11111111-1111-4111-8111-111111111111";
