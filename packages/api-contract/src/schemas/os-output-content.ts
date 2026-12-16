@@ -352,18 +352,26 @@ export const OsOutputSchema = z.object({
 });
 
 /**
- * A folder path inside a workspace's file list: slash-separated, non-empty
- * segments, no leading or trailing slashes. Folders exist only through the
- * files placed in them; an empty folder has no record.
+ * A slash-separated folder path inside a workspace's file list. Folders exist
+ * only through the files placed in them; an empty folder has no record.
  */
 export const OsOutputFolderPathSchema = z
 	.string()
-	.trim()
 	.min(1)
 	.max(OS_OUTPUT_FOLDER_PATH_MAX_LENGTH)
-	.regex(
-		/^[^/]+(\/[^/]+)*$/,
-		"Folder paths are slash-separated names with no empty segments",
+	.refine(
+		(path) =>
+			path
+				.split("/")
+				.every(
+					(segment) =>
+						segment.length > 0 &&
+						segment === segment.trim() &&
+						segment !== "." &&
+						segment !== ".." &&
+						!/[\u0000-\u001f]/.test(segment),
+				),
+		"Folder paths must use non-empty names without surrounding whitespace, dot segments, or control characters",
 	);
 
 /**
