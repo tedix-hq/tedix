@@ -15,6 +15,12 @@ export interface DeferredFacetTurn {
 	retryAfterSeconds: number;
 }
 
+/**
+ * Extra slot only a turn someone is directly waiting on may take, so its wait
+ * never depends on how many scheduled or delegated turns are running.
+ */
+export const DIRECT_PERSON_OVERFLOW_TURNS = 1;
+
 /** A waiting person's turn asks again this often. */
 export const PERSON_TURN_RETRY_SECONDS = 10;
 /** A person's turn that stopped asking no longer holds a slot back. */
@@ -31,6 +37,7 @@ export class FacetTurnAdmission {
 	constructor(
 		private readonly limit = MAX_ACTIVE_DURABLE_TURNS,
 		private readonly now: () => number = Date.now,
+		private readonly directOverflow = DIRECT_PERSON_OVERFLOW_TURNS,
 	) {
 		if (!Number.isSafeInteger(limit) || limit < 1)
 			throw new Error("Invalid active turn limit");
@@ -41,6 +48,11 @@ export class FacetTurnAdmission {
 	 * waits, a freed slot is kept for it: scheduled and other background turns
 	 * stay deferred until it has been admitted or has stopped asking.
 	 *
+	 * `direct` marks the narrower case of a member's own request, or a session
+	 * acting for one: it may also use the overflow slot, so it starts even when
+	 * every ordinary slot holds a long scheduled or delegated turn. `direct`
+	 * implies `person`.
+	 *
 	 * With more than one slot, background turns never fill them all: one is
 	 * left for a person, so a long scheduled turn cannot keep someone waiting
 	 * until it ends.
@@ -48,12 +60,13 @@ export class FacetTurnAdmission {
 	async run<T>(
 		runId: string,
 		turn: () => Promise<T>,
-		options: { person?: boolean } = {},
+		options: { person?: boolean; direct?: boolean } = {},
 	): Promise<T | DeferredFacetTurn> {
-		const person = options.person === true;
+		const direct = options.direct === true;
+		const person = direct || options.person === true;
 		if (
 			this.active.has(runId) ||
-			this.active.size >= this.limit ||
+			this.active.size >= this.limit + (direct ? this.directOverflow : 0) ||
 			(!person &&
 				(this.personWaiting() ||
 					this.background.size >= Math.max(1, this.limit - 1)))

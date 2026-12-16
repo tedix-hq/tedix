@@ -290,11 +290,12 @@ export const facetWorkflowTurns = {
 											)
 										: run();
 								},
-								// A signed-in person's chat message, sent to this tedi directly
-								// or to a tedi they picked in the chat, and a task Home handed
-								// over while someone waits in the Home chat, go before waiting
-								// scheduled turns.
+								// A member's own request (chat message, picked tedi, or a
+								// session acting for them) may use the overflow slot. A task
+								// Home handed over also goes before waiting scheduled turns,
+								// but only within the ordinary slots.
 								{
+									direct: origin.trigger === "person",
 									person:
 										input.personalRequest === true ||
 										Boolean(input.personChatConversationId) ||

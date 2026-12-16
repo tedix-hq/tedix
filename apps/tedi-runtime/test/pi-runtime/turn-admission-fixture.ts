@@ -5,7 +5,10 @@ import {
 	type WorkflowStep,
 } from "cloudflare:workers";
 import { driveChatTurnSteps } from "../../src/chat-turn-steps";
-import { FacetTurnAdmission } from "../../src/facet-turn-admission";
+import {
+	FacetTurnAdmission,
+	MAX_ACTIVE_DURABLE_TURNS,
+} from "../../src/facet-turn-admission";
 import { KeyedFacetTurnGate } from "../../src/facet-turn-gate";
 import type {
 	FacetWorkflowTurnInput,
@@ -26,7 +29,12 @@ interface FixtureEnv {
 
 /** Production parent turn entry and native Workflow steps, with scripted bodies. */
 export class TurnAdmissionFixture extends DurableObject<FixtureEnv> {
-	private readonly facetTurnAdmission = new FacetTurnAdmission();
+	// No overflow slot: these tests prove the ordinary bound.
+	private readonly facetTurnAdmission = new FacetTurnAdmission(
+		MAX_ACTIVE_DURABLE_TURNS,
+		Date.now,
+		0,
+	);
 	private readonly facetWorkflowTurns = new KeyedFacetTurnGate();
 	private active = 0;
 	private peak = 0;

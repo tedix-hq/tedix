@@ -125,3 +125,34 @@ assert.equal(turnRetryDelaySeconds("stable"), turnRetryDelaySeconds("stable"));
 	finish();
 	await holder;
 }
+// A member's own request takes the overflow slot, whatever else is running.
+{
+	const gate = new FacetTurnAdmission(2);
+	const finish: Array<() => void> = [];
+	const hold = (id: string, options?: { person?: boolean; direct?: boolean }) =>
+		gate.run(
+			id,
+			() => new Promise<void>((resolve) => finish.push(resolve)),
+			options,
+		);
+	const stop = async (
+		id: string,
+		options: { person?: boolean; direct?: boolean },
+	) =>
+		(
+			(await gate.run(id, async () => "ran", options)) as {
+				stopReason?: string;
+			}
+		).stopReason;
+	const held = [hold("scheduled"), hold("delegation", { person: true })];
+	assert.equal(await stop("delegation-2", { person: true }), "turn_deferred");
+	held.push(hold("member", { direct: true }));
+	assert.equal(finish.length, 3, "the member's turn started at once");
+	assert.equal(
+		await stop("member-2", { direct: true }),
+		"turn_deferred",
+		"the overflow is one slot",
+	);
+	for (const release of finish) release();
+	await Promise.all(held);
+}

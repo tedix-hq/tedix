@@ -244,6 +244,12 @@ context assembly, tool construction and inference. Excess turns return
 Work lease renewal and never reports terminal completion. The in-memory slots
 vanish with the isolate; durable workflow checkpoints own the waiting work.
 
+A member's own request (a chat message, a tedi they picked, or a session acting
+for them) may take one extra slot beyond the two, so it starts within its
+10-second retry even while scheduled and delegated turns hold both slots. Tasks
+Home delegates stay inside the two slots, and background turns always leave one
+free.
+
 Internal facet calls run within their root's slot and never reacquire admission.
 Independent child enqueues return immediately and run through their own durable
 admission. Interactive SSE and voice turns retain their existing admission path.
