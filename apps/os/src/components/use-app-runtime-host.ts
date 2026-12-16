@@ -83,7 +83,34 @@ export function useAppRuntimeHost({
 			}),
 		[appearance, gadgetId, gadgetName, manifest, revision, role, workspaceId],
 	);
-	const resourceRows = resources.data?.items;
+	const grantedSlots = useMemo(
+		() => [...new Set(context.grants.map((grant) => grant.slot))].sort(),
+		[context.grants],
+	);
+	// The workspace list is bounded. Older files can have a valid binding
+	// outside that list, so resolve missing bindings by their exact slots.
+	const missingSlots = useMemo(() => {
+		if (!resources.data?.truncated) return [];
+		const listed = new Set(
+			resources.data.items.map((resource) => resource.slot),
+		);
+		return grantedSlots.filter((slot) => !listed.has(slot));
+	}, [resources.data, grantedSlots]);
+	const missingSlotResources = useQuery({
+		...workspaceResourcesQueryOptions(
+			workspaceId,
+			missingSlots.length ? missingSlots : undefined,
+		),
+		enabled: role !== null && role !== "viewer" && missingSlots.length > 0,
+	});
+	const resourceRows = useMemo(() => {
+		const items = resources.data?.items;
+		const additional = missingSlotResources.data?.items.filter(
+			(resource) =>
+				resource.slot !== null && missingSlots.includes(resource.slot),
+		);
+		return additional?.length ? [...(items ?? []), ...additional] : items;
+	}, [resources.data?.items, missingSlotResources.data?.items, missingSlots]);
 	const boundOutputs = useMemo(
 		() =>
 			(resourceRows ?? []).filter(
@@ -360,7 +387,10 @@ export function useAppRuntimeHost({
 					refreshResources: async () =>
 						(
 							await queryClient.fetchQuery({
-								...workspaceResourcesQueryOptions(workspaceId),
+								...workspaceResourcesQueryOptions(
+									workspaceId,
+									grantedSlots.length ? grantedSlots : undefined,
+								),
 								staleTime: 0,
 							})
 						).items,
@@ -419,6 +449,7 @@ export function useAppRuntimeHost({
 			callServer,
 			queryClient,
 			resourceRows,
+			grantedSlots,
 			manifest.operations,
 			revisionId,
 			liveRevisionId,
@@ -431,6 +462,7 @@ export function useAppRuntimeHost({
 	);
 	return {
 		resources,
+		missingSlotResources,
 		resourceRows,
 		appDrafts,
 		opened,

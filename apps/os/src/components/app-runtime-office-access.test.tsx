@@ -44,7 +44,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function setup(read: string) {
+function setup(read: string, truncated = false) {
 	const workspaceId = "11111111-1111-4111-8111-111111111111",
 		gadgetId = "22222222-2222-4222-8222-222222222222",
 		outputId = "33333333-3333-4333-8333-333333333333";
@@ -62,19 +62,24 @@ function setup(read: string) {
 			content: canonicalizeOutputContent({ kind: "document", blocks: [] }),
 		},
 	};
+	const resource = {
+		id: "resource",
+		workspaceId,
+		slot: "file",
+		status: "active",
+		providerId: "tedix",
+		resourceType: "output",
+		providerResourceId: outputId,
+	};
 	client.setQueryData<unknown>(resourcesKey, {
-		items: [
-			{
-				id: "resource",
-				workspaceId,
-				slot: "file",
-				status: "active",
-				providerId: "tedix",
-				resourceType: "output",
-				providerResourceId: outputId,
-			},
-		],
+		items: truncated ? [] : [resource],
+		truncated,
 	});
+	if (truncated)
+		client.setQueryData<unknown>(
+			workspaceResourcesQueryOptions(workspaceId, ["file"]).queryKey,
+			{ items: [resource], truncated: false },
+		);
 	client.setQueryData<unknown>(openKey, { role: "build", isOwner: true });
 	client.setQueryData<unknown>(outputKey, detail);
 	const listKey = canvasOutputsQueryOptions(workspaceId).queryKey;
@@ -151,6 +156,11 @@ async function settle(change: () => void) {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	});
 }
+
+it("opens a sheet whose binding is outside the workspace resource list", () => {
+	const view = setup("readSheet", true);
+	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
+});
 
 describe.each(["readDocument", "readSheet", "readPresentation"])(
 	"%s source and role boundaries",

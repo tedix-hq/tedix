@@ -98,6 +98,7 @@ export function EditorFileUnavailable({
 			toast.success(`Restored ${output.title}`);
 			void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
 			void queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
+			void queryClient.invalidateQueries({ queryKey: osQueryKeys.resources() });
 			if (outputId)
 				void queryClient.invalidateQueries({
 					queryKey: outputDetailQueryOptions(outputId).queryKey,

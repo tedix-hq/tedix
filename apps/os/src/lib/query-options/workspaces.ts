@@ -106,9 +106,17 @@ export const workspaceOutputFoldersQueryOptions = (workspaceId: string) =>
 		input: { workspaceId },
 	});
 
-export const workspaceResourcesQueryOptions = (workspaceId: string) =>
+export const workspaceResourcesQueryOptions = (
+	workspaceId: string,
+	slots?: string[],
+) =>
 	osQuery.osWorkspaces.resources.list.queryOptions({
-		input: { workspaceId, status: "active", limit: 100 },
+		input: {
+			workspaceId,
+			status: "active",
+			limit: 100,
+			...(slots ? { slots } : {}),
+		},
 	});
 
 export const workspaceSchedulesQueryOptions = (workspaceId: string) =>

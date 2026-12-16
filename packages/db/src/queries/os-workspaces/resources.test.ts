@@ -188,6 +188,28 @@ describe("OS Workspace resources", () => {
 		).toBeUndefined();
 	});
 
+	it("finds an exact slot before applying the workspace resource limit", async () => {
+		const { db, resource } = await seed();
+		await createOsWorkspaceResource(db, {
+			...resource,
+			id: "planning-resource",
+			name: "Team planning",
+			providerResourceId: "example/planning",
+			slot: "planning",
+		});
+		const scope = {
+			organizationId: "org-1",
+			workspaceId: "ws-1",
+			limit: 1,
+		};
+		expect(await listOsWorkspaceResources(db, scope)).toMatchObject([
+			{ id: resource.id },
+		]);
+		expect(
+			await listOsWorkspaceResources(db, { ...scope, slots: ["planning"] }),
+		).toMatchObject([{ id: "planning-resource" }]);
+	});
+
 	it("rejects duplicate provider objects inside one Workspace", async () => {
 		const { db, resource } = await seed();
 		await expect(

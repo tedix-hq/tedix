@@ -1,4 +1,14 @@
-import { and, asc, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	inArray,
+	isNotNull,
+	isNull,
+	or,
+	sql,
+} from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -261,6 +271,7 @@ export async function listOsWorkspaceResources(
 	db: DbQueryClient,
 	params: OsWorkspaceResourceScope & {
 		status?: OsWorkspaceResourceRow["status"];
+		slots?: string[];
 		limit?: number;
 		/** Leave out Tedix file and output references whose Output is archived or gone. */
 		hideInactiveOutputs?: boolean;
@@ -273,6 +284,10 @@ export async function listOsWorkspaceResources(
 	];
 	if (params.status) {
 		conditions.push(eq(osWorkspaceResources.status, params.status));
+	}
+	if (params.slots) {
+		// bound-params: the workspace resource list contract permits at most 50 slots.
+		conditions.push(inArray(osWorkspaceResources.slot, params.slots));
 	}
 	if (params.hideInactiveOutputs) {
 		conditions.push(sql`not ${referencesInactiveOutput(db)}`);

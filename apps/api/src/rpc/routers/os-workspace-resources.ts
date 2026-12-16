@@ -301,6 +301,7 @@ const list = readOs.resources.list.handler(async ({ input, context }) => {
 		organizationId: workspace.organizationId,
 		workspaceId: workspace.id,
 		status: input.status,
+		slots: input.slots,
 		limit: input.limit + 1,
 		hideInactiveOutputs: true,
 	});

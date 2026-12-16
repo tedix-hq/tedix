@@ -159,6 +159,7 @@ export const resourcesContract = oc.router({
 				status: OsWorkspaceResourceStatusSchema.optional().describe(
 					"Omit for active and removed resources",
 				),
+				slots: z.array(OsWorkspaceResourceSlotSchema).min(1).max(50).optional(),
 				limit: listLimitSchema,
 			}),
 		)

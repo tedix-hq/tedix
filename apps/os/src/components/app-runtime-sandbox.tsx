@@ -103,6 +103,7 @@ export function AppRuntimeSandbox({
 	const queryClient = useQueryClient();
 	const {
 		resources,
+		missingSlotResources,
 		resourceRows,
 		appDrafts,
 		opened,
@@ -258,7 +259,11 @@ export function AppRuntimeSandbox({
 		context.settings.readySignal === true ? (
 			<EditorOpening workspaceId={workspaceId} colorMode={effectiveColorMode} />
 		) : undefined;
-	if (resources.isPending || role === null)
+	if (
+		resources.isPending ||
+		role === null ||
+		(officeEditor && missingSlotResources.isLoading)
+	)
 		return editorOpening ?? <AppLoading />;
 	const legacyResource = boundOutputs.find(
 		(row) => row.slot === context.settings.slot,
@@ -311,6 +316,8 @@ export function AppRuntimeSandbox({
 				canRestore={role === "build" || role === "owner"}
 				onRetry={() => {
 					void resources.refetch();
+					if (missingSlotResources.isEnabled)
+						void missingSlotResources.refetch();
 					void opened.refetch();
 					for (const read of outputReads) void read.refetch();
 				}}
