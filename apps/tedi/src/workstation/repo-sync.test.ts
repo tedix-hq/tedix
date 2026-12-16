@@ -29,11 +29,8 @@ vi.mock("./checkout-lock", () => ({
 	},
 }));
 import { WorkstationDispatchUnknownError } from "./computer-body";
-import {
-	ensureCleanRepoTreeForTurn,
-	readRepoSyncStatus,
-	syncRepoIfConfigured,
-} from "./repo-sync";
+import { ensureCleanRepoTreeForTurn } from "./repo-preflight";
+import { readRepoSyncStatus, syncRepoIfConfigured } from "./repo-sync";
 
 // Ignore host Git configuration, identity overrides, hooks and signing that can
 // launch external processes during the fixture's quarantine commits.

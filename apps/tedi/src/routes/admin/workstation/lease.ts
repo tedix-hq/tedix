@@ -23,10 +23,10 @@ import {
 } from "../../../workstation/persistence";
 import { persistWorkstationRecoveryCheckpoint } from "../../../workstation/recovery-checkpoint";
 import {
-	type RepoSyncResult,
 	type RepoTreePreflight,
 	ensureCleanRepoTreeForTurn,
-} from "../../../workstation/repo-sync";
+} from "../../../workstation/repo-preflight";
+import type { RepoSyncResult } from "../../../workstation/repo-sync";
 import { destroySandboxWithTimeout } from "../../../workstation/sandbox-destroy";
 import {
 	ACTIVE_WORKSTATION_PROFILE_ID,

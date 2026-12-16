@@ -75,6 +75,9 @@ vi.mock("cloudflare:workers", () => ({
 	RpcTarget: class {},
 	tracing: { enterSpan: vi.fn((_name: string, run: () => unknown) => run()) },
 }));
+vi.mock("../../workstation/repo-preflight", () => ({
+	ensureCleanRepoTreeForTurn: processMocks.ensureCleanRepoTreeForTurn,
+}));
 vi.mock("../../workstation/repo-sync", () => processMocks);
 vi.mock("../../workstation/github-credentials", () => githubCredentialMocks);
 vi.mock("../../workstation/sandbox-destroy", () => ({

@@ -37,7 +37,7 @@
 		"apps/tedi-runtime/src/index.ts\tconfig-hardcoded-model-id",
 		"apps/tedi-runtime/src/voice-call-do.ts\tconfig-hardcoded-model-id",
 		"apps/tedi-runtime/src/voice-input-do.ts\tconfig-hardcoded-model-id",
-		"apps/tedi/src/workstation/repo-sync.ts\tconfig-hardcoded-email",
+		"apps/tedi/src/workstation/repo-preflight.ts\tconfig-hardcoded-email",
 		"packages/api-contract/src/schemas/agent-turn-triage.ts\tconfig-hardcoded-model-id",
 		"packages/api-contract/src/schemas/decision-learning.ts\tconfig-hardcoded-model-id",
 		"packages/api-contract/src/schemas/deck-curator.ts\tconfig-hardcoded-model-id",

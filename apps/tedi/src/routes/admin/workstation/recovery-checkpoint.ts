@@ -3,10 +3,8 @@ import { coreStoreReady } from "../../../core-store";
 import { createCommitResolver } from "@tedix/db/queries/git-commit-aliases";
 import type { Context } from "hono";
 import type { AppEnv } from "../../../types";
-import {
-	type RepoTreePreflight,
-	type RepoSyncResult,
-} from "../../../workstation/repo-sync";
+import type { RepoTreePreflight } from "../../../workstation/repo-preflight";
+import type { RepoSyncResult } from "../../../workstation/repo-sync";
 import { type WorkstationLease } from "@tedix/api-contract/schemas/workstation";
 import {
 	type WorkstationRuntimeBody,
