@@ -74,6 +74,22 @@ const steeringOs = authOs.use(
 	),
 );
 
+function feedbackFailure<T = null>(
+	event: string,
+	target: { workItemId: string; attemptId: string },
+	fallback: T = null as T,
+) {
+	return (error: unknown): T => {
+		console.warn(event, {
+			workItemId: target.workItemId,
+			attemptId: target.attemptId,
+			errorClass: error instanceof Error ? error.name : typeof error,
+			error: error instanceof Error ? error.message : String(error),
+		});
+		return fallback;
+	};
+}
+
 function pendingMessage(row: WorkAttemptMessageRow) {
 	return {
 		id: row.id,
@@ -249,7 +265,9 @@ export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 								return null;
 							return getAuthoritativeWorkItemAttempt(context.db, target);
 						})
-						.catch(() => null));
+						.catch(
+							feedbackFailure("work_attempt_feedback_route_failed", target),
+						));
 				const hasPendingFeedback = messages.some(
 					(message) =>
 						message.kind === "follow_up" && message.appliedAt === null,
@@ -257,7 +275,7 @@ export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 				const liveRoute =
 					current &&
 					(await workstationFeedbackRoute(context, target, current, true).catch(
-						() => null,
+						feedbackFailure("work_attempt_feedback_route_failed", target),
 					));
 				repositoryFeedback = Boolean(liveRoute);
 				if (hasPendingFeedback) {
@@ -268,13 +286,21 @@ export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 							target,
 							result.attempt,
 							false,
-						).catch(() => null));
+						).catch(
+							feedbackFailure("work_attempt_feedback_route_failed", target),
+						));
 					if (route)
 						messages = await withTimeout(
 							reconcileWorkstationFeedback(context, target, route, messages),
 							1_000,
 							"Repository feedback receipt read",
-						).catch(() => messages);
+						).catch(
+							feedbackFailure(
+								"work_attempt_feedback_receipt_read_failed",
+								target,
+								messages,
+							),
+						);
 				}
 			}
 			const desktopEvidence =
@@ -444,7 +470,7 @@ async function steerRun(
 			target,
 			route,
 			message,
-		).catch(() => null);
+		).catch(feedbackFailure("work_attempt_feedback_delivery_failed", target));
 		if (!receipt)
 			throw createError(
 				ErrorCodes.CONFLICT,

@@ -272,9 +272,19 @@ describe("run log and steering", () => {
 		native.steer
 			.mockRejectedValueOnce(new Error("transport was interrupted"))
 			.mockResolvedValue([receipt]);
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		await expect(
 			call(sendAttemptMessageProcedure, owner, feedback),
 		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(warn).toHaveBeenCalledWith(
+			"work_attempt_feedback_delivery_failed",
+			expect.objectContaining({
+				workItemId: work,
+				attemptId: attempt,
+				errorClass: "Error",
+				error: "transport was interrupted",
+			}),
+		);
 		expect(
 			sqlite
 				.prepare("SELECT delivered_at, applied_at FROM work_attempt_messages")
