@@ -292,7 +292,7 @@ describe("tediApprovals.resolve workflow start", () => {
 			);
 			await expect(
 				client(fixture).resolve({ id: APPROVAL_ID, status: "approved" }),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			).rejects.toMatchObject({ code: "CONFLICT" });
 			expect(mocks.executor).toHaveBeenCalledTimes(1);
 		},
 	);
