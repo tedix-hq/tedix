@@ -17,10 +17,12 @@ import { buildRunId } from "./ledger-mirror";
 import {
 	maintenanceCompletionReceiptHash,
 	type MaintenanceEffectReceipt,
-	type ParentServiceAdmissionHost,
-	type ParentServiceClaim,
-	type ParentServiceOperation,
-} from "./pi-parent-services";
+} from "./pi-parent-maintenance";
+import type {
+	ParentServiceAdmissionHost,
+	ParentServiceClaim,
+	ParentServiceOperation,
+} from "./pi-parent-service-admission";
 import {
 	readStoredRuntimeAdmission,
 	RuntimeAdmissionDO,

@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { constructedTediDo, tediDo } from "../test/tedi-do";
 import { AgentTediDO } from "./do";
 import { runtimeParentTurns } from "./runtime-parent-turns";
-import type { ParentServiceOperation } from "./pi-parent-services";
+import type { ParentServiceOperation } from "./pi-parent-service-admission";
 const operation: ParentServiceOperation = {
 	operationId: "maintenance:fixture:1",
 	kind: "maintenance",

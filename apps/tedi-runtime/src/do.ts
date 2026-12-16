@@ -84,8 +84,8 @@ import { NativeAcpChannel } from "./acp-channel";
 import {
 	type MaintenancePayload,
 	ParentMaintenanceServices,
-	PiTelegram,
-} from "./pi-parent-services";
+} from "./pi-parent-maintenance";
+import { PiTelegram } from "./pi-telegram";
 import { RuntimeConfigCache } from "./runtime-config-cache";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";

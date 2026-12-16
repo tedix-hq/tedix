@@ -33,16 +33,14 @@ mock.module("agents/chat-sdk", () => ({
 		releaseLock: async () => {},
 	}),
 }));
-const {
-	PiTelegram,
-	ParentMaintenanceServices,
-	maintenanceCompletionReceiptHash,
-} = await import("./pi-parent-services");
+const { ParentMaintenanceServices, maintenanceCompletionReceiptHash } =
+	await import("./pi-parent-maintenance");
+const { PiTelegram } = await import("./pi-telegram");
+import type { MaintenanceEffectReceipt } from "./pi-parent-maintenance";
 import type {
 	ParentServiceOperation,
 	ParentServiceClaim,
-	MaintenanceEffectReceipt,
-} from "./pi-parent-services";
+} from "./pi-parent-service-admission";
 class Storage {
 	rows = new Map<string, any>();
 	sql: any = { exec: () => ({ toArray: () => [] }) };

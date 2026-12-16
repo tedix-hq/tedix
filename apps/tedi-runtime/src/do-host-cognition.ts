@@ -27,7 +27,7 @@ import { type RuntimeTraceHost } from "./runtime-trace";
 import { type RuntimeWorkflowHost } from "./runtime-workflow";
 import { type RuntimeWorkstationHost } from "./runtime-workstation";
 import { Agent } from "agents";
-import { PiTelegram } from "./pi-parent-services";
+import { PiTelegram } from "./pi-telegram";
 import { type CompiledDirective } from "@tedix/context-core/compiler";
 import { type RetrievedSkillMatch } from "@tedix/context-core/skill-retrieval";
 import type { LlmClient } from "./brain/llm-client";

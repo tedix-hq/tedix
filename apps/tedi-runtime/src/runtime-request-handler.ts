@@ -46,7 +46,7 @@ import { type RecoverableCodemodeRuntimeHandle } from "./durable-codemode-recove
 import { handleEmbeddedTranscriptRequest } from "./embedded-internal-routes";
 import { actingMemberForRequest } from "./mcp-authorization";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
-import { PiTelegram } from "./pi-parent-services";
+import { PiTelegram } from "./pi-telegram";
 import { RuntimeConfigCache } from "./runtime-config-cache";
 import { RuntimeEventOutbox } from "./runtime-event-outbox";
 import { WorkflowImageCleanup } from "./workflow-image-cleanup";

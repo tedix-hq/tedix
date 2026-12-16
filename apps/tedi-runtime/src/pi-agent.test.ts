@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import type {
-	ParentServiceOperation,
-	ParentMaintenanceTask,
-} from "./pi-parent-services";
+import type { ParentMaintenanceTask } from "./pi-parent-maintenance";
+import type { ParentServiceOperation } from "./pi-parent-service-admission";
 const bunTestModule = "bun:test";
 const { mock } = await import(bunTestModule);
 
@@ -57,12 +55,9 @@ mock.module("agents/chat-sdk", () => ({
 		return state;
 	},
 }));
-const {
-	PiTelegram,
-	ParentMaintenanceServices,
-	consumeTelegramTurnStream,
-	maintenanceCompletionReceiptHash,
-} = await import("./pi-parent-services");
+const { ParentMaintenanceServices, maintenanceCompletionReceiptHash } =
+	await import("./pi-parent-maintenance");
+const { PiTelegram, consumeTelegramTurnStream } = await import("./pi-telegram");
 
 class Storage {
 	rows = new Map<string, any>();

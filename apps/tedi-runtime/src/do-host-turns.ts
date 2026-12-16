@@ -11,9 +11,11 @@ import type { ChatTurnParams } from "./chat-turn-input";
 import {
 	type MaintenanceEffectResult,
 	type ParentMaintenanceTask,
+} from "./pi-parent-maintenance";
+import {
 	type ParentServiceAdmissionHost,
 	type ParentServiceOperation,
-} from "./pi-parent-services";
+} from "./pi-parent-service-admission";
 import { type FacetTurnAnalyticsDataPointEvent } from "@tedix/api-contract/schemas/mcp-analytics";
 import { type HarnessLoopPolicy } from "@tedix/context-core/harness-version";
 import { type AudioAttachment, type TurnImagePart } from "@tedix/voice/stt";

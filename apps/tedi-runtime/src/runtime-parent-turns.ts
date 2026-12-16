@@ -7,13 +7,12 @@ import type { ArtifactsPushReceipt } from "./artifacts-git";
 import type { AgentTediDO } from "./do";
 import { isEphemeralSession } from "./ledger-mirror";
 import {
-	consumeTelegramTurnStream,
 	type MaintenanceEffectReceipt,
 	type MaintenanceEffectResult,
 	type ParentMaintenanceTask,
-	type ParentServiceOperation,
-	PiTelegram,
-} from "./pi-parent-services";
+} from "./pi-parent-maintenance";
+import type { ParentServiceOperation } from "./pi-parent-service-admission";
+import { consumeTelegramTurnStream, PiTelegram } from "./pi-telegram";
 import { assertTediChatNotCanceled } from "./pi-recovery";
 import {
 	type PiStepReceipt,
