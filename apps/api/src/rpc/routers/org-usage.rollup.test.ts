@@ -677,6 +677,20 @@ describe("organization usage from daily rollups", () => {
 		expect(fromRollups.pagination).toEqual(raw.pagination);
 		expectSameMoney(fromRollups.totals, raw.totals);
 	});
+
+	it("counts cache reads once against input tokens in the tedi breakdown", async () => {
+		const { db, call } = await fixture();
+		await call({
+			tediId: "tedi-a",
+			inputTokens: 1000,
+			cacheReadTokens: 900,
+			cacheWriteTokens: 0,
+			snapshotAt: NOW.toISOString(),
+		});
+		const { result } = await usage(db);
+		const row = result.tediBreakdown.find((tedi) => tedi.tediId === "tedi-a");
+		expect(row?.cacheHitRate).toBe(0.9);
+	});
 });
 
 function evidenceRow(

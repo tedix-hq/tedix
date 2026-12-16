@@ -306,9 +306,10 @@ const getTediUsageProcedure = authedOs.getTediUsage
 		const modelBreakdown = breakdowns.models;
 		const sourceBreakdown = breakdowns.sources;
 
-		const cacheDenominator = totals.cacheReadTokens + totals.inputTokens;
 		const cacheHitRate =
-			cacheDenominator > 0 ? totals.cacheReadTokens / cacheDenominator : null;
+			totals.inputTokens > 0
+				? totals.cacheReadTokens / totals.inputTokens
+				: null;
 		const toolSuccessRate =
 			totals.toolCallsTotal !== null &&
 			totals.toolCallsFailed !== null &&

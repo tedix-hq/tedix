@@ -521,7 +521,6 @@ function foldUsageContributions(
 /** Organization usage response sections, from either aggregation path. */
 export function projectOrgUsageBreakdowns(usage: OrgUsageFold) {
 	const tediBreakdown = usage.byTedi.map((row) => {
-		const denominator = row.totalInputTokens + row.totalCacheReadTokens;
 		return {
 			tediId: row.tediId,
 			tediName: row.tediName,
@@ -530,7 +529,9 @@ export function projectOrgUsageBreakdowns(usage: OrgUsageFold) {
 			estimatedCostUsd: row.totalCostUsd,
 			...reviewedProviderCostSummary(row),
 			cacheHitRate:
-				denominator > 0 ? row.totalCacheReadTokens / denominator : null,
+				row.totalInputTokens > 0
+					? row.totalCacheReadTokens / row.totalInputTokens
+					: null,
 		};
 	});
 	return {
