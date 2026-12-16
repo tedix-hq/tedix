@@ -18,6 +18,7 @@ import {
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { recordHarnessSubjectTraceBundle } from "@tedix/db/queries/harness-version/trace-bundles";
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { ensureActiveKernelHarnessVersion } from "../../../services/harness-persistence";
 import type { BaseContext } from "../../orpc";
@@ -172,25 +173,37 @@ function summaryExcerpt(content: string | null | undefined): string | null {
 	return compact.length > 280 ? `${compact.slice(0, 277)}...` : compact;
 }
 
-export async function recordWorkstationAttachKernelTraceBundle(
+/** Held past the response, so it keeps the request's Postgres client open. */
+export function recordWorkstationAttachKernelTraceBundle(
 	context: BaseContext,
-	input: {
-		approvalRequestId: string | null;
-		assistantContent: string;
-		assistantEvent: KernelRuntimeEvent;
-		autoApprovedAttach: boolean;
-		childRunId: string | null;
-		completedAt: string;
-		conversationId: string;
-		delegatedTediId: string;
-		dispatchPolicy: Record<string, unknown> | null;
-		organizationId: string;
-		runId: string;
-		startedAt: string;
-		terminalEvent: KernelRuntimeEvent;
-		workItemId: string | null;
-		workstationDispatchNow: boolean;
-	},
+	input: WorkstationAttachTraceInput,
+): Promise<void> {
+	const work = writeWorkstationAttachKernelTraceBundle(context, input);
+	trackCoreStoreWork(work);
+	return work;
+}
+
+interface WorkstationAttachTraceInput {
+	approvalRequestId: string | null;
+	assistantContent: string;
+	assistantEvent: KernelRuntimeEvent;
+	autoApprovedAttach: boolean;
+	childRunId: string | null;
+	completedAt: string;
+	conversationId: string;
+	delegatedTediId: string;
+	dispatchPolicy: Record<string, unknown> | null;
+	organizationId: string;
+	runId: string;
+	startedAt: string;
+	terminalEvent: KernelRuntimeEvent;
+	workItemId: string | null;
+	workstationDispatchNow: boolean;
+}
+
+async function writeWorkstationAttachKernelTraceBundle(
+	context: BaseContext,
+	input: WorkstationAttachTraceInput,
 ): Promise<void> {
 	try {
 		const { version } = await ensureActiveKernelHarnessVersion(context.db, {

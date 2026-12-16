@@ -5,6 +5,7 @@ import type {
 } from "@tedix/api-contract/schemas/harness-version";
 import { buildHarnessSubjectTraceBundle } from "@tedix/api-contract/utils/trace-bundle";
 import { traceReferenceEventIds } from "@tedix/context-core/harness-version";
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import type { KernelResult } from "./index";
 import type { KernelTraceBundleEvidence } from "./kernel-trace-bundle-writer";
 
@@ -38,8 +39,20 @@ function summaryExcerpt(value: string, max = 500): string {
 		: `${normalized.slice(0, max - 1)}…`;
 }
 
-/** Persist the raw redacted folder first, then index its URI in the D1 bundle. */
-export async function recordKernelTraceEvidence(
+/**
+ * Persist the raw redacted folder first, then index its URI in the D1 bundle.
+ * Callers hold this past the response, so it keeps the request's Postgres
+ * client open until it settles.
+ */
+export function recordKernelTraceEvidence(
+	input: RecordKernelTraceEvidenceInput,
+): Promise<void> {
+	const work = writeKernelTraceEvidence(input);
+	trackCoreStoreWork(work);
+	return work;
+}
+
+async function writeKernelTraceEvidence(
 	input: RecordKernelTraceEvidenceInput,
 ): Promise<void> {
 	const linked = input.runRowMetadata.rationaleRecordIds;

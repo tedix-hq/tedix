@@ -1,11 +1,22 @@
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { buildBodyExecutionResult } from "@tedix/api-contract/utils/body-execution-result";
+import { createCoreStore } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import {
 	classifyDelegatedStop,
 	delegationVerifyCommand,
 } from "./delegated-stop";
 import { renderDelegationWorkOrderMessage } from "./delegation-work-order";
+import { recordKernelTraceEvidence } from "./kernel-trace-recording";
 import { offsetIso } from "./runtime-shared";
 
 /**
@@ -36,6 +47,11 @@ vi.mock("@tedix/db/queries/harness-version/trace-bundles", () => ({
 
 vi.mock("../../../services/harness-persistence", () => ({
 	ensureActiveKernelHarnessVersion: mocks.ensureActiveKernelHarnessVersion,
+}));
+
+vi.mock("@tedix/db/core-store/client", async (original) => ({
+	...(await original<typeof import("@tedix/db/core-store/client")>()),
+	createCoreStore: vi.fn(),
 }));
 
 import {
@@ -366,5 +382,114 @@ describe("recordWorkstationAttachKernelTraceBundle", () => {
 			childRunId: "child-1",
 			delegatedTediId: "tedi-cto",
 		});
+	});
+});
+
+describe("kernel trace records held past the response", () => {
+	afterEach(() => vi.useRealTimers());
+
+	const SLOW_MS = 10_000;
+	const kernelVersion = {
+		id: "hv-1",
+		subjectKind: "kernel",
+		subjectId: "kernel:org-1",
+	} as const;
+
+	// The trace work starts in a Postgres request scope and settles after the
+	// scope's untracked-work grace; its record must still see an open client.
+	async function recordAfterResponse(
+		start: (whenRecorded: () => void) => Promise<void>,
+	): Promise<boolean> {
+		vi.useFakeTimers();
+		const close = vi.fn().mockResolvedValue(undefined);
+		vi.mocked(createCoreStore).mockResolvedValue({
+			db: {} as never,
+			close,
+		});
+		let recordedWhileOpen = false;
+		const scheduled: Promise<unknown>[] = [];
+		await withCoreStore(
+			{ CORE_STORE: "postgres" },
+			() => {
+				void start(() => {
+					recordedWhileOpen = close.mock.calls.length === 0;
+				});
+			},
+			(promise) => scheduled.push(promise),
+		);
+		await vi.advanceTimersByTimeAsync(SLOW_MS * 2);
+		await Promise.all(scheduled);
+		expect(close).toHaveBeenCalledOnce();
+		return recordedWhileOpen;
+	}
+
+	const slow = () => new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+
+	it("keeps the client open for the kernel turn trace bundle", async () => {
+		const recorded = await recordAfterResponse((whenRecorded) =>
+			recordKernelTraceEvidence({
+				kernelHarnessVersion: kernelVersion as never,
+				traceBundleId: "run-9:bundle",
+				recordKernelTraceBundle: async () => {
+					await slow();
+					whenRecorded();
+				},
+				errorMessage: String,
+				organizationId: "org-1",
+				conversationId: "home:main",
+				runId: "run-9",
+				createdAt: "2026-07-01T00:00:02.000Z",
+				assistantEventId: "evt-assistant",
+				terminalEventId: "evt-terminal",
+				runRowMetadata: {},
+				kernelResult: null,
+				assistantContent: "Done",
+				bodyExecutionResult: buildBodyExecutionResult({
+					bodyKind: "kernel",
+					status: "completed",
+					runId: "run-9",
+					tediId: null,
+					orgId: "org-1",
+					conversationId: "home:main",
+					harnessVersionId: "hv-1",
+					traceBundleId: "run-9:bundle",
+					startedAt: "2026-07-01T00:00:00.000Z",
+					endedAt: "2026-07-01T00:00:02.000Z",
+					summary: "Done",
+				}),
+				outcome: "success",
+				routerVersion: null,
+				contextManifest: {},
+			}),
+		);
+		expect(recorded).toBe(true);
+	});
+
+	it("keeps the client open for the workstation attach trace bundle", async () => {
+		const recorded = await recordAfterResponse((whenRecorded) => {
+			mocks.ensureActiveKernelHarnessVersion.mockImplementation(async () => {
+				await slow();
+				return { version: kernelVersion, bumped: false };
+			});
+			mocks.recordHarnessSubjectTraceBundle.mockImplementation(whenRecorded);
+			return recordWorkstationAttachKernelTraceBundle(context, {
+				approvalRequestId: null,
+				assistantContent: "Attached",
+				assistantEvent: makeEvent("evt-assistant"),
+				autoApprovedAttach: true,
+				childRunId: "child-1",
+				completedAt: "2026-07-01T00:00:02.000Z",
+				conversationId: "home:main",
+				delegatedTediId: "tedi-cto",
+				dispatchPolicy: null,
+				organizationId: "org-1",
+				runId: "run-9",
+				startedAt: "2026-07-01T00:00:00.000Z",
+				terminalEvent: makeEvent("evt-terminal"),
+				workItemId: null,
+				workstationDispatchNow: true,
+			});
+		});
+		expect(recorded).toBe(true);
 	});
 });
