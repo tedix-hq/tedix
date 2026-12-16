@@ -12491,7 +12491,7 @@
 		{
 			"name": "list_work_item_comments",
 			"remoteName": "list_work_item_comments",
-			"description": "Read older comments of one Work Item. Pass the previous page's commentsNextCursor as cursor; omit cursor for the newest page.",
+			"description": "Read comments on one Work Item, starting with the newest by default or the oldest with order oldest. Pass commentsNextCursor with the same order to continue.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -12509,8 +12509,18 @@
 						],
 						"description": "Canonical Work UUID or an unambiguous UUID prefix of at least eight hex characters. Never pad or invent a UUID; ambiguous prefixes return candidates."
 					},
+					"order": {
+						"description": "Start from the newest comments by default, or use oldest to page forward from the oldest comments.",
+						"type": "string",
+						"enum": ["newest", "oldest"]
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 20
+					},
 					"cursor": {
-						"description": "The commentsNextCursor from the previous page, passed unchanged. Omit it for the newest page.",
+						"description": "The commentsNextCursor from the previous page, passed unchanged with the same order. Omit it for the first page.",
 						"type": "object",
 						"properties": {
 							"at": {

@@ -276,6 +276,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_work_queue_readiness: "workItems/listReadinessProjection",
 	list_work_budget_envelopes: "workItems/listBudgetEnvelopes",
 	list_work_cases: "workItems/listCases",
+	list_work_item_comments: "workItems/listComments",
 	list_work_event_cli_rows: "workItems/listEventCliProjection",
 	list_work_evidence_cli_rows: "workItems/listEvidenceCliProjection",
 	list_work_interaction_audit: "workInteractions/listAudit",

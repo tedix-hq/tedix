@@ -465,6 +465,7 @@ export async function listWorkItemCommentPage(
 	params: ListRecentWorkItemCommentsParams & {
 		cursor?: { at: string; id: string };
 		withTotal?: boolean;
+		oldestFirst?: boolean;
 	},
 ) {
 	const comments = coreTable(db, d1WorkItemComments);
@@ -472,7 +473,9 @@ export async function listWorkItemCommentPage(
 		eq(comments.orgId, params.orgId),
 		eq(comments.workItemId, params.workItemId),
 	);
-	const { cursor, limit, withTotal } = params;
+	const { cursor, limit, withTotal, oldestFirst } = params;
+	const orderBy = oldestFirst ? asc : desc;
+	const comparison = oldestFirst ? sql`>` : sql`<`;
 	const page = db
 		.select()
 		.from(comments)
@@ -480,11 +483,11 @@ export async function listWorkItemCommentPage(
 			and(
 				scope,
 				cursor
-					? sql`(${comments.createdAt}, ${comments.id}) < (${cursor.at}, ${cursor.id})`
+					? sql`(${comments.createdAt}, ${comments.id}) ${comparison} (${cursor.at}, ${cursor.id})`
 					: undefined,
 			),
 		)
-		.orderBy(desc(comments.createdAt), desc(comments.id))
+		.orderBy(orderBy(comments.createdAt), orderBy(comments.id))
 		.limit(limit + 1);
 	const [rows, totals] = withTotal
 		? await db.batch([
@@ -492,11 +495,14 @@ export async function listWorkItemCommentPage(
 				db.select({ total: count() }).from(comments).where(scope),
 			])
 		: [await page, []];
-	const oldest = rows.length > limit ? rows[limit - 1] : undefined;
+	const boundary = rows.length > limit ? rows[limit - 1] : undefined;
+	const pageRows = rows.slice(0, limit);
 	return {
-		comments: rows.slice(0, limit).reverse(),
+		comments: oldestFirst ? pageRows : pageRows.reverse(),
 		commentCount: totals[0]?.total ?? null,
-		commentsNextCursor: oldest ? { at: oldest.createdAt, id: oldest.id } : null,
+		commentsNextCursor: boundary
+			? { at: boundary.createdAt, id: boundary.id }
+			: null,
 	};
 }
 

@@ -103,6 +103,7 @@
 		"workItems/listBudgetEnvelopes",
 		"workItems/listCases",
 		"workItems/listCliProjection",
+		"workItems/listComments",
 		"workItems/listEventCliProjection",
 		"workItems/listReadinessProjection",
 		"workItems/listEvents",

@@ -485,7 +485,7 @@ export const workItemsContract = oc
 				path: "/{id}/comments",
 				summary: "Read a page of Work Item comments",
 				description:
-					"Pass the previous page's commentsNextCursor to read older comments. Omit the cursor to start with the newest page.",
+					"Start with the newest comments by default. Use order oldest to start with the oldest comments. Pass commentsNextCursor with the same order to continue.",
 				mcp: { scope: "mcp:work.read" },
 			})
 			.input(ListWorkItemCommentsInputSchema)

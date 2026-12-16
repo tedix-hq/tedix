@@ -1,7 +1,14 @@
 import { GetAgentScorecardResultSchema } from "@tedix/api-contract/schemas/work-agent-metrics";
 import { WorkEvidenceDispositionSchema } from "@tedix/api-contract/schemas/work-evidence";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
+import {
+	ListWorkItemCommentsResultSchema,
+	WORK_ITEM_COMMENT_PAGE_SIZE,
+	WorkItemCommentCursorSchema,
+	type WorkItemComment,
+} from "@tedix/api-contract/schemas/work-items";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { ZodType } from "zod";
 import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";
 import type { BoardResult } from "./work-identity";
@@ -20,7 +27,14 @@ import {
 /** Bounded cursor ledgers use the exact native CLI projections. */
 const LEDGER_DEFAULT_LIMIT = 25;
 
-function parseLedgerCursor(command: string, value: string | undefined) {
+function parseLedgerCursor(
+	command: string,
+	value: string | undefined,
+	schema: ZodType<{
+		at: string;
+		id: string;
+	}> = WorkFactoryProjectionCursorSchema,
+) {
 	if (value === undefined) return undefined;
 	const text = value.trim();
 	let cursor: unknown;
@@ -36,7 +50,7 @@ function parseLedgerCursor(command: string, value: string | undefined) {
 			cursor = { at: parts[0]!.trim(), id: parts[1]!.trim() };
 		}
 	}
-	const parsed = WorkFactoryProjectionCursorSchema.safeParse(cursor);
+	const parsed = schema.safeParse(cursor);
 	if (!parsed.success) {
 		throw new Error(
 			`work ${command} --cursor requires a nextCursor JSON object or <at>,<id>`,
@@ -256,52 +270,73 @@ export async function workEvents(
 	});
 }
 
-/**
- * `comments` — every comment on a Work Item with its id, author, time and full
- * body, oldest first. The server returns the whole list, so `--cursor` is the
- * number of comments already read.
- */
+/** `comments` — full Work Item comments, oldest first. */
 export async function workComments(
 	ctx: WorkContext,
 	id: string,
 ): Promise<number> {
 	if (!id) throw new Error("work comments requires a work item id");
-	const cursor = ctx.work.cursor?.trim();
-	const offset = cursor ? Number(cursor) : 0;
-	if (!Number.isSafeInteger(offset) || offset < 0)
-		throw new Error(
-			`work comments --cursor requires a non-negative number, got "${ctx.work.cursor}"`,
-		);
+	let nextCursor =
+		parseLedgerCursor(
+			"comments",
+			ctx.work.cursor,
+			WorkItemCommentCursorSchema,
+		) ?? null;
+	const limit = workLimit(ctx, "comments", LEDGER_DEFAULT_LIMIT);
 	const resolvedId = await resolveWorkItemId(ctx, id);
-	const call = await boardCall(ctx, "work.get_work_items_by_id", {
-		id: resolvedId,
-		view: "comments",
-	});
-	if (call.error) {
-		return fail(
-			ctx,
-			call.error,
-			`Could not list comments for ${resolvedId}: ${call.error.message}`,
+	const comments: WorkItemComment[] = [];
+	let total = 0;
+	do {
+		const pageLimit = Math.min(
+			limit - comments.length,
+			WORK_ITEM_COMMENT_PAGE_SIZE,
 		);
-	}
-	const all =
-		isRecord(call.value) && Array.isArray(call.value.comments)
-			? call.value.comments.filter(isRecord)
-			: [];
-	const end = offset + workLimit(ctx, "comments", LEDGER_DEFAULT_LIMIT);
-	const rows = all.slice(offset, end).map((c) => ({
-		id: c.id ?? null,
-		authorType: c.authorType ?? null,
-		authorId: c.authorId ?? null,
-		createdAt: c.createdAt ?? null,
-		body: typeof c.body === "string" ? c.body : "",
-	}));
-	const nextCursor = end < all.length ? String(end) : null;
-	return ok(ctx, { data: rows, total: all.length, nextCursor }, () => {
+		const call = await boardCall(ctx, "work.list_work_item_comments", {
+			id: resolvedId,
+			order: "oldest",
+			limit: pageLimit,
+			...(nextCursor ? { cursor: nextCursor } : {}),
+		});
+		if (call.error) {
+			return fail(
+				ctx,
+				call.error,
+				`Could not list comments for ${resolvedId}: ${call.error.message}`,
+			);
+		}
+		const page = ListWorkItemCommentsResultSchema.safeParse(call.value);
+		if (
+			!page.success ||
+			page.data.commentCount === undefined ||
+			page.data.comments.length > pageLimit ||
+			(page.data.comments.length === 0 && page.data.commentsNextCursor)
+		) {
+			const message = "Malformed native Work comments page";
+			return fail(
+				ctx,
+				{ message },
+				`Could not list comments for ${resolvedId}: ${message}`,
+			);
+		}
+		comments.push(...page.data.comments);
+		total = page.data.commentCount;
+		nextCursor = page.data.commentsNextCursor;
+	} while (nextCursor && comments.length < limit);
+
+	const rows = comments.map(
+		({ id, authorType, authorId, createdAt, body }) => ({
+			id,
+			authorType,
+			authorId,
+			createdAt,
+			body,
+		}),
+	);
+	return ok(ctx, { data: rows, total, nextCursor }, () => {
 		console.log(renderWorkComments(rows, ctx.color));
 		if (nextCursor)
 			console.log(
-				`\n${all.length - end} more: tedix work comments ${resolvedId} --cursor ${nextCursor}`,
+				`\nMore: tedix work comments ${resolvedId} --limit ${limit} --cursor ${quoteArgument(JSON.stringify(nextCursor))}`,
 			);
 	});
 }

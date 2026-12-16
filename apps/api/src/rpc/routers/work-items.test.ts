@@ -897,6 +897,24 @@ describe("Work Item router collaboration ledgers", () => {
 		);
 		expect(older.ownCommentIds).toEqual(ids.slice(0, 2));
 		expect(older.commentsNextCursor).toBeNull();
+
+		const first = await c.listComments({ id, order: "oldest", limit: 10 });
+		expect(first.comments.map((comment) => comment.id)).toEqual(
+			ids.slice(0, 10),
+		);
+		expect(first.commentCount).toBe(ids.length + 1);
+		expect(first.commentsNextCursor).toEqual({ at: AT, id: ids[9] });
+		const next = await c.listComments({
+			id,
+			order: "oldest",
+			cursor: first.commentsNextCursor!,
+		});
+		expect(next.comments.map((comment) => comment.id)).toEqual([
+			...ids.slice(10),
+			"later-comment",
+		]);
+		expect(next.commentsNextCursor).toBeNull();
+
 		seed({ id: ITEM, orgId: OTHER_ORG_ID });
 		await expect(c.listComments({ id: ITEM })).rejects.toMatchObject({
 			code: "FORBIDDEN",

@@ -432,7 +432,7 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		name: "list_work_item_comments",
 		remoteName: "list_work_item_comments",
 		description:
-			"Read older comments of one Work Item. Pass the previous page's commentsNextCursor as cursor; omit cursor for the newest page.",
+			"Read comments on one Work Item, starting with the newest by default or the oldest with order oldest. Pass commentsNextCursor with the same order to continue.",
 		inputSchema: LIST_COMMENTS_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "workItems/listComments",

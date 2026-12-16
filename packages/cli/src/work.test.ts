@@ -574,50 +574,83 @@ test("work list normalizes both change filters to UTC", async () => {
 
 test("work comments pages full comment bodies with their ids and authors", async () => {
 	const longBody = `Ranked findings:\n1. ${"x".repeat(500)}`;
-	const comments = ["first", longBody, "third"].map((body, i) => ({
-		id: `comment-${i}`,
+	const createdAt = "2026-12-11T10:00:00.000Z";
+	const comments = Array.from({ length: 45 }, (_, i) => ({
+		id: `comment-${String(i).padStart(2, "0")}`,
 		authorType: "external_agent",
 		authorId: `agent-${i}-identity`,
-		body,
-		metadata: {},
-		createdAt: `2026-12-1${i}T10:00:00.000Z`,
+		body: i === 1 ? longBody : `Note ${i}`,
+		createdAt,
 	}));
-	const fixture = makeContext({ limit: 2 }, undefined, (source) => {
-		if (
-			source === `work.get_work_items_by_id({"id":"${ITEM}","view":"comments"})`
-		)
-			return { workItem: { id: ITEM }, comments };
-		throw new Error(`Unexpected call ${source}`);
+	const cursorFor = (last: number) => ({
+		at: createdAt,
+		id: comments[last]!.id,
 	});
-	const text = await capture(`comments ${ITEM}`, {
-		...fixture.ctx,
-		json: false,
+	const fixture = makeContext({}, undefined, (source) => {
+		const prefix = "work.list_work_item_comments(";
+		expect(source).toStartWith(prefix);
+		const { id, order, limit, cursor } = JSON.parse(
+			source.slice(prefix.length, -1),
+		);
+		expect(id).toBe(ITEM);
+		expect(order).toBe("oldest");
+		expect(limit).toBeLessThanOrEqual(20);
+		const start = cursor
+			? comments.findIndex((row) => row.id === cursor.id) + 1
+			: 0;
+		if (cursor) expect(cursor).toEqual(cursorFor(start - 1));
+		const end = start + limit;
+		return {
+			comments: comments.slice(start, end).map((row) => ({
+				...row,
+				workItemId: ITEM,
+				orgId: TEST_ORG,
+				metadata: null,
+			})),
+			commentCount: comments.length,
+			commentsNextCursor: end < comments.length ? cursorFor(end - 1) : null,
+		};
 	});
-	expect(text.code).toBe(0);
-	const out = text.out.join("\n");
-	expect(out).toContain("comment-1  agent:agent-1-  2026-12-11 10:00 UTC");
-	expect(out).toContain(`  1. ${"x".repeat(500)}`);
-	expect(out).not.toContain("third");
-	expect(out).toContain(`1 more: tedix work comments ${ITEM} --cursor 2`);
-
-	const next = await capture(`comments ${ITEM}`, {
-		...fixture.ctx,
-		work: { ...fixture.ctx.work, cursor: "2" },
-		json: true,
-	});
-	expect(JSON.parse(next.out.join("\n"))).toEqual({
-		data: [
-			{
-				id: "comment-2",
-				authorType: "external_agent",
-				authorId: "agent-2-identity",
-				createdAt: "2026-12-12T10:00:00.000Z",
-				body: "third",
-			},
-		],
-		total: 3,
+	const list = (limit: number, cursor?: string, json = true) =>
+		capture(`comments ${ITEM}`, {
+			...fixture.ctx,
+			work: { ...fixture.ctx.work, limit, cursor },
+			json,
+		});
+	const all = await list(100);
+	expect(all.code).toBe(0);
+	expect(fixture.sources).toHaveLength(3);
+	expect(JSON.parse(all.out.join("\n"))).toEqual({
+		data: comments,
+		total: 45,
 		nextCursor: null,
 	});
+
+	const first = await list(10);
+	expect(first.code).toBe(0);
+	const firstPage = JSON.parse(first.out.join("\n"));
+	expect(firstPage).toEqual({
+		data: comments.slice(0, 10),
+		total: 45,
+		nextCursor: cursorFor(9),
+	});
+	const next = await list(10, JSON.stringify(firstPage.nextCursor));
+	expect(next.code).toBe(0);
+	expect(JSON.parse(next.out.join("\n"))).toEqual({
+		data: comments.slice(10, 20),
+		total: 45,
+		nextCursor: cursorFor(19),
+	});
+
+	const text = await list(10, undefined, false);
+	expect(text.code).toBe(0);
+	const out = text.out.join("\n");
+	expect(out).toContain("comment-01  agent:agent-1-  2026-12-11 10:00 UTC");
+	expect(out).toContain(`  1. ${"x".repeat(500)}`);
+	expect(out).not.toContain("Note 10");
+	expect(out).toContain(
+		`tedix work comments ${ITEM} --limit 10 --cursor '${JSON.stringify(cursorFor(9))}'`,
+	);
 });
 
 test("every typed CLI endpoint is on the native allowlist", () => {

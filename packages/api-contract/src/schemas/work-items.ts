@@ -319,7 +319,7 @@ export type WorkItemComment = z.infer<typeof WorkItemCommentSchema>;
 
 export const WORK_ITEM_COMMENT_PAGE_SIZE = 20;
 
-const WorkItemCommentCursorSchema = z.strictObject({
+export const WorkItemCommentCursorSchema = z.strictObject({
 	at: z.string().min(1),
 	id: WorkItemCommentIdSchema,
 });
@@ -327,9 +327,9 @@ const WorkItemCommentPageSchema = z.object({
 	comments: z
 		.array(WorkItemCommentSchema)
 		.max(WORK_ITEM_COMMENT_PAGE_SIZE)
-		.describe("The newest comments in this page, in chronological order."),
+		.describe("Comments in this page, in chronological order."),
 	commentsNextCursor: WorkItemCommentCursorSchema.nullable().describe(
-		"Pass this cursor to listComments for older comments. Null means there are no older comments.",
+		"Pass this cursor to listComments for the next page in the same order. Null means there are no more comments in that direction.",
 	),
 	ownCommentIds: z
 		.array(WorkItemCommentIdSchema)
@@ -340,11 +340,28 @@ const WorkItemCommentPageSchema = z.object({
 });
 export const ListWorkItemCommentsInputSchema = z.strictObject({
 	id: WorkItemIdOrPrefixSchema,
+	order: z
+		.enum(["newest", "oldest"])
+		.optional()
+		.describe(
+			"Start from the newest comments by default, or use oldest to page forward from the oldest comments.",
+		),
+	limit: z.number().int().min(1).max(WORK_ITEM_COMMENT_PAGE_SIZE).optional(),
 	cursor: WorkItemCommentCursorSchema.optional().describe(
-		"The commentsNextCursor from the previous page, passed unchanged. Omit it for the newest page.",
+		"The commentsNextCursor from the previous page, passed unchanged with the same order. Omit it for the first page.",
 	),
 });
-export const ListWorkItemCommentsResultSchema = WorkItemCommentPageSchema;
+export const ListWorkItemCommentsResultSchema =
+	WorkItemCommentPageSchema.extend({
+		commentCount: z
+			.number()
+			.int()
+			.nonnegative()
+			.optional()
+			.describe(
+				"Total comments on the Work Item, returned when paging oldest first.",
+			),
+	});
 
 /**
  * Owner/admin user steering input for a bounded CMO-owned blog campaign. The server adds

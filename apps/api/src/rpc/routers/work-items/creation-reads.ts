@@ -790,17 +790,19 @@ export const listCommentsProcedure = authOs.listComments
 			context,
 			await resolveWorkItemId(context, input.id),
 		);
-		const { comments, commentsNextCursor } = await listWorkItemCommentPage(
-			context.db,
-			{
+		const oldestFirst = input.order === "oldest";
+		const { comments, commentCount, commentsNextCursor } =
+			await listWorkItemCommentPage(context.db, {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
-				limit: WORK_ITEM_COMMENT_PAGE_SIZE,
+				limit: input.limit ?? WORK_ITEM_COMMENT_PAGE_SIZE,
 				cursor: input.cursor,
-			},
-		);
+				oldestFirst,
+				withTotal: oldestFirst,
+			});
 		return {
 			comments,
+			...(commentCount === null ? {} : { commentCount }),
 			commentsNextCursor,
 			ownCommentIds: await ownCommentIds(context, workItem.orgId, comments),
 		};
