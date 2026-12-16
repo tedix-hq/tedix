@@ -390,7 +390,7 @@ export const billingContract = oc
 				path: "/usage-reset-grants",
 				summary: "Grant a usage reset",
 				description:
-					"Tedix platform admins only: give an organization one usage reset that expires at expiresAt. The organization's owners and admins see it under Billing → Limit resets and can use it before it expires to restore the month's included credits. Resets are never used automatically. Call once per reset.",
+					"Tedix platform admins only: give an organization one usage reset that expires at expiresAt. The organization's owners and admins see it under Billing → Limit resets and can use it before it expires to restore the month's included credits. Resets are never used automatically. Call once per reset; pass the same idempotencyKey when retrying so a retry grants no second reset.",
 				mcp: { audience: "platform", metered: false },
 			})
 			.input(GrantUsageResetInputSchema)

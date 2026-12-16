@@ -742,6 +742,14 @@ export const GrantUsageResetInputSchema = z
 				"When the reset expires, ISO 8601; in the future and at most a year ahead",
 			),
 		reason: z.string().max(500).optional(),
+		idempotencyKey: z
+			.string()
+			.min(8)
+			.max(300)
+			.optional()
+			.describe(
+				"Retrying with the same key grants no second reset to the organization",
+			),
 	})
 	.strict();
 export type GrantUsageResetInput = z.infer<typeof GrantUsageResetInputSchema>;

@@ -536,6 +536,22 @@ describe("usage reset grant authority", () => {
 			}),
 		);
 	});
+	it("derives one grant id per organization and idempotency key", async () => {
+		const ctx = context(["billing:manage"], true);
+		ctx.user = {
+			sub: "platform-human",
+			permissions: ["billing:manage"],
+			roles: ["platform-admin"],
+		};
+		const client = createRouterClient(billingContractRouter, { context: ctx });
+		for (const idempotencyKey of ["grant-key-1", "grant-key-1", "grant-key-2"])
+			await client.grantUsageReset({ expiresAt, idempotencyKey });
+		const ids = usageResetStorage.insertUsageResetGrant.mock.calls.map(
+			([, grant]) => (grant as { id: string }).id,
+		);
+		expect(ids[0]).toBe(ids[1]);
+		expect(ids[2]).not.toBe(ids[0]);
+	});
 	it("refuses use by a member or a tedi", async () => {
 		const member = { ...context(["billing:manage"], true), userRole: "member" };
 		const tedi = {

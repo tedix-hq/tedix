@@ -565,6 +565,12 @@ describe("organization credit pool", () => {
 			"2026-07-25T00:00:00.000Z",
 			"2026-08-30T00:00:00.000Z",
 		);
+		// A retried grant with the same id adds no second reset.
+		await grant(
+			"older",
+			"2026-07-25T00:00:01.000Z",
+			"2026-08-30T00:00:00.000Z",
+		);
 		const use = (id: string) =>
 			resetOrganizationCreditUsage(db, {
 				id,

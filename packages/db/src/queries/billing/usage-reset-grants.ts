@@ -24,7 +24,9 @@ export async function insertUsageResetGrant(
 	},
 ): Promise<void> {
 	const grants = coreTable(db, schemaBillingUsageResetGrants);
-	await db.insert(grants).values(input);
+	await db.insert(grants).values(input).onConflictDoNothing({
+		target: grants.id,
+	});
 }
 
 /** Grants that are still usable or changed on or after `since`, newest first. */

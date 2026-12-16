@@ -7,6 +7,7 @@ import {
 	insertUsageResetGrant,
 	listUsageResetGrants,
 } from "@tedix/db/queries/billing/usage-reset-grants";
+import { deterministicUuid } from "../../../services/provisional-outcome-promotion";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { type BaseContext, withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
@@ -90,7 +91,11 @@ export const grantUsageResetContract = os.grantUsageReset
 		}
 		await requireCreditPool(context, organizationId, now.toISOString());
 		await insertUsageResetGrant(context.db, {
-			id: crypto.randomUUID(),
+			id: input.idempotencyKey
+				? await deterministicUuid(
+						`usage-reset-grant:${organizationId}:${input.idempotencyKey}`,
+					)
+				: crypto.randomUUID(),
 			organizationId,
 			grantedBy: actor,
 			grantedAt: now.toISOString(),
