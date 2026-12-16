@@ -11,6 +11,7 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
+import { WorkReadFailure } from "@/components/work-surface-primitives";
 import { decodeWorkstationInspectionText } from "@/components/workstation-inspection-panel";
 import { osApi } from "@/lib/api";
 import { absoluteTime } from "@/lib/time";
@@ -146,9 +147,12 @@ export function WorkAttemptRepositoryPanel({
 						{log.isPending ? (
 							<LoadingArea className="h-20" label="Loading history" />
 						) : log.isError ? (
-							<Text role="label" tone="secondary">
-								Repository history unavailable.
-							</Text>
+							<WorkReadFailure
+								title="Repository history unavailable."
+								error={log.error}
+								onRetry={() => log.refetch()}
+								retrying={log.isFetching}
+							/>
 						) : log.data?.operation === "log" ? (
 							log.data.commits.length ? (
 								<ul className="grid gap-1" aria-label="Commit history">
@@ -205,9 +209,12 @@ export function WorkAttemptRepositoryPanel({
 								{tree.isPending ? (
 									<LoadingArea className="h-20" label="Loading files" />
 								) : tree.isError ? (
-									<Text role="label" tone="secondary">
-										File listing unavailable.
-									</Text>
+									<WorkReadFailure
+										title="File listing unavailable."
+										error={tree.error}
+										onRetry={() => tree.refetch()}
+										retrying={tree.isFetching}
+									/>
 								) : treeData && !treeData.exists ? (
 									<Text role="label" tone="secondary">
 										This directory does not exist at {head.slice(0, 12)}.
@@ -250,8 +257,12 @@ export function WorkAttemptRepositoryPanel({
 						{file.isPending ? (
 							<LoadingArea className="h-20" label="Loading file" />
 						) : null}
-						{file.isError ? (
-							<Text role="label">File read unavailable.</Text>
+						{file.isError && selected ? (
+							<WorkReadFailure
+								title="File read unavailable."
+								error={file.error}
+								onRetry={() => file.mutate(selected)}
+							/>
 						) : null}
 						{fileData && selected === fileData.path ? (
 							<div
