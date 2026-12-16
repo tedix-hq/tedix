@@ -387,6 +387,15 @@ const PROVIDER_CHAT_MODELS_MAX = 40;
 /** Most entries an organization's chat catalog holds in all. */
 const CHAT_CATALOG_ENTRIES_MAX = 256;
 
+/** A provider's models with turned-on ones first, so hidden ones never push them past the chat limit. */
+function chatModelsFirst(
+	models: RunnerProvider["models"],
+): [string, RunnerProvider["models"][string]][] {
+	return Object.entries(models).sort(
+		([, a], [, b]) => Number(Boolean(a.hidden)) - Number(Boolean(b.hidden)),
+	);
+}
+
 /**
  * Chat catalog entries for models an enabled own key lists that the catalog
  * does not have yet, as `<vendor>/<model id>`: for example
@@ -410,7 +419,7 @@ function keyCatalogEntries(
 			vendor === "cloudflare"
 		)
 			return [];
-		return Object.entries(provider.models)
+		return chatModelsFirst(provider.models)
 			.filter(([model]) => !refs.has(buildModelRef(vendor, model)))
 			.slice(0, PROVIDER_CHAT_MODELS_MAX)
 			.map(([model, settings]): ModelCatalogEntry => {
@@ -453,7 +462,7 @@ export function gatewayCatalogEntries(
 		)
 			return [];
 		const { baseUrl } = gatewayEndpoint(provider.gateway);
-		return Object.entries(provider.models)
+		return chatModelsFirst(provider.models)
 			.slice(0, PROVIDER_CHAT_MODELS_MAX)
 			.map(([model, settings]): ModelCatalogEntry => ({
 				ref: `${id}/${model}`,

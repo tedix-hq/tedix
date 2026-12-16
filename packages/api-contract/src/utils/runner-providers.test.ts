@@ -170,6 +170,27 @@ describe("organizationModelCatalog size limits", () => {
 		expect(entry?.label.length).toBe(200);
 		expect(() => ModelCatalogConfigSchema.parse(result)).not.toThrow();
 	});
+
+	it("lists a turned-on model after 60 hidden ones on an own key and a gateway", () => {
+		const hidden = Object.fromEntries(
+			named(60, "hidden").map((model) => [model, { hidden: true }]),
+		);
+		const models = { ...hidden, "turned-on": {} };
+		const providers = {
+			"key/aws-bedrock": {
+				name: "Team Bedrock",
+				kind: "api_key",
+				enabled: true,
+				chatProviders: ["aws-bedrock"],
+				apiKey: { vendor: "aws-bedrock" },
+				models,
+			},
+			"gateway/lab": { ...gateway("Lab", []), models },
+		} as unknown as RunnerProviders;
+		const result = organizationModelCatalog(catalog, providers);
+		expect(result.entries.map((e) => e.ref)).toContain("aws-bedrock/turned-on");
+		expect(result.entries.map((e) => e.ref)).toContain("gateway/lab/turned-on");
+	});
 });
 
 describe("providerKeyPlan", () => {
