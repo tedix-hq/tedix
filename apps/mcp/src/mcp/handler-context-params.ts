@@ -188,7 +188,7 @@ export async function resolveTediSlug(
 			serviceFetch: ctx.env.API_SERVICE,
 			orgId: orgId ?? undefined,
 		});
-		const result = await client.tedis.list({});
+		const result = await client.tedis.list({ search: slug, limit: 100 });
 		const match = result.data?.find(
 			(t: { slug?: string }) => t.slug === slug && isOperationalTediRecord(t),
 		);

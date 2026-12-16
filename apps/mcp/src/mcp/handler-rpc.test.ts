@@ -76,6 +76,49 @@ it("preserves the API page of paused tedis and its pagination", async () => {
 	});
 });
 
+it("resolves the exact tedi slug beyond the first 50 tedis", async () => {
+	const slug = "z-target";
+	const target = { id: "target_tedi", slug };
+	const roster = [
+		...Array.from({ length: 50 }, (_, index) => ({
+			id: `tedi_${index}`,
+			slug: `a-${String(index).padStart(2, "0")}`,
+		})),
+		{ id: "similar_tedi", slug: `b-${slug}` },
+		target,
+	];
+	const listTedis = vi.fn(
+		({ search, limit = 50 }: { search?: string; limit?: number }) => {
+			const matches = search
+				? roster.filter((tedi) => tedi.slug.includes(search))
+				: roster;
+			return { data: matches.slice(0, limit) };
+		},
+	);
+	const context = ctx({
+		transport: "rpc",
+		endpoint: "examples/read",
+		allowExplicitTediId: true,
+	});
+	context.env.API_SERVICE = {
+		fetch: async (request: Request) => {
+			const { json } = await request.json<{ json: Record<string, unknown> }>();
+			if (new URL(request.url).pathname === "/rpc/tedis/list") {
+				return Response.json({ json: listTedis(json) });
+			}
+			return Response.json({ json });
+		},
+	} as unknown as Fetcher;
+
+	const result = await new ToolHandler().execute({ slug }, context);
+	expect(result).toMatchObject({ status: 200, data: { tediId: target.id } });
+	expect(result.data).not.toHaveProperty("slug");
+	expect(listTedis).toHaveBeenCalledExactlyOnceWith({
+		search: slug,
+		limit: 100,
+	});
+});
+
 it("keeps Work event reads without a valid id off the API binding", async () => {
 	const id = "e6b2feb1-18fa-4014-88a9-d031859e5b2c";
 	const input = { id, limit: 2, afterSequence: 0 };
