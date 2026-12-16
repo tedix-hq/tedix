@@ -2,8 +2,10 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ListWorkAgentSessionsResultSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type * as z from "zod";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { WorkItemRunSection } from "@/components/work-item-run-section";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
@@ -76,9 +78,22 @@ function LocalSessionAttempt({
 			/>
 		);
 	if (attempts.isPending)
-		return <p role="status">Looking up the linked run…</p>;
+		return (
+			<div className="p-3" role="status" aria-label="Loading linked run">
+				<ListSkeleton />
+			</div>
+		);
 	if (attempts.isError)
-		return <p role="alert">The linked run could not be read.</p>;
+		return (
+			<div className="p-3">
+				<LoadError
+					title="Could not read the linked run"
+					error={attempts.error}
+					onRetry={() => void attempts.refetch()}
+					retrying={attempts.isFetching}
+				/>
+			</div>
+		);
 	return <p>No Work run is available for this thread.</p>;
 }
 
