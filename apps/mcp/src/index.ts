@@ -60,7 +60,12 @@ import { walletStub } from "./billing-wallet";
 import { formatGatewayAuthResponse } from "./gateway-auth-error";
 import { stripRedundantApiKeyHeader } from "./auth-helpers";
 import { resolveRequestHostname } from "./hostname";
-import { createMcpLogger, mcpRouteLabel } from "./log";
+import {
+	contentFreeMcpException,
+	createMcpLogger,
+	mcpFailureClass,
+	mcpRouteLabel,
+} from "./log";
 import { safeOperationId } from "./mcp/security-decision";
 import { scrubSensitiveLogText } from "./mcp/handler-log-redaction";
 import { handleExternalAgentSessionExchange } from "./external-agent-session";
@@ -305,7 +310,8 @@ async function fetchWithCorrelation(
 				log.error("MCP request threw an unhandled exception", {
 					event: "router.unhandled_exception",
 					outcome: "unavailable",
-					error,
+					...mcpFailureClass(error),
+					error: contentFreeMcpException(error),
 				});
 				return unexpectedGatewayErrorResponse();
 			}),

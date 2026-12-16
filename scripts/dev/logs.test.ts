@@ -359,3 +359,21 @@ test("keeps the server and error on MCP sync connect failures", () => {
 		source,
 	);
 });
+
+test("keeps the error and message class on MCP failure events", () => {
+	const source = {
+		component: "mcp.resolution",
+		event: "resolution.app_lookup_failed",
+		outcome: "unavailable",
+		errorClass: "TypeError",
+		messageClass: "fetch failed",
+		exception: { type: "Error", message: "Content omitted" },
+	};
+	const row = JSON.parse(compactRow({ source, timestamp: 0 }));
+	expect(row).toMatchObject({
+		event: "resolution.app_lookup_failed",
+		errorClass: "TypeError",
+		messageClass: "fetch failed",
+	});
+	expect(row).not.toHaveProperty("exception");
+});

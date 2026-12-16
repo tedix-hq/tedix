@@ -7,7 +7,11 @@ import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
 import type { HostnameInfo } from "./hostname";
 import { getApiClient } from "./lib/api-client";
 import { setBoundedCacheEntry } from "./lib/bounded-cache";
-import { contentFreeMcpException, createMcpLogger } from "./log";
+import {
+	contentFreeMcpException,
+	createMcpLogger,
+	mcpFailureClass,
+} from "./log";
 import {
 	CACHE_TIER_BUDGET_MS,
 	StepBudgetExceededError,
@@ -454,6 +458,7 @@ async function serveStaleResolutionOrThrow(
 	}
 	log.error("Failed to resolve app", {
 		event: "resolution.app_lookup_failed",
+		...mcpFailureClass(error),
 		error: contentFreeMcpException(error),
 		outcome: "unavailable",
 	});

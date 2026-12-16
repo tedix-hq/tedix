@@ -207,3 +207,31 @@ it("rejects a snapshot write that lands after a purge", async () => {
 	await ctx.drain();
 	expect(getBySlugWithTools).toHaveBeenCalledTimes(3);
 });
+
+it("logs the class of a failed app lookup without its message", async () => {
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		const { bucket } = memoryBucket();
+		const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
+		getBySlugWithTools.mockRejectedValue(
+			new TypeError("fetch failed for secret-fixture"),
+		);
+		await expect(
+			resolveAppFromHostname(
+				{ type: "subdomain", appSlug: "lookup-fails" },
+				env,
+			),
+		).rejects.toThrow(TypeError);
+		const entry = error.mock.calls
+			.map(([fields]) => fields as Record<string, unknown>)
+			.find((fields) => fields?.event === "resolution.app_lookup_failed");
+		expect(entry).toMatchObject({
+			component: "mcp.resolution",
+			errorClass: "TypeError",
+			messageClass: "fetch failed",
+		});
+		expect(JSON.stringify(entry)).not.toContain("secret-fixture");
+	} finally {
+		error.mockRestore();
+	}
+});

@@ -175,6 +175,31 @@ it("logs a scanner probe to an unmatched path at debug, not as an MCP error", as
 	}
 });
 
+it("logs the class of an unhandled exception without its message", async () => {
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		// No Postgres connection is configured, so opening the core store throws.
+		const response = await worker.fetch(
+			new Request("https://mcp.example.test/mcp", { method: "POST" }),
+			createEnv({ CORE_STORE: "postgres" }),
+			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+		);
+		expect(response.status).toBe(503);
+		const entry = error.mock.calls
+			.map(([fields]) => fields as Record<string, unknown>)
+			.find((fields) => fields?.event === "router.unhandled_exception");
+		expect(entry).toMatchObject({
+			component: "mcp.router",
+			errorClass: "Error",
+			messageClass: "unclassified",
+			error: "Content omitted",
+		});
+		expect(entry).not.toHaveProperty("errorStack");
+	} finally {
+		error.mockRestore();
+	}
+});
+
 it("delivers an internal tool-list change while the core store is unavailable", async () => {
 	const env = createEnv();
 	const subscription = new McpSubscriptionDurableObject(

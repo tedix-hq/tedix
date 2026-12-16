@@ -487,6 +487,10 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					messageClass: source.messageClass,
 				}
 			: {}),
+		...(typeof source.component === "string" &&
+		source.component.startsWith("mcp.")
+			? { errorClass: source.errorClass, messageClass: source.messageClass }
+			: {}),
 		...(source.event === "tedix.api.error" || source.event === "tedix.mcp.error"
 			? {
 					httpStatus:
