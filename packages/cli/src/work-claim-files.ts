@@ -4,12 +4,7 @@ import {
 	WorkResourcePoolProjectionSchema,
 	WorkResourcePoolSchema,
 } from "@tedix/api-contract/schemas/work-readiness";
-
-interface BoardError {
-	code?: string;
-	status?: number;
-	message: string;
-}
+import type { BoardError } from "./work-identity";
 
 type Call = (
 	tool: string,
@@ -102,6 +97,10 @@ export async function claimFiles(
 		const addedResourceKeys = resourceKeys.filter(
 			(key) => !existingKeys.has(key),
 		);
+		if (receipt.resources.length + addedResourceKeys.length > 100)
+			throw new Error(
+				`This Work Item already holds ${receipt.resources.length} resources and this claim adds ${addedResourceKeys.length}; an admission specification supports at most 100`,
+			);
 		const specification = WorkAdmissionSpecificationSchema.parse({
 			resources: [
 				...receipt.resources,

@@ -98,4 +98,27 @@ describe("claim-files admission convenience", () => {
 		expect(result.error?.message).toContain("re-read before retrying");
 		expect(g.writes()).toHaveLength(2);
 	});
+
+	test("names held and added counts when the total would pass 100", async () => {
+		const held = Array.from({ length: 95 }, (_, i) => ({
+			resourceKey: `file:tedix:old/${i}.ts`,
+			quantity: 1,
+		}));
+		const added = Array.from(
+			{ length: 10 },
+			(_, i) => `file:tedix:new/${i}.ts`,
+		);
+		const g = gateway((tool) =>
+			tool.endsWith("get_work_admission_specification")
+				? { value: receipt(held) }
+				: undefined,
+		);
+		const result = await claimFiles(ITEM, added, g.call);
+		expect(result.error?.message).toContain("already holds 95 resources");
+		expect(result.error?.message).toContain("adds 10");
+		expect(result.error?.message).toContain("at most 100");
+		expect(g.calls.map(({ tool }) => tool)).toEqual([
+			"work.get_work_admission_specification",
+		]);
+	});
 });
