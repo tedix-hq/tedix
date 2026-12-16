@@ -52,6 +52,7 @@ decision with the work.
 - [Catch up on requests and unread updates in the Inbox](./inbox.md)
 - [Manage web push and Mac task notifications](./notifications.md)
 - [Answer questions and review decisions in Needs you](./needs-you.md)
+- [Accept, decline or snooze proposed work and give it a project](./work-triage.md)
 - [Review reply suggestions from a shared link](./shared-reviews.md)
 - [Work through the Decision deck one card at a time](./decision-deck.md)
 - [Read the Office app: requests, totals and your notebook](./office-app.md)
