@@ -1,5 +1,6 @@
-import { call, os } from "@orpc/server";
+import { call, implement, os } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { createTedisChannelsSessionsProcedures } from "@tedix/api-contract/contracts/tedis-channels-sessions";
 import { issueGatewayBrowserToken } from "@tedix/auth/gateway-browser-token";
 import { TediSendMessageResponseSchema } from "@tedix/api-contract/schemas/tedi-sessions";
 import type { BaseContext } from "../../orpc";
@@ -379,6 +380,34 @@ describe("embedded session tenant fence", () => {
 				surface: "os",
 			}),
 		).rejects.not.toThrow(/together/);
+	});
+});
+
+describe("sendMessage input limits", () => {
+	const valid = {
+		tediId: "00000000-0000-4000-8000-000000000001",
+		message: "hello",
+		session: "agent:main:main",
+		channel: "telegram",
+	};
+	const procedure = implement(
+		createTedisChannelsSessionsProcedures().sendMessage,
+	).handler(() => ({ success: true, runId: "run-one" }));
+
+	it("accepts a bounded message, valid session key and channel", async () => {
+		await expect(
+			call(procedure, valid, { context: {} }),
+		).resolves.toMatchObject({ success: true });
+	});
+
+	it.each([
+		["oversized message", { message: "x".repeat(20001) }],
+		["invalid session key", { session: "bad key/with spaces" }],
+		["oversized channel", { channel: "c".repeat(65) }],
+	])("rejects an %s with BAD_REQUEST", async (_name, patch) => {
+		await expect(
+			call(procedure, { ...valid, ...patch }, { context: {} }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 });
 

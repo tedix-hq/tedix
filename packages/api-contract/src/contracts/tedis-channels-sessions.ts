@@ -148,9 +148,9 @@ export function createTedisChannelsSessionsProcedures() {
 			})
 			.input(
 				TediIdParamSchema.extend({
-					message: z.string().min(1),
-					session: z.string().optional(),
-					channel: z.string().optional(),
+					message: z.string().min(1).max(20000),
+					session: TediSessionKeySchema.optional(),
+					channel: z.string().min(1).max(64).optional(),
 					wait: z.boolean().optional(),
 				}),
 			)
