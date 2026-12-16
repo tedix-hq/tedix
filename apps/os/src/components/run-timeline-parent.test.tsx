@@ -34,7 +34,7 @@ vi.mock("@/components/run-step-result", () => ({
 	),
 	RunStepConversation: () => <p>conversation</p>,
 }));
-import { RunTimelineStep } from "./run-timeline";
+import { RunTimelineStep } from "./run-timeline-step";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
