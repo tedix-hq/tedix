@@ -48,7 +48,7 @@ export const osGadgetStateMutations = sqliteTable(
 		idempotencyKey: text("idempotency_key").notNull(),
 		digest: text("digest").notNull(),
 		status: text("status", {
-			enum: ["pending", "applied", "conflict"],
+			enum: ["pending", "applied", "conflict", "key_limit_reached"],
 		}).notNull(),
 		result: text("result"),
 		createdAt: text("created_at").notNull(),

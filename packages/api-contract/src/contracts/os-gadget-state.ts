@@ -23,6 +23,12 @@ const mutation = scope.extend({
 	expectedRevision: z.number().int().nonnegative(),
 	idempotencyKey: z.string().min(1).max(160),
 });
+const keyLimitError = {
+	UNPROCESSABLE_CONTENT: {
+		message: "App state key limit reached",
+		data: z.object({ reason: z.literal("key_limit_reached") }),
+	},
+};
 /** Canonical persistent application state; no provider credentials or independent execution authority. */
 export const osGadgetStateContract = oc
 	.route({ tags: ["os-gadget-state"], prefix: "/os-gadget-state" })
@@ -66,6 +72,7 @@ export const osGadgetStateContract = oc
 				summary: "Compare and set durable app state",
 				mcp: { scope: "mcp:apps.write" },
 			})
+			.errors(keyLimitError)
 			.input(mutation.extend({ value: OsGadgetStateValueSchema }).strict())
 			.output(OsGadgetStateMutationResultSchema),
 		delete: oc
@@ -75,6 +82,7 @@ export const osGadgetStateContract = oc
 				summary: "Compare and tombstone durable app state",
 				mcp: { scope: "mcp:apps.admin" },
 			})
+			.errors(keyLimitError)
 			.input(mutation.strict())
 			.output(OsGadgetStateMutationResultSchema),
 		ownerDelete: oc

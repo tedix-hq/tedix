@@ -9,12 +9,18 @@ import {
 	deleteGadgetStateAsPerson,
 	getGadgetState,
 	listGadgetState,
+	MAX_GADGET_STATE_KEYS,
 	mutateGadgetState,
 } from "@tedix/db/queries/os-workspaces/gadget-state";
 import type { OsGadgetStateRow } from "@tedix/db/schema/os-gadget-state";
 
 import { AUTHZ } from "../orpc-authorization";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	type BaseContext,
+	createError,
+	createReasonedError,
+	ErrorCodes,
+} from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import {
@@ -114,6 +120,12 @@ async function mutate(
 		throw createError(
 			ErrorCodes.CONFLICT,
 			"Idempotency key already belongs to a different app state mutation",
+		);
+	if (receipt.status === "key_limit_reached")
+		throw createReasonedError(
+			ErrorCodes.UNPROCESSABLE_CONTENT,
+			receipt.status,
+			`An app can store at most ${MAX_GADGET_STATE_KEYS} state keys, including deleted keys`,
 		);
 	const record = receipt.result
 		? OsGadgetStateRecordSchema.parse(JSON.parse(receipt.result))

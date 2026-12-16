@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, not, or, sql, type SQL } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { booleanValue, coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -14,6 +14,8 @@ import {
 	osGadgetExecutions as d1OsGadgetExecutions,
 } from "../../schema/os-workspaces";
 import { skillRuns as d1SkillRuns } from "../../schema/cognitive";
+
+export const MAX_GADGET_STATE_KEYS = 256;
 
 /** Tenant and application scope fixed by API authority, never inferred from the state key. */
 export interface GadgetStateScope {
@@ -134,6 +136,14 @@ export async function mutateGadgetState(
 	const osGadgets = coreTable(db, d1OsGadgets);
 	const pending = pendingReceipt(db, p);
 	const reserve = reserveStatement(db, p);
+	const fence = liveFence(db, p);
+	const gadgetScope = sql`organization_id=${p.organizationId} AND gadget_id=${p.gadgetId}`;
+	const keyExists = sql`EXISTS (SELECT 1 FROM ${osGadgetState} WHERE ${gadgetScope} AND key=${p.key})`;
+	// Tombstones still occupy a key. Bound the scan even for apps already over the cap.
+	const hasCapacity =
+		p.expectedRevision === 0
+			? sql`(SELECT count(*) FROM (SELECT 1 FROM ${osGadgetState} WHERE ${gadgetScope} LIMIT ${MAX_GADGET_STATE_KEYS}) AS gadget_keys) < ${MAX_GADGET_STATE_KEYS}`
+			: undefined;
 	const value = db
 		.insert(osGadgetState)
 		.select(
@@ -162,8 +172,8 @@ export async function mutateGadgetState(
 					and(
 						eq(osGadgets.id, p.gadgetId),
 						pending,
-						liveFence(db, p),
-						sql`(${p.expectedRevision}=0 OR EXISTS (SELECT 1 FROM ${osGadgetState} WHERE organization_id=${p.organizationId} AND gadget_id=${p.gadgetId} AND key=${p.key}))`,
+						fence,
+						or(keyExists, hasCapacity),
 					),
 				),
 		)
@@ -186,11 +196,28 @@ export async function mutateGadgetState(
 				eq(osGadgetState.workspaceId, p.workspaceId),
 				eq(osGadgetState.revision, p.expectedRevision),
 				pending,
-				liveFence(db, p),
+				fence,
 			),
 		});
-	const [settle, result] = settleStatements(db, p);
-	const [, , , rows] = await db.batch([reserve, value, settle, result]);
+	const [settle, result] = settleStatements(
+		db,
+		p,
+		hasCapacity && and(fence, not(keyExists), not(hasCapacity)),
+	);
+	// D1 already serializes batches. On Postgres, lock before the insert's
+	// READ COMMITTED snapshot so concurrent new keys cannot share the last slot.
+	const lock =
+		hasCapacity && coreStore(db) === "postgres"
+			? db
+					.select({
+						lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["gadget-state-keys", p.organizationId, p.gadgetId])}, 0))`,
+					})
+					.from(sql`(SELECT 1) AS gadget_state_lock`)
+			: undefined;
+	const statements = [reserve, value, settle, result] as const;
+	const rows = lock
+		? (await db.batch([lock, ...statements]))[4]
+		: (await db.batch(statements))[3];
 	const receipt = rows[0];
 	if (!receipt) throw new Error("Gadget state mutation returned no receipt");
 	return receipt;
@@ -221,7 +248,11 @@ function pendingReceipt(db: DbQueryClient, p: ReceiptParams) {
 	return sql`EXISTS (SELECT 1 FROM ${osGadgetStateMutations} WHERE organization_id=${p.organizationId} AND gadget_id=${p.gadgetId} AND idempotency_key=${p.idempotencyKey} AND digest=${p.digest} AND status='pending')`;
 }
 /** Settle the pending receipt from what the CAS statement did, then read it back. */
-function settleStatements(db: DbQueryClient, p: ReceiptParams) {
+function settleStatements(
+	db: DbQueryClient,
+	p: ReceiptParams,
+	keyLimitReached?: SQL,
+) {
 	const osGadgetState = coreTable(db, d1OsGadgetState);
 	const osGadgetStateMutations = coreTable(db, d1OsGadgetStateMutations);
 	const receiptWhere = and(
@@ -237,7 +268,7 @@ function settleStatements(db: DbQueryClient, p: ReceiptParams) {
 	const settle = db
 		.update(osGadgetStateMutations)
 		.set({
-			status: sql`CASE WHEN ${applied} THEN 'applied' ELSE 'conflict' END`,
+			status: sql`CASE WHEN ${applied} THEN 'applied' ${keyLimitReached ? sql`WHEN ${keyLimitReached} THEN 'key_limit_reached'` : sql.empty()} ELSE 'conflict' END`,
 			result: sql`CASE WHEN ${applied} THEN (SELECT ${stateResult} FROM ${osGadgetState} WHERE organization_id=${p.organizationId} AND gadget_id=${p.gadgetId} AND key=${p.key}) ELSE NULL END`,
 		})
 		.where(

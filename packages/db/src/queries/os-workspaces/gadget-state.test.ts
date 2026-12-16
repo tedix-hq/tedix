@@ -21,6 +21,7 @@ import { skillRuns } from "../../schema/cognitive";
 import {
 	getGadgetState,
 	listGadgetState,
+	MAX_GADGET_STATE_KEYS,
 	mutateGadgetState,
 	hasLiveGadgetStateFence,
 	type MutateGadgetStateParams,
@@ -117,6 +118,31 @@ for (const store of ["d1", "postgres"] as const) {
 				(await mutateGadgetState(db, { ...params, digest: "changed" })).digest,
 			).toBe(params.digest);
 			expect((await getGadgetState(db, params, params.key))?.revision).toBe(2);
+		});
+		it("admits only one new key when two writes compete for the last slot", async () => {
+			const { db, params, exec } = await fixture(store);
+			await exec(`WITH RECURSIVE keys(n) AS (
+				SELECT 1 UNION ALL SELECT n+1 FROM keys WHERE n < ${MAX_GADGET_STATE_KEYS - 1}
+			)
+			INSERT INTO os_gadget_state (
+				organization_id, workspace_id, gadget_id, key, revision, value, deleted,
+				access_envelope, execution_id, last_mutation_id, updated_at
+			)
+			SELECT 'org', 'ws', 'gadget', 'seed:' || n, 1, NULL, TRUE,
+				'{"version":1,"sources":[]}', 'execution', 'seed', '2030-01-01' FROM keys`);
+			const results = await Promise.all([
+				mutateGadgetState(db, params),
+				mutateGadgetState(db, {
+					...params,
+					key: "sync:other",
+					idempotencyKey: "other",
+					digest: "other",
+				}),
+			]);
+			expect(results.map((row) => row.status).sort()).toEqual([
+				"applied",
+				"key_limit_reached",
+			]);
 		});
 		it("races two CAS attempts and rolls back state when receipt settlement fails", async () => {
 			const { db, params, exec } = await fixture(store);

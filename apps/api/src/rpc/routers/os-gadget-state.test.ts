@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { MAX_GADGET_STATE_KEYS } from "@tedix/db/queries/os-workspaces/gadget-state";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
@@ -107,6 +108,41 @@ const put = {
 };
 beforeEach(() => sources.mockResolvedValue(true));
 describe("Gadget state canonical router", () => {
+	it("rejects a new key at the cap with a stable error but allows an update", async () => {
+		const { client, sqlite } = fixture();
+		sqlite.exec(`WITH RECURSIVE keys(n) AS (
+			SELECT 1 UNION ALL SELECT n+1 FROM keys WHERE n < ${MAX_GADGET_STATE_KEYS - 1}
+		)
+		INSERT INTO os_gadget_state (
+			organization_id, workspace_id, gadget_id, key, revision, value, deleted,
+			access_envelope, execution_id, last_mutation_id, updated_at
+		)
+		SELECT 'org', '${ws}', '${gadget}', 'seed:' || n, 1, NULL, TRUE,
+			'{"version":1,"sources":[]}', '${execution}', 'seed', '2030-01-01' FROM keys`);
+		expect((await client.put(put)).outcome).toBe("applied");
+
+		const overflow = { ...put, key: "overflow", idempotencyKey: "overflow" };
+		const error = {
+			code: "UNPROCESSABLE_CONTENT",
+			data: { reason: "key_limit_reached" },
+		};
+		await expect(client.put(overflow)).rejects.toMatchObject(error);
+		expect(await client.get({ ...scope, key: overflow.key })).toEqual({
+			record: null,
+		});
+		expect(
+			await client.put({
+				...put,
+				expectedRevision: 1,
+				idempotencyKey: "update",
+				value: { cursor: 2 },
+			}),
+		).toMatchObject({
+			outcome: "applied",
+			record: { revision: 2, value: { cursor: 2 } },
+		});
+		await expect(client.put(overflow)).rejects.toMatchObject(error);
+	});
 	it("persists across calls, replays exact result and preserves deletion revision", async () => {
 		const { client } = fixture();
 		const first = await client.put(put);
