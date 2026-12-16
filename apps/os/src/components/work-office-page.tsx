@@ -295,7 +295,12 @@ function TodayTiles({ since }: { since: string }) {
 				totals={totals}
 			/>
 			{health.isError ? (
-				<OfficeReadError resource="capture health" error={health.error} />
+				<OfficeReadError
+					resource="capture health"
+					error={health.error}
+					onRetry={health.refetch}
+					retrying={health.isFetching}
+				/>
 			) : health.data ? (
 				<div className="grid gap-1">
 					<Text as="p" role="label" tone="secondary">
@@ -713,7 +718,12 @@ function Activity({
 					Live sessions
 				</CardTitle>
 				{knocks.isError ? (
-					<OfficeReadError resource="request activity" error={knocks.error} />
+					<OfficeReadError
+						resource="request activity"
+						error={knocks.error}
+						onRetry={knocks.refetch}
+						retrying={knocks.isFetching}
+					/>
 				) : knocks.isPending ? (
 					<Skeleton
 						className="h-4 w-24"
@@ -763,7 +773,12 @@ function Activity({
 							Agent sessions are unavailable for this account.
 						</Text>
 					) : sessions.isError ? (
-						<OfficeReadError resource="sessions" error={sessions.error} />
+						<OfficeReadError
+							resource="sessions"
+							error={sessions.error}
+							onRetry={sessions.refetch}
+							retrying={sessions.isFetching}
+						/>
 					) : sessions.isPending ? (
 						<Skeleton className="h-4 w-48" aria-label="Loading sessions" />
 					) : !harnesses.length ? (
@@ -789,7 +804,12 @@ function Activity({
 						Tedis
 					</Text>
 					{tedis.isError ? (
-						<OfficeReadError resource="tedis" error={tedis.error} />
+						<OfficeReadError
+							resource="tedis"
+							error={tedis.error}
+							onRetry={tedis.refetch}
+							retrying={tedis.isFetching}
+						/>
 					) : tedis.isPending ? (
 						<Skeleton className="h-8 w-48" aria-label="Loading tedis" />
 					) : roster.length ? (
@@ -972,7 +992,12 @@ export function OfficeApp() {
 				</>
 			)}
 			{canReadSessions && requests.isError && (
-				<OfficeReadError resource="your requests" error={requests.error} />
+				<OfficeReadError
+					resource="your requests"
+					error={requests.error}
+					onRetry={requests.refetch}
+					retrying={requests.isFetching}
+				/>
 			)}
 		</PageShell>
 	);

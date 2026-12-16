@@ -156,7 +156,12 @@ export function OfficeLeaderboard({ now = new Date() }: { now?: Date }) {
 			{board.isPending ? (
 				<LoadingArea className="h-32" label="Loading leaderboard" />
 			) : board.isError ? (
-				<OfficeReadError resource="leaderboard" error={board.error} />
+				<OfficeReadError
+					resource="leaderboard"
+					error={board.error}
+					onRetry={board.refetch}
+					retrying={board.isFetching}
+				/>
 			) : (
 				<Table scrollLabel="Leaderboard" mobileLayout="stacked">
 					<TableHeader>

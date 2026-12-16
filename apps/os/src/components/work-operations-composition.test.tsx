@@ -25,9 +25,12 @@ vi.mock("@/lib/api", () => {
 			(input: unknown) => {
 				const key = path.join(".");
 				api.calls.push({ path: key, input });
+				const read = api.reads[key];
+				const result = typeof read === "function" ? read(input) : read;
+				if (result instanceof Error) return Promise.reject(result);
 				return Promise.resolve(
 					key in api.reads
-						? api.reads[key]
+						? result
 						: { data: [], nextCursor: null, pagination: { total: 0 } },
 				);
 			},
@@ -265,6 +268,62 @@ it.each([false, true])(
 		}
 	},
 );
+
+it("retries each failed Office read from its own error", async () => {
+	viewport(false);
+	api.reads["userSettings.getContext"] = {
+		authority: { permissions: ["tedis:read"] },
+		panelAccess: { agentSessions: true },
+	};
+	const reads = [
+		["request activity", "workInteractions.listInbox", { data: [] }],
+		[
+			"capture health",
+			"agentTurnTriage.getCaptureHealth",
+			{ turns: 2, drafts: 0, lessons: 0 },
+		],
+		["sessions", "workAgentSessions.list", { sessions: [] }],
+		["tedis", "tedis.list", { data: [] }],
+		["your requests", "workAgentSessions.listRequests", { data: [] }],
+		["leaderboard", "agentTurnTriage.getReplyDraftLeaderboard", { tedis: [] }],
+		["Office activity", "workAgentSessions.listOperations", { rows: [] }],
+	] as const;
+	for (const [resource, path] of reads) {
+		const error = new Error(`${resource} read failed`);
+		api.reads[path] =
+			resource === "request activity"
+				? (input: { states?: string[] }) =>
+						input.states ? { data: [] } : error
+				: error;
+	}
+
+	const { host, unmount } = await mount(<OfficeApp />);
+	const failure = (resource: string) =>
+		[...host.querySelectorAll('[role="alert"]')].find((alert) =>
+			alert.textContent?.startsWith(`Couldn't load ${resource} —`),
+		);
+	const officePaths = new Set<string>(reads.map(([, path]) => path));
+	try {
+		for (const [resource, path, data] of reads) {
+			const button = failure(resource)?.parentElement?.querySelector("button");
+			expect(button?.textContent, resource).toBe("Retry");
+			api.reads[path] = data;
+			const before = api.calls.length;
+			await act(async () => button?.click());
+			await settle();
+			expect(
+				api.calls
+					.slice(before)
+					.map((call) => call.path)
+					.filter((calledPath) => officePaths.has(calledPath)),
+				resource,
+			).toEqual([path]);
+			expect(failure(resource), resource).toBeUndefined();
+		}
+	} finally {
+		await unmount();
+	}
+});
 
 /** The approvals inbox lists only what this account may decide. */
 const asApprover = () => {

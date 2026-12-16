@@ -281,13 +281,19 @@ export function OfficeActivityTimeline() {
 			</div>
 			{query.isError && (
 				<>
-					<OfficeReadError resource="Office activity" error={query.error} />
+					<OfficeReadError
+						resource="Office activity"
+						error={query.error}
+						onRetry={
+							query.isFetchNextPageError ? query.fetchNextPage : query.refetch
+						}
+						retrying={query.isFetching}
+					/>
 					<Text as="p">
 						{query.data
 							? "Showing the last read; activity may be stale."
 							: "Activity is unavailable; this does not mean nothing happened."}
 					</Text>
-					<Button onClick={() => void query.refetch()}>Retry activity</Button>
 				</>
 			)}
 			{query.isPending && (
@@ -376,7 +382,7 @@ export function OfficeActivityTimeline() {
 					{query.hasNextPage && (
 						<Button
 							variant="outline"
-							disabled={query.isFetchingNextPage}
+							disabled={query.isFetching}
 							onClick={() => void query.fetchNextPage()}
 						>
 							Show earlier reports
