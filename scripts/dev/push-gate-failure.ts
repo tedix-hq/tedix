@@ -168,7 +168,8 @@ export type PushRefusal =
 	| { reason: "expected-main" }
 	| { reason: "checkout-changed" }
 	| { reason: "main-moving" }
-	| { reason: "secret-scan" };
+	| { reason: "secret-scan" }
+	| { reason: "withdrawn" };
 
 /** Reasons that mean the lane's Attempt or credential ended before its turn in the queue. */
 const ENDED_ATTEMPT =
@@ -226,5 +227,7 @@ export function refusalSentence(refusal: PushRefusal): string {
 			return "Push refused: main moved every time this change was checked; run bun run push again.";
 		case "secret-scan":
 			return "Push refused: the secret scan rejected a commit in this change; remove the value from the commit, then run bun run push again.";
+		case "withdrawn":
+			return "Push refused: the dispatcher stopped this run, so its Attempt can no longer authorize the push and it left the queue; from a session that holds a live Attempt for this Work, run bun run push again.";
 	}
 }

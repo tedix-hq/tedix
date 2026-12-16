@@ -409,6 +409,7 @@ async function heldRunState(
 		`${local}; ${server}; no local process. Recovering its receipt so a fresh Attempt can start`,
 	);
 	row.note = orphanStopNote(row);
+	runner.leases.withdrawPush(row);
 	await runner.recovery.recoverOrphan(row, history);
 	runner.releasedAttempts.set(row.attemptId, row);
 	runner.running.delete(itemId);

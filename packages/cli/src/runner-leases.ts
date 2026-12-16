@@ -12,6 +12,7 @@ import {
 	needsLeaseAfterRestart,
 } from "./lane-receipts";
 import { alive } from "./lane-worktree";
+import { withdrawLanePush } from "./lane-landing";
 import type { WorkRunner } from "./work-runner";
 
 export function leaseWritesStopped(receipt: Receipt) {
@@ -153,6 +154,23 @@ export class RunnerLeases {
 			receipt.itemId,
 			"Attempt is no longer authoritative. Stopping this run.",
 		);
+		this.withdrawPush(receipt);
+	}
+
+	/** A stopped run's queued push can no longer be authorized; free its place. */
+	withdrawPush(receipt: Receipt) {
+		if (!receipt.repo || !receipt.session || receipt.repoFree) return;
+		void withdrawLanePush(receipt.repo, receipt.itemId, receipt.session).then(
+			(ticket) =>
+				ticket &&
+				this.host.log(
+					"push-withdrawn",
+					receipt.itemId,
+					`Withdrew queued push ticket ${ticket} of the stopped run`,
+				),
+			(error) =>
+				this.host.log("push-withdraw-failed", receipt.itemId, String(error)),
+		);
 	}
 
 	/** Only after the child has stopped. A rejected Attempt cannot settle remotely. */
@@ -168,6 +186,7 @@ export class RunnerLeases {
 			this.host.path({ id: receipt.itemId, version: receipt.version }),
 			receipt,
 		);
+		this.withdrawPush(receipt);
 		this.host.maintenance.scheduleCleanup(receipt, ownRun);
 	}
 

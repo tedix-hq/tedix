@@ -104,6 +104,8 @@ export async function takeOverRetainedRuns(
 	for (const row of retained) {
 		if (hasSettledOutcome(row)) continue;
 		if (row.leaseRejected && row.phase !== "deferred") {
+			// Its turn can outlive the stop and queue a push later.
+			host.leases.withdrawPush(row);
 			if (host.running.has(row.itemId) || host.preparing.has(row.itemId))
 				continue;
 			if (

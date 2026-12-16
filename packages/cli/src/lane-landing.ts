@@ -45,6 +45,63 @@ export async function inspectLanePush(
 	workItemId: string,
 	session: string,
 ) {
+	const owned = await laneTicket(repo, workItemId, session);
+	if (!owned) return;
+	const { common, id, ticket } = owned;
+	const state = pushTicketState(ticket);
+	return {
+		id,
+		state,
+		refusal:
+			state === "failed" || state === "interrupted"
+				? pushTicketRefusal(common, ticket)
+				: undefined,
+	};
+}
+
+/**
+ * Withdraws this run's push from the queue while it still waits there.
+ * Called when the dispatcher stops a run: its Attempt can no longer
+ * authorize the push, and on 15 Dec 2026 ~40 of 61 queued pushes were such
+ * leftovers, each costing every train a retry window. A worker that holds
+ * the lock or rides the running train is left alone; the gate refuses it.
+ * Returns the withdrawn ticket ID.
+ */
+export async function withdrawLanePush(
+	repo: string,
+	workItemId: string,
+	session: string,
+): Promise<string | undefined> {
+	const owned = await laneTicket(repo, workItemId, session);
+	if (!owned || pushTicketState(owned.ticket) !== "pending") return;
+	const { common, id } = owned;
+	if (!existsSync(join(common, "push-queue", id))) return;
+	let holder: unknown;
+	try {
+		holder = JSON.parse(readFileSync(join(common, "push-queue.lock"), "utf8"));
+	} catch {}
+	const pid = Number(id.split("-")[1]);
+	if (
+		isRecord(holder) &&
+		(holder.pid === pid ||
+			(Array.isArray(holder.lanes) && holder.lanes.includes(id)))
+	)
+		return;
+	// The ID names a PID; never signal a process that reused it.
+	const command = await promisify(execFile)("ps", [
+		"-o",
+		"command=",
+		"-p",
+		`${pid}`,
+	])
+		.then(({ stdout }) => stdout)
+		.catch(() => "");
+	if (!command.includes("scripts/dev/push-queue.ts")) return;
+	process.kill(pid, "SIGUSR2");
+	return id;
+}
+
+async function laneTicket(repo: string, workItemId: string, session: string) {
 	if (!existsSync(join(repo, ".git"))) return;
 	const [common, pointer] = (
 		await gitOutput(repo, [
@@ -71,15 +128,7 @@ export async function inspectLanePush(
 		ticket.session !== session
 	)
 		return;
-	const state = pushTicketState(ticket);
-	return {
-		id,
-		state,
-		refusal:
-			state === "failed" || state === "interrupted"
-				? pushTicketRefusal(common, ticket)
-				: undefined,
-	};
+	return { common, id, ticket };
 }
 
 /** The single-sentence refusal printed by the push queue and train. */

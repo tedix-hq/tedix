@@ -528,6 +528,11 @@ async function main() {
 	process.on("exit", release);
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
 		process.on(signal, () => process.exit(130));
+	// The dispatcher withdraws a waiting push whose run it stopped.
+	process.on("SIGUSR2", () => {
+		console.error(refusalSentence({ reason: "withdrawn" }));
+		process.exit(1);
+	});
 
 	writeFileSync(ticket, lane ? JSON.stringify(lane) : "", { mode: 0o600 });
 	if (bootstrapped) {
