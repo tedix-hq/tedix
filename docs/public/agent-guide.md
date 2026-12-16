@@ -1369,7 +1369,7 @@ one. Direct `tedis.create` remains available under its existing authorization.
 An organization owner or admin can let a named external agent edit, cancel or
 assign Work. Open **Settings → Connected agents**, open the agent's row menu,
 choose **Work permissions…**, choose all Work in the organization or one project, pick
-the actions (**Edit and re-file**, **Cancel**, **Assign executor**) and save.
+the actions (**Edit and re-file**, **Cancel**, **Choose who does the task**) and save.
 **Revoke grant** removes it. Through MCP, discover
 `set_external_agent_work_management`; pass `grant: null` to revoke.
 
