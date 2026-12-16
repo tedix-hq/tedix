@@ -53,6 +53,7 @@ export class ChatStreamHub {
 
 	/** Begin a run and register its primary sink (the new-turn stream). */
 	openRun(runId: string, primary: FrameSink): void {
+		this.prune();
 		const entry: RunEntry = this.runs.get(runId) ?? {
 			buffer: this.maxFrames
 				? new SseRunBuffer(runId, this.maxFrames)

@@ -133,3 +133,28 @@ function recordingSink(): FrameSink & {
 	hub.prune(1100); // past grace
 	assert.equal(hub.size, 0);
 }
+
+// Opening another run evicts expired runs without an explicit prune.
+{
+	const hub = new ChatStreamHub();
+	const nextRun = "tedi-1:chat:req-2";
+	const originalNow = Date.now;
+	let now = 100;
+	Date.now = () => now;
+	try {
+		hub.openRun(RUN, recordingSink());
+		hub.emit(RUN, { kind: "done", text: "x" });
+		hub.closeRun(RUN);
+
+		now += 31_000;
+		hub.openRun(nextRun, recordingSink());
+
+		assert.equal(hub.size, 1);
+		assert.deepEqual(hub.attach(RUN, recordingSink(), null), {
+			outcome: "fresh",
+			reason: "no-run",
+		});
+	} finally {
+		Date.now = originalNow;
+	}
+}
