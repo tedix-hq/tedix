@@ -20,6 +20,7 @@ import { Button } from "@/components/kumo/button";
 import { PendingAppEditBanner } from "@/components/app-edit-approval";
 import { Card, CardContent } from "@/components/kumo/card";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import {
 	OutputWorkshopCommandBar,
@@ -167,16 +168,24 @@ export function CanvasDocPanel({
 			) : (
 				<OutputWorkshopCommandBar className="canvas-document-header">
 					<OutputWorkshopIdentity className="canvas-document-identity">
-						<Text
-							as="h2"
-							role="body"
-							tone="strong"
-							weight="semibold"
-							className="canvas-document-title m-0 truncate"
-							title={title ?? "Loading…"}
-						>
-							{title ?? "Loading…"}
-						</Text>
+						{title === undefined && detail.isPending ? (
+							<Skeleton
+								className="canvas-document-title h-5 w-40"
+								role="status"
+								aria-label="Loading document title"
+							/>
+						) : (
+							<Text
+								as="h2"
+								role="body"
+								tone="strong"
+								weight="semibold"
+								className="canvas-document-title m-0 truncate"
+								title={title ?? "Document"}
+							>
+								{title ?? "Document"}
+							</Text>
+						)}
 					</OutputWorkshopIdentity>
 					{documentStatusActions}
 				</OutputWorkshopCommandBar>
