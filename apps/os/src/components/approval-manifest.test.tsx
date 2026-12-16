@@ -153,6 +153,11 @@ describe("Ordered exact approval review", () => {
 		await vi.waitFor(() =>
 			expect(host.textContent).toContain("Observed outcomes"),
 		);
+		expect(
+			host.querySelector(
+				"[aria-label='Per-request outcomes'] [data-slot='badge']",
+			)?.textContent,
+		).toBe("Approved");
 		expect(api.resolveReviewManifest).toHaveBeenCalledTimes(1);
 		expect(api.resolveReviewManifest.mock.calls[0]?.[0]).toEqual({
 			approvalRequestIds: [id],

@@ -57,6 +57,14 @@ const executionStateLabels = {
 	unknown: "Result unknown",
 } satisfies Record<ManifestAction["execution"]["state"], string>;
 
+const observedOutcomeLabels = {
+	approved: "Approved",
+	vetoed: "Vetoed",
+	failed: "Failed",
+	unknown: "Outcome unknown",
+	conflict: "Conflict",
+} satisfies Record<Resolution["results"][number]["outcome"], string>;
+
 function ApprovalManifestActions({
 	manifest,
 	decisions,
@@ -401,7 +409,7 @@ export function ApprovalManifestReview({
 								<Badge
 									variant={row.outcome === "unknown" ? "warning" : "outline"}
 								>
-									{row.outcome}
+									{observedOutcomeLabels[row.outcome]}
 								</Badge>{" "}
 								·{" "}
 								{result.manifest.actions.find(
