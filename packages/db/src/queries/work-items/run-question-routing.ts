@@ -7,14 +7,14 @@ import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { workItems } from "../../schema/work-items";
 import { workInteractions } from "../../schema/work-factory";
+import { checkPrerequisiteSubject } from "./run-block";
+import { buildBlockInteraction } from "./run-block-statements";
 import {
-	buildBlockInteraction,
-	checkPrerequisiteSubject,
 	routeRunQuestion,
 	workAccountableHuman,
 	workAnswerer,
 	type QuestionJudge,
-} from "./run-block";
+} from "./run-block-waits";
 
 /**
  * A recipient may become available after settlement. Attach the request and

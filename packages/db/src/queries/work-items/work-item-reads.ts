@@ -1,4 +1,4 @@
-import { workRunBlockWait } from "./run-block";
+import { workRunBlockWait } from "./run-block-waits";
 import { workUndatedDeferralWait } from "./deferral";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { coreTable } from "../../core-store/client";

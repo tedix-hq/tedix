@@ -5,7 +5,7 @@ import { organizationModelEnv } from "../../services/unrouted-model-egress";
 import {
 	reconcileUnassignedRunQuestions,
 	rerouteOwnerRunQuestions,
-} from "@tedix/db/queries/work-items/run-block-questions";
+} from "@tedix/db/queries/work-items/run-question-routing";
 import { needsHumanWorkAttention } from "@tedix/api-contract/utils/human-only-ask";
 import { implement } from "@orpc/server";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";

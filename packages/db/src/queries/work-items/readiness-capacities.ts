@@ -54,7 +54,7 @@ import {
 } from "./planning-approval";
 import type { deriveReadiness } from "./readiness-projection";
 import { reassignmentWait } from "./reassignment-wait";
-import { workRunBlockWait } from "./run-block";
+import { workRunBlockWait } from "./run-block-waits";
 
 export type ReadinessParams = Parameters<typeof deriveReadiness>[1];
 export interface ReadinessCapacity {

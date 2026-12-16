@@ -7,7 +7,7 @@ import {
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { coreTable } from "../../core-store/client";
 import { jsonRead, jsonWrite } from "../../core-store/dialect";
-import { getWorkRunBlockWait } from "./run-block";
+import { getWorkRunBlockWait } from "./run-block-waits";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkItem,

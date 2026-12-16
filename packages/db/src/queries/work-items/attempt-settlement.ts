@@ -62,7 +62,7 @@ import { buildHandInStatements } from "./hand-in-statements";
 import { unacknowledgedOwnerUpdates } from "./owner-updates";
 import { completeWorkWaitingOnUnrequiredChecks } from "./production-verification";
 import { chooseHandInReview } from "./review-level";
-import { buildWorkRunBlockStatements } from "./run-block";
+import { buildWorkRunBlockStatements } from "./run-block-statements";
 import { getAdmittedTaskContractSnapshot } from "./task-contract";
 import {
 	assertWorkReviewPolicyChange,

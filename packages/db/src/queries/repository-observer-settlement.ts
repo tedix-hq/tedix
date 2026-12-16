@@ -15,7 +15,7 @@ import {
 } from "./repository-observer";
 import { recordObservedWorkDeployments } from "./work-items/events";
 import { openProductionVerificationPass } from "./work-items/production-verification";
-import { releaseWorkDeployBlocks } from "./work-items/run-block-deploy";
+import { releaseWorkDeployBlocks } from "./work-items/deploy-blocks";
 import {
 	settleShipStepAlerts,
 	shipRunRepository,

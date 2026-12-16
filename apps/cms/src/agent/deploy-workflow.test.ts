@@ -4,7 +4,7 @@ import { getCmsSiteById } from "@tedix/db/queries/cms-sites";
 import {
 	listOpenWorkDeployBlockCommits,
 	releaseWorkDeployBlocks,
-} from "@tedix/db/queries/work-items/run-block-deploy";
+} from "@tedix/db/queries/work-items/deploy-blocks";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { NonRetryableError } from "cloudflare:workflows";
 import { getSiteBuilderSandbox } from "../sandbox";
@@ -35,7 +35,7 @@ vi.mock("cloudflare:workflows", () => ({
 }));
 vi.mock("../sandbox", () => ({ getSiteBuilderSandbox: vi.fn() }));
 vi.mock("@tedix/db/queries/cms-sites", () => ({ getCmsSiteById: vi.fn() }));
-vi.mock("@tedix/db/queries/work-items/run-block-deploy", () => ({
+vi.mock("@tedix/db/queries/work-items/deploy-blocks", () => ({
 	listOpenWorkDeployBlockCommits: vi.fn(),
 	releaseWorkDeployBlocks: vi.fn(),
 }));

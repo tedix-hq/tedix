@@ -16,7 +16,7 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	listOpenWorkDeployBlockCommits,
 	releaseWorkDeployBlocks,
-} from "@tedix/db/queries/work-items/run-block-deploy";
+} from "@tedix/db/queries/work-items/deploy-blocks";
 import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-block";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";

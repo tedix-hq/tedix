@@ -1,0 +1,356 @@
+import { and, eq, sql, type SQL } from "drizzle-orm";
+import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
+import { coreTable } from "../../core-store/client";
+import { jsonParameter, jsonWrite } from "../../core-store/dialect";
+import type { DbQueryClient } from "../../query-client";
+import {
+	workItemRelations,
+	workItems,
+	type WorkAttempt,
+	type WorkItem,
+} from "../../schema/work-items";
+import {
+	workApprovalProposals,
+	workInteractions,
+} from "../../schema/work-factory";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { OwnerOnlyAskClass } from "@tedix/api-contract/utils/human-only-ask";
+import { WorkFactoryError } from "./factory-state";
+import {
+	deployWaitDetail,
+	routeRunQuestion,
+	workAnswerer,
+} from "./run-block-waits";
+
+export async function buildWorkRunBlockStatements(
+	db: DbQueryClient,
+	input: {
+		item: WorkItem;
+		attempt: WorkAttempt;
+		block: WorkRunBlock;
+		settledAt: string;
+		winner: SQL;
+	},
+) {
+	const { item, attempt, block, settledAt, winner } = input;
+	const items = coreTable(db, workItems);
+	const approvals = coreTable(db, workApprovalProposals);
+	const relations = coreTable(db, workItemRelations);
+	const workFence = and(
+		eq(items.orgId, item.orgId),
+		eq(items.id, item.id),
+		eq(items.version, item.version),
+		eq(items.disposition, "accepted"),
+		winner,
+	);
+	let detail = "";
+	let review: string | undefined;
+	let excludedExecutors: string[] = [];
+	switch (block.kind) {
+		case "work": {
+			const [dependency] = await db
+				.select({
+					title: items.title,
+					disposition: items.disposition,
+				})
+				.from(items)
+				.where(
+					and(eq(items.orgId, item.orgId), eq(items.id, block.workItemId)),
+				);
+			if (!dependency || block.workItemId === item.id)
+				throw new WorkFactoryError(
+					"NOT_READY",
+					"A blocker must name another Work Item in this organization",
+				);
+			detail = `Waiting for Work ${block.workItemId} (${dependency.title})`;
+			if (dependency.disposition === "proposed")
+				review = `Review proposed dependency ${block.workItemId} before this Work can continue.`;
+			break;
+		}
+		case "approval": {
+			const [approval] = await db
+				.select({
+					status: approvals.status,
+					resolvedAt: approvals.resolvedAt,
+					expiresAt: approvals.expiresAt,
+				})
+				.from(approvals)
+				.where(
+					and(
+						eq(approvals.orgId, item.orgId),
+						eq(approvals.workItemId, item.id),
+						eq(approvals.workItemVersion, item.version),
+						eq(approvals.id, block.proposalId),
+					),
+				);
+			if (!approval)
+				throw new WorkFactoryError(
+					"NOT_READY",
+					"Approval must belong to this Work revision",
+				);
+			detail = `Waiting for approval ${block.proposalId}`;
+			if (
+				approval.expiresAt <= settledAt ||
+				approval.status === "rejected" ||
+				approval.status === "cancelled" ||
+				(approval.status === "approved" &&
+					(approval.resolvedAt ?? "") < attempt.startedAt)
+			) {
+				detail = `Waiting for review of approval ${block.proposalId}`;
+				review = `${detail}. The approval is no longer actionable or the approved run could not continue.`;
+			}
+			break;
+		}
+		case "deploy":
+			detail = deployWaitDetail(block.commitSha, block.surface);
+			break;
+		case "person":
+			break;
+		case "done":
+			detail = "Waiting for completion review";
+			review = block.evidence;
+			break;
+		case "capability": {
+			detail = `Waiting for an executor with ${block.capability}${block.note ? ` (runner wrote: ${block.note})` : ""}`;
+			const previous = item.metadata?.runBlock;
+			if (
+				isRecord(previous) &&
+				previous.version === item.version &&
+				previous.kind === "capability" &&
+				previous.capability === block.capability &&
+				Array.isArray(previous.excludedExecutors)
+			)
+				excludedExecutors = previous.excludedExecutors.filter(
+					(value): value is string => typeof value === "string",
+				);
+			const executor =
+				item.executorId === "any-local"
+					? attempt.externalSessionKey?.split(":", 1)[0]
+					: item.executorId;
+			if (executor && !excludedExecutors.includes(executor))
+				excludedExecutors.push(executor);
+			// Work that needs a capability waits for one. Another executor would
+			// only hit the same wall, so the block is handed to a person to resolve.
+			review = `${detail}. Review routing or arrange access before another run.`;
+			break;
+		}
+	}
+	const questionRoute =
+		block.kind === "person"
+			? await routeRunQuestion(db, item, block.question, settledAt)
+			: null;
+	const target = questionRoute
+		? questionRoute.target
+		: review
+			? await workAnswerer(db, item)
+			: null;
+	const prompt = questionRoute?.prompt ?? review;
+	if (questionRoute) detail = questionRoute.detail;
+	else if (review && !target)
+		detail = `${detail}. No verification delegate or steward is configured; the review request is sent when one is`;
+	const previous = item.metadata?.runBlock;
+	const sameCapabilityBlock =
+		isRecord(previous) &&
+		previous.kind === "capability" &&
+		previous.version === item.version &&
+		block.kind === "capability" &&
+		previous.capability === block.capability
+			? previous
+			: null;
+	const previousReview =
+		typeof sameCapabilityBlock?.interactionId === "string"
+			? sameCapabilityBlock.interactionId
+			: null;
+	const kind = block.kind === "person" ? "question" : "handoff";
+	const existing =
+		!previousReview && prompt && target
+			? await openEquivalentBlockRequest(db, {
+					orgId: item.orgId,
+					workItemId: item.id,
+					target,
+					kind,
+					prompt,
+					at: settledAt,
+				})
+			: null;
+	const interactionId =
+		previousReview ??
+		existing ??
+		(prompt && target ? crypto.randomUUID() : null);
+	const statements = [];
+
+	if (interactionId && !previousReview && !existing && target && prompt)
+		statements.push(
+			buildBlockInteraction(db, {
+				id: interactionId,
+				target,
+				prompt,
+				at: settledAt,
+				kind,
+				expiresAt: questionRoute?.expiresAt ?? null,
+				route: questionRoute ?? undefined,
+				fence: workFence,
+			}),
+		);
+
+	if (block.kind === "work") {
+		statements.push(
+			db
+				.insert(relations)
+				.select(
+					db
+						.select({
+							id: sql<string>`${crypto.randomUUID()}`.as("id"),
+							orgId: items.orgId,
+							fromWorkItemId: sql<string>`${block.workItemId}`.as(
+								"from_work_item_id",
+							),
+							toWorkItemId: sql<string>`${items.id}`.as("to_work_item_id"),
+							relationType: sql<string>`'blocks'`.as("relation_type"),
+							createdAt: sql<string>`${settledAt}`.as("created_at"),
+							metadata:
+								sql`${jsonParameter(db, { requiresVerification: true })}`.as(
+									"metadata",
+								),
+						})
+						.from(items)
+						.where(workFence),
+				)
+				.onConflictDoNothing({
+					target: [
+						relations.fromWorkItemId,
+						relations.toWorkItemId,
+						relations.relationType,
+					],
+				}),
+		);
+	}
+	const metadata = jsonWrite(db, items.metadata, ["runBlock"], {
+		...block,
+		detail,
+		version: item.version,
+		interactionId,
+		startedAt: attempt.startedAt,
+		settledAt,
+		...(review && block.kind !== "person" ? { handoff: review } : {}),
+		...(block.kind === "capability"
+			? {
+					reroute: false,
+					excludedExecutors,
+					firstBlockedAt:
+						sameCapabilityBlock?.firstBlockedAt ??
+						sameCapabilityBlock?.settledAt ??
+						settledAt,
+				}
+			: {}),
+	});
+	statements.push(
+		db
+			.update(items)
+			.set({
+				metadata,
+			})
+			.where(workFence),
+	);
+	return statements;
+}
+
+/** What the question gate decided, kept on the request for the owner digest and replay. */
+function questionGateRecord(route: {
+	judgment: "owner" | "investigate" | null;
+	ownerClass: OwnerOnlyAskClass | null;
+	answererRole: "owner" | "steward" | "delegate" | null;
+}) {
+	return {
+		gate: "work-question-gate.v1",
+		answerer: route.answererRole,
+		...(route.ownerClass ? { ownerClass: route.ownerClass } : {}),
+		...(route.judgment ? { model: "clef", disposition: route.judgment } : {}),
+	};
+}
+
+/**
+ * An open request on the same Work that already asks the same recipient the
+ * same thing. A repeated blocker points at it instead of asking again.
+ */
+async function openEquivalentBlockRequest(
+	db: DbQueryClient,
+	input: {
+		orgId: string;
+		workItemId: string;
+		target: { type: "user" | "tedi" | "external_agent"; id: string };
+		kind: "question" | "handoff";
+		prompt: string;
+		at: string;
+	},
+) {
+	const interactions = coreTable(db, workInteractions);
+	const [row] = await db
+		.select({ id: interactions.id })
+		.from(interactions)
+		.where(
+			and(
+				eq(interactions.orgId, input.orgId),
+				eq(interactions.workItemId, input.workItemId),
+				eq(interactions.status, "open"),
+				eq(interactions.kind, input.kind),
+				eq(interactions.targetType, input.target.type),
+				eq(interactions.targetId, input.target.id),
+				eq(interactions.prompt, input.prompt),
+				sql`(${interactions.expiresAt} IS NULL OR ${interactions.expiresAt} > ${input.at})`,
+			),
+		)
+		.limit(1);
+	return row?.id ?? null;
+}
+
+export function buildBlockInteraction(
+	db: DbQueryClient,
+	input: {
+		id: string;
+		target: { type: "user" | "tedi" | "external_agent"; id: string };
+		prompt: string;
+		subject?: string;
+		at: string;
+		kind: "question" | "handoff";
+		expiresAt: string | null;
+		route?: {
+			judgment: "owner" | "investigate" | null;
+			ownerClass: OwnerOnlyAskClass | null;
+			answererRole: "owner" | "steward" | "delegate" | null;
+		};
+		/** The owner's withdrawn copy this request replaces. */
+		reroutedFrom?: string;
+		fence: SQL | undefined;
+	},
+) {
+	const items = coreTable(db, workItems);
+	const interactions = coreTable(db, workInteractions);
+	return db.insert(interactions).select(
+		db
+			.select({
+				id: sql<string>`${input.id}`.as("id"),
+				orgId: items.orgId,
+				workItemId: items.id,
+				projectId: items.projectId,
+				kind: sql<string>`${input.kind}`.as("kind"),
+				subject:
+					sql<string>`${input.subject ?? (input.kind === "question" ? "Answer needed for Work" : "Review a Work blocker")}`.as(
+						"subject",
+					),
+				prompt: sql<string>`${input.prompt}`.as("prompt"),
+				creatorType: sql<string>`'system'`.as("creator_type"),
+				creatorId: sql<string>`'tedix'`.as("creator_id"),
+				targetType: sql<string>`${input.target.type}`.as("target_type"),
+				targetId: sql<string>`${input.target.id}`.as("target_id"),
+				expiresAt: sql<string | null>`${input.expiresAt}`.as("expires_at"),
+				createdAt: sql<string>`${input.at}`.as("created_at"),
+				metadata:
+					sql`${jsonParameter(db, { source: "work-run-block", ...(input.route ? { triage: { ...questionGateRecord(input.route), ...(input.reroutedFrom ? { reroutedFrom: input.reroutedFrom } : {}) } } : {}) })}`.as(
+						"metadata",
+					),
+			})
+			.from(items)
+			.where(input.fence),
+	);
+}

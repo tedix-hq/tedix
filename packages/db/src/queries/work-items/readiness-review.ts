@@ -11,7 +11,7 @@ import { inheritedChildAuthority } from "./child-delegation";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
 import type { ReadinessFacts } from "./readiness-evaluate";
-import { workRunBlockWait } from "./run-block";
+import { workRunBlockWait } from "./run-block-waits";
 
 export async function currentReviewExecutor(
 	db: DbQueryClient,

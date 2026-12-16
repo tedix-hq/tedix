@@ -2,7 +2,7 @@ import {
 	capabilityKeys,
 	findMissingCapability,
 } from "@tedix/api-contract/utils/capability-match";
-import { workRunBlockWait } from "./run-block";
+import { workRunBlockWait } from "./run-block-waits";
 import { hasRunnerPlacement } from "./idle-reassignment";
 import { workUndatedDeferralWait } from "./deferral";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";

@@ -50,7 +50,7 @@ import {
 import { isReviewExcludedSession } from "./hand-in";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { placementReleaseStatements } from "./idle-reassignment";
-import { workRunBlockWait } from "./run-block";
+import { workRunBlockWait } from "./run-block-waits";
 
 async function assertLaneHasNoSettledResult(
 	db: DbQueryClient,

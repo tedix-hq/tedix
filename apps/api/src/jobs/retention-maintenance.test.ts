@@ -92,7 +92,7 @@ vi.mock("@tedix/db/queries/work-items/hand-in", () => ({
 vi.mock("@tedix/db/queries/work-items/lapsed-check-settlement", () => ({
 	settleLapsedChecks: vi.fn().mockResolvedValue(0),
 }));
-vi.mock("@tedix/db/queries/work-items/run-block-questions", () => ({
+vi.mock("@tedix/db/queries/work-items/run-question-routing", () => ({
 	reconcileUnassignedRunQuestions: vi.fn().mockResolvedValue(0),
 	rerouteOwnerRunQuestions: vi.fn().mockResolvedValue(0),
 }));

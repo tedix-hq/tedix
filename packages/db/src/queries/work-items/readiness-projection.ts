@@ -64,7 +64,7 @@ import {
 	readinessInheritedAuthority,
 } from "./readiness-review";
 import { reassignmentWait } from "./reassignment-wait";
-import { workRunBlockWait } from "./run-block";
+import { workRunBlockWait } from "./run-block-waits";
 import { taskContractRefusal } from "./task-contract";
 
 const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 } as const;

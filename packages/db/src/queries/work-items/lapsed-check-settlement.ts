@@ -13,7 +13,7 @@ import { getRunnerChecks, listRunnerPolicyOrgs } from "../runner-policy";
 import { createWorkItem } from "./crud";
 import { ACTIVE_ATTEMPT_STATES, getScopedWorkItem } from "./factory-state";
 import { awaitsEscalatedReviewDecision } from "./hand-in";
-import { getWorkRunBlockWait } from "./run-block";
+import { getWorkRunBlockWait } from "./run-block-waits";
 import {
 	ownerOnlyCompletionProblem,
 	workReviewPolicy,

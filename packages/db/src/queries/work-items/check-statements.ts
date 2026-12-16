@@ -5,12 +5,9 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
-import {
-	buildBlockInteraction,
-	checkPrerequisiteSubject,
-	deployWaitDetail,
-	workVerificationTarget,
-} from "./run-block";
+import { checkPrerequisiteSubject } from "./run-block";
+import { buildBlockInteraction } from "./run-block-statements";
+import { deployWaitDetail, workVerificationTarget } from "./run-block-waits";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttempt,
