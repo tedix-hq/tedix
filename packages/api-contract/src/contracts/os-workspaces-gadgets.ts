@@ -77,12 +77,20 @@ export const gadgetsContract = oc.router({
 			method: "POST",
 			summary: "Install the default Activity and Decisions apps",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "install_work_defaults",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(z.strictObject({}))
 		.output(z.object({ workspaceId: z.string().uuid() })),
 	workApps: oc
 		.route({ method: "GET" })
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: { tool: "list_work_apps", kind: "read", scope: "mcp:apps.read" },
+		})
 		.input(
 			z.strictObject({
 				limit: listLimitSchema,
@@ -143,7 +151,9 @@ export const gadgetsContract = oc.router({
 			path: "/workspaces/{workspaceId}/gadgets",
 			summary: "List apps in a Tedix OS workspace",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: { tool: "list_os_gadgets", kind: "read", scope: "mcp:apps.read" },
+		})
 		.input(
 			workspaceIdInput.extend({
 				status: OsGadgetStatusSchema.optional().describe(
@@ -169,7 +179,9 @@ export const gadgetsContract = oc.router({
 			description:
 				"Creates the app record only; the first `gadgets.revise` call records revision 1 and sets currentRevisionId.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: { tool: "create_os_gadget", kind: "write", scope: "mcp:apps.write" },
+		})
 		.input(
 			workspaceIdInput.extend({
 				name: nameSchema,
@@ -183,7 +195,9 @@ export const gadgetsContract = oc.router({
 			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}",
 			summary: "Get a Tedix OS app with its current revision",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: { tool: "get_os_gadget", kind: "read", scope: "mcp:apps.read" },
+		})
 		.input(gadgetIdInput)
 		.output(
 			z.object({
@@ -202,7 +216,9 @@ export const gadgetsContract = oc.router({
 			description:
 				"Appends the next revision (max+1) and advances currentRevisionId in one D1 batch. With expectedRevision set, a concurrent revision write fails as the typed CONFLICT error instead of double-writing.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: { tool: "revise_os_gadget", kind: "write", scope: "mcp:apps.write" },
+		})
 		.input(
 			gadgetIdInput.extend({
 				manifest: OsGadgetManifestWriteSchema,
@@ -241,7 +257,7 @@ export const gadgetsContract = oc.router({
 			description:
 				"Returns the files recorded with the current revision (or the named one) of an app whose entry is tedix:runtime/v1; null when that revision carries no code.",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({ mcp: { tool: "get_os_gadget_code", scope: "mcp:apps.read" } })
 		.input(
 			gadgetIdInput.extend({
 				revisionId: z
@@ -272,7 +288,13 @@ export const gadgetsContract = oc.router({
 			description:
 				"Archiving is refused while share links, skill read grants, open collaboration proposals or live executions still point at the app; acknowledgeDependents confirms that list.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "archive_os_gadget",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			gadgetIdInput.extend({
 				acknowledgeDependents: AcknowledgeDependentsSchema,
@@ -287,7 +309,13 @@ export const gadgetsContract = oc.router({
 			description:
 				"Returns an archived app to active, with its current revision, state, share links and grants as they were. Restoring an active app returns it unchanged.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "restore_os_gadget",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(gadgetIdInput)
 		.output(z.object({ gadget: OsGadgetSchema })),
 	rename: oc
@@ -298,7 +326,9 @@ export const gadgetsContract = oc.router({
 			description:
 				"Updates only the app's display name; revisions, manifest, and status remain unchanged.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: { tool: "rename_os_gadget", kind: "write", scope: "mcp:apps.write" },
+		})
 		.input(gadgetIdInput.extend({ name: nameSchema }))
 		.output(z.object({ gadget: OsGadgetSchema })),
 	run: oc
@@ -309,7 +339,13 @@ export const gadgetsContract = oc.router({
 			description:
 				"Dispatches a governed execution against the app's current revision and records the receipt: actor, executing tedi, pinned revision, granted capabilities, policy decision, and runtime lineage. Requested capabilities must be a subset of the revision manifest's declared capabilities; an archived app, an app with no revision, or an undeclared capability records a denied receipt instead of executing. The manifest's governed skill (skillSlug, or entry when it is a skill slug) executes through skill-runtime after capability/policy preflight and inference-budget admission. A missing/non-executable skill, blocked preflight, or budget denial records a denied receipt with reasons. Policy-required approval, or an explicit approvalMode of required, parks the receipt awaiting_approval with a human approval request; otherwise the receipt pins the dispatched run lineage and the runtime settles it. Callers never self-report execution completion.",
 		})
-		.route({ mcp: { scope: "mcp:apps.admin" } })
+		.route({
+			mcp: {
+				tool: "run_os_gadget",
+				kind: "destructive",
+				scope: "mcp:apps.admin",
+			},
+		})
 		.input(
 			gadgetIdInput.extend({
 				input: JsonValueSchema.optional().describe(
@@ -367,7 +403,13 @@ export const gadgetsContract = oc.router({
 			description:
 				"Requires os:admin, an already-archived App, and no unrevoked share links. Deletes its immutable revision rows; execution and audit evidence deliberately survive by stable id.",
 		})
-		.route({ mcp: { scope: "mcp:apps.admin" } })
+		.route({
+			mcp: {
+				tool: "delete_os_gadget",
+				kind: "destructive",
+				scope: "mcp:apps.admin",
+			},
+		})
 		.input(
 			gadgetIdInput.extend({
 				acknowledgeDependents: AcknowledgeDependentsSchema.describe(
@@ -385,7 +427,13 @@ export const executionsContract = oc.router({
 			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/executions",
 			summary: "List Tedix OS app execution receipts",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "list_os_gadget_executions",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(
 			gadgetIdInput.extend({
 				status: OsGadgetExecutionStatusSchema.optional().describe(
@@ -421,7 +469,13 @@ export const executionsContract = oc.router({
 			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/executions/{executionId}",
 			summary: "Get a Tedix OS app execution receipt",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "get_os_gadget_execution",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(executionIdInput)
 		.output(z.object({ execution: OsGadgetExecutionSchema })),
 	copyOutput: oc
@@ -433,7 +487,13 @@ export const executionsContract = oc.router({
 			description:
 				"Requires a machine agent session. By default copies and verifies the output. An explicit matching digest may publish the workspace copy for reads or clear the redundant source after publication.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "copy_os_gadget_execution_output",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			executionIdInput.extend({
 				cutover: OsGadgetExecutionOutputCutoverSchema.optional(),
@@ -449,7 +509,13 @@ export const executionsContract = oc.router({
 			description:
 				"Requires a machine app-admin scope and a current Work attempt. Verifies each archived copy before clearing its inline body. Returns only the verified execution IDs.",
 		})
-		.route({ mcp: { scope: "mcp:apps.admin" } })
+		.route({
+			mcp: {
+				tool: "archive_detached_os_gadget_execution_outputs",
+				kind: "write",
+				scope: "mcp:apps.admin",
+			},
+		})
 		.input(
 			z.object({
 				workItemId: z.uuid(),

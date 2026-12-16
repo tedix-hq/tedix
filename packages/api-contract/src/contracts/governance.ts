@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 /**
  * Governance Overview Contract
@@ -205,6 +206,7 @@ export const governanceContract = oc
 	.router({
 		overview: oc
 			.route({
+				mcp: { tool: "get_governance_overview", kind: "read" },
 				method: "GET",
 				path: "/overview",
 				summary: "Get governance overview",

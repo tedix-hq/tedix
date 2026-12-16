@@ -15,11 +15,23 @@ export const personalResourceDelegationsContract = oc
 	.errors(baseErrors)
 	.router({
 		create: oc
-			.route({ mcp: { scope: "mcp:settings.admin" } })
+			.route({
+				mcp: {
+					tool: "create_personal_resource_delegation",
+					kind: "destructive",
+					scope: "mcp:settings.admin",
+				},
+			})
 			.input(CreatePersonalResourceDelegationSchema)
 			.output(PersonalResourceDelegationSchema),
 		list: oc
-			.route({ mcp: { scope: "mcp:settings.read" } })
+			.route({
+				mcp: {
+					tool: "list_personal_resource_delegations",
+					kind: "read",
+					scope: "mcp:settings.read",
+				},
+			})
 			.input(
 				z
 					.object({ limit: z.number().int().min(1).max(100).optional() })
@@ -27,7 +39,13 @@ export const personalResourceDelegationsContract = oc
 			)
 			.output(z.array(PersonalResourceDelegationSchema)),
 		revoke: oc
-			.route({ mcp: { scope: "mcp:settings.admin" } })
+			.route({
+				mcp: {
+					tool: "revoke_personal_resource_delegation",
+					kind: "destructive",
+					scope: "mcp:settings.admin",
+				},
+			})
 			.input(z.object({ id: z.uuid() }).strict())
 			.output(PersonalResourceDelegationSchema),
 	});

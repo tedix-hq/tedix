@@ -445,6 +445,7 @@ export const harnessContract = {
 
 		listKernelTraceBundles: oc
 			.route({
+				mcp: { endpointScope: "mcp:tedis.read" },
 				method: "GET",
 				path: "/kernel/harness/trace-bundles",
 				summary: "List trace bundles for the caller organization's kernel",

@@ -120,6 +120,7 @@ export const externalAgentIdentityContract = oc
 	.router({
 		createPrincipal: oc
 			.route({
+				mcp: { tool: "create_external_agent_principal", kind: "write" },
 				method: "POST",
 				path: "/principals",
 				summary: "Create a stable credential-bound external-agent principal",
@@ -182,6 +183,10 @@ export const externalAgentIdentityContract = oc
 
 		listVerificationFixtures: oc
 			.route({
+				mcp: {
+					tool: "list_external_agent_verification_fixtures",
+					kind: "read",
+				},
 				method: "GET",
 				path: "/verification-fixtures",
 				summary: "List the disposable agents a verified agent may suspend",
@@ -193,6 +198,10 @@ export const externalAgentIdentityContract = oc
 
 		setVerificationFixtureStatus: oc
 			.route({
+				mcp: {
+					tool: "set_external_agent_verification_fixture_status",
+					kind: "write",
+				},
 				method: "PATCH",
 				path: "/verification-fixtures/{principalId}/status",
 				summary: "Suspend or reactivate a disposable verification agent",
@@ -225,6 +234,7 @@ export const externalAgentIdentityContract = oc
 
 		setWorkManagement: oc
 			.route({
+				mcp: { tool: "set_external_agent_work_management", kind: "write" },
 				method: "PATCH",
 				path: "/principals/{principalId}/work-management",
 				summary: "Grant or revoke an agent's Work management rights",
@@ -242,6 +252,7 @@ export const externalAgentIdentityContract = oc
 
 		renamePrincipal: oc
 			.route({
+				mcp: { tool: "rename_external_agent_principal", kind: "write" },
 				method: "PATCH",
 				path: "/principals/{principalId}/display-name",
 				summary: "Rename an external-agent principal",
@@ -266,7 +277,13 @@ export const externalAgentIdentityContract = oc
 				description:
 					"For MCP-only hosts that authenticate as their human owner. The caller's own owner_user principal in the current organization is created on first use; the session is owner-asserted, never credit eligible, and never counts as independent review. Pass the returned session id as the Code Mode agentSessionId argument so Work admission attributes those calls to this session. No credential is issued.",
 				successStatus: 201,
-				mcp: { scope: "mcp:work.write" },
+				mcp: {
+					tool: "start_external_agent_session_for_host",
+					kind: "write",
+					toolScope: "mcp:work.write",
+					nameScopes: { start_external_agent_session_for_host: "mcp:settings" },
+					scope: "mcp:work.write",
+				},
 			})
 			.input(OpenOwnerHostSessionInputSchema)
 			.output(OpenOwnerHostSessionOutputSchema),
@@ -323,6 +340,14 @@ export const externalAgentIdentityContract = oc
 
 		recordKnowledgeCheckpoint: oc
 			.route({
+				mcp: {
+					tool: "record_external_agent_knowledge_checkpoint",
+					kind: "write",
+					toolScope: "mcp:work.write",
+					nameScopes: {
+						record_external_agent_knowledge_checkpoint: "mcp:observe",
+					},
+				},
 				method: "POST",
 				path: "/principals/{principalId}/sessions/{sessionId}/knowledge/checkpoints",
 				summary: "Record a bounded knowledge checkpoint receipt",
@@ -348,6 +373,14 @@ export const externalAgentIdentityContract = oc
 
 		recordKnowledgeDisposition: oc
 			.route({
+				mcp: {
+					tool: "record_external_agent_knowledge_disposition",
+					kind: "write",
+					toolScope: "mcp:work.write",
+					nameScopes: {
+						record_external_agent_knowledge_disposition: "mcp:observe",
+					},
+				},
 				method: "POST",
 				path: "/principals/{principalId}/sessions/{sessionId}/knowledge/disposition",
 				summary: "Finalize a session's immutable knowledge disposition",
@@ -367,6 +400,12 @@ export const externalAgentIdentityContract = oc
 
 		endSession: oc
 			.route({
+				mcp: {
+					tool: "end_external_agent_session",
+					kind: "destructive",
+					toolScope: "mcp:work.write",
+					nameScopes: { end_external_agent_session: "mcp:settings" },
+				},
 				method: "POST",
 				path: "/principals/{principalId}/sessions/{sessionId}/end",
 				summary: "End an external Agent-Session permanently",
@@ -388,6 +427,13 @@ export const externalAgentIdentityContract = oc
 
 		retireAbandonedSession: oc
 			.route({
+				mcp: {
+					tool: "retire_abandoned_external_agent_session",
+					kind: "destructive",
+					nameScopes: {
+						retire_abandoned_external_agent_session: "mcp:settings",
+					},
+				},
 				method: "POST",
 				path: "/principals/{principalId}/sessions/{sessionId}/retire-abandoned",
 				summary:
@@ -513,6 +559,11 @@ export const externalAgentIdentityContract = oc
 
 		revokeMcpCredential: oc
 			.route({
+				mcp: {
+					tool: "revoke_external_agent_mcp_credential",
+					kind: "destructive",
+					nameScopes: { revoke_external_agent_mcp_credential: "mcp:settings" },
+				},
 				method: "POST",
 				path: "/principals/{principalId}/sessions/{sessionId}/mcp-credential/revoke",
 				summary: "Revoke an MCP credential issued for this session",
@@ -661,6 +712,13 @@ export const externalAgentIdentityContract = oc
 
 		listStaleKnowledgeSessions: oc
 			.route({
+				mcp: {
+					tool: "list_stale_external_agent_knowledge_sessions",
+					kind: "read",
+					nameScopes: {
+						list_stale_external_agent_knowledge_sessions: "mcp:observe",
+					},
+				},
 				method: "GET",
 				path: "/sessions/stale-knowledge",
 				summary: "List active sessions missing a final knowledge disposition",

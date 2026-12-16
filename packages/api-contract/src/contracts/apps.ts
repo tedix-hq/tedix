@@ -66,6 +66,7 @@ export const appsContract = oc
 		 */
 		list: oc
 			.route({
+				mcp: { endpointScope: "mcp:apps.read" },
 				tags: ["REST"],
 				method: "GET",
 				path: "" as `/${string}`,
@@ -129,6 +130,7 @@ export const appsContract = oc
 				summary: "Create app",
 				description: "Create a new app for the current organization",
 				successStatus: 201,
+				mcp: { nameScopes: { create_app: "mcp:settings" } },
 			})
 			.input(CreateAppInputSchema)
 			.output(AppSchema),
@@ -158,6 +160,7 @@ export const appsContract = oc
 				description:
 					"Create an MCP app with pattern-based defaults and optional Descope AIH registration",
 				successStatus: 201,
+				mcp: { nameScopes: { provision_app: "mcp:settings" } },
 			})
 			.input(
 				z.object({
@@ -360,7 +363,7 @@ export const appsContract = oc
 				path: "/slug-check/{slug}",
 				summary: "Check slug availability",
 				description: "Check if an app slug is available for use",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { tool: "is_apps_slug_available", scope: "mcp:apps.read" },
 			})
 			.input(SlugParamSchema)
 			.output(z.object({ available: z.boolean() })),

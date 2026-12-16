@@ -50,7 +50,7 @@ export const runtimeEntitlementsContract = oc
 			.route({
 				summary:
 					"Check an auxiliary model route before sending organization data",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z.strictObject({
@@ -68,7 +68,11 @@ export const runtimeEntitlementsContract = oc
 				summary: "Get the organization's runtime entitlement summary",
 				description:
 					"Operator-facing read of the runtime admission state: plan, status, effective period, computed admission activity, settlement mode, and the organization-scope AI Gateway model policy. Nullable when no entitlement is configured.",
-				mcp: { scope: "mcp:observe.read" },
+				mcp: {
+					tool: "get_runtime_entitlement",
+					kind: "read",
+					scope: "mcp:observe.read",
+				},
 			})
 			.input(z.object({}))
 			.output(
@@ -100,7 +104,7 @@ export const runtimeEntitlementsContract = oc
 				summary: "Authorize runtime inference",
 				description:
 					"Service-authenticated runtime admission. Managed settlement creates a reservation; disabled and external settlement validate the entitlement without one.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(AuthorizeRuntimeInferenceInputSchema)
 			.output(AuthorizeRuntimeInferenceResponseSchema),
@@ -112,7 +116,7 @@ export const runtimeEntitlementsContract = oc
 				summary: "Check a background tedi turn's credits before it starts",
 				description:
 					"Service-authenticated. Refuses only when the organization pays for AI with Tedix credits alone and its monthly credits, or the tedi's monthly cap, have none left. Reserves nothing; the paid call is still admitted on its own.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(CheckTurnCreditsInputSchema)
 			.output(CheckTurnCreditsResponseSchema),
@@ -124,7 +128,7 @@ export const runtimeEntitlementsContract = oc
 				summary: "Record the usage of a call to an organization's own gateway",
 				description:
 					"Service-authenticated. Records the token usage of one admitted call to the organization's own AI gateway so it counts against that gateway's monthly spend limit. Costs no credits; recorded once per execution.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(RecordGatewayUsageInputSchema)
 			.output(RecordGatewayUsageResponseSchema),
@@ -136,7 +140,7 @@ export const runtimeEntitlementsContract = oc
 				summary: "Record usage of an organization's own Workers AI key",
 				description:
 					"Service-authenticated. Prices one admitted Workers AI call that ran on the organization's own Cloudflare key and writes its cost row, which counts against the provider's monthly spend limit. Idempotent per execution.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(RecordProviderKeyUsageInputSchema)
 			.output(z.object({ recorded: z.boolean() })),

@@ -185,7 +185,7 @@ export const descopeAihContract = oc
 				summary: "Repair/tag/scope devtool DCR clients for an MCP server",
 				description:
 					"Find devtool DCR clients such as Codex/Claude Code/MCPJam on a Descope AIH MCP server, apply the server approved scopes and canonical tags, and return an audit trail. Defaults to dryRun=true.",
-				mcp: { audience: "platform" },
+				mcp: { kind: "destructive", audience: "platform" },
 			})
 			.input(
 				z.object({

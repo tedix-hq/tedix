@@ -54,7 +54,12 @@ export function createSkillWorkflowProcedures() {
 				method: "POST",
 				path: "/skills/run-workflow",
 				tags: ["cognitive"],
-				mcp: { scope: "mcp:skills.write" },
+				mcp: {
+					tool: "run_skill_workflow",
+					kind: "destructive",
+					nameScopes: { run_skill_workflow: "mcp:skills" },
+					scope: "mcp:skills.write",
+				},
 			})
 			.input(
 				z.object({
@@ -131,7 +136,11 @@ export function createSkillWorkflowProcedures() {
 				method: "GET",
 				path: "/skills/run-workflow-status",
 				tags: ["cognitive"],
-				mcp: { scope: "mcp:skills.read" },
+				mcp: {
+					tool: "get_skill_workflow_status",
+					kind: "read",
+					scope: "mcp:skills.read",
+				},
 			})
 			.input(z.object({ runId: z.string(), tediId: z.string().optional() }))
 			.output(SkillRunSchema),
@@ -201,7 +210,12 @@ export function createSkillWorkflowProcedures() {
 				method: "POST",
 				path: "/skills/run-workflow-cancel",
 				tags: ["cognitive"],
-				mcp: { scope: "mcp:skills.admin" },
+				mcp: {
+					tool: "cancel_skill_workflow",
+					kind: "destructive",
+					nameScopes: { cancel_skill_workflow: "mcp:skills" },
+					scope: "mcp:skills.admin",
+				},
 			})
 			.input(
 				z.object({
@@ -242,7 +256,11 @@ export function createSkillWorkflowProcedures() {
 				method: "POST",
 				path: "/skills/start-work-item-watch",
 				tags: ["cognitive"],
-				mcp: { scope: "mcp:skills.write" },
+				mcp: {
+					tool: "start_work_item_watch",
+					kind: "write",
+					scope: "mcp:skills.write",
+				},
 			})
 			.input(StartWorkItemWatchInputSchema)
 			.output(StartWorkItemWatchOutputSchema),
@@ -253,7 +271,12 @@ export function createSkillWorkflowProcedures() {
 				path: "/skills/check-work-item-watch",
 				tags: ["cognitive"],
 				// Only a running flow.watch may call it (trusted run header); tedis reach it through their own tool surface.
-				mcp: { scope: "mcp:skills.read", hidden: true },
+				mcp: {
+					tool: "check_work_item_watch",
+					kind: "read",
+					scope: "mcp:skills.read",
+					hidden: true,
+				},
 			})
 			.input(CheckWorkItemWatchInputSchema)
 			.output(WorkItemWatchStatusSchema),
@@ -263,7 +286,12 @@ export function createSkillWorkflowProcedures() {
 				method: "POST",
 				path: "/skills/run-workflow-send-event",
 				tags: ["cognitive"],
-				mcp: { scope: "mcp:skills.admin" },
+				mcp: {
+					tool: "send_skill_workflow_event",
+					kind: "destructive",
+					nameScopes: { send_skill_workflow_event: "mcp:skills" },
+					scope: "mcp:skills.admin",
+				},
 			})
 			.input(
 				z.object({
@@ -294,7 +322,11 @@ export function createSkillWorkflowProcedures() {
 				tags: ["cognitive"],
 				summary:
 					"List recent workflow runs — org-wide fleet view when no tedi/skill filter is given",
-				mcp: { scope: "mcp:skills.read" },
+				mcp: {
+					tool: "list_skill_workflow_history",
+					kind: "read",
+					scope: "mcp:skills.read",
+				},
 			})
 			.input(
 				z.object({
@@ -346,6 +378,11 @@ export function createSkillWorkflowProcedures() {
 
 		listWorkflowRetryCandidates: oc
 			.route({
+				mcp: {
+					tool: "list_skill_workflow_retry_candidates",
+					kind: "read",
+					nameScopes: { list_skill_workflow_retry_candidates: "mcp:skills" },
+				},
 				method: "GET",
 				path: "/skills/list-workflow-retry-candidates",
 				tags: ["cognitive"],
@@ -396,6 +433,7 @@ export function createSkillWorkflowProcedures() {
 
 		inspectWorkflowRun: oc
 			.route({
+				mcp: { tool: "inspect_skill_workflow_run", kind: "read" },
 				method: "GET",
 				path: "/skills/inspect-workflow-run",
 				tags: ["cognitive"],
@@ -426,6 +464,7 @@ export function createSkillWorkflowProcedures() {
 
 		listWorkflowSteps: oc
 			.route({
+				mcp: { tool: "list_skill_workflow_steps", kind: "read" },
 				method: "GET",
 				path: "/skills/list-workflow-steps",
 				tags: ["cognitive"],
@@ -452,6 +491,7 @@ export function createSkillWorkflowProcedures() {
 
 		listWorkflowToolCalls: oc
 			.route({
+				mcp: { tool: "list_skill_workflow_tool_calls", kind: "read" },
 				method: "GET",
 				path: "/skills/list-workflow-tool-calls",
 				tags: ["cognitive"],
@@ -478,6 +518,7 @@ export function createSkillWorkflowProcedures() {
 
 		listWorkflowRevisions: oc
 			.route({
+				mcp: { tool: "list_skill_workflow_revisions", kind: "read" },
 				method: "GET",
 				path: "/skills/list-workflow-revisions",
 				tags: ["cognitive"],
@@ -510,6 +551,7 @@ export function createSkillWorkflowProcedures() {
 
 		getWorkflowRevision: oc
 			.route({
+				mcp: { tool: "get_skill_workflow_revision", kind: "read" },
 				method: "GET",
 				path: "/skills/get-workflow-revision",
 				tags: ["cognitive"],
@@ -533,6 +575,7 @@ export function createSkillWorkflowProcedures() {
 
 		compareWorkflowRevisions: oc
 			.route({
+				mcp: { tool: "compare_skill_workflow_revisions", kind: "read" },
 				method: "GET",
 				path: "/skills/compare-workflow-revisions",
 				tags: ["cognitive"],
@@ -586,6 +629,7 @@ export function createSkillWorkflowProcedures() {
 
 		getWorkflowReliability: oc
 			.route({
+				mcp: { tool: "get_skill_workflow_reliability", kind: "read" },
 				method: "GET",
 				path: "/skills/get-workflow-reliability",
 				tags: ["cognitive"],
@@ -611,6 +655,7 @@ export function createSkillWorkflowProcedures() {
 
 		listWorkflowSchedules: oc
 			.route({
+				mcp: { tool: "list_skill_workflow_schedules", kind: "read" },
 				method: "GET",
 				path: "/skills/list-workflow-schedules",
 				tags: ["cognitive"],
@@ -660,6 +705,11 @@ export function createSkillWorkflowProcedures() {
 
 		pauseWorkflow: oc
 			.route({
+				mcp: {
+					tool: "pause_skill_workflow",
+					kind: "write",
+					nameScopes: { pause_skill_workflow: "mcp:skills" },
+				},
 				method: "POST",
 				path: "/skills/pause-workflow",
 				tags: ["cognitive"],
@@ -669,6 +719,11 @@ export function createSkillWorkflowProcedures() {
 
 		resumeWorkflow: oc
 			.route({
+				mcp: {
+					tool: "resume_skill_workflow",
+					kind: "write",
+					nameScopes: { resume_skill_workflow: "mcp:skills" },
+				},
 				method: "POST",
 				path: "/skills/resume-workflow",
 				tags: ["cognitive"],
@@ -678,6 +733,7 @@ export function createSkillWorkflowProcedures() {
 
 		removeSchedule: oc
 			.route({
+				mcp: { tool: "remove_skill_schedule", kind: "write" },
 				method: "POST",
 				path: "/skills/remove-schedule",
 				tags: ["cognitive"],
@@ -690,6 +746,7 @@ export function createSkillWorkflowProcedures() {
 
 		pauseSchedule: oc
 			.route({
+				mcp: { tool: "pause_skill_schedule", kind: "write" },
 				method: "POST",
 				path: "/skills/pause-schedule",
 				tags: ["cognitive"],
@@ -702,6 +759,7 @@ export function createSkillWorkflowProcedures() {
 
 		resumeSchedule: oc
 			.route({
+				mcp: { tool: "resume_skill_schedule", kind: "write" },
 				method: "POST",
 				path: "/skills/resume-schedule",
 				tags: ["cognitive"],
@@ -714,6 +772,7 @@ export function createSkillWorkflowProcedures() {
 
 		updateSchedule: oc
 			.route({
+				mcp: { tool: "update_skill_schedule", kind: "write" },
 				method: "POST",
 				path: "/skills/update-schedule",
 				tags: ["cognitive"],
@@ -726,6 +785,11 @@ export function createSkillWorkflowProcedures() {
 
 		restartWorkflow: oc
 			.route({
+				mcp: {
+					tool: "restart_skill_workflow",
+					kind: "destructive",
+					nameScopes: { restart_skill_workflow: "mcp:skills" },
+				},
 				method: "POST",
 				path: "/skills/restart-workflow",
 				tags: ["cognitive"],
@@ -761,6 +825,7 @@ export function createSkillWorkflowProcedures() {
 
 		retireUnstartedWorkflow: oc
 			.route({
+				mcp: { tool: "retire_unstarted_skill_workflow", kind: "destructive" },
 				method: "POST",
 				path: "/skills/retire-unstarted-workflow",
 				tags: ["cognitive"],
@@ -787,6 +852,11 @@ export function createSkillWorkflowProcedures() {
 
 		approveWorkflow: oc
 			.route({
+				mcp: {
+					tool: "approve_skill_workflow",
+					kind: "destructive",
+					nameScopes: { approve_skill_workflow: "mcp:skills" },
+				},
 				method: "POST",
 				path: "/skills/approve-workflow",
 				tags: ["cognitive"],
@@ -807,6 +877,11 @@ export function createSkillWorkflowProcedures() {
 
 		rejectWorkflow: oc
 			.route({
+				mcp: {
+					tool: "reject_skill_workflow",
+					kind: "destructive",
+					nameScopes: { reject_skill_workflow: "mcp:skills" },
+				},
 				method: "POST",
 				path: "/skills/reject-workflow",
 				tags: ["cognitive"],
@@ -831,7 +906,11 @@ export function createSkillWorkflowProcedures() {
 				summary: "Read a run's sensitive-data lock",
 				description:
 					"Shows whether a skill run or Home run has read data marked sensitive. While the lock is set, the run cannot send data outside the organization (publish, share link, post, outbound message) and no grant or policy approves its actions automatically. Use before planning an action for a run; `known: false` means no such run in this organization.",
-				mcp: { scope: "mcp:skills.read" },
+				mcp: {
+					tool: "get_run_sensitive_data_latch",
+					kind: "read",
+					scope: "mcp:skills.read",
+				},
 			})
 			.input(RunSensitiveDataLatchQuerySchema)
 			.output(RunSensitiveDataLatchStateSchema),
@@ -844,7 +923,11 @@ export function createSkillWorkflowProcedures() {
 				summary: "Clear a run's sensitive-data lock after review",
 				description:
 					"An owner or admin confirms they reviewed what the run read and clears the lock so the run may publish or share again. Recorded as an audit event (run.sensitive_data_latch_cleared). Idempotent: an unlocked run reports cleared: false.",
-				mcp: { scope: "mcp:skills.admin" },
+				mcp: {
+					tool: "clear_run_sensitive_data_latch",
+					kind: "destructive",
+					scope: "mcp:skills.admin",
+				},
 			})
 			.input(
 				z.object({
@@ -856,6 +939,7 @@ export function createSkillWorkflowProcedures() {
 
 		revokeSkillRun: oc
 			.route({
+				mcp: { tool: "revoke_skill_run", kind: "destructive" },
 				method: "POST",
 				path: "/skills/revoke-run",
 				tags: ["cognitive"],
@@ -903,7 +987,11 @@ export function createSkillWorkflowProcedures() {
 				summary: "Read a single artifact produced by a skill workflow run",
 				description:
 					"Returns one artifact at `skill://{slug}/runs/{runId}/{path}` (path is run-relative — e.g. `inputs.json`, `manifest.json`, `timeline.json`, `outputs/{step}.json`). Inline payloads return content directly; R2-spilled artifacts are fetched and streamed back. Performs ownership check: caller's org must own the run, and the run must belong to the requested skill.",
-				mcp: { scope: "mcp:skills.read" },
+				mcp: {
+					tool: "get_skill_run_artifact",
+					kind: "read",
+					scope: "mcp:skills.read",
+				},
 			})
 			.input(
 				z.object({
@@ -970,7 +1058,11 @@ export function createSkillWorkflowProcedures() {
 				path: "/skills/list-run-artifacts",
 				tags: ["cognitive"],
 				summary: "List all artifacts produced by a skill workflow run",
-				mcp: { scope: "mcp:skills.read" },
+				mcp: {
+					tool: "list_skill_run_artifacts",
+					kind: "read",
+					scope: "mcp:skills.read",
+				},
 			})
 			.input(
 				z.object({

@@ -61,9 +61,11 @@ export const workInteractionsContract = oc
 	.router({
 		outbound: outboundContract,
 		listDecidedForYou: oc
+			.route({ mcp: { endpointScope: "mcp:messaging.read" } })
 			.input(ListDecidedForYouInputSchema)
 			.output(ListDecidedForYouResultSchema),
 		reopenDelegatedApproval: oc
+			.route({ mcp: { endpointScope: "mcp:messaging.write" } })
 			.input(ReopenDelegatedApprovalInputSchema)
 			.output(WorkInteractionRequestSchema),
 		snooze: oc
@@ -76,20 +78,40 @@ export const workInteractionsContract = oc
 			.output(WorkInteractionRequestSchema),
 		dismissReminders: oc
 			.route({
+				mcp: {
+					tool: "dismiss_commitment_reminders",
+					kind: "destructive",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary:
 					"Close the signed-in person's automatic follow-up reminders in one step",
 			})
 			.input(DismissCommitmentRemindersInputSchema)
 			.output(DismissCommitmentRemindersResultSchema),
 		rememberCardStyle: oc
+			.route({ mcp: { kind: "write", endpointScope: "mcp:messaging.write" } })
 			.input(RememberCardStyleInputSchema)
 			.output(CardStyleRuleSchema),
 		reviewCardStyleRule: oc
+			.route({ mcp: { kind: "write", endpointScope: "mcp:messaging.write" } })
 			.input(ReviewCardStyleRuleInputSchema)
 			.output(CardStyleRuleSchema),
-		cardHistory: oc.input(CardHistoryInputSchema).output(CardHistorySchema),
+		cardHistory: oc
+			.route({
+				mcp: {
+					tool: "get_card_revision_history",
+					endpointScope: "mcp:messaging.read",
+				},
+			})
+			.input(CardHistoryInputSchema)
+			.output(CardHistorySchema),
 		listCardVersions: oc
 			.route({
+				mcp: {
+					tool: "list_card_versions",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				summary:
 					"List card versions and a plain-text diff without deciding, restoring or sending",
 			})
@@ -97,6 +119,11 @@ export const workInteractionsContract = oc
 			.output(CardVersionsSchema),
 		requestCardChanges: oc
 			.route({
+				mcp: {
+					tool: "request_card_changes",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary:
 					"Ask the card's owner to revise its content without deciding it",
 			})
@@ -104,6 +131,11 @@ export const workInteractionsContract = oc
 			.output(WorkInteractionRequestSchema),
 		reviseCard: oc
 			.route({
+				mcp: {
+					tool: "revise_decision_card",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary:
 					"Append a card revision, or restore a previous version; agent rewrites must cite the change request response",
 			})
@@ -111,6 +143,11 @@ export const workInteractionsContract = oc
 			.output(CardRevisionSchema),
 		refreshDecisionSources: oc
 			.route({
+				mcp: {
+					tool: "refresh_decision_sources",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/decision-sources/refresh",
 				summary: "Produce due decisions for the signed-in owner",
@@ -119,6 +156,11 @@ export const workInteractionsContract = oc
 			.output(RefreshDecisionSourcesResultSchema),
 		regenerateCard: oc
 			.route({
+				mcp: {
+					tool: "regenerate_decision_card",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/{requestId}/card",
 				summary: "Regenerate decision card copy without deciding it",
@@ -127,6 +169,10 @@ export const workInteractionsContract = oc
 			.output(WorkInteractionRequestSchema),
 		listCliInboxProjection: oc
 			.route({
+				mcp: {
+					tool: "list_work_interaction_cli_rows",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/cli-inbox",
 				summary: "List open requests addressed to you",
@@ -137,6 +183,11 @@ export const workInteractionsContract = oc
 			.output(ListWorkInteractionCliInboxResultSchema),
 		readOwnershipDelivery: oc
 			.route({
+				mcp: {
+					tool: "get_work_ownership_delivery",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/{requestId}/ownership-delivery",
 				summary: "Read the delivery receipt for an ownership request",
@@ -147,6 +198,11 @@ export const workInteractionsContract = oc
 			.output(OwnershipDeliverySchema),
 		routeOwnershipRequest: oc
 			.route({
+				mcp: {
+					tool: "route_work_ownership_request",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/{requestId}/route-ownership",
 				summary:
@@ -158,6 +214,7 @@ export const workInteractionsContract = oc
 			.output(WorkInteractionRequestSchema),
 		delegate: oc
 			.route({
+				mcp: { endpointScope: "mcp:messaging.write" },
 				method: "POST",
 				path: "/{requestId}/delegate",
 				summary: "Delegate a question to a tedi",
@@ -166,6 +223,7 @@ export const workInteractionsContract = oc
 			.output(WorkInteractionRequestSchema),
 		delegateToSteward: oc
 			.route({
+				mcp: { endpointScope: "mcp:messaging.write" },
 				method: "POST",
 				path: "/{requestId}/delegate-to-steward",
 				summary: "Let the organization's steward tedi decide a question",
@@ -176,6 +234,11 @@ export const workInteractionsContract = oc
 			.output(DelegateWorkInteractionToStewardResultSchema),
 		create: oc
 			.route({
+				mcp: {
+					tool: "create_work_interaction",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "" as `/${string}`,
 				summary: "Create a Work request",
@@ -185,6 +248,11 @@ export const workInteractionsContract = oc
 			.output(WorkInteractionRequestSchema),
 		respond: oc
 			.route({
+				mcp: {
+					tool: "respond_work_interaction",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/{requestId}/responses",
 				summary: "Respond to a Work request (interaction)",
@@ -199,6 +267,11 @@ export const workInteractionsContract = oc
 			),
 		cancel: oc
 			.route({
+				mcp: {
+					tool: "cancel_work_interaction",
+					kind: "destructive",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/{requestId}/cancel",
 				summary: "Cancel a Work request (interaction)",
@@ -207,6 +280,11 @@ export const workInteractionsContract = oc
 			.output(WorkInteractionRequestSchema),
 		review: oc
 			.route({
+				mcp: {
+					tool: "review_work_interaction",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/{requestId}/review",
 				summary:
@@ -216,6 +294,11 @@ export const workInteractionsContract = oc
 			.output(WorkInteractionRequestSchema),
 		get: oc
 			.route({
+				mcp: {
+					tool: "get_work_interaction",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/{requestId}",
 				summary: "Get a Work request",
@@ -226,6 +309,11 @@ export const workInteractionsContract = oc
 			.output(GetWorkInteractionResultSchema),
 		listInbox: oc
 			.route({
+				mcp: {
+					tool: "list_work_interactions",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List the Work request inbox",
@@ -236,6 +324,11 @@ export const workInteractionsContract = oc
 			.output(ListWorkInteractionInboxResultSchema),
 		listOutbox: oc
 			.route({
+				mcp: {
+					tool: "list_work_interaction_outbox",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/outbox",
 				summary: "List the Work requests (interactions) the caller created",
@@ -246,6 +339,12 @@ export const workInteractionsContract = oc
 			.output(ListWorkInteractionInboxResultSchema),
 		listAudit: oc
 			.route({
+				mcp: {
+					tool: "list_work_interaction_audit",
+					kind: "read",
+					workNamespaceReadOnly: true,
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/audit",
 				summary:
@@ -257,6 +356,11 @@ export const workInteractionsContract = oc
 			.output(ListWorkInteractionInboxResultSchema),
 		listUndelivered: oc
 			.route({
+				mcp: {
+					tool: "list_undelivered_work_interaction_responses",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/responses/undelivered",
 				summary: "List the caller's answers not yet delivered to their session",
@@ -267,6 +371,11 @@ export const workInteractionsContract = oc
 			.output(ListUndeliveredWorkInteractionResponsesResultSchema),
 		ackDelivery: oc
 			.route({
+				mcp: {
+					tool: "ack_work_interaction_delivery",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/responses/deliveries",
 				summary: "Record that answers reached the asking session",
@@ -277,6 +386,11 @@ export const workInteractionsContract = oc
 			.output(AckWorkInteractionDeliveryResultSchema),
 		recordDraftDelivery: oc
 			.route({
+				mcp: {
+					tool: "record_reply_draft_delivery",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/{requestId}/draft-deliveries",
 				summary: "Record that an auto reply draft reached the asking session",

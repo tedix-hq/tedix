@@ -123,7 +123,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/open",
 				summary: "Open the deployed workspace app",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { tool: "open_os_app", kind: "read", scope: "mcp:apps.read" },
 			})
 			.input(AppRuntimeScopeSchema.strict())
 			.output(AppRuntimeSessionResultSchema),
@@ -133,7 +133,11 @@ export const osAppRuntimeContract = oc
 				path: "/operations",
 				summary:
 					"Discover a runtime app's operations, input schemas, effects and Output slots without reading code",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "list_os_app_operations",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(AppRuntimeScopeSchema.strict())
 			.output(
@@ -150,7 +154,11 @@ export const osAppRuntimeContract = oc
 					"Call a declared app operation with named input; open the app first for a scoped session",
 				description:
 					"Input is checked against the manifest JSON Schema and passed as the method's sole argument. Effects are author declarations; existing app grants and caller access still apply.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: {
+					tool: "invoke_os_app_operation",
+					kind: "destructive",
+					scope: "mcp:apps.write",
+				},
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -182,7 +190,11 @@ export const osAppRuntimeContract = oc
 				summary: "List what an app's server.js saved, as its owner or builder",
 				description:
 					"A signed-in person with the build role (or the workspace owner) lists the key-value records the published app keeps with ctx.storage.kv, in key order. The app host reads the storage itself and never runs the app's code for it.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "list_os_app_storage",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(AppServerStorageListInputSchema.strict())
 			.output(AppServerStorageListResultSchema),
@@ -193,7 +205,11 @@ export const osAppRuntimeContract = oc
 				summary: "Delete one record from an app's server.js storage",
 				description:
 					"A signed-in person with the build role (or the workspace owner) deletes one key from the published app's ctx.storage.kv. The app host deletes it without running the app's code, and the audit trail names the person.",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: {
+					tool: "delete_os_app_storage",
+					kind: "destructive",
+					scope: "mcp:apps.admin",
+				},
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -206,7 +222,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/draft",
 				summary: "Open a proposal in an isolated app facet",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { tool: "preview_os_app_draft", scope: "mcp:apps.write" },
 			})
 			.input(AppRuntimeScopeSchema.extend({ proposalId: z.uuid() }).strict())
 			.output(AppRuntimeSessionResultSchema),
@@ -282,7 +298,7 @@ export const osAppRuntimeContract = oc
 				path: "/propose-edit",
 				summary:
 					"Read current app files and propose exact replacements from workspace Home",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { tool: "propose_os_app_edit", scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -324,7 +340,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/accept-edit",
 				summary: "Accept and publish an app draft at its reviewed sequence",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { tool: "accept_os_app_edit", scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -339,7 +355,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/revisions",
 				summary: "List earlier app revisions for restore",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { tool: "list_os_app_revisions", scope: "mcp:apps.read" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -353,7 +369,7 @@ export const osAppRuntimeContract = oc
 				path: "/restore-revision",
 				summary:
 					"Restore an earlier app revision as a new version, preserving history",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { tool: "restore_os_app_revision", scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({

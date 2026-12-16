@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { cognitiveRouter } from "@tedix/api-contract/contracts/cognitive";
@@ -11,7 +12,12 @@ import { SkillPremortemGateShape } from "@tedix/api-contract/schemas/cognitive-s
 
 export const muscleContract = cognitiveRouter("muscle").router({
 	list: oc
-		.route({ method: "GET", path: "/muscle/list", tags: ["cognitive"] })
+		.route({
+			mcp: { tool: "list_muscle_memories", kind: "read" },
+			method: "GET",
+			path: "/muscle/list",
+			tags: ["cognitive"],
+		})
 		.input(
 			z.object({
 				tediId: z.string().optional(),
@@ -29,7 +35,12 @@ export const muscleContract = cognitiveRouter("muscle").router({
 		.output(z.object({ entries: z.array(MuscleMemorySchema) })),
 
 	register: oc
-		.route({ method: "POST", path: "/muscle/register", tags: ["cognitive"] })
+		.route({
+			mcp: { tool: "register_muscle_memory", kind: "write" },
+			method: "POST",
+			path: "/muscle/register",
+			tags: ["cognitive"],
+		})
 		.input(
 			z.object({
 				tediId: z.string().optional(),
@@ -52,6 +63,7 @@ export const muscleContract = cognitiveRouter("muscle").router({
 
 	crystallize: oc
 		.route({
+			mcp: { tool: "crystallize_muscle_memory", kind: "write" },
 			method: "POST",
 			path: "/muscle/crystallize",
 			tags: ["cognitive"],
@@ -82,7 +94,12 @@ export const muscleContract = cognitiveRouter("muscle").router({
 		.output(z.object({ entry: MuscleMemorySchema })),
 
 	usage: oc
-		.route({ method: "POST", path: "/muscle/usage", tags: ["cognitive"] })
+		.route({
+			mcp: { tool: "track_muscle_usage", kind: "write" },
+			method: "POST",
+			path: "/muscle/usage",
+			tags: ["cognitive"],
+		})
 		.input(
 			z.object({
 				id: z.string(),

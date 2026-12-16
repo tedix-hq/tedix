@@ -128,7 +128,11 @@ export const seoContract = oc
 				summary: "Research keyword opportunities",
 				description:
 					"Return normalized keyword opportunities and an auditable provider-cost receipt. This is a paid open-world research call.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "research_keywords",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(
 				AppIdInputSchema.extend(SeoMarketInputSchema.shape).extend({
@@ -166,7 +170,7 @@ export const seoContract = oc
 				summary: "Get live SERP results",
 				description:
 					"Return normalized live Google search results and an auditable provider-cost receipt. This is a paid open-world research call.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { tool: "get_serp_results", kind: "read", scope: "mcp:apps.read" },
 			})
 			.input(
 				AppIdInputSchema.extend(SeoMarketInputSchema.shape).extend({
@@ -206,7 +210,11 @@ export const seoContract = oc
 				summary: "Get domain organic visibility",
 				description:
 					"Return provider-neutral organic traffic and ranking-keyword estimates for a domain, with an auditable provider-cost receipt. This is a paid open-world research call.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "get_domain_overview",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(
 				AppIdInputSchema.extend(SeoMarketInputSchema.shape).extend({
@@ -235,7 +243,11 @@ export const seoContract = oc
 				summary: "Get backlink profile overview",
 				description:
 					"Return normalized backlink and referring-domain metrics for a domain or page, with an auditable provider-cost receipt. This is a paid open-world research call.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "get_backlinks_overview",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(
 				AppIdInputSchema.extend({
@@ -422,7 +434,7 @@ export const seoContract = oc
 				summary: "Get search-discovery status",
 				description:
 					"Aggregate status: GSC verification, last sitemap submission, and an indexed-page-count proxy from a 28-day search analytics query.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { tool: "get_seo_status", scope: "mcp:apps.read" },
 			})
 			.input(AppIdInputSchema)
 			.output(

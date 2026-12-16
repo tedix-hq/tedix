@@ -18,7 +18,11 @@ export const organizationPurposeContract = oc
 				method: "GET",
 				path: "/active",
 				summary: "Get the active organization Purpose Charter",
-				mcp: { scope: "mcp:settings.read" },
+				mcp: {
+					tool: "get_active_purpose_charter",
+					kind: "read",
+					scope: "mcp:settings.read",
+				},
 			})
 			.input(z.object({}))
 			.output(
@@ -29,7 +33,11 @@ export const organizationPurposeContract = oc
 				method: "GET",
 				path: "/revisions",
 				summary: "List Purpose Charter revision history",
-				mcp: { scope: "mcp:settings.read" },
+				mcp: {
+					tool: "list_purpose_charter_revisions",
+					kind: "read",
+					scope: "mcp:settings.read",
+				},
 			})
 			.input(z.object({ limit: z.number().int().min(1).max(100).default(20) }))
 			.output(z.object({ data: z.array(OrganizationPurposeCharterSchema) })),
@@ -41,7 +49,11 @@ export const organizationPurposeContract = oc
 				description:
 					"Human-governed write: preserves history, supersedes the prior active revision, and becomes the default purpose link for new objectives.",
 				successStatus: 201,
-				mcp: { scope: "mcp:settings.write" },
+				mcp: {
+					tool: "create_purpose_charter_revision",
+					kind: "write",
+					scope: "mcp:settings.write",
+				},
 			})
 			.input(CreatePurposeCharterRevisionInputSchema)
 			.output(OrganizationPurposeCharterSchema),
@@ -52,7 +64,11 @@ export const organizationPurposeContract = oc
 				summary: "Get the compact owner-attention brief",
 				description:
 					"Deterministic, exception-driven read model: at most three decisions, exceptions, and purpose-linked outcomes plus purpose drift counts.",
-				mcp: { scope: "mcp:settings.read" },
+				mcp: {
+					tool: "get_owner_brief",
+					kind: "read",
+					scope: "mcp:settings.read",
+				},
 			})
 			.input(
 				z.object({

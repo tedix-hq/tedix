@@ -84,6 +84,12 @@ const JsonRecordSchema = z.record(z.string(), z.unknown());
 export const workItemAttemptsProcedures = {
 	startAttempt: oc
 		.route({
+			mcp: {
+				tool: "start_work_attempt",
+				kind: "write",
+				renameFrom: "start_work_item_attempt",
+				nameScopes: { start_work_attempt: "mcp:work" },
+			},
 			method: "POST",
 			path: "/{id}/attempts",
 			summary: "Start Work Item attempt",
@@ -117,6 +123,12 @@ export const workItemAttemptsProcedures = {
 
 	heartbeatAttempt: oc
 		.route({
+			mcp: {
+				tool: "heartbeat_work_attempt",
+				kind: "write",
+				renameFrom: "heartbeat_work_item_attempt",
+				nameScopes: { heartbeat_work_attempt: "mcp:work" },
+			},
 			method: "POST",
 			path: "/{id}/attempts/{attemptId}/heartbeat",
 			summary: "Heartbeat Work Item attempt",
@@ -140,6 +152,11 @@ export const workItemAttemptsProcedures = {
 
 	pauseAttempt: oc
 		.route({
+			mcp: {
+				tool: "pause_work_attempt",
+				kind: "write",
+				nameScopes: { pause_work_attempt: "mcp:work" },
+			},
 			method: "POST",
 			path: "/{id}/attempts/pause",
 			summary: "Pause a running Attempt",
@@ -151,6 +168,11 @@ export const workItemAttemptsProcedures = {
 
 	resumeAttempt: oc
 		.route({
+			mcp: {
+				tool: "resume_work_attempt",
+				kind: "write",
+				nameScopes: { resume_work_attempt: "mcp:work" },
+			},
 			method: "POST",
 			path: "/{id}/attempts/resume",
 			summary: "Resume a paused Attempt",
@@ -162,6 +184,7 @@ export const workItemAttemptsProcedures = {
 
 	issueAttemptProviderCredential: oc
 		.route({
+			mcp: { tool: "issue_work_attempt_provider_credential", kind: "write" },
 			method: "POST",
 			path: "/{id}/attempts/{attemptId}/provider-credential",
 			summary: "Issue an Attempt's own-key or gateway provider credential",
@@ -173,6 +196,7 @@ export const workItemAttemptsProcedures = {
 
 	appendAttemptSteps: oc
 		.route({
+			mcp: { tool: "append_work_attempt_steps", kind: "write" },
 			method: "POST",
 			path: "/{id}/attempts/{attemptId}/steps",
 			summary: "Report run steps",
@@ -184,6 +208,11 @@ export const workItemAttemptsProcedures = {
 
 	listAttemptSteps: oc
 		.route({
+			mcp: {
+				tool: "list_work_attempt_steps",
+				kind: "read",
+				nameScopes: { list_work_attempt_steps: "mcp:work" },
+			},
 			method: "GET",
 			path: "/{id}/attempt-steps",
 			summary: "List run steps",
@@ -206,6 +235,11 @@ export const workItemAttemptsProcedures = {
 
 	sendAttemptMessage: oc
 		.route({
+			mcp: {
+				tool: "send_work_attempt_message",
+				kind: "write",
+				nameScopes: { send_work_attempt_message: "mcp:work" },
+			},
 			method: "POST",
 			path: "/{id}/attempt-messages",
 			summary: "Send a follow-up to a run",
@@ -217,6 +251,11 @@ export const workItemAttemptsProcedures = {
 
 	stopAttempt: oc
 		.route({
+			mcp: {
+				tool: "stop_work_attempt",
+				kind: "write",
+				nameScopes: { stop_work_attempt: "mcp:work" },
+			},
 			method: "POST",
 			path: "/{id}/attempt-stop",
 			summary: "Stop a run",
@@ -234,7 +273,14 @@ export const workItemAttemptsProcedures = {
 			description:
 				"List the agent runs tedis started from a chat, newest first: whether each waits for a runner, runs or has ended, its newest step, the follow-ups not yet applied and, when it is not running, the reason the platform knows. A tedi reads only the runs it started.",
 		})
-		.route({ mcp: { scope: "mcp:work.read" } })
+		.route({
+			mcp: {
+				tool: "list_agent_runs",
+				kind: "read",
+				workNamespaceReadOnly: true,
+				scope: "mcp:work.read",
+			},
+		})
 		.input(ListAgentRunsInputSchema)
 		.output(ListAgentRunsResultSchema),
 
@@ -246,12 +292,24 @@ export const workItemAttemptsProcedures = {
 			description:
 				"For the tedi that started an agent run from a chat: send the person an update about that run in the chat it was started from. Only that tedi may call it, and at most once per run in five minutes.",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "tell_person_about_agent_run",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(TellPersonAboutAgentRunInputSchema)
 		.output(TellPersonAboutAgentRunResultSchema),
 
 	settleAttempt: oc
 		.route({
+			mcp: {
+				tool: "settle_work_attempt",
+				kind: "write",
+				renameFrom: "settle_work_item_attempt",
+				nameScopes: { settle_work_attempt: "mcp:work" },
+			},
 			method: "POST",
 			path: "/{id}/attempts/{attemptId}/settle",
 			summary: "Settle Work Item attempt",
@@ -303,6 +361,11 @@ export const workItemAttemptsProcedures = {
 
 	listAttempts: oc
 		.route({
+			mcp: {
+				tool: "list_work_item_attempts",
+				kind: "read",
+				nameScopes: { list_work_item_attempts: "mcp:work" },
+			},
 			method: "GET",
 			path: "/{id}/attempts",
 			summary: "List Work Item attempts",
@@ -375,7 +438,13 @@ export const workItemAttemptsProcedures = {
 			description:
 				"Called by the runner holding the Attempt to answer one inspection claim it received with its step report. An expired or already-answered claim is refused.",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "report_attempt_repository_inspection",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(ReportWorkAttemptRepositoryInspectionInputSchema)
 		.output(z.object({ accepted: z.boolean() })),
 
@@ -446,7 +515,13 @@ export const workItemAttemptsProcedures = {
 			summary:
 				"Freeze selected repository text files for shared candidate editing",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "initialize_repository_candidate",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(InitializeRepositoryCandidateInputSchema)
 		.output(RepositoryCandidateResultSchema),
 	readRepositoryCandidate: oc
@@ -455,7 +530,13 @@ export const workItemAttemptsProcedures = {
 			path: "/{id}/attempts/{attemptId}/repository/candidate/read",
 			summary: "Read the shared repository candidate without writing Git",
 		})
-		.route({ mcp: { scope: "mcp:work.read" } })
+		.route({
+			mcp: {
+				tool: "read_repository_candidate",
+				kind: "read",
+				scope: "mcp:work.read",
+			},
+		})
 		.input(RepositoryCandidateInputSchema)
 		.output(RepositoryCandidateResultSchema),
 	submitRepositoryCandidate: oc
@@ -464,7 +545,13 @@ export const workItemAttemptsProcedures = {
 			path: "/{id}/attempts/{attemptId}/repository/candidate/submit",
 			summary: "Submit an OT edit to a shared repository candidate",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "submit_repository_candidate",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(SubmitRepositoryCandidateInputSchema)
 		.output(RepositoryCandidateResultSchema),
 	sealRepositoryCandidate: oc
@@ -474,7 +561,13 @@ export const workItemAttemptsProcedures = {
 			summary:
 				"Seal an exact candidate stream position and digest without writing Git",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "seal_repository_candidate",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(SealRepositoryCandidateInputSchema)
 		.output(RepositoryCandidateResultSchema),
 
@@ -485,7 +578,13 @@ export const workItemAttemptsProcedures = {
 			summary:
 				"Apply an exact sealed candidate to its isolated repository using the current executor",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "apply_repository_candidate",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(ApplyRepositoryCandidateInputSchema)
 		.output(RepositoryCandidatePublicationResultSchema),
 	reconcileRepositoryCandidate: oc
@@ -495,7 +594,13 @@ export const workItemAttemptsProcedures = {
 			summary:
 				"Observe prepared candidate publication without minting credentials or retrying writes",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "reconcile_repository_candidate",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(RepositoryCandidateInputSchema)
 		.output(RepositoryCandidatePublicationResultSchema),
 
@@ -515,6 +620,12 @@ export const workItemAttemptsProcedures = {
 
 	submitEvidence: oc
 		.route({
+			mcp: {
+				tool: "submit_work_evidence",
+				kind: "write",
+				renameFrom: "submit_work_item_evidence",
+				nameScopes: { submit_work_evidence: "mcp:work" },
+			},
 			method: "POST",
 			path: "/{id}/evidence",
 			summary: "Submit Work Item evidence",
@@ -568,6 +679,12 @@ export const workItemAttemptsProcedures = {
 
 	listEvidence: oc
 		.route({
+			mcp: {
+				tool: "list_work_evidence",
+				kind: "read",
+				renameFrom: "list_work_item_evidence",
+				nameScopes: { list_work_evidence: "mcp:work" },
+			},
 			method: "GET",
 			path: "/{id}/evidence",
 			summary: "List Work Item evidence",
@@ -608,6 +725,11 @@ export const workItemAttemptsProcedures = {
 
 	wait: oc
 		.route({
+			mcp: {
+				tool: "wait_work_item",
+				renameFrom: "wait_work_items",
+				endpointScope: "mcp:work.read",
+			},
 			method: "POST",
 			path: "/wait",
 			summary: "Wait for Work changes or answers",
@@ -617,6 +739,11 @@ export const workItemAttemptsProcedures = {
 
 	listEvents: oc
 		.route({
+			mcp: {
+				tool: "list_work_item_events",
+				kind: "read",
+				nameScopes: { list_work_item_events: "mcp:work" },
+			},
 			method: "GET",
 			path: "/{id}/events",
 			summary: "List immutable Work Item events",

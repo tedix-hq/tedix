@@ -477,6 +477,7 @@ export const osSharesContract = oc
 		reviews: oc.router({
 			create: oc
 				.route({
+					mcp: { endpointScope: "mcp:apps.write" },
 					method: "POST",
 					path: "/reviews",
 					summary: "Approve an immutable review batch",
@@ -504,6 +505,7 @@ export const osSharesContract = oc
 				.output(z.object({ batch: OsReviewBatchSchema })),
 			listFeedback: oc
 				.route({
+					mcp: { endpointScope: "mcp:apps.write" },
 					method: "GET",
 					path: "/reviews/feedback",
 					summary: "Read saved feedback for an owner-approved batch",
@@ -539,6 +541,7 @@ export const osSharesContract = oc
 				),
 			get: oc
 				.route({
+					mcp: { endpointScope: "mcp:apps.read" },
 					method: "GET",
 					path: "/reviews",
 					summary: "Read a shared review batch",
@@ -552,6 +555,7 @@ export const osSharesContract = oc
 				),
 			saveFeedback: oc
 				.route({
+					mcp: { endpointScope: "mcp:apps.write" },
 					method: "POST",
 					path: "/reviews/feedback",
 					summary: "Save your review feedback",
@@ -594,7 +598,11 @@ export const osSharesContract = oc
 					summary: "Create a governed Tedix OS share link",
 					description:
 						"Mints a role-aware living or pinned link. The returned token is the link's reusable secret, returned only in this answer; only its sha-256 hash persists. Outputs are viewer-only; App and workspace links use use/build roles without transferring owner credentials or connections. An App link that admits only invited people may use the edit role: an invited person whose email was checked can then change the App's files.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "create_os_share_link",
+						kind: "write",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(createShareInput)
 				.output(
@@ -611,7 +619,11 @@ export const osSharesContract = oc
 					summary: "List share links for a Tedix OS resource",
 					description:
 						"Returns every link minted for the output, newest first, including revoked and expired ones — the state fields say which still redeem.",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "list_os_share_links",
+						kind: "read",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(listShareInput)
 				.output(
@@ -718,7 +730,11 @@ export const osSharesContract = oc
 					method: "GET",
 					path: "/shares/{shareId}/revocation-impact",
 					summary: "Preview live sessions affected by share-link revocation",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "preview_os_share_revocation",
+						kind: "read",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(z.object({ shareId: z.string().uuid() }))
 				.output(
@@ -734,7 +750,11 @@ export const osSharesContract = oc
 					summary: "Preview who loses or gains access before a share change",
 					description:
 						"Changes nothing. Says who would no longer be able to open the shared file or app, and who newly could, if the link's audience changed, an invited person were removed, or the link were turned off or on. Invited people who still reach it through the workspace are counted apart.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "preview_os_share_change",
+						kind: "read",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(
 					z
@@ -771,7 +791,11 @@ export const osSharesContract = oc
 					summary: "Revoke a Tedix OS share link",
 					description:
 						"Stamps revokedAt so the link never redeems again. Idempotent: revoking an already-revoked link keeps the original timestamp.",
-					mcp: { scope: "mcp:apps.admin" },
+					mcp: {
+						tool: "revoke_os_share_link",
+						kind: "write",
+						scope: "mcp:apps.admin",
+					},
 				})
 				.input(z.object({ shareId: z.string().uuid() }))
 				.output(
@@ -787,7 +811,11 @@ export const osSharesContract = oc
 					summary: "Turn a share link off or back on, keeping its address",
 					description:
 						"Unlike revocation, turning a link off is reversible: it stops redeeming and ends live sessions, but the address stays reserved and turning it back on revives the same address with no new id.",
-					mcp: { scope: "mcp:apps.admin" },
+					mcp: {
+						tool: "set_os_share_link_disabled",
+						kind: "write",
+						scope: "mcp:apps.admin",
+					},
 				})
 				.input(
 					z
@@ -814,7 +842,11 @@ export const osSharesContract = oc
 					summary: "Narrow a share link after a policy observation",
 					description:
 						"Sets a monotonic policy maximum role. The effective role may stay unchanged or tighten, but an existing ceiling can never be cleared or widened. Tightening revokes existing redemption sessions.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "restrict_os_share_link",
+						kind: "write",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(
 					z.object({
@@ -845,7 +877,11 @@ export const osSharesContract = oc
 					summary: "Permanently delete a Tedix OS share link",
 					description:
 						"Requires os:admin, or running the private workspace the link's file is in. Revokes the link if needed — the permanent-forever counterpart to turning it off — then deletes its row, so a new link mints a new address.",
-					mcp: { scope: "mcp:apps.admin" },
+					mcp: {
+						tool: "delete_os_share_link",
+						kind: "destructive",
+						scope: "mcp:apps.admin",
+					},
 				})
 				.input(z.object({ shareId: z.string().uuid() }))
 				.output(z.object({ deleted: z.literal(true) })),
@@ -855,7 +891,11 @@ export const osSharesContract = oc
 						method: "GET",
 						path: "/shares/{shareId}/invitees",
 						summary: "List who an invited-only share link admits",
-						mcp: { scope: "mcp:apps.admin" },
+						mcp: {
+							tool: "list_os_share_invitees",
+							kind: "read",
+							scope: "mcp:apps.admin",
+						},
 					})
 					.input(inviteeScopeInput.strict())
 					.output(
@@ -878,7 +918,11 @@ export const osSharesContract = oc
 						summary: "Invite a person to a share link",
 						description:
 							"Adds an email to the link's invite list. A matching Tedix account is bound by user id as well, so the person is admitted whichever identity their session carries. Adding the same email twice returns the existing row.",
-						mcp: { scope: "mcp:apps.admin" },
+						mcp: {
+							tool: "add_os_share_invitee",
+							kind: "write",
+							scope: "mcp:apps.admin",
+						},
 					})
 					.input(
 						inviteeScopeInput
@@ -895,7 +939,11 @@ export const osSharesContract = oc
 						summary: "Remove a person from a share link",
 						description:
 							"Every session read rechecks the invite list, so removal takes effect on the person's next read.",
-						mcp: { scope: "mcp:apps.admin" },
+						mcp: {
+							tool: "remove_os_share_invitee",
+							kind: "write",
+							scope: "mcp:apps.admin",
+						},
 					})
 					.input(
 						inviteeScopeInput.extend({ inviteeId: z.string().uuid() }).strict(),

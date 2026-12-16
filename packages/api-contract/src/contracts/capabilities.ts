@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 /**
  * Business Capability Map Contract
@@ -168,6 +169,7 @@ export const capabilitiesContract = oc
 	.router({
 		create: oc
 			.route({
+				mcp: { tool: "create_capability", kind: "write" },
 				method: "POST",
 				path: "" as `/${string}`,
 				summary: "Create capability",
@@ -197,6 +199,7 @@ export const capabilitiesContract = oc
 
 		update: oc
 			.route({
+				mcp: { tool: "update_capability", kind: "write" },
 				method: "PATCH",
 				path: "/{id}",
 				summary: "Update capability",
@@ -221,6 +224,7 @@ export const capabilitiesContract = oc
 
 		archive: oc
 			.route({
+				mcp: { tool: "archive_capability", kind: "destructive" },
 				method: "POST",
 				path: "/{id}/archive",
 				summary: "Archive capability subtree",
@@ -235,6 +239,7 @@ export const capabilitiesContract = oc
 
 		list: oc
 			.route({
+				mcp: { kind: "read" },
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List capabilities",
@@ -260,6 +265,7 @@ export const capabilitiesContract = oc
 
 		tree: oc
 			.route({
+				mcp: { tool: "get_capability_tree", kind: "read" },
 				method: "GET",
 				path: "/tree",
 				summary: "Get capability tree",
@@ -276,6 +282,7 @@ export const capabilitiesContract = oc
 
 		coverage: oc
 			.route({
+				mcp: { tool: "get_capability_coverage", kind: "read" },
 				method: "GET",
 				path: "/coverage",
 				summary: "Get capability coverage",
@@ -285,6 +292,7 @@ export const capabilitiesContract = oc
 
 		unmapped: oc
 			.route({
+				mcp: { tool: "list_unmapped_capability_entities", kind: "read" },
 				method: "GET",
 				path: "/unmapped",
 				summary: "List unmapped capability entities",
@@ -302,6 +310,7 @@ export const capabilitiesContract = oc
 
 		link: oc
 			.route({
+				mcp: { tool: "link_capability", kind: "write" },
 				method: "POST",
 				path: "/{id}/links",
 				summary: "Link capability",
@@ -317,6 +326,7 @@ export const capabilitiesContract = oc
 
 		unlink: oc
 			.route({
+				mcp: { tool: "unlink_capability", kind: "write" },
 				method: "POST",
 				path: "/{id}/unlink",
 				summary: "Unlink capability",

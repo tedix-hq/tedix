@@ -149,7 +149,7 @@ export const membersContract = oc
 				summary: "List grantable organization permissions",
 				description:
 					"List the permissions a tenant operator may grant as member overrides. Platform-only permissions are excluded.",
-				mcp: { scope: "mcp:settings.read" },
+				mcp: { tool: "list_members_permissions", scope: "mcp:settings.read" },
 			})
 			.input(OrgIdParamSchema.strict())
 			.output(
@@ -195,6 +195,7 @@ export const membersContract = oc
 		 */
 		inviteMember: oc
 			.route({
+				mcp: { nameScopes: { invite_member: "mcp:settings" } },
 				tags: ["REST"],
 				method: "POST",
 				path: "/{organizationId}/members/invite",
@@ -243,6 +244,7 @@ export const membersContract = oc
 
 		updateMemberRole: oc
 			.route({
+				mcp: { nameScopes: { update_member_role: "mcp:settings" } },
 				tags: ["REST"],
 				method: "PATCH",
 				path: "/{organizationId}/members/{memberId}/role",
@@ -294,6 +296,7 @@ export const membersContract = oc
 		 */
 		removeMember: oc
 			.route({
+				mcp: { nameScopes: { remove_member: "mcp:settings" } },
 				tags: ["REST"],
 				method: "DELETE",
 				path: "/{organizationId}/members/{memberId}",

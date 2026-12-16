@@ -264,6 +264,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(z.object({ siteId: z.uuid(), slug: z.string(), url: z.url() })),
 	moveCms: oc
 		.route({
+			mcp: { tool: "move_cms_site", kind: "destructive" },
 			method: "POST",
 			path: "/cms/{siteId}/move",
 
@@ -348,6 +349,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(z.object({ removed: z.boolean() })),
 	list: oc
 		.route({
+			mcp: { tool: "list_sites", kind: "read" },
 			method: "GET",
 			path: "/sites",
 
@@ -367,6 +369,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		),
 	getRecoveryManifest: oc
 		.route({
+			mcp: { tool: "get_site_recovery_manifest", kind: "read" },
 			method: "GET",
 			path: "/{siteId}/recovery-manifest",
 
@@ -376,6 +379,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(SiteRecoveryManifestSchema),
 	startCmsRecoveryCapture: oc
 		.route({
+			mcp: { kind: "write" },
 			method: "POST",
 			path: "/cms/{siteId}/recovery-captures",
 
@@ -385,6 +389,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(CmsRecoveryCaptureSchema),
 	getCmsRecoveryCapture: oc
 		.route({
+			mcp: { kind: "read" },
 			method: "GET",
 			path: "/cms/{siteId}/recovery-captures/{captureId}",
 
@@ -394,6 +399,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(CmsRecoveryCaptureSchema),
 	purgeCmsRecoveryCapture: oc
 		.route({
+			mcp: { kind: "destructive" },
 			method: "DELETE",
 			path: "/cms/{siteId}/recovery-captures/{captureId}",
 
@@ -408,6 +414,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(CmsRecoveryCaptureSchema),
 	startCmsSiteRestore: oc
 		.route({
+			mcp: { kind: "destructive" },
 			method: "POST",
 			path: "/cms/{siteId}/site-restores",
 
@@ -423,6 +430,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(CmsSiteRestoreSchema),
 	getCmsSiteRestore: oc
 		.route({
+			mcp: { kind: "read" },
 			method: "GET",
 			path: "/cms/{siteId}/site-restores/{generation}",
 
@@ -432,6 +440,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(CmsSiteRestoreSchema),
 	setLifecycle: oc
 		.route({
+			mcp: { tool: "set_site_lifecycle", kind: "write" },
 			method: "POST",
 			path: "/{siteId}/lifecycle",
 
@@ -453,6 +462,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		),
 	getReconciliation: oc
 		.route({
+			mcp: { tool: "get_site_reconciliation", kind: "read" },
 			method: "GET",
 			path: "/reconciliation",
 
@@ -481,6 +491,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		),
 	runReconciliation: oc
 		.route({
+			mcp: { tool: "run_site_reconciliation", kind: "write" },
 			method: "POST",
 			path: "/reconciliation",
 
@@ -543,6 +554,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		),
 	getDeprovisionPlan: oc
 		.route({
+			mcp: { tool: "get_site_deprovision_plan", kind: "read" },
 			method: "GET",
 			path: "/{siteId}/deprovision-plan",
 
@@ -558,6 +570,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		),
 	deprovision: oc
 		.route({
+			mcp: { tool: "deprovision_site", kind: "destructive" },
 			method: "DELETE",
 			path: "/{siteId}",
 
@@ -567,6 +580,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(SiteDeprovisionStatusSchema),
 	readCmsContentRows: oc
 		.route({
+			mcp: { kind: "read" },
 			method: "GET",
 			path: "/cms/{siteId}/content-rows",
 
@@ -591,6 +605,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		),
 	recoverDeletedCmsData: oc
 		.route({
+			mcp: { kind: "write" },
 			method: "POST",
 			path: "/cms/recover-deleted",
 
@@ -616,6 +631,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 		),
 	getDeprovisionStatus: oc
 		.route({
+			mcp: { tool: "get_site_deprovision_status", kind: "read" },
 			method: "GET",
 			path: "/{siteId}/deprovision-status",
 

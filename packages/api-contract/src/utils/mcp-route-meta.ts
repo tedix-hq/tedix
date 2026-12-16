@@ -16,12 +16,37 @@ export interface McpRouteMeta {
 	 * the tenant projection unless a caller asks for internal routes.
 	 */
 	audience?: "tenant" | "platform" | "service";
-	/** Reviewed capability scope that resolves for this exact endpoint in every namespace. */
+	/** Reviewed capability scope used when the namespace and tool name do not decide it. */
 	scope?: string;
+	/** Stable override for the projected tool id. */
+	tool?: string;
+	/** Operator kind for projection and destructive confirmation. */
+	kind?: "read" | "write" | "destructive";
+	/** Exact previously stored id to rename in place to `tool`. */
+	renameFrom?: string;
 	/** True when no MCP tool may ever be projected from this route. */
 	hidden?: boolean;
+	/** True when sync must also remove any previously projected row. */
+	retired?: boolean;
 	/** False when a call stays open to an organization at its credit limit. */
 	metered?: boolean;
+	/** Use `scope` (true), or this explicit floor, before name and namespace rules. */
+	endpointScope?: true | string;
+	/** Name-only fallbacks that also cover native tools and previously stored rows. */
+	nameScopes?: Record<string, string>;
+	/** Messaging aliases on Home; other mounts keep the ordinary endpoint scope. */
+	homeAliases?: string[];
+	homeScope?: string;
+	/** Exact scope for this endpoint and its canonical name, without kind escalation. */
+	toolScope?: string;
+	/** Name used for scope matching when the callable name is not a projection override. */
+	scopeTool?: string;
+	/** Require the exact RPC endpoint and name before considering other scope rules. */
+	requireToolBinding?: boolean;
+	/** Exact scope that gateway configuration may not override. */
+	fixedScope?: string;
+	/** A Work read still suffices when the gateway config lists both Work tiers. */
+	workNamespaceReadOnly?: boolean;
 }
 
 declare module "@orpc/openapi" {

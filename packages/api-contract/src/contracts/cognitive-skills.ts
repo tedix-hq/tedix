@@ -49,6 +49,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 
 	archive: oc
 		.route({
+			mcp: { tool: "archive_skill", kind: "write" },
 			method: "POST",
 			path: "/skills/archive",
 			tags: ["cognitive"],
@@ -61,6 +62,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 
 	restore: oc
 		.route({
+			mcp: { tool: "restore_skill", kind: "write" },
 			method: "POST",
 			path: "/skills/restore",
 			tags: ["cognitive"],
@@ -73,6 +75,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 
 	archiveMany: oc
 		.route({
+			mcp: { tool: "archive_skills", kind: "write" },
 			method: "POST",
 			path: "/skills/archive-many",
 			tags: ["cognitive"],
@@ -107,6 +110,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 
 	portfolioBalance: oc
 		.route({
+			mcp: { tool: "get_skill_portfolio_balance", kind: "read" },
 			method: "GET",
 			path: "/skills/portfolio-balance",
 			tags: ["cognitive"],
@@ -183,7 +187,11 @@ export const skillsContract = cognitiveRouter("skills").router({
 			summary: "Move a skill and its schedule to another tedi",
 			description:
 				"Transfers ownership of a skill to another active tedi in the same organization and moves its schedule with it (cron, enabled state, next run, revision and app bindings stay). Defaults to a dry run that reports every check: target active, no run in flight, the target's gateway access and the `tedi` namespace the skill's manifest declares, and owner consent that would not carry over. A real move is refused while any check fails. It writes one audit event naming the previous owner; moving the skill back with the returned rollback call reverses it.",
-			mcp: { scope: "mcp:skills.admin" },
+			mcp: {
+				tool: "move_skill_to_tedi",
+				kind: "write",
+				scope: "mcp:skills.admin",
+			},
 		})
 		.input(SkillMoveToTediInputSchema)
 		.output(SkillMoveToTediResultSchema),

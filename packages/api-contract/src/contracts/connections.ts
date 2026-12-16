@@ -663,7 +663,7 @@ export const connectionsContract = oc
 
 				summary:
 					"Read platform call-cost retention and billing parity for an admitted Check",
-				mcp: { scope: "connections.read" },
+				mcp: { fixedScope: "connections.read", scope: "connections.read" },
 			})
 			.input(PlatformCallCostParityInputSchema)
 			.output(PlatformCallCostParityOutputSchema),
@@ -677,7 +677,7 @@ export const connectionsContract = oc
 					"Read retention verification for the active organization's log store",
 				description:
 					"Summarizes one UTC record day in the live store and archived-range index. Optionally verifies all bundles and the EU manifest for one completed UTC checkpoint sealing day against the retained checkpoints. An archive day can differ from the record day. No record or checkpoint bodies are returned.",
-				mcp: { scope: "connections.read" },
+				mcp: { fixedScope: "connections.read", scope: "connections.read" },
 			})
 			.input(OrganizationLogRetentionInputSchema)
 			.output(OrganizationLogRetentionOutputSchema),
@@ -690,7 +690,7 @@ export const connectionsContract = oc
 				summary: "Read one published provider rate for an admitted Check",
 				description:
 					"Returns an allowlisted immutable version, including its token tier and evidence digest. Historical and superseded versions remain readable by exact ID.",
-				mcp: { scope: "connections.read" },
+				mcp: { fixedScope: "connections.read", scope: "connections.read" },
 			})
 			.input(ReadProviderModelRateReceiptInputSchema)
 			.output(ProviderModelRateReceiptSchema),

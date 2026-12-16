@@ -10,8 +10,7 @@ import "../utils/mcp-route-meta";
  *
  * D1 tables: projects (packages/db/src/schema/projects.ts). Projected MCP tool
  * ids are verb-first snake_case (create_project, list_projects,
- * get_project_rollup, ...) via WORK_HIERARCHY_TOOL_ID_OVERRIDES in
- * apps/api/src/services/tool-schema-overrides.ts.
+ * get_project_rollup, ...) as declared in each route's `mcp` block.
  */
 
 import { oc } from "@orpc/contract";
@@ -206,12 +205,13 @@ export const projectsContract = oc
 				path: "/continuity",
 				summary:
 					"Read stalled recovery and cadence promises for the coordinator morning brief",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: { tool: "get_project_continuity", scope: "mcp:memory.read" },
 			})
 			.input(z.object({ after: z.string().default("") }))
 			.output(ContinuityPageSchema),
 		create: oc
 			.route({
+				mcp: { tool: "create_project", kind: "write" },
 				method: "POST",
 				path: "" as `/${string}`,
 				summary: "Create project",
@@ -239,6 +239,7 @@ export const projectsContract = oc
 
 		update: oc
 			.route({
+				mcp: { tool: "update_project", kind: "write" },
 				method: "PATCH",
 				path: "/{id}",
 				summary: "Update project",
@@ -261,6 +262,7 @@ export const projectsContract = oc
 
 		archive: oc
 			.route({
+				mcp: { tool: "archive_project", kind: "destructive" },
 				method: "POST",
 				path: "/{id}/archive",
 				summary: "Archive project",
@@ -282,13 +284,18 @@ export const projectsContract = oc
 				summary: "Restore project",
 				description:
 					"Owner/admin only. Restore the saved pre-archive status and clear the archive date. Refuses old archives without saved state.",
-				mcp: { scope: "mcp:memory.write" },
+				mcp: {
+					tool: "restore_project",
+					kind: "write",
+					scope: "mcp:memory.write",
+				},
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(ProjectSchema),
 
 		list: oc
 			.route({
+				mcp: { kind: "read" },
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List projects",
@@ -313,6 +320,7 @@ export const projectsContract = oc
 
 		get: oc
 			.route({
+				mcp: { tool: "get_project", kind: "read" },
 				method: "GET",
 				path: "/{id}",
 				summary: "Get project",
@@ -332,6 +340,7 @@ export const projectsContract = oc
 
 		getRollup: oc
 			.route({
+				mcp: { tool: "get_project_rollup", kind: "read" },
 				method: "GET",
 				path: "/{id}/rollup",
 				summary: "Get project rollup",
@@ -346,7 +355,11 @@ export const projectsContract = oc
 				summary: "Get project portfolio",
 				description:
 					"Every project with its Work counts, next item, latest health judgment and last activity, in one read.",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "get_project_portfolio",
+					kind: "read",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(
 				z
@@ -360,6 +373,7 @@ export const projectsContract = oc
 
 		getFactoryScoreboard: oc
 			.route({
+				mcp: { tool: "get_factory_scoreboard", kind: "read" },
 				method: "GET",
 				path: "/factory-scoreboard",
 				summary: "Get factory scoreboard",
@@ -378,6 +392,7 @@ export const projectsContract = oc
 
 		createFactory: oc
 			.route({
+				mcp: { tool: "create_factory", kind: "write" },
 				method: "POST",
 				path: "/factories",
 				summary: "Create factory",
@@ -389,6 +404,7 @@ export const projectsContract = oc
 
 		pauseFactory: oc
 			.route({
+				mcp: { tool: "pause_factory", kind: "write" },
 				method: "POST",
 				path: "/factories/pause",
 				summary: "Pause factory",
@@ -399,6 +415,7 @@ export const projectsContract = oc
 			.output(FactoryControlResultSchema),
 		resumeFactory: oc
 			.route({
+				mcp: { tool: "resume_factory", kind: "write" },
 				method: "POST",
 				path: "/factories/resume",
 				summary: "Resume factory",
@@ -409,6 +426,7 @@ export const projectsContract = oc
 			.output(FactoryControlResultSchema),
 		archiveFactory: oc
 			.route({
+				mcp: { tool: "archive_factory", kind: "write" },
 				method: "POST",
 				path: "/factories/archive",
 				summary: "Archive factory",
@@ -420,6 +438,7 @@ export const projectsContract = oc
 
 		inspectFactoryHealth: oc
 			.route({
+				mcp: { tool: "inspect_factory_health", kind: "read" },
 				method: "GET",
 				path: "/factory-health",
 				summary: "Inspect factory health",
@@ -462,7 +481,11 @@ export const projectsContract = oc
 				summary: "Read daily project totals",
 				description:
 					"Use workOnly=true for completed, landed and opened Work counts. Otherwise reads project receipts without private request text, optionally with the signed-in person's own complete Decisions count. Scheduled machine callers set includeDeckCount=false: needsYou is null and no person's Decisions are read.",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "get_today_project_totals",
+					kind: "read",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(
 				z.strictObject({

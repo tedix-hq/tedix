@@ -23,7 +23,9 @@ export const workItemCasesProcedures = {
 			summary: "Create epic",
 			successStatus: 201,
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: { tool: "create_work_case", kind: "write", scope: "mcp:work.write" },
+		})
 		.input(
 			z
 				.object({
@@ -77,7 +79,9 @@ export const workItemCasesProcedures = {
 			path: "/cases",
 			summary: "List epics",
 		})
-		.route({ mcp: { scope: "mcp:work.read" } })
+		.route({
+			mcp: { tool: "list_work_cases", kind: "read", scope: "mcp:work.read" },
+		})
 		.input(
 			z
 				.object({
@@ -143,7 +147,9 @@ export const workItemCasesProcedures = {
 			path: "/cases/{caseId}",
 			summary: "Get an epic",
 		})
-		.route({ mcp: { scope: "mcp:work.read" } })
+		.route({
+			mcp: { tool: "get_work_case", kind: "read", scope: "mcp:work.read" },
+		})
 		.input(
 			z
 				.object({
@@ -167,7 +173,9 @@ export const workItemCasesProcedures = {
 			path: "/cases/{caseId}",
 			summary: "Update epic",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: { tool: "update_work_case", kind: "write", scope: "mcp:work.write" },
+		})
 		.input(
 			z
 				.object({
@@ -222,7 +230,9 @@ export const workItemCasesProcedures = {
 			description:
 				"Owner/admin only, within 30 days of closing. Clears the close date and preserves proof and linked Work. Requires the current version.",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: { tool: "reopen_epic", kind: "write", scope: "mcp:work.write" },
+		})
 		.input(
 			z.strictObject({
 				caseId: z.uuid(),
@@ -241,7 +251,9 @@ export const workItemCasesProcedures = {
 			description:
 				"Owner/admin only. Move to a non-archived project in this organization and inherit its objective. Linked Work Items retain their projects and history. Requires the current version.",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: { tool: "move_epic", kind: "write", scope: "mcp:work.write" },
+		})
 		.input(
 			z.strictObject({
 				caseId: z.uuid(),
@@ -258,7 +270,13 @@ export const workItemCasesProcedures = {
 			summary: "Attach Work Item to epic",
 			successStatus: 201,
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "attach_work_case_item",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(
 			z
 				.object({
@@ -285,7 +303,13 @@ export const workItemCasesProcedures = {
 			description:
 				"Record a decision or note about a group of Work Items on the epic itself. Epics are not Work Items, so they keep their own comment list, returned by getCase.",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "add_work_case_comment",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(
 			z
 				.strictObject({
@@ -307,7 +331,13 @@ export const workItemCasesProcedures = {
 			description:
 				"Owner/admin undo of attachCaseWorkItem. Removes only the membership link; the Work Item and its history stay, and the removed link is recorded in a work.case_detached event.",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "detach_work_case_item",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(
 			z.strictObject({
 				caseId: z.uuid(),

@@ -35,7 +35,16 @@ export const outboundContract = oc.errors(baseErrors).router({
 				}),
 			),
 		),
-	get: oc.input(identity).output(OutboundRecordSchema),
+	get: oc
+		.route({
+			mcp: {
+				tool: "get_outbound_draft",
+				kind: "read",
+				endpointScope: "mcp:messaging.read",
+			},
+		})
+		.input(identity)
+		.output(OutboundRecordSchema),
 	checkOutcome: oc
 		.route({ mcp: { hidden: true } })
 		.input(identity)
@@ -46,6 +55,13 @@ export const outboundContract = oc.errors(baseErrors).router({
 			}),
 		),
 	list: oc
+		.route({
+			mcp: {
+				tool: "list_outbound_drafts",
+				kind: "read",
+				endpointScope: "mcp:messaging.read",
+			},
+		})
 		.input(
 			z.strictObject({
 				projectId: z.uuid().optional(),
@@ -53,9 +69,34 @@ export const outboundContract = oc.errors(baseErrors).router({
 			}),
 		)
 		.output(z.array(OutboundRecordSchema)),
-	policy: oc.input(z.strictObject({})).output(OutboundPolicySchema),
-	configure: oc.input(OutboundPolicySchema).output(OutboundPolicySchema),
+	policy: oc
+		.route({
+			mcp: {
+				tool: "get_outbound_review_policy",
+				kind: "read",
+				endpointScope: "mcp:messaging.read",
+			},
+		})
+		.input(z.strictObject({}))
+		.output(OutboundPolicySchema),
+	configure: oc
+		.route({
+			mcp: {
+				tool: "configure_outbound_review",
+				kind: "write",
+				endpointScope: "mcp:work.write",
+			},
+		})
+		.input(OutboundPolicySchema)
+		.output(OutboundPolicySchema),
 	submit: oc
+		.route({
+			mcp: {
+				tool: "submit_outbound_draft",
+				kind: "write",
+				endpointScope: "mcp:work.write",
+			},
+		})
 		.input(
 			revision.extend({
 				ownerUserId: z.string().min(1),
@@ -65,9 +106,25 @@ export const outboundContract = oc.errors(baseErrors).router({
 		)
 		.output(OutboundRecordSchema),
 	review: oc
+		.route({
+			mcp: {
+				tool: "review_outbound_draft",
+				kind: "write",
+				endpointScope: "mcp:work.write",
+			},
+		})
 		.input(revision.extend({ review: OutboundReviewSchema }))
 		.output(OutboundRecordSchema),
-	requestReview: oc.input(revision).output(OutboundRecordSchema),
+	requestReview: oc
+		.route({
+			mcp: {
+				tool: "request_outbound_review",
+				kind: "write",
+				endpointScope: "mcp:work.write",
+			},
+		})
+		.input(revision)
+		.output(OutboundRecordSchema),
 	act: oc
 		.route({ mcp: { hidden: true } })
 		.input(

@@ -62,6 +62,11 @@ const outputIdInput = z.object({ outputId: z.string().uuid() });
 export const outputsContract = oc.router({
 	list: oc
 		.route({
+			mcp: {
+				tool: "list_os_outputs",
+				kind: "read",
+				endpointScope: "mcp:apps.read",
+			},
 			method: "GET",
 			path: "/outputs",
 			summary: "List outputs",
@@ -104,7 +109,13 @@ export const outputsContract = oc.router({
 			description:
 				"Returns bounded, inert previews plus canonical workspace and creator provenance. Archived workspaces do not hide their durable outputs.",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "list_os_output_library",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(
 			z.object({
 				workspaceId: z
@@ -137,6 +148,11 @@ export const outputsContract = oc.router({
 		),
 	create: oc
 		.route({
+			mcp: {
+				tool: "create_os_output",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			path: "/outputs",
 			summary: "Create a Tedix OS output",
@@ -172,6 +188,11 @@ export const outputsContract = oc.router({
 		),
 	history: oc
 		.route({
+			mcp: {
+				tool: "get_os_output_history",
+				kind: "read",
+				endpointScope: "mcp:apps.read",
+			},
 			method: "GET",
 			summary:
 				"Read immutable output versions with source access checked for every version",
@@ -223,6 +244,11 @@ export const outputsContract = oc.router({
 		),
 	get: oc
 		.route({
+			mcp: {
+				tool: "get_os_output",
+				kind: "read",
+				endpointScope: "mcp:apps.read",
+			},
 			method: "GET",
 			path: "/outputs/{outputId}",
 			summary: "Get an OS output and its current revision",
@@ -250,6 +276,11 @@ export const outputsContract = oc.router({
 		),
 	image: oc
 		.route({
+			mcp: {
+				tool: "get_os_output_image",
+				kind: "read",
+				endpointScope: "mcp:apps.read",
+			},
 			method: "GET",
 			path: "/outputs/{outputId}/image",
 			summary: "Read one image of a Tedix OS output",
@@ -260,6 +291,11 @@ export const outputsContract = oc.router({
 		.output(OsOutputImageResultSchema),
 	uploadImage: oc
 		.route({
+			mcp: {
+				tool: "upload_os_output_image",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			path: "/outputs/{outputId}/images",
 			summary: "Store one image with a Tedix OS output",
@@ -276,7 +312,9 @@ export const outputsContract = oc.router({
 			description:
 				"Updates only the mutable library title; immutable output revisions and content remain unchanged.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: { tool: "rename_os_output", kind: "write", scope: "mcp:apps.write" },
+		})
 		.input(outputIdInput.extend({ title: nameSchema }))
 		.output(z.object({ output: OsOutputSchema })),
 	move: oc
@@ -287,7 +325,9 @@ export const outputsContract = oc.router({
 			description:
 				"Regroups an existing output under another workspace in the same organization. The output keeps its id, every revision and its creator; only its workspace changes. The caller must be able to see the target workspace (NOT_FOUND otherwise). Moving to the workspace it is already in changes nothing. A refusal names its cause: NOT_FOUND when the target workspace or the file is not there, CONFLICT only when another move of this same file is still in progress, SERVICE_UNAVAILABLE when a workspace's file storage is not ready or the move did not finish.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: { tool: "move_os_output", kind: "write", scope: "mcp:apps.write" },
+		})
 		.input(
 			outputIdInput.extend({
 				workspaceId: z
@@ -307,6 +347,7 @@ export const outputsContract = oc.router({
 		),
 	pin: oc
 		.route({
+			mcp: { endpointScope: "mcp:apps.write" },
 			method: "POST",
 			path: "/outputs/{outputId}/pin",
 			summary: "Pin or unpin a Tedix OS output in its workspace",
@@ -321,6 +362,7 @@ export const outputsContract = oc.router({
 		.output(z.object({ output: OsOutputSchema })),
 	setFolder: oc
 		.route({
+			mcp: { endpointScope: "mcp:apps.write" },
 			method: "POST",
 			path: "/outputs/{outputId}/folder",
 			summary: "Place a Tedix OS output in a workspace folder",
@@ -335,6 +377,7 @@ export const outputsContract = oc.router({
 		.output(z.object({ output: OsOutputSchema })),
 	listFolders: oc
 		.route({
+			mcp: { endpointScope: "mcp:apps.read" },
 			method: "GET",
 			summary: "List the folder paths in use in a workspace's file list",
 		})
@@ -342,6 +385,7 @@ export const outputsContract = oc.router({
 		.output(z.object({ items: z.array(z.string()) })),
 	renameFolder: oc
 		.route({
+			mcp: { endpointScope: "mcp:apps.write" },
 			method: "POST",
 			summary: "Rename a workspace file folder",
 			description:
@@ -357,6 +401,7 @@ export const outputsContract = oc.router({
 		.output(z.object({ moved: z.number().int().nonnegative() })),
 	deleteFolder: oc
 		.route({
+			mcp: { endpointScope: "mcp:apps.write" },
 			method: "POST",
 			summary: "Delete a workspace file folder, keeping its files",
 			description:
@@ -376,7 +421,13 @@ export const outputsContract = oc.router({
 			description:
 				'Creates a new output in the same workspace from the current revision of an existing one. The copy starts at revision 1 with its own id and its own copies of the stored images; the original and its history are unchanged. The copy keeps the source-access requirements of the revision it was made from. Without a title the copy is named after the original with " copy" added.',
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "duplicate_os_output",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			outputIdInput.extend({
 				title: nameSchema
@@ -393,6 +444,11 @@ export const outputsContract = oc.router({
 	revise: oc
 		.errors(revisionConflictErrors)
 		.route({
+			mcp: {
+				tool: "revise_os_output",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			path: "/outputs/{outputId}/revisions",
 			summary: "Record a new Tedix OS output revision",
@@ -437,6 +493,11 @@ export const outputsContract = oc.router({
 	patch: oc
 		.errors(patchConflictErrors)
 		.route({
+			mcp: {
+				tool: "patch_os_output",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			path: "/outputs/{outputId}/patch",
 			summary: "Save only the changed parts of a Tedix OS output",
@@ -490,6 +551,11 @@ export const outputsContract = oc.router({
 		),
 	changes: oc
 		.route({
+			mcp: {
+				tool: "get_os_output_changes",
+				kind: "read",
+				endpointScope: "mcp:apps.read",
+			},
 			method: "GET",
 			path: "/outputs/{outputId}/changes",
 			summary: "Read what changed in a Tedix OS output since a revision",
@@ -528,6 +594,11 @@ export const outputsContract = oc.router({
 	patchDocument: oc
 		.errors(revisionConflictErrors)
 		.route({
+			mcp: {
+				tool: "patch_os_document",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			path: "/outputs/{outputId}/document/patch",
 			summary: "Patch a Tedix OS document output block-by-block",
@@ -555,6 +626,11 @@ export const outputsContract = oc.router({
 	patchSlides: oc
 		.errors(revisionConflictErrors)
 		.route({
+			mcp: {
+				tool: "patch_os_slides",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			path: "/outputs/{outputId}/slides/patch",
 			summary: "Patch a Tedix OS presentation output slide-by-slide",
@@ -582,6 +658,11 @@ export const outputsContract = oc.router({
 	setSheetRange: oc
 		.errors(revisionConflictErrors)
 		.route({
+			mcp: {
+				tool: "set_os_sheet_range",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			path: "/outputs/{outputId}/sheet/range",
 			summary: "Write a cell rectangle into a Tedix OS sheet output",
@@ -620,7 +701,9 @@ export const outputsContract = oc.router({
 			description:
 				"Export a saved revision as PDF, PNG, Office, Markdown, HTML or CSV. Downloads require an organization bearer token. PDF and PNG require Browser Rendering and fail if allowed images cannot load. Workbook CSV defaults to a ZIP of sheets.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: { tool: "export_os_output", kind: "write", scope: "mcp:apps.write" },
+		})
 		.input(
 			outputIdInput.extend({
 				format: OsOutputExportFormatSchema,
@@ -668,7 +751,13 @@ export const outputsContract = oc.router({
 			description:
 				"Archive an Output. Use acknowledgeDependents to confirm reported references.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "archive_os_output",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			outputIdInput.extend({
 				acknowledgeDependents: AcknowledgeDependentsSchema,
@@ -682,7 +771,13 @@ export const outputsContract = oc.router({
 			summary: "Restore an archived Tedix OS output",
 			description: "Reactivate an Output with its revisions and share links.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "restore_os_output",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(outputIdInput)
 		.output(z.object({ output: OsOutputSchema })),
 	delete: oc
@@ -693,7 +788,13 @@ export const outputsContract = oc.router({
 			description:
 				"Requires os:admin, an already-archived output, no retained collaboration proposals, and no unrevoked share links. Deletes its immutable semantic revisions while audit records and revoked share-link history remain independently attributable by stable id.",
 		})
-		.route({ mcp: { scope: "mcp:apps.admin" } })
+		.route({
+			mcp: {
+				tool: "delete_os_output",
+				kind: "destructive",
+				scope: "mcp:apps.admin",
+			},
+		})
 		.input(
 			outputIdInput.extend({
 				acknowledgeDependents: AcknowledgeDependentsSchema.describe(

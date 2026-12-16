@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
@@ -35,6 +36,7 @@ export const machinesContract = oc
 	.router({
 		list: oc
 			.route({
+				mcp: { tool: "list_machines", kind: "read" },
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List machines",
@@ -44,6 +46,7 @@ export const machinesContract = oc
 			.output(ListMachinesResultSchema),
 		requestToolCall: oc
 			.route({
+				mcp: { tool: "request_machine_tool", kind: "write" },
 				method: "POST",
 				path: "/tool-calls",
 				summary: "Queue a tool call for a machine",
@@ -54,6 +57,7 @@ export const machinesContract = oc
 			.output(RequestMachineToolCallResultSchema),
 		readToolCall: oc
 			.route({
+				mcp: { tool: "read_machine_tool_call", kind: "read" },
 				method: "GET",
 				path: "/tool-calls/{callId}",
 				summary: "Read a machine tool call",
@@ -64,6 +68,7 @@ export const machinesContract = oc
 			.output(MachineToolCallSchema),
 		listDevices: oc
 			.route({
+				mcp: { tool: "list_machine_devices", kind: "read" },
 				method: "GET",
 				path: "/devices",
 				summary: "List linked Macs",
@@ -73,6 +78,7 @@ export const machinesContract = oc
 			.output(ListMachineDevicesResultSchema),
 		linkDevice: oc
 			.route({
+				mcp: { tool: "link_machine_device", kind: "write" },
 				method: "POST",
 				path: "/devices",
 				summary: "Link this Mac",
@@ -83,6 +89,7 @@ export const machinesContract = oc
 			.output(LinkMachineDeviceResultSchema),
 		revokeDevice: oc
 			.route({
+				mcp: { tool: "revoke_machine_device", kind: "write" },
 				method: "POST",
 				path: "/devices/{deviceId}/revoke",
 				summary: "Revoke a linked Mac",
@@ -93,6 +100,7 @@ export const machinesContract = oc
 			.output(RevokeMachineDeviceResultSchema),
 		listToolCalls: oc
 			.route({
+				mcp: { tool: "list_machine_tool_calls", kind: "read" },
 				method: "GET",
 				path: "/tool-calls",
 				summary: "List machine tool calls with their input",
@@ -103,6 +111,7 @@ export const machinesContract = oc
 			.output(ListMachineToolCallsResultSchema),
 		claimToolCalls: oc
 			.route({
+				mcp: { tool: "claim_machine_tool_calls", kind: "write" },
 				method: "POST",
 				path: "/tool-calls/claim",
 				summary: "Claim tool calls for a machine",
@@ -113,6 +122,7 @@ export const machinesContract = oc
 			.output(ClaimMachineToolCallsResultSchema),
 		exportState: oc
 			.route({
+				mcp: { tool: "export_machine_state", kind: "read" },
 				method: "GET",
 				path: "/state",
 				summary: "Export the machine state",
@@ -122,6 +132,7 @@ export const machinesContract = oc
 			.output(MachineStateSnapshotSchema),
 		restoreState: oc
 			.route({
+				mcp: { tool: "restore_machine_state", kind: "write" },
 				method: "POST",
 				path: "/state/restore",
 				summary: "Restore the machine state",
@@ -132,6 +143,7 @@ export const machinesContract = oc
 			.output(RestoreMachineStateResultSchema),
 		listGrants: oc
 			.route({
+				mcp: { tool: "list_machine_grants", kind: "read" },
 				method: "GET",
 				path: "/grants",
 				summary: "List machine grants",
@@ -142,6 +154,7 @@ export const machinesContract = oc
 			.output(ListMachineToolGrantsResultSchema),
 		createGrant: oc
 			.route({
+				mcp: { tool: "grant_machine_tool", kind: "write" },
 				method: "POST",
 				path: "/grants",
 				summary: "Grant a tedi a machine tool",
@@ -152,6 +165,7 @@ export const machinesContract = oc
 			.output(CreateMachineToolGrantsResultSchema),
 		revokeGrant: oc
 			.route({
+				mcp: { tool: "revoke_machine_grant", kind: "write" },
 				method: "POST",
 				path: "/grants/{grantId}/revoke",
 				summary: "Revoke a machine grant",

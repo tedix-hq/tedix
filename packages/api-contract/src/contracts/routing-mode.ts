@@ -44,7 +44,7 @@ export const routingModeContract = oc
 				summary: "List routing decisions for the organization or a Work Item",
 				description:
 					"Returns newest decisions first. Use nextCursor to page. Organization history groups identical decisions within one Work revision by default. Work Item history returns every decision by default. Filters apply before grouping; until is exclusive.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { kind: "read", scope: "mcp:apps.read" },
 			})
 			.input(RoutingHistoryInputSchema)
 			.output(RoutingHistoryResultSchema),
@@ -55,7 +55,7 @@ export const routingModeContract = oc
 				summary: "Resolve the routing mode for a Work Item or project",
 				description:
 					"Returns the mode that applies: the Work Item's pin, then its project's, then the organization's, then Adaptive. The nightly retune and other routers read this before choosing.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { kind: "read", scope: "mcp:apps.read" },
 			})
 			.input(ResolveRoutingModeInputSchema)
 			.output(ResolvedRoutingModeSchema),
@@ -67,7 +67,11 @@ export const routingModeContract = oc
 					"Read a routing profile: the default route and route preferences",
 				description:
 					'Pass {} or { scope: "organization" } for the organization\'s profile, or { scope: "project" | "owner", scopeId } for a project or an owner. Returns the inherited and effective profile, the stored patch and whether you can edit it.',
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "get_routing_profile",
+					renameFrom: "get_profile",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(RoutingProfileTargetSchema)
 			.output(RoutingProfileStateSchema),
@@ -77,7 +81,11 @@ export const routingModeContract = oc
 				path: "/profile",
 				summary:
 					"Set the default route and route preferences for an organization, project or owner",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: {
+					tool: "set_routing_profile",
+					renameFrom: "set_profile",
+					scope: "mcp:apps.write",
+				},
 			})
 			.input(SetRoutingProfileInputSchema)
 			.output(RoutingProfileStateSchema),

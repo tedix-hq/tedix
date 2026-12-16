@@ -53,6 +53,11 @@ export const workAgentSessionsContract = oc
 	.router({
 		recordOperation: oc
 			.route({
+				mcp: {
+					tool: "record_office_operation",
+					kind: "write",
+					endpointScope: "mcp:work.write",
+				},
 				method: "POST",
 				path: "/operations",
 				summary:
@@ -62,6 +67,11 @@ export const workAgentSessionsContract = oc
 			.output(z.strictObject({ recorded: z.boolean() })),
 		listOperations: oc
 			.route({
+				mcp: {
+					tool: "list_office_operations",
+					kind: "read",
+					endpointScope: "mcp:work.read",
+				},
 				method: "GET",
 				path: "/operations",
 				summary: "Read your bounded private Office operational history",
@@ -85,7 +95,11 @@ export const workAgentSessionsContract = oc
 				path: "/ledger-model/evaluate",
 				summary:
 					"Evaluate one fixed bookkeeping corpus case with a managed model",
-				mcp: { audience: "platform" },
+				mcp: {
+					tool: "evaluate_ledger_model",
+					kind: "write",
+					audience: "platform",
+				},
 			})
 			.input(EvaluateLedgerModelInputSchema)
 			.output(EvaluateLedgerModelResultSchema),
@@ -94,7 +108,11 @@ export const workAgentSessionsContract = oc
 				method: "GET",
 				path: "/attention/layout",
 				summary: "Read your Attention composition",
-				mcp: { scope: "mcp:work.read" },
+				mcp: {
+					tool: "get_attention_layout",
+					kind: "read",
+					scope: "mcp:work.read",
+				},
 			})
 			.input(z.strictObject({}))
 			.output(AttentionLayoutResultSchema),
@@ -105,7 +123,11 @@ export const workAgentSessionsContract = oc
 				summary: "Update your Attention composition",
 				description:
 					"Replace your versioned Attention layout: pin projects, focus today, hide columns, filter sources, set density and arrange fixed widgets. Read get_attention_layout first; expectedRevision prevents overwriting concurrent edits. The authenticated user is the owner; no caller-supplied owner.",
-				mcp: { scope: "mcp:work.write" },
+				mcp: {
+					tool: "update_attention_layout",
+					kind: "write",
+					scope: "mcp:work.write",
+				},
 			})
 			.input(UpdateAttentionLayoutInputSchema)
 			.output(AttentionLayoutResultSchema),
@@ -115,12 +137,17 @@ export const workAgentSessionsContract = oc
 				path: "/attention/visit",
 				summary:
 					"Record your visit and return the previous visit across devices",
-				mcp: { scope: "mcp:work.write" },
+				mcp: {
+					tool: "record_attention_visit",
+					kind: "write",
+					scope: "mcp:work.write",
+				},
 			})
 			.input(z.strictObject({}))
 			.output(AttentionVisitResultSchema),
 		attention: oc
 			.route({
+				mcp: { tool: "read_work_attention", kind: "read" },
 				method: "GET",
 				path: "/attention",
 				summary: "Read live session and Work attention",
@@ -129,6 +156,11 @@ export const workAgentSessionsContract = oc
 			.output(AttentionResultSchema),
 		report: oc
 			.route({
+				mcp: {
+					tool: "report_work_agent_session_status",
+					kind: "write",
+					endpointScope: "mcp:work.write",
+				},
 				method: "POST",
 				path: "/status",
 				summary: "Report a local agent session's turn status",
@@ -137,6 +169,11 @@ export const workAgentSessionsContract = oc
 			.output(ReportWorkAgentSessionStatusResultSchema),
 		list: oc
 			.route({
+				mcp: {
+					tool: "list_work_agent_sessions",
+					kind: "read",
+					endpointScope: "mcp:work.read",
+				},
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List the caller's local agent sessions by urgency",
@@ -145,6 +182,12 @@ export const workAgentSessionsContract = oc
 			.output(ListWorkAgentSessionsResultSchema),
 		contributors: oc
 			.route({
+				mcp: {
+					tool: "list_work_project_contributors",
+					kind: "read",
+					workNamespaceReadOnly: true,
+					endpointScope: "mcp:work.read",
+				},
 				method: "GET",
 				path: "/contributors",
 				summary: "List every agent session that contributed to a Work project",
@@ -153,6 +196,7 @@ export const workAgentSessionsContract = oc
 			.output(ListWorkProjectContributorsResultSchema),
 		recordEvents: oc
 			.route({
+				mcp: { tool: "record_agent_session_events", kind: "write" },
 				method: "POST",
 				path: "/events",
 				summary: "Upload redacted events from the caller's own agent sessions",
@@ -163,6 +207,11 @@ export const workAgentSessionsContract = oc
 			.output(RecordAgentSessionEventsResultSchema),
 		listEvents: oc
 			.route({
+				mcp: {
+					tool: "list_agent_session_events",
+					kind: "read",
+					endpointScope: "mcp:work.read",
+				},
 				method: "GET",
 				path: "/events",
 				summary: "Read your own or your Work's stored agent session events",
@@ -173,6 +222,11 @@ export const workAgentSessionsContract = oc
 			.output(ListAgentSessionEventsResultSchema),
 		listActivity: oc
 			.route({
+				mcp: {
+					tool: "list_agent_session_activity",
+					kind: "read",
+					endpointScope: "mcp:work.read",
+				},
 				method: "GET",
 				path: "/activity",
 				summary: "Read owner-delegated redacted session activity",
@@ -183,6 +237,7 @@ export const workAgentSessionsContract = oc
 			.output(ListAgentSessionActivityResultSchema),
 		listRequests: oc
 			.route({
+				mcp: { tool: "list_agent_session_requests", kind: "read" },
 				method: "GET",
 				path: "/requests",
 				summary: "List the caller's own request ledger",
@@ -193,6 +248,7 @@ export const workAgentSessionsContract = oc
 			.output(ListAgentSessionRequestsResultSchema),
 		updateRequest: oc
 			.route({
+				mcp: { tool: "update_agent_session_request", kind: "write" },
 				method: "POST",
 				path: "/requests/update",
 				summary: "Set the status of one of the caller's ledger rows",
@@ -203,6 +259,7 @@ export const workAgentSessionsContract = oc
 			.output(UpdateAgentSessionRequestResultSchema),
 		classifyRequests: oc
 			.route({
+				mcp: { tool: "classify_agent_session_requests" },
 				method: "POST",
 				path: "/requests/classify",
 				summary:
@@ -212,6 +269,7 @@ export const workAgentSessionsContract = oc
 			.output(ClassifyAgentSessionRequestsResultSchema),
 		fileRequest: oc
 			.route({
+				mcp: { tool: "file_agent_session_request" },
 				method: "POST",
 				path: "/requests/file",
 				summary: "File a private session request to an organization project",

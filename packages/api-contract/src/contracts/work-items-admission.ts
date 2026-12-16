@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 import {
 	LaneAttemptGrantInputSchema,
@@ -48,6 +49,7 @@ import * as z from "zod";
 export const workItemAdmissionProcedures = {
 	updateSpecification: oc
 		.route({
+			mcp: { tool: "update_work_item_specification", kind: "write" },
 			method: "PATCH",
 			path: "/{id}",
 			summary: "Update Work Item specification",
@@ -207,6 +209,7 @@ export const workItemAdmissionProcedures = {
 
 	replaceAdmissionSpecification: oc
 		.route({
+			mcp: { tool: "replace_work_admission_specification", kind: "write" },
 			method: "PUT",
 			path: "/{id}/admission-specification",
 			summary: "Replace Work admission specification",
@@ -232,6 +235,7 @@ export const workItemAdmissionProcedures = {
 
 	grantLaneAttempt: oc
 		.route({
+			mcp: { tool: "grant_work_lane_attempt", kind: "write" },
 			method: "POST",
 			path: "/{id}/lane-attempt-grants",
 			summary: "Grant one extra lane Attempt",
@@ -243,6 +247,7 @@ export const workItemAdmissionProcedures = {
 
 	getAdmissionSpecification: oc
 		.route({
+			mcp: { tool: "get_work_admission_specification", kind: "read" },
 			method: "GET",
 			path: "/{id}/admission-specification",
 			summary: "Get Work admission specification",
@@ -252,6 +257,7 @@ export const workItemAdmissionProcedures = {
 
 	readAttemptResource: oc
 		.route({
+			mcp: { tool: "read_work_attempt_resource", kind: "read" },
 			method: "POST",
 			path: "/{id}/attempts/{attemptId}/read-resource",
 			summary: "Read a resource granted to a Work Attempt",
@@ -278,6 +284,11 @@ export const workItemAdmissionProcedures = {
 
 	putResourcePool: oc
 		.route({
+			mcp: {
+				tool: "put_work_resource_pool",
+				kind: "write",
+				nameScopes: { put_work_resource_pool: "mcp:settings" },
+			},
 			method: "PUT",
 			path: "/admission/resource-pools/{resourceKey}",
 			summary: "Upsert Work resource pool",
@@ -311,6 +322,11 @@ export const workItemAdmissionProcedures = {
 
 	putBudgetEnvelope: oc
 		.route({
+			mcp: {
+				tool: "put_work_budget_envelope",
+				kind: "write",
+				nameScopes: { put_work_budget_envelope: "mcp:settings" },
+			},
 			method: "PUT",
 			path: "/admission/budget-envelopes/{scopeType}/{scopeId}",
 			summary: "Upsert Work budget envelope",
@@ -361,6 +377,7 @@ export const workItemAdmissionProcedures = {
 
 	listResourcePools: oc
 		.route({
+			mcp: { tool: "list_work_resource_pools", kind: "read" },
 			method: "GET",
 			path: "/admission/resource-pools",
 			summary: "List Work resource pools",
@@ -400,6 +417,7 @@ export const workItemAdmissionProcedures = {
 
 	listBudgetEnvelopes: oc
 		.route({
+			mcp: { tool: "list_work_budget_envelopes", kind: "read" },
 			method: "GET",
 			path: "/admission/budget-envelopes",
 			summary: "List Work budget envelopes",

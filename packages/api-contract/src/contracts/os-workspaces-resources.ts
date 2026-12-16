@@ -59,7 +59,13 @@ export const resourcesContract = oc.router({
 			description:
 				"Request signed upload URLs (15 min) for up to 200 MiB. Each successful PUT returns a JSON receipt with partNumber and etag. Pass those receipts in order to confirmFileUpload or confirmChatFileUpload for chatOnly.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "request_os_workspace_file_upload",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			WorkspaceFileMetadataSchema.extend({
 				workspaceId: z.uuid(),
@@ -88,7 +94,13 @@ export const resourcesContract = oc.router({
 			description:
 				"Confirm with the resourceId from requestFileUpload and the ordered partNumber and etag receipts from the successful PUT responses. Set document to also create a previewable Output. Safe to retry with the same resourceId and receipts.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "confirm_os_workspace_file_upload",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			WorkspaceFileReferenceSchema.extend({
 				parts: z.array(WorkspaceFilePartSchema).min(1).max(25),
@@ -110,7 +122,13 @@ export const resourcesContract = oc.router({
 			path: "/workspaces/{workspaceId}/chat-files/confirm",
 			summary: "Confirm an upload for a workspace chat",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "confirm_os_workspace_chat_file_upload",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			WorkspaceFileReferenceSchema.extend({
 				parts: z.array(WorkspaceFilePartSchema).min(1).max(25),
@@ -123,7 +141,13 @@ export const resourcesContract = oc.router({
 			path: "/workspaces/{workspaceId}/chat-files/save",
 			summary: "Save a chat attachment to workspace Files",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "save_os_workspace_chat_file",
+				kind: "write",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(WorkspaceChatFileInputSchema)
 		.output(z.object({ outputId: z.uuid() })),
 	getFile: oc
@@ -134,7 +158,13 @@ export const resourcesContract = oc.router({
 			description:
 				"Get a 5-minute preview URL. Requests still require the caller's credential and workspace access.",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "get_os_workspace_file",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(
 			WorkspaceFileReferenceSchema.extend({
 				chat: WorkspaceChatFileLocationSchema.optional(),
@@ -153,7 +183,13 @@ export const resourcesContract = oc.router({
 			summary: "List external resources selected for a Workspace",
 			description: "List workspace resources without credentials.",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "list_os_workspace_resources",
+				endpointScope: true,
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(
 			workspaceIdInput.extend({
 				status: OsWorkspaceResourceStatusSchema.optional().describe(
@@ -176,7 +212,13 @@ export const resourcesContract = oc.router({
 			summary: "Add a concrete external resource to a Workspace",
 			description: "Attach a provider reference using an existing connection.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "create_os_workspace_resource",
+				endpointScope: true,
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			workspaceIdInput.extend({
 				selection: OsWorkspaceResourceSelectionSchema,
@@ -194,7 +236,13 @@ export const resourcesContract = oc.router({
 			description:
 				"List direct children of an attached Drive folder with access rechecked.",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "list_os_workspace_drive_files",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(OsWorkspaceDriveListInputSchema.extend(workspaceIdInput.shape))
 		.output(OsWorkspaceDriveListResultSchema),
 	readDriveFile: oc
@@ -205,7 +253,13 @@ export const resourcesContract = oc.router({
 			description:
 				"Read up to 8192 bytes (base64) from an attached Drive file or direct child. Native files are exported. Send expectedVersion on later ranges.",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "read_os_workspace_drive_file",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(OsWorkspaceDriveFileInputSchema.extend(workspaceIdInput.shape))
 		.output(z.object({ read: OsWorkspaceDriveReadSchema })),
 	readPdf: oc
@@ -216,7 +270,13 @@ export const resourcesContract = oc.router({
 			description:
 				"Read bounded, page-numbered PDF text and a content hash through the authorized connection.",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "read_os_workspace_pdf",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(
 			workspaceIdInput.extend({
 				resourceId: z.string().uuid(),
@@ -232,7 +292,13 @@ export const resourcesContract = oc.router({
 			path: "/workspaces/{workspaceId}/resources/{resourceId}",
 			summary: "Get a workspace resource",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "get_os_workspace_resource",
+				endpointScope: true,
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(workspaceIdInput.extend({ resourceId: z.string().uuid() }))
 		.output(z.object({ resource: OsWorkspaceResourceSchema })),
 	startRepositoryWork: oc
@@ -322,7 +388,9 @@ export const resourcesContract = oc.router({
 			description:
 				"Changes the name, slot, or both at the observed revision. Omit slot to preserve it; null clears it. Slots use lower snake_case and are unique within the Workspace, including removed references.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: { tool: "rename_os_workspace_resource", scope: "mcp:apps.write" },
+		})
 		.input(
 			workspaceIdInput
 				.extend({
@@ -347,7 +415,9 @@ export const resourcesContract = oc.router({
 			description:
 				"Remove a resource reference without revoking its connection.",
 		})
-		.route({ mcp: { scope: "mcp:apps.admin" } })
+		.route({
+			mcp: { tool: "remove_os_workspace_resource", scope: "mcp:apps.admin" },
+		})
 		.input(
 			workspaceIdInput.extend({
 				resourceId: z.string().uuid(),

@@ -46,7 +46,7 @@ export const workSchedulerContract = oc
 				method: "GET",
 				path: "/ready",
 				summary: "List ready Work",
-				mcp: { scope: "mcp:work.read" },
+				mcp: { tool: "list_ready_work", kind: "read", scope: "mcp:work.read" },
 			})
 			.input(
 				WorkSchedulerIdentityInputSchema.extend({
@@ -66,7 +66,11 @@ export const workSchedulerContract = oc
 				method: "GET",
 				path: "/clusters",
 				summary: "Plan dependency-safe Work execution clusters",
-				mcp: { scope: "mcp:work.read" },
+				mcp: {
+					tool: "plan_work_execution_clusters",
+					kind: "read",
+					scope: "mcp:work.read",
+				},
 			})
 			.input(
 				WorkSchedulerIdentityInputSchema.extend({

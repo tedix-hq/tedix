@@ -242,7 +242,11 @@ export const memoryEntitiesContract = oc
 				summary: "List governed memory entities",
 				description:
 					"Organization scoped, in stable id order. Pass nextCursor back as cursor to read the next page.",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "list_memory_entities",
+					kind: "read",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(
 				PageInputSchema.extend({
@@ -262,7 +266,11 @@ export const memoryEntitiesContract = oc
 				method: "GET",
 				path: "/{entityId}",
 				summary: "Get one governed memory entity",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "get_memory_entity",
+					kind: "read",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(z.object({ entityId: z.uuid() }))
 			.output(MemoryEntitySchema),
@@ -275,7 +283,11 @@ export const memoryEntitiesContract = oc
 				description:
 					"Owner/admin or an explicitly admin-scoped accountable tedi only. D1 is canonical; projection is queued durably.",
 				successStatus: 201,
-				mcp: { scope: "mcp:memory.admin" },
+				mcp: {
+					tool: "create_memory_entity",
+					kind: "write",
+					scope: "mcp:memory.admin",
+				},
 			})
 			.input(
 				z.object({
@@ -295,7 +307,11 @@ export const memoryEntitiesContract = oc
 				description:
 					"Idempotent by occurrence key and mention id. A mention is evidence, never an automatic canonical link.",
 				successStatus: 201,
-				mcp: { scope: "mcp:memory.write" },
+				mcp: {
+					tool: "record_entity_mention",
+					kind: "write",
+					scope: "mcp:memory.write",
+				},
 			})
 			.input(RecordMemoryEntityMentionInputSchema)
 			.output(MemoryEntityMentionSchema),
@@ -307,7 +323,11 @@ export const memoryEntitiesContract = oc
 				summary: "List exact canonical-name and confirmed-alias candidates",
 				description:
 					"Deterministic exact normalization only; semantic candidates do not bypass governed review.",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "list_entity_candidates",
+					kind: "read",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(
 				z.object({
@@ -326,7 +346,11 @@ export const memoryEntitiesContract = oc
 				description:
 					"Records evidence only. A different governance principal must accept it before canonical state changes.",
 				successStatus: 201,
-				mcp: { scope: "mcp:memory.write" },
+				mcp: {
+					tool: "propose_entity_resolution",
+					kind: "write",
+					scope: "mcp:memory.write",
+				},
 			})
 			.input(z.union([MergeProposalInputSchema, ProposalInputSchema]))
 			.output(MemoryEntityResolutionDecisionSchema),
@@ -337,7 +361,11 @@ export const memoryEntitiesContract = oc
 				path: "/resolutions/rollback-proposals",
 				summary: "Propose append-only rollback of the current resolution",
 				successStatus: 201,
-				mcp: { scope: "mcp:memory.write" },
+				mcp: {
+					tool: "propose_entity_resolution_rollback",
+					kind: "write",
+					scope: "mcp:memory.write",
+				},
 			})
 			.input(
 				z.object({
@@ -358,7 +386,11 @@ export const memoryEntitiesContract = oc
 				summary: "List resolution proposals waiting for review, newest first",
 				description:
 					"Owner/admin or an explicitly admin-scoped accountable tedi only. Each item carries the decision (id, version, proposer), its mention, the candidate entity and the mention's current entity. Review one with reviewResolution using decision.id and decision.version.",
-				mcp: { scope: "mcp:memory.admin" },
+				mcp: {
+					tool: "list_entity_resolution_proposals",
+					kind: "read",
+					scope: "mcp:memory.admin",
+				},
 			})
 			.input(PageInputSchema.strict())
 			.output(
@@ -375,7 +407,11 @@ export const memoryEntitiesContract = oc
 				summary: "Independently accept or reject a resolution proposal",
 				description:
 					"Owner/admin or an explicitly admin-scoped accountable tedi only. Proposer and reviewer must differ.",
-				mcp: { scope: "mcp:memory.admin" },
+				mcp: {
+					tool: "review_entity_resolution",
+					kind: "destructive",
+					scope: "mcp:memory.admin",
+				},
 			})
 			.input(ReviewMemoryEntityResolutionInputSchema)
 			.output(
@@ -391,7 +427,11 @@ export const memoryEntitiesContract = oc
 				method: "GET",
 				path: "/{entityId}/merge-history",
 				summary: "List merge decisions involving an entity, newest first",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "list_entity_merge_history",
+					kind: "read",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(PageInputSchema.extend({ entityId: z.uuid() }).strict())
 			.output(
@@ -406,7 +446,11 @@ export const memoryEntitiesContract = oc
 				method: "GET",
 				path: "/mentions/{mentionId}/resolution",
 				summary: "Get a mention, current resolution, and decision history",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "get_entity_resolution",
+					kind: "read",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(
 				z.object({

@@ -40,6 +40,7 @@ export const mcpPaymentsContract = oc
 	.router({
 		listEvents: oc
 			.route({
+				mcp: { tool: "list_mcp_payments_events" },
 				method: "GET",
 				path: "/events",
 				summary: "List MCP payment ledger events",
@@ -62,6 +63,7 @@ export const mcpPaymentsContract = oc
 
 		getReceipt: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.read" },
 				method: "GET",
 				path: "/receipts/{id}",
 				summary: "Get MCP payment receipt",
@@ -73,6 +75,7 @@ export const mcpPaymentsContract = oc
 
 		spendSummary: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.read" },
 				method: "GET",
 				path: "/spend-summary",
 				summary: "Get settled MCP payment spend summary",
@@ -84,6 +87,7 @@ export const mcpPaymentsContract = oc
 
 		listPolicies: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.read" },
 				method: "GET",
 				path: "/policies",
 				summary: "List MCP payment policies",
@@ -106,6 +110,7 @@ export const mcpPaymentsContract = oc
 
 		setVerificationBudget: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.write" },
 				method: "POST",
 				path: "/verification-budget",
 				summary: "Set the isolated Payments test budget",
@@ -115,6 +120,7 @@ export const mcpPaymentsContract = oc
 
 		disableVerificationBudget: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.write" },
 				method: "PATCH",
 				path: "/verification-budget/{id}",
 				summary: "Disable the isolated Payments test budget",
@@ -124,6 +130,7 @@ export const mcpPaymentsContract = oc
 
 		getEffectivePolicy: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.read" },
 				method: "GET",
 				path: "/policies/effective",
 				summary: "Get effective MCP payment policy",
@@ -147,6 +154,7 @@ export const mcpPaymentsContract = oc
 
 		listAccounts: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.read" },
 				method: "GET",
 				path: "/accounts",
 				summary: "List MCP payment accounts",
@@ -170,6 +178,7 @@ export const mcpPaymentsContract = oc
 
 		listReservations: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.read" },
 				method: "GET",
 				path: "/reservations",
 				summary: "List MCP payment reservations",

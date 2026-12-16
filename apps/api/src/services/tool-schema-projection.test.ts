@@ -11,7 +11,7 @@ import {
 	projectionContractHash,
 	sha256,
 } from "./tool-schema-projection";
-import { SKILL_WORKFLOW_KIND_OVERRIDES } from "./tool-schema-overrides";
+import { contractProjectionOverrides } from "./tool-schema-overrides";
 
 it("preserves persisted SHA-256 bytes for sorted keys and UTF-8 values", async () => {
 	const value = { z: [null, "Grüße 🌍", true], a: { second: 2, first: 1 } };
@@ -179,7 +179,7 @@ describe("workspace draft tool risk projection", () => {
 				"fixture-app",
 				endpoint,
 				undefined,
-				{ kindOverrides: SKILL_WORKFLOW_KIND_OVERRIDES },
+				contractProjectionOverrides("skills"),
 			);
 			expect(tool.writeCapability).toBe(capability);
 			expect(parseToolPolicyMetadata(tool.meta)).toMatchObject({

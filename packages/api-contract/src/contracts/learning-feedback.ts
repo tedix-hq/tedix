@@ -42,6 +42,7 @@ export const learningFeedbackContract = oc
 	.router({
 		cardContextPrompt: oc
 			.route({
+				mcp: { tool: "record_card_context_view", kind: "write" },
 				operationId: "record_card_context_view",
 				summary:
 					"Ask whether this visibly presented card has a sampled context question",
@@ -55,6 +56,7 @@ export const learningFeedbackContract = oc
 			.output(z.object({ ask: z.boolean() })),
 		cardContext: oc
 			.route({
+				mcp: { tool: "record_card_context", kind: "write" },
 				operationId: "record_card_context",
 				summary: "Record your sampled card context feedback",
 			})
@@ -69,7 +71,10 @@ export const learningFeedbackContract = oc
 				}),
 			)
 			.output(z.object({ saved: z.literal(true) })),
-		model: oc.input(z.object({})).output(DecisionLearningModelSchema),
+		model: oc
+			.route({ mcp: { tool: "get_decision_learning", kind: "read" } })
+			.input(z.object({}))
+			.output(DecisionLearningModelSchema),
 		recordExposure: oc
 			.route({
 				operationId: "record_decision_exposure",
@@ -99,9 +104,11 @@ export const learningFeedbackContract = oc
 			)
 			.output(DecisionInstrumentationProofSchema),
 		configure: oc
+			.route({ mcp: { tool: "configure_decision_learning", kind: "write" } })
 			.input(DecisionLearningConfigSchema)
 			.output(DecisionLearningConfigSchema),
 		correct: oc
+			.route({ mcp: { tool: "correct_decision_learning", kind: "write" } })
 			.input(LearningCorrectionInputSchema)
 			.output(RecordLearningInteractionOutputSchema),
 		recordDeckRoutings: oc

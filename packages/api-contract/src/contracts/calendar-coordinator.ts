@@ -21,7 +21,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "GET",
 				path: "/accounts",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "list_calendar_accounts",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(z.object({ scope: z.enum(["tenant", "user"]) }).strict())
 			.output(
@@ -36,7 +40,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "GET",
 				path: "/calendars",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "list_account_calendars",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(CalendarAccountSelectionSchema)
 			.output(
@@ -52,7 +60,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "GET",
 				path: "/configurations",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "list_calendar_coordinators",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(z.object({ workspaceId: z.string().uuid() }).strict())
 			.output(z.array(CalendarConfigurationSchema)),
@@ -60,7 +72,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "POST",
 				path: "/configurations",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: {
+					tool: "configure_calendar_coordinator",
+					kind: "write",
+					scope: "mcp:apps.write",
+				},
 			})
 			.input(ConfigureCalendarsInputSchema)
 			.output(CalendarConfigurationSchema),
@@ -68,7 +84,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "POST",
 				path: "/{id}/activate",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: {
+					tool: "activate_calendar_coordinator",
+					kind: "destructive",
+					scope: "mcp:apps.admin",
+				},
 			})
 			.input(
 				CalendarConfigRevisionSchema.extend({
@@ -80,7 +100,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "POST",
 				path: "/{id}/deactivate",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: {
+					tool: "deactivate_calendar_coordinator",
+					kind: "destructive",
+					scope: "mcp:apps.admin",
+				},
 			})
 			.input(CalendarConfigRevisionSchema)
 			.output(CalendarConfigurationSchema),
@@ -88,7 +112,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "POST",
 				path: "/{id}/preview",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: {
+					tool: "preview_calendar_reconciliation",
+					kind: "write",
+					scope: "mcp:apps.write",
+				},
 			})
 			.input(CalendarConfigRevisionSchema)
 			.output(CalendarPlanSchema),
@@ -96,7 +124,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "POST",
 				path: "/{id}/apply",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: {
+					tool: "apply_calendar_reconciliation",
+					kind: "destructive",
+					scope: "mcp:apps.admin",
+				},
 			})
 			.input(CalendarConfigRevisionSchema.extend({ planId: z.string().uuid() }))
 			.output(CalendarReceiptSchema),
@@ -104,7 +136,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "POST",
 				path: "/{id}/compensation-preview",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: {
+					tool: "preview_calendar_compensation",
+					kind: "write",
+					scope: "mcp:apps.write",
+				},
 			})
 			.input(
 				CalendarConfigRevisionSchema.extend({
@@ -117,7 +153,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "POST",
 				path: "/{id}/compensate",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: {
+					tool: "compensate_calendar_reconciliation",
+					kind: "destructive",
+					scope: "mcp:apps.admin",
+				},
 			})
 			.input(CalendarConfigRevisionSchema.extend({ planId: z.string().uuid() }))
 			.output(CalendarReceiptSchema),
@@ -125,7 +165,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "POST",
 				path: "/{id}/recover",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: {
+					tool: "recover_calendar_reconciliation",
+					kind: "write",
+					scope: "mcp:apps.write",
+				},
 			})
 			.input(CalendarConfigRevisionSchema.extend({ planId: z.string().uuid() }))
 			.output(CalendarReceiptSchema),
@@ -133,7 +177,11 @@ export const calendarCoordinatorContract = oc
 			.route({
 				method: "POST",
 				path: "/subscriptions/{subscriptionId}/reconcile",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: {
+					tool: "reconcile_calendar_subscription",
+					kind: "destructive",
+					scope: "mcp:apps.admin",
+				},
 			})
 			.input(
 				z.object({
@@ -143,7 +191,15 @@ export const calendarCoordinatorContract = oc
 			)
 			.output(CalendarReceiptSchema),
 		status: oc
-			.route({ method: "GET", path: "/{id}", mcp: { scope: "mcp:apps.read" } })
+			.route({
+				method: "GET",
+				path: "/{id}",
+				mcp: {
+					tool: "get_calendar_coordinator_status",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
+			})
 			.input(z.object({ id: z.string().uuid() }))
 			.output(CalendarStatusSchema),
 	});

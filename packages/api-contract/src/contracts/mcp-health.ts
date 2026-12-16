@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 /**
  * MCP Health Check Contract
@@ -28,6 +29,7 @@ export const mcpHealthContract = oc
 		 * Connects via Streamable HTTP, verifies tools, schemas, and connectivity.
 		 */
 		run: oc
+			.route({ mcp: { endpointScope: "mcp:observe.write" } })
 			.input(
 				z.object({
 					appSlug: z

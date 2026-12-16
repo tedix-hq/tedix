@@ -236,6 +236,12 @@ export const kernelRuntimeContract = oc
 			.output(TediMessageAttachmentSchema),
 		listConversations: oc
 			.route({
+				mcp: {
+					tool: "list_kernel_runtime_conversations",
+					homeAliases: ["list_conversations", "read_conversation_title"],
+					homeScope: "mcp:messaging.read",
+					endpointScope: "mcp:tedis.read",
+				},
 				method: "GET",
 				path: "/conversations",
 				summary: "List Tedix Home conversations",
@@ -352,6 +358,12 @@ export const kernelRuntimeContract = oc
 
 		readMessages: oc
 			.route({
+				mcp: {
+					tool: "read_kernel_runtime_messages",
+					homeAliases: ["read_home_messages", "read_home_messages_compact"],
+					homeScope: "mcp:messaging.read",
+					endpointScope: "mcp:tedis.read",
+				},
 				method: "GET",
 				path: "/conversations/{conversationId}/messages",
 				summary: "Read Tedix Home conversation messages",
@@ -422,7 +434,7 @@ export const kernelRuntimeContract = oc
 					"Read a conversation's run-free durable event stream by offset",
 				description:
 					"Canonical-D1 replay of a Home conversation's durable events that carry no run id — the conversation.updated overlay family (rename, pin, archive, auto-title) and, once the ledger is purged, the permanent-delete tombstone marker as the stream's terminal frame. Returns the same stream receipt shape as readRunEvents so resume-by-offset clients share one cursor model.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: { endpointScope: true, scope: "mcp:tedis.read" },
 			})
 			.input(ReadHomeConversationEventsInputSchema)
 			.output(RuntimeStreamReadOutputSchema),
@@ -441,6 +453,11 @@ export const kernelRuntimeContract = oc
 
 		readChildRunEvidence: oc
 			.route({
+				mcp: {
+					homeAliases: ["read_child_run_evidence"],
+					homeScope: "mcp:messaging.read",
+					endpointScope: "mcp:tedis.read",
+				},
 				method: "GET",
 				path: "/child-runs/{childRunId}/evidence",
 				summary: "Read evidence for a delegated Tedix Home child run",
@@ -452,6 +469,11 @@ export const kernelRuntimeContract = oc
 
 		readChildRunTree: oc
 			.route({
+				mcp: {
+					homeAliases: ["read_child_run_tree", "read_child_run_tree_compact"],
+					homeScope: "mcp:messaging.read",
+					endpointScope: "mcp:tedis.read",
+				},
 				method: "GET",
 				path: "/conversations/{conversationId}/child-tree",
 				summary: "Read Tedix Home delegated child-run tree",
@@ -493,6 +515,11 @@ export const kernelRuntimeContract = oc
 
 		readRun: oc
 			.route({
+				mcp: {
+					homeAliases: ["read_home_run", "read_home_run_compact"],
+					homeScope: "mcp:messaging.read",
+					endpointScope: "mcp:tedis.read",
+				},
 				method: "GET",
 				path: "/runs/{runId}",
 				summary: "Read one Tedix Home run",
@@ -504,6 +531,11 @@ export const kernelRuntimeContract = oc
 
 		readRunTrace: oc
 			.route({
+				mcp: {
+					homeAliases: ["read_home_trace"],
+					homeScope: "mcp:messaging.read",
+					endpointScope: "mcp:tedis.read",
+				},
 				method: "GET",
 				path: "/runs/{runId}/trace",
 				summary: "Read one converged multi-tedi Home run trace",
@@ -515,6 +547,11 @@ export const kernelRuntimeContract = oc
 
 		readRunEvents: oc
 			.route({
+				mcp: {
+					homeAliases: ["read_home_run_events"],
+					homeScope: "mcp:messaging.read",
+					endpointScope: "mcp:tedis.read",
+				},
 				method: "GET",
 				path: "/runs/{runId}/events",
 				summary: "Read a Tedix Home run's durable event stream by offset",
@@ -573,6 +610,12 @@ export const kernelRuntimeContract = oc
 
 		enqueueMessage: oc
 			.route({
+				mcp: {
+					tool: "enqueue_kernel_runtime_message",
+					homeAliases: ["ask"],
+					homeScope: "mcp:messaging.write",
+					endpointScope: "mcp:tedis.write",
+				},
 				method: "POST",
 				path: "/messages/enqueue",
 				summary: "Record or delegate a Tedix Home message",
@@ -596,6 +639,7 @@ export const kernelRuntimeContract = oc
 
 		readToolResult: oc
 			.route({
+				mcp: { endpointScope: "mcp:tedis.read" },
 				method: "GET",
 				path: "/conversations/{conversationId}/tool-results/{resultId}",
 				summary: "Read a retained Home tool result",
@@ -653,7 +697,7 @@ export const kernelRuntimeContract = oc
 				summary: "Retry a failed Tedix Home routing or delegated run",
 				description:
 					"Retries a terminal failed run. Model failures before routing replay the saved message through current ingress authorization and policy, sharing one retry run for repeated or concurrent calls. Delegated failures re-dispatch the stored delegation work order to the same target under a fresh run id. The original run remains failed. Routing failures expose run.metadata.routeFailure with code HOME_ROUTE_UNAVAILABLE, retryable=true and retryRunId.",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { endpointScope: true, scope: "mcp:tedis.write" },
 			})
 			.input(RetryHomeRunInputSchema)
 			.output(
@@ -688,7 +732,7 @@ export const kernelRuntimeContract = oc
 				summary: "Gate a repo_commit through the write-approval latch",
 				description:
 					"Called by the tedi DO (service binding only) before executing a git commit. Recomputes the risk tier server-side and either auto-resolves the approval row (low-risk trusted tool) or parks it pending human review. The MCP executor is NEVER called here — execution happens in the DO after the status reaches 'approved'.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -753,7 +797,7 @@ export const kernelRuntimeContract = oc
 					"Gate a codemode `execute` session through the write-approval latch",
 				description:
 					"Called by the tedi DO (service binding only) when a network-isolated `execute` call is attempted in a coding session that is not pre-authorized. Arbitrary model JS over the durable workspace is always HIGH risk, so this always parks a human approval card (never auto-resolves). On approval the DO authorizes the whole session and the model re-issues `execute`, which then runs inline — the parked code is never re-run server-side.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -786,7 +830,7 @@ export const kernelRuntimeContract = oc
 				summary: "Poll the status of a repo_commit approval request",
 				description:
 					"Called by the tedi DO drain loop (service binding only) to check whether a parked repo_commit approval has been resolved. Returns the raw status row so the DO can decide to proceed or wait.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z.object({

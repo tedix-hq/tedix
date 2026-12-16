@@ -366,6 +366,10 @@ export const catalogContract = oc
 		 */
 		createTenantOpenApiMcpApp: oc
 			.route({
+				mcp: {
+					tool: "create_tenant_openapi_mcp_app",
+					nameScopes: { create_tenant_openapi_mcp_app: "mcp:settings" },
+				},
 				tags: ["REST"],
 				method: "POST",
 				path: "/tenant-openapi-mcp-app",
@@ -601,6 +605,7 @@ export const catalogContract = oc
 		 */
 		reconcileApp: oc
 			.route({
+				mcp: { nameScopes: { reconcile_app: "mcp:settings" } },
 				method: "POST",
 				path: "/reconcile-app",
 				summary: "Reconcile catalog app",
@@ -621,6 +626,7 @@ export const catalogContract = oc
 		 */
 		updateApp: oc
 			.route({
+				mcp: { nameScopes: { update_app: "mcp:settings" } },
 				method: "PATCH",
 				path: "/apps/{id}",
 				summary: "Update catalog app",
@@ -654,6 +660,7 @@ export const catalogContract = oc
 		 */
 		deleteApp: oc
 			.route({
+				mcp: { nameScopes: { delete_app: "mcp:settings" } },
 				method: "DELETE",
 				path: "/apps/{id}",
 				summary: "Delete catalog app",

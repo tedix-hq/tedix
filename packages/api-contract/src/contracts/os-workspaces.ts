@@ -122,7 +122,7 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/schedules",
 					summary: "List schedules you can access",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: { tool: "list_os_schedules", scope: "mcp:apps.read" },
 				})
 				.input(OsScheduleListInputSchema)
 				.output(OsScheduleListResultSchema),
@@ -173,7 +173,7 @@ export const osWorkspacesContract = oc
 					summary: "List the scheduled skills that run for a Workspace",
 					description:
 						"A skill runs for a Workspace when the Workspace has an active resource with providerId tedix, resourceType skill and the skill id as providerResourceId; create_factory with a workspaceId adds it. Each item gives the skill's name and purpose, its daily run times, its next run and its latest finished run. Historical skipped runs are left out. Optional resource metadata: purpose (one line) and runsAt {timeZone, times[HH:MM]}, the daily local slots declared in the skill frontmatter.",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: { tool: "list_os_workspace_schedules", scope: "mcp:apps.read" },
 				})
 				.input(workspaceIdInput.strict())
 				.output(
@@ -249,7 +249,7 @@ export const osWorkspacesContract = oc
 					summary: "Link a skill to a Workspace, so it shows what runs it",
 					description:
 						"Adds the Workspace's tedix/skill resource for the skill, or restores a removed one; linking an already linked skill changes nothing. The tedi that runs it and the apps whose tools it declares are linked too (tedix/tedi, tedix/connection). The skill's schedule, tedi and runs are unchanged: the link only says this skill runs for this Workspace, so its Resources list the skill with its schedule, next run and last run.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: { tool: "link_os_workspace_skill", scope: "mcp:apps.write" },
 				})
 				.input(LinkWorkspaceSkillInputSchema)
 				.output(LinkWorkspaceSkillResultSchema),
@@ -260,7 +260,7 @@ export const osWorkspacesContract = oc
 					summary: "Unlink a skill from a Workspace",
 					description:
 						"Marks the Workspace's link to the skill removed. The skill, its schedule and its runs are unchanged, and linking it again restores the same link.",
-					mcp: { scope: "mcp:apps.admin" },
+					mcp: { tool: "unlink_os_workspace_skill", scope: "mcp:apps.admin" },
 				})
 				.input(LinkWorkspaceSkillInputSchema)
 				.output(UnlinkWorkspaceSkillResultSchema),
@@ -271,7 +271,10 @@ export const osWorkspacesContract = oc
 					summary: "Link the skills a Workspace's own data says run it",
 					description:
 						"Finds the lane skill of every factory project bound to the Workspace (project metadata factory.workspaceId) or linked to it as a Work project, and every skill whose runs wrote revisions of the Workspace's Outputs, then links each one that is not linked yet. It also links, as their own resources, the tedi that runs each linked skill (tedix/tedi) and each app whose tools a linked skill declares (tedix/connection). Safe to repeat: an existing link is reported already_linked and kept. dryRun (the default) only reports what it would link.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "link_os_workspace_factory_skills",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(LinkWorkspaceFactorySkillsInputSchema)
 				.output(LinkWorkspaceFactorySkillsResultSchema),
@@ -317,7 +320,7 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/workspaces/{workspaceId}/work/projects",
 					summary: "Link a canonical Work project to a Workspace",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: { endpointScope: true, scope: "mcp:apps.write" },
 				})
 				.input(workspaceIdInput.extend({ projectId: z.string().uuid() }))
 				.output(z.object({ link: OsWorkspaceProjectSchema })),
@@ -372,7 +375,11 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/conversations/agent-browser-chat/delete",
 					summary: "Delete the verified session's own disposable test chat",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						toolScope: "mcp:apps.write",
+						scopeTool: "delete_agent_browser_chat",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(AgentBrowserChatDeleteInputSchema)
 				.output(AgentBrowserChatDeleteResultSchema),
@@ -384,7 +391,7 @@ export const osWorkspacesContract = oc
 						"Move a started chat with its history and outputs to another workspace",
 					description:
 						"Requires write access to both workspaces. Confirm the visibility change before moving a private chat into a shared workspace.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: { tool: "move_os_conversation", scope: "mcp:apps.write" },
 				})
 				.input(MoveOsConversationInputSchema)
 				.output(MoveOsConversationResultSchema),
@@ -448,7 +455,11 @@ export const osWorkspacesContract = oc
 					summary: "List agent collaboration proposals for a Canvas workspace",
 					description:
 						"Lists durable proposal previews independently from the live collaborative draft. Filters are tenant-scoped and a preview is never canonical artifact content.",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "list_os_collaboration_proposals",
+						kind: "read",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -489,7 +500,11 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/collaboration-proposals/{proposalId}",
 					summary: "Get one agent collaboration proposal",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "get_os_collaboration_proposal",
+						kind: "read",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(proposalIdInput)
 				.output(z.object({ proposal: OsCollaborationProposalSchema })),
@@ -500,7 +515,11 @@ export const osWorkspacesContract = oc
 					summary: "Create an agent collaboration proposal",
 					description:
 						"Preferred assistant editing path for an existing workspace document. The claimed source must exactly match the authenticated workflow run or external-agent session; chat lineage is unsupported until it has an attested transport identity. Pins the proposal to the current immutable revision and records a non-canonical preview. Use updatePreview from the same producer to refine it, then let the workspace Review UI apply it after any live draft is saved.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "create_os_collaboration_proposal",
+						kind: "write",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -519,7 +538,11 @@ export const osWorkspacesContract = oc
 					summary: "Advance an agent collaboration proposal preview",
 					description:
 						"Replaces the latest full preview and increments its streaming sequence under compare-and-swap. Only the server-attested producer of an open proposal can advance it; this never writes a canonical revision.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "update_os_collaboration_proposal_preview",
+						kind: "write",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(
 					proposalIdInput.extend({
@@ -540,7 +563,11 @@ export const osWorkspacesContract = oc
 					summary: "Accept and freeze an agent collaboration proposal",
 					description:
 						"Freezes the preview for review with rationale and evidence. A stale app proposal is refused with reason stale_base when its changed files overlap mainline changes since its base. Disjoint file changes are rebased onto the current revision before acceptance. Acceptance alone is not canonical; merge is a separate explicit operation.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "accept_os_collaboration_proposal",
+						kind: "write",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(proposalDecisionInput)
 				.output(z.object({ proposal: OsCollaborationProposalSchema })),
@@ -551,7 +578,11 @@ export const osWorkspacesContract = oc
 					summary: "Reject an agent collaboration proposal",
 					description:
 						"Rejects an open or accepted proposal with an auditable rationale and evidence without changing canonical content.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "reject_os_collaboration_proposal",
+						kind: "write",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(proposalDecisionInput)
 				.output(z.object({ proposal: OsCollaborationProposalSchema })),
@@ -563,7 +594,11 @@ export const osWorkspacesContract = oc
 					summary: "Merge an accepted collaboration proposal",
 					description:
 						"Appends the accepted preview as the next immutable gadget/output revision and settles the proposal in one D1 batch. A changed canonical base fails with a typed revision conflict; the live collaborative draft is never overwritten. This API does not inspect unsaved editor changes: applying from the workspace Review UI is preferred because it checks draft state. A direct merge can leave an edited live draft requiring version comparison.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "merge_os_collaboration_proposal",
+						kind: "write",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(proposalDecisionInput)
 				.output(

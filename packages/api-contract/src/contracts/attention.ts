@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
@@ -41,6 +42,11 @@ export const attentionContract = oc
 	.router({
 		showDeck: oc
 			.route({
+				mcp: {
+					tool: "show_deck",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				summary: "Show decisions that need you",
 				description:
 					"Render the authenticated member’s ranked Decisions here, with full drafts, evidence, answers and authorized actions. Use when decisions deserve attention; terminal hosts receive Markdown links.",
@@ -49,6 +55,11 @@ export const attentionContract = oc
 			.output(AttentionAppViewSchema),
 		showFeed: oc
 			.route({
+				mcp: {
+					tool: "show_feed",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				summary: "Show your Activity",
 				description:
 					"Render the authenticated member’s ranked Activity (Needs you and Updates) here, including personal-agent findings and provenance. Terminal hosts receive Markdown links.",
@@ -57,6 +68,11 @@ export const attentionContract = oc
 			.output(AttentionAppViewSchema),
 		rankDeckCards: oc
 			.route({
+				mcp: {
+					tool: "rank_deck_cards",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary: "Rank the caller's Decisions without deciding or hiding cards",
 			})
 			.input(AttentionViewInputSchema)
@@ -70,6 +86,11 @@ export const attentionContract = oc
 			),
 		listDeckCards: oc
 			.route({
+				mcp: {
+					tool: "list_deck_cards",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				summary: "List every card waiting for you",
 				description:
 					"Read every open decision and factory card waiting for you. This is read-only and does not answer, approve, change or hide any card.",
@@ -87,6 +108,11 @@ export const attentionContract = oc
 			.output(DeckProjectionSchema),
 		getDeckCard: oc
 			.route({
+				mcp: {
+					tool: "get_deck_card",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				summary: "Read one card waiting for you",
 				description:
 					"Read one open decision or factory card without answering or changing it.",
@@ -100,6 +126,11 @@ export const attentionContract = oc
 			.output(DeckCardSchema),
 		setOwnerDecisionCheckGrant: oc
 			.route({
+				mcp: {
+					tool: "set_owner_decision_check_grant",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary: "Designate your own cards for a live independent Check",
 				description:
 					"As the human accountable owner of the Work under review, authorize one current independent Check Attempt to verify exact interaction IDs in your open inbox and the designated Decisions app. Only state and membership are shared. Pass a null grant to revoke.",
@@ -108,6 +139,11 @@ export const attentionContract = oc
 			.output(z.strictObject({ granted: z.boolean() })),
 		verifyOwnerDecisionCards: oc
 			.route({
+				mcp: {
+					tool: "verify_owner_decision_cards",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				summary: "Verify exact owner cards as the admitted independent checker",
 				description:
 					"Read only state, version and complete membership of the interaction IDs designated by the owner for your current Check Attempt. Decisions membership uses the designated app and the owner's settings. A failed read is not proof of absence.",
@@ -116,6 +152,11 @@ export const attentionContract = oc
 			.output(OwnerDecisionCheckResultSchema),
 		decideDeckCard: oc
 			.route({
+				mcp: {
+					tool: "decide_deck_card",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary: "Answer a card waiting for you",
 				description:
 					"Answer a Decisions card. For kind factory_changes, ask the factory to rewrite the draft card; each round creates a new revision of the same draft. Use kind factory_restore to restore an earlier revision. This does not approve or execute the card.",
@@ -124,6 +165,11 @@ export const attentionContract = oc
 			.output(z.strictObject({ saved: z.literal(true), cardId: z.string() })),
 		curationInbox: oc
 			.route({
+				mcp: {
+					tool: "list_deck_curation_inbox",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				summary: "Read the explicitly delegated recipient curation inbox",
 			})
 			.input(DeckCurationScopeSchema)
@@ -136,6 +182,11 @@ export const attentionContract = oc
 			),
 		curateDeckCard: oc
 			.route({
+				mcp: {
+					tool: "curate_deck_card",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary:
 					"Correct a card's display text as its recipient or a scoped Decisions curator, with immutable audit history. The recipient needs no gadget grant and may correct credential-related text; curators may not. Supply presentation for a direct face correction without a creator session. handleInternally creates only a reversible internal task under the active organization autonomy policy as its owning agent; never answers or sends as the recipient.",
 			})
@@ -143,6 +194,11 @@ export const attentionContract = oc
 			.output(CardRevisionSchema),
 		retireDeckCard: oc
 			.route({
+				mcp: {
+					tool: "retire_deck_card",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary: "Retire a Decisions card without answering it",
 				description:
 					"Takes a card out of the recipient's Decisions as expired, handled elsewhere, superseded, no longer relevant or a duplicate, with immutable undo history. Never answers, approves or executes the card. The recipient may retire any card; agents may retire non-critical cards they own or curate, and their own duplicates of a card that keeps the same protected ask.",
@@ -151,6 +207,11 @@ export const attentionContract = oc
 			.output(DeckRetirementResultSchema),
 		mergeDeckCards: oc
 			.route({
+				mcp: {
+					tool: "merge_deck_cards",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary: "Merge duplicate Decisions cards into one",
 				description:
 					"Keeps one live card and retires each duplicate of the same Work Item or ask as a linked duplicate, with undo history. A protected duplicate merges only into a card that is protected too.",
@@ -164,6 +225,11 @@ export const attentionContract = oc
 			),
 		getDeckPipelineStatus: oc
 			.route({
+				mcp: {
+					tool: "get_deck_pipeline_status",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				summary: "Read how Decisions is being cleaned",
 				description:
 					"When the Decisions sweep last ran (and whether it is overdue), the rules learned from the person's Not useful reasons, and week-1 metrics: cards at 08:30, share marked not useful and undone removals.",
@@ -172,6 +238,11 @@ export const attentionContract = oc
 			.output(DeckPipelineStatusSchema),
 		markDeckCardNotUseful: oc
 			.route({
+				mcp: {
+					tool: "mark_deck_card_not_useful",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary: "Mark a Decisions card not useful, with the reason",
 				description:
 					"The recipient's own feedback: already decided, expired, agent could do this, duplicate or not for me. Retires the card without answering it (undo restores it), teaches the Decisions ranker immediately, and three identical reasons from one source become a learned rule the person can remove. Declining a card is a different action.",
@@ -180,6 +251,11 @@ export const attentionContract = oc
 			.output(MarkDeckCardNotUsefulResultSchema),
 		removeDeckRule: oc
 			.route({
+				mcp: {
+					tool: "remove_deck_rule",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary: "Remove a learned Decisions rule",
 				description:
 					"Removes one rule Decisions learned from the person's repeated Not useful reasons. Only the person the rule serves can remove it.",
@@ -188,6 +264,11 @@ export const attentionContract = oc
 			.output(RemoveDeckRuleResultSchema),
 		rankCurationInbox: oc
 			.route({
+				mcp: {
+					tool: "rank_deck_curation_inbox",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				summary:
 					"Persist negative-only rank signals for a delegated recipient inbox",
 			})
@@ -199,6 +280,13 @@ export const attentionContract = oc
 				}),
 			),
 		listFeedForYou: oc
+			.route({
+				mcp: {
+					tool: "list_feed_for_you",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
+			})
 			.input(AttentionViewInputSchema)
 			.output(ForYouProjectionSchema),
 	});

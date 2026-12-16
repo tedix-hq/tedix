@@ -91,7 +91,7 @@ export const organizationsContract = oc
 
 				description:
 					"Read a scheduled retention receipt for the active organization and verify its exact archived object.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { endpointScope: true, scope: "mcp:apps.read" },
 			})
 			.input(D1RetentionArchiveReadInputSchema)
 			.output(D1RetentionArchiveReadResultSchema),
@@ -108,7 +108,13 @@ export const organizationsContract = oc
 			.input(OrganizationDomainKeySchema)
 			.output(OrganizationDomainSchema),
 		removeCustomDomain: oc
-			.route({ method: "DELETE", mcp: { scope: "mcp:apps.write" } })
+			.route({
+				method: "DELETE",
+				mcp: {
+					tool: "remove_organizations_custom_domain",
+					scope: "mcp:apps.write",
+				},
+			})
 			.input(OrganizationDomainKeySchema)
 			.output(SuccessResponseSchema),
 		getDataResidency: oc
@@ -145,7 +151,10 @@ export const organizationsContract = oc
 			.output(ResidencyProviderSchema),
 		listMcpAuthorizations: oc
 			.route({ method: "GET" })
-			.route({ summary: "List your Connect authorizations" })
+			.route({
+				mcp: { requireToolBinding: true, scopeTool: "list_mcp_authorizations" },
+				summary: "List your Connect authorizations",
+			})
 			.input(ListMcpAuthorizationsInputSchema)
 			.output(ListMcpAuthorizationsResultSchema),
 		listInboundClientInventory: oc
@@ -433,7 +442,7 @@ export const organizationsContract = oc
 				summary: "Complete Tedix OS onboarding",
 				description:
 					"Enable Tedix OS for an existing organization where the signed-in person is an active owner, even while using another OS organization. Supply the existing name and slug to preserve them. Idempotent; requires app-write scope and owner membership, not platform administration.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { endpointScope: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				z.object({
@@ -564,7 +573,7 @@ export const organizationsContract = oc
 				path: "/slug-check/{slug}",
 				summary: "Check slug availability",
 				description: "Check if an organization slug is available for use",
-				mcp: { audience: "platform" },
+				mcp: { tool: "is_organizations_slug_available", audience: "platform" },
 			})
 			.input(SlugParamSchema)
 			.output(z.object({ available: z.boolean() })),
@@ -671,7 +680,7 @@ export const organizationsContract = oc
 				path: "/{organizationId}/deletion-inventory",
 
 				summary: "Record a read-only organization deletion inventory",
-				mcp: { audience: "platform" },
+				mcp: { tool: "inventory_organizations_deletion", audience: "platform" },
 			})
 			.input(
 				z.object({

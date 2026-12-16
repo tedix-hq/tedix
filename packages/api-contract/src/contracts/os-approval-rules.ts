@@ -72,7 +72,11 @@ export const osApprovalRulesContract = oc
 				description:
 					"Create an enabled standing approval for an action kind and optional exact tool and verb, lasting expiresInDays (1, 7 or 30) or with no end. Repeated creation of the same scope returns its rule, renewed when expired or when a duration is given. Rules apply at creation and through the manual sweep; destructive actions never match; an expired rule stops approving.",
 				successStatus: 201,
-				mcp: { scope: "mcp:apps.write" },
+				mcp: {
+					tool: "create_os_approval_rule",
+					kind: "write",
+					scope: "mcp:apps.write",
+				},
 			})
 			.input(
 				z
@@ -121,7 +125,11 @@ export const osApprovalRulesContract = oc
 				summary: "List auto-approval rules",
 				description:
 					"List the organization's auto-approval rules, newest first, including disabled rules.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "list_os_approval_rules",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
 			})
 			.output(z.object({ items: z.array(OsApprovalRuleSchema) })),
 
@@ -132,7 +140,11 @@ export const osApprovalRulesContract = oc
 				summary: "Enable or disable an auto-approval rule",
 				description:
 					"Turning a standing approval on with expiresInDays (1, 7, 30 or null for no end) sets how long it lasts from now; this renews an expired rule.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: {
+					tool: "set_os_approval_rule_enabled",
+					kind: "write",
+					scope: "mcp:apps.write",
+				},
 			})
 			.input(
 				z
@@ -155,7 +167,11 @@ export const osApprovalRulesContract = oc
 				summary: "Permanently delete a disabled auto-approval rule",
 				description:
 					"Requires os:admin and a disabled rule. Historical approval and audit rows keep the deleted rule id in their evidence.",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: {
+					tool: "delete_os_approval_rule",
+					kind: "destructive",
+					scope: "mcp:apps.admin",
+				},
 			})
 			.input(z.object({ ruleId: z.uuid() }))
 			.output(z.object({ deleted: z.literal(true) })),
@@ -167,7 +183,11 @@ export const osApprovalRulesContract = oc
 				summary: "Apply enabled auto-approval rules to pending approvals",
 				description:
 					"Idempotent sweep: resolves eligible pending approvals matching an enabled action kind and its optional exact tool and verb scope, through the canonical resolution path, with the rule id in the resolution note. Destructive actions, deploys, browser takeover, resolved requests, and expired approvals are skipped.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: {
+					tool: "apply_os_approval_rules",
+					kind: "write",
+					scope: "mcp:apps.write",
+				},
 			})
 			.output(
 				z.object({

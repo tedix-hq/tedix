@@ -139,6 +139,7 @@ export const mcpServerContract = oc
 		 */
 		register: oc
 			.route({
+				mcp: { endpointScope: "mcp:apps.write" },
 				method: "POST",
 				path: "/register",
 				summary: "Register Descope MCP Server",
@@ -192,6 +193,7 @@ export const mcpServerContract = oc
 		 */
 		getStatus: oc
 			.route({
+				mcp: { tool: "get_mcp_server_status", endpointScope: "mcp:apps.read" },
 				method: "GET",
 				path: "/status",
 				summary: "Get MCP Server status",

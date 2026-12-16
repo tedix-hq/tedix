@@ -79,7 +79,7 @@ export function createTedisChannelsSessionsProcedures() {
 				method: "GET",
 				path: "/{tediId}/sessions/state",
 				summary: "List session organization state",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: { tool: "list_tedi_session_states", scope: "mcp:tedis.read" },
 			})
 			.input(TediIdParamSchema)
 			.output(TediSessionStateListSchema),

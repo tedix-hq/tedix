@@ -31,6 +31,7 @@ export const tenantCatalogContract = oc
 		 */
 		installTenantMcpApp: oc
 			.route({
+				mcp: { nameScopes: { install_tenant_mcp_app: "mcp:settings" } },
 				tags: ["REST"],
 				method: "POST",
 				path: "/install-tenant-mcp-app",
@@ -43,6 +44,7 @@ export const tenantCatalogContract = oc
 
 		installTenantMcpApps: oc
 			.route({
+				mcp: { nameScopes: { install_tenant_mcp_apps: "mcp:settings" } },
 				tags: ["REST"],
 				method: "POST",
 				path: "/install-tenant-mcp-apps",
@@ -55,6 +57,7 @@ export const tenantCatalogContract = oc
 
 		uninstallTenantMcpApp: oc
 			.route({
+				mcp: { nameScopes: { uninstall_tenant_mcp_app: "mcp:settings" } },
 				tags: ["REST"],
 				method: "POST",
 				path: "/uninstall-tenant-mcp-app",

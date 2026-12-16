@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 /**
  * Workflows Contract for oRPC
@@ -490,6 +491,7 @@ export const workflowsContract = oc
 		 */
 		getStatus: oc
 			.route({
+				mcp: { tool: "get_workflows_status" },
 				method: "GET",
 				path: "/workflows/{workflowId}/status",
 				summary: "Get workflow status",
@@ -505,6 +507,7 @@ export const workflowsContract = oc
 
 		listDefinitions: oc
 			.route({
+				mcp: { tool: "list_workflow_definitions", kind: "read" },
 				method: "GET",
 				path: "/workflows/definitions",
 				summary: "List static and dynamic workflow definitions",
@@ -516,6 +519,7 @@ export const workflowsContract = oc
 
 		listDefinitionHealth: oc
 			.route({
+				mcp: { tool: "list_workflow_definition_health", kind: "read" },
 				method: "GET",
 				path: "/workflows/definition-health",
 				summary: "List workflow definition health and drift",

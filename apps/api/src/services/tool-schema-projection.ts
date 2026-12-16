@@ -16,6 +16,7 @@ import {
 	operatorKindToAnnotations,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
+	CONTRACT_MCP_ROUTES,
 	listContractEndpoints,
 	type ResolvedContractEndpoint,
 } from "@tedix/api-contract/utils/contract-routers";
@@ -744,55 +745,16 @@ export function targetColumns(
 	}
 }
 
-export const RETIRED_PROJECTION_ENDPOINTS = [
-	// The API accepts these only from internal service bindings.
-	"tokenExchange/exchange",
-	"runtimeEntitlements/authorizeInference",
-	"runtimeEntitlements/checkTurnCredits",
-	"runtimeEntitlements/recordGatewayUsage",
-	"runtimeEntitlements/recordProviderKeyUsage",
-	"runtimeEntitlements/checkModelEgress",
-	"tedis/ingestRuntimeProjection",
-	"tedis/listRuntimeMetaBySlugs",
-	"tedis/listCallableBySlugs",
-	"tedis/cleanupSnapshots",
-	"kernelRuntime/proposeRepoCommit",
-	"kernelRuntime/proposeCodemodeExecute",
-	"kernelRuntime/getRepoCommitApprovalStatus",
-	"cognitiveRuntime/getTurnMemory",
-	"cognitiveRuntime/rankDiscovery",
-	"cognitiveRuntime/rankSkills",
-	"cognitiveRuntime/writeDispatchIdempotency",
-	"cognitiveRuntime/patchDispatchIdempotency",
-	"analytics/trackEmbeddedWidgetLifecycle",
-	"analytics/trackWidgetEvents",
-	"analytics/trackEmbeddedAttentionOutcome",
-	"analytics/correlateEmbeddedAttentionFollowUps",
-	"tediEmail/inboundEmail",
-	"tediEmail/recordOutcome",
-	// Benchmark and pilot procedures are available through the API only.
-	"graphRetrievalBenchmarks/createSuite",
-	"graphRetrievalBenchmarks/addCase",
-	"graphRetrievalBenchmarks/lockSuite",
-	"graphRetrievalBenchmarks/getSuite",
-	"graphRetrievalBenchmarks/startPair",
-	"graphRetrievalBenchmarks/recordObservation",
-	"graphRetrievalBenchmarks/completeRun",
-	"graphRetrievalBenchmarks/executePair",
-	"graphRetrievalBenchmarks/evaluatePair",
-	"graphRetrievalBenchmarks/getRun",
-	"graphRetrievalBenchmarks/archiveEvidence",
-	"graphRetrievalBenchmarks/getEvaluation",
-	"graphRetrievalBenchmarks/getGate",
-	"tedis/runTelegramSecretPilot",
-] as const;
+export const RETIRED_PROJECTION_ENDPOINTS = [...CONTRACT_MCP_ROUTES]
+	.filter(([, mcp]) => mcp.retired)
+	.map(([endpoint]) => endpoint);
 
 /**
  * A route marked `mcp.hidden` in its contract never materializes as an MCP
  * tool; it stays registered for contract/router parity.
  */
 function isProjectableEndpoint(endpoint: ResolvedContractEndpoint): boolean {
-	return endpoint.route?.mcp?.hidden !== true;
+	return !endpoint.route?.mcp?.hidden && !endpoint.route?.mcp?.retired;
 }
 
 export function endpointPathOf(endpoint: ResolvedContractEndpoint): string {

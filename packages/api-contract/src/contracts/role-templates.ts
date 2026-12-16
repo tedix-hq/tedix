@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 /**
  * Role Templates Contract (reusable role primitive)
@@ -105,6 +106,7 @@ export const roleTemplatesContract = oc
 	.router({
 		create: oc
 			.route({
+				mcp: { tool: "create_role_template", kind: "write" },
 				method: "POST",
 				path: "" as `/${string}`,
 				summary: "Create role template",
@@ -140,6 +142,7 @@ export const roleTemplatesContract = oc
 
 		list: oc
 			.route({
+				mcp: { tool: "list_role_templates", kind: "read" },
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List role templates",
@@ -165,6 +168,7 @@ export const roleTemplatesContract = oc
 
 		update: oc
 			.route({
+				mcp: { tool: "update_role_template", kind: "write" },
 				method: "PATCH",
 				path: "/{id}",
 				summary: "Update role template",
@@ -195,6 +199,7 @@ export const roleTemplatesContract = oc
 
 		archive: oc
 			.route({
+				mcp: { tool: "archive_role_template", kind: "destructive" },
 				method: "POST",
 				path: "/{id}/archive",
 				summary: "Archive role template",
@@ -211,6 +216,7 @@ export const roleTemplatesContract = oc
 
 		restore: oc
 			.route({
+				mcp: { tool: "restore_role_template", kind: "write" },
 				method: "POST",
 				path: "/{id}/restore",
 				summary: "Restore archived role template",
@@ -227,6 +233,7 @@ export const roleTemplatesContract = oc
 
 		copyPlatform: oc
 			.route({
+				mcp: { tool: "copy_platform_role_template", kind: "write" },
 				method: "POST",
 				path: "/copy-platform",
 				summary: "Copy a platform role template into your organization",
@@ -243,6 +250,7 @@ export const roleTemplatesContract = oc
 
 		apply: oc
 			.route({
+				mcp: { tool: "apply_role_template", kind: "destructive" },
 				method: "POST",
 				path: "/apply",
 				summary: "Apply role template to a tedi",

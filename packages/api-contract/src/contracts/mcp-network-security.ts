@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
@@ -18,6 +19,7 @@ export const mcpNetworkSecurityContract = oc
 	.router({
 		getConfig: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.read" },
 				method: "GET",
 				path: "/config/{organizationId}",
 				summary: "Read the tenant MCP network boundary",
@@ -26,6 +28,7 @@ export const mcpNetworkSecurityContract = oc
 			.output(GetMcpNetworkSecurityConfigOutputSchema),
 		configure: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.admin" },
 				method: "POST",
 				path: "/configure",
 				summary: "Configure the tenant Cloudflare One MCP boundary",
@@ -36,6 +39,7 @@ export const mcpNetworkSecurityContract = oc
 			.output(ConfigureMcpNetworkSecurityOutputSchema),
 		reconcile: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.write" },
 				method: "POST",
 				path: "/reconcile",
 				summary: "Reconcile Cloudflare Gateway MCP detections",
@@ -46,6 +50,7 @@ export const mcpNetworkSecurityContract = oc
 			.output(ReconcileMcpNetworkSecurityOutputSchema),
 		applyPortalOnlyPolicy: oc
 			.route({
+				mcp: { endpointScope: "mcp:settings.admin" },
 				method: "POST",
 				path: "/apply-portal-only-policy",
 				summary: "Dry-run or apply the Cloudflare Portal-only MCP rule",

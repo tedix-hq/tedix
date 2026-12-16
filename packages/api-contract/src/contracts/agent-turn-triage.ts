@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 
 import {
@@ -86,6 +87,11 @@ export const agentTurnTriageContract = oc
 	.router({
 		triage: oc
 			.route({
+				mcp: {
+					tool: "triage_agent_turn",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "POST",
 				path: "/triage",
 				summary: "Triage an agent turn for urgency",
@@ -97,6 +103,7 @@ export const agentTurnTriageContract = oc
 
 		chooseTool: oc
 			.route({
+				mcp: { tool: "choose_work_tool", endpointScope: "mcp:messaging.read" },
 				method: "POST",
 				path: "/choose-tool",
 				summary: "Choose a coding tool and settings for a task",
@@ -108,6 +115,11 @@ export const agentTurnTriageContract = oc
 
 		labelReply: oc
 			.route({
+				mcp: {
+					tool: "label_agent_reply",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "POST",
 				path: "/label-reply",
 				summary: "Classify an operator's reply to an agent turn",
@@ -119,6 +131,11 @@ export const agentTurnTriageContract = oc
 
 		getPolicy: oc
 			.route({
+				mcp: {
+					tool: "get_agent_turn_triage_policy",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/policy",
 				summary: "Get the caller's agent-turn triage policy",
@@ -130,6 +147,11 @@ export const agentTurnTriageContract = oc
 
 		updatePolicy: oc
 			.route({
+				mcp: {
+					tool: "update_agent_turn_triage_policy",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "PUT",
 				path: "/policy",
 				summary: "Replace the caller's agent-turn triage policy",
@@ -142,6 +164,11 @@ export const agentTurnTriageContract = oc
 
 		requestReplyDraft: oc
 			.route({
+				mcp: {
+					tool: "request_agent_reply_draft",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/reply-drafts/request",
 				summary: "Ask the drafting tedi to draft a reply to a quiet question",
@@ -153,6 +180,11 @@ export const agentTurnTriageContract = oc
 
 		proposeReplyDraft: oc
 			.route({
+				mcp: {
+					tool: "propose_agent_reply_draft",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/reply-drafts",
 				summary: "Store a drafted reply proposal for a quiet question",
@@ -164,6 +196,7 @@ export const agentTurnTriageContract = oc
 
 		retriageQuestions: oc
 			.route({
+				mcp: { tool: "retriage_agent_turn_questions", kind: "write" },
 				method: "POST",
 				path: "/questions/retriage",
 				summary: "Re-triage the caller's open agent-turn questions",
@@ -175,6 +208,11 @@ export const agentTurnTriageContract = oc
 
 		getReplyDraftAcceptance: oc
 			.route({
+				mcp: {
+					tool: "get_agent_reply_draft_acceptance",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/reply-drafts/acceptance",
 				summary: "Measure the caller's reply-draft acceptance per turn type",
@@ -186,6 +224,11 @@ export const agentTurnTriageContract = oc
 
 		getReplyDraftLeaderboard: oc
 			.route({
+				mcp: {
+					tool: "get_agent_reply_draft_leaderboard",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/reply-drafts/leaderboard",
 				summary: "Rank the tedis that draft the caller's replies",
@@ -197,6 +240,11 @@ export const agentTurnTriageContract = oc
 
 		getCaptureHealth: oc
 			.route({
+				mcp: {
+					tool: "get_decision_capture_health",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/capture-health",
 				summary: "Count what decision capture recorded for the caller",
@@ -208,6 +256,7 @@ export const agentTurnTriageContract = oc
 
 		updateLessonTriggers: oc
 			.route({
+				mcp: { tool: "update_lesson_triggers", kind: "write" },
 				method: "POST",
 				path: "/session-lessons/triggers",
 				summary: "Edit an approved lesson's situational triggers",
@@ -216,6 +265,7 @@ export const agentTurnTriageContract = oc
 			.output(BackfillLessonTriggersResultSchema),
 		backfillLessonTriggers: oc
 			.route({
+				mcp: { tool: "backfill_lesson_triggers", kind: "write" },
 				method: "POST",
 				path: "/session-lessons/triggers/backfill",
 				summary: "Backfill missing lesson triggers with a small model",
@@ -224,6 +274,7 @@ export const agentTurnTriageContract = oc
 			.output(BackfillLessonTriggersResultSchema),
 		recordLessonIncident: oc
 			.route({
+				mcp: { tool: "record_lesson_incident", kind: "write" },
 				method: "POST",
 				path: "/session-lessons/incidents",
 				summary: "Record a recurring incident and propose delivery-gap Work",
@@ -232,6 +283,7 @@ export const agentTurnTriageContract = oc
 			.output(RecordLessonIncidentResultSchema),
 		recordSessionFeedback: oc
 			.route({
+				mcp: { tool: "record_session_feedback" },
 				method: "POST",
 				path: "/session-feedback",
 				summary: "Record evidence-backed personal lessons from user feedback",
@@ -240,6 +292,11 @@ export const agentTurnTriageContract = oc
 			.output(RecordSessionFeedbackResultSchema),
 		getSessionLessons: oc
 			.route({
+				mcp: {
+					tool: "get_agent_session_lessons",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "POST",
 				path: "/session-lessons",
 				summary: "Get approved team lessons for a local agent session",
@@ -251,6 +308,11 @@ export const agentTurnTriageContract = oc
 
 		listLessons: oc
 			.route({
+				mcp: {
+					tool: "list_agent_session_lessons",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "GET",
 				path: "/session-lessons/notebook",
 				summary: "List the lessons the caller's sessions receive, newest first",
@@ -262,6 +324,11 @@ export const agentTurnTriageContract = oc
 
 		getLessonEffectiveness: oc
 			.route({
+				mcp: {
+					tool: "get_lesson_effectiveness",
+					kind: "read",
+					endpointScope: "mcp:messaging.read",
+				},
 				method: "POST",
 				path: "/session-lessons/effectiveness",
 				summary:
@@ -274,6 +341,11 @@ export const agentTurnTriageContract = oc
 
 		mineSessionLessons: oc
 			.route({
+				mcp: {
+					tool: "mine_agent_session_lessons",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/session-lessons/mine",
 				summary: "Learn lessons from recent decisions now",
@@ -285,6 +357,11 @@ export const agentTurnTriageContract = oc
 
 		importSessionDecisions: oc
 			.route({
+				mcp: {
+					tool: "import_agent_session_decisions",
+					kind: "write",
+					endpointScope: "mcp:messaging.write",
+				},
 				method: "POST",
 				path: "/session-decisions/import",
 				summary: "Import the caller's past local agent-session decisions",

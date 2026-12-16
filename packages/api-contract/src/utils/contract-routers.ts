@@ -376,6 +376,8 @@ export function listContractMcpRoutes(): Map<string, McpRouteMeta> {
 	return routes;
 }
 
+export const CONTRACT_MCP_ROUTES = listContractMcpRoutes();
+
 function walkContractRouter(
 	router: string,
 	node: unknown,

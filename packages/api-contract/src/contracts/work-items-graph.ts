@@ -27,6 +27,11 @@ import { oc } from "@orpc/contract";
 export const workItemGraphProcedures = {
 	getWorkGraphHealth: oc
 		.route({
+			mcp: {
+				tool: "get_work_graph_health",
+				kind: "read",
+				nameScopes: { get_work_graph_health: "mcp:work" },
+			},
 			method: "GET",
 			path: "/work-graph/health",
 			summary: "Work-graph health report",
@@ -36,6 +41,11 @@ export const workItemGraphProcedures = {
 
 	runWorkGraphSteward: oc
 		.route({
+			mcp: {
+				tool: "run_work_graph_steward",
+				kind: "destructive",
+				nameScopes: { run_work_graph_steward: "mcp:work" },
+			},
 			method: "POST",
 			path: "/work-graph/steward",
 			summary: "Run the work-graph steward",
@@ -45,6 +55,11 @@ export const workItemGraphProcedures = {
 
 	getOrgGraphHealth: oc
 		.route({
+			mcp: {
+				tool: "get_org_graph_health",
+				kind: "read",
+				nameScopes: { get_org_graph_health: "mcp:work" },
+			},
 			method: "GET",
 			path: "/org-graph/health",
 			summary: "Org graph health (blocked-work dependency analysis)",
@@ -91,6 +106,7 @@ export const workItemGraphProcedures = {
 
 	listActivity: oc
 		.route({
+			mcp: { nameScopes: { list_activity: "mcp:work" } },
 			method: "GET",
 			path: "/activity",
 			summary: "List board history or poll activity after a checkpoint",

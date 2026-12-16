@@ -437,16 +437,18 @@ export async function ensureOrganizationUnifiedGateway(
 		// A fresh local database has no shared platform catalog. Project the
 		// canonical workspace tools into this tenant's own gateway instead.
 		const { runToolSchemaSync } = await import("../services/tool-schema-sync");
-		const { OS_TOOL_ID_OVERRIDES, OS_KIND_OVERRIDES } =
+		const { contractProjectionOverrides } =
 			await import("../services/tool-schema-overrides");
+		const { toolIdOverrides, kindOverrides } =
+			contractProjectionOverrides("osWorkspaces");
 		const result = await runToolSchemaSync(db, {
 			appId: app.id,
 			mode: "projection",
 			router: "osWorkspaces",
 			includeInternal: false,
 			apply: true,
-			toolIdOverrides: OS_TOOL_ID_OVERRIDES,
-			kindOverrides: OS_KIND_OVERRIDES,
+			toolIdOverrides,
+			kindOverrides,
 		});
 		if (result.failed > 0 || result.total === 0) {
 			throw new Error("Failed to provision local workspace tools");

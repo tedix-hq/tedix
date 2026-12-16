@@ -43,6 +43,7 @@ export const dispatcherHealthContract = oc
 	.router({
 		report: oc
 			.route({
+				mcp: { nameScopes: { report_dispatcher_health: "mcp:work" } },
 				method: "POST",
 				path: "/reports",
 				summary: "Report current dispatcher lane health",
@@ -51,6 +52,7 @@ export const dispatcherHealthContract = oc
 			.output(DispatcherHealthReportSchema),
 		list: oc
 			.route({
+				mcp: { nameScopes: { list_dispatcher_health: "mcp:work" } },
 				method: "GET",
 				path: "/reports",
 				summary: "List current dispatcher lane health",
@@ -69,6 +71,11 @@ export const dispatcherHealthContract = oc
 			.output(eventIterator(z.enum(["connected", "changed", "heartbeat"]))),
 		getSupervisorActivity: oc
 			.route({
+				mcp: {
+					tool: "get_supervisor_activity",
+					kind: "read",
+					endpointScope: "mcp:work.read",
+				},
 				method: "GET",
 				path: "/supervisor/activity",
 				summary: "Read live deployments and recent routing decisions",
@@ -88,6 +95,11 @@ export const dispatcherHealthContract = oc
 			.output(SupervisorActivityResultSchema),
 		reportRunnerThroughput: oc
 			.route({
+				mcp: {
+					tool: "report_runner_throughput",
+					kind: "write",
+					endpointScope: "mcp:work.write",
+				},
 				method: "POST",
 				path: "/runner-throughput",
 				summary: "Report hourly runner throughput snapshots for a machine",
@@ -96,6 +108,11 @@ export const dispatcherHealthContract = oc
 			.output(z.strictObject({ recorded: z.literal(true) })),
 		listRunnerThroughput: oc
 			.route({
+				mcp: {
+					tool: "list_runner_throughput",
+					kind: "read",
+					endpointScope: "mcp:work.read",
+				},
 				method: "GET",
 				path: "/runner-throughput",
 				summary: "List recent hourly runner throughput for a machine",
@@ -106,6 +123,10 @@ export const dispatcherHealthContract = oc
 			.output(ListRunnerThroughputResultSchema),
 		getRunnerPolicy: oc
 			.route({
+				mcp: {
+					tool: "get_runner_policy",
+					nameScopes: { get_runner_policy: "mcp:work" },
+				},
 				method: "GET",
 				path: "/runner-policy",
 				summary: "Read the organization's current runner policy",
@@ -113,6 +134,10 @@ export const dispatcherHealthContract = oc
 			.output(getRunnerPolicyResultSchema),
 		listRunnerPolicyRevisions: oc
 			.route({
+				mcp: {
+					tool: "list_runner_policy_revisions",
+					nameScopes: { list_runner_policy_revisions: "mcp:work" },
+				},
 				method: "GET",
 				path: "/runner-policy/revisions",
 				summary: "List runner policy revisions with who changed them and when",
@@ -121,6 +146,10 @@ export const dispatcherHealthContract = oc
 			.output(listRunnerPolicyRevisionsResultSchema),
 		setRunnerPolicy: oc
 			.route({
+				mcp: {
+					tool: "set_runner_policy",
+					nameScopes: { set_runner_policy: "mcp:work" },
+				},
 				tags: [signedInOnly("admin-or-owner")],
 				method: "POST",
 				path: "/runner-policy",
@@ -154,6 +183,10 @@ export const dispatcherHealthContract = oc
 			.output(runnerPolicyRevisionSchema),
 		testRunnerGateway: oc
 			.route({
+				mcp: {
+					tool: "test_runner_gateway",
+					nameScopes: { test_runner_gateway: "mcp:work" },
+				},
 				tags: [signedInOnly("owner")],
 				method: "POST",
 				path: "/runner-policy/test-gateway",
@@ -166,6 +199,7 @@ export const dispatcherHealthContract = oc
 			.output(testRunnerGatewayResultSchema),
 		verifySavedGateway: oc
 			.route({
+				mcp: { endpointScope: "mcp:work.write" },
 				method: "POST",
 				path: "/runner-policy/verify-saved-gateway",
 				summary: "Probe one saved gateway test fixture",
@@ -176,6 +210,10 @@ export const dispatcherHealthContract = oc
 			.output(verifySavedGatewayResultSchema),
 		testProviderKey: oc
 			.route({
+				mcp: {
+					tool: "test_provider_key",
+					nameScopes: { test_provider_key: "mcp:work" },
+				},
 				tags: [signedInOnly("admin-or-owner")],
 				method: "POST",
 				path: "/runner-policy/test-provider-key",
@@ -187,6 +225,7 @@ export const dispatcherHealthContract = oc
 			.output(testProviderKeyResultSchema),
 		listProviderKeyModels: oc
 			.route({
+				mcp: { endpointScope: "mcp:work.write" },
 				tags: [signedInOnly("owner")],
 				method: "POST",
 				path: "/runner-policy/provider-key-models",
@@ -196,6 +235,10 @@ export const dispatcherHealthContract = oc
 			.output(listProviderKeyModelsResultSchema),
 		getProviderKeySpend: oc
 			.route({
+				mcp: {
+					tool: "get_provider_key_spend",
+					nameScopes: { get_provider_key_spend: "mcp:work" },
+				},
 				method: "GET",
 				path: "/runner-policy/provider-key-spend",
 				summary: "This month's estimated spend of each own-key provider",
@@ -206,6 +249,7 @@ export const dispatcherHealthContract = oc
 			.output(providerKeySpendResultSchema),
 		getRunnerRules: oc
 			.route({
+				mcp: { nameScopes: { get_runner_rules: "mcp:work" } },
 				method: "GET",
 				path: "/rules",
 				summary:

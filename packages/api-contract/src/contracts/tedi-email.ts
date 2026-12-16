@@ -130,7 +130,7 @@ export const tediEmailContract = oc
 				summary: "Persist inbound email in a tedi mailbox",
 				description:
 					"Persists parsed email in the resolved tedi mailbox. Tedi runtime separately forwards eligible messages to the Agent.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -190,7 +190,7 @@ export const tediEmailContract = oc
 				summary: "Record an observed email dispatch or runtime outcome",
 				description:
 					"Service-binding-only outcome receipt for an existing inbound mailbox message. Does not route, send, or triage email.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z.discriminatedUnion("kind", [
@@ -504,7 +504,7 @@ export const tediEmailContract = oc
 				summary: "Provision a tedi email address",
 				description:
 					"Platform-admin activation, pausing, or reservation update for a tedi email address request.",
-				mcp: { audience: "platform" },
+				mcp: { kind: "destructive", audience: "platform" },
 			})
 			.input(
 				z.object({

@@ -302,7 +302,7 @@ export const tedisContract = oc
 				summary: "Resolve runtime metadata for a batch of tedi slugs",
 				description:
 					"Internal service-binding batched lookup used by the MCP aggregate edge to hydrate tediId + runtime kind from globally-unique slugs. Cross-org by design (slug is globally unique).",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(ListTediRuntimeMetaBySlugsInputSchema)
 			.output(ListTediRuntimeMetaBySlugsResponseSchema),
@@ -314,7 +314,7 @@ export const tedisContract = oc
 				summary: "List the tedis a caller may reach directly",
 				description:
 					"Internal service-binding lookup used by the MCP gateway to mount a tedi that is not on the gateway's explicit list. Returns the active tedis of one organization, among the given slugs, that the caller may mount: organization tedis, and personal tedis owned by callerUserId.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(ListCallableTedisBySlugsInputSchema)
 			.output(ListCallableTedisBySlugsResponseSchema),
@@ -393,7 +393,7 @@ export const tedisContract = oc
 				method: "DELETE",
 				path: "/{tediId}/domains/{domainId}",
 				summary: "Remove custom domain",
-				mcp: { scope: "mcp:tedis.admin" },
+				mcp: { tool: "remove_tedis_custom_domain", scope: "mcp:tedis.admin" },
 			})
 			.input(TediIdParamSchema.extend({ domainId: z.uuid() }))
 			.output(SuccessResponseSchema),
@@ -405,6 +405,7 @@ export const tedisContract = oc
 
 		rotateAccessKey: oc
 			.route({
+				mcp: { nameScopes: { rotate_access_key: "mcp:tedis" } },
 				method: "POST",
 				path: "/{tediId}/auth/rotate-access-key",
 				summary: "Rotate tedi Descope access key",
@@ -461,7 +462,7 @@ export const tedisContract = oc
 				method: "POST",
 				path: "/{tediId}/runtime-projection",
 				summary: "Ingest runtime projection from tedi runtime/reconciler",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(IngestRuntimeProjectionInputSchema)
 			.output(TediIngestProjectionResponseSchema),
@@ -471,7 +472,7 @@ export const tedisContract = oc
 				method: "POST",
 				path: "/cleanup-snapshots",
 				summary: "Clean up old runtime snapshots",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -556,7 +557,7 @@ export const tedisContract = oc
 				path: "/{tediId}/deletion-inventory",
 
 				summary: "Record a read-only tedi deletion inventory",
-				mcp: { audience: "platform" },
+				mcp: { tool: "inventory_tedis_deletion", audience: "platform" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -572,7 +573,7 @@ export const tedisContract = oc
 				summary: "Decommission (and optionally hard-purge) a tedi",
 				description:
 					"Platform-admin staged teardown of a tedi, encapsulating the supported removal cascade. Stage 1 (always, reversible): set status='paused' + runtime_state='archived'. Stage 2 (stopSchedules, default true): invoke the isolate runtime admin dequeue with cancelSchedules so the Durable Object's self-perpetuating maintenance alarms actually stop (skipped when no runtime scheduler is present). Stage 3 (hardPurge, irreversible): requires confirmSlug to equal the tedi slug; deletes the D1 tedis row, the Descope identity, FGA grants, the AIH MCP server, and the exact org/tedi Cloudflare Agent Memory profile. The D1 delete is the ONLY path that destroys customer-owned cognitive state: FK ON DELETE CASCADE removes memory_facts (and memory_edges), tedi_expertise, knowledge_entries, skill_entries, skill_runs (and skill_run_artifacts), tedi_muscle_memory, tedi_rationale_records, tedi_artifacts, tedi_runtime_events, tedi_growth_snapshots, tedi_entrustment_grants, competency_observations, tedi_secrets, tedi_session_states and every other tediId-scoped child row. Ordinary DELETE /tedis/{tediId} does NOT do this — it retires the tedi and retains all of the above. Sub-cleanups with no programmatic path (R2 storage, artifacts repo) are NOT faked — they are returned in residualManualSteps with the scope each requires. Platform-admin / trusted-service-binding only; fail-closed.",
-				mcp: { audience: "platform" },
+				mcp: { kind: "destructive", audience: "platform" },
 			})
 			.input(
 				TediIdParamSchema.extend({

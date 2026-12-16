@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
@@ -9,6 +10,7 @@ export const workMapContract = oc
 	.router({
 		read: oc
 			.route({
+				mcp: { endpointScope: "mcp:work.read" },
 				method: "GET",
 				path: "/read",
 				summary:

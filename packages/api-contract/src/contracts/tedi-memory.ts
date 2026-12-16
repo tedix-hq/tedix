@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
@@ -30,6 +31,7 @@ export const tediMemoryContract = oc
 	.router({
 		readCore: oc
 			.route({
+				mcp: { endpointScope: "mcp:memory.read" },
 				method: "GET",
 				path: "/core",
 				summary:
@@ -39,6 +41,7 @@ export const tediMemoryContract = oc
 			.output(TediCoreMemorySchema),
 		editCore: oc
 			.route({
+				mcp: { endpointScope: "mcp:memory.write" },
 				method: "POST",
 				path: "/core/edit",
 				summary:
@@ -48,6 +51,7 @@ export const tediMemoryContract = oc
 			.output(EditTediCoreMemoryOutputSchema),
 		readNote: oc
 			.route({
+				mcp: { endpointScope: "mcp:memory.read" },
 				method: "GET",
 				path: "/notes/read",
 				summary: "Read one of a tedi's notes by name",
@@ -56,6 +60,7 @@ export const tediMemoryContract = oc
 			.output(TediMemoryNoteSchema),
 		writeNote: oc
 			.route({
+				mcp: { endpointScope: "mcp:memory.write" },
 				method: "POST",
 				path: "/notes/write",
 				summary:
@@ -65,6 +70,7 @@ export const tediMemoryContract = oc
 			.output(WriteTediMemoryNoteOutputSchema),
 		listCoreVersions: oc
 			.route({
+				mcp: { endpointScope: "mcp:memory.read" },
 				method: "GET",
 				path: "/core/versions",
 				summary:
@@ -74,6 +80,7 @@ export const tediMemoryContract = oc
 			.output(ListTediCoreMemoryVersionsOutputSchema),
 		restoreCoreVersion: oc
 			.route({
+				mcp: { endpointScope: "mcp:memory.write" },
 				method: "POST",
 				path: "/core/restore",
 				summary:
@@ -83,6 +90,10 @@ export const tediMemoryContract = oc
 			.output(TediCoreMemorySchema),
 		listRevisions: oc
 			.route({
+				mcp: {
+					tool: "list_tedi_memory_revisions",
+					endpointScope: "mcp:memory.write",
+				},
 				method: "GET",
 				path: "/revisions",
 				summary: "List retained core or note revision receipts, newest first",
@@ -91,6 +102,7 @@ export const tediMemoryContract = oc
 			.output(MemoryRevisionHistorySchema),
 		exportBundle: oc
 			.route({
+				mcp: { endpointScope: "mcp:memory.write" },
 				method: "GET",
 				path: "/export",
 				summary:
@@ -100,6 +112,7 @@ export const tediMemoryContract = oc
 			.output(MemoryExportBundleSchema),
 		reviewRevision: oc
 			.route({
+				mcp: { endpointScope: "mcp:memory.write" },
 				method: "POST",
 				path: "/revisions/review",
 				summary: "Approve or reject a pending core or note revision",
@@ -108,6 +121,10 @@ export const tediMemoryContract = oc
 			.output(MemoryRevisionReceiptSchema),
 		rollbackRevision: oc
 			.route({
+				mcp: {
+					tool: "rollback_tedi_memory_revision",
+					endpointScope: "mcp:memory.write",
+				},
 				method: "POST",
 				path: "/revisions/rollback",
 				summary: "Restore a prior core or note revision as a new revision",

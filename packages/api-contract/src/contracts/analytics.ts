@@ -431,7 +431,7 @@ export const analyticsContract = oc
 				path: "/widget/embedded-lifecycle",
 
 				summary: "Record verified provider widget measurements",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z
@@ -525,7 +525,7 @@ export const analyticsContract = oc
 				summary: "Track widget events",
 				description:
 					"Internal endpoint called by apps/mcp-ui to send user interaction events in bulk",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -550,7 +550,7 @@ export const analyticsContract = oc
 				summary: "Track a signed embedded attention outcome",
 				description:
 					"Internal runtime-only endpoint. Signed embedded authority is revalidated before this bounded payload is sent.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z.object({
@@ -576,7 +576,7 @@ export const analyticsContract = oc
 				summary: "Correlate current embedded attention with prior reviews",
 				description:
 					"Internal runtime-only endpoint. Returns only reviewed recommendations that a fresh provider brief proves are still open.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(
 				z.object({

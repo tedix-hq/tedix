@@ -21,7 +21,7 @@ export const tokenExchangeContract = oc
 				summary: "Exchange a delegated call for a short-lived internal token",
 				description:
 					"MCP edge only, over the service binding. Issues a token for one API procedure that keeps the originating subject, nests the acting tedi and the MCP edge in act, and carries only the scope that procedure needs.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(ExchangeInternalTokenInputSchema)
 			.output(ExchangeInternalTokenOutputSchema),

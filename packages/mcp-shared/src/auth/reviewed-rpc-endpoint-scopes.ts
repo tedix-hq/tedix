@@ -1,6 +1,4 @@
-import { listContractMcpRoutes } from "@tedix/api-contract/utils/contract-routers";
-
-const CONTRACT_MCP_ROUTES = listContractMcpRoutes();
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/utils/contract-routers";
 
 /**
  * Reviewed MCP capability scopes for Tedix RPC endpoints, read from the
@@ -26,6 +24,19 @@ function reviewedScopes(): Record<string, string> {
 
 export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> =
 	reviewedScopes();
+
+/** Endpoint floors checked before name and namespace fallback. */
+export const RPC_ENDPOINT_CAPABILITY_SCOPES = new Map<string, string>();
+for (const [endpoint, mcp] of CONTRACT_MCP_ROUTES) {
+	const reviewed = REVIEWED_RPC_ENDPOINT_SCOPES[endpoint];
+	const scope =
+		typeof mcp.endpointScope === "string"
+			? mcp.endpointScope
+			: mcp.endpointScope === true || reviewed === "platform:admin"
+				? reviewed
+				: undefined;
+	if (scope) RPC_ENDPOINT_CAPABILITY_SCOPES.set(endpoint, scope);
+}
 
 /**
  * Endpoints whose contract route declares `mcp.audience: "platform"`. Their

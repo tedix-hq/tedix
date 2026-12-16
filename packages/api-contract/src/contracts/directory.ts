@@ -114,7 +114,7 @@ export const directoryContract = oc
 				summary: "List my workspaces and their provisioned surfaces",
 				description:
 					"Enumerate every organization the current user is an active member of, each with its D1-provisioned app-level surfaces (OS, MCP) and server-built canonical URLs, for the tenant-neutral launcher.",
-				mcp: { scope: "profile" },
+				mcp: { fixedScope: "profile", scope: "profile" },
 			})
 			.input(PaginationSchema)
 			.output(createPaginatedResponseSchema(DirectoryWorkspaceRecordSchema)),

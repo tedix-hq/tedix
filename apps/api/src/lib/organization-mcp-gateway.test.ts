@@ -22,11 +22,6 @@ vi.mock("../services/tool-schema-sync", () => ({
 	runToolSchemaSync: mocks.runToolSchemaSync,
 }));
 
-vi.mock("../services/tool-schema-overrides", () => ({
-	OS_TOOL_ID_OVERRIDES: { "osWorkspaces/outputs/create": "create_os_output" },
-	OS_KIND_OVERRIDES: { "osWorkspaces/outputs/create": "write" },
-}));
-
 vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/app-records")>()),
 	createApp: mocks.createApp,

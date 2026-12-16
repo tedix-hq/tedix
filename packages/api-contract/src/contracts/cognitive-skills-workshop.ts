@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
@@ -34,6 +35,7 @@ export function createSkillWorkshopProcedures() {
 	return {
 		listWorkspaceDraftProposals: oc
 			.route({
+				mcp: { kind: "read", endpointScope: "mcp:apps.read" },
 				method: "POST",
 				path: "/skills/workspace-drafts/list",
 				tags: ["cognitive"],
@@ -44,6 +46,7 @@ export function createSkillWorkshopProcedures() {
 			.output(WorkspaceSkillDraftListSchema),
 		getWorkspaceDraftProposal: oc
 			.route({
+				mcp: { kind: "read", endpointScope: "mcp:apps.read" },
 				method: "POST",
 				path: "/skills/workspace-drafts/get",
 				tags: ["cognitive"],
@@ -53,6 +56,7 @@ export function createSkillWorkshopProcedures() {
 			.output(WorkspaceSkillDraftResultSchema),
 		withdrawWorkspaceDraftProposal: oc
 			.route({
+				mcp: { kind: "write", endpointScope: "mcp:skills.write" },
 				method: "POST",
 				path: "/skills/workspace-drafts/withdraw",
 				tags: ["cognitive"],
@@ -62,6 +66,7 @@ export function createSkillWorkshopProcedures() {
 			.output(WorkspaceSkillDraftResultSchema),
 		getWorkspaceDraftGrant: oc
 			.route({
+				mcp: { kind: "read", endpointScope: "mcp:apps.read" },
 				method: "POST",
 				path: "/skills/workspace-drafts/access",
 				tags: ["cognitive"],
@@ -77,6 +82,7 @@ export function createSkillWorkshopProcedures() {
 			),
 		setWorkspaceDraftGrant: oc
 			.route({
+				mcp: { kind: "destructive", endpointScope: "mcp:settings.admin" },
 				method: "POST",
 				path: "/skills/workspace-drafts/grant",
 				tags: ["cognitive"],
@@ -87,6 +93,7 @@ export function createSkillWorkshopProcedures() {
 			.output(z.object({ grant: WorkspaceSkillDraftGrantSchema })),
 		proposeWorkspaceRevision: oc
 			.route({
+				mcp: { kind: "write", endpointScope: "mcp:skills.write" },
 				method: "POST",
 				path: "/skills/workspace-drafts/propose",
 				tags: ["cognitive"],
@@ -111,6 +118,7 @@ export function createSkillWorkshopProcedures() {
 
 		mineCandidates: oc
 			.route({
+				mcp: { tool: "mine_skill_candidates", kind: "write" },
 				method: "POST",
 				path: "/skills/mine-candidates",
 				tags: ["cognitive"],
@@ -124,6 +132,7 @@ export function createSkillWorkshopProcedures() {
 
 		proposeWorkflowImprovement: oc
 			.route({
+				mcp: { tool: "propose_skill_workflow_improvement", kind: "write" },
 				method: "POST",
 				path: "/skills/workflow-improvements/propose",
 				tags: ["cognitive"],
@@ -143,6 +152,7 @@ export function createSkillWorkshopProcedures() {
 
 		inspectWorkflowImprovement: oc
 			.route({
+				mcp: { tool: "inspect_skill_workflow_improvement", kind: "read" },
 				method: "GET",
 				path: "/skills/workflow-improvements/inspect",
 				tags: ["cognitive"],
@@ -161,6 +171,7 @@ export function createSkillWorkshopProcedures() {
 
 		activateWorkflowImprovement: oc
 			.route({
+				mcp: { tool: "activate_skill_workflow_improvement", kind: "write" },
 				method: "POST",
 				path: "/skills/workflow-improvements/activate",
 				tags: ["cognitive"],

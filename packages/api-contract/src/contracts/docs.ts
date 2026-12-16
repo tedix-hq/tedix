@@ -152,7 +152,12 @@ export const docsContract = oc
 				}),
 			),
 		listSites: oc
-			.route({ method: "GET", path: "/sites", summary: "List Docs sites" })
+			.route({
+				mcp: { tool: "list_managed_docs_sites", renameFrom: "list_docs_sites" },
+				method: "GET",
+				path: "/sites",
+				summary: "List Docs sites",
+			})
 			.input(z.object({}))
 			.output(
 				z.object({

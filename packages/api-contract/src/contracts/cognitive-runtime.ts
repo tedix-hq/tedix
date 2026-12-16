@@ -73,7 +73,7 @@ export const cognitiveRuntimeContract = {
 	getTurnMemory: cognitiveRuntimeOc
 		.route({
 			summary: "Refresh preferences and current task state",
-			mcp: { audience: "service", hidden: true },
+			mcp: { retired: true, audience: "service", hidden: true },
 		})
 		.input(TurnMemoryInputSchema)
 		.output(TurnMemoryOutputSchema),
@@ -82,7 +82,7 @@ export const cognitiveRuntimeContract = {
 			summary: "Rank authorized Code Mode discovery candidates",
 			description:
 				"Service-bound advisory ordering of the MCP edge's already authorized shortlist; unavailable or uncertain judgments return null.",
-			mcp: { audience: "service", hidden: true },
+			mcp: { retired: true, audience: "service", hidden: true },
 		})
 		.input(RankDiscoveryInputSchema)
 		.output(RankDiscoveryOutputSchema),
@@ -91,7 +91,7 @@ export const cognitiveRuntimeContract = {
 			summary: "Rank eligible runtime skills",
 			description:
 				"Service-bound advisory ranking of canonical tenant skill candidates; disabled or uncertain evaluations return null.",
-			mcp: { audience: "service", hidden: true },
+			mcp: { retired: true, audience: "service", hidden: true },
 		})
 		.input(RankSkillsInputSchema)
 		.output(RankSkillsOutputSchema),
@@ -103,7 +103,10 @@ export const cognitiveRuntimeContract = {
 				summary: "List tedi conversations",
 				description:
 					"Returns runtime-neutral conversation records for one tedi.",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "list_cognitive_runtime_conversations",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(ListConversationsInputSchema)
 			.output(
@@ -120,7 +123,10 @@ export const cognitiveRuntimeContract = {
 				summary: "Read tedi conversation messages",
 				description:
 					"Returns runtime-neutral message records for one conversation.",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "read_cognitive_runtime_messages",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(ReadMessagesInputSchema)
 			.output(ReadMessagesOutputSchema),
@@ -137,7 +143,10 @@ export const cognitiveRuntimeContract = {
 					"idempotencyKey via the chat_dispatch_idempotency table when the " +
 					"first runtime event lands. Completion streams via the canonical " +
 					"event ingest path.",
-				mcp: { scope: "mcp:memory.write" },
+				mcp: {
+					tool: "enqueue_cognitive_runtime_message",
+					scope: "mcp:memory.write",
+				},
 			})
 			.input(EnqueueMessageInputSchema)
 			.output(EnqueueMessageOutputSchema),
@@ -199,7 +208,7 @@ export const cognitiveRuntimeContract = {
 				path: "/status",
 				summary: "Get tedi runtime status",
 				description: "Returns the canonical Tedix runtime status for one tedi.",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: { tool: "get_cognitive_runtime_status", scope: "mcp:memory.read" },
 			})
 			.input(GetRuntimeStatusInputSchema)
 			.output(z.object({ status: TediRuntimeStatusSchema })),
@@ -223,7 +232,10 @@ export const cognitiveRuntimeContract = {
 				summary: "List durable cognitive runtime events",
 				description:
 					"Read Tedix runtime events for replay, audit and Activity.",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "list_cognitive_runtime_events",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(ListRuntimeEventsInputSchema)
 			.output(
@@ -258,7 +270,7 @@ export const cognitiveRuntimeContract = {
 					"Service-binding-only — upserts a chat_dispatch_idempotency row " +
 					"before the runId is known. Called by the tedi /chat/enqueue " +
 					"bridge.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(WriteDispatchIdempotencyInputSchema)
 			.output(z.object({ ok: z.literal(true) })),
@@ -272,7 +284,7 @@ export const cognitiveRuntimeContract = {
 					"Service-binding-only — fills in the runId for the most recent " +
 					"queued idempotency mapping in (tediId, conversationId). Called " +
 					"by the cognitive event ingest on first runtime event.",
-				mcp: { audience: "service", hidden: true },
+				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(PatchDispatchIdempotencyInputSchema)
 			.output(z.object({ ok: z.literal(true), matched: z.number() })),

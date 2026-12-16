@@ -1,3 +1,4 @@
+import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
@@ -18,6 +19,7 @@ export const workApprovalsContract = oc
 	.router({
 		propose: oc
 			.route({
+				mcp: { tool: "propose_work_approval", kind: "write" },
 				method: "POST",
 				path: "" as `/${string}`,
 				summary: "Propose Work admission, acceptance or agent approval",
@@ -28,6 +30,7 @@ export const workApprovalsContract = oc
 
 		decide: oc
 			.route({
+				mcp: { tool: "decide_work_approval", kind: "write" },
 				method: "POST",
 				path: "/{proposalId}/decision",
 				summary: "Decide Work approval proposal",
@@ -42,6 +45,7 @@ export const workApprovalsContract = oc
 
 		listInbox: oc
 			.route({
+				mcp: { tool: "list_work_approvals", kind: "read" },
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List Work approval inbox",
@@ -51,6 +55,7 @@ export const workApprovalsContract = oc
 
 		listAudit: oc
 			.route({
+				mcp: { tool: "list_work_approval_audit", kind: "read" },
 				method: "GET",
 				path: "/audit",
 				summary: "List organization Work approval audit ledger",

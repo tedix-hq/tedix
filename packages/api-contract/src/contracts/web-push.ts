@@ -13,7 +13,10 @@ export const webPushContract = oc
 	.errors(baseErrors)
 	.router({
 		getStatus: oc
-			.route({ method: "GET", mcp: { scope: "mcp:apps.read" } })
+			.route({
+				method: "GET",
+				mcp: { tool: "get_web_push_status", scope: "mcp:apps.read" },
+			})
 			.input(z.object({}))
 			.output(
 				z.object({

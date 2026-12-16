@@ -26,6 +26,7 @@ export function createTedisRuntimeInspectionProcedures() {
 	return {
 		getStatus: oc
 			.route({
+				mcp: { tool: "get_tedis_status" },
 				tags: ["REST"],
 				method: "GET",
 				path: "/{tediId}/status",
@@ -43,7 +44,11 @@ export function createTedisRuntimeInspectionProcedures() {
 				summary: "List a tedi's schedules and event triggers",
 				description:
 					"Read recurring schedules and provider event triggers for a tedi. Skill schedules and event triggers remain visible when the tedi runtime is unreachable.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: {
+					tool: "list_tedi_schedules",
+					kind: "read",
+					scope: "mcp:tedis.read",
+				},
 			})
 			.input(TediIdParamSchema)
 			.output(TediScheduleListResponseSchema),
@@ -56,7 +61,11 @@ export function createTedisRuntimeInspectionProcedures() {
 					"Subscribe to an event: run a tedi workflow, or wake the tedi to report back in a conversation, when a pull request, email, Slack message or MCP event (such as a run finishing) arrives",
 				description:
 					"Use the exact connected organization account and an active workflow skill owned by the tedi. Choose pull_request_opened for a GitHub repository, new_email for Gmail Inbox, new_channel_message for a Slack channel ID, or mcp_event for an event an organization MCP app lists in events/list (for example a coding host's run-finished event with arguments { threadIds: [<thread id>] }). An mcp_event trigger must name the threads, runs or other resources it follows. appId and connectionInstanceId may be omitted when the organization has one app and one account for providerId. Without a skill the event wakes the tedi in a conversation so it can report back: the conversation it was delegated from unless conversationId names another. To follow a run, select its scoped event stream and pass followUntil with the exact field and string value that identify the terminal event in its data. It wakes for each event within its wake budget and turns off after the terminal event or one hour. once: true switches the trigger off after the first event; if no event arrives within an hour, the tedi is woken once to check the resource itself. An event that happened before the trigger existed is not delivered, so right after creating it, read the resource once; if it already finished, report the result now. The trigger is ready when the returned status is active. Check list_tedi_schedules before creating a trigger that may already exist.",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: {
+					tool: "create_tedi_event_trigger",
+					kind: "write",
+					scope: "mcp:tedis.write",
+				},
 			})
 			.input(CreateTediEventTriggerSchema)
 			.output(ProviderEventStatusSchema),
@@ -81,7 +90,7 @@ export function createTedisRuntimeInspectionProcedures() {
 				description:
 					"Platform-admin-only, for the one tedi the operator designated. Moves its Telegram bot token between the shared secret store and the tedi's own store, or checks it there. Returns counters and denial codes, never the token or its ciphertext.",
 				// Benchmark and pilot procedures are available through the API only.
-				mcp: { audience: "platform", hidden: true },
+				mcp: { retired: true, audience: "platform", hidden: true },
 			})
 			.input(
 				TediIdParamSchema.extend({ phase: TelegramSecretPilotPhaseSchema }),

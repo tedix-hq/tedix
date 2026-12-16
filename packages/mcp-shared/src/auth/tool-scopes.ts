@@ -4,10 +4,11 @@ import {
 	toolToAccessLevel,
 	toolToCapabilityScope,
 } from "@tedix/api-contract/schemas/mcp-capability-scopes";
-import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/utils/contract-routers";
 import {
 	PLATFORM_AUDIENCE_ENDPOINTS,
 	REVIEWED_RPC_ENDPOINT_SCOPES,
+	RPC_ENDPOINT_CAPABILITY_SCOPES,
 } from "./reviewed-rpc-endpoint-scopes";
 import {
 	authorizationNamespace,
@@ -25,315 +26,6 @@ import {
 
 const CAPABILITY_FAMILY_SCOPE_RE =
 	/^mcp:(tedis|apps|memory|skills|content|catalog|observe|messaging|settings|work)$/;
-
-/**
- * Read-only Work projections whose API procedures need no Work write: Work
- * Item ledgers, recovery signals, agent runs, contributors and request audit.
- * `machines/requestToolCall` stays write-gated: one procedure queues both
- * read and write machine tools.
- */
-const WORK_READ_PROJECTION_ENDPOINTS: ReadonlySet<string> = new Set([
-	"workItems/listCliProjection",
-	"workItems/listAttemptCliProjection",
-	"workItems/listEventCliProjection",
-	"workItems/listEvidenceCliProjection",
-	"workItems/listRecoveryProjection",
-	"workItems/listAgentRuns",
-	"workAgentSessions/contributors",
-	"workInteractions/listAudit",
-]);
-
-const RESOURCE_BOUND_DURABLE_CODE_TOOLS: Record<
-	string,
-	{ endpoint: string; scope: string }
-> = {
-	recover_tedi_code_execution: {
-		endpoint: "tedis/recoverTediCodeExecution",
-		scope: "mcp:tedis.admin",
-	},
-	run_tedi_durable_code: {
-		endpoint: "tedis/runTediDurableCode",
-		scope: "mcp:tedis.write",
-	},
-	list_tedi_code_executions: {
-		endpoint: "tedis/listTediCodeExecutions",
-		scope: "mcp:tedis.read",
-	},
-	get_tedi_code_execution: {
-		endpoint: "tedis/getTediCodeExecution",
-		scope: "mcp:tedis.read",
-	},
-	approve_tedi_code_execution: {
-		endpoint: "tedis/approveTediCodeExecution",
-		scope: "mcp:tedis.admin",
-	},
-	reject_tedi_code_execution: {
-		endpoint: "tedis/rejectTediCodeExecution",
-		scope: "mcp:tedis.admin",
-	},
-	rollback_tedi_code_execution: {
-		endpoint: "tedis/rollbackTediCodeExecution",
-		scope: "mcp:tedis.admin",
-	},
-};
-
-// The Code Mode namespace for every mcp* router is `mcp`, so a namespace
-// fallback would grant one domain's authority to unrelated credentials,
-// payments, governance, or network-security procedures. These exact oRPC
-// endpoints are the retained tenant/operator tools; internal credential and
-// service-only procedures are excluded from the admin MCP projection instead.
-const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
-	"organizations/verifyRetentionArchive": "mcp:apps.read",
-	// Workspace draft reads retain osRead's apps family. Proposals remain
-	// skill writes; changing another member's authority is settings admin.
-	"skills/getWorkspaceDraftGrant": "mcp:apps.read",
-	"skills/getWorkspaceDraftProposal": "mcp:apps.read",
-	"skills/listWorkspaceDraftProposals": "mcp:apps.read",
-	"skills/proposeWorkspaceRevision": "mcp:skills.write",
-	"skills/setWorkspaceDraftGrant": "mcp:settings.admin",
-	"skills/withdrawWorkspaceDraftProposal": "mcp:skills.write",
-	"workItems/fileAgentReview": "mcp:work.write",
-	"workMap/read": "mcp:work.read",
-	"memoryGraph/listRecentRevisions":
-		REVIEWED_RPC_ENDPOINT_SCOPES["memoryGraph/listRecentRevisions"]!,
-	"tediMemory/readCore": "mcp:memory.read",
-	"tediMemory/editCore": "mcp:memory.write",
-	"tediMemory/listCoreVersions": "mcp:memory.read",
-	"tediMemory/readNote": "mcp:memory.read",
-	"tediMemory/writeNote": "mcp:memory.write",
-	"tediMemory/restoreCoreVersion": "mcp:memory.write",
-	"tediMemory/listRevisions": "mcp:memory.write",
-	"tediMemory/exportBundle": "mcp:memory.write",
-	"tediMemory/reviewRevision": "mcp:memory.write",
-	"tediMemory/rollbackRevision": "mcp:memory.write",
-	"workItems/listCliProjection": "mcp:work.read",
-	"workItems/getCheckpointProjection": "mcp:work.read",
-	"workItems/requestPlatformApproval": "mcp:work.write",
-	"workItems/listAttemptCliProjection": "mcp:work.read",
-	"workItems/listEvidenceCliProjection": "mcp:work.read",
-	"workItems/listEventCliProjection": "mcp:work.read",
-	"workItems/wait": "mcp:work.read",
-	"workInteractions/listCliInboxProjection": "mcp:messaging.read",
-
-	// Reviewed platform-only endpoints (service-binding-only, platform guards,
-	// credential minting) tighten every namespace. Every reviewed billing
-	// endpoint is exact too: the mixed billing router has no tenant fallback,
-	// and a tool name must not override its API guard. Other reviewed tenant
-	// scopes participate in namespace fallback resolution below.
-	...Object.fromEntries(
-		Object.entries(REVIEWED_RPC_ENDPOINT_SCOPES).filter(
-			([endpoint, scope]) =>
-				scope === "platform:admin" || endpoint.startsWith("billing/"),
-		),
-	),
-	// Organization aliases hide the ordinary `apps` namespace. Retain the
-	// tenant Apps read boundary for this exact RPC without granting an alias
-	// authority over unknown tools or unrelated provider inventories.
-	"apps/list": "mcp:apps.read",
-	// Ownership is checked by the API against the target organization.
-	"organizations/completeOsOnboarding": "mcp:apps.write",
-	// Image handlers enforce target membership and entity-specific machine scopes.
-	"images/upload": "mcp:apps.write",
-	"images/requestUpload": "mcp:apps.write",
-	"images/confirmUpload": "mcp:apps.write",
-	"images/delete": "mcp:apps.write",
-	// Connect uses an organization aggregate alias instead of the underlying
-	// `kernel` or `os` namespace. Preserve the API's capability at these exact
-	// endpoints; an arbitrary aggregate name must never borrow a family grant.
-	"kernelRuntime/enqueueMessage": "mcp:tedis.write",
-	"kernelRuntime/retryRun": "mcp:tedis.write",
-	"kernelRuntime/readRun": "mcp:tedis.read",
-	"kernelRuntime/readRunEvents": "mcp:tedis.read",
-	"kernelRuntime/readConversationEvents": "mcp:tedis.read",
-	"kernelRuntime/readMessages": "mcp:tedis.read",
-	"kernelRuntime/readToolResult": "mcp:tedis.read",
-	"kernelRuntime/listConversations": "mcp:tedis.read",
-	"kernelRuntime/readRunTrace": "mcp:tedis.read",
-	"kernelRuntime/readChildRunEvidence": "mcp:tedis.read",
-	"kernelRuntime/readChildRunTree": "mcp:tedis.read",
-	"harness/listKernelTraceBundles": "mcp:tedis.read",
-	// Exact share review RPCs retain their API permission boundary under tenant aliases.
-	"osShares/reviews/create": "mcp:apps.write",
-	"osShares/reviews/get": "mcp:apps.read",
-	"osShares/reviews/listFeedback": "mcp:apps.write",
-	"osShares/reviews/saveFeedback": "mcp:apps.write",
-
-	"osWorkspaces/workspaces/list": "mcp:apps.read",
-	"osWorkspaces/workspaces/get": "mcp:apps.read",
-	"osWorkspaces/workspaces/conversationCharges": "mcp:settings.read",
-	"osWorkspaces/outputs/list": "mcp:apps.read",
-	"osWorkspaces/outputs/get": "mcp:apps.read",
-	"osWorkspaces/outputs/history": "mcp:apps.read",
-	"osWorkspaces/outputs/image": "mcp:apps.read",
-	"osWorkspaces/outputs/uploadImage": "mcp:apps.write",
-	"osWorkspaces/outputs/create": "mcp:apps.write",
-	"osWorkspaces/outputs/revise": "mcp:apps.write",
-	"osWorkspaces/outputs/patch": "mcp:apps.write",
-	"osWorkspaces/outputs/changes": "mcp:apps.read",
-	"osWorkspaces/outputs/patchDocument": "mcp:apps.write",
-	"osWorkspaces/outputs/setSheetRange": "mcp:apps.write",
-	"osWorkspaces/outputs/patchSlides": "mcp:apps.write",
-	"osWorkspaces/outputs/pin": "mcp:apps.write",
-	"osWorkspaces/outputs/setFolder": "mcp:apps.write",
-	"osWorkspaces/outputs/listFolders": "mcp:apps.read",
-	"osWorkspaces/outputs/renameFolder": "mcp:apps.write",
-	"osWorkspaces/outputs/deleteFolder": "mcp:apps.write",
-	"osWorkspaces/resources/list": "mcp:apps.read",
-	"osWorkspaces/resources/get": "mcp:apps.read",
-	"osWorkspaces/resources/create": "mcp:apps.write",
-	"osWorkspaces/work/attachProject": "mcp:apps.write",
-	// Interaction RPCs retain the API's messaging authority through organization
-	// aliases. Their Work-prefixed names do not change the owning capability.
-	"attention/listDeckCards": "mcp:messaging.read",
-	"attention/showDeck": "mcp:messaging.read",
-	"attention/showFeed": "mcp:messaging.read",
-	"attention/getDeckCard": "mcp:messaging.read",
-	"attention/setOwnerDecisionCheckGrant": "mcp:messaging.write",
-	"attention/verifyOwnerDecisionCards": "mcp:messaging.read",
-	"attention/listFeedForYou": "mcp:messaging.read",
-	"attention/decideDeckCard": "mcp:messaging.write",
-	"attention/rankDeckCards": "mcp:messaging.write",
-	"attention/curationInbox": "mcp:messaging.read",
-	"attention/curateDeckCard": "mcp:messaging.write",
-	"attention/retireDeckCard": "mcp:messaging.write",
-	"attention/mergeDeckCards": "mcp:messaging.write",
-	"attention/getDeckPipelineStatus": "mcp:messaging.read",
-	"attention/markDeckCardNotUseful": "mcp:messaging.write",
-	"attention/removeDeckRule": "mcp:messaging.write",
-	"attention/rankCurationInbox": "mcp:messaging.write",
-	"workInteractions/create": "mcp:messaging.write",
-	"workInteractions/refreshDecisionSources": "mcp:messaging.write",
-	"workInteractions/regenerateCard": "mcp:messaging.write",
-	"workInteractions/dismissReminders": "mcp:messaging.write",
-	"workInteractions/cardHistory": "mcp:messaging.read",
-	"workInteractions/listCardVersions": "mcp:messaging.read",
-	"workInteractions/rememberCardStyle": "mcp:messaging.write",
-	"workInteractions/reviewCardStyleRule": "mcp:messaging.write",
-	"workInteractions/requestCardChanges": "mcp:messaging.write",
-	"workInteractions/reviseCard": "mcp:messaging.write",
-	"workInteractions/outbound/submit": "mcp:work.write",
-	"workInteractions/outbound/review": "mcp:work.write",
-	"workInteractions/outbound/requestReview": "mcp:work.write",
-	"workInteractions/outbound/get": "mcp:messaging.read",
-	"workInteractions/outbound/list": "mcp:messaging.read",
-	"workInteractions/outbound/policy": "mcp:messaging.read",
-	"workInteractions/outbound/configure": "mcp:work.write",
-	"workInteractions/respond": "mcp:messaging.write",
-	"workInteractions/review": "mcp:messaging.write",
-	"workInteractions/delegate": "mcp:messaging.write",
-	"workInteractions/delegateToSteward": "mcp:messaging.write",
-	"workInteractions/routeOwnershipRequest": "mcp:messaging.write",
-	"workInteractions/readOwnershipDelivery": "mcp:messaging.read",
-	"workInteractions/listDecidedForYou": "mcp:messaging.read",
-	"workInteractions/reopenDelegatedApproval": "mcp:messaging.write",
-	"workInteractions/cancel": "mcp:messaging.write",
-	"workInteractions/get": "mcp:messaging.read",
-	"workInteractions/listInbox": "mcp:messaging.read",
-	"workInteractions/listOutbox": "mcp:messaging.read",
-	"workInteractions/listAudit": "mcp:messaging.read",
-	"workInteractions/listUndelivered": "mcp:messaging.read",
-	"workInteractions/ackDelivery": "mcp:messaging.write",
-	"workInteractions/recordDraftDelivery": "mcp:messaging.write",
-	// Agent-turn triage keeps the API's messaging authority through aliases.
-	"agentTurnTriage/triage": "mcp:messaging.read",
-	"agentTurnTriage/chooseTool": "mcp:messaging.read",
-	"agentTurnTriage/labelReply": "mcp:messaging.read",
-	"agentTurnTriage/getPolicy": "mcp:messaging.read",
-	"agentTurnTriage/updatePolicy": "mcp:messaging.write",
-	"agentTurnTriage/requestReplyDraft": "mcp:messaging.write",
-	"agentTurnTriage/proposeReplyDraft": "mcp:messaging.write",
-	"agentTurnTriage/getReplyDraftAcceptance": "mcp:messaging.read",
-	"agentTurnTriage/getReplyDraftLeaderboard": "mcp:messaging.read",
-	"agentTurnTriage/getCaptureHealth": "mcp:messaging.read",
-	"agentTurnTriage/getSessionLessons": "mcp:messaging.read",
-	"agentTurnTriage/listLessons": "mcp:messaging.read",
-	"agentTurnTriage/getLessonEffectiveness": "mcp:messaging.read",
-	"agentTurnTriage/mineSessionLessons": "mcp:messaging.write",
-	"agentTurnTriage/importSessionDecisions": "mcp:messaging.write",
-	// The local agent session board is the caller's own Work status. Keep the
-	// Work authority when an organization alias hides the `work` namespace.
-	"dispatcherHealth/listRunnerThroughput": "mcp:work.read",
-	"dispatcherHealth/getSupervisorActivity": "mcp:work.read",
-	"dispatcherHealth/reportRunnerThroughput": "mcp:work.write",
-	"dispatcherHealth/verifySavedGateway": "mcp:work.write",
-	"dispatcherHealth/listProviderKeyModels": "mcp:work.write",
-	"workAgentSessions/report": "mcp:work.write",
-	"workAgentSessions/recordOperation": "mcp:work.write",
-	"workAgentSessions/list": "mcp:work.read",
-	"workAgentSessions/listOperations": "mcp:work.read",
-	"workAgentSessions/listEvents": "mcp:work.read",
-	"workAgentSessions/listActivity": "mcp:work.read",
-	"workAgentSessions/contributors": "mcp:work.read",
-	"mcpHealth/run": "mcp:observe.write",
-	"mcpEval/run": "platform:admin",
-	// Recovery for a wedged or quarantined Agent-runtime tedi. The API also
-	// requires platform authority; the exact endpoint keeps aliases from
-	// borrowing any broader tedi grant.
-	"tedis/rebind": "platform:admin",
-	// Contract projection can change the fleet tool catalog, including internal
-	// procedures. Keep its operator route platform-only through org aliases.
-	"toolSchemaSync/preview": "platform:admin",
-	"toolSchemaSync/check": "platform:admin",
-	"toolSchemaSync/run": "platform:admin",
-	// The API's billing guards cannot substitute for the MCP edge gate when
-	// invoked through its service binding. Mutating account/policy authority
-	// therefore remains platform-only until a dedicated payment grant exists.
-	"mcpPayments/disablePolicy": "platform:admin",
-	"mcpPayments/getEffectivePolicy": "mcp:settings.read",
-	"mcpPayments/getReceipt": "mcp:settings.read",
-	"mcpPayments/listAccounts": "mcp:settings.read",
-	"mcpPayments/listPolicies": "mcp:settings.read",
-	"mcpPayments/listReservations": "mcp:settings.read",
-	"mcpPayments/setVerificationBudget": "mcp:settings.write",
-	"mcpPayments/disableVerificationBudget": "mcp:settings.write",
-	"mcpPayments/registerAccount": "platform:admin",
-	"mcpPayments/spendSummary": "mcp:settings.read",
-	"mcpServer/adoptResource": "platform:admin",
-	"mcpServer/getStatus": "mcp:apps.read",
-	"mcpServer/register": "mcp:apps.write",
-	"mcpNetworkSecurity/getConfig": "mcp:settings.read",
-	"mcpNetworkSecurity/configure": "mcp:settings.admin",
-	"mcpNetworkSecurity/reconcile": "mcp:settings.write",
-	"mcpNetworkSecurity/applyPortalOnlyPolicy": "mcp:settings.admin",
-};
-
-// These handlers require the exact gateway-verified organization, principal,
-// session, and client. Closing one's own session is Work lifecycle authority;
-// destructive metadata still describes credential teardown, not org governance.
-const EXTERNAL_AGENT_SELF_LIFECYCLE_RPC_TOOLS: Record<string, string> = {
-	"externalAgentIdentity/endSession": "end_external_agent_session",
-	// Starts the authenticated human's own owner-host Agent-Session. The API
-	// accepts only an active human member and binds the principal to that user.
-	"externalAgentIdentity/openOwnerHostSession":
-		"start_external_agent_session_for_host",
-	"externalAgentIdentity/recordKnowledgeCheckpoint":
-		"record_external_agent_knowledge_checkpoint",
-	"externalAgentIdentity/recordKnowledgeDisposition":
-		"record_external_agent_knowledge_disposition",
-};
-
-// The live Home adapter presents these exact aliases on its messaging surface.
-// Keep that existing grant while raw kernel RPC tools retain tedis authority.
-// The `_compact` names are retired aliases that released CLIs still call.
-const HOME_RPC_ALIASES: Record<string, readonly string[]> = {
-	"kernelRuntime/enqueueMessage": ["ask"],
-	"kernelRuntime/readRun": ["read_home_run", "read_home_run_compact"],
-	"kernelRuntime/readRunEvents": ["read_home_run_events"],
-	"kernelRuntime/readMessages": [
-		"read_home_messages",
-		"read_home_messages_compact",
-	],
-	"kernelRuntime/listConversations": [
-		"list_conversations",
-		"read_conversation_title",
-	],
-	"kernelRuntime/readRunTrace": ["read_home_trace"],
-	"kernelRuntime/readChildRunEvidence": ["read_child_run_evidence"],
-	"kernelRuntime/readChildRunTree": [
-		"read_child_run_tree",
-		"read_child_run_tree_compact",
-	],
-};
 
 function resolveCapabilityFamilyScope(
 	scope: string,
@@ -517,97 +209,6 @@ const NAMESPACE_SCOPE_FALLBACKS: Record<string, string> = {
 const DANGEROUS_TOOL_NAME_RE =
 	/(^|[_.:/-])(clear|delete|destroy|disable|drop|purge|remove|reset|revoke|rotate|truncate|wipe)([_.:/-]|$)/i;
 
-// Narrow tenant-operator exceptions to the name-based dangerous-tool fallback.
-// The API procedure remains the authorization boundary: rotateAccessKey requires
-// tedis:update + apps:write and verifies that the caller owns the target tedi.
-// This override only lets tenant admins discover/call that guarded procedure
-// with their normal mcp:tedis grant instead of requiring platform-wide admin.
-const TENANT_OPERATOR_TOOL_SCOPE_OVERRIDES: Record<string, string> = {
-	// Resource and budget configuration retain owner/admin API checks and
-	// destructive annotations, but only govern the caller's organization.
-	put_work_resource_pool: "mcp:settings",
-	put_work_budget_envelope: "mcp:settings",
-	// Name-only knowledge classification retains observe authority. The exact
-	// self-lifecycle RPC bindings above use Work write; stale-session inventory
-	// remains an observability read.
-	record_external_agent_knowledge_checkpoint: "mcp:observe",
-	record_external_agent_knowledge_disposition: "mcp:observe",
-	list_stale_external_agent_knowledge_sessions: "mcp:observe",
-	// Administrative retirement/revocation remain org governance. The end-session
-	// name alone is also admin-tier; only its canonical RPC binding above proves
-	// the self-service handler. Names and arbitrary namespaces cannot borrow it.
-	end_external_agent_session: "mcp:settings",
-	// Only the canonical openOwnerHostSession RPC binding is Work write; the
-	// bare name on another transport cannot borrow that authority.
-	start_external_agent_session_for_host: "mcp:settings",
-	retire_abandoned_external_agent_session: "mcp:settings",
-	revoke_external_agent_mcp_credential: "mcp:settings",
-	rotate_access_key: "mcp:tedis",
-	// The aggregate tedi cron bridge carries destructiveHint because remove/run
-	// need governance, but it only manages the caller's own tedi scheduler. Keep
-	// its scope aligned with the cron/apps capability taxonomy instead of letting
-	// the annotation escalate every action (including list) to platform admin.
-	cron: "mcp:apps",
-	manage_cron_jobs: "mcp:apps",
-	// Own-org app lifecycle. These are the tenant OPERATOR's governance surface:
-	// install/remove the org's own MCP apps, provision/configure/delete apps in
-	// the org's own gateway. Without an override they hit the unclassified-tool error
-	// in `toolToCapabilityScope` (they match no prefix rule) — or, for `delete_app`,
-	// the destructive-name fallback below — which demands PLATFORM-WIDE admin for a
-	// strictly own-org action. Map them to `mcp:settings` (org self-governance),
-	// which the `org_admin` profile grants and `standard` does not, so only a
-	// tenant's designated operator gets them, never every task tedi. The API
-	// procedure is still the real boundary: each handler confines the write to the
-	// caller's own org (cross-org needs `isPlatformPrincipal`, which `org_admin`
-	// lacks). This override, checked BEFORE the dangerous-name and admin fallbacks,
-	// is the one place that reliably covers destructive names like `delete_app`.
-	install_tenant_mcp_app: "mcp:settings",
-	install_tenant_mcp_apps: "mcp:settings",
-	uninstall_tenant_mcp_app: "mcp:settings",
-	create_tenant_openapi_mcp_app: "mcp:settings",
-	provision_app: "mcp:settings",
-	create_app: "mcp:settings",
-	update_app: "mcp:settings",
-	delete_app: "mcp:settings",
-	reconcile_app: "mcp:settings",
-	// Own-org member governance. Same rationale as the app tools: managing your
-	// own org's team is a tenant OPERATOR action, not platform admin. The API
-	// handlers enforce own-org (requireOrganizationAccess) and cap authority
-	// (an org_admin caller cannot outrank itself, cannot remove the last owner).
-	// remove_member/update_member_role trip the destructive-name fallback, so they
-	// need the override (checked first) to reach mcp:settings.
-	invite_member: "mcp:settings",
-	remove_member: "mcp:settings",
-	update_member_role: "mcp:settings",
-};
-
-// Self-service skill-workflow lifecycle. These are how a tedi RUNS and manages
-// its OWN org's skill workflows — `run_skill_workflow` is the one a tedi cron
-// fires to execute a skill. Their real capability is `mcp:skills` (which every
-// tedi profile grants, and `EXACT_TOOL_RULES` already maps them to), NOT
-// platform admin — but each carries `destructiveHint: true`, so without this
-// override the `isDangerousTool(tool) → ADMIN_SCOPE` fallback below demands
-// `platform:admin` for what is a routine own-skill operation. A tedi is correctly not
-// a platform admin, so its own weekly/scheduled skill-run crons were failing
-// (e.g. weekly-winners + judge-calibration crons). Mirrors TENANT_OPERATOR
-// above: gate the destructive action at its true (org-scoped) capability,
-// never platform-wide admin. destructiveHint is
-// preserved for the confirm/approval UX — this only changes the required SCOPE.
-// The run handler remains the real boundary: a skill run is confined to the
-// caller's own org's skills. Do NOT list `promote_skill`/`quarantine_skill_*`
-// here — those ARE intended to be admin-tier (see ACCESS_LEVEL_OVERRIDES).
-const SKILL_SELF_SERVICE_TOOL_SCOPE_OVERRIDES: Record<string, string> = {
-	run_skill_workflow: "mcp:skills",
-	cancel_skill_workflow: "mcp:skills",
-	restart_skill_workflow: "mcp:skills",
-	list_skill_workflow_retry_candidates: "mcp:skills",
-	resume_skill_workflow: "mcp:skills",
-	pause_skill_workflow: "mcp:skills",
-	send_skill_workflow_event: "mcp:skills",
-	approve_skill_workflow: "mcp:skills",
-	reject_skill_workflow: "mcp:skills",
-};
-
 const TEDI_MESSAGING_TOOL_PREFIXES = [
 	"message_",
 	"messages_",
@@ -621,55 +222,33 @@ const TEDI_MESSAGING_TOOL_NAMES = new Set([
 	"synthesize_spoken_reply",
 ]);
 
-// Work Items are the collaboration surface between a role tedi and its parent
-// Home run. Aggregate tedi tools use a role namespace (for example `cmo`) that
-// intentionally has no broad fallback, so map these exact operations to the
-// existing org messaging capability. The destructive bulk cancel remains
-// admin-tier because `isDangerousTool()` is checked before this override.
+// The tedi cron bridge uses the durable scheduler directly, without an RPC route.
+const NATIVE_TOOL_NAME_SCOPES = new Map([
+	["cron", "mcp:apps"],
+	["manage_cron_jobs", "mcp:apps"],
+]);
+
+const CONTRACT_TOOL_NAME_SCOPES = new Map<string, string>();
+const BOUND_ENDPOINTS_BY_TOOL_NAME = new Map<string, string>();
+for (const [endpoint, mcp] of CONTRACT_MCP_ROUTES) {
+	for (const [name, scope] of Object.entries(mcp.nameScopes ?? {})) {
+		const previous = CONTRACT_TOOL_NAME_SCOPES.get(name);
+		if (previous && previous !== scope) {
+			throw new Error(`Conflicting MCP name scopes for ${name}`);
+		}
+		CONTRACT_TOOL_NAME_SCOPES.set(name, scope);
+	}
+	if (mcp.requireToolBinding) {
+		const name = mcp.scopeTool ?? mcp.tool;
+		if (!name || BOUND_ENDPOINTS_BY_TOOL_NAME.has(name)) {
+			throw new Error(`Missing or duplicate MCP binding at ${endpoint}`);
+		}
+		BOUND_ENDPOINTS_BY_TOOL_NAME.set(name, endpoint);
+	}
+}
+
+// Native tedi tools also use work_item names without a corresponding RPC row.
 const TEDI_WORK_ITEM_TOOL_NAME_RE = /(^|_)work_items?(_|$)/;
-
-// The regex above recognises names containing `work_item`, but canonical
-// attempt/evidence/event verbs deliberately name their own resource. Keep those
-// exact operations on the same collaboration capability instead of letting
-// them fall through to the unclassified-tool error that tenant clients cannot
-// obtain (e.g. `tedix__list_inbox` demanding `platform:admin` while
-// `tedix__list_work_items` succeeded for the same caller).
-//
-// These are listed by exact name rather than widening the regex: the board verbs
-// have no shared token, and a looser pattern would sweep in unrelated tools.
-const TEDI_WORK_BOARD_TOOL_NAMES = new Set([
-	"complete_work_item",
-	"get_runner_rules",
-	"get_runner_policy",
-	"list_runner_policy_revisions",
-	"set_runner_policy",
-	"test_runner_gateway",
-	"test_provider_key",
-	"get_provider_key_spend",
-	"heartbeat_work_attempt",
-	"list_dispatcher_health",
-	"list_work_item_attempts",
-	"list_work_attempt_steps",
-	"list_work_item_events",
-	"list_work_evidence",
-	"report_dispatcher_health",
-	"run_work_graph_steward",
-	"send_work_attempt_message",
-	"pause_work_attempt",
-	"resume_work_attempt",
-	"settle_work_attempt",
-	"start_work_attempt",
-	"stop_work_attempt",
-	"submit_work_evidence",
-]);
-
-// Board observability reads, kept on the analytics capability rather than the
-// collaboration one, following the `list_workflow_*` precedent above.
-const TEDI_WORK_BOARD_OBSERVE_TOOL_NAMES = new Set([
-	"get_work_graph_health",
-	"get_org_graph_health",
-	"list_activity",
-]);
 
 export type ToolAuthShape = {
 	annotations?: ToolAnnotations | null;
@@ -843,34 +422,16 @@ function resolveNamespaceFallbackScope(
 	const rpcEndpoint =
 		tool.toolTypeId === "rpc" && typeof tool.config?.endpoint === "string"
 			? tool.config.endpoint
-			: null;
-	// This route can delete only disposable chats made by the same live session
-	// in the administrator's designated test workspace.
-	if (
-		rpcEndpoint === AGENT_BROWSER_CHAT_TOOLS.delete.endpoint &&
-		rawToolName(tool.toolId) === AGENT_BROWSER_CHAT_TOOLS.delete.name
-	)
-		return "mcp:apps.write";
-	if (
-		rpcEndpoint &&
-		EXTERNAL_AGENT_SELF_LIFECYCLE_RPC_TOOLS[rpcEndpoint] ===
-			rawToolName(tool.toolId)
-	) {
-		return "mcp:work.write";
+			: undefined;
+	const mcp = rpcEndpoint ? CONTRACT_MCP_ROUTES.get(rpcEndpoint) : undefined;
+	const rawName = rawToolName(tool.toolId);
+	if (mcp?.toolScope && rawName === (mcp.scopeTool ?? mcp.tool)) {
+		return mcp.toolScope;
 	}
-	let endpointScope = rpcEndpoint
-		? RPC_ENDPOINT_CAPABILITY_SCOPES[rpcEndpoint]
-		: null;
-	if (
-		rpcEndpoint &&
-		namespace === "home" &&
-		HOME_RPC_ALIASES[rpcEndpoint]?.includes(rawToolName(tool.toolId))
-	) {
-		endpointScope =
-			rpcEndpoint === "kernelRuntime/enqueueMessage"
-				? "mcp:messaging.write"
-				: "mcp:messaging.read";
-	}
+	const endpointScope =
+		namespace === "home" && mcp?.homeAliases?.includes(rawName)
+			? mcp.homeScope
+			: rpcEndpoint && RPC_ENDPOINT_CAPABILITY_SCOPES.get(rpcEndpoint);
 	if (endpointScope) {
 		// Exact RPC policy is a floor even when a name override classifies a
 		// revision as an ordinary write. Explicit destructive metadata wins.
@@ -884,21 +445,13 @@ function resolveNamespaceFallbackScope(
 		return resolveCapabilityFamilyScope(endpointScope, tool);
 	}
 
-	const rawName = rawToolName(tool.toolId);
-	const tenantOperatorScope = TENANT_OPERATOR_TOOL_SCOPE_OVERRIDES[rawName];
-	if (tenantOperatorScope) {
-		return resolveCapabilityFamilyScope(tenantOperatorScope, tool);
+	const nameScope =
+		CONTRACT_TOOL_NAME_SCOPES.get(rawName) ??
+		NATIVE_TOOL_NAME_SCOPES.get(rawName);
+	if (nameScope) {
+		return resolveCapabilityFamilyScope(nameScope, tool);
 	}
-	const skillSelfServiceScope =
-		SKILL_SELF_SERVICE_TOOL_SCOPE_OVERRIDES[rawName];
-	if (skillSelfServiceScope) {
-		return resolveCapabilityFamilyScope(skillSelfServiceScope, tool);
-	}
-	if (
-		TEDI_WORK_ITEM_TOOL_NAME_RE.test(rawName) ||
-		TEDI_WORK_BOARD_TOOL_NAMES.has(rawName) ||
-		TEDI_WORK_BOARD_OBSERVE_TOOL_NAMES.has(rawName)
-	) {
+	if (TEDI_WORK_ITEM_TOOL_NAME_RE.test(rawName)) {
 		return resolveCapabilityFamilyScope("mcp:work", tool);
 	}
 	if (isAdminAccessLevelOverrideTool(rawName)) {
@@ -959,15 +512,6 @@ function resolveNamespaceFallbackScope(
 	) {
 		return resolveCapabilityFamilyScope("mcp:messaging", tool);
 	}
-	if (TEDI_WORK_ITEM_TOOL_NAME_RE.test(rawName)) {
-		return resolveCapabilityFamilyScope("mcp:work", tool);
-	}
-	if (TEDI_WORK_BOARD_TOOL_NAMES.has(rawName)) {
-		return resolveCapabilityFamilyScope("mcp:work", tool);
-	}
-	if (TEDI_WORK_BOARD_OBSERVE_TOOL_NAMES.has(rawName)) {
-		return resolveCapabilityFamilyScope("mcp:work", tool);
-	}
 	if (isMountedExternalProductTool(tool)) {
 		return resolveCapabilityFamilyScope(EXTERNAL_PRODUCT_FALLBACK_SCOPE, tool);
 	}
@@ -1008,57 +552,27 @@ export function resolveMcpToolRequiredScopes(
 	// Merged product namespaces never change what a credential may call: scope
 	// fallbacks and gateway `toolScopes` keys still read the router root.
 	namespace = authorizationNamespace(tool, namespace);
-	// Identity consent permits only this caller-owned directory, not workspace data.
-	if (
-		tool.toolTypeId === "rpc" &&
-		tool.config?.endpoint === "directory/listMyWorkspaces"
-	)
-		return ["profile"];
-	// These production reads have active Check fences in the API. Keep their
-	// read scope independent of aggregate aliases or configurable tool scopes.
 	const endpoint = tool.config?.endpoint;
-	if (
-		tool.toolTypeId === "rpc" &&
-		(endpoint === "connections/readPlatformCallCostParity" ||
-			endpoint === "connections/readOrganizationLogRetention" ||
-			endpoint === "connections/readProviderModelRateReceipt")
-	)
-		return [REVIEWED_RPC_ENDPOINT_SCOPES[endpoint]!];
-	const durableCodeBinding =
-		RESOURCE_BOUND_DURABLE_CODE_TOOLS[rawToolName(tool.toolId)];
-	const durableCodeEndpoint = Object.values(
-		RESOURCE_BOUND_DURABLE_CODE_TOOLS,
-	).some((binding) => binding.endpoint === tool.config?.endpoint);
-	if (durableCodeBinding || durableCodeEndpoint) {
-		if (
-			!durableCodeBinding ||
-			tool.toolTypeId !== "rpc" ||
-			durableCodeBinding.endpoint !== tool.config?.endpoint
-		) {
-			throw new Error(
-				`Missing MCP capability mapping for tool: ${tool.toolId} (invalid durable worker RPC binding)`,
-			);
-		}
-		// Resource-bound operations retain their exact tier before configuration
-		// overrides or aggregate aliases can downgrade operator administration.
-		return [durableCodeBinding.scope];
+	const mcp =
+		typeof endpoint === "string"
+			? CONTRACT_MCP_ROUTES.get(endpoint)
+			: undefined;
+	const isRpc = tool.toolTypeId === "rpc";
+	if (isRpc && mcp?.fixedScope && !mcp.requireToolBinding) {
+		return [mcp.fixedScope];
 	}
-	const authorizationInventoryName =
-		rawToolName(tool.toolId) === "list_mcp_authorizations";
-	const authorizationInventoryEndpoint =
-		tool.config?.endpoint === "organizations/listMcpAuthorizations";
-	// This human-owned inventory is exposed only through its canonical RPC pair.
-	// Validate before configured scopes or connection metadata can bypass it.
+	const rawName = rawToolName(tool.toolId);
+	const boundEndpoint = BOUND_ENDPOINTS_BY_TOOL_NAME.get(rawName);
+	// Reject a mismatched name or endpoint before configurable scope checks.
 	if (
-		(authorizationInventoryName || authorizationInventoryEndpoint) &&
-		(!authorizationInventoryName ||
-			!authorizationInventoryEndpoint ||
-			tool.toolTypeId !== "rpc")
+		(boundEndpoint || mcp?.requireToolBinding) &&
+		(!isRpc || boundEndpoint !== endpoint)
 	) {
 		throw new Error(
-			`Missing MCP capability mapping for tool: ${tool.toolId} (invalid authorization inventory RPC binding)`,
+			`Missing MCP capability mapping for tool: ${tool.toolId} (invalid RPC binding)`,
 		);
 	}
+	if (isRpc && mcp?.fixedScope) return [mcp.fixedScope];
 
 	if (isConnectedTool(tool)) {
 		const risk = parseToolPolicyMetadata(tool.meta)?.riskTier;
@@ -1085,7 +599,6 @@ export function resolveMcpToolRequiredScopes(
 	const toolScopes = mcpConfig?.toolScopes as
 		| Record<string, string[]>
 		| undefined;
-	const rawName = rawToolName(tool.toolId);
 	const safeName = sanitizeToolName(rawName);
 	for (const key of [tool.toolId, rawName, safeName, namespace, "*"]) {
 		if (!toolScopes || !Object.hasOwn(toolScopes, key)) continue;
@@ -1102,10 +615,9 @@ export function resolveMcpToolRequiredScopes(
 			const scopes =
 				key === "work" &&
 				namespace === "work" &&
-				tool.toolTypeId === "rpc" &&
+				isRpc &&
 				tool.config?.transport === "rpc" &&
-				typeof tool.config.endpoint === "string" &&
-				WORK_READ_PROJECTION_ENDPOINTS.has(tool.config.endpoint) &&
+				mcp?.workNamespaceReadOnly &&
 				configuredScopes.includes("mcp:work.read")
 					? configuredScopes.filter((scope) => scope !== "mcp:work.write")
 					: configuredScopes;

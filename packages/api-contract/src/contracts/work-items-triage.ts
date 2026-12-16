@@ -21,6 +21,7 @@ import * as z from "zod";
 export const workItemTriageProcedures = {
 	accept: oc
 		.route({
+			mcp: { tool: "accept_work_item", kind: "write" },
 			method: "POST",
 			path: "/{id}/accept",
 			summary: "Accept Work Item",
@@ -52,7 +53,13 @@ export const workItemTriageProcedures = {
 			summary:
 				"Accept a routed routine proposal under the project triage grant",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "accept_triaged_work_item",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(
 			z.strictObject({
 				id: z.uuid(),
@@ -64,6 +71,7 @@ export const workItemTriageProcedures = {
 
 	getReadiness: oc
 		.route({
+			mcp: { tool: "get_work_item_readiness", kind: "read" },
 			method: "GET",
 			path: "/{id}/readiness",
 			summary: "Derive Work Item readiness",
@@ -79,12 +87,15 @@ export const workItemTriageProcedures = {
 			description:
 				"Pass what the Work changed (files or documents, with added text when known) and the tools it used. Returns only the active rules whose trigger matches, with why each applies, what to check and the incidents behind it. Apply them while verifying your own result. Reads only; rules live in each area's project metadata under workRules.",
 		})
-		.route({ mcp: { scope: "mcp:work.read" } })
+		.route({
+			mcp: { tool: "match_work_rules", kind: "read", scope: "mcp:work.read" },
+		})
 		.input(MatchWorkRulesInputSchema)
 		.output(MatchWorkRulesResultSchema),
 
 	cancel: oc
 		.route({
+			mcp: { tool: "cancel_work_item", kind: "write" },
 			method: "POST",
 			path: "/{id}/cancel",
 			summary: "Cancel Work Item",
@@ -114,7 +125,13 @@ export const workItemTriageProcedures = {
 			path: "/{id}/decline",
 			summary: "Decline a proposed Work Item",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "decline_work_item",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(
 			z.object({
 				id: z.uuid(),
@@ -135,7 +152,13 @@ export const workItemTriageProcedures = {
 			summary:
 				"Read the automatic proposal verdict for a Work Item and whether its owner may still reverse it",
 		})
-		.route({ mcp: { scope: "mcp:work.read" } })
+		.route({
+			mcp: {
+				tool: "get_work_proposal_verdict",
+				kind: "read",
+				scope: "mcp:work.read",
+			},
+		})
 		.input(z.object({ id: z.uuid() }))
 		.output(WorkProposalVerdictStateSchema.nullable()),
 
@@ -146,7 +169,13 @@ export const workItemTriageProcedures = {
 			summary:
 				"Record an owner correction of an automatic proposal verdict; unfinished Work returns to human triage",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "reverse_work_proposal_verdict",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(
 			z.object({
 				id: z.uuid(),
@@ -162,7 +191,13 @@ export const workItemTriageProcedures = {
 			path: "/{id}/duplicate",
 			summary: "Close a proposed Work Item as a duplicate of another",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: {
+				tool: "mark_work_item_duplicate",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
 		.input(
 			z.object({
 				id: z.uuid(),
@@ -180,7 +215,9 @@ export const workItemTriageProcedures = {
 			path: "/{id}/snooze",
 			summary: "Snooze a proposed Work Item out of triage",
 		})
-		.route({ mcp: { scope: "mcp:work.write" } })
+		.route({
+			mcp: { tool: "snooze_work_item", kind: "write", scope: "mcp:work.write" },
+		})
 		.input(
 			z.object({
 				id: z.uuid(),
@@ -200,7 +237,9 @@ export const workItemTriageProcedures = {
 			path: "/triage",
 			summary: "List Work Items in triage",
 		})
-		.route({ mcp: { scope: "mcp:work.read" } })
+		.route({
+			mcp: { tool: "list_work_triage", kind: "read", scope: "mcp:work.read" },
+		})
 		.input(
 			z
 				.object({

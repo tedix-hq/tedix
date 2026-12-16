@@ -25,7 +25,7 @@ export const repositoryObserverContract = oc.errors(baseErrors).router({
 			method: "POST",
 			summary:
 				"Rewrite unlocked structured old commit ids, one paced audited page at quiet hours (platform admin); dry run by default",
-			mcp: { audience: "platform" },
+			mcp: { kind: "destructive", audience: "platform" },
 		})
 		.input(CommitAliasRewriteInputSchema)
 		.output(CommitAliasRewriteOutputSchema),
@@ -34,12 +34,13 @@ export const repositoryObserverContract = oc.errors(baseErrors).router({
 			method: "POST",
 			summary:
 				"Count stored old commit ids, one read-only paced page at quiet hours (platform admin)",
-			mcp: { audience: "platform" },
+			mcp: { kind: "read", audience: "platform" },
 		})
 		.input(CommitAliasCountInputSchema)
 		.output(CommitAliasCountOutputSchema),
 	configure: oc
 		.route({
+			mcp: { tool: "configure_repository_observer", kind: "write" },
 			method: "POST",
 			summary: "Configure an advisory repository commit and Ship observer",
 		})
@@ -52,6 +53,7 @@ export const repositoryObserverContract = oc.errors(baseErrors).router({
 		.output(z.strictObject({ projectId: z.uuid() })),
 	observe: oc
 		.route({
+			mcp: { tool: "observe_repository_event", kind: "write" },
 			method: "POST",
 			summary: "Wake the configured owner for a repository push or Ship event",
 		})
@@ -59,6 +61,7 @@ export const repositoryObserverContract = oc.errors(baseErrors).router({
 		.output(receipt),
 	report: oc
 		.route({
+			mcp: { tool: "report_repository_observation", kind: "write" },
 			method: "POST",
 			summary:
 				"Record one lesson application comment and the current diagnosis",
@@ -67,6 +70,7 @@ export const repositoryObserverContract = oc.errors(baseErrors).router({
 		.output(receipt),
 	repair: oc
 		.route({
+			mcp: { tool: "dispatch_repository_repair", kind: "write" },
 			method: "POST",
 			summary:
 				"Request one configured safe source repair or unchanged-candidate retry",
@@ -81,6 +85,7 @@ export const repositoryObserverContract = oc.errors(baseErrors).router({
 		.output(z.strictObject({ runId: z.string(), status: z.string() })),
 	pending: oc
 		.route({
+			mcp: { tool: "list_repository_observations", kind: "read" },
 			method: "GET",
 			summary: "List repository observations awaiting diagnosis",
 		})
