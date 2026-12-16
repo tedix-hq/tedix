@@ -296,6 +296,15 @@ export function buildLazyNamespaceGroups(
 	);
 }
 
+function toolInputSchema(tool: AppTool) {
+	return withFieldSelectionSchema(
+		withConnectorAccountSchema(
+			tool,
+			withDestructiveApprovalSchema(tool, resolveWireAnnotations(tool)),
+		),
+	);
+}
+
 export function buildNamespaceGroups(
 	serverCtx: ServerContext,
 	namespaceOverrides: Record<string, string> | undefined,
@@ -370,6 +379,15 @@ export function buildNamespaceGroups(
 				).get(ns)?.fns[safeName];
 				if (!binding) throw new Error("Discovery tool is no longer callable");
 				return binding(args);
+			}
+			if (
+				isRecord(args) &&
+				isRecord(args.args) &&
+				!Object.hasOwn(toolInputSchema(tool).properties ?? {}, "args")
+			) {
+				throw new Error(
+					`${ns}.${safeName}: pass inputs at the top level, not under args. Call ${ns}.${safeName}({ ...inputs }) instead of ${ns}.${safeName}({ args: { ...inputs } }).`,
+				);
 			}
 			const retryKey = buildIdenticalCallKey(ownerKey, args);
 			let actionReceipt: ActionReceipt | undefined;
@@ -836,12 +854,7 @@ export function buildNamespaceGroups(
 		Object.defineProperty(group.schemas, safeName, {
 			enumerable: retiredAliasOf(tool) === undefined,
 			get: () => {
-				const schema = withFieldSelectionSchema(
-					withConnectorAccountSchema(
-						tool,
-						withDestructiveApprovalSchema(tool, resolveWireAnnotations(tool)),
-					),
-				);
+				const schema = toolInputSchema(tool);
 				type InputSchema = JsonSchemaToolDescriptors[string]["inputSchema"];
 				return {
 					description: tool.description ?? toolId,

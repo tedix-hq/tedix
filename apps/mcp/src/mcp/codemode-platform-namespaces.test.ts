@@ -120,6 +120,13 @@ describe("platform product namespaces in Code Mode", () => {
 		).rejects.toThrow("not exposed");
 	});
 
+	it("rejects inputs nested under args and names the wrapper", async () => {
+		const groups = buildNamespaceGroups(context, undefined, {} as never);
+		await expect(
+			groups.get("work")!.fns.list_work_items!({ args: { id: "x" } }),
+		).rejects.toThrow("pass inputs at the top level, not under args");
+	});
+
 	it("keeps shared definitions that projected properties reference", () => {
 		const runner = row("tedix__run_workflow", "skills/runWorkflow");
 		runner.inputSchema = {
