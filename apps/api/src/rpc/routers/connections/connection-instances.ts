@@ -105,7 +105,8 @@ export const bindConnectionInstance = authedOs.bindConnectionInstance
 					"Connection resource limits do not allow this app's operations",
 				);
 		}
-		if (!context.env.MCP_SERVICE)
+		const gateway = context.env.MCP_SERVICE;
+		if (!gateway)
 			throw createError(
 				ErrorCodes.SERVICE_UNAVAILABLE,
 				"Gateway activation is unavailable; account binding was not changed",
@@ -117,43 +118,38 @@ export const bindConnectionInstance = authedOs.bindConnectionInstance
 				connectionScope: input.scope,
 			},
 		});
-		if (context.env.MCP_SERVICE) {
-			const response = await context.env.MCP_SERVICE.fetch(
-				new Request("https://internal/__internal/purge-discovery-cache", {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						"X-Service-Binding": "true",
-					},
-					body: JSON.stringify({
-						appId: app.id,
-						appResolutionKeys: appResolutionCacheKeys([app]),
+		const purge = async (path: string, init: RequestInit) => {
+			try {
+				const response = await gateway.fetch(
+					new Request(`https://internal/__internal/${path}`, {
+						method: "POST",
+						...init,
 					}),
-				}),
-			);
-			if (
-				!response.ok ||
-				((await response.json()) as { ok?: boolean }).ok !== true
-			)
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"Account binding saved; gateway refresh failed. Retry before using the app.",
 				);
-			const aggregateResponse = await context.env.MCP_SERVICE.fetch(
-				new Request("https://internal/__internal/purge-aggregate-cache", {
-					method: "POST",
-					headers: { "X-Service-Binding": "true" },
-				}),
+				if (
+					response.ok &&
+					((await response.json()) as { ok?: boolean }).ok === true
+				)
+					return;
+			} catch {}
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Account binding saved; gateway refresh failed. Retry before using the app.",
 			);
-			if (
-				!aggregateResponse.ok ||
-				((await aggregateResponse.json()) as { ok?: boolean }).ok !== true
-			)
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"Account binding saved; gateway refresh failed. Retry before using the app.",
-				);
-		}
+		};
+		await purge("purge-discovery-cache", {
+			headers: {
+				"Content-Type": "application/json",
+				"X-Service-Binding": "true",
+			},
+			body: JSON.stringify({
+				appId: app.id,
+				appResolutionKeys: appResolutionCacheKeys([app]),
+			}),
+		});
+		await purge("purge-aggregate-cache", {
+			headers: { "X-Service-Binding": "true" },
+		});
 		return { success: true as const };
 	});
 

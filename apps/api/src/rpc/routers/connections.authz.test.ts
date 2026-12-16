@@ -322,7 +322,13 @@ describe("connections authorization-plane composition", () => {
 		},
 	);
 
-	it.each(["discovery failure", "aggregate failure", "success"])(
+	it.each([
+		"discovery failure",
+		"aggregate failure",
+		"discovery rejects",
+		"aggregate non-JSON",
+		"success",
+	])(
 		"activates a tenant wrapper binding with strict cache receipts: %s",
 		async (mode) => {
 			const lookup = vi
@@ -357,9 +363,16 @@ describe("connections authorization-plane composition", () => {
 				MCP_SERVICE: {
 					fetch: vi.fn(async (request: Request) => {
 						requests.push(request.url);
+						if (mode === "discovery rejects") throw new Error("network down");
+						if (
+							mode === "aggregate non-JSON" &&
+							request.url.includes("purge-aggregate")
+						)
+							return new Response("<html>bad gateway</html>");
 						return Response.json({
 							ok:
 								mode === "success" ||
+								mode === "aggregate non-JSON" ||
 								(mode === "aggregate failure" &&
 									!request.url.includes("purge-aggregate")),
 						});
@@ -393,7 +406,7 @@ describe("connections authorization-plane composition", () => {
 					}),
 				);
 				expect(requests).toEqual(
-					mode === "discovery failure"
+					mode === "discovery failure" || mode === "discovery rejects"
 						? ["https://internal/__internal/purge-discovery-cache"]
 						: [
 								"https://internal/__internal/purge-discovery-cache",
