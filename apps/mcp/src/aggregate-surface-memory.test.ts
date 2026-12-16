@@ -29,10 +29,8 @@ import {
 	toInternalResolveResult,
 	internalToolCache,
 } from "./aggregate-internal-tools";
-import {
-	aggregateAndPrefixTools,
-	deferAggregateRevalidation,
-} from "./aggregate-surface";
+import { deferAggregateRevalidation } from "./aggregate-revalidation";
+import { aggregateAndPrefixTools } from "./aggregate-surface";
 import {
 	aggregateRevalidateInFlight,
 	aggregateSurfaceCache,

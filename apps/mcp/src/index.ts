@@ -75,7 +75,7 @@ import {
 	unexpectedGatewayErrorResponse,
 } from "./upstream";
 import { handleInternalSubscriptionPublish } from "./mcp-events-routes";
-import { deferAggregateRevalidation } from "./aggregate-surface";
+import { deferAggregateRevalidation } from "./aggregate-revalidation";
 import { routeByHostname } from "./hostname-routing";
 import { handleInternalRoutes } from "./internal-routes";
 import { handlePublicProbe, handlePublicRoutes } from "./public-routes";

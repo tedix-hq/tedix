@@ -11,10 +11,8 @@ import {
 	withMountToolScopes,
 } from "./aggregate-host-defaults";
 import { withSelfTediSkills } from "./aggregate-self-tedi";
-import {
-	aggregateAndPrefixTools,
-	aggregateForegroundReady,
-} from "./aggregate-surface";
+import { aggregateForegroundReady } from "./aggregate-revalidation";
+import { aggregateAndPrefixTools } from "./aggregate-surface";
 import {
 	aggregateSurfaceRetainedRows,
 	releaseAggregateSchemaCaches,
