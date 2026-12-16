@@ -1107,6 +1107,29 @@ describe("collaboration socket routing", () => {
 		expect(JSON.stringify(projected)).not.toContain("guest-user");
 		expect(base.roomRequests[0]!.headers.get("Authorization")).toBeNull();
 	});
+
+	it.each([
+		["busy", 503, 503],
+		["denied", 403, 403],
+	])(
+		"answers a %s workspace authorization read with %s",
+		async (_case, apiStatus, expected) => {
+			mockSession("guest-user", "guest-org");
+			const base = collabEnv(() =>
+				Response.json({ json: { message: "x" } }, { status: apiStatus }),
+			);
+			const response = await handleOsRequest(
+				new Request(
+					`https://tedix.os.tedix.dev/collab/ws-1/${encodeURIComponent("workspace:ws-1")}`,
+					{ headers: { ...upgradeHeaders, Authorization: "Bearer s" } },
+				),
+				{ ...base, DESCOPE_PROJECT_ID: "project" },
+				provisioned,
+			);
+			expect(response.status).toBe(expected);
+			expect(base.roomRequests).toHaveLength(0);
+		},
+	);
 });
 
 describe("organization custom hostname routing", () => {

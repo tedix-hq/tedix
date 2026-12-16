@@ -56,6 +56,21 @@ const WORKSPACE_ID_HEADER = "X-Workspace-Id";
 const WORKSPACE_CHAT_PERSON_HEADER = "X-Tedix-Person";
 const WORKSPACE_ACTOR_HEADER = "X-Workspace-Actor-Id";
 const WORKSPACE_CHAT_ROLE_HEADER = "X-Tedix-Workspace-Role";
+/**
+ * Longer than the API's own 5 s identity read, so the last-known identity it
+ * serves when that read times out still reaches this upgrade.
+ */
+const COLLAB_AUTHORIZATION_TIMEOUT_MS = 8_000;
+
+/** The API answered, and the answer does not admit this room. */
+class CollabAccessDenied extends Error {}
+
+function isTransientAuthorizationFailure(error: unknown): boolean {
+	if (error instanceof RpcCallError)
+		return error.status === 408 || error.status === 429 || error.status >= 500;
+	// Timeouts and transport failures never reached an access decision.
+	return !(error instanceof CollabAccessDenied);
+}
 
 /**
  * Workspace chat socket: `/workspace/{workspaceId}/chat` upgrades straight into
@@ -304,7 +319,7 @@ export async function handleCollabUpgrade(
 		apiUrl: "https://api",
 		fetch: serviceBindingFetch(env.API_SERVICE),
 		headers: apiHeaders,
-		timeoutMs: 5_000,
+		timeoutMs: COLLAB_AUTHORIZATION_TIMEOUT_MS,
 	};
 	let workspacePresence: WorkspacePresenceIdentity | null = null;
 	let repositoryCandidate: RepositoryCandidateDescriptor | undefined;
@@ -315,7 +330,8 @@ export async function handleCollabUpgrade(
 		const separator = docKey.indexOf(":");
 		const kind = separator > 0 ? docKey.slice(0, separator) : "";
 		const documentId = separator > 0 ? docKey.slice(separator + 1) : "";
-		if (!documentId) throw new Error("Malformed collaboration document key");
+		if (!documentId)
+			throw new CollabAccessDenied("Malformed collaboration document key");
 		// `app:<gadgetId>` is a runtime app's own room (who is using it, and its
 		// live updates); it is admitted by the same read as the app's manifest.
 		if (workScoped) {
@@ -326,7 +342,7 @@ export async function handleCollabUpgrade(
 				candidateWorkId !== workItemId ||
 				!attemptId
 			)
-				throw new Error("Malformed Work candidate key");
+				throw new CollabAccessDenied("Malformed Work candidate key");
 			const result = await callRpc<{
 				descriptor: unknown;
 				state: { sealed: boolean };
@@ -340,9 +356,12 @@ export async function handleCollabUpgrade(
 				{},
 				rpcOptions,
 			);
-			const descriptor = RepositoryCandidateDescriptorSchema.parse(
+			const parsed = RepositoryCandidateDescriptorSchema.safeParse(
 				result.descriptor,
 			);
+			if (!parsed.success)
+				throw new CollabAccessDenied("Malformed repository candidate");
+			const descriptor = parsed.data;
 			if (
 				result.state.sealed ||
 				descriptor.workItemId !== workItemId ||
@@ -351,7 +370,7 @@ export async function handleCollabUpgrade(
 				descriptor.docKey !== repositoryCandidateDocKey(descriptor) ||
 				descriptor.roomName !== repositoryCandidateRoomName(descriptor)
 			)
-				throw new Error("Repository candidate scope changed");
+				throw new CollabAccessDenied("Repository candidate scope changed");
 			repositoryCandidate = descriptor;
 		} else if (kind === "workspace" && documentId === workspaceId) {
 			workspacePresence = await callRpc<WorkspacePresenceIdentity>(
@@ -360,20 +379,20 @@ export async function handleCollabUpgrade(
 				rpcOptions,
 			);
 			if (workspacePresence.workspaceId !== workspaceId) {
-				throw new Error("Workspace presence mismatch");
+				throw new CollabAccessDenied("Workspace presence mismatch");
 			}
 		} else if (kind === "app-draft") {
 			const [gadgetId, proposalId, baseRevisionId, extra] =
 				documentId.split(":");
 			if (!gadgetId || !proposalId || !baseRevisionId || extra !== undefined)
-				throw new Error("Malformed app draft key");
+				throw new CollabAccessDenied("Malformed app draft key");
 			const draft = await callRpc<{ role: string; revisionId: string }>(
 				"osAppRuntime/draft",
 				{ workspaceId, gadgetId, proposalId },
 				rpcOptions,
 			);
 			if (draft.role !== "build" || draft.revisionId !== baseRevisionId)
-				throw new Error("App draft base or access changed");
+				throw new CollabAccessDenied("App draft base or access changed");
 			appDraft = { gadgetId, proposalId, baseRevisionId };
 		} else if (kind === "gadget" || kind === "app") {
 			const detail = await callRpc<CollabGadgetDetail>(
@@ -382,7 +401,7 @@ export async function handleCollabUpgrade(
 				rpcOptions,
 			);
 			if (detail.gadget.workspaceId !== workspaceId) {
-				throw new Error("App workspace mismatch");
+				throw new CollabAccessDenied("App workspace mismatch");
 			}
 		} else if (kind === "output") {
 			const detail = await callRpc<CollabOutputDetail>(
@@ -391,12 +410,20 @@ export async function handleCollabUpgrade(
 				rpcOptions,
 			);
 			if (detail.output.workspaceId !== workspaceId) {
-				throw new Error("Output workspace mismatch");
+				throw new CollabAccessDenied("Output workspace mismatch");
 			}
 		} else {
-			throw new Error("Unsupported collaboration document kind");
+			throw new CollabAccessDenied("Unsupported collaboration document kind");
 		}
-	} catch {
+	} catch (error) {
+		// A slow or unavailable API says nothing about access: the socket's
+		// reconnect ladder retries it instead of showing a refusal.
+		if (isTransientAuthorizationFailure(error)) {
+			console.warn(
+				"Collab upgrade deferred: document authorization unavailable",
+			);
+			return refuse(503, "Tedix is busy. Live editing will reconnect.");
+		}
 		// Unauthorized, foreign-org, and not-found all collapse to one refusal:
 		// room existence must not leak across organizations.
 		console.warn("Collab upgrade refused: document authorization failed");
