@@ -44,8 +44,8 @@ import {
 	ensureWorkspaceSkillDependencyLinks,
 	ensureWorkspaceSkillLink,
 } from "../rpc/routers/os-workspaces-shared";
-import { skillSourceDigest } from "./os-blueprint-preflight";
-import { resolveChosenSteward } from "./os-blueprint-preflight-steward";
+import { skillSourceDigest } from "./blueprint-skill-decisions";
+import { resolveChosenSteward } from "./blueprint-steward-decisions";
 import { ensureWorkspaceTediRole } from "./os-workspace-tedi-role";
 
 async function installSteward(

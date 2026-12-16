@@ -29,7 +29,7 @@ import type {
 	OsWorkspaceRow,
 } from "@tedix/db/schema/os-workspaces";
 import { canonicalJson } from "../../lib/blueprint-digest";
-import { chosenStewardTediId } from "../../services/os-blueprint-preflight-steward";
+import { chosenStewardTediId } from "../../services/blueprint-steward-decisions";
 import {
 	installBlueprintPortableAssets,
 	linkBlueprintPortableAssets,
