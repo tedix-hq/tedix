@@ -370,9 +370,9 @@ export function CodingModelsApp() {
 		);
 	};
 	/**
-	 * Store the key, test it live, then save the provider (off when the test
-	 * fails). A replacement goes to a new secret; the current key stays until
-	 * the new one passes.
+	 * Test the key before saving. A new provider turns on only if the test
+	 * passes. A replacement leaves the current key until it passes and keeps
+	 * the provider's enabled state.
 	 */
 	const saveKey = async (input: {
 		name: string;
@@ -425,7 +425,7 @@ export function CodingModelsApp() {
 			apiKey: result.accountId
 				? { ...apiKey, accountId: result.accountId }
 				: apiKey,
-			enabled: result.ok,
+			enabled: listed[id]?.enabled ?? result.ok,
 		});
 		if (
 			result.ok &&
@@ -448,10 +448,9 @@ export function CodingModelsApp() {
 		return result;
 	};
 	/**
-	 * Store the gateway's key, list its models and test one call, then save the
-	 * gateway (off when the test fails) with the model that answered. A
-	 * replacement goes to new secrets; the current key stays until the new one
-	 * passes.
+	 * List the gateway's models and test one call before saving. A new gateway
+	 * turns on only if the call passes. A replacement leaves the current key
+	 * until it passes and keeps the gateway's enabled state.
 	 */
 	const saveGateway = async (input: {
 		name: string;
@@ -462,12 +461,14 @@ export function CodingModelsApp() {
 	}): Promise<{ id: string; test: GatewayTest }> => {
 		if (!organizationId) throw new Error("The organization is still loading.");
 		const expectedRevision = current?.revision ?? 0;
-		const id =
-			gatewayDialog?.replacing?.id ?? gatewayProviderId(input.name) ?? "";
+		const replacement = gatewayDialog?.replacing;
+		const id = replacement?.id ?? gatewayProviderId(input.name) ?? "";
 		if (!id) throw new Error("Name the gateway with letters or digits.");
-		if (!gatewayDialog?.replacing && providers[id])
+		if (!replacement && providers[id])
 			throw new Error(`A provider named ${input.name.trim()} already exists.`);
-		const existing = providers[id]?.gateway;
+		const existing = listed[id]?.gateway;
+		if (replacement && !existing)
+			throw new Error("That provider no longer exists.");
 		const instance = crypto.randomUUID();
 		const secretRef = existing
 			? providerKeyInstanceSecretName(instance)
@@ -481,7 +482,7 @@ export function CodingModelsApp() {
 			? Object.fromEntries(
 					input.headers.map((header) => [header.name, headerName(header.name)]),
 				)
-			: providers[id]?.gateway?.headerSecretRefs;
+			: existing?.headerSecretRefs;
 		const gateway = {
 			...(input.settings.type === "cloudflare-ai-gateway"
 				? { ...input.settings, tokenSecretRef: secretRef }
@@ -529,7 +530,7 @@ export function CodingModelsApp() {
 			id,
 			name: input.name,
 			gateway,
-			enabled: result.call.ok,
+			enabled: listed[id]?.enabled ?? result.call.ok,
 			models: result.call.model ? [result.call.model] : [],
 		});
 		try {

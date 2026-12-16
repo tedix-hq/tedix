@@ -346,7 +346,11 @@ export function ProviderKeyDialog({
 							</AlertTitle>
 							<AlertDescription>
 								{result.ok
-									? `${result.model ?? "The model"} answered. The key is saved and on.`
+									? `${result.model ?? "The model"} answered. ${
+											replacing
+												? "The replacement key is saved. The provider's on/off setting is unchanged."
+												: "The key is saved and on."
+										}`
 									: replacing
 										? (result.error ?? "The vendor refused the call.")
 										: `${result.error ?? "The vendor refused the call."} The key is saved but off until a test passes.`}

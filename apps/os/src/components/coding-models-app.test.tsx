@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	effectiveProviders,
+	gatewayProviderId,
 	isOwnKeyInstance,
 } from "@tedix/api-contract/utils/runner-providers";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
@@ -1030,32 +1031,63 @@ it("explains when the key hint is unavailable and lets the user retry a failed l
 	}
 });
 
-async function replaceKey(
+async function saveProviderKey(
 	test: {
 		ok: boolean;
 		model?: string;
 		error?: string;
 	},
-	{ newerRevisionDuringTest = false } = {},
+	{
+		mode = "replace key",
+		enabled = true,
+		newerRevisionDuringTest = false,
+	}: {
+		mode?: "replace key" | "replace gateway" | "add gateway";
+		enabled?: boolean;
+		newerRevisionDuringTest?: boolean;
+	} = {},
 ) {
 	let serverRevision = 1;
 	const sentRevisions: number[] = [];
-	const providerId = "key/anthropic";
+	const isGateway = mode !== "replace key";
+	const name = isGateway ? "Example Gateway" : "Anthropic";
+	const providerId = isGateway ? gatewayProviderId(name)! : "key/anthropic";
+	const baseUrl = "https://gateway.example.com/v1";
 	let policy: OrganizationRunnerPolicy = {
 		...platformRunnerPolicy,
-		providers: {
-			[providerId]: {
-				kind: "api_key",
-				name: "Anthropic",
-				enabled: true,
-				billing: "Your own key",
-				apiKey: { vendor: "anthropic", secretRef: "PROVIDER_OLD_KEY" },
-				efforts: [],
-				models: {},
-			},
-		},
+		providers:
+			mode === "add gateway"
+				? {}
+				: {
+						[providerId]: {
+							name,
+							enabled,
+							billing: "Your own key",
+							efforts: [],
+							models: {},
+							...(isGateway
+								? {
+										kind: "gateway",
+										gateway: {
+											type: "openai-compatible",
+											baseUrl,
+											keySecretRef: "PROVIDER_OLD_KEY",
+										},
+									}
+								: {
+										kind: "api_key",
+										apiKey: {
+											vendor: "anthropic",
+											secretRef: "PROVIDER_OLD_KEY",
+										},
+									}),
+						},
+					},
 	};
-	let stored = [{ id: "secret-old", name: "PROVIDER_OLD_KEY", hint: "…old1" }];
+	let stored =
+		mode === "add gateway"
+			? []
+			: [{ id: "secret-old", name: "PROVIDER_OLD_KEY", hint: "…old1" }];
 	api.reads = {
 		"dispatcherHealth.getRunnerPolicy": () => ({
 			current: { revision: serverRevision, policy },
@@ -1083,6 +1115,10 @@ async function replaceKey(
 				await new Promise((resolve) => setTimeout(resolve, 50));
 			}
 			return { model: null, ...test };
+		},
+		"dispatcherHealth.testRunnerGateway": {
+			models: [],
+			call: { model: null, ...test },
 		},
 		"userSettings.getContext": {
 			organization: { id: "org-test" },
@@ -1129,21 +1165,25 @@ async function replaceKey(
 				</QueryClientProvider>,
 			),
 		);
-		await act(async () =>
-			(await get('button[aria-label="Actions for Anthropic"]')).click(),
-		);
-		await act(async () =>
-			(await get('[role="menuitem"]', "Replace key")).click(),
-		);
-		const input = await get('input[aria-label="API key"]');
-		await act(async () => {
-			Object.getOwnPropertyDescriptor(
-				HTMLInputElement.prototype,
-				"value",
-			)!.set!.call(input, "sk-ant-new-value");
-			input.dispatchEvent(new Event("input", { bubbles: true }));
-		});
-		await act(async () => (await get("button", "Save and test")).click());
+		if (mode === "add gateway") {
+			await act(async () => (await get("button", "Add provider")).click());
+			await act(async () =>
+				(await get('[role="menuitem"]', "Your gateway")).click(),
+			);
+			await get('input[aria-label="Name"]');
+			await enter("Name", name);
+			await enter("Address", baseUrl);
+		} else {
+			await act(async () =>
+				(await get(`button[aria-label="Actions for ${name}"]`)).click(),
+			);
+			await act(async () =>
+				(await get('[role="menuitem"]', "Replace key")).click(),
+			);
+		}
+		await get('input[aria-label="API key"]');
+		await enter("API key", "sk-ant-new-value");
+		await submit();
 		await vi.waitFor(() =>
 			expect(document.body.textContent).toMatch(
 				/Test call (passed|failed)|Revision conflict/,
@@ -1164,7 +1204,7 @@ async function replaceKey(
 }
 
 it("keeps the working key and provider on when a replacement key fails its test", async () => {
-	const { provider, secrets, text } = await replaceKey({
+	const { provider, secrets, text } = await saveProviderKey({
 		ok: false,
 		error: "Invalid key",
 	});
@@ -1176,19 +1216,42 @@ it("keeps the working key and provider on when a replacement key fails its test"
 	expect(secrets).toEqual(["PROVIDER_OLD_KEY"]);
 });
 
-it("switches to the replacement key and deletes the old secret when its test passes", async () => {
-	const { provider, secrets } = await replaceKey({
-		ok: true,
-		model: "claude-example",
-	});
-	const ref = provider?.apiKey?.secretRef;
-	expect(provider?.enabled).toBe(true);
-	expect(ref).toMatch(/^PROVIDER_[A-F0-9]{32}_KEY$/);
-	expect(secrets).toEqual([ref]);
-});
+it.each([
+	{ mode: "replace key", enabled: true },
+	{ mode: "replace key", enabled: false },
+	{ mode: "replace gateway", enabled: false },
+] as const)(
+	"$mode saves the passing replacement and preserves enabled=$enabled",
+	async ({ mode, enabled }) => {
+		const { provider, secrets, text } = await saveProviderKey(
+			{ ok: true, model: "example-model" },
+			{ mode, enabled },
+		);
+		expect(provider?.enabled).toBe(enabled);
+		const gateway = provider?.gateway;
+		const ref =
+			gateway?.type === "openai-compatible"
+				? gateway.keySecretRef
+				: provider?.apiKey?.secretRef;
+		expect(ref).toMatch(/^PROVIDER_[A-F0-9]{32}_KEY$/);
+		expect(secrets).toEqual([ref]);
+		expect(text).toContain("on/off setting is unchanged");
+	},
+);
+
+it.each([true, false])(
+	"adds a gateway with enabled=%s when its test returns that result",
+	async (ok) => {
+		const { provider } = await saveProviderKey(
+			{ ok, model: "example-model" },
+			{ mode: "add gateway" },
+		);
+		expect(provider?.enabled).toBe(ok);
+	},
+);
 
 it("does not overwrite a newer revision that arrives while a replacement key is tested", async () => {
-	const { sentRevisions, provider, secrets, text } = await replaceKey(
+	const { sentRevisions, provider, secrets, text } = await saveProviderKey(
 		{ ok: true, model: "claude-example" },
 		{ newerRevisionDuringTest: true },
 	);
@@ -1289,13 +1352,14 @@ it("lets an administrator add an own key, including after a failed test and a re
 		);
 		expect(document.body.textContent).not.toContain("Administrators can add");
 		expect(accepted).toHaveLength(2);
-		const added = accepted.map(
-			(saved) =>
-				Object.entries(saved.providers ?? {}).filter(
-					([, provider]) => provider.kind === "api_key",
-				).length,
+		const added = accepted.map((saved) =>
+			Object.values(saved.providers ?? {})
+				.filter((provider) => provider.kind === "api_key")
+				.map((provider) => provider.enabled),
 		);
-		expect(added).toEqual([1, 2]);
+		expect(added[0]).toEqual([false]);
+		expect(added[1]).toHaveLength(2);
+		expect(added[1]).toEqual(expect.arrayContaining([false, true]));
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

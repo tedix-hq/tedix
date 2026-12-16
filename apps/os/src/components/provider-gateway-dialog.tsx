@@ -379,7 +379,11 @@ export function ProviderGatewayDialog({
 							</AlertTitle>
 							<AlertDescription>
 								{saved.test.call.ok
-									? `${saved.test.call.model ?? "The model"} answered. The gateway is saved and on.`
+									? `${saved.test.call.model ?? "The model"} answered. ${
+											replacing
+												? "The replacement key is saved. The gateway's on/off setting is unchanged."
+												: "The gateway is saved and on."
+										}`
 									: replacing
 										? (saved.test.call.error ?? "The gateway refused the call.")
 										: `${saved.test.call.error ?? "The gateway refused the call."} The gateway is saved but off until a test passes.`}
