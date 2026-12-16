@@ -37,7 +37,7 @@ import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
-import { registerCmsSite } from "./cms-sites";
+import { registerCmsSiteIfAbsent } from "./cms-sites";
 import { closeCmsRestoreFence } from "./cms-restore-fences";
 import { reserveCmsDeprovisionOperation } from "./cms-deprovision-operations";
 import { organizationSecrets } from "../schema/organization-secrets";
@@ -814,7 +814,7 @@ for (const store of stores) {
 		});
 
 		const site = (id: string) =>
-			registerCmsSite(db, {
+			registerCmsSiteIfAbsent(db, {
 				id,
 				organizationId: "org",
 				slug: id,

@@ -538,19 +538,6 @@ export async function setCmsSiteAuthoringApp(
 	return rows.length === 1;
 }
 
-export async function registerCmsSite(
-	db: DbQueryClient,
-	input: NewCmsSite,
-): Promise<CmsSite> {
-	const cmsSites = coreTable(db, schemaCmsSites);
-	const [row] = await runCmsWrite(
-		db,
-		db.insert(cmsSites).values(input).returning(),
-	);
-	if (!row) throw new Error("CMS site insert returned no row");
-	return row;
-}
-
 /** A concurrent create with the same slug wins once; the caller verifies its owner and settings. */
 export async function registerCmsSiteIfAbsent(
 	db: DbQueryClient,

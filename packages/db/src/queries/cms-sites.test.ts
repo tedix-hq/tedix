@@ -9,7 +9,6 @@ import {
 	getCmsSiteBySlug,
 	listCmsSitesByOrganization,
 	moveCmsSiteToOrganization,
-	registerCmsSite,
 	registerCmsSiteIfAbsent,
 	registerCmsSiteWithinQuota,
 	updateCmsSiteDomain,
@@ -64,7 +63,7 @@ describe("CMS site create on D1", () => {
 		const { db, sqlite } = fixture((statement) => {
 			query = statement;
 		});
-		await registerCmsSite(db, {
+		await registerCmsSiteIfAbsent(db, {
 			id: "site-one",
 			organizationId: "org-one",
 			slug: "first",
@@ -109,7 +108,7 @@ describe("CMS site create on D1", () => {
 
 	it("rotates the cache revision without losing config or crossing site and restore boundaries", async () => {
 		const { db } = fixture();
-		await registerCmsSite(db, {
+		await registerCmsSiteIfAbsent(db, {
 			id: "site-one",
 			organizationId: "org-one",
 			slug: "first",
@@ -152,7 +151,7 @@ describe("CMS site create on D1", () => {
 	});
 	it("resolves a provider-bound www alias only while its owner retains the apex", async () => {
 		const { db, sqlite } = fixture();
-		await registerCmsSite(db, {
+		await registerCmsSiteIfAbsent(db, {
 			id: "site-one",
 			organizationId: "org-one",
 			slug: "first",
@@ -296,13 +295,14 @@ describe("CMS site create on D1", () => {
 
 	it("creates and reads a site without a tenant D1 column", async () => {
 		const { db } = fixture();
-		const created = await registerCmsSite(db, {
+		const created = await registerCmsSiteIfAbsent(db, {
 			id: "site-two",
 			organizationId: "org-one",
 			slug: "direct-site",
 			name: "Direct site",
 			canonicalUrl: "https://direct-site.cms.tedix.dev",
 		});
+		if (!created) throw new Error("Expected the CMS site to be created");
 		expect(
 			(await getCmsSiteByHostname(db, "direct-site.cms.tedix.dev"))?.id,
 		).toBe(created.id);
@@ -325,7 +325,7 @@ describe("CMS site create on D1", () => {
 			["site-two", "second"],
 			["site-three", "third"],
 		] as const)
-			await registerCmsSite(db, {
+			await registerCmsSiteIfAbsent(db, {
 				id,
 				organizationId: "org-one",
 				slug,
