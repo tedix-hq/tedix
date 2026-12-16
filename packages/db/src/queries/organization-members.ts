@@ -679,6 +679,13 @@ export async function addMember(
 	return created;
 }
 
+export class AlreadyActiveMemberError extends Error {
+	constructor(email: string) {
+		super(`User ${email} is already a member of this organization`);
+		this.name = "AlreadyActiveMemberError";
+	}
+}
+
 /**
  * Invite a member to an organization
  * Creates a pending membership that becomes active when user accepts
@@ -714,7 +721,7 @@ export async function inviteMember(
 	const existing = existingRows[0];
 	if (existing) {
 		if (existing.status === "active") {
-			throw new Error(`User ${email} is already a member of this organization`);
+			throw new AlreadyActiveMemberError(email);
 		}
 		// Re-send invite for deactivated/invited users
 		return updateMember(db, existing.id, {

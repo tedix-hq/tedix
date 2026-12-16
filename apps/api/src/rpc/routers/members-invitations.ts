@@ -1,5 +1,6 @@
 import { assertDescopeOk } from "@tedix/auth/descope";
 import {
+	AlreadyActiveMemberError,
 	acceptInvite,
 	getMemberById,
 	inviteMember as inviteMemberD1,
@@ -79,6 +80,12 @@ export const inviteMemberContract = authedMembersOs.inviteMember
 			role,
 			actor.actorId,
 		).catch((error: unknown) => {
+			if (error instanceof AlreadyActiveMemberError) {
+				throw createError(
+					ErrorCodes.CONFLICT,
+					`${email} is already an active member of this organization.`,
+				);
+			}
 			if (isD1ConstraintError(error)) {
 				throw createError(
 					ErrorCodes.CONFLICT,

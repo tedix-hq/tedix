@@ -213,6 +213,26 @@ describe("browser agent member identity", () => {
 		]);
 	});
 
+	it("returns CONFLICT with a readable message when inviting an active member", async () => {
+		const { client, sqlite } = await fixture();
+		await expect(
+			client.inviteMember({
+				organizationId: org,
+				email: "River@example.test",
+				role: "member",
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message:
+				"River@example.test is already an active member of this organization.",
+		});
+		expect(
+			sqlite
+				.prepare("SELECT count(*) AS count FROM organization_members")
+				.get(),
+		).toMatchObject({ count: 3 });
+	});
+
 	it("refuses an invite before side effects when the initiating audit cannot be stored", async () => {
 		const { client, sqlite } = await fixture();
 		sqlite.exec(
