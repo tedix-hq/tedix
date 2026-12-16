@@ -1,0 +1,121 @@
+import { COMPUTER_ACCESS_OFF } from "@tedix/api-contract/schemas/workspace-agent-access";
+import { workspaceAccounts } from "./accounts";
+import { workspaceMachine } from "./machine";
+import type {
+	WorkspaceBindingContext,
+	WorkspaceBindingHost,
+} from "./workspace-bindings-types";
+import type { BindingDeps, ConnectionRequest } from "./bindings";
+
+export function workspaceMachineBinding(
+	host: WorkspaceBindingHost,
+	context: WorkspaceBindingContext,
+	onCommandPreflight?: (ownedBySender: boolean) => void,
+): BindingDeps["machine"] {
+	const { scope, turn, policy, started, accountActor, codeRun } = context;
+	return accountActor && policy.personSent && policy.machineAccess
+		? workspaceMachine({
+				scope,
+				userId: accountActor.id,
+				conversationId: turn.conversationId,
+				tediId: started?.tedi_id,
+				api: host.machineService(),
+				signal: host.running.get(turn.turnId)?.signal,
+				onCommandPreflight,
+				waitUntil: (promise) => host.ctx.waitUntil(promise),
+				followFile: codeRun
+					? (machine, read) => {
+							codeRun.files.push(() =>
+								host.followFile(
+									turn.turnId,
+									turn.conversationId,
+									machine,
+									read,
+								),
+							);
+						}
+					: undefined,
+			})
+		: undefined;
+}
+
+export function workspaceResourceBindingDeps(
+	host: WorkspaceBindingHost,
+	context: WorkspaceBindingContext,
+	machine: BindingDeps["machine"],
+): Pick<
+	BindingDeps,
+	| "accountActor"
+	| "availableConnections"
+	| "requestLink"
+	| "drive"
+	| "accounts"
+	| "machine"
+	| "machineUnavailable"
+	| "computerReadsAsk"
+	| "readOnlyCommands"
+	| "readOnly"
+	| "requestConnection"
+> {
+	const { scope, turn, policy, data, accountActor, approvalRequestId } =
+		context;
+	// One id per source and turn, so a repeated ask shows one card.
+	const requestConnection = (request: ConnectionRequest) =>
+		void host.events.append(turn.conversationId, {
+			type: "connection.requested",
+			turnId: turn.turnId,
+			requestId: `${turn.turnId}:${request.resourceId}`,
+			...request,
+		});
+	return {
+		accountActor,
+		availableConnections:
+			accountActor && policy.personSent
+				? () => host.turnConnections(scope, turn.turnId, accountActor.id)
+				: undefined,
+		requestLink:
+			accountActor && policy.personSent
+				? ({ connections, reason }) => {
+						// Shared chat history carries opaque choices only. Labels and account metadata
+						// are resolved again for the viewer, never replayed to another person.
+						host.events.append(turn.conversationId, {
+							type: "connections.proposed",
+							turnId: turn.turnId,
+							requestId: `${turn.turnId}:connections`,
+							connections: connections.map((connection) => connection.id),
+							reason,
+						});
+					}
+				: undefined,
+		drive:
+			accountActor && policy.personSent
+				? (request) =>
+						host.accountService().readLinkedDrive({
+							...scope,
+							userId: accountActor.id,
+							request,
+						})
+				: undefined,
+		accounts:
+			accountActor &&
+			workspaceAccounts({
+				scope,
+				conversationId: turn.conversationId,
+				userId: accountActor.id,
+				data,
+				api: host.accountService(),
+				requestConnection,
+				approvalRequestId,
+			}),
+		machine,
+		...(policy.personSent && !policy.machineAccess
+			? { machineUnavailable: COMPUTER_ACCESS_OFF }
+			: {}),
+		computerReadsAsk: policy.shared,
+		...(policy.readOnlyCommands
+			? { readOnlyCommands: policy.readOnlyCommands }
+			: {}),
+		readOnly: policy.mode === "read_only",
+		requestConnection,
+	};
+}

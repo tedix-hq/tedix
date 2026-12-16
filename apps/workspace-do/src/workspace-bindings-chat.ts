@@ -1,0 +1,182 @@
+import { TrackWorkDraftSchema } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
+import { workspaceChat } from "./chat";
+import { chatSchedules } from "./chat-schedules";
+import { workspacePerson } from "./person";
+import { workspaceTedi } from "./tedi";
+import type { BindingDeps } from "./bindings";
+import type {
+	WorkspaceBindingContext,
+	WorkspaceBindingHost,
+} from "./workspace-bindings-types";
+
+export function workspaceChatBindingDeps(
+	host: WorkspaceBindingHost,
+	context: WorkspaceBindingContext,
+): Pick<
+	BindingDeps,
+	| "linkWork"
+	| "offerWork"
+	| "browserApprovalId"
+	| "workInboxSender"
+	| "workInbox"
+	| "person"
+	| "tedi"
+	| "chat"
+	| "chatSchedules"
+	| "scheduleRegistered"
+> {
+	const { scope, turn, policy, started, accountActor, approvalRequestId } =
+		context;
+	return {
+		linkWork:
+			accountActor && policy.personSent
+				? (workItemId) => host.linkConversationWork(scope, turn, workItemId)
+				: undefined,
+		offerWork:
+			accountActor && policy.personSent
+				? (input) => {
+						const draft = TrackWorkDraftSchema.parse(input);
+						const offerId = crypto.randomUUID();
+						host.store.put(`work-offer:${turn.conversationId}:${offerId}`, {
+							draft,
+							turnId: turn.turnId,
+						});
+						host.events.append(turn.conversationId, {
+							type: "work.offer",
+							turnId: turn.turnId,
+							draft,
+							offerId,
+						});
+						return { offerId };
+					}
+				: undefined,
+		browserApprovalId: approvalRequestId,
+		...(accountActor && policy.personSent && !policy.shared
+			? {
+					workInboxSender: { ...scope, senderSubject: accountActor.id },
+					workInbox: (request: WorkspaceWorkInboxInput) => {
+						const api = host.env.API_SERVICE as unknown as {
+							workspaceWorkInbox(
+								input: WorkspaceWorkInboxInput,
+							): Promise<unknown>;
+						};
+						return api.workspaceWorkInbox(request);
+					},
+				}
+			: {}),
+		person:
+			accountActor &&
+			workspacePerson({
+				scope,
+				userId: accountActor.id,
+				onlyOpenableBySender: () => host.onlyOpenableBy(scope, accountActor.id),
+				api: host.personService(),
+			}),
+		tedi:
+			accountActor && started?.tedi_id
+				? workspaceTedi({
+						guest: () => host.guestTurn(scope, turn.turnId),
+						browserViewer: () =>
+							host.browserViewer(
+								scope,
+								accountActor.id,
+								turn.turnId,
+								turn.conversationId,
+								approvalRequestId,
+							),
+						// One card per request, also when the agent asks again.
+						requestApproval: (request) => {
+							const shown = host.events
+								.ofTurn(turn.turnId, "tedi_approval.requested")
+								.some(
+									(event) =>
+										event.type === "tedi_approval.requested" &&
+										event.approvalId === request.approvalId,
+								);
+							if (!shown)
+								host.events.append(turn.conversationId, {
+									type: "tedi_approval.requested",
+									turnId: turn.turnId,
+									...request,
+								});
+						},
+					})
+				: undefined,
+		chat:
+			accountActor && policy.personSent
+				? workspaceChat({
+						handTo: host.mayHandOff(turn.turnId)
+							? async (tedi, note) => {
+									const handOff = await host.handOffTarget(
+										scope,
+										accountActor.id,
+										started?.tedi_id ?? null,
+										tedi,
+									);
+									// A second call in the same turn replaces the first.
+									host.store.put(`hand-off:${turn.turnId}`, {
+										...handOff,
+										note,
+									});
+									return handOff;
+								}
+							: undefined,
+						destinations: async () => {
+							const result = await host
+								.chatDestinationService()
+								.listChatDestinations({
+									...scope,
+									userId: accountActor.id,
+								});
+							if (result.status === "refused") throw new Error(result.message);
+							return result.items;
+						},
+						// One card per target, also when the agent asks again.
+						showMoveProposal: ({ targetWorkspaceId, reason }) => {
+							const requestId = `${turn.conversationId}:move:${targetWorkspaceId}`;
+							const shown = host.events
+								.ofTurn(turn.turnId, "move.proposed")
+								.some(
+									(event) =>
+										event.type === "move.proposed" &&
+										event.requestId === requestId,
+								);
+							if (!shown)
+								host.events.append(turn.conversationId, {
+									type: "move.proposed",
+									turnId: turn.turnId,
+									requestId,
+									conversationId: turn.conversationId,
+									targetWorkspaceId,
+									reason,
+								});
+						},
+					})
+				: undefined,
+		chatSchedules:
+			accountActor && policy.personSent && started
+				? chatSchedules(
+						host.store,
+						{
+							turnId: turn.turnId,
+							conversationId: turn.conversationId,
+							actorId: accountActor.id,
+							tediId: started.tedi_id,
+						},
+						async (dueAt) => {
+							await host.scheduleAlarm(dueAt);
+							host.conversationRow(turn.conversationId);
+						},
+					)
+				: undefined,
+		scheduleRegistered: (run) => {
+			host.store.put("activity-scope", scope);
+			host.events.append(turn.conversationId, {
+				type: "schedule.registered",
+				turnId: turn.turnId,
+				...run,
+			});
+		},
+	};
+}

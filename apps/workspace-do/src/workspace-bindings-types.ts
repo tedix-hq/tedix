@@ -1,0 +1,137 @@
+import type { createWorkspaceStagedCalls } from "./workspace-staged-calls";
+import type { createWorkspaceApprovals } from "./workspace-approvals";
+import type {
+	BindingTurn,
+	HandOff,
+	TurnPolicy,
+	WorkspaceCodeRun,
+} from "./workspace-binding-call";
+import type { createWorkspaceActivity } from "./workspace-activity";
+import type { TurnRow } from "./workspace-chat-rows";
+import type {
+	WorkspaceFileActionResult,
+	WorkspaceFileRequest,
+} from "@tedix/api-contract/schemas/workspace-file-action";
+import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import type { Actor } from "@tedix/agent-governance/types";
+import type {
+	SqlAccountabilityAdapter,
+	SqlComplianceAdapter,
+} from "./adapters";
+import type { StagedCapture } from "./staged-changes";
+import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
+import type { AccountService } from "./accounts";
+import type { MachineService } from "./machine";
+import type { PersonService } from "./person";
+import type { ChatDestinationService } from "./chat";
+import type { TediGuestService } from "./tedi";
+import type {
+	GuestBrowserViewer,
+	GuestTurnScope,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
+import type { SqlMemoryAdapter } from "./memory-adapter";
+import type { FetchFn } from "./web";
+import type { TenantDataPort } from "./data-port-tenant";
+import type { SqlEventLedger } from "./event-ledger";
+import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
+import type { WorkspaceLogFields } from "./log";
+import type { WorkspaceStorage } from "./runtime";
+
+export interface WorkspaceBindingHost {
+	turn(turnId: string): TurnRow | undefined;
+	readonly codeRuns: ReadonlyMap<string, WorkspaceCodeRun>;
+	readonly events: SqlEventLedger;
+	readonly running: ReadonlyMap<string, AbortController>;
+	readonly ctx: DurableObjectState;
+	readonly memory: SqlMemoryAdapter;
+	readonly env: WorkspaceEnv;
+	readonly store: WorkspaceStorage;
+	scheduleAlarm(due: number): Promise<void>;
+	readonly compliance: SqlComplianceAdapter;
+	readonly ledger: SqlAccountabilityAdapter;
+	readonly activity: Pick<
+		ReturnType<typeof createWorkspaceActivity>,
+		"flushActivity"
+	>;
+	readonly viewsShown: Map<string, number>;
+	readonly toolImagesShown: Map<string, number>;
+	readonly stagedCalls: Pick<
+		ReturnType<typeof createWorkspaceStagedCalls>,
+		"expireStaged" | "stageCall"
+	>;
+	diagnostics(): Partial<WorkspaceLogFields>;
+	readonly approvals: Pick<
+		ReturnType<typeof createWorkspaceApprovals>,
+		"settleApproval"
+	>;
+	readonly keepaliveMs: number;
+	dataPort(
+		scope: WorkspaceScope,
+		actorKind: ActorKind,
+		turn?: { conversationId: string; turnId: string },
+		policy?: TurnPolicy,
+		staging?: StagedCapture,
+	): TenantDataPort;
+	machineService(): MachineService;
+	followFile(
+		turnId: string,
+		conversationId: string,
+		machine: string,
+		read: (active: () => boolean) => Promise<string>,
+	): Promise<string>;
+	workspaceFileAction(
+		input: WorkspaceFileRequest,
+	): Promise<WorkspaceFileActionResult>;
+	linkConversationWork(
+		scope: WorkspaceScope,
+		turn: { conversationId: string; turnId: string },
+		workItemId: string,
+	): Promise<{ workItemId: string }>;
+	turnConnections(
+		scope: WorkspaceScope,
+		turnId: string,
+		userId: string,
+	): Promise<AvailableWorkspaceConnection[]>;
+	accountService(): AccountService;
+	onlyOpenableBy(scope: WorkspaceScope, userId: string): Promise<boolean>;
+	personService(): PersonService;
+	guestTurn(
+		scope: WorkspaceScope,
+		turnId: string,
+	): Promise<{ scope: GuestTurnScope; service: TediGuestService } | null>;
+	browserViewer(
+		scope: WorkspaceScope,
+		senderId: string,
+		turnId: string,
+		conversationId: string,
+		approvalRequestId?: string,
+	): GuestBrowserViewer;
+	mayHandOff(turnId: string): boolean;
+	handOffTarget(
+		scope: WorkspaceScope,
+		senderId: string,
+		fromTediId: string | null,
+		tedi: string,
+	): Promise<Omit<HandOff, "note">>;
+	chatDestinationService(): ChatDestinationService;
+	conversationRow(conversationId: string): void;
+	webFetch(): FetchFn | undefined;
+	viewAppSlug(organizationId: string): Promise<string>;
+	turnPolicy(scope: WorkspaceScope, turnId: string): Promise<TurnPolicy>;
+	knownAppDraft(
+		scope: WorkspaceScope,
+		turn: { conversationId: string; turnId: string },
+		input: { appId?: unknown; proposalId?: unknown } | undefined,
+	): Promise<StagedAppDraft | undefined>;
+}
+
+export interface WorkspaceBindingContext {
+	scope: WorkspaceScope;
+	turn: BindingTurn;
+	policy: TurnPolicy;
+	data: TenantDataPort;
+	started: TurnRow | undefined;
+	accountActor: Actor | undefined;
+	codeRun: WorkspaceCodeRun | undefined;
+	approvalRequestId: string | undefined;
+}
