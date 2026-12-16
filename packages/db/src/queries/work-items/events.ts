@@ -24,6 +24,7 @@ import {
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { noteWorkItemChange } from "../../core-store/work-change";
+import { excludeWorkItemProject } from "./project-access";
 
 export async function recordObservedWorkDeployments(
 	db: DbQueryClient,
@@ -249,6 +250,7 @@ export async function listWorkStateChangeEvents(
 		orgId: string;
 		afterSequence: number;
 		workItemId?: string;
+		excludeProjectId?: string;
 		limit: number;
 	},
 ): Promise<WorkStateChangeEventRow[]> {
@@ -271,6 +273,12 @@ export async function listWorkStateChangeEvents(
 				eq(workEvents.orgId, params.orgId),
 				gt(workEvents.sequence, params.afterSequence),
 				inArray(workEvents.eventType, [...WORK_STATE_CHANGE_EVENT_TYPES]),
+				excludeWorkItemProject(
+					db,
+					workEvents.workItemId,
+					params.orgId,
+					params.excludeProjectId,
+				),
 				params.workItemId
 					? eq(workEvents.workItemId, params.workItemId)
 					: undefined,
@@ -287,10 +295,11 @@ export async function readWorkStateChanges(
 		orgId: string;
 		afterSequence?: number | null;
 		workItemId?: string;
+		excludeProjectId?: string;
 		limit: number;
 	},
 ): Promise<z.infer<typeof PollWorkStateChangesResultSchema>> {
-	const { orgId, afterSequence, workItemId, limit } = input;
+	const { orgId, afterSequence, workItemId, limit, excludeProjectId } = input;
 	if (afterSequence == null)
 		return {
 			events: [],
@@ -301,6 +310,7 @@ export async function readWorkStateChanges(
 		orgId,
 		afterSequence,
 		workItemId,
+		excludeProjectId,
 		limit: limit + 1,
 	});
 	const page = rows.slice(0, limit);
@@ -365,6 +375,7 @@ export async function listWorkLifecycleEvents(
 		afterSequence: number;
 		workItemId?: string;
 		executorId?: string;
+		excludeProjectId?: string;
 		limit: number;
 	},
 ): Promise<WorkLifecycleEventRow[]> {
@@ -417,6 +428,12 @@ export async function listWorkLifecycleEvents(
 				eq(workEvents.orgId, params.orgId),
 				gt(workEvents.sequence, params.afterSequence),
 				kindFilter,
+				excludeWorkItemProject(
+					db,
+					workEvents.workItemId,
+					params.orgId,
+					params.excludeProjectId,
+				),
 				params.workItemId
 					? eq(workEvents.workItemId, params.workItemId)
 					: undefined,

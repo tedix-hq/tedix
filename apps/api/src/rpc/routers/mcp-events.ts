@@ -8,6 +8,7 @@
  */
 import { implement, ORPCError } from "@orpc/server";
 import { pollHomeRunFinished } from "../../services/home-run-finished";
+import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { mcpEventsContract } from "@tedix/api-contract/contracts/mcp-events";
 import {
 	McpWebhookEventNameSchema,
@@ -86,11 +87,14 @@ async function readPage<T>(
 }
 
 const pollWorkStateChangesProcedure = workReadOs.pollWorkStateChanges.handler(
-	({ input, context }) =>
-		readWorkStateChanges(context.db, {
+	async ({ input, context }) => {
+		const orgId = requireOrgId(context, "MCP events");
+		return readWorkStateChanges(context.db, {
 			...input,
-			orgId: requireOrgId(context, "MCP events"),
-		}),
+			orgId,
+			excludeProjectId: await excludedAgentReviewProjectId(context, orgId),
+		});
+	},
 );
 
 const pollWorkLifecycleEventsProcedure =
@@ -103,9 +107,11 @@ const pollWorkLifecycleEventsProcedure =
 				hasMore: false,
 			};
 		const afterSequence = input.afterSequence;
+		const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
 		const { page, last, hasMore } = await readPage(input.limit, (limit) =>
 			listWorkLifecycleEvents(context.db, {
 				orgId,
+				excludeProjectId,
 				kind: input.kind,
 				afterSequence,
 				workItemId: input.workItemId,
@@ -144,18 +150,23 @@ const pollWorkLifecycleEventsProcedure =
 const pollWorkApprovalRequestsProcedure =
 	workReadOs.pollWorkApprovalRequests.handler(async ({ input, context }) => {
 		const orgId = requireOrgId(context, "MCP events");
+		const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
 		if (input.after == null)
 			return {
 				events: [],
 				after:
-					(await getLatestWorkApprovalPosition(context.db, orgId)) ??
-					EMPTY_POSITION,
+					(await getLatestWorkApprovalPosition(
+						context.db,
+						orgId,
+						excludeProjectId,
+					)) ?? EMPTY_POSITION,
 				hasMore: false,
 			};
 		const after = input.after;
 		const { page, last, hasMore } = await readPage(input.limit, (limit) =>
 			listRequestedWorkApprovalEvents(context.db, {
 				orgId,
+				excludeProjectId,
 				after,
 				workItemId: input.workItemId,
 				approverId: input.approverId,
@@ -185,18 +196,23 @@ const pollWorkApprovalRequestsProcedure =
 const pollWorkCommentsProcedure = workReadOs.pollWorkComments.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context, "MCP events");
+		const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
 		if (input.after == null)
 			return {
 				events: [],
 				after:
-					(await getLatestWorkCommentPosition(context.db, orgId)) ??
-					EMPTY_POSITION,
+					(await getLatestWorkCommentPosition(
+						context.db,
+						orgId,
+						excludeProjectId,
+					)) ?? EMPTY_POSITION,
 				hasMore: false,
 			};
 		const after = input.after;
 		const { page, last, hasMore } = await readPage(input.limit, (limit) =>
 			listWorkCommentEvents(context.db, {
 				orgId,
+				excludeProjectId,
 				after,
 				workItemId: input.workItemId,
 				authorType: input.authorType,
@@ -239,18 +255,23 @@ const pollWorkInteractionRequestsProcedure =
 				ErrorCodes.FORBIDDEN,
 				"Lane delivery requires an active member",
 			);
+		const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
 		if (input.after == null)
 			return {
 				events: [],
 				after:
-					(await getLatestWorkInteractionPosition(context.db, orgId)) ??
-					EMPTY_POSITION,
+					(await getLatestWorkInteractionPosition(
+						context.db,
+						orgId,
+						excludeProjectId,
+					)) ?? EMPTY_POSITION,
 				hasMore: false,
 			};
 		const after = input.after;
 		const { page, last, hasMore } = await readPage(input.limit, (limit) =>
 			listRequestedWorkInteractionEvents(context.db, {
 				orgId,
+				excludeProjectId,
 				after,
 				workItemId: input.workItemId,
 				targetId: recipient?.userId ?? input.targetId,

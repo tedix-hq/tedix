@@ -7,13 +7,15 @@ import { upsertMcpEventSubscription } from "@tedix/db/queries/mcp-event-subscrip
 import { RecordMcpEventWebhookDeliveryInputSchema } from "@tedix/api-contract/schemas/mcp-events";
 import { workInteractions } from "@tedix/db/schema/work-factory";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
+import { projects } from "@tedix/db/schema/projects";
+import { workItemComments, workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import * as consumerGrants from "./connections/consumer-grant-resolution";
 import { mcpEventsContractRouter } from "./mcp-events";
 
-function fixture() {
+function fixture(reviewProjectId?: string) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbClient(createD1Facade(sqlite));
 	const client = () =>
@@ -22,19 +24,28 @@ function fixture() {
 				authType: "user",
 				organizationId: "org-maple",
 				db,
-				env: { ENVIRONMENT: "test" },
+				env: {
+					ENVIRONMENT: "test",
+					AGENT_REVIEW_PROJECT_ID: reviewProjectId,
+				},
 				headers: new Headers(),
 				user: { sub: "member-robin", permissions: [], roles: [] },
 			} as unknown as BaseContext,
 		});
-	const append = (id: string, org = "org-maple", eventType = "work.accepted") =>
+	const append = (
+		id: string,
+		org = "org-maple",
+		eventType = "work.accepted",
+		workItemId = "work-cedar",
+	) =>
 		sqlite
 			.prepare(
-				"INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at) VALUES (?, ?, 'work-cedar', ?, 'user', 'member-robin', ?, ?)",
+				"INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at) VALUES (?, ?, ?, ?, 'user', 'member-robin', ?, ?)",
 			)
 			.run(
 				id,
 				org,
+				workItemId,
 				eventType,
 				JSON.stringify({
 					summary: "Private fictional notes",
@@ -46,6 +57,78 @@ function fixture() {
 }
 
 describe("MCP ledger replay", () => {
+	it("skips private review comments and lifecycle events before paging a member's feed", async () => {
+		const orgId = "org-maple";
+		const reviewProjectId = "private-review";
+		const { client, append, db } = fixture(reviewProjectId);
+		const at = "2026-10-17T00:00:00.000Z";
+		await db.insert(organizationMembers).values({
+			id: "membership",
+			organizationId: orgId,
+			descopeUserId: "member-robin",
+			userId: "user-robin",
+			email: "robin@example.invalid",
+			status: "active",
+			role: "member",
+		});
+		await db.insert(projects).values({
+			id: reviewProjectId,
+			orgId,
+			name: "Review",
+			key: "REV",
+			createdAt: at,
+		});
+		await db.insert(workItems).values(
+			[
+				{ id: "work-review", projectId: reviewProjectId },
+				{ id: "work-cedar", projectId: null },
+			].map((item) => ({
+				...item,
+				orgId,
+				title: "Fictional work",
+				admissionSpecRevision: "test",
+				createdAt: at,
+				updatedAt: at,
+			})),
+		);
+		append("before", orgId, "work.created");
+		append("review", orgId, "work.created", "work-review");
+		append("visible", orgId, "work.created");
+		await db.insert(workItemComments).values(
+			[
+				{ id: "a-before", workItemId: "work-cedar" },
+				{ id: "b-review", workItemId: "work-review" },
+				{ id: "c-visible", workItemId: "work-cedar" },
+			].map((comment) => ({
+				...comment,
+				orgId,
+				authorType: "user" as const,
+				authorId: "member-robin",
+				body: "Fictional comment",
+				createdAt: at,
+			})),
+		);
+
+		const [comments, lifecycle] = await Promise.all([
+			client().pollWorkComments({ after: { at, id: "a-before" }, limit: 1 }),
+			client().pollWorkLifecycleEvents({
+				kind: "created",
+				afterSequence: 1,
+				limit: 1,
+			}),
+		]);
+		expect(comments).toMatchObject({
+			events: [{ eventId: "evt_comment_c-visible" }],
+			after: { at, id: "c-visible" },
+			hasMore: false,
+		});
+		expect(lifecycle).toMatchObject({
+			events: [{ eventId: "evt_work_created_visible" }],
+			afterSequence: 3,
+			hasMore: false,
+		});
+	});
+
 	it("replays committed events across fresh clients with stable ids and paginated cursors", async () => {
 		const { client, append } = fixture();
 		append("accepted");

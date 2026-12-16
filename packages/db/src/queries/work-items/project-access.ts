@@ -1,9 +1,32 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, notExists, sql, type AnyColumn } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
+
+/** Keep ledger rows unless their Work Item belongs to the excluded project. */
+export function excludeWorkItemProject(
+	db: DbQueryClient,
+	workItemId: AnyColumn,
+	orgId: string,
+	excludeProjectId?: string,
+) {
+	if (!excludeProjectId) return undefined;
+	const workItems = coreTable(db, d1WorkItems);
+	return notExists(
+		db
+			.select({ id: workItems.id })
+			.from(workItems)
+			.where(
+				and(
+					eq(workItems.id, workItemId),
+					eq(workItems.orgId, orgId),
+					eq(workItems.projectId, excludeProjectId),
+				),
+			),
+	);
+}
 
 export async function hasProjectWorkItemReference(
 	db: DbQueryClient,

@@ -12,6 +12,7 @@ import { workItems as d1WorkItems } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
 import { prefixedColumns } from "../../utils/select";
 import { normalizeWorkItemRow } from "./normalization";
+import { excludeWorkItemProject } from "./project-access";
 
 export interface PendingTediWorkApproval {
 	id: string;
@@ -338,6 +339,7 @@ export async function listRequestedWorkApprovalEvents(
 		after: { at: string; id: string } | null;
 		workItemId?: string;
 		approverId?: string;
+		excludeProjectId?: string;
 		limit: number;
 	},
 ): Promise<RequestedWorkApprovalEventRow[]> {
@@ -357,6 +359,12 @@ export async function listRequestedWorkApprovalEvents(
 		.where(
 			and(
 				eq(workApprovalProposals.orgId, p.orgId),
+				excludeWorkItemProject(
+					db,
+					workApprovalProposals.workItemId,
+					p.orgId,
+					p.excludeProjectId,
+				),
 				p.workItemId
 					? eq(workApprovalProposals.workItemId, p.workItemId)
 					: undefined,
@@ -379,6 +387,7 @@ export async function listRequestedWorkApprovalEvents(
 export async function getLatestWorkApprovalPosition(
 	db: DbQueryClient,
 	orgId: string,
+	excludeProjectId?: string,
 ): Promise<{ at: string; id: string } | null> {
 	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
 	const [row] = await db
@@ -387,7 +396,17 @@ export async function getLatestWorkApprovalPosition(
 			id: workApprovalProposals.id,
 		})
 		.from(workApprovalProposals)
-		.where(eq(workApprovalProposals.orgId, orgId))
+		.where(
+			and(
+				eq(workApprovalProposals.orgId, orgId),
+				excludeWorkItemProject(
+					db,
+					workApprovalProposals.workItemId,
+					orgId,
+					excludeProjectId,
+				),
+			),
+		)
 		.orderBy(
 			desc(workApprovalProposals.createdAt),
 			desc(workApprovalProposals.id),

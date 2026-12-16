@@ -1,7 +1,7 @@
 /** Identifier-only keyset feeds of interaction requests and responses for MCP events. */
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
 	workInteractionResponses as d1WorkInteractionResponses,
@@ -10,6 +10,28 @@ import {
 	type WorkInteractionKind,
 	type WorkInteractionTargetType,
 } from "../../schema/work-factory";
+import { excludeWorkItemProject } from "./project-access";
+
+function excludeInteractionProject(
+	db: DbQueryClient,
+	workInteractions: typeof d1WorkInteractions,
+	orgId: string,
+	excludeProjectId?: string,
+) {
+	if (!excludeProjectId) return undefined;
+	return and(
+		or(
+			isNull(workInteractions.projectId),
+			ne(workInteractions.projectId, excludeProjectId),
+		),
+		excludeWorkItemProject(
+			db,
+			workInteractions.workItemId,
+			orgId,
+			excludeProjectId,
+		),
+	);
+}
 
 /** Identifier-only projection for the MCP interaction event feed. */
 export type RequestedWorkInteractionEventRow = Pick<
@@ -35,6 +57,7 @@ export async function listRequestedWorkInteractionEvents(
 		workItemId?: string;
 		targetId?: string;
 		kind?: WorkInteractionKind;
+		excludeProjectId?: string;
 		limit: number;
 	},
 ): Promise<RequestedWorkInteractionEventRow[]> {
@@ -55,6 +78,12 @@ export async function listRequestedWorkInteractionEvents(
 		.where(
 			and(
 				eq(workInteractions.orgId, p.orgId),
+				excludeInteractionProject(
+					db,
+					workInteractions,
+					p.orgId,
+					p.excludeProjectId,
+				),
 				p.workItemId
 					? eq(workInteractions.workItemId, p.workItemId)
 					: undefined,
@@ -77,12 +106,23 @@ export async function listRequestedWorkInteractionEvents(
 export async function getLatestWorkInteractionPosition(
 	db: DbQueryClient,
 	orgId: string,
+	excludeProjectId?: string,
 ): Promise<{ at: string; id: string } | null> {
 	const workInteractions = coreTable(db, d1WorkInteractions);
 	const [row] = await db
 		.select({ at: workInteractions.createdAt, id: workInteractions.id })
 		.from(workInteractions)
-		.where(eq(workInteractions.orgId, orgId))
+		.where(
+			and(
+				eq(workInteractions.orgId, orgId),
+				excludeInteractionProject(
+					db,
+					workInteractions,
+					orgId,
+					excludeProjectId,
+				),
+			),
+		)
 		.orderBy(desc(workInteractions.createdAt), desc(workInteractions.id))
 		.limit(1);
 	return row ?? null;

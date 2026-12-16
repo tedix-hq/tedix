@@ -30,6 +30,7 @@ import {
 } from "./observation-ledger";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { ownerCommentUpdateStatements } from "./owner-updates";
+import { excludeWorkItemProject } from "./project-access";
 
 /**
  * Unclassified notes remain facts; exempt are the asking agent's declared
@@ -627,6 +628,7 @@ export async function listWorkCommentEvents(
 		after: { at: string; id: string } | null;
 		workItemId?: string;
 		authorType?: WorkItemCommentAuthorType;
+		excludeProjectId?: string;
 		limit: number;
 	},
 ): Promise<WorkCommentEventRow[]> {
@@ -643,6 +645,12 @@ export async function listWorkCommentEvents(
 		.where(
 			and(
 				eq(workItemComments.orgId, p.orgId),
+				excludeWorkItemProject(
+					db,
+					workItemComments.workItemId,
+					p.orgId,
+					p.excludeProjectId,
+				),
 				p.workItemId
 					? eq(workItemComments.workItemId, p.workItemId)
 					: undefined,
@@ -662,12 +670,23 @@ export async function listWorkCommentEvents(
 export async function getLatestWorkCommentPosition(
 	db: DbQueryClient,
 	orgId: string,
+	excludeProjectId?: string,
 ): Promise<{ at: string; id: string } | null> {
 	const workItemComments = coreTable(db, d1WorkItemComments);
 	const [row] = await db
 		.select({ at: workItemComments.createdAt, id: workItemComments.id })
 		.from(workItemComments)
-		.where(eq(workItemComments.orgId, orgId))
+		.where(
+			and(
+				eq(workItemComments.orgId, orgId),
+				excludeWorkItemProject(
+					db,
+					workItemComments.workItemId,
+					orgId,
+					excludeProjectId,
+				),
+			),
+		)
 		.orderBy(desc(workItemComments.createdAt), desc(workItemComments.id))
 		.limit(1);
 	return row ?? null;
