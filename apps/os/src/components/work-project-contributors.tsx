@@ -19,10 +19,8 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
-import {
-	AGENT_HARNESS_LABEL,
-	AgentStateBadge,
-} from "@/components/work-agents-page";
+import { AGENT_HARNESS_LABEL } from "@/components/agent-session-labels";
+import { AgentStateBadge } from "@/components/agent-session-cells";
 import { workProjectContributorsQueryOptions } from "@/lib/query-options/work-operations";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
