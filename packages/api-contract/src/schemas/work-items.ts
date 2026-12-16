@@ -583,7 +583,7 @@ export const CreateWorkItemInputSchema = z
 			.describe(
 				"The factory card this Work carries out (a run_skill Do it's cardSheetId and row). The server reads the card and its source and stores the card's decision envelope as metadata.decisionDeck.",
 			),
-		title: z.string().min(1).max(500),
+		title: z.string().trim().min(1).max(500),
 		description: z.string().max(10000).optional(),
 		workKind: WorkItemKindSchema.default("other"),
 		riskLevel: WorkItemRiskLevelSchema.default("medium"),

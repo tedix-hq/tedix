@@ -23,6 +23,15 @@ describe("Work Item factory contract", () => {
 		).toMatchObject({ success: false });
 	});
 
+	it("rejects a blank title and trims surrounding spaces", () => {
+		expect(CreateWorkItemInputSchema.safeParse({ title: "   " }).success).toBe(
+			false,
+		);
+		expect(CreateWorkItemInputSchema.parse({ title: "  Fix x  " }).title).toBe(
+			"Fix x",
+		);
+	});
+
 	it("derives executor identity and keeps the attempt fence server-authoritative", () => {
 		const start = inputSchema("startAttempt").parse({
 			id: "11111111-1111-4111-8111-111111111111",
