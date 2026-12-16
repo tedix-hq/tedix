@@ -101,6 +101,39 @@ function button(label: string) {
 }
 
 describe("Ordered exact approval review", () => {
+	it.each([
+		["pending", "none", "Waiting for review", "Not run yet"],
+		["approved", "succeeded", "Approved", "Ran"],
+		["approved", "failed", "Approved", "Failed"],
+		["approved", "unknown", "Approved", "Result unknown"],
+		["rejected", "none", "Rejected", "Not run yet"],
+		["cancelled", "none", "Cancelled", "Not run yet"],
+		["expired", "none", "Expired", "Not run yet"],
+	])(
+		"shows readable badges for %s and execution state %s",
+		async (status, state, statusLabel, executionLabel) => {
+			api.getReviewManifest.mockResolvedValue({
+				...manifest,
+				actions: [
+					{
+						...manifest.actions[0],
+						approval: { ...approval, status },
+						execution: { state, receiptId: null },
+					},
+				],
+			});
+			await mount();
+			const badges = host.querySelectorAll(
+				"ol[aria-label='Ordered approval requests'] [data-slot='badge']",
+			);
+			expect(Array.from(badges, (badge) => badge.textContent)).toEqual([
+				"Selected",
+				statusLabel,
+				executionLabel,
+			]);
+		},
+	);
+
 	it("submits only explicit hash-bound choices and shows per-request results", async () => {
 		api.getReviewManifest.mockResolvedValue(manifest);
 		api.resolveReviewManifest.mockResolvedValue({

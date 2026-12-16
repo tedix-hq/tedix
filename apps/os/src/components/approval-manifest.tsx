@@ -40,6 +40,22 @@ type Decision = "approve" | "approve_for_grant" | "veto";
 type Resolution = Awaited<
 	ReturnType<typeof osApi.tediApprovals.resolveReviewManifest>
 >;
+type ManifestAction = Manifest["actions"][number];
+
+const approvalStatusLabels = {
+	pending: "Waiting for review",
+	approved: "Approved",
+	rejected: "Rejected",
+	cancelled: "Cancelled",
+	expired: "Expired",
+} satisfies Record<ManifestAction["approval"]["status"], string>;
+
+const executionStateLabels = {
+	none: "Not run yet",
+	succeeded: "Ran",
+	failed: "Failed",
+	unknown: "Result unknown",
+} satisfies Record<ManifestAction["execution"]["state"], string>;
 
 function ApprovalManifestActions({
 	manifest,
@@ -112,9 +128,11 @@ function ApprovalManifestActions({
 						)}
 						<div className="flex flex-wrap gap-2">
 							<Badge variant="outline">Selected</Badge>
-							<Badge variant="outline">{request.status}</Badge>
 							<Badge variant="outline">
-								Execution: {action.execution.state}
+								{approvalStatusLabels[request.status]}
+							</Badge>
+							<Badge variant="outline">
+								{executionStateLabels[action.execution.state]}
 							</Badge>
 							<Text as="span" role="label" tone="secondary">
 								Expires {formatDateTime(new Date(request.expiresAt))}
