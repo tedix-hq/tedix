@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/work-items";
 import { resolveCommitFlag } from "./local-context";
 import { errorText, green } from "./format";
+import { isAttemptConflict } from "./lease-renewer";
 import { SETTLE_SEND_BUDGET_MS } from "./shared";
 import { cleanupAttemptWorktrees } from "./worktree-adapter";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -322,12 +323,21 @@ export async function workSubmitEvidence(
 			...(metadata ? { metadata } : {}),
 		}),
 	);
-	if (call.error)
+	if (call.error) {
+		if (isAttemptConflict(call.error)) {
+			ctx.attemptStore.remove(workAttemptKey(ctx, id), attemptId);
+			return fail(
+				ctx,
+				call.error,
+				`Could not submit evidence for ${id}: ${call.error.message}. The cached Attempt was dropped; check the Work Item for its current Attempt.`,
+			);
+		}
 		return fail(
 			ctx,
 			call.error,
 			`Could not submit evidence for ${id}: ${call.error.message}`,
 		);
+	}
 	return ok(ctx, call.value, () =>
 		console.log(`${green("Submitted evidence", ctx.color)} for ${id}.`),
 	);

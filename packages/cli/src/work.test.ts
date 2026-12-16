@@ -1036,6 +1036,26 @@ describe("canonical work lifecycle", () => {
 		expect(sources).toHaveLength(1);
 	});
 
+	test("a conflicting evidence submission drops the cached Attempt so the next call sends nothing", async () => {
+		const { ctx, sources, attemptStore } = makeContext(
+			{
+				claimKey: "tests",
+				evidenceKind: "test_report",
+				evidence: "artifact://tests",
+			},
+			ATTEMPT,
+			() => ({ code: "STALE_ATTEMPT", status: 409, message: "taken over" }),
+		);
+		expect((await capture(`submit-evidence ${ITEM}`, ctx)).code).toBe(
+			WORK_EXIT_FAIL,
+		);
+		expect(attemptStore.get(ATTEMPT_KEY)).toBeNull();
+		const next = await capture(`submit-evidence ${ITEM}`, ctx);
+		expect(next.code).toBe(WORK_EXIT_FAIL);
+		expect(next.out.join("\n")).toContain("ATTEMPT_NOT_CACHED");
+		expect(sources).toHaveLength(1);
+	});
+
 	test("repeated stale settlement responses remain failures, never local success", async () => {
 		const { ctx, sources } = makeContext(
 			{ outcome: "succeeded" },
