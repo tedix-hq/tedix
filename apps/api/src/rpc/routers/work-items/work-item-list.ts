@@ -9,6 +9,7 @@ import {
 import { getWorkItemsByIds } from "@tedix/db/queries/work-items/work-item-reads";
 import { listActiveWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { readWorkListPage } from "../../../services/work-list-readiness";
 import { requireOrgId } from "../../org-scope";
 import { authOs } from "./policy-helpers";
@@ -49,6 +50,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 	const orgId = requireOrgId(context);
 	const limit = input?.limit ?? 50;
 	const offset = input?.offset ?? 0;
+	const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
 	// Every filter is applied in SQL and `total` is an exact COUNT(*) over the
 	// filtered set. This used to prefetch 1,000 rows and filter/page them in
 	// memory, which made `total` the window size and hid every row older than
@@ -68,6 +70,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				dispatchReadyOnly: input?.dispatchReadyOnly,
 				workKind: input?.workKind,
 				projectId: input?.projectId,
+				excludeProjectId,
 				epicId: input?.epicId,
 				objectiveId: input?.objectiveId,
 				workClass: input?.workClass,

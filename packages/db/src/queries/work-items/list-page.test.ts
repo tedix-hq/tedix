@@ -114,6 +114,24 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		]);
 	});
 
+	it("leaves out one project's rows and counts without them", async () => {
+		insert({ id: "private", projectId: "private-project" });
+		insert({ id: "other", projectId: PROJECT });
+		insert({ id: "none" });
+		const page = await listWorkItemsPage(db, {
+			orgId: ORG,
+			excludeProjectId: "private-project",
+			limit: 1,
+		});
+		expect(page.total).toBe(2);
+		expect(page.data).toHaveLength(1);
+		const rest = await listWorkItemsPage(db, {
+			orgId: ORG,
+			excludeProjectId: "private-project",
+		});
+		expect(rest.data.map(({ id }) => id).sort()).toEqual(["none", "other"]);
+	});
+
 	it("keeps substring candidates current after backfill, title edits, moves and deletion", async () => {
 		sqlite.exec(`DROP TRIGGER work_item_title_search_insert;
 			DROP TRIGGER work_item_title_search_update;

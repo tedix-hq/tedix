@@ -237,6 +237,8 @@ export interface ListWorkItemsPageOptions {
 	/** The instant `dispatchReadyOnly` compares start dates with; defaults to now. */
 	now?: string;
 	projectId?: string | null;
+	/** Leave out one project's rows before counting and paging. */
+	excludeProjectId?: string;
 	epicId?: string;
 	parentWorkItemId?: string | null;
 	disposition?: WorkItem["disposition"];
@@ -420,6 +422,12 @@ export async function listWorkItemsPage(
 			: options.projectId === null
 				? isNull(storeWorkItems.projectId)
 				: eq(storeWorkItems.projectId, options.projectId),
+		options.excludeProjectId
+			? or(
+					isNull(storeWorkItems.projectId),
+					ne(storeWorkItems.projectId, options.excludeProjectId),
+				)
+			: undefined,
 		options.parentWorkItemId === undefined
 			? undefined
 			: options.parentWorkItemId === null

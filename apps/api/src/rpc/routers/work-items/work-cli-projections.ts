@@ -7,6 +7,7 @@ import {
 import { withAuthorization } from "../../orpc-authorization";
 import { listLiveWorkAttemptHolders } from "@tedix/db/queries/work-items/attempt-reads";
 import { readWorkListPage } from "../../../services/work-list-readiness";
+import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { requireOrgId } from "../../org-scope";
 import { assertWorkItemAccess, authOs } from "./policy-helpers";
 
@@ -32,6 +33,7 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 				disposition: input.disposition,
 				workKind: input.workKind,
 				projectId: input.projectId,
+				excludeProjectId: await excludedAgentReviewProjectId(context, orgId),
 				epicId: input.epicId,
 				parentWorkItemId: input.parentWorkItemId,
 				objectiveId: input.objectiveId,

@@ -55,7 +55,7 @@ it("returns the first Attempt start on the Work row only in the raw list output"
 	// Use the raw handler: oRPC strips unknown fields that MCP rejects.
 	const result = await listProcedure["~orpc"].handler!({
 		input: { openOrFinishedSince: "2026-12-01T00:00:00.000Z" },
-		context: { organizationId: "org-acme" } as BaseContext,
+		context: { organizationId: "org-acme", env: {} } as BaseContext,
 		path: ["workItems", "list"],
 		procedure: listProcedure,
 		signal: undefined,
@@ -91,7 +91,7 @@ it("keeps the run blocker visible without publishing its internal request id", a
 	mocks.listHolders.mockResolvedValue(new Map());
 	mocks.listLatest.mockResolvedValue(new Map());
 
-	const context = { organizationId: item.orgId } as BaseContext;
+	const context = { organizationId: item.orgId, env: {} } as BaseContext;
 	const options = { context, signal: undefined, lastEventId: undefined };
 	const list = await listProcedure["~orpc"].handler!({
 		...options,
@@ -172,7 +172,7 @@ it("reads live holders only for the page's Work Items, so a row outside the newe
 
 	const result = await listCliProjectionProcedure["~orpc"].handler!({
 		input: { view: "board", limit: 50, offset: 0 },
-		context: { organizationId: orgId } as BaseContext,
+		context: { organizationId: orgId, env: {} } as BaseContext,
 		path: ["workItems", "listCliProjection"],
 		procedure: listCliProjectionProcedure,
 		signal: undefined,
@@ -191,6 +191,63 @@ it("reads live holders only for the page's Work Items, so a row outside the newe
 		},
 	});
 });
+
+it.each([
+	["a non-admin member", { userRole: "member" }, "private-reviews"],
+	["an admin", { userRole: "admin" }, undefined],
+	[
+		"the lead tedi",
+		{ authType: "tedi", tediId: "review-lead", user: undefined },
+		undefined,
+	],
+])(
+	"keeps the private review project out of both Work lists for %s",
+	async (_caller, caller, excluded) => {
+		mocks.listPage.mockResolvedValue({
+			data: [],
+			total: 0,
+			readiness: new Map(),
+		});
+		mocks.listHolders.mockResolvedValue(new Map());
+		mocks.listLatest.mockResolvedValue(new Map());
+		const context = {
+			organizationId: "org-acme",
+			env: { AGENT_REVIEW_PROJECT_ID: "private-reviews" },
+			agentReviewProject: {
+				id: "private-reviews",
+				project: {
+					id: "private-reviews",
+					orgId: "org-acme",
+					leadTediId: "review-lead",
+				},
+			},
+			authType: "user",
+			user: { sub: "member-1" },
+			userMembershipKind: "human",
+			...caller,
+		} as unknown as BaseContext;
+		mocks.listPage.mockClear();
+		await listProcedure["~orpc"].handler!({
+			input: {},
+			context,
+			path: ["workItems", "list"],
+			procedure: listProcedure,
+			signal: undefined,
+			lastEventId: undefined,
+		});
+		await listCliProjectionProcedure["~orpc"].handler!({
+			input: { view: "board", limit: 50, offset: 0 },
+			context,
+			path: ["workItems", "listCliProjection"],
+			procedure: listCliProjectionProcedure,
+			signal: undefined,
+			lastEventId: undefined,
+		});
+		expect(
+			mocks.listPage.mock.calls.map(([, options]) => options.excludeProjectId),
+		).toEqual([excluded, excluded]);
+	},
+);
 
 it("maps attach_work_item_source owner errors to BAD_REQUEST or one NOT_FOUND message that hides which org owns the id", async () => {
 	const attach = (input: Record<string, unknown>) =>
