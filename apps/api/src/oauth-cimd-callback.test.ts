@@ -176,6 +176,37 @@ describe("outbound MCP CIMD callback", () => {
 		expect(JSON.stringify(logged.mock.calls)).not.toContain("provider");
 	});
 
+	it("returns consent denied when writing the denial audit fails", async () => {
+		const deps = dependencies();
+		deps.insertAudit.mockRejectedValue(new Error("audit unavailable"));
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		const result = await settleOutboundMcpOAuth(
+			{ state: "sealed", iss: state.expectedIssuer, error: "access_denied" },
+			{ userId: state.grantedBy, organizationId: state.organizationId },
+			env,
+			{} as never,
+			deps,
+		);
+
+		expect(result).toEqual({
+			status: "error",
+			provider: state.appId,
+			reason: "consent_denied",
+		});
+		expect(deps.insertAudit).toHaveBeenCalledExactlyOnceWith(
+			{},
+			expect.objectContaining({ action: "connection.oauth_cimd_denied" }),
+		);
+		expect(logged).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				component: "api.oauth-cimd-callback",
+				stage: "failure_audit",
+				exception: { type: "Error" },
+			}),
+		);
+	});
+
 	it("records token exchange failures without attempting a vault upload", async () => {
 		const deps = dependencies();
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});

@@ -215,15 +215,19 @@ export async function settleOutboundMcpOAuth(
 	}
 
 	if (input.error) {
-		await dependencies.insertAudit(db, {
-			organizationId: state.organizationId,
-			actorId: state.grantedBy,
-			actorType: "user",
-			action: "connection.oauth_cimd_denied",
-			resourceType: "connection_provider",
-			resourceId: state.appId,
-			metadata: { upstreamError: input.error },
-		});
+		try {
+			await dependencies.insertAudit(db, {
+				organizationId: state.organizationId,
+				actorId: state.grantedBy,
+				actorType: "user",
+				action: "connection.oauth_cimd_denied",
+				resourceType: "connection_provider",
+				resourceId: state.appId,
+				metadata: { upstreamError: input.error },
+			});
+		} catch (error) {
+			logCimdFailure("failure_audit", error);
+		}
 		return failed("consent_denied");
 	}
 
