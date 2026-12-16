@@ -10,7 +10,10 @@ import {
 	preferredVerificationDelegate,
 } from "@tedix/db/queries/work-items/delegated-approvals";
 import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approvals";
-import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import {
+	safeErrorMetadata,
+	safeExceptionTopology,
+} from "../../lib/safe-log-metadata";
 import {
 	type RespondToWorkInteractionInputSchema,
 	WorkProposalMetadataSchema,
@@ -276,7 +279,13 @@ export const createProcedure = writeOs.create.handler(
 				});
 				prompt = recalled.prompt;
 				lessonRecall = recalled.lessonRecall;
-			} catch {
+			} catch (error) {
+				const { errorMessage } = await safeErrorMetadata(error);
+				console.warn("[work-interaction] lesson recall failed", {
+					orgId,
+					harness: laneRequest.harness,
+					errorMessage,
+				});
 				lessonRecall = {
 					status: "unavailable",
 					dispatchPath: "tedix_interaction",

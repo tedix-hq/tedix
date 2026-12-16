@@ -2,7 +2,8 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
+import * as situationalRecall from "../../services/situational-recall";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
 
@@ -479,6 +480,42 @@ it("leaves ordinary user questions and handoffs open unless expiry is explicitly
 		expect((await owner.create({ ...input, expiresAt })).expiresAt).toBe(
 			expiresAt,
 		);
+	}
+});
+
+it("creates a handoff with recall unavailable and logs one warning when recall fails", async () => {
+	const { owner } = fixture();
+	const prompt = "Review the admission evidence.";
+	const harness = "opencode";
+	const errorMessage = "Network connection lost";
+	const recall = vi
+		.spyOn(situationalRecall, "recallDispatchBrief")
+		.mockRejectedValueOnce(new Error(errorMessage));
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const handoff = await owner.create({
+			workItemId: WORK_ITEM_ID,
+			kind: "handoff",
+			subject: "Review admission",
+			prompt,
+			requestedFrom: { type: "user", id: "target-id" },
+			metadata: { laneRequest: { harness } },
+		});
+
+		expect(handoff.prompt).toBe(prompt);
+		expect(handoff.metadata?.lessonRecall).toEqual({
+			status: "unavailable",
+			dispatchPath: "tedix_interaction",
+		});
+		expect(warn.mock.calls).toEqual([
+			[
+				"[work-interaction] lesson recall failed",
+				{ orgId: ORG_ID, harness, errorMessage },
+			],
+		]);
+	} finally {
+		warn.mockRestore();
+		recall.mockRestore();
 	}
 });
 
