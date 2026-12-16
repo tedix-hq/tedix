@@ -160,4 +160,4 @@ deployment. Local builds default to `http://localhost:3001`.
 Check browser console for errors. Common issues:
 
 - `/@fs/` paths → Add package to `optimizeDeps.include`
-- CORS errors → Verify `corsMiddlewarePlugin()` is first in plugins (dev) or check `public/_headers` (prod)
+- CORS errors → Check `server.cors` (under `vite`) in `astro.config.mjs` (dev) or check `public/_headers` (prod)
