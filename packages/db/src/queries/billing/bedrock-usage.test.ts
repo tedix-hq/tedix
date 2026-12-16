@@ -196,7 +196,7 @@ describe("Bedrock usage ledger reads", () => {
 			id: string,
 			snapshotAt: string,
 			patch: Partial<typeof tediCallCosts.$inferInsert> = {},
-		) => ({
+		): typeof tediCallCosts.$inferInsert => ({
 			id,
 			gatewayLogId: `provider-key-attempt:attempt-1:${id}`,
 			gatewayId: "provider-key-attempt",

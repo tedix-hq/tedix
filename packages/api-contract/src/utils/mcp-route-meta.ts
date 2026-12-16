@@ -1,3 +1,7 @@
+// Consumers may load only @orpc/openapi/extensions/route, so load the
+// package's root declarations explicitly before augmenting them.
+import type {} from "@orpc/openapi";
+
 /**
  * What the MCP edge needs to know about a contract route, declared once on the
  * route itself: `oc.route({ method: "POST", mcp: { scope: "mcp:work.write" } })`.
