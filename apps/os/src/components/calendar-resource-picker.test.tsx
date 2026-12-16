@@ -43,6 +43,7 @@ async function flush() {
 async function mounted(
 	run: (ui: {
 		node: HTMLDivElement;
+		client: QueryClient;
 		select: () => Promise<void>;
 		onSelect: ReturnType<typeof vi.fn>;
 	}) => Promise<void>,
@@ -83,7 +84,7 @@ async function mounted(
 			);
 			await flush();
 		});
-		await run({ node, select, onSelect });
+		await run({ node, client, select, onSelect });
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
@@ -105,5 +106,28 @@ it("rejects a response whose account identity differs from the selected account"
 		await select();
 		expect(button(node, "Choose calendar")).toBeUndefined();
 		expect(onSelect).not.toHaveBeenCalled();
+	});
+});
+
+it("keeps the picker quiet while cached accounts refetch", async () => {
+	await mounted(async ({ node, client }) => {
+		let release!: (value: unknown) => void;
+		mocks.supportedAccounts.mockReturnValueOnce(
+			new Promise((resolve) => (release = resolve)),
+		);
+		await act(async () => {
+			void client.invalidateQueries({ queryKey: accountsOptions().queryKey });
+			await flush();
+		});
+		expect(client.isFetching()).toBe(1);
+		expect(node.textContent).not.toContain("Checking connected accounts");
+		expect(node.querySelector('[data-slot="skeleton"]')).toBeNull();
+		expect(
+			node.querySelector<HTMLButtonElement>(
+				'[aria-label="Connected calendar account"]',
+			)!.disabled,
+		).toBe(true);
+		release([account]);
+		await act(flush);
 	});
 });

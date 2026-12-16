@@ -22,6 +22,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -160,38 +161,41 @@ function ScopedCalendarResourcePicker({
 			<Text as="p" role="label">
 				Connected account
 			</Text>
-			<Select
-				items={available.map((row) => ({
-					value: row.connectionInstanceId,
-					label: calendarAccountLabel(row),
-				}))}
-				value={account?.connectionInstanceId ?? ""}
-				onValueChange={(value) => {
-					if (!disabled && accountsReady) setAccountId(value ?? "");
-				}}
-				disabled={disabled || !accountsReady}
-			>
-				<SelectTrigger
-					className="w-full min-w-0"
-					aria-label="Connected calendar account"
+			{accounts.isPending ? (
+				<Skeleton
+					role="status"
+					aria-label="Checking connected accounts"
+					className="h-9 w-full"
+				/>
+			) : (
+				<Select
+					items={available.map((row) => ({
+						value: row.connectionInstanceId,
+						label: calendarAccountLabel(row),
+					}))}
+					value={account?.connectionInstanceId ?? ""}
+					onValueChange={(value) => {
+						if (!disabled && accountsReady) setAccountId(value ?? "");
+					}}
+					disabled={disabled || !accountsReady}
 				>
-					<SelectValue placeholder="Choose an account" />
-				</SelectTrigger>
-				<SelectContent>
-					{available.map((row) => (
-						<SelectItem
-							key={row.connectionInstanceId}
-							value={row.connectionInstanceId}
-						>
-							{calendarAccountLabel(row)}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-			{(accounts.isPending || accounts.isFetching) && (
-				<Text as="p" tone="secondary">
-					Checking connected accounts…
-				</Text>
+					<SelectTrigger
+						className="w-full min-w-0"
+						aria-label="Connected calendar account"
+					>
+						<SelectValue placeholder="Choose an account" />
+					</SelectTrigger>
+					<SelectContent>
+						{available.map((row) => (
+							<SelectItem
+								key={row.connectionInstanceId}
+								value={row.connectionInstanceId}
+							>
+								{calendarAccountLabel(row)}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
 			)}
 			{accounts.isSuccess && available.length === 0 && (
 				<Text as="p" tone="secondary">
@@ -218,10 +222,12 @@ function ScopedCalendarResourcePicker({
 					retryDisabled={disabled}
 				/>
 			)}
-			{account && (calendars.isPending || calendars.isFetching) && (
-				<Text as="p" tone="secondary">
-					Reading calendars from the selected account…
-				</Text>
+			{account && calendars.isPending && (
+				<Skeleton
+					role="status"
+					aria-label="Reading calendars from the selected account"
+					className="h-9 w-full"
+				/>
 			)}
 			{account && calendars.isError && (
 				<LoadError
