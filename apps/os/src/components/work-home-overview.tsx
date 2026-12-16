@@ -4,7 +4,12 @@ import { WorkGraphHealth } from "./work-graph-health";
 import { WorkOutcomePanels } from "./work-outcome-panels";
 import { ActivityOwnerOverview } from "./activity-owner-overview";
 import { PencilSimple, Pulse, SlidersHorizontal } from "@phosphor-icons/react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { ActivityFeedConfigSchema } from "@tedix/api-contract/schemas/os-activity-feed";
 import { ActivityRunningNow } from "./activity-running-now";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
@@ -30,6 +35,11 @@ import {
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
 import { Button } from "./kumo/button";
 import { Checkbox } from "./kumo/checkbox";
+import { Empty } from "./kumo/empty";
+import { Input } from "./kumo/input";
+import { Skeleton } from "./kumo/skeleton";
+import { osApi } from "@/lib/api";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -82,6 +92,84 @@ function Row({
 			</Link>
 			<Text tone="secondary">{detail}</Text>
 		</li>
+	);
+}
+
+function ProjectPickerSkeleton() {
+	return (
+		<div className="grid gap-2" role="status" aria-label="Loading projects">
+			{Array.from({ length: 4 }, (_, index) => (
+				<div key={index} className="flex items-center gap-2">
+					<Skeleton className="size-4 shrink-0" />
+					<Skeleton className="h-4 w-40" />
+				</div>
+			))}
+		</div>
+	);
+}
+
+function projectKey(name: string) {
+	return (
+		name
+			.trim()
+			.replace(/[^A-Za-z0-9]+/g, "-")
+			.replace(/^-+|-+$/g, "")
+			.slice(0, 40) || "project"
+	);
+}
+
+function CreateProjectEmpty() {
+	const queryClient = useQueryClient();
+	const [creating, setCreating] = useState(false);
+	const [name, setName] = useState("");
+	const create = useMutation({
+		mutationFn: (value: string) =>
+			osApi.projects.create({ name: value, key: projectKey(value) }),
+		onSuccess: async () => {
+			setName("");
+			setCreating(false);
+			await queryClient.invalidateQueries({ queryKey: osQueryKeys.projects() });
+		},
+	});
+	const trimmed = name.trim();
+	return (
+		<Empty
+			appearance="quiet"
+			title="No projects yet"
+			description="Create a project to follow its activity here."
+		>
+			{creating ? (
+				<form
+					className="flex w-full flex-wrap items-center justify-center gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (trimmed && !create.isPending) create.mutate(trimmed);
+					}}
+				>
+					<Input
+						aria-label="Project name"
+						placeholder="Project name"
+						maxLength={200}
+						value={name}
+						onChange={(event) => setName(event.target.value)}
+					/>
+					<Button
+						type="submit"
+						size="sm"
+						disabled={!trimmed || create.isPending}
+					>
+						{create.isPending ? "Creating…" : "Create"}
+					</Button>
+				</form>
+			) : (
+				<Button size="sm" onClick={() => setCreating(true)}>
+					Create project
+				</Button>
+			)}
+			{create.isError && (
+				<Text role="body">Could not create the project. Try again.</Text>
+			)}
+		</Empty>
 	);
 }
 
@@ -310,7 +398,7 @@ export function WorkHomeOverview({ children }: { children?: ReactNode }) {
 							{pick && (
 								<fieldset className="grid max-h-64 gap-2 overflow-auto">
 									<legend>Projects to follow</legend>
-									{available.isPending && <Text>Loading projects…</Text>}
+									{available.isPending && <ProjectPickerSkeleton />}
 									{available.isError && (
 										<WorkReadFailure
 											title="Could not load projects"
@@ -318,6 +406,9 @@ export function WorkHomeOverview({ children }: { children?: ReactNode }) {
 											onRetry={() => available.refetch()}
 										/>
 									)}
+									{available.data &&
+										available.data.data.length === 0 &&
+										offset === 0 && <CreateProjectEmpty />}
 									{available.data?.data.map((project) => (
 										<Checkbox
 											key={project.id}
