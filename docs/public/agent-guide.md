@@ -590,7 +590,9 @@ bun apps/os/scripts/check-workspace-view.ts --billing [screenshot-dir]
 ```
 
 The check opens Billing Overview in a fresh browser and verifies the chart for
-**This month**, **30 days** and **7 days**. It then compares the **Recent
+**This month**, **30 days** and **7 days**. It reads the credit metrics under
+**This month**: **Credits used**, **Left from plan**, **Credit pack balance**
+and **Pay-as-you-go**. It then compares the **Recent
 calls** rows with the ledger for **Last 7 days**, **Last 24 hours** and **Last
 30 days**, and checks that the gateway refuses a billing write. Attach the
 screenshots and gateway execution IDs to the Work Item.

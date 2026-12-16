@@ -426,9 +426,29 @@ export async function checkBilling(
 	const overviewResponse = await overview;
 	if (!overviewResponse?.ok())
 		throw new Error("Billing Overview did not load.");
-	await page
-		.getByRole("heading", { name: "Credit balance", exact: true })
-		.waitFor({ timeout });
+	const thisMonth = page.getByRole("region", {
+		name: "This month",
+		exact: true,
+	});
+	await thisMonth.waitFor({ timeout });
+	const creditMetrics = {} as Record<string, string>;
+	for (const label of [
+		"Credits used",
+		"Left from plan",
+		"Credit pack balance",
+		"Pay-as-you-go",
+	]) {
+		const item = thisMonth.locator('[data-slot="metric-item"]').filter({
+			has: page.getByRole("term").getByText(label, { exact: true }),
+		});
+		const value = (
+			await item.getByRole("definition").first().textContent({ timeout })
+		)?.trim();
+		if (!value) throw new Error(`Billing This month has no ${label} value.`);
+		creditMetrics[label] = value;
+	}
+	const creditsScreenshot = join(screenshotDir, "billing-this-month.png");
+	await thisMonth.screenshot({ path: creditsScreenshot });
 	const calls = page.locator('section[aria-label="Recent calls"]');
 	const periodPicker = page.getByRole("combobox", { name: "Cost period" });
 	const periods = [];
@@ -511,6 +531,8 @@ export async function checkBilling(
 		agentSessionId,
 		documentExecutionId,
 		overviewExecutionId: receipt(overviewResponse),
+		creditMetrics,
+		creditsScreenshot,
 		windows,
 		periods,
 		writeRefused: true,
