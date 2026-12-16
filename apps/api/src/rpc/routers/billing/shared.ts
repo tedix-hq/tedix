@@ -68,9 +68,19 @@ export function requirePlatformBillingAuthority(context: BaseContext): string {
 	);
 }
 
+/**
+ * Caps, top-ups and pay-as-you-go are the owner's limits on spending, so a
+ * tedi never holds this authority either, even with `platform:admin`.
+ */
 export function requireOrganizationBillingAuthority(
 	context: BaseContext,
 ): string {
+	if (context.authType === "tedi") {
+		throw baseErrorConstructors.FORBIDDEN({
+			message:
+				"Organization billing authority is never held by a tedi principal",
+		});
+	}
 	if (
 		!isPlatformPrincipal(context) &&
 		context.userRole !== "owner" &&
@@ -84,7 +94,6 @@ export function requireOrganizationBillingAuthority(
 		context.user?.sub ??
 		context.apiKey?.id ??
 		context.serviceAccount?.clientId ??
-		context.tediId ??
 		"organization-admin"
 	);
 }

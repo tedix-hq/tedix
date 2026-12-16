@@ -28,9 +28,21 @@ const creditStorage = vi.hoisted(() => ({
 	setAccountCredits: vi.fn(),
 	setPayAsYouGo: vi.fn(),
 	setCreditCaps: vi.fn(),
+	grantMemberCreditTopUp: vi.fn(),
+	setBillingServiceCreditControls: vi.fn(),
 	resetOrganizationCreditUsage: vi.fn(),
 	getCreditPoolSnapshot: vi.fn(),
 }));
+vi.mock(
+	"@tedix/db/queries/billing-service-credits",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/billing-service-credits")
+		>()),
+		setBillingServiceCreditControls:
+			creditStorage.setBillingServiceCreditControls,
+	}),
+);
 vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/billing/credit-pool")
@@ -42,6 +54,7 @@ vi.mock("@tedix/db/queries/billing/credit-limits", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/billing/credit-limits")
 	>()),
 	setCreditCaps: creditStorage.setCreditCaps,
+	grantMemberCreditTopUp: creditStorage.grantMemberCreditTopUp,
 	resetOrganizationCreditUsage: creditStorage.resetOrganizationCreditUsage,
 }));
 vi.mock("@tedix/db/queries/billing/credit-top-ups", async (importOriginal) => ({
@@ -445,6 +458,64 @@ describe("pay-as-you-go and credit cap authority", () => {
 			expect(creditStorage.setCreditCaps).not.toHaveBeenCalled();
 		});
 	}
+	it("refuses a tedi carrying platform:admin on all four budget writes", async () => {
+		creditStorage.grantMemberCreditTopUp.mockReset();
+		creditStorage.setBillingServiceCreditControls.mockReset();
+		creditStorage.getCreditPoolSnapshot.mockReset();
+		const ctx = {
+			...context([]),
+			authType: "tedi",
+			apiKey: undefined,
+			userRole: undefined,
+			user: {
+				sub: "tedi-principal",
+				scopes: ["platform:admin", "billing:write"],
+				permissions: [],
+				roles: [],
+			},
+			tediScopes: ["platform:admin", "billing:write"],
+			tediId: "d3b0f0a2-51f6-4a7e-9a36-2a8f1f0b1f11",
+		} as BaseContext;
+		const client = createRouterClient(billingContractRouter, { context: ctx });
+		const denied = {
+			code: "FORBIDDEN",
+			message: expect.stringContaining("never held by a tedi principal"),
+		};
+		await expect(
+			client.setCreditCaps({
+				tediCaps: [
+					{
+						tediId: "d3b0f0a2-51f6-4a7e-9a36-2a8f1f0b1f11",
+						monthlyCapCredits: 1_000_000,
+					},
+				],
+			}),
+		).rejects.toMatchObject(denied);
+		await expect(
+			client.topUpMember({
+				userId: "user-1",
+				credits: 1_000,
+				idempotencyKey: "tedi-top-up",
+			}),
+		).rejects.toMatchObject(denied);
+		await expect(
+			client.setPayAsYouGo({ enabled: true, monthlyCapMicros: 1 }),
+		).rejects.toMatchObject(denied);
+		await expect(
+			client.setServiceCreditControls({
+				serviceKey: "seo",
+				enabled: true,
+				monthlyCreditLimit: 1_000_000,
+			}),
+		).rejects.toMatchObject(denied);
+		expect(creditStorage.setCreditCaps).not.toHaveBeenCalled();
+		expect(creditStorage.grantMemberCreditTopUp).not.toHaveBeenCalled();
+		expect(creditStorage.setPayAsYouGo).not.toHaveBeenCalled();
+		expect(
+			creditStorage.setBillingServiceCreditControls,
+		).not.toHaveBeenCalled();
+		expect(creditStorage.getCreditPoolSnapshot).not.toHaveBeenCalled();
+	});
 	it("rejects enabling pay-as-you-go without a cap before touching storage", async () => {
 		const client = createRouterClient(billingContractRouter, {
 			context: context(["billing:manage"], true),
