@@ -27,7 +27,7 @@ import {
 	type InteractionRow,
 	requestOutput,
 } from "./work-interactions-shared";
-import { saveInteractionResponse } from "./work-interactions-respond";
+import { saveInteractionResponse } from "./work-interaction-respond";
 import { readInteractionInbox } from "./work-interactions-inbox";
 
 export const delegateProcedure = writeOs.delegate.handler(

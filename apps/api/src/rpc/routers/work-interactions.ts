@@ -37,7 +37,8 @@ import {
 	effectiveState,
 	storedGate,
 } from "./work-interactions-shared";
-import { createProcedure, respondProcedure } from "./work-interactions-respond";
+import { createProcedure } from "./work-interaction-create";
+import { respondProcedure } from "./work-interaction-respond";
 import {
 	delegateProcedure,
 	delegateToStewardProcedure,

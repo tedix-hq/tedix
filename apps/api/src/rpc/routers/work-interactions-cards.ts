@@ -29,7 +29,7 @@ import {
 	requestOutput,
 	effectiveState,
 } from "./work-interactions-shared";
-import { respondProcedure } from "./work-interactions-respond";
+import { respondProcedure } from "./work-interaction-respond";
 
 export const refreshDecisionSourcesProcedure =
 	writeOs.refreshDecisionSources.handler(async ({ input, context }) => {
