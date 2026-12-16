@@ -31,7 +31,7 @@ export type AppSyncSource = "openapi" | "google-discovery";
 
 export async function listApiSyncApps(
 	db: DbClient,
-	options: { source?: AppSyncSource; limit?: number } = {},
+	options: { source?: AppSyncSource; limit?: number; offset?: number } = {},
 ): Promise<Array<{ id: string; slug: string }>> {
 	const apps = coreTable(db, schemaApps);
 	const openApiEnabled = syncEnabled(db, apps.metadata, [
@@ -54,7 +54,9 @@ export async function listApiSyncApps(
 		.select({ id: apps.id, slug: apps.slug })
 		.from(apps)
 		.where(enabled)
-		.limit(Math.min(Math.max(options.limit ?? 50, 1), 50));
+		.orderBy(apps.id)
+		.limit(Math.min(Math.max(options.limit ?? 50, 1), 50))
+		.offset(Math.max(options.offset ?? 0, 0));
 }
 
 export async function getAppMetadataById(db: DbClient, id: string) {

@@ -12,6 +12,7 @@ import { loadCatalogMaintenancePolicy } from "../lib/catalog-sync-source";
 // deduplicated within one workflow. Sequential five-row steps remain,
 // which bounds outbound concurrency at five.
 const MCP_SCAN_LIMIT = 200;
+const API_SYNC_PAGE_SIZE = 50;
 
 export async function runMcpScan(
 	env: CloudflareEnv,
@@ -121,17 +122,22 @@ async function runCatalogDriftAndSync(
 	}
 
 	try {
-		const openApiApps = await listApiSyncApps(db);
-
-		for (const app of openApiApps) {
-			await env.OPENAPI_SYNC_WORKFLOW.create({
-				id: `openapi-sync-${app.slug}-${runId}`,
-				params: { appId: app.id, dryRun: false },
+		let queued = 0;
+		for (;;) {
+			const page = await listApiSyncApps(db, {
+				limit: API_SYNC_PAGE_SIZE,
+				offset: queued,
 			});
+			for (const app of page) {
+				await env.OPENAPI_SYNC_WORKFLOW.create({
+					id: `openapi-sync-${app.slug}-${runId}`,
+					params: { appId: app.id, dryRun: false },
+				});
+			}
+			queued += page.length;
+			if (page.length < API_SYNC_PAGE_SIZE) break;
 		}
-		console.log(
-			`[Scheduled] OpenAPI sync queued for ${openApiApps.length} apps`,
-		);
+		console.log(`[Scheduled] OpenAPI sync queued for ${queued} apps`);
 	} catch (openApiSyncError) {
 		console.error(
 			`[Scheduled] OpenAPI sync queueing failed:`,

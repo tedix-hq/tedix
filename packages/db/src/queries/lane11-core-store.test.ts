@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import {
 	afterAll,
 	afterEach,
@@ -900,6 +900,32 @@ for (const store of stores) {
 				{ id: "lookup-base", slug: "lookup" },
 			]);
 			expect(Number(await countAutoSyncBaseApps(db))).toBe(1);
+			await db.insert(coreTable(db, apps)).values(
+				["lookup-sync-c", "lookup-sync-a", "lookup-sync-b"].map((id) =>
+					appRow(id, {
+						metadata: { mcpConfig: { openApiSync: { enabled: true } } },
+					}),
+				),
+			);
+			expect(
+				(await listApiSyncApps(db, { source: "openapi", limit: 2 })).map(
+					(app) => app.id,
+				),
+			).toEqual(["lookup-base", "lookup-sync-a"]);
+			expect(
+				(
+					await listApiSyncApps(db, { source: "openapi", limit: 2, offset: 2 })
+				).map((app) => app.id),
+			).toEqual(["lookup-sync-b", "lookup-sync-c"]);
+			await db
+				.delete(coreTable(db, apps))
+				.where(
+					inArray(coreTable(db, apps).id, [
+						"lookup-sync-a",
+						"lookup-sync-b",
+						"lookup-sync-c",
+					]),
+				);
 			const table = coreTable(db, apps);
 			for (const [flag, enabled] of [
 				[1, true],
