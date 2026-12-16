@@ -58,6 +58,35 @@ function workTreeContains(
 	) SELECT id FROM tree)`;
 }
 
+/** SQLite names the column in the message; Postgres (23502) reports it on the error or a wrapped cause. */
+function isTitleNotNullViolation(error: unknown) {
+	for (let depth = 0, current = error; current && depth < 5; depth++) {
+		const { message, code, column, column_name, cause } = current as {
+			message?: unknown;
+			code?: unknown;
+			column?: unknown;
+			column_name?: unknown;
+			cause?: unknown;
+		};
+		const text =
+			typeof message === "string"
+				? message
+				: current instanceof Error
+					? ""
+					: String(current);
+		if (
+			/NOT NULL constraint failed:[^\n]*\btitle\b/i.test(text) ||
+			/null value in column "title"\b[^\n]*violates not-null constraint/i.test(
+				text,
+			) ||
+			(code === "23502" && (column === "title" || column_name === "title"))
+		)
+			return true;
+		current = cause;
+	}
+	return false;
+}
+
 const WORK_RISK_RANK: Record<WorkItem["riskLevel"], number> = {
 	low: 0,
 	medium: 1,
@@ -487,11 +516,7 @@ export async function createChildWorkItem(
 		.catch((error: unknown) => {
 			// The guarded title is NULL when the parent's grant or the descendant
 			// budget changed between validation and this atomic batch.
-			if (
-				/NOT NULL constraint failed:[^\n]*\btitle\b/i.test(
-					error instanceof Error ? error.message : String(error),
-				)
-			)
+			if (isTitleNotNullViolation(error))
 				throw new WorkControlError(
 					"NOT_ELIGIBLE",
 					"Parent delegation or descendant limits changed during creation",

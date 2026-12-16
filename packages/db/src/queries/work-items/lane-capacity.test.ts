@@ -972,6 +972,37 @@ it("pins a default contract on ordinary parent admission without changing ordina
 	});
 });
 
+it("maps a Postgres title not-null violation on cause to NOT_ELIGIBLE", async () => {
+	const f = fixture();
+	f.seed("root");
+	f.setContract("root", { version: 1, taskContract });
+	await f.start("root");
+	const root = (await getWorkItemById(f.db, "root", "org"))!;
+	const input = CreateWorkItemInputSchema.parse({
+		title: "Raced child",
+		taskContract: { ...taskContract, remainingDepth: 0 },
+	});
+	const pgError = Object.assign(
+		new Error(
+			'null value in column "title" of relation "work_items" violates not-null constraint',
+		),
+		{ code: "23502", column: "title" },
+	);
+	vi.spyOn(f.db, "batch").mockRejectedValueOnce(
+		new Error("Failed query: insert into work_items", { cause: pgError }),
+	);
+	await expect(
+		createChildWorkItem(f.db, {
+			parent: root,
+			input,
+			actor: { type: "tedi", id: "tedi" },
+			now,
+		}),
+	).rejects.toThrow(
+		"NOT_ELIGIBLE: Parent delegation or descendant limits changed during creation",
+	);
+});
+
 it("settles owner-adopted Work with an empty allocation under ordinary spending rules and keeps its deadline", async () => {
 	const f = fixture();
 	f.seed("adopted");
