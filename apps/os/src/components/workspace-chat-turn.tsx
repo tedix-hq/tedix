@@ -3,15 +3,7 @@ import { WorkspaceMoveProposalCard } from "@/components/workspace-chat-move-card
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
 import { RegisteredAppSchedule } from "./workspace-app-connections";
-import {
-	CaretRight,
-	CheckCircle,
-	Code,
-	Eye,
-	Lightbulb,
-	PencilSimple,
-	Wrench,
-} from "@phosphor-icons/react";
+import { CaretRight } from "@phosphor-icons/react";
 import {
 	type ReactNode,
 	lazy,
@@ -61,21 +53,15 @@ import {
 	type ChatTurn,
 } from "@/lib/workspace-chat-state";
 import { elapsedLabel, turnDetails } from "@/lib/workspace-chat-selectors";
+import { Activity } from "./workspace-chat-activity";
 import { AddedMessages } from "./workspace-chat-queued";
 import {
 	OpenCreatedApp,
 	ReplyActions,
 	formatDayAwareTimestamp,
-	StepDetail,
-	stepHasDetail,
 	SummarisedMarker,
 } from "@/components/workspace-chat-step-detail";
-import {
-	type DecideApproval,
-	ApprovalCard,
-	approvalBadge,
-	approvalStatus,
-} from "./workspace-chat-approval";
+import { type DecideApproval, ApprovalCard } from "./workspace-chat-approval";
 import {
 	launchedRuns,
 	LinkedWorkCard,
@@ -729,224 +715,6 @@ export function Working({ label, since }: { label: string; since: number }) {
 				{label} · {elapsedLabel(now - since)}
 			</Text>
 		</div>
-	);
-}
-
-const STEP_ICON = {
-	read: Eye,
-	write: PencilSimple,
-	code: Code,
-	tool: Wrench,
-	think: Lightbulb,
-} as const;
-
-/** One clause per kind of step: "read 3 items", "ran 1 script". */
-const STEP_COUNT: Record<ChatStep["kind"], ((count: number) => string) | null> =
-	{
-		read: (count) => `read ${count} ${count === 1 ? "item" : "items"}`,
-		write: (count) => `made ${count} ${count === 1 ? "change" : "changes"}`,
-		code: (count) => `ran ${count} ${count === 1 ? "script" : "scripts"}`,
-		tool: (count) => `used ${count} ${count === 1 ? "tool" : "tools"}`,
-		think: () => "summarised the conversation",
-	};
-
-/**
- * Summarize the work done; the expanded list keeps the individual calls. A
- * step that did not work counts as nothing done: when the last one failed
- * the line names it, and the trigger's "Failed" badge says how it ended.
- */
-function stepsSummary(
-	steps: readonly ChatStep[],
-	failed: boolean,
-	approvalTitle?: string,
-): string {
-	const failedStep = failed
-		? steps.findLast((step) => step.status === "error")
-		: undefined;
-	const done = steps.filter((step) => step.status === "ok");
-	const line = countSteps(done);
-	if (failedStep)
-		return line ? `${line} · ${failedStep.label}` : failedStep.label;
-	if (!line)
-		return (
-			approvalTitle ??
-			(steps.length === 1 ? steps[0]!.label : `${steps.length} steps`)
-		);
-	return line;
-}
-
-/** "Read 3 items, ran 1 script", or "" when no step counts. */
-function countSteps(steps: readonly ChatStep[]): string {
-	const counts = new Map<ChatStep["kind"], number>();
-	for (const step of steps) {
-		// Writing the next script is the agent thinking, not a step of its own.
-		if (step.kind === "code" && step.tool !== "run_code") continue;
-		counts.set(step.kind, (counts.get(step.kind) ?? 0) + 1);
-	}
-	if (counts.has("read") || counts.has("write")) counts.delete("code");
-	const line = [...counts]
-		.map(([kind, count]) => STEP_COUNT[kind]?.(count))
-		.filter(Boolean)
-		.join(", ");
-	return line.charAt(0).toUpperCase() + line.slice(1);
-}
-
-/**
- * The steps of one turn folded into one line. Only the person's click opens
- * the list, never a running, failed or waiting step. While the turn works,
- * the line names the current step.
- */
-function Activity({
-	steps: recordedSteps,
-	approvals,
-	ranOn,
-}: {
-	steps: ChatStep[];
-	approvals: ChatApproval[];
-	/** The connected computer the code ran on, said inside the folded line. */
-	ranOn: string | null;
-}) {
-	const approvalByStep = new Map(
-		approvals.map((approval) => [approval.stepId, approval] as const),
-	);
-	const merged = new Set<string>();
-	// The ledger uses a second ID for the execution nested inside
-	// an automatic request. Keep the request's row and its execution details.
-	const steps = recordedSteps.flatMap((step, index) => {
-		if (merged.has(step.stepId)) return [];
-		const approval = approvalByStep.get(step.stepId);
-		const decidedAt = approval?.decidedAt;
-		if (!approval?.automatic || !decidedAt || !step.tool) return [step];
-		const input = JSON.stringify(step.input);
-		const outcome = recordedSteps
-			.slice(index + 1)
-			.find(
-				(candidate) =>
-					!approvalByStep.has(candidate.stepId) &&
-					!merged.has(candidate.stepId) &&
-					candidate.tool === step.tool &&
-					candidate.startedAt >= decidedAt &&
-					(!step.finishedAt ||
-						(candidate.finishedAt &&
-							candidate.finishedAt <= step.finishedAt)) &&
-					JSON.stringify(candidate.input) === input,
-			);
-		if (!outcome) return [step];
-		merged.add(outcome.stepId);
-		return [{ ...outcome, stepId: step.stepId, startedAt: step.startedAt }];
-	});
-	const refused = (step: ChatStep) => {
-		const recorded = step.detail ?? step.error;
-		return (
-			recorded?.startsWith("Approval required") ||
-			recorded?.includes("approval_pending")
-		);
-	};
-	const held = (step: ChatStep) =>
-		approvals.find((approval) => approval.stepId === step.stepId) ??
-		(refused(step) ? approvals.at(-1) : undefined);
-	const live = steps.some((step) => step.status === "running");
-	const errored = (step: ChatStep) =>
-		!held(step) && !refused(step) && step.status === "error";
-	// A step that went wrong and was followed by one that worked is a retry,
-	// not a failed reply: only an unrecovered last step or a failed change is.
-	const failed =
-		steps.some((step) => held(step)?.execution?.status === "failed") ||
-		(steps.length > 0 && errored(steps.at(-1)!));
-	const retried = failed ? 0 : steps.filter(errored).length;
-	const approval = approvals.at(-1);
-	const summary = live
-		? (steps.findLast((step) => step.status === "running")?.label ?? "Working")
-		: stepsSummary(steps, failed, approval?.title);
-	return (
-		<Collapsible className="workspace-chat-activity" data-live={live}>
-			<CollapsibleTrigger className="workspace-chat-activity-summary">
-				<span className="truncate">{summary}</span>
-				<CaretRight aria-hidden className="workspace-chat-caret" />
-				{failed ? (
-					<Badge variant="secondary">Failed</Badge>
-				) : approval ? (
-					<Badge variant={approvalBadge(approval)}>
-						{approvalStatus(approval)}
-					</Badge>
-				) : retried > 0 ? (
-					<Badge variant="secondary">{retried} retried</Badge>
-				) : null}
-			</CollapsibleTrigger>
-			<CollapsibleContent>
-				{ranOn ? (
-					<Text
-						role="caption"
-						tone="secondary"
-						className="workspace-chat-ran-on"
-					>
-						Ran on {ranOn}
-					</Text>
-				) : null}
-				<ol className="workspace-chat-steps">
-					{steps.map((step) => {
-						const Icon = STEP_ICON[step.kind] ?? Wrench;
-						const approval = held(step);
-						const approvalLabel = approval
-							? approvalStatus(approval)
-							: refused(step)
-								? "Waiting for approval"
-								: null;
-						const row = (
-							<div
-								className="workspace-chat-step"
-								data-status={approvalLabel ?? step.status}
-								data-testid="workspace-chat-step"
-							>
-								<Icon aria-hidden />
-								{stepHasDetail(step) ? (
-									<CollapsibleTrigger className="workspace-chat-step-toggle">
-										<span className="truncate">{step.label}</span>
-									</CollapsibleTrigger>
-								) : (
-									<span className="truncate">{step.label}</span>
-								)}
-								{approvalLabel ? (
-									<Badge
-										variant={approval ? approvalBadge(approval) : "warning"}
-									>
-										{approvalLabel}
-									</Badge>
-								) : null}
-								{!approvalLabel && step.status === "ok" && step.summary ? (
-									<Text as="span" role="caption" tone="secondary">
-										{step.summary}
-									</Text>
-								) : null}
-								{!approvalLabel && step.status === "error" ? (
-									<Text as="span" role="caption" tone="secondary">
-										Didn't work
-									</Text>
-								) : null}
-								{approval?.execution?.status === "applied" ||
-								(!approval && step.status === "ok") ? (
-									<CheckCircle aria-hidden className="workspace-chat-step-ok" />
-								) : null}
-							</div>
-						);
-						return (
-							<li key={step.stepId}>
-								{stepHasDetail(step) ? (
-									<Collapsible>
-										{row}
-										<CollapsibleContent>
-											<StepDetail step={step} />
-										</CollapsibleContent>
-									</Collapsible>
-								) : (
-									row
-								)}
-							</li>
-						);
-					})}
-				</ol>
-			</CollapsibleContent>
-		</Collapsible>
 	);
 }
 
