@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { BrowserHostnamePatternSchema } from "./tedi-browser-policy";
+import { BrowserHostnamePatternSchema } from "@tedix/api-contract/schemas/tedi-browser-policy";
 
 describe("tedi browser hostname policy", () => {
 	it("rejects URL-shaped and embedded wildcard patterns", () => {

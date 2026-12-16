@@ -15,7 +15,7 @@ import {
 	TediSessionStatePatchSchema,
 	TediSessionStateSchema,
 	TediSessionsBulkDeleteResponseSchema,
-} from "../schemas/tedi-sessions";
+} from "@tedix/api-contract/schemas/tedi-sessions";
 
 export function createTedisChannelsSessionsProcedures() {
 	return {

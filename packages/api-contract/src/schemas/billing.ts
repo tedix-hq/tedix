@@ -9,7 +9,7 @@ import { RunnerPlanUsageSchema } from "./runner-plan-usage";
 import {
 	CutoverInspectionHopSchema,
 	type CutoverInspectionHop,
-} from "./tedi-runtime-diagnostics";
+} from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
 
 // =============================================================================
 // BILLING SCHEMAS

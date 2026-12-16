@@ -15,7 +15,7 @@ import {
 	RuntimeEntitlementSchema,
 	RuntimeEntitlementStatusSchema,
 } from "../schemas/runtime-entitlements";
-import { AiGatewayAdmissionPolicySchema } from "../schemas/tedi-config";
+import { AiGatewayAdmissionPolicySchema } from "@tedix/api-contract/schemas/tedi-config";
 
 export const RuntimeEntitlementSummarySchema = z.object({
 	planKey: z

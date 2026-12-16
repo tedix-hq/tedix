@@ -8,7 +8,7 @@ import { JsonValueSchema } from "./common";
 import {
 	BrowserHostnamePolicySchema,
 	BrowserSessionPolicySchema,
-} from "./tedi-browser-policy";
+} from "@tedix/api-contract/schemas/tedi-browser-policy";
 import { TediWebSearchPolicySchema } from "./web-search";
 
 export const AiGatewayModelTierSchema = z.enum([

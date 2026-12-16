@@ -19,7 +19,7 @@ import {
 	TelegramSecretPilotPhaseSchema,
 	TelegramSecretPilotReceiptSchema,
 	PrivateDelegationCheckReceiptSchema,
-} from "../schemas/tedi-runtime-diagnostics";
+} from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
 
 export function createTedisRuntimeInspectionProcedures() {
 	return {

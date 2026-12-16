@@ -16,8 +16,8 @@ import {
 	SelfImprovementPolicySchema,
 	TediBudgetsSchema,
 	ToolPolicySchema,
-} from "./tedi-config";
-import { RuntimeKindSchema } from "./tedi-runtime-meta";
+} from "@tedix/api-contract/schemas/tedi-config";
+import { RuntimeKindSchema } from "@tedix/api-contract/schemas/tedi-runtime-meta";
 
 // =============================================================================
 // ENUM SCHEMAS

@@ -42,12 +42,12 @@ import {
 	ListCallableTedisBySlugsResponseSchema,
 	ListTediRuntimeMetaBySlugsInputSchema,
 	ListTediRuntimeMetaBySlugsResponseSchema,
-} from "../schemas/tedi-runtime-meta";
+} from "@tedix/api-contract/schemas/tedi-runtime-meta";
 import {
 	IngestRuntimeProjectionInputSchema,
 	TediIngestProjectionResponseSchema,
 	TediRuntimeProjectionResponseSchema,
-} from "../schemas/tedi-runtime-projection";
+} from "@tedix/api-contract/schemas/tedi-runtime-projection";
 import { DelegationProfileSchema } from "./earned-delegation";
 import { CronExecutionSchema } from "./flywheel-health";
 import { GrowthSnapshotMetricsSchema } from "./growth-snapshots";
