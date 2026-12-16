@@ -845,6 +845,30 @@ describe("Connect compact protocol organization routing", () => {
 			error: "organization_target_invalid",
 		});
 	});
+	it("returns 400 when the code argument and header name different organizations", async () => {
+		const original = request("tools/call", "tedix");
+		const body = (await original.json()) as { params: Record<string, unknown> };
+		body.params.name = "code";
+		body.params.arguments = {
+			code: "async () => codemode.__runtime()",
+			organization: "other",
+		};
+		const result = await handleMcpRequest(
+			new Request(original.url, {
+				method: "POST",
+				headers: original.headers,
+				body: JSON.stringify(body),
+			}),
+			connect,
+			createEnv(),
+			ctx,
+			{ organizations: [organization] },
+		);
+		expect(result.status).toBe(400);
+		expect(await result.json()).toEqual({
+			error: "organization_target_ambiguous",
+		});
+	});
 	it("requires a verified human grant before compact discovery", async () => {
 		const response = await handleMcpRequest(
 			request("server/discover", "tedix"),

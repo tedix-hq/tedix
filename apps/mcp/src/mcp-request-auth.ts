@@ -47,7 +47,7 @@ export async function resolveMcpRequestCaller(
 		if (requestedDefault !== undefined && organizationTarget !== null) {
 			return Response.json(
 				{ error: "organization_target_ambiguous" },
-				{ status: 403 },
+				{ status: 400 },
 			);
 		}
 		try {
