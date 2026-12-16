@@ -261,7 +261,7 @@ defaults in D1's `policy_packs`:
 run before its first turn. Runners read it before each start and admit no Work
 while it is missing or invalid, so Tedix refuses to archive it; publish a new
 version to change the text. An organization adds its own rules in a skill and
-names it with `tedix lane serve --rules <skill>`; that skill is optional and is
+names it with `tedix runner serve --rules <skill>`; that skill is optional and is
 added after the shared rules.
 
 Each publication needs `scope: "system"`, `organizationId: null` (no tenant
