@@ -51,6 +51,20 @@ describe("RunnerProviderGatewaySchema", () => {
 			expect(result.error?.issues[0]?.message, baseUrl).toBe(message);
 		}
 	});
+
+	it("checks Cloudflare AI Gateway ids", () => {
+		const cloudflare = (accountId: string, gatewayId: string) =>
+			RunnerProviderGatewaySchema.safeParse({
+				type: "cloudflare-ai-gateway",
+				accountId,
+				gatewayId,
+				tokenSecretRef: "GATEWAY_KEY",
+			});
+		const account = "0123456789abcdef0123456789abcdef";
+		expect(cloudflare(account, "my-gw").success).toBe(true);
+		expect(cloudflare("abc", "my-gw").success).toBe(false);
+		expect(cloudflare(account, "My Gateway").success).toBe(false);
+	});
 });
 
 describe("provider key field checks", () => {

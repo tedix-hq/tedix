@@ -217,11 +217,14 @@ export const gatewayBaseUrlSchema = httpsUrlSchema
 			});
 	});
 
+export const CLOUDFLARE_ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/i;
+export const CLOUDFLARE_GATEWAY_ID_PATTERN = /^[a-z0-9][a-z0-9-_]{0,63}$/;
+
 export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 	z.strictObject({
 		type: z.literal("cloudflare-ai-gateway"),
-		accountId: z.string().trim().min(1).max(64),
-		gatewayId: z.string().trim().min(1).max(64),
+		accountId: z.string().trim().regex(CLOUDFLARE_ACCOUNT_ID_PATTERN),
+		gatewayId: z.string().trim().regex(CLOUDFLARE_GATEWAY_ID_PATTERN),
 		tokenSecretRef: organizationSecretRefSchema,
 		headerSecretRefs: gatewayHeaderSecretRefsSchema.optional(),
 	}),
