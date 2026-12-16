@@ -406,15 +406,6 @@ export async function terminalWorkItemIds(
 	return terminal;
 }
 
-/** How many distinct Work items wait directly on this node. */
-export async function countBlocked(
-	db: DbQueryClient,
-	orgId: string,
-	nodeId: string,
-): Promise<number> {
-	return countBlockedFrom(db, orgId, [nodeId]);
-}
-
 /**
  * Everything the Deck needs to explain or retire a card: the outward chain
  * (Work, decisions, evidence, people, systems), the latest prior decision,

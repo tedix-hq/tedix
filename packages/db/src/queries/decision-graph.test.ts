@@ -9,7 +9,6 @@ import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
-	countBlocked,
 	type DecisionEdgeInput,
 	DecisionEdgeValidationError,
 	explainChain,
@@ -195,7 +194,7 @@ describe("decision graph", () => {
 					context.priorDecision;
 			context.blocksCount = Math.max(
 				context.blocksCount,
-				await countBlocked(f.db, ORG, c.workItemId),
+				(await getDecisionContext(f.db, ORG, c.workItemId)).blocksCount,
 			);
 			expected.set(c.id, context);
 		}
@@ -472,23 +471,30 @@ describe("decision graph", () => {
 		expect(await findDuplicateCards(f.db, ORG, "card-w")).toEqual([]);
 	});
 
-	it("counts distinct blocked items per node", async () => {
+	it("counts distinct blocked items in a card's context", async () => {
 		const f = fixture();
 		await upsertDecisionEdges(f.db, ORG, githubCardEdges);
-		expect(await countBlocked(f.db, ORG, "work-github-audit")).toBe(2);
+		expect(
+			(await getDecisionContext(f.db, ORG, "card-github")).blocksCount,
+		).toBe(2);
 		f.sqlite
 			.prepare("UPDATE work_items SET disposition = 'completed' WHERE id = ?")
 			.run("work-release-train");
-		expect(await countBlocked(f.db, ORG, "work-github-audit")).toBe(1);
+		expect(
+			(await getDecisionContext(f.db, ORG, "card-github")).blocksCount,
+		).toBe(1);
 		f.sqlite
 			.prepare("UPDATE work_items SET disposition = 'cancelled' WHERE id = ?")
 			.run("work-ci-runners");
-		expect(await countBlocked(f.db, ORG, "work-github-audit")).toBe(0);
 		expect(
 			(await getDecisionContext(f.db, ORG, "card-github")).blocksCount,
 		).toBe(0);
-		expect(await countBlocked(f.db, ORG, "work-release-train")).toBe(0);
-		expect(await countBlocked(f.db, OTHER_ORG, "work-github-audit")).toBe(0);
+		expect(
+			(await getDecisionContext(f.db, ORG, "work-release-train")).blocksCount,
+		).toBe(0);
+		expect(
+			(await getDecisionContext(f.db, OTHER_ORG, "card-github")).blocksCount,
+		).toBe(0);
 		expect(
 			await terminalWorkItemIds(f.db, ORG, [
 				"work-github-audit",

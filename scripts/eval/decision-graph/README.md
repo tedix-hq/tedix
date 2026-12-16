@@ -59,7 +59,7 @@ configuration override for a controlled comparison. Fixtures use versioned
 defaults. A separate production comparison calls the current `planDeckSweep`,
 `classifyDeckAsk` and `compareDecisionFreshness` helpers with supported graph
 contexts. It retains the retirement cap and samples its recommendations for
-the main precision table. Its rank comparison isolates `countBlocked` on shared
+the main precision table. Its rank comparison isolates `blocksCount` on shared
 survivors. Card creation gates and the service's additional duplicate-subject
 decision lookup are outside this replay and must not be claimed as measured.
 

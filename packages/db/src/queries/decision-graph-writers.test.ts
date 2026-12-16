@@ -14,7 +14,7 @@ import { saveOutbound } from "./work-items/outbound";
 import { settleWorkItemAttempt } from "./work-items/attempt-settlement";
 import { startWorkItemAttempt } from "./work-items/attempts";
 import type { OutboundState } from "@tedix/api-contract/schemas/outbound";
-import { countBlocked, getDecisionContext } from "./decision-graph";
+import { getDecisionContext } from "./decision-graph";
 import { createFact, createFacts, updateFact } from "./memory-graph/facts";
 import { insertSessionFeedbackLesson } from "./memory-graph/session-feedback";
 import {
@@ -293,7 +293,10 @@ describe.each([false, true])(
 					"[decision-graph] edge write skipped",
 					{ source: "work_link" },
 				);
-			else expect(await countBlocked(f.db, "org", "work")).toBe(1);
+			else
+				expect(
+					(await getDecisionContext(f.db, "org", "work")).blocksCount,
+				).toBe(1);
 		});
 		it("projects owner instructions after confirmation and bulk persistence", async () => {
 			const f = fixture(broken);
@@ -467,7 +470,9 @@ describe.each([false, true])(
 				);
 				return;
 			}
-			expect(await countBlocked(f.db, "org", "work")).toBe(1);
+			expect((await getDecisionContext(f.db, "org", "work")).blocksCount).toBe(
+				1,
+			);
 			expect(f.edges()).toEqual(
 				expect.arrayContaining([
 					expect.objectContaining({

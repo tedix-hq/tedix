@@ -331,7 +331,7 @@ export function measure(snapshot, labels = [], seed = "decision-graph-v1") {
 			"Read-only shadow recommendations, not executed retirements or measured time savings. Validate against the production graph gate before claiming identical behavior.",
 			"Last-30-day cohort uses today's graph and default Deck routing, not a replay of information available when each card was created; recipient-specific routing overrides are unverified.",
 			"Rule counts overlap; graphUniqueRemovals counts cards once. Historical cards are scored together, including resolved cards; these are retrospective opportunities, not current removable cards. A card's own answer is excluded as prior-decision evidence.",
-			"Current rank baseline is the observed Deck order; historical baseline uses ruleRankDeck. countBlocked sorts within priority tiers on shared survivors, holding retirement effects separate.",
+			"Current rank baseline is the observed Deck order; historical baseline uses ruleRankDeck. Ranking by blocksCount sorts within priority tiers on shared survivors, holding retirement effects separate.",
 			"Graph reads are bounded by the core API (four hops and bounded edge reads); absent links do not prove no relationship.",
 		],
 	};
@@ -345,7 +345,7 @@ export function markdown(result) {
 		"",
 		"## Landed production sweep comparison",
 		"",
-		"Plans only; no card writes. The per-run retirement cap is retained. Supersession merges count as duplicates; stale withdrawals require the production stale-source rule. Own historical answers are excluded. Ranking isolates countBlocked on shared survivors using the production comparator; it is a counterfactual order, not a ranker run.",
+		"Plans only; no card writes. The per-run retirement cap is retained. Supersession merges count as duplicates; stale withdrawals require the production stale-source rule. Own historical answers are excluded. Ranking isolates blocksCount on shared survivors using the production comparator; it is a counterfactual order, not a ranker run.",
 		"",
 		"| Cohort | Already decided | Merge duplicates | Withdraw stale | All actions | Text actions | Additional vs text | Rank moved |",
 		"| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
