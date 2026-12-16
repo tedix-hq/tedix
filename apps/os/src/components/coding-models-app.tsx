@@ -393,10 +393,15 @@ export function CodingModelsApp() {
 		const existing = listed[id]?.apiKey;
 		if (replacement && !existing)
 			throw new Error("That provider no longer exists.");
-		const apiKey = RunnerProviderApiKeySchema.parse({
+		const parsedKey = RunnerProviderApiKeySchema.safeParse({
 			...input.settings,
 			secretRef: providerKeyInstanceSecretName(instance),
 		});
+		if (!parsedKey.success)
+			throw new Error(
+				parsedKey.error.issues[0]?.message ?? "Check the key settings.",
+			);
+		const apiKey = parsedKey.data;
 		const written = await osApi.secrets.set({
 			organizationId,
 			name: apiKey.secretRef,

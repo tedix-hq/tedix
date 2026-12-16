@@ -1,5 +1,9 @@
 import type { RunnerProviderApiKey } from "@tedix/api-contract/schemas/runner-policy";
-import type { ApiKeyVendor } from "@tedix/api-contract/schemas/runner-providers";
+import {
+	type ApiKeyVendor,
+	awsRegionError,
+	azureEndpointError,
+} from "@tedix/api-contract/schemas/runner-providers";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -59,6 +63,7 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 			label: "Region",
 			placeholder: "us-east-1",
 			optional: true,
+			check: awsRegionError,
 		},
 	],
 	anthropic: [
@@ -72,6 +77,7 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 			key: "endpoint",
 			label: "Endpoint",
 			placeholder: "https://example.openai.azure.com",
+			check: azureEndpointError,
 		},
 		{ key: "deployment", label: "Deployment", placeholder: "gpt-4o-mini" },
 		{

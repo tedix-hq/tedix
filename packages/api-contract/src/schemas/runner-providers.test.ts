@@ -2,7 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	RUNNER_POLICY_MAX_MODELS_PER_PROVIDER,
 	RUNNER_POLICY_MAX_PROVIDERS,
+	RunnerProviderApiKeySchema,
 	RunnerProviderGatewaySchema,
+	awsRegionError,
+	azureEndpointError,
 } from "./runner-providers";
 import {
 	platformRunnerPolicy,
@@ -47,6 +50,33 @@ describe("RunnerProviderGatewaySchema", () => {
 			expect(result.success, baseUrl).toBe(false);
 			expect(result.error?.issues[0]?.message, baseUrl).toBe(message);
 		}
+	});
+});
+
+describe("provider key field checks", () => {
+	it("accepts only lowercase AWS regions", () => {
+		expect(awsRegionError("us-east-1")).toBeNull();
+		expect(awsRegionError("US-East-1")).toMatch(/lowercase/);
+	});
+
+	it("accepts only Azure OpenAI resource addresses", () => {
+		expect(azureEndpointError("https://x.openai.azure.com")).toBeNull();
+		for (const bad of [
+			"https://x.example.com",
+			"https://x.openai.azure.com.evil.test",
+			"http://x.openai.azure.com",
+			"https://x.openai.azure.com:444",
+			"x.openai.azure.com",
+		])
+			expect(azureEndpointError(bad), bad).toMatch(/openai\.azure\.com/);
+		expect(
+			RunnerProviderApiKeySchema.safeParse({
+				vendor: "azure-openai",
+				endpoint: "https://x.example.com",
+				deployment: "gpt",
+				secretRef: "AZURE_KEY",
+			}).success,
+		).toBe(false);
 	});
 });
 

@@ -63,6 +63,30 @@ const httpsUrlSchema = z
 	.max(500)
 	.refine((url) => url.startsWith("https://"), "Use an https address");
 
+const AWS_REGION = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
+const AWS_REGION_MESSAGE = "Use an AWS region in lowercase, such as us-east-1.";
+const AZURE_ENDPOINT_MESSAGE =
+	"Use your Azure OpenAI resource address, such as https://example.openai.azure.com.";
+
+/** Why an AWS region cannot be used, or null when it can. */
+export function awsRegionError(value: string): string | null {
+	return AWS_REGION.test(value.trim()) ? null : AWS_REGION_MESSAGE;
+}
+
+/** Why an Azure OpenAI endpoint cannot be used, or null when it can. */
+export function azureEndpointError(value: string): string | null {
+	try {
+		const url = new URL(value.trim());
+		return url.protocol === "https:" &&
+			!url.port &&
+			/^[a-z0-9-]+\.openai\.azure\.com$/.test(url.hostname)
+			? null
+			: AZURE_ENDPOINT_MESSAGE;
+	} catch {
+		return AZURE_ENDPOINT_MESSAGE;
+	}
+}
+
 export const ApiKeyVendorSchema = z.enum([
 	"anthropic",
 	"openai",
@@ -83,16 +107,11 @@ export const RunnerProviderApiKeySchema = z
 	.strictObject({
 		vendor: ApiKeyVendorSchema,
 		/** AWS region of a Bedrock key. */
-		region: z
-			.string()
-			.trim()
-			.regex(
-				/^[a-z]{2}(?:-[a-z]+)+-\d+$/,
-				"Use an AWS region such as us-east-1",
-			)
-			.optional(),
+		region: z.string().trim().regex(AWS_REGION, AWS_REGION_MESSAGE).optional(),
 		/** Azure OpenAI resource address, e.g. https://example.openai.azure.com. */
-		endpoint: httpsUrlSchema.optional(),
+		endpoint: httpsUrlSchema
+			.refine((url) => !azureEndpointError(url), AZURE_ENDPOINT_MESSAGE)
+			.optional(),
 		/** Azure OpenAI deployment name. */
 		deployment: z.string().trim().min(1).max(200).optional(),
 		/** models.dev model id when an Azure deployment has a custom name. */
