@@ -146,6 +146,50 @@ it("keeps Work event reads without a valid id off the API binding", async () => 
 	expect(apiFetch).toHaveBeenCalledOnce();
 });
 
+describe("API transport retry", () => {
+	function withApi(endpoint: string, apiFetch: ReturnType<typeof vi.fn>) {
+		const context = ctx({ transport: "rpc", endpoint });
+		context.env.API_SERVICE = { fetch: apiFetch } as unknown as Fetcher;
+		return context;
+	}
+
+	it("retries heartbeat_work_attempt once after the binding fetch throws", async () => {
+		const apiFetch = vi
+			.fn()
+			.mockRejectedValueOnce(new TypeError("network lost"))
+			.mockResolvedValue(Response.json({ json: { ok: true } }));
+		const result = await new ToolHandler().execute(
+			{ id: "work_1" },
+			withApi("workItems/heartbeatAttempt", apiFetch),
+		);
+		expect(result.status).toBe(200);
+		expect(apiFetch).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not retry heartbeat_work_attempt on other statuses", async () => {
+		const apiFetch = vi.fn(async () =>
+			Response.json({ json: { message: "bad" } }, { status: 400 }),
+		);
+		const result = await new ToolHandler().execute(
+			{ id: "work_1" },
+			withApi("workItems/heartbeatAttempt", apiFetch),
+		);
+		expect(result.status).toBe(400);
+		expect(apiFetch).toHaveBeenCalledOnce();
+	});
+
+	it("keeps one call for other endpoints", async () => {
+		const apiFetch = vi.fn().mockRejectedValue(new TypeError("network lost"));
+		await new ToolHandler()
+			.execute(
+				{ id: "e6b2feb1-18fa-4014-88a9-d031859e5b2c" },
+				withApi("workItems/listEvents", apiFetch),
+			)
+			.catch(() => undefined);
+		expect(apiFetch).toHaveBeenCalledOnce();
+	});
+});
+
 describe("native policy dispatch guard", () => {
 	it("does not send when approval verification fails and cannot send twice", async () => {
 		const apiFetch = vi.fn(async () => Response.json({ json: { ok: true } }));

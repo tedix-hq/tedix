@@ -35,6 +35,9 @@ export async function callApiRpc(
 		timeoutMs?: number;
 		signal?: AbortSignal;
 		onServerTiming?: (value: string) => void;
+		retry?: number;
+		retryDelayMs?: number | ((attempt: number) => number);
+		retryStatusCodes?: readonly number[];
 	} = {},
 ): Promise<{ data: unknown; status: number }> {
 	const useServiceBinding = options.serviceBinding ?? true;
@@ -59,6 +62,9 @@ export async function callApiRpc(
 			},
 			timeoutMs: options.timeoutMs,
 			signal: options.signal,
+			retry: options.retry,
+			retryDelayMs: options.retryDelayMs,
+			retryStatusCodes: options.retryStatusCodes,
 		});
 		return { data, status: 200 };
 	} catch (error) {

@@ -574,6 +574,10 @@ export class ToolHandler {
 					timeoutMs: timeout,
 					signal: ctx.signal,
 					onServerTiming: ctx.onServerTiming,
+					// A heartbeat only refreshes the lease, so repeating it is safe.
+					...(endpoint === "workItems/heartbeatAttempt"
+						? { retry: 1, retryStatusCodes: [0, 502, 503] }
+						: {}),
 				});
 				status = result.status;
 				// Keep existing responsePath configuration stable while the official
