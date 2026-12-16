@@ -2,7 +2,7 @@
  * The desktop-only settings pages: "This Mac" and "Agents". They render only
  * when the Tedix desktop app's `tedixShell` bridge is present — the preload
  * is granted to app-owned views only, so a plain browser never sees them.
- * The view logic lives in `@/lib/desktop-panel`; this file is the rendering.
+ * The view logic lives in the `@/lib/desktop-panel*` modules.
  */
 import { SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";

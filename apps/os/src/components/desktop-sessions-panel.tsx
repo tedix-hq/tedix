@@ -11,7 +11,8 @@ import type {
 	PanelState,
 	SessionProject,
 } from "@/lib/desktop-shell";
-import { EXECUTOR_NAMES, ago, sessionTools } from "@/lib/desktop-panel";
+import { EXECUTOR_NAMES, ago } from "@/lib/desktop-panel";
+import { sessionTools } from "@/lib/desktop-panel-runners";
 import { PanelToggle } from "./desktop-settings-panel-parts";
 
 /* ------------------------------------------------------------------ */

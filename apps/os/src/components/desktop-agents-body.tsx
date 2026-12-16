@@ -26,21 +26,23 @@ import type {
 	PanelState,
 } from "@/lib/desktop-shell";
 import {
-	CHATGPT_CHAT_SUB,
 	EXECUTOR_NAMES,
 	TOOL_APPS,
 	checkAgainDesc,
+	type PanelCommand,
+} from "@/lib/desktop-panel";
+import {
+	CHATGPT_CHAT_SUB,
 	claudeCoworkView,
 	foundTools,
 	namedAgentTool,
 	otherRunners,
-	plainUsage,
 	runnerFor,
-	tasksToggleCommand,
 	tedixAccountSummary,
 	toolView,
-	type PanelCommand,
-} from "@/lib/desktop-panel";
+} from "@/lib/desktop-panel-agents";
+import { tasksToggleCommand } from "@/lib/desktop-panel-fixes";
+import { plainUsage } from "@/lib/desktop-panel-setup";
 import {
 	FailNote,
 	PanelButton,

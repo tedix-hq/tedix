@@ -11,19 +11,25 @@ import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
 import { absoluteDate } from "@/lib/time";
 import {
 	EXECUTOR_NAMES,
-	TEDIX_MCP_ADDRESS,
-	checkItem,
-	claudeWeeklyUsage,
 	orgName,
 	person,
-	routingItems,
+	type PanelActionDesc,
+} from "@/lib/desktop-panel";
+import {
+	TEDIX_MCP_ADDRESS,
+	claudeWeeklyUsage,
+} from "@/lib/desktop-panel-agents";
+import {
 	runnerAttentionRows,
 	runningTaskSummary,
+} from "@/lib/desktop-panel-runners";
+import {
+	checkItem,
+	routingItems,
 	setupDetails,
 	tasksStopped,
 	versionItem,
-	type PanelActionDesc,
-} from "@/lib/desktop-panel";
+} from "@/lib/desktop-panel-setup";
 import { MachineToolsPanel } from "./desktop-machine-tools";
 import { SessionsPanel } from "./desktop-sessions-panel";
 import { MachineGrantsPanel } from "./machine-grants";
