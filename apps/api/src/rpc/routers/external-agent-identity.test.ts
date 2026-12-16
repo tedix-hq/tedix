@@ -446,12 +446,13 @@ describe("external-agent knowledge lifecycle", () => {
 
 describe("external-agent MCP client scopes", () => {
 	it("returns exactly the approved requested scopes and rejects the rest", () => {
-		const approved = [{ name: "mcp:observe" }, { name: "platform:admin" }];
-		expect(
-			resolveExternalAgentMcpClientScopes(["platform:admin"], {
-				connectionsScopes: approved,
-			}),
-		).toEqual(["platform:admin"]);
+		const observe = { name: "mcp:observe" };
+		for (const scope of ["platform:admin", "mcp:skills"])
+			expect(
+				resolveExternalAgentMcpClientScopes([scope], {
+					connectionsScopes: [observe, { name: scope }],
+				}),
+			).toEqual([scope]);
 		expect(() =>
 			resolveExternalAgentMcpClientScopes(["platform:admin"], {
 				permissionsScopes: [],
