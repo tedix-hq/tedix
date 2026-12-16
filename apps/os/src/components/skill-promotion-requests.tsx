@@ -1,5 +1,6 @@
 import { CaretRight, FlowArrow } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/kumo/alert";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
 import { Collection } from "@/components/kumo/page";
@@ -21,6 +22,24 @@ export function SkillPromotionRequests() {
 		...skillPromotionRequestsQueryOptions(),
 		staleTime: 60_000,
 	});
+	if (requests.isError) {
+		return (
+			<section
+				aria-labelledby="skill-promotion-requests"
+				className="grid gap-2"
+			>
+				<Text as="h2" role="section" id="skill-promotion-requests">
+					Waiting for your review
+				</Text>
+				<LoadError
+					title="Review requests could not be read"
+					error={requests.error}
+					onRetry={() => void requests.refetch()}
+					retrying={requests.isFetching}
+				/>
+			</section>
+		);
+	}
 	const rows = (requests.data?.data ?? []).filter(
 		(request) => request.actionType === "skill_draft_promotion",
 	);

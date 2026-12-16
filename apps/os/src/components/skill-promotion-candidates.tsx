@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -87,6 +88,22 @@ export function SkillPromotionCandidates() {
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() }),
 	});
+
+	if (canPromote && candidates.isError) {
+		return (
+			<section aria-labelledby="skill-ready-to-share" className="grid gap-2">
+				<Text as="h2" role="section" id="skill-ready-to-share">
+					Ready to share
+				</Text>
+				<LoadError
+					title="Skills ready to share could not be read"
+					error={candidates.error}
+					onRetry={() => void candidates.refetch()}
+					retrying={candidates.isFetching}
+				/>
+			</section>
+		);
+	}
 
 	const rows = candidates.data?.entries ?? [];
 	if (!canPromote || (rows.length === 0 && !selected)) return null;
