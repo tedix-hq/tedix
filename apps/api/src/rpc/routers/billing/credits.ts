@@ -9,6 +9,7 @@ import {
 	runtimeEntitlementIsActive,
 } from "@tedix/db/queries/runtime-entitlements";
 import {
+	BillingAccountNotFoundError,
 	BillingConflictError,
 	grantTopUpCredits,
 	setAccountCredits,
@@ -76,17 +77,26 @@ export const grantTopUpCreditsContract = os.grantTopUpCredits
 		const now = new Date();
 		const expires = new Date(now);
 		expires.setUTCMonth(expires.getUTCMonth() + TOP_UP_VALID_MONTHS);
-		const topUp = await grantTopUpCredits(context.db, {
-			id: crypto.randomUUID(),
-			organizationId: input.organizationId,
-			credits: input.credits,
-			sourceType: "operator_grant",
-			sourceRef: actor,
-			idempotencyKey: `operator-top-up:${input.organizationId}:${input.idempotencyKey}`,
-			expiresAt: expires.toISOString(),
-			metadata: { actor, reason: input.reason },
-			now: now.toISOString(),
-		});
+		let topUp: Awaited<ReturnType<typeof grantTopUpCredits>>;
+		try {
+			topUp = await grantTopUpCredits(context.db, {
+				id: crypto.randomUUID(),
+				organizationId: input.organizationId,
+				credits: input.credits,
+				sourceType: "operator_grant",
+				sourceRef: actor,
+				idempotencyKey: `operator-top-up:${input.organizationId}:${input.idempotencyKey}`,
+				expiresAt: expires.toISOString(),
+				metadata: { actor, reason: input.reason },
+				now: now.toISOString(),
+			});
+		} catch (error) {
+			if (error instanceof BillingAccountNotFoundError)
+				throw baseErrorConstructors.NOT_FOUND({ message: error.message });
+			if (error instanceof BillingConflictError)
+				throw baseErrorConstructors.CONFLICT({ message: error.message });
+			throw error;
+		}
 		return {
 			topUpId: topUp.id,
 			credits: topUp.credits,

@@ -3,6 +3,7 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import {
 	billingAccounts,
+	billingCreditTopUps,
 	billingUsageReservations,
 	organizations,
 } from "@tedix/db/schema";
@@ -468,6 +469,69 @@ describe("billing period correction errors", () => {
 		const result = await correct(options, input);
 		expect(result.status).toBe(status);
 		expect(result.body).toContain(code);
+	});
+});
+
+describe("operator top-up grant errors", () => {
+	async function grant(seed: string) {
+		const sqlite = new DatabaseSync(":memory:");
+		sqlite.exec("PRAGMA foreign_keys = OFF;");
+		sqlite.exec(schemaDdl(billingAccounts, billingCreditTopUps));
+		sqlite.exec(seed);
+		const ctx = context(["platform:admin"]);
+		ctx.db = createDbClient(
+			createD1Facade({
+				prepare: (query) => sqlite.prepare(query),
+				exec: (query) => sqlite.exec(query),
+			}),
+		);
+		const result = await new RPCHandler(billingContractRouter).handle(
+			new Request("https://api.tedix.test/rpc/grantTopUpCredits", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					json: {
+						organizationId,
+						credits: 10,
+						idempotencyKey: "reused-key",
+						reason: "goodwill",
+					},
+				}),
+			}),
+			{ prefix: "/rpc", context: ctx },
+		);
+		return {
+			status: result.response?.status,
+			body: await result.response!.text(),
+		};
+	}
+	it("returns NOT_FOUND when the organization has no billing account", async () => {
+		const result = await grant("");
+		expect(result.status).toBe(404);
+		expect(result.body).toContain("Billing account is not configured");
+	});
+	it("returns CONFLICT when another organization holds the idempotency key", async () => {
+		const result = await grant(`
+			INSERT INTO billing_accounts (
+				organization_id, plan_version_id, status, billing_mode, period_start,
+				period_end, entitlement_version, created_at, updated_at
+			) VALUES (
+				'${organizationId}', 'plan-1', 'active', 'internal',
+				'2026-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1,
+				'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+			);
+			INSERT INTO billing_credit_top_ups (
+				id, organization_id, credits, consumed_credits, source_type,
+				idempotency_key, expires_at, metadata, created_at, updated_at
+			) VALUES (
+				'foreign', 'other-org', 5, 0, 'operator_grant',
+				'operator-top-up:${organizationId}:reused-key',
+				'2027-01-01T00:00:00.000Z', '{}',
+				'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+			);
+		`);
+		expect(result.status).toBe(409);
+		expect(result.body).toContain("belongs to another organization");
 	});
 });
 

@@ -28,6 +28,14 @@ export class BillingConflictError extends Error {
 	}
 }
 
+/** The organization has no billing account to write to. */
+export class BillingAccountNotFoundError extends Error {
+	constructor() {
+		super("Billing account is not configured");
+		this.name = "BillingAccountNotFoundError";
+	}
+}
+
 /** Admin pay-as-you-go opt-in at EUR 0.01 per credit up to a monthly EUR cap. */
 export async function setPayAsYouGo(
 	db: DbClient,
@@ -302,9 +310,10 @@ export async function grantTopUpCredits(
 		.from(billingCreditTopUps)
 		.where(eq(billingCreditTopUps.idempotencyKey, input.idempotencyKey))
 		.limit(1);
-	if (!row || row.organizationId !== input.organizationId)
-		throw new Error(
-			"Top-up grant failed or its key belongs to another organization",
+	if (!row) throw new BillingAccountNotFoundError();
+	if (row.organizationId !== input.organizationId)
+		throw new BillingConflictError(
+			"Top-up idempotency key belongs to another organization",
 		);
 	return { id: row.id, credits: row.credits, expiresAt: row.expiresAt };
 }
