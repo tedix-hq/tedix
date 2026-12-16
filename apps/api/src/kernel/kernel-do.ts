@@ -3,7 +3,7 @@
 // A static import here evaluates the full D1 schema on every Worker startup.
 import { kernelErrorMessage, withStore } from "./kernel-execution";
 import { kernelInboxWake } from "./kernel-inbox-wake";
-import { kernelRecovery } from "./kernel-run-reconcile";
+import { kernelRecovery } from "./kernel-recovery";
 import { kernelTurn, type KernelPlannerStepInput } from "./kernel-process-turn";
 import {
 	blockedDescendantsHost,
