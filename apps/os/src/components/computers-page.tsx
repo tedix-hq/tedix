@@ -136,7 +136,9 @@ function skipBadgeVariant(
 	}
 }
 
-function attemptOutcomeBadge(attempt: WorkAttemptProjection["attempt"]): {
+export function attemptOutcomeBadge(
+	attempt: WorkAttemptProjection["attempt"],
+): {
 	label: string;
 	variant: "success" | "secondary" | "warning" | "error" | "info";
 } {
@@ -170,7 +172,13 @@ function attemptOutcomeBadge(attempt: WorkAttemptProjection["attempt"]): {
 	if (attempt.runtimeState === "running") {
 		return { label: "Working", variant: "success" };
 	}
-	return { label: attempt.runtimeState, variant: "secondary" };
+	if (attempt.runtimeState === "queued") {
+		return { label: "Queued", variant: "secondary" };
+	}
+	if (attempt.runtimeState === "retrying") {
+		return { label: "Retrying", variant: "warning" };
+	}
+	return { label: sentenceCase(attempt.runtimeState), variant: "secondary" };
 }
 
 type TodayBadge = {

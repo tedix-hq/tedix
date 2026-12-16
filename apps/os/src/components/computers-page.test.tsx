@@ -4,7 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
-import { ComputersPage } from "./computers-page";
+import { ComputersPage, attemptOutcomeBadge } from "./computers-page";
+import type { WorkAttemptProjection } from "@/lib/work-runners";
 
 it("flags a computer after a policy change until its dispatcher reports the new revision", async () => {
 	const now = new Date().toISOString();
@@ -93,4 +94,16 @@ it("flags a computer after a policy change until its dispatcher reports the new 
 		await act(async () => root.unmount());
 		client.clear();
 	}
+});
+
+it("shows plain-word labels for run states, including unmapped ones", () => {
+	const badge = (runtimeState: string) =>
+		attemptOutcomeBadge({
+			outcome: null,
+			runtimeState,
+		} as WorkAttemptProjection["attempt"]).label;
+	expect(badge("queued")).toBe("Queued");
+	expect(badge("retrying")).toBe("Retrying");
+	expect(badge("timed_out")).toBe("Timed out");
+	expect(badge("paused")).toBe("Paused");
 });
