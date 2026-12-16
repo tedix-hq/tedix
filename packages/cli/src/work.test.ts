@@ -1689,6 +1689,22 @@ describe("native Work transport", () => {
 			expect(fixture.sources).toEqual([]);
 		}
 	});
+	test("a comment refused by the card-secret check names the problem without schema JSON", async () => {
+		const fixture = makeContext({}, undefined, undefined, {
+			json: false,
+			authSource: "external-agent:fixture",
+		});
+		const result = await capture(
+			`comment ${ITEM} token ghp_${"a".repeat(30)} ${"x".repeat(10_001)}`,
+			fixture.ctx,
+		);
+		const text = [...result.out, ...result.err].join("\n");
+		expect(result.code).toBe(WORK_EXIT_FAIL);
+		expect(text).toContain("input: That looks like a secret");
+		expect(text).not.toContain('"code"');
+		expect(fixture.sources).toEqual([]);
+	});
+
 	test("does not replay a read-shaped mutation on ambiguous connection loss", async () => {
 		const fixture = modernContext({ input: "{}" });
 		let calls = 0;

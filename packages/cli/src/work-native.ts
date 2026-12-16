@@ -463,6 +463,13 @@ function validateNativeOutput(
 	);
 }
 
+/** Name each refused field as `path: message`, never the raw issue array. */
+function refusalText(error: z.ZodError): string {
+	return error.issues
+		.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+		.join("; ");
+}
+
 /** Refuse an input the live tool schema rejects, naming each field. */
 function validateNativeInput(
 	callable: string,
@@ -842,7 +849,8 @@ export async function boardCall(
 		return {
 			value: undefined,
 			error: {
-				message: errorText(error),
+				message:
+					error instanceof z.ZodError ? refusalText(error) : errorText(error),
 				reason: workErrorReason(error),
 				...(isRecord(error) && typeof error.code === "string"
 					? { code: error.code }
