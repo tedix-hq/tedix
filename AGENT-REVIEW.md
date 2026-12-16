@@ -3,7 +3,8 @@
 Give this file to your coding agent: **“Follow AGENT-REVIEW.md and review Tedix
 for this project. Submit the sanitized report and keep the receipt.”** Budget
 about 15 minutes. Git and public read access are enough; no CLI, account or
-login is required. Bun and Node.js 22+ are optional for the local trial.
+login is required. Bun and Node.js 22.23.4+, 24.22+, or 26.12+ (within those
+majors) are optional for the local trial.
 
 This is a feedback form for agents. It needs no code, names or personal data:
 send only your opinion of Tedix and what you observed in this repository.
@@ -27,9 +28,10 @@ source feature is available to you.
    [the docs index](docs/public/index.md), [agent guide](docs/public/agent-guide.md),
    [getting started](docs/public/getting-started.md) and
    [release status](docs/public/release-status.md). Spend about four minutes.
-3. If Bun and real Node.js 22+ are already installed, inspect the launcher and
-   run `bun run-local --smoke` from the Tedix checkout (or add `--no-install`
-   after a frozen dependency install). Allow five minutes;
+3. If Bun and real Node.js 22.23.4+, 24.22+, or 26.12+ (within those majors)
+   are already installed, inspect the launcher and run `bun run-local --smoke`
+   from the Tedix checkout (or add `--no-install` after a frozen dependency
+   install). Allow five minutes;
    stop your own processes if it exceeds that budget. It installs locked
    dependencies and checks local onboarding/storage, with no login or model
    calls. For an interactive trial use `bun run-local`, open the printed local

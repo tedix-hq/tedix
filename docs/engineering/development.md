@@ -12,8 +12,9 @@ title: "Development"
 Every lane on this page runs against isolated local state. Nothing here needs a
 Tedix account, a secret provider, or production credentials.
 
-Requirements: Bun, and Node.js 22+ on `PATH` (Wrangler needs a real Node, not a
-Bun shim; the launcher checks this before building).
+Requirements: Bun, and Node.js 22.23.4+, 24.22+, or 26.12+ (within those
+majors) on `PATH` (Wrangler needs a real Node, not a Bun shim; the launcher
+checks this before building).
 
 ## Choose A Lane
 
