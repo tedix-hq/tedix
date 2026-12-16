@@ -85,22 +85,35 @@ export async function callMcpTransport(
 				status: 403,
 				data: { error: "Reviewed identity profile changed" },
 			};
-		const { prepareUpstreamIdentityProbe } =
+		const { prepareUpstreamIdentityProbe, UpstreamIdentityProbeUnavailable } =
 			await import("./upstream-mcp-client");
-		const digest = await prepareUpstreamIdentityProbe({
-			url: mcpServerUrl,
-			fetcher,
-			headers,
-			modernOnly: false,
-			signal,
-			timeoutMs: timeout,
-			profile: ctx.prepareIdentityProbe.profile,
-			binding: JSON.stringify([
-				ctx.prepareIdentityProbe.binding,
-				probeCredential,
-			]),
-			secret: ctx.env.PLATFORM_SERVICE_TOKEN,
-		});
+		let digest: string | null;
+		try {
+			digest = await prepareUpstreamIdentityProbe({
+				url: mcpServerUrl,
+				fetcher,
+				headers,
+				modernOnly: false,
+				signal,
+				timeoutMs: timeout,
+				profile: ctx.prepareIdentityProbe.profile,
+				binding: JSON.stringify([
+					ctx.prepareIdentityProbe.binding,
+					probeCredential,
+				]),
+				secret: ctx.env.PLATFORM_SERVICE_TOKEN,
+			});
+		} catch (error) {
+			if (!(error instanceof UpstreamIdentityProbeUnavailable)) throw error;
+			return {
+				status: 503,
+				data: {
+					error:
+						"Provider identity could not be checked because the provider was unavailable; retry shortly",
+					retryable: true,
+				},
+			};
+		}
 		return digest
 			? {
 					status: 200,

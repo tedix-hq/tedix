@@ -16,6 +16,7 @@ import {
 	callUpstreamMcpTool,
 	prepareUpstreamIdentityProbe,
 	resetUpstreamEraCache,
+	UpstreamIdentityProbeUnavailable,
 } from "./upstream-mcp-client";
 
 // End-to-end: ToolHandler's MCP transport against real in-process servers.
@@ -183,6 +184,32 @@ describe("reviewed upstream identity probes", () => {
 			status: 403,
 		});
 		expect(writes).toBe(1);
+	});
+
+	it("reports a network failure as unavailable and a refused probe as a null digest", async () => {
+		const input = {
+			url: UPSTREAM_URL,
+			fetcher: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
+			headers: { "X-Upstream-Key": "k_1" },
+			modernOnly: false,
+			signal: new AbortController().signal,
+			timeoutMs: 5000,
+			profile: {
+				version: 1 as const,
+				operation: "identity",
+				selectors: [["account", "id"]],
+			},
+			binding: "reviewed-org-and-tool",
+			secret: "test-only-secret",
+		};
+		serveUpstream(async () => {
+			throw new TypeError("fetch failed");
+		});
+		await expect(prepareUpstreamIdentityProbe(input)).rejects.toBeInstanceOf(
+			UpstreamIdentityProbeUnavailable,
+		);
+		serveUpstream(async () => new Response("denied", { status: 403 }));
+		expect(await prepareUpstreamIdentityProbe(input)).toBeNull();
 	});
 });
 

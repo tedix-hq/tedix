@@ -101,6 +101,56 @@ export interface UpstreamToolCall {
 
 class IdentityProbeRejected extends Error {}
 
+/** The upstream could not answer an identity probe; nothing says the identity is wrong. */
+export class UpstreamIdentityProbeUnavailable extends Error {
+	constructor(options: { cause: unknown }) {
+		super("Provider identity probe unavailable", options);
+	}
+}
+
+const identityProbeLog = createMcpLogger("mcp.upstream.identity_probe");
+
+/**
+ * A provider answer that rejects the probe (auth refused, other 4xx, or a
+ * JSON-RPC error) is a verdict. Timeouts, 408/429, 5xx and transport faults
+ * are not.
+ */
+function isIdentityProbeRejection(error: unknown): boolean {
+	if (error instanceof SdkHttpError)
+		return (
+			error.status >= 400 &&
+			error.status < 500 &&
+			error.status !== 408 &&
+			error.status !== 429
+		);
+	return error instanceof ProtocolError;
+}
+
+function logIdentityProbeUnavailable(
+	url: string,
+	toolName: string,
+	error: unknown,
+	signal: AbortSignal,
+): void {
+	let serverHost: string | undefined;
+	try {
+		serverHost = new URL(url).hostname;
+	} catch {
+		serverHost = undefined;
+	}
+	const timedOut =
+		signal.aborted ||
+		(error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout);
+	identityProbeLog.warn("Provider identity probe unavailable", {
+		event: "identity_probe.unavailable",
+		...(serverHost ? { serverHost } : {}),
+		toolName,
+		...(error instanceof SdkHttpError ? { status: error.status } : {}),
+		errorClass: error instanceof Error ? error.constructor.name : typeof error,
+		outcome: timedOut ? "timeout" : "unavailable",
+	});
+}
+
 export type UpstreamToolOutcome =
 	| {
 			ok: true;
@@ -397,6 +447,8 @@ export async function prepareUpstreamIdentityProbe(input: {
 	secret: string;
 	assertions?: Array<{ path: string[]; value: string }>;
 }): Promise<string | null> {
+	// Resolves null when the provider rejects the probe or the digest cannot be
+	// formed; throws UpstreamIdentityProbeUnavailable on a timeout or outage.
 	if (
 		!validProviderIdentityProbeProfile(input.profile) ||
 		!input.binding ||
@@ -429,7 +481,7 @@ export async function prepareUpstreamIdentityProbe(input: {
 				...(prior ? { prior } : {}),
 			});
 		} catch (error) {
-			if (prior || options.signal.aborted || !isProbeOutage(error)) return null;
+			if (prior || options.signal.aborted || !isProbeOutage(error)) throw error;
 			await client.close().catch(() => {});
 			client = newClient();
 			await client.connect(upstreamTransport(call, responseLimit), {
@@ -459,8 +511,15 @@ export async function prepareUpstreamIdentityProbe(input: {
 			result,
 			assertions: input.assertions,
 		});
-	} catch {
-		return null;
+	} catch (error) {
+		if (isIdentityProbeRejection(error)) return null;
+		logIdentityProbeUnavailable(
+			input.url,
+			input.profile.operation,
+			error,
+			input.signal,
+		);
+		throw new UpstreamIdentityProbeUnavailable({ cause: error });
 	} finally {
 		await client.close().catch(() => {});
 	}
