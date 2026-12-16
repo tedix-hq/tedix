@@ -824,6 +824,50 @@ describe("dispatcher health router", () => {
 		).toBe(input.gateways[0]!.key);
 	});
 
+	it("rejects an import over the gateway or model cap before writing anything", async () => {
+		const base = context("org-1");
+		const client = createRouterClient(dispatcherHealthContractRouter, {
+			context: {
+				...base,
+				env: {
+					...base.env,
+					CORE_STORE: "postgres",
+					SECRETS_MASTER_KEY: btoa("s".repeat(32)),
+				},
+				user: { ...base.user!, permissions: ["settings:manage"] },
+			} as BaseContext,
+		});
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "admin",
+			userId: "admin-id",
+		});
+		runnerPolicy.appendRunnerPolicyRevision.mockClear();
+		const model = { limit: { context: 1000, output: 100 } };
+		const gateway = (index: number, modelCount: number) => ({
+			name: `Gateway ${index}`,
+			baseUrl: `https://gateway${index}.example.com/v1`,
+			key: "test-import-key",
+			models: Object.fromEntries(
+				Array.from({ length: modelCount }, (_, i) => [`model-${i}`, model]),
+			),
+		});
+
+		await expect(
+			client.importOpenCodeGateways({
+				expectedRevision: 0,
+				gateways: Array.from({ length: 11 }, (_, i) => gateway(i, 1)),
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			client.importOpenCodeGateways({
+				expectedRevision: 0,
+				gateways: [gateway(0, 101)],
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
+	});
+
 	it("starts the supervisor deployment window at UTC midnight when since is omitted", async () => {
 		const db = createDbClient(
 			createD1Facade(createMigratedSqlite({ foreignKeys: false })),

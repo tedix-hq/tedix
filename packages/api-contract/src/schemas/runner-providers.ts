@@ -196,18 +196,27 @@ export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 	}),
 ]);
 
+export const OPENCODE_IMPORT_MAX_GATEWAYS = 10;
+export const OPENCODE_IMPORT_MAX_MODELS_PER_GATEWAY = 100;
+
 export const openCodeGatewayImportSchema = z.strictObject({
 	name: z.string().trim().min(1).max(80),
 	baseUrl: gatewayBaseUrlSchema,
-	models: z.record(
-		z
-			.string()
-			.min(1)
-			.max(200)
-			.regex(/^\S+$/)
-			.refine((id) => !Object.hasOwn(Object.prototype, id)),
-		runnerProviderModelSchema.pick({ name: true, limit: true, cost: true }),
-	),
+	models: z
+		.record(
+			z
+				.string()
+				.min(1)
+				.max(200)
+				.regex(/^\S+$/)
+				.refine((id) => !Object.hasOwn(Object.prototype, id)),
+			runnerProviderModelSchema.pick({ name: true, limit: true, cost: true }),
+		)
+		.refine(
+			(models) =>
+				Object.keys(models).length <= OPENCODE_IMPORT_MAX_MODELS_PER_GATEWAY,
+			`At most ${OPENCODE_IMPORT_MAX_MODELS_PER_GATEWAY} models per gateway`,
+		),
 });
 
 export const importOpenCodeGatewaysInputSchema = z.strictObject({
@@ -218,7 +227,8 @@ export const importOpenCodeGatewaysInputSchema = z.strictObject({
 				key: z.string().trim().min(1).max(10000),
 			}),
 		)
-		.min(1),
+		.min(1)
+		.max(OPENCODE_IMPORT_MAX_GATEWAYS),
 });
 
 /**
