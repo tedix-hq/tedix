@@ -7,6 +7,7 @@ import { readConnectionProviders } from "./connection-providers-read";
 import {
 	foldDefaultAccounts,
 	getConnectionsOverview,
+	readConnectionsOverview,
 	readGoogleAccountEmail,
 } from "./inventory";
 
@@ -202,6 +203,25 @@ it("marks unused accounts and reports personal usage only for selected organizat
 		},
 		{ organizationId: "org-2", usage: "not_used_here", providerGrant: null },
 	]);
+});
+
+it("refuses personal scope with 403 when no member is forwarded", async () => {
+	const { user: _user, ...context } = userContext({
+		permissions: ["apps:read"],
+	});
+	await expect(
+		readConnectionsOverview(
+			{
+				...context,
+				authType: "service-binding",
+				serviceBindingPrincipal: "mcp-edge",
+			} as typeof context,
+			ConnectionInventoryInputSchema.parse({ scope: "personal" }),
+		),
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		message: "Personal scope requires the signed-in member",
+	});
 });
 
 describe("one row per account", () => {

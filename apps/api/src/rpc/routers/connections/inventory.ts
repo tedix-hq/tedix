@@ -284,6 +284,11 @@ export async function readConnectionsOverview(
 			ErrorCodes.FORBIDDEN,
 			"My accounts requires the signed-in account owner",
 		);
+	if (input.scope === "personal" && !context.user?.sub)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Personal scope requires the signed-in member",
+		);
 	const userId =
 		input.scope === "organization" ? undefined : requireUserId(context);
 	const scope = userId ? "user" : "tenant";
