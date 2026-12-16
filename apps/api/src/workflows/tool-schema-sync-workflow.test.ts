@@ -429,4 +429,97 @@ describe("ToolSchemaSyncWorkflow release publication", () => {
 		expect(mocks.planIncremental).toHaveBeenCalledTimes(1);
 		expect(mocks.run).toHaveBeenCalled();
 	});
+
+	// Overlapping Ships: a newer Ship deployed api before this instance's
+	// release ever ran, so waiting for it could only fail this Ship.
+	it.each([
+		[
+			"a version uploaded after the instance started",
+			{ CF_VERSION_METADATA: { timestamp: "2026-12-16T14:10:00.000Z" } },
+			undefined,
+		],
+		[
+			"a descendant commit",
+			{ RELEASE_REPOSITORY: "fictional/product" },
+			{ status: "ahead", merge_base_commit: { sha: "b".repeat(40) } },
+		],
+	])("stops as superseded on %s", async (_name, extra, compare) => {
+		const fetch = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(new Response(JSON.stringify(compare ?? {})));
+		const env = { ...releaseEnv(), ...extra };
+		const report = await workflow(env as never).run(
+			{
+				payload: { mode: "projection", releaseSha: "b".repeat(40) },
+				timestamp: new Date("2026-12-16T14:05:00.000Z"),
+			} as never,
+			engine().step as never,
+		);
+		expect(fetch).toHaveBeenCalledTimes(compare ? 1 : 0);
+		fetch.mockRestore();
+		expect(report).toMatchObject({ batchCount: 0, failed: 0 });
+		expect(mocks.planIncremental).not.toHaveBeenCalled();
+		expect(mocks.pruneRetired).not.toHaveBeenCalled();
+		expect(purgeCalls(env)).toBe(0);
+	});
+
+	it("keeps waiting on the previous release", async () => {
+		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					status: "behind",
+					merge_base_commit: { sha: "a".repeat(40) },
+				}),
+			),
+		);
+		const env = {
+			...releaseEnv(),
+			RELEASE_REPOSITORY: "fictional/product",
+			CF_VERSION_METADATA: { timestamp: "2026-12-16T14:00:00.000Z" },
+		};
+		await expect(
+			workflow(env as never).run(
+				{
+					payload: { mode: "projection", releaseSha: "b".repeat(40) },
+					timestamp: new Date("2026-12-16T14:05:00.000Z"),
+				} as never,
+				engine().step as never,
+			),
+		).rejects.toThrow(/waits for release/);
+		fetch.mockRestore();
+	});
+
+	it("skips the remaining batches once a newer release replaces this one", async () => {
+		const env = {
+			...releaseEnv(),
+			GIT_SHA: "b".repeat(40),
+			CF_VERSION_METADATA: { timestamp: "2026-12-16T14:00:00.000Z" },
+		};
+		const instance = workflow(env as never);
+		const live = (instance as unknown as { env: typeof env }).env;
+		mocks.run.mockImplementationOnce(async () => {
+			live.GIT_SHA = "c".repeat(40);
+			live.CF_VERSION_METADATA = { timestamp: "2026-12-16T14:10:00.000Z" };
+			return syncResult({ planned: 50, updated: 50, inSync: 0 });
+		});
+		const report = await instance.run(
+			{
+				payload: { mode: "projection", releaseSha: "b".repeat(40) },
+				timestamp: new Date("2026-12-16T14:05:00.000Z"),
+			} as never,
+			engine().step as never,
+		);
+		expect(mocks.run).toHaveBeenCalledTimes(1);
+		expect(report).toMatchObject({
+			batchCount: 3,
+			batchesCompleted: 3,
+			total: 120,
+			updated: 50,
+			skipped: 70,
+			failed: 0,
+		});
+		expect(mocks.pruneRetired).not.toHaveBeenCalled();
+		expect(mocks.snapshot).not.toHaveBeenCalled();
+		expect(purgeCalls(env)).toBe(0);
+	});
 });

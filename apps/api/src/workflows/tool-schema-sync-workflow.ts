@@ -43,6 +43,7 @@ import {
 	type ToolSchemaSyncBatchAggregate,
 	type ToolSchemaSyncBatchReport,
 } from "./tool-schema-sync-batching";
+import { releaseIsSuperseded } from "./tool-schema-sync-release";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
 
@@ -56,6 +57,8 @@ interface FrozenPlan {
 	unchanged?: number;
 	/** Incremental projection: endpoints whose schemas cannot be generated. */
 	unsupported?: string[];
+	/** A newer release already runs; this instance syncs nothing. */
+	supersededBy?: string;
 }
 
 type ToolSchemaSyncWorkflowInput = ToolSchemaSyncInput & {
@@ -66,7 +69,8 @@ type ToolSchemaSyncWorkflowInput = ToolSchemaSyncInput & {
 	 * Release commit the caller just deployed. An instance started right after
 	 * promotion can still run on the previous Worker version; that version
 	 * plans with the old contracts, finds nothing changed and leaves the new
-	 * schemas unsynced. Steps refuse (and retry) until they run this commit.
+	 * schemas unsynced. Steps refuse (and retry) until they run this commit,
+	 * or stop as superseded once a newer release has replaced it.
 	 */
 	releaseSha?: string;
 };
@@ -135,12 +139,27 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 		if (releaseSha !== undefined && !/^[a-f0-9]{40}$/.test(releaseSha)) {
 			throw new Error("Invalid tool schema sync release");
 		}
-		const assertRelease = () => {
-			if (releaseSha !== undefined && this.env.GIT_SHA !== releaseSha) {
-				throw new Error(
-					`Tool schema sync waits for release ${releaseSha}; this Worker runs ${this.env.GIT_SHA || "an unknown release"}`,
-				);
+		// Returns the newer release this Worker runs when an overlapping Ship
+		// already replaced releaseSha; that Ship runs its own sync. Throws (and
+		// the step retries) while this Worker may still be the previous release.
+		const supersedingRelease = async (): Promise<string | undefined> => {
+			if (releaseSha === undefined || this.env.GIT_SHA === releaseSha) return;
+			const runningSha = this.env.GIT_SHA;
+			if (
+				await releaseIsSuperseded({
+					releaseSha,
+					runningSha,
+					repository: this.env.RELEASE_REPOSITORY,
+					versionUploadedAt: this.env.CF_VERSION_METADATA?.timestamp,
+					instanceCreatedAt: event.timestamp,
+				})
+			) {
+				console.info("tool_schema_sync_superseded", { releaseSha, runningSha });
+				return runningSha;
 			}
+			throw new Error(
+				`Tool schema sync waits for release ${releaseSha}; this Worker runs ${runningSha || "an unknown release"}`,
+			);
 		};
 
 		// Freezing the plan in a cached step is what makes the batch boundaries
@@ -156,7 +175,7 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 				timeout: "2 minutes",
 			},
 			async () => {
-				assertRelease();
+				const supersededBy = await supersedingRelease();
 				// The sync service intentionally walks every oRPC contract. Loading it
 				// only for this workflow keeps that schema graph out of Worker startup.
 				const {
@@ -165,6 +184,15 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 					planToolSchemaSyncRows,
 					resolveTedixAdminAppId,
 				} = await import("../services/tool-schema-sync");
+				// An empty plan: no batches, no prune and no publication.
+				if (supersededBy) {
+					return JSON.stringify({
+						appId: payload.appId ?? (await resolveTedixAdminAppId(db())),
+						keys: [],
+						toolIds: {},
+						supersededBy,
+					} satisfies FrozenPlan);
+				}
 				if (mode === "projection" && apply && payload.incremental !== false) {
 					const plan = await planIncrementalToolSchemaSyncProjection(
 						db(),
@@ -213,6 +241,7 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 			batchSize: TOOL_SCHEMA_SYNC_BATCH_SIZE,
 		});
 
+		let supersededBy = plan.supersededBy;
 		for (let index = 0; index < batches.length; index++) {
 			const batch = batches[index];
 			if (!batch) continue;
@@ -228,7 +257,13 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 					timeout: "5 minutes",
 				},
 				async () => {
-					assertRelease();
+					const newer = supersededBy ?? (await supersedingRelease());
+					// Every planned batch still records a step, so the run stays a
+					// complete record; the newer release's own sync writes these rows.
+					if (newer)
+						return JSON.stringify(
+							supersededBatchReport(batch, newer, mode, plan.toolIds),
+						);
 					const { runToolSchemaSync } =
 						await import("../services/tool-schema-sync");
 					const options: ToolSchemaSyncInput =
@@ -260,11 +295,12 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 					return JSON.stringify(toBatchReport(result));
 				},
 			);
-			aggregate = mergeSyncBatchReport(
-				aggregate,
-				JSON.parse(reportJson) as ToolSchemaSyncBatchReport,
-			);
+			const report = JSON.parse(reportJson) as ToolSchemaSyncBatchReport;
+			supersededBy ??= supersededReleaseOf(report);
+			aggregate = mergeSyncBatchReport(aggregate, report);
 		}
+
+		if (supersededBy) return aggregate;
 
 		const fullPlatformProjection =
 			mode === "projection" &&
@@ -287,7 +323,7 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 				"prune retired tool projections",
 				{ retries: { limit: 3, delay: "5 seconds" }, timeout: "30 seconds" },
 				async () => {
-					assertRelease();
+					if (await supersedingRelease()) return 0;
 					const { pruneRetiredToolProjections } =
 						await import("../services/tool-schema-sync");
 					return pruneRetiredToolProjections(db(), plan.appId);
@@ -297,6 +333,10 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 			aggregate.planned += deleted;
 			aggregate.total += deleted;
 		}
+		// A newer release replaced this one after its last batch. Its own sync
+		// publishes; publishing here would consume that release's receipt.
+		if (releaseSha !== undefined && this.env.GIT_SHA !== releaseSha)
+			return aggregate;
 
 		const changed = aggregate.created + aggregate.updated + aggregate.deleted;
 
@@ -382,6 +422,53 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 
 		return aggregate;
 	}
+}
+
+const SUPERSEDED_MESSAGE = "Superseded by release ";
+
+/**
+ * Skips a batch as a counter-complete report, so Ship's proof of the run
+ * still sees one valid report per planned batch.
+ */
+function supersededBatchReport(
+	batch: string[],
+	release: string,
+	mode: "schema" | "projection",
+	toolIds: Record<string, string> | undefined,
+): ToolSchemaSyncBatchReport {
+	return toBatchReport({
+		appId: "",
+		mode,
+		source: "rpc",
+		target: "both",
+		apply: true,
+		total: batch.length,
+		planned: 0,
+		created: 0,
+		updated: 0,
+		deleted: 0,
+		inSync: 0,
+		skipped: batch.length,
+		failed: 0,
+		items: batch.map((key) => ({
+			toolUuid: null,
+			toolId: mode === "projection" ? (toolIds?.[key] ?? key) : key,
+			endpoint: mode === "projection" ? key : null,
+			status: "skipped" as const,
+			changed: [],
+			message: `${SUPERSEDED_MESSAGE}${release}`,
+		})),
+	});
+}
+
+function supersededReleaseOf(
+	report: ToolSchemaSyncBatchReport,
+): string | undefined {
+	const message = report.items.find(
+		(item) =>
+			item.status === "skipped" && item.message?.startsWith(SUPERSEDED_MESSAGE),
+	)?.message;
+	return message?.slice(SUPERSEDED_MESSAGE.length);
 }
 
 function pickToolIds(
