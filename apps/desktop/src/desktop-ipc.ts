@@ -64,11 +64,6 @@ const PANEL_LINKS: Record<
 	"install-cursor": "https://cursor.com/download",
 	"install-devin": "https://docs.devin.ai/cli",
 };
-const RUNNER_FIELDS: RunnerField[] = [
-	"enabled",
-	"machineName",
-	"machineWriteMode",
-];
 
 async function saveClaudePlugin(
 	root: string,
@@ -214,18 +209,24 @@ export function registerDesktopIpc({
 		"set",
 		async (event, index: number, key: RunnerField, value: unknown) => {
 			fromLocalPage(event);
-			if (
-				isolatedDesktop ||
-				!Number.isInteger(index) ||
-				!RUNNER_FIELDS.includes(key)
-			)
-				return;
-			if (
-				value !== undefined &&
-				typeof value !== "string" &&
-				typeof value !== "boolean"
-			)
-				return;
+			if (isolatedDesktop || !Number.isInteger(index)) return;
+			switch (key) {
+				case "enabled":
+					if (typeof value !== "boolean") return;
+					break;
+				case "machineName": {
+					if (typeof value !== "string") return;
+					// The supervisor trims the name before checking its length.
+					const length = value.trim().length;
+					if (length < 1 || length > 100) return;
+					break;
+				}
+				case "machineWriteMode":
+					if (value !== "allow" && value !== "off") return;
+					break;
+				default:
+					return;
+			}
 			// Switching a tool off stops its tasks: ask first.
 			const status = panel.status;
 			const runner = status?.runners.find((row) => row.index === index);

@@ -103,11 +103,7 @@ export type PanelLink =
 export interface PanelApi {
 	pickAccount(host: "codex" | "claude"): Promise<void>;
 	state(): Promise<PanelState>;
-	set(
-		index: number,
-		key: RunnerField,
-		value: string | boolean | undefined,
-	): Promise<void>;
+	set(index: number, key: RunnerField, value: string | boolean): Promise<void>;
 	action(name: PanelAction): Promise<void>;
 	localClaude(connect: boolean): Promise<void>;
 	/** One button of the setup checklist; `id` names the coding tool or step. */
