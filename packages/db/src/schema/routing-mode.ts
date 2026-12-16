@@ -167,3 +167,49 @@ export const routingCalibrationAdjustments = sqliteTable(
 
 export type RoutingCalibrationAdjustmentRow =
 	typeof routingCalibrationAdjustments.$inferSelect;
+
+/** One route's settled-Attempt counts, as the routing outcome summary returns it. */
+export interface RoutingOutcomeSummary {
+	tool: string | null;
+	model: string | null;
+	effort: string | null;
+	provider: string | null;
+	attempts: number;
+	verifiedSuccesses: number;
+	selfReportedSuccesses: number;
+	successes: number;
+	weightedAttempts: number;
+	weightedSuccesses: number;
+	costMicros: number;
+	pricedAttempts: number;
+	tokensIn: number;
+	tokensOut: number;
+}
+
+/**
+ * The 30-day routing outcome summary for one organization and filter, so a
+ * tool choice reads one row instead of aggregating `work_attempt_outcomes`.
+ * A choice that finds an Attempt settled after `source_finished_at`, or a
+ * stale row, refreshes it in the background; `refreshing_until` lets one
+ * refresh run at a time.
+ */
+export const routingOutcomeSnapshots = sqliteTable(
+	"routing_outcome_snapshots",
+	{
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		/** The summary's filter: kind of Work, Checks, viewer and task features. */
+		scopeKey: text("scope_key").notNull(),
+		/** Null until the first refresh finishes. */
+		summary: text("summary", { mode: "json" }).$type<RoutingOutcomeSummary[]>(),
+		/** Latest settled Attempt's finish time the summary includes. */
+		sourceFinishedAt: text("source_finished_at"),
+		computedAt: text("computed_at"),
+		refreshingUntil: text("refreshing_until"),
+	},
+	(table) => [primaryKey({ columns: [table.organizationId, table.scopeKey] })],
+);
+
+export type RoutingOutcomeSnapshotRow =
+	typeof routingOutcomeSnapshots.$inferSelect;

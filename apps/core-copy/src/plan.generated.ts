@@ -2972,6 +2972,21 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "routing_outcome_snapshots",
+		"keys": [
+			"organization_id",
+			"scope_key"
+		],
+		"columns": {
+			"organization_id": "value",
+			"scope_key": "value",
+			"summary": "json",
+			"source_finished_at": "value",
+			"computed_at": "value",
+			"refreshing_until": "value"
+		}
+	},
+	{
 		"table": "routing_profiles",
 		"keys": [
 			"organization_id",

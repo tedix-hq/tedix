@@ -675,6 +675,7 @@
 		"./queries/work-items/attempt-heartbeat": "./src/queries/work-items/attempt-heartbeat.ts",
 		"./queries/work-items/attempt-settlement": "./src/queries/work-items/attempt-settlement.ts",
 		"./queries/work-items/attempt-outcomes": "./src/queries/work-items/attempt-outcomes.ts",
+		"./queries/work-items/routing-outcome-snapshots": "./src/queries/work-items/routing-outcome-snapshots.ts",
 		"./queries/work-items/routing-outcome-summaries": "./src/queries/work-items/routing-outcome-summaries.ts",
 		"./queries/work-items/task-label-report": "./src/queries/work-items/task-label-report.ts",
 		"./queries/work-items/work-cost-queries": "./src/queries/work-items/work-cost-queries.ts",

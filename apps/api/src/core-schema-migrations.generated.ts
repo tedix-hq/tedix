@@ -130,4 +130,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261216064353_superseded_agent_binding_cleanup",
 	"20261216141801_memory-live-topic-prefix",
 	"20261216150949_memory-recall-budget-indexes",
+	"20261216224344_routing-outcome-snapshots",
 ];

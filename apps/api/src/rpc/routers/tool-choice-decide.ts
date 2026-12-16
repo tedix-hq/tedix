@@ -44,7 +44,7 @@ import {
 	readOrganizationProviders,
 	subscriptionAttemptUnitCostUsd,
 } from "../../services/lane-telemetry";
-import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/routing-outcome-summaries";
+import type { RoutingOutcomeSummary } from "@tedix/db/schema/routing-mode";
 import { readRoutingCalibrationOffsets } from "@tedix/db/queries/routing-calibration";
 import type { BaseContext } from "../orpc";
 import { extractWorkTaskFeatures } from "../../services/work-task-features";
@@ -63,6 +63,7 @@ import {
 	ROUTE_JUDGMENT_DEADLINE_MS,
 	type StepTimings,
 } from "./tool-choice-deadlines";
+import { readRoutingOutcomes } from "./tool-choice-outcomes";
 
 const MEASURED_PICK_MODEL = "tedix/measured-v1";
 const JEV_PICK_MODEL = "typesafe/jev";
@@ -76,7 +77,7 @@ const ROUTE_SHARE_WINDOW_MS = 6 * 3_600_000;
  * exist. Bedrock and Vertex ids match their vendor model name.
  */
 function sameModelTokens(
-	outcomes: Awaited<ReturnType<typeof summarizeRoutingOutcomes>>,
+	outcomes: RoutingOutcomeSummary[],
 	model: string,
 	effort: string | null,
 ) {
@@ -168,7 +169,6 @@ export async function decideTool(
 	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
 	const viewerUserId =
 		context.authType === "user" ? context.user?.sub : undefined;
-	const since30 = new Date(now - 30 * 86_400_000).toISOString();
 	const until = new Date(now).toISOString();
 	// Clef reads the task's features while the outcomes load; a failure is null.
 	// A person who asked Jev directly gets no Clef call, so none is made here.
@@ -223,20 +223,27 @@ export async function decideTool(
 					undefined,
 				),
 	]);
-	const outcomes = await byEvidenceDeadline(
-		"outcomes",
-		summarizeRoutingOutcomes(context.db, {
-			orgId: organizationId,
-			viewerUserId,
-			since: since30,
-			until,
-			workKind: input.workKind as WorkItemKind | undefined,
-			checks:
-				workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
-			budgetMs: evidenceBudgetMs(),
-		}).catch(evidenceUnavailable("routing outcome summary", [])),
-		[],
-	);
+	const scope = {
+		orgId: organizationId,
+		viewerUserId,
+		workKind: input.workKind as WorkItemKind | undefined,
+		checks:
+			workIsCheck === null
+				? undefined
+				: workIsCheck
+					? ("only" as const)
+					: ("exclude" as const),
+	};
+	const outcomes =
+		(await byEvidenceDeadline(
+			"outcomes",
+			readRoutingOutcomes(context, scope, {
+				now,
+				budgetMs: evidenceBudgetMs(),
+				deadlineAt: evidenceBy,
+			}).catch(evidenceUnavailable("routing outcome summary", [])),
+			[],
+		)) ?? [];
 	mark("outcomes");
 	const features = extraction
 		? await byEvidenceDeadline("features", extraction, null)
@@ -244,25 +251,15 @@ export async function decideTool(
 	mark("features");
 	const matched =
 		features && hasTaskFeature(features)
-			? await byEvidenceDeadline(
+			? ((await byEvidenceDeadline(
 					"matchedOutcomes",
-					summarizeRoutingOutcomes(context.db, {
-						orgId: organizationId,
-						viewerUserId,
-						since: since30,
-						until,
-						workKind: input.workKind as WorkItemKind | undefined,
-						checks:
-							workIsCheck === null
-								? undefined
-								: workIsCheck
-									? "only"
-									: "exclude",
-						features,
-						budgetMs: evidenceBudgetMs(),
-					}).catch(evidenceUnavailable("matched routing outcomes", undefined)),
+					readRoutingOutcomes(
+						context,
+						{ ...scope, features },
+						{ now, budgetMs: evidenceBudgetMs(), deadlineAt: evidenceBy },
+					).catch(evidenceUnavailable("matched routing outcomes", undefined)),
 					undefined,
-				)
+				)) ?? undefined)
 			: undefined;
 	mark("matchedOutcomes");
 	const evidence = featureEvidence({ features, all: outcomes, matched });

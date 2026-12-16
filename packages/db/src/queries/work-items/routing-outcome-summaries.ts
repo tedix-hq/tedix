@@ -23,6 +23,7 @@ import {
 	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
+import type { RoutingOutcomeSummary } from "../../schema/routing-mode";
 import { historicalTaskFeatures } from "./realized-task-features";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import { observedCostMicros } from "./work-cost-queries";
@@ -190,7 +191,7 @@ export async function summarizeRoutingOutcomes(
 		/** Postgres cancels the read at this budget instead of leaving it running. */
 		budgetMs?: number;
 	},
-) {
+): Promise<RoutingOutcomeSummary[]> {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
 	const items = coreTable(db, d1WorkItems);
 	const cost = observedCostMicros(db, outcomes);

@@ -14817,6 +14817,27 @@ export const routingModeSettings = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const routingOutcomeSnapshots = pgTable(
+	"routing_outcome_snapshots",
+	{
+		organizationId: text("organization_id").notNull(),
+		scopeKey: text("scope_key").notNull(),
+		summary: jsonb("summary"),
+		sourceFinishedAt: text("source_finished_at"),
+		computedAt: text("computed_at"),
+		refreshingUntil: text("refreshing_until"),
+	},
+	(t) => [
+		primaryKey({ columns: [t["organizationId"], t["scopeKey"]] }),
+		foreignKey({
+			name: "routing_outcome_snapshots_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const routingProfiles = pgTable(
 	"routing_profiles",
 	{
@@ -16752,6 +16773,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(routingCalibrationAdjustments), routingCalibrationAdjustments],
 	[getTableName(routingDecisions), routingDecisions],
 	[getTableName(routingModeSettings), routingModeSettings],
+	[getTableName(routingOutcomeSnapshots), routingOutcomeSnapshots],
 	[getTableName(routingProfiles), routingProfiles],
 	[getTableName(kernelRequestEvents), kernelRequestEvents],
 	[getTableName(kernelRequests), kernelRequests],

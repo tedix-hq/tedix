@@ -59,7 +59,10 @@ import {
 } from "@tedix/db/schema/work-items";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { organizations } from "@tedix/db/schema/organizations";
-import { routingDecisions } from "@tedix/db/schema/routing-mode";
+import {
+	routingDecisions,
+	routingOutcomeSnapshots,
+} from "@tedix/db/schema/routing-mode";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -875,6 +878,8 @@ it.each([
 		// Production: the outcome summary stalled for 10.7 s while billing
 		// refused the judgment. The choice answers without those outcomes, and
 		// a slow provider policy read overlaps them instead of following them.
+		// Without a stored summary the choice waits for the read.
+		await context.db.delete(routingOutcomeSnapshots);
 		vi.mocked(summarizeRoutingOutcomes).mockImplementationOnce(
 			() => new Promise(() => {}),
 		);
@@ -1222,4 +1227,34 @@ it("chooses without outcomes when Postgres cancels the summary at its budget", a
 		status: "ok",
 		selectedModel: "codex/example",
 	});
+});
+
+it("keeps the stored outcome summary while a slow refresh runs", async () => {
+	// Production: the summary read stopped at its budget on every choice, so
+	// routing ran without outcome history.
+	const { context } = routingSetup();
+	await context.db
+		.insert(workAttemptOutcomes)
+		.values(outcome("stored", "codex/example", "low", "succeeded"));
+	const choose = () =>
+		client(context).chooseTool({
+			title: "Add an example route",
+			workKind: "coding",
+			tools: [
+				threadTool([
+					{ model: "codex/example", options: { reasoningEffort: "low" } },
+				]),
+			],
+		});
+	vi.mocked(summarizeRoutingOutcomes).mockClear();
+	await choose();
+	await context.db
+		.insert(workAttemptOutcomes)
+		.values(outcome("later", "codex/example", "low", "succeeded"));
+	vi.mocked(summarizeRoutingOutcomes).mockImplementationOnce(
+		() => new Promise(() => {}),
+	);
+	const result = await choose();
+	expect(vi.mocked(summarizeRoutingOutcomes)).toHaveBeenCalledTimes(2);
+	expect(result.scoring?.choices[0]).toMatchObject({ attempts: 1 });
 });

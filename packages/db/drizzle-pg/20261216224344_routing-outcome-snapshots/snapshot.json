@@ -1,0 +1,175 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "b6b8af8d-a06e-4f47-98e4-9329ff17fbc9",
+	"prevIds": ["f090e20a-2e4c-44ab-8fc7-8605599412e0"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "routing_outcome_snapshots"],
+			"writes": [
+				"s|tbl|public.routing_outcome_snapshots",
+				"n|tbl|public.routing_outcome_snapshots",
+				"e|tbl|public.routing_outcome_snapshots",
+				"n|rel|public.routing_outcome_snapshots",
+				"n|type|public.routing_outcome_snapshots",
+				"n|rel|public.routing_outcome_snapshots_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "routing_outcome_snapshots"],
+			"writes": [
+				"s|fk|public.routing_outcome_snapshots.routing_outcome_snapshots_organization_id_organizations_id_fk",
+				"n|fk|public.routing_outcome_snapshots.routing_outcome_snapshots_organization_id_organizations_id_fk",
+				"e|fk|public.routing_outcome_snapshots.routing_outcome_snapshots_organization_id_organizations_id_fk",
+				"n|con|public.routing_outcome_snapshots.routing_outcome_snapshots_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.routing_outcome_snapshots",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.routing_outcome_snapshots.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "routing_outcome_snapshots",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_outcome_snapshots",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_outcome_snapshots",
+				"name": "scope_key",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_outcome_snapshots",
+				"name": "summary",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_outcome_snapshots",
+				"name": "source_finished_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_outcome_snapshots",
+				"name": "computed_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_outcome_snapshots",
+				"name": "refreshing_until",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_outcome_snapshots",
+				"name": "routing_outcome_snapshots_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_outcome_snapshots",
+				"name": "routing_outcome_snapshots_pkey",
+				"columns": ["organization_id", "scope_key"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}
