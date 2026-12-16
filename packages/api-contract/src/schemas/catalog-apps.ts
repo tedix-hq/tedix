@@ -267,13 +267,18 @@ export type CatalogAppDetail = z.infer<typeof CatalogAppDetailSchema>;
 // List Apps Input/Output
 // ============================================================
 
+const QueryBooleanSchema = z.union([
+	z.boolean(),
+	z.enum(["true", "false"]).transform((v) => v === "true"),
+]);
+
 export const ListCatalogAppsInputSchema = z.object({
 	search: z.string().optional(),
 	category: z.string().optional(),
 	connectorType: ConnectorTypeSchema.optional(),
 	developerType: DeveloperTypeSchema.optional(),
-	hasInteractive: z.coerce.boolean().optional(),
-	hasWrites: z.coerce.boolean().optional(),
+	hasInteractive: QueryBooleanSchema.optional(),
+	hasWrites: QueryBooleanSchema.optional(),
 	healthStatus: HealthStatusSchema.optional(),
 	region: z.string().optional(),
 	source: SourceSchema.optional(),
@@ -284,15 +289,9 @@ export const ListCatalogAppsInputSchema = z.object({
 	sortDir: z.enum(["asc", "desc"]).optional(),
 	limit: z.coerce.number().min(1).max(200).default(50),
 	offset: z.coerce.number().min(0).default(0),
-	includeVariants: z
-		.union([
-			z.boolean(),
-			z.enum(["true", "false"]).transform((v) => v === "true"),
-		])
-		.optional()
-		.describe(
-			"Include non-runnable listings (listing-only, store-brokered, no MCP endpoint) that a runnable same-vendor app already covers. Hidden by default.",
-		),
+	includeVariants: QueryBooleanSchema.optional().describe(
+		"Include non-runnable listings (listing-only, store-brokered, no MCP endpoint) that a runnable same-vendor app already covers. Hidden by default.",
+	),
 });
 export type ListCatalogAppsInput = z.infer<typeof ListCatalogAppsInputSchema>;
 
