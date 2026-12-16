@@ -26,7 +26,12 @@ import {
 	withAuthorization,
 	withConnectionCredentialResolutionAuthority,
 } from "../../orpc-authorization";
-import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import {
+	type BaseContext,
+	ErrorCodes,
+	createError,
+	createUnavailableError,
+} from "../../orpc";
 import { type ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
 import {
 	fetchConnectionToken,
@@ -53,6 +58,35 @@ import {
 } from "./policy-resolution";
 import { composeApiKeyCredential } from "./provider-discovery";
 import { mapConnectionRecord } from "./url-and-scopes";
+
+/**
+ * The tedi owner adds the owner-personal credential step. A failed lookup is
+ * an outage, not "no owner": skipping the step would report "connect required"
+ * or hide the owner's connections.
+ */
+async function resolveTediOwnerUserId(
+	context: BaseContext,
+	tediId: string,
+	organizationId: string,
+): Promise<string | null> {
+	try {
+		const tedi = await getTediByIdForOrganization(
+			context.db,
+			tediId,
+			organizationId,
+		);
+		return tedi?.ownerUserId ?? null;
+	} catch (error) {
+		console.error("[Connections] Tedi owner lookup failed", {
+			tediId,
+			exception: safeExceptionTopology(error),
+		});
+		throw createUnavailableError(
+			"tedi_owner_lookup_unavailable",
+			"Could not load the tedi owner to resolve its credentials. Try again.",
+		);
+	}
+}
 
 export const fetchTediToken = mcpOrAuthOs.fetchTediToken
 	.use(
@@ -269,17 +303,11 @@ export const fetchTediToken = mcpOrAuthOs.fetchTediToken
 
 			// Resolve tedi owner — adds the Step 2 owner-personal hop to the chain.
 			// fetchOrgToken (the tedi-less variant) skips this step.
-			let ownerUserId: string | null = null;
-			try {
-				const tedi = await getTediByIdForOrganization(
-					context.db,
-					input.tediId,
-					organizationId,
-				);
-				ownerUserId = tedi?.ownerUserId ?? null;
-			} catch {
-				// Non-fatal — owner step just gets skipped
-			}
+			const ownerUserId = await resolveTediOwnerUserId(
+				context,
+				input.tediId,
+				organizationId,
+			);
 			const result = await resolveCredentialChain(context, {
 				organizationId,
 				descopeTenantId,
@@ -342,20 +370,12 @@ export const getTediConnections = mcpOrAuthOs.getTediConnections
 				context,
 				input.tediId,
 			);
+			const ownerUserId = await resolveTediOwnerUserId(
+				context,
+				input.tediId,
+				organizationId,
+			);
 			const client = getDescopeManagement(context.env, true);
-
-			// Resolve tedi owner for user-scoped token checks
-			let ownerUserId: string | null = null;
-			try {
-				const tedi = await getTediByIdForOrganization(
-					context.db,
-					input.tediId,
-					organizationId,
-				);
-				ownerUserId = tedi?.ownerUserId ?? null;
-			} catch {
-				// Non-fatal — user-scoped checks will be skipped
-			}
 			try {
 				const response =
 					await client.management.outboundApplication.loadAllApplications();

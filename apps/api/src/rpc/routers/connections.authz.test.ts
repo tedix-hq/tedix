@@ -2,6 +2,7 @@ import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import * as providerEvents from "@tedix/db/queries/provider-events";
 import * as appRecords from "@tedix/db/queries/app-records";
 import * as organizations from "@tedix/db/queries/organizations";
+import * as tedis from "@tedix/db/queries/tedis";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as instanceQueries from "@tedix/db/queries/connection-instances";
@@ -439,6 +440,36 @@ describe("connections authorization-plane composition", () => {
 		).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
+	});
+
+	it("fails and logs instead of dropping the tedi owner when its lookup rejects", async () => {
+		const orgLookup = vi
+			.spyOn(tedis, "getTediOrganizationId")
+			.mockResolvedValue("org-1");
+		const org = vi
+			.spyOn(organizations, "getOrganizationById")
+			.mockResolvedValue({ id: "org-1", descopeTenantId: "tenant-1" } as never);
+		const owner = vi
+			.spyOn(tedis, "getTediByIdForOrganization")
+			.mockRejectedValue(new Error("D1_ERROR: database unavailable"));
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const client = createRouterClient(connectionsContractRouter, {
+				context: userContext({ permissions: ["tedis:read"] }),
+			});
+			await expect(
+				client.getTediConnections({ tediId: TEDI_ID }),
+			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+			expect(log).toHaveBeenCalledWith(
+				"[Connections] Tedi owner lookup failed",
+				expect.objectContaining({ tediId: TEDI_ID }),
+			);
+		} finally {
+			orgLookup.mockRestore();
+			org.mockRestore();
+			owner.mockRestore();
+			log.mockRestore();
+		}
 	});
 
 	it("allows a member to manage only their own OAuth credential", async () => {
