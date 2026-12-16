@@ -11,7 +11,12 @@ import {
 	appendRunnerPolicyRevision,
 	listRunnerPolicyRevisions,
 } from "@tedix/db/queries/runner-policy";
-import { retuneOrgRouting } from "./routing-retune";
+import {
+	retuneOrgRouting,
+	retuneRuleRoutes,
+	type RetuneChange,
+	type ToolStats,
+} from "./routing-retune";
 
 const env = { CORE_STORE: "postgres" };
 const NOW = new Date("2026-11-30T04:47:00.000Z");
@@ -101,7 +106,58 @@ async function outcomes(
 	}
 }
 
+const stats = (
+	successRate: number,
+	costPerSuccessUsd: number | null,
+): ToolStats => ({
+	attempts: 100,
+	succeeded: Math.round(successRate * 100),
+	successRate,
+	costPerSuccessUsd,
+	timePerSuccessMs: 1000,
+});
+
 describe("routing retune", () => {
+	const adaptive = { mode: "adaptive", economySuccessFloor: 0.5 } as const;
+	const routes = [{ executor: "bedrock" }, { executor: "azure" }];
+
+	it("keeps route order when either route's cost is unknown", () => {
+		for (const perTool of [
+			new Map([
+				["bedrock", stats(0.5, 1)],
+				["azure", stats(0.51, null)],
+			]),
+			new Map([
+				["bedrock", stats(0.5, null)],
+				["azure", stats(0.51, 0.5)],
+			]),
+		]) {
+			const changes: RetuneChange[] = [];
+			expect(
+				retuneRuleRoutes("general", routes, perTool, adaptive, changes),
+			).toEqual(routes);
+			expect(changes).toEqual([]);
+		}
+	});
+
+	it("records measured figures when a cheaper route moves ahead", () => {
+		const changes: RetuneChange[] = [];
+		const next = retuneRuleRoutes(
+			"general",
+			routes,
+			new Map([
+				["bedrock", stats(0.5, 1)],
+				["azure", stats(0.51, 0.5)],
+			]),
+			adaptive,
+			changes,
+		);
+		expect(next.map((route) => route.executor)).toEqual(["azure", "bedrock"]);
+		expect(changes[0]!.reason).toContain(
+			"azure 51% success over 100 attempts, $0.50 per success vs bedrock 50% success over 100 attempts, $1.00 per success",
+		);
+	});
+
 	it("rolls back a retune revision that lowered the success rate", async () => {
 		const { db, engine, close } = await fixture();
 		try {
