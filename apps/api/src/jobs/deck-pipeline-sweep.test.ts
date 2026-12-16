@@ -23,8 +23,16 @@ vi.mock("../services/decision-card-copy-model", () => ({
 	runDecisionCardCopyModel: models.qwen,
 }));
 vi.mock("../lib/clef", () => ({ runClef: models.clef }));
+const scope = vi.hoisted(() => ({ db: undefined as unknown }));
+vi.mock("@tedix/db/core-store/scope", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/core-store/scope")>()),
+	coreDb: () => scope.db,
+}));
 
-import { sweepOrganizationDeck } from "./deck-pipeline-sweep";
+import {
+	sweepDeckPipeline,
+	sweepOrganizationDeck,
+} from "./deck-pipeline-sweep";
 
 beforeEach(() => {
 	models.qwen.mockReset().mockResolvedValue('{"label":"NOISE"}');
@@ -174,5 +182,25 @@ describe("deck pipeline sweep", () => {
 		const row = await status(db, raced);
 		expect(row.status).toBe("open");
 		expect(row.metadata.curation).toBeUndefined();
+	});
+
+	it("sweeps every learning organization, not only the first 50 by id", async () => {
+		const { db } = await fixture();
+		for (let n = 0; n < 59; n += 1)
+			await db.insert(organizations).values({
+				id: `org-a${String(n).padStart(2, "0")}`,
+				name: `Org ${n}`,
+				slug: `org-${n}`,
+				descopeTenantId: `org-${n}`,
+				metadata: { decisionLearning: {} as never },
+			});
+		scope.db = db;
+		const totals = await sweepDeckPipeline({} as CloudflareEnv, now.getTime());
+		expect(totals).toMatchObject({ organizations: 60, errors: 0 });
+		expect(
+			(
+				await db.select().from(organizations).where(eq(organizations.id, ORG))
+			)[0]!.metadata.deckSweep,
+		).toBeDefined();
 	});
 });

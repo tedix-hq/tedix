@@ -48,6 +48,7 @@ import { appendCuration, criticalDeckRequest } from "../services/deck-curation";
 type CardRow = Awaited<ReturnType<typeof listRecipientCards>>[number];
 const SWEEP_ACTOR = { type: "system", id: "deck-pipeline" } as const;
 const WEEK_MS = 7 * 86_400_000;
+const DECK_SWEEP_ORG_PAGE = 50;
 
 function isProtected(row: CardRow) {
 	// A status note asks for no approval, so the words in its report (a digest
@@ -605,7 +606,7 @@ export async function sweepOrganizationDeck(
 	return receipt;
 }
 
-/** Every-15-minute tick: bounded organizations, recipients and cards. */
+/** Every-15-minute tick: every learning organization in id pages; bounded recipients and cards each. */
 export async function sweepDeckPipeline(
 	env: CloudflareEnv,
 	scheduledTime = Date.now(),
@@ -624,20 +625,30 @@ export async function sweepDeckPipeline(
 			exception: safeExceptionTopology(error),
 		});
 	}
-	for (const orgId of await listDeckSweepOrganizations(db)) {
-		try {
-			const receipt = await sweepOrganizationDeck(db, orgId, now, env);
-			totals.organizations += 1;
-			totals.retired += receipt.retired;
-			totals.merged += receipt.merged;
-			totals.errors += receipt.errors;
-		} catch (error) {
-			totals.errors += 1;
-			console.error("deck sweep failed", {
-				orgId,
-				exception: safeExceptionTopology(error),
-			});
+	let afterId: string | undefined;
+	for (;;) {
+		const page = await listDeckSweepOrganizations(
+			db,
+			DECK_SWEEP_ORG_PAGE,
+			afterId,
+		);
+		for (const orgId of page) {
+			try {
+				const receipt = await sweepOrganizationDeck(db, orgId, now, env);
+				totals.organizations += 1;
+				totals.retired += receipt.retired;
+				totals.merged += receipt.merged;
+				totals.errors += receipt.errors;
+			} catch (error) {
+				totals.errors += 1;
+				console.error("deck sweep failed", {
+					orgId,
+					exception: safeExceptionTopology(error),
+				});
+			}
 		}
+		if (page.length < DECK_SWEEP_ORG_PAGE) break;
+		afterId = page[page.length - 1];
 	}
 	return totals;
 }

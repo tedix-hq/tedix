@@ -7,7 +7,7 @@ import {
 	jsonWrite,
 	sqliteIndexHint,
 } from "../../core-store/dialect";
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, sql } from "drizzle-orm";
 import type {
 	DeckPipelineConfig,
 	DeckSweepReceipt,
@@ -27,17 +27,21 @@ import {
 	workItemRelations as d1WorkItemRelations,
 } from "../../schema/work-items";
 
-/** Organizations that configured decision learning; a small table, bounded. */
+/** One id-ordered page of organizations that configured decision learning; continue with `afterId`. */
 export async function listDeckSweepOrganizations(
 	db: DbQueryClient,
 	limit = 50,
+	afterId?: string,
 ) {
 	const organizations = coreTable(db, d1Organizations);
 	const rows = await db
 		.select({ id: organizations.id })
 		.from(organizations)
 		.where(
-			sql`${jsonRead(db, organizations.metadata, ["decisionLearning"])} IS NOT NULL`,
+			and(
+				sql`${jsonRead(db, organizations.metadata, ["decisionLearning"])} IS NOT NULL`,
+				afterId === undefined ? undefined : gt(organizations.id, afterId),
+			),
 		)
 		.orderBy(organizations.id)
 		.limit(limit);
