@@ -2508,6 +2508,10 @@
 		{
 			"name": "20261216064317_superseded_agent_binding_cleanup/migration.sql",
 			"sha256": "8331bcde0fd1e7287cd5ec1e529e87c2b2962559cad74e67d160e42c9779e939"
+		},
+		{
+			"name": "20261216171149_bedrock_claude_5_5_chat_catalog/migration.sql",
+			"sha256": "06eb7971ce182d8534d42aca2c978bbb99085861f77e598a6beca682137489c0"
 		}
 	]
 }
