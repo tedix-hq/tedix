@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Card } from "@/components/kumo/card";
 import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { formatPercent } from "@/lib/format";
 import {
 	catalogAppChangelogQueryOptions,
@@ -74,9 +76,14 @@ function ToolTestsSection({ catalogAppId }: { catalogAppId: string }) {
 			summary={summary || undefined}
 		>
 			{tests.isError ? (
-				<QualityMessage>Tool test results could not be loaded.</QualityMessage>
+				<LoadError
+					title="Tool test results could not be loaded"
+					error={tests.error}
+					onRetry={() => tests.refetch()}
+					retrying={tests.isFetching}
+				/>
 			) : tests.isPending ? (
-				<QualityMessage>Loading tool tests…</QualityMessage>
+				<ListSkeleton rows={2} rowClassName="h-10" />
 			) : rows.length === 0 ? (
 				<QualityMessage>No tool tests have run for this app.</QualityMessage>
 			) : (
@@ -123,9 +130,14 @@ function DriftSection({ catalogAppId }: { catalogAppId: string }) {
 	return (
 		<QualitySection id="catalog-quality-drift-heading" title="Drift reports">
 			{drift.isError ? (
-				<QualityMessage>Drift reports could not be loaded.</QualityMessage>
+				<LoadError
+					title="Drift reports could not be loaded"
+					error={drift.error}
+					onRetry={() => drift.refetch()}
+					retrying={drift.isFetching}
+				/>
 			) : drift.isPending ? (
-				<QualityMessage>Loading drift reports…</QualityMessage>
+				<ListSkeleton rows={2} rowClassName="h-10" />
 			) : reports.length === 0 ? (
 				<QualityMessage>No upstream drift reported.</QualityMessage>
 			) : (
@@ -185,9 +197,14 @@ function ChangelogSection({ catalogAppId }: { catalogAppId: string }) {
 	return (
 		<QualitySection id="catalog-quality-changelog-heading" title="Changelog">
 			{changelog.isError ? (
-				<QualityMessage>The changelog could not be loaded.</QualityMessage>
+				<LoadError
+					title="The changelog could not be loaded"
+					error={changelog.error}
+					onRetry={() => changelog.refetch()}
+					retrying={changelog.isFetching}
+				/>
 			) : changelog.isPending ? (
-				<QualityMessage>Loading changelog…</QualityMessage>
+				<ListSkeleton rows={2} rowClassName="h-10" />
 			) : changes.length === 0 ? (
 				<QualityMessage>No recorded changes.</QualityMessage>
 			) : (
