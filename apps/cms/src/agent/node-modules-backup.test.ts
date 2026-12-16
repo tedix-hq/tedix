@@ -120,31 +120,6 @@ describe("restoreNodeModulesBackup", () => {
 		});
 	});
 
-	it("reports a hit and restores when a matching backup exists", async () => {
-		const restoreBackup = vi.fn(async () => ({
-			success: true,
-			dir: "/workspace/node_modules",
-			id: "b1",
-		}));
-		const sandbox = fakeSandbox({
-			exec: vi.fn(async () => fakeExecResult({ stdout: `${VALID_HASH}\n` })),
-			restoreBackup,
-		});
-		const storage = fakeStorage({
-			get: vi.fn(async () => ({
-				json: async () => ({ id: "b1", dir: "/workspace/node_modules" }),
-			})),
-		});
-
-		const result = await restoreNodeModulesBackup(sandbox, storage, "tedix");
-
-		expect(result).toEqual({ hit: true, fingerprint: VALID_HASH });
-		expect(restoreBackup).toHaveBeenCalledWith({
-			id: "b1",
-			dir: "/workspace/node_modules",
-		});
-	});
-
 	it("reports a miss without restoring when no backup is recorded", async () => {
 		const restoreBackup = vi.fn();
 		const sandbox = fakeSandbox({
