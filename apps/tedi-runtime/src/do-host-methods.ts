@@ -28,10 +28,9 @@ import {
 /**
  * The runtime DO's private delegation seam to the `runtime-*` modules. Each
  * method forwards to the module function that owns the behavior, bound to the
- * host adapter `AgentTediDO` supplies, so the host adapters in
- * `runtime-hosts.ts` and the tests keep addressing it as a DO member.
- * The
- * class chain splits it by responsibility: `do-host-cognition.ts`,
+ * host adapter `AgentTediDO` supplies, so the host adapters in the
+ * `runtime-hosts-*.ts` modules and the tests keep addressing it as a DO member.
+ * The class chain splits it by responsibility: `do-host-cognition.ts`,
  * `do-host-tools.ts`, `do-host-turns.ts`, and here the trace buffers, cron
  * firing, compaction and chat channels. No logic lives here.
  */

@@ -1,7 +1,15 @@
 import { AgentTediDOLifecycle } from "./do-lifecycle";
 import { runtimeCognitiveStores } from "./runtime-cognitive-stores";
 import { guestTurnHost, runtimeGuestTurns } from "./runtime-guest-turns";
-import { runtimeHosts } from "./runtime-hosts";
+import { facetTurnsHost, parentTurnsHost } from "./runtime-hosts-turns";
+import {
+	repositoryHost,
+	toolAuthorityHost,
+	workstationHost,
+} from "./runtime-hosts-tools";
+import { channelsHost, requestHost } from "./runtime-hosts-ingress";
+import { memoryHost, traceHost } from "./runtime-hosts-memory";
+import { cronHost, workflowHost } from "./runtime-hosts-workflow";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { dailyLogHasWork } from "./runtime-memory-effects";
 import { PageToolBroker } from "@tedix/chat-transport/page-tool-broker";
@@ -106,40 +114,40 @@ import { WORKSTATION_PROVISION_FIBER_NAME } from "./workstation-provisioning-att
 
 export class AgentTediDO extends AgentTediDOLifecycle {
 	protected parentTurnsHost(): RuntimeParentTurnsHost {
-		return runtimeHosts.parentTurnsHost(this);
+		return parentTurnsHost(this);
 	}
 	protected toolAuthorityHost(): RuntimeToolAuthorityHost {
-		return runtimeHosts.toolAuthorityHost(this);
+		return toolAuthorityHost(this);
 	}
 	protected workstationHost(): RuntimeWorkstationHost {
-		return runtimeHosts.workstationHost(this);
+		return workstationHost(this);
 	}
 	protected channelsHost(): RuntimeChannelsHost {
-		return runtimeHosts.channelsHost(this);
+		return channelsHost(this);
 	}
 
 	protected repositoryHost(): RuntimeRepositoryHost {
-		return runtimeHosts.repositoryHost(this);
+		return repositoryHost(this);
 	}
 
 	protected facetTurnsHost(): RuntimeFacetTurnsHost {
-		return runtimeHosts.facetTurnsHost(this);
+		return facetTurnsHost(this);
 	}
 
 	protected traceHost(): RuntimeTraceHost {
-		return runtimeHosts.traceHost(this);
+		return traceHost(this);
 	}
 
 	protected workflowHost(): RuntimeWorkflowHost {
-		return runtimeHosts.workflowHost(this);
+		return workflowHost(this);
 	}
 
 	protected memoryHost(): RuntimeMemoryHost {
-		return runtimeHosts.memoryHost(this);
+		return memoryHost(this);
 	}
 
 	protected cronHost(): RuntimeCronHost {
-		return runtimeHosts.cronHost(this);
+		return cronHost(this);
 	}
 
 	private readonly poppy = new PoppyRuntime({
@@ -166,7 +174,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		);
 	}
 	private requestHost(): RuntimeRequestHost {
-		return runtimeHosts.requestHost(this);
+		return requestHost(this);
 	}
 
 	private nativeTelegramInstance: PiTelegram | null = null;
