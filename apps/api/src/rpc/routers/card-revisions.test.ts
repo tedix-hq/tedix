@@ -24,7 +24,7 @@ const org = "11111111-1111-4111-8111-111111111111";
 const work = "22222222-2222-4222-8222-222222222222";
 const agent = "33333333-3333-4333-8333-333333333333";
 const card = "44444444-4444-4444-8444-444444444444";
-function fixture() {
+function fixture(failSend?: Error) {
 	const sqlite = createMigratedSqlite();
 	sqlite.exec(
 		`INSERT INTO organizations(id,name,slug) VALUES('${org}','Fictional','fictional'); INSERT INTO users(id,email) VALUES('person','person@example.test'),('other','other@example.test'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role) VALUES('member','${org}','person-sub','person','person@example.test','active','owner'),('other-member','${org}','other-sub','other','other@example.test','active','member'); INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${agent}','${org}','Draft author','draft-author','active'); INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('${work}','${org}','Draft','hygiene','2027-01-01T00:00:00.000Z','fixture','2026-10-19T00:00:00.000Z'); INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES('${card}','${org}','${work}','question','Review this draft?','Original text','tedi','${agent}','user','person','2026-10-19T00:00:00.000Z');`,
@@ -36,6 +36,7 @@ function fixture() {
 		env: {
 			AUTOMATION_EVENTS: {
 				send: async (event: unknown) => {
+					if (failSend) throw failSend;
 					sent.push(event);
 				},
 			},
@@ -251,6 +252,34 @@ it("delivers feedback without deciding, accepts only the owning rewrite, preserv
 			),
 		).toThrow("append-only");
 	} finally {
+		sqlite.close();
+	}
+});
+
+it("logs the error class and message when owner delivery fails", async () => {
+	class QueueOutageError extends Error {
+		override name = "QueueOutageError";
+	}
+	const { sqlite, target } = fixture(new QueueOutageError("queue unavailable"));
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		await expect(
+			target.requestCardChanges({
+				requestId: card,
+				expectedRequestVersion: 1,
+				instruction: "Shorter please",
+			}),
+		).resolves.toMatchObject({ version: 2 });
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining("Reply is durable"),
+			expect.objectContaining({
+				requestId: card,
+				errorClass: "QueueOutageError",
+				errorMessage: "queue unavailable",
+			}),
+		);
+	} finally {
+		warn.mockRestore();
 		sqlite.close();
 	}
 });

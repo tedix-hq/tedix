@@ -269,10 +269,16 @@ export const requestCardChangesProcedure = writeOs.requestCardChanges.handler(
 					}),
 				);
 				delivered = true;
-			} catch {
+			} catch (error) {
 				console.warn(
 					"[card-revisions] Reply is durable; Interaction maintenance will retry owner delivery",
-					{ requestId: request.id, responseId: result.response.id },
+					{
+						requestId: request.id,
+						responseId: result.response.id,
+						errorClass: error instanceof Error ? error.name : typeof error,
+						errorMessage:
+							error instanceof Error ? error.message : String(error),
+					},
 				);
 			}
 		}
