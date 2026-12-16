@@ -16,7 +16,11 @@ import { parseFlowOption } from "./flow-options";
 import { hasFactoryOptions, parseFactoryOption } from "./factory-options";
 import { parseAgentOption } from "./agent-options";
 import { parsePoppyOption } from "./poppy-options";
-import { parseAuditOption } from "./audit-options";
+import {
+	auditOptionNames,
+	parseAuditOption,
+	validateAuditOptions,
+} from "./audit-options";
 import { parseMemoryOption } from "./memory-options";
 
 // The local apps/mcp Worker (see docs/engineering/development.md). TedixHomeClient adds
@@ -128,19 +132,7 @@ const commandOptions: Record<string, string[]> = {
 		"--agent-scopes",
 	],
 	memory: ["--workspace", "--tedi", "-o", "--out"],
-	audit: [
-		"--actor",
-		"--action",
-		"--resource-type",
-		"--resource-id",
-		"--resource",
-		"--subject",
-		"--since",
-		"--until",
-		"--format",
-		"-o",
-		"--out",
-	],
+	audit: auditOptionNames,
 	poppy: [
 		"--client-id",
 		"--key-file",
@@ -198,6 +190,7 @@ export function parseOptions(argv: string[]): {
 	const wsEnv = process.env.TEDIX_WORKSPACE?.trim();
 	if (wsEnv) options.workspace = wsEnv;
 	const positional: string[] = [];
+	const auditFlags: string[] = [];
 	let command: string | undefined;
 	let commentText: string | undefined;
 	let commentTextFlags = 0;
@@ -212,6 +205,9 @@ export function parseOptions(argv: string[]): {
 			const value = arg.slice(equals + 1);
 			arg = arg.slice(0, equals);
 			args.splice(index, 1, arg, value);
+		}
+		if ((command === undefined || command === "audit") && arg.startsWith("-")) {
+			auditFlags.push(arg);
 		}
 		const consumed =
 			((command === "output" && arg === "--kind") ||
@@ -574,6 +570,10 @@ export function parseOptions(argv: string[]): {
 				`Unexpected value for ${arg}; check tedix ${command ?? "help"} --help`,
 			);
 		}
+	}
+
+	if (command === "audit" && !options.help && !options.version) {
+		validateAuditOptions(positional[0], auditFlags);
 	}
 
 	if (

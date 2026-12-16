@@ -50,6 +50,41 @@ test("the command map lists all five audit verbs", () => {
 	);
 });
 
+test.each([
+	[["audit", "search", "-o", "f.csv"], "-o", "search"],
+	[["audit", "--out=f.csv", "search"], "--out", "search"],
+	[["audit", "search", "--format", "csv"], "--format", "search"],
+	[["audit", "search", "--resource", "tool"], "--resource", "search"],
+	[["audit", "export", "--subject", "id"], "--subject", "export"],
+	[["--json", "audit", "export"], "--json", "export"],
+	[["audit", "export", "--cursor", "next"], "--cursor", "export"],
+	[["audit", "changes", "--action", "x"], "--action", "changes"],
+	[["audit", "change", "id", "--limit", "10"], "--limit", "change"],
+	[
+		["audit", "activity", "--resource-type", "y"],
+		"--resource-type",
+		"activity",
+	],
+] as const)("audit rejects unsupported flags in %j", (args, flag, verb) => {
+	expect(() => parseOptions([...args])).toThrow(
+		`${flag} is not valid with audit ${verb}`,
+	);
+});
+
+test.each([
+	"search --action approval.requested --cursor next --json",
+	"export --resource-type work --format csv -o f.csv",
+	"changes --resource tool --subject id --cursor 42",
+	"change id --since 2026-11-01 --json",
+	"activity --since 7d --actor id --limit 20",
+	"export --help --json",
+])("audit accepts documented options: %s", (command) => {
+	const args = command.split(" ");
+	expect(parseOptions(["audit", ...args]).options.positionals?.[0]).toBe(
+		args[0],
+	);
+});
+
 test("Work help shows the requested verb's section when available", () => {
 	const help = (...args: string[]) => {
 		const { command, options } = parseOptions([
