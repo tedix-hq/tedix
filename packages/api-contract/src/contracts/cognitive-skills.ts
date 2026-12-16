@@ -205,7 +205,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 		.input(
 			z
 				.object({
-					limit: z.number().optional(),
+					limit: z.number().int().min(1).max(200).optional(),
 					offset: z.number().optional(),
 					query: z
 						.string()
@@ -300,7 +300,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 					lifecycleState: SkillLifecycleStateSchema.optional().describe(
 						"Filter by lifecycle state",
 					),
-					limit: z.number().optional(),
+					limit: z.number().int().min(1).max(200).optional(),
 				})
 				// Strict: see skillsContract.find — a silently dropped filter on a
 				// collection read reads as an honest empty scope to the caller.
@@ -336,7 +336,13 @@ export const skillsContract = cognitiveRouter("skills").router({
 					.optional()
 					.describe("Caller tedi ID for personalized skill resolution"),
 				lifecycleState: SkillLifecycleStateSchema.optional(),
-				limit: z.number().optional().describe("Per-app cap, not a total cap"),
+				limit: z
+					.number()
+					.int()
+					.min(1)
+					.max(200)
+					.optional()
+					.describe("Per-app cap, not a total cap"),
 			}),
 		)
 		.output(
@@ -576,7 +582,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 						.string()
 						.optional()
 						.describe("Scope search to a specific app"),
-					limit: z.number().optional(),
+					limit: z.number().int().min(1).max(50).optional(),
 					summary: z
 						.boolean()
 						.optional()

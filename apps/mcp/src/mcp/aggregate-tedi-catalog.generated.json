@@ -3047,7 +3047,9 @@
 				"type": "object",
 				"properties": {
 					"limit": {
-						"type": "number"
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 200
 					},
 					"offset": {
 						"type": "number"
@@ -17483,7 +17485,9 @@
 				"type": "object",
 				"properties": {
 					"limit": {
-						"type": "number"
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 200
 					},
 					"offset": {
 						"type": "number"
