@@ -143,8 +143,8 @@ The page has no agent filter. To compare agents:
 - On **Models**, open a model's breakdown to see it split by agent.
 - From a terminal, `tedix usage agents --period 30d` prints runs, tokens,
   estimated cost and unpriced runs for each agent and each model.
-- For one tedi's credits, owners can use **Billing → Usage → Usage by tedi
-  and member**, or run `tedix usage cost --tedi <id>`.
+- For one tedi's cost, owners can use **Cost by tedi** on **Billing →
+  Overview**, or run `tedix usage cost --tedi <id>`.
 
 ## How this page relates to credits and caps
 
@@ -152,8 +152,9 @@ Tedix bills in credits; 1 credit is €0.01. This page shows US dollar
 **estimates** so you can compare agents and models, including runs on your
 own plans and keys that use no Tedix credits. It is not an invoice.
 
-- To see exact credit counts, buy credits or set monthly caps for a tedi or
-  member, owners open **Billing → Usage**. See
+- To see exact credit counts, owners open **Billing → Overview**. To buy
+  credits, they open **Billing → Credit packs**. To set monthly caps for a
+  tedi or member, they open **Billing → Limits**. See
   [Credits, plans and usage](./credits-and-billing.md).
 - A monthly cap limits the credits one tedi or member can use. A budget on
   this page limits spending for the organization, a project, a work group or
