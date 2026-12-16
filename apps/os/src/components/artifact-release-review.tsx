@@ -21,6 +21,7 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { Label } from "@/components/kumo/label";
 import { Textarea } from "@/components/kumo/textarea";
 import { getAuthenticatedOsApi, osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { artifactReleaseTargetQueryOptions } from "@/lib/query-options/home";
 import { useStepUpAuth } from "@/lib/step-up-auth";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -77,9 +78,7 @@ export function ArtifactReleaseReview({
 			toast.success("Private redaction candidate created");
 		},
 		onError: (error) =>
-			toast.error(
-				error instanceof Error ? error.message : "Candidate creation failed",
-			),
+			toast.error(errorMessage(error, "Candidate creation failed")),
 	});
 	const { requireStepUp, StepUpDialog } = useStepUpAuth({
 		tenantId: descopeTenantId ?? undefined,
@@ -125,7 +124,7 @@ export function ArtifactReleaseReview({
 				await refresh();
 				toast.success("Exact redacted revision approved");
 			} catch (error) {
-				toast.error(error instanceof Error ? error.message : "Approval failed");
+				toast.error(errorMessage(error, "Approval failed"));
 			} finally {
 				setDecisionPending(false);
 			}
@@ -155,9 +154,7 @@ export function ArtifactReleaseReview({
 				await refresh();
 				toast.success("Artifact release revoked");
 			} catch (error) {
-				toast.error(
-					error instanceof Error ? error.message : "Revocation failed",
-				);
+				toast.error(errorMessage(error, "Revocation failed"));
 			} finally {
 				setDecisionPending(false);
 			}
@@ -174,11 +171,7 @@ export function ArtifactReleaseReview({
 			});
 			setReleaseUrl(result.url);
 		} catch (error) {
-			toast.error(
-				error instanceof Error
-					? error.message
-					: "Could not create release link",
-			);
+			toast.error(errorMessage(error, "Could not create release link"));
 		}
 	};
 	if (!open)
