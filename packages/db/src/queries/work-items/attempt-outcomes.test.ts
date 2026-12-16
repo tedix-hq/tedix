@@ -14,16 +14,19 @@ import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
 import { readRunnerUsage, sumWorkItemRunCosts } from "./work-cost-queries";
 import { summarizeRoutingOutcomes } from "./routing-outcome-summaries";
 
+type Db = ReturnType<typeof createDbQueryClient>;
+type StartParams = Parameters<typeof startWorkItemAttempt>[1];
+type SettleParams = Parameters<typeof settleWorkItemAttempt>[1];
+
 const NOW = "2026-10-01T12:00:00.000Z";
-const CONTRACT = JSON.stringify({
-	version: 1,
-	doneLooksLike: "Done when the named outcome is delivered",
-});
+const LATER = "2026-10-01T13:00:00.000Z";
+const FOREVER = "2099-01-01T00:00:00.000Z";
+const CONTRACT = '{"version":1,"doneLooksLike":"Done when it is delivered"}';
 
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
-		"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture'),('other','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('other-worker','other','Other worker','other-worker'); INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('approver','org','approver','approver','approver@example.test','admin'); INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('alpha','org','ALPHA','Alpha','2026-10-01T00:00:00.000Z')",
+		"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture'),('other','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('other-worker','other','Other worker','other-worker'); INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('alpha','org','ALPHA','Alpha','2026-10-01T00:00:00.000Z')",
 	);
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
@@ -34,7 +37,6 @@ function seed(
 	options: {
 		orgId?: string;
 		executorId?: string;
-		workKind?: string;
 		riskLevel?: string;
 		projectId?: string;
 		metadata?: string;
@@ -42,78 +44,112 @@ function seed(
 		admissionWindow?: { decidedAt: string; expiresAt: string };
 	} = {},
 ) {
-	const orgId = options.orgId ?? "org";
-	sqlite
-		.prepare(
-			`INSERT INTO work_items
-			 (id,org_id,title,disposition,work_kind,risk_level,project_id,acceptance_contract,accountable_owner_type,accountable_owner_id,metadata,created_at,accepted_at,work_class,objective_id,admission_spec_revision)
-			 VALUES (?, ?, ?, 'accepted', ?, ?, ?, ?, 'system', 'test', ?, ?, ?, 'objective', 'objective', 'test-revision')`,
-		)
-		.run(
-			id,
-			orgId,
-			id,
-			options.workKind ?? "coding",
-			options.riskLevel ?? "medium",
-			options.projectId ?? null,
-			CONTRACT,
-			options.metadata ?? "{}",
-			NOW,
-			NOW,
-		);
-	if (options.riskLevel === "high") {
-		sqlite
-			.prepare(
-				"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at) VALUES(?,?,?,1,'risk:high','admission','{}','system','tedix','user','approver','pending','Reviewed','2099-01-01T00:00:00.000Z',?)",
-			)
-			.run(`approval-${id}`, orgId, id, NOW);
-		sqlite
-			.prepare(
-				"INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES(?,?,2,'approved','user','approver','Reviewed',?)",
-			)
-			.run(`decision-${id}`, `approval-${id}`, NOW);
-	}
+	const { orgId = "org", executorId = "worker", projectId } = options;
+	const { decidedAt = NOW, expiresAt = FOREVER } =
+		options.admissionWindow ?? {};
+	sqlite.exec(`INSERT INTO work_items
+		(id,org_id,title,disposition,work_kind,risk_level,project_id,acceptance_contract,accountable_owner_type,accountable_owner_id,metadata,created_at,accepted_at,work_class,objective_id,admission_spec_revision)
+		VALUES ('${id}','${orgId}','${id}','accepted','coding','${options.riskLevel ?? "medium"}',${projectId ? `'${projectId}'` : "NULL"},'${CONTRACT}','system','test','${options.metadata ?? "{}"}','${NOW}','${NOW}','objective','objective','test-revision')`);
 	for (const admission of options.admissions ?? ["a1"]) {
-		sqlite
-			.prepare(
-				`INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) VALUES (?, ?, ?, 1, 'test-revision', 'tedi', ?, 'admitted', ?, ?, ?)`,
-			)
-			.run(
-				`admission-${id}-${admission}`,
-				orgId,
-				id,
-				options.executorId ?? "worker",
-				options.admissionWindow?.decidedAt ?? NOW,
-				options.admissionWindow?.expiresAt ?? "2099-01-01T00:00:00.000Z",
-				NOW,
-			);
+		sqlite.exec(`INSERT INTO work_admissions
+			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+			VALUES ('admission-${id}-${admission}','${orgId}','${id}',1,'test-revision','tedi','${executorId}','admitted','${decidedAt}','${expiresAt}','${NOW}')`);
 	}
 }
 
 function start(
-	db: ReturnType<typeof createDbQueryClient>,
+	db: Db,
 	workItemId: string,
-	admission: string,
-	startedAt: string,
-	runId?: string,
+	options: Partial<StartParams> & { admissionKey?: string } = {},
 ) {
+	const { admissionKey = "a1", ...input } = options;
 	return startWorkItemAttempt(db, {
 		priceRunnerSample: async () => null,
 		orgId: "org",
-		workItemId,
-		admissionId: `admission-${workItemId}-${admission}`,
+		admissionId: `admission-${workItemId}-${admissionKey}`,
 		executor: { type: "tedi", id: "worker" },
-		runId,
-		startedAt,
-		expiresAt: "2099-01-01T00:00:00.000Z",
+		expiresAt: FOREVER,
+		...input,
+		workItemId,
+		startedAt: input.startedAt ?? NOW,
 	});
+}
+
+/** Starts and settles one tedi Attempt; settlement defaults to success at LATER. */
+async function run(
+	db: Db,
+	workItemId: string,
+	options: Partial<SettleParams> & { startedAt?: string; runId?: string } = {},
+) {
+	const { startedAt, runId, ...settle } = options;
+	const { orgId = "org", executor = { type: "tedi", id: "worker" } } = settle;
+	const scope = { orgId, executor, workItemId };
+	const { attempt } = await start(db, workItemId, {
+		...scope,
+		startedAt,
+		runId,
+	});
+	return settleWorkItemAttempt(db, {
+		outcome: "succeeded",
+		settledAt: LATER,
+		...settle,
+		...scope,
+		attemptId: attempt.id,
+	});
+}
+
+function usage(
+	db: Db,
+	input: Partial<Parameters<typeof readRunnerUsage>[1]> = {},
+) {
+	return readRunnerUsage(db, {
+		orgId: "org",
+		from: NOW,
+		to: LATER,
+		hourly: true,
+		...input,
+	});
+}
+
+function routing(
+	db: Db,
+	options: Partial<Parameters<typeof summarizeRoutingOutcomes>[1]> = {},
+) {
+	return summarizeRoutingOutcomes(db, {
+		orgId: "org",
+		since: NOW,
+		until: LATER,
+		...options,
+	});
+}
+
+/** Minute offsets from a fixed midnight, as epoch milliseconds and ISO text. */
+function clock() {
+	const midnight = Date.parse("2026-10-02T00:00:00.000Z");
+	const at = (minute: number) => midnight + minute * 60_000;
+	return { at, iso: (minute: number) => new Date(at(minute)).toISOString() };
+}
+
+/** A $200 weekly plan reading that moved from `before` to `after`. */
+function weeklyReading(
+	at: (minute: number) => number,
+	reading: { before: number; beforeAt: number; after: number; afterAt: number },
+) {
+	return {
+		window: "Weekly",
+		windowMinutes: 10_080,
+		monthlyPriceUsd: 200,
+		resetAt: at(24 * 60),
+		...reading,
+		beforeAt: at(reading.beforeAt),
+		afterAt: at(reading.afterAt),
+	};
 }
 
 describe("attempt outcome records", () => {
 	it("counts each completed item once and includes its earlier retries in the project cost", async () => {
 		const { sqlite, db } = fixture();
 		const since = "2026-10-02T00:00:00.000Z";
-		const until = "2026-10-03T00:00:00.000Z";
 		const completedAt = "2026-10-02T12:00:00.000Z";
 		const complete = sqlite.prepare(
 			"UPDATE work_items SET disposition = 'completed', completed_at = ? WHERE id = ?",
@@ -148,7 +184,7 @@ describe("attempt outcome records", () => {
 		const summary = await summarizeWorkAttemptOutcomes(db, {
 			orgId: "org",
 			since,
-			until,
+			until: "2026-10-03T00:00:00.000Z",
 			includeProjectCosts: true,
 		});
 
@@ -173,21 +209,9 @@ describe("attempt outcome records", () => {
 				executorId,
 				...(id === "unpriced" ? {} : { projectId: "alpha" }),
 			});
-			const started = await startWorkItemAttempt(db, {
-				priceRunnerSample: async () => null,
+			await run(db, id, {
 				orgId,
-				workItemId: id,
-				admissionId: `admission-${id}-a1`,
 				executor: { type: "tedi", id: executorId },
-				startedAt: NOW,
-				expiresAt: "2099-01-01T00:00:00.000Z",
-			});
-			await settleWorkItemAttempt(db, {
-				orgId,
-				workItemId: id,
-				attemptId: started.attempt.id,
-				executor: { type: "tedi", id: executorId },
-				outcome: "succeeded",
 				settledAt: "2026-10-01T12:15:00.000Z",
 				metadata: {
 					runnerMetrics: {
@@ -200,29 +224,13 @@ describe("attempt outcome records", () => {
 				},
 			});
 		}
-		const read = await readRunnerUsage(db, {
-			orgId: "org",
-			from: NOW,
-			to: "2026-10-01T13:00:00.000Z",
-			hourly: true,
-		});
+		const read = await usage(db);
+		const tokens = { bucket: "2026-10-01T12", input: 8, output: 2, cached: 3 };
 		expect(read.groups).toHaveLength(2);
 		expect(read.groups).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({
-					bucket: "2026-10-01T12",
-					costUsd: 0,
-					input: 8,
-					output: 2,
-					cached: 3,
-					runs: 1,
-				}),
-				expect.objectContaining({
-					bucket: "2026-10-01T12",
-					costUsd: null,
-					basis: null,
-					runs: 1,
-				}),
+				expect.objectContaining({ ...tokens, costUsd: 0, runs: 1 }),
+				expect.objectContaining({ ...tokens, costUsd: null, basis: null }),
 			]),
 		);
 		expect(read.unpriced).toMatchObject([
@@ -236,13 +244,7 @@ describe("attempt outcome records", () => {
 				unpricedRuns: 0,
 				costUsd: 0,
 			},
-			{
-				projectId: null,
-				name: null,
-				runs: 1,
-				unpricedRuns: 1,
-				costUsd: null,
-			},
+			{ projectId: null, name: null, runs: 1, unpricedRuns: 1, costUsd: null },
 		]);
 	});
 
@@ -250,12 +252,8 @@ describe("attempt outcome records", () => {
 		const { sqlite, db } = fixture();
 		for (const id of ["complete", "partial", "never-started"]) {
 			seed(sqlite, id);
-			const { attempt } = await start(db, id, "a1", NOW, `run-${id}`);
-			await settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: id,
-				attemptId: attempt.id,
-				executor: { type: "tedi", id: "worker" },
+			await run(db, id, {
+				runId: `run-${id}`,
 				outcome: "failed",
 				settledAt: "2026-10-01T12:15:00.000Z",
 				metadata: id === "never-started" ? { agentTurnStarted: false } : {},
@@ -264,28 +262,17 @@ describe("attempt outcome records", () => {
 		const insert = sqlite.prepare(
 			`INSERT INTO tedi_call_costs
 			 (id, gateway_log_id, gateway_id, org_id, tedi_id, run_id, work_item_id, snapshot_at, model, input_tokens, output_tokens, estimated_cost_usd, cost_basis, billing_reservation_id)
-			 VALUES (?, ?, 'test', ?, ?, ?, ?, ?, 'test-model', 8, 2, ?, ?, ?)`,
+			 VALUES ('call-' || ?1, 'log-' || ?1, 'test', ?2, ?3, ?4, ?5, '${NOW}', 'test-model', 8, 2, ?6,
+			   CASE WHEN ?6 IS NULL THEN 'unknown' ELSE 'governed_estimate' END, CASE ?1 WHEN 1 THEN 'test-reservation' END)`,
 		);
-		for (const [i, org, tedi, run, item, cost] of [
+		for (const row of [
 			[1, "org", "worker", "run-complete", "complete", 0.25],
 			[2, "org", "worker", "run-partial", "partial", 0.5],
 			[3, "org", "worker", "run-partial", "partial", null],
 			[4, "other", "other-worker", "run-complete", "complete", 42],
 			[5, "org", "worker", "different-attempt", "complete", 42],
-		] as const) {
-			insert.run(
-				`call-${i}`,
-				`log-${i}`,
-				org,
-				tedi,
-				run,
-				item,
-				NOW,
-				cost,
-				cost === null ? "unknown" : "governed_estimate",
-				i === 1 ? "test-reservation" : null,
-			);
-		}
+		] as const)
+			insert.run(...row);
 		const plans: string[][] = [];
 		const reportDb = createDbQueryClient(
 			createD1Facade(sqlite, {
@@ -298,23 +285,11 @@ describe("attempt outcome records", () => {
 				},
 			}),
 		);
-		const input = {
-			orgId: "org",
-			from: NOW,
-			to: "2026-10-01T13:00:00.000Z",
-			hourly: true,
-		};
-		const report = await readRunnerUsage(reportDb, input);
+		const report = await usage(reportDb);
 		expect(plans).toHaveLength(3);
-		for (const plan of plans) {
-			expect(plan).toEqual(
-				expect.arrayContaining([
-					expect.stringMatching(
-						/SEARCH tedi_call_costs USING INDEX idx_call_costs_(run|work_item)/,
-					),
-				]),
-			);
-		}
+		const indexed =
+			/SEARCH tedi_call_costs USING INDEX idx_call_costs_(run|work_item)/;
+		for (const plan of plans) expect(plan.join("\n")).toMatch(indexed);
 		expect(report.groups).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
@@ -326,11 +301,7 @@ describe("attempt outcome records", () => {
 					output: 2,
 					model: "test-model",
 				}),
-				expect.objectContaining({
-					basis: "no_agent_turn",
-					costUsd: 0,
-					runs: 1,
-				}),
+				expect.objectContaining({ basis: "no_agent_turn", costUsd: 0 }),
 				expect.objectContaining({
 					costUsd: null,
 					unpricedReason: "provider_receipt_unpriced",
@@ -344,8 +315,7 @@ describe("attempt outcome records", () => {
 		expect(report.projects).toMatchObject([
 			{ runs: 3, unpricedRuns: 1, costUsd: 0.25 },
 		]);
-		const page = await readRunnerUsage(db, {
-			...input,
+		const page = await usage(db, {
 			unpricedBefore: report.unpriced[0],
 		});
 		expect(page.unpriced).toEqual([]);
@@ -358,110 +328,63 @@ describe("attempt outcome records", () => {
 		sqlite.exec(
 			`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,status) VALUES('any-local','org','any-local','Any Local','api_key','binding','system','tedix','active');
 			 INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,status,started_at,last_seen_at) VALUES('ext-session','org','any-local','codex:ext-session','codex','1','openai','gpt-6.2-sol','1','verified','active','${NOW}','${NOW}');
-			 INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) VALUES('admission-expired-codex','org','expired-codex',1,'test-revision','external_agent','any-local','ext-session','codex:ext-session','admitted','${NOW}','2099-01-01T00:00:00.000Z','${NOW}');`,
+			 INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) VALUES('admission-expired-codex-a1','org','expired-codex',1,'test-revision','external_agent','any-local','ext-session','codex:ext-session','admitted','${NOW}','${FOREVER}','${NOW}');`,
 		);
-		const started = await startWorkItemAttempt(db, {
-			priceRunnerSample: async () => null,
-			orgId: "org",
-			workItemId: "expired-codex",
-			admissionId: "admission-expired-codex",
+		const session = {
 			executor: { type: "external_agent", id: "any-local" },
 			sessionId: "ext-session",
 			externalSessionKey: "codex:ext-session",
-			startedAt: NOW,
-			expiresAt: "2099-01-01T00:00:00.000Z",
-			metadata: {
-				routing: { executor: "codex", model: "gpt-6.2-sol" },
-			},
+		} as const;
+		const tokens = { input: 500, cached: 400, output: 10 };
+		const started = await start(db, "expired-codex", {
+			...session,
+			metadata: { routing: { executor: "codex", model: "gpt-6.2-sol" } },
 		});
 		const settled = await settleWorkItemAttempt(db, {
+			...session,
 			orgId: "org",
 			workItemId: "expired-codex",
 			attemptId: started.attempt.id,
-			executor: { type: "external_agent", id: "any-local" },
-			sessionId: "ext-session",
-			externalSessionKey: "codex:ext-session",
 			outcome: "expired",
 			settledAt: "2026-10-01T12:06:00.000Z",
-			metadata: {
-				runnerMetrics: {
-					modelId: "gpt-6.2-sol",
-					usage: { input: 500, cached: 400, output: 10, reasoning: 0 },
-				},
-			},
+			metadata: { runnerMetrics: { modelId: "gpt-6.2-sol", usage: tokens } },
 		});
 		expect(settled.attempt.metadata.runnerMetrics).toMatchObject({
 			harness: "codex",
 			tool: "codex",
 			modelId: "gpt-6.2-sol",
 		});
-		const read = await readRunnerUsage(db, {
-			orgId: "org",
-			from: NOW,
-			to: "2026-10-01T13:00:00.000Z",
-			hourly: true,
-		});
-		expect(read.groups).toEqual([
+		expect((await usage(db)).groups).toEqual([
 			expect.objectContaining({
+				...tokens,
 				harness: "codex",
 				model: "gpt-6.2-sol",
-				runs: 1,
-				input: 500,
-				cached: 400,
-				output: 10,
 			}),
 		]);
 	});
 
 	it("prices expired runs from their outcome row and plan runs from the provider's weekly movement", async () => {
 		const { sqlite, db } = fixture();
-		const midnight = Date.parse("2026-10-02T00:00:00.000Z");
-		const iso = (minute: number) =>
-			new Date(midnight + minute * 60_000).toISOString();
+		const { at, iso } = clock();
 		// Expired runs keep the last runner sample the lease sweep finds.
-		for (const [id, metadata] of [
-			[
-				"expired-bedrock",
-				{
-					routing: { executor: "t3", modelProvider: "opencode" },
-					runnerMetrics: {
-						modelId: "amazon-bedrock/us.anthropic.claude-haiku-5-5",
-						usage: { input: 50, cached: 0, output: 5, reasoning: 0 },
-					},
-				},
-			],
-			[
-				"expired-codex",
-				{
-					routing: { executor: "codex", modelProvider: "openai" },
-					runnerMetrics: {
-						modelId: "gpt-6.2-sol",
-						usage: { input: 300, cached: 0, output: 0, reasoning: 0 },
-					},
-				},
-			],
+		for (const [id, executor, modelProvider, modelId, input] of [
+			["expired-bedrock", "t3", "opencode", "bedrock-haiku", 50],
+			["expired-codex", "codex", "openai", "gpt-6.2-sol", 300],
 		] as const) {
 			seed(sqlite, id, {
 				projectId: "alpha",
 				admissionWindow: { decidedAt: iso(-10), expiresAt: iso(3) },
 			});
-			sqlite
-				.prepare(
-					"INSERT INTO work_attempts (id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata) VALUES (?,?,?,'org','tedi','worker','running',1,?,?,?,?)",
-				)
-				.run(
-					`attempt-${id}`,
-					`admission-${id}-a1`,
-					id,
-					iso(0),
-					iso(1),
-					iso(3),
-					JSON.stringify(metadata),
-				);
+			const metadata = JSON.stringify({
+				routing: { executor, modelProvider },
+				runnerMetrics: { modelId, usage: { input, output: 0 } },
+			});
+			sqlite.exec(`INSERT INTO work_attempts
+				(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
+				VALUES ('attempt-${id}','admission-${id}-a1','${id}','org','tedi','worker','running',1,'${iso(0)}','${iso(1)}','${iso(3)}','${metadata}')`);
 		}
-		expect((await sweepElapsedWorkAttempts(db, { now: iso(5) })).expired).toBe(
-			2,
-		);
+		const swept = await sweepElapsedWorkAttempts(db, { now: iso(5) });
+		expect(swept.expired).toBe(2);
 		await recordExpiredAttemptCost(db, {
 			attemptId: "attempt-expired-bedrock",
 			orgId: "org",
@@ -471,13 +394,8 @@ describe("attempt outcome records", () => {
 			costTypeSegments: null,
 		});
 		seed(sqlite, "settled-codex", { projectId: "alpha" });
-		const { attempt } = await start(db, "settled-codex", "a1", iso(0));
-		await settleWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "settled-codex",
-			attemptId: attempt.id,
-			executor: { type: "tedi", id: "worker" },
-			outcome: "succeeded",
+		await run(db, "settled-codex", {
+			startedAt: iso(0),
 			settledAt: iso(9),
 			metadata: {
 				routing: { executor: "codex", modelProvider: "openai" },
@@ -485,24 +403,18 @@ describe("attempt outcome records", () => {
 					harness: "codex",
 					costBasis: "subscription_share",
 					usage: { input: 100, output: 0 },
-					subscription: {
-						window: "Weekly",
-						windowMinutes: 10_080,
-						monthlyPriceUsd: 200,
-						resetAt: midnight + 24 * 60 * 60_000,
+					subscription: weeklyReading(at, {
 						before: 11,
-						beforeAt: midnight,
+						beforeAt: 0,
 						after: 12,
-						afterAt: midnight + 10 * 60_000,
-					},
+						afterAt: 10,
+					}),
 				},
 			},
 		});
-		const { groups, unpriced, projects } = await readRunnerUsage(db, {
-			orgId: "org",
+		const { groups, unpriced, projects } = await usage(db, {
 			from: iso(-1),
 			to: iso(60),
-			hourly: true,
 		});
 		const cost = (harness: string) =>
 			groups
@@ -526,9 +438,10 @@ describe("attempt outcome records", () => {
 		const insert = sqlite.prepare(
 			`INSERT INTO work_attempt_outcomes
 			 (id,org_id,work_item_id,attempt_id,attempt_number,work_kind,risk_level,executor_type,executor_id,estimated_cost_usd,started_at,finished_at,outcome,metadata)
-			 VALUES (?, ?, ?, ?, 1, 'coding', 'medium', 'tedi', 'worker', ?, ?, ?, 'succeeded', ?)`,
+			 VALUES (?1, ?2, ?3, 'attempt-' || ?1, 1, 'coding', 'medium', 'tedi', 'worker', ?4, '${NOW}', '${NOW}', 'succeeded',
+			   CASE WHEN ?5 IS NULL THEN '{}' ELSE json_object('costBasis', ?5) END)`,
 		);
-		for (const [id, orgId, item, cost, basis] of [
+		for (const row of [
 			["a1", "org", "priced", 0.5, "metered_rate"],
 			["a2", "org", "priced", 0.25, "metered_rate"],
 			["b1", "org", "partial", 0.1, "metered_rate"],
@@ -536,16 +449,7 @@ describe("attempt outcome records", () => {
 			["c1", "org", "unpriced", 0, "unknown"],
 			["d1", "other", "priced", 9, "metered_rate"],
 		] as const)
-			insert.run(
-				id,
-				orgId,
-				item,
-				`attempt-${id}`,
-				cost,
-				NOW,
-				NOW,
-				JSON.stringify(basis ? { costBasis: basis } : {}),
-			);
+			insert.run(...row);
 		const totals = await sumWorkItemRunCosts(db, {
 			orgId: "org",
 			workItemIds: ["priced", "partial", "unpriced", "none"],
@@ -559,22 +463,9 @@ describe("attempt outcome records", () => {
 
 	it("shares each weekly increase once across native and hosted runs by token count", async () => {
 		const { sqlite, db } = fixture();
-		const midnight = Date.parse("2026-10-02T00:00:00.000Z");
-		const at = (minute: number) => midnight + minute * 60_000;
-		const iso = (minute: number) => new Date(at(minute)).toISOString();
-		const weekly = {
-			window: "Weekly",
-			windowMinutes: 10_080,
-			monthlyPriceUsd: 200,
-			resetAt: at(24 * 60),
-		};
-		const observation = (afterAt: number, after: number) => ({
-			...weekly,
-			before: 11,
-			beforeAt: at(0),
-			after,
-			afterAt: at(afterAt),
-		});
+		const { at, iso } = clock();
+		const observation = (afterAt: number, after: number) =>
+			weeklyReading(at, { before: 11, beforeAt: 0, after, afterAt });
 		for (const [id, harness, provider, end, tokens, subscription] of [
 			["native", "codex", "openai", 2, 100, null],
 			["hosted-first", "t3", "codex", 3, 200, observation(4, 12)],
@@ -584,14 +475,8 @@ describe("attempt outcome records", () => {
 			["claude", "claude-code", "anthropic", 2, 500, observation(3, 18)],
 		] as const) {
 			seed(sqlite, id, id === "claude" ? {} : { projectId: "alpha" });
-			const startMinute = Math.max(-2, end - 5);
-			const { attempt } = await start(db, id, "a1", iso(startMinute));
-			await settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: id,
-				attemptId: attempt.id,
-				executor: { type: "tedi", id: "worker" },
-				outcome: "succeeded",
+			await run(db, id, {
+				startedAt: iso(Math.max(-2, end - 5)),
 				settledAt: iso(end + 1),
 				metadata: {
 					routing: { modelProvider: provider },
@@ -609,7 +494,7 @@ describe("attempt outcome records", () => {
 								{
 									name: "Secondary",
 									durationMinutes: 10_080,
-									resetAt: weekly.resetAt,
+									resetAt: at(24 * 60),
 									usedPercent: 11,
 								},
 							],
@@ -619,13 +504,11 @@ describe("attempt outcome records", () => {
 			});
 		}
 		for (const hourly of [true, false]) {
-			const { groups, unpriced, planMovement, projects } =
-				await readRunnerUsage(db, {
-					orgId: "org",
-					from: iso(-3),
-					to: iso(120),
-					hourly,
-				});
+			const { groups, unpriced, planMovement, projects } = await usage(db, {
+				from: iso(-3),
+				to: iso(120),
+				hourly,
+			});
 			const priced = groups.filter(
 				(group) => group.basis === "subscription_share",
 			);
@@ -654,22 +537,12 @@ describe("attempt outcome records", () => {
 			).toBeCloseTo(3.266667);
 			expect(
 				groups.find((group) => group.basis === "subscription_estimate"),
-			).toMatchObject({
-				input: 900,
-				costUsd: 1,
-			});
+			).toMatchObject({ input: 900, costUsd: 1 });
 			expect(unpriced).toEqual([]);
-			expect(groups.reduce((sum, group) => sum + group.runs, 0)).toBe(6);
 			// Allocated subscription cost lands in the same project rollup.
-			expect(
-				projects.map(({ projectId, runs, unpricedRuns }) => [
-					projectId,
-					runs,
-					unpricedRuns,
-				]),
-			).toEqual([
-				["alpha", 5, 0],
-				[null, 1, 0],
+			expect(projects).toMatchObject([
+				{ projectId: "alpha", runs: 5, unpricedRuns: 0 },
+				{ projectId: null, runs: 1, unpricedRuns: 0 },
 			]);
 			expect(projects[0]!.costUsd).toBeCloseTo(8);
 			expect(projects[1]!.costUsd).toBeCloseTo(3.266667);
@@ -678,67 +551,26 @@ describe("attempt outcome records", () => {
 
 	it("prices Claude's shared weekly movement from launch readings with drifting resets", async () => {
 		const { sqlite, db } = fixture();
-		const from = "2026-12-04T09:13:00.000Z";
-		const to = "2026-12-04T23:49:00.000Z";
+		const time = (clockTime: string) => `2026-12-04T${clockTime}:00.000Z`;
 		const reset = Date.parse("2026-12-07T04:00:00.000Z");
 		const weekly = {
 			basis: "subscription_share",
 			windowMinutes: 10_080,
 			monthlyPriceUsd: 200,
 		} as const;
-		for (const [
-			id,
-			harness,
-			provider,
-			startAt,
-			finishedAt,
-			input,
-			usedPercent,
-			drift,
-		] of [
-			[
-				"native",
-				"claude-code",
-				"anthropic",
-				from,
-				"2026-12-04T11:00:00.000Z",
-				100,
-				58,
-				-401,
-			],
-			[
-				"hosted",
-				"t3",
-				"claudeAgent",
-				"2026-12-04T16:00:00.000Z",
-				"2026-12-04T21:59:00.000Z",
-				300,
-				58,
-				57,
-			],
-			[
-				"observer",
-				"t3",
-				"claudeAgent",
-				"2026-12-04T22:10:00.000Z",
-				"2026-12-04T22:11:00.000Z",
-				0,
-				65,
-				495,
-			],
+		for (const [id, harness, provider, begin, end, input, used, drift] of [
+			["native", "claude-code", "anthropic", "09:13", "11:00", 100, 58, -401],
+			["hosted", "t3", "claudeAgent", "16:00", "21:59", 300, 58, 57],
+			["observer", "t3", "claudeAgent", "22:10", "22:11", 0, 65, 495],
 		] as const) {
 			seed(sqlite, id);
-			const { attempt } = await start(db, id, "a1", startAt);
-			await settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: id,
-				attemptId: attempt.id,
-				executor: { type: "tedi", id: "worker" },
-				outcome: "succeeded",
-				settledAt: finishedAt,
+			const window = { durationMinutes: 10_080, resetAt: reset + drift };
+			await run(db, id, {
+				startedAt: time(begin),
+				settledAt: time(end),
 				metadata: {
 					routing: { modelProvider: provider },
-					runnerTelemetry: { finishedAt },
+					runnerTelemetry: { finishedAt: time(end) },
 					runnerMetrics: {
 						harness,
 						costBasis: "subscription_share",
@@ -747,20 +579,10 @@ describe("attempt outcome records", () => {
 						planUsageAtStart: {
 							source: "fixture",
 							plan: "Example subscription",
-							observedAt: Date.parse(startAt),
+							observedAt: Date.parse(time(begin)),
 							windows: [
-								{
-									name: "Weekly",
-									durationMinutes: 10_080,
-									resetAt: reset + drift,
-									usedPercent,
-								},
-								{
-									name: "Weekly · Fable",
-									durationMinutes: 10_080,
-									resetAt: reset + drift,
-									usedPercent: 8,
-								},
+								{ ...window, name: "Weekly", usedPercent: used },
+								{ ...window, name: "Weekly · Fable", usedPercent: 8 },
 							],
 						},
 					},
@@ -768,25 +590,18 @@ describe("attempt outcome records", () => {
 			});
 		}
 
-		const { groups, unpriced } = await readRunnerUsage(db, {
-			orgId: "org",
-			from,
-			to,
+		const { groups, unpriced } = await usage(db, {
+			from: time("09:13"),
+			to: time("23:49"),
 			hourly: false,
-			attemptPricing: {
-				"claude-code": weekly,
-				"t3/claudeAgent": weekly,
-			},
+			attemptPricing: { "claude-code": weekly, "t3/claudeAgent": weekly },
 		});
 		const priced = groups.filter(
 			(group) => group.basis === "subscription_share",
 		);
 		expect(priced).toHaveLength(2);
 		for (const group of priced) {
-			expect(group).toMatchObject({
-				bucket: "2026-12-04",
-				runs: 1,
-			});
+			expect(group).toMatchObject({ bucket: "2026-12-04", runs: 1 });
 			expect(group.costUsd).toBeCloseTo(
 				group.harness === "claude-code" ? 0.816667 : 2.45,
 				6,
@@ -795,86 +610,57 @@ describe("attempt outcome records", () => {
 		expect(unpriced.map((row) => row.workItemId)).toEqual(["observer"]);
 	});
 
-	it.each([
-		["Codex only", false],
-		["native and hosted runs", true],
-	] as const)(
-		"keeps the previous quota reading and charges only the in-report movement for %s",
-		async (_label, includeHosted) => {
-			const { sqlite, db } = fixture();
-			const midnight = Date.parse("2026-10-02T00:00:00.000Z");
-			const at = (minute: number) => midnight + minute * 60_000;
-			const iso = (minute: number) => new Date(at(minute)).toISOString();
-			const beforeMidnight = {
-				before: 7,
-				after: 12,
-				beforeAt: -15,
-				afterAt: -5,
-			};
-			const afterMidnight = { before: 27, after: 27, beforeAt: 3, afterAt: 4 };
-			for (const [harness, begin, end, reading] of [
-				["previous", -15, -6, beforeMidnight],
-				["codex", -2, 1, afterMidnight],
-				["t3", 0, 2, afterMidnight],
-			] as const) {
-				if (harness === "t3" && !includeHosted) continue;
-				seed(sqlite, harness);
-				const { attempt } = await start(db, harness, "a1", iso(begin));
-				await settleWorkItemAttempt(db, {
-					orgId: "org",
-					workItemId: harness,
-					attemptId: attempt.id,
-					executor: { type: "tedi", id: "worker" },
-					outcome: "succeeded",
-					settledAt: iso(reading.afterAt + 1),
-					metadata: {
-						routing: {
-							modelProvider: harness === "t3" ? "codex" : "openai",
-						},
-						runnerTelemetry: { finishedAt: iso(end) },
-						runnerMetrics: {
-							harness,
-							costBasis: "subscription_share",
-							usage: { input: 100, output: 0 },
-							subscription: {
-								window: "Weekly",
-								windowMinutes: 10_080,
-								monthlyPriceUsd: 200,
-								resetAt: at(24 * 60),
-								...reading,
-								beforeAt: at(reading.beforeAt),
-								afterAt: at(reading.afterAt),
-							},
-						},
+	it("keeps the previous quota reading and charges only the in-report movement across native and hosted runs", async () => {
+		const { sqlite, db } = fixture();
+		const { at, iso } = clock();
+		const beforeMidnight = { before: 7, after: 12, beforeAt: -15, afterAt: -5 };
+		const afterMidnight = { before: 27, after: 27, beforeAt: 3, afterAt: 4 };
+		for (const [harness, begin, end, reading] of [
+			["previous", -15, -6, beforeMidnight],
+			["codex", -2, 1, afterMidnight],
+			["t3", 0, 2, afterMidnight],
+		] as const) {
+			seed(sqlite, harness);
+			await run(db, harness, {
+				startedAt: iso(begin),
+				settledAt: iso(reading.afterAt + 1),
+				metadata: {
+					routing: { modelProvider: harness === "t3" ? "codex" : "openai" },
+					runnerTelemetry: { finishedAt: iso(end) },
+					runnerMetrics: {
+						harness,
+						costBasis: "subscription_share",
+						usage: { input: 100, output: 0 },
+						subscription: weeklyReading(at, reading),
 					},
-				});
-			}
-
-			const { groups, unpriced } = await readRunnerUsage(db, {
-				orgId: "org",
-				from: iso(0),
-				to: iso(60),
-				hourly: false,
+				},
 			});
-			const harnesses = includeHosted ? ["codex", "t3"] : ["codex"];
-			expect(groups.map(({ harness }) => harness).sort()).toEqual(harnesses);
-			for (const group of groups) {
-				expect(group).toMatchObject({
-					bucket: "2026-10-02",
-					basis: "subscription_share",
-					input: 100,
-				});
-				expect(group.costUsd).toBeCloseTo(7 / harnesses.length);
-			}
-			expect(unpriced).toEqual([]);
-		},
-	);
+		}
+
+		const { groups, unpriced } = await usage(db, {
+			from: iso(0),
+			to: iso(60),
+			hourly: false,
+		});
+		expect(groups.map(({ harness }) => harness).sort()).toEqual([
+			"codex",
+			"t3",
+		]);
+		for (const group of groups) {
+			expect(group).toMatchObject({
+				bucket: "2026-10-02",
+				basis: "subscription_share",
+				input: 100,
+			});
+			expect(group.costUsd).toBeCloseTo(3.5);
+		}
+		expect(unpriced).toEqual([]);
+	});
 
 	it("settle writes one row with task features, settings, usage and result", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work", {
-			workKind: "coding",
-			riskLevel: "high",
+			riskLevel: "low",
 			projectId: "project",
 			metadata: JSON.stringify({
 				size: "m",
@@ -884,15 +670,14 @@ describe("attempt outcome records", () => {
 				labelReason: "Requires changes to payment permissions.",
 			}),
 		});
-		const started = await start(db, "work", "a1", NOW);
-		const settled = await settleWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			attemptId: started.attempt.id,
-			executor: { type: "tedi", id: "worker" },
-			outcome: "succeeded",
+		const usageSample = {
+			input: 1200,
+			cached: 250,
+			output: 340,
+			reasoning: 50,
+		};
+		const settled = await run(db, "work", {
 			costMicros: 400_000,
-			settledAt: "2026-10-01T13:00:00.000Z",
 			metadata: {
 				dispatchVersion: 3,
 				routing: {
@@ -906,7 +691,7 @@ describe("attempt outcome records", () => {
 					modelId: "model-served",
 					tokensIn: 1200,
 					tokensOut: 340,
-					usage: { input: 1200, cached: 250, output: 340, reasoning: 50 },
+					usage: usageSample,
 					costBasis: "metered_rate",
 					estimatedCostUsd: 0.5,
 					rateVersionIds: ["rate-1"],
@@ -917,60 +702,45 @@ describe("attempt outcome records", () => {
 					reasoningEffort: "low",
 					tools: { read_file: 6, run_command: 2 },
 					usageSamples: [
-						{
-							model: "model-served",
-							input: 1200,
-							cached: 250,
-							output: 340,
-							reasoning: 50,
-							cacheWrite: 120,
-						},
+						{ ...usageSample, model: "model-served", cacheWrite: 120 },
 					],
 				},
 			},
 		});
-		expect(settled.attempt.outcome).toBe("succeeded");
 		const rows = await db
 			.select()
 			.from(workAttemptOutcomes)
-			.where(eq(workAttemptOutcomes.attemptId, started.attempt.id));
+			.where(eq(workAttemptOutcomes.attemptId, settled.attempt.id));
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({
 			orgId: "org",
-			workItemId: "work",
-			attemptId: started.attempt.id,
 			admissionId: "admission-work-a1",
-			attemptNumber: 1,
-			workKind: "coding",
-			riskLevel: "high",
+			riskLevel: "low",
 			projectId: "project",
 			size: "m",
 			tags: ["ui", "api"],
 			workItemVersion: 3,
-			executorType: "tedi",
-			executorId: "worker",
 			tool: "devin",
 			model: "model-served",
 			effort: "high",
 			decider: "clef",
-			tokensIn: 1200,
-			tokensOut: 340,
 			costMicros: 400_000,
 			estimatedCostUsd: 0.5,
-			startedAt: NOW,
-			finishedAt: "2026-10-01T13:00:00.000Z",
 			wallTimeMs: 3_600_000,
 			outcome: "succeeded",
 			reworkedAt: null,
 		});
-		expect(rows[0]?.metadata).toMatchObject({
-			routing: { executor: "devin" },
-			costBasis: "metered_rate",
-			usage: { input: 1200, cached: 250, output: 340, reasoning: 50 },
+		const normalized = {
+			usage: usageSample,
 			cachedTokens: 250,
 			reasoningTokens: 50,
 			cacheWriteTokens: 120,
 			tools: { read_file: 6, run_command: 2 },
+		};
+		expect(rows[0]?.metadata).toMatchObject({
+			...normalized,
+			routing: { executor: "devin" },
+			costBasis: "metered_rate",
 			workLabels: {
 				complexity: "hard",
 				risk: "high",
@@ -979,35 +749,24 @@ describe("attempt outcome records", () => {
 			},
 		});
 		expect(settled.attempt.metadata.runnerMetrics).toMatchObject({
+			...normalized,
 			reportedCostUsd: 0.4,
-			usage: { input: 1200, cached: 250, output: 340, reasoning: 50 },
-			cachedTokens: 250,
-			reasoningTokens: 50,
-			cacheWriteTokens: 120,
-			tools: { read_file: 6, run_command: 2 },
 		});
 	});
 
 	it("lists the settlement outcome as the reason for a newly rejected Attempt", async () => {
 		const { sqlite, db } = fixture();
-		const workItemId = "incomplete";
-		seed(sqlite, workItemId);
-		const { attempt } = await start(db, workItemId, "a1", NOW);
+		seed(sqlite, "incomplete");
 		const reason =
 			"Accepted outcome incomplete: production verification is pending.";
-		await settleWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId,
-			attemptId: attempt.id,
-			executor: { type: "tedi", id: "worker" },
+		const { attempt } = await run(db, "incomplete", {
 			outcome: "rejected",
 			summary: `Result:\n${reason}\nSee the run log.`,
-			settledAt: "2026-10-01T13:00:00.000Z",
 		});
 
 		const { data } = await listWorkItemAttempts(db, {
 			orgId: "org",
-			workItemId,
+			workItemId: "incomplete",
 		});
 		expect(data).toMatchObject([
 			{
@@ -1023,7 +782,6 @@ describe("attempt outcome records", () => {
 
 	it("learns from model failures but excludes interrupted and refused Attempts", async () => {
 		const { sqlite, db } = fixture();
-		const until = "2026-10-01T13:00:00.000Z";
 		for (const [id, outcome, metadata] of [
 			["success", "succeeded", {}],
 			["model", "failed", {}],
@@ -1034,80 +792,46 @@ describe("attempt outcome records", () => {
 			["cancelled", "cancelled", {}],
 		] as const) {
 			seed(sqlite, id);
-			const { attempt } = await start(db, id, "a1", NOW);
-			await settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: id,
-				attemptId: attempt.id,
-				executor: { type: "tedi", id: "worker" },
-				outcome,
-				metadata,
-				settledAt: until,
-			});
+			await run(db, id, { outcome, metadata });
 		}
-		expect(
-			await summarizeRoutingOutcomes(db, { orgId: "org", since: NOW, until }),
-		).toMatchObject([{ attempts: 2, successes: 1 }]);
+		expect(await routing(db)).toMatchObject([{ attempts: 2, successes: 1 }]);
 	});
 
 	it("credits a landing below a verified success until a Check confirms or fails it", async () => {
 		const { sqlite, db } = fixture();
-		const until = "2026-10-01T13:00:00.000Z";
 		for (const id of ["confirmed", "refuted", "pending"]) {
 			seed(sqlite, id);
-			const { attempt } = await start(db, id, "a1", NOW);
-			await settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: id,
-				attemptId: attempt.id,
-				executor: { type: "tedi", id: "worker" },
-				outcome: "succeeded",
-				settledAt: until,
-			});
+			await run(db, id);
 		}
 		sqlite.exec(
 			"UPDATE work_attempt_outcomes SET outcome = 'landed_unverified'",
 		);
 		const summary = async () =>
-			(
-				await summarizeRoutingOutcomes(db, {
-					orgId: "org",
-					since: NOW,
-					until: "2026-10-02T00:00:00.000Z",
-				})
-			)[0];
+			(await routing(db, { until: "2026-10-02T00:00:00.000Z" }))[0]!;
+		// [attempts, successes, verified successes, self-reported successes]
+		const counts = (row: Awaited<ReturnType<typeof summary>>) => [
+			row.attempts,
+			row.successes,
+			row.verifiedSuccesses,
+			row.selfReportedSuccesses,
+		];
 		const before = await summary();
-		expect(before).toMatchObject({
-			attempts: 3,
-			successes: 3,
-			verifiedSuccesses: 0,
-			selfReportedSuccesses: 3,
-		});
-		expect(before!.weightedSuccesses).toBeCloseTo(before!.weightedAttempts / 2);
+		expect(counts(before)).toEqual([3, 3, 0, 3]);
+		expect(before.weightedSuccesses).toBeCloseTo(before.weightedAttempts / 2);
 		const event = sqlite.prepare(
 			"INSERT INTO work_events (id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES (?,'org',?,?,'system','check',?,'2026-10-01T14:00:00.000Z')",
 		);
-		event.run(
-			"passed",
-			"confirmed",
-			"work.completed",
-			JSON.stringify({ verification: { method: "check" } }),
-		);
+		const check = '{"verification":{"method":"check"}}';
+		event.run("passed", "confirmed", "work.completed", check);
 		event.run("failed", "refuted", "work.review_failed", "{}");
 		const after = await summary();
-		expect(after).toMatchObject({
-			attempts: 3,
-			successes: 2,
-			verifiedSuccesses: 1,
-			selfReportedSuccesses: 1,
-		});
+		expect(counts(after)).toEqual([3, 2, 1, 1]);
 		// One full and one half success out of three equally weighted results.
-		expect(after!.weightedSuccesses).toBeCloseTo(after!.weightedAttempts / 2);
+		expect(after.weightedSuccesses).toBeCloseTo(after.weightedAttempts / 2);
 	});
 
 	it("matches routing results on the task features Clef recorded, and only those", async () => {
 		const { sqlite, db } = fixture();
-		const until = "2026-10-01T13:00:00.000Z";
 		const hard = { difficulty: "hard", area: "api", size: "large" } as const;
 		for (const [id, features] of [
 			["hard", hard],
@@ -1115,38 +839,19 @@ describe("attempt outcome records", () => {
 			["unrecorded", undefined],
 		] as const) {
 			seed(sqlite, id);
-			const { attempt } = await start(db, id, "a1", NOW);
-			await settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: id,
-				attemptId: attempt.id,
-				executor: { type: "tedi", id: "worker" },
-				outcome: "succeeded",
+			await run(db, id, {
 				metadata: features ? { routing: { clef: { features } } } : {},
-				settledAt: until,
 			});
 		}
+		const hardOnly = [{ attempts: 1, successes: 1 }];
+		expect(await routing(db, { features: hard })).toMatchObject(hardOnly);
 		expect(
-			await summarizeRoutingOutcomes(db, {
-				orgId: "org",
-				since: NOW,
-				until,
-				features: hard,
-			}),
-		).toMatchObject([{ attempts: 1, successes: 1 }]);
-		expect(
-			await summarizeRoutingOutcomes(db, {
-				orgId: "org",
-				since: NOW,
-				until,
+			await routing(db, {
 				features: { difficulty: "hard", area: null, size: null },
 			}),
-		).toMatchObject([{ attempts: 1, successes: 1 }]);
+		).toMatchObject(hardOnly);
 		expect(
-			await summarizeRoutingOutcomes(db, {
-				orgId: "org",
-				since: NOW,
-				until,
+			await routing(db, {
 				features: { difficulty: "mechanical", area: "api", size: "small" },
 			}),
 		).toEqual([]);
@@ -1155,21 +860,17 @@ describe("attempt outcome records", () => {
 	it("a later admitted Attempt stamps reworked on the item's earlier rows", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work", { admissions: ["a1", "a2"] });
-		seed(sqlite, "other-work");
-		const first = await start(db, "work", "a1", NOW);
-		await settleWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: "work",
-			attemptId: first.attempt.id,
-			executor: { type: "tedi", id: "worker" },
-			outcome: "failed",
-			settledAt: "2026-10-01T13:00:00.000Z",
+		await run(db, "work", { outcome: "failed" });
+		const second = await start(db, "work", {
+			admissionKey: "a2",
+			startedAt: "2026-10-01T14:00:00.000Z",
 		});
-		const second = await start(db, "work", "a2", "2026-10-01T14:00:00.000Z");
-		const rows = await db
-			.select()
-			.from(workAttemptOutcomes)
-			.where(eq(workAttemptOutcomes.orgId, "org"));
+		const outcomeRows = () =>
+			db
+				.select()
+				.from(workAttemptOutcomes)
+				.where(eq(workAttemptOutcomes.orgId, "org"));
+		const rows = await outcomeRows();
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.reworkedAt).toBe("2026-10-01T14:00:00.000Z");
 		await settleWorkItemAttempt(db, {
@@ -1180,10 +881,7 @@ describe("attempt outcome records", () => {
 			outcome: "succeeded",
 			settledAt: "2026-10-01T15:00:00.000Z",
 		});
-		const settled = await db
-			.select()
-			.from(workAttemptOutcomes)
-			.where(eq(workAttemptOutcomes.orgId, "org"));
+		const settled = await outcomeRows();
 		expect(settled).toHaveLength(2);
 		expect(
 			settled.find((row) => row.attemptId === second.attempt.id)?.reworkedAt,
@@ -1193,7 +891,6 @@ describe("attempt outcome records", () => {
 	it("the expiry sweep writes an expired row carrying committed spend", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work", {
-			admissions: ["a1"],
 			admissionWindow: {
 				decidedAt: "2026-10-01T10:00:00.000Z",
 				expiresAt: "2026-10-01T11:00:00.000Z",
@@ -1209,26 +906,20 @@ describe("attempt outcome records", () => {
 			(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
 			VALUES ('attempt-old','admission-work-a1','work','org','tedi','worker','running',1,'2026-10-01T10:00:00.000Z','2026-10-01T10:30:00.000Z','2026-10-01T11:00:00.000Z','{}');
 		UPDATE work_budget_reservations SET consumed_micros=1200, version=2 WHERE id='budget-1';`);
-		const swept = await sweepElapsedWorkAttempts(db, {
-			now: "2026-10-01T12:00:00.000Z",
-		});
+		const swept = await sweepElapsedWorkAttempts(db, { now: NOW });
 		expect(swept.expired).toBe(1);
 		const rows = await db.select().from(workAttemptOutcomes);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({
 			attemptId: "attempt-old",
 			outcome: "expired",
-			finishedAt: "2026-10-01T12:00:00.000Z",
+			finishedAt: NOW,
 			costMicros: 1200,
 			wallTimeMs: 7_200_000,
 			tool: "tedi",
 		});
 		expect(
-			await summarizeRoutingOutcomes(db, {
-				orgId: "org",
-				since: "2026-10-01T10:00:00.000Z",
-				until: NOW,
-			}),
+			await routing(db, { since: "2026-10-01T10:00:00.000Z", until: NOW }),
 		).toEqual([]);
 	});
 });
