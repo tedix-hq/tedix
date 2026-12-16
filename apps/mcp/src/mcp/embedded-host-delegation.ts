@@ -7,6 +7,33 @@ export const EMBEDDED_SESSION_REQUIRED_MESSAGE =
 
 const DENIED_MESSAGE = "Embedded host delegation denied";
 
+export const UNAVAILABLE_MESSAGE =
+	"Embedded host delegation is temporarily unavailable";
+
+const LOOKUP_TIMEOUT_MS = 10_000;
+
+/** The lookup could not answer (5xx, network, timeout); not a refusal. */
+export class EmbeddedHostDelegationUnavailableError extends Error {
+	constructor() {
+		super(UNAVAILABLE_MESSAGE);
+		this.name = "EmbeddedHostDelegationUnavailableError";
+	}
+}
+
+function unavailable(
+	ctx: ToolExecutionContext<ToolConfig>,
+	reason: string,
+	error?: unknown,
+): Error {
+	console.warn("embedded_host_delegation.unavailable", {
+		reason,
+		toolId: ctx.toolId,
+		requestId: ctx.requestId,
+		...(error instanceof Error ? { errorName: error.name } : {}),
+	});
+	return new EmbeddedHostDelegationUnavailableError();
+}
+
 /** Callers get one generic message; the log line carries the branch's reason. */
 function deny(ctx: ToolExecutionContext<ToolConfig>, reason: string): Error {
 	console.warn("embedded_host_delegation.denied", {
@@ -98,26 +125,38 @@ export async function resolveEmbeddedHostDelegation(
 		throw deny(ctx, "base_url_invalid");
 	}
 	if (!audience.startsWith("https://")) throw deny(ctx, "audience_not_https");
-	const { data, status } = await callApiRpc(
-		ctx.env,
-		"tedis/resolveEmbeddedHostDelegation",
-		{
-			token,
-			tediId: caller.tediId,
-			organizationId: caller.organizationId,
-			sourceAppId,
-			callable: ctx.callable,
-			audience,
-		},
-		{
-			serviceBinding: true,
-			headers: {
-				"X-Tedix-Org-Id": caller.organizationId,
-				"X-Tedix-Tedi-Id": caller.tediId,
-				"X-Tedix-Mcp-Tool-Id": ctx.toolId,
+	let data: unknown;
+	let status: number;
+	try {
+		({ data, status } = await callApiRpc(
+			ctx.env,
+			"tedis/resolveEmbeddedHostDelegation",
+			{
+				token,
+				tediId: caller.tediId,
+				organizationId: caller.organizationId,
+				sourceAppId,
+				callable: ctx.callable,
+				audience,
 			},
-		},
-	);
+			{
+				serviceBinding: true,
+				timeoutMs: LOOKUP_TIMEOUT_MS,
+				signal: ctx.signal,
+				headers: {
+					"X-Tedix-Org-Id": caller.organizationId,
+					"X-Tedix-Tedi-Id": caller.tediId,
+					"X-Tedix-Mcp-Tool-Id": ctx.toolId,
+				},
+			},
+		));
+	} catch (error) {
+		ctx.signal?.throwIfAborted();
+		throw unavailable(ctx, "resolve_threw", error);
+	}
+	if (status === 0 || status >= 500) {
+		throw unavailable(ctx, `resolve_status_${status}`);
+	}
 	if (status !== 200) throw deny(ctx, `resolve_status_${status}`);
 	if (!data || typeof data !== "object") throw deny(ctx, "malformed_grant");
 	const result = data as Record<string, unknown>;

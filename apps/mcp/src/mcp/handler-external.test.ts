@@ -274,6 +274,81 @@ describe("external embedded delegation dispatch", () => {
 		expect(apiFetch).toHaveBeenCalledTimes(2);
 	});
 
+	it.each([
+		[500, 503, "temporarily unavailable"],
+		[400, 403, "Embedded host delegation denied"],
+	])(
+		"maps a %s delegation lookup reply to %s",
+		async (lookupStatus, expectedStatus, message) => {
+			vi.spyOn(console, "warn").mockImplementation(() => {});
+			const apiFetch = vi.fn(async () =>
+				Response.json({ error: "x" }, { status: lookupStatus }),
+			);
+			globalThis.fetch = vi.fn();
+			const result = await new ToolHandler().execute(
+				{},
+				{
+					...ctx({
+						transport: "external",
+						method: "GET",
+						baseUrl: "https://provider.example/api",
+						endpoint: "orders",
+						_sourceAppId: "source",
+						auth: { type: "connection", connectionId: "c" },
+					}),
+					env: {
+						ENVIRONMENT: "test",
+						API_SERVICE: { fetch: apiFetch },
+					} as unknown as CloudflareEnv,
+					callable: "acme_staging.orders_detail",
+					callerIdentity: {
+						authType: "tedi",
+						tediId: "worker",
+						organizationId: "customer",
+					},
+					requestMeta: { "tedix/embedded-session": "private-browser-token" },
+				},
+			);
+			expect(result.status).toBe(expectedStatus);
+			expect(JSON.stringify(result.data)).toContain(message);
+			expect(globalThis.fetch).not.toHaveBeenCalled();
+		},
+	);
+
+	it("maps a thrown delegation lookup to 503", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const apiFetch = vi.fn(async () => {
+			throw new Error("binding down");
+		});
+		globalThis.fetch = vi.fn();
+		const result = await new ToolHandler().execute(
+			{},
+			{
+				...ctx({
+					transport: "external",
+					method: "GET",
+					baseUrl: "https://provider.example/api",
+					endpoint: "orders",
+					_sourceAppId: "source",
+					auth: { type: "connection", connectionId: "c" },
+				}),
+				env: {
+					ENVIRONMENT: "test",
+					API_SERVICE: { fetch: apiFetch },
+				} as unknown as CloudflareEnv,
+				callable: "acme_staging.orders_detail",
+				callerIdentity: {
+					authType: "tedi",
+					tediId: "worker",
+					organizationId: "customer",
+				},
+				requestMeta: { "tedix/embedded-session": "private-browser-token" },
+			},
+		);
+		expect(result.status).toBe(503);
+		expect(globalThis.fetch).not.toHaveBeenCalled();
+	});
+
 	it("refuses a foreign caller without the embedded session before any credential lookup", async () => {
 		const config = {
 			transport: "external",

@@ -22,6 +22,8 @@ import { getByPath } from "./handlers/path-utils";
 import { validateUrl } from "@tedix/ssrf-guard";
 import {
 	EMBEDDED_SESSION_REQUIRED_MESSAGE,
+	EmbeddedHostDelegationUnavailableError,
+	UNAVAILABLE_MESSAGE,
 	resolveEmbeddedHostDelegation,
 	toolRequiresEmbeddedSession,
 	redactDelegationResponse,
@@ -136,7 +138,11 @@ export async function executeExternalTransport(
 	let delegation: Awaited<ReturnType<typeof resolveEmbeddedHostDelegation>>;
 	try {
 		delegation = await resolveEmbeddedHostDelegation(ctx, config);
-	} catch {
+	} catch (error) {
+		ctx.signal?.throwIfAborted();
+		if (error instanceof EmbeddedHostDelegationUnavailableError) {
+			return { data: { error: UNAVAILABLE_MESSAGE }, status: 503 };
+		}
 		return {
 			data: { error: "Embedded host delegation denied" },
 			status: 403,

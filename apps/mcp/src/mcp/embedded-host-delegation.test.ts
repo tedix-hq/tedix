@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vite-plus/test";
 import { callApiRpc } from "../lib/rpc";
-import { resolveEmbeddedHostDelegation } from "./embedded-host-delegation";
+import {
+	EmbeddedHostDelegationUnavailableError,
+	resolveEmbeddedHostDelegation,
+} from "./embedded-host-delegation";
 import type { ToolExecutionContext } from "./handler";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 vi.mock("../lib/rpc", () => ({ callApiRpc: vi.fn() }));
@@ -96,6 +99,54 @@ describe("embedded host delegation", () => {
 		await expectDenied(context(), config, "resolve_status_403");
 	});
 
+	it("keeps a 400 refusal as a denial", async () => {
+		vi.mocked(callApiRpc).mockResolvedValue({ status: 400, data: {} });
+		await expectDenied(context(), config, "resolve_status_400");
+	});
+
+	it.each([0, 500, 502, 503])(
+		"reports status %s as unavailable, not denied",
+		async (status) => {
+			vi.mocked(callApiRpc).mockResolvedValue({ status, data: {} });
+			await expect(
+				resolveEmbeddedHostDelegation(context(), config),
+			).rejects.toBeInstanceOf(EmbeddedHostDelegationUnavailableError);
+			expect(warn.mock.calls[0]?.[0]).toBe(
+				"embedded_host_delegation.unavailable",
+			);
+		},
+	);
+
+	it("reports a thrown lookup as unavailable", async () => {
+		vi.mocked(callApiRpc).mockRejectedValue(new Error("network down"));
+		await expect(
+			resolveEmbeddedHostDelegation(context(), config),
+		).rejects.toBeInstanceOf(EmbeddedHostDelegationUnavailableError);
+	});
+
+	it("passes a finite timeout and the request signal to the lookup", async () => {
+		vi.mocked(callApiRpc).mockResolvedValue(accepted());
+		const ctx = context();
+		const controller = new AbortController();
+		ctx.signal = controller.signal;
+		await resolveEmbeddedHostDelegation(ctx, config);
+		const options = vi.mocked(callApiRpc).mock.calls[0]?.[3];
+		expect(Number.isFinite(options?.timeoutMs)).toBe(true);
+		expect(options?.timeoutMs).toBeGreaterThan(0);
+		expect(options?.signal).toBe(controller.signal);
+	});
+
+	it("rethrows the abort when the request signal is aborted", async () => {
+		const ctx = context();
+		const controller = new AbortController();
+		controller.abort(new Error("client gone"));
+		ctx.signal = controller.signal;
+		vi.mocked(callApiRpc).mockRejectedValue(new Error("aborted"));
+		await expect(resolveEmbeddedHostDelegation(ctx, config)).rejects.toThrow(
+			"client gone",
+		);
+	});
+
 	it("logs malformed_grant for an expired grant", async () => {
 		vi.mocked(callApiRpc).mockResolvedValue({
 			...accepted(),
@@ -113,8 +164,8 @@ describe("embedded host delegation", () => {
 	});
 
 	it("never logs the browser token or provider assertion", async () => {
-		vi.mocked(callApiRpc).mockResolvedValue({ status: 500, data: {} });
-		await expectDenied(context(), config, "resolve_status_500");
+		vi.mocked(callApiRpc).mockResolvedValue({ status: 400, data: {} });
+		await expectDenied(context(), config, "resolve_status_400");
 		expect(JSON.stringify(warn.mock.calls)).not.toContain("browser-token");
 	});
 
