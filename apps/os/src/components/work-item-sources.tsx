@@ -7,6 +7,7 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
@@ -70,7 +71,7 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 									{source.title || source.externalUrl}
 								</Link>
 							) : (
-								<Text>{source.title || source.externalId}</Text>
+								<Text>{source.title || `${source.provider} source`}</Text>
 							)}
 						</li>
 					))}
@@ -82,10 +83,12 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 					onRetry={() => void sources.refetch()}
 					retrying={sources.isFetching}
 				/>
+			) : sources.isPending ? (
+				<div role="status" aria-label="Sources loading">
+					<ListSkeleton rows={2} rowClassName="h-6" />
+				</div>
 			) : (
-				<Text>
-					{sources.isPending ? "Loading sources…" : "No sources yet."}
-				</Text>
+				<Text>No sources yet. Use Attach source below to add a link.</Text>
 			)}
 			<Collapsible>
 				<CollapsibleDefaultTrigger>Attach source</CollapsibleDefaultTrigger>

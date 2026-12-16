@@ -59,3 +59,53 @@ it("shows a retryable error when sources fail to load, and 'No sources yet.' onl
 		host.remove();
 	}
 });
+
+it("shows skeleton rows while pending and a plain provider label for a source with no title or URL", async () => {
+	let resolve: (value: unknown) => void = () => {};
+	listWorkItemSources.mockReturnValueOnce(
+		new Promise((r) => {
+			resolve = r;
+		}),
+	);
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkItemSources itemId="item-2" />
+				</QueryClientProvider>,
+			),
+		);
+		expect(
+			host.querySelectorAll('[data-slot="skeleton"]').length,
+		).toBeGreaterThan(0);
+		expect(host.textContent).not.toContain("Loading sources");
+		await act(async () =>
+			resolve({
+				data: [
+					{
+						id: "s1",
+						provider: "github.com",
+						externalId: "raw-external-id-123",
+						externalUrl: null,
+						title: null,
+					},
+				],
+				pagination: { hasMore: false },
+			}),
+		);
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("github.com source");
+		});
+		expect(host.textContent).not.toContain("raw-external-id-123");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
