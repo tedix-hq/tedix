@@ -182,8 +182,9 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 					planIncrementalToolSchemaSyncProjection,
 					planToolSchemaSyncProjection,
 					planToolSchemaSyncRows,
-					resolveTedixAdminAppId,
-				} = await import("../services/tool-schema-sync");
+				} = await import("../services/tool-schema-sync-plan");
+				const { resolveTedixAdminAppId } =
+					await import("../services/tool-projection-sync");
 				// An empty plan: no batches, no prune and no publication.
 				if (supersededBy) {
 					return JSON.stringify({
@@ -325,7 +326,7 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 				async () => {
 					if (await supersedingRelease()) return 0;
 					const { pruneRetiredToolProjections } =
-						await import("../services/tool-schema-sync");
+						await import("../services/tool-projection-sync");
 					return pruneRetiredToolProjections(db(), plan.appId);
 				},
 			);

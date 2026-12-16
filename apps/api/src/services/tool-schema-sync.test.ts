@@ -12,11 +12,9 @@ import {
 	projectSchemas,
 	RETIRED_PROJECTION_ENDPOINTS,
 } from "./tool-schema-projection";
-import {
-	runToolSchemaSync,
-	planToolSchemaSyncProjection,
-	pruneRetiredToolProjections,
-} from "./tool-schema-sync";
+import { pruneRetiredToolProjections } from "./tool-projection-sync";
+import { planToolSchemaSyncProjection } from "./tool-schema-sync-plan";
+import { runToolSchemaSync } from "./tool-schema-sync";
 
 const TEST_ADMIN_APP_ID = "5eed0020-0000-4000-8000-000000000020";
 

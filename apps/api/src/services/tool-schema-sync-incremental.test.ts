@@ -14,10 +14,8 @@ import { apps, appTools } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	planIncrementalToolSchemaSyncProjection,
-	runToolSchemaSync,
-} from "./tool-schema-sync";
+import { planIncrementalToolSchemaSyncProjection } from "./tool-schema-sync-plan";
+import { runToolSchemaSync } from "./tool-schema-sync";
 
 const APP_ID = "5eed0020-0000-4000-8000-000000000020";
 const ROUTER = "toolSchemaSync";

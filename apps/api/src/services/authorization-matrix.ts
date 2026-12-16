@@ -3,7 +3,7 @@ import {
 	listContractEndpoints,
 } from "@tedix/api-contract/utils/contract-routers";
 import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
-import { planToolSchemaSyncProjection } from "./tool-schema-sync";
+import { planToolSchemaSyncProjection } from "./tool-schema-sync-plan";
 
 export type ObjectAuthorizationReview = {
 	endpoint: string;

@@ -24,13 +24,19 @@ vi.mock("@tedix/db/client", () => ({
 	createDbClient: mocks.createDb,
 }));
 
-vi.mock("../services/tool-schema-sync", () => ({
+vi.mock("../services/tool-schema-sync-plan", () => ({
 	planIncrementalToolSchemaSyncProjection: mocks.planIncremental,
 	planToolSchemaSyncProjection: mocks.planProjection,
 	planToolSchemaSyncRows: mocks.planRows,
+}));
+
+vi.mock("../services/tool-projection-sync", () => ({
 	resolveTedixAdminAppId: async () => "5eed0020-0000-4000-8000-000000000020",
-	runToolSchemaSync: mocks.run,
 	pruneRetiredToolProjections: mocks.pruneRetired,
+}));
+
+vi.mock("../services/tool-schema-sync", () => ({
+	runToolSchemaSync: mocks.run,
 }));
 
 vi.mock("@tedix/db/queries/mcp-subscription-targets", () => ({

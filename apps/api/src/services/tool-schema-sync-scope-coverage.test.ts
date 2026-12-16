@@ -14,7 +14,7 @@ import {
 	resolveMcpToolRequiredScopes,
 } from "@tedix/mcp-shared/auth/tool-scopes";
 import { describe, expect, it } from "vite-plus/test";
-import { planToolSchemaSyncProjection } from "./tool-schema-sync";
+import { planToolSchemaSyncProjection } from "./tool-schema-sync-plan";
 
 const ADMIN_APP_ID = "00000000-0000-4000-8000-000000000001";
 

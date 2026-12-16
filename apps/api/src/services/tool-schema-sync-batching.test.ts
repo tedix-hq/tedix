@@ -1,10 +1,8 @@
 import type { DbClient } from "@tedix/db/client";
 import type { AppTool } from "@tedix/db/schema";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	planToolSchemaSyncProjection,
-	runToolSchemaSync,
-} from "./tool-schema-sync";
+import { planToolSchemaSyncProjection } from "./tool-schema-sync-plan";
+import { runToolSchemaSync } from "./tool-schema-sync";
 
 const TEDIX_ADMIN_APP_ID = "5eed0020-0000-4000-8000-000000000020";
 

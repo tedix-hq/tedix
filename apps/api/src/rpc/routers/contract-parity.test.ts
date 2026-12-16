@@ -23,7 +23,7 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 import {
 	planToolSchemaSyncProjection,
 	resolveEffectiveToolSchemaSyncOptions,
-} from "../../services/tool-schema-sync";
+} from "../../services/tool-schema-sync-plan";
 import baseline from "../fleet-authority-guards.json";
 import { withFleetAuthority } from "../orpc";
 import { withBundledCatalog } from "./catalog/policy-quality";
