@@ -6,9 +6,12 @@ import {
 	SectionHeader,
 	SectionTitle,
 } from "@/components/kumo/page";
-import { Text } from "@/components/kumo/text";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
+
+const stageRowClassName =
+	"grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3 type-tedix-body";
 
 export function FactLifecycleChart() {
 	const headingId = useId();
@@ -37,9 +40,25 @@ export function FactLifecycleChart() {
 				<SectionTitle id={headingId}>Fact lifecycle</SectionTitle>
 			</SectionHeader>
 			{lifecycle.isPending && (
-				<Text role="body" tone="secondary" className="m-0">
-					Loading fact counts…
-				</Text>
+				<div
+					role="status"
+					aria-label="Loading fact counts"
+					className="grid gap-2"
+				>
+					{[1, 2, 3].map((row) => (
+						<div
+							key={row}
+							aria-hidden="true"
+							className={`${stageRowClassName} h-lh`}
+						>
+							<Skeleton className="h-4 w-16" />
+							<Skeleton className="h-2 rounded-full" />
+							<div className="min-w-[7ch]">
+								<Skeleton className="ml-auto h-4 w-6" />
+							</div>
+						</div>
+					))}
+				</div>
 			)}
 			{lifecycle.isError && (
 				<LoadError
@@ -57,7 +76,7 @@ export function FactLifecycleChart() {
 					{stages.map(({ label, count }) => (
 						<li
 							key={label}
-							className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3 type-tedix-body text-kumo-default"
+							className={`${stageRowClassName} text-kumo-default`}
 						>
 							<span>{label}</span>
 							<div
