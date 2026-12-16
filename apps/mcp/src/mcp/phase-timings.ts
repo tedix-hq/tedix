@@ -16,6 +16,13 @@ export const GATEWAY_STEP_DEADLINE_MS = 3000;
  * dependency. Measured from request start, as `beforeToolMs` is.
  */
 export const PRE_TOOL_DEADLINE_MS = 4000;
+/**
+ * Deadline for a call waiting on a cold load of tool definitions from apps/api
+ * (after an activation purge or a deploy). That read took 4 to 9 s on 16 Dec,
+ * so the 4 s deadline refused every caller until it landed. Sized to the
+ * 12 s upstream attempt budget; the other stages keep their own budgets.
+ */
+export const PRE_TOOL_COLD_CATALOG_DEADLINE_MS = 12_000;
 const MAX_STEPS = 24;
 const REPORTED_STEPS = 8;
 
@@ -32,6 +39,7 @@ class PhaseTimings {
 	/** Milliseconds from request start to named points; the gap to the tool's start is mount and dispatch. */
 	private readonly marks: Record<string, number> = {};
 	private toolReached = false;
+	private extendedDeadlineMs = 0;
 	private refused = false;
 	private preToolDeadlineMs: number | undefined;
 	readonly phases: Record<Phase, number | null> = {
@@ -92,6 +100,13 @@ class PhaseTimings {
 		if (this.refused) return false;
 		this.toolReached = true;
 		return true;
+	}
+	/** Give a call waiting on a cold catalog load more time before its tool starts. */
+	extendDeadline(ms: number): void {
+		this.extendedDeadlineMs = Math.max(this.extendedDeadlineMs, ms);
+	}
+	deadlineFor(baseMs: number): number {
+		return Math.max(baseMs, this.extendedDeadlineMs);
 	}
 	/** Refuse the call unless its tool already started. */
 	refuseBeforeTool(): boolean {
@@ -287,13 +302,20 @@ export async function withPreToolDeadline(
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let refused = false;
 	const expired = new Promise<Response>((resolve) => {
-		timer = setTimeout(
-			() => {
-				refused = timings.refuseBeforeTool();
-				if (refused) resolve(refusal(timings.deadlineReport()));
-			},
-			Math.max(0, deadlineMs - (performance.now() - timings.startedAt)),
-		);
+		// A cold catalog load may extend the deadline after it was armed.
+		const remaining = () =>
+			timings.deadlineFor(deadlineMs) - (performance.now() - timings.startedAt);
+		const arm = () => {
+			timer = setTimeout(
+				() => {
+					if (remaining() > 1) return arm();
+					refused = timings.refuseBeforeTool();
+					if (refused) resolve(refusal(timings.deadlineReport()));
+				},
+				Math.max(0, remaining()),
+			);
+		};
+		arm();
 	});
 	try {
 		return await Promise.race([pending, expired]);

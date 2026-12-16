@@ -86,6 +86,26 @@ describe("pre-tool deadline", () => {
 		expect(timings.reachTool()).toBe(false);
 	});
 
+	it("waits longer once a cold catalog load asks for more time, then still refuses", async () => {
+		vi.useFakeTimers();
+		const ctx = context();
+		const timings = requestPhaseTimings(ctx);
+		const refusal = vi.fn(() => new Response("refused", { status: 503 }));
+		const outcome = withPreToolDeadline(
+			ctx,
+			() => new Promise<Response>(() => {}),
+			refusal,
+			100,
+		);
+		await vi.advanceTimersByTimeAsync(50);
+		timings.extendDeadline(300);
+		await vi.advanceTimersByTimeAsync(100);
+		expect(refusal).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(150);
+		expect((await outcome).status).toBe(503);
+		expect(refusal).toHaveBeenCalledTimes(1);
+	});
+
 	it("names the stage still running at the deadline when it took longest", () => {
 		vi.useFakeTimers();
 		const timings = requestPhaseTimings({});

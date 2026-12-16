@@ -394,7 +394,13 @@ export async function hydrateMcpRequestCatalog({
 					message: "The discovery index is refreshing. Retry shortly.",
 				},
 			},
-			{ status: 503, headers: { "Retry-After": "5" } },
+			{
+				status: 503,
+				headers: {
+					"Retry-After": "5",
+					"X-Tedix-Failure-Reason": "discovery_index_refreshing",
+				},
+			},
 		);
 	}
 	if (

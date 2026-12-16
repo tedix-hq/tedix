@@ -231,6 +231,29 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 	}
 }
 
+/**
+ * Why the gateway answered 5xx: an explicit header, else the `error` code of
+ * its JSON body. Codes are fixed words; a missing one is still named.
+ */
+async function readFailureReason(response: Response): Promise<string> {
+	const header = logOperationId(response.headers.get("X-Tedix-Failure-Reason"));
+	if (header) return header;
+	try {
+		if (
+			!(response.headers.get("Content-Type") ?? "")
+				.toLowerCase()
+				.includes("json")
+		)
+			return "unspecified";
+		const body: unknown = JSON.parse(await response.text());
+		return (
+			(isRecord(body) ? logOperationId(body.error) : undefined) ?? "unspecified"
+		);
+	} catch {
+		return "unspecified";
+	}
+}
+
 function logOperationId(value: unknown): string | undefined {
 	const id = safeOperationId(value);
 	return id === undefined ? undefined : scrubSensitiveLogText(id);
@@ -356,6 +379,7 @@ async function fetchWithCorrelation(
 		});
 		void mcpRequest?.body?.cancel().catch(() => {});
 	} else if (response.status >= 400 && !anonymousAuthChallenge) {
+		const failure = response.status >= 500 ? response.clone() : undefined;
 		const fields = {
 			event: "tedix.mcp.error",
 			traceId: response.headers.get("X-Tedix-Trace-Id") ?? undefined,
@@ -363,12 +387,29 @@ async function fetchWithCorrelation(
 			method,
 			route: routeLabel,
 			grantReason: logOperationId(response.headers.get("X-Tedix-Grant-Reason")),
+			serverHost: failure ? new URL(request.url).hostname : undefined,
 		};
+		const reason = failure ? readFailureReason(failure) : undefined;
 		if (mcpRequest) {
 			// A rejected upload may still be arriving. Return the response promptly.
 			ctx.waitUntil(
-				readMcpFailureFields(mcpRequest).then((mcpFields) => {
-					log.warn("[MCP] request failed", { ...fields, ...mcpFields });
+				Promise.all([readMcpFailureFields(mcpRequest), reason]).then(
+					([mcpFields, failureReason]) => {
+						log.warn("[MCP] request failed", {
+							...fields,
+							...mcpFields,
+							reason: failureReason,
+						});
+					},
+				),
+			);
+		} else if (reason) {
+			ctx.waitUntil(
+				reason.then((failureReason) => {
+					log.warn("[MCP] request failed", {
+						...fields,
+						reason: failureReason,
+					});
 				}),
 			);
 		} else {

@@ -104,6 +104,31 @@ it("logs the route and tool for a rejected MCP call without exposing its inputs"
 	}
 });
 
+it("names why a 503 was returned and the host that returned it", async () => {
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
+	try {
+		const response = await worker.fetch(
+			new Request("https://mcp.example.test/mcp", { method: "POST" }),
+			createEnv({ CORE_STORE: "postgres" }),
+			{ waitUntil } as unknown as ExecutionContext,
+		);
+		expect(response.status).toBe(503);
+		await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "tedix.mcp.error",
+				httpStatus: 503,
+				serverHost: "mcp.example.test",
+				reason: "gateway_unexpected_error",
+			}),
+		);
+	} finally {
+		vi.restoreAllMocks();
+	}
+});
+
 it("logs a bounded route label, never an ID from the path", async () => {
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	const debug = vi.spyOn(console, "debug").mockImplementation(() => {});

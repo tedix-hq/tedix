@@ -518,6 +518,10 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 						source.event === "tedix.mcp.error" ? source.mcpMethod : undefined,
 					grantReason:
 						source.event === "tedix.mcp.error" ? source.grantReason : undefined,
+					reason:
+						source.event === "tedix.mcp.error" ? source.reason : undefined,
+					serverHost:
+						source.event === "tedix.mcp.error" ? source.serverHost : undefined,
 				}
 			: { httpStatus: event.$workers?.event?.response?.status }),
 		message:

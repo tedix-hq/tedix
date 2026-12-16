@@ -245,6 +245,12 @@ between marks named by the mark that ended it, or `after_<last mark>` when the
 stage still running at the deadline took longest. The stages finish in
 `waitUntil` to warm caches. The stages end the
 deadline with `reachTool()` (mount, just before dispatch), and
+A call that must wait for a cold load of source-app tool definitions (no cached
+copy to serve, as after an activation purge or deploy) extends that deadline to
+`PRE_TOOL_COLD_CATALOG_DEADLINE_MS` (12 s); the apps/api read took 4 to 9 s on
+16 Dec and refused every caller at 4 s. Every 5xx the edge returns logs
+`tedix.mcp.error` with `reason` (the response's `X-Tedix-Failure-Reason`
+header, else its JSON `error` code) and `serverHost`.
 `wrapToolCallTelemetry` refuses to run a tool for a call already refused, so a
 retry never repeats it. Any new path that runs a `tools/call` without going
 through that mount or wrapper must call `reachTool()` first. The

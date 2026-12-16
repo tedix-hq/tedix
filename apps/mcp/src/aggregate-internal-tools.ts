@@ -14,6 +14,10 @@ import {
 	writeToolDefinitionsL2,
 } from "./aggregate-tool-definitions-cache";
 import { contentFreeMcpException, createMcpLogger } from "./log";
+import {
+	PRE_TOOL_COLD_CATALOG_DEADLINE_MS,
+	requestPhaseTimings,
+} from "./mcp/phase-timings";
 const log = createMcpLogger("mcp.router");
 
 export const internalToolCache = new Map<
@@ -161,6 +165,10 @@ export async function loadInternalTools(
 ): Promise<InternalResolveResult> {
 	let cached = internalToolCache.get(cacheKey);
 	if (cached && cached.expiresAt > Date.now()) return cached.result;
+	// Nothing to serve while it loads: a call waiting here may exceed the
+	// ordinary pre-tool deadline, as a purge or deploy leaves every key cold.
+	if (!cached && ctx)
+		requestPhaseTimings(ctx).extendDeadline(PRE_TOOL_COLD_CATALOG_DEADLINE_MS);
 	const existing = internalToolInFlight.get(cacheKey);
 	if (existing) {
 		if (cached) return cached.result;
