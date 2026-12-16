@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
+import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { formatNumber } from "@/lib/format";
 import { decisionText } from "@/shared/os-copy";
@@ -20,8 +21,22 @@ export function DecisionAlternatives({ cardId }: { cardId: string }) {
 		}),
 		staleTime: 30000,
 	});
-	if (proof.isError)
-		return <Text>{decisionText("Alternatives could not be loaded.")}</Text>;
+	// Retrying a failed first load resets the query status to pending.
+	if (proof.isError || (proof.isPending && proof.isFetched))
+		return (
+			<div className="flex flex-wrap items-center gap-2">
+				<Text>{decisionText("Alternatives could not be loaded.")}</Text>
+				<Button
+					type="button"
+					size="xs"
+					variant="outline"
+					disabled={proof.isFetching}
+					onClick={() => void proof.refetch()}
+				>
+					{decisionText("Try again")}
+				</Button>
+			</div>
+		);
 	if (!proof.data) return null;
 	const others = (proof.data.exposures[0]?.context.candidates ?? []).filter(
 		(candidate) => candidate.cardId !== cardId,
