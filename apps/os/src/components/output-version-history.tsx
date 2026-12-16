@@ -8,7 +8,7 @@ import {
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "@/components/kumo/toast";
-import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Surface } from "@/components/kumo/surface";
 import { Button } from "@/components/kumo/button";
@@ -84,7 +84,16 @@ function VersionChanges({
 		osQuery.osWorkspaces.outputs.get.queryOptions({ input: { outputId } }),
 	);
 	const body = current.data?.currentRevision.content;
-	if (!body) return null;
+	if (current.isPending) return <ListSkeleton rows={2} rowClassName="h-4" />;
+	if (current.isError || !body)
+		return (
+			<LoadError
+				title="Changes could not be loaded"
+				error={current.error}
+				onRetry={() => current.refetch()}
+				retrying={current.isFetching}
+			/>
+		);
 	const changes = describeVersionChanges(body, earlier);
 	return (
 		<section data-version-changes aria-label="Changes from the current version">
@@ -163,13 +172,15 @@ function VersionView({
 	if (version.isPending) return <LoadingArea label="Loading version" />;
 	if (version.isError || !content)
 		return (
-			<Alert variant="destructive">
-				<AlertDescription>
-					{version.isError
+			<LoadError
+				title={
+					version.isError
 						? fileActionRefusal(version.error, "open this version")
-						: "That version is no longer available."}
-				</AlertDescription>
-			</Alert>
+						: "That version is no longer available."
+				}
+				onRetry={() => version.refetch()}
+				retrying={version.isFetching}
+			/>
 		);
 	return (
 		<div className="grid gap-4">
