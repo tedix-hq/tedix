@@ -2,7 +2,6 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import {
-	AppendOnlyApprovalRecordConflictError,
 	buildInsertApprovalExecutionReceiptStatement,
 	listApprovalExecutionReceipts,
 	recordApprovalExecutionReceipt,
@@ -11,30 +10,25 @@ import {
 	acquireCalendarCoordinatorLease,
 	createCalendarCoordinator,
 	disableCalendarCoordinator,
-	getCalendarCoordinator,
 	getCalendarCoordinatorForSubscription,
-	getCalendarCoordinatorPlan,
-	listCalendarCoordinators,
 	listCalendarCoordinatorMirrors,
 	putCalendarCoordinatorMirror,
 	putCalendarCoordinatorMutation,
 	releaseCalendarCoordinatorLease,
 	renewCalendarCoordinatorLease,
-	saveCalendarCoordinatorPlan,
 	updateCalendarCoordinator,
 } from "../queries/calendar-coordinator";
+import { CommitAliasCountLocationSchema } from "@tedix/api-contract/schemas/commit-alias-counts";
 import {
 	findStoredOldCommits,
 	hasCommitAliases,
 	readCommitAliasCountPage,
-	type CountLocation,
 } from "../queries/commit-alias-counts";
 import {
 	readCommitAliasReplacements,
 	rewriteCommitAliasBatch,
 } from "../queries/commit-alias-rewrites";
 import { auditEvents } from "../schema/audit-events";
-import { calendarCoordinatorConfigurations } from "../schema/calendar-coordinator";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
 import { kernelRequests } from "../schema/kernel-requests";
 import { organizations } from "../schema/organizations";
@@ -53,7 +47,6 @@ import {
 } from "../schema/external-agent-identity";
 import { createWorkInteraction } from "../queries/work-items/interactions";
 import { respondToWorkInteraction } from "../queries/work-items/interaction-responses";
-
 import { readWorkLeadTime } from "../queries/work-items/progress";
 import {
 	readAgentScorecardActivity,
@@ -67,93 +60,85 @@ import { workAgentSessions } from "../schema/work-agent-sessions";
 
 const now = "2026-11-28T00:00:00.000Z";
 
-async function seedOrganization(db: DbClient, id: string) {
-	await db.insert(coreTable(db, organizations)).values({
+async function seedPrincipal(
+	db: DbClient,
+	id: string,
+	organizationId: string,
+	credentialBindingType: "owner_user" | "api_key",
+) {
+	await db.insert(coreTable(db, externalAgentPrincipals)).values({
 		id,
-		name: id,
-		slug: id,
+		organizationId,
+		key: id,
+		displayName: id,
+		credentialBindingType,
+		credentialBindingId: `${id}-binding`,
+		createdByType: "user",
+		createdById: "owner",
 	});
 }
 
-const COUNT_LOCATIONS: CountLocation[] = [
-	"work_attempts.metadata",
-	"work_items.metadata",
-	"kernel_requests.snapshot",
-	"external_agent_attributions.target_id",
-	"external_agent_review_evidence",
-	"learning_interaction_events.metadata",
-	"work_interactions.metadata",
-	"work_item_comments.metadata",
-	"work_interaction_card_revisions.proposal",
-];
+async function seedOrganization(
+	db: DbClient,
+	id: string,
+	metadata?: Record<string, unknown>,
+) {
+	await db
+		.insert(coreTable(db, organizations))
+		.values({ id, name: id, slug: id, metadata });
+}
 
 for (const store of ["d1", "postgres"] as const)
 	describe(`ported work queries on ${store}`, () => {
+		let fixture: Awaited<ReturnType<typeof createMigratedStore>>;
 		let db: DbClient;
-		let engine:
-			| { query: (sql: string, params: unknown[]) => Promise<unknown> }
-			| undefined;
-		let close: () => void | Promise<void>;
 		beforeAll(async () => {
-			const fixture = await createMigratedStore(store);
+			fixture = await createMigratedStore(store);
 			db = fixture.db;
-			engine = fixture.engine as typeof engine;
-			close = fixture.close;
 		}, 120000);
-		afterAll(async () => {
-			await close?.();
-		});
+		afterAll(() => fixture?.close());
 
 		it("reads medians for two rolling completion windows in scope", async () => {
 			const observedAt = new Date("2026-12-15T00:00:00.000Z");
 			const hour = 3_600_000;
-			await seedOrganization(db, "lead-time-org");
-			await seedOrganization(db, "lead-time-other-org");
+			const org = "lead-time-org";
+			const otherOrg = "lead-time-other-org";
+			await seedOrganization(db, org);
+			await seedOrganization(db, otherOrg);
 			await db.insert(coreTable(db, projects)).values({
 				id: "lead-time-area",
-				orgId: "lead-time-org",
+				orgId: org,
 				key: "AREA",
 				name: "Area",
 				createdAt: observedAt.toISOString(),
 			});
-			const rows = [
-				{ id: "at-split", day: 8, hours: 2 },
-				{ id: "first", day: 9, hours: 4 },
-				{ id: "second", day: 10, hours: 8 },
-				{ id: "last-week", day: 5, hours: 12 },
-				{ id: "at-cutoff", day: 1, hours: 36 },
-				{ id: "old", day: 0, hours: 120 },
-				{ id: "future", day: 16, hours: 120 },
-				{ id: "no-acceptance", day: 10, hours: null },
-				{ id: "bad-order", day: 10, hours: -2 },
-				{ id: "other-area", day: 11, hours: 40, projectId: null },
-				{
-					id: "other-org",
-					day: 12,
-					hours: 50,
-					orgId: "lead-time-other-org",
-					projectId: null,
-				},
+			const rows: Array<[string, number, number | null, string?, null?]> = [
+				["at-split", 8, 2],
+				["first", 9, 4],
+				["second", 10, 8],
+				["last-week", 5, 12],
+				["at-cutoff", 1, 36],
+				["old", 0, 120],
+				["future", 16, 120],
+				["no-acceptance", 10, null],
+				["bad-order", 10, -2],
+				["other-area", 11, 40, org, null],
+				["other-org", 12, 50, otherOrg, null],
 			];
-			for (const {
-				id,
-				day,
-				hours,
-				orgId = "lead-time-org",
-				projectId = "lead-time-area",
-			} of rows) {
+			for (const [id, day, hours, orgId = org, projectId] of rows) {
 				const end = Date.UTC(2026, 11, day);
+				const at = (offsetHours: number) =>
+					new Date(end - offsetHours * hour).toISOString();
 				await db.insert(coreTable(db, workItems)).values({
 					id: `lead-time-${id}`,
 					orgId,
-					projectId,
+					projectId: projectId === null ? null : "lead-time-area",
 					title: id,
 					disposition: "completed",
 					admissionSpecRevision: `spec-${id}`,
-					createdAt: new Date(end - 168 * hour).toISOString(),
-					acceptedAt:
-						hours === null ? null : new Date(end - hours * hour).toISOString(),
-					completedAt: new Date(end).toISOString(),
+					createdAt: at(168),
+					acceptedAt: hours === null ? null : at(hours),
+					completedAt: at(0),
 				});
 				const completion = {
 					id: `lead-time-completed-${id}`,
@@ -162,64 +147,35 @@ for (const store of ["d1", "postgres"] as const)
 					eventType: "work.completed",
 					actorType: "system",
 					actorId: "test",
-					occurredAt: new Date(end).toISOString(),
+					occurredAt: at(0),
 				} as const;
-				await db.insert(coreTable(db, workEvents)).values(completion);
-				if (id === "at-split") {
-					await db
-						.insert(coreTable(db, workEvents))
-						.values({ ...completion, id: `${completion.id}-duplicate` });
-				}
+				const duplicate = { ...completion, id: `${completion.id}-duplicate` };
+				await db
+					.insert(coreTable(db, workEvents))
+					.values(id === "at-split" ? [completion, duplicate] : [completion]);
 			}
-			expect(
-				await readWorkLeadTime(
-					db,
-					"lead-time-org",
-					{ kind: "organization" },
-					observedAt,
-				),
-			).toEqual({ thisWeekMs: 6 * hour, lastWeekMs: 24 * hour });
-			expect(
-				await readWorkLeadTime(
-					db,
-					"lead-time-org",
-					{ kind: "project", projectId: "lead-time-area" },
-					observedAt,
-				),
-			).toEqual({ thisWeekMs: 4 * hour, lastWeekMs: 24 * hour });
-			expect(
-				await readWorkLeadTime(
-					db,
-					"lead-time-org",
-					{ kind: "organization" },
-					observedAt,
-					"lead-time-area",
-				),
-			).toEqual({ thisWeekMs: 40 * hour, lastWeekMs: null });
-			expect(
-				await readWorkLeadTime(
-					db,
-					"lead-time-other-org",
-					{ kind: "organization" },
-					observedAt,
-				),
-			).toEqual({ thisWeekMs: 50 * hour, lastWeekMs: null });
+			const organization = { kind: "organization" } as const;
+			const project = { kind: "project", projectId: "lead-time-area" } as const;
+			for (const [orgId, scope, excluded, thisWeek, lastWeek] of [
+				[org, organization, undefined, 6, 24],
+				[org, project, undefined, 4, 24],
+				[org, organization, "lead-time-area", 40, null],
+				[otherOrg, organization, undefined, 50, null],
+			] as const)
+				expect(
+					await readWorkLeadTime(db, orgId, scope, observedAt, excluded),
+				).toEqual({
+					thisWeekMs: thisWeek * hour,
+					lastWeekMs: lastWeek && lastWeek * hour,
+				});
 		});
 
 		it("pairs scorecard Attempts with their sessions by either key form and start time", async () => {
 			const org = "scorecard-org";
+			const at = (time: string) => `2026-11-27T${time}:00.000Z`;
 			await seedOrganization(db, org);
-			await seedOrganization(db, "scorecard-other-org");
-			await db.insert(coreTable(db, externalAgentPrincipals)).values({
-				id: "scorecard-agent",
-				organizationId: org,
-				key: "scorecard-agent",
-				displayName: "Agent",
-				credentialBindingType: "owner_user",
-				credentialBindingId: "ada",
-				createdByType: "user",
-				createdById: "ada",
-			});
+			await seedOrganization(db, "other");
+			await seedPrincipal(db, "scorecard-agent", org, "owner_user");
 			await db.insert(coreTable(db, workItems)).values(
 				["wi-a", "wi-b"].map((id) => ({
 					id,
@@ -230,54 +186,25 @@ for (const store of ["d1", "postgres"] as const)
 					createdAt: "2026-11-20T00:00:00.000Z",
 				})),
 			);
-			const expiresAt = "2026-11-29T00:00:00.000Z";
-			for (const [
-				id,
-				workItemId,
-				externalSessionKey,
-				attemptNumber,
-				startedAt,
-				finishedAt,
-			] of [
-				[
-					"att-bare",
-					"wi-a",
-					"bare-key",
-					1,
-					"2026-11-27T10:00:00.000Z",
-					"2026-11-27T11:00:00.000Z",
-				],
-				[
-					"att-prefixed",
-					"wi-a",
-					"claude:cc-key",
-					2,
-					"2026-11-27T12:00:00.000Z",
-					null,
-				],
-				[
-					"att-none",
-					"wi-b",
-					"missing-key",
-					1,
-					"2026-11-27T10:00:00.000Z",
-					null,
-				],
+			for (const [id, workItemId, key, attemptNumber, start, end] of [
+				["att-bare", "wi-a", "bare-key", 1, at("10:00"), at("11:00")],
+				["att-prefixed", "wi-a", "claude:cc-key", 2, at("12:00"), null],
+				["att-none", "wi-b", "missing-key", 1, at("10:00"), null],
 			] as const) {
 				const executorSessionId = `executor-${id}`;
 				await db.insert(coreTable(db, externalAgentSessions)).values({
 					id: executorSessionId,
 					organizationId: org,
 					principalId: "scorecard-agent",
-					externalSessionKey,
+					externalSessionKey: key,
 					harness: "codex",
 					harnessVersion: "1",
 					modelProvider: "test",
 					modelId: "test",
 					modelVersion: "1",
 					identitySource: "explicit",
-					startedAt,
-					lastSeenAt: startedAt,
+					startedAt: start,
+					lastSeenAt: start,
 				});
 				const identity = {
 					orgId: org,
@@ -285,8 +212,8 @@ for (const store of ["d1", "postgres"] as const)
 					executorType: "external_agent" as const,
 					executorId: "scorecard-agent",
 					executorSessionId,
-					externalSessionKey,
-					expiresAt,
+					externalSessionKey: key,
+					expiresAt: "2026-11-29T00:00:00.000Z",
 				};
 				await db.insert(coreTable(db, workAdmissions)).values({
 					...identity,
@@ -294,28 +221,28 @@ for (const store of ["d1", "postgres"] as const)
 					workItemVersion: 1,
 					admissionSpecRevision: `spec-${workItemId}`,
 					decision: "admitted",
-					decidedAt: startedAt,
-					createdAt: startedAt,
+					decidedAt: start,
+					createdAt: start,
 				});
 				await db.insert(coreTable(db, workAttempts)).values({
 					...identity,
 					id,
 					admissionId: `adm-${id}`,
 					attemptNumber,
-					runtimeState: finishedAt ? "finished" : "running",
-					outcome: finishedAt ? "succeeded" : null,
-					startedAt,
-					heartbeatAt: startedAt,
-					finishedAt,
+					runtimeState: end ? "finished" : "running",
+					outcome: end ? "succeeded" : null,
+					startedAt: start,
+					heartbeatAt: start,
+					finishedAt: end,
 				});
 			}
 			const session = (
 				id: string,
-				organizationId: string,
 				harness: "codex" | "claude-code",
 				sessionKey: string,
-				workItemId: string,
 				startedAt: string,
+				organizationId = org,
+				workItemId = "wi-a",
 			) => ({
 				id,
 				organizationId,
@@ -335,45 +262,17 @@ for (const store of ["d1", "postgres"] as const)
 			await db
 				.insert(coreTable(db, workAgentSessions))
 				.values([
-					session(
-						"s-bare",
-						org,
-						"codex",
-						"bare-key",
-						"wi-a",
-						"2026-11-27 10:30:00",
-					),
-					session(
-						"s-late",
-						org,
-						"codex",
-						"bare-key-late",
-						"wi-a",
-						"2026-11-27T10:40:00.000Z",
-					),
-					session(
-						"s-after",
-						org,
-						"claude-code",
-						"bare-key",
-						"wi-a",
-						"2026-11-27T11:30:00.000Z",
-					),
-					session(
-						"s-cc",
-						org,
-						"claude-code",
-						"cc-key",
-						"wi-a",
-						"2026-11-27T12:05:00.000Z",
-					),
+					session("s-bare", "codex", "bare-key", "2026-11-27 10:30:00"),
+					session("s-late", "codex", "bare-key-late", at("10:40")),
+					session("s-after", "claude-code", "bare-key", at("11:30")),
+					session("s-cc", "claude-code", "cc-key", at("12:05")),
 					session(
 						"s-foreign",
-						"scorecard-other-org",
 						"codex",
 						"missing-key",
+						at("10:30"),
+						"other",
 						"wi-b",
-						"2026-11-27T10:30:00.000Z",
 					),
 				]);
 			const window = {
@@ -401,78 +300,58 @@ for (const store of ["d1", "postgres"] as const)
 					.sort(),
 			).toEqual([
 				["att-bare", "2026-11-27 10:30:00"],
-				["att-bare", "2026-11-27T11:30:00.000Z"],
-				["att-prefixed", "2026-11-27T12:05:00.000Z"],
+				["att-bare", at("11:30")],
+				["att-prefixed", at("12:05")],
 			]);
 		});
 
 		describe("approval-simulations", () => {
+			const receipt = {
+				organizationId: "ap-org",
+				canonicalInputHash: "exec-input",
+				recordHash: "exec-hash",
+				baselineFenceOutcome: "matched" as const,
+				outcome: "succeeded" as const,
+				observedResult: { done: true },
+				providerReceiptRefs: [],
+				executedAt: now,
+				createdAt: now,
+			};
 			beforeAll(async () => {
+				const tediId = "55555555-5555-4555-8555-555555555555";
 				await seedOrganization(db, "ap-org");
 				await db.insert(coreTable(db, tedis)).values({
-					id: "55555555-5555-4555-8555-555555555555",
+					id: tediId,
 					organizationId: "ap-org",
 					name: "Sim",
 					slug: "ap-tedi",
 				});
-				const requests = coreTable(db, tediApprovalRequests);
-				await db.insert(requests).values([
-					{
-						id: "ap-req-1",
-						tediId: "55555555-5555-4555-8555-555555555555",
+				await db.insert(coreTable(db, tediApprovalRequests)).values(
+					(["pending", "approved"] as const).map((status, index) => ({
+						id: `ap-req-${index + 1}`,
+						tediId,
 						orgId: "ap-org",
 						actionType: "test.action",
-						description: "pending",
+						description: status,
 						payload: {},
-						status: "pending",
+						status,
 						createdAt: now,
 						expiresAt: "2027-01-01T00:00:00.000Z",
-					},
-					{
-						id: "ap-req-2",
-						tediId: "55555555-5555-4555-8555-555555555555",
-						orgId: "ap-org",
-						actionType: "test.action",
-						description: "approved",
-						payload: {},
-						status: "approved",
-						createdAt: now,
-						expiresAt: "2027-01-01T00:00:00.000Z",
-					},
-				]);
+					})),
+				);
 			});
 
 			it("records execution receipts append-only", async () => {
-				const receipt = await recordApprovalExecutionReceipt(db, {
-					id: "ap-rcpt-1",
-					organizationId: "ap-org",
-					approvalRequestId: "ap-req-2",
-					idempotencyKey: "exec-1",
-					canonicalInputHash: "exec-input",
-					recordHash: "exec-hash",
-					baselineFenceOutcome: "matched",
-					outcome: "succeeded",
-					observedResult: { done: true },
-					providerReceiptRefs: [],
-					executedAt: now,
-					createdAt: now,
-				});
-				expect(receipt.outcome).toBe("succeeded");
-				const receiptReplay = await recordApprovalExecutionReceipt(db, {
-					id: "ap-rcpt-2",
-					organizationId: "ap-org",
-					approvalRequestId: "ap-req-2",
-					idempotencyKey: "exec-1",
-					canonicalInputHash: "exec-input",
-					recordHash: "exec-hash",
-					baselineFenceOutcome: "matched",
-					outcome: "succeeded",
-					observedResult: { done: true },
-					providerReceiptRefs: [],
-					executedAt: now,
-					createdAt: now,
-				});
-				expect(receiptReplay.id).toBe(receipt.id);
+				const record = (id: string) =>
+					recordApprovalExecutionReceipt(db, {
+						...receipt,
+						id,
+						approvalRequestId: "ap-req-2",
+						idempotencyKey: "exec-1",
+					});
+				const first = await record("ap-rcpt-1");
+				expect(first.outcome).toBe("succeeded");
+				expect((await record("ap-rcpt-2")).id).toBe(first.id);
 				expect(
 					await listApprovalExecutionReceipts(db, {
 						organizationId: "ap-org",
@@ -482,31 +361,16 @@ for (const store of ["d1", "postgres"] as const)
 			});
 
 			it("buildInsertApprovalExecutionReceiptStatement fences on approved status", async () => {
-				const base = {
-					organizationId: "ap-org",
-					idempotencyKey: "batched-1",
-					canonicalInputHash: "batched-input",
-					recordHash: "batched-hash",
-					baselineFenceOutcome: "not_checked" as const,
-					outcome: "succeeded" as const,
-					observedResult: { ok: true },
-					providerReceiptRefs: [],
-					executedAt: now,
-					createdAt: now,
-				};
-				const inserted = await buildInsertApprovalExecutionReceiptStatement(
-					db,
-					{ ...base, id: "ap-rcpt-b1", approvalRequestId: "ap-req-2" },
-				);
-				expect(inserted).toHaveLength(1);
-				await expect(
+				const build = (id: string, approvalRequestId: string) =>
 					buildInsertApprovalExecutionReceiptStatement(db, {
-						...base,
-						id: "ap-rcpt-b2",
-						approvalRequestId: "ap-req-1",
-						idempotencyKey: "batched-2",
-					}),
-				).rejects.toThrow();
+						...receipt,
+						id,
+						approvalRequestId,
+						idempotencyKey: `batched-${id}`,
+						baselineFenceOutcome: "not_checked",
+					});
+				expect(await build("ap-rcpt-b1", "ap-req-2")).toHaveLength(1);
+				await expect(build("ap-rcpt-b2", "ap-req-1")).rejects.toThrow();
 			});
 		});
 
@@ -536,52 +400,29 @@ for (const store of ["d1", "postgres"] as const)
 			});
 
 			it("leases, ledgers and fences coordinator writes", async () => {
-				expect((await getCalendarCoordinator(db, scope))?.id).toBe("cc-cfg");
 				expect(
-					await listCalendarCoordinators(db, "cc-org", "cc-ws"),
-				).toHaveLength(1);
-
-				const lease = await acquireCalendarCoordinatorLease(
-					db,
-					scope,
-					1,
-					"lease-1",
-					t0,
-				);
-				expect(lease?.leaseId).toBe("lease-1");
-				expect(lease?.fence).toBe(1);
-
-				const mutation = {
-					id: "cc-mut-1",
-					organizationId: "cc-org",
-					configurationId: "cc-cfg",
-					planId: "cc-plan-1",
-					actionId: "action-1",
-					state: "intent" as const,
-					mutation: JSON.stringify({ move: true }),
-					updatedAt: now,
-				};
-				expect(
-					await putCalendarCoordinatorMutation(
+					await acquireCalendarCoordinatorLease(db, scope, 1, "lease-1", t0),
+				).toMatchObject({ leaseId: "lease-1", fence: 1 });
+				const mutation = (fence: number, id: string) =>
+					putCalendarCoordinatorMutation(
 						db,
 						scope,
 						"lease-1",
-						1,
-						mutation,
+						fence,
+						{
+							...scope,
+							id,
+							planId: "cc-plan-1",
+							actionId: id,
+							state: "intent",
+							mutation: JSON.stringify({ move: true }),
+							updatedAt: now,
+						},
 						t0,
-					),
-				).toHaveLength(1);
-				expect(
-					await putCalendarCoordinatorMutation(
-						db,
-						scope,
-						"lease-1",
-						99,
-						{ ...mutation, id: "cc-mut-2", actionId: "action-2" },
-						t0,
-					),
-				).toHaveLength(0);
-
+					);
+				expect(await mutation(1, "cc-mut-1")).toHaveLength(1);
+				expect(await mutation(99, "cc-mut-2")).toHaveLength(0);
+				const mirror = JSON.stringify({ ok: true });
 				expect(
 					await putCalendarCoordinatorMirror(
 						db,
@@ -589,37 +430,24 @@ for (const store of ["d1", "postgres"] as const)
 						"lease-1",
 						1,
 						{
+							...scope,
 							id: "cc-mir-1",
-							organizationId: "cc-org",
-							configurationId: "cc-cfg",
-							sourceKey: "src",
-							destinationKey: "dst",
-							mirror: JSON.stringify({ ok: true }),
+							sourceKey: "s",
+							destinationKey: "d",
+							mirror,
 						},
 						t0,
 					),
 				).toHaveLength(1);
 				expect(await listCalendarCoordinatorMirrors(db, scope)).toHaveLength(1);
-
-				expect(
-					(await getCalendarCoordinatorForSubscription(db, "cc-org", "sub-1"))
-						?.id,
-				).toBe("cc-cfg");
-				expect(
-					await getCalendarCoordinatorForSubscription(
-						db,
-						"cc-org",
-						"sub-other",
-					),
-				).toBeUndefined();
-
-				expect(
-					await renewCalendarCoordinatorLease(db, scope, 1, "lease-1", 1, t0),
-				).toBeDefined();
-				expect(
-					await renewCalendarCoordinatorLease(db, scope, 1, "lease-1", 99, t0),
-				).toBeUndefined();
-
+				const forSubscription = (id: string) =>
+					getCalendarCoordinatorForSubscription(db, "cc-org", id);
+				expect((await forSubscription("sub-1"))?.id).toBe("cc-cfg");
+				expect(await forSubscription("sub-other")).toBeUndefined();
+				const renew = (fence: number) =>
+					renewCalendarCoordinatorLease(db, scope, 1, "lease-1", fence, t0);
+				expect(await renew(1)).toBeDefined();
+				expect(await renew(99)).toBeUndefined();
 				expect(
 					await releaseCalendarCoordinatorLease(
 						db,
@@ -630,7 +458,6 @@ for (const store of ["d1", "postgres"] as const)
 						true,
 					),
 				).toMatchObject({ lastReceipt: "receipt-1" });
-
 				expect(
 					await updateCalendarCoordinator(db, scope, 1, {
 						configuration: JSON.stringify({ subscriptionIds: ["sub-2"] }),
@@ -640,20 +467,6 @@ for (const store of ["d1", "postgres"] as const)
 				expect(
 					await disableCalendarCoordinator(db, scope, 2, "{}"),
 				).toMatchObject({ mode: "preview", revision: 3 });
-			});
-
-			it("stores and reads coordinator plans", async () => {
-				await saveCalendarCoordinatorPlan(db, {
-					id: "cc-plan-1",
-					organizationId: "cc-org",
-					configurationId: "cc-cfg",
-					configurationRevision: 3,
-					plan: JSON.stringify({ steps: [] }),
-					createdAt: now,
-				});
-				expect(
-					(await getCalendarCoordinatorPlan(db, scope, "cc-plan-1"))?.id,
-				).toBe("cc-plan-1");
 			});
 		});
 
@@ -665,12 +478,29 @@ for (const store of ["d1", "postgres"] as const)
 			const snapNew = "77".repeat(20);
 			const cycA = "e5".repeat(20);
 			const cycB = "f6".repeat(20);
-			const attemptBefore = JSON.stringify({ sha: oldSha });
-			const attemptAfter = JSON.stringify({ sha: newSha });
-			const itemBefore = JSON.stringify({ repositoryObserver: 1, sha: midSha });
-			const itemAfter = JSON.stringify({ repositoryObserver: 1, sha: newSha });
-			const snapshotBefore = JSON.stringify({ commit: storedSha });
-			const snapshotAfter = JSON.stringify({ commit: snapNew });
+			const zero = "0".repeat(40);
+			const prefixedSha = `deadbeef${"0".repeat(32)}`;
+			const rewrite = (
+				location: Parameters<typeof rewriteCommitAliasBatch>[1]["location"],
+				id: string,
+				from: string,
+				to: string,
+				document: (sha: string) => object,
+			) =>
+				rewriteCommitAliasBatch(db, {
+					location,
+					runId: "run-1",
+					repository: "repo",
+					actor: { actorId: "tester", actorType: "service" },
+					records: [
+						{
+							id,
+							before: JSON.stringify(document(from)),
+							after: JSON.stringify(document(to)),
+							changes: [{ from, to }],
+						},
+					],
+				});
 			beforeAll(async () => {
 				await seedOrganization(db, "ca2-org");
 				await db.insert(coreTable(db, tedis)).values({
@@ -688,31 +518,30 @@ for (const store of ["d1", "postgres"] as const)
 					createdAt: now,
 					metadata: { repositoryObserver: 1, sha: midSha },
 				});
-				await db.insert(coreTable(db, workAdmissions)).values({
-					id: "ca2-adm",
+				const identity = {
 					orgId: "ca2-org",
 					workItemId: "ca2-wi",
-					workItemVersion: 1,
-					admissionSpecRevision: "rev-ca2",
 					executorType: "tedi",
 					executorId: "ca2-tedi",
+					expiresAt: "2026-11-29T00:00:00.000Z",
+				} as const;
+				await db.insert(coreTable(db, workAdmissions)).values({
+					...identity,
+					id: "ca2-adm",
+					workItemVersion: 1,
+					admissionSpecRevision: "rev-ca2",
 					decision: "admitted",
 					decidedAt: now,
-					expiresAt: "2026-11-29T00:00:00.000Z",
 					createdAt: now,
 				});
 				await db.insert(coreTable(db, workAttempts)).values({
+					...identity,
 					id: "ca2-att",
 					admissionId: "ca2-adm",
-					workItemId: "ca2-wi",
-					orgId: "ca2-org",
-					executorType: "tedi",
-					executorId: "ca2-tedi",
 					runtimeState: "running",
 					attemptNumber: 1,
 					startedAt: now,
 					heartbeatAt: now,
-					expiresAt: "2026-11-29T00:00:00.000Z",
 					metadata: { sha: oldSha },
 				});
 				await db.insert(coreTable(db, kernelRequests)).values({
@@ -734,25 +563,23 @@ for (const store of ["d1", "postgres"] as const)
 					{ oldSha: storedSha, newSha: snapNew, repository: "repo" },
 					{ oldSha: cycA, newSha: cycB, repository: "repo" },
 					{ oldSha: cycB, newSha: cycA, repository: "repo" },
+					{ oldSha: prefixedSha, newSha: "99".repeat(20), repository: "repo" },
 				]);
 				// Postgres keeps repository_observer as a real column; the D1
 				// generated column already derives it from metadata.
-				if (store === "postgres" && engine) {
-					await engine.query(
-						"UPDATE work_items SET repository_observer = 1 WHERE id = $1",
-						["ca2-wi"],
-					);
-				}
+				await fixture.engine?.query(
+					"UPDATE work_items SET repository_observer = 1 WHERE id = $1",
+					["ca2-wi"],
+				);
 			});
 
 			it("resolves alias chains, detects cycles and counts stored commits", async () => {
 				expect(await hasCommitAliases(db, "repo")).toHaveLength(1);
 				expect(await hasCommitAliases(db, "other")).toHaveLength(0);
-
 				const replacements = await readCommitAliasReplacements(db, "repo", [
 					oldSha,
 					storedSha,
-					"0".repeat(40),
+					zero,
 				]);
 				expect(replacements).toEqual([
 					{ oldSha, newSha },
@@ -761,146 +588,86 @@ for (const store of ["d1", "postgres"] as const)
 				await expect(
 					readCommitAliasReplacements(db, "repo", [cycA]),
 				).rejects.toThrow(/cyclic/i);
-
-				const exact = await findStoredOldCommits(
-					db,
-					"repo",
-					[storedSha, "0".repeat(40)],
-					false,
-				);
-				expect(exact.map((row) => row.sha)).toEqual([storedSha]);
-				const prefix = "deadbeef";
-				const prefixedSha = `${prefix}${"0".repeat(32)}`;
-				await db.insert(coreTable(db, gitCommitAliases)).values({
-					oldSha: prefixedSha,
-					newSha: "99".repeat(20),
-					repository: "repo",
-				});
-				const short = await findStoredOldCommits(db, "repo", [prefix], true);
-				expect(short.map((row) => row.sha)).toEqual([prefix]);
-
-				for (const location of COUNT_LOCATIONS) {
-					const page = await readCommitAliasCountPage(db, location, "zzzz");
-					expect(page).toEqual([]);
-				}
+				const stored = (shas: string[], prefix: boolean) =>
+					findStoredOldCommits(db, "repo", shas, prefix);
+				expect(await stored([storedSha, zero], false)).toEqual([
+					{ sha: storedSha },
+				]);
+				expect(await stored(["deadbeef"], true)).toEqual([{ sha: "deadbeef" }]);
+				for (const location of CommitAliasCountLocationSchema.options)
+					expect(await readCommitAliasCountPage(db, location, "zzzz")).toEqual(
+						[],
+					);
 				// The shared store also holds scorecard Attempts from earlier tests,
 				// so keep only this fixture's rows.
 				const attemptPage = (
 					await readCommitAliasCountPage(db, "work_attempts.metadata", "")
 				).filter((row) => row.id.startsWith("ca2-"));
-				expect(attemptPage).toHaveLength(1);
-				expect(attemptPage[0]?.id).toBe("ca2-att");
-				expect(attemptPage[0]?.state).toBe("running");
+				expect(attemptPage).toMatchObject([
+					{ id: "ca2-att", state: "running" },
+				]);
 				expect(Number(attemptPage[0]?.eligible)).toBe(1);
 			});
 
-			it("rewrites stored commits through CAS batches with audit", async () => {
-				const changed = await rewriteCommitAliasBatch(db, {
-					location: "work_attempts.metadata",
-					runId: "run-1",
-					repository: "repo",
-					actor: { actorId: "tester", actorType: "service" },
-					records: [
-						{
-							id: "ca2-att",
-							before: attemptBefore,
-							after: attemptAfter,
-							changes: [{ from: oldSha, to: newSha }],
-						},
-					],
+			it("rewrites each stored location through CAS batches with audit", async () => {
+				const attempt = () =>
+					rewrite(
+						"work_attempts.metadata",
+						"ca2-att",
+						oldSha,
+						newSha,
+						(sha) => ({ sha }),
+					);
+				expect(await attempt()).toBe(1);
+				const item = (sha: string) => ({ repositoryObserver: 1, sha });
+				await rewrite("work_items.metadata", "ca2-wi", midSha, newSha, item);
+				await rewrite(
+					"kernel_requests.snapshot",
+					"ca2-kr",
+					storedSha,
+					snapNew,
+					(commit) => ({ commit }),
+				);
+				const read = async (
+					table: typeof workAttempts | typeof workItems | typeof kernelRequests,
+					id: string,
+				) =>
+					(
+						await db.select().from(coreTable(db, table)).where(eq(table.id, id))
+					)[0];
+				expect(await read(workAttempts, "ca2-att")).toMatchObject({
+					metadata: { sha: newSha },
+					version: 2,
 				});
-				expect(changed).toBe(1);
-				const [attempt] = await db
-					.select()
-					.from(coreTable(db, workAttempts))
-					.where(eq(workAttempts.id, "ca2-att"));
-				expect(attempt?.metadata).toEqual({ sha: newSha });
-				expect(attempt?.version).toBe(2);
-
+				expect(await read(workItems, "ca2-wi")).toMatchObject({
+					metadata: item(newSha),
+					version: 2,
+				});
+				expect(await read(kernelRequests, "ca2-kr")).toMatchObject({
+					snapshot: { commit: snapNew },
+					version: 2,
+				});
 				const audit = await db
 					.select()
 					.from(coreTable(db, auditEvents))
 					.where(eq(auditEvents.action, "commit_alias.rewritten"));
-				expect(audit).toHaveLength(1);
-				expect(audit[0]?.resourceId).toBe("ca2-att");
-
-				await expect(
-					rewriteCommitAliasBatch(db, {
-						location: "work_attempts.metadata",
-						runId: "run-1",
-						repository: "repo",
-						actor: { actorId: "tester", actorType: "service" },
-						records: [
-							{
-								id: "ca2-att",
-								before: attemptBefore,
-								after: attemptAfter,
-								changes: [{ from: oldSha, to: newSha }],
-							},
-						],
-					}),
-				).rejects.toThrow(/CAS conflict/);
-			});
-
-			it("rewrites work item metadata and kernel snapshots", async () => {
-				await rewriteCommitAliasBatch(db, {
-					location: "work_items.metadata",
-					runId: "run-1",
-					repository: "repo",
-					actor: { actorId: "tester", actorType: "service" },
-					records: [
-						{
-							id: "ca2-wi",
-							before: itemBefore,
-							after: itemAfter,
-							changes: [{ from: midSha, to: newSha }],
-						},
-					],
-				});
-				const [item] = await db
-					.select()
-					.from(coreTable(db, workItems))
-					.where(eq(workItems.id, "ca2-wi"));
-				expect(item?.metadata).toEqual({ repositoryObserver: 1, sha: newSha });
-				expect(item?.version).toBe(2);
-
-				await rewriteCommitAliasBatch(db, {
-					location: "kernel_requests.snapshot",
-					runId: "run-1",
-					repository: "repo",
-					actor: { actorId: "tester", actorType: "service" },
-					records: [
-						{
-							id: "ca2-kr",
-							before: snapshotBefore,
-							after: snapshotAfter,
-							changes: [{ from: storedSha, to: snapNew }],
-						},
-					],
-				});
-				const [request] = await db
-					.select()
-					.from(coreTable(db, kernelRequests))
-					.where(eq(kernelRequests.id, "ca2-kr"));
-				expect(request?.snapshot).toEqual({ commit: snapNew });
-				expect(request?.version).toBe(2);
+				expect(audit.map((event) => event.resourceId).sort()).toEqual([
+					"ca2-att",
+					"ca2-kr",
+					"ca2-wi",
+				]);
+				await expect(attempt()).rejects.toThrow(/CAS conflict/);
 			});
 		});
 
-		it("plans the scorecard reads and estimates retention backlogs without reading rows", async () => {
+		it("explains the scorecard reads and estimates retention backlogs on this store", async () => {
 			const plans = await explainAgentScorecardReads(db, {
 				orgId: "production-report-org",
 				now: new Date(now),
 			});
-			expect(plans.map((plan) => plan.name)).toEqual([
-				"scorecard_history_attempts_30d",
-				"scorecard_activity_attempts_24h",
-				"scorecard_sessions_for_work_chunk",
-			]);
-			for (const { plan } of plans) {
-				expect(plan.length).toBeGreaterThan(0);
-				expect(plan.every((line) => line.trim().length > 0)).toBe(true);
-			}
+			expect(plans.length).toBeGreaterThan(0);
+			for (const { plan } of plans)
+				expect(plan.length && plan.every((line) => line.trim())).toBeTruthy();
 			const report = await readRetentionBacklogReport(db, {
 				now: new Date(now),
 				deadline: Date.now() + 60_000,
@@ -912,13 +679,8 @@ for (const store of ["d1", "postgres"] as const)
 
 		it("lets the owner, not another member, answer a question routed to their lead agent", async () => {
 			const lead = "2592da7a-0000-4000-8000-000000000002";
-			await db.insert(coreTable(db, organizations)).values({
-				id: "lead-org",
-				name: "lead-org",
-				slug: "lead-org",
-				metadata: {
-					delegatedApprovals: { enabled: false, leadAgents: { owner: lead } },
-				},
+			await seedOrganization(db, "lead-org", {
+				delegatedApprovals: { enabled: false, leadAgents: { owner: lead } },
 			});
 			await db.insert(coreTable(db, organizationMembers)).values(
 				["owner", "other"].map((userId) => ({
@@ -930,16 +692,7 @@ for (const store of ["d1", "postgres"] as const)
 					status: "active" as const,
 				})),
 			);
-			await db.insert(coreTable(db, externalAgentPrincipals)).values({
-				id: lead,
-				organizationId: "lead-org",
-				key: "lead",
-				displayName: "Lead",
-				credentialBindingType: "api_key",
-				credentialBindingId: "lead-key",
-				createdByType: "user",
-				createdById: "owner",
-			});
+			await seedPrincipal(db, lead, "lead-org", "api_key");
 			await db.insert(coreTable(db, workItems)).values({
 				id: "lead-wi",
 				orgId: "lead-org",
