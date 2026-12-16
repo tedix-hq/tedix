@@ -81,6 +81,7 @@ describe("correctBillingAccountPeriod", () => {
 			now: NOW,
 			reason: "Annual window carried a monthly allowance",
 		});
+		if (!updated) throw new Error("expected a corrected account");
 		expect(updated.periodEnd).toBe("2026-09-29T00:00:00.000Z");
 		// The version bump is what makes downstream entitlement caches re-read,
 		// and what fences a concurrent write. Seeded at 7, so it must be 8.
@@ -122,6 +123,7 @@ describe("correctBillingAccountPeriod", () => {
 			now: NOW,
 			reason: "Annual window carried a monthly allowance",
 		});
+		if (!updated) throw new Error("expected a corrected account");
 		const reset = (
 			updated.metadata as {
 				lastPeriodCorrection?: {

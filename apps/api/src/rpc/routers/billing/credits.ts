@@ -14,6 +14,7 @@ import {
 	setAccountCredits,
 } from "@tedix/db/queries/billing/credit-top-ups";
 import {
+	BillingPeriodRejectedError,
 	correctBillingAccountPeriod,
 	getBillingEntitlement,
 } from "@tedix/db/queries/billing/plans";
@@ -155,13 +156,32 @@ export const correctBillingPeriodContract = os.correctBillingPeriod
 	.use(AUTHZ.platformAdmin)
 	.handler(async ({ context, input }) => {
 		const actor = requirePlatformBillingAuthority(context);
-		const account = await correctBillingAccountPeriod(context.db, {
-			organizationId: input.organizationId,
-			periodStart: input.periodStart,
-			periodEnd: input.periodEnd,
-			now: new Date().toISOString(),
-			reason: `${input.reason} (by ${actor})`,
-		});
+		if (Date.parse(input.periodEnd) <= Date.parse(input.periodStart)) {
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: "Billing period must end after it starts",
+			});
+		}
+		let account: Awaited<ReturnType<typeof correctBillingAccountPeriod>>;
+		try {
+			account = await correctBillingAccountPeriod(context.db, {
+				organizationId: input.organizationId,
+				periodStart: input.periodStart,
+				periodEnd: input.periodEnd,
+				now: new Date().toISOString(),
+				reason: `${input.reason} (by ${actor})`,
+			});
+		} catch (error) {
+			if (error instanceof BillingPeriodRejectedError)
+				throw baseErrorConstructors.BAD_REQUEST({ message: error.message });
+			if (error instanceof BillingConflictError)
+				throw baseErrorConstructors.CONFLICT({ message: error.message });
+			throw error;
+		}
+		if (!account) {
+			throw baseErrorConstructors.NOT_FOUND({
+				message: "Billing account is not configured",
+			});
+		}
 		return {
 			organizationId: account.organizationId,
 			periodStart: account.periodStart,

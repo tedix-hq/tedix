@@ -1,4 +1,13 @@
+import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import {
+	billingAccounts,
+	billingUsageReservations,
+	organizations,
+} from "@tedix/db/schema";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { RPCHandler } from "@orpc/server/fetch";
 import { BillingConflictError } from "@tedix/db/queries/billing/credit-top-ups";
 import * as billingDashboard from "@tedix/db/queries/billing/dashboard";
@@ -353,6 +362,112 @@ describe("included credit override authority", () => {
 		const body = await result.response!.text();
 		expect(body).toContain("INTERNAL_SERVER_ERROR");
 		expect(body).not.toContain("D1_ERROR");
+	});
+});
+
+describe("billing period correction errors", () => {
+	const window = {
+		periodStart: "2026-08-29T00:00:00.000Z",
+		periodEnd: "2027-08-29T00:00:00.000Z",
+	};
+	function admin(options: { account?: boolean; bumpBeforeUpdate?: boolean }) {
+		const sqlite = new DatabaseSync(":memory:");
+		sqlite.exec("PRAGMA foreign_keys = OFF;");
+		sqlite.exec(
+			schemaDdl(organizations, billingAccounts, billingUsageReservations),
+		);
+		if (options.account !== false)
+			sqlite.exec(`
+				INSERT INTO billing_accounts (
+					organization_id, plan_version_id, status, billing_mode, period_start,
+					period_end, entitlement_version, created_at, updated_at
+				) VALUES (
+					'${organizationId}', 'plan-1', 'active', 'internal',
+					'${window.periodStart}', '${window.periodEnd}', 7,
+					'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+				);
+			`);
+		const ctx = context(["platform:admin"]);
+		ctx.db = createDbClient(
+			createD1Facade({
+				prepare(query) {
+					// Another writer bumps the version between this read and its write.
+					if (
+						options.bumpBeforeUpdate &&
+						/^update "billing_accounts"/i.test(query)
+					)
+						sqlite.exec(
+							"UPDATE billing_accounts SET entitlement_version = entitlement_version + 1",
+						);
+					return sqlite.prepare(query);
+				},
+				exec: (query) => sqlite.exec(query),
+			}),
+		);
+		return ctx;
+	}
+	async function correct(
+		options: { account?: boolean; bumpBeforeUpdate?: boolean },
+		input: { periodStart: string; periodEnd: string },
+	) {
+		const ctx = admin(options);
+		const result = await new RPCHandler(billingContractRouter).handle(
+			new Request("https://api.tedix.test/rpc/correctBillingPeriod", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					json: { organizationId, reason: "wrong window", ...input },
+				}),
+			}),
+			{ prefix: "/rpc", context: ctx },
+		);
+		return {
+			status: result.response?.status,
+			body: await result.response!.text(),
+		};
+	}
+	it.each([
+		[
+			"an end at its start",
+			{},
+			{ periodStart: window.periodStart, periodEnd: window.periodStart },
+			400,
+			"BAD_REQUEST",
+		],
+		[
+			"an earlier start",
+			{},
+			{
+				periodStart: "2026-07-01T00:00:00.000Z",
+				periodEnd: "2026-08-01T00:00:00.000Z",
+			},
+			400,
+			"BAD_REQUEST",
+		],
+		[
+			"no billing account",
+			{ account: false },
+			{
+				periodStart: window.periodStart,
+				periodEnd: "2026-09-29T00:00:00.000Z",
+			},
+			404,
+			"NOT_FOUND",
+		],
+		[
+			"a concurrent version bump",
+			{ bumpBeforeUpdate: true },
+			{
+				periodStart: window.periodStart,
+				periodEnd: "2026-09-29T00:00:00.000Z",
+			},
+			409,
+			"CONFLICT",
+		],
+	])("maps %s without a 500", async (_, options, input, status, code) => {
+		const result = await correct(options, input);
+		expect(result.status).toBe(status);
+		expect(result.body).toContain(code);
 	});
 });
 

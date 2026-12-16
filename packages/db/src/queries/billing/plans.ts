@@ -16,6 +16,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { batchNonEmpty } from "../../utils/batch";
+import { BillingConflictError } from "./credit-top-ups";
 import {
 	type BillingAccount,
 	type BillingAccountStatus,
@@ -268,6 +269,14 @@ export async function requireActiveBillingPlan(
 	return plan;
 }
 
+/** A billing period correction refused for its input; safe to show the caller. */
+export class BillingPeriodRejectedError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "BillingPeriodRejectedError";
+	}
+}
+
 /**
  * Put a billing account back on a correct period window.
  *
@@ -306,11 +315,15 @@ export async function correctBillingAccountPeriod(
 		/** Why, for the audit trail. Required: a silent period rewrite is a bug. */
 		reason: string;
 	},
-): Promise<BillingAccount> {
+): Promise<BillingAccount | null> {
 	if (!input.reason.trim())
-		throw new Error("A billing period correction must record a reason");
+		throw new BillingPeriodRejectedError(
+			"A billing period correction must record a reason",
+		);
 	if (Date.parse(input.periodEnd) <= Date.parse(input.periodStart))
-		throw new Error("Billing period must end after it starts");
+		throw new BillingPeriodRejectedError(
+			"Billing period must end after it starts",
+		);
 	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	const billingUsageReservations = coreTable(
 		db,
@@ -321,7 +334,11 @@ export async function correctBillingAccountPeriod(
 		.from(billingAccounts)
 		.where(eq(billingAccounts.organizationId, input.organizationId))
 		.limit(1);
-	if (!account) throw new Error("No billing account for organization");
+	if (!account) return null;
+	if (Date.parse(input.periodStart) < Date.parse(account.periodStart))
+		throw new BillingPeriodRejectedError(
+			"A correction may not move periodStart earlier: usage already metered against this window would lose its period",
+		);
 	// What the reset is about to detach, captured before it is detached.
 	const [orphaned] = await db
 		.select({
@@ -336,10 +353,6 @@ export async function correctBillingAccountPeriod(
 				eq(billingUsageReservations.periodStart, account.periodStart),
 				eq(billingUsageReservations.periodEnd, account.periodEnd),
 			),
-		);
-	if (Date.parse(input.periodStart) < Date.parse(account.periodStart))
-		throw new Error(
-			"A correction may not move periodStart earlier: usage already metered against this window would lose its period",
 		);
 	const [updated] = await db
 		.update(billingAccounts)
@@ -372,7 +385,9 @@ export async function correctBillingAccountPeriod(
 		)
 		.returning();
 	if (!updated)
-		throw new Error("Billing account changed while correcting its period");
+		throw new BillingConflictError(
+			"Billing account changed while correcting its period",
+		);
 	return updated;
 }
 
