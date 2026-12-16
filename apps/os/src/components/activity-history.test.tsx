@@ -3,11 +3,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { list } = vi.hoisted(() => ({ list: vi.fn() }));
+const { list, getRecentActivity } = vi.hoisted(() => ({
+	list: vi.fn(),
+	getRecentActivity: vi.fn(),
+}));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		tediApprovals: { list },
-		analytics: { getRecentActivity: vi.fn() },
+		analytics: { getRecentActivity },
 	},
 }));
 
@@ -66,6 +69,64 @@ it("shows skeleton rows while loading, then a retryable error, then the empty hi
 			expect(host.textContent).toContain("0 shown");
 		});
 		expect(list).toHaveBeenCalledTimes(2);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
+
+it("retries only the failed read when one of two fails", async () => {
+	list
+		.mockReset()
+		.mockResolvedValue({ data: [], pagination: { hasMore: false } });
+	let release!: () => void;
+	getRecentActivity
+		.mockReset()
+		.mockRejectedValueOnce(new Error("Actions unavailable"))
+		.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = () => resolve({ items: [] });
+				}),
+		);
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const findRetry = () =>
+		[...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Retry",
+		);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<ActivityHistory tediNames={{}} />
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("App actions could not be loaded.");
+		});
+		expect(host.textContent).not.toContain("Reload to try again");
+		const listCalls = list.mock.calls.length;
+		await act(async () => findRetry()?.click());
+
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("Loading actions…");
+		});
+		expect(host.textContent).not.toContain("App actions could not be loaded.");
+		await act(async () => release());
+		await vi.waitFor(() => {
+			expect(host.textContent).not.toContain(
+				"App actions could not be loaded.",
+			);
+		});
+		expect(getRecentActivity).toHaveBeenCalledTimes(2);
+		expect(list).toHaveBeenCalledTimes(listCalls);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

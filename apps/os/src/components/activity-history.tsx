@@ -464,18 +464,52 @@ export function ActivityHistory({
 				</div>
 			) : null}
 			{approvalsHidden && !failed ? (
-				<Text className="m-0 px-4 pb-3" role="label" tone="secondary">
-					Decisions could not be loaded. Reload to try again. Available actions
-					are shown.
-				</Text>
+				<PartialFailure
+					message="Decisions could not be loaded. Available actions are shown."
+					onRetry={() => void approvals.refetch()}
+					retrying={approvals.isFetching}
+				/>
 			) : null}
 			{actionsHidden && !failed ? (
-				<Text className="m-0 px-4 pb-3" role="label" tone="secondary">
-					{orpcErrorCode(actions.error) === "FORBIDDEN"
-						? "Your role can’t view app actions."
-						: "App actions could not be loaded."}
-				</Text>
+				orpcErrorCode(actions.error) === "FORBIDDEN" ? (
+					<Text className="m-0 px-4 pb-3" role="label" tone="secondary">
+						Your role can’t view app actions.
+					</Text>
+				) : (
+					<PartialFailure
+						message="App actions could not be loaded."
+						onRetry={() => void actions.refetch()}
+						retrying={actions.isFetching}
+					/>
+				)
 			) : null}
+		</div>
+	);
+}
+
+function PartialFailure({
+	message,
+	onRetry,
+	retrying,
+}: {
+	message: string;
+	onRetry: () => void;
+	retrying: boolean;
+}) {
+	return (
+		<div className="flex min-w-0 flex-wrap items-center gap-2 px-4 pb-3">
+			<Text className="m-0 min-w-0" role="label" tone="secondary">
+				{message}
+			</Text>
+			<Button
+				aria-busy={retrying}
+				disabled={retrying}
+				onClick={onRetry}
+				size="sm"
+				variant="secondary"
+			>
+				{retrying ? "Trying again…" : "Retry"}
+			</Button>
 		</div>
 	);
 }
