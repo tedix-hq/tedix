@@ -15,9 +15,14 @@ import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { SkillChip } from "@/components/skill-chip";
+import { lifecycleTone } from "@/components/skills-page-labels";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { formatCount, useOsFormattingPreferences } from "@/lib/format";
+import {
+	formatCount,
+	sentenceCase,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { skillPromotionCandidatesQueryOptions } from "@/lib/query-options/skills";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -148,7 +153,11 @@ export function SkillPromotionCandidates() {
 								>
 									{row.title}
 								</Text>
-								<SkillChip tone="done">{row.lifecycleState}</SkillChip>
+								{row.lifecycleState ? (
+									<SkillChip tone={lifecycleTone(row.lifecycleState)}>
+										{sentenceCase(row.lifecycleState)}
+									</SkillChip>
+								) : null}
 							</span>
 							<Text as="span" role="label" tone="secondary">
 								Used by {tediName(row.tediId)} · {formatCount(row.successCount)}{" "}

@@ -77,6 +77,7 @@ it("shows a retryable error instead of hiding a review section that failed to lo
 		});
 		await vi.waitFor(() => {
 			expect(container.textContent).toContain("Digest helper");
+			expect(container.textContent).toContain("Active");
 		});
 		expect(container.textContent).not.toContain("could not be read");
 	} finally {
