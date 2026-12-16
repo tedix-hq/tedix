@@ -18,8 +18,8 @@ the Agent runtime (`apps/tedi-runtime`). API kernel context assembly uses
 `SessionHarness` over its own `KernelHomeSessionBackend`, which reads D1
 directly and has no hot cache. Both implement `SessionHarnessBackend`.
 
-Targets the Cloudflare Workers runtime (DO-SQLite via `SessionRepoSql`, a
-tagged-template port matching a Durable Object's `this.sql`), but the
+Targets the Cloudflare Workers runtime (DO-SQLite via `SessionEntriesStorage`,
+which the Durable Object's `this.ctx.storage` satisfies), but the
 harness itself has no Workers dependency and is unit-testable offline.
 
 ## Features
@@ -49,7 +49,7 @@ import {
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
 
 const repo = new TediSessionRepo({
-	sql: this.sql, // DO-SQLite tagged-template runner
+	storage: this.ctx.storage, // Durable Object storage (SessionEntriesStorage)
 	// D1 callback returns { entries: TediSessionDurableEntry[], compaction: TediSessionDurableCompaction | null }
 	readDurable: readDurableLedgerState,
 });
