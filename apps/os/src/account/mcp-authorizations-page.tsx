@@ -1,4 +1,4 @@
-import { formatDateTime } from "@/lib/time";
+import { absoluteTime, formatDateTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
 import { ArrowClockwise, CaretRight } from "@phosphor-icons/react";
 import {
@@ -210,7 +210,10 @@ function McpAuthorizationCard({
 				<Text role="caption" className="break-all">
 					MCP resource: {item.mcpServerId}
 				</Text>
-				<Text role="caption">Updated: {item.updatedAt}</Text>
+				<Text role="caption">
+					Updated:{" "}
+					<time dateTime={item.updatedAt}>{absoluteTime(item.updatedAt)}</time>
+				</Text>
 				<Text role="caption" tone="secondary">
 					{item.status === "revoked"
 						? "Tedix access is off. The sign-in provider may still store this connection."
