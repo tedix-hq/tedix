@@ -96,11 +96,10 @@ describe("slow D1 observation", () => {
 
 	it("names a postgres.js connection error by class and driver code without its message", () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		class PostgresError extends Error {
-			override name = "PostgresError";
-		}
+		// Like Hyperdrive's socket error, this subclass leaves name as "Error".
+		class SocketClosedError extends Error {}
 		const error = Object.assign(
-			new PostgresError("write CONNECTION_CLOSED private-host:5432"),
+			new SocketClosedError("write CONNECTION_CLOSED private-host:5432"),
 			{ code: "CONNECTION_CLOSED" },
 		);
 		logQueryFailure(
@@ -110,7 +109,7 @@ describe("slow D1 observation", () => {
 		expect(log).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
 				dbMessage: "Database error message omitted",
-				errorName: "PostgresError",
+				errorName: "SocketClosedError",
 				driverCode: "CONNECTION_CLOSED",
 			}),
 		);

@@ -73,7 +73,16 @@ function diagnostics(error: unknown, timedOut: boolean) {
 	let errorName: string | undefined;
 	for (const cause of causes(error)) {
 		const { code, message, column, where } = cause;
-		const name = ERROR_NAME.test(cause.name) ? cause.name : undefined;
+		// A subclass that does not set name still reports "Error"; prefer its class.
+		const className: unknown = cause.constructor?.name;
+		const name =
+			typeof className === "string" &&
+			className !== "Error" &&
+			ERROR_NAME.test(className)
+				? className
+				: ERROR_NAME.test(cause.name)
+					? cause.name
+					: undefined;
 		errorName = name ?? errorName;
 		if (!driver && typeof code === "string" && DRIVER_CODES.has(code))
 			driver = { errorName: name, driverCode: code };
