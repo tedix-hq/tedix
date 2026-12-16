@@ -82,6 +82,27 @@ it.each([true, false])(
 	},
 );
 
+it.each([
+	[429, "The provider is limiting requests right now. Try again shortly."],
+	[500, unreadableList.message],
+])(
+	"cancels the unread body of a %s response and reports it",
+	async (status, message) => {
+		const cancel = vi.fn();
+		const body = new ReadableStream({ cancel }, { highWaterMark: 0 });
+		const fetchImpl = vi.fn(async () => new Response(body, { status }));
+
+		await expect(
+			listProviderKeyModels({
+				apiKey: { vendor: "openai" } as RunnerProviderApiKey,
+				secret: "test-key",
+				fetchImpl,
+			}),
+		).rejects.toMatchObject({ code: "BAD_GATEWAY", message });
+		expect(cancel).toHaveBeenCalledTimes(1);
+	},
+);
+
 it.each(["anthropic", "google", "aws-bedrock"] as const)(
 	"stops requesting %s model pages at the refresh limit",
 	async (vendor) => {

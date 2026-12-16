@@ -60,17 +60,22 @@ export async function listProviderKeyModels(input: {
 		}).catch(() => {
 			throw unavailable();
 		});
-		if (response.status === 401 || response.status === 403) {
-			if (refused !== undefined) {
-				void response.body?.cancel().catch(() => undefined);
-				return refused;
+		if (!response.ok) {
+			void response.body?.cancel().catch(() => undefined);
+			if (response.status === 401 || response.status === 403) {
+				if (refused !== undefined) return refused;
+				throw baseErrorConstructors.BAD_GATEWAY({
+					message:
+						"The provider refused access to its model list. Check the key and its permissions.",
+				});
 			}
-			throw baseErrorConstructors.BAD_GATEWAY({
-				message:
-					"The provider refused access to its model list. Check the key and its permissions.",
-			});
+			if (response.status === 429)
+				throw baseErrorConstructors.BAD_GATEWAY({
+					message:
+						"The provider is limiting requests right now. Try again shortly.",
+				});
+			throw unavailable();
 		}
-		if (!response.ok) throw unavailable();
 		const bytes = await readBytesCapped(response, MAX_PAGE_BYTES).catch(() => {
 			throw unavailable();
 		});
