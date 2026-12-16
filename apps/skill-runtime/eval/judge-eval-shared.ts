@@ -15,12 +15,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { EVIDENCE_JUDGE_SESSION_PREFIX } from "@tedix/api-contract/utils/runtime-identity";
+import { type EvidenceStatus } from "../src/evidence-core";
 import {
 	buildJudgePrompt,
 	type EntailmentJudgeItem,
 	type EntailmentVerdict,
-	type EvidenceStatus,
-} from "../src/evidence-core";
+} from "../src/evidence-judge";
 import type { GoldItem } from "./judge-gold-types";
 export type { GoldItem } from "./judge-gold-types";
 

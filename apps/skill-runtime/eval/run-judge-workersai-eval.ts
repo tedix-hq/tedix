@@ -18,15 +18,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { type JudgeStats } from "../src/evidence-core";
 import {
 	buildJudgePrompt,
 	type EntailmentJudgeItem,
 	type EntailmentVerdict,
 	JUDGE_PROMPT_VERSION,
-	type JudgeStats,
 	type ResolvedEntailment,
 	runEntailmentJudge,
-} from "../src/evidence-core";
+} from "../src/evidence-judge";
 import {
 	loadGold,
 	parseVerdictReply,

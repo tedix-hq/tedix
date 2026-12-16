@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import {
-	buildCalibrationResults,
-	buildJudgePrompt,
-	CALIBRATION_MAX_ITEMS,
-	CalibrationItemsSchema,
 	type ClaimInput,
 	deriveJudgeStats,
-	type EntailmentJudge,
-	type EntailmentJudgeItem,
-	type EntailmentVerdict,
 	type EvidenceItem,
 	type EvidenceReason,
 	type EvidenceStatus,
@@ -16,7 +9,6 @@ import {
 	evidenceItemId,
 	exactQuoteMatch,
 	extractScrapedMarkdown,
-	JUDGE_PROMPT_VERSION,
 	JUDGE_SPAN_MAX_CHARS,
 	judgeExchangeArtifactPath,
 	MIN_EXACT_QUOTE_CHARS,
@@ -24,14 +16,26 @@ import {
 	PLATFORM_EVIDENCE_MANIFEST,
 	readResearchCache,
 	researchCachePath,
-	resolveEntailmentLabel,
-	runEntailmentJudge,
 	scoreGrounding,
-	sealedVerdict,
 	selectCitedPassage,
-	verifyJudgeSpan,
 	writeResearchCache,
 } from "../src/evidence-core";
+import {
+	buildCalibrationResults,
+	CALIBRATION_MAX_ITEMS,
+	CalibrationItemsSchema,
+} from "../src/evidence-calibration";
+import {
+	buildJudgePrompt,
+	type EntailmentJudge,
+	type EntailmentJudgeItem,
+	type EntailmentVerdict,
+	JUDGE_PROMPT_VERSION,
+	resolveEntailmentLabel,
+	runEntailmentJudge,
+	sealedVerdict,
+	verifyJudgeSpan,
+} from "../src/evidence-judge";
 import { DISPATCH_SHIM, DISPATCH_SHIM_VERSION } from "../src/runner";
 
 // ---------------------------------------------------------------------------

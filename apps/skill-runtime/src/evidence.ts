@@ -38,15 +38,7 @@ import {
 	listSkillRunArtifactInlineContent,
 } from "./db";
 import {
-	buildCalibrationResults,
-	buildJudgePrompt,
-	CalibrationItemsSchema,
-	type CalibrationSummary,
 	type ClaimInput,
-	type EntailmentJudge,
-	type EntailmentJudgeItem,
-	type EntailmentJudgeResult,
-	type EntailmentVerdict,
 	EVIDENCE_JUDGE_METHOD,
 	EVIDENCE_JUDGE_NAMESPACE,
 	EVIDENCE_SCHEMA_VERSION,
@@ -66,22 +58,34 @@ import {
 	type GroundingSummary,
 	JUDGE_ERROR_SEAL_CHARS,
 	JUDGE_PROMPT_SEAL_CHARS,
-	JUDGE_PROMPT_VERSION,
 	JUDGE_REPLY_SEAL_CHARS,
 	JUDGE_SPAN_MAX_CHARS,
 	judgeExchangeArtifactPath,
 	PASSAGE_WINDOW_CHARS,
 	PLATFORM_EVIDENCE_MANIFEST,
 	type ResearchCacheRead,
-	type ResolvedEntailment,
 	readResearchCache,
 	researchCachePath,
-	runEntailmentJudge,
 	scoreGrounding,
-	sealedVerdict,
 	selectCitedPassage,
 	writeResearchCache,
 } from "./evidence-core";
+import {
+	buildCalibrationResults,
+	CalibrationItemsSchema,
+	type CalibrationSummary,
+} from "./evidence-calibration";
+import {
+	buildJudgePrompt,
+	type EntailmentJudge,
+	type EntailmentJudgeItem,
+	type EntailmentJudgeResult,
+	type EntailmentVerdict,
+	JUDGE_PROMPT_VERSION,
+	type ResolvedEntailment,
+	runEntailmentJudge,
+	sealedVerdict,
+} from "./evidence-judge";
 import { callMcpTool, type McpBridgeProps } from "./mcp-bridge";
 import type { WorkflowMcpCallContext } from "./workflow-identity";
 
