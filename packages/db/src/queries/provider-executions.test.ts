@@ -1,26 +1,17 @@
 import { readFileSync } from "node:fs";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import {
 	FiniteExecutionAuthorizationSchema,
 	HistoricalExposureSchema,
 	HistoricalExposureInputSchema,
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { historicalRequestHash } from "./billing/historical-exposure";
-import { is, Param, sql } from "drizzle-orm";
-import { SQLiteTable } from "drizzle-orm/sqlite-core";
+import { Param, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "../client";
-import * as billing from "../schema/billing";
-import * as billingCostRollups from "../schema/billing-cost-rollups";
-import * as billingCredits from "../schema/billing-credits";
-import * as billingGatewayReconciliations from "../schema/billing-gateway-reconciliations";
-import * as billingProviderCosts from "../schema/billing-provider-costs";
-import * as billingServiceCredits from "../schema/billing-service-credits";
-import * as billingUsage from "../schema/billing-usage";
 import type { NewProviderExecutionAttemptRow } from "../schema/provider-executions";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	providerDeploymentScope,
 	workersAiKeyExecutionIdentity,
@@ -33,8 +24,8 @@ import {
 	getProviderExecutionsByIds,
 	prepareProviderExecutionAdmission,
 	prepareKernelAutoRoutingAdmission,
+	type ProviderExecutionAdmissionGuard,
 } from "./provider-executions";
-import { reserveBillingUsage } from "./billing/reservations";
 const now = "2026-09-20T07:00:00.000Z";
 function receipt(
 	overrides: Partial<NewProviderExecutionAttemptRow> = {},
@@ -64,103 +55,21 @@ function receipt(
 		...overrides,
 	};
 }
-async function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		"CREATE TABLE organizations(id TEXT PRIMARY KEY, metadata TEXT NOT NULL DEFAULT '{}'); CREATE TABLE tedis(id TEXT PRIMARY KEY, organization_id TEXT, isolate_agent_id TEXT); INSERT INTO organizations(id) VALUES ('org');",
-	);
-	sqlite.exec(
-		schemaDdl(
-			...([
-				billing,
-				billingCredits,
-				billingUsage,
-				billingProviderCosts,
-				billingCostRollups,
-				billingServiceCredits,
-				billingGatewayReconciliations,
-			]
-				.flatMap((module) => Object.values(module))
-				.filter((value) => is(value, SQLiteTable)) as SQLiteTable[]),
-		),
-	);
-	const migration = readFileSync(
-		new URL(
-			"../../drizzle/20260920072429_provider_execution_cost_provenance/migration.sql",
-			import.meta.url,
-		),
-		"utf8",
-	);
-	sqlite.exec(migration.split("--> statement-breakpoint")[0]!);
-	sqlite.exec(
-		"CREATE UNIQUE INDEX uniq_provider_execution_admission ON provider_execution_attempts(organization_id,idempotency_key)",
-	);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../drizzle/20260923094659_jev_provider_execution/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../drizzle/20261005083924_provider_execution_origin/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../drizzle/20261212003014_model-route-revision-on-execution/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../drizzle/20261212055529_provider_key_instance/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
-	sqlite.exec(
-		"ALTER TABLE provider_execution_attempts ADD COLUMN embedded_attribution TEXT",
-	);
-	sqlite.exec("INSERT INTO tedis VALUES ('tedi','org','root')");
-	const db = createDbClient(createD1Facade(sqlite));
-	await db.insert(billing.billingPlanVersions).values({
-		id: "plan",
-		planKey: "growth",
-		version: 1,
-		status: "active",
-		name: "Plan",
-		includedMonthlyCredits: 1_000,
-		maxTedis: 10,
-		maxCronJobsPerTedi: 10,
-		maxIterationsPerTask: 10,
-		effectiveAt: now,
-	});
-	await db.insert(billing.billingAccounts).values({
-		organizationId: "org",
-		planVersionId: "plan",
-		status: "active",
-		billingMode: "internal",
-		periodStart: "2026-09-01T00:00:00.000Z",
-		periodEnd: "2026-10-01T00:00:00.000Z",
-	});
-	return { sqlite, db };
+function executionRows(sqlite: DatabaseSync) {
+	return sqlite.prepare("SELECT * FROM provider_execution_attempts").all();
+}
+function setup() {
+	const sqlite = createMigratedSqlite();
+	sqlite.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org','Test org','test-org');
+		INSERT INTO tedis(id,organization_id,name,slug,isolate_agent_id)
+		VALUES ('tedi','org','Test tedi','test-tedi','root');
+	`);
+	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
 }
 describe("immutable provider execution admission", () => {
 	it("correlates more than 100 execution IDs in one bound query without matching other IDs", async () => {
-		const { db, sqlite } = await setup();
+		const { db, sqlite } = setup();
 		const ids = Array.from(
 			{ length: 105 },
 			(_, index) => `execution-'${index}`,
@@ -212,64 +121,45 @@ describe("immutable provider execution admission", () => {
 	});
 
 	it("defers the insert until awaited, and retains exact identity", async () => {
-		const { db, sqlite } = await setup();
-		const input = receipt({ providerKeyId: "key/azure-openai-test" });
+		const { db, sqlite } = setup();
+		const input = receipt({
+			providerKeyId: "key/azure-openai-test",
+			modelRouteRevisionId: "route-rev-1",
+		});
 		const statement = buildProviderExecutionInsertStatement(db, input);
-		expect(
-			sqlite
-				.prepare("SELECT count(*) AS n FROM provider_execution_attempts")
-				.get(),
-		).toEqual({ n: 0 });
+		expect(executionRows(sqlite)).toEqual([]);
 		await statement;
 		const stored = await findProviderExecutionAdmission(
 			db,
 			"org",
 			"attempt-key",
 		);
-		expect(stored?.deployment).toBe("custom");
-		expect(stored?.providerKeyId).toBe(input.providerKeyId);
+		expect(stored).toMatchObject({
+			deployment: "custom",
+			providerKeyId: input.providerKeyId,
+			modelRouteRevisionId: input.modelRouteRevisionId,
+		});
+		assertProviderExecutionMatches(stored!, input);
+		for (const change of [
+			{ providerKeyId: "key/azure-openai-prod" },
+			{ modelRouteRevisionId: "route-rev-2" },
+		]) {
+			expect(() =>
+				assertProviderExecutionMatches(stored!, { ...input, ...change }),
+			).toThrow(/provenance/);
+		}
 		expect(() =>
 			assertProviderExecutionMatches(stored!, {
 				...input,
-				providerKeyId: "key/azure-openai-prod",
+				gatewayAccountId: "other",
 			}),
-		).toThrow(/provenance/);
-		expect(() =>
-			assertProviderExecutionMatches(
-				stored!,
-				receipt({ gatewayAccountId: "other" }),
-			),
-		).toThrow();
-		// A tenant model-route call records the override revision it ran on;
-		// a replay naming another revision is a different call.
-		await buildProviderExecutionInsertStatement(
-			db,
-			receipt({
-				id: "routed",
-				idempotencyKey: "routed-key",
-				modelRouteRevisionId: "route-rev-1",
-			}),
-		);
-		const routed = await findProviderExecutionAdmission(
-			db,
-			"org",
-			"routed-key",
-		);
-		expect(routed?.modelRouteRevisionId).toBe("route-rev-1");
-		expect(() =>
-			assertProviderExecutionMatches(
-				routed!,
-				receipt({ id: "routed", modelRouteRevisionId: "route-rev-2" }),
-			),
-		).toThrow(/provenance/);
+		).toThrow(/identity/);
 		expect(
-			sqlite
-				.prepare("SELECT count(*) AS n FROM billing_usage_reservations")
-				.get(),
-		).toEqual({ n: 0 });
+			sqlite.prepare("SELECT * FROM billing_usage_reservations").all(),
+		).toEqual([]);
 	});
 	it("actual migration CHECK rejects null Azure deployment and unknown transports", async () => {
-		const { db, sqlite } = await setup();
+		const { db, sqlite } = setup();
 		await buildProviderExecutionInsertStatement(db, receipt());
 		expect(() =>
 			sqlite.exec("UPDATE provider_execution_attempts SET deployment=NULL"),
@@ -282,187 +172,95 @@ describe("immutable provider execution admission", () => {
 	});
 });
 
-// Build the chain-prefix templates at collection, not inside a timed test on
-// a shared machine.
-for (const boundary of [
-	"20260920072429_provider_execution_cost_provenance",
-	"20260923094659_jev_provider_execution",
-	"20261126071201_unknown_cost_basis_default",
-])
-	createMigratedSqlite({ beforeMigration: boundary }).close();
+const costProvenance = "20260920072429_provider_execution_cost_provenance";
+const typeSafe = "20260923094659_jev_provider_execution";
+const unknownCost = "20261126071201_unknown_cost_basis_default";
+
+// Warm the migration templates outside timed tests on shared runners.
+createMigratedSqlite().close();
+for (const beforeMigration of [costProvenance, typeSafe, unknownCost])
+	createMigratedSqlite({ beforeMigration }).close();
+
+function applyMigration(sqlite: DatabaseSync, target: string) {
+	sqlite.exec(
+		readFileSync(
+			new URL(`../../drizzle/${target}/migration.sql`, import.meta.url),
+			"utf8",
+		),
+	);
+	expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+}
+
+function expectOrgGuard(sqlite: DatabaseSync) {
+	expect(() =>
+		sqlite.exec(`
+		INSERT INTO tedi_call_costs(id,gateway_log_id,gateway_id,snapshot_at,model,session_type)
+		VALUES ('invalid','invalid','gateway','2026-11-26','model','kernel')
+	`),
+	).toThrow("org_id is required");
+}
 
 describe("populated canonical cost migration", () => {
 	it("defaults new costs to unknown while preserving stored costs and attribution", () => {
-		const target = "20261126071201_unknown_cost_basis_default";
-		const sqlite = createMigratedSqlite({ beforeMigration: target });
-		sqlite.exec(
-			"INSERT INTO tedi_call_costs(id,gateway_log_id,gateway_id,snapshot_at,model,estimated_cost_usd) VALUES ('historical','historical','gateway','2026-09-20','model',0.123456789)",
-		);
-		const before = sqlite.prepare("SELECT * FROM tedi_call_costs").all();
+		const sqlite = createMigratedSqlite({ beforeMigration: unknownCost });
+		sqlite.exec(`
+			INSERT INTO tedi_call_costs(id,gateway_log_id,gateway_id,snapshot_at,model,estimated_cost_usd)
+			VALUES ('historical','historical','gateway','2026-09-20','model',0.123456789)
+		`);
+		const costs = sqlite.prepare("SELECT * FROM tedi_call_costs");
+		const before = costs.all();
 		expect(before[0]!.cost_basis).toBe("legacy_estimate");
-		const trigger = sqlite
-			.prepare(
-				"SELECT sql FROM sqlite_master WHERE type='trigger' AND name='require_org_id_for_attributed_calls'",
-			)
-			.get();
-		sqlite.exec("BEGIN");
-		sqlite.exec(
-			readFileSync(
-				new URL(`../../drizzle/${target}/migration.sql`, import.meta.url),
-				"utf8",
-			),
+		applyMigration(sqlite, unknownCost);
+		expect(costs.all()).toEqual(before);
+		sqlite.exec(`
+			INSERT INTO tedi_call_costs(id,gateway_log_id,gateway_id,snapshot_at,model)
+			VALUES ('new','new','gateway','2026-11-26','model')
+		`);
+		expect(costs.all()).toContainEqual(
+			expect.objectContaining({ id: "new", cost_basis: "unknown" }),
 		);
-		sqlite.exec("COMMIT");
-		expect(sqlite.prepare("SELECT * FROM tedi_call_costs").all()).toEqual(
-			before,
-		);
-		sqlite.exec(
-			"INSERT INTO tedi_call_costs(id,gateway_log_id,gateway_id,snapshot_at,model) VALUES ('new','new','gateway','2026-11-26','model')",
-		);
-		expect(
-			sqlite
-				.prepare("SELECT cost_basis FROM tedi_call_costs WHERE id='new'")
-				.get(),
-		).toEqual({ cost_basis: "unknown" });
-		expect(
-			sqlite
-				.prepare(
-					"SELECT sql FROM sqlite_master WHERE type='trigger' AND name='require_org_id_for_attributed_calls'",
-				)
-				.get(),
-		).toEqual(trigger);
-		expect(() =>
-			sqlite.exec(
-				"INSERT INTO tedi_call_costs(id,gateway_log_id,gateway_id,snapshot_at,model,session_type) VALUES ('invalid','invalid','gateway','2026-11-26','model','kernel')",
-			),
-		).toThrow("org_id is required");
-		expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+		expectOrgGuard(sqlite);
 	});
 
 	it("preserves historical values, attribution and the org guard trigger", () => {
-		const directory = new URL("../../drizzle/", import.meta.url);
-		const target = "20260920072429_provider_execution_cost_provenance";
-		const sqlite = createMigratedSqlite({ beforeMigration: target });
-		sqlite.exec(
-			"INSERT INTO organizations(id,name,slug) VALUES ('migration-org','Migration org','migration-org')",
+		const sqlite = createMigratedSqlite({ beforeMigration: costProvenance });
+		sqlite.exec(`
+			INSERT INTO organizations(id,name,slug) VALUES ('migration-org','Migration org','migration-org');
+			INSERT INTO tedi_call_costs(id,gateway_log_id,gateway_id,snapshot_at,model,org_id,
+				session_type,input_tokens,output_tokens,total_tokens,estimated_cost_usd,data_quality)
+			VALUES
+				('zero','zero','gateway','${now}','known-zero','migration-org','kernel',3,4,7,0,'ok'),
+				('precise','precise','gateway','${now}','historical','migration-org','kernel',3,4,7,0.123456789012345,'ok'),
+				('held','held','gateway','${now}','unknown',NULL,'unattributed',33,44,77,0,'quarantined_no_pricing');
+		`);
+		const costs = sqlite.prepare("SELECT * FROM tedi_call_costs ORDER BY id");
+		const before = costs.all();
+		applyMigration(sqlite, costProvenance);
+		expect(costs.all()).toMatchObject(
+			before.map((row) => ({
+				...row,
+				cost_basis: "legacy_estimate",
+				cost_reason: null,
+				provider_execution_id: null,
+			})),
 		);
-		const insert = sqlite.prepare(
-			"INSERT INTO tedi_call_costs(id,gateway_log_id,gateway_id,snapshot_at,model,org_id,session_type,input_tokens,output_tokens,total_tokens,estimated_cost_usd,data_quality) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-		);
-		insert.run(
-			"zero",
-			"zero",
-			"gateway",
-			now,
-			"known-zero",
-			"migration-org",
-			"kernel",
-			3,
-			4,
-			7,
-			0,
-			"ok",
-		);
-		insert.run(
-			"precise",
-			"precise",
-			"gateway",
-			now,
-			"historical",
-			"migration-org",
-			"kernel",
-			3,
-			4,
-			7,
-			0.123456789012345,
-			"ok",
-		);
-		insert.run(
-			"held",
-			"held",
-			"gateway",
-			now,
-			"unknown",
-			null,
-			"unattributed",
-			33,
-			44,
-			77,
-			0,
-			"quarantined_no_pricing",
-		);
-		const before = sqlite
-			.prepare("SELECT * FROM tedi_call_costs ORDER BY id")
-			.all();
-		const trigger = sqlite
-			.prepare(
-				"SELECT sql FROM sqlite_master WHERE type='trigger' AND name='require_org_id_for_attributed_calls'",
-			)
-			.get();
-		sqlite.exec(
-			readFileSync(new URL(`${target}/migration.sql`, directory), "utf8"),
-		);
-		const after = sqlite
-			.prepare("SELECT * FROM tedi_call_costs ORDER BY id")
-			.all();
-		expect(
-			after.map((row) =>
-				Object.fromEntries(
-					Object.keys(before[0]!).map((key) => [key, row[key]]),
-				),
-			),
-		).toEqual(before);
-		expect(
-			after.every(
-				(row) =>
-					row.cost_basis === "legacy_estimate" &&
-					row.provider_execution_id === null,
-			),
-		).toBe(true);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT sql FROM sqlite_master WHERE type='trigger' AND name='require_org_id_for_attributed_calls'",
-				)
-				.get(),
-		).toEqual(trigger);
-		expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-		expect(() =>
-			insert.run(
-				"invalid",
-				"invalid",
-				"gateway",
-				now,
-				"model",
-				null,
-				"kernel",
-				1,
-				1,
-				2,
-				0,
-				"ok",
-			),
-		).toThrow();
+		expectOrgGuard(sqlite);
 		sqlite.exec(
 			"UPDATE tedi_call_costs SET estimated_cost_usd=NULL,cost_basis='unknown',cost_reason='missing_rate' WHERE id='held'",
 		);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT estimated_cost_usd,total_tokens,data_quality FROM tedi_call_costs WHERE id='held'",
-				)
-				.get(),
-		).toEqual({
-			estimated_cost_usd: null,
-			total_tokens: 77,
-			data_quality: "quarantined_no_pricing",
-		});
-		sqlite.close();
+		expect(costs.all()).toContainEqual(
+			expect.objectContaining({
+				id: "held",
+				estimated_cost_usd: null,
+				total_tokens: 77,
+				data_quality: "quarantined_no_pricing",
+			}),
+		);
 	});
 });
 
 it("persists direct TypeSafe admission without invented Cloudflare fields", async () => {
-	const { db, sqlite } = await setup();
+	const { db, sqlite } = setup();
 	const identity = {
 		provider: "typesafe" as const,
 		requestModel: "jev-1.13.0",
@@ -491,45 +289,24 @@ it("persists direct TypeSafe admission without invented Cloudflare fields", asyn
 			"UPDATE provider_execution_attempts SET provider_origin='https://evil.test'",
 		),
 	).toThrow();
+	expect(() =>
+		sqlite.exec("UPDATE provider_execution_attempts SET provider_origin=NULL"),
+	).toThrow();
 });
 
 it("preserves populated execution ledger and indexes through Jev migration", () => {
-	const root = new URL("../../drizzle/", import.meta.url);
-	const target = "20260923094659_jev_provider_execution";
-	const sqlite = createMigratedSqlite({ beforeMigration: target });
-	sqlite
-		.prepare(
-			`INSERT INTO provider_execution_attempts(id,organization_id,source,idempotency_key,settlement_mode,provider,request_model,gateway_account_id,gateway_id,transport_kind,api_kind,provider_resource,provider_origin,deployment,deployment_scope,authorized_at,send_before) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		)
-		.run(
-			"old",
-			"org",
-			"kernel",
-			"key",
-			"external",
-			"azure-openai",
-			"custom",
-			"account",
-			"gateway",
-			"gateway-https",
-			"azure-chat",
-			"resource",
-			"https://resource.openai.azure.com",
-			"custom",
-			"old-scope",
-			now,
-			"2026-09-20T07:10:00.000Z",
-		);
-	const before = sqlite
-		.prepare("SELECT * FROM provider_execution_attempts")
-		.all();
-	sqlite.exec("PRAGMA foreign_keys=ON; BEGIN");
-	sqlite.exec(readFileSync(new URL(`${target}/migration.sql`, root), "utf8"));
-	sqlite.exec("COMMIT");
-	expect(
-		sqlite.prepare("SELECT * FROM provider_execution_attempts").all(),
-	).toEqual(before);
-	expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+	const sqlite = createMigratedSqlite({ beforeMigration: typeSafe });
+	sqlite.exec(`
+		INSERT INTO provider_execution_attempts(id,organization_id,source,idempotency_key,
+			settlement_mode,provider,request_model,gateway_account_id,gateway_id,transport_kind,api_kind,
+			provider_resource,provider_origin,deployment,deployment_scope,authorized_at,send_before)
+		VALUES ('old','org','kernel','key','external','azure-openai','custom','account','gateway',
+			'gateway-https','azure-chat','resource','https://resource.openai.azure.com',
+			'custom','old-scope','${now}','2026-09-20T07:10:00.000Z')
+	`);
+	const before = executionRows(sqlite);
+	applyMigration(sqlite, typeSafe);
+	expect(executionRows(sqlite)).toEqual(before);
 	expect(
 		sqlite
 			.prepare(
@@ -542,8 +319,7 @@ it("preserves populated execution ledger and indexes through Jev migration", () 
 });
 
 it("persists a Workers AI call on an organization's own account only when it pays externally", async () => {
-	const sqlite = createMigratedSqlite();
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db } = setup();
 	const identity = workersAiKeyExecutionIdentity({
 		account: "orgacct123",
 		model: "@cf/openai/gpt-oss-120b",
@@ -571,32 +347,6 @@ it("persists a Workers AI call on an organization's own account only when it pay
 			}),
 		),
 	).rejects.toThrow();
-	sqlite.close();
-});
-
-it("rejects null provider origin in direct TypeSafe ledger rows", async () => {
-	const { db, sqlite } = await setup();
-	const identity = {
-		provider: "typesafe" as const,
-		requestModel: "jev-1.13.0",
-		transportKind: "direct-https" as const,
-		apiKind: "typesafe-systemone" as const,
-		gatewayAccountId: null,
-		gatewayId: null,
-		providerOrigin: "https://api.typesafe.ai",
-		providerResource: null,
-		deployment: null,
-	};
-	await buildProviderExecutionInsertStatement(
-		db,
-		receipt({
-			...identity,
-			deploymentScope: providerDeploymentScope(identity),
-		}),
-	);
-	expect(() =>
-		sqlite.exec("UPDATE provider_execution_attempts SET provider_origin=NULL"),
-	).toThrow();
 });
 
 const zeroOrigin = () => ({
@@ -618,73 +368,76 @@ const zeroOrigin = () => ({
 	},
 	configurationHash: "b".repeat(64),
 });
-const originalWindow = () => ({
-	authorizedAt: new Date().toISOString(),
-	sendBefore: new Date(Date.now() + 60000).toISOString(),
-});
+async function prepareNative(
+	settlementMode: "external" | "disabled" = "external",
+) {
+	const { db, sqlite } = setup();
+	const prepared = await prepareProviderExecutionAdmission(
+		db,
+		receipt({
+			tediId: "tedi",
+			settlementMode,
+			authorizedAt: new Date().toISOString(),
+			sendBefore: new Date(Date.now() + 60000).toISOString(),
+		}),
+		zeroOrigin(),
+	);
+	return { db, sqlite, ...prepared };
+}
+
+async function persistGuarded({
+	db,
+	execution,
+	guard,
+}: {
+	db: ReturnType<typeof createDbClient>;
+	execution: NewProviderExecutionAttemptRow;
+	guard: ProviderExecutionAdmissionGuard;
+}) {
+	await buildProviderExecutionInsertStatement(db, execution, guard);
+	return () =>
+		findProviderExecutionAdmission(
+			db,
+			execution.organizationId,
+			execution.idempotencyKey,
+			guard,
+		);
+}
+
 it.each(["external", "disabled"] as const)(
 	"persists guarded %s origin and original window; changed custody cannot retry",
 	async (mode) => {
-		const f = await setup();
-		const prepared = await prepareProviderExecutionAdmission(
-			f.db,
-			receipt({ ...originalWindow(), tediId: "tedi", settlementMode: mode }),
-			zeroOrigin(),
-		);
-		await buildProviderExecutionInsertStatement(
-			f.db,
-			prepared.execution,
-			prepared.guard,
-		);
-		const stored = await findProviderExecutionAdmission(
-			f.db,
-			"org",
-			"attempt-key",
-			prepared.guard,
-		);
+		const fixture = await prepareNative(mode);
+		const lookup = await persistGuarded(fixture);
+		const stored = await lookup();
 		expect(stored?.origin).toEqual(zeroOrigin());
 		expect(stored?.originHash).toHaveLength(64);
 		expect(stored?.policy).toBeNull();
 		expect(() =>
 			assertProviderExecutionMatches(stored!, {
-				...prepared.execution,
+				...fixture.execution,
 				sendBefore: new Date(Date.now() + 90000).toISOString(),
 			}),
 		).toThrow(/window/);
-		f.sqlite.exec("UPDATE tedis SET isolate_agent_id='changed'");
-		expect(
-			await findProviderExecutionAdmission(
-				f.db,
-				"org",
-				"attempt-key",
-				prepared.guard,
-			),
-		).toBeNull();
-		expect(
-			f.sqlite
-				.prepare("SELECT count(*) n FROM provider_execution_attempts")
-				.get(),
-		).toEqual({ n: 1 });
+		fixture.sqlite.exec("UPDATE tedis SET isolate_agent_id='changed'");
+		expect(await lookup()).toBeNull();
+		expect(executionRows(fixture.sqlite)).toHaveLength(1);
 	},
 );
+
 it("refuses provenance writes without private preparation and pins cloned evidence", async () => {
-	const f = await setup();
-	const p = await prepareProviderExecutionAdmission(
-		f.db,
-		receipt({ ...originalWindow(), tediId: "tedi" }),
-		zeroOrigin(),
+	const { db, execution, guard } = await prepareNative();
+	expect(() => buildProviderExecutionInsertStatement(db, execution)).toThrow(
+		/guard/,
 	);
 	expect(() =>
-		buildProviderExecutionInsertStatement(f.db, p.execution),
-	).toThrow(/guard/);
-	expect(() =>
-		buildProviderExecutionInsertStatement(f.db, p.execution, {
+		buildProviderExecutionInsertStatement(db, execution, {
 			kind: "provider_execution_admission",
 		}),
 	).toThrow(/guard/);
-	p.execution.origin!.root.objectName = "changed";
+	execution.origin!.root.objectName = "changed";
 	expect(() =>
-		buildProviderExecutionInsertStatement(f.db, p.execution, p.guard),
+		buildProviderExecutionInsertStatement(db, execution, guard),
 	).toThrow(/changed/);
 });
 
@@ -697,61 +450,31 @@ it.each([
 ] as const)(
 	"keeps nullable %s identity exact on guarded receipt replay",
 	async (column) => {
-		const f = await setup();
-		const p = await prepareProviderExecutionAdmission(
-			f.db,
-			receipt({ ...originalWindow(), tediId: "tedi" }),
-			zeroOrigin(),
+		const fixture = await prepareNative();
+		const lookup = await persistGuarded(fixture);
+		const update = fixture.sqlite.prepare(
+			`UPDATE provider_execution_attempts SET ${column}=?`,
 		);
-		await buildProviderExecutionInsertStatement(f.db, p.execution, p.guard);
-		expect(
-			await findProviderExecutionAdmission(f.db, "org", "attempt-key", p.guard),
-		).not.toBeNull();
-		f.sqlite
-			.prepare(`UPDATE provider_execution_attempts SET ${column}=?`)
-			.run("");
-		expect(
-			await findProviderExecutionAdmission(f.db, "org", "attempt-key", p.guard),
-		).toBeNull();
-		f.sqlite
-			.prepare(`UPDATE provider_execution_attempts SET ${column}=NULL`)
-			.run();
-		expect(
-			await findProviderExecutionAdmission(f.db, "org", "attempt-key", p.guard),
-		).not.toBeNull();
-		expect(
-			f.sqlite
-				.prepare("SELECT count(*) n FROM provider_execution_attempts")
-				.get(),
-		).toEqual({ n: 1 });
+		expect(await lookup()).not.toBeNull();
+		update.run("");
+		expect(await lookup()).toBeNull();
+		update.run(null);
+		expect(await lookup()).not.toBeNull();
+		expect(executionRows(fixture.sqlite)).toHaveLength(1);
 	},
 );
+
 it("does not renew the original retry window or admit a corrupt finite ledger", async () => {
-	const f = await setup();
-	const p = await prepareProviderExecutionAdmission(
-		f.db,
-		receipt({ ...originalWindow(), tediId: "tedi" }),
-		zeroOrigin(),
-	);
-	await buildProviderExecutionInsertStatement(f.db, p.execution, p.guard);
-	const before = f.sqlite
-		.prepare("SELECT * FROM provider_execution_attempts")
-		.get();
-	expect(
-		await findProviderExecutionAdmission(f.db, "org", "attempt-key", p.guard),
-	).not.toBeNull();
-	expect(
-		f.sqlite.prepare("SELECT * FROM provider_execution_attempts").get(),
-	).toEqual(before);
-	f.sqlite.exec(
+	const fixture = await prepareNative();
+	const lookup = await persistGuarded(fixture);
+	const before = executionRows(fixture.sqlite);
+	expect(await lookup()).not.toBeNull();
+	expect(executionRows(fixture.sqlite)).toEqual(before);
+	fixture.sqlite.exec(
 		"INSERT INTO billing_historical_decisions(id,organization_id,tedi_id,revision,kind,operation_id,request_hash,payload,recorded_by,recorded_user_id,recorded_at) VALUES ('corrupt','org','tedi',1,'decision','corrupt','hash','{','human','user','2026-01-01')",
 	);
-	expect(
-		await findProviderExecutionAdmission(f.db, "org", "attempt-key", p.guard),
-	).toBeNull();
-	expect(
-		f.sqlite.prepare("SELECT * FROM provider_execution_attempts").get(),
-	).toEqual(before);
+	expect(await lookup()).toBeNull();
+	expect(executionRows(fixture.sqlite)).toEqual(before);
 });
 
 async function depthAdmission(branch: "gen0" | "root" | "leaf") {
@@ -981,120 +704,68 @@ async function depthAdmission(branch: "gen0" | "root" | "leaf") {
 it.each(["gen0", "root", "leaf"] as const)(
 	"prepares every actual %s admission statement under D1's depth-100 limit",
 	async (branch) => {
-		const fixture = await setup();
-		const p = await depthAdmission(branch);
-		const queries: Array<{ sql: string; params: unknown[] }> = [];
-		const stop = new Error("captured both statements without executing them");
-		let batches = 0;
-		const client = createDbClient({
-			prepare(query: string) {
-				const statement = {
-					bind(...params: unknown[]) {
-						queries.push({ sql: query, params });
-						return statement;
-					},
-					raw: async () => [],
-					run: async () => {
-						throw stop;
-					},
-				};
-				return statement;
-			},
-			batch: async () => {
-				if (++batches === 1)
-					return [
-						{ results: [], success: true },
-						{ results: [], success: true },
-					];
-				throw stop;
-			},
-		} as unknown as D1Database);
-		await findProviderExecutionAdmission(
-			client,
-			p.execution.organizationId,
-			p.execution.idempotencyKey,
-			p.guard,
-		);
-		await expect(
-			buildProviderExecutionInsertStatement(client, p.execution, p.guard),
-		).rejects.toMatchObject({ cause: stop });
-		const schema = fixture.sqlite
-			.prepare(
-				"SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END",
-			)
-			.all()
-			.map((row) => (row as { sql: string }).sql)
-			.join(";\n");
-		// D1 caps SQLite expression depth at 100. node:sqlite has no statement
-		// cache, so each EXPLAIN is prepared fresh under that limit.
-		const d1 = new DatabaseSync(":memory:", { limits: { exprDepth: 100 } });
-		expect(d1.limits.exprDepth).toBe(100);
+		const { execution, guard } = await depthAdmission(branch);
+		const template = createMigratedSqlite();
+		using sqlite = new DatabaseSync(":memory:", { limits: { exprDepth: 100 } });
+		sqlite.deserialize(template.serialize());
+		// Prove the limit is active before preparing the real lookup and insert.
 		expect(() =>
-			d1.prepare(`EXPLAIN SELECT ${Array(120).fill("?").join(" OR ")}`),
+			sqlite.prepare(`SELECT ${Array(120).fill("?").join(" OR ")}`),
 		).toThrow(/maximum depth 100/);
-		d1.exec(schema);
-		d1.exec(
-			"CREATE TABLE IF NOT EXISTS organization_members(organization_id TEXT,descope_user_id TEXT,user_id TEXT,status TEXT,role TEXT)",
-		);
-		for (const [index, query] of queries.entries()) {
-			try {
-				d1.prepare(`EXPLAIN ${query.sql}`).all(
-					...(query.params as SQLInputValue[]),
-				);
-			} catch (error) {
-				throw new Error(
-					`Admission statement ${index + 1}: ${query.sql.slice(0, 80)}`,
-					{ cause: error },
-				);
-			}
-		}
-		d1.close();
+		const db = createDbClient(createD1Facade(sqlite));
 		expect(
-			fixture.sqlite
-				.prepare("SELECT count(*) n FROM provider_execution_attempts")
-				.get(),
-		).toEqual({ n: 0 });
+			await findProviderExecutionAdmission(
+				db,
+				execution.organizationId,
+				execution.idempotencyKey,
+				guard,
+			),
+		).toBeNull();
+		await buildProviderExecutionInsertStatement(db, execution, guard);
+		expect(executionRows(sqlite)).toEqual([]);
 	},
 );
 
 describe("private kernel Auto original admission", () => {
-	const auto = () => ({
-		...receipt(),
-		provider: "workers-ai" as const,
-		requestModel: "cloudflare/auto",
-		apiKind: "workers-ai-chat" as const,
-		providerResource: null,
-		providerOrigin: null,
-		deployment: null,
-		gatewayAccountId: "account",
-		gatewayId: "gateway",
-		transportKind: "gateway-https" as const,
-		autoRouting: {
-			version: 1 as const,
-			modality: "text" as const,
-			mode: "unrestricted" as const,
-			allowedProviders: null,
-			allowedModels: null,
-		},
-	});
-	it("requires private routing guard and immutable original null-origin tuple", async () => {
-		const { db, sqlite } = await setup();
-		const prepared = await prepareKernelAutoRoutingAdmission({
-			...auto(),
-			deploymentScope: providerDeploymentScope(auto()),
-		});
-		await buildProviderExecutionInsertStatement(
-			db,
-			prepared.execution,
-			prepared.guard,
+	async function prepareAuto() {
+		const fixture = setup();
+		const identity = {
+			provider: "workers-ai" as const,
+			requestModel: "cloudflare/auto",
+			apiKind: "workers-ai-chat" as const,
+			providerResource: null,
+			providerOrigin: null,
+			deployment: null,
+			gatewayAccountId: "account",
+			gatewayId: "gateway",
+			transportKind: "gateway-https" as const,
+			autoRouting: {
+				version: 1 as const,
+				modality: "text" as const,
+				mode: "unrestricted" as const,
+				allowedProviders: null,
+				allowedModels: null,
+			},
+		};
+		const prepared = await prepareKernelAutoRoutingAdmission(
+			receipt({
+				...identity,
+				deploymentScope: providerDeploymentScope(identity),
+			}),
 		);
+		return { ...fixture, ...prepared };
+	}
+	it("requires private routing guard and immutable original null-origin tuple", async () => {
+		const fixture = await prepareAuto();
+		const { db, execution } = fixture;
+		await persistGuarded(fixture);
 		const stored = await findProviderExecutionAdmission(
 			db,
 			"org",
 			"attempt-key",
 		);
 		expect(stored).not.toBeNull();
-		assertProviderExecutionMatches(stored!, prepared.execution);
+		assertProviderExecutionMatches(stored!, execution);
 		for (const patch of [
 			{ id: "other" },
 			{ billingReservationId: "other" },
@@ -1104,35 +775,17 @@ describe("private kernel Auto original admission", () => {
 			{ policyHash: "a".repeat(64) },
 		])
 			expect(() =>
-				assertProviderExecutionMatches(
-					{ ...stored!, ...patch },
-					prepared.execution,
-				),
+				assertProviderExecutionMatches({ ...stored!, ...patch }, execution),
 			).toThrow();
-		expect(() =>
-			buildProviderExecutionInsertStatement(db, prepared.execution),
-		).toThrow(/prepared.*guard/);
-		sqlite.close();
+		expect(() => buildProviderExecutionInsertStatement(db, execution)).toThrow(
+			/prepared.*guard/,
+		);
 	});
 	it("actual SQL retry matches only original NULL provenance and window", async () => {
-		const { db, sqlite } = await setup();
-		const prepared = await prepareKernelAutoRoutingAdmission({
-			...auto(),
-			deploymentScope: providerDeploymentScope(auto()),
-		});
-		await buildProviderExecutionInsertStatement(
-			db,
-			prepared.execution,
-			prepared.guard,
-		);
-		expect(
-			await findProviderExecutionAdmission(
-				db,
-				"org",
-				"attempt-key",
-				prepared.guard,
-			),
-		).not.toBeNull();
+		const fixture = await prepareAuto();
+		const { sqlite } = fixture;
+		const lookup = await persistGuarded(fixture);
+		expect(await lookup()).not.toBeNull();
 		for (const [column, value] of [
 			["id", "changed"],
 			["send_before", "2099-01-01T00:00:00Z"],
@@ -1144,20 +797,12 @@ describe("private kernel Auto original admission", () => {
 				.prepare(`SELECT ${column} AS value FROM provider_execution_attempts`)
 				.get()!.value;
 			if (old === undefined) throw new Error(`Missing ${column}`);
-			sqlite
-				.prepare(`UPDATE provider_execution_attempts SET ${column}=?`)
-				.run(value);
-			expect(
-				await findProviderExecutionAdmission(
-					db,
-					"org",
-					"attempt-key",
-					prepared.guard,
-				),
-			).toBeNull();
-			sqlite
-				.prepare(`UPDATE provider_execution_attempts SET ${column}=?`)
-				.run(old);
+			const update = sqlite.prepare(
+				`UPDATE provider_execution_attempts SET ${column}=?`,
+			);
+			update.run(value);
+			expect(await lookup()).toBeNull();
+			update.run(old);
 		}
 		sqlite.close();
 	});
