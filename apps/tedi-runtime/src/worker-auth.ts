@@ -207,7 +207,9 @@ export async function authenticateMcp(
  *   - Tedi V2 JWT (Authorization: Bearer / ?jwt=)
  *   - Descope user JWT
  *
- * A valid JWT is the gate; no device-signed connect frame is required.
+ * A valid JWT is the gate; no device-signed connect frame is required. A
+ * Descope token must carry this tedi's organization tenant, and a tedi token
+ * must name this tedi.
  */
 export async function authenticateAcpUpgrade(
 	request: Request,
@@ -279,21 +281,39 @@ export async function authenticateAcpUpgrade(
 			},
 		});
 		const actor = extractTediJwtClaims(payload);
+		// The target tedi comes from the public hostname, so the token must
+		// belong to this tedi's organization, and a tedi token to this tedi.
+		// Unlike authenticateMcp, a missing tenant on either side fails closed.
+		const tenantId = getTenantId(payload);
+		if (!tenantId || tenantId !== tedi.organizationDescopeTenantId) {
+			return {
+				ok: false,
+				response: unauthorized(hostname, "Organization mismatch"),
+			};
+		}
+		const raw = payload as Record<string, unknown>;
+		if (raw.tediId !== undefined && raw.tediId !== tedi.id) {
+			return {
+				ok: false,
+				response: unauthorized(
+					hostname,
+					"Cross-tedi runtime access is not permitted",
+				),
+			};
+		}
 		const subject = payload.sub ?? "anonymous";
 		return {
 			ok: true,
 			subject,
 			actingUserId:
 				isUserToken(payload) &&
-				!isOAuthClientToken(decodeTokenUnsafe(token) ?? payload) &&
-				getTenantId(payload) === tedi.organizationDescopeTenantId
+				!isOAuthClientToken(decodeTokenUnsafe(token) ?? payload)
 					? payload.sub
 					: undefined,
 			tediId: actor.claims?.tediId,
-			orgId: getTenantId(payload),
+			orgId: tenantId,
 			canApproveTools:
 				!actor.error &&
-				getTenantId(payload) === tedi.organizationDescopeTenantId &&
 				canManageDurableCode({
 					scopes: extractJwtScopes(payload),
 					email: payload.email,
