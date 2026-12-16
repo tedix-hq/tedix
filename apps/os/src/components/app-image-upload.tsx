@@ -25,6 +25,7 @@ import { Button } from "@/components/kumo/button";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 const ACCEPTED_TYPES = [
@@ -94,7 +95,9 @@ export function AppImageUpload({
 			toast.success("Image uploaded");
 		},
 		onError: (error) => {
-			toast.error(error instanceof Error ? error.message : "Upload failed");
+			toast.error("Could not upload the logo", {
+				description: errorMessage(error, "Try again in a moment."),
+			});
 		},
 	});
 
@@ -107,7 +110,9 @@ export function AppImageUpload({
 			toast.success("Image removed");
 		},
 		onError: (error) => {
-			toast.error(error instanceof Error ? error.message : "Delete failed");
+			toast.error("Could not remove the logo", {
+				description: errorMessage(error, "Try again in a moment."),
+			});
 		},
 	});
 
