@@ -48,6 +48,12 @@ input with the intended blinded case. The matching provider receipt is recorded
 after dispatch. A queued turn or a prepared context record alone does not prove
 that the model ran or that the supplied case was blind.
 
+## Judge and synthesis result retention
+
+Each facet keeps at most eight recent `pi:tool-free-result:` records after
+saving a result. Older completed turns under runtime admission replay from
+their original terminal receipt without another model call.
+
 ## Tool-free workflow chat turns
 
 Ordinary workflow callers can pass `executionRestriction: { tools: "none", learning: "disabled" }` to `run_tedi_turn`. Both fields are required. This keeps the normal chat model, generation settings and persona while removing provider tools and the executable tool registry. It disables automatic turn learning and compaction, preserves skill selection and semantic recall without persisting cache or access-metric updates; conversation, audit and billing records remain. Organization, Work, budget and approval checks still apply.

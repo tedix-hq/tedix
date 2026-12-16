@@ -14,6 +14,10 @@ import {
 	AiRequestTooLargeError,
 } from "../../src/ai-request-guard";
 import { parseFacetStreamFrames } from "../../src/facet-stream-frames";
+import {
+	TOOL_FREE_RESULT_LIMIT,
+	TOOL_FREE_RESULT_PREFIX,
+} from "../../src/tool-free-result-cache";
 const fixture = (name: string) =>
 	getAgentByName(
 		(
@@ -632,22 +636,62 @@ describe("Production tool-free facets on native Pi", () => {
 		});
 	}
 	for (const kind of ["judge", "synthesis"] as const) {
+		const bindings = env as unknown as {
+			PI_JUDGE: DurableObjectNamespace<import("./worker").PiJudgeFixture>;
+			PI_SYNTHESIS: DurableObjectNamespace<
+				import("./worker").PiSynthesisFixture
+			>;
+		};
+		const open = (name: string) =>
+			kind === "judge"
+				? getAgentByName(bindings.PI_JUDGE, name)
+				: getAgentByName(bindings.PI_SYNTHESIS, name);
+		it(`${kind} bounds its result cache and replays a pruned admitted turn`, async () => {
+			const name = crypto.randomUUID();
+			let agent = await open(name);
+			await runInDurableObject(agent, async (_facet, { storage }) => {
+				storage.kv.put("tool-free:admission", true);
+				storage.kv.put("cf_agents_is_facet", true);
+				storage.kv.put("cf_agents_facet_name", "tool-free-fixture");
+				storage.kv.put("cf_agents_parent_path", []);
+			});
+			const first = await agent.turn("first");
+			const turnCount = TOOL_FREE_RESULT_LIMIT + 2;
+			const expectedKeys = [];
+			for (let turn = 2; turn <= turnCount; turn++) {
+				const runId = `turn-${turn}`;
+				expect((await agent.turn(runId)).turnCount).toBe(turn);
+				if (turn > turnCount - TOOL_FREE_RESULT_LIMIT)
+					expectedKeys.push(`${TOOL_FREE_RESULT_PREFIX}tedix:${kind}:${runId}`);
+			}
+			const cacheKeys = () =>
+				runInDurableObject(agent, async (_facet, { storage }) =>
+					Array.from(
+						storage.kv.list({ prefix: TOOL_FREE_RESULT_PREFIX }),
+						([key]) => key,
+					),
+				);
+			expect(await cacheKeys()).toEqual(expectedKeys.sort());
+			await abortAllDurableObjects();
+			agent = await open(name);
+			expect(await agent.turn("first")).toEqual(first);
+			expect(await agent.alteredInput("first", "changed input")).toContain(
+				"input identity changed",
+			);
+			expect(await cacheKeys()).toEqual(expectedKeys);
+			const requests = await runInDurableObject(
+				agent,
+				async (_facet, { storage }) =>
+					storage.kv.get<{ requests: number }>("tool-free:stats")?.requests,
+			);
+			expect(requests).toBe(turnCount);
+		});
 		it(
 			kind +
 				" preserves model pin, tools-off options and exact answers across later turns and eviction",
 			async () => {
 				const name = crypto.randomUUID();
-				const bindings = env as unknown as {
-					PI_JUDGE: DurableObjectNamespace<import("./worker").PiJudgeFixture>;
-					PI_SYNTHESIS: DurableObjectNamespace<
-						import("./worker").PiSynthesisFixture
-					>;
-				};
-				const open = () =>
-					kind === "judge"
-						? getAgentByName(bindings.PI_JUDGE, name)
-						: getAgentByName(bindings.PI_SYNTHESIS, name);
-				let agent = await open();
+				let agent = await open(name);
 				const first = await agent.turn("first");
 				expect(first.assistantText).toBe(kind + "-model:first");
 				expect(first.modelIdentity).toEqual({
@@ -661,7 +705,7 @@ describe("Production tool-free facets on native Pi", () => {
 				if (kind === "synthesis")
 					expect(second).toHaveProperty("usage.totalTokens", 5);
 				await abortAllDurableObjects();
-				agent = await open();
+				agent = await open(name);
 				expect(await agent.turn("first")).toEqual(first);
 				expect(await agent.alteredInput("first", "changed input")).toContain(
 					"input changed",

@@ -372,6 +372,20 @@ export class RuntimeAdmissionDO {
 		});
 		return accepted;
 	}
+	/** Run only after replay has verified the accepted input. */
+	completedFacetResult<Result>(runId: string): Result | undefined {
+		const claim = this.gate.claim(runId);
+		if (claim?.status !== "completed") return undefined;
+		const stored = findRuntimeAdmissionReceipt(this.db, runId);
+		if (stored === undefined) fail("missing terminal receipt");
+		const terminal = parse(stored);
+		if (
+			terminal.sourceId !== runId ||
+			canonical(terminal.accepted) !== canonical(readIdentity(this.ctx, runId))
+		)
+			fail("terminal receipt identity changed");
+		return record(record(terminal.receipt).result) as Result;
+	}
 	/** Final local wire check: no awaits, initialization, or authority inferred from metadata. */
 	assertAcceptedTurnSync(input: {
 		runId: string;

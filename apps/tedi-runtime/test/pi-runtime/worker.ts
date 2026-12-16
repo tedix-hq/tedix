@@ -1024,6 +1024,24 @@ export interface ToolFreeStats {
 	tools: unknown[];
 	prompts: unknown[];
 }
+function toolFreeFixtureCustody(
+	ctx: DurableObjectState,
+): FacetAdmissionResponse {
+	if (!ctx.storage.kv.get("tool-free:admission")) return { enabled: false };
+	const objectId = ctx.id.toString();
+	return {
+		enabled: true,
+		owner: { objectId, orgId: "tool-free-org", tediId: "tool-free-tedi" },
+		parentGeneration: 1,
+		principalId: "tool-free-tedi",
+		custody: {
+			objectId,
+			parentPath: [],
+			facetName: "tool-free-fixture",
+			identityName: "tool-free-fixture",
+		},
+	};
+}
 async function toolFreeStats(
 	storage: DurableObjectStorage,
 ): Promise<ToolFreeStats> {
@@ -1190,7 +1208,7 @@ export class PiJudgeFixture extends JudgeSessionFacet {
 		_runId: string,
 		_sessionKey: string,
 	): Promise<import("../../src/pi-agent").FacetAdmissionResponse> {
-		return { enabled: false as const };
+		return toolFreeFixtureCustody(this.ctx);
 	}
 	protected async parent(): Promise<JudgeParentPort> {
 		return toolFreeParent(this.ctx.storage);
@@ -1280,7 +1298,7 @@ export class PiSynthesisFixture extends SynthesisSessionFacet {
 		_runId: string,
 		_sessionKey: string,
 	): Promise<import("../../src/pi-agent").FacetAdmissionResponse> {
-		return { enabled: false as const };
+		return toolFreeFixtureCustody(this.ctx);
 	}
 	protected async parent(): Promise<SynthesisParentPort> {
 		return toolFreeParent(this.ctx.storage);

@@ -14,6 +14,11 @@ import {
 } from "@earendil-works/pi-durable";
 import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { PiAgent } from "./pi-agent";
+import {
+	assertToolFreeResultNotPruned,
+	readToolFreeResult,
+	saveToolFreeResult,
+} from "./tool-free-result-cache";
 import { sessionUserInput, entrySessionMessage } from "./pi-session-messages";
 import { piEventFrames } from "./pi-event-projection";
 import type { TedixSdkModel } from "./pi-model";
@@ -177,9 +182,11 @@ export class JudgeSessionFacet extends PiAgent<
 		return withCoreStore(
 			this.env,
 			async () => {
-				const operationId = `tedix:judge:${this.state.runId}`;
+				const runId = this.state.runId;
+				if (!runId) throw new Error("judge turn has no admitted run");
+				const operationId = `tedix:judge:${runId}`;
 				const admitted = await this.acceptFacetRuntimeTurn({
-					runId: this.state.runId ?? "",
+					runId,
 					sessionKey: this.state.sessionKey ?? "",
 					configuration: {
 						runId: this.state.runId,
@@ -191,36 +198,59 @@ export class JudgeSessionFacet extends PiAgent<
 					operationId,
 				});
 
-				const cached = await this.ctx.storage.get<{
-					input: string;
-					result: JudgeFacetTurnResult;
-				}>(`pi:tool-free-result:${operationId}`);
+				const complete = async (result: JudgeFacetTurnResult) =>
+					this.completeFacetRuntimeTurn(runId, operationId, {
+						result,
+						parentRunId: runId,
+						accounting: await this.accounting.inspect(runId),
+					});
+				const completed =
+					this.admissionAdapter?.completedFacetResult<JudgeFacetTurnResult>(
+						operationId,
+					);
+				const cached =
+					completed ??
+					readToolFreeResult<JudgeFacetTurnResult>(
+						this.ctx.storage,
+						operationId,
+						input.text,
+					);
 				if (cached) {
-					if (cached.input !== input.text)
-						throw new Error("Admitted tool-free run input changed");
-					if (this.state.turnCount < cached.result.turnCount)
+					if (this.state.turnCount < cached.turnCount)
 						this.setState({
 							...this.state,
-							turnCount: cached.result.turnCount,
+							turnCount: cached.turnCount,
 						});
-					return cached.result;
+					if (admitted && !completed) await complete(cached);
+					return cached;
 				}
-				if (admitted) await this.configurePiTurn();
+				const readSubmission = async () => {
+					const conversation = await this.nativeConversation();
+					return (await this.piHarness.storage()).submissionByRequest(
+						conversation.id,
+						operationId,
+						BACKGROUND_CONTEXT,
+					);
+				};
+				if (admitted) {
+					await this.configurePiTurn();
+				} else {
+					await assertToolFreeResultNotPruned(this.ctx.storage, async () => {
+						const submission = await readSubmission();
+						return submission?.type === "input" && submission.status === "done"
+							? submission.answer
+							: undefined;
+					});
+				}
 				const startedAt = Date.now();
-				await this.accounting.begin(this.state.runId);
-				const runId = this.state.runId;
-				if (!runId) throw new Error("judge turn has no admitted run");
+				await this.accounting.begin(runId);
 				const terminal = await (
 					await this.nativePiSession()
 				).prompt(input.text, { operationId });
 				if (terminal.status !== "done")
 					throw new Error(terminal.reason ?? "judge Pi turn failed");
 				await this.accounting.assertComplete();
-				const context = BACKGROUND_CONTEXT;
-				const conversation = await this.nativeConversation();
-				const record = await (
-					await this.piHarness.storage()
-				).submissionByRequest(conversation.id, operationId, context);
+				const record = await readSubmission();
 				if (
 					!record ||
 					record.status !== "done" ||
@@ -254,16 +284,15 @@ export class JudgeSessionFacet extends PiAgent<
 					turnCount,
 					turnMs: Date.now() - startedAt,
 				};
-				await this.ctx.storage.put(`pi:tool-free-result:${operationId}`, {
-					input: input.text,
+				saveToolFreeResult(
+					this.ctx.storage,
+					operationId,
+					input.text,
 					result,
-				});
+					record.answer,
+				);
 				this.setState({ ...this.state, turnCount });
-				await this.completeFacetRuntimeTurn(runId, operationId, {
-					result,
-					parentRunId: runId,
-					accounting: await this.accounting.inspect(runId),
-				});
+				await complete(result);
 				return result;
 			},
 			(promise) => this.ctx.waitUntil(promise),
