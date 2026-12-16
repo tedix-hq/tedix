@@ -13,6 +13,7 @@ import {
 import { implement } from "@orpc/server";
 import { tediUsageContract } from "@tedix/api-contract/contracts/tedi-usage";
 import {
+	getCallCostBreakdowns,
 	getCallCostHistory,
 	getCallCosts,
 	getCallCostTotals,
@@ -264,12 +265,9 @@ const getTediUsageProcedure = authedOs.getTediUsage
 		).toISOString();
 		const to = now.toISOString();
 
-		const callCosts = await getCallCosts(db, tediId, {
-			from,
-			limit: days * 300,
-		});
 		const callCostTotals = await getCallCostTotals(db, tediId, { from, to });
 		const dailyHistory = await getCallCostHistory(db, tediId, { from, to });
+		const breakdowns = await getCallCostBreakdowns(db, tediId, { from, to });
 
 		// Enrich tool call metrics from Analytics Engine (sole source of truth
 		// for tool-call success/failure — the gateway-log ingestion has no
@@ -305,8 +303,8 @@ const getTediUsageProcedure = authedOs.getTediUsage
 			toolCallsFailed: aeToolCalls?.failedCalls ?? null,
 		};
 
-		const modelBreakdown = aggregateModelCosts(callCosts);
-		const sourceBreakdown = aggregateSourceCosts(callCosts);
+		const modelBreakdown = breakdowns.models;
+		const sourceBreakdown = breakdowns.sources;
 
 		const cacheDenominator = totals.cacheReadTokens + totals.inputTokens;
 		const cacheHitRate =
@@ -363,11 +361,11 @@ const getTediUsageProcedure = authedOs.getTediUsage
 				recommendations.push(
 					"Cost is incomplete; recorded usage includes unpriced or held calls.",
 				);
-			if (recommendations.length === 0 && callCosts.length > 0) {
+			if (recommendations.length === 0 && totals.callCount > 0) {
 				recommendations.push("No issues detected. Token usage looks healthy.");
 			}
 
-			if (callCosts.length === 0) {
+			if (totals.callCount === 0) {
 				recommendations.push(
 					"No call-cost data yet. AI Gateway log ingestion runs every 15 minutes; check back shortly.",
 				);

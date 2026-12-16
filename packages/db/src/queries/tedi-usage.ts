@@ -526,6 +526,166 @@ export async function getCallCostTotals(
 	};
 }
 
+export interface CallCostModelBreakdown extends CostSummary {
+	model: string;
+	provider: string | null;
+	providerResource: string | null;
+	deployment: string | null;
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+	cacheWriteTokens: number;
+	totalTokens: number;
+	estimatedCostUsd: number | null;
+	rowCount: number;
+	sessionCount: number;
+}
+
+export interface CallCostSourceBreakdown extends CostSummary {
+	source: string;
+	sessionType: string;
+	totalInputTokens: number;
+	totalOutputTokens: number;
+	totalCacheReadTokens: number;
+	totalCacheWriteTokens: number;
+	totalTokens: number;
+	totalCostUsd: number | null;
+	rowCount: number;
+}
+
+/**
+ * Per-model and per-source breakdown of a tedi's calls, aggregated in SQL over
+ * the same window and cost rules as `getCallCostTotals`, so each breakdown adds
+ * up to the totals however many rows the window holds.
+ */
+export async function getCallCostBreakdowns(
+	db: DbClient,
+	tediId: string,
+	opts: { from?: string; to?: string } = {},
+): Promise<{
+	models: CallCostModelBreakdown[];
+	sources: CallCostSourceBreakdown[];
+}> {
+	const tediCallCosts = coreTable(db, schemaTediCallCosts);
+	const conditions = [eq(tediCallCosts.tediId, tediId)];
+	if (opts.from) conditions.push(gte(tediCallCosts.snapshotAt, opts.from));
+	if (opts.to) conditions.push(lte(tediCallCosts.snapshotAt, opts.to));
+
+	const aggregates = {
+		inputTokens: sql<number>`COALESCE(SUM(${tediCallCosts.inputTokens}), 0)`,
+		outputTokens: sql<number>`COALESCE(SUM(${tediCallCosts.outputTokens}), 0)`,
+		cacheReadTokens: sql<number>`COALESCE(SUM(${tediCallCosts.cacheReadTokens}), 0)`,
+		cacheWriteTokens: sql<number>`COALESCE(SUM(${tediCallCosts.cacheWriteTokens}), 0)`,
+		totalTokens: sql<number>`COALESCE(SUM(${tediCallCosts.totalTokens}), 0)`,
+		reviewedEstimateRowCount: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN 1 ELSE 0 END), 0)`,
+		reviewedEstimateTokens: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN ${tediCallCosts.totalTokens} ELSE 0 END), 0)`,
+		reviewedEstimateMicros: sql<number>`COALESCE(SUM(${reviewedCostMicros}), 0)`,
+		sourceRetiredRowCount: sql<number>`COALESCE(SUM(${sourceRetiredProjection}), 0)`,
+		knownSubtotalUsd: sql<number>`COALESCE(SUM(CASE WHEN ${effectiveCostKnown} THEN ${effectiveCostUsd} ELSE 0 END), 0)`,
+		pricedRowCount: sql<number>`COALESCE(SUM(CASE WHEN ${effectiveCostKnown} THEN 1 ELSE 0 END), 0)`,
+		unpricedRowCount: sql<number>`COALESCE(SUM(CASE WHEN NOT ${effectiveCostKnown} THEN 1 ELSE 0 END), 0)`,
+		unpricedTokens: sql<number>`COALESCE(SUM(CASE WHEN NOT ${effectiveCostKnown} THEN ${tediCallCosts.totalTokens} ELSE 0 END), 0)`,
+		rowCount: sql<number>`COUNT(*)`,
+	};
+	const summarize = (row: {
+		reviewedEstimateRowCount: number;
+		reviewedEstimateTokens: number;
+		reviewedEstimateMicros: number;
+		sourceRetiredRowCount: number;
+		knownSubtotalUsd: number;
+		pricedRowCount: number;
+		unpricedRowCount: number;
+		unpricedTokens: number;
+	}) => {
+		const summary = costSummary({
+			knownSubtotalUsd: Number(row.knownSubtotalUsd),
+			reviewedEstimateRowCount: Number(row.reviewedEstimateRowCount),
+			reviewedEstimateTokens: Number(row.reviewedEstimateTokens),
+			reviewedEstimateMicros: Number(row.reviewedEstimateMicros),
+			sourceRetiredRowCount: Number(row.sourceRetiredRowCount),
+			pricedRowCount: Number(row.pricedRowCount),
+			unpricedRowCount: Number(row.unpricedRowCount),
+			unpricedTokens: Number(row.unpricedTokens),
+		});
+		return {
+			summary,
+			cost:
+				Number(row.pricedRowCount) > 0 && Number(row.unpricedRowCount) === 0
+					? Number(row.knownSubtotalUsd)
+					: null,
+		};
+	};
+
+	const providerResource = sql<
+		string | null
+	>`COALESCE(${tediCallCosts.providerResource}, ${tediCallCosts.providerBaseUrl})`;
+	const [modelRows, sourceRows] = await db.batch([
+		db
+			.select({
+				model: tediCallCosts.model,
+				provider: tediCallCosts.provider,
+				providerResource: sql<
+					string | null
+				>`MAX(${tediCallCosts.providerResource})`,
+				deployment: sql<string | null>`MAX(${tediCallCosts.deployment})`,
+				sessionCount: sql<number>`COALESCE(MAX(${tediCallCosts.sessionCount}), 0)`,
+				...aggregates,
+			})
+			.from(effectiveCallCostsRelation(undefined, db))
+			.where(and(...conditions))
+			.groupBy(tediCallCosts.provider, providerResource, tediCallCosts.model),
+		db
+			.select({
+				source: tediCallCosts.source,
+				sessionType: tediCallCosts.sessionType,
+				...aggregates,
+			})
+			.from(effectiveCallCostsRelation(undefined, db))
+			.where(and(...conditions))
+			.groupBy(tediCallCosts.source, tediCallCosts.sessionType),
+	]);
+
+	const models = modelRows.map((row) => {
+		const { summary, cost } = summarize(row);
+		return {
+			model: row.model,
+			provider: row.provider ?? null,
+			providerResource: row.providerResource ?? null,
+			deployment: row.deployment ?? null,
+			inputTokens: Number(row.inputTokens),
+			outputTokens: Number(row.outputTokens),
+			cacheReadTokens: Number(row.cacheReadTokens),
+			cacheWriteTokens: Number(row.cacheWriteTokens),
+			totalTokens: Number(row.totalTokens),
+			...summary,
+			estimatedCostUsd: cost,
+			rowCount: Number(row.rowCount),
+			sessionCount: Number(row.sessionCount),
+		};
+	});
+	const sources = sourceRows.map((row) => {
+		const { summary, cost } = summarize(row);
+		return {
+			source: row.source,
+			sessionType: row.sessionType,
+			totalInputTokens: Number(row.inputTokens),
+			totalOutputTokens: Number(row.outputTokens),
+			totalCacheReadTokens: Number(row.cacheReadTokens),
+			totalCacheWriteTokens: Number(row.cacheWriteTokens),
+			totalTokens: Number(row.totalTokens),
+			...summary,
+			totalCostUsd: cost,
+			rowCount: Number(row.rowCount),
+		};
+	});
+	const byKnownCost = (a: CostSummary, b: CostSummary) =>
+		b.knownSubtotalUsd - a.knownSubtotalUsd;
+	return {
+		models: models.sort(byKnownCost),
+		sources: sources.sort(byKnownCost),
+	};
+}
+
 export interface CallCostHistoryBucket extends CostSummary {
 	/** ISO date (YYYY-MM-DD) the bucket covers */
 	date: string;
