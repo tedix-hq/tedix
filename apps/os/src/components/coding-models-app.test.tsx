@@ -584,6 +584,88 @@ it("refreshes models up to the provider limit and reports what was left out", as
 	}
 });
 
+it("keeps an off gateway off when Test connection passes", async () => {
+	const providerId = "gateway/example";
+	const policy: OrganizationRunnerPolicy = {
+		...platformRunnerPolicy,
+		providers: {
+			[providerId]: {
+				name: "Example gateway",
+				kind: "gateway",
+				enabled: false,
+				billing: "Your gateway",
+				efforts: [],
+				gateway: {
+					type: "openai-compatible",
+					baseUrl: "https://example.com/v1",
+					keySecretRef: "EXAMPLE_GATEWAY_KEY",
+				},
+				models: {},
+			},
+		},
+	};
+	const getRunnerPolicy = { current: { revision: 1, policy } };
+	const save = vi.fn(({ policy }: { policy: OrganizationRunnerPolicy }) => {
+		getRunnerPolicy.current = { revision: 2, policy };
+		return getRunnerPolicy.current;
+	});
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": getRunnerPolicy,
+		"dispatcherHealth.setRunnerPolicy": save,
+		"dispatcherHealth.testRunnerGateway": {
+			status: "ok",
+			models: ["openai/answering"],
+			call: { ok: true, model: "openai/answering" },
+		},
+		"dispatcherHealth.list": { data: [] },
+		"dispatcherHealth.getProviderKeySpend": { providers: [] },
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"routingMode.get": { canEdit: true },
+		"userSettings.getContext": {},
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const click = async (selector: string, label: string) => {
+		const element = await vi.waitFor(() => {
+			const match = [...document.querySelectorAll<HTMLElement>(selector)].find(
+				(node) =>
+					label.startsWith("Actions for")
+						? node.getAttribute("aria-label") === label
+						: node.textContent?.trim() === label,
+			);
+			expect(match).toBeDefined();
+			return match!;
+		});
+		await act(async () => element.click());
+	};
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			),
+		);
+		await click("button", "Actions for Example gateway");
+		await click('[role="menuitem"]', "Test connection");
+		await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+		const saved = save.mock.calls[0]![0].policy.providers![providerId]!;
+		expect(saved.enabled).toBe(false);
+		expect(Object.keys(saved.models)).toEqual(["openai/answering"]);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("shows thousands separators for call counts on the Usage tab", () => {
 	const host = document.createElement("div");
 	host.innerHTML = renderToStaticMarkup(

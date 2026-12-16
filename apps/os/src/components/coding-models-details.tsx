@@ -107,11 +107,7 @@ export function ProviderDetails({
 								disabled={busy || test?.running}
 								onClick={actions.onTest}
 							>
-								{test?.running
-									? "Testing…"
-									: provider.gateway && !provider.enabled
-										? "Test and turn on"
-										: "Test connection"}
+								{test?.running ? "Testing…" : "Test connection"}
 							</Button>
 						)}
 						<ProviderMenu

@@ -635,11 +635,7 @@ export function CodingModelsApp() {
 				if (!provider.enabled && result.call.ok && result.call.model) {
 					await save.mutateAsync({
 						previous: policy,
-						policy: setProviderEnabled(
-							addCustomModel(policy, id, result.call.model),
-							id,
-							true,
-						),
+						policy: addCustomModel(policy, id, result.call.model),
 						expectedRevision,
 					});
 				}
