@@ -817,9 +817,14 @@ describe("artifact-neutral work factory", () => {
 		expect(scan.counts).toEqual({
 			ready: 1,
 			notReady: 3,
-			notReadyByReason: { not_before: 1, held: 1, waiting_for_executor: 1 },
+			notReadyByReason: { not_before: 2, evaluation_required: 1 },
 			truncated: false,
 		});
+		const byState: Record<string, number> = {};
+		for (const { readiness } of scan.rows)
+			if (!readiness.ready)
+				byState[readiness.state] = (byState[readiness.state] ?? 0) + 1;
+		expect(scan.counts.notReadyByReason).toEqual(byState);
 		for (const { item, readiness } of scan.rows) {
 			const single = await readinessAt(db, { workItemId: item.id });
 			expect([item.id, readiness.state, readiness.reason]).toEqual([

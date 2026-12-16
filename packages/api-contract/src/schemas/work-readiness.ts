@@ -298,7 +298,7 @@ export const WorkListReadinessCountsSchema = z
 			.record(z.string(), z.number().int().positive())
 			.optional()
 			.describe(
-				"Each not-ready item is counted once under its primary reason.",
+				"Each not-ready item is counted once under its readiness.state, so a bucket equals the number of listed items with that state.",
 			),
 		truncated: z
 			.boolean()

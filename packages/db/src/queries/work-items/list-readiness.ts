@@ -279,8 +279,8 @@ export async function scanWorkListReadiness(
 		if (row.ready) counts.ready++;
 		else {
 			counts.notReady++;
-			counts.notReadyByReason[summaryReason] =
-				(counts.notReadyByReason[summaryReason] ?? 0) + 1;
+			counts.notReadyByReason[row.state] =
+				(counts.notReadyByReason[row.state] ?? 0) + 1;
 		}
 		return [{ item, readiness: row, summaryReason }];
 	});
