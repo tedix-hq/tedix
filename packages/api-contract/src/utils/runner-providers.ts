@@ -321,9 +321,10 @@ export function organizationModelCatalog(
 				? [{ ...entry, hidden: true }]
 				: [entry];
 		}),
-		...gatewayCatalogEntries(providers),
 	];
-	entries.push(...keyCatalogEntries(providers, entries));
+	const room = () => Math.max(0, CHAT_CATALOG_ENTRIES_MAX - entries.length);
+	entries.push(...gatewayCatalogEntries(providers).slice(0, room()));
+	entries.push(...keyCatalogEntries(providers, entries).slice(0, room()));
 	for (const [index, entry] of entries.entries())
 		entries[index] = { ...entry, payer: modelPayer(providers, entry) };
 	const kept = (ref: string) => Boolean(findCatalogEntry(ref, entries));
@@ -380,8 +381,11 @@ export function gatewayProviderId(name: string): string | null {
 	return slug ? `gateway/${slug}` : null;
 }
 
-/** Most models one key or gateway may add to chat; the catalog holds 256 in all. */
+/** Most models one key or gateway may add to chat. */
 const PROVIDER_CHAT_MODELS_MAX = 40;
+
+/** Most entries an organization's chat catalog holds in all. */
+const CHAT_CATALOG_ENTRIES_MAX = 256;
 
 /**
  * Chat catalog entries for models an enabled own key lists that the catalog
@@ -455,7 +459,7 @@ export function gatewayCatalogEntries(
 				ref: `${id}/${model}`,
 				provider: "gateway",
 				modelId: `${id.slice("gateway/".length)}/${model}`,
-				label: settings.name ?? `${model} (${provider.name})`,
+				label: (settings.name ?? `${model} (${provider.name})`).slice(0, 200),
 				reasoning: false,
 				tier: "balanced",
 				imageInput: "unknown",

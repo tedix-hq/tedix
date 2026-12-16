@@ -6,7 +6,10 @@ import {
 	providerKeyPlan,
 	routeOffered,
 } from "./runner-providers";
-import { payerFallbackPolicy } from "../schemas/model-catalog-config";
+import {
+	ModelCatalogConfigSchema,
+	payerFallbackPolicy,
+} from "../schemas/model-catalog-config";
 import type { ModelCatalogConfig } from "../schemas/model-catalog-config";
 import type { RunnerProviders } from "../schemas/runner-policy";
 
@@ -106,6 +109,66 @@ describe("fallback payers", () => {
 			tedixCredits: "off",
 		});
 		expect(off.providerFallback).toBe("own_only");
+	});
+});
+
+describe("organizationModelCatalog size limits", () => {
+	const catalog: ModelCatalogConfig = {
+		version: 1,
+		entries: [
+			{
+				ref: "azure-openai/gpt-6.1-terra",
+				provider: "azure-openai",
+				modelId: "gpt-6.1-terra",
+				label: "gpt-6.1-terra",
+				reasoning: false,
+				tier: "balanced",
+				imageInput: "unknown",
+				governance: {
+					weightAccess: "closed-weights",
+					residencyControl: "customer-provider",
+					routingMode: "fixed",
+				},
+				lifecycle: "active",
+			},
+		],
+		fallback: { version: 1, maxTransitions: 0, ladder: {} },
+	};
+	const gateway = (name: string, models: string[]) => ({
+		name,
+		kind: "gateway",
+		enabled: true,
+		gateway: {
+			type: "openai-compatible",
+			baseUrl: "https://llm.example.com/v1",
+			keySecretRef: "GATEWAY_KEY",
+		},
+		models: Object.fromEntries(models.map((model) => [model, {}])),
+	});
+	const named = (count: number, prefix: string) =>
+		Array.from({ length: count }, (_, i) => `${prefix}-${i}`);
+
+	it("stays within 256 entries for seven gateways of 40 models", () => {
+		const providers = Object.fromEntries(
+			Array.from({ length: 7 }, (_, i) => [
+				`gateway/g${i}`,
+				gateway(`Gateway ${i}`, named(40, "model")),
+			]),
+		) as unknown as RunnerProviders;
+		const result = organizationModelCatalog(catalog, providers);
+		expect(result.entries.length).toBe(256);
+		expect(() => ModelCatalogConfigSchema.parse(result)).not.toThrow();
+	});
+
+	it("shortens the label of a gateway model with a 190-character id", () => {
+		const model = "m".repeat(190);
+		const providers = {
+			"gateway/long": gateway("Long gateway", [model]),
+		} as unknown as RunnerProviders;
+		const result = organizationModelCatalog(catalog, providers);
+		const entry = result.entries.find((e) => e.provider === "gateway");
+		expect(entry?.label.length).toBe(200);
+		expect(() => ModelCatalogConfigSchema.parse(result)).not.toThrow();
 	});
 });
 
