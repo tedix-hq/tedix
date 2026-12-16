@@ -24,6 +24,18 @@ type Cursor = NonNullable<
 	ApprovalProvenance["executionReceipts"]["nextCursor"]
 >;
 type TerminalStatus = Exclude<ApprovalRequest["status"], "pending">;
+type Receipt = ApprovalProvenance["executionReceipts"]["records"][number];
+
+const EXECUTION_OUTCOME_LABELS: Record<Receipt["outcome"], string> = {
+	succeeded: "Succeeded",
+	failed: "Failed",
+};
+const BASELINE_OUTCOME_LABELS: Record<Receipt["baselineFenceOutcome"], string> =
+	{
+		matched: "Matched",
+		stale: "Stale",
+		not_checked: "Not checked",
+	};
 
 function statusLabel(status: ApprovalRequest["status"]) {
 	return status.charAt(0).toUpperCase() + status.slice(1);
@@ -208,18 +220,23 @@ function ApprovalProvenanceDetails({
 				executionReceipts.records.map((record) => (
 					<Surface key={record.id} className="grid gap-2 p-2">
 						<Badge variant="outline">
-							Observed execution: {record.outcome}
+							{EXECUTION_OUTCOME_LABELS[record.outcome]}
 						</Badge>
 						<Text as="p" role="body">
-							Executed {formatDateTime(new Date(record.executedAt))} · Baseline
-							fence: {record.baselineFenceOutcome}
+							Executed {formatDateTime(new Date(record.executedAt))} · Baseline:{" "}
+							{BASELINE_OUTCOME_LABELS[record.baselineFenceOutcome]}
 						</Text>
-						<CodeBlock
-							lang="json"
-							showCopyButton
-							code={JSON.stringify(record, null, 2)}
-							className="max-h-80 overflow-auto"
-						/>
+						<Collapsible>
+							<CollapsibleDefaultTrigger>Raw receipt</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent>
+								<CodeBlock
+									lang="json"
+									showCopyButton
+									code={JSON.stringify(record, null, 2)}
+									className="max-h-80 overflow-auto"
+								/>
+							</CollapsibleDefaultContent>
+						</Collapsible>
 					</Surface>
 				))
 			)}
