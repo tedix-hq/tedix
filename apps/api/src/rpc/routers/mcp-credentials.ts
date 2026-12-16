@@ -157,45 +157,27 @@ async function resolveAppForServerUrl(
 	organizationId: string;
 	mcpConfig: Record<string, unknown> | null;
 } | null> {
+	let host: string;
 	try {
-		const url = new URL(serverUrl);
-		const host = url.hostname;
-		const subdomainMatch = host.match(
-			/^([^.]+)\.mcp\.(tedix\.dev|tedix\.tech)$/,
-		);
-		const localMatch = host.match(/^([^.]+)\.mcp\.localhost$/);
-		const slug = subdomainMatch?.[1] ?? localMatch?.[1] ?? null;
-		if (slug) {
-			const app = await getAppBySlug(context.db, slug);
-			return app
-				? {
-						slug: app.slug,
-						id: app.id,
-						organizationId: app.organizationId,
-						mcpConfig:
-							(app.metadata?.mcpConfig as
-								| Record<string, unknown>
-								| null
-								| undefined) ?? null,
-					}
-				: null;
-		}
-
-		const app = await getAppByDomain(context.db, host);
-		if (!app) return null;
-		return {
-			slug: app.slug,
-			id: app.id,
-			organizationId: app.organizationId,
-			mcpConfig:
-				(app.metadata?.mcpConfig as
-					| Record<string, unknown>
-					| null
-					| undefined) ?? null,
-		};
+		host = new URL(serverUrl).hostname;
 	} catch {
 		return null;
 	}
+	const subdomainMatch = host.match(/^([^.]+)\.mcp\.(tedix\.dev|tedix\.tech)$/);
+	const localMatch = host.match(/^([^.]+)\.mcp\.localhost$/);
+	const slug = subdomainMatch?.[1] ?? localMatch?.[1] ?? null;
+	const app = slug
+		? await getAppBySlug(context.db, slug)
+		: await getAppByDomain(context.db, host);
+	if (!app) return null;
+	return {
+		slug: app.slug,
+		id: app.id,
+		organizationId: app.organizationId,
+		mcpConfig:
+			(app.metadata?.mcpConfig as Record<string, unknown> | null | undefined) ??
+			null,
+	};
 }
 
 /**
@@ -211,29 +193,29 @@ async function resolveTediForServerUrl(
 	organizationId: string;
 	descopeMcpResourceId: string | null;
 } | null> {
+	let host: string;
 	try {
-		const url = new URL(serverUrl);
-		const host = url.hostname;
-		// Match {slug}.tedi.{tedix.dev|tedix.tech} or {slug}.tedi.localhost
-		const subdomainMatch = host.match(
-			/^([^.]+)\.tedi\.(tedix\.dev|tedix\.tech)$/,
-		);
-		const localMatch = host.match(/^([^.]+)\.tedi\.localhost$/);
-		const slug = subdomainMatch?.[1] ?? localMatch?.[1] ?? null;
-		if (!slug) return null;
-
-		const tedi = await getTediByGlobalSlug(context.db, slug);
-		if (!tedi) return null;
-
-		return {
-			slug: tedi.slug,
-			id: tedi.id,
-			organizationId: tedi.organizationId,
-			descopeMcpResourceId: tedi.descopeMcpResourceId ?? null,
-		};
+		host = new URL(serverUrl).hostname;
 	} catch {
 		return null;
 	}
+	// Match {slug}.tedi.{tedix.dev|tedix.tech} or {slug}.tedi.localhost
+	const subdomainMatch = host.match(
+		/^([^.]+)\.tedi\.(tedix\.dev|tedix\.tech)$/,
+	);
+	const localMatch = host.match(/^([^.]+)\.tedi\.localhost$/);
+	const slug = subdomainMatch?.[1] ?? localMatch?.[1] ?? null;
+	if (!slug) return null;
+
+	const tedi = await getTediByGlobalSlug(context.db, slug);
+	if (!tedi) return null;
+
+	return {
+		slug: tedi.slug,
+		id: tedi.id,
+		organizationId: tedi.organizationId,
+		descopeMcpResourceId: tedi.descopeMcpResourceId ?? null,
+	};
 }
 
 export function getMcpBaseDomain(
@@ -486,12 +468,27 @@ export const resolve = os.resolve
 			expiresAt: null as number | null,
 		};
 
-		// Try to resolve as an app MCP server (*.mcp.{domain})
-		const resolvedApp = await resolveAppForServerUrl(context, serverUrl);
-		// Try to resolve as a tedi MCP server (*.tedi.{domain})
-		const resolvedTedi = resolvedApp
-			? null
-			: await resolveTediForServerUrl(context, serverUrl);
+		let resolvedApp: Awaited<ReturnType<typeof resolveAppForServerUrl>>;
+		let resolvedTedi: Awaited<ReturnType<typeof resolveTediForServerUrl>>;
+		try {
+			// Try to resolve as an app MCP server (*.mcp.{domain})
+			resolvedApp = await resolveAppForServerUrl(context, serverUrl);
+			// Try to resolve as a tedi MCP server (*.tedi.{domain})
+			resolvedTedi = resolvedApp
+				? null
+				: await resolveTediForServerUrl(context, serverUrl);
+		} catch (error) {
+			// A failed lookup is not an unknown server: returning empty headers
+			// would let the tedi connect without credentials.
+			finish(null, {
+				outcome: "error",
+				reason: `server_lookup_failed:${error instanceof Error ? error.message : String(error)}`,
+			});
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"MCP server lookup failed; retry shortly",
+			);
+		}
 		targetKind = resolvedApp ? "app" : resolvedTedi ? "tedi" : "unknown";
 
 		if (!resolvedApp && !resolvedTedi) {

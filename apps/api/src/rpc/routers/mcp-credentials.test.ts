@@ -6,6 +6,7 @@ import {
 	getMcpBaseDomain,
 	listServers,
 	matchesPersistedHomeDelegation,
+	resolve,
 } from "./mcp-credentials";
 import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
 
@@ -14,9 +15,15 @@ vi.mock("@tedix/db/queries/tedis", () => ({
 		organizationId: "org-a",
 		descopeUserId: "user-a",
 	}),
+	getTediByGlobalSlug: async () => {
+		throw new Error("D1_ERROR: database unavailable");
+	},
 }));
 vi.mock("@tedix/db/queries/apps", () => ({
 	getAppsByOrganization: async () => [{ id: "app-a", slug: "calendar" }],
+	getAppBySlug: async () => {
+		throw new Error("D1_ERROR: database unavailable");
+	},
 }));
 vi.mock("@tedix/auth/client", () => ({
 	getManagementClient: () => ({
@@ -56,6 +63,41 @@ it("returns a retryable 503 when Descope sends HTML during server discovery", as
 		json: { code: "SERVICE_UNAVAILABLE" },
 	});
 });
+
+const resolveTediId = "00000000-0000-4000-8000-00000000000a";
+
+it.each([
+	"https://calendar.mcp.tedix.dev/mcp",
+	"https://peer.tedi.tedix.dev/mcp",
+])(
+	"returns a retryable 503 instead of empty headers when looking up %s fails",
+	async (serverUrl) => {
+		const handler = new RPCHandler({ mcpCredentials: { resolve } });
+		const { response } = await handler.handle(
+			new Request("https://api.example.test/rpc/mcpCredentials/resolve", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ json: { tediId: resolveTediId, serverUrl } }),
+			}),
+			{
+				prefix: "/rpc",
+				context: {
+					headers: new Headers({
+						"X-Service-Binding": "true",
+						"X-Tedix-Tedi-Id": resolveTediId,
+					}),
+					organizationId: "org-a",
+					env: {},
+					db: {},
+				} as BaseContext,
+			},
+		);
+		expect(response?.status).toBe(503);
+		await expect(response!.json()).resolves.toMatchObject({
+			json: { code: "SERVICE_UNAVAILABLE" },
+		});
+	},
+);
 
 const tuple = { tediId: "tedi-cto", runId: "child-run", workItemId: "work-1" };
 
