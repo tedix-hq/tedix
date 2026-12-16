@@ -18,7 +18,8 @@ import type { WorkspaceActivityItem } from "@tedix/api-contract/schemas/workspac
 import { type ComponentType, useEffect } from "react";
 import { WorkspaceAppTriggers } from "./workspace-app-connections";
 import { WorkspaceInspectionHistory } from "./workspace-inspection-history";
-import { LoadingArea } from "@/components/loading-area";
+import { ListSkeleton } from "@/components/list-skeleton";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
@@ -509,11 +510,14 @@ export function WorkspaceActivity({ workspaceId }: { workspaceId: string }) {
 			</Text>
 			<WorkspaceInspectionHistory workspaceId={workspaceId} />
 			{activity.isError ? (
-				<Text role="label" tone="error">
-					Workspace activity could not be loaded. Try again later.
-				</Text>
+				<LoadError
+					title="Could not load workspace activity"
+					error={activity.error}
+					onRetry={() => void activity.refetch()}
+					retrying={activity.isFetching}
+				/>
 			) : activity.isPending || lookingBack ? (
-				<LoadingArea label="Loading workspace activity…" />
+				<ListSkeleton />
 			) : entries.length === 0 ? (
 				<Text role="label" tone="secondary">
 					{activity.hasNextPage
