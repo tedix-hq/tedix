@@ -139,14 +139,16 @@ export const requestCardChangesProcedure = writeOs.requestCardChanges.handler(
 				ErrorCodes.BAD_REQUEST,
 				"Use connection settings to update credentials",
 			);
-		if (
-			request.version !== input.expectedRequestVersion ||
-			!(
-				["question", "input"].includes(request.kind) ||
-				(request.kind === "handoff" &&
-					WorkProposalMetadataSchema.safeParse(request.metadata).success)
-			)
-		)
+		if (!(
+			["question", "input"].includes(request.kind) ||
+			(request.kind === "handoff" &&
+				WorkProposalMetadataSchema.safeParse(request.metadata).success)
+		))
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Only question, input and Work proposal cards can be revised",
+			);
+		if (request.version !== input.expectedRequestVersion)
 			throw createError(
 				ErrorCodes.CONFLICT,
 				"Reload this card before asking for changes",

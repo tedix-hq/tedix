@@ -316,6 +316,46 @@ it("releases a card whose owner never applies the change request", async () => {
 	}
 });
 
+it("rejects a non-revisable card kind as BAD_REQUEST, but a stale version as CONFLICT", async () => {
+	const { sqlite, target } = fixture();
+	const coordination = "66666666-6666-4666-8666-666666666666";
+	try {
+		sqlite
+			.prepare(
+				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES(?,?,?,'coordination','Approve this?','Approve it.','tedi',?,'user','person','2026-10-19T00:00:00.000Z')",
+			)
+			.run(coordination, org, work, agent);
+		const ask = (expectedRequestVersion: number) =>
+			target.requestCardChanges({
+				requestId: coordination,
+				expectedRequestVersion,
+				instruction: "Shorter please",
+			});
+		await expect(ask(1)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: "Only question, input and Work proposal cards can be revised",
+		});
+		await expect(ask(7)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	} finally {
+		sqlite.close();
+	}
+});
+
+it("keeps CONFLICT for a stale version on a revisable card", async () => {
+	const { sqlite, target } = fixture();
+	try {
+		await expect(
+			target.requestCardChanges({
+				requestId: card,
+				expectedRequestVersion: 9,
+				instruction: "Shorter please",
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+	} finally {
+		sqlite.close();
+	}
+});
+
 it("versions a structured plan together with its visible text and restores both", async () => {
 	const { sqlite, target, owner } = fixture();
 	const planCard = "55555555-5555-4555-8555-555555555555";
