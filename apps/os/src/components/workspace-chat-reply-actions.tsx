@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { refreshWorkspaceItems } from "@/lib/workspace-item-archive";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 
@@ -88,7 +89,7 @@ async function undoChange(
 		return {
 			title,
 			undone: false,
-			reason: error instanceof Error ? error.message : String(error),
+			reason: errorMessage(error, "it could not be changed back"),
 		};
 	}
 }
