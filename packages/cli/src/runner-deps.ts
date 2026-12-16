@@ -56,10 +56,9 @@ import { fileGatewayCooldown } from "./gateway-cooldown";
 import { prefixLaneBrief } from "./lane";
 import { confirmStoredAccess } from "./login-recovery";
 import { collectDispatcherHealth } from "./dispatcher-health";
+import { evictedLaneWork, cleanupLaneWorktree } from "./lane-worktree-cleanup";
+import { gitOutput } from "./lane-git";
 import {
-	evictedLaneWork,
-	cleanupLaneWorktree,
-	gitOutput,
 	refreshRetainedLaneWorktree,
 	provisionLaneWorktree,
 } from "./lane-worktree";

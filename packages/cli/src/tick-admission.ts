@@ -44,7 +44,7 @@ import {
 	OUTSIDE_RUNNER_PROJECT,
 	cancelledWithoutVerdict,
 } from "./lane-dispatch-skips";
-import { alive } from "./lane-worktree";
+import { alive } from "./lane-processes";
 import type { tickAdmissionHost } from "./runner-tick";
 
 export class RunnerIdentityApprovalError extends Error {}

@@ -16,7 +16,7 @@ import {
 	assignedExecutor,
 	proposedAcceptance,
 } from "./lane-dispatch-skips";
-import { alive } from "./lane-worktree";
+import { alive } from "./lane-processes";
 import { readGatewayState } from "./tick-gateway-reads";
 import { takeOverRetainedRuns } from "./tick-takeover";
 import { admitListedWork } from "./tick-admission";

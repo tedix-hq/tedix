@@ -29,9 +29,9 @@ import {
 	checkoutRepository,
 	landedDeployments,
 } from "./lane-landing";
+import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
+import { gitCommonDir } from "./lane-git";
 import {
-	cleanupLaneWorktree,
-	gitCommonDir,
 	provisionLaneWorktree,
 	refreshRetainedLaneWorktree,
 } from "./lane-worktree";

@@ -4,7 +4,7 @@ import { basename, dirname, join, sep } from "node:path";
 import { agentProcess } from "./agent-process";
 import { AgentUnavailable } from "./agent-unavailable";
 import { isSettlementOutcome, type Receipt } from "./lane-receipts";
-import { gitOutput } from "./lane-worktree";
+import { gitOutput } from "./lane-git";
 import type { T3ProjectRow, T3ThreadRow } from "./t3";
 
 /** Archives per sweep; the T3 host's store fails statements under heavy write load. */

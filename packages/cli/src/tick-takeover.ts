@@ -13,7 +13,7 @@ import {
 	receiptSessionExecutor,
 	orphanStopNote,
 } from "./lane-receipts";
-import { alive } from "./lane-worktree";
+import { alive } from "./lane-processes";
 import type { tickTakeoverHost } from "./runner-tick";
 
 /**

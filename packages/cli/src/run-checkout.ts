@@ -18,11 +18,8 @@ import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";
 import { UUID_RE } from "./work-identity";
 import { RestartResumeFallback } from "./lane-receipts";
 import { type RunnerDeps, defaultDeps } from "./runner-deps";
-import {
-	retainedLaneWorktree,
-	sharesHistoryWithMain,
-	laneCheckoutInterrupted,
-} from "./lane-worktree";
+import { retainedLaneWorktree } from "./lane-retained-checkout";
+import { sharesHistoryWithMain, laneCheckoutInterrupted } from "./lane-git";
 import type { runCheckoutHost } from "./runner-run-hosts";
 import type { PreparedRunState } from "./runner-run";
 import { ModelPinMismatchError } from "./run-provider-route";

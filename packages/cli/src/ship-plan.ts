@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import * as z from "zod";
 import { githubRepository } from "./lane-result";
-import { gitSucceeds } from "./lane-worktree";
+import { gitSucceeds } from "./lane-git";
 
 const FullSha = z.string().regex(/^[0-9a-f]{40}$/);
 

@@ -62,7 +62,8 @@ import {
 	latestLeaseAttempt,
 } from "./lane-dispatch-calls";
 import { type RunnerDeps, defaultDeps } from "./runner-deps";
-import { alive, evictedLaneRef } from "./lane-worktree";
+import { alive } from "./lane-processes";
+import { evictedLaneRef } from "./lane-worktree-cleanup";
 import { RunnerToolChoice } from "./runner-placement";
 import { RunnerOffers } from "./runner-offers";
 import { RunnerLeases } from "./runner-leases";

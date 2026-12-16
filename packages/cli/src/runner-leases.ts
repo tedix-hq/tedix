@@ -11,7 +11,7 @@ import {
 	attemptEnded,
 	needsLeaseAfterRestart,
 } from "./lane-receipts";
-import { alive } from "./lane-worktree";
+import { alive } from "./lane-processes";
 import { withdrawLanePush } from "./lane-landing";
 import type { WorkRunner } from "./work-runner";
 

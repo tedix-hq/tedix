@@ -8,7 +8,7 @@ import {
 	dispatchSkip,
 } from "./lane-dispatch-skips";
 import { REQUEST_READ_ATTEMPTS, requestedRun } from "./lane-dispatch-calls";
-import { alive } from "./lane-worktree";
+import { alive } from "./lane-processes";
 import type { WorkRunner } from "./work-runner";
 import { selectAuto } from "./runner-reassignment";
 

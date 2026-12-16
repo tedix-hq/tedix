@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Receipt } from "./lane-receipts";
-import { gitOutput } from "./lane-worktree";
+import { gitOutput } from "./lane-git";
 import {
 	archiveEndedT3Threads,
 	pruneArchivedT3Checkpoints,

@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { cleanupLaneWorktree } from "./lane-worktree";
+import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { runRetention } from "./lane-retention";
 import { createRestorePoint } from "./lane-retention-restore";

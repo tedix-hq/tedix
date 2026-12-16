@@ -34,9 +34,9 @@ import {
 	CLEANUP_RETRY_MS,
 	CLEANUP_RETRY_CEILING_MS,
 	LIVE_RUN_SIZE_MS,
-	alive,
-	staleFolder,
 } from "./lane-worktree";
+import { alive } from "./lane-processes";
+import { staleFolder } from "./lane-worktree-cleanup";
 import {
 	archiveEndedT3Threads,
 	pruneArchivedT3Checkpoints,

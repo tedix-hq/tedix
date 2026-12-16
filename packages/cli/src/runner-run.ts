@@ -27,7 +27,8 @@ import {
 	attemptEnded,
 } from "./lane-receipts";
 import { type PollWorkReads, type DispatchItem } from "./lane-dispatch-skips";
-import { checkoutProgress, retainedCheckout } from "./lane-worktree";
+import { checkoutProgress } from "./lane-git";
+import { retainedCheckout } from "./lane-retained-checkout";
 import { leaseWritesStopped } from "./runner-leases";
 import {
 	WorkRevisedDuringPreparationError,

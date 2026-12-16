@@ -27,12 +27,8 @@ import { readWorkspaceCredentials } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
 import { parseOptions } from "./options";
 import { resolveCliApiUrl } from "./workspace-resolver";
-import {
-	laneCheckoutInterrupted,
-	gitOutput,
-	gitSucceeds,
-	fetchOriginMain,
-} from "./lane-worktree";
+import { laneCheckoutInterrupted, gitOutput, gitSucceeds } from "./lane-git";
+import { fetchOriginMain } from "./lane-source-refresh";
 
 export const MAX_PUSH_CONFLICT_FOLLOW_UPS = 2;
 

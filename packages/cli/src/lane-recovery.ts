@@ -38,7 +38,7 @@ import {
 } from "./lane-receipts";
 import { type DispatchItem, leaseMayBeLive } from "./lane-dispatch-skips";
 import { requestedRun } from "./lane-dispatch-calls";
-import { alive } from "./lane-worktree";
+import { alive } from "./lane-processes";
 import type { WorkRunner } from "./work-runner";
 
 export function createLaneRecovery(

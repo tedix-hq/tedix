@@ -17,7 +17,8 @@ import {
 	LaneResultRevisionError,
 } from "./lane-result-proof";
 import { recordRouteResult } from "./lane-route-health";
-import { laneCommitChanges, recordUnlandedCommits } from "./lane-worktree";
+import { laneCommitChanges } from "./lane-git";
+import { recordUnlandedCommits } from "./lane-retained-checkout";
 import { isMissingAgentSession } from "./lease-renewer";
 import { transientReadFailure } from "./read-retry";
 import { leaseWritesStopped } from "./runner-leases";

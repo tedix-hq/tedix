@@ -12,7 +12,7 @@ import {
 	hasSettledOutcome,
 } from "./lane-receipts";
 import { type DispatchItem, dispatchSkip } from "./lane-dispatch-skips";
-import { alive } from "./lane-worktree";
+import { alive } from "./lane-processes";
 import type { tickDeliveryHost } from "./runner-tick";
 
 /** How often an `--accept-proposed` dispatcher sweeps proposals. */

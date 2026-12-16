@@ -279,7 +279,7 @@ export async function removeExpiredCheckout(
 	inUse?: (destination: string) => boolean | Promise<boolean>,
 	pressure = false,
 	endedTime?: Parameters<
-		typeof import("./lane-worktree").cleanupLaneWorktree
+		typeof import("./lane-worktree-cleanup").cleanupLaneWorktree
 	>[7],
 ): Promise<boolean> {
 	if (!existsSync(join(checkout, ".git"))) return true;
@@ -287,7 +287,7 @@ export async function removeExpiredCheckout(
 		refused("git cannot name the source repository");
 		return false;
 	}
-	const { cleanupLaneWorktree } = await import("./lane-worktree");
+	const { cleanupLaneWorktree } = await import("./lane-worktree-cleanup");
 	return cleanupLaneWorktree(
 		source,
 		checkout,
