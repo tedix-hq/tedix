@@ -16,6 +16,7 @@ import {
 import { osApi } from "@/lib/api";
 import { cardReplayParams } from "@/lib/card-replay";
 import { osQuery } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 
 export function CardRescorePanel({
@@ -74,9 +75,7 @@ export function CardRescorePanel({
 			changeSelection([]);
 			void client.invalidateQueries({ queryKey: osQuery.skills.key() });
 		} catch (cause) {
-			setError(
-				cause instanceof Error ? cause.message : "Could not start re-scoring.",
-			);
+			setError(errorMessage(cause, "Could not start re-scoring. Try again."));
 		} finally {
 			inFlight.current = false;
 			setPending(false);
