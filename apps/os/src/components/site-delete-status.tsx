@@ -192,8 +192,8 @@ export function SiteDeleteStatus() {
 					) : null}
 					{receipt.status === "succeeded" ? (
 						<Text as="p" role="body">
-							{receipt.slug} was deleted. {receipt.deleted.length} resource(s)
-							removed.
+							{receipt.slug} was deleted. {receipt.deleted.length}{" "}
+							{receipt.deleted.length === 1 ? "resource" : "resources"} removed.
 						</Text>
 					) : null}
 					{receipt.status === "failed" ? (

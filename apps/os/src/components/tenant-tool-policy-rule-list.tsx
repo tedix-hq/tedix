@@ -95,7 +95,7 @@ export function TenantToolPolicyRuleList({
 									: "Internal action"}{" "}
 								·{" "}
 								{rule.policySet
-									? `${rule.policySet.rules.length} rule(s)`
+									? `${rule.policySet.rules.length} ${rule.policySet.rules.length === 1 ? "rule" : "rules"}`
 									: "Legacy rule"}
 								{rule.mountDescriptor &&
 								"kind" in rule.mountDescriptor &&

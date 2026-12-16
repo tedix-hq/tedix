@@ -68,7 +68,7 @@ export function HumanActivityReviewSection({
 	review: HumanActivityReview;
 }) {
 	const warningText = review.coverage.warnings.length
-		? `${review.coverage.warnings.length} coverage flag(s)`
+		? `${review.coverage.warnings.length} coverage ${review.coverage.warnings.length === 1 ? "flag" : "flags"}`
 		: "fully hydrated";
 	const traceCoverage = review.coverage.traceEvidence;
 	const traceFreshness = review.coverage.traceFreshness;

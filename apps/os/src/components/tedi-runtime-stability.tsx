@@ -18,8 +18,10 @@ function plainValue(value: unknown): string {
 	if (typeof value === "number") return String(Math.round(value * 100) / 100);
 	if (typeof value === "string" || typeof value === "boolean")
 		return String(value);
-	if (Array.isArray(value)) return `${value.length} item(s)`;
-	return `${Object.keys(value as object).length} field(s)`;
+	if (Array.isArray(value))
+		return `${value.length} ${value.length === 1 ? "item" : "items"}`;
+	const fieldCount = Object.keys(value as object).length;
+	return `${fieldCount} ${fieldCount === 1 ? "field" : "fields"}`;
 }
 
 function words(key: string): string {
