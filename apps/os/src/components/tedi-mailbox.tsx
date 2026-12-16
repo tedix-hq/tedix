@@ -530,7 +530,11 @@ export function SenderPolicyCard({
 							value={senders}
 							placeholder={"ana@example.com\n@example.com"}
 							onChange={(event) => setSenders(event.target.value)}
-							aria-describedby="mailbox-trusted-senders-help"
+							aria-describedby={
+								invalid.length > 0
+									? "mailbox-trusted-senders-help mailbox-trusted-senders-error"
+									: "mailbox-trusted-senders-help"
+							}
 							aria-invalid={invalid.length > 0 || undefined}
 						/>
 						<Text
@@ -542,7 +546,11 @@ export function SenderPolicyCard({
 							trusted only when its mail passes DKIM and DMARC.
 						</Text>
 						{invalid.length > 0 && (
-							<Text role="caption" tone="error">
+							<Text
+								id="mailbox-trusted-senders-error"
+								role="caption"
+								tone="error"
+							>
 								Not an email or @domain: {invalid.join(", ")}
 							</Text>
 						)}
@@ -594,12 +602,24 @@ export function SenderPolicyCard({
 								step={0.5}
 								value={threshold}
 								onChange={(event) => setThreshold(event.target.value)}
+								aria-describedby={
+									thresholdInvalid ? "mailbox-spam-threshold-error" : undefined
+								}
 								aria-invalid={thresholdInvalid || undefined}
 							/>
 							<Text role="caption" tone="secondary">
 								Mail scoring at or above this is spam. Default{" "}
 								{DEFAULT_SPAM_THRESHOLD}; lower is stricter.
 							</Text>
+							{thresholdInvalid && (
+								<Text
+									id="mailbox-spam-threshold-error"
+									role="caption"
+									tone="error"
+								>
+									Enter a spam threshold from 0 to 20.
+								</Text>
+							)}
 						</div>
 					</div>
 
@@ -739,6 +759,9 @@ export function TrustedRecipientsCard({ tediId }: { tediId: string }) {
 								setValue(event.target.value);
 								setRejection(null);
 							}}
+							aria-describedby={
+								rejection ? "mailbox-trusted-rejection" : undefined
+							}
 							aria-invalid={rejection ? true : undefined}
 						/>
 						{rejection && (
