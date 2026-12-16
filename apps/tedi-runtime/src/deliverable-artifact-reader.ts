@@ -4,6 +4,7 @@ import {
 	normalizePortablePrefix,
 } from "./portable-path";
 import type { TediArtifact } from "@tedix/api-contract/schemas/cognitive-runtime";
+import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { PlatformClient } from "./brain/platform-client";
 import { tool, type ToolSet } from "ai";
@@ -180,7 +181,7 @@ async function readRecordedArtifactBody(
 		artifactId: artifact.id,
 		name: artifact.name,
 		mimeType: artifact.mimeType ?? null,
-		content: content.slice(0, maxChars),
+		content: wrapUntrustedInput(content.slice(0, maxChars), "artifact"),
 		chars: content.length,
 		truncated: content.length > maxChars,
 		sha256: await sha256Hex(body),
