@@ -26,7 +26,7 @@ import {
 } from "./navigation";
 import { loginRecoveryState } from "./setup-login-recovery";
 import { saveSettings, settings } from "./setup-runtime";
-import { type AppSignIn, refreshSetup } from "./setup";
+import { type AppSignIn, refreshSetup } from "./setup-state";
 
 export const windowState: {
 	mainWindow?: BrowserWindow;

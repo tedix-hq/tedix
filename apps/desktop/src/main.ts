@@ -20,7 +20,8 @@ import { openLocalModelChat } from "./local-model-window";
 import { log } from "./log";
 import { onRunnersChange } from "./runners";
 import { onSetupChange, settings } from "./setup-runtime";
-import { type AppSignIn, refreshSetup, resumeTaskEnrollments } from "./setup";
+import { type AppSignIn, refreshSetup } from "./setup-state";
+import { resumeTaskEnrollments } from "./setup-tasks";
 import { lastLine, run } from "./shell";
 
 // The copy run from source keeps its own name and data folder and leaves the

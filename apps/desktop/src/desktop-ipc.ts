@@ -36,7 +36,8 @@ import {
 } from "./plugin-account";
 import { setRunnerField } from "./runners-file";
 import { saveSettings } from "./setup-runtime";
-import { type SetupAction, setupAction, setupState } from "./setup";
+import { type SetupAction, setupAction } from "./setup-actions";
+import { setupState } from "./setup-state";
 import { configDir } from "./shell";
 import { t3DownloadUrl } from "./t3-target";
 

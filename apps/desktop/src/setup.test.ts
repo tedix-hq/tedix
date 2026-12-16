@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SetupHost } from "./setup";
+import type { SetupHost } from "./setup-actions";
 import type { RunOptions, RunResult } from "./shell";
 import { CONNECT_URL } from "./cli-profiles";
 
@@ -160,8 +160,9 @@ mock.module("./harness-target", () => ({
 }));
 const { appSignInCode } = await import("./setup-sign-ins");
 const { saveSettings, settings } = await import("./setup-runtime");
-const { refreshSetup, resumeTaskEnrollments, setupAction, setupState } =
-	await import("./setup");
+const { setupAction } = await import("./setup-actions");
+const { refreshSetup, setupState } = await import("./setup-state");
+const { resumeTaskEnrollments } = await import("./setup-tasks");
 const host: SetupHost = {
 	chooseFolder: async () => {
 		throw new Error("Non-code tasks must not ask for a project folder");

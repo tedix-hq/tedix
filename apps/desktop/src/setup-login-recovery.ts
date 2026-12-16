@@ -1,5 +1,5 @@
 import { changed } from "./setup-runtime";
-import type { SetupState } from "./setup";
+import type { SetupState } from "./setup-state";
 
 export const loginAlerts = new Map<
 	string,

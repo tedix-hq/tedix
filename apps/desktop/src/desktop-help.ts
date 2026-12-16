@@ -2,7 +2,7 @@ import { clipboard } from "electron";
 import type { DesktopPanel } from "./desktop-panel";
 import { windowState } from "./desktop-windows";
 import { log } from "./log";
-import { type AppSignIn, setupState } from "./setup";
+import { type AppSignIn, setupState } from "./setup-state";
 
 /**
  * Opens Get help in the Tedix window, filled in with what setup found on this

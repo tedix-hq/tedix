@@ -16,7 +16,7 @@ import { isOsHost, workLinkPage } from "./navigation";
 import { focusLoginRecovery } from "./setup-login-recovery";
 import { saveSettings, settings } from "./setup-runtime";
 import { appSignInCode } from "./setup-sign-ins";
-import { type AppSignIn, setAppSignIn, setupState } from "./setup";
+import { type AppSignIn, setAppSignIn, setupState } from "./setup-state";
 
 interface BrowserSignIn {
 	privateKey: JsonWebKey;

@@ -66,6 +66,8 @@ export const steps: Record<string, StepRun> = {};
 export const stops: Record<string, () => void> = {};
 /** Steps the person stopped; they end without an error. */
 export const cancelled = new Set<string>();
+
+export const working = () => Object.values(steps).some((ran) => ran.working);
 export let changed: () => void = () => {};
 export function onSetupChange(listener: () => void): void {
 	changed = listener;

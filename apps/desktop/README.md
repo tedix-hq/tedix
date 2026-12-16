@@ -285,7 +285,7 @@ are available, publish `{"version":"<version>"}` to
 | File                        | What it does                                          |
 | --------------------------- | ----------------------------------------------------- |
 | `src/main.ts`               | Windows, menu, sign-in, and the two windows' commands |
-| `src/setup.ts`              | The setup steps: agents, sign-in, running tasks       |
+| `src/setup-*.ts`            | The setup steps: agents, sign-in, running tasks       |
 | `src/cli.ts`                | Copies, links and updates the app's command-line tool |
 | `setup.html`                | The Set up this Mac window (`src/onboarding.ts`)      |
 | `ui.css`                    | Colours, buttons, switches and cards of both windows  |

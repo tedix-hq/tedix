@@ -19,7 +19,7 @@ import { log } from "./log";
 import { isOsPage } from "./navigation";
 import { runnersPaused, runnersProblem, runnersRunning } from "./runners";
 import { settings } from "./setup-runtime";
-import { type AppSignIn, refreshSetup, setupState } from "./setup";
+import { type AppSignIn, refreshSetup, setupState } from "./setup-state";
 import { configDir } from "./shell";
 import type { Status } from "./status";
 import { bindTrayMenu, diagnosticItems, trayStatus } from "./tray-menu";

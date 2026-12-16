@@ -22,7 +22,7 @@ import {
 import { tell, windowColour, windowState } from "./desktop-windows";
 import { log } from "./log";
 import { isOsPage } from "./navigation";
-import { refreshSetup, setupState } from "./setup";
+import { refreshSetup, setupState } from "./setup-state";
 import {
 	downloadPercent,
 	downloadUpdate,

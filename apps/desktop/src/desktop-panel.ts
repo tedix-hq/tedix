@@ -17,7 +17,7 @@ import { log } from "./log";
 import { runnersPaused, runnersProblem, runnersRunning } from "./runners";
 import { loginRecoveryState } from "./setup-login-recovery";
 import { settings } from "./setup-runtime";
-import { setupState } from "./setup";
+import { setupState } from "./setup-state";
 import { loadStatus, type Status, summary } from "./status";
 import {
 	type TaskNotice,

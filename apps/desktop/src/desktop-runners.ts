@@ -15,7 +15,8 @@ import {
 	startRunners,
 } from "./runners";
 import { readRunners } from "./runners-file";
-import { refreshSetup, resumeTaskEnrollments } from "./setup";
+import { refreshSetup } from "./setup-state";
+import { resumeTaskEnrollments } from "./setup-tasks";
 import { configDir, lastLine } from "./shell";
 
 export type DesktopRunners = ReturnType<typeof createDesktopRunners>;
