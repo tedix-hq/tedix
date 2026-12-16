@@ -960,7 +960,7 @@ for (const store of ["d1", "postgres"] as const)
 				curiosityQueue: { queued: 0, exploring: 0, completedTotal: 1 },
 			});
 		});
-		it("filters gaps by severity before applying the limit", async () => {
+		it("filters before paging and counts all active gaps by severity", async () => {
 			const scope = { organizationId: "gap-severity" };
 			const domain = await getOrCreateDomain(db, scope, "Severity");
 			for (let i = 0; i < 60; i++)
@@ -982,9 +982,20 @@ for (const store of ["d1", "postgres"] as const)
 				confidence: 0.1,
 				metadata: { severity: "critical" },
 			});
+			await createFact(db, {
+				id: "gap-without-severity",
+				...scope,
+				domainId: domain.id,
+				content: "Unclassified gap",
+				factType: "gap",
+			});
 			expect(
 				(await listGaps(db, scope, { severity: "critical" })).map((r) => r.id),
 			).toEqual(["critical-low-rank"]);
+			expect(await getGapStats(db, scope)).toMatchObject({
+				totalGaps: 62,
+				bySeverity: { minor: 60, critical: 1, unknown: 1 },
+			});
 		});
 		it("rechecks auto-link permissions and source content inside the write", async () => {
 			const scope = { organizationId: "org" };

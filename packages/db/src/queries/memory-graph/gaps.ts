@@ -66,18 +66,14 @@ export async function getGapStats(
 	const memoryDomains = coreTable(db, d1MemoryDomains);
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
-	// Run all independent reads in parallel
-	const [totalGaps, resolvedGaps, byDomainRows, allGaps] = await Promise.all([
-		// Total active gaps
-		db.$count(
-			memoryFacts,
-			and(
-				eq(memoryFacts.organizationId, orgId),
-				eq(memoryFacts.factType, "gap"),
-				isNull(memoryFacts.archivedAt),
-			),
-		),
+	const activeGaps = and(
+		eq(memoryFacts.organizationId, orgId),
+		eq(memoryFacts.factType, "gap"),
+		isNull(memoryFacts.archivedAt),
+	);
+	const severity = sql<string>`coalesce(cast(${jsonRead(db, memoryFacts.metadata, ["severity"])} as text), 'unknown')`;
 
+	const [resolvedGaps, byDomainRows, bySeverityRows] = await Promise.all([
 		// Resolved gaps (archived gap facts)
 		db.$count(
 			memoryFacts,
@@ -102,17 +98,14 @@ export async function getGapStats(
 					eq(memoryFacts.organizationId, memoryDomains.organizationId),
 				),
 			)
-			.where(
-				and(
-					eq(memoryFacts.organizationId, orgId),
-					eq(memoryFacts.factType, "gap"),
-					isNull(memoryFacts.archivedAt),
-				),
-			)
+			.where(activeGaps)
 			.groupBy(memoryDomains.name),
 
-		// All active gaps for severity breakdown
-		listGaps(db, tenantScope),
+		db
+			.select({ severity, count: sql<number>`count(*)`.mapWith(Number) })
+			.from(memoryFacts)
+			.where(activeGaps)
+			.groupBy(severity),
 	]);
 
 	const byDomain: Record<string, number> = {};
@@ -120,18 +113,13 @@ export async function getGapStats(
 		byDomain[row.domainName] = row.count;
 	}
 
-	const bySeverity: Record<string, number> = {};
-	for (const gap of allGaps) {
-		const meta = gap.metadata as Record<string, unknown> | null;
-		const severity = (meta?.severity as string) ?? "unknown";
-		bySeverity[severity] = (bySeverity[severity] ?? 0) + 1;
-	}
-
 	return {
-		totalGaps,
+		totalGaps: bySeverityRows.reduce((total, row) => total + row.count, 0),
 		resolvedGaps,
 		byDomain,
-		bySeverity,
+		bySeverity: Object.fromEntries(
+			bySeverityRows.map((row) => [row.severity, row.count]),
+		),
 	};
 }
 
