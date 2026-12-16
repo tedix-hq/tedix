@@ -77,19 +77,27 @@ export async function listLocalModels(
 		{ signal: AbortSignal.timeout(5000) },
 		transport,
 	);
-	const body = (await response.json()) as {
-		data?: { id?: unknown }[];
-		models?: {
-			name?: unknown;
-			remote_host?: unknown;
-			remote_model?: unknown;
-		}[];
-	};
+	const unreadableList = `${localModelProviders[server.provider].label} on port ${server.port} did not answer like a model server.`;
+	let body: { data?: unknown; models?: unknown } | null;
+	try {
+		body = await response.json();
+	} catch {
+		throw new Error(unreadableList);
+	}
+	const list = ollama ? body?.models : body?.data;
+	if (!Array.isArray(list)) throw new Error(unreadableList);
+
+	const models = list as ({
+		id?: unknown;
+		name?: unknown;
+		remote_host?: unknown;
+		remote_model?: unknown;
+	} | null)[];
 	const ids = ollama
-		? (body.models ?? [])
-				.filter((model) => !model.remote_host && !model.remote_model)
-				.map((model) => model.name)
-		: (body.data ?? []).map((model) => model.id);
+		? models
+				.filter((model) => !model?.remote_host && !model?.remote_model)
+				.map((model) => model?.name)
+		: models.map((model) => model?.id);
 	return [
 		...new Set(
 			ids.filter(

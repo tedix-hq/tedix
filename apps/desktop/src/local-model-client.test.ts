@@ -36,6 +36,40 @@ test("discovers LM Studio models through the OpenAI-compatible endpoint", async 
 	expect(ids).toEqual(["local-chat-model"]);
 });
 
+test("reports a plain error when a model list endpoint returns HTML", async () => {
+	await expect(
+		listLocalModels(
+			{ provider: "lmstudio", port: 1235 },
+			async () =>
+				new Response("<html>Not a model server</html>", {
+					headers: { "Content-Type": "text/html" },
+				}),
+		),
+	).rejects.toThrow(
+		/^LM Studio on port 1235 did not answer like a model server\.$/,
+	);
+});
+
+test("reports a plain error when Ollama returns a non-array model list", async () => {
+	await expect(
+		listLocalModels({ provider: "ollama", port: 11438 }, async () =>
+			Response.json({ models: {} }),
+		),
+	).rejects.toThrow(
+		/^Ollama on port 11438 did not answer like a model server\.$/,
+	);
+});
+
+test("reports a plain error when an OpenAI-compatible model list is not an array", async () => {
+	await expect(
+		listLocalModels({ provider: "compatible", port: 8081 }, async () =>
+			Response.json({ data: {} }),
+		),
+	).rejects.toThrow(
+		/^OpenAI-compatible server on port 8081 did not answer like a model server\.$/,
+	);
+});
+
 test("delivers text incrementally, even with a split UTF-8 character and SSE boundary", async () => {
 	const encoder = new TextEncoder();
 	const first = encoder.encode(
