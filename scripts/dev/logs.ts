@@ -176,6 +176,13 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					rejected: source.rejected,
 				}
 			: {}),
+		...(source.message === "[decision-graph] graph read failed; using D1 only"
+			? {
+					reach: source.reach,
+					communities: source.communities,
+					reason: source.reason,
+				}
+			: {}),
 		...(source.event === "tool_execution.handler_failed"
 			? { reason: source.reason }
 			: {}),

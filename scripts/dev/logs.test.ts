@@ -200,6 +200,18 @@ test("keeps the organization and byte count for skill cache measurements", () =>
 	);
 });
 
+test("keeps decision graph fallback statuses and reasons in compact logs", () => {
+	const source = {
+		message: "[decision-graph] graph read failed; using D1 only",
+		reach: "rejected",
+		communities: "fulfilled",
+		reason: ["decision graph read timed out"],
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
+
 test("uses the thrown error as the title for Worker exceptions", () => {
 	const resetMessage =
 		"Durable Object's isolate exceeded its memory limit and was reset.";
