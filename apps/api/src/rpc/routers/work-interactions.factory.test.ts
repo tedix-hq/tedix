@@ -558,6 +558,22 @@ it("scopes native provider approval Decisions to a live Attempt and expires them
 	const liveCard = await owner.create(makeApprovalInput("req-1", attempt1));
 	expect(liveCard.expiresAt).toBe(approvalExpiry);
 
+	const { expiresAt: _omitted, ...withoutExpiry } = makeApprovalInput(
+		"req-no-expiry",
+		attempt1,
+	).metadata.nativeProviderApproval;
+	await expect(
+		owner.create({
+			...makeApprovalInput("req-no-expiry", attempt1),
+			metadata: { nativeProviderApproval: withoutExpiry },
+		}),
+	).rejects.toMatchObject({
+		code: "UNPROCESSABLE_CONTENT",
+		message: expect.stringContaining(
+			"metadata.nativeProviderApproval.expiresAt",
+		),
+	});
+
 	// Replacing Attempt 1 with Attempt 2 blocks creating new cards for Attempt 1
 	// and expires/rejects any open card bound to Attempt 1.
 	sqlite

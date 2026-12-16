@@ -308,11 +308,18 @@ export const createProcedure = writeOs.create.handler(
 				const parsed = NativeProviderApprovalMetadataSchema.safeParse(
 					creationMetadata.nativeProviderApproval,
 				);
-				if (!parsed.success)
+				if (!parsed.success) {
+					const issue = parsed.error.issues[0];
+					const field = [
+						"metadata",
+						"nativeProviderApproval",
+						...(issue?.path ?? []),
+					];
 					throw createError(
-						ErrorCodes.BAD_REQUEST,
-						"Invalid nativeProviderApproval metadata",
+						ErrorCodes.UNPROCESSABLE_CONTENT,
+						`Invalid nativeProviderApproval metadata at ${field.join(".")}: ${issue?.message ?? "invalid"}`,
 					);
+				}
 				const approval = parsed.data;
 				if (!input.workItemId || input.workItemId !== approval.workItemId)
 					throw createError(
