@@ -1,9 +1,20 @@
 import { useId, type ReactNode } from "react";
+import {
+	SectionActions,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+	SettingsSection,
+} from "@/components/kumo/page";
 import { Skeleton } from "@/components/kumo/skeleton";
-import { Surface } from "@/components/kumo/surface";
-import { Text } from "@/components/kumo/text";
 import { cn } from "@/lib/utils";
 
+/**
+ * One named Billing section: a heading with its description and actions,
+ * then the body on the page canvas. Billing follows the settings archetype,
+ * so a section is not wrapped in a card.
+ */
 export function BillingCard({
 	title,
 	description,
@@ -19,18 +30,18 @@ export function BillingCard({
 }) {
 	const titleId = useId();
 	return (
-		<Surface render={<section aria-labelledby={titleId} />} variant="raised">
-			<header className="grid gap-3 rounded-t-lg border-b border-kumo-hairline bg-kumo-tint p-4">
-				<div className="flex flex-wrap items-center justify-between gap-2">
-					<h2 id={titleId} className="text-base font-medium text-kumo-subtle">
-						{title}
-					</h2>
-					{actions}
-				</div>
-				{description && <Text tone="secondary">{description}</Text>}
-			</header>
-			<div className={cn("min-w-0 p-4", bodyClassName)}>{children}</div>
-		</Surface>
+		<SettingsSection aria-labelledby={titleId}>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle id={titleId}>{title}</SectionTitle>
+					{description ? (
+						<SectionDescription>{description}</SectionDescription>
+					) : null}
+				</SectionHeading>
+				{actions ? <SectionActions>{actions}</SectionActions> : null}
+			</SectionHeader>
+			<div className={cn("min-w-0", bodyClassName, "p-0")}>{children}</div>
+		</SettingsSection>
 	);
 }
 

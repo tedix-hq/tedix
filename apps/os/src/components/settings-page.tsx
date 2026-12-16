@@ -1,4 +1,8 @@
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import { AgentIdentityStatusApp } from "@/components/agent-identity-status-app";
+import { AgentValidationReliabilityApp } from "@/components/agent-validation-reliability-app";
+import { ConnectedRunners } from "@/components/connected-runners";
+import { OrganizationStatusSummary } from "@/components/organization-status-summary";
 import { DesktopSettingsSections } from "@/components/desktop-settings";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
 import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing";
@@ -664,6 +668,7 @@ export function SettingsPage({
 				))}
 			{section === "workspace" && (
 				<>
+					{!localEvaluation && organization && <OrganizationStatusSummary />}
 					<OperationalContextSection
 						localEvaluation={localEvaluation}
 						localInferenceEnabled={__LOCAL_INFERENCE_ENABLED__}
@@ -727,35 +732,24 @@ export function SettingsPage({
 					)}
 				</SettingsSection>
 			)}
-			{section === "connected-agents" && !localEvaluation && organization && (
-				<SettingsSection>
-					<WorkspaceAppRenderer
-						manifest={{
-							entry: "tedix:app/agent-work-management",
-							capabilities: [],
-							config: { organizationId: organization.organization.id },
-						}}
-					/>
-					<WorkspaceAppRenderer
-						manifest={{
-							entry: "tedix:app/agent-identity-status",
-							capabilities: [],
-							config: { organizationId: organization.organization.id },
-						}}
-					/>
-				</SettingsSection>
-			)}
 			{section === "connected-agents" &&
 				!localEvaluation &&
-				organization?.authority.permissions.includes("analytics:read") && (
-					<WorkspaceAppRenderer
-						manifest={{
-							entry: "tedix:app/agent-validation-reliability",
-							capabilities: [],
-							config: { organizationId: organization.organization.id },
-						}}
-					/>
-				)}
+				(organization ? (
+					<>
+						<AgentIdentityStatusApp
+							key={organization.organization.id}
+							organizationId={organization.organization.id}
+						/>
+						<ConnectedRunners />
+						<AgentValidationReliabilityApp
+							organizationId={organization.organization.id}
+						/>
+					</>
+				) : operationalContext.isPending ? (
+					<SettingsSection heading="Agents" aria-label="Agents">
+						<ListSkeleton rows={3} />
+					</SettingsSection>
+				) : null)}
 			{section === "connected-agents" && (
 				<SettingsSection
 					heading="Command line"

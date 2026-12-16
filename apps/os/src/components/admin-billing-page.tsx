@@ -1,9 +1,6 @@
 import { CostDrilldownPanel } from "@/components/cost-drilldown-panel";
 import { CloudflarePlatformCosts } from "@/components/cloudflare-platform-costs";
-import {
-	BillingCreditBalance,
-	BillingCreditUsage,
-} from "@/components/billing-credit-usage";
+import { BillingCreditUsage } from "@/components/billing-credit-usage";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
 import { BillingDailyUsage } from "@/components/billing-daily-usage";
 import { BillingMetersCard } from "@/components/billing-meters";
@@ -87,11 +84,7 @@ const BillingPayAsYouGoSection = lazy(() =>
 	})),
 );
 
-function BillingPagePending({
-	title = "Monthly credit usage",
-}: {
-	title?: string;
-}) {
+function BillingPagePending({ title = "This month" }: { title?: string }) {
 	return (
 		<BillingCard title={title}>
 			<BillingCardSkeleton label="Loading billing" />
@@ -322,7 +315,6 @@ function AdminBillingBody({
 	);
 	const creditOverview = (
 		<>
-			<BillingCreditBalance credits={overview.data.credits} />
 			<BillingDailyUsage />
 			<BillingMetersCard meters={overview.data.credits.meters} />
 		</>

@@ -27,6 +27,8 @@ const externalAgentIdentityApi = vi.hoisted(() => ({
 	listReputationContexts: vi.fn(async () => []),
 	getContextualReputation: vi.fn(),
 	setPrincipalStatus: vi.fn(),
+	disablePrincipal: vi.fn(),
+	listSessions: vi.fn(async () => ({ items: [] })),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -55,6 +57,7 @@ vi.mock("@/lib/api", () => ({
 			},
 		},
 		externalAgentIdentity: externalAgentIdentityApi,
+		dispatcherHealth: { list: vi.fn(async () => ({ data: [] })) },
 		projects: { list: vi.fn(async () => ({ data: [] })) },
 	},
 }));
@@ -259,21 +262,24 @@ describe("SettingsPage", () => {
 		);
 
 		const container = render("connected-agents");
-		const action = (label: string) =>
+		const rowMenu = (name: string) =>
 			container.querySelector<HTMLButtonElement>(
-				`button[aria-label="${label}"]`,
+				`button[aria-label="Actions for ${name}"]`,
 			);
-		// The first render of this page in a fresh worker lazy-loads three app
-		// panels and runs a cold React pass; on a busy Mac that alone took up to
-		// ~900 ms, so vitest's 1 s waitFor default failed focused runs.
+		const menuItem = (label: string) =>
+			[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+				(item) => item.textContent?.trim() === label,
+			);
+		// A cold first render of this page in a fresh worker can take ~900 ms
+		// on a busy Mac, past vitest's 1 s waitFor default.
 		await vi.waitFor(
 			async () => {
 				await flush();
-				expect(action("Suspend First agent")).toBeTruthy();
+				expect(rowMenu("First agent")).toBeTruthy();
 			},
 			{ timeout: 10_000 },
 		);
-		expect(action("Suspend Later agent")).toBeNull();
+		expect(rowMenu("Later agent")).toBeNull();
 		const more = [...container.querySelectorAll("button")].find(
 			(button) => button.textContent?.trim() === "Load more agents",
 		);
@@ -281,27 +287,35 @@ describe("SettingsPage", () => {
 		await act(async () => more!.click());
 		await vi.waitFor(async () => {
 			await flush();
-			expect(action("Suspend Later agent")).toBeTruthy();
+			expect(rowMenu("Later agent")).toBeTruthy();
 		});
-		expect(action("Suspend First agent")).toBeTruthy();
+		expect(rowMenu("First agent")).toBeTruthy();
 
-		for (const [label, expectedStatus, badge, nextLabel] of [
-			["Suspend", "suspended", "Suspended", "Reactivate"],
-			["Reactivate", "active", "Active", "Suspend"],
-		]) {
-			await act(async () => action(`${label} Later agent`)!.click());
-			const confirm = [
-				...document.querySelectorAll<HTMLButtonElement>(
-					'[role="alertdialog"] button',
-				),
-			].find((button) => button.textContent?.trim() === label);
-			expect(confirm).toBeTruthy();
-			await act(async () => confirm!.click());
+		for (const [label, expectedStatus, badge] of [
+			["Suspend", "suspended", "Suspended"],
+			["Reactivate", "active", "Active"],
+		] as const) {
+			await act(async () => rowMenu("Later agent")!.click());
+			const item = await vi.waitFor(() => {
+				const found = menuItem(label);
+				expect(found).toBeTruthy();
+				return found!;
+			});
+			await act(async () => item.click());
+			const confirm = await vi.waitFor(() => {
+				const found = [
+					...document.querySelectorAll<HTMLButtonElement>(
+						'[role="alertdialog"] button',
+					),
+				].find((button) => button.textContent?.trim() === label);
+				expect(found).toBeTruthy();
+				return found!;
+			});
+			await act(async () => confirm.click());
 			await vi.waitFor(async () => {
 				await flush();
-				const button = action(`${nextLabel} Later agent`);
 				expect(
-					button?.closest('[data-slot="setting-row"]')?.textContent,
+					rowMenu("Later agent")?.closest("tr, li")?.textContent,
 				).toContain(badge);
 			});
 			expect(

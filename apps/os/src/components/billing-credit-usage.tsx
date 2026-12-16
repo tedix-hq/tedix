@@ -91,9 +91,9 @@ export function BillingCreditUsage({
 	const allowance = formatCredits(monthlyAllowanceCredits(credits));
 	return (
 		<BillingCard
-			title="Monthly credit usage"
+			title="This month"
 			actions={actions}
-			bodyClassName="grid gap-2"
+			bodyClassName="grid gap-3"
 		>
 			{status && (
 				<Badge
@@ -103,26 +103,18 @@ export function BillingCreditUsage({
 					{status}
 				</Badge>
 			)}
-			<Meter
-				label={`${used} of ${allowance} used (${usage.label})`}
-				showValue={false}
-				value={usage.percent}
-				getAriaValueText={() => usage.label}
-			/>
-			<Text tone="secondary">Renews {formatResetDate(credits.periodEnd)}</Text>
-			<CreditNoticeAlert credits={credits} />
-		</BillingCard>
-	);
-}
-
-export function BillingCreditBalance({ credits }: { credits: CreditUsage }) {
-	return (
-		<BillingCard title="Credit balance" bodyClassName="p-0">
-			<MetricGrid columns={4} className="rounded-b-lg border-y-0">
+			<MetricGrid appearance="bounded" columns={4}>
+				<MetricItem
+					emphasis="dialog"
+					label="Credits used"
+					value={used}
+					description={`of ${allowance} (${usage.label})`}
+				/>
 				<MetricItem
 					emphasis="dialog"
 					label="Left from plan"
 					value={formatCredits(credits.remainingIncludedCredits)}
+					description={`Renews ${formatResetDate(credits.periodEnd)}`}
 				/>
 				<MetricItem
 					emphasis="dialog"
@@ -131,15 +123,19 @@ export function BillingCreditBalance({ credits }: { credits: CreditUsage }) {
 				/>
 				<MetricItem
 					emphasis="dialog"
-					label="Pay-as-you-go this month"
+					label="Pay-as-you-go"
 					value={formatBillingAmount(credits.payAsYouGo.spentMicros, "eur")}
-				/>
-				<MetricItem
-					emphasis="dialog"
-					label="Renews on"
-					value={formatResetDate(credits.periodEnd)}
+					description={credits.payAsYouGo.enabled ? "On" : "Off"}
 				/>
 			</MetricGrid>
+			<Meter
+				label={`${used} of ${allowance} used (${usage.label})`}
+				hideLabel
+				showValue={false}
+				value={usage.percent}
+				getAriaValueText={() => usage.label}
+			/>
+			<CreditNoticeAlert credits={credits} />
 		</BillingCard>
 	);
 }

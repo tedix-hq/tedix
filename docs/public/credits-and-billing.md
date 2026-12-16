@@ -15,7 +15,7 @@ visibility: public
 Tedix Cloud measures all usage in Tedix credits. You can see how many credits
 your organization has used this month, buy more when you need them, and set
 monthly caps so one tedi or one person cannot use them all. In **Settings**,
-choose **Billing** to see **Monthly credit usage**. Only organization owners
+choose **Billing** to see **This month**. Only organization owners
 can manage billing.
 
 Tedix Cloud is an invited beta. See [Release status](./release-status.md) for
@@ -297,7 +297,7 @@ connected to Tedix can do the same with the `reset_credit_usage` tool.
 
 Tedix platform admins can also reset a whole organization's usage for the
 month, for example when an organization is stopped at its monthly credit limit.
-**Reset usage** in the **Monthly credit usage** card at the top of **Billing**
+**Reset usage** in the **This month** section at the top of **Billing**
 (or `reset_credit_usage` with `subjectKind: "organization"`) gives back the
 plan's included credits used this month and sets every tedi's and member's
 usage to 0, so new work runs right away. Credit packs already used stay used,

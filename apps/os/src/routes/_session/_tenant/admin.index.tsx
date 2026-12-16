@@ -1,6 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { AdminPage } from "@/components/admin-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+// The organization's status summary lives in Organization overview.
 export const Route = createFileRoute("/_session/_tenant/admin/")({
-	component: AdminPage,
+	beforeLoad: () => {
+		throw redirect({
+			to: "/account/settings/$section",
+			params: { section: "workspace" },
+			replace: true,
+		});
+	},
 });

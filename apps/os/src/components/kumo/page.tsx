@@ -1,5 +1,10 @@
 import { ArrowLeft } from "@phosphor-icons/react";
-import type { ComponentProps, ReactNode } from "react";
+import {
+	createContext,
+	useContext,
+	type ComponentProps,
+	type ReactNode,
+} from "react";
 
 import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
@@ -15,15 +20,32 @@ const pageWidths: Record<PageWidth, string> = {
 	bleed: "max-w-none",
 };
 
+/**
+ * A frame that fixes the lane of every page inside it. Settings sets `md` so
+ * each section keeps the settings archetype whatever width a route asks for.
+ */
+const PageLaneContext = createContext<PageWidth | null>(null);
+
+function PageLane({
+	width,
+	children,
+}: {
+	width: PageWidth;
+	children: ReactNode;
+}) {
+	return <PageLaneContext value={width}>{children}</PageLaneContext>;
+}
+
 function Page({
 	className,
-	width = "md",
+	width: requestedWidth = "md",
 	fullHeight = false,
 	...props
 }: ComponentProps<"section"> & {
 	width?: PageWidth;
 	fullHeight?: boolean;
 }) {
+	const width = useContext(PageLaneContext) ?? requestedWidth;
 	return (
 		<section
 			data-slot="page"
@@ -374,6 +396,7 @@ export {
 	Collection,
 	Page,
 	PageActions,
+	PageLane,
 	PageBack,
 	PageDescription,
 	PageGrid,

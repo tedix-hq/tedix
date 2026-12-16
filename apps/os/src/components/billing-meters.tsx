@@ -1,7 +1,7 @@
 import type { BillingMeter } from "@tedix/api-contract/schemas/billing";
 import { BillingCard } from "@/components/billing-card";
+import { DataTable, type TableColumn } from "@/components/kumo/data-table";
 import { Meter } from "@/components/kumo/meter";
-import { Text } from "@/components/kumo/text";
 import { usagePercent } from "@/lib/billing-credits";
 import { formatBillingStorage, formatCount, formatCredits } from "@/lib/format";
 
@@ -13,45 +13,53 @@ function formatMeterUnits(meter: BillingMeter, units: number): string {
 	return formatCount(units);
 }
 
+type Row = BillingMeter & Record<string, unknown>;
+
+const COLUMNS: TableColumn<Row>[] = [
+	{ header: "Allowance", accessor: "name", cellClassName: "font-medium" },
+	{
+		header: "Used",
+		accessor: (meter) => {
+			const label = `${formatMeterUnits(meter, meter.used)} of ${formatMeterUnits(meter, meter.included)}`;
+			return (
+				<div className="grid min-w-32 gap-1">
+					<span>{label}</span>
+					<Meter
+						label={`${meter.name}: ${label} used`}
+						hideLabel
+						value={usagePercent(meter.used, meter.included)}
+						getAriaValueText={() => `${label} used`}
+					/>
+				</div>
+			);
+		},
+	},
+	{
+		header: "Charged",
+		accessor: (meter) =>
+			meter.chargedCredits > 0
+				? formatCredits(meter.chargedCredits)
+				: "No charges",
+		align: "right",
+		headerClassName: "whitespace-nowrap",
+	},
+];
+
 /**
  * The plan's usage meters — tool runs, background work and storage — with
  * each meter's included amount, used amount and credits charged.
  */
 export function BillingMetersCard({ meters }: { meters: BillingMeter[] }) {
 	return (
-		<BillingCard title="Included allowances" bodyClassName="grid gap-4">
-			{meters.map((meter) => {
-				const percent = usagePercent(meter.used, meter.included);
-				const usedLabel = formatMeterUnits(meter, meter.used);
-				const includedLabel = formatMeterUnits(meter, meter.included);
-				const label = `${usedLabel} of ${includedLabel}`;
-				return (
-					<div key={meter.id} className="grid gap-1.5">
-						<div className="flex items-baseline justify-between gap-3">
-							<Text weight="medium">{meter.name}</Text>
-							<Text
-								as="span"
-								role="label"
-								tone="secondary"
-								className="tabular-nums"
-							>
-								{meter.chargedCredits > 0
-									? `${formatCredits(meter.chargedCredits)} charged`
-									: "No charges"}
-							</Text>
-						</div>
-						<Meter
-							label={`${meter.name}: ${label} used`}
-							hideLabel
-							value={percent}
-							getAriaValueText={() => `${label} used`}
-						/>
-						<Text role="label" tone="secondary" className="tabular-nums">
-							{label} used
-						</Text>
-					</div>
-				);
-			})}
+		<BillingCard title="Included allowances">
+			<DataTable
+				data={meters as Row[]}
+				columns={COLUMNS}
+				rowKey={(meter) => meter.id}
+				scrollLabel="Included allowances"
+				tableClassName="tabular-nums"
+				emptyTitle="No allowances on this plan"
+			/>
 		</BillingCard>
 	);
 }

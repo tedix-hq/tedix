@@ -201,12 +201,6 @@ const AccountOrganizationsApp = lazy(() =>
 	})),
 );
 
-const AgentWorkManagementApp = lazy(() =>
-	import("./agent-work-management-app").then((m) => ({
-		default: m.AgentWorkManagementApp,
-	})),
-);
-
 const AgentIdentityStatusApp = lazy(() =>
 	import("./agent-identity-status-app").then((m) => ({
 		default: m.AgentIdentityStatusApp,
@@ -440,13 +434,6 @@ function InstalledApp({
 				key={manifest.config.organizationId}
 				organizationId={manifest.config.organizationId}
 			/>
-		);
-	if (
-		entry === "tedix:app/agent-work-management" &&
-		typeof manifest.config?.organizationId === "string"
-	)
-		return (
-			<AgentWorkManagementApp organizationId={manifest.config.organizationId} />
 		);
 	if (
 		entry === "tedix:app/agent-identity-status" &&

@@ -1,7 +1,8 @@
 import { LoadError } from "@/components/kumo/alert";
 import { SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
-import { LoadingArea } from "@/components/loading-area";
+import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { formatCount, formatPercentPoints } from "@/lib/format";
 import { appAnalyticsRange } from "@/lib/query-options/apps";
 import { osQuery } from "@/lib/os-query-options";
@@ -35,7 +36,9 @@ export function AgentValidationReliabilityApp({
 			description="External agent credential checks over the last 30 days."
 		>
 			{isPending ? (
-				<LoadingArea label="Loading validation metrics" />
+				<div role="status" aria-label="Loading validation metrics">
+					<ListSkeleton rows={1} rowClassName="h-20" />
+				</div>
 			) : error ? (
 				<LoadError
 					title="Validation metrics couldn't be loaded"
@@ -57,20 +60,18 @@ export function AgentValidationReliabilityApp({
 				</Text>
 			) : (
 				<>
-					<dl className="grid gap-3 sm:grid-cols-2">
-						<div>
-							<dt>Availability</dt>
-							<dd className="text-xl font-semibold tabular-nums">
-								{formatPercentPoints(data.availabilityPercent)}
-							</dd>
-						</div>
-						<div>
-							<dt>Average latency</dt>
-							<dd className="text-xl font-semibold tabular-nums">
-								{formatCount(data.avgLatencyMs)} ms
-							</dd>
-						</div>
-					</dl>
+					<MetricGrid appearance="bounded" columns={2}>
+						<MetricItem
+							emphasis="dialog"
+							label="Availability"
+							value={formatPercentPoints(data.availabilityPercent)}
+						/>
+						<MetricItem
+							emphasis="dialog"
+							label="Average latency"
+							value={`${formatCount(data.avgLatencyMs)} ms`}
+						/>
+					</MetricGrid>
 					<Text as="p" tone="secondary">
 						{formatCount(data.totalValidations)} checks ·{" "}
 						{formatCount(data.successfulValidations)} successful ·{" "}

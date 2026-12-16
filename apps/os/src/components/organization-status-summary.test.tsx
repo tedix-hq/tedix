@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { AdminPage } from "./admin-page";
+import { OrganizationStatusSummary } from "./organization-status-summary";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -76,7 +76,7 @@ it("keeps the inventory from organization admins and loads the next organization
 		act(async () => {
 			root.render(
 				<QueryClientProvider client={client}>
-					<AdminPage />
+					<OrganizationStatusSummary />
 				</QueryClientProvider>,
 			);
 		});

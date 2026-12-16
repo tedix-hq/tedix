@@ -1,26 +1,42 @@
 import {
 	useInfiniteQuery,
 	useMutation,
+	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import type * as z from "zod";
 import type { ExternalAgentPrincipalStatusSchema } from "@tedix/api-contract/schemas/external-agent-identity";
+import {
+	AgentDetailsSheet,
+	AgentDisableDialog,
+	AgentWorkPermissionsDialog,
+	type ConnectedAgent,
+	workGrantSummary,
+} from "@/components/connected-agent-dialogs";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import {
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import {
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+} from "@/components/kumo/dropdown-menu";
 import { SettingsSection } from "@/components/kumo/page";
-import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
-import { ConfirmDialog } from "@/components/confirm-dialog";
-import { AgentTrackRecord } from "@/components/agent-track-record";
-import { LoadingArea } from "@/components/loading-area";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { errorMessage } from "@/lib/orpc-error";
+import { osQuery } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
 import {
 	externalAgentPrincipalStatusPagesQueryOptions,
 	setExternalAgentPrincipalStatusMutationOptions,
+	workExternalPrincipalsQueryOptions,
 } from "@/lib/query-options/admin";
-import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 type Status = z.infer<typeof ExternalAgentPrincipalStatusSchema>;
@@ -55,7 +71,14 @@ const STATUS_LABEL: Record<Status, string> = {
 	retired: "Retired",
 };
 
-/** Owner/admin control to suspend, retire or reactivate each agent identity. */
+type Row = ConnectedAgent & { status: Status; work: string | null };
+
+/**
+ * Connected agents as one list: each agent's status and Work permissions,
+ * with a '⋯' menu for details, Work permissions, suspend, retire, reactivate
+ * and disable. An agent session sees only the verification fixtures and the
+ * status changes; the other menu items need an owner or admin.
+ */
 export function AgentIdentityStatusApp({
 	organizationId,
 }: {
@@ -63,14 +86,24 @@ export function AgentIdentityStatusApp({
 }) {
 	const context = useOsOperationalContext();
 	const identity = useContext(OsIdentityContext);
+	const agentSession = identity?.agentSession === true;
 	// The OS Worker gives an agent session only the verification fixtures.
-	const authorized = identity?.agentSession
-		? identity.agentOrganizationId === organizationId
+	const authorized = agentSession
+		? identity?.agentOrganizationId === organizationId
 		: context.data?.organization.id === organizationId &&
 			["owner", "admin"].includes(context.data.authority.role ?? "");
+	const canManage = authorized && !agentSession;
 	const principals = useInfiniteQuery({
 		...externalAgentPrincipalStatusPagesQueryOptions(organizationId),
 		enabled: authorized,
+	});
+	const grants = useQuery({
+		...workExternalPrincipalsQueryOptions(organizationId),
+		enabled: canManage,
+	});
+	const projects = useQuery({
+		...projectListQueryOptions(100),
+		enabled: canManage,
 	});
 	const cache = useQueryClient();
 	const [pending, setPending] = useState<{
@@ -78,6 +111,9 @@ export function AgentIdentityStatusApp({
 		name: string;
 		status: Status;
 	} | null>(null);
+	const [details, setDetails] = useState<Row | null>(null);
+	const [editing, setEditing] = useState<Row | null>(null);
+	const [disabling, setDisabling] = useState<Row | null>(null);
 	const change = useMutation({
 		...setExternalAgentPrincipalStatusMutationOptions(),
 		onSuccess: async () => {
@@ -87,91 +123,169 @@ export function AgentIdentityStatusApp({
 			});
 		},
 	});
-	if (!authorized) return null;
+	const contextPending = !agentSession && context.isPending;
+	if (!authorized && !contextPending)
+		return (
+			<SettingsSection heading="Agents" aria-label="Agents">
+				<Text as="p" tone="secondary">
+					Only an organization owner or admin can see and manage connected
+					agents.
+				</Text>
+			</SettingsSection>
+		);
+	const projectList = projects.data?.data ?? [];
+	const grantsById = new Map(
+		(grants.data ?? []).map((principal) => [principal.id, principal]),
+	);
+	const rows: Row[] = (principals.data?.pages ?? [])
+		.flatMap((page) => page.items)
+		.map((principal) => {
+			const grant = grantsById.get(principal.id);
+			return {
+				...principal,
+				workManagement: grant?.metadata.workManagement,
+				work: canManage
+					? grants.data
+						? workGrantSummary(grant?.metadata.workManagement, projectList)
+						: "—"
+					: null,
+			};
+		});
 	const confirm = pending ? CHANGES[pending.status] : null;
-	const rows = principals.data?.pages.flatMap((page) => page.items) ?? [];
+	const askChange = (row: Row, status: Status) => {
+		change.reset();
+		setPending({ id: row.id, name: row.displayName, status });
+	};
+	const menu = (row: Row) => {
+		const changes: Status[] =
+			row.status === "active" ? ["suspended", "retired"] : ["active"];
+		return (
+			<>
+				{canManage ? (
+					<>
+						<DropdownMenuItem onClick={() => setDetails(row)}>
+							Details and sessions
+						</DropdownMenuItem>
+						<DropdownMenuItem onClick={() => setEditing(row)}>
+							Work permissions…
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
+					</>
+				) : null}
+				{changes.map((status) => (
+					<DropdownMenuItem
+						key={status}
+						variant={status === "active" ? "default" : "danger"}
+						onClick={() => askChange(row, status)}
+					>
+						{CHANGES[status].label}
+					</DropdownMenuItem>
+				))}
+				{canManage && row.status === "active" ? (
+					<DropdownMenuItem variant="danger" onClick={() => setDisabling(row)}>
+						Disable agent…
+					</DropdownMenuItem>
+				) : null}
+			</>
+		);
+	};
+	const statusBadge = (row: Row) => (
+		<Badge variant={row.status === "active" ? "success" : "outline"}>
+			{STATUS_LABEL[row.status]}
+		</Badge>
+	);
+	const columns: TableColumn<Row>[] = [
+		{
+			header: "Agent",
+			accessor: (row) => (
+				<span className="grid min-w-0">
+					<Text as="span" weight="medium" className="break-words">
+						{row.displayName}
+					</Text>
+					<Text
+						as="span"
+						role="label"
+						tone="mono-secondary"
+						className="break-all"
+					>
+						{row.key}
+					</Text>
+				</span>
+			),
+		},
+		{ header: "Status", accessor: statusBadge, width: "8rem" },
+		...(canManage
+			? [
+					{
+						header: "Work permissions",
+						accessor: (row: Row) => (
+							<Text as="span" tone="secondary">
+								{row.work}
+							</Text>
+						),
+					},
+				]
+			: []),
+	];
+	const actionsLabel = (row: Row) => `Actions for ${row.displayName}`;
 	return (
 		<SettingsSection
-			heading="Agent status"
-			description="Suspend an agent to stop it for now, retire one you no longer use, or reactivate either. Suspending or retiring ends the agent's open sessions."
-			aria-label="Agent status"
+			heading="Agents"
+			description="Agents that sign in to this organization with their own identity. Suspend one to stop it for now, retire one you no longer use, or reactivate either; both end its open sessions."
+			aria-label="Agents"
 		>
-			{principals.error && (
-				<Text as="p" aria-live="assertive" tone="error">
-					{errorMessage(principals.error, "Agents could not be loaded.")}{" "}
-					<Button
-						size="sm"
-						variant="secondary"
-						disabled={principals.isFetching}
-						onClick={() =>
-							void (principals.isFetchNextPageError
-								? principals.fetchNextPage()
-								: principals.refetch())
-						}
-					>
-						Retry
-					</Button>
-				</Text>
-			)}
-			{principals.isPending && <LoadingArea label="Loading agents" />}
-			{principals.data && !principals.error && rows.length === 0 && (
-				<Text as="p" tone="secondary">
-					No connected agents.
-				</Text>
-			)}
-			{rows.length > 0 && (
-				<SettingsRows>
-					{rows.map((principal) => {
-						const actions: Status[] =
-							principal.status === "active"
-								? ["suspended", "retired"]
-								: ["active"];
-						return (
-							<SettingsRow
-								key={principal.id}
-								title={principal.displayName}
-								description={
-									<>
-										<span className="font-mono">{principal.key}</span>
-										<AgentTrackRecord
-											organizationId={organizationId}
-											principalId={principal.id}
-										/>
-									</>
-								}
+			<DataTable
+				data={rows}
+				columns={columns}
+				rowKey={(row) => row.id}
+				scrollLabel="Agents"
+				isLoading={contextPending || principals.isPending}
+				loadingRows={3}
+				error={
+					principals.error
+						? errorMessage(principals.error, "Agents could not be loaded.")
+						: null
+				}
+				errorTitle="Agents could not be loaded"
+				onRetry={() =>
+					void (principals.isFetchNextPageError
+						? principals.fetchNextPage()
+						: principals.refetch())
+				}
+				emptyTitle="No connected agents"
+				emptyMessage="Run tedix connect in a coding agent to connect it to this organization."
+				rowActions={menu}
+				rowActionsLabel={actionsLabel}
+				collectionLabel="Agents"
+				collectionItem={(row) => (
+					<li className="flex min-w-0 items-start gap-3 py-3 ps-4 pe-2">
+						<span className="grid min-w-0 flex-1 gap-1">
+							<span className="flex min-w-0 flex-wrap items-center gap-2">
+								<Text as="strong" weight="medium" className="break-words">
+									{row.displayName}
+								</Text>
+								{statusBadge(row)}
+							</span>
+							<Text
+								as="span"
+								role="label"
+								tone="mono-secondary"
+								className="break-all"
 							>
-								<div className="flex flex-wrap items-center justify-end gap-2">
-									<Badge
-										variant={
-											principal.status === "active" ? "success" : "outline"
-										}
-									>
-										{STATUS_LABEL[principal.status]}
-									</Badge>
-									{actions.map((status) => (
-										<Button
-											key={status}
-											size="sm"
-											variant={status === "active" ? "secondary" : "outline"}
-											aria-label={`${CHANGES[status].label} ${principal.displayName}`}
-											onClick={() => {
-												change.reset();
-												setPending({
-													id: principal.id,
-													name: principal.displayName,
-													status,
-												});
-											}}
-										>
-											{CHANGES[status].label}
-										</Button>
-									))}
-								</div>
-							</SettingsRow>
-						);
-					})}
-				</SettingsRows>
-			)}
+								{row.key}
+							</Text>
+							{row.work !== null ? (
+								<Text as="span" role="label" tone="secondary">
+									Work permissions: {row.work}
+								</Text>
+							) : null}
+						</span>
+						<RowActionsMenu label={actionsLabel(row)}>
+							{menu(row)}
+						</RowActionsMenu>
+					</li>
+				)}
+			/>
 			{principals.hasNextPage && !principals.isFetchNextPageError && (
 				<div>
 					<Button
@@ -185,6 +299,35 @@ export function AgentIdentityStatusApp({
 					</Button>
 				</div>
 			)}
+			{canManage ? (
+				<>
+					<AgentDetailsSheet
+						organizationId={organizationId}
+						agent={details}
+						statusLabel={details ? STATUS_LABEL[details.status] : ""}
+						workSummary={details?.work ?? null}
+						canManage={canManage}
+						onOpenChange={(open) => {
+							if (!open) setDetails(null);
+						}}
+					/>
+					<AgentWorkPermissionsDialog
+						organizationId={organizationId}
+						agent={editing}
+						projects={projectList}
+						onOpenChange={(open) => {
+							if (!open) setEditing(null);
+						}}
+					/>
+					<AgentDisableDialog
+						organizationId={organizationId}
+						agent={disabling}
+						onOpenChange={(open) => {
+							if (!open) setDisabling(null);
+						}}
+					/>
+				</>
+			) : null}
 			<ConfirmDialog
 				open={pending !== null}
 				onOpenChange={(open) => {

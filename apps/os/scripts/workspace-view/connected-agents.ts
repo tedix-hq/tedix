@@ -90,16 +90,37 @@ export async function checkConnectedAgents(
 		await page.screenshot({ path, fullPage: true });
 		screenshots[name] = path;
 	};
-	const section = page.getByRole("region", { name: "Agent status" });
-	const button = (label: string, name: string) =>
-		section.getByRole("button", { name: `${label} ${name}`, exact: true });
+	const section = page.getByRole("region", { name: "Agents" });
+	// Status changes sit in each agent's row menu.
+	const rowMenu = (name: string) =>
+		section
+			.getByRole("button", { name: `Actions for ${name}`, exact: true })
+			.first();
+	const openMenu = async (name: string) => {
+		await rowMenu(name).click({ timeout });
+		const menu = page.getByRole("menu");
+		await menu.waitFor({ timeout });
+		return menu;
+	};
+	const menuItem = async (label: string, name: string) => {
+		const item = (await openMenu(name)).getByRole("menuitem", {
+			name: label,
+			exact: true,
+		});
+		await item.waitFor({ timeout });
+		return item;
+	};
+	const expectMenuItem = async (label: string, name: string) => {
+		await menuItem(label, name);
+		await page.keyboard.press("Escape");
+	};
 	const change = async (
 		label: "Suspend" | "Reactivate",
 		name: string,
 		expected: "active" | "suspended",
 		step: string,
 	) => {
-		await button(label, name).click({ timeout });
+		await (await menuItem(label, name)).click({ timeout });
 		const dialog = page.getByRole("alertdialog");
 		await dialog.waitFor({ timeout });
 		await snap(`${step}-confirm`);
@@ -118,10 +139,10 @@ export async function checkConnectedAgents(
 		const { fixture } = await fixtureIn(await refreshed);
 		if (result.status !== expected || fixture.status !== expected)
 			throw new Error(`${label} did not leave the agent ${expected}.`);
-		await button(
+		await expectMenuItem(
 			expected === "active" ? "Suspend" : "Reactivate",
 			name,
-		).waitFor({ timeout });
+		);
 		await section
 			.getByText(expected === "active" ? "Active" : "Suspended", {
 				exact: true,
@@ -139,10 +160,10 @@ export async function checkConnectedAgents(
 	const { fixture: start, listedIds } = await fixtureIn(await firstList);
 	if (start.status === "retired")
 		throw new Error("The verification fixture is retired; use another one.");
-	await button(
+	await expectMenuItem(
 		start.status === "active" ? "Suspend" : "Reactivate",
 		start.displayName,
-	).waitFor({ timeout });
+	);
 	// A run that stopped midway can leave the fixture suspended.
 	const recovered =
 		start.status === "suspended"

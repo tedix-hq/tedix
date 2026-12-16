@@ -156,7 +156,7 @@ describe("Billing page layout", () => {
 				tabs?.querySelector('[aria-label="Billing sections"]'),
 		).toBeTruthy();
 		const overview = body.querySelector('[role="tabpanel"]:not([hidden])');
-		expect(overview?.textContent).toContain("Monthly credit usage");
+		expect(overview?.textContent).toContain("This month");
 	});
 
 	it("shows the agent view without tabs", () => {
@@ -166,7 +166,7 @@ describe("Billing page layout", () => {
 			agentSession: true,
 		});
 		expect(body.querySelector('[role="tablist"]')).toBeNull();
-		expect(body.textContent).toContain("Monthly credit usage");
+		expect(body.textContent).toContain("This month");
 	});
 });
 

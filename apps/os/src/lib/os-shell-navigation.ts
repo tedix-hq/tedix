@@ -2,11 +2,11 @@ import {
 	matchOsPage,
 	osPageParents,
 	osPagePath,
-	ADMIN_OVERVIEW_LABEL,
 	getOsSurface,
 	type OsPage,
 	type OsSurfaceId,
 } from "./os-navigation";
+import { SETTINGS_PAGES } from "./os-settings-pages";
 import { OS_COPY } from "@/shared/os-copy";
 
 /**
@@ -106,7 +106,7 @@ export const OS_SHELL_NAVIGATION_SECTIONS = [
 				get label() {
 					return OS_COPY.navigation.settings;
 				},
-				path: "/admin",
+				path: "/account/settings/workspace",
 			},
 		],
 	},
@@ -159,7 +159,7 @@ export function resolveOsShellRouteContext(
 	if (match.page.id === "admin")
 		return {
 			section: OS_COPY.navigation.settings,
-			crumbs: [{ label: ADMIN_OVERVIEW_LABEL }],
+			crumbs: [{ label: SETTINGS_PAGES.workspace.label }],
 		};
 	if (match.page.settings) {
 		const trail = chain.filter(

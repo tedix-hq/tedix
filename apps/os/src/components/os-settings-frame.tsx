@@ -15,7 +15,6 @@ import {
 	Desktop,
 	Eye,
 	GearSix,
-	Gauge,
 	Key,
 	PlugsConnected,
 	Path,
@@ -23,6 +22,7 @@ import {
 } from "@phosphor-icons/react";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { Button } from "@/components/kumo/button";
+import { PageLane } from "@/components/kumo/page";
 import {
 	Sidebar,
 	SidebarContent,
@@ -118,7 +118,6 @@ function settingsGroups({
 				settingsItem("routing", Path),
 				settingsItem("models", Path),
 				...admin(
-					pageItem("/admin", Gauge),
 					pageItem("/admin/organization", Buildings),
 					pageItem("/admin/workspaces", Eye),
 					pageItem("/admin/runtime-profiles", Path),
@@ -202,7 +201,7 @@ export function OsSettingsFrame({
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<SettingsMenuTrigger label={active?.label} />
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-					{children}
+					<PageLane width="md">{children}</PageLane>
 				</div>
 			</div>
 		</SidebarProvider>

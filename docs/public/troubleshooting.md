@@ -347,7 +347,7 @@ A message that names `tedi_monthly_credit_cap_reached` or
 for that tedi or member, which [Caps for each tedi and
 member](./credits-and-billing.md#caps-for-each-tedi-and-member) explains.
 
-**Verify:** Under **Monthly credit usage** at the top of **Billing**, credits are
+**Verify:** Under **This month** at the top of **Billing**, credits are
 available again. Then repeat the call that failed; it should no longer return
 `monthly_credit_limit_reached`.
 

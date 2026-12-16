@@ -690,7 +690,7 @@ bun apps/os/scripts/check-workspace-view.ts --connected-agents <fixture-principa
 ```
 
 The check opens `/account/settings/connected-agents` and finds the fixture
-under **Agent status**. It confirms **Suspend**, waits for **Suspended**, then
+under **Agents**. From its row menu it confirms **Suspend**, waits for **Suspended**, then
 confirms **Reactivate** and waits for **Active**. It saves a screenshot of each
 step and of each confirmation. It also checks that the same credential cannot
 retire the fixture or suspend another agent. If an earlier run left the
@@ -1365,8 +1365,8 @@ one. Direct `tedis.create` remains available under its existing authorization.
 ## Let an agent manage Work
 
 An organization owner or admin can let a named external agent edit, cancel or
-assign Work. Open **Settings**, find **Agent Work permissions** under
-**Connected agents**, choose all Work in the organization or one project, pick
+assign Work. Open **Settings → Connected agents**, open the agent's row menu,
+choose **Work permissions…**, choose all Work in the organization or one project, pick
 the actions (**Edit and re-file**, **Cancel**, **Assign executor**) and save.
 **Revoke grant** removes it. Through MCP, discover
 `set_external_agent_work_management`; pass `grant: null` to revoke.

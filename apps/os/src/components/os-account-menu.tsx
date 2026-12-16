@@ -162,7 +162,12 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 							{canManageSettings ? (
 								<DropdownMenuLinkItem
 									closeOnClick
-									render={<OsRouterLink to="/admin" />}
+									render={
+										<OsRouterLink
+											to="/account/settings/$section"
+											params={{ section: "workspace" }}
+										/>
+									}
 									icon={GearSix}
 								>
 									{OS_COPY.navigation.settings}

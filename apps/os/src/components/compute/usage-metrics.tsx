@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { ChartPalette } from "@/components/kumo/event-chart";
-import { LayerCard, LayerCardPrimary } from "@/components/kumo/layer-card";
+import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
+import { SettingsSection } from "@/components/kumo/page";
 import { Link } from "@/components/kumo/link";
 import {
 	Sheet,
@@ -100,171 +101,211 @@ export function UsageMetrics({
 	const unpriced = summary.runs - summary.priced;
 	return (
 		<>
-			<TabsContent value="Overview" keepMounted>
-				<LayerCard>
-					<LayerCardPrimary className="grid gap-4">
-						<section
-							aria-label={showCost ? "Cost estimate" : "Measured tokens"}
-							className="grid min-w-0 gap-3"
+			<TabsContent
+				value="Overview"
+				keepMounted
+				className="grid gap-tedix-section"
+			>
+				<MetricGrid appearance="bounded" columns={4}>
+					<MetricItem
+						emphasis="dialog"
+						label={showCost ? "Estimated cost" : "Measured tokens"}
+						value={
+							showCost ? formatUsd(totalCost) : formatCompact(summary.tokens)
+						}
+						description={
+							showCost ? `Agent runs ${formatUsd(summary.cost)}` : undefined
+						}
+					/>
+					<MetricItem
+						emphasis="dialog"
+						label="Runs"
+						value={formatCount(summary.runs)}
+					/>
+					<MetricItem
+						emphasis="dialog"
+						label="Unpriced runs"
+						value={formatCount(unpriced)}
+						description={
+							summary.runs > 0 ? (
+								<Button
+									variant="link"
+									className="h-auto p-0 type-tedix-label"
+									disabled={unpriced === 0}
+									onClick={() => openDetail("unpriced")}
+								>
+									{formatPercent(unpriced / summary.runs)} of runs unpriced
+								</Button>
+							) : undefined
+						}
+					/>
+					<MetricItem
+						emphasis="dialog"
+						label={creditsName}
+						value={formatCount(creditCount)}
+						description={
+							creditCount > 0
+								? creditCost === null
+									? "USD estimate unavailable"
+									: `${formatUsd(creditCost)} estimated`
+								: undefined
+						}
+					/>
+				</MetricGrid>
+				<SettingsSection
+					heading={showCost ? "Cost by provider" : "Tokens by provider"}
+					description={`Each ${chartHourly ? "hour" : "day"} in this period, in UTC.`}
+				>
+					{range > 0 ? (
+						<figure
+							aria-label={`${mode} by provider and ${chartHourly ? "hour" : "day"} (UTC)`}
 						>
-							<div className="flex flex-wrap items-baseline gap-x-3">
-								<p className="text-4xl font-semibold tabular-nums">
-									{showCost
-										? formatUsd(totalCost)
-										: formatCompact(summary.tokens)}
-								</p>
-								<span className="type-tedix-body text-kumo-subtle">
-									{showCost ? "estimate" : "measured tokens"}
-								</span>
-								{summary.runs > 0 && (
-									<Button
-										variant="ghost"
-										size="sm"
-										disabled={unpriced === 0}
-										onClick={() => openDetail("unpriced")}
-									>
-										{formatPercent(unpriced / summary.runs)} of runs unpriced
-									</Button>
-								)}
-							</div>
-							{showCost && (
-								<p className="type-tedix-body text-kumo-subtle">
-									Agent runs {formatUsd(summary.cost)}
-									{creditCount > 0 && (
-										<>
-											{" "}
-											· {creditsName} {formatCount(creditCount)}{" "}
-											{creditCost === null
-												? "(USD estimate unavailable)"
-												: `(${formatUsd(creditCost)} estimated)`}
-										</>
-									)}
-								</p>
-							)}
-							{range > 0 ? (
-								<figure
-									aria-label={`${mode} by provider and ${chartHourly ? "hour" : "day"} (UTC)`}
-								>
-									<div
-										className="flex h-40 items-stretch gap-px border-b border-kumo-hairline pt-1 sm:gap-1"
-										role="list"
-									>
-										{bars.map(({ bucket, values, positive, negative }) => (
-											<div
-												key={bucket}
-												role="listitem"
-												className="relative min-w-0 flex-1"
-												title={[
-													label(bucket),
-													...(incompleteCloudflareDays.has(bucket)
-														? ["Cloudflare billing pending"]
-														: []),
-													...Array.from(
-														values,
-														([name, value]) =>
-															`${name} ${describeValue(value)}`,
-													),
-												].join(" · ")}
-												aria-label={[
-													label(bucket),
-													...(incompleteCloudflareDays.has(bucket)
-														? ["Cloudflare billing pending"]
-														: []),
-													...Array.from(
-														values,
-														([name, value]) =>
-															`${name} ${describeValue(value)}`,
-													),
-												].join(", ")}
-											>
-												<div
-													className="absolute flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
-													style={{
-														bottom: `${(-100 * min) / range}%`,
-														height: `${(100 * positive) / range}%`,
-													}}
-												>
-													{series.map((name) => {
-														const value = values.get(name) ?? 0;
-														return (
-															value > 0 && (
-																<div
-																	key={name}
-																	style={{
-																		backgroundColor: colors.get(name),
-																		height: `${(100 * value) / positive}%`,
-																	}}
-																/>
-															)
-														);
-													})}
-												</div>
-												{negative < 0 && (
-													<div
-														className="absolute w-full rounded-b-sm"
-														style={{
-															top: `${(100 * max) / range}%`,
-															height: `${(-100 * negative) / range}%`,
-															backgroundColor: colors.get(cloudflareName),
-														}}
-													/>
-												)}
-											</div>
-										))}
-									</div>
-									<figcaption className="flex justify-between pt-2 type-tedix-caption text-kumo-subtle">
-										<span>{label(bars[0]!.bucket)}</span>
-										<span>UTC</span>
-										<span>{label(bars.at(-1)!.bucket)}</span>
-									</figcaption>
-								</figure>
-							) : (
-								<p className="border-y border-kumo-hairline py-5 type-tedix-body text-kumo-subtle">
-									No {showCost ? "priced usage" : "measured tokens"} to chart in
-									this period.
-								</p>
-							)}
-						</section>
-						{total > 0 && (
-							<section
-								aria-label="Usage share by provider"
-								className="grid gap-2"
+							<div
+								className="flex h-40 items-stretch gap-px border-b border-kumo-hairline pt-1 sm:gap-1"
+								role="list"
 							>
-								<div
-									className="flex h-2 overflow-hidden rounded-full"
-									aria-hidden="true"
-								>
-									{series.map((name) => (
+								{bars.map(({ bucket, values, positive, negative }) => (
+									<div
+										key={bucket}
+										role="listitem"
+										className="relative min-w-0 flex-1"
+										title={[
+											label(bucket),
+											...(incompleteCloudflareDays.has(bucket)
+												? ["Cloudflare billing pending"]
+												: []),
+											...Array.from(
+												values,
+												([name, value]) => `${name} ${describeValue(value)}`,
+											),
+										].join(" · ")}
+										aria-label={[
+											label(bucket),
+											...(incompleteCloudflareDays.has(bucket)
+												? ["Cloudflare billing pending"]
+												: []),
+											...Array.from(
+												values,
+												([name, value]) => `${name} ${describeValue(value)}`,
+											),
+										].join(", ")}
+									>
 										<div
-											key={name}
+											className="absolute flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
 											style={{
-												backgroundColor: colors.get(name),
-												width: `${(100 * (shares.get(name) ?? 0)) / total}%`,
+												bottom: `${(-100 * min) / range}%`,
+												height: `${(100 * positive) / range}%`,
 											}}
-										/>
+										>
+											{series.map((name) => {
+												const value = values.get(name) ?? 0;
+												return (
+													value > 0 && (
+														<div
+															key={name}
+															style={{
+																backgroundColor: colors.get(name),
+																height: `${(100 * value) / positive}%`,
+															}}
+														/>
+													)
+												);
+											})}
+										</div>
+										{negative < 0 && (
+											<div
+												className="absolute w-full rounded-b-sm"
+												style={{
+													top: `${(100 * max) / range}%`,
+													height: `${(-100 * negative) / range}%`,
+													backgroundColor: colors.get(cloudflareName),
+												}}
+											/>
+										)}
+									</div>
+								))}
+							</div>
+							<figcaption className="flex justify-between pt-2 type-tedix-caption text-kumo-subtle">
+								<span>{label(bars[0]!.bucket)}</span>
+								<span>UTC</span>
+								<span>{label(bars.at(-1)!.bucket)}</span>
+							</figcaption>
+						</figure>
+					) : (
+						<p className="border-y border-kumo-hairline py-5 type-tedix-body text-kumo-subtle">
+							No {showCost ? "priced usage" : "measured tokens"} to chart in
+							this period.
+						</p>
+					)}
+					{total > 0 && (
+						<section
+							aria-label="Usage share by provider"
+							className="grid gap-2"
+						>
+							<div
+								className="flex h-2 overflow-hidden rounded-full"
+								aria-hidden="true"
+							>
+								{series.map((name) => (
+									<div
+										key={name}
+										style={{
+											backgroundColor: colors.get(name),
+											width: `${(100 * (shares.get(name) ?? 0)) / total}%`,
+										}}
+									/>
+								))}
+							</div>
+							<ul className="flex flex-wrap gap-x-4 gap-y-1 type-tedix-caption">
+								{series
+									.filter((name) => (shares.get(name) ?? 0) > 0)
+									.map((name) => (
+										<li key={name} className="flex items-center gap-1.5">
+											<span
+												aria-hidden="true"
+												className="size-2 rounded-full"
+												style={{ backgroundColor: colors.get(name) }}
+											/>
+											{name}{" "}
+											<span className="text-kumo-subtle">
+												{formatPercent((shares.get(name) ?? 0) / total)}
+											</span>
+										</li>
 									))}
-								</div>
-								<ul className="flex flex-wrap gap-x-4 gap-y-1 type-tedix-caption">
-									{series
-										.filter((name) => (shares.get(name) ?? 0) > 0)
-										.map((name) => (
-											<li key={name} className="flex items-center gap-1.5">
-												<span
-													aria-hidden="true"
-													className="size-2 rounded-full"
-													style={{ backgroundColor: colors.get(name) }}
-												/>
-												{name}{" "}
-												<span className="text-kumo-subtle">
-													{formatPercent((shares.get(name) ?? 0) / total)}
-												</span>
-											</li>
-										))}
-								</ul>
-							</section>
+							</ul>
+						</section>
+					)}
+				</SettingsSection>
+				<SettingsSection
+					heading="Top models"
+					description="The models that used the most in this period."
+				>
+					<UsageTable
+						label="Top models"
+						emptyTitle="No model usage in this period"
+						rows={models.slice(0, 5)}
+						rowKey={(row) => JSON.stringify(row.model)}
+						nameHeader="Model"
+						name={(row) => row.model ?? MODEL_NOT_REPORTED}
+						metrics={[
+							{ label: "Runs", value: (row) => formatCount(row.runs) },
+							showCost
+								? { label: "Cost", value: (row) => formatUsd(row.cost) }
+								: {
+										label: "Tokens",
+										value: (row) =>
+											row.tokens === null ? "—" : formatCount(row.tokens),
+									},
+						]}
+						actions={(row) => (
+							<DropdownMenuItem
+								onClick={() => openDetail({ model: row.model })}
+							>
+								View breakdown
+							</DropdownMenuItem>
 						)}
-					</LayerCardPrimary>
-				</LayerCard>
+					/>
+				</SettingsSection>
 			</TabsContent>
 			<TabsContent value="Models" keepMounted>
 				<UsageTable
