@@ -11,16 +11,18 @@ import {
 	addGraphRetrievalBenchmarkCase,
 	completeEligibleGraphRetrievalBenchmarkRunPair,
 	createGraphRetrievalBenchmarkSuite,
-	evaluateStoredGraphRetrievalGraduation,
 	getGraphRetrievalBenchmarkRun,
 	getGraphRetrievalBenchmarkSuite,
 	isEligiblePathGraphRetrievalBenchmarkCase,
 	listGraphRetrievalBenchmarkCases,
 	lockGraphRetrievalBenchmarkSuite,
 	recordGraphRetrievalBenchmarkResult,
-	recordGraphRetrievalGraduationEvaluation,
 	startGraphRetrievalBenchmarkRunPair,
 } from "@tedix/db/queries/graph-retrieval-benchmarks";
+import {
+	evaluateStoredGraphRetrievalGraduation,
+	recordGraphRetrievalGraduationEvaluation,
+} from "@tedix/db/queries/graph-retrieval-graduation";
 import {
 	getGraphProjectionReadinessSnapshot,
 	getGraphRetrievalBenchmarkCaseById,

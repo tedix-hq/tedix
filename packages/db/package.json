@@ -183,6 +183,7 @@
 		"./queries/graph-retrieval-benchmark-scorer": "./src/queries/graph-retrieval-benchmark-scorer.ts",
 		"./queries/graph-retrieval-benchmarks": "./src/queries/graph-retrieval-benchmarks.ts",
 		"./queries/graph-retrieval-evidence-archive": "./src/queries/graph-retrieval-evidence-archive.ts",
+		"./queries/graph-retrieval-graduation": "./src/queries/graph-retrieval-graduation.ts",
 		"./queries/graph-retrieval-runtime": "./src/queries/graph-retrieval-runtime.ts",
 		"./queries/memory-entities": "./src/queries/memory-entities.ts",
 		"./queries/memory-entity-mentions": "./src/queries/memory-entity-mentions.ts",

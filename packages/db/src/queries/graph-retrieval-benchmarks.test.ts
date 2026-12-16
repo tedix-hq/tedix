@@ -19,13 +19,15 @@ import {
 	completeEligibleGraphRetrievalBenchmarkRunPair,
 	completeGraphRetrievalBenchmarkRun,
 	createGraphRetrievalBenchmarkSuite,
-	evaluateStoredGraphRetrievalGraduation,
 	type GraphRetrievalBenchmarkError,
 	lockGraphRetrievalBenchmarkSuite,
 	recordGraphRetrievalBenchmarkResult,
-	recordGraphRetrievalGraduationEvaluation,
 	startGraphRetrievalBenchmarkRunPair,
 } from "./graph-retrieval-benchmarks";
+import {
+	evaluateStoredGraphRetrievalGraduation,
+	recordGraphRetrievalGraduationEvaluation,
+} from "./graph-retrieval-graduation";
 
 const BENCHMARK_DDL = `
 PRAGMA foreign_keys = ON;
