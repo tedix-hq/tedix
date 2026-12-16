@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
@@ -92,6 +93,55 @@ export function requireDcrException(input: {
 	};
 }
 
+export const MCP_DCR_TIMEOUT_MS = 10_000;
+export const MCP_DCR_MAX_RESPONSE_BYTES = 64 * 1024;
+
+/** Settles when `work` does, or rejects as soon as `signal` aborts, even if `work` ignores it. */
+function raceAbort<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = () => reject(signal.reason);
+		if (signal.aborted) return onAbort();
+		signal.addEventListener("abort", onAbort, { once: true });
+		work().then(resolve, reject);
+	});
+}
+
+async function readCappedText(response: Response): Promise<string> {
+	const tooLarge = () =>
+		createError(
+			ErrorCodes.BAD_GATEWAY,
+			`Upstream MCP DCR response exceeds ${MCP_DCR_MAX_RESPONSE_BYTES} bytes`,
+		);
+	if (
+		Number(response.headers.get("content-length")) > MCP_DCR_MAX_RESPONSE_BYTES
+	) {
+		await response.body?.cancel();
+		throw tooLarge();
+	}
+	const reader = response.body?.getReader();
+	if (!reader) return "";
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			size += value.byteLength;
+			if (size > MCP_DCR_MAX_RESPONSE_BYTES) throw tooLarge();
+			chunks.push(value);
+		}
+	} finally {
+		await reader.cancel().catch(() => undefined);
+	}
+	const bytes = new Uint8Array(size);
+	let offset = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return new TextDecoder().decode(bytes);
+}
+
 export async function registerMcpOAuthClientForDescope(input: {
 	dcrUrl: string;
 	name: string;
@@ -112,20 +162,44 @@ export async function registerMcpOAuthClientForDescope(input: {
 		: supportedMethods.includes("none")
 			? "none"
 			: "client_secret_post";
-	const response = await fetchFn(input.dcrUrl, {
-		method: "POST",
-		headers: {
-			"content-type": "application/json",
-		},
-		body: JSON.stringify({
-			client_name: `Tedix ${input.name} AIH`,
-			redirect_uris: [DESCOPE_OUTBOUND_CALLBACK_URL],
-			grant_types: ["authorization_code", "refresh_token"],
-			response_types: ["code"],
-			token_endpoint_auth_method: tokenEndpointAuthMethod,
-		}),
-	});
-	const bodyText = await response.text();
+	const signal = AbortSignal.timeout(MCP_DCR_TIMEOUT_MS);
+	let response: Response;
+	let bodyText: string;
+	try {
+		({ response, bodyText } = await raceAbort(signal, async () => {
+			const res = await fetchFn(input.dcrUrl, {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({
+					client_name: `Tedix ${input.name} AIH`,
+					redirect_uris: [DESCOPE_OUTBOUND_CALLBACK_URL],
+					grant_types: ["authorization_code", "refresh_token"],
+					response_types: ["code"],
+					token_endpoint_auth_method: tokenEndpointAuthMethod,
+				}),
+				redirect: "manual",
+				signal,
+			});
+			if (res.status >= 300 && res.status < 400) {
+				await res.body?.cancel();
+				throw createError(
+					ErrorCodes.BAD_GATEWAY,
+					`Upstream MCP DCR registration redirected (${res.status}); redirects are not followed`,
+				);
+			}
+			return { response: res, bodyText: await readCappedText(res) };
+		}));
+	} catch (error) {
+		if (error instanceof ORPCError) throw error;
+		throw createError(
+			ErrorCodes.BAD_GATEWAY,
+			signal.aborted
+				? `Upstream MCP DCR registration timed out after ${MCP_DCR_TIMEOUT_MS}ms`
+				: "Upstream MCP DCR registration request failed",
+		);
+	}
 	let body: Record<string, unknown> = {};
 	try {
 		body = bodyText ? (JSON.parse(bodyText) as Record<string, unknown>) : {};
