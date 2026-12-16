@@ -3,6 +3,8 @@ import {
 	existsSync,
 	mkdirSync,
 	readFileSync,
+	renameSync,
+	unlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -79,13 +81,26 @@ function loadStore(opts?: ThreadStoreOpts): ThreadStore {
 }
 
 // Single write path. Preserves the perms hardening of the credential store.
+// Writes a 0600 temp file next to threads.json and renames it, so a crash or
+// failed write leaves the previous file intact instead of a torn one.
 function saveStore(store: ThreadStore, opts?: ThreadStoreOpts): void {
 	const dir = resolveThreadDir(opts);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	chmodSync(dir, 0o700);
 	const path = resolveThreadPath(opts);
-	writeFileSync(path, JSON.stringify(store, null, 2), { mode: 0o600 });
-	chmodSync(path, 0o600);
+	const temporary = `${path}.${process.pid}.tmp`;
+	try {
+		writeFileSync(temporary, JSON.stringify(store, null, 2), { mode: 0o600 });
+		chmodSync(temporary, 0o600);
+		renameSync(temporary, path);
+	} catch (error) {
+		try {
+			unlinkSync(temporary);
+		} catch {
+			// Nothing to clean up.
+		}
+		throw error;
+	}
 }
 
 function threadKey(name: string, opts?: ThreadStoreOpts): string {
