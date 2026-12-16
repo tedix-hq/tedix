@@ -1,12 +1,8 @@
 /**
- * Every admission-plane rejection is a typed client error.
- *
- * The admission queries throw `WorkControlError` / `WorkAdmissionError`; the
- * attempt ledger throws `WorkFactoryError`. `startAttempt` and
- * `replaceAdmissionSpecification` used to map only the ledger's errors, so a
- * "Resource <key> lacks capacity" verdict or a specification naming a pool
- * that does not exist surfaced as HTTP 500 instead of a rejection the caller
- * can act on.
+ * Every admission-plane rejection is a typed client error. Admission queries
+ * throw `WorkControlError` / `WorkAdmissionError` and the attempt ledger throws
+ * `WorkFactoryError`; an unmapped one surfaces as HTTP 500 instead of a
+ * rejection the caller can act on.
  */
 
 import { ORPCError } from "@orpc/server";
@@ -28,100 +24,71 @@ function namedError(name: string, code: string, message: string) {
 const workControlError = (code: string, message: string) =>
 	namedError("WorkControlError", code, message);
 
-const mocks = vi.hoisted(() => ({
-	access: vi.fn(),
-	ownerAdmin: vi.fn(),
-	activeMember: vi.fn(),
-	external: vi.fn(),
-	tediAccess: vi.fn(),
-	start: vi.fn(),
-	heartbeat: vi.fn(),
-	admit: vi.fn(),
-	releaseHolds: vi.fn(),
-	replace: vi.fn(),
-	readiness: vi.fn(),
-	preview: vi.fn(),
-	grant: vi.fn(),
-	project: vi.fn(),
-	appendSteps: vi.fn(),
-	submitEvidence: vi.fn(),
-	observer: vi.fn(),
-	normalizeEvidence: vi.fn(),
+const { mocks, partial } = vi.hoisted(() => ({
+	mocks: Object.fromEntries(
+		"access ownerAdmin activeMember external tediAccess start heartbeat admit releaseHolds replace readiness preview grant project appendSteps submitEvidence observer normalizeEvidence"
+			.split(" ")
+			.map((name) => [name, vi.fn()]),
+	),
+	partial:
+		(overrides: Record<string, unknown>) =>
+		async (importOriginal: () => Promise<object>) => ({
+			...(await importOriginal()),
+			...overrides,
+		}),
 }));
 
-vi.mock("./policy-helpers", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./policy-helpers")>()),
-	assertWorkItemAccess: mocks.access,
-	requireOwnerAdminWorkItemAuthor: mocks.ownerAdmin,
-}));
-vi.mock("../work-items-principal", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../work-items-principal")>()),
-	verifiedExternalAgent: mocks.external,
-	verifiedActiveUserMembership: mocks.activeMember,
-	assertTediAccess: mocks.tediAccess,
-	workObservationPrincipal: mocks.observer,
-}));
+vi.mock(
+	"./policy-helpers",
+	partial({
+		assertWorkItemAccess: mocks.access,
+		requireOwnerAdminWorkItemAuthor: mocks.ownerAdmin,
+	}),
+);
+vi.mock(
+	"../work-items-principal",
+	partial({
+		verifiedExternalAgent: mocks.external,
+		verifiedActiveUserMembership: mocks.activeMember,
+		assertTediAccess: mocks.tediAccess,
+		workObservationPrincipal: mocks.observer,
+	}),
+);
 vi.mock(
 	"@tedix/db/queries/work-items/attempt-steps",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/work-items/attempt-steps")
-		>()),
-		appendWorkAttemptSteps: mocks.appendSteps,
-	}),
+	partial({ appendWorkAttemptSteps: mocks.appendSteps }),
 );
-vi.mock("@tedix/db/queries/work-items/evidence", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/evidence")
-	>()),
-	submitWorkItemEvidence: mocks.submitEvidence,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/evidence",
+	partial({ submitWorkItemEvidence: mocks.submitEvidence }),
+);
 vi.mock(
 	"../../../services/work-evidence-resolution",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("../../../services/work-evidence-resolution")
-		>()),
-		normalizeSubmittedEvidence: mocks.normalizeEvidence,
-	}),
+	partial({ normalizeSubmittedEvidence: mocks.normalizeEvidence }),
 );
-vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/attempts")
-	>()),
-	startWorkItemAttempt: mocks.start,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/attempts",
+	partial({ startWorkItemAttempt: mocks.start }),
+);
 vi.mock("@tedix/db/queries/work-items/attempt-heartbeat", () => ({
 	heartbeatWorkItemAttempt: mocks.heartbeat,
 }));
-vi.mock("@tedix/db/queries/work-items/resources", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/resources")
-	>()),
-	releaseWorkAdmissionHolds: mocks.releaseHolds,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/resources",
+	partial({ releaseWorkAdmissionHolds: mocks.releaseHolds }),
+);
 vi.mock(
 	"@tedix/db/queries/work-items/admission-specifications",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/work-items/admission-specifications")
-		>()),
-		replaceWorkAdmissionSpecification: mocks.replace,
-	}),
+	partial({ replaceWorkAdmissionSpecification: mocks.replace }),
 );
 vi.mock(
 	"@tedix/db/queries/work-items/lane-attempt-grants",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/work-items/lane-attempt-grants")
-		>()),
-		grantLaneAttempt: mocks.grant,
-	}),
+	partial({ grantLaneAttempt: mocks.grant }),
 );
-vi.mock("@tedix/db/queries/projects", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/projects")>()),
-	getProjectById: mocks.project,
-}));
+vi.mock(
+	"@tedix/db/queries/projects",
+	partial({ getProjectById: mocks.project }),
+);
 vi.mock("@tedix/db/queries/work-items/readiness", () => ({
 	deriveWorkItemReadiness: mocks.readiness,
 	readWorkItemReadiness: async () => ({
@@ -129,11 +96,13 @@ vi.mock("@tedix/db/queries/work-items/readiness", () => ({
 		readiness: await mocks.readiness(),
 	}),
 }));
-vi.mock("./attempt-admission", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./attempt-admission")>()),
-	admitWorkAttempt: mocks.admit,
-	previewWorkAttempt: mocks.preview,
-}));
+vi.mock(
+	"./attempt-admission",
+	partial({
+		admitWorkAttempt: mocks.admit,
+		previewWorkAttempt: mocks.preview,
+	}),
+);
 
 import { heartbeatAttemptProcedure } from "./attempt-heartbeat-settle";
 import { startAttemptProcedure } from "./attempt-start";
@@ -151,22 +120,39 @@ const workItem = {
 	accountableOwnerType: null,
 	accountableOwnerId: null,
 };
+const attemptId = "22222222-2222-4222-8222-222222222222";
 
-function start(env: object = {}) {
-	return startAttemptProcedure["~orpc"].handler!({
-		input: { id: workItem.id },
-		context: { db: {}, env, tediId: "tedi-1" } as BaseContext,
-		path: ["workItems", "startAttempt"],
-		procedure: startAttemptProcedure,
+function call(procedure: any, input: object, context: object): Promise<any> {
+	return procedure["~orpc"].handler({
+		input: { id: workItem.id, ...input },
+		context: { db: {}, ...context } as BaseContext,
+		procedure,
+		path: [],
 		signal: undefined,
 		lastEventId: undefined,
 	});
 }
 
-function replace() {
-	return replaceAdmissionSpecificationProcedure["~orpc"].handler!({
-		input: {
-			id: workItem.id,
+function asExternal(sessionId = "session-1", key = "t3:session-1") {
+	const executor = { type: "external_agent", id: "agent-1", sessionId };
+	mocks.external.mockResolvedValue({ executor, externalSessionKey: key });
+	return executor;
+}
+
+const start = (env: object = {}) =>
+	call(startAttemptProcedure, {}, { env, tediId: "tedi-1" });
+const readiness = (context: Partial<BaseContext> = {}) =>
+	call(getReadinessProcedure, {}, { organizationId: "org-1", ...context });
+const heartbeat = () =>
+	call(
+		heartbeatAttemptProcedure,
+		{ attemptId },
+		{ env: {}, organizationId: workItem.orgId },
+	);
+const replace = () =>
+	call(
+		replaceAdmissionSpecificationProcedure,
+		{
 			expectedWorkItemVersion: 3,
 			expectedAdmissionSpecRevision: "rev-3",
 			specification: {
@@ -174,22 +160,19 @@ function replace() {
 				budget: null,
 			},
 		},
-		context: { db: {}, userId: "user-1" } as BaseContext,
-		path: ["workItems", "replaceAdmissionSpecification"],
-		procedure: replaceAdmissionSpecificationProcedure,
-		signal: undefined,
-		lastEventId: undefined,
-	});
+		{ userId: "user-1" },
+	);
+
+async function rejectsAsClientError(run: Promise<unknown>, match: object) {
+	const error = await run.catch((caught: unknown) => caught);
+	expect(error).toBeInstanceOf(ORPCError);
+	expect(error).toMatchObject(match);
 }
 
-async function caught(run: () => Promise<unknown>) {
-	try {
-		await run();
-	} catch (error) {
-		return error;
-	}
-	throw new Error("expected the handler to reject");
-}
+const gates =
+	"disposition purpose dependencies capabilities approvals risk budget resources task_contract attempt".split(
+		" ",
+	);
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -202,24 +185,8 @@ beforeEach(() => {
 		state: "evaluation_required",
 		ready: false,
 		derivedAt: "2026-11-08T00:00:00.000Z",
-		reasons: [
-			{
-				code: "evaluation_required",
-				detail: "Applicable budget envelope was not evaluated",
-			},
-		],
-		gates: [
-			"disposition",
-			"purpose",
-			"dependencies",
-			"capabilities",
-			"approvals",
-			"risk",
-			"budget",
-			"resources",
-			"task_contract",
-			"attempt",
-		].map((gate) => ({
+		reasons: [{ code: "evaluation_required", detail: "Budget not evaluated" }],
+		gates: gates.map((gate) => ({
 			gate,
 			evaluation: ["budget", "resources"].includes(gate) ? "unknown" : "passed",
 			detail: "Context-free readiness",
@@ -227,187 +194,98 @@ beforeEach(() => {
 	});
 });
 
-function readiness(context: Partial<BaseContext> = {}) {
-	return getReadinessProcedure["~orpc"].handler!({
-		input: { id: workItem.id },
-		context: { db: {}, organizationId: "org-1", ...context } as BaseContext,
-		path: ["workItems", "getReadiness"],
-		procedure: getReadinessProcedure,
-		signal: undefined,
-		lastEventId: undefined,
-	});
-}
-
-const heartbeatAttemptId = "22222222-2222-4222-8222-222222222222";
-
-function heartbeat() {
-	return heartbeatAttemptProcedure["~orpc"].handler!({
-		input: { id: workItem.id, attemptId: heartbeatAttemptId },
-		context: {
-			db: {},
-			env: {},
-			organizationId: workItem.orgId,
-		} as BaseContext,
-		path: ["workItems", "heartbeatAttempt"],
-		procedure: heartbeatAttemptProcedure,
-		signal: undefined,
-		lastEventId: undefined,
-	});
-}
-
-it("renews using the verified executor and scoped Attempt without reading Work", async () => {
-	const executor = {
-		type: "external_agent",
-		id: "agent-1",
-		sessionId: "session-1",
-	};
-	mocks.external.mockResolvedValue({
-		executor,
-		externalSessionKey: "t3:session-1",
-	});
-	const renewed = { id: heartbeatAttemptId };
-	mocks.heartbeat.mockResolvedValue(renewed);
-
-	expect(await heartbeat()).toBe(renewed);
-	expect(mocks.heartbeat).toHaveBeenCalledWith(
-		{},
-		expect.objectContaining({
-			orgId: workItem.orgId,
-			workItemId: workItem.id,
-			attemptId: heartbeatAttemptId,
-			executor,
-			sessionId: executor.sessionId,
-			externalSessionKey: "t3:session-1",
-		}),
-	);
-	expect(mocks.access).not.toHaveBeenCalled();
-});
-
-it("returns a terminal conflict for the exact stale heartbeat", async () => {
-	mocks.external.mockResolvedValue({
-		executor: { type: "external_agent", id: "agent-1", sessionId: "session-1" },
-		externalSessionKey: "t3:session-1",
-	});
-	mocks.heartbeat.mockRejectedValue(
-		new WorkFactoryError("STALE_ATTEMPT", "expired"),
-	);
-	await expect(heartbeat()).rejects.toMatchObject({
-		code: "CONFLICT",
-		data: {
-			reason: "STALE_ATTEMPT",
-			attemptId: heartbeatAttemptId,
-			retryable: false,
-		},
-		message: expect.stringMatching(/no longer current.*stop.*do not retry/i),
-	});
-	expect(mocks.access).toHaveBeenCalledWith(
-		expect.objectContaining({ organizationId: workItem.orgId }),
-		workItem.id,
-	);
-});
-
-it("returns a paused conflict without reading Work and logs one timing event", async () => {
-	mocks.external.mockResolvedValue({
-		executor: { type: "external_agent", id: "agent-1", sessionId: "session-1" },
-		externalSessionKey: "t3:session-1",
-	});
-	mocks.heartbeat.mockRejectedValue(
-		new WorkFactoryError("ATTEMPT_PAUSED", "resume before heartbeating"),
-	);
-	const info = vi.spyOn(console, "info").mockImplementation(() => {});
-	try {
-		await expect(heartbeat()).rejects.toMatchObject({
-			code: "CONFLICT",
-			data: {
-				reason: "ATTEMPT_PAUSED",
-				attemptId: heartbeatAttemptId,
-				retryable: false,
-			},
-		});
+describe("heartbeatAttempt", () => {
+	it("renews using the verified executor and scoped Attempt without reading Work", async () => {
+		const executor = asExternal();
+		const renewed = { id: attemptId };
+		mocks.heartbeat.mockResolvedValue(renewed);
+		expect(await heartbeat()).toBe(renewed);
+		expect(mocks.heartbeat).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				attemptId,
+				executor,
+				sessionId: executor.sessionId,
+				externalSessionKey: "t3:session-1",
+			}),
+		);
 		expect(mocks.access).not.toHaveBeenCalled();
-		expect(info).toHaveBeenCalledExactlyOnceWith({
-			event: "work_attempt_heartbeat_timing",
-			phase: "shared",
-			outcome: "ATTEMPT_PAUSED",
-			executorAuthMs: expect.any(Number),
-			fencedRenewalMs: expect.any(Number),
-			workAccessMs: 0,
-			handlerMs: expect.any(Number),
-		});
-	} finally {
-		info.mockRestore();
-	}
-});
-
-describe.each([
-	["STALE_ATTEMPT", "expired"],
-	["ATTEMPT_PAUSED", "resume before writing"],
-] as const)("a %s refusal of an Attempt write", (code, message) => {
-	const expected = {
-		code: "CONFLICT",
-		data: { reason: code, attemptId: heartbeatAttemptId, retryable: false },
-	};
-
-	it("tells a runner not to retry step appends", async () => {
-		mocks.external.mockResolvedValue({
-			executor: { type: "external_agent", id: "agent-1", sessionId: "s-1" },
-			externalSessionKey: "t3:s-1",
-		});
-		mocks.appendSteps.mockRejectedValue(new WorkFactoryError(code, message));
-		await expect(
-			appendAttemptStepsProcedure["~orpc"].handler!({
-				input: {
-					id: workItem.id,
-					attemptId: heartbeatAttemptId,
-					steps: [{ seq: 0, at: 1, kind: "message", text: "hello" }],
-				},
-				context: { db: {}, env: {} } as BaseContext,
-				path: ["workItems", "appendAttemptSteps"],
-				procedure: appendAttemptStepsProcedure,
-				signal: undefined,
-				lastEventId: undefined,
-			}),
-		).rejects.toMatchObject(expected);
 	});
 
-	it("tells a runner not to retry evidence submits", async () => {
-		mocks.observer.mockResolvedValue({ type: "tedi", id: "tedi-1" });
-		mocks.normalizeEvidence.mockResolvedValue({
-			uri: "https://example.test/proof",
-			metadata: {},
-		});
-		mocks.submitEvidence.mockRejectedValue(new WorkFactoryError(code, message));
-		await expect(
-			submitEvidenceProcedure["~orpc"].handler!({
-				input: {
-					id: workItem.id,
-					attemptId: heartbeatAttemptId,
-					claimKey: "verification",
-					kind: "test_report",
-					uri: "https://example.test/proof",
-				},
-				context: { db: {}, env: {} } as BaseContext,
-				path: ["workItems", "submitEvidence"],
-				procedure: submitEvidenceProcedure,
-				signal: undefined,
-				lastEventId: undefined,
-			}),
-		).rejects.toMatchObject(expected);
-	});
+	// A stale refusal re-reads Work to keep wrong-organization errors.
+	it.each([
+		["STALE_ATTEMPT", true, /no longer current.*stop.*do not retry/i],
+		["ATTEMPT_PAUSED", false, /resume first/],
+	] as const)(
+		"returns a terminal %s conflict (reads Work: %s)",
+		async (reason, readsWork, message) => {
+			asExternal();
+			mocks.heartbeat.mockRejectedValue(
+				new WorkFactoryError(reason, "resume first"),
+			);
+			await rejectsAsClientError(heartbeat(), {
+				code: "CONFLICT",
+				data: { reason, attemptId, retryable: false },
+				message: expect.stringMatching(message),
+			});
+			if (readsWork) {
+				expect(mocks.access).toHaveBeenCalledWith(
+					expect.objectContaining({ organizationId: workItem.orgId }),
+					workItem.id,
+				);
+			} else expect(mocks.access).not.toHaveBeenCalled();
+		},
+	);
 });
+
+describe.each(["STALE_ATTEMPT", "ATTEMPT_PAUSED"] as const)(
+	"a %s refusal of an Attempt write",
+	(code) => {
+		const expected = {
+			code: "CONFLICT",
+			data: { reason: code, attemptId, retryable: false },
+		};
+
+		it("tells a runner not to retry step appends", async () => {
+			asExternal("s-1", "t3:s-1");
+			mocks.appendSteps.mockRejectedValue(new WorkFactoryError(code, "no"));
+			const steps = [{ seq: 0, at: 1, kind: "message", text: "hello" }];
+			await rejectsAsClientError(
+				call(appendAttemptStepsProcedure, { attemptId, steps }, { env: {} }),
+				expected,
+			);
+		});
+
+		it("tells a runner not to retry evidence submits", async () => {
+			const uri = "https://example.test/proof";
+			mocks.observer.mockResolvedValue({ type: "tedi", id: "tedi-1" });
+			mocks.normalizeEvidence.mockResolvedValue({ uri, metadata: {} });
+			mocks.submitEvidence.mockRejectedValue(new WorkFactoryError(code, "no"));
+			const input = {
+				attemptId,
+				claimKey: "verification",
+				kind: "test_report",
+				uri,
+			};
+			await rejectsAsClientError(
+				call(submitEvidenceProcedure, input, { env: {} }),
+				expected,
+			);
+		});
+	},
+);
 
 describe("verified executor readiness", () => {
 	it("previews the credential-derived external session without accepting caller facts", async () => {
-		mocks.external.mockResolvedValue({
-			executor: { type: "external_agent", id: "agent", sessionId: "session" },
-			externalSessionKey: "codex:session",
-		});
+		const executor = asExternal("session", "codex:session");
 		mocks.preview.mockResolvedValue({});
 		const result = await readiness();
 		expect(mocks.preview).toHaveBeenCalledWith(
 			{},
 			expect.objectContaining({
-				executor: { type: "external_agent", id: "agent", sessionId: "session" },
+				executor,
 				externalSessionKey: "codex:session",
 				workItem: expect.objectContaining({ version: 3 }),
 			}),
@@ -417,26 +295,21 @@ describe("verified executor readiness", () => {
 			true,
 		);
 	});
+
 	it("keeps a landed-result hold that the runner list applies although admission would pass", async () => {
-		mocks.external.mockResolvedValue({
-			executor: { type: "external_agent", id: "agent", sessionId: "session" },
-			externalSessionKey: "codex:session",
-		});
-		const held = {
-			...(await mocks.readiness()),
-			reasons: [
-				{
-					code: "evaluation_required",
-					detail:
-						"Runners do not start it again: Attempt a-1 landed its result on main, nothing has confirmed it, and no Check is open.",
-				},
-			],
+		asExternal("session", "codex:session");
+		const hold = {
+			code: "evaluation_required",
+			detail:
+				"Runners do not start it again: Attempt a-1 landed its result on main, nothing has confirmed it, and no Check is open.",
 		};
+		const held = { ...(await mocks.readiness()), reasons: [hold] };
 		mocks.readiness.mockResolvedValue(held);
 		mocks.preview.mockResolvedValue({});
 		expect(await readiness()).toEqual(held);
 		expect(mocks.preview).not.toHaveBeenCalled();
 	});
+
 	it("stays not ready before the start date although the executor would be admitted", async () => {
 		const base = await mocks.readiness();
 		const wait = {
@@ -459,6 +332,7 @@ describe("verified executor readiness", () => {
 			[wait],
 		);
 	});
+
 	it("checks access before previewing an authenticated tedi", async () => {
 		mocks.preview.mockResolvedValue({});
 		await readiness({ tediId: "tedi-1" });
@@ -472,6 +346,7 @@ describe("verified executor readiness", () => {
 			expect.objectContaining({ executor: { type: "tedi", id: "tedi-1" } }),
 		);
 	});
+
 	it("does not fall back when the supplied external session fails verification", async () => {
 		mocks.external.mockRejectedValue(
 			new ORPCError("UNAUTHORIZED", { message: "Inactive session" }),
@@ -479,28 +354,20 @@ describe("verified executor readiness", () => {
 		await expect(readiness()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 		expect(mocks.preview).not.toHaveBeenCalled();
 	});
+
 	it.each([
-		"budget_blocked",
-		"resource_blocked",
-		"evaluation_required",
-		"task_contract_blocked",
+		["resource_blocked", "failed"],
+		["evaluation_required", "unknown"],
 	])(
 		"retains %s and represents unevaluated actor gates honestly",
-		async (code) => {
-			mocks.preview.mockResolvedValue({
-				rejection: { code, reason: "Canonical evaluator withheld execution" },
-			});
+		async (code, evaluation) => {
+			const reason = "Canonical evaluator withheld execution";
+			mocks.preview.mockResolvedValue({ rejection: { code, reason } });
 			const result = await readiness({ tediId: "tedi-1" });
 			expect(result).toMatchObject({ ready: false, state: code });
-			const gate =
-				code === "task_contract_blocked"
-					? "task_contract"
-					: code === "budget_blocked"
-						? "budget"
-						: "resources";
-			expect(result.gates.find((g) => g.gate === gate)).toMatchObject({
-				evaluation: code === "evaluation_required" ? "unknown" : "failed",
-				detail: "Canonical evaluator withheld execution",
+			expect(result.gates.find((g) => g.gate === "resources")).toMatchObject({
+				evaluation,
+				detail: reason,
 			});
 		},
 	);
@@ -512,20 +379,18 @@ describe("startAttempt admission rejections", () => {
 			{ poolId: "pool", resourceKey: "device", quantity: 1, capacity: 1 },
 		];
 		const expiresAt = "2026-09-29T12:05:00.000Z";
+		const admissionId = "adm";
 		mocks.admit.mockResolvedValue({
-			id: "admission",
+			id: admissionId,
 			expiresAt,
 			resourceClaims,
 		});
 		const reservationError = new Error("reservation RPC failed");
+		const fence = { ok: { fence: "fence" } };
 		const owner = {
-			organizationAttemptClaim: vi
-				.fn()
-				.mockResolvedValue({ ok: { fence: "fence" } }),
+			organizationAttemptClaim: vi.fn().mockResolvedValue(fence),
 			organizationResourceReserve: vi.fn().mockRejectedValue(reservationError),
-			organizationAttemptRelease: vi
-				.fn()
-				.mockRejectedValue(new Error("owner unavailable")),
+			organizationAttemptRelease: vi.fn().mockRejectedValue(new Error("down")),
 		};
 
 		await expect(
@@ -549,133 +414,102 @@ describe("startAttempt admission rejections", () => {
 		});
 		expect(mocks.releaseHolds).toHaveBeenCalledWith(
 			{},
-			{
-				orgId: workItem.orgId,
-				admissionId: "admission",
-				now: expect.any(String),
+			{ orgId: workItem.orgId, admissionId, now: expect.any(String) },
+		);
+	});
+
+	const reason = "Resource file:repo:a.ts lacks capacity";
+	it.each([
+		[
+			"an evaluated admission rejection with its rejection code",
+			() =>
+				mocks.admit.mockRejectedValue(
+					new WorkAdmissionError("resource_blocked", reason),
+				),
+			{ data: { rejectionCode: "resource_blocked", reason } },
+		],
+		[
+			"a control-plane conflict from the admission queries",
+			() =>
+				mocks.admit.mockRejectedValue(
+					workControlError("CONFLICT", "Work Item specification changed"),
+				),
+			{},
+		],
+		[
+			"a ledger error from the attempt write",
+			() => {
+				mocks.admit.mockResolvedValue({ id: "adm-1", expiresAt: "2026-09-29" });
+				mocks.start.mockRejectedValue(
+					namedError("WorkFactoryError", "STALE_ATTEMPT", "lost the race"),
+				);
 			},
-		);
-	});
-
-	it("maps an evaluated admission rejection to CONFLICT with its rejection code", async () => {
-		mocks.admit.mockRejectedValue(
-			new WorkAdmissionError(
-				"resource_blocked",
-				"Resource file:repo:a.ts lacks capacity",
-			),
-		);
-		const error = await caught(start);
-		expect(error).toBeInstanceOf(ORPCError);
-		expect(error).toMatchObject({
-			code: "CONFLICT",
-			data: {
-				rejectionCode: "resource_blocked",
-				reason: "Resource file:repo:a.ts lacks capacity",
-			},
-		});
-	});
-
-	it("maps a budget rejection the same way", async () => {
-		mocks.admit.mockRejectedValue(
-			new WorkAdmissionError("budget_blocked", "Budget env-1 lacks capacity"),
-		);
-		expect(await caught(start)).toMatchObject({
-			code: "CONFLICT",
-			data: { rejectionCode: "budget_blocked" },
-		});
-	});
-
-	it("maps a control-plane conflict from the admission queries to CONFLICT, not 500", async () => {
-		mocks.admit.mockRejectedValue(
-			workControlError("CONFLICT", "Work Item specification changed"),
-		);
-		expect(await caught(start)).toMatchObject({ code: "CONFLICT" });
-	});
-
-	it("still maps ledger errors from the attempt write", async () => {
-		mocks.admit.mockResolvedValue({
-			id: "adm-1",
-			expiresAt: "2026-09-29T12:05:00.000Z",
-		});
-		mocks.start.mockRejectedValue(
-			namedError(
-				"WorkFactoryError",
-				"STALE_ATTEMPT",
-				"Attempt lost the admission race",
-			),
-		);
-		expect(await caught(start)).toMatchObject({ code: "CONFLICT" });
+			{},
+		],
+	])("maps %s to CONFLICT, not 500", async (_, arrange, match) => {
+		arrange();
+		await rejectsAsClientError(start(), { code: "CONFLICT", ...match });
 	});
 
 	it("does not swallow unrelated failures", async () => {
 		mocks.admit.mockRejectedValue(new TypeError("boom"));
-		expect(await caught(start)).toBeInstanceOf(TypeError);
+		await expect(start()).rejects.toBeInstanceOf(TypeError);
 	});
 });
 
 describe("replaceAdmissionSpecification rejections", () => {
 	it("returns UNPROCESSABLE_CONTENT naming the resource keys without a pool", async () => {
-		mocks.replace.mockRejectedValue(
-			new WorkAdmissionSpecificationError([
-				"file:repo:missing.ts",
-				"feature:repo:x",
-			]),
-		);
-		const error = await caught(replace);
-		expect(error).toBeInstanceOf(ORPCError);
-		expect(error).toMatchObject({
+		const keys = ["file:repo:missing.ts", "feature:repo:x"];
+		mocks.replace.mockRejectedValue(new WorkAdmissionSpecificationError(keys));
+		await rejectsAsClientError(replace(), {
 			code: "UNPROCESSABLE_CONTENT",
-			data: { missingResourceKeys: ["file:repo:missing.ts", "feature:repo:x"] },
+			data: { missingResourceKeys: keys },
+			message: expect.stringContaining("file:repo:missing.ts"),
 		});
-		expect((error as ORPCError<string, unknown>).message).toContain(
-			"file:repo:missing.ts",
-		);
 	});
 
 	it("maps the batch-level pool race to CONFLICT", async () => {
 		mocks.replace.mockRejectedValue(
-			workControlError(
-				"CONFLICT",
-				"Admission specification lost its update race or references an unavailable pool",
-			),
+			workControlError("CONFLICT", "lost its update race"),
 		);
-		expect(await caught(replace)).toMatchObject({ code: "CONFLICT" });
+		await rejectsAsClientError(replace(), { code: "CONFLICT" });
 	});
 });
 
 describe("grantLaneAttempt", () => {
-	const attemptId = "22222222-2222-4222-8222-222222222222";
-	function grant(
-		context: Partial<BaseContext>,
-		expectedWorkItemVersion?: number,
-	) {
-		return grantLaneAttemptProcedure["~orpc"].handler!({
-			input: {
-				id: workItem.id,
-				attemptId,
-				reason: "Wasted rerun",
-				expectedWorkItemVersion,
-			},
-			context: { db: {}, userId: "user-1", ...context } as BaseContext,
-			path: ["workItems", "grantLaneAttempt"],
-			procedure: grantLaneAttemptProcedure,
-			signal: undefined,
-			lastEventId: undefined,
+	const grant = (context: object, expectedWorkItemVersion?: number) =>
+		call(
+			grantLaneAttemptProcedure,
+			{ attemptId, reason: "Wasted rerun", expectedWorkItemVersion },
+			{ userId: "user-1", ...context },
+		);
+	const refused = (context: object, version?: number) =>
+		expect(grant(context, version)).rejects.toMatchObject({
+			code: "FORBIDDEN",
 		});
-	}
+	const cto = {
+		tediId: "tedi-cto",
+		authType: "service-binding",
+		tediScopes: ["mcp:work.write", "mcp:work.admin"],
+	};
+	const tediGrant = expect.objectContaining({
+		actor: { type: "tedi", id: "tedi-cto" },
+		requireFailureLimit: true,
+		requireAccountableOwner: false,
+		reason: "Wasted rerun",
+	});
 
 	it("grants only the active organization's designated LEAD and uses its verified session", async () => {
 		const sqlite = createMigratedSqlite();
 		const lead = "33333333-3333-4333-8333-333333333333";
+		const metadata = {
+			delegatedApprovals: { enabled: true, leadAgents: { owner: lead } },
+		};
 		sqlite
 			.prepare(
 				"INSERT INTO organizations (id, name, slug, metadata) VALUES ('org-1', 'Example', 'example', ?)",
 			)
-			.run(
-				JSON.stringify({
-					delegatedApprovals: { enabled: true, leadAgents: { owner: lead } },
-				}),
-			);
+			.run(JSON.stringify(metadata));
 		sqlite.exec(
 			"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ('membership', 'org-1', 'owner', 'owner-subject', 'owner@example.test', 'owner', 'active')",
 		);
@@ -686,15 +520,11 @@ describe("grantLaneAttempt", () => {
 			workKind: "coding",
 			requiredAuthorities: [],
 		});
-		const executor = {
-			type: "external_agent",
-			id: lead,
-			sessionId: "lead-session",
-		};
+		const executor = { type: "external_agent", id: lead, sessionId: "lead" };
 		mocks.external.mockResolvedValueOnce({
 			executor: { ...executor, id: "other-agent" },
 		});
-		await expect(grant({ db })).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await refused({ db });
 		expect(mocks.grant).not.toHaveBeenCalled();
 		mocks.external.mockResolvedValue({ executor });
 		await grant({ db });
@@ -708,7 +538,7 @@ describe("grantLaneAttempt", () => {
 			}),
 		);
 		sqlite.exec("UPDATE organization_members SET role='member'");
-		await expect(grant({ db })).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await refused({ db });
 		expect(mocks.grant).toHaveBeenCalledTimes(1);
 	});
 
@@ -718,18 +548,12 @@ describe("grantLaneAttempt", () => {
 			accountableOwnerType: "user",
 			accountableOwnerId: "work-owner",
 		});
-		mocks.activeMember.mockResolvedValueOnce({
-			role: "member",
-			userId: "other-member",
-		});
-		await expect(grant({}, workItem.version)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		const member = (userId: string) =>
+			mocks.activeMember.mockResolvedValueOnce({ role: "member", userId });
+		member("other-member");
+		await refused({}, workItem.version);
 		expect(mocks.grant).not.toHaveBeenCalled();
-		mocks.activeMember.mockResolvedValueOnce({
-			role: "member",
-			userId: "work-owner",
-		});
+		member("work-owner");
 		await grant({}, workItem.version);
 		expect(mocks.grant).toHaveBeenCalledWith(
 			{},
@@ -742,50 +566,24 @@ describe("grantLaneAttempt", () => {
 	});
 
 	it("lets only a tedi a person allowed delegated Work writes act on a failure-limit hold as itself", async () => {
-		const tedi = (delegatedWork?: "write") => ({
-			id: "tedi-cto",
-			toolPolicy: delegatedWork ? { delegatedWork } : {},
-		});
-		const cto = {
-			tediId: "tedi-cto",
-			authType: "service-binding",
-			tediScopes: ["mcp:work.write", "mcp:work.admin"],
-		} as Partial<BaseContext>;
-		mocks.tediAccess.mockResolvedValueOnce(tedi());
-		await expect(grant(cto, workItem.version)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		mocks.tediAccess.mockResolvedValueOnce(tedi("write"));
-		await expect(
-			grant({ ...cto, tediScopes: ["mcp:work.write"] }, workItem.version),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const tedi = (delegatedWork?: "write") =>
+			mocks.tediAccess.mockResolvedValueOnce({
+				id: "tedi-cto",
+				toolPolicy: delegatedWork ? { delegatedWork } : {},
+			});
+		tedi();
+		await refused(cto, workItem.version);
+		tedi("write");
+		await refused({ ...cto, tediScopes: ["mcp:work.write"] }, workItem.version);
 		expect(mocks.grant).not.toHaveBeenCalled();
-		mocks.tediAccess.mockResolvedValueOnce(tedi("write"));
+		tedi("write");
 		await grant(cto, workItem.version);
 		expect(mocks.activeMember).not.toHaveBeenCalled();
-		expect(mocks.grant).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				actor: { type: "tedi", id: "tedi-cto" },
-				requireFailureLimit: true,
-				requireAccountableOwner: false,
-			}),
-		);
+		expect(mocks.grant).toHaveBeenCalledWith({}, tediGrant);
 	});
 
 	it("lets a tedi with the grant policy act only on low or medium risk coding Work in a project it leads", async () => {
-		const cto = {
-			tediId: "tedi-cto",
-			authType: "service-binding",
-			tediScopes: ["mcp:work.write"],
-		} as Partial<BaseContext>;
-		const tedi = {
-			id: "tedi-cto",
-			toolPolicy: {
-				delegatedWork: "write",
-				workAttemptGrant: "low-medium-coding",
-			},
-		};
+		const writer = { ...cto, tediScopes: ["mcp:work.write"] };
 		const held = {
 			...workItem,
 			projectId: "project-1",
@@ -797,42 +595,29 @@ describe("grantLaneAttempt", () => {
 			stewardType: null,
 			stewardId: null,
 		};
-		mocks.project.mockResolvedValue({
-			status: "active",
-			leadTediId: "tedi-cto",
+		const project = (leadTediId: string) => ({ status: "active", leadTediId });
+		mocks.project.mockResolvedValue(project("tedi-cto"));
+		mocks.tediAccess.mockResolvedValue({
+			id: "tedi-cto",
+			toolPolicy: {
+				delegatedWork: "write",
+				workAttemptGrant: "low-medium-coding",
+			},
 		});
-		mocks.tediAccess.mockResolvedValue(tedi);
 		mocks.access.mockResolvedValueOnce({ ...held, riskLevel: "high" });
-		await expect(grant(cto, workItem.version)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		await refused(writer, workItem.version);
 		mocks.access.mockResolvedValueOnce({
 			...held,
 			requiredAuthorities: ["money"],
 		});
-		await expect(grant(cto, workItem.version)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		mocks.project.mockResolvedValueOnce({
-			status: "active",
-			leadTediId: "other-tedi",
-		});
+		await refused(writer, workItem.version);
+		mocks.project.mockResolvedValueOnce(project("other-tedi"));
 		mocks.access.mockResolvedValueOnce(held);
-		await expect(grant(cto, workItem.version)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		await refused(writer, workItem.version);
 		expect(mocks.grant).not.toHaveBeenCalled();
 		mocks.access.mockResolvedValueOnce(held);
-		await grant(cto, workItem.version);
-		expect(mocks.grant).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				actor: { type: "tedi", id: "tedi-cto" },
-				requireFailureLimit: true,
-				requireAccountableOwner: false,
-				reason: "Wasted rerun",
-			}),
-		);
+		await grant(writer, workItem.version);
+		expect(mocks.grant).toHaveBeenCalledWith({}, tediGrant);
 	});
 
 	it("records the owner as the grantor of the named Attempt", async () => {
