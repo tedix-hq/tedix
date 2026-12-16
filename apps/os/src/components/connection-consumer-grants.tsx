@@ -4,6 +4,7 @@ import { useState } from "react";
 import { LoadError, Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Switch } from "@/components/kumo/switch";
 import { osQuery } from "@/lib/os-query-options";
 import { skillCatalogQueryOptions } from "@/lib/query-options/skills";
@@ -148,10 +149,24 @@ export function ConnectionConsumerGrantsEditor({
 						: "Only the selected tedis and exact skill revisions can use this connection; connected agents cannot. If no one is selected, this connection cannot be used."}
 				</p>
 			)}
-			{grants.isPending || grants.isFetching ? (
-				<p role="status" className="m-0 text-kumo-subtle">
-					Loading access settings…
-				</p>
+			{grants.isPending ? (
+				<div
+					role="status"
+					aria-label="Loading who can use this connection"
+					className="grid gap-4 sm:grid-cols-2"
+				>
+					{["Tedis", "Skill revisions"].map((label) => (
+						<div key={label} aria-hidden="true" className="grid gap-2">
+							<span className="mb-1 font-medium">{label}</span>
+							{["w-24", "w-32", "w-20"].map((width) => (
+								<div key={width} className="flex items-center gap-2">
+									<Skeleton className="size-4 rounded-sm" />
+									<Skeleton className={`h-3 ${width}`} />
+								</div>
+							))}
+						</div>
+					))}
+				</div>
 			) : null}
 			{failedRead ? (
 				<LoadError

@@ -121,7 +121,32 @@ async function mount({
 	return { host, button, click };
 }
 
+it("shows a labelled checkbox-list skeleton until access settings first load", async () => {
+	const firstRead = Promise.withResolvers<{ mode: "all" }>();
+	mocks.getConsumerGrants.mockReturnValueOnce(firstRead.promise);
+	const view = await mount({ seedPolicy: false });
+	const status = view.host.querySelector(
+		'[role="status"][aria-label="Loading who can use this connection"]',
+	);
+	expect(status?.textContent).toContain("Tedis");
+	expect(status?.textContent).toContain("Skill revisions");
+	expect(
+		status?.querySelectorAll('[data-slot="skeleton"]').length,
+	).toBeGreaterThan(0);
+	expect(view.host.textContent).not.toContain("Loading access settings…");
+
+	firstRead.resolve({ mode: "all" });
+	await flush();
+	expect(view.host.querySelector('[role="status"]')).toBeNull();
+});
+
 it("saves named tedis and the exact selected skill revision for one account", async () => {
+	const refresh = Promise.withResolvers<{
+		mode: "selected";
+		tediIds: string[];
+		skills: Array<{ id: string; revision: number }>;
+	}>();
+	mocks.getConsumerGrants.mockReturnValueOnce(refresh.promise);
 	const view = await mount({ connectionInstanceId: accountId });
 	const toggle = view.host.querySelector<HTMLElement>('[role="switch"]')!;
 	await view.click(toggle);
@@ -139,6 +164,20 @@ it("saves named tedis and the exact selected skill revision for one account", as
 			skills: [{ id: skillId, revision: 7 }],
 		},
 	});
+	expect(mocks.getConsumerGrants).toHaveBeenCalledOnce();
+	expect(view.host.querySelector('[role="status"]')).toBeNull();
+	expect(view.host.querySelector('[data-slot="skeleton"]')).toBeNull();
+	expect(view.host.querySelectorAll('[role="checkbox"]')).toHaveLength(2);
+
+	refresh.resolve({
+		mode: "selected",
+		tediIds: [tediId],
+		skills: [{ id: skillId, revision: 7 }],
+	});
+	await flush();
+	expect(view.host.querySelector('[role="status"]')?.textContent).toBe(
+		"Who can use this was saved.",
+	);
 });
 
 it("requires a successful fresh read before saving", async () => {
