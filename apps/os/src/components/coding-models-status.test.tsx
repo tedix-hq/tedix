@@ -8,7 +8,16 @@ import {
 	StatusBadge,
 	type ProviderStatus,
 } from "./coding-models-status";
-import { type ProviderSpend } from "./coding-models-shared";
+import { errorText, type ProviderSpend } from "./coding-models-shared";
+
+it("shows plain text for object rejections and raw transport failures", () => {
+	const fallback = "The request failed. Try again.";
+	expect(errorText({ code: "INTERNAL" })).toBe(fallback);
+	expect(errorText(new TypeError("Failed to fetch"))).toBe(fallback);
+	expect(errorText(new Error("Provider is disabled"))).toBe(
+		"Provider is disabled",
+	);
+});
 
 const spend = (costUsd: number): ProviderSpend => ({
 	costUsd,

@@ -11,6 +11,7 @@ import {
 	PopoverTrigger,
 } from "@/components/kumo/popover";
 import { Text } from "@/components/kumo/text";
+import { errorMessage } from "@/lib/orpc-error";
 import { describeProviderTest } from "@/lib/runner-policy-diff";
 import { gatewaySecretRef } from "@/lib/runner-policy-provider-edits";
 
@@ -50,7 +51,7 @@ export type ProviderTestRun = {
 };
 
 export function errorText(error: unknown) {
-	return error instanceof Error ? error.message : String(error);
+	return errorMessage(error, "The request failed. Try again.");
 }
 
 /** The organization secret a provider reads, by name only; never its value. */
