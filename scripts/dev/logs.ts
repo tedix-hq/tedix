@@ -179,6 +179,15 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		...(source.event === "tool_execution.handler_failed"
 			? { reason: source.reason }
 			: {}),
+		...(source.event === "agent_session_events.attempt_failed"
+			? {
+					eventId: source.eventId,
+					kind: source.kind,
+					harness: source.harness,
+					bodyBytes: source.bodyBytes,
+					reason: source.reason,
+				}
+			: {}),
 		...(source._tr === "ledger_delivery_blocked"
 			? { reason: source.reason }
 			: {}),
