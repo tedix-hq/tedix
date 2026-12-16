@@ -3,6 +3,7 @@ import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-an
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import type { DbClient } from "@tedix/db/client";
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import {
 	callJev,
@@ -186,8 +187,20 @@ export interface JevJudgmentInput<
  * dispatch is sent once; receipt retries never replay inference.
  * Null, with `onUnavailable`, when no source serves the decision: callers
  * then keep their non-model behavior.
+ *
+ * A caller may stop waiting (a read cut at its deadline) while the paid call
+ * still runs. The judgment is tracked on the request's core-store scope, so
+ * its Postgres client stays open until the receipt write and its retries end.
  */
-export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
+export function executeJevJudgment<Q extends Record<string, JevQuestion>>(
+	input: JevJudgmentInput<Q>,
+): Promise<JevResult<Q> | null> {
+	const judgment = judge(input);
+	trackCoreStoreWork(judgment.catch(() => undefined));
+	return judgment;
+}
+
+async function judge<Q extends Record<string, JevQuestion>>(
 	input: JevJudgmentInput<Q>,
 ): Promise<JevResult<Q> | null> {
 	const { db, env, context, source, model, signal } = input;

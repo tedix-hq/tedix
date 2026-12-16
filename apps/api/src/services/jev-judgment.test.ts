@@ -1,4 +1,9 @@
 import { JevResponseError } from "@tedix/workers-ai/jev";
+import { createDbClient } from "@tedix/db/client";
+import { tediCallCosts } from "@tedix/db/schema/tedis";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { DatabaseSync } from "node:sqlite";
 import {
 	afterEach,
 	beforeEach,
@@ -24,6 +29,10 @@ const mocks = vi.hoisted(() => ({
 	ownKeyUsage: vi.fn(),
 	transitions: vi.fn(),
 	regional: vi.fn(),
+	track: vi.fn(),
+	realInsert: undefined as
+		| undefined
+		| typeof import("@tedix/db/queries/tedi-usage").insertCallCosts,
 }));
 vi.mock("@tedix/db/queries/runner-policy", () => ({
 	getOrganizationRunnerPolicy: mocks.policy,
@@ -37,8 +46,15 @@ vi.mock("./provider-key-admission", () => ({
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationById: mocks.org,
 }));
-vi.mock("@tedix/db/queries/tedi-usage", () => ({
-	insertCallCosts: mocks.insert,
+vi.mock("@tedix/db/queries/tedi-usage", async (importOriginal) => {
+	const real =
+		await importOriginal<typeof import("@tedix/db/queries/tedi-usage")>();
+	mocks.realInsert = real.insertCallCosts;
+	return { ...real, insertCallCosts: mocks.insert };
+});
+vi.mock("@tedix/db/core-store/scope", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/core-store/scope")>()),
+	trackCoreStoreWork: mocks.track,
 }));
 vi.mock("@tedix/workers-ai/jev", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/workers-ai/jev")>()),
@@ -239,6 +255,28 @@ describe("shared Jev execution", () => {
 			mocks.insert.mock.calls[0]![1][0].callDurationMs,
 		).toBeGreaterThanOrEqual(0);
 		expect(attempts[0]!.usage!.inputTokens).toBe(100);
+	});
+	it("writes the receipt exactly once when the first insert fails after committing", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		sqlite.exec("PRAGMA foreign_keys = OFF");
+		sqlite.exec(schemaDdl(tediCallCosts));
+		const db = createDbClient(createD1Facade(sqlite));
+		// The first write commits but its response is lost, as when the
+		// connection drops mid-query; the retry must not add a second row.
+		mocks.insert
+			.mockImplementationOnce(async (client, rows) => {
+				await mocks.realInsert!(client, rows);
+				throw new Error("connection closed");
+			})
+			.mockImplementation((client, rows) => mocks.realInsert!(client, rows));
+		const judgment = execute({ db });
+		// The request scope keeps its client open until the retries finish.
+		expect(mocks.track).toHaveBeenCalledTimes(1);
+		expect(await judgment).not.toBeNull();
+		expect(mocks.insert).toHaveBeenCalledTimes(2);
+		expect(
+			sqlite.prepare("SELECT gateway_log_id AS id FROM tedi_call_costs").all(),
+		).toEqual([{ id: "jev-execution:exec-1" }]);
 	});
 });
 
