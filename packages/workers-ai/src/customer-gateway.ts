@@ -118,7 +118,8 @@ export function nativeProviderUsage(
 /**
  * The same response, read once more on the way through for its usage: the
  * last `usage` of an event stream, or the usage of a JSON body. `onDone` runs
- * once, when the body has been read to its end.
+ * once: when the body has been read to its end, when the reader cancels, or
+ * when the source errors, with the usage seen so far.
  */
 export function tapGatewayUsage(
 	response: Response,
@@ -147,23 +148,42 @@ export function tapGatewayUsage(
 			// Not a JSON event; the reply passes on unchanged.
 		}
 	};
-	const body = response.body.pipeThrough(
-		new TransformStream<Uint8Array, Uint8Array>({
-			transform(chunk, controller) {
-				controller.enqueue(chunk);
-				buffer += decoder.decode(chunk, { stream: true });
-				if (!stream) return;
-				const lines = buffer.split("\n");
-				buffer = lines.pop() ?? "";
-				for (const line of lines) readLine(line.trim());
-			},
-			flush() {
+	const reader = response.body.getReader();
+	let done = false;
+	const finish = () => {
+		if (done) return;
+		done = true;
+		onDone(usage);
+	};
+	const body = new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			let result: ReadableStreamReadResult<Uint8Array>;
+			try {
+				result = await reader.read();
+			} catch (cause) {
+				finish();
+				controller.error(cause);
+				return;
+			}
+			if (result.done) {
 				buffer += decoder.decode();
 				readLine(buffer.trim());
-				onDone(usage);
-			},
-		}),
-	);
+				finish();
+				controller.close();
+				return;
+			}
+			controller.enqueue(result.value);
+			buffer += decoder.decode(result.value, { stream: true });
+			if (!stream) return;
+			const lines = buffer.split("\n");
+			buffer = lines.pop() ?? "";
+			for (const line of lines) readLine(line.trim());
+		},
+		async cancel(reason) {
+			finish();
+			await reader.cancel(reason);
+		},
+	});
 	return new Response(body, {
 		status: response.status,
 		statusText: response.statusText,
