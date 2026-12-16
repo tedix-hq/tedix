@@ -1,7 +1,7 @@
 /**
  * The reviewed production report catalog: what each named report reads, its
  * scope, and its row and time limits. Statements live in
- * `@tedix/db/queries/production-reports`; this module adds the runtime and
+ * the `@tedix/db/queries/*-report(s)` and `report-explain` modules; this module adds the runtime and
  * Cloudflare inventory reads and shapes every result into aggregate rows.
  */
 
@@ -12,17 +12,21 @@ import {
 } from "@tedix/api-contract/schemas/production-reports";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { coreStore } from "@tedix/db/core-store/dialect";
+import { explainAgentScorecardReads } from "@tedix/db/queries/report-explain";
 import {
-	countLegacyDisplayStates,
-	explainAgentScorecardReads,
 	listTediRuntimeTargetsPage,
+	readRetentionBacklogReport,
+} from "@tedix/db/queries/retention-backlog-report";
+import {
 	readLegacyAppMetadataReport,
 	readLegacyBillingRetirementReport,
-	readLegacySkillRunFallbacksReport,
-	readRetentionBacklogReport,
-	readWorkLegacyShapesReport,
 	WALLET_CUTOVER_DAY,
-} from "@tedix/db/queries/production-reports";
+} from "@tedix/db/queries/legacy-app-billing-reports";
+import {
+	countLegacyDisplayStates,
+	readLegacySkillRunFallbacksReport,
+} from "@tedix/db/queries/legacy-skill-display-reports";
+import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes-report";
 import {
 	listUnreservedTokenCallGroups,
 	listUnreservedTokenCallOrganizations,

@@ -15,10 +15,8 @@ import type { AppMetadata } from "../schema/apps";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../query-client";
 import { createMigratedStore } from "../test/migrated-stores";
-import {
-	readLegacyAppMetadataReport,
-	readLegacySkillRunFallbacksReport,
-} from "./production-reports";
+import { readLegacyAppMetadataReport } from "./legacy-app-billing-reports";
+import { readLegacySkillRunFallbacksReport } from "./legacy-skill-display-reports";
 
 // A wrong zero here would clear a read path for deletion while stored rows
 // still need it, so each count is checked on both stores.

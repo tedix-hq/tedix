@@ -52,10 +52,8 @@ import {
 	readAgentScorecardActivity,
 	readAgentScorecardHistory,
 } from "../queries/work-items/agent-scorecard";
-import {
-	explainAgentScorecardReads,
-	readRetentionBacklogReport,
-} from "../queries/production-reports";
+import { explainAgentScorecardReads } from "../queries/report-explain";
+import { readRetentionBacklogReport } from "../queries/retention-backlog-report";
 import { workAgentSessions } from "../schema/work-agent-sessions";
 
 const now = "2026-11-28T00:00:00.000Z";
