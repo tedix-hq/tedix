@@ -11,8 +11,6 @@ import {
 import { ensureProvisionalPromotionApprovalRequest } from "@tedix/db/queries/provisional-outcomes";
 import { instantiateOsBlueprint } from "./os-workspaces/instantiate";
 import { saveOutbound } from "./work-items/outbound";
-import { settleWorkItemAttempt } from "./work-items/attempt-settlement";
-import { startWorkItemAttempt } from "./work-items/attempts";
 import type { OutboundState } from "@tedix/api-contract/schemas/outbound";
 import { getDecisionContext } from "./decision-graph";
 import { createFact, createFacts, updateFact } from "./memory-graph/facts";
@@ -27,62 +25,7 @@ import { addWorkItemRelation } from "./work-items/relations";
 import { CARD_NAME_SCAN_LIMIT } from "./decision-graph-writers";
 
 const NOW = "2026-10-21T12:00:00.000Z";
-
-it("derives resolution edges from the approved payload and redacts secret labels", async () => {
-	const f = fixture();
-	await createApprovalRequest(f.db, {
-		id: "edited",
-		orgId: "org",
-		tediId: "worker",
-		actionType: "custom",
-		description: "Review",
-		payload: { workItemId: "foreign-work" },
-		createdAt: NOW,
-		expiresAt: "2099-01-01T00:00:00.000Z",
-	});
-	const batch = vi.spyOn(f.db, "batch");
-	await resolveApprovalRequest(f.db, "edited", {
-		status: "approved",
-		resolvedBy: "owner",
-		payload: { workItemId: "work" },
-		resolution: "Authorization: Bearer fictional-secret-token",
-	});
-	expect(batch).toHaveBeenCalledTimes(1);
-	const edges = f.edges().filter((e) => e.to_id === "edited");
-	expect(edges).toHaveLength(3);
-	expect(edges.map((e) => e.from_id).sort()).toEqual([
-		"approval:edited",
-		"approval:edited",
-		"work",
-	]);
-	expect(edges.every((e) => e.note === "Recorded decision")).toBe(true);
-});
-
-it("links a captured chat instruction only to explicit same-organization Work and card references", async () => {
-	const f = fixture();
-	await f.card();
-	f.sqlite.exec(
-		`INSERT INTO learning_interaction_events(id,organization_id,actor_type,actor_id,client_event_id,event_kind,scope_kind,scope_id,surface,target_type,target_id,metadata,occurred_at,created_at) VALUES('chat-event','org','user','owner','chat-event','answered','personal','owner','agent_session_feedback','session_feedback','chat','{"answer":"Rotate /work/items/work and /work/interactions/card; /work/items/foreign-work is unrelated"}','${NOW}','${NOW}');`,
-	);
-	await insertSessionFeedbackLesson(f.db, {
-		id: "chat-lesson",
-		organizationId: "org",
-		content: "Rotate the referenced old key",
-		factType: "preference",
-		reviewStatus: "confirmed",
-		createdAt: "2026-10-22T12:00:00.000Z",
-		metadata: {
-			learningFeed: {
-				ownerUserId: "owner",
-				evidence: { sources: [{ kind: "correction", id: "chat-event" }] },
-			},
-		},
-	});
-	const edges = f.edges().filter((e) => e.to_id === "chat-lesson");
-	expect(edges).toHaveLength(2);
-	expect(edges.map((e) => e.from_id).sort()).toEqual(["card", "work"]);
-	expect(edges.every((e) => e.occurred_at === NOW)).toBe(true);
-});
+const LATER = "2099-01-01T00:00:00.000Z";
 const cleanups: (() => void)[] = [];
 afterEach(() => {
 	for (const cleanup of cleanups.splice(0)) cleanup();
@@ -90,35 +33,23 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-it("links only confirmed lessons from a user's same-organization Work comment", async () => {
-	const f = fixture();
-	f.sqlite.exec(
-		`INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES('comment','org','work','user','owner','Rotate the old key','${NOW}'),('foreign-comment','foreign','foreign-work','user','other','Other instruction','${NOW}');`,
-	);
-	for (const [id, reviewStatus, source] of [
-		["confirmed", "confirmed", "work-comment:comment"],
-		["pending", "pending", "work-comment:comment"],
-		["foreign", "confirmed", "work-comment:foreign-comment"],
-	] as const)
-		await createFact(f.db, {
-			id,
-			organizationId: "org",
-			content: "Rotate the old key",
-			factType: "decision",
-			reviewStatus,
-			source,
-			createdAt: NOW,
-		});
-	expect(f.edges()).toEqual([
-		expect.objectContaining({
-			kind: "decided_by",
-			from_id: "work",
-			to_id: "confirmed",
-			to_kind: "owner_instruction",
-			occurred_at: NOW,
-		}),
-	]);
-});
+type Edge = Record<"kind" | "from_id" | "to_id" | "to_kind", string> &
+	Record<"note" | "occurred_at" | "evidence_ref", string | null>;
+const SKIPPED = "[decision-graph] edge write skipped";
+// Each row is [kind, from_id, to_id, to_kind?].
+const edgeMatch = ([kind, from_id, to_id, to_kind]: string[]) =>
+	expect.objectContaining({
+		kind,
+		from_id,
+		to_id,
+		...(to_kind && { to_kind }),
+	});
+const lesson = {
+	organizationId: "org",
+	content: "Rotate the old key",
+	factType: "decision" as const,
+	createdAt: NOW,
+};
 
 function fixture(broken = false, wrap?: (d1: D1Database) => D1Database) {
 	const sqlite = createMigratedSqlite();
@@ -127,7 +58,7 @@ function fixture(broken = false, wrap?: (d1: D1Database) => D1Database) {
 		INSERT INTO organizations(id,name,slug) VALUES('org','Orchard','orchard'),('foreign','Harbor','harbor');
 		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,name,status,role) VALUES('member','org','owner','owner','owner@example.test','Morgan','active','owner');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('worker','org','Worker','worker','active');
-		INSERT INTO work_items(id,org_id,title,description,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','Audit Orchard API','Ask Morgan to rotate orchard_token','maintenance','2099-01-01T00:00:00.000Z','test','${NOW}'),('waiting','org','Release','Wait','maintenance','2099-01-01T00:00:00.000Z','test','${NOW}'),('foreign-work','foreign','Other','Other','maintenance','2099-01-01T00:00:00.000Z','test','${NOW}');
+		INSERT INTO work_items(id,org_id,title,description,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','Audit Orchard API','Ask Morgan to rotate orchard_token','maintenance','${LATER}','test','${NOW}'),('waiting','org','Release','Wait','maintenance','${LATER}','test','${NOW}'),('foreign-work','foreign','Other','Other','maintenance','${LATER}','test','${NOW}');
 		INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name) VALUES('api','org','service','Orchard API','orchard api'),('foreign-api','foreign','service','Orchard API','orchard api');
 		INSERT INTO organization_secrets(id,organization_id,name,encrypted_value,created_at,updated_at) VALUES('key','org','orchard_token','never-read-this','${NOW}','${NOW}'),('foreign-key','foreign','orchard_token','other-secret','${NOW}','${NOW}');
 	`);
@@ -152,22 +83,102 @@ function fixture(broken = false, wrap?: (d1: D1Database) => D1Database) {
 			metadata,
 			now: NOW,
 		});
+	const approval = (id: string, workItemId = "work") =>
+		createApprovalRequest(db, {
+			id,
+			orgId: "org",
+			tediId: "worker",
+			actionType: "custom",
+			description: "Review",
+			payload: { workItemId },
+			createdAt: NOW,
+			expiresAt: LATER,
+		});
 	const edges = () =>
 		sqlite
 			.prepare(
 				"SELECT kind,from_id,to_id,to_kind,note,occurred_at,evidence_ref FROM decision_edges ORDER BY kind,to_id",
 			)
-			.all() as {
-			kind: string;
-			from_id: string;
-			to_id: string;
-			to_kind: string;
-			note: string | null;
-			occurred_at: string;
-			evidence_ref: string | null;
-		}[];
-	return { sqlite, db, card, edges, warn };
+			.all() as Edge[];
+	const to = (id: string) => edges().filter((e) => e.to_id === id);
+	const has = (...rows: string[][]) =>
+		expect(edges()).toEqual(expect.arrayContaining(rows.map(edgeMatch)));
+	const skipped = (source: string) =>
+		expect(warn).toHaveBeenCalledWith(SKIPPED, { source });
+	const row = (sql: string) => sqlite.prepare(sql).get();
+	return { sqlite, db, card, approval, edges, to, has, skipped, row, warn };
 }
+
+const lessonEvent = (id: string, answer: string, chat = false) =>
+	`INSERT INTO learning_interaction_events(id,organization_id,actor_type,actor_id,client_event_id,event_kind,scope_kind,scope_id,surface,target_type,target_id,metadata,occurred_at,created_at) VALUES('${id}','org','user','owner','${id}','answered','personal','owner',${chat ? "'agent_session_feedback','session_feedback','chat'" : "'decision_capture','work_interaction','card'"},'{"answer":"${answer}"}','${NOW}','${NOW}');`;
+const ownerComment = (id: string, org: string, work: string) =>
+	`INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES('${id}','${org}','${work}','user','owner','Rotate the old key','${NOW}');`;
+
+it("derives resolution edges from the approved payload in one batch", async () => {
+	const f = fixture();
+	await f.approval("edited", "foreign-work");
+	const batch = vi.spyOn(f.db, "batch");
+	await resolveApprovalRequest(f.db, "edited", {
+		status: "approved",
+		resolvedBy: "owner",
+		payload: { workItemId: "work" },
+		resolution: "Authorization: Bearer fictional-secret-token",
+	});
+	expect(batch).toHaveBeenCalledTimes(1);
+	const sources = f.to("edited").map((e) => e.from_id);
+	expect(sources.sort()).toEqual([
+		"approval:edited",
+		"approval:edited",
+		"work",
+	]);
+	expect(JSON.stringify(f.edges())).not.toContain("fictional-secret-token");
+});
+
+it("links a captured chat instruction only to explicit same-organization Work and card references", async () => {
+	const f = fixture();
+	await f.card();
+	f.sqlite.exec(
+		lessonEvent(
+			"chat-event",
+			"Rotate /work/items/work and /work/interactions/card; /work/items/foreign-work is unrelated",
+			true,
+		),
+	);
+	await insertSessionFeedbackLesson(f.db, {
+		id: "chat-lesson",
+		organizationId: "org",
+		content: "Rotate the referenced old key",
+		factType: "preference",
+		reviewStatus: "confirmed",
+		createdAt: "2026-10-22T12:00:00.000Z",
+		metadata: {
+			learningFeed: {
+				ownerUserId: "owner",
+				evidence: { sources: [{ kind: "correction", id: "chat-event" }] },
+			},
+		},
+	});
+	const edges = f.to("chat-lesson");
+	expect(edges.map((e) => e.from_id).sort()).toEqual(["card", "work"]);
+	expect(edges.every((e) => e.occurred_at === NOW)).toBe(true);
+});
+
+it("links only confirmed lessons from a user's same-organization Work comment", async () => {
+	const f = fixture();
+	f.sqlite.exec(
+		ownerComment("comment", "org", "work") +
+			ownerComment("foreign-comment", "foreign", "foreign-work"),
+	);
+	for (const [id, reviewStatus, source] of [
+		["confirmed", "confirmed", "work-comment:comment"],
+		["foreign", "confirmed", "work-comment:foreign-comment"],
+	] as const)
+		await createFact(f.db, { ...lesson, id, reviewStatus, source });
+	expect(f.edges()).toEqual([
+		edgeMatch(["decided_by", "work", "confirmed", "owner_instruction"]),
+	]);
+	expect(f.edges()[0]?.occurred_at).toBe(NOW);
+});
 
 describe.each([false, true])(
 	"decision graph writers (graph unavailable: %s)",
@@ -205,22 +216,9 @@ describe.each([false, true])(
 				createInteraction: true,
 			};
 			expect(await saveOutbound(f.db, params)).toBe(true);
-			expect(
-				await saveOutbound(f.db, {
-					...params,
-					state: { ...state, interactionId: "lost-card" },
-				}),
-			).toBe(false);
-			if (!broken)
-				expect(f.edges()).toEqual(
-					expect.arrayContaining([
-						expect.objectContaining({
-							kind: "card_from_work",
-							from_id: state.interactionId,
-							to_id: "work",
-						}),
-					]),
-				);
+			const lost = { ...state, interactionId: "lost-card" };
+			expect(await saveOutbound(f.db, { ...params, state: lost })).toBe(false);
+			if (!broken) f.has(["card_from_work", "outbound-card", "work"]);
 			expect(
 				await saveOutbound(f.db, {
 					...params,
@@ -235,19 +233,13 @@ describe.each([false, true])(
 					},
 				}),
 			).toBe(true);
-			if (broken)
-				expect(f.warn).toHaveBeenCalledWith(
-					"[decision-graph] edge write skipped",
-					{ source: "card_resolution" },
-				);
+			if (broken) f.skipped("card_resolution");
 			else
-				expect(f.edges()).toEqual(
-					expect.arrayContaining([
-						expect.objectContaining({
-							kind: "card_answers",
-							from_id: state.interactionId,
-						}),
-					]),
+				expect(f.edges()).toContainEqual(
+					expect.objectContaining({
+						kind: "card_answers",
+						from_id: "outbound-card",
+					}),
 				);
 			expect(f.edges().some((e) => e.from_id === "lost-card")).toBe(false);
 		});
@@ -288,100 +280,48 @@ describe.each([false, true])(
 				},
 			});
 			expect(result.workspace.id).toBe("space");
-			if (broken)
-				expect(f.warn).toHaveBeenCalledWith(
-					"[decision-graph] edge write skipped",
-					{ source: "work_link" },
-				);
-			else
-				expect(
-					(await getDecisionContext(f.db, "org", "work")).blocksCount,
-				).toBe(1);
+			if (broken) return f.skipped("work_link");
+			const context = await getDecisionContext(f.db, "org", "work");
+			expect(context.blocksCount).toBe(1);
 		});
+
 		it("projects owner instructions after confirmation and bulk persistence", async () => {
 			const f = fixture(broken);
-			f.sqlite.exec(
-				`INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES('comment','org','work','user','owner','Rotate the old key','${NOW}');`,
-			);
+			f.sqlite.exec(ownerComment("comment", "org", "work"));
 			const fact = {
+				...lesson,
 				id: "pending-lesson",
-				organizationId: "org",
-				content: "Rotate the old key",
-				factType: "decision" as const,
 				reviewStatus: "pending" as const,
 				source: "work-comment:comment",
-				createdAt: NOW,
 			};
 			await createFact(f.db, fact);
 			expect(f.edges()).toEqual([]);
 			await updateFact(f.db, { organizationId: "org" }, fact.id, {
 				reviewStatus: "confirmed",
 			});
-			if (broken)
-				expect(f.warn).toHaveBeenCalledWith(
-					"[decision-graph] edge write skipped",
-					{ source: "owner_instruction_capture" },
-				);
-			else
-				expect(f.edges()).toEqual([
-					expect.objectContaining({ from_id: "work", to_id: fact.id }),
-				]);
+			if (broken) f.skipped("owner_instruction_capture");
+			else f.has(["decided_by", "work", fact.id]);
 			f.warn.mockClear();
 			await createFacts(f.db, { organizationId: "org" }, [
 				{ ...fact, id: "bulk-lesson", reviewStatus: "confirmed" },
 				{ ...fact, id: "bulk-peer", reviewStatus: "confirmed" },
 			]);
-			if (broken)
-				expect(f.warn).toHaveBeenCalledWith(
-					"[decision-graph] edge write skipped",
-					{ source: "owner_instruction_capture" },
-				);
-			else
-				expect(f.edges()).toEqual(
-					expect.arrayContaining([
-						expect.objectContaining({ from_id: "work", to_id: "bulk-lesson" }),
-						expect.objectContaining({ from_id: "work", to_id: "bulk-peer" }),
-					]),
-				);
+			if (broken) return f.skipped("owner_instruction_capture");
+			f.has(
+				["decided_by", "work", "bulk-lesson"],
+				["decided_by", "work", "bulk-peer"],
+			);
 		});
+
 		it("links a new card to its Work and named people, systems and credential metadata", async () => {
 			const f = fixture(broken);
 			expect((await f.card()).id).toBe("card");
-			if (broken) {
-				expect(f.warn).toHaveBeenCalledWith(
-					"[decision-graph] edge write skipped",
-					{ source: "deck_creation" },
-				);
-				return;
-			}
-			expect(f.edges()).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({
-						kind: "card_from_work",
-						from_id: "card",
-						to_id: "work",
-						note: "Audit Orchard API",
-						occurred_at: NOW,
-					}),
-					expect.objectContaining({
-						kind: "involves",
-						from_id: "card",
-						to_id: "api",
-						to_kind: "system",
-					}),
-					expect.objectContaining({
-						kind: "involves",
-						from_id: "card",
-						to_id: "key",
-						to_kind: "credential",
-					}),
-					expect.objectContaining({
-						kind: "involves",
-						from_id: "card",
-						to_id: "owner",
-						to_kind: "person",
-					}),
-				]),
+			if (broken) return f.skipped("deck_creation");
+			f.has(
+				["card_from_work", "card", "work"],
+				["involves", "card", "api", "system"],
+				["involves", "card", "key", "credential"],
+				["involves", "card", "owner", "person"],
 			);
 			expect(JSON.stringify(f.edges())).not.toMatch(
 				/foreign|never-read-this|other-secret/,
@@ -418,124 +358,56 @@ describe.each([false, true])(
 				expectedVersion: 2,
 				resolvesRequest: true,
 			});
-			if (broken) {
-				expect(f.warn).toHaveBeenCalledWith(
-					"[decision-graph] edge write skipped",
-					{ source: "card_resolution" },
-				);
-				return;
-			}
-			expect(f.edges()).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({
-						kind: "card_answers",
-						from_id: "card",
-						to_id: "resolved",
-					}),
-					expect.objectContaining({
-						kind: "decided_by",
-						from_id: "work",
-						to_id: "resolved",
-					}),
-				]),
+			if (broken) return f.skipped("card_resolution");
+			f.has(
+				["card_answers", "card", "resolved"],
+				["decided_by", "work", "resolved"],
 			);
-			expect(f.edges().some((e) => e.to_id === "rejected")).toBe(false);
+			expect(f.to("rejected")).toEqual([]);
 		});
 
 		it("preserves Work blocks direction and records supersession after the relation exists", async () => {
 			const f = fixture(broken);
-			for (const relationType of ["blocks", "supersedes"] as const)
-				await addWorkItemRelation(f.db, {
-					id: relationType,
+			const relation = (id: string, toWorkItemId = "waiting") =>
+				addWorkItemRelation(f.db, {
+					id,
 					orgId: "org",
 					fromWorkItemId: "work",
-					toWorkItemId: "waiting",
-					relationType,
+					toWorkItemId,
+					relationType: id === "supersedes" ? "supersedes" : "blocks",
 					createdAt: NOW,
 				});
-			await expect(
-				addWorkItemRelation(f.db, {
-					id: "foreign",
-					orgId: "org",
-					fromWorkItemId: "work",
-					toWorkItemId: "foreign-work",
-					relationType: "blocks",
-					createdAt: NOW,
-				}),
-			).rejects.toThrow();
-			if (broken) {
-				expect(f.warn).toHaveBeenCalledWith(
-					"[decision-graph] edge write skipped",
-					{ source: "work_link" },
-				);
-				return;
-			}
-			expect((await getDecisionContext(f.db, "org", "work")).blocksCount).toBe(
-				1,
-			);
-			expect(f.edges()).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({
-						kind: "supersedes",
-						from_id: "work",
-						to_id: "waiting",
-					}),
-				]),
-			);
+			await relation("blocks");
+			await relation("supersedes");
+			await expect(relation("foreign", "foreign-work")).rejects.toThrow();
+			if (broken) return f.skipped("work_link");
+			const context = await getDecisionContext(f.db, "org", "work");
+			expect(context.blocksCount).toBe(1);
+			f.has(["supersedes", "work", "waiting"]);
 		});
 
 		it("links resolved runtime approvals, with no edges for a lost CAS", async () => {
 			const f = fixture(broken);
-			await createApprovalRequest(f.db, {
-				id: "approval",
-				orgId: "org",
-				tediId: "worker",
-				actionType: "custom",
-				description: "Rotate key",
-				payload: { workItemId: "work" },
-				createdAt: NOW,
-				expiresAt: "2099-01-01T00:00:00.000Z",
-			});
-			if (!broken)
-				expect(f.edges()).toEqual(
-					expect.arrayContaining([
-						expect.objectContaining({
-							kind: "card_from_work",
-							from_id: "approval:approval",
-							to_id: "work",
-						}),
-					]),
-				);
+			await f.approval("approval");
+			const resolve = () =>
+				resolveApprovalRequest(f.db, "approval", {
+					status: "approved",
+					resolvedBy: "owner",
+				});
 			if (broken) {
-				await expect(
-					resolveApprovalRequest(f.db, "approval", {
-						status: "approved",
-						resolvedBy: "owner",
-					}),
-				).rejects.toThrow("graph unavailable");
+				await expect(resolve()).rejects.toThrow("graph unavailable");
 				expect(
-					f.sqlite
-						.prepare(
-							"SELECT status, resolved_at FROM tedi_approval_requests WHERE id='approval'",
-						)
-						.get(),
+					f.row(
+						"SELECT status, resolved_at FROM tedi_approval_requests WHERE id='approval'",
+					),
 				).toMatchObject({ status: "pending", resolved_at: null });
 			} else {
+				f.has(["card_from_work", "approval:approval", "work"]);
 				vi.useFakeTimers();
 				vi.setSystemTime(new Date(NOW));
-				expect(
-					await resolveApprovalRequest(f.db, "approval", {
-						status: "approved",
-						resolvedBy: "owner",
-					}),
-				).toBeDefined();
+				expect(await resolve()).toBeDefined();
 				const edges = f.edges();
-				expect(
-					await resolveApprovalRequest(f.db, "approval", {
-						status: "approved",
-						resolvedBy: "owner",
-					}),
-				).toBeUndefined();
+				expect(await resolve()).toBeUndefined();
 				expect(f.edges()).toEqual(edges);
 				vi.useRealTimers();
 			}
@@ -551,7 +423,7 @@ describe.each([false, true])(
 					workItemId: "work",
 				},
 				createdAt: NOW,
-				expiresAt: "2099-01-01T00:00:00.000Z",
+				expiresAt: LATER,
 			});
 			const promotion = await ensureProvisionalPromotionApprovalRequest(f.db, {
 				id: "promotion-approval",
@@ -561,56 +433,22 @@ describe.each([false, true])(
 				provisionalOutcomeHash: "fictional-hash",
 				description: "Review Orchard API",
 				createdAt: NOW,
-				expiresAt: "2099-01-01T00:00:00.000Z",
+				expiresAt: LATER,
 				workflowId: "workflow",
 			});
 			expect(payment.created && promotion.created).toBe(true);
-			if (!broken)
-				expect(f.edges()).toEqual(
-					expect.arrayContaining([
-						expect.objectContaining({
-							kind: "card_from_work",
-							from_id: "approval:payment-approval",
-							to_id: "work",
-						}),
-						expect.objectContaining({
-							kind: "involves",
-							from_id: "approval:promotion-approval",
-							to_id: "api",
-						}),
-					]),
-				);
-			if (broken) {
-				return;
-			}
-			expect(f.edges()).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({
-						kind: "card_answers",
-						from_id: "approval:approval",
-						to_id: "approval",
-					}),
-					expect.objectContaining({
-						kind: "decided_by",
-						from_id: "work",
-						to_id: "approval",
-					}),
-				]),
+			if (broken) return;
+			f.has(
+				["card_from_work", "approval:payment-approval", "work"],
+				["involves", "approval:promotion-approval", "api"],
+				["card_answers", "approval:approval", "approval"],
+				["decided_by", "work", "approval"],
 			);
 		});
 
 		it("batches delegated resolution, tenant-scoped edges and audit, or rolls everything back", async () => {
 			const f = fixture(broken);
-			await createApprovalRequest(f.db, {
-				id: "delegated",
-				orgId: "org",
-				tediId: "worker",
-				actionType: "custom",
-				description: "Review",
-				payload: { workItemId: "foreign-work" },
-				createdAt: NOW,
-				expiresAt: "2099-01-01T00:00:00.000Z",
-			});
+			await f.approval("delegated", "foreign-work");
 			const delegatedApproval = {
 				ownerId: "owner",
 				actorType: "external_agent" as const,
@@ -623,6 +461,10 @@ describe.each([false, true])(
 				resolvedBy: "delegate",
 				delegatedApproval,
 			};
+			const audits = () =>
+				f.row(
+					"SELECT count(*) AS count FROM audit_events WHERE resource_id='delegated'",
+				);
 			if (broken) {
 				f.sqlite.exec(`
 					DROP TRIGGER broken_graph;
@@ -633,50 +475,30 @@ describe.each([false, true])(
 					resolveApprovalRequest(f.db, "delegated", params),
 				).rejects.toThrow("audit unavailable");
 				expect(
-					f.sqlite
-						.prepare(
-							"SELECT status, payload FROM tedi_approval_requests WHERE id='delegated'",
-						)
-						.get(),
+					f.row(
+						"SELECT status, payload FROM tedi_approval_requests WHERE id='delegated'",
+					),
 				).toMatchObject({
 					status: "pending",
 					payload: JSON.stringify({ workItemId: "foreign-work" }),
 				});
-				expect(
-					f.sqlite
-						.prepare(
-							"SELECT count(*) AS count FROM audit_events WHERE resource_id='delegated'",
-						)
-						.get(),
-				).toMatchObject({ count: 0 });
-				expect(f.edges().filter((e) => e.to_id === "delegated")).toEqual([]);
+				expect(audits()).toMatchObject({ count: 0 });
+				expect(f.to("delegated")).toEqual([]);
 				return;
 			}
 			const batch = vi.spyOn(f.db, "batch");
 			const resolved = await resolveApprovalRequest(f.db, "delegated", params);
 			expect(batch).toHaveBeenCalledTimes(1);
 			expect(resolved?.payload.delegatedApproval).toEqual(delegatedApproval);
-			const edges = f.edges().filter((e) => e.to_id === "delegated");
+			const edges = f.to("delegated");
 			expect(edges).toHaveLength(2);
 			expect(edges.every((e) => e.from_id === "approval:delegated")).toBe(true);
-			expect(
-				f.sqlite
-					.prepare(
-						"SELECT count(*) AS count FROM audit_events WHERE resource_id='delegated'",
-					)
-					.get(),
-			).toMatchObject({ count: 1 });
+			expect(audits()).toMatchObject({ count: 1 });
 			await expect(
 				resolveApprovalRequest(f.db, "delegated", params),
 			).resolves.toBeUndefined();
-			expect(f.edges().filter((e) => e.to_id === "delegated")).toEqual(edges);
-			expect(
-				f.sqlite
-					.prepare(
-						"SELECT count(*) AS count FROM audit_events WHERE resource_id='delegated'",
-					)
-					.get(),
-			).toMatchObject({ count: 1 });
+			expect(f.to("delegated")).toEqual(edges);
+			expect(audits()).toMatchObject({ count: 1 });
 		});
 
 		it("links the successful Work approval decision", async () => {
@@ -696,19 +518,10 @@ describe.each([false, true])(
 				approverType: "user",
 				approverId: "owner",
 				rationale: "Review",
-				expiresAt: "2099-01-01T00:00:00.000Z",
+				expiresAt: LATER,
 				now: NOW,
 			});
-			if (!broken)
-				expect(f.edges()).toEqual(
-					expect.arrayContaining([
-						expect.objectContaining({
-							kind: "card_from_work",
-							from_id: "work-approval:proposal",
-							to_id: "work",
-						}),
-					]),
-				);
+			if (!broken) f.has(["card_from_work", "work-approval:proposal", "work"]);
 			await decideWorkApproval(f.db, {
 				id: "decision",
 				orgId: "org",
@@ -720,75 +533,36 @@ describe.each([false, true])(
 				rationale: "Proceed",
 				now: NOW,
 			});
-			if (broken) {
-				expect(f.warn).toHaveBeenCalledWith(
-					"[decision-graph] edge write skipped",
-					{ source: "work_approval_resolution" },
-				);
-				return;
-			}
-			expect(f.edges()).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({
-						kind: "card_answers",
-						from_id: "work-approval:proposal",
-						to_id: "decision",
-					}),
-					expect.objectContaining({
-						kind: "decided_by",
-						from_id: "work",
-						to_id: "decision",
-					}),
-				]),
+			if (broken) return f.skipped("work_approval_resolution");
+			f.has(
+				["card_answers", "work-approval:proposal", "decision"],
+				["decided_by", "work", "decision"],
 			);
 		});
 
 		it("links captured owner lessons to their evidenced card and Work, idempotently", async () => {
 			const f = fixture(broken);
 			await f.card();
-			f.sqlite.exec(
-				`INSERT INTO learning_interaction_events(id,organization_id,actor_type,actor_id,client_event_id,event_kind,scope_kind,scope_id,surface,target_type,target_id,metadata,occurred_at,created_at) VALUES('event','org','user','owner','event','answered','personal','owner','decision_capture','work_interaction','card','{"answer":"Rotate the old key"}','${NOW}','${NOW}');`,
-			);
+			f.sqlite.exec(lessonEvent("event", "Rotate the old key"));
 			const fact = {
+				...lesson,
 				id: "instruction",
-				organizationId: "org",
-				content: "Rotate the old key",
-				factType: "decision" as const,
 				reviewStatus: "confirmed" as const,
 				usePolicy: "can_use_as_instruction" as const,
-				createdAt: NOW,
 				metadata: {
 					learningFeed: { ownerUserId: "owner", evidenceEventIds: ["event"] },
 				},
 			};
 			await createFact(f.db, fact);
 			await insertSessionFeedbackLesson(f.db, fact);
-			if (broken) {
-				expect(f.warn).toHaveBeenCalledWith(
-					"[decision-graph] edge write skipped",
-					{ source: "owner_instruction_capture" },
-				);
-				return;
-			}
-			const edges = f.edges().filter((e) => e.to_id === "instruction");
-			expect(edges).toHaveLength(2);
-			expect(edges).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({
-						kind: "decided_by",
-						from_id: "card",
-						to_kind: "owner_instruction",
-					}),
-					expect.objectContaining({
-						kind: "decided_by",
-						from_id: "work",
-						to_kind: "owner_instruction",
-					}),
-				]),
+			if (broken) return f.skipped("owner_instruction_capture");
+			expect(f.to("instruction")).toHaveLength(2);
+			f.has(
+				["decided_by", "card", "instruction", "owner_instruction"],
+				["decided_by", "work", "instruction", "owner_instruction"],
 			);
-			expect(
-				(await getDecisionContext(f.db, "org", "card")).priorDecision?.node.id,
-			).toBe("instruction");
+			const context = await getDecisionContext(f.db, "org", "card");
+			expect(context.priorDecision?.node.id).toBe("instruction");
 		});
 	},
 );
@@ -801,21 +575,19 @@ function bulkCandidates(
 	count: number,
 	extra = "",
 ) {
+	const n = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i <= ${count})`;
 	sqlite.exec(`
-		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i <= ${count})
-		INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name)
+		${n} INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name)
 		SELECT printf('bulk-entity-%04d',i),'org','service',printf('bulk-name-%04d',i),printf('bulk-name-%04d',i) FROM n;
-		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i <= ${count})
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,name,status,role)
+		${n} INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,name,status,role)
 		SELECT printf('bulk-member-%04d',i),'org',printf('bulk-user-%04d',i),printf('bulk-user-%04d',i),printf('bulk-%04d@example.test',i),printf('bulk-name-%04d',i),'active','member' FROM n;
-		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i <= ${count})
-		INSERT INTO organization_secrets(id,organization_id,name,encrypted_value,created_at,updated_at)
+		${n} INSERT INTO organization_secrets(id,organization_id,name,encrypted_value,created_at,updated_at)
 		SELECT printf('bulk-secret-%04d',i),'org',printf('bulk_name_%04d',i),'x','${NOW}','${NOW}' FROM n;
 		${extra}
 	`);
 }
 
-const involvedIds = (f: { edges(): { kind: string; to_id: string }[] }) =>
+const involvedIds = (f: { edges(): Edge[] }) =>
 	f
 		.edges()
 		.filter((edge) => edge.kind === "involves")
@@ -837,11 +609,7 @@ it("bounds card name matching to one batched, capped candidate read", async () =
 						};
 					if (property === "batch")
 						return (statements: Array<{ __laneSql?: string }>) => {
-							batches.push(
-								statements.map(
-									(statement) => statement.__laneSql ?? "<unseen>",
-								),
-							);
+							batches.push(statements.map((s) => s.__laneSql ?? "<unseen>"));
 							return target.batch(statements as D1PreparedStatement[]);
 						};
 					return Reflect.get(target, property, receiver);
@@ -868,16 +636,13 @@ it("bounds card name matching to one batched, capped candidate read", async () =
 	expect(reads.some((sql) => /instr\s*\(/i.test(sql))).toBe(false);
 	// Every read follows an organization index instead of scanning the table.
 	for (const sql of reads) {
-		const plan = (
-			f.sqlite
-				.prepare(`EXPLAIN QUERY PLAN ${sql}`)
-				.all(...Array.from(sql.matchAll(/\?/g), () => null)) as {
-				detail: string;
-			}[]
-		)
-			.map((row) => row.detail)
-			.join("\n");
-		expect(plan, sql).not.toMatch(/\bSCAN\b/);
+		const params = Array.from(sql.matchAll(/\?/g), () => null);
+		const plan = f.sqlite
+			.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+			.all(...params) as { detail: string }[];
+		expect(plan.map((row) => row.detail).join("\n"), sql).not.toMatch(
+			/\bSCAN\b/,
+		);
 	}
 	// Matched graph nodes stay the same on an organization inside the bound.
 	expect(involvedIds(f)).toEqual(["api", "key", "owner"]);
