@@ -72,7 +72,7 @@ describe("AgentRunCardView", () => {
 		);
 		expect(
 			waiting.host.querySelector("[data-slot=agent-run-executor]")?.textContent,
-		).toContain("Waiting for a runner");
+		).toContain("Waiting for a computer");
 		waiting.unmount();
 	});
 

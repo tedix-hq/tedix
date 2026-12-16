@@ -7,7 +7,7 @@ import { ListEmpty, ListState } from "@/components/list-state";
 import { osQuery } from "@/lib/os-query-options";
 
 const STATE_LABEL: Record<AgentRun["state"], string> = {
-	waiting_for_runner: "Waiting for a runner",
+	waiting_for_runner: "Waiting for a computer",
 	running: "Running",
 	ended: "Ended",
 };

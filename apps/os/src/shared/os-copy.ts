@@ -498,7 +498,7 @@ const ENGLISH_COPY = {
 		inProgress: "In progress: an agent is working on it now. No action needed.",
 		waitingNextStep: "Waiting for the next step",
 		needsExecutor: "Choose who should do this task",
-		queuedForRunner: "Queued for a runner",
+		queuedForRunner: "Queued for a computer",
 		needsApproval: "Accepted · waiting for approval before it can run",
 		openApprovals: "Open approvals",
 		atAGlance: "At a glance",

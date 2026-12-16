@@ -74,10 +74,10 @@ function LinkedWorkPickup({ workItemId }: { workItemId: string }) {
 	else if (queued) {
 		status =
 			problem === "server"
-				? "Queued · a runner reported a service problem"
+				? "Queued · a computer reported a service problem"
 				: problem === "sign_in"
-					? "Queued · a runner reported a sign-in problem"
-					: "Queued for a runner";
+					? "Queued · a computer reported a sign-in problem"
+					: "Queued for a computer";
 	} else if (item && !item.executorId) status = "Needs someone to run it";
 	else if (isError) status = "Could not check why this task is waiting";
 

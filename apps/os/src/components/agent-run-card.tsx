@@ -201,7 +201,7 @@ export function AgentRunCardView({
 				.filter(Boolean)
 				.join(" ")
 		: waiting || (run && !run.live && !run.attemptId)
-			? "Waiting for a runner"
+			? "Waiting for a computer"
 			: agentName;
 	const status = failed
 		? "The run could not be loaded. Open the task to see it."
