@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { Folder, FolderPlus } from "@phosphor-icons/react";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
+import { OS_OUTPUT_FOLDER_PATH_MAX_LENGTH } from "@tedix/api-contract/utils/os-output-limits";
 import { useId, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -69,7 +70,8 @@ export function normalizeFolderInput(value: string): string | null {
 		.map((segment) => segment.trim())
 		.filter(Boolean)
 		.join("/")
-		.slice(0, 200);
+		.slice(0, OS_OUTPUT_FOLDER_PATH_MAX_LENGTH)
+		.replace(/\/$/, "");
 	return path || null;
 }
 

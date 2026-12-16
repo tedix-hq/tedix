@@ -407,7 +407,8 @@ export async function listOsOutputFolders(
 
 /**
  * Rename a folder path inside one workspace; every file under the old path
- * (subfolders included) moves with it. Returns how many files moved.
+ * (subfolders included) moves with it. Returns how many files moved, or null
+ * if any resulting path would be too long.
  */
 export async function renameOsOutputFolder(
 	...args: [

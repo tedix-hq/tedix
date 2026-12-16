@@ -1,6 +1,7 @@
 /** Workspace-owned documents with R2 bodies and atomic SQLite writes. */
 
 import { and, desc, eq, getColumns, inArray, sql } from "drizzle-orm";
+import { OS_OUTPUT_FOLDER_PATH_MAX_LENGTH } from "@tedix/api-contract/utils/os-output-limits";
 import type { DbQueryClient } from "../../query-client";
 import type { CommitCollaborationOutputParams } from "../os-workspaces/collaboration-merge";
 import {
@@ -286,28 +287,37 @@ function folderPathOrDescendant(path: string) {
 /**
  * Move every file in `from` (and its subfolders) to `to`. Subfolders come
  * along because their stored paths share the `from` prefix. Returns how many
- * files moved; `to` may differ only in its last segment.
+ * files moved, or null if any resulting path would be too long.
  */
 export function renameOsOutputFolder(
 	db: TenantStoreDb,
 	scope: { organizationId: string; workspaceId: string },
 	from: string,
 	to: string,
-): number {
-	const now = new Date().toISOString();
+): number | null {
+	const subtree = and(
+		eq(osOutputs.organizationId, scope.organizationId),
+		eq(osOutputs.workspaceId, scope.workspaceId),
+		folderPathOrDescendant(from),
+	);
+	const renamedPath = sql<string>`${to} || substr(${osOutputs.folderPath}, length(${from}) + 1)`;
+	// Both statements are synchronous in the workspace object. Use JS length
+	// to match the API schema: SQLite counts an emoji as one character.
+	const paths = db
+		.selectDistinct({ path: renamedPath })
+		.from(osOutputs)
+		.where(subtree)
+		.all();
+	if (paths.some(({ path }) => path.length > OS_OUTPUT_FOLDER_PATH_MAX_LENGTH))
+		return null;
+
 	return db
 		.update(osOutputs)
 		.set({
-			folderPath: sql`${to} || substr(${osOutputs.folderPath}, length(${from}) + 1)`,
-			updatedAt: now,
+			folderPath: renamedPath,
+			updatedAt: new Date().toISOString(),
 		})
-		.where(
-			and(
-				eq(osOutputs.organizationId, scope.organizationId),
-				eq(osOutputs.workspaceId, scope.workspaceId),
-				folderPathOrDescendant(from),
-			),
-		)
+		.where(subtree)
 		.returning({ id: osOutputs.id })
 		.all().length;
 }

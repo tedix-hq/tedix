@@ -13,6 +13,9 @@
  */
 export const OS_OUTPUT_CONTENT_MAX_BYTES = 8_000_000;
 
+/** Maximum folder path length in UTF-16 code units, including slashes. */
+export const OS_OUTPUT_FOLDER_PATH_MAX_LENGTH = 200;
+
 /** Maximum size in bytes of an MCP request body, including its JSON-RPC envelope. */
 export const MCP_REQUEST_BODY_MAX_BYTES = 4 * 1024 * 1024;
 

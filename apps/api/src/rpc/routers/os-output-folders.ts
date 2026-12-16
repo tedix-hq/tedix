@@ -1,5 +1,6 @@
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import { OS_OUTPUT_FOLDER_PATH_MAX_LENGTH } from "@tedix/api-contract/utils/os-output-limits";
 import {
 	deleteOsOutputFolder,
 	listOsOutputFolders,
@@ -72,17 +73,21 @@ export const outputsListFolders = readOs.outputs.listFolders.handler(
 export const outputsRenameFolder = authorOs.outputs.renameFolder.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
-		return {
-			moved: await renameOsOutputFolder(
-				queryDb(context),
-				{
-					organizationId: workspace.organizationId,
-					workspaceId: workspace.id,
-				},
-				input.from,
-				input.to,
-			),
-		};
+		const moved = await renameOsOutputFolder(
+			queryDb(context),
+			{
+				organizationId: workspace.organizationId,
+				workspaceId: workspace.id,
+			},
+			input.from,
+			input.to,
+		);
+		if (moved === null)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				`This rename would make a folder path longer than ${OS_OUTPUT_FOLDER_PATH_MAX_LENGTH} characters.`,
+			);
+		return { moved };
 	},
 );
 

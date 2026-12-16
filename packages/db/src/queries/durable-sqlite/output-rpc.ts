@@ -130,7 +130,7 @@ export interface OutputQueryResults {
 	update: Awaited<ReturnType<typeof outputs.updateOsOutput>>;
 	delete: Awaited<ReturnType<typeof outputs.deleteOsOutput>>;
 	folders: string[];
-	renameFolder: number;
+	renameFolder: ReturnType<typeof outputs.renameOsOutputFolder>;
 	deleteFolder: number;
 }
 

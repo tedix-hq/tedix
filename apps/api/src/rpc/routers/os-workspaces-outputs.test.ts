@@ -181,6 +181,42 @@ describe("outputs", () => {
 		c = clients();
 	});
 
+	it("rejects a folder rename that would make a descendant path too long without moving any files", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const outputs = c.org1.outputs;
+		const from = "reports";
+		const suffix = "/deep";
+		const before = [];
+		for (const folderPath of [from, `${from}${suffix}`]) {
+			const { output } = await outputs.create({
+				workspaceId,
+				kind: "document",
+				title: folderPath,
+			});
+			before.push(
+				(await outputs.setFolder({ outputId: output.id, folderPath })).output,
+			);
+		}
+
+		// Emoji count as two UTF-16 code units in the folder path schema.
+		const boundary = `${"📁".repeat(97)}x`;
+		await expect(
+			outputs.renameFolder({ workspaceId, from, to: `${boundary}x` }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		for (const output of before) {
+			expect((await outputs.get({ outputId: output.id })).output).toEqual(
+				output,
+			);
+		}
+
+		await expect(
+			outputs.renameFolder({ workspaceId, from, to: boundary }),
+		).resolves.toEqual({ moved: 2 });
+		expect(await outputs.listFolders({ workspaceId })).toEqual({
+			items: [boundary, `${boundary}${suffix}`],
+		});
+	});
+
 	it("reads the current Output directly in its workspace without a location index", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const { output, revision } = await c.org1.outputs.create({

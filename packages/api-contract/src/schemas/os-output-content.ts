@@ -3,6 +3,7 @@ import { OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS } from "../utils/os-output-assets";
 import {
 	OS_DECK_MAX_SLIDES,
 	OS_DOCUMENT_MAX_BLOCKS,
+	OS_OUTPUT_FOLDER_PATH_MAX_LENGTH,
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
 } from "../utils/os-output-limits";
@@ -359,7 +360,7 @@ export const OsOutputFolderPathSchema = z
 	.string()
 	.trim()
 	.min(1)
-	.max(200)
+	.max(OS_OUTPUT_FOLDER_PATH_MAX_LENGTH)
 	.regex(
 		/^[^/]+(\/[^/]+)*$/,
 		"Folder paths are slash-separated names with no empty segments",
