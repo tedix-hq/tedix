@@ -11,7 +11,7 @@ import {
 	verifyWebhookCallback,
 	webhookDeliveryTarget,
 } from "./interaction-events";
-import { createMcpLogger } from "./log";
+import { contentFreeMcpException, createMcpLogger } from "./log";
 import { InteractionEventError } from "./mcp-events-errors";
 import {
 	assertEventCursor,
@@ -222,11 +222,18 @@ async function authorizeSubscriber(
 			eventReadScopes(name),
 			{ requireWebhooks },
 		);
-	} catch {
-		throw new InteractionEventError(
-			-32024,
-			"Current human OAuth access to this organization and event is required",
-		);
+	} catch (error) {
+		if (error instanceof EventAccessDeniedError)
+			throw new InteractionEventError(
+				-32024,
+				"Current human OAuth access to this organization and event is required",
+			);
+		log.warn("Event authorization check unavailable", {
+			event: "mcp_event.authorization_unavailable",
+			outcome: "unavailable",
+			error: contentFreeMcpException(error),
+		});
+		throw new InteractionEventError(-32603, "Event authorization unavailable");
 	}
 	if (authority.organizationId !== organizationId)
 		throw InteractionEventError.forbidden("Organization not selected");

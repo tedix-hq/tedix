@@ -358,6 +358,34 @@ describe("events/subscribe webhook delivery", () => {
 		).toHaveLength(1);
 	});
 
+	it("returns a retryable error when the access check is unavailable, -32024 when denied", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const unsubscribeParams = {
+			name: "work.item.state_changed",
+			arguments: { organization_id: ORG_A },
+			delivery: { mode: "webhook", url: CALLBACK },
+		};
+		f.setAccessCheckReachable(false);
+		await expect(
+			subscribeEventWebhook(env, alice, subscribeParams(), f.dependencies),
+		).rejects.toMatchObject({ code: -32603 });
+		await expect(
+			unsubscribeEventWebhook(env, alice, unsubscribeParams, f.dependencies),
+		).rejects.toMatchObject({ code: -32603 });
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({ event: "mcp_event.authorization_unavailable" }),
+		);
+		f.setAccessCheckReachable(true);
+		f.tokens.set("Bearer alice", { owner: "alice", orgs: [] });
+		await expect(
+			subscribeEventWebhook(env, alice, subscribeParams(), f.dependencies),
+		).rejects.toMatchObject({ code: -32024 });
+		await expect(
+			unsubscribeEventWebhook(env, alice, unsubscribeParams, f.dependencies),
+		).rejects.toMatchObject({ code: -32024 });
+		warn.mockRestore();
+	});
+
 	it("rechecks access at delivery and ends the lease once access is revoked", async () => {
 		await subscribeEventWebhook(
 			env,
