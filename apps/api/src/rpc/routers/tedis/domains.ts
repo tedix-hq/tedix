@@ -8,6 +8,7 @@ import {
 	getCustomDomainsByTedi,
 	removeCustomDomain,
 } from "@tedix/db/queries/tedis";
+import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import { normalizeSurfaceHostname } from "@tedix/tenant-directory";
 import {
 	AUTHZ,
@@ -41,12 +42,19 @@ export const addCustomDomainProcedure = authedTedisOs.addCustomDomain
 	.handler(async ({ input, context }) => {
 		await requireTediAccess(context, input.tediId);
 
+		// The hostname is unique across every tedi and organization; report a
+		// clash as CONFLICT without naming who holds it.
 		const domain = await addCustomDomain(context.db, {
 			id: crypto.randomUUID(),
 			tediId: input.tediId,
 			hostname: normalizeSurfaceHostname(input.hostname),
 			status: "pending",
 			sslStatus: "pending",
+		}).catch((error: unknown) => {
+			if (isUniqueConstraintError(error)) {
+				throw createError(ErrorCodes.CONFLICT, "Domain is already in use");
+			}
+			throw error;
 		});
 
 		console.log(
