@@ -4,6 +4,20 @@ import {
 	jsonRpcEnvelopeResponse,
 } from "./json-rpc-envelope";
 
+it.each([
+	[-32_603, 500],
+	[-32_600, 400],
+	[-32_022, 400],
+	[-32_601, 404],
+])("maps fast-path JSON-RPC error %i to HTTP %i", (code, status) => {
+	const response = jsonRpcEnvelopeErrorResponse(
+		{ body: { id: 1 } },
+		code,
+		"error",
+	);
+	expect(response.status).toBe(status);
+});
+
 it("echoes only string or number ids in fast-path responses", async () => {
 	const ids = [{ a: 1 }, true, "x", 7, undefined];
 	const expected = [null, null, "x", 7, null];

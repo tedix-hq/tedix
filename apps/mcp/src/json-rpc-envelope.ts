@@ -113,10 +113,8 @@ export async function readJsonRpcEnvelope(
 }
 
 /**
- * Fast-path JSON-RPC error envelope. The ladder codes (`-32600`/`-32020`/`-32021`)
- * and `-32022` answer 400, while method-not-found (`-32601`, e.g.
- * `subscriptions/listen` without the `MCP_SUBSCRIPTIONS` binding) answers 404
- * per the modern spec's method-not-found → HTTP 404 mapping.
+ * Fast-path JSON-RPC error envelope. Internal errors (`-32603`) answer 500,
+ * method-not-found (`-32601`) answers 404, and other codes answer 400.
  */
 export function jsonRpcEnvelopeErrorResponse(
 	envelope: JsonRpcEnvelope,
@@ -130,7 +128,7 @@ export function jsonRpcEnvelopeErrorResponse(
 		error: { code, message, ...(data ? { data } : {}) },
 	};
 	return new Response(JSON.stringify(payload), {
-		status: code === -32_601 ? 404 : 400,
+		status: code === -32_603 ? 500 : code === -32_601 ? 404 : 400,
 		headers: { "Content-Type": "application/json" },
 	});
 }
