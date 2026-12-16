@@ -35,15 +35,17 @@ import {
 	readRunTraceRoute,
 	resolveDelegationWorkOrderRoute,
 } from "./kernel-runtime/child-run-reads";
+import { readRunEventsRoute } from "./kernel-runtime/run-events-route";
 import {
 	cancelRunRoute,
-	readRunEventsRoute,
-	respondApprovalRoute,
+	controlRunSteeringRoute,
+	steerRunRoute,
+} from "./kernel-runtime/run-steering-routes";
+import { respondApprovalRoute } from "./kernel-runtime/approval-response-route";
+import {
 	retryDelegationRoute,
 	retryRunRoute,
-	steerRunRoute,
-	controlRunSteeringRoute,
-} from "./kernel-runtime/delegation-control";
+} from "./kernel-runtime/retry-routes";
 import { enqueueMessageRoute } from "./kernel-runtime/message-enqueue";
 import {
 	getRepoCommitApprovalStatusRoute,

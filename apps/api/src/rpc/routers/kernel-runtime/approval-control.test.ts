@@ -26,7 +26,8 @@ import {
 import { apiKeyContext, userContext } from "../../test-context";
 import { approveHomePlanAssignmentsCore } from "./home-plan-approval";
 import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";
-import { cancelRunRoute, respondApprovalRoute } from "./delegation-control";
+import { respondApprovalRoute } from "./approval-response-route";
+import { cancelRunRoute } from "./run-steering-routes";
 import { delegationWorkOrderApprovalRequestId } from "./run-reads-streams";
 import { tediApprovalsContractRouter } from "../tedi-approvals";
 
