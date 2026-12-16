@@ -8,7 +8,7 @@ import {
 import { readFileSync, mkdirSync, writeFileSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { homedir } from "node:os";
-import { codexGoals, codexThreadNames } from "./learn-context";
+import { codexGoals, codexThreadNames } from "./learn-context-options";
 import type { SessionSummary } from "./learn-profile-digest";
 import type { WorkstreamIdentity } from "./learn-profile-workstreams";
 

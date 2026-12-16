@@ -22,14 +22,14 @@
  *    and phone numbers.
  */
 import { unknownOptionError } from "./unknown-option";
+import type { ContextDeps } from "./learn-context";
 import {
-	type ContextDeps,
 	stateDirectory,
 	cachedModel,
 	caller,
 	codexGoals,
 	askedFor,
-} from "./learn-context";
+} from "./learn-context-options";
 import {
 	withoutNames,
 	type Candidate,

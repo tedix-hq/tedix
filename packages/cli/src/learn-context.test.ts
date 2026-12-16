@@ -3,7 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type OrganizationTarget } from "./agent-context-targets";
-import { runContext, runReview } from "./learn-context";
+import { runContext } from "./learn-context";
+import { runReview } from "./learn-review";
 const TARGET: OrganizationTarget = {
 	status: "bound",
 	workspace: "acme",

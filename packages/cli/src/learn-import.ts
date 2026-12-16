@@ -744,10 +744,11 @@ export async function runLearnCommand(
 		return runProfile(args, deps);
 	}
 	if (action === "context" || action === "review" || action === "onboard") {
-		const learn = await import("./learn-context");
-		if (action === "context") return learn.runContext(args, deps);
-		if (action === "review") return learn.runReview(args, deps);
-		return learn.runOnboard(args, deps);
+		if (action === "context")
+			return (await import("./learn-context")).runContext(args, deps);
+		if (action === "review")
+			return (await import("./learn-review")).runReview(args, deps);
+		return (await import("./learn-onboard")).runOnboard(args, deps);
 	}
 	if (action !== "import-sessions") {
 		write(learnUsage);
