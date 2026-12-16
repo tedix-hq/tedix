@@ -802,7 +802,7 @@ export function registerResourceTemplates(agent: ServerContext): void {
 			description:
 				"Generated MCP-App widget shell. URI: ui://widgets/mcp-app/{appSlug}/r/{layoutId}.html",
 		},
-		async (uri, variables) => {
+		async (uri, variables, ctx) => {
 			const appSlug = resourceVariable(variables.appSlug);
 			const widgetPath = resourceVariable(variables.widgetPath);
 			const route = normalizeGeneratedWidgetRoute(widgetPath);
@@ -855,7 +855,7 @@ export function registerResourceTemplates(agent: ServerContext): void {
 					appSlug,
 					route,
 					"Generated MCP-App widget",
-					extraHeaders,
+					{ extraHeaders, signal: ctx?.mcpReq?.signal },
 				),
 				agent.buildAppCsp(),
 			]);

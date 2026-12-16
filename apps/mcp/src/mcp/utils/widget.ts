@@ -26,6 +26,7 @@ import { contentFreeMcpException, createMcpLogger } from "../../log";
 import type { OpenAiWidgetCSP } from "../types";
 
 const log = createMcpLogger("mcp.widget.fetch");
+const WIDGET_FETCH_TIMEOUT_MS = 5_000;
 
 /**
  * Default CSP domains for widgets.
@@ -158,6 +159,7 @@ export interface FetchWidgetOptions {
 	 * Used by render widgets to pass layout specs via X-Tedix-Layout-Spec.
 	 */
 	extraHeaders?: Record<string, string>;
+	signal?: AbortSignal;
 }
 
 /**
@@ -206,22 +208,41 @@ export async function fetchWidgetHtml(
 		Object.assign(headers, options.extraHeaders);
 	}
 
-	const response = await fetch(url, {
-		headers: Object.keys(headers).length > 0 ? headers : undefined,
-	});
+	const timeoutSignal = AbortSignal.timeout(WIDGET_FETCH_TIMEOUT_MS);
+	const signal = options?.signal
+		? AbortSignal.any([timeoutSignal, options.signal])
+		: timeoutSignal;
 
-	if (!response.ok) {
+	let html: string;
+	try {
+		const response = await fetch(url, {
+			headers: Object.keys(headers).length > 0 ? headers : undefined,
+			signal,
+		});
+		if (!response.ok) {
+			log.error("Widget fetch failed", {
+				event: "widget.fetch_failed",
+				status: response.status,
+				outcome: "unavailable",
+			});
+			throw new Error(
+				`Widget fetch failed: ${response.status} ${response.statusText}`,
+			);
+		}
+		html = await response.text();
+	} catch (error) {
+		if (!signal.aborted) throw error;
+		const timedOut =
+			timeoutSignal.aborted && signal.reason === timeoutSignal.reason;
 		log.error("Widget fetch failed", {
 			event: "widget.fetch_failed",
-			status: response.status,
 			outcome: "unavailable",
+			reason: timedOut ? "timeout" : "aborted",
 		});
 		throw new Error(
-			`Widget fetch failed: ${response.status} ${response.statusText}`,
+			`Widget fetch failed: ${timedOut ? "request timed out" : "request aborted"}`,
 		);
 	}
-
-	const html = await response.text();
 
 	// Detect Astro 404 pages
 	const is404Page =

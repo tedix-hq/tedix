@@ -230,12 +230,15 @@ export async function registerDynamicTool(
 			return guarded.failure ?? guarded.result!;
 		},
 		buildCsp: async (t) => agent.buildAppCsp(t),
-		fetchHtml: async (route, description) => {
+		fetchHtml: async (route, description, _hostType, signal) => {
 			const extraHeaders: Record<string, string> = {};
 			if (layoutSpec) {
 				extraHeaders["X-Tedix-Layout-Spec"] = JSON.stringify(layoutSpec);
 			}
-			return agent.fetchWidgetHtml(route, description, extraHeaders);
+			return agent.fetchWidgetHtml(route, description, {
+				extraHeaders,
+				signal,
+			});
 		},
 		onResourceRead: (event) => {
 			trackResourceRead(

@@ -36,6 +36,7 @@ import type { ApiClient } from "../lib/api-client";
 import type { AggregateTediEntry } from "./aggregate-tedis-shared";
 import type { ToolExecutionContext, ToolHandler } from "./handler";
 import type { McpApp, OpenAiWidgetCSP } from "./types";
+import type { FetchWidgetOptions } from "./utils/widget";
 
 /**
  * Tool data from API (matches getBySlugWithTools response)
@@ -282,12 +283,12 @@ export interface ServerContext {
 	fetchWidgetHtml(
 		route: string,
 		description: string,
-		extraHeaders?: Record<string, string>,
+		options?: Omit<FetchWidgetOptions, "theme">,
 	): Promise<string>;
 	fetchWidgetHtmlForAppSlug(
 		appSlug: string,
 		route: string,
 		description: string,
-		extraHeaders?: Record<string, string>,
+		options?: Omit<FetchWidgetOptions, "theme">,
 	): Promise<string>;
 }

@@ -109,7 +109,9 @@ honoApp.get("/debug/widget-html", async (c) => {
 	const isDev = env.ENVIRONMENT === "development";
 
 	try {
-		const html = await fetchWidgetHtml(widgetUrl, route);
+		const html = await fetchWidgetHtml(widgetUrl, route, {
+			signal: c.req.raw.signal,
+		});
 
 		const preview = html.substring(0, 2000);
 		const hasBaseHref = html.includes('<base href="');

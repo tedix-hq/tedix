@@ -43,7 +43,7 @@ function textResponse(body: string, status: number): Response {
 // =============================================================================
 
 export async function handlePreviewRequest(
-	_request: Request,
+	request: Request,
 	url: URL,
 	app: AppData,
 	env: CloudflareEnv,
@@ -200,7 +200,7 @@ export async function handlePreviewRequest(
 			widgetRoute,
 			tool.description ?? tool.title,
 			env,
-			Object.keys(extraHeaders).length > 0 ? extraHeaders : undefined,
+			{ extraHeaders, signal: request.signal },
 		);
 	} catch (error) {
 		log.error("Preview widget HTML fetch failed", {

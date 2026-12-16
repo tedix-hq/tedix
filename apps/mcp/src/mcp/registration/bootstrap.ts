@@ -429,12 +429,14 @@ export function registerBootstrapResources(agent: ServerContext): void {
 			{
 				mimeType: WIDGET_MIME_TYPES.MCP_APP,
 			},
-			async () => ({
+			async (_uri, ctx) => ({
 				contents: [
 					{
 						uri,
 						mimeType: WIDGET_MIME_TYPES.MCP_APP,
-						text: await agent.fetchWidgetHtml("/r/sidebar-app", "Workspace"),
+						text: await agent.fetchWidgetHtml("/r/sidebar-app", "Workspace", {
+							signal: ctx?.mcpReq?.signal,
+						}),
 						_meta: buildMcpAppResourceMeta(
 							null,
 							await agent.buildAppCsp(),

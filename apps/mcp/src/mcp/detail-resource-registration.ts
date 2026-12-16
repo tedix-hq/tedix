@@ -39,9 +39,11 @@ export async function registerDetailResource(
 			appsSdkId,
 			appsSdkUri,
 			{ description: "Item detail modal view" },
-			async () => {
+			async (_uri, ctx) => {
 				const [html, csp] = await Promise.all([
-					agent.fetchWidgetHtml(widgetRoute, "Item detail"),
+					agent.fetchWidgetHtml(widgetRoute, "Item detail", {
+						signal: ctx?.mcpReq?.signal,
+					}),
 					agent.buildAppCsp(undefined as unknown as AppTool),
 				]);
 
@@ -80,9 +82,11 @@ export async function registerDetailResource(
 			mcpAppId,
 			mcpAppUri,
 			{ description: "Item detail modal view (mcp-app)" },
-			async () => {
+			async (_uri, ctx) => {
 				const [html, csp] = await Promise.all([
-					agent.fetchWidgetHtml(widgetRoute, "Item detail"),
+					agent.fetchWidgetHtml(widgetRoute, "Item detail", {
+						signal: ctx?.mcpReq?.signal,
+					}),
 					agent.buildAppCsp(undefined as unknown as AppTool),
 				]);
 

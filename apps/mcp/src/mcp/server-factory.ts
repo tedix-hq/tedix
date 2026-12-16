@@ -275,15 +275,15 @@ export function buildServerContext(
 		getWidgetDomain: () =>
 			cachedData.metadata?.mcpConfig?.widgetDomain ?? env.MCP_UI_URL,
 		buildAppCsp: (tool) => buildCspForApp(cachedData, tool, env),
-		fetchWidgetHtml: (route, description, extraHeaders) =>
-			fetchWidgetHtmlForApp(cachedData, route, description, env, extraHeaders),
-		fetchWidgetHtmlForAppSlug: (appSlug, route, description, extraHeaders) =>
+		fetchWidgetHtml: (route, description, options) =>
+			fetchWidgetHtmlForApp(cachedData, route, description, env, options),
+		fetchWidgetHtmlForAppSlug: (appSlug, route, description, options) =>
 			fetchWidgetHtmlForApp(
 				cachedData,
 				route,
 				description,
 				env,
-				extraHeaders,
+				options,
 				appSlug,
 			),
 	};

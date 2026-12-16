@@ -108,6 +108,7 @@ export interface RegisterWidgetOptions {
 		route: string,
 		description: string,
 		hostType: "apps-sdk" | "mcp-app",
+		signal?: AbortSignal,
 	) => Promise<string>;
 	/** Optional callback for analytics tracking when a resource is read */
 	onResourceRead?: (event: ResourceReadEvent) => void;
@@ -579,7 +580,7 @@ export async function registerWidgetTool(
 				appsSdkResourceId,
 				resourceUris.appsSdk,
 				{ description: widgetDescription },
-				async () => {
+				async (_uri, ctx) => {
 					onResourceRead?.({
 						resourceUri: resourceUris.appsSdk,
 						resourceType: "apps-sdk",
@@ -588,7 +589,12 @@ export async function registerWidgetTool(
 					});
 
 					const [html, csp] = await Promise.all([
-						fetchHtml(widgetRoute, widgetDescription, "apps-sdk"),
+						fetchHtml(
+							widgetRoute,
+							widgetDescription,
+							"apps-sdk",
+							ctx?.mcpReq?.signal,
+						),
 						buildCsp(tool),
 					]);
 
@@ -641,7 +647,7 @@ export async function registerWidgetTool(
 				mcpAppResourceId,
 				resourceUris.mcpApp,
 				{ description: `${widgetDescription} (mcp-app)` },
-				async () => {
+				async (_uri, ctx) => {
 					onResourceRead?.({
 						resourceUri: resourceUris.mcpApp,
 						resourceType: "mcp-app",
@@ -650,7 +656,12 @@ export async function registerWidgetTool(
 					});
 
 					const [html, csp] = await Promise.all([
-						fetchHtml(widgetRoute, widgetDescription, "mcp-app"),
+						fetchHtml(
+							widgetRoute,
+							widgetDescription,
+							"mcp-app",
+							ctx?.mcpReq?.signal,
+						),
 						buildCsp(tool),
 					]);
 

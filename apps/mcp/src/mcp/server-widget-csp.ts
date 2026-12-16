@@ -14,6 +14,7 @@ import {
 	buildWidgetThemePayload,
 	createWidgetCSP,
 	fetchWidgetHtml,
+	type FetchWidgetOptions,
 } from "./utils/widget";
 
 const log = createMcpLogger("mcp.server_factory");
@@ -169,7 +170,7 @@ export async function fetchWidgetHtmlForApp(
 	route: string,
 	_description: string,
 	env: CloudflareEnv,
-	extraHeaders?: Record<string, string>,
+	options?: Omit<FetchWidgetOptions, "theme">,
 	appSlug = cachedData.app.slug,
 ): Promise<string> {
 	const widgetUrl = env.MCP_UI_URL;
@@ -184,8 +185,8 @@ export async function fetchWidgetHtmlForApp(
 
 	try {
 		const html = await fetchWidgetHtml(widgetUrl, fullRoute, {
+			...options,
 			theme,
-			extraHeaders,
 		});
 		return html;
 	} catch (error) {
