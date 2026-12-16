@@ -4,7 +4,9 @@ import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { ActivityAreaUpdateSchema } from "@tedix/api-contract/schemas/os-activity-feed";
 import { isCriticalDeckCard } from "@tedix/api-contract/utils/deck-curator";
 import { plainFeedText } from "@tedix/api-contract/utils/activity-feed";
+import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
+import { PROJECT_HEALTH_LABELS } from "@/lib/project-health-labels";
 import { workAttentionQueryOptions } from "@/lib/query-options/work-operations";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { useCardSchedule } from "@/lib/use-card-schedule";
@@ -231,7 +233,9 @@ export function ActivityOwnerOverview({
 									{area.project.name}
 								</Link>
 								{" · "}
-								{area.health?.replaceAll("_", " ") ?? area.project.status}
+								{area.health
+									? PROJECT_HEALTH_LABELS[area.health]
+									: sentenceCase(area.project.status)}
 								{" · Today: "}
 								{reportToday
 									? plainFeedText(area.report!.changed)

@@ -15,6 +15,7 @@ import { WorkReadFailure } from "@/components/work-surface-primitives";
 import { osApi } from "@/lib/api";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
+import { PROJECT_HEALTH_LABELS } from "@/lib/project-health-labels";
 import {
 	factoryHealthQueryOptions,
 	projectHealthJudgmentsQueryOptions,
@@ -28,13 +29,12 @@ type Health = Judgment["health"];
 
 const HEALTH_OPTIONS: ReadonlyArray<{
 	value: Health;
-	label: string;
 	variant: "success" | "warning" | "error" | "secondary";
 }> = [
-	{ value: "on_track", label: "On track", variant: "success" },
-	{ value: "at_risk", label: "At risk", variant: "warning" },
-	{ value: "off_track", label: "Off track", variant: "error" },
-	{ value: "paused", label: "Paused", variant: "secondary" },
+	{ value: "on_track", variant: "success" },
+	{ value: "at_risk", variant: "warning" },
+	{ value: "off_track", variant: "error" },
+	{ value: "paused", variant: "secondary" },
 ];
 
 const HEALTH_BY_VALUE = new Map(
@@ -92,7 +92,7 @@ function RecordJudgment({ projectId }: { projectId: string }) {
 						aria-pressed={health === option.value}
 						onClick={() => setHealth(option.value)}
 					>
-						{option.label}
+						{PROJECT_HEALTH_LABELS[option.value]}
 					</Button>
 				))}
 			</div>
@@ -174,7 +174,7 @@ export function ProjectHealth({
 							>
 								<div className="flex min-w-0 flex-wrap items-center gap-2">
 									<Badge variant={option?.variant ?? "secondary"}>
-										{option?.label ?? row.health}
+										{PROJECT_HEALTH_LABELS[row.health] ?? row.health}
 									</Badge>
 									<Text role="label" tone="secondary">
 										{names.get(`${row.judgedByType}:${row.judgedById}`) || (
