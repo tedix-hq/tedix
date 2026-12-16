@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import {
 	AUDIT_EXPORT_DEFAULT_LIMIT,
 	AUDIT_EXPORT_FORMATS,
@@ -545,8 +545,18 @@ export async function runAuditCommand(ctx: AuditContext): Promise<number> {
 							: "")
 					: auditEventsCsv(events);
 			if (ctx.audit?.out) {
-				await writeFile(ctx.audit.out, content);
-				console.error(`Wrote ${content.length} bytes to ${ctx.audit.out}`);
+				// Audit events are sensitive: keep the file readable by its owner
+				// only. `mode` applies only on creation, so chmod an existing file.
+				const file = await open(ctx.audit.out, "w", 0o600);
+				try {
+					await file.chmod(0o600);
+					await file.writeFile(content);
+				} finally {
+					await file.close();
+				}
+				console.error(
+					`Wrote ${Buffer.byteLength(content)} bytes to ${ctx.audit.out}`,
+				);
 			} else {
 				process.stdout.write(content);
 			}
