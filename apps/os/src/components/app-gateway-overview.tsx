@@ -47,6 +47,7 @@ import {
 	mcpEndpointUrl,
 } from "@/components/app-widget-preview";
 import { osApi, osDirectReadApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { useSmallImage } from "@/shared/hosted-image";
 import {
 	APPS_MANAGE_DENIED_REASON,
@@ -376,9 +377,7 @@ function GatewayAppRow({
 			);
 		},
 		onError: (error) => {
-			toast.error(
-				error instanceof Error ? error.message : `Could not update ${app.name}`,
-			);
+			toast.error(errorMessage(error, `Could not update ${app.name}`));
 		},
 		onSettled: async () => {
 			await client.invalidateQueries({ queryKey: osQueryKeys.apps() });
@@ -572,8 +571,7 @@ function HealthSection({ app }: { app: App }) {
 		} catch (error) {
 			setHealth({
 				status: "error",
-				message:
-					error instanceof Error ? error.message : "Try again in a minute.",
+				message: errorMessage(error, "Try again in a minute."),
 			});
 		}
 	};
