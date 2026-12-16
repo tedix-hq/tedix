@@ -58,6 +58,7 @@ export function runProviderRouteHost(runner: WorkRunner) {
 
 export function runCheckoutHost(runner: WorkRunner) {
 	return {
+		admission: runner.admission,
 		get deps() {
 			return runner.deps;
 		},

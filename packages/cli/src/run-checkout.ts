@@ -206,8 +206,17 @@ export async function prepareRunCheckout(
 		wantsRepoFree && (!previousLane || previousLane.repoFree === true);
 	const checkoutLog = (detail: string) =>
 		runner.log("checkout-prepared", item.id, detail);
+	const retainedRepo = wedgedLane ? undefined : previousLane?.repo;
+	if (!retainedRepo && !receipt.repoFree) {
+		const diskHold = runner.admission.diskHoldReason();
+		if (diskHold) {
+			laneState.preflightPaused = true;
+			runner.log("disk-low", item.id, diskHold);
+			return;
+		}
+	}
 	const repo =
-		(!wedgedLane ? previousLane?.repo : undefined) ??
+		retainedRepo ??
 		(receipt.repoFree
 			? join(dir, "task")
 			: await runner.deps.provision(source, join(dir, "repo"), checkoutLog));

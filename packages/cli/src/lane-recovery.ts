@@ -604,18 +604,17 @@ export function createLaneRecovery(
 				completedAt?: string | null;
 			};
 		}>(["work", "get", receipt.itemId, "--input", '{"detail":"full"}']);
+		const work = detail.workItem;
 		if (
-			["completed", "cancelled"].includes(detail.workItem?.disposition ?? "")
+			work?.id === receipt.itemId &&
+			["completed", "cancelled"].includes(work.disposition)
 		) {
 			receipt.phase = "settled";
 			receipt.outcome ??= "expired";
 			receipt.completionPending = false;
-			const work = detail.workItem;
-			if (
-				work?.id === receipt.itemId &&
-				work.disposition === "completed" &&
-				work.completedAt
-			)
+			// Closed Work cannot accept the proof left by an interrupted settlement.
+			delete receipt.pendingCommitProof;
+			if (work.disposition === "completed" && work.completedAt)
 				recordDispatcherCompletion(
 					host.directory,
 					receipt.itemId,
@@ -625,8 +624,16 @@ export function createLaneRecovery(
 			host.log(
 				"settlement-stopped",
 				receipt.itemId,
-				`Work is ${detail.workItem!.disposition}; no settlement write attempted`,
+				`Work is ${work.disposition}; no settlement write attempted`,
 			);
+			host.maintenance.scheduleCleanup(receipt);
+			return;
+		}
+		if (receipt.phase === "settled") {
+			// Legacy receipts can be marked settled while still holding proof.
+			// Only the confirmed closeout above can clear it.
+			receipt.recheckAt = Date.now() + 15 * 60_000;
+			host.save(path, receipt);
 			return;
 		}
 		const history = await host.call<{
@@ -783,6 +790,7 @@ export function createLaneRecovery(
 
 		if (
 			(row.phase === "settling" ||
+				(row.phase === "settled" && row.pendingCommitProof !== undefined) ||
 				(row.phase === "failed" &&
 					row.outcome === "succeeded" &&
 					!!row.attemptId)) &&

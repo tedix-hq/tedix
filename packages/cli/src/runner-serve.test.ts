@@ -18,6 +18,7 @@ import { WorkRunner } from "./work-runner";
 import { followUpRefusal } from "./run-steering";
 import { defaultDeps } from "./runner-deps";
 import { checkoutRepository } from "./lane-landing";
+import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import {
 	provisionLaneWorktree,
 	refreshRetainedLaneWorktree,
@@ -390,6 +391,75 @@ describe("dispatcher admission", () => {
 			expect(replacement.hasActiveRuns).toBe(false);
 		},
 	);
+	it.each(["settling", "settled"] as const)(
+		"removes the landed checkout when Work is already completed and the local receipt is %s",
+		async (phase) => {
+			const f = fixture();
+			const { repo, git } = gitFixture();
+			f.items.splice(1);
+			const work = f.items[0]!;
+			work.disposition = "completed";
+			const run = join(f.dir, "runs", `${work.id}-${work.version}`);
+			const checkout = join(run, "repo");
+			git(["worktree", "add", "--detach", checkout, "origin/main"]);
+			writeFileSync(join(run, "brief.md"), "Saved brief");
+			saveReceipt(
+				f.dir,
+				{
+					phase,
+					admissionState: "admitted",
+					attemptId: "closed-attempt",
+					repo: checkout,
+					sourceRepo: repo,
+					outcome: "succeeded",
+					pendingCommitProof: "Finished work",
+				},
+				work,
+			);
+			f.deps.cleanup = (source, destination, evict, refused) =>
+				cleanupLaneWorktree(source, destination, () => false, evict, refused);
+
+			const dispatcher = f.restart();
+			await dispatcher.tick();
+			await dispatcher.drain();
+
+			expect(readReceipt(f.dir, work).pendingCommitProof).toBeUndefined();
+			expect(existsSync(checkout)).toBe(false);
+			expect(git(["worktree", "list"])).not.toContain(checkout);
+			const archive = join(f.dir, "archive");
+			expect(
+				readFileSync(
+					join(archive, readdirSync(archive)[0]!, "brief.md"),
+					"utf8",
+				),
+			).toBe("Saved brief");
+			expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+		},
+	);
+
+	it("holds a fresh checkout when disk drops below the floor during routing", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		let freeBytes = Number.MAX_SAFE_INTEGER;
+		f.deps.freeDiskBytes = () => freeBytes;
+		const provision = spyOn(f.deps, "provision");
+		const dispatcher = f.restart();
+		const rules = dispatcher.rules.forRun.bind(dispatcher.rules);
+		dispatcher.rules.forRun = async () => {
+			freeBytes = 49_000_000_000;
+			return rules();
+		};
+
+		await dispatcher.tick();
+		await dispatcher.drain();
+
+		expect(provision).not.toHaveBeenCalled();
+		expect(f.releases).toHaveLength(0);
+		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+			"49.0 GB available",
+		);
+	});
+
 	it("finds this session's Attempt on the second history page after an ambiguous admission", async () => {
 		const f = fixture();
 		saveReceipt(f.dir, {
