@@ -15650,6 +15650,7 @@ export const osGadgetStateMutations = pgTable(
 		primaryKey({
 			columns: [t["organizationId"], t["gadgetId"], t["idempotencyKey"]],
 		}),
+		index("os_gadget_state_mutations_created_at_idx").on(t["createdAt"]),
 		foreignKey({
 			name: "os_gadget_state_mutations_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],

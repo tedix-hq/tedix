@@ -126,4 +126,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261215115220_work_item_comments_page_index",
 	"20261215130523_strip-opencode-setup",
 	"20261215194648_usage-reset-grants",
+	"20261216050526_gadget_state_receipt_retention",
 ];

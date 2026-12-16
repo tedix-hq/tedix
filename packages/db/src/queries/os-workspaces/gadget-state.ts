@@ -1,6 +1,21 @@
-import { and, asc, eq, gt, not, or, sql, type SQL } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	gt,
+	inArray,
+	lt,
+	not,
+	or,
+	sql,
+	type SQL,
+} from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore } from "../../core-store/dialect";
+import {
+	booleanValue,
+	coreStore,
+	insertionSequence,
+} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	osGadgetState as d1OsGadgetState,
@@ -14,6 +29,60 @@ import {
 	osGadgetExecutions as d1OsGadgetExecutions,
 } from "../../schema/os-workspaces";
 import { skillRuns as d1SkillRuns } from "../../schema/cognitive";
+import { getAffectedRows } from "../../utils/d1-result";
+
+const GADGET_STATE_RECEIPT_RETENTION_MS = 30 * 86_400_000;
+export const GADGET_STATE_RECEIPT_PRUNE_BATCH_SIZE = 250;
+
+/** Delete one batch of expired settled receipts, leaving state and tombstones intact. */
+export async function pruneGadgetStateMutationReceipts(
+	db: DbQueryClient,
+	now: Date,
+): Promise<number> {
+	const receipts = coreTable(db, d1OsGadgetStateMutations);
+	const cutoff = new Date(
+		now.getTime() - GADGET_STATE_RECEIPT_RETENTION_MS,
+	).toISOString();
+	const expired = and(
+		lt(receipts.createdAt, cutoff),
+		inArray(receipts.status, ["applied", "conflict"]),
+	);
+	if (coreStore(db) === "d1") {
+		// SQLite can seek directly to each selected rowid instead of scanning
+		// the expired range again to evaluate a composite-key IN predicate.
+		const rowid = insertionSequence(db, receipts);
+		const oldest = db
+			.select({ rowid })
+			.from(receipts)
+			.where(expired)
+			.orderBy(asc(receipts.createdAt))
+			.limit(GADGET_STATE_RECEIPT_PRUNE_BATCH_SIZE);
+		return getAffectedRows(
+			await db.delete(receipts).where(sql`${rowid} IN (${oldest})`),
+		);
+	}
+	const oldest = db
+		.select({
+			organizationId: receipts.organizationId,
+			gadgetId: receipts.gadgetId,
+			idempotencyKey: receipts.idempotencyKey,
+		})
+		.from(receipts)
+		.where(expired)
+		.orderBy(asc(receipts.createdAt))
+		.limit(GADGET_STATE_RECEIPT_PRUNE_BATCH_SIZE);
+	const deleted = await db
+		.delete(receipts)
+		.where(
+			and(
+				// Recheck eligibility if another sweep and a retry reused this key.
+				expired,
+				sql`(${receipts.organizationId}, ${receipts.gadgetId}, ${receipts.idempotencyKey}) IN (${oldest})`,
+			),
+		)
+		.returning({ key: receipts.idempotencyKey });
+	return deleted.length;
+}
 
 export const MAX_GADGET_STATE_KEYS = 256;
 
@@ -134,6 +203,7 @@ export async function mutateGadgetState(
 ): Promise<OsGadgetStateMutationRow> {
 	const osGadgetState = coreTable(db, d1OsGadgetState);
 	const osGadgets = coreTable(db, d1OsGadgets);
+	const mutationId = crypto.randomUUID();
 	const pending = pendingReceipt(db, p);
 	const reserve = reserveStatement(db, p);
 	const fence = liveFence(db, p);
@@ -162,9 +232,7 @@ export async function mutateGadgetState(
 						"access_envelope",
 					),
 					executionId: sql<string>`${p.executionId}`.as("execution_id"),
-					lastMutationId: sql<string>`${p.idempotencyKey}`.as(
-						"last_mutation_id",
-					),
+					lastMutationId: sql<string>`${mutationId}`.as("last_mutation_id"),
 					updatedAt: sql<string>`${p.now}`.as("updated_at"),
 				})
 				.from(osGadgets)
@@ -189,7 +257,7 @@ export async function mutateGadgetState(
 				deleted: p.deleted,
 				accessEnvelope: p.accessEnvelope,
 				executionId: p.executionId,
-				lastMutationId: p.idempotencyKey,
+				lastMutationId: mutationId,
 				updatedAt: p.now,
 			},
 			where: and(
@@ -202,6 +270,7 @@ export async function mutateGadgetState(
 	const [settle, result] = settleStatements(
 		db,
 		p,
+		mutationId,
 		hasCapacity && and(fence, not(keyExists), not(hasCapacity)),
 	);
 	// D1 already serializes batches. On Postgres, lock before the insert's
@@ -231,8 +300,9 @@ interface ReceiptParams {
 	now: string;
 }
 function reserveStatement(db: DbQueryClient, p: ReceiptParams) {
+	const receipts = coreTable(db, d1OsGadgetStateMutations);
 	return db
-		.insert(coreTable(db, d1OsGadgetStateMutations))
+		.insert(receipts)
 		.values({
 			organizationId: p.organizationId,
 			gadgetId: p.gadgetId,
@@ -241,7 +311,17 @@ function reserveStatement(db: DbQueryClient, p: ReceiptParams) {
 			status: "pending",
 			createdAt: p.now,
 		})
-		.onConflictDoNothing();
+		.onConflictDoUpdate({
+			target: [
+				receipts.organizationId,
+				receipts.gadgetId,
+				receipts.idempotencyKey,
+			],
+			set: { status: "pending" },
+			// Postgres locks the conflicting row even when the update is skipped,
+			// keeping the sweep from removing a receipt before this batch reads it.
+			setWhere: sql`false`,
+		});
 }
 function pendingReceipt(db: DbQueryClient, p: ReceiptParams) {
 	const osGadgetStateMutations = coreTable(db, d1OsGadgetStateMutations);
@@ -251,6 +331,7 @@ function pendingReceipt(db: DbQueryClient, p: ReceiptParams) {
 function settleStatements(
 	db: DbQueryClient,
 	p: ReceiptParams,
+	mutationId: string,
 	keyLimitReached?: SQL,
 ) {
 	const osGadgetState = coreTable(db, d1OsGadgetState);
@@ -260,7 +341,8 @@ function settleStatements(
 		eq(osGadgetStateMutations.gadgetId, p.gadgetId),
 		eq(osGadgetStateMutations.idempotencyKey, p.idempotencyKey),
 	);
-	const applied = sql`EXISTS (SELECT 1 FROM ${osGadgetState} WHERE organization_id=${p.organizationId} AND gadget_id=${p.gadgetId} AND key=${p.key} AND last_mutation_id=${p.idempotencyKey})`;
+	// The idempotency key can be reused after expiry; only this write counts.
+	const applied = sql`EXISTS (SELECT 1 FROM ${osGadgetState} WHERE organization_id=${p.organizationId} AND gadget_id=${p.gadgetId} AND key=${p.key} AND last_mutation_id=${mutationId})`;
 	const stateResult =
 		coreStore(db) === "postgres"
 			? sql`jsonb_build_object('key',key,'revision',revision,'value',value::jsonb,'deleted',deleted,'accessEnvelope',access_envelope::jsonb,'executionId',execution_id,'updatedAt',updated_at)::text`
@@ -303,6 +385,7 @@ export async function deleteGadgetStateAsPerson(
 	const osGadgetState = coreTable(db, d1OsGadgetState);
 	const osGadgets = coreTable(db, d1OsGadgets);
 	const osWorkspaces = coreTable(db, d1OsWorkspaces);
+	const mutationId = crypto.randomUUID();
 	const active = sql`EXISTS (SELECT 1 FROM ${osGadgets} JOIN ${osWorkspaces} ON ${osWorkspaces.id} = ${osGadgets.workspaceId} AND ${osWorkspaces.organizationId} = ${osGadgets.organizationId}
  WHERE ${osGadgets.id} = ${p.gadgetId} AND ${osGadgets.organizationId} = ${p.organizationId} AND ${osGadgets.workspaceId} = ${p.workspaceId}
  AND ${osGadgets.status} = 'active' AND ${osWorkspaces.status} = 'active')`;
@@ -312,7 +395,7 @@ export async function deleteGadgetStateAsPerson(
 			revision: p.expectedRevision + 1,
 			value: null,
 			deleted: true,
-			lastMutationId: p.idempotencyKey,
+			lastMutationId: mutationId,
 			updatedAt: p.now,
 		})
 		.where(
@@ -325,7 +408,7 @@ export async function deleteGadgetStateAsPerson(
 				active,
 			),
 		);
-	const [settle, result] = settleStatements(db, p);
+	const [settle, result] = settleStatements(db, p, mutationId);
 	const [, , , rows] = await db.batch([
 		reserveStatement(db, p),
 		tombstone,

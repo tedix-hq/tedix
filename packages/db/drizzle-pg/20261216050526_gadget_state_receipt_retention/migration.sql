@@ -1,0 +1,1 @@
+CREATE INDEX "os_gadget_state_mutations_created_at_idx" ON "os_gadget_state_mutations" ("created_at");

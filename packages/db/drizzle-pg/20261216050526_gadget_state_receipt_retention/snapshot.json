@@ -1,0 +1,54 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "6980d957-15dc-42c7-ae3b-beb3bf832335",
+	"prevIds": ["697715e5-a42f-4be0-b2e2-8d0500ead8ff"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"os_gadget_state_mutations",
+				"os_gadget_state_mutations_created_at_idx"
+			],
+			"writes": [
+				"s|idx|public.os_gadget_state_mutations_created_at_idx",
+				"n|idx|public.os_gadget_state_mutations_created_at_idx",
+				"e|idx|public.os_gadget_state_mutations_created_at_idx",
+				"n|rel|public.os_gadget_state_mutations_created_at_idx"
+			],
+			"reads": [
+				"n|tbl|public.os_gadget_state_mutations",
+				"n|sch|public",
+				"n|col|public.os_gadget_state_mutations.created_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_gadget_state_mutations",
+				"name": "os_gadget_state_mutations_created_at_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

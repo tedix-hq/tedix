@@ -57,6 +57,7 @@ export const osGadgetStateMutations = sqliteTable(
 		primaryKey({
 			columns: [table.organizationId, table.gadgetId, table.idempotencyKey],
 		}),
+		index("os_gadget_state_mutations_created_at_idx").on(table.createdAt),
 	],
 );
 export type OsGadgetStateRow = typeof osGadgetState.$inferSelect;

@@ -295,6 +295,25 @@ function retentionCleanupSteps(
 			},
 		},
 		{
+			id: "gadget-state-mutation-receipts",
+			run: async ({ deadlineMs }) => {
+				const {
+					GADGET_STATE_RECEIPT_PRUNE_BATCH_SIZE,
+					pruneGadgetStateMutationReceipts,
+				} = await import("@tedix/db/queries/os-workspaces/gadget-state");
+				let deleted = 0;
+				while (Date.now() < deadlineMs) {
+					const count = await pruneGadgetStateMutationReceipts(
+						db,
+						scheduledDate,
+					);
+					deleted += count;
+					if (count < GADGET_STATE_RECEIPT_PRUNE_BATCH_SIZE) break;
+				}
+				return { gadgetStateMutationReceiptsDeleted: deleted };
+			},
+		},
+		{
 			id: "kernel-tool-results",
 			run: async () => {
 				const { cleanupKernelToolResults } =

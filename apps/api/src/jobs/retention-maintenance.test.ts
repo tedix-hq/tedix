@@ -4,6 +4,7 @@ import { appCatalogHealthHistory } from "@tedix/db/schema/catalog";
 import { kernelToolResults } from "@tedix/db/schema/cognitive-runtime";
 import { organizations } from "@tedix/db/schema/organizations";
 import { apiKeyUsageReceipts } from "@tedix/db/schema/api-keys";
+import { osGadgetStateMutations } from "@tedix/db/schema/os-gadget-state";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -114,11 +115,18 @@ describe("scheduled usage evidence retention", () => {
 					tediCallCosts,
 					appCatalogHealthHistory,
 					apiKeyUsageReceipts,
+					osGadgetStateMutations,
 				),
 			);
 			sqlite.exec(`INSERT INTO api_key_usage_receipts VALUES
 				('aged-receipt', 'batch', '2026-08-01T00:00:00.000Z'),
 				('recent-receipt', 'batch', '2026-09-20T00:00:00.000Z')`);
+			sqlite.exec(`INSERT INTO os_gadget_state_mutations
+				(organization_id, gadget_id, idempotency_key, digest, status, created_at) VALUES
+				('org', 'gadget', 'old-applied', 'a', 'applied', '2026-08-22T02:59:59.999Z'),
+				('org', 'gadget', 'old-conflict', 'b', 'conflict', '2026-08-01T00:00:00.000Z'),
+				('org', 'gadget', 'old-pending', 'c', 'pending', '2026-08-01T00:00:00.000Z'),
+				('org', 'gadget', 'at-cutoff', 'd', 'applied', '2026-08-22T03:00:00.000Z')`);
 			const old = new Date(Date.now() - 60 * 86_400_000).toISOString();
 			const recent = new Date().toISOString();
 			for (const quality of [
@@ -184,6 +192,17 @@ describe("scheduled usage evidence retention", () => {
 			).toEqual([{ id: "recent" }]);
 			expect(result.healthHistoryDeleted).toBe(1);
 			expect(result.apiKeyUsageReceiptsDeleted).toBe(1);
+			expect(result.gadgetStateMutationReceiptsDeleted).toBe(2);
+			expect(
+				sqlite
+					.prepare(
+						"SELECT idempotency_key FROM os_gadget_state_mutations ORDER BY idempotency_key",
+					)
+					.all(),
+			).toEqual([
+				{ idempotency_key: "at-cutoff" },
+				{ idempotency_key: "old-pending" },
+			]);
 			expect(
 				sqlite.prepare("SELECT id FROM api_key_usage_receipts").all(),
 			).toEqual([{ id: "recent-receipt" }]);

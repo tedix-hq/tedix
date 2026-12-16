@@ -23,6 +23,7 @@ import {
 	listGadgetState,
 	MAX_GADGET_STATE_KEYS,
 	mutateGadgetState,
+	pruneGadgetStateMutationReceipts,
 	hasLiveGadgetStateFence,
 	type MutateGadgetStateParams,
 } from "./gadget-state";
@@ -143,6 +144,31 @@ for (const store of ["d1", "postgres"] as const) {
 				"applied",
 				"key_limit_reached",
 			]);
+		});
+		it("replays a retained receipt after pruning and checks the revision anew for an expired key", async () => {
+			const { db, params } = await fixture(store);
+			const now = "2030-02-01T00:00:00.000Z";
+			const expired = { ...params, key: "expired", idempotencyKey: "expired" };
+			await mutateGadgetState(db, expired);
+			const retained = { ...params, now: "2030-01-31T00:00:00.000Z" };
+			const original = await mutateGadgetState(db, retained);
+			await mutateGadgetState(db, {
+				...retained,
+				idempotencyKey: "second",
+				digest: "second",
+				expectedRevision: 1,
+				value: '{"cursor":2}',
+			});
+
+			expect(await pruneGadgetStateMutationReceipts(db, new Date(now))).toBe(1);
+			expect(await mutateGadgetState(db, { ...retained, now })).toEqual(
+				original,
+			);
+			expect(await mutateGadgetState(db, { ...expired, now })).toMatchObject({
+				status: "conflict",
+				result: null,
+			});
+			expect((await getGadgetState(db, params, expired.key))?.revision).toBe(1);
 		});
 		it("races two CAS attempts and rolls back state when receipt settlement fails", async () => {
 			const { db, params, exec } = await fixture(store);

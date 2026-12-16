@@ -2500,6 +2500,10 @@
 		{
 			"name": "20261215194645_usage-reset-grants/migration.sql",
 			"sha256": "a864aedfd0584141e3bf369d46d35261c0a8a96925db29b94bcb18d6ab465d44"
+		},
+		{
+			"name": "20261216050423_gadget_state_receipt_retention/migration.sql",
+			"sha256": "5a30cd186af137a2360226ae06ffcf505592169bbf8ed8262b81d3a4f6af1bb3"
 		}
 	]
 }
