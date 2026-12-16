@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { MAX_MEMBER_TOP_UP_CREDITS } from "@tedix/api-contract/schemas/billing";
 import { useId, useState } from "react";
 import { BillingCard } from "@/components/billing-card";
 import {
@@ -356,7 +357,11 @@ function TopUpMember({ row }: { row: BillingSubjectRow }) {
 	const queryClient = useQueryClient();
 	const trimmed = value.trim();
 	const credits = Number(trimmed);
-	const valid = trimmed !== "" && Number.isInteger(credits) && credits > 0;
+	const valid =
+		trimmed !== "" &&
+		Number.isInteger(credits) &&
+		credits > 0 &&
+		credits <= MAX_MEMBER_TOP_UP_CREDITS;
 	const showError = !valid && trimmed !== "";
 	const mutation = useMutation({
 		mutationFn: (amount: number) =>
@@ -426,7 +431,8 @@ function TopUpMember({ row }: { row: BillingSubjectRow }) {
 					)}
 					{showError && (
 						<Text id={errorId} tone="error">
-							Enter a whole number of credits.
+							Enter a whole number of credits, up to{" "}
+							{formatCount(MAX_MEMBER_TOP_UP_CREDITS)}.
 						</Text>
 					)}
 					{mutation.isError && (

@@ -685,11 +685,13 @@ export const SetCreditCapsInputSchema = z
 	.strict();
 export type SetCreditCapsInput = z.infer<typeof SetCreditCapsInputSchema>;
 
+export const MAX_MEMBER_TOP_UP_CREDITS = 100_000_000;
+
 export const TopUpMemberCreditsInputSchema = z
 	.object({
 		/** The member's sign-in subject, as listed under members[].userId. */
 		userId: z.string().min(1).max(200),
-		credits: z.number().int().positive().max(100_000_000),
+		credits: z.number().int().positive().max(MAX_MEMBER_TOP_UP_CREDITS),
 		reason: z.string().max(500).optional(),
 		idempotencyKey: z.string().min(8).max(300),
 	})
