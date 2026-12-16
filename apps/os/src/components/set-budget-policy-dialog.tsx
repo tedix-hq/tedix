@@ -16,6 +16,7 @@ import { Label } from "@/components/kumo/label";
 import { KumoSelect } from "@/components/kumo/select";
 import { mcpPaymentsSetBudgetPolicyMutationOptions } from "@/lib/query-options/billing";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 
 const WINDOW_ITEMS = [
 	{ value: "3600", label: "1 hour" },
@@ -155,7 +156,12 @@ export function SetBudgetPolicyDialog({
 					{setBudget.isError && (
 						<Alert variant="destructive">
 							<AlertTitle>Budget not saved</AlertTitle>
-							<AlertDescription>{setBudget.error.message}</AlertDescription>
+							<AlertDescription>
+								{errorMessage(
+									setBudget.error,
+									"The budget could not be saved. Try again.",
+								)}
+							</AlertDescription>
 						</Alert>
 					)}
 					<DialogFooter>
