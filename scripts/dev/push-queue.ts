@@ -110,7 +110,7 @@ export type Holder = {
 
 /** Lanes per candidate. A rejected candidate splits in halves, so a bad lane costs O(log n) gates. */
 export const MAX_TRAIN_LANES = 12;
-const HISTORY_KEEP = 50;
+const HISTORY_KEEP = 200;
 
 export type TrainRecord = {
 	startedAt: number;

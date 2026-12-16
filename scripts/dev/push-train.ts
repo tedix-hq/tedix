@@ -237,6 +237,41 @@ export function splitRejected<T>(batch: T[]): T[][] {
 	return [batch.slice(0, middle), batch.slice(middle)];
 }
 
+/** Gate logs the hook's truncated output points to ("full log: <path>"). */
+export function fullGateLogs(output: string): string {
+	let text = "";
+	for (const [, path] of output.matchAll(/full log: (\S+)/g)) {
+		try {
+			text += `\n${readFileSync(path!, "utf8")}`;
+		} catch {
+			// A removed log only means less to match against.
+		}
+	}
+	return text;
+}
+
+const escapeRegExp = (text: string) =>
+	text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Lanes whose changed files a failed gate names. Only a strict subset is a
+ * useful lead: when every lane or none matches, the caller halves instead.
+ */
+export function suspectLanes<T>(
+	lanes: { lane: T; files: string[] }[],
+	failure: string,
+): T[] {
+	return lanes
+		.filter(({ files }) =>
+			files.some((file) =>
+				new RegExp(
+					`(?<![\\w./@+-])${escapeRegExp(file)}(?![\\w-]|\\.\\w)`,
+				).test(failure),
+			),
+		)
+		.map(({ lane }) => lane);
+}
+
 type Skip = { ticket: TrainTicket; reason: "conflict" | "scan" };
 type Attempt = {
 	pushed: boolean;
@@ -245,6 +280,8 @@ type Attempt = {
 	denied?: TrainTicket;
 	/** Null: preflight never loaded, so no gate judged the candidate. */
 	verdict?: GateVerdict | null;
+	/** What the failed push printed, with the full gate logs it points to. */
+	failure?: string;
 };
 
 const UNJUDGED: GateVerdict = { kind: "change", gate: "pre-push gates" };
@@ -413,6 +450,7 @@ export async function runTrain(
 			let accepted: Attempt["accepted"] = [];
 			let skipped: Skip[] = [];
 			let verdict: GateVerdict | null | undefined;
+			let failure: string | undefined;
 			for (let retry = 0; retry <= 2; retry++) {
 				const fetch = fetchPushMain(integration, detachedGitEnv());
 				if (fetch.stderr) process.stderr.write(fetch.stderr);
@@ -518,14 +556,21 @@ export async function runTrain(
 							detail: authorization!.detail,
 						},
 					};
-				verdict = pushRejection(`${push.out}\n${push.err}`);
+				failure = `${push.out}\n${push.err}`;
+				verdict = pushRejection(failure);
 				if (
 					!git(integration, ["fetch", "--quiet", "origin", "main"]).ok ||
 					git(integration, ["rev-parse", "origin/main"]).out === base
 				)
 					break;
 			}
-			return { pushed: false, accepted, skipped, verdict };
+			return {
+				pushed: false,
+				accepted,
+				skipped,
+				verdict,
+				failure: failure && `${failure}${fullGateLogs(failure)}`,
+			};
 		};
 		const deferred: Skip[] = [];
 		const run = async (batch: TrainTicket[], regate = false) => {
@@ -580,6 +625,32 @@ export async function runTrain(
 							? rejectLane(retryHooks, lane.lane.cwd, verdict)
 							: refusalSentence({ reason: "gate", verdict }),
 				});
+				return;
+			}
+			const suspects = outcome.failure
+				? suspectLanes(
+						rejected.map((lane) => ({
+							lane,
+							files: git(integration, [
+								"diff",
+								"--name-only",
+								"--no-renames",
+								lane.lane.base,
+								lane.lane.head,
+							])
+								.out.split("\n")
+								.filter(Boolean),
+						})),
+						outcome.failure,
+					)
+				: [];
+			if (suspects.length && suspects.length < rejected.length) {
+				const rest = rejected.filter((ticket) => !suspects.includes(ticket));
+				console.log(
+					`push: the failed gate names files of ${suspects.length} of ${rejected.length} lanes; pushing the other ${rest.length} first, then re-gating the ${suspects.length}.`,
+				);
+				await run(rest, true);
+				await run(suspects, true);
 				return;
 			}
 			const parts = splitRejected(rejected);

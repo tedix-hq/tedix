@@ -21,6 +21,7 @@ import { join, resolve } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import {
 	admitTrainLanes,
+	suspectLanes,
 	readResult,
 	recoverTrainResults,
 	runTrain,
@@ -84,7 +85,10 @@ printf '%s\\n' "$TEDIX_PUSH_TRAIN_RANGES" >> '${root}/ranges'
 if test -f '${root}/kill'; then kill -9 "$(cat '${root}/kill')"; rm '${root}/kill'; fi
 sleep 0.04
 echo 'pre-push-timing: {"name":"fixture gate","outcome":"checked","ms":40}' >&2
-if test -f red; then exit 1; fi
+if test -f red; then
+  if test -f '${root}/names'; then echo 'FAIL red is not allowed' >&2; fi
+  exit 1
+fi
 `,
 	);
 	chmodSync(hook, 0o755);
@@ -154,7 +158,39 @@ function trainTest(
 	});
 }
 
+test("suspect lanes are those whose files the failure names exactly", () => {
+	const lanes = [
+		{ lane: "a", files: ["packages/db/src/q.ts", "package.json"] },
+		{ lane: "b", files: ["apps/os/package.json"] },
+		{ lane: "c", files: ["packages/db/src/q.ts.map"] },
+	];
+	expect(
+		suspectLanes(lanes, "- packages/db/src/q.ts:1109: inArray(…)"),
+	).toEqual(["a"]);
+	expect(suspectLanes(lanes, "apps/os/package.json is wrong")).toEqual(["b"]);
+	expect(suspectLanes(lanes, "nothing named")).toEqual([]);
+});
+
 describe("push train with real repositories and hooks", () => {
+	test("a failure that names one lane's file pushes the other lanes first", async () => {
+		const f = fixture(4);
+		writeFileSync(join(f.root, "names"), "");
+		amend(f.tickets[1]!, "red", "bad\n");
+		expect(
+			await runTrain(f.repo, f.common, f.tickets, {
+				onFailure: () => "charged",
+				onPass: () => {},
+			}),
+		).toBe(true);
+		expect(f.tickets.map((t) => readResult(t.result)!.code)).toEqual([
+			0, 1, 0, 0,
+		]);
+		expect(f.gates()).toBe(3);
+		expect(
+			git(f.remote, "ls-tree", "--name-only", "main").split("\n"),
+		).not.toContain("red");
+	}, 120_000);
+
 	test("one red lane fails individually while the others publish in order", async () => {
 		const f = fixture(3);
 		const failures: string[] = [];
