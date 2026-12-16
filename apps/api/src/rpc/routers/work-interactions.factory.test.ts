@@ -604,3 +604,63 @@ it("scopes native provider approval Decisions to a live Attempt and expires them
 	});
 	expect(answered.response.body).toBe("Approve");
 });
+
+it("logs a failed expiry of a dead native provider approval and still returns CONFLICT", async () => {
+	const { owner, target, sqlite } = fixture();
+	const attemptId = "11111111-1111-4111-8111-111111111203";
+	const leaseExpiry = new Date(Date.now() + 600_000).toISOString();
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	sqlite
+		.prepare(
+			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','session-live','codex:live','running',1,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)",
+		)
+		.run(attemptId, WORK_ITEM_ID, ORG_ID, leaseExpiry);
+	const card = await owner.create({
+		workItemId: WORK_ITEM_ID,
+		kind: "question" as const,
+		reason: "Live codex Attempt needs approval before running bun test.",
+		subject: "Approve codex action",
+		prompt: "Codex requested approval to run bun test.",
+		requestedFrom: { type: "user" as const, id: "target-id" },
+		metadata: {
+			nativeProviderApproval: {
+				version: 1,
+				provider: "codex",
+				workItemId: WORK_ITEM_ID,
+				attemptId,
+				providerRequestId: "req-fail",
+				callbackToken: crypto.randomUUID(),
+				method: "item/commandExecution/requestApproval",
+				summary: "bun test",
+				expiresAt: new Date(Date.now() + 180_000).toISOString(),
+			},
+		},
+	});
+	sqlite
+		.prepare(
+			"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z', version=version+1 WHERE id=?",
+		)
+		.run(attemptId);
+	sqlite.exec(
+		"CREATE TRIGGER fail_expiry BEFORE UPDATE ON work_interactions BEGIN SELECT RAISE(ABORT, 'expiry write failed'); END",
+	);
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		await expect(
+			target.respond({
+				requestId: card.id,
+				expectedRequestVersion: card.version,
+				responseKind: "answer",
+				body: "Approve",
+				resolvesRequest: true,
+				metadata: { optionId: "approve" },
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(warn).toHaveBeenCalledWith(
+			"[work-interaction] dead approval expiry failed",
+			expect.objectContaining({ interactionId: card.id }),
+		);
+	} finally {
+		warn.mockRestore();
+	}
+});

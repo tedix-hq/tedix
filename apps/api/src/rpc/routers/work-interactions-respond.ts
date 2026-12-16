@@ -707,12 +707,18 @@ export async function saveInteractionResponse(
 						at: now,
 					}));
 				if (!active) {
+					const interactionId = initialRequest.id;
 					await expireWorkInteraction(context.db, {
 						orgId,
-						interactionId: initialRequest.id,
+						interactionId,
 						expectedVersion: initialRequest.version,
 						now,
-					}).catch(() => null);
+					}).catch((error: unknown) => {
+						console.warn("[work-interaction] dead approval expiry failed", {
+							interactionId,
+							exception: safeExceptionTopology(error),
+						});
+					});
 					throw createError(
 						ErrorCodes.CONFLICT,
 						"This approval belonged to an Attempt that is no longer active.",
