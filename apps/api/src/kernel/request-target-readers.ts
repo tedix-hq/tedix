@@ -1,7 +1,7 @@
 import { createCommitResolver } from "@tedix/db/queries/git-commit-aliases";
 import { z } from "zod";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
-import { fetchNamedTenantConnectionToken } from "@tedix/auth/connections";
+import { fetchNamedTenantConnectionToken } from "@tedix/auth/named-connection-tokens";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getConnectionProviderById } from "@tedix/db/queries/connection-providers";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";

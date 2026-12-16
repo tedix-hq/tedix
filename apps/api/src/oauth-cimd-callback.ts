@@ -1,7 +1,7 @@
 import {
 	exchangeCimdAuthorizationCode,
 	uploadOAuthToken,
-} from "@tedix/auth/connections";
+} from "@tedix/auth/connection-token-uploads";
 import {
 	openOutboundMcpOAuthState,
 	type OutboundMcpOAuthState,

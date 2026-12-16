@@ -3,7 +3,7 @@ import * as instances from "@tedix/db/queries/connection-instances";
 import * as organizations from "@tedix/db/queries/organizations";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as tools from "@tedix/db/queries/tools";
-import * as vault from "@tedix/auth/connections";
+import * as vault from "@tedix/auth/named-connection-tokens";
 import type { ConnectionInstanceRow } from "@tedix/db/schema/connection-instances";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { BaseContext } from "../rpc/orpc";

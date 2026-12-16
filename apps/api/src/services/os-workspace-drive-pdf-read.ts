@@ -6,7 +6,7 @@ import { getManagementClient } from "@tedix/auth/client";
 import {
 	fetchConnectionTokenByScopes,
 	fetchTenantConnectionTokenByScopes,
-} from "@tedix/auth/connections";
+} from "@tedix/auth/connection-token-scopes";
 import type { OsWorkspacePdfRead } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";

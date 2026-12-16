@@ -25,8 +25,8 @@ import {
 import {
 	fetchConnectionToken,
 	fetchTenantConnectionToken,
-	listUserConnectedAppIds,
 } from "@tedix/auth/connections";
+import { listUserConnectedAppIds } from "@tedix/auth/connection-token-uploads";
 import { getAdaptiveConnectUrl } from "@tedix/auth/connection-providers";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { requireOrgId } from "../../org-scope";

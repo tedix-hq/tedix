@@ -24,8 +24,10 @@ vi.mock("../../services/provider-events/subscriptions", () => ({
 	queueReconciliation: vi.fn(),
 }));
 vi.mock("@tedix/auth/client", () => ({ getManagementClient: () => ({}) }));
-vi.mock("@tedix/auth/connections", () => ({
+vi.mock("@tedix/auth/named-connection-tokens", () => ({
 	fetchNamedTenantConnectionToken: mocks.namedToken,
+}));
+vi.mock("@tedix/auth/connection-token-scopes", () => ({
 	fetchTenantConnectionTokenByScopes: mocks.defaultToken,
 }));
 vi.mock("@tedix/db/queries/connection-instances", () => ({

@@ -1,9 +1,9 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { fetchConnectionToken } from "@tedix/auth/connections";
 import {
-	fetchConnectionToken,
 	fetchPersonalConnectionToken,
 	fetchNamedTenantConnectionToken,
-} from "@tedix/auth/connections";
+} from "@tedix/auth/named-connection-tokens";
 import {
 	getConnectionInstance,
 	recordConnectionGrant,

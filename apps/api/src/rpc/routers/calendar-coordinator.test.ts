@@ -106,7 +106,7 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 	listConnectionInstances: mocks.instances,
 	getConnectionInstance: mocks.instance,
 }));
-vi.mock("@tedix/auth/connections", () => ({
+vi.mock("@tedix/auth/named-connection-tokens", () => ({
 	fetchPersonalConnectionToken: mocks.personal,
 	fetchNamedTenantConnectionToken: mocks.tenant,
 }));

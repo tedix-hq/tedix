@@ -9,15 +9,19 @@ import {
 import {
 	fetchConnectionToken,
 	fetchTenantConnectionToken,
+} from "@tedix/auth/connections";
+import {
 	fetchConnectionTokenByScopes,
 	fetchTenantConnectionTokenByScopes,
-} from "@tedix/auth/connections";
+} from "@tedix/auth/connection-token-scopes";
 import { resolveConnectionAvailability } from "./connection-availability";
 
 vi.mock("@tedix/auth/client", () => ({ getManagementClient: () => ({}) }));
 vi.mock("@tedix/auth/connections", () => ({
 	fetchConnectionToken: vi.fn(),
 	fetchTenantConnectionToken: vi.fn(),
+}));
+vi.mock("@tedix/auth/connection-token-scopes", () => ({
 	fetchConnectionTokenByScopes: vi.fn(),
 	fetchTenantConnectionTokenByScopes: vi.fn(),
 }));

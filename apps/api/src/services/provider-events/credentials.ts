@@ -1,6 +1,6 @@
 import { isNativeProviderPoll } from "@tedix/api-contract/schemas/provider-events";
 import { scopesGrantingConsent } from "@tedix/api-contract/utils/provider-capability-profiles";
-import { fetchNamedTenantConnectionToken } from "@tedix/auth/connections";
+import { fetchNamedTenantConnectionToken } from "@tedix/auth/named-connection-tokens";
 import {
 	getConnectionInstance,
 	getOrganizationConnectionAllowedResources,

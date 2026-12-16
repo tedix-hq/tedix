@@ -15,14 +15,16 @@ import {
 	createUnavailableError,
 	createReasonedError,
 } from "../../orpc";
+import { deleteConnectionTokens } from "@tedix/auth/connection-token-uploads";
 import {
-	deleteConnectionTokens,
 	fetchConnectionToken,
-	fetchPersonalConnectionToken,
-	fetchNamedTenantConnectionToken,
-	fetchConnectionTokenByScopes,
 	fetchTenantConnectionToken,
 } from "@tedix/auth/connections";
+import {
+	fetchPersonalConnectionToken,
+	fetchNamedTenantConnectionToken,
+} from "@tedix/auth/named-connection-tokens";
+import { fetchConnectionTokenByScopes } from "@tedix/auth/connection-token-scopes";
 import { deleteTenantTokens } from "@tedix/auth/connection-providers";
 import {
 	getOrganizationByDescopeId,

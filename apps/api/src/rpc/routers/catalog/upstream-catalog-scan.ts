@@ -2,7 +2,7 @@ import type { FirstPartyRelease } from "@tedix/db/queries/catalog/sync-tools-to-
 import { verifyFirstPartyToolRelease } from "../../../services/first-party-tool-release";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { ConnectionTokenLookupError } from "@tedix/auth/connections";
+import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { propagateTools } from "@tedix/db/queries/catalog/fork-propagation";
 import { publishMcpCatalogInventoryEvents } from "../../../lib/mcp-subscriptions";

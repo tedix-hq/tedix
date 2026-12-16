@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	exchangeCimdAuthorizationCode,
-	fetchConnectionToken,
-	fetchPersonalConnectionToken,
-	fetchConnectionTokenByScopes,
-} from "./connections.ts";
+import { exchangeCimdAuthorizationCode } from "./connection-token-uploads.ts";
+import { fetchConnectionToken } from "./connections.ts";
+import { fetchPersonalConnectionToken } from "./named-connection-tokens.ts";
+import { fetchConnectionTokenByScopes } from "./connection-token-scopes.ts";
 
 function jsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {

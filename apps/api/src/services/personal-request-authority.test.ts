@@ -49,6 +49,8 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 }));
 vi.mock("@tedix/auth/connections", () => ({
 	fetchConnectionToken: mocks.defaultToken,
+}));
+vi.mock("@tedix/auth/connection-token-scopes", () => ({
 	fetchConnectionTokenByScopes: mocks.token,
 }));
 vi.mock("../rpc/routers/connections/connection-candidates", () => ({

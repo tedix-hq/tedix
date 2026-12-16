@@ -4,10 +4,8 @@ import {
 	type SelectedConnectionCredential,
 } from "@tedix/api-contract/schemas/connections";
 import { resourceCapabilityProfile } from "@tedix/api-contract/utils/provider-capability-profiles";
-import {
-	fetchTenantConnectionToken,
-	isNamedConnectionExternalIdentifier,
-} from "@tedix/auth/connections";
+import { fetchTenantConnectionToken } from "@tedix/auth/connections";
+import { isNamedConnectionExternalIdentifier } from "@tedix/auth/connection-token-errors";
 import { getConnectionProviderByDescopeAppId } from "@tedix/db/queries/connection-providers";
 import { getOrganizationConnectionAllowedResources } from "@tedix/db/queries/connection-instances";
 import { getOrganizationById } from "@tedix/db/queries/organizations";

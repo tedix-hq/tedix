@@ -1,12 +1,14 @@
 import { ORPCError } from "@orpc/server";
 import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
+import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
 import {
-	ConnectionTokenLookupError,
-	fetchConnectionToken,
 	fetchConnectionTokenByScopes,
-	fetchTenantConnectionToken,
 	fetchTenantConnectionTokenByScopes,
 	isPersonalConnectionAbsent,
+} from "@tedix/auth/connection-token-scopes";
+import {
+	fetchConnectionToken,
+	fetchTenantConnectionToken,
 } from "@tedix/auth/connections";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { assertOrganizationConnectionResourceArguments } from "../../../services/connection-resource-policy";

@@ -12,6 +12,7 @@ import * as organizations from "@tedix/db/queries/organizations";
 import * as tools from "@tedix/db/queries/tools";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as connectionAuth from "@tedix/auth/connections";
+import * as connectionTokenScopes from "@tedix/auth/connection-token-scopes";
 import * as vault from "./connections/connection-candidates";
 import {
 	personalConnectionGrantFingerprint,
@@ -276,7 +277,10 @@ describe("hybrid credentials in a tedi run without personal consent", () => {
 		vi.spyOn(connectionAuth, "fetchConnectionToken").mockResolvedValue({
 			accessToken: "personal",
 		} as never);
-		vi.spyOn(connectionAuth, "fetchConnectionTokenByScopes").mockResolvedValue({
+		vi.spyOn(
+			connectionTokenScopes,
+			"fetchConnectionTokenByScopes",
+		).mockResolvedValue({
 			accessToken: "personal",
 		} as never);
 	});
@@ -293,7 +297,9 @@ describe("hybrid credentials in a tedi run without personal consent", () => {
 			"tenant",
 		);
 		expect(connectionAuth.fetchConnectionToken).not.toHaveBeenCalled();
-		expect(connectionAuth.fetchConnectionTokenByScopes).not.toHaveBeenCalled();
+		expect(
+			connectionTokenScopes.fetchConnectionTokenByScopes,
+		).not.toHaveBeenCalled();
 	});
 	it("refuses an ungranted organization credential without personal fallback", async () => {
 		vi.mocked(organizations.getConnectionConsumerGrants).mockResolvedValue({
@@ -310,7 +316,9 @@ describe("hybrid credentials in a tedi run without personal consent", () => {
 		});
 		expect(tenant).not.toHaveBeenCalled();
 		expect(connectionAuth.fetchConnectionToken).not.toHaveBeenCalled();
-		expect(connectionAuth.fetchConnectionTokenByScopes).not.toHaveBeenCalled();
+		expect(
+			connectionTokenScopes.fetchConnectionTokenByScopes,
+		).not.toHaveBeenCalled();
 	});
 
 	it("names the missing organization connection instead of falling back to the owner", async () => {
@@ -326,7 +334,9 @@ describe("hybrid credentials in a tedi run without personal consent", () => {
 			),
 		});
 		expect(connectionAuth.fetchConnectionToken).not.toHaveBeenCalled();
-		expect(connectionAuth.fetchConnectionTokenByScopes).not.toHaveBeenCalled();
+		expect(
+			connectionTokenScopes.fetchConnectionTokenByScopes,
+		).not.toHaveBeenCalled();
 	});
 	it("still refuses a personal-scope credential without admitted consent", async () => {
 		vi.spyOn(connectionAuth, "fetchTenantConnectionToken").mockResolvedValue({

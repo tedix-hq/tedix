@@ -1,7 +1,7 @@
 import {
 	fetchNamedTenantConnectionToken,
 	fetchPersonalConnectionToken,
-} from "@tedix/auth/connections";
+} from "@tedix/auth/named-connection-tokens";
 import {
 	getConnectionInstance,
 	listConnectionInstances,

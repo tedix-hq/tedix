@@ -8,6 +8,7 @@ import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as instanceQueries from "@tedix/db/queries/connection-instances";
 import * as connectionAuth from "@tedix/auth/connections";
+import * as namedConnectionTokens from "@tedix/auth/named-connection-tokens";
 import * as descopeManagement from "../../lib/descope-management";
 import { bindTestContexts } from "../test-context";
 import { connectionsContractRouter } from "./connections";
@@ -242,7 +243,7 @@ describe("connections authorization-plane composition", () => {
 				.mockResolvedValue([instance]);
 			const fetchToken = vi
 				.spyOn(
-					connectionAuth,
+					namedConnectionTokens,
 					scope === "user"
 						? "fetchPersonalConnectionToken"
 						: "fetchNamedTenantConnectionToken",
@@ -658,7 +659,7 @@ describe("named credential identity evidence", () => {
 				.mockResolvedValue([instance]);
 			const fetch = vi
 				.spyOn(
-					connectionAuth,
+					namedConnectionTokens,
 					scope === "user"
 						? "fetchPersonalConnectionToken"
 						: "fetchNamedTenantConnectionToken",
@@ -779,7 +780,7 @@ describe("adopted default personal account", () => {
 				.mockResolvedValue(slot),
 			vi.spyOn(instanceQueries, "recordConnectionGrant").mockResolvedValue([]),
 			vi
-				.spyOn(connectionAuth, "fetchPersonalConnectionToken")
+				.spyOn(namedConnectionTokens, "fetchPersonalConnectionToken")
 				.mockResolvedValue(null),
 			vi
 				.spyOn(connectionAuth, "fetchConnectionToken")
@@ -838,7 +839,7 @@ describe("adopted default personal account", () => {
 	it("never falls back to the default login for an unpinned slot or a tenant owner", async () => {
 		const spies = mocks(pinned, { ...instance, tokenIds: [], tokenSub: null });
 		const tenant = vi
-			.spyOn(connectionAuth, "fetchNamedTenantConnectionToken")
+			.spyOn(namedConnectionTokens, "fetchNamedTenantConnectionToken")
 			.mockResolvedValue(null);
 		try {
 			expect(

@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	ConnectionTokenLookupError,
-	fetchTenantConnectionToken,
-} from "@tedix/auth/connections";
+import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
+import { fetchTenantConnectionToken } from "@tedix/auth/connections";
 import { decryptCatalogAppSecret } from "@tedix/db/utils/secrets-encryption";
 import { resolveCatalogScanHeaders } from "./upstream-catalog-scan";
 vi.mock("@tedix/auth/client", () => ({ getManagementClient: () => ({}) }));

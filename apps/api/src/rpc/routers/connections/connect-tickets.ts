@@ -2,7 +2,7 @@ import { base64UrlEncode } from "@tedix/auth/utils";
 import {
 	fetchNamedTenantConnectionToken,
 	fetchPersonalConnectionToken,
-} from "@tedix/auth/connections";
+} from "@tedix/auth/named-connection-tokens";
 import {
 	getConnectionConnectTicketByHash,
 	redeemConnectionConnectTicket,

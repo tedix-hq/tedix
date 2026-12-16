@@ -1,10 +1,12 @@
 import { getManagementClient } from "@tedix/auth/client";
 import {
 	fetchConnectionToken,
-	fetchConnectionTokenByScopes,
 	fetchTenantConnectionToken,
-	fetchTenantConnectionTokenByScopes,
 } from "@tedix/auth/connections";
+import {
+	fetchConnectionTokenByScopes,
+	fetchTenantConnectionTokenByScopes,
+} from "@tedix/auth/connection-token-scopes";
 import type { DbClient } from "@tedix/db/client";
 import {
 	getConnectionProviderById,

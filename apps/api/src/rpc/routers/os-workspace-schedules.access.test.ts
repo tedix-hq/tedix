@@ -14,6 +14,7 @@ import { eq } from "drizzle-orm";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import * as connectionAuth from "@tedix/auth/connections";
+import * as namedConnectionTokens from "@tedix/auth/named-connection-tokens";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { apps, appTools } from "@tedix/db/schema";
 import { auditEvents } from "@tedix/db/schema/audit-events";
@@ -314,7 +315,7 @@ describe("background read consent with a default personal login", () => {
 			.spyOn(connectionAuth, "fetchConnectionToken")
 			.mockResolvedValue(token);
 		const fetchNamed = vi
-			.spyOn(connectionAuth, "fetchPersonalConnectionToken")
+			.spyOn(namedConnectionTokens, "fetchPersonalConnectionToken")
 			.mockResolvedValue(null);
 		const request = {
 			workspaceId,

@@ -36,9 +36,11 @@ import { type ConnectionCredentialProfile } from "@tedix/api-contract/schemas/co
 import {
 	fetchConnectionToken,
 	fetchTenantConnectionToken,
+} from "@tedix/auth/connections";
+import {
 	uploadTenantApiKeyToken,
 	uploadUserApiKeyToken,
-} from "@tedix/auth/connections";
+} from "@tedix/auth/connection-token-uploads";
 import {
 	createConnectionProvider,
 	createConnectionProviderWithId,

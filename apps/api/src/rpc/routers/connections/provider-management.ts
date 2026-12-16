@@ -3,7 +3,7 @@ import { AUTHZ, createScopeMiddleware } from "../../orpc-authorization";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { type ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
 import { ORPCError } from "@orpc/server";
-import { uploadTenantApiKeyToken } from "@tedix/auth/connections";
+import { uploadTenantApiKeyToken } from "@tedix/auth/connection-token-uploads";
 import {
 	createConnectionProvider,
 	createConnectionProviderWithId,

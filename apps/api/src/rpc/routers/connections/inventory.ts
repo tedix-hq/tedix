@@ -6,7 +6,7 @@ import {
 	connectionRefreshState,
 	isMissingUserToken,
 	isNamedConnectionExternalIdentifier,
-} from "@tedix/auth/connections";
+} from "@tedix/auth/connection-token-errors";
 import { ConnectionProviderSchema } from "@tedix/api-contract/schemas/connections";
 import { projectConnectionCapabilities } from "@tedix/api-contract/utils/connection-capabilities";
 import type {

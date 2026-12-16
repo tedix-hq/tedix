@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 	tenant: vi.fn(),
 	record: vi.fn(),
 }));
-vi.mock("@tedix/auth/connections", async (load) => ({
+vi.mock("@tedix/auth/named-connection-tokens", async (load) => ({
 	...(await load<object>()),
 	fetchNamedTenantConnectionToken: mocks.tenant,
 	fetchPersonalConnectionToken: mocks.personal,
