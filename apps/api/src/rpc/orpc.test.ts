@@ -917,6 +917,24 @@ describe("logProcedureCall", () => {
 		},
 	);
 
+	it("classifies a Durable Object reset as retryable unavailability", async () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const reset = Object.assign(
+			new Error("Durable Object reset because its code was updated."),
+			{ durableObjectReset: true },
+		);
+		await expect(
+			fail("workItems.heartbeatAttempt", reset),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			data: { reason: "durable_object_reset" },
+		});
+		expect(log.mock.calls[0]?.[1]).toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			reason: "durable_object_reset",
+		});
+	});
+
 	it("logs a stable reason code only when it is a short machine token", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});

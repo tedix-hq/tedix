@@ -13,6 +13,7 @@ import {
 import { ORPCError, os } from "@orpc/server";
 import { tracing } from "@tedix/worker-kit/tracing";
 import { requestCorrelation } from "./request-correlation";
+import { isDurableObjectResetError } from "../lib/durable-object-reset";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";
 import {
 	assertFleetAuthorityAvailable,
@@ -339,16 +340,25 @@ export async function logProcedureCall(options: {
 			error instanceof D1ReadTimeoutError ||
 			isTransientD1ReadError(error) ||
 			(route === "billing.getAgentUsage" && isPostgresWaitTimeout(error));
+		// A deploy or storage reset kills the Durable Object incarnation; a retry
+		// reaches the new one.
+		const objectReset =
+			!databaseUnavailable && isDurableObjectResetError(error);
+		const unavailableReason = databaseUnavailable
+			? "database_unavailable"
+			: objectReset
+				? "durable_object_reset"
+				: undefined;
 		const metadata = {
 			...(await safeErrorMetadata(error)),
 			...validationIssuePaths(error),
-			...(databaseUnavailable
-				? { reason: "database_unavailable" }
+			...(unavailableReason
+				? { reason: unavailableReason }
 				: errorReason(error)),
 			...metrics(),
 			...(workItemId ? { workItemId, ...specificationConflict } : {}),
 			status: "error",
-			code: databaseUnavailable
+			code: unavailableReason
 				? ErrorCodes.SERVICE_UNAVAILABLE
 				: error instanceof ORPCError
 					? error.code
@@ -365,6 +375,13 @@ export async function logProcedureCall(options: {
 				ErrorCodes.SERVICE_UNAVAILABLE,
 				"database_unavailable",
 				"Database temporarily unavailable; retry shortly",
+				{ traceId: correlation.traceId },
+			);
+		if (objectReset)
+			throw createReasonedError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"durable_object_reset",
+				"Service temporarily unavailable; retry shortly",
 				{ traceId: correlation.traceId },
 			);
 		throw error;
