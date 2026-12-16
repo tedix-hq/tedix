@@ -149,6 +149,18 @@ test("keeps the step name so cache budget errors can be counted by step", () => 
 	);
 });
 
+test("names the step and resource of a timed-out upstream attempt", () => {
+	const source = {
+		event: "attempt_timeout",
+		step: "resolve_app",
+		resourceKey: "mcp-subdomain:example",
+		attempt: 1,
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
+
 test("keeps the specific budget name on facet stop events", () => {
 	const source = {
 		event: "tedi.facet.budget_stopped",

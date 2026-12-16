@@ -300,8 +300,12 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		status: source.status,
 		procedure: source.procedure,
 		...(source.event === "step_budget.exceeded" ||
-		source.event === "cache_read.completed"
+		source.event === "cache_read.completed" ||
+		source.event === "attempt_timeout"
 			? { step: source.step }
+			: {}),
+		...(source.event === "attempt_timeout"
+			? { resourceKey: source.resourceKey, attempt: source.attempt }
 			: {}),
 		...(source.event === "skill_cache.payload_measured"
 			? {
