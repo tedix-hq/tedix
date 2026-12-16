@@ -11,11 +11,11 @@ import type { OsSharedFile } from "@tedix/api-contract/contracts/os-shares";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { base64UrlEncode } from "@tedix/auth/utils";
+import { getOsShareLinkById } from "@tedix/db/queries/os-shares";
 import {
 	getLiveOsShareSession,
-	getOsShareLinkById,
 	touchOsShareSession,
-} from "@tedix/db/queries/os-shares";
+} from "@tedix/db/queries/os-share-guests";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";

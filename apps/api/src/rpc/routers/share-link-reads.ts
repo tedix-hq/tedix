@@ -1,11 +1,11 @@
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { listConnectionProviderNames } from "@tedix/db/queries/connection-providers";
 import { listOsWorkspaceOrganizationMemberRoles } from "@tedix/db/queries/os-collaborators";
+import { listOsShareLinks } from "@tedix/db/queries/os-shares";
 import {
 	countActiveOsShareSessions,
 	listOsShareLinkInvitees,
-	listOsShareLinks,
-} from "@tedix/db/queries/os-shares";
+} from "@tedix/db/queries/os-share-guests";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";

@@ -1,6 +1,5 @@
 import { osShareEditRefusal } from "@tedix/api-contract/contracts/os-shares";
 import {
-	countActiveOsShareSessions,
 	createOsShareLink,
 	deleteOsShareLink,
 	getScopedOsShareLink,
@@ -8,6 +7,7 @@ import {
 	revokeOsShareLink,
 	updateOsShareLinkSettings,
 } from "@tedix/db/queries/os-shares";
+import { countActiveOsShareSessions } from "@tedix/db/queries/os-share-guests";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { linkWorkspaceId } from "../../lib/os-share-guest-access";

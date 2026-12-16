@@ -426,6 +426,7 @@
 		"./queries/tenant-tool-policy": "./src/queries/tenant-tool-policy.ts",
 		"./queries/provider-probe-receipts": "./src/queries/provider-probe-receipts.ts",
 		"./queries/os-review-batches": "./src/queries/os-review-batches.ts",
+		"./queries/os-share-guests": "./src/queries/os-share-guests.ts",
 		"./queries/os-shares": "./src/queries/os-shares.ts",
 		"./queries/os-collaborators": "./src/queries/os-collaborators.ts",
 		"./queries/os-workspace-events": "./src/queries/os-workspace-events.ts",

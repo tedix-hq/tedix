@@ -12,14 +12,16 @@ import {
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import {
 	createOsShareSession,
-	getOsShareCreatorName,
 	getOsShareLinkById,
 	getOsShareLinkByPublicId,
 	getOsShareLinkByTokenHash,
+} from "@tedix/db/queries/os-shares";
+import {
+	getOsShareCreatorName,
 	isOsShareLinkInvitee,
 	isOsShareEmailInvited,
 	touchOsShareSession,
-} from "@tedix/db/queries/os-shares";
+} from "@tedix/db/queries/os-share-guests";
 import { parseOutputContentWithImages } from "../services/os-output-assets";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";

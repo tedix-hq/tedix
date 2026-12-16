@@ -1,13 +1,13 @@
 import { OS_SHARE_PUBLIC_ID_PATTERN } from "@tedix/api-contract/contracts/os-shares";
 import { base64UrlEncode } from "@tedix/auth/utils";
 import { getOrganizationProfile } from "@tedix/db/queries/organizations";
+import { getOsShareLinkByPublicId } from "@tedix/db/queries/os-shares";
 import {
 	consumeOsShareEmailCode,
 	getOsShareCreatorName,
-	getOsShareLinkByPublicId,
 	isOsShareEmailInvited,
 	reserveOsShareEmailCode,
-} from "@tedix/db/queries/os-shares";
+} from "@tedix/db/queries/os-share-guests";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import type { DbQueryClient } from "@tedix/db/query-client";

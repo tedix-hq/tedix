@@ -12,13 +12,15 @@ import { tedis } from "@tedix/db/schema/tedis";
 import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import {
-	countActiveOsShareSessions,
-	listOsShareEmailOpens,
 	createOsShareLink,
 	getOsShareLinkByTokenHash,
 	restrictOsShareLink,
 	revokeOsShareLink,
 } from "@tedix/db/queries/os-shares";
+import {
+	countActiveOsShareSessions,
+	listOsShareEmailOpens,
+} from "@tedix/db/queries/os-share-guests";
 import {
 	createOsGadget,
 	createOsGadgetRevision,

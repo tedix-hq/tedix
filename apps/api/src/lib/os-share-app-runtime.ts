@@ -31,12 +31,12 @@ import {
 	verifyWorkspaceAppSession,
 	type WorkspaceAppSession,
 } from "@tedix/auth/workspace-app-session";
+import { getOsShareLinkById } from "@tedix/db/queries/os-shares";
 import {
 	getLiveOsShareSession,
-	getOsShareLinkById,
 	isOsShareEmailInvited,
 	touchOsShareSession,
-} from "@tedix/db/queries/os-shares";
+} from "@tedix/db/queries/os-share-guests";
 import {
 	getOsGadget,
 	getOsGadgetRevision,

@@ -23,15 +23,17 @@ import {
 import {
 	addOsShareLinkInvitee,
 	consumeOsShareEmailCode,
-	createOsShareLink,
-	createOsShareSession,
-	deleteOsShareLink,
 	getLiveOsShareSession,
 	isOsShareLinkInvitee,
-	listOsShareResourceIdsWithActiveLinks,
 	listOsShareSessionPeople,
 	removeOsShareLinkInvitee,
 	reserveOsShareEmailCode,
+} from "./os-share-guests";
+import {
+	createOsShareLink,
+	createOsShareSession,
+	deleteOsShareLink,
+	listOsShareResourceIdsWithActiveLinks,
 	restrictOsShareLink,
 	revokeOsShareLink,
 	setOsShareSkillReadGrants,

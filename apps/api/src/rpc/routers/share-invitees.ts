@@ -4,7 +4,7 @@ import {
 	listOsShareEmailOpens,
 	listOsShareLinkInvitees,
 	removeOsShareLinkInvitee,
-} from "@tedix/db/queries/os-shares";
+} from "@tedix/db/queries/os-share-guests";
 import type { OsShareLinkInviteeRow } from "@tedix/db/schema/os-shares";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { resolveCreator } from "./os-workspaces-shared";

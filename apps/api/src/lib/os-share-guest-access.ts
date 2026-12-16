@@ -15,7 +15,7 @@ import {
 import {
 	isOsShareLinkInvitee,
 	isOsShareEmailInvited,
-} from "@tedix/db/queries/os-shares";
+} from "@tedix/db/queries/os-share-guests";
 import {
 	getOsGadget,
 	getOsGadgetRevision,

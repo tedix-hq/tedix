@@ -16,10 +16,8 @@ import {
 	type OsReviewFeedbackAccess,
 	saveOsReviewFeedback,
 } from "@tedix/db/queries/os-review-batches";
-import {
-	getScopedOsShareLink,
-	touchOsShareSession,
-} from "@tedix/db/queries/os-shares";
+import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
+import { touchOsShareSession } from "@tedix/db/queries/os-share-guests";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsOutputRevision } from "../../services/os-workspace-outputs";
 import type {
