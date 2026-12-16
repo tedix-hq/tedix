@@ -235,3 +235,55 @@ it("logs the class of a failed app lookup without its message", async () => {
 		error.mockRestore();
 	}
 });
+
+it("retries a refused snapshot write once and names the error when it still fails", async () => {
+	vi.useFakeTimers();
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const refused = () =>
+			new Error(
+				"put: Reduce your concurrent request rate for the same object. (10058)",
+			);
+		const resolveWith = async (slug: string, puts: number) => {
+			const { bucket, objects } = memoryBucket();
+			const realPut = bucket.put.getMockImplementation()!;
+			for (let i = 0; i < puts; i++)
+				bucket.put.mockRejectedValueOnce(refused());
+			bucket.put.mockImplementation(realPut);
+			const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
+			const ctx = backgroundTasks();
+			getBySlugWithTools.mockResolvedValueOnce({ app: { id: slug } });
+			const cold = resolveAppFromHostname(
+				{ type: "subdomain", appSlug: slug },
+				env,
+				ctx,
+			);
+			await vi.advanceTimersByTimeAsync(0);
+			await cold;
+			const drained = ctx.drain();
+			await vi.advanceTimersByTimeAsync(3_000);
+			await drained;
+			return objects;
+		};
+		const written = (objects: Map<string, string>) =>
+			[...objects.keys()].some((key) => key.startsWith("app-resolution/"));
+		const failures = () =>
+			warn.mock.calls
+				.map(([fields]) => fields as Record<string, unknown>)
+				.filter((fields) => fields?.event === "resolution.cache_write_failed");
+
+		expect(written(await resolveWith("write-retry", 1))).toBe(true);
+		expect(failures()).toHaveLength(0);
+
+		expect(written(await resolveWith("write-refused", 2))).toBe(false);
+		expect(failures()).toHaveLength(1);
+		expect(failures()[0]).toMatchObject({
+			errorCode: "10058",
+			messageClass: "concurrent request rate",
+			errorClass: "Error",
+			attempt: 2,
+		});
+	} finally {
+		warn.mockRestore();
+	}
+});

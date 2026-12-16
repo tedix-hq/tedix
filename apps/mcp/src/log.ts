@@ -246,6 +246,10 @@ const MCP_FAILURE_PHRASES = [
 	"exceeded its memory limit",
 	"Maximum call stack size exceeded",
 	"D1_ERROR",
+	"concurrent request rate",
+	"internal error",
+	"too large",
+	"metadata headers exceed",
 	"SQLITE_BUSY",
 	"no such column",
 	"no such table",
@@ -279,4 +283,18 @@ export function mcpFailureClass(error: unknown): {
 				haystack.includes(phrase.toLowerCase()),
 			) ?? "unclassified",
 	};
+}
+
+/**
+ * The five-digit code Cloudflare R2 appends to its errors, such as `(10058)`.
+ * Only the digits are returned, never the message around them.
+ */
+export function mcpErrorCode(error: unknown): string | undefined {
+	for (let depth = 0, current = error; depth < 4; depth++) {
+		if (!(current instanceof Error)) return undefined;
+		const code = /\((\d{5})\)\s*$/.exec(String(current.message))?.[1];
+		if (code) return code;
+		current = current.cause;
+	}
+	return undefined;
 }

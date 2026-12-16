@@ -10,6 +10,7 @@ import { setBoundedCacheEntry } from "./lib/bounded-cache";
 import {
 	contentFreeMcpException,
 	createMcpLogger,
+	mcpErrorCode,
 	mcpFailureClass,
 } from "./log";
 import {
@@ -103,6 +104,8 @@ const APP_RESOLUTION_EPOCH_WAIT_MS = 6_000;
  */
 const APP_RESOLUTION_REFRESH_TIMEOUT_MS = 25_000;
 const APP_RESOLUTION_NEGATIVE_TTL_MS = 5_000;
+const APP_RESOLUTION_WRITE_ATTEMPTS = 2;
+const APP_RESOLUTION_WRITE_RETRY_DELAY_MS = 1_000;
 const MAX_APP_RESOLUTION_CACHE_ENTRIES = 500;
 const appResolutionCache = new Map<string, CachedResolvedApp>();
 const appResolutionInFlight = new Map<string, Promise<ResolvedApp | null>>();
@@ -293,7 +296,9 @@ export async function purgeAppResolutionCacheKeys(
 				env.AGGREGATE_CACHE!.put(
 					appResolutionEpochR2Key(key),
 					JSON.stringify({ epoch }),
-					{ customMetadata: { epoch } },
+					{
+						customMetadata: { epoch },
+					},
 				),
 			),
 		);
@@ -382,26 +387,52 @@ async function writeAppResolutionR2(
 	epoch: string | null,
 	ctx: Pick<ExecutionContext, "waitUntil">,
 ): Promise<void> {
-	try {
-		const bucket = env.AGGREGATE_CACHE;
-		if (!bucket) return;
-		const cachedAt = Date.now();
-		await runCacheWrite(
-			"app_resolution_l2_write",
-			() =>
-				bucket.put(
-					appResolutionR2Key(cacheKey),
-					JSON.stringify({ cachedAt, app: value, epoch }),
-					{ httpMetadata: { contentType: "application/json" } },
-				),
-			{ ctx, resource: cacheKey },
-		);
-	} catch (error) {
-		log.warn("App resolution cache write failed", {
-			event: "resolution.cache_write_failed",
-			outcome: "unavailable",
-			error: contentFreeMcpException(error),
-		});
+	const bucket = env.AGGREGATE_CACHE;
+	if (!bucket) return;
+	const startedAt = Date.now();
+	let payloadBytes: number | undefined;
+	for (let attempt = 1; ; attempt++) {
+		try {
+			const cachedAt = Date.now();
+			const body = JSON.stringify({ cachedAt, app: value, epoch });
+			payloadBytes = body.length;
+			await runCacheWrite(
+				"app_resolution_l2_write",
+				() =>
+					bucket.put(appResolutionR2Key(cacheKey), body, {
+						httpMetadata: { contentType: "application/json" },
+					}),
+				{ ctx, resource: cacheKey },
+			);
+			return;
+		} catch (error) {
+			// Isolates that resolve the same app together put the same R2 key at
+			// once, and R2 refuses concurrent writes to one key. A single delayed
+			// retry lets the first writer finish; the snapshot is rebuilt per write,
+			// so the retry never stores an older cachedAt.
+			if (attempt < APP_RESOLUTION_WRITE_ATTEMPTS) {
+				await new Promise<void>((resolve) =>
+					setTimeout(
+						resolve,
+						APP_RESOLUTION_WRITE_RETRY_DELAY_MS +
+							Math.random() * APP_RESOLUTION_WRITE_RETRY_DELAY_MS,
+					),
+				);
+				continue;
+			}
+			const errorCode = mcpErrorCode(error);
+			log.warn("App resolution cache write failed", {
+				event: "resolution.cache_write_failed",
+				outcome: "unavailable",
+				...mcpFailureClass(error),
+				...(errorCode && { errorCode }),
+				...(payloadBytes !== undefined && { payloadBytes }),
+				attempt,
+				durationMs: Date.now() - startedAt,
+				error: contentFreeMcpException(error),
+			});
+			return;
+		}
 	}
 }
 

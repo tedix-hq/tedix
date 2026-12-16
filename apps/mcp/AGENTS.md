@@ -180,7 +180,10 @@ R2 snapshot. A copy past its one-minute TTL but under ten minutes old, on the
 current epoch, is served while one shared live lookup replaces it; that
 background lookup makes one 25-second attempt instead of two 12-second ones. A purge rolls
 the epoch and ends use of the old copy at once. Only a host with no usable copy
-resolves live.
+resolves live. The R2 snapshot write retries once after one to two seconds (isolates that
+resolve one app together put the same key at once) and logs
+`resolution.cache_write_failed` with `errorCode`, `messageClass` and `payloadBytes`
+only if the retry fails too.
 
 Org-visible skill discovery uses `src/mcp/skill-discovery-cache.ts`: one minute,
 300 organizations, concurrent reads coalesced, each load limited to 2.5 s,
