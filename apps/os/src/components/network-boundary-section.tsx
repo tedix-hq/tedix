@@ -11,9 +11,15 @@ import { useEffect, useState } from "react";
 import {
 	McpGatewayDetectionSchema,
 	type McpNetworkControlConfig,
+	type McpNetworkFindingSchema,
 } from "@tedix/api-contract/schemas/mcp-network-security";
 import * as z from "zod";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -24,11 +30,21 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { mcpNetworkConfigQueryOptions } from "@/lib/query-options/connections";
 import { errorMessage } from "@/lib/orpc-error";
+
+const DISPOSITION_LABELS = {
+	allow: "Allowed",
+	observe: "Reported only",
+	block: "Would be blocked",
+} satisfies Record<
+	z.infer<typeof McpNetworkFindingSchema>["disposition"],
+	string
+>;
 
 function parseHostnames(text: string): string[] {
 	return text
@@ -132,18 +148,29 @@ export function NetworkBoundarySection({
 				</Text>
 			</div>
 			{query.isError ? (
-				<Alert variant="destructive">
-					<AlertTitle>Network boundary is unavailable</AlertTitle>
-					<AlertDescription>{errorMessage(query.error)}</AlertDescription>
-				</Alert>
+				<LoadError
+					title="Network boundary is unavailable"
+					error={query.error}
+					onRetry={() => query.refetch()}
+					retrying={query.isFetching}
+				/>
+			) : query.isPending ? (
+				<div
+					role="status"
+					aria-label="Loading network boundary"
+					className="flex flex-col gap-3"
+				>
+					<Skeleton aria-hidden className="h-5 w-40" />
+					<Skeleton aria-hidden className="h-9" />
+					<Skeleton aria-hidden className="h-9" />
+					<Skeleton aria-hidden className="h-20" />
+				</div>
 			) : (
 				<>
 					<Text role="body">
-						{query.isPending
-							? "Loading…"
-							: saved
-								? `Current mode: ${saved.mode === "portal_only" ? "Portal-only" : "Observe-only"}`
-								: "Not configured yet."}
+						{saved
+							? `Current mode: ${saved.mode === "portal_only" ? "Portal-only" : "Observe-only"}`
+							: "Not configured yet."}
 					</Text>
 					<Input
 						aria-label="Cloudflare account ID"
@@ -224,7 +251,7 @@ export function NetworkBoundarySection({
 										<Text role="body">
 											{finding.destinationOrigin} —{" "}
 											{finding.classification.replaceAll("_", " ")} (
-											{finding.disposition})
+											{DISPOSITION_LABELS[finding.disposition]})
 										</Text>
 									</li>
 								))}
