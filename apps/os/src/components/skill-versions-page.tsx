@@ -7,6 +7,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty, EmptyDescription } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
 import {
 	PageSection,
@@ -77,9 +78,11 @@ export function SkillVersionsPage() {
 				</SectionHeading>
 			</SectionHeader>
 			{detail.isPending ? (
-				<Text role="label" tone="secondary" className="m-0" aria-live="polite">
-					Checking current version…
-				</Text>
+				<Skeleton
+					role="status"
+					aria-label="Loading current version"
+					className="h-5 w-48 max-w-full"
+				/>
 			) : !entry ? (
 				<LoadError
 					title={<>Could not check which version is current</>}
