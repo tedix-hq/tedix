@@ -41,9 +41,12 @@ Click **Add files** (+) beside the message box to open **Add to your message**.
 Select a file from the list, choose **Browse all files** to see more, or choose
 **Upload files** to add files from your device. You can add up to five files
 and remove a selection before sending. The workspace checks access again when
-you send and includes the saved contents, up to 64 KB in total. The message
-records the selected file names and revision numbers; opening a file shows
-its current version. The conversation retains the contents used for that turn.
+you send and includes the saved contents of the selected files, up to 8,000
+bytes in total. A file that does not fit in that limit is sent as a reference
+instead, and the agent reads its current contents with `env.outputs.get`. The
+message records the selected file names and revision numbers; opening a file
+shows its current version. The conversation retains the contents used for that
+turn.
 
 Uploading a file saves it to the workspace chat. An uploaded plain-text file
 (such as .txt, .md, .csv or .json) attaches its text to your message the same
