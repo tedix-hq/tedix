@@ -101,13 +101,12 @@ function MemoryRunEvidence({
 	LinkComponent?: ComponentType<CardRunLinkProps>;
 }) {
 	const workflowRunId = workflowRunLinkId(runId);
-	if (workflowRunId)
-		return (
-			<div className="[&_a]:min-h-11">
-				<RunLinkChip runId={workflowRunId} LinkComponent={LinkComponent} />
-			</div>
-		);
-	return runId ? <Text className="wrap-anywhere">Run: {runId}</Text> : null;
+	if (!workflowRunId) return null;
+	return (
+		<div className="[&_a]:min-h-11">
+			<RunLinkChip runId={workflowRunId} LinkComponent={LinkComponent} />
+		</div>
+	);
 }
 
 function Choice({
@@ -287,10 +286,16 @@ export function decisionRow(record: RationaleRecord): Row {
 				{record.outcome && <Text>{record.outcome}</Text>}
 				<MemoryCausalChain key={record.id} decisionId={record.id} />
 				<MemorySimilarDecisions decisionId={record.id} />
-				<Text weight="medium">Evidence</Text>
-				<pre className="whitespace-pre-wrap wrap-anywhere type-tedix-caption">
-					{JSON.stringify(record.evidence, null, 2)}
-				</pre>
+				<Collapsible>
+					<CollapsibleDefaultTrigger className="min-h-11">
+						Evidence
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<pre className="whitespace-pre-wrap wrap-anywhere type-tedix-caption">
+							{JSON.stringify(record.evidence, null, 2)}
+						</pre>
+					</CollapsibleDefaultContent>
+				</Collapsible>
 				<MemoryRunEvidence runId={record.runId} />
 				{record.proofRef && (
 					<Text className="wrap-anywhere">Proof: {record.proofRef.ref}</Text>

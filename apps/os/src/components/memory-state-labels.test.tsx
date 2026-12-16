@@ -72,6 +72,22 @@ it("labels decision outcomes with capitalised words", () => {
 	}
 });
 
+it("keeps decision evidence JSON closed and hides raw run ids", () => {
+	const html = renderToStaticMarkup(
+		<>
+			{
+				decisionRow({
+					...record("succeeded" as RationaleRecord["outcomeStatus"]),
+					evidence: { marker: "evidence-json" },
+					runId: "kernel-run-123",
+				}).details
+			}
+		</>,
+	);
+	expect(html).not.toContain("evidence-json");
+	expect(html).not.toContain("kernel-run-123");
+});
+
 it("labels observation states with capitalised words", () => {
 	for (const [state, label] of [
 		["live", "Live"],
