@@ -94,6 +94,8 @@ it("marks a duplicate by recording the relation and cancelling together", async 
 	const { sqlite, db, seed, row } = fixture();
 	seed("original", { disposition: "accepted" });
 	seed("copy");
+	seed("gone", { disposition: "cancelled" });
+	seed("finished", { disposition: "completed" });
 	seed("foreign", { org: "org-other" });
 	const base = { orgId: ORG, actor, at: NOW, relationId: "relation-1" };
 	await expect(
@@ -110,12 +112,20 @@ it("marks a duplicate by recording the relation and cancelling together", async 
 			duplicateOfWorkItemId: "foreign",
 		}),
 	).rejects.toThrow(/NOT_FOUND/);
+	await expect(
+		markWorkItemDuplicate(db, {
+			...base,
+			workItemId: "copy",
+			duplicateOfWorkItemId: "gone",
+		}),
+	).rejects.toMatchObject({ code: "INVALID_INPUT" });
+	expect(row("copy").disposition).toBe("proposed");
 	// An accepted item is not in triage: nothing is cancelled or related.
 	await expect(
 		markWorkItemDuplicate(db, {
 			...base,
 			workItemId: "original",
-			duplicateOfWorkItemId: "copy",
+			duplicateOfWorkItemId: "finished",
 		}),
 	).rejects.toThrow(/Only proposed work/);
 	expect(

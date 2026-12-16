@@ -98,6 +98,14 @@ export async function markWorkItemDuplicate(
 		params.orgId,
 		params.duplicateOfWorkItemId,
 	);
+	if (
+		original.disposition !== "accepted" &&
+		original.disposition !== "completed"
+	)
+		throw new WorkFactoryError(
+			"INVALID_INPUT",
+			"A proposal can only duplicate accepted or completed Work",
+		);
 	return cancelWorkItem(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
