@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	modelsDevModelIdForApiKey,
 	modelsDevProviderFor,
 	modelsDevProviderForOrigin,
 } from "@tedix/api-contract/utils/models-dev";
-import { normalizeModelsDev } from "./models-dev-sync";
+import { normalizeModelsDev, runModelsDevSync } from "./models-dev-sync";
 
 const provider = (id: string, count = 5) => ({
 	models: Object.fromEntries(
@@ -134,5 +134,29 @@ describe("models.dev normalization", () => {
 		expect(() =>
 			normalizeModelsDev({ ...body, openrouter: undefined }),
 		).toThrow("no openrouter list");
+	});
+});
+
+describe("models.dev download", () => {
+	it("refuses an oversize body without parsing it", async () => {
+		const response = new Response("{}", {
+			headers: { "content-length": String(17 * 1024 * 1024) },
+		});
+		const json = vi.spyOn(response, "json");
+		await expect(
+			runModelsDevSync({} as CloudflareEnv, async () => response),
+		).rejects.toThrow("models.dev response too large");
+		expect(json).not.toHaveBeenCalled();
+	});
+
+	it("cancels the body of a failed reply", async () => {
+		const cancel = vi.fn();
+		const response = new Response(new ReadableStream({ cancel }), {
+			status: 500,
+		});
+		await expect(
+			runModelsDevSync({} as CloudflareEnv, async () => response),
+		).rejects.toThrow("models.dev responded with 500");
+		expect(cancel).toHaveBeenCalled();
 	});
 });

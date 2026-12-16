@@ -13,10 +13,12 @@ import {
 	storeModelsDevSnapshot,
 	type ModelsDevModelInput,
 } from "@tedix/db/queries/models-dev";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const MODELS_DEV_API_URL = "https://models.dev/api.json";
 const MIN_MODELS_PER_PROVIDER = 5;
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 interface RawModel {
 	id?: unknown;
@@ -115,9 +117,19 @@ export async function runModelsDevSync(
 		headers: { accept: "application/json" },
 		signal: AbortSignal.timeout(30_000),
 	});
-	if (!response.ok)
+	if (!response.ok) {
+		await response.body?.cancel().catch(() => undefined);
 		throw new Error(`models.dev responded with ${response.status}`);
-	const models = normalizeModelsDev(await response.json());
+	}
+	const bytes = await readBytesCapped(response, MAX_RESPONSE_BYTES);
+	if (!bytes) {
+		// A declared oversize body is rejected by the reader before it is opened.
+		if (!response.bodyUsed) void response.body?.cancel().catch(() => undefined);
+		throw new Error("models.dev response too large");
+	}
+	const models = normalizeModelsDev(
+		JSON.parse(new TextDecoder().decode(bytes)),
+	);
 	const digest = await sha256Hex(JSON.stringify(models));
 	const { coreQueryDb } = await import("@tedix/db/core-store/scope");
 	const result = await storeModelsDevSnapshot(coreQueryDb(env), {
