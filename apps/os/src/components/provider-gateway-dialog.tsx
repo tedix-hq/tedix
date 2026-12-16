@@ -26,6 +26,7 @@ import {
 	accountIdFromPaste,
 	gatewayIdError,
 } from "@/lib/cloudflare-ids";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	parseGatewayHeaderLines,
 	type RunnerProviderGateway,
@@ -241,7 +242,10 @@ export function ProviderGatewayDialog({
 								);
 							} catch (failure) {
 								setError(
-									failure instanceof Error ? failure.message : String(failure),
+									errorMessage(
+										failure,
+										"Tedix could not test this gateway. Check the details and try again.",
+									),
 								);
 							} finally {
 								setBusy(false);
@@ -449,9 +453,10 @@ export function ProviderGatewayDialog({
 											setModelsSaved(true);
 										} catch (failure) {
 											setError(
-												failure instanceof Error
-													? failure.message
-													: String(failure),
+												errorMessage(
+													failure,
+													"Tedix could not save the models for chat. Try again.",
+												),
 											);
 										} finally {
 											setBusy(false);
