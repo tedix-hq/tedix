@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 
+const MAX_GIT_STATUS_LINES = 50;
+
 export interface LocalRepoContext {
 	cwd: string;
 	gitRoot?: string;
@@ -15,8 +17,10 @@ function runGit(args: string[], cwd: string): string | undefined {
 		encoding: "utf8",
 		env: detachedGitEnv(),
 		stdio: ["ignore", "pipe", "ignore"],
+		timeout: 2000,
+		maxBuffer: 1024 * 1024,
 	});
-	if (result.status !== 0) return undefined;
+	if (result.error || result.status !== 0) return undefined;
 	const text = result.stdout.trim();
 	return text || undefined;
 }
@@ -87,8 +91,15 @@ function renderLocalRepoContext(context: LocalRepoContext): string {
 	if (context.origin) lines.push(`- origin: ${context.origin}`);
 	if (context.head) lines.push(`- head: ${context.head}`);
 	if (context.status) {
+		const statusLines = context.status.split("\n");
+		const shown =
+			statusLines.length > MAX_GIT_STATUS_LINES
+				? MAX_GIT_STATUS_LINES - 1
+				: statusLines.length;
 		lines.push("- gitStatus:");
-		lines.push(...context.status.split("\n").map((line) => `  ${line}`));
+		lines.push(...statusLines.slice(0, shown).map((line) => `  ${line}`));
+		if (shown < statusLines.length)
+			lines.push(`  +${statusLines.length - shown} more`);
 	}
 	return lines.join("\n");
 }
