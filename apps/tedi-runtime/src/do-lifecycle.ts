@@ -9,7 +9,7 @@ import { onCronFire } from "./cron-fire";
 import { onEditableCronWake } from "./editable-crons";
 import { runtimeMemory } from "./runtime-memory";
 import type { LearningTraceJob } from "./runtime-memory-reflect";
-import { runtimeWorkstation } from "./runtime-workstation";
+import { runtimeComputerExecution } from "./runtime-computer-execution";
 import type { BridgeTurnInput, RecentTurn } from "./bridge-turn-input";
 import { readStoredRuntimeAdmission } from "./runtime-admission-do";
 import type {
@@ -96,12 +96,14 @@ export abstract class AgentTediDOLifecycle extends AgentTediDOToolGroups {
 	 * re-arms until the record is collected, abandoned, or the deadline passes.
 	 */
 	async onComputerExecutionWake(
-		input: Parameters<typeof runtimeWorkstation.onComputerExecutionWake>[0],
+		input: Parameters<
+			typeof runtimeComputerExecution.onComputerExecutionWake
+		>[0],
 	): Promise<void> {
 		return withCoreStore(
 			this.env,
 			() =>
-				runtimeWorkstation.onComputerExecutionWake.call(
+				runtimeComputerExecution.onComputerExecutionWake.call(
 					this.workstationHost(),
 					input,
 				),

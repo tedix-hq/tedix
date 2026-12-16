@@ -5,6 +5,7 @@ import { runtimeRepositoryCommitPropose } from "./runtime-repository-commit-prop
 import { runtimeRepositoryCommits } from "./runtime-repository-commits";
 import { runtimeRepositoryArtifacts } from "./runtime-repository-artifacts";
 import { runtimeToolAuthority } from "./runtime-tool-authority";
+import { runtimeComputerExecution } from "./runtime-computer-execution";
 import { runtimeWorkstation } from "./runtime-workstation";
 import type { FiberInspection } from "agents";
 import { type ToolSet } from "ai";
@@ -233,7 +234,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		scope: ComputerWorkspaceScope,
 		turnContext: WorkstationTurnContext | null,
 	): ComputerEnvironmentController {
-		return runtimeWorkstation.computerEnvironment.call(
+		return runtimeComputerExecution.computerEnvironment.call(
 			this.workstationHost(),
 			scope,
 			turnContext,
@@ -258,7 +259,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		},
 		scheduleNotification = true,
 	): Promise<void> {
-		return runtimeWorkstation.armComputerExecutionWake.call(
+		return runtimeComputerExecution.armComputerExecutionWake.call(
 			this.workstationHost(),
 			scope,
 			turnContext,
@@ -272,7 +273,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		record: ComputerExecutionWakeRecord,
 		attempt: number,
 	): Promise<void> {
-		return runtimeWorkstation.rearmComputerExecutionWake.call(
+		return runtimeComputerExecution.rearmComputerExecutionWake.call(
 			this.workstationHost(),
 			key,
 			record,
@@ -289,7 +290,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		record: ComputerExecutionWakeRecord,
 		userText: string,
 	): Promise<void> {
-		return runtimeWorkstation.dispatchComputerExecutionWake.call(
+		return runtimeComputerExecution.dispatchComputerExecutionWake.call(
 			this.workstationHost(),
 			record,
 			userText,
@@ -300,7 +301,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		scope: ComputerWorkspaceScope,
 		turnContext: WorkstationTurnContext | null,
 	): ToolSet {
-		return runtimeWorkstation.workstationAiTool.call(
+		return runtimeComputerExecution.workstationAiTool.call(
 			this.workstationHost(),
 			scope,
 			turnContext,
