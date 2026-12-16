@@ -20,6 +20,7 @@ import {
 	runnerProviderSchema,
 	RUNNER_POLICY_MAX_PROVIDERS,
 	type RunnerProvider,
+	workersAiAccountIdError,
 } from "./runner-providers";
 
 export type AttemptPricing = NonNullable<
@@ -449,7 +450,17 @@ export const listRunnerPolicyRevisionsResultSchema = z.object({
 });
 export const setRunnerPolicyInputSchema = z.strictObject({
 	expectedRevision: z.number().int().nonnegative().max(2147483646),
-	policy: organizationRunnerPolicySchema,
+	policy: organizationRunnerPolicySchema.superRefine((policy, ctx) => {
+		for (const [id, provider] of Object.entries(policy.providers ?? {})) {
+			const message = workersAiAccountIdError(provider.apiKey);
+			if (message)
+				ctx.addIssue({
+					code: "custom",
+					path: ["providers", id, "apiKey", "accountId"],
+					message,
+				});
+		}
+	}),
 	reason: z.string().trim().min(1).max(300).optional(),
 });
 

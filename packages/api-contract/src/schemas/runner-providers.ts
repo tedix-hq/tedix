@@ -223,6 +223,19 @@ export const gatewayBaseUrlSchema = httpsUrlSchema
 export const CLOUDFLARE_ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/i;
 export const CLOUDFLARE_GATEWAY_ID_PATTERN = /^[a-z0-9][a-z0-9-_]{0,63}$/;
 
+/** Check the format on save and test without rejecting legacy stored keys. */
+export function workersAiAccountIdError(
+	key: z.infer<typeof RunnerProviderApiKeySchema> | undefined,
+): string | null {
+	if (
+		key?.vendor === "workers-ai" &&
+		key.accountId &&
+		!CLOUDFLARE_ACCOUNT_ID_PATTERN.test(key.accountId)
+	)
+		return "Use the 32-character hexadecimal account ID from the Cloudflare dashboard.";
+	return null;
+}
+
 export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 	z.strictObject({
 		type: z.literal("cloudflare-ai-gateway"),

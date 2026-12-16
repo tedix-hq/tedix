@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import type * as z from "zod";
 import {
 	RUNNER_POLICY_MAX_MODELS_PER_PROVIDER,
 	RUNNER_POLICY_MAX_PROVIDERS,
@@ -8,9 +9,11 @@ import {
 	azureEndpointError,
 } from "./runner-providers";
 import {
+	organizationRunnerPolicySchema,
 	platformRunnerPolicy,
 	setRunnerPolicyInputSchema,
 } from "./runner-policy";
+import { testProviderKeyInputSchema } from "./runner-provider-io";
 
 const gateway = (baseUrl: string) =>
 	RunnerProviderGatewaySchema.safeParse({
@@ -96,6 +99,83 @@ describe("provider key field checks", () => {
 				secretRef: "AZURE_KEY",
 			}).success,
 		).toBe(false);
+	});
+});
+
+describe("provider account IDs on save and test", () => {
+	const policyWithKey = (
+		apiKey: z.input<typeof RunnerProviderApiKeySchema>,
+	) => ({
+		...platformRunnerPolicy,
+		providers: {
+			test: {
+				name: "Test provider",
+				kind: "api_key",
+				enabled: true,
+				billing: "Own key",
+				apiKey,
+				efforts: [],
+				models: {},
+			},
+		},
+	});
+	const validateKey = (apiKey: z.input<typeof RunnerProviderApiKeySchema>) => ({
+		test: testProviderKeyInputSchema.safeParse({ apiKey }),
+		save: setRunnerPolicyInputSchema.safeParse({
+			expectedRevision: 0,
+			policy: policyWithKey(apiKey),
+		}),
+	});
+
+	it("requires a 32-character hexadecimal Workers AI account ID", () => {
+		const key = { vendor: "workers-ai" as const, secretRef: "WORKERS_AI_KEY" };
+		for (const accountId of [undefined, "abc", "g".repeat(32)]) {
+			const { save, test } = validateKey({ ...key, accountId });
+			expect(test.error?.issues).toMatchObject([
+				{ path: ["apiKey", "accountId"] },
+			]);
+			expect(save.error?.issues).toMatchObject([
+				{ path: ["policy", "providers", "test", "apiKey", "accountId"] },
+			]);
+		}
+		const { save, test } = validateKey({
+			...key,
+			accountId: "0123456789abcdef0123456789ABCDEF",
+		});
+		expect(test.success).toBe(true);
+		expect(save.success).toBe(true);
+	});
+
+	it("still reads stored policies with a legacy Workers AI account ID", () => {
+		const policy = policyWithKey({
+			vendor: "workers-ai",
+			accountId: "abc",
+			secretRef: "WORKERS_AI_KEY",
+		});
+		expect(
+			organizationRunnerPolicySchema.parse(policy).providers?.test?.apiKey
+				?.accountId,
+		).toBe("abc");
+	});
+
+	it("still allows Bedrock to omit its account ID or supply 12 digits", () => {
+		const key = {
+			vendor: "aws-bedrock" as const,
+			region: "us-east-1",
+			secretRef: "BEDROCK_KEY",
+		};
+		for (const accountId of [undefined, "123456789012"]) {
+			const { save, test } = validateKey({ ...key, accountId });
+			expect(test.success).toBe(true);
+			expect(save.success).toBe(true);
+		}
+		const { save, test } = validateKey({ ...key, accountId: "abc" });
+		expect(test.error?.issues).toMatchObject([
+			{ path: ["apiKey", "accountId"] },
+		]);
+		expect(save.error?.issues).toMatchObject([
+			{ path: ["policy", "providers", "test", "apiKey", "accountId"] },
+		]);
 	});
 });
 

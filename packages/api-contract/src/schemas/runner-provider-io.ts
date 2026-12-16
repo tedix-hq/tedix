@@ -2,6 +2,7 @@ import * as z from "zod";
 import {
 	RunnerProviderApiKeySchema,
 	RunnerProviderGatewaySchema,
+	workersAiAccountIdError,
 } from "./runner-providers";
 
 /** Check a customer AI gateway before it is saved: list its models, run one call. */
@@ -41,7 +42,10 @@ export const testRunnerGatewayResultSchema = z.strictObject({
 });
 /** One live test call with an organization's own key, before it is saved as a provider. */
 export const testProviderKeyInputSchema = z.strictObject({
-	apiKey: RunnerProviderApiKeySchema,
+	apiKey: RunnerProviderApiKeySchema.superRefine((key, ctx) => {
+		const message = workersAiAccountIdError(key);
+		if (message) ctx.addIssue({ code: "custom", path: ["accountId"], message });
+	}),
 	/** Model to call; a small model of the vendor when omitted. */
 	model: z.string().trim().min(1).max(200).optional(),
 });
