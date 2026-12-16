@@ -517,7 +517,11 @@ it("refreshes models up to the provider limit and reports what was left out", as
 	api.reads = {
 		"dispatcherHealth.getRunnerPolicy": getRunnerPolicy,
 		"dispatcherHealth.setRunnerPolicy": save,
-		"dispatcherHealth.testRunnerGateway": { status: "ok", models: listed },
+		"dispatcherHealth.testRunnerGateway": {
+			status: "unreachable",
+			models: listed,
+			call: { model: "openai/retired", error: "HTTP 404" },
+		},
 		"dispatcherHealth.list": { data: [] },
 		"dispatcherHealth.getProviderKeySpend": { providers: [] },
 		"modelCatalog.listProviderModels": { models: [] },

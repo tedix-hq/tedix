@@ -583,13 +583,12 @@ export function CodingModelsApp() {
 					(slug) => !provider.models[slug]?.hidden,
 				),
 			});
-			if (result.status === "auth_failed" || result.status === "unreachable")
-				throw new Error(
-					result.modelsError ?? describeProviderTest(result.status, 0),
-				);
 			if (result.models.length === 0)
 				throw new Error(
-					result.modelsError ?? "The gateway lists no models to add.",
+					result.modelsError ??
+						(result.status === "auth_failed" || result.status === "unreachable"
+							? describeProviderTest(result.status, 0)
+							: "The gateway lists no models to add."),
 				);
 			models = result.models;
 		} else {
