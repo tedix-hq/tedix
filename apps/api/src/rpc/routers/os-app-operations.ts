@@ -43,7 +43,7 @@ import {
 } from "../../lib/os-share-app-runtime";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { hasRequiredScope } from "../orpc-authorization";
-import { queryDb } from "./os-workspaces-shared";
+import { queryDb } from "./workspace-request-context";
 import {
 	internal,
 	openedSession,

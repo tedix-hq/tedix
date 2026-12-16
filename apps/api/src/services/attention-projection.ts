@@ -50,7 +50,7 @@ import { agentDecisionReviewIds } from "@tedix/api-contract/utils/agent-decision
 import { deckCardStale } from "@tedix/api-contract/utils/deck-ask";
 import { listCardSourceApps } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/gadgets";
-import { mapGadgetRevision } from "../rpc/routers/os-workspaces-shared";
+import { mapGadgetRevision } from "../rpc/routers/workspace-mappers";
 
 export type ViewInput = z.infer<typeof AttentionViewInputSchema>;
 

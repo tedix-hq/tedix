@@ -44,7 +44,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_APPROVAL_RULES_AUDIT } from "../os-audit-approval-rules";
 import { matchingApprovalRule, recordRuleUse } from "./approval-rule-matcher";
-import { resolveCreator } from "./os-workspaces-shared";
+import { resolveCreator } from "./workspace-request-context";
 import { verifiedActiveUserMembership } from "./work-items-principal";
 import { requireActivePrincipal } from "@tedix/db/queries/work-items/factory-validation";
 

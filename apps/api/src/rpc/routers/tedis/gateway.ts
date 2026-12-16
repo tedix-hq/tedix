@@ -27,7 +27,7 @@ import {
 } from "@tedix/db/queries/organizations";
 import { validateToken } from "@tedix/auth/jwt";
 import { resolveProductSession } from "@tedix/auth/product-session-broker";
-import { requireWorkspace } from "../os-workspaces-shared";
+import { requireWorkspace } from "../workspace-guards";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { BaseContext } from "../../orpc";
 import type { PortableWebMcpProfile } from "@tedix/api-contract/schemas/portable-webmcp";

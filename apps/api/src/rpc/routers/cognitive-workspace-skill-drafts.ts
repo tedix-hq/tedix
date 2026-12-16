@@ -18,7 +18,7 @@ import {
 	sha256Digest,
 } from "./cognitive-shared";
 import { applyValidationGate } from "./cognitive-skill-shared";
-import { requireWorkspace } from "./os-workspaces-shared";
+import { requireWorkspace } from "./workspace-guards";
 
 async function requireMember(context: BaseContext) {
 	const organizationId = requireOrgId(context);

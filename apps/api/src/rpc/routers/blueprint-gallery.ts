@@ -20,11 +20,8 @@ import {
 	parseBlueprintLineage,
 } from "../../services/os-blueprint-portability";
 import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
-import {
-	queryDb,
-	uniqueConstraintTable,
-	resolveCreator,
-} from "./os-workspaces-shared";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { uniqueConstraintTable } from "./workspace-errors";
 import {
 	requireInstantiablePreflight,
 	verifiedBlueprintResourceBindings,

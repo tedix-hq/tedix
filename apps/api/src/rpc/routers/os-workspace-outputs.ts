@@ -59,12 +59,11 @@ import { SHARE_SESSION_PRINCIPAL_KIND } from "../../lib/os-share-app-runtime";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import {
 	queryDb,
-	requireOutput,
-	requireWorkspace,
-	revisionConflict,
 	resolveCreator,
 	resolveProducer,
-} from "./os-workspaces-shared";
+} from "./workspace-request-context";
+import { requireOutput, requireWorkspace } from "./workspace-guards";
+import { revisionConflict } from "./workspace-errors";
 import {
 	resolveAccessEnvelope,
 	resolveRevisionAccessEnvelope,

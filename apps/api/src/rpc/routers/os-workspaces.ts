@@ -26,13 +26,9 @@ import * as workspaceSchedules from "./os-workspace-schedules";
 import * as workspaceWork from "./os-workspace-work";
 import * as outputProcedures from "./os-workspace-outputs";
 import * as resourceLifecycle from "./os-resource-lifecycle";
-import {
-	mapGadget,
-	mapGadgetRevision,
-	queryDb,
-	requireWorkspace,
-	resolveCreator,
-} from "./os-workspaces-shared";
+import { mapGadget, mapGadgetRevision } from "./workspace-mappers";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { requireWorkspace } from "./workspace-guards";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

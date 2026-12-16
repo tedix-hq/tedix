@@ -35,14 +35,10 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import {
-	mapBlueprint,
-	mapBlueprintRevision,
-	queryDb,
-	requireWorkspace,
-	resolveCreator,
-	rethrowNameConflict,
-} from "./os-workspaces-shared";
+import { mapBlueprint, mapBlueprintRevision } from "./workspace-mappers";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { requireWorkspace } from "./workspace-guards";
+import { rethrowNameConflict } from "./workspace-errors";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 

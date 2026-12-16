@@ -19,7 +19,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import { emitAuditEvent } from "../audit-helpers";
-import { requireWorkspace } from "./os-workspaces-shared";
+import { requireWorkspace } from "./workspace-guards";
 const os = implement(tediConsoleContract).$context<BaseContext>().use(withAuth);
 const admin = os.use(withAuthorization("settings:manage", "mcp:tedis.admin"));
 async function requireHumanAdmin(context: BaseContext) {

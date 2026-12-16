@@ -10,15 +10,10 @@ import {
 	publishOsBlueprintRevision,
 	setOsBlueprintVisibility,
 } from "@tedix/db/queries/os-workspaces/blueprints";
-import {
-	mapBlueprint,
-	mapBlueprintRevision,
-	queryDb,
-	rethrowNameConflict,
-	requireBlueprint,
-	revisionConflict,
-	resolveCreator,
-} from "./os-workspaces-shared";
+import { mapBlueprint, mapBlueprintRevision } from "./workspace-mappers";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { rethrowNameConflict, revisionConflict } from "./workspace-errors";
+import { requireBlueprint } from "./workspace-guards";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

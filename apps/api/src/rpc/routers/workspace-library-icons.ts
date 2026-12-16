@@ -2,7 +2,7 @@ import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { updateOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { mapWorkspace } from "./os-workspaces-shared";
+import { mapWorkspace } from "./workspace-mappers";
 import {
 	buildDeliveryUrl,
 	deleteCfImage,

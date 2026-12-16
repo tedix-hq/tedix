@@ -35,7 +35,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import { requireOutput } from "./os-workspaces-shared";
+import { requireOutput } from "./workspace-guards";
 import { requireCurrentOutputRevision } from "./os-output-edits";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();

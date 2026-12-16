@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { uniqueConstraintTable } from "./os-workspaces-shared";
+import { uniqueConstraintTable } from "./workspace-errors";
 
 function postgresViolation(constraint: string) {
 	const driver = Object.assign(

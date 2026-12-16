@@ -12,7 +12,8 @@ import { getOsBlueprintRevision } from "@tedix/db/queries/os-workspaces/blueprin
 import type { OsBlueprintRevisionRow } from "@tedix/db/schema/os-workspaces";
 import { resolveOsBlueprintPreflight } from "../../services/os-blueprint-preflight";
 import * as workspaceResources from "./os-workspace-resources";
-import { queryDb, requireBlueprint } from "./os-workspaces-shared";
+import { queryDb } from "./workspace-request-context";
+import { requireBlueprint } from "./workspace-guards";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

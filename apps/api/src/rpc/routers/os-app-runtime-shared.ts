@@ -13,11 +13,8 @@ import {
 import { withServiceAuth, withAuth } from "../orpc-forwarded-identity";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization, hasRequiredScope } from "../orpc-authorization";
-import {
-	queryDb,
-	requireWorkspace,
-	resolveCreator,
-} from "./os-workspaces-shared";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { requireWorkspace } from "./workspace-guards";
 
 export const os = implement(osAppRuntimeContract).$context<BaseContext>();
 const authed = os.use(withAuth);

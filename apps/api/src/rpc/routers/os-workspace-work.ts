@@ -28,10 +28,8 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { scheduleOsWorkspaceSummaryPublish } from "../../services/workspace-summaries";
-import {
-	ensureWorkspaceProjectLink,
-	requireWorkspace,
-} from "./os-workspaces-shared";
+import { ensureWorkspaceProjectLink } from "./os-workspaces-shared";
+import { requireWorkspace } from "./workspace-guards";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));

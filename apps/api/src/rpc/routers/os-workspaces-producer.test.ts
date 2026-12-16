@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { stripServiceBindingMarker } from "@tedix/worker-kit/request-auth";
 import type { BaseContext } from "../context";
-import { resolveCreator, resolveProducer } from "./os-workspaces-shared";
+import { resolveCreator, resolveProducer } from "./workspace-request-context";
 
 const RUN = "9f1e2d3c-4b5a-4697-8899-aabbccddeeff";
 

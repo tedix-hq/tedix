@@ -9,7 +9,8 @@ import {
 	getSkillRunForEnvironment,
 	publicSkillRun,
 } from "../cognitive-skill-runs/shared";
-import { mapWorkspace, queryDb } from "../os-workspaces-shared";
+import { mapWorkspace } from "../workspace-mappers";
+import { queryDb } from "../workspace-request-context";
 import { verifiedExternalAgent } from "../work-items-principal";
 import { cliLedgerOs } from "./policy-helpers";
 

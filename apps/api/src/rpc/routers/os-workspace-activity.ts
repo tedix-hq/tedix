@@ -29,7 +29,7 @@ import {
 	authorizeDerivedOutputSources,
 	parseDerivedAccessEnvelope,
 } from "../../services/os-derived-resource-access";
-import { queryDb } from "./os-workspaces-shared";
+import { queryDb } from "./workspace-request-context";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const readOs = os

@@ -63,13 +63,10 @@ import {
 	mapGadget,
 	mapGadgetExecution,
 	mapGadgetRevision,
-	queryDb,
-	rethrowNameConflict,
-	requireGadget,
-	requireWorkspace,
-	revisionConflict,
-	resolveCreator,
-} from "./os-workspaces-shared";
+} from "./workspace-mappers";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { rethrowNameConflict, revisionConflict } from "./workspace-errors";
+import { requireGadget, requireWorkspace } from "./workspace-guards";
 import { requireOrgId } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
 import { AUTHZ } from "../orpc-authorization";

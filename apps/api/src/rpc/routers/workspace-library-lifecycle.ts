@@ -8,7 +8,7 @@ import { updateOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { requireOrgId } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
 import { createError, ErrorCodes } from "../orpc";
-import { mapWorkspace } from "./os-workspaces-shared";
+import { mapWorkspace } from "./workspace-mappers";
 import { purgeArchivedOsItems } from "../../services/os-archived-purge";
 import {
 	adminOs,

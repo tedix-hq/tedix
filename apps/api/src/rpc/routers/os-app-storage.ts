@@ -10,7 +10,8 @@ import {
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { queryDb, mapGadgetRevision } from "./os-workspaces-shared";
+import { queryDb } from "./workspace-request-context";
+import { mapGadgetRevision } from "./workspace-mappers";
 import { requireBuilder } from "./os-app-drafts";
 import { author, load, read, resolve } from "./os-app-runtime-shared";
 

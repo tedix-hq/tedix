@@ -9,9 +9,14 @@ const reads = vi.hoisted(() => ({
 	install: vi.fn(),
 }));
 
-vi.mock("../rpc/routers/os-workspaces-shared", async (original) => ({
-	...(await original<typeof import("../rpc/routers/os-workspaces-shared")>()),
+vi.mock("../rpc/routers/workspace-request-context", async (original) => ({
+	...(await original<
+		typeof import("../rpc/routers/workspace-request-context")
+	>()),
 	queryDb: () => ({}),
+}));
+vi.mock("../rpc/routers/workspace-guards", async (original) => ({
+	...(await original<typeof import("../rpc/routers/workspace-guards")>()),
 	requireWorkspace: reads.workspace,
 	requireOutput: reads.output,
 }));

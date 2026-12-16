@@ -35,7 +35,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import { osAudit } from "../os-audit";
 import { OS_SHARES_AUDIT } from "../os-audit-shares";
-import { requireGadget, requireOutput } from "./os-workspaces-shared";
+import { requireGadget, requireOutput } from "./workspace-guards";
 
 const os = implement(osSharesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_SHARES_AUDIT));

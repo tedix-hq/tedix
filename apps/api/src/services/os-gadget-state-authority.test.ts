@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 	live: vi.fn(),
 	sources: vi.fn(),
 }));
-vi.mock("../rpc/routers/os-workspaces-shared", () => ({
+vi.mock("../rpc/routers/workspace-guards", () => ({
 	requireWorkspace: mocks.workspace,
 	requireGadget: mocks.gadget,
 }));

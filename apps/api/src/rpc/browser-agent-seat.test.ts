@@ -23,7 +23,7 @@ import { verifiedWorkItemCommentAuthor } from "./routers/work-items-principal";
 import { insertKernelRuntimeEvent } from "./routers/kernel/run-store";
 import { defaultHomeConversationIdForCaller } from "./routers/kernel/conversation-origin";
 import { normalizeHomeMessage } from "./routers/kernel-runtime/policy-normalization";
-import { resolveCreator } from "./routers/os-workspaces-shared";
+import { resolveCreator } from "./routers/workspace-request-context";
 
 const now = "2026-10-01T12:00:00.000Z";
 async function fixture() {

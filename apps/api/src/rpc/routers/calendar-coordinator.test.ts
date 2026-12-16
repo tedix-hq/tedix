@@ -96,7 +96,7 @@ vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
 		files: { "scripts/workflow.ts": "export default {}" },
 	}),
 }));
-vi.mock("./os-workspaces-shared", () => ({
+vi.mock("./workspace-guards", () => ({
 	requireWorkspace: async () => ({ status: "active" }),
 }));
 vi.mock("@tedix/db/queries/connection-providers", () => ({

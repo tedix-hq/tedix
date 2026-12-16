@@ -20,7 +20,8 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import { requireBlueprint, resolveCreator } from "./os-workspaces-shared";
+import { requireBlueprint } from "./workspace-guards";
+import { resolveCreator } from "./workspace-request-context";
 import {
 	planBlueprintApply,
 	buildBlueprintApplyRows,

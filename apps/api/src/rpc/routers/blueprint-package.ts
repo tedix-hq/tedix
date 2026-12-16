@@ -48,12 +48,10 @@ import {
 	mapBlueprintRevision,
 	mapWorkspace,
 	parseInstantiationPreflight,
-	queryDb,
-	rethrowNameConflict,
-	requireBlueprint,
-	requireWorkspace,
-	resolveCreator,
-} from "./os-workspaces-shared";
+} from "./workspace-mappers";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { rethrowNameConflict } from "./workspace-errors";
+import { requireBlueprint, requireWorkspace } from "./workspace-guards";
 import { requireInstantiablePreflight } from "./blueprint-preflight";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";

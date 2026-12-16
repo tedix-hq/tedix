@@ -15,7 +15,7 @@ import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-co
 import { getOsGadgetExecutionByRunId } from "@tedix/db/queries/os-workspaces/executions";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { auditActor } from "../../audit-helpers";
-import { resolveProducer } from "../os-workspaces-shared";
+import { resolveProducer } from "../workspace-request-context";
 import { guessBundleContentType } from "../../../lib/artifact-serve";
 import {
 	inspectArtifactUriOwnership,

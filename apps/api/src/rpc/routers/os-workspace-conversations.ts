@@ -12,7 +12,7 @@ import {
 import { getRequestOrganizationMembership } from "../org-membership";
 import { implement, ORPCError } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
-import { queryDb } from "./os-workspaces-shared";
+import { queryDb } from "./workspace-request-context";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

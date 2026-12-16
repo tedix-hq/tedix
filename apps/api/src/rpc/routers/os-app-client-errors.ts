@@ -12,7 +12,7 @@ import {
 	recordOsAppClientErrorReceipt,
 } from "@tedix/db/queries/os-workspaces/executions";
 import { createError, ErrorCodes } from "../orpc";
-import { queryDb } from "./os-workspaces-shared";
+import { queryDb } from "./workspace-request-context";
 import {
 	internal,
 	read,

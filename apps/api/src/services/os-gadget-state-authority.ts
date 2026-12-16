@@ -22,7 +22,7 @@ import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import {
 	requireGadget,
 	requireWorkspace,
-} from "../rpc/routers/os-workspaces-shared";
+} from "../rpc/routers/workspace-guards";
 import {
 	authorizeDerivedOutputSources,
 	parseDerivedAccessEnvelope,

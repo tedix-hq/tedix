@@ -331,7 +331,7 @@ describe("Workspace skill links", () => {
 
 	it("finds the Workspace of a chat opened inside it, only on the trusted hop", async () => {
 		const { env, sqlite, workspaceId } = await seed();
-		const { callerTurnWorkspace } = await import("./os-workspaces-shared");
+		const { callerTurnWorkspace } = await import("./workspace-request-context");
 		const runId = "20000000-0000-4000-8000-000000000001";
 		const homeRunId = "20000000-0000-4000-8000-000000000002";
 		sqlite.exec(`
@@ -361,7 +361,7 @@ describe("Workspace skill links", () => {
 
 	it("returns null for a hidden Workspace but lets a database failure through", async () => {
 		const { env, sqlite, workspaceId } = await seed();
-		const { callerTurnWorkspace } = await import("./os-workspaces-shared");
+		const { callerTurnWorkspace } = await import("./workspace-request-context");
 		const runId = "20000000-0000-4000-8000-000000000003";
 		sqlite.exec(`
 			INSERT INTO kernel_conversations (id, organization_id, conversation_id, workspace_id, last_message_at, created_at, updated_at)

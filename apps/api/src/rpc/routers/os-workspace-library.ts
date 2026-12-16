@@ -16,7 +16,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/summaries";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
-import { mapWorkspace } from "./os-workspaces-shared";
+import { mapWorkspace } from "./workspace-mappers";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import { scheduleOsWorkspaceSummaryPublish } from "../../services/workspace-summaries";
 import {

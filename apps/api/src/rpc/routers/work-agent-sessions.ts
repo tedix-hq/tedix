@@ -154,7 +154,7 @@ export const workAgentSessionsContractRouter = sessionsOs.router({
 		const now = new Date();
 		let workspaceProjects: Set<string> | null = null;
 		if (input.workspaceId) {
-			const { requireWorkspace } = await import("./os-workspaces-shared");
+			const { requireWorkspace } = await import("./workspace-guards");
 			await requireWorkspace(context, input.workspaceId);
 			const { listOsWorkspaceProjects } =
 				await import("@tedix/db/queries/os-workspaces/projects");

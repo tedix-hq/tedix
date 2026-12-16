@@ -66,9 +66,9 @@ import {
 import {
 	ensureWorkspaceSkillDependencyLinks,
 	ensureWorkspaceSkillLink,
-	requireWorkspace,
-	resolveCreator,
 } from "./os-workspaces-shared";
+import { requireWorkspace } from "./workspace-guards";
+import { resolveCreator } from "./workspace-request-context";
 import { adoptDefaultPersonalConnection } from "./connections/connection-candidates";
 import {
 	cancelChatSchedule,

@@ -40,12 +40,12 @@ import {
 	validatedSkillSchedule,
 	assertSkillArchiveAllowed,
 } from "./cognitive-skill-shared";
+import { callerTurnWorkspace } from "./workspace-request-context";
 import {
-	callerTurnWorkspace,
 	ensureWorkspaceSkillDependencyLinks,
 	ensureWorkspaceSkillLink,
-	requireWorkspace,
 } from "./os-workspaces-shared";
+import { requireWorkspace } from "./workspace-guards";
 import {
 	assertScheduleEditAuthority,
 	authedSkills,

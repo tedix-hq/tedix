@@ -54,7 +54,8 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
-import { queryDb, requireWorkspace } from "./os-workspaces-shared";
+import { queryDb } from "./workspace-request-context";
+import { requireWorkspace } from "./workspace-guards";
 
 const os = implement(workspaceUnreadContract)
 	.$context<BaseContext>()

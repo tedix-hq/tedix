@@ -71,14 +71,18 @@ import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import {
 	mapCollaborationProposal,
 	mapGadgetRevision,
+} from "./workspace-mappers";
+import {
 	queryDb,
+	resolveCollaborationSource,
+	resolveCreator,
+} from "./workspace-request-context";
+import {
 	requireGadget,
 	requireOutput,
 	requireWorkspace,
-	revisionConflict,
-	resolveCollaborationSource,
-	resolveCreator,
-} from "./os-workspaces-shared";
+} from "./workspace-guards";
+import { revisionConflict } from "./workspace-errors";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));

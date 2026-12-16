@@ -12,7 +12,7 @@ import {
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
-import { mapWorkspace } from "./os-workspaces-shared";
+import { mapWorkspace } from "./workspace-mappers";
 import { resolveOsWorkspaceOwnerCandidate } from "../../services/os-workspace-visibility";
 import { resolveKernelConversationAccess } from "../../kernel/conversation-access";
 import {

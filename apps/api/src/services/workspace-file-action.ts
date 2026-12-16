@@ -20,8 +20,8 @@ import {
 	requireGadget,
 	requireOutput,
 	requireWorkspace,
-	queryDb,
-} from "../rpc/routers/os-workspaces-shared";
+} from "../rpc/routers/workspace-guards";
+import { queryDb } from "../rpc/routers/workspace-request-context";
 import { osOutputProcedures } from "../rpc/routers/os-workspace-outputs";
 import {
 	osWorkspaceResourceProcedures,

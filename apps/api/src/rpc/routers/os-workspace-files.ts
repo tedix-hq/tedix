@@ -30,11 +30,8 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { withOrg } from "../org-scope";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import {
-	queryDb,
-	requireWorkspace,
-	resolveCreator,
-} from "./os-workspaces-shared";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { requireWorkspace } from "./workspace-guards";
 import { mapWorkspaceResource } from "./os-workspace-resources";
 import {
 	readWorkspaceFileManifest,

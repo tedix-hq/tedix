@@ -44,14 +44,15 @@ import {
 	parseDerivedAccessEnvelope,
 } from "./os-derived-resource-access";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import { mapGadget, mapGadgetRevision } from "../rpc/routers/workspace-mappers";
 import {
-	mapGadget,
-	mapGadgetRevision,
 	queryDb,
+	resolveCreator,
+} from "../rpc/routers/workspace-request-context";
+import {
 	requireOutput,
 	requireWorkspace,
-	resolveCreator,
-} from "../rpc/routers/os-workspaces-shared";
+} from "../rpc/routers/workspace-guards";
 
 const EDITORS = {
 	document: {

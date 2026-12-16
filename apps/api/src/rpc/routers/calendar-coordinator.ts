@@ -8,7 +8,7 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
-import { requireWorkspace } from "./os-workspaces-shared";
+import { requireWorkspace } from "./workspace-guards";
 const authed = implement(calendarCoordinatorContract)
 	.$context<BaseContext>()
 	.use(withAuth);

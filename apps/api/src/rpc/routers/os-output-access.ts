@@ -31,11 +31,8 @@ import {
 	createErrorWithData,
 	ErrorCodes,
 } from "../orpc";
-import {
-	OS_OUTPUT_NOT_FOUND_MESSAGE,
-	queryDb,
-	resolveProducer,
-} from "./os-workspaces-shared";
+import { OS_OUTPUT_NOT_FOUND_MESSAGE } from "./workspace-guards";
+import { queryDb, resolveProducer } from "./workspace-request-context";
 
 const EMPTY_ACCESS_ENVELOPE = EMPTY_OUTPUT_ACCESS_ENVELOPE;
 const OUTPUT_NOT_SHARED_MESSAGE =

@@ -17,7 +17,8 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import { queryDb, requireOutput } from "./os-workspaces-shared";
+import { queryDb } from "./workspace-request-context";
+import { requireOutput } from "./workspace-guards";
 import { requireDerivedRevisionAccess } from "./os-output-access";
 import { requireCurrentOutputRevision } from "./os-output-edits";
 

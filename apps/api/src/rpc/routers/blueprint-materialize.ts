@@ -28,11 +28,10 @@ import {
 	mapGadget,
 	mapGadgetRevision,
 	mapWorkspace,
-	queryDb,
-	rethrowNameConflict,
-	requireBlueprint,
-	resolveCreator,
-} from "./os-workspaces-shared";
+} from "./workspace-mappers";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { rethrowNameConflict } from "./workspace-errors";
+import { requireBlueprint } from "./workspace-guards";
 import {
 	requireInstantiablePreflight,
 	resolveBlueprintPreflight,

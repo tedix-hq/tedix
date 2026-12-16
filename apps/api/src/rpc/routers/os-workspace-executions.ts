@@ -25,11 +25,9 @@ import {
 import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-workspaces";
 import { extractMediaBytes, signMediaUrl } from "../../lib/skill-media-url";
 import { untrustedContentBaseUrl } from "../../lib/untrusted-origin";
-import {
-	mapGadgetExecution,
-	queryDb,
-	requireWorkspace,
-} from "./os-workspaces-shared";
+import { mapGadgetExecution } from "./workspace-mappers";
+import { queryDb } from "./workspace-request-context";
+import { requireWorkspace } from "./workspace-guards";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

@@ -20,7 +20,7 @@ import { cutWorkspaceAppSessions } from "../../services/os-app-session-revocatio
 import { workspaceSkillCollaboration } from "../../services/workspace-skill-collaboration";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { resolveCreator } from "./os-workspaces-shared";
+import { resolveCreator } from "./workspace-request-context";
 import {
 	pinnedWorkspaceSnapshot,
 	requireAudienceLink,

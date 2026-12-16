@@ -7,7 +7,7 @@ import {
 } from "@tedix/db/queries/os-share-guests";
 import type { OsShareLinkInviteeRow } from "@tedix/db/schema/os-shares";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { resolveCreator } from "./os-workspaces-shared";
+import { resolveCreator } from "./workspace-request-context";
 import { requireAudienceLink } from "./share-link-guards";
 import { audienceOs, queryDb } from "./share-link-shared";
 

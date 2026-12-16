@@ -43,11 +43,11 @@ import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import {
 	queryDb,
-	requireOutput,
-	revisionConflict,
 	resolveCreator,
 	resolveProducer,
-} from "./os-workspaces-shared";
+} from "./workspace-request-context";
+import { requireOutput } from "./workspace-guards";
+import { revisionConflict } from "./workspace-errors";
 import {
 	resolveAccessEnvelope,
 	canReadDerivedRevision,

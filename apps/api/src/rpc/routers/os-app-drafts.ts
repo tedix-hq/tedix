@@ -23,7 +23,7 @@ import {
 	proposeOsAppFileEdits,
 } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import { env } from "cloudflare:workers";
-import { mapCollaborationProposal } from "./os-workspaces-shared";
+import { mapCollaborationProposal } from "./workspace-mappers";
 import {
 	mergeAppFiles,
 	mergeAppText,
@@ -38,7 +38,7 @@ import {
 	resolveCollaborationSource,
 	resolveProducer,
 	callerHomeTurn,
-} from "./os-workspaces-shared";
+} from "./workspace-request-context";
 import { author, load, resolve } from "./os-app-runtime-shared";
 
 export const draft = author.draft.handler(async ({ context, input }) => {

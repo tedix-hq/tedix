@@ -8,7 +8,7 @@ import {
 	lastOsAppTriggerRuns,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { createError, ErrorCodes } from "../orpc";
-import { queryDb } from "./os-workspaces-shared";
+import { queryDb } from "./workspace-request-context";
 import { requireBuilder } from "./os-app-drafts";
 import { author, load, read } from "./os-app-runtime-shared";
 
