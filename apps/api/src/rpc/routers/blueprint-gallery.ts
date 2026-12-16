@@ -19,9 +19,9 @@ import {
 	buildForkLineage,
 	parseBlueprintLineage,
 } from "../../services/os-blueprint-portability";
+import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import {
 	queryDb,
-	isUniqueConstraintError,
 	uniqueConstraintTable,
 	resolveCreator,
 } from "./os-workspaces-shared";

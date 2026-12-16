@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	isUniqueConstraintError,
-	uniqueConstraintTable,
-} from "./os-workspaces-shared";
+import { uniqueConstraintTable } from "./os-workspaces-shared";
 
 function postgresViolation(constraint: string) {
 	const driver = Object.assign(
@@ -15,13 +12,6 @@ function postgresViolation(constraint: string) {
 }
 
 describe("unique constraint helpers", () => {
-	it("recognises a Postgres 23505 wrapped in a DrizzleQueryError cause", () => {
-		const driver = Object.assign(new Error("boom"), { code: "23505" });
-		const wrapped = new Error("insert ...", { cause: driver });
-		expect(isUniqueConstraintError(wrapped)).toBe(true);
-		expect(isUniqueConstraintError(new Error("insert ..."))).toBe(false);
-	});
-
 	it("maps a Postgres blueprint-name violation to its table", () => {
 		expect(
 			uniqueConstraintTable(postgresViolation("os_blueprints_org_name_unique")),

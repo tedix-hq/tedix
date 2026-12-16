@@ -58,6 +58,7 @@ import {
 } from "../../services/os-gadget-approval-settlement";
 import { resolveWorkItemExecutionPreflight } from "../../services/work-item-execution-preflight";
 import { resolveWorkspaceResourceAvailability } from "../../services/os-workspace-resource-availability";
+import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import {
 	mapGadget,
 	mapGadgetExecution,
@@ -66,7 +67,6 @@ import {
 	rethrowNameConflict,
 	requireGadget,
 	requireWorkspace,
-	isUniqueConstraintError,
 	revisionConflict,
 	resolveCreator,
 } from "./os-workspaces-shared";

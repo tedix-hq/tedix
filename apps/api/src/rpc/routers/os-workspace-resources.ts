@@ -62,11 +62,8 @@ import {
 } from "../../services/os-workspace-drive-read";
 import { readWorkspaceDrivePdf } from "../../services/os-workspace-drive-pdf-read";
 import { prepareWorkspaceRepositoryWork } from "../../services/os-workspace-repository-work";
-import {
-	isUniqueConstraintError,
-	requireWorkspace,
-	resolveCreator,
-} from "./os-workspaces-shared";
+import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
+import { requireWorkspace, resolveCreator } from "./os-workspaces-shared";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));

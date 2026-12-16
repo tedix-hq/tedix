@@ -565,6 +565,7 @@
 		"./utils/workers-ai-neuron-pricing": "./src/utils/workers-ai-neuron-pricing.ts",
 		"./utils/d1-retry": "./src/utils/d1-retry.ts",
 		"./utils/json": "./src/utils/json.ts",
+		"./utils/unique-constraint": "./src/utils/unique-constraint.ts",
 		"./utils/os-output-access-envelope": "./src/utils/os-output-access-envelope.ts",
 		"./utils/log-store": "./src/utils/log-store.ts",
 		"./utils/log-archive": "./src/utils/log-archive.ts",

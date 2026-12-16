@@ -8,6 +8,7 @@ import {
 	skillSchedules,
 } from "../../schema/cognitive";
 import { getAffectedRows } from "../../utils/d1-result";
+import { isUniqueConstraintError } from "../../utils/unique-constraint";
 import {
 	assertForcedSkillPromotionAuthority,
 	assertInitialSkillLifecycleState,
@@ -95,8 +96,7 @@ export async function createSkillEntry(
 	} catch (err) {
 		// If the unique index trips (concurrent insert with the same auto-slug),
 		// fall back to a UUID-suffixed slug and retry once.
-		const message = err instanceof Error ? err.message : String(err);
-		if (message.includes("UNIQUE") && entry.title) {
+		if (isUniqueConstraintError(err) && entry.title) {
 			const fallbackSlug = `${slugify(entry.title)}-${id.slice(0, 8)}`;
 			const [created] = await db
 				.insert(skillEntries)

@@ -54,7 +54,8 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import { isUniqueConstraintError, mapWorkspace } from "./os-workspaces-shared";
+import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
+import { mapWorkspace } from "./os-workspaces-shared";
 import {
 	buildDeliveryUrl,
 	deleteCfImage,

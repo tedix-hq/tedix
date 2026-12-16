@@ -21,6 +21,7 @@
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 
 import { isTransientD1ReadError } from "../utils/d1-retry";
+import { isUniqueConstraintError } from "../utils/unique-constraint";
 
 import {
 	and,
@@ -498,22 +499,6 @@ export async function recordRunArtifact(
 		if (!raced) throw error;
 		return updateExisting(raced.id);
 	}
-}
-
-function isUniqueConstraintError(error: unknown): boolean {
-	for (let current = error, depth = 0; current && depth < 4; depth++) {
-		const message =
-			current instanceof Error ? current.message : String(current);
-		if (
-			/UNIQUE constraint failed|duplicate key value violates unique constraint/i.test(
-				message,
-			) ||
-			(current as { code?: unknown }).code === "23505"
-		)
-			return true;
-		current = current instanceof Error ? current.cause : undefined;
-	}
-	return false;
 }
 
 /** Read one artifact by (runId, path). Returns null if not found. */

@@ -20,7 +20,7 @@ import {
 } from "@tedix/db/queries/work-items/work-item-reads";
 import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
-import { isUniqueConstraintError } from "../os-workspaces-shared";
+import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import {

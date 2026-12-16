@@ -59,6 +59,10 @@ import {
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
+import {
+	isPostgresUniqueViolation,
+	isUniqueConstraintError,
+} from "@tedix/db/utils/unique-constraint";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
@@ -216,8 +220,6 @@ type PgErrorFields = {
 	table_name?: unknown;
 };
 
-const POSTGRES_UNIQUE_VIOLATION = "23505";
-
 /** Postgres unique-index names (the violated constraint) → their table. */
 const UNIQUE_CONSTRAINT_TABLES: Record<string, string> = {
 	os_workspaces_org_id_unique: "os_workspaces",
@@ -225,32 +227,6 @@ const UNIQUE_CONSTRAINT_TABLES: Record<string, string> = {
 	os_blueprints_org_name_unique: "os_blueprints",
 	os_blueprint_revisions_blueprint_revision_unique: "os_blueprint_revisions",
 };
-
-function isPostgresUniqueViolation(cursor: Error): boolean {
-	const fields = cursor as Error & PgErrorFields;
-	return (
-		fields.code === POSTGRES_UNIQUE_VIOLATION ||
-		fields.sqlState === POSTGRES_UNIQUE_VIOLATION
-	);
-}
-
-/**
- * Detect a unique-index violation. D1 reports `UNIQUE constraint failed: ...`;
- * Postgres reports SQLSTATE 23505. Drizzle wraps the driver error in a
- * `DrizzleQueryError` whose own message is the SQL, so the cause chain is
- * walked too.
- */
-export function isUniqueConstraintError(error: unknown): boolean {
-	for (let cursor = error; cursor instanceof Error; cursor = cursor.cause) {
-		if (
-			isPostgresUniqueViolation(cursor) ||
-			/unique constraint/i.test(cursor.message)
-		) {
-			return true;
-		}
-	}
-	return false;
-}
 
 /**
  * The table whose unique index a violation names: D1/SQLite text

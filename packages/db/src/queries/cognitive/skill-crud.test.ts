@@ -1,8 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
-import { it, expect } from "vite-plus/test";
+import { it, expect, vi } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
-import { listRankableSkillEntries } from "./skill-crud";
+import type { DbClient } from "../../client";
+import { createSkillEntry, listRankableSkillEntries } from "./skill-crud";
 it("revalidates tenant, readability, and lifecycle for rankable IDs on D1", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(`CREATE TABLE skill_entries (
@@ -50,4 +51,45 @@ it("revalidates tenant, readability, and lifecycle for rankable IDs on D1", asyn
 		listRankableSkillEntries(db, "org", "tedi", Array(41).fill("a")),
 	).rejects.toThrow();
 	sqlite.close();
+});
+
+it("retries createSkillEntry once with a suffixed slug when the driver reports Postgres 23505 under a Drizzle wrapper", async () => {
+	const driver = Object.assign(
+		new Error('duplicate key value violates unique constraint "skill_slug"'),
+		{ code: "23505" },
+	);
+	const wrapped = new Error("Failed query: insert into skill_entries ...", {
+		cause: driver,
+	});
+	wrapped.name = "DrizzleQueryError";
+	const id = "12345678-aaaa-bbbb-cccc-1234567890ab";
+	const row = { id, slug: "my-skill-12345678" };
+	const returning = vi
+		.fn()
+		.mockRejectedValueOnce(wrapped)
+		.mockResolvedValueOnce([row]);
+	const values = vi.fn(() => ({ returning }));
+	const db = {
+		query: { skillEntries: { findFirst: vi.fn(async () => undefined) } },
+		insert: vi.fn(() => ({ values })),
+	} as unknown as DbClient;
+
+	const created = await createSkillEntry(db, {
+		id,
+		organizationId: "org",
+		title: "My Skill",
+		content: "",
+		mcpAppBindings: null,
+	});
+
+	expect(created).toBe(row);
+	expect(values).toHaveBeenCalledTimes(2);
+	expect(values).toHaveBeenNthCalledWith(
+		1,
+		expect.objectContaining({ slug: "my-skill" }),
+	);
+	expect(values).toHaveBeenNthCalledWith(
+		2,
+		expect.objectContaining({ slug: "my-skill-12345678" }),
+	);
 });
