@@ -25,6 +25,8 @@ export async function agentAdminFetch(
 		| "/__admin/dequeue"
 		| "/__admin/schedules"
 		| "/__admin/schedules/cancel"
+		| "/__admin/schedules/create"
+		| "/__admin/schedules/update"
 		| "/__admin/agent-memory/inspect"
 		| "/__admin/agent-memory/delete-profile"
 		| "/__admin/telegram-secret-pilot"

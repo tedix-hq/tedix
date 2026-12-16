@@ -62,6 +62,94 @@ export const CancelOsChatScheduleInputSchema = z.strictObject({
 	id: z.uuid(),
 });
 
+const tediScheduleFields = {
+	kind: z
+		.enum(["cron", "every"])
+		.describe("cron runs on a 5-field expression; every runs at a fixed gap"),
+	expr: z
+		.string()
+		.trim()
+		.min(1)
+		.max(200)
+		.optional()
+		.describe(
+			'Five-field cron expression for kind=cron, for example "*/30 * * * *" for every 30 minutes. Six-field (seconds) expressions are refused.',
+		),
+	tz: z
+		.string()
+		.trim()
+		.min(1)
+		.max(100)
+		.optional()
+		.describe(
+			"IANA time zone for kind=cron, such as Europe/Berlin; default UTC",
+		),
+	everyMs: z
+		.number()
+		.int()
+		.positive()
+		.max(30 * 24 * 60 * 60 * 1000)
+		.optional()
+		.describe("Gap in milliseconds for kind=every; at least 60000"),
+	message: z
+		.string()
+		.trim()
+		.min(1)
+		.max(4000)
+		.describe("The prompt the tedi receives each time the schedule fires"),
+	session: z
+		.string()
+		.trim()
+		.min(1)
+		.max(200)
+		.optional()
+		.describe("Session key the turn runs in; omit for the tedi's main session"),
+	expiresAt: z
+		.string()
+		.datetime()
+		.optional()
+		.describe(
+			"ISO-8601 time the schedule stops; defaults to 30 days from now, at most 365 days",
+		),
+};
+
+export const CreateOsTediScheduleInputSchema = z.strictObject({
+	tediId: z.uuid(),
+	name: z
+		.string()
+		.trim()
+		.min(1)
+		.max(100)
+		.describe(
+			"Unique name within the tedi. Creating a schedule with an existing name replaces that schedule.",
+		),
+	...tediScheduleFields,
+});
+
+export const UpdateOsTediScheduleInputSchema = z.strictObject({
+	tediId: z.uuid(),
+	id: z.string().min(1).max(200),
+	name: z.string().trim().min(1).max(100).optional(),
+	...z.object(tediScheduleFields).partial().shape,
+});
+
+export const OsTediScheduleResultSchema = z.strictObject({
+	schedule: z.strictObject({
+		id: z.string(),
+		name: z.string().nullable(),
+		kind: z.enum(["cron", "every", "at"]),
+		expr: z.string().nullable(),
+		tz: z.string().nullable(),
+		everyMs: z.number().nullable(),
+		message: z.string().nullable(),
+		session: z.string().nullable(),
+		nextRunAt: z.string().nullable(),
+		expiresAt: z.string().nullable(),
+		paused: z.boolean(),
+	}),
+	replacedIds: z.array(z.string()),
+});
+
 /**
  * A Workspace resource with this provider and type says "this skill runs for
  * this Workspace": `providerResourceId` is the skill id and `name` is the name

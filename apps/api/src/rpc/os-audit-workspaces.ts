@@ -258,6 +258,40 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: ({ input }) => text(input.tediId),
 		metadata: ({ output }) => ({ removed: output.removed === true }),
 	},
+	"schedules.createTedi": {
+		action: "os.tedi_schedule.created",
+		resourceType: "tedi",
+		resourceId: ({ input }) => text(input.tediId),
+		metadata: ({ input, output }) => ({
+			scheduleId: text(fields(output.schedule).id),
+			name: text(input.name),
+			kind: text(input.kind),
+			expr: text(input.expr) ?? null,
+			everyMs: typeof input.everyMs === "number" ? input.everyMs : null,
+			session: text(input.session) ?? null,
+			replacedCount: Array.isArray(output.replacedIds)
+				? output.replacedIds.length
+				: 0,
+		}),
+	},
+	"schedules.updateTedi": {
+		action: "os.tedi_schedule.updated",
+		resourceType: "tedi",
+		resourceId: ({ input }) => text(input.tediId),
+		metadata: ({ input, output }) => ({
+			scheduleId: text(fields(output.schedule).id),
+			changed: [
+				"name",
+				"kind",
+				"expr",
+				"tz",
+				"everyMs",
+				"message",
+				"session",
+				"expiresAt",
+			].filter((key) => input[key] !== undefined),
+		}),
+	},
 	"schedules.cancelChat": {
 		action: "os.workspace_schedule.cancelled",
 		resourceType: "os_workspace",

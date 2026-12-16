@@ -49,6 +49,9 @@ import {
 	AllowWorkspaceSchedulePersonalReadResultSchema,
 	CancelOsChatScheduleInputSchema,
 	CancelOsTediScheduleInputSchema,
+	CreateOsTediScheduleInputSchema,
+	OsTediScheduleResultSchema,
+	UpdateOsTediScheduleInputSchema,
 	LinkWorkspaceFactorySkillsInputSchema,
 	LinkWorkspaceFactorySkillsResultSchema,
 	LinkWorkspaceSkillInputSchema,
@@ -132,6 +135,28 @@ export const osWorkspacesContract = oc
 				})
 				.input(CancelOsTediScheduleInputSchema)
 				.output(z.strictObject({ removed: z.boolean() })),
+			createTedi: oc
+				.route({
+					method: "POST",
+					path: "/schedules/tedis/{tediId}",
+					summary: "Create a recurring schedule for a tedi",
+					description:
+						"Creates a recurring schedule (kind cron or every) that wakes the tedi with a message in a session, the same way the tedi's own cron tool would, with the same limits: at least one minute apart, no seconds field, and a cap on jobs per tedi. A schedule with the same name is replaced. Recurring schedules stop after 30 days unless expiresAt says otherwise (at most 365 days). Needs permission to update tedis.",
+					mcp: { scope: "mcp:apps.admin" },
+				})
+				.input(CreateOsTediScheduleInputSchema)
+				.output(OsTediScheduleResultSchema),
+			updateTedi: oc
+				.route({
+					method: "PATCH",
+					path: "/schedules/tedis/{tediId}/{id}",
+					summary: "Edit a tedi's recurring schedule",
+					description:
+						"Changes the name, timing, message, session or expiry of one schedule shown by list_schedules, with the same limits as schedules_create_tedi. Fields you leave out stay as they are. Policy-managed and chat reminder schedules cannot be edited. Needs permission to update tedis.",
+					mcp: { scope: "mcp:apps.admin" },
+				})
+				.input(UpdateOsTediScheduleInputSchema)
+				.output(OsTediScheduleResultSchema),
 			cancelChat: oc
 				.route({
 					method: "DELETE",

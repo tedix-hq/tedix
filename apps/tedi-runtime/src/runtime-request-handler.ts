@@ -770,6 +770,8 @@ export async function handleRuntimeRequest(
 		url.pathname === "/__admin/agent-diag" ||
 		url.pathname === "/__admin/schedules" ||
 		url.pathname === "/__admin/schedules/cancel" ||
+		url.pathname === "/__admin/schedules/create" ||
+		url.pathname === "/__admin/schedules/update" ||
 		url.pathname === "/__admin/dequeue" ||
 		url.pathname === "/__admin/agent-memory/inspect" ||
 		url.pathname === "/__admin/agent-memory/delete-profile"

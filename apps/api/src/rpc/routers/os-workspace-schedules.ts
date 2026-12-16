@@ -73,13 +73,16 @@ import { adoptDefaultPersonalConnection } from "./connections/policy-resolution"
 import {
 	cancelChatSchedule,
 	cancelTediSchedule,
+	createTediSchedule,
 	listAllSchedules,
+	updateTediSchedule,
 } from "./os-schedule-inventory";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
 const readOs = authed.use(AUTHZ.osRead);
 const authorOs = authed.use(AUTHZ.osAuthor);
+const adminOs = authed.use(AUTHZ.tedisAppsWrite);
 
 /** A Workspace links at most this many scheduled skills in its Resources. */
 const MAX_SCHEDULES = 20;
@@ -885,6 +888,12 @@ export const osWorkspaceScheduleProcedures = {
 	),
 	cancelTedi: readOs.schedules.cancelTedi.handler(({ context, input }) =>
 		cancelTediSchedule(context, input),
+	),
+	createTedi: adminOs.schedules.createTedi.handler(({ context, input }) =>
+		createTediSchedule(context, input),
+	),
+	updateTedi: adminOs.schedules.updateTedi.handler(({ context, input }) =>
+		updateTediSchedule(context, input),
 	),
 	cancelChat: readOs.schedules.cancelChat.handler(({ context, input }) =>
 		cancelChatSchedule(context, input),
