@@ -281,9 +281,12 @@ export function listOsOutputFolders(
 		.flatMap((row) => (row.folderPath ? [row.folderPath] : []));
 }
 
-/** `path` itself plus everything nested under it. */
+/**
+ * `path` itself plus everything nested under it. A prefix comparison, not
+ * `like`: `_` and `%` are legal in folder names and `like` ignores ASCII case.
+ */
 function folderPathOrDescendant(path: string) {
-	return sql`(${osOutputs.folderPath} = ${path} or ${osOutputs.folderPath} like ${`${path}/%`})`;
+	return sql`(${osOutputs.folderPath} = ${path} or substr(${osOutputs.folderPath}, 1, length(${path}) + 1) = ${`${path}/`})`;
 }
 
 /**
@@ -301,7 +304,7 @@ export function renameOsOutputFolder(
 	return db
 		.update(osOutputs)
 		.set({
-			folderPath: sql`${to} || substr(${osOutputs.folderPath}, ${from.length + 1})`,
+			folderPath: sql`${to} || substr(${osOutputs.folderPath}, length(${from}) + 1)`,
 			updatedAt: now,
 		})
 		.where(

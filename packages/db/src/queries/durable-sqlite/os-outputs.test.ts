@@ -545,6 +545,109 @@ describe("workspace object outputs", () => {
 		).toEqual([]);
 		t.sqlite.close();
 	});
+
+	it("matches only the exact folder subtree when renaming or deleting", async () => {
+		const t = tenantDb();
+		await seedTenant(t.db);
+		const scope = { organizationId: "org-1", workspaceId: "ws-1" };
+		const paths = ["A_b", "A_b/c", "AXb/c", "a_b/c", "100%/x", "1000/x"];
+		for (const [i, folderPath] of paths.entries()) {
+			await tenant.createOsOutput(
+				t.db,
+				{
+					...accountability,
+					id: `like-${i}`,
+					workspaceId: "ws-1",
+					kind: "document",
+					title: `Like ${i}`,
+					status: "active",
+					currentRevisionId: `like-rev-${i}`,
+					updatedAt: accountability.createdAt,
+					folderPath,
+				},
+				{
+					...accountability,
+					id: `like-rev-${i}`,
+					outputId: `like-${i}`,
+					revision: 1,
+					content: "",
+					contentSha256: `s${i}`,
+					contentBytes: 1,
+					bodyR2Key: `like-k${i}`,
+				},
+			);
+		}
+		const folders = async () =>
+			executeOutputQuery(t.db, scope, { op: "folders" });
+
+		expect(
+			await executeOutputQuery(t.db, scope, {
+				op: "renameFolder",
+				from: "A_b",
+				to: "Z",
+			}),
+		).toBe(2);
+		expect(await folders()).toEqual(
+			["1000/x", "100%/x", "AXb/c", "Z", "Z/c", "a_b/c"].sort(),
+		);
+
+		expect(
+			await executeOutputQuery(t.db, scope, {
+				op: "deleteFolder",
+				path: "100%",
+			}),
+		).toBe(1);
+		expect(await folders()).toEqual(
+			["1000/x", "AXb/c", "Z", "Z/c", "a_b/c"].sort(),
+		);
+		t.sqlite.close();
+	});
+
+	it("renames an emoji-named folder subtree to exactly the new path", async () => {
+		const t = tenantDb();
+		await seedTenant(t.db);
+		const scope = { organizationId: "org-1", workspaceId: "ws-1" };
+		const paths = ["📁 Q1", "📁 Q1/sub", "📁 Q1x/other"];
+		for (const [i, folderPath] of paths.entries()) {
+			await tenant.createOsOutput(
+				t.db,
+				{
+					...accountability,
+					id: `emoji-${i}`,
+					workspaceId: "ws-1",
+					kind: "document",
+					title: `Emoji ${i}`,
+					status: "active",
+					currentRevisionId: `emoji-rev-${i}`,
+					updatedAt: accountability.createdAt,
+					folderPath,
+				},
+				{
+					...accountability,
+					id: `emoji-rev-${i}`,
+					outputId: `emoji-${i}`,
+					revision: 1,
+					content: "",
+					contentSha256: `e${i}`,
+					contentBytes: 1,
+					bodyR2Key: `emoji-k${i}`,
+				},
+			);
+		}
+		expect(
+			await executeOutputQuery(t.db, scope, {
+				op: "renameFolder",
+				from: "📁 Q1",
+				to: "Q2",
+			}),
+		).toBe(2);
+		expect(await executeOutputQuery(t.db, scope, { op: "folders" })).toEqual([
+			"Q2",
+			"Q2/sub",
+			"📁 Q1x/other",
+		]);
+		t.sqlite.close();
+	});
 });
 
 it("adds pin and folder columns to a store that predates them", () => {
