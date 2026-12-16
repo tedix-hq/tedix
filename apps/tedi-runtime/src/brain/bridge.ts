@@ -4,6 +4,8 @@
  * Callers supply platform I/O, persistent dedup state, and optional metrics.
  */
 
+import { STATUS_CODES } from "node:http";
+import { RpcCallError } from "@tedix/api-client/internal";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { observationFreshness } from "@tedix/context-core/memory-freshness";
 import type { MemorySourceEvidence } from "@tedix/api-contract/schemas/memory-graph";
@@ -129,6 +131,8 @@ export interface BridgeOptions {
 	minPriority: ObservationPriority;
 	platform: PlatformClient;
 	dedup: DedupStore;
+	/** Aborts when the post-turn learning pass spends its time budget. */
+	learningBudgetSignal?: AbortSignal;
 	currentTask?: string;
 	/** The bounded turn the Observer saw; request-only evidence for the quality judgment. */
 	sourceEvidence?: MemorySourceEvidence;
@@ -144,6 +148,32 @@ const defaultLogger = {
 		console.error(msg, { exception: exceptionTopology(err) }),
 };
 
+function describeLearnFailure(
+	error: unknown,
+	budgetSignal?: AbortSignal,
+): string {
+	const type = exceptionTopology(error).type;
+	if (error instanceof RpcCallError) {
+		// The RPC detail can contain the response body, including submitted content.
+		const status = STATUS_CODES[error.status] ?? "Unexpected HTTP status";
+		return `RpcCallError: memory learn RPC returned HTTP ${error.status} (${status}); budgetStop=false`;
+	}
+	if (
+		budgetSignal?.aborted &&
+		(error === budgetSignal.reason ||
+			(error instanceof DOMException && error.name === "AbortError"))
+	) {
+		return `${type}: learning pass time budget exhausted; budgetStop=true`;
+	}
+	if (
+		error instanceof Error &&
+		/^RPC memoryGraph\/learn timed out after \d+ms$/.test(error.message)
+	) {
+		return `${type}: memory learn RPC timed out; budgetStop=true`;
+	}
+	return `${type}: memory learn failed without a log-safe detail; budgetStop=false`;
+}
+
 /**
  * Bridge observations to the platform brain.
  * Uses content hashing to prevent cross-session duplicate bridging.
@@ -157,6 +187,7 @@ export async function bridgeObservations(
 		minPriority,
 		platform,
 		dedup,
+		learningBudgetSignal,
 		currentTask,
 		sourceEvidence,
 		onMetrics,
@@ -262,9 +293,8 @@ export async function bridgeObservations(
 			bridgedObservations.push(eligible[i]!);
 			await dedup.add(observationHash(eligible[i]!));
 		} else {
-			const summary = eligible[i]!.content;
 			logger.error(
-				`[brain-bridge] error for "${summary.slice(0, 50)}":`,
+				`[brain-bridge] observation write error: ${describeLearnFailure(result.reason, learningBudgetSignal)}`,
 				result.reason,
 			);
 		}
@@ -281,6 +311,7 @@ export async function bridgeObservations(
 		bridgedObservations,
 		platform,
 		dedup,
+		learningBudgetSignal,
 		logger,
 	});
 
@@ -314,11 +345,13 @@ interface BridgeEntitiesArgs {
 	bridgedObservations: Observation[];
 	platform: PlatformClient;
 	dedup: DedupStore;
+	learningBudgetSignal?: AbortSignal;
 	logger: NonNullable<BridgeOptions["logger"]>;
 }
 
 async function bridgeEntities(args: BridgeEntitiesArgs): Promise<number> {
-	const { bridgedObservations, platform, dedup, logger } = args;
+	const { bridgedObservations, platform, dedup, learningBudgetSignal, logger } =
+		args;
 	const withEntities = bridgedObservations.filter(
 		(o) => o.entities && o.entities.length > 0,
 	);
@@ -423,12 +456,9 @@ async function bridgeEntities(args: BridgeEntitiesArgs): Promise<number> {
 			await dedup.add(entityHash(entity.type, entity.name));
 		} else {
 			failed++;
-			logger.log(
-				`[brain-bridge] Entity bridge error for "${entity.type}: ${entity.name}": ${
-					result.reason instanceof Error
-						? result.reason.message
-						: String(result.reason)
-				}`,
+			logger.error(
+				`[brain-bridge] entity write error: ${describeLearnFailure(result.reason, learningBudgetSignal)}`,
+				result.reason,
 			);
 		}
 	}

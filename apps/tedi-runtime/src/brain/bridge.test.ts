@@ -1,3 +1,4 @@
+import { RpcCallError } from "@tedix/api-client/internal";
 import type {
 	Observation,
 	ObservationPriority,
@@ -35,6 +36,60 @@ function makeDedupStore(): DedupStore {
 }
 
 describe("bridgeObservations", () => {
+	it("puts safe causes and budget flags in the log line for failed writes", async () => {
+		const budget = new AbortController();
+		const deadline = new Error("onBridgeTurn timed out (25s)");
+		const rejected = new RpcCallError(
+			"memoryGraph/learn",
+			403,
+			"private API response",
+			"Forbidden",
+			new Error("private nested cause"),
+		);
+		const memoryLearn = vi
+			.fn()
+			.mockRejectedValueOnce(rejected)
+			.mockRejectedValueOnce(
+				new Error("RPC memoryGraph/learn timed out after 15000ms"),
+			)
+			.mockImplementationOnce(async () => {
+				budget.abort(deadline);
+				throw deadline;
+			})
+			.mockResolvedValueOnce({})
+			.mockRejectedValueOnce(new TypeError("private entity error"));
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			const bridged = await bridgeObservations({
+				observations: [
+					observation({ content: "private observation one" }),
+					observation({ content: "private observation two" }),
+					observation({ content: "private observation three" }),
+					observation({
+						content: "private observation four",
+						entities: [{ type: "person", name: "private entity name" }],
+					}),
+				],
+				minPriority: "medium",
+				platform: { memoryLearn } as unknown as PlatformClient,
+				dedup: makeDedupStore(),
+				learningBudgetSignal: budget.signal,
+			});
+
+			expect(bridged).toBe(1);
+			expect(error.mock.calls.map(([line]) => line)).toEqual([
+				"[brain-bridge] observation write error: RpcCallError: memory learn RPC returned HTTP 403 (Forbidden); budgetStop=false",
+				"[brain-bridge] observation write error: Error: memory learn RPC timed out; budgetStop=true",
+				"[brain-bridge] observation write error: Error: learning pass time budget exhausted; budgetStop=true",
+				"[brain-bridge] entity write error: TypeError: memory learn failed without a log-safe detail; budgetStop=false",
+			]);
+			expect(JSON.stringify(error.mock.calls)).not.toContain("private");
+		} finally {
+			error.mockRestore();
+		}
+	});
+
 	it("forwards the turn evidence beside, not inside, each fact's metadata", async () => {
 		const memoryLearn = vi.fn(async () => ({}));
 		const sourceEvidence = {

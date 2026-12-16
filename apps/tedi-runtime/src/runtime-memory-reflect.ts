@@ -264,6 +264,7 @@ export async function runBridgeTurnInner(
 				minPriority: "medium",
 				platform,
 				dedup: this.getDedupStore(),
+				learningBudgetSignal: signal,
 				currentTask: parsed.currentTasks?.[0],
 				sourceEvidence: buildMemorySourceEvidence(
 					observerUser,
