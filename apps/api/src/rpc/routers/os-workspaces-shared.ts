@@ -4,7 +4,7 @@ import {
 	authorizeWorkflowOutput,
 	type WorkflowOutputOperation,
 } from "../../services/os-workflow-output-access";
-import type { ORPCError } from "@orpc/server";
+import { ORPCError } from "@orpc/server";
 import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import {
 	type OsBlueprintPreflight,
@@ -871,7 +871,8 @@ export async function callerHomeTurn(
  * The Workspace of the Home turn making this call, only when that chat was
  * opened from inside the Workspace. A Home chat that saved a document to a
  * Workspace stays a Home chat, so anything made later names its Workspace
- * itself. Null as well for a Workspace the caller cannot see.
+ * itself. Null as well for a Workspace the caller cannot see (NOT_FOUND);
+ * any other failure propagates.
  */
 export async function callerTurn(
 	context: BaseContext,
@@ -886,8 +887,10 @@ export async function callerTurn(
 	if (!workspace || workspace.status !== "active") return null;
 	try {
 		await assertOsWorkspaceVisible(context, workspace);
-	} catch {
-		return null;
+	} catch (error) {
+		if (error instanceof ORPCError && error.code === ErrorCodes.NOT_FOUND)
+			return null;
+		throw error;
 	}
 	return { workspace, conversationId: turn.conversationId };
 }

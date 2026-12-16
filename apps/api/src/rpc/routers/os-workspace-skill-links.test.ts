@@ -44,7 +44,26 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
-const mocks = vi.hoisted(() => ({ skills: new Map<string, unknown>() }));
+const mocks = vi.hoisted(() => ({
+	skills: new Map<string, unknown>(),
+	visibilityFailure: null as Error | null,
+}));
+
+vi.mock("../../services/os-workspace-visibility", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("../../services/os-workspace-visibility")
+		>();
+	return {
+		...actual,
+		assertOsWorkspaceVisible: async (
+			...args: Parameters<typeof actual.assertOsWorkspaceVisible>
+		) => {
+			if (mocks.visibilityFailure) throw mocks.visibilityFailure;
+			return actual.assertOsWorkspaceVisible(...args);
+		},
+	};
+});
 
 vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
 	getSkillEntry: async (_db: unknown, id: string, organizationId: string) => {
@@ -338,5 +357,33 @@ describe("Workspace skill links", () => {
 			),
 		).toBeNull();
 		expect(await callerTurnWorkspace(memberContext(env))).toBeNull();
+	});
+
+	it("returns null for a hidden Workspace but lets a database failure through", async () => {
+		const { env, sqlite, workspaceId } = await seed();
+		const { callerTurnWorkspace } = await import("./os-workspaces-shared");
+		const runId = "20000000-0000-4000-8000-000000000003";
+		sqlite.exec(`
+			INSERT INTO kernel_conversations (id, organization_id, conversation_id, workspace_id, last_message_at, created_at, updated_at)
+			VALUES ('org-1:home:os:ws', 'org-1', 'home:os:ws', '${workspaceId}', '2026-10-25', '2026-10-25', '2026-10-25');
+			INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, created_at, updated_at)
+			VALUES ('${runId}', 'org-1', 'home:os:ws', '2026-10-25', '2026-10-25');
+			UPDATE os_workspaces SET owner_user_id = 'someone-else' WHERE id = '${workspaceId}';
+		`);
+		const context = () =>
+			memberContext(
+				env,
+				new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Kernel-Run-Id": runId,
+				}),
+			);
+		expect(await callerTurnWorkspace(context())).toBeNull();
+		const failure = new Error("D1_ERROR: database unavailable");
+		mocks.visibilityFailure = failure;
+		onTestFinished(() => {
+			mocks.visibilityFailure = null;
+		});
+		await expect(callerTurnWorkspace(context())).rejects.toBe(failure);
 	});
 });
