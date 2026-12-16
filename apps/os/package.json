@@ -29,6 +29,7 @@
 		"test:run": "bun run test:unit && bun run test:workerd",
 		"test:workerd": "vp test run --config vitest.workers.config.ts",
 		"test:browser": "bun browser-tests/run-specs.ts browser-tests/app-runtime-escape.spec.ts browser-tests/sheet-concurrent-edits.spec.ts",
+		"test:browser:organization-danger": "bun browser-tests/organization-danger-zone.spec.ts",
 		"test:browser:install": "playwright install --with-deps chromium",
 		"test:browser:email-sign-in": "bun dev/test-email-sign-in.ts",
 		"test:browser:workspace-chat-check": "bun dev/check-workspace-chat.ts",
