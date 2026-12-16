@@ -94,6 +94,8 @@ export function expiryRunnerSamplePricer(
 
 /**
  * Retry pricing on the outcome row for Attempts that expired without a price.
+ * A row that fails to price is recorded with costBasis "unknown", so it is
+ * not read first again and starve the rows behind it.
  */
 export async function priceExpiredAttempts(
 	env: CloudflareEnv,
@@ -109,10 +111,24 @@ export async function priceExpiredAttempts(
 	const context = jobContext(env);
 	let priced = 0;
 	for (const row of rows) {
-		const metrics = await priceRunnerSample(context, {
-			orgId: row.orgId,
-			metadata: (row.metadata ?? {}) as Record<string, JsonValue>,
-		});
+		let metrics: Record<string, JsonValue>;
+		try {
+			metrics = await priceRunnerSample(context, {
+				orgId: row.orgId,
+				metadata: (row.metadata ?? {}) as Record<string, JsonValue>,
+			});
+		} catch (error) {
+			console.warn("[expired-attempt-cost] pricing failed", {
+				attemptId: row.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			metrics = {
+				costBasis: "unknown",
+				estimatedCostUsd: null,
+				rateVersionIds: [],
+				costTypeSegments: null,
+			};
+		}
 		await recordExpiredAttemptCost(db, {
 			attemptId: row.id,
 			orgId: row.orgId,
