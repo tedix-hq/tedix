@@ -25,6 +25,10 @@ type Cursor = NonNullable<
 >;
 type TerminalStatus = Exclude<ApprovalRequest["status"], "pending">;
 
+function statusLabel(status: ApprovalRequest["status"]) {
+	return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
 /** Completed requests remain inspectable when the pending queue is empty. */
 export function ApprovalProvenanceHistory() {
 	const [open, setOpen] = useState(false);
@@ -63,7 +67,7 @@ function ApprovalHistoryRequests() {
 					value: status,
 					label: (
 						<span aria-label={`Show ${status} requests`}>
-							{status.charAt(0).toUpperCase() + status.slice(1)}
+							{statusLabel(status)}
 						</span>
 					),
 				}))}
@@ -97,7 +101,7 @@ function ApprovalHistoryRequests() {
 							<Text as="strong" role="body">
 								{approval.description}
 							</Text>
-							<Badge variant="outline">{approval.status}</Badge>
+							<Badge variant="outline">{statusLabel(approval.status)}</Badge>
 							<ApprovalProvenanceDisclosure approvalRequestId={approval.id} />
 						</Surface>
 					))}
