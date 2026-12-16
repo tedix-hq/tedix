@@ -38,6 +38,7 @@ import {
 	finalizeAbortedSkillRunRestart,
 	getSkillRun,
 	getSkillRunArtifactInlineContent,
+	getSkillRunArtifactStorageRow,
 	getSkillWorkflowAdmissionFence,
 	insertSkillRunArtifactOnce,
 	listNonTerminalRuns,
@@ -238,32 +239,29 @@ for (const store of ["d1", "postgres"] as const) {
 		const startEpoch = (runId: string, executionEpoch: number) =>
 			recordWorkflowExecutionEpochStarted({ db, runId, executionEpoch });
 		const retired = (runId: string) => isSkillRunWorkflowRetired(db, runId);
+		const rejects = (promise: Promise<unknown>, error: RegExp | string) =>
+			expect(promise).rejects.toThrow(error);
 		// A retired instance refuses later epoch starts, outcomes and restarts.
 		// The outcome fence only checks the run row, so an operator-abort
 		// receipt alone does not block it (checkOutcome=false).
 		const expectRetired = async (runId: string, checkOutcome = true) => {
 			expect(await retired(runId)).toBe(true);
-			await expect(startEpoch(runId, 1)).rejects.toThrow(
-				"WORKFLOW_INSTANCE_RETIRED",
-			);
+			const refused = "WORKFLOW_INSTANCE_RETIRED";
+			const next = { db, runId, executionEpoch: 1 };
+			await rejects(recordWorkflowExecutionEpochStarted(next), refused);
+			const failed = { ...next, outcome: "failed" as const };
 			if (checkOutcome)
-				await expect(
-					recordWorkflowExecutionEpochOutcome({
-						db,
-						runId,
-						executionEpoch: 1,
-						outcome: "failed",
-					}),
-				).rejects.toThrow("WORKFLOW_INSTANCE_RETIRED");
-			await expect(
-				claimWorkflowRestart({ db, runId, restartId: "late" }),
-			).rejects.toThrow(/permanently retired/);
+				await rejects(recordWorkflowExecutionEpochOutcome(failed), refused);
+			const late = { db, runId, restartId: "late" };
+			await rejects(claimWorkflowRestart(late), /permanently retired/);
 		};
 		const claimBoundRestart = async (
 			request: Parameters<typeof claimWorkflowRestart>[0],
+			beforeBind?: () => Promise<void>,
 		) => {
 			const claim = await claimWorkflowRestart(request);
 			if (claim.deduplicated) throw new Error("expected a fresh claim");
+			await beforeBind?.();
 			const bind = () =>
 				bindWorkflowRestartExecutionEpoch({
 					db,
@@ -425,14 +423,12 @@ for (const store of ["d1", "postgres"] as const) {
 				await reserve(0, "racing", { ...failed, error: "wrong error" }),
 			).toBeNull();
 			expect(await inlineJson("run", "epochs/0/history.json")).toEqual(failed);
-			expect([await control(0, true), await control(1, true)]).toEqual([
-				false,
-				true,
-			]);
 			expect([
+				await control(0, true),
+				await control(1, true),
 				await clearSkillRunRestartIntent(db, "run", 0),
 				await clearSkillRunRestartIntent(db, "run", 1),
-			]).toEqual([false, true]);
+			]).toEqual([false, true, false, true]);
 			expect(
 				await reconcileSkillRun(db, "run", {
 					status: "paused",
@@ -475,6 +471,10 @@ for (const store of ["d1", "postgres"] as const) {
 				await putArtifact("run", path.toUpperCase(), "{}"),
 				await putArtifact("run", path, "changed", "success", "dup"),
 			]).toEqual([true, true, false]);
+			// Immutable replay callers read the original row's ID and size.
+			expect(
+				await getSkillRunArtifactStorageRow(db, "run", path),
+			).toMatchObject({ id: "receipt", size_bytes: 2 });
 			const receipts = (orgId: string, epoch: number) =>
 				listWorkflowCallReceiptStorage(db, orgId, "run", epoch, "");
 			expect(await receipts("org", 1)).toEqual([
@@ -539,9 +539,10 @@ for (const store of ["d1", "postgres"] as const) {
 			await seedRun("epoch-run");
 			await startEpoch("epoch-run", 0);
 			await startEpoch("epoch-run", 0);
-			expect(await hasWorkflowExecutionEpochStarted(db, "epoch-run", 0)).toBe(
-				true,
-			);
+			// Evidence for epoch 0 is not read back for epoch 1.
+			const at = (fn: (d: DbClient, id: string, e: number) => unknown) =>
+				Promise.all([0, 1].map((epoch) => fn(db, "epoch-run", epoch)));
+			expect(await at(hasWorkflowExecutionEpochStarted)).toEqual([true, false]);
 			await sealed("epoch-run", "epochs/0/started.json");
 
 			const record = (outcome: "completed" | "failed", fingerprint: string) =>
@@ -555,11 +556,12 @@ for (const store of ["d1", "postgres"] as const) {
 			await record("completed", "out");
 			await record("completed", "out");
 			const conflict = "WORKFLOW_EPOCH_OUTCOME_CONFLICT";
-			await expect(record("completed", "other")).rejects.toThrow(conflict);
-			await expect(record("failed", "out")).rejects.toThrow(conflict);
-			expect(
-				await getWorkflowExecutionEpochOutcome(db, "epoch-run", 0),
-			).toEqual({ outcome: "completed", terminalFingerprint: "out" });
+			await rejects(record("completed", "other"), conflict);
+			await rejects(record("failed", "out"), conflict);
+			expect(await at(getWorkflowExecutionEpochOutcome)).toEqual([
+				{ outcome: "completed", terminalFingerprint: "out" },
+				null,
+			]);
 
 			// Only the exact legacy markers retire; near misses stay enterable.
 			for (const error of ["REVOKED_TOKEN_REFRESH_FAILED", "revoked: x"]) {
@@ -589,13 +591,11 @@ for (const store of ["d1", "postgres"] as const) {
 				restartId: "operator/restart 1",
 				from: { name: "publish", count: 2, type: "do" as const },
 			};
-			const claim = await claimBoundRestart(request);
-			await expect(claimWorkflowRestart(request)).rejects.toThrow(
-				/ambiguous or in-flight/,
+			// A retry between claim and epoch bind is refused as in flight.
+			const claim = await claimBoundRestart(request, () =>
+				rejects(claimWorkflowRestart(request), /ambiguous or in-flight/),
 			);
-			await expect(claim.bind()).rejects.toThrow(
-				/changed before its execution epoch/,
-			);
+			await rejects(claim.bind(), /changed before its execution epoch/);
 			await finalizeWorkflowRestart({
 				...request,
 				path: claim.path,
@@ -603,14 +603,17 @@ for (const store of ["d1", "postgres"] as const) {
 				result: { status: "accepted", executionEpoch: 1 },
 			});
 			expect(await outcomeOf("restart-run", claim.path)).toBe("success");
-			expect(
-				await resolveAcceptedWorkflowRestart({
+			const accepted = (executionEpoch: number) =>
+				resolveAcceptedWorkflowRestart({
 					db,
 					runId: "restart-run",
-					executionEpoch: 1,
+					executionEpoch,
 					executionEpochStarted: false,
-				}),
-			).toMatchObject({ status: "accepted", executionEpoch: 1 });
+				});
+			expect([await accepted(1), await accepted(2)]).toEqual([
+				expect.objectContaining({ status: "accepted", executionEpoch: 1 }),
+				null,
+			]);
 			expect((await claimWorkflowRestart(request)).deduplicated).toBe(true);
 
 			// An unknown delivery whose epoch never started is operator-aborted,
@@ -642,9 +645,7 @@ for (const store of ["d1", "postgres"] as const) {
 			const started = { ...abort, runId: "started-run", restartId: "started" };
 			await claimBoundRestart(started);
 			await startEpoch("started-run", 1);
-			await expect(abortAmbiguousWorkflowRestart(started)).rejects.toThrow(
-				/receipt changed/,
-			);
+			await rejects(abortAmbiguousWorkflowRestart(started), /receipt changed/);
 			expect(await retired("started-run")).toBe(false);
 		});
 
@@ -665,9 +666,7 @@ for (const store of ["d1", "postgres"] as const) {
 			const retire = (patch: Partial<RetireInput> = {}) =>
 				retireUnstartedWorkflowRestart({ ...input, ...patch });
 			const unclaimed = /no retirement was claimed/;
-			await expect(retire({ organizationId: "other" })).rejects.toThrow(
-				unclaimed,
-			);
+			await rejects(retire({ organizationId: "other" }), unclaimed);
 			expect((await retire()).deduplicated).toBe(false);
 			await sealed("retire-run", tombstone);
 			expect((await retire({ engine: null })).deduplicated).toBe(true);
@@ -676,7 +675,7 @@ for (const store of ["d1", "postgres"] as const) {
 			// Start evidence wins the race: no tombstone and no evidence row.
 			await seedAcceptedRestart("raced-run");
 			await startEpoch("raced-run", 1);
-			await expect(retire({ runId: "raced-run" })).rejects.toThrow(unclaimed);
+			await rejects(retire({ runId: "raced-run" }), unclaimed);
 			expect(await retired("raced-run")).toBe(false);
 			expect(await artifactRow("raced-run", tombstone)).toBeNull();
 		});
@@ -692,10 +691,8 @@ for (const store of ["d1", "postgres"] as const) {
 				reason: "verified",
 				payload: { reviewer: "operator" },
 			};
-			const claimRejects = (patch: Partial<typeof decision>, error: RegExp) =>
-				expect(
-					claimWorkflowApprovalDecision({ ...decision, ...patch }),
-				).rejects.toThrow(error);
+			const claimRejects = (patch: Partial<typeof decision>, e: RegExp) =>
+				rejects(claimWorkflowApprovalDecision({ ...decision, ...patch }), e);
 			const claim = await claimWorkflowApprovalDecision(decision);
 			expect(claim.deduplicated).toBe(false);
 			await claimRejects({ reason: "different" }, /different decision/);
