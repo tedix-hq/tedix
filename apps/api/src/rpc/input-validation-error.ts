@@ -71,6 +71,16 @@ function isWrongTypeForAlternative(issue: SchemaIssue): boolean {
 	return issue.code === "invalid_type" && !issue.path?.length;
 }
 
+/** The alternative's literal discriminator (`id: "native-steward-closeout"`) did not match. */
+function missedDiscriminator(alternative: SchemaIssue[]): boolean {
+	return alternative.some(
+		(issue) =>
+			issue.code === "invalid_value" &&
+			Array.isArray((issue as { values?: unknown }).values) &&
+			(issue as { values: unknown[] }).values.length === 1,
+	);
+}
+
 /**
  * A union reports one issue at its own path ("content: Invalid input") and
  * keeps what each alternative refused in `errors`. When exactly one
@@ -91,6 +101,13 @@ function expandUnionIssues(issues: ReadonlyArray<SchemaIssue>): SchemaIssue[] {
 							!alternative.every(isWrongTypeForAlternative),
 					)
 				: [];
+		// Alternatives whose discriminator literal missed were never the caller's target.
+		const targeted = alternatives.filter(
+			(alternative) => !missedDiscriminator(alternative),
+		);
+		if (targeted.length > 0 && targeted.length < alternatives.length) {
+			alternatives.splice(0, alternatives.length, ...targeted);
+		}
 		const only = alternatives.length === 1 ? alternatives[0] : undefined;
 		if (!only) {
 			expanded.push(issue);

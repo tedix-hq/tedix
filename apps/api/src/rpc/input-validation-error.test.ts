@@ -1,5 +1,6 @@
 import { ORPCError, ValidationError } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
+import { GetWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
 import {
 	describeValidationIssues,
 	enrichInputValidationError,
@@ -100,6 +101,18 @@ describe("describeValidationIssues hints", () => {
 		expect(described).not.toBeNull();
 		expect(described?.length).toBeLessThanOrEqual(300);
 		expect(described?.endsWith("…")).toBe(true);
+	});
+});
+
+describe("describeValidationIssues for getById", () => {
+	it("names the id rule for a malformed id instead of (root): Invalid input", () => {
+		const result = GetWorkItemInputSchema.safeParse({ id: "5dc5157" });
+		expect(result.success).toBe(false);
+		const described = describeValidationIssues(result.error?.issues);
+		expect(described).toMatch(/^id: /);
+		expect(described).toContain("full UUID");
+		expect(described).not.toContain("(root)");
+		expect(described).not.toContain("Invalid input");
 	});
 });
 
