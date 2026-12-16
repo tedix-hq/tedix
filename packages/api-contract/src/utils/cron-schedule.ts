@@ -103,10 +103,14 @@ export function nextSkillScheduleFireAt(
 	if (runsAt) {
 		const formatter = new Intl.DateTimeFormat("en-GB", {
 			timeZone: runsAt.timeZone,
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
 			hour: "2-digit",
 			minute: "2-digit",
 			hourCycle: "h23",
 		});
+		const local = (at: number) => formatter.format(new Date(at));
 		const start = new Date(after).getTime();
 		if (!Number.isFinite(start)) throw new Error("invalid start time");
 		// Daily local slots replace the UTC cron envelope, including across DST.
@@ -115,8 +119,12 @@ export function nextSkillScheduleFireAt(
 			at <= start + 3 * 86400000;
 			at += 60000
 		) {
-			if (runsAt.times.includes(formatter.format(new Date(at))))
-				return new Date(at).toISOString();
+			const wallClock = local(at);
+			if (!runsAt.times.includes(wallClock.slice(-5))) continue;
+			// A fall-back repeats the local time; fire only on its first occurrence.
+			if (wallClock === local(at - 30 * 60000)) continue;
+			if (wallClock === local(at - 60 * 60000)) continue;
+			return new Date(at).toISOString();
 		}
 		throw new Error("local schedule has no fire within three days");
 	}
