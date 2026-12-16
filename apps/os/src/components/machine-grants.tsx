@@ -14,6 +14,7 @@ import { KumoSelect } from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
@@ -245,13 +246,15 @@ export function MachineGrantsPanel({
 				</Text>
 			</div>
 			{grants.isPending ? (
-				<Text className="px-4 py-2.5" role="label">
-					Loading grants…
-				</Text>
+				<div className="px-4 py-2.5">
+					<ListSkeleton rows={2} rowClassName="h-10" />
+				</div>
 			) : grants.isError ? (
 				<LoadError
 					title="Machine grants are unavailable"
 					error={grants.error}
+					onRetry={() => void grants.refetch()}
+					retrying={grants.isFetching}
 				/>
 			) : grants.data.grants.length === 0 ? (
 				<Text className="px-4 py-2.5" role="label" tone="secondary">
