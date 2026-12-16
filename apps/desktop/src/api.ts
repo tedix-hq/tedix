@@ -30,6 +30,7 @@ export interface PanelState {
 		onBattery: boolean;
 		/** This app's supervisor process runs. */
 		running: boolean;
+		runnerState: "paused" | "starting" | "ready" | "retrying" | "attention";
 		/** Why the runners are not running, when they are not. */
 		problem?: string;
 		/** A newer app is downloaded and ready to apply. */

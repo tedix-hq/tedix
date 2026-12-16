@@ -162,7 +162,7 @@ export function checkItem(now: PanelState): CheckItem {
 
 const tasksStopped = (now: PanelState) =>
 	!now.app.paused &&
-	(Boolean(now.app.problem) ||
+	((Boolean(now.app.problem) && now.app.runnerState !== "starting") ||
 		now.status.runners.some(
 			(runner) => runner.enabled && !runner.running && runner.problem,
 		));

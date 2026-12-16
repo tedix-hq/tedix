@@ -656,7 +656,7 @@ export function nextFix(
 		};
 	if (
 		!state.app.paused &&
-		(Boolean(state.app.problem) ||
+		((Boolean(state.app.problem) && state.app.runnerState !== "starting") ||
 			state.status.runners.some(
 				(runner) => runner.enabled && !runner.running && runner.problem,
 			))

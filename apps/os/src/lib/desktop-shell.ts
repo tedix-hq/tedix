@@ -222,6 +222,7 @@ export interface PanelState {
 		paused: boolean;
 		onBattery: boolean;
 		running: boolean;
+		runnerState?: "paused" | "starting" | "ready" | "retrying" | "attention";
 		problem?: string;
 		updateReady?: string;
 		cliOffer?: string;

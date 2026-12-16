@@ -195,6 +195,9 @@ export function ThisMacBody({
 	const serving = status.servingIndex;
 	const [nameDraft, setNameDraft] = useState<string | undefined>(undefined);
 	const stopped = tasksStopped(state);
+	const runnerState = state.app.runnerState;
+	const needsRecovery =
+		stopped || runnerState === "retrying" || runnerState === "attention";
 	const noRunner = !status.runners.some((runner) => runner.enabled);
 	const runs = status.activeRuns;
 	const hasTaskHistory = status.activeTasks.length > 0 || runs > 0;
@@ -264,19 +267,25 @@ export function ThisMacBody({
 			: {
 					title: state.app.paused
 						? "Tasks are paused"
-						: stopped
-							? "Tasks are not running"
-							: !status.runners.some((r) => r.enabled && !r.running)
-								? runs
-									? `${runs} ${runs === 1 ? "task" : "tasks"} running`
-									: "Ready for tasks"
-								: "Starting tasks…",
-					tone: stopped ? ("warn" as const) : undefined,
+						: runnerState === "retrying"
+							? "Retrying tasks…"
+							: runnerState === "attention"
+								? "Tasks need your action"
+								: runnerState === "starting"
+									? "Starting tasks…"
+									: stopped
+										? "Tasks are not running"
+										: !status.runners.some((r) => r.enabled && !r.running)
+											? runs
+												? `${runs} ${runs === 1 ? "task" : "tasks"} running`
+												: "Ready for tasks"
+											: "Starting tasks…",
+					tone: needsRecovery ? ("warn" as const) : undefined,
 					sub:
-						state.app.onBattery && !state.app.paused && !stopped
-							? "On battery, tasks pause when you close the lid. Plug this Mac in to keep them running."
-							: stopped && state.app.problem
-								? state.app.problem
+						(needsRecovery || runnerState === "starting") && state.app.problem
+							? state.app.problem
+							: state.app.onBattery && !state.app.paused && !needsRecovery
+								? "On battery, tasks pause when you close the lid. Plug this Mac in to keep them running."
 								: undefined,
 					controls: [
 						{
@@ -285,9 +294,9 @@ export function ThisMacBody({
 							command: { type: "openOs" as const, path: "/computers" },
 							key: "open-runners",
 						},
-						state.app.paused || stopped
+						state.app.paused || needsRecovery
 							? {
-									label: state.app.paused ? "Resume" : "Restart",
+									label: state.app.paused ? "Resume" : "Retry",
 									kind: "plain" as const,
 									command: { type: "panel" as const, name: "restart" as const },
 									pending: state.app.paused ? "Resuming…" : "Restarting…",

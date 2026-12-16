@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { app } from "electron";
 import { harnessPath } from "./harness-target";
 import { log } from "./log";
+import { RUNNER_STARTUP_GRACE_MS } from "./runner-readiness";
 import { configDir, findTedix, personEnv, type RunResult, run } from "./shell";
 
 /**
@@ -35,6 +36,8 @@ const pidFile = () => join(configDir(), "supervisor.pid");
 /** Where the supervisor's own output goes; its log is `supervisor.log`. */
 const outputFile = () => join(configDir(), "supervisor.app.log");
 const STOP_WAIT_MS = 30_000;
+/** Quick exits in a row after which the app stops and waits for Retry. */
+const MAX_QUICK_EXITS = 5;
 
 let child: ChildProcess | undefined;
 let startedAt = 0;
@@ -46,6 +49,8 @@ let quickExits = 0;
 let stopping: Promise<void> | undefined;
 /** Why the runners are not running, in one sentence for the person. */
 let problem: string | undefined;
+/** Why the supervisor last ended on its own; kept while it starts again. */
+let lastFailure: string | undefined;
 
 let changed: () => void = () => {};
 /** Sets what is called when the runners start, stop or fail. */
@@ -104,6 +109,18 @@ export function supervisorWatchesUpdates(): boolean {
 /** One line for the menu: running, or why not. */
 export function runnersProblem(): string | undefined {
 	return runnersRunning() ? undefined : problem;
+}
+
+export function runnersRetrying(): boolean {
+	return restartTimer !== undefined;
+}
+
+export function runnersStartedAt(): number {
+	return startedAt;
+}
+
+export function runnersLastFailure(): string | undefined {
+	return lastFailure;
 }
 
 async function serviceLoaded(): Promise<boolean> {
@@ -233,7 +250,8 @@ function fail(reason: string): RunResult {
  */
 export async function startRunners({
 	keepPaused = false,
-}: { keepPaused?: boolean } = {}): Promise<RunResult> {
+	retry = false,
+}: { keepPaused?: boolean; retry?: boolean } = {}): Promise<RunResult> {
 	if (process.platform !== "darwin")
 		return fail("Run tedix supervise yourself on this system.");
 	if (isolatedDesktop)
@@ -244,6 +262,7 @@ export async function startRunners({
 			"Tedix Dev leaves this Mac's runners to the installed app. Start it with TEDIX_DEV_RUNNERS=1 to run them from here.",
 		);
 	wanted = true;
+	if (!retry) quickExits = 0;
 	if (!keepPaused) rmSync(pausedFile(), { force: true });
 	clearTimeout(restartTimer);
 	restartTimer = undefined;
@@ -253,6 +272,8 @@ export async function startRunners({
 	await stopLeftBehind();
 	// Quit was chosen while this start waited.
 	if (!wanted) return { ok: false, output: "Tedix is quitting." };
+	// Another caller can have started the supervisor during the cleanup.
+	if (runnersRunning()) return { ok: true, output: "" };
 	const other = otherSupervisor();
 	if (other)
 		return fail(
@@ -307,15 +328,24 @@ function onExit(ended: ChildProcess, code: number | null): void {
 		void startRunners({ keepPaused: runnersPaused() });
 		return;
 	}
-	quickExits = Date.now() - startedAt < 60_000 ? quickExits + 1 : 0;
+	quickExits =
+		Date.now() - startedAt < RUNNER_STARTUP_GRACE_MS ? quickExits + 1 : 0;
+	lastFailure =
+		problem ??
+		`tedix supervise ended (exit ${code}). Its output is in ~/.tedix/supervisor.app.log.`;
+	if (quickExits > MAX_QUICK_EXITS) {
+		problem = `${lastFailure} It ended ${quickExits} times in a row while starting, so Tedix stopped retrying. Choose Retry after fixing the cause.`;
+		log(`runners: ${problem}`);
+		return changed();
+	}
 	const delay = Math.min(5_000 * 2 ** Math.max(0, quickExits - 1), 5 * 60_000);
-	problem ??= `tedix supervise ended (exit ${code}); it starts again in ${Math.round(delay / 1000)} seconds. Its output is in ~/.tedix/supervisor.app.log.`;
+	problem = `${lastFailure} It starts again in ${Math.round(delay / 1000)} seconds.`;
 	log(`runners: ${problem}`);
-	changed();
 	restartTimer = setTimeout(() => {
 		restartTimer = undefined;
-		if (wanted) void startRunners({ keepPaused: runnersPaused() });
+		if (wanted) void startRunners({ keepPaused: runnersPaused(), retry: true });
 	}, delay);
+	changed();
 }
 
 /**
@@ -324,6 +354,7 @@ function onExit(ended: ChildProcess, code: number | null): void {
  */
 export function stopRunners(): Promise<void> {
 	wanted = false;
+	lastFailure = undefined;
 	clearTimeout(restartTimer);
 	restartTimer = undefined;
 	const current = child;

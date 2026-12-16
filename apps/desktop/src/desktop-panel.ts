@@ -14,7 +14,15 @@ import { localClaudeConnection } from "./local-agent";
 import { scanLocalModels } from "./local-model-scan";
 import { bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
-import { runnersPaused, runnersProblem, runnersRunning } from "./runners";
+import { runnerReadiness } from "./runner-readiness";
+import {
+	runnersLastFailure,
+	runnersPaused,
+	runnersProblem,
+	runnersRetrying,
+	runnersRunning,
+	runnersStartedAt,
+} from "./runners";
 import { loginRecoveryState } from "./setup-login-recovery";
 import { settings } from "./setup-runtime";
 import { setupState } from "./setup-state";
@@ -89,6 +97,18 @@ export function createDesktopPanel({
 
 	async function state(): Promise<PanelState> {
 		const current = await loadedStatus();
+		const paused = runnersPaused();
+		const running = runnersRunning();
+		const readiness = runnerReadiness({
+			runners: current.runners,
+			paused,
+			running,
+			retrying: runnersRetrying(),
+			supervisorStartedAt: runnersStartedAt(),
+			supervisorProblem: runnersProblem(),
+			lastFailure: runnersLastFailure(),
+			now: Date.now(),
+		});
 		const update = updates.updateView();
 		updates.recordPanelUpdate(update);
 		const localWorkspace = bundledLocalAvailable();
@@ -113,10 +133,11 @@ export function createDesktopPanel({
 			app: {
 				version: app.getVersion(),
 				installAdvice: installAdvice(),
-				paused: runnersPaused(),
+				paused,
 				onBattery: powerMonitor.isOnBatteryPower(),
-				running: runnersRunning(),
-				problem: runnersProblem(),
+				running,
+				runnerState: readiness.state,
+				problem: readiness.problem,
 				updateReady: readyVersion(),
 				cliOffer: updates.cliOffer(),
 				checked: updates.lastCheck,
