@@ -7,7 +7,7 @@ import {
 	type MemoryHealthFindings,
 } from "@tedix/api-contract/schemas/memory-graph";
 import { MemoryExportBundleSchema } from "@tedix/api-contract/schemas/memory-revision";
-import { writeFile } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import * as z from "zod";
 import {
 	innerFailureMessage,
@@ -211,7 +211,14 @@ export async function exportMemoryBundle(
 	)
 		throw new Error("The memory export did not match its revision count");
 	// Memory can hold private notes: keep the file readable by its owner only.
-	await writeFile(options.out, result.bundle, { mode: 0o600 });
+	// `mode` applies only on creation, so also chmod a file that already exists.
+	const file = await open(options.out, "w", 0o600);
+	try {
+		await file.chmod(0o600);
+		await file.writeFile(result.bundle);
+	} finally {
+		await file.close();
+	}
 	const summary = {
 		file: options.out,
 		keys: result.keys,

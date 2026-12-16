@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportMemoryBundle, readMemory, readMemoryRevisions } from "./memory";
@@ -269,4 +269,14 @@ test("memory export keeps -w as the profile and writes the workspace bundle priv
 	await expect(
 		exportMemoryBundle(client as never, ["export"], { out, json: false }),
 	).rejects.toThrow("exactly one of --workspace");
+
+	await writeFile(out, "old");
+	await chmod(out, 0o644);
+	await exportMemoryBundle(client as never, ["export"], {
+		workspace: "w-1",
+		out,
+		json: false,
+	});
+	expect(await readFile(out, "utf8")).toBe(bundle);
+	expect((await stat(out)).mode & 0o777).toBe(0o600);
 });
