@@ -91,6 +91,11 @@ export const mcpHealthContract = oc
 						.describe(
 							"Tool count returned by a successful tools/list check; null when discovery did not produce a verified inventory.",
 						),
+					status: z
+						.enum(["checked", "unavailable"])
+						.describe(
+							"checked when the probe ran; unavailable when the connection credential lookup failed, so no probe was sent.",
+						),
 					allPassed: z.boolean(),
 					passCount: z.number(),
 					failCount: z.number(),

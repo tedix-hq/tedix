@@ -82,53 +82,96 @@ interface HealthCheckOptions {
 // Auth token resolution
 // =============================================================================
 
-async function resolveAuthToken(
-	context: BaseContext,
-	tediId: string,
-	connectionId: string,
-	scope: "tenant" | "user" = "tenant",
-): Promise<string | null> {
-	if (!context.env.DESCOPE_MANAGEMENT_KEY) return null;
+export type AuthTokenResolution =
+	| { status: "resolved"; token: string }
+	| { status: "none" }
+	| { status: "unavailable"; detail: string };
 
+interface AuthTokenLookup {
+	getTedi: typeof getTediById;
+	getOrganization: typeof getOrganizationById;
+	fetchUserToken: (
+		connectionId: string,
+		userId: string,
+	) => ReturnType<typeof fetchConnectionToken>;
+	fetchTenantToken: (
+		connectionId: string,
+		tenantId: string,
+	) => ReturnType<typeof fetchTenantConnectionToken>;
+}
+
+function descopeAuthTokenLookup(context: BaseContext): AuthTokenLookup {
 	const client = getManagementClient({
 		DESCOPE_PROJECT_ID: context.env.DESCOPE_PROJECT_ID,
 		DESCOPE_MANAGEMENT_KEY: context.env.DESCOPE_MANAGEMENT_KEY,
 		DESCOPE_BASE_URL: context.env.DESCOPE_BASE_URL,
 	});
+	return {
+		getTedi: getTediById,
+		getOrganization: getOrganizationById,
+		fetchUserToken: (connectionId, userId) =>
+			fetchConnectionToken(client, connectionId, userId),
+		fetchTenantToken: (connectionId, tenantId) =>
+			fetchTenantConnectionToken(client, connectionId, tenantId),
+	};
+}
 
+function lookupUnavailable(error: unknown): AuthTokenResolution {
+	const reason = error instanceof Error ? error.message : String(error);
+	return {
+		status: "unavailable",
+		detail: `credential lookup unavailable: ${reason}`,
+	};
+}
+
+/**
+ * A failed token lookup is reported as `unavailable`, never as `none`: probing
+ * without credentials would make a Descope outage look like the target server
+ * rejecting auth.
+ */
+export async function resolveAuthToken(
+	context: BaseContext,
+	tediId: string,
+	connectionId: string,
+	scope: "tenant" | "user" = "tenant",
+	lookup?: AuthTokenLookup,
+): Promise<AuthTokenResolution> {
+	if (!lookup && !context.env.DESCOPE_MANAGEMENT_KEY) return { status: "none" };
+	const deps = lookup ?? descopeAuthTokenLookup(context);
+	const toResolution = (
+		token: { accessToken?: string } | null,
+	): AuthTokenResolution =>
+		token?.accessToken
+			? { status: "resolved", token: token.accessToken }
+			: { status: "none" };
+
+	const tedi = await deps.getTedi(context.db, tediId);
 	if (scope === "user") {
-		const tedi = await getTediById(context.db, tediId);
-		if (!tedi?.ownerUserId) return null;
-		const token = await fetchConnectionToken(
-			client,
-			connectionId,
-			tedi.ownerUserId,
-		).catch(() => null);
-		return token?.accessToken ?? null;
+		if (!tedi?.ownerUserId) return { status: "none" };
+		try {
+			return toResolution(
+				await deps.fetchUserToken(connectionId, tedi.ownerUserId),
+			);
+		} catch (error) {
+			return lookupUnavailable(error);
+		}
 	}
 
 	// tenant scope — look up org's descopeTenantId
-	const tedi = await getTediById(context.db, tediId);
-	if (!tedi?.organizationId) return null;
-	const org = await getOrganizationById(context.db, tedi.organizationId);
-	if (!org?.descopeTenantId) return null;
+	if (!tedi?.organizationId) return { status: "none" };
+	const org = await deps.getOrganization(context.db, tedi.organizationId);
+	if (!org?.descopeTenantId) return { status: "none" };
 
-	let token = await fetchTenantConnectionToken(
-		client,
-		connectionId,
-		org.descopeTenantId,
-	).catch(() => null);
-
-	// Fallback to user-scoped if no tenant token
-	if (!token && tedi.ownerUserId) {
-		token = await fetchConnectionToken(
-			client,
-			connectionId,
-			tedi.ownerUserId,
-		).catch(() => null);
+	try {
+		let token = await deps.fetchTenantToken(connectionId, org.descopeTenantId);
+		// Fallback to user-scoped if no tenant token
+		if (!token && tedi.ownerUserId) {
+			token = await deps.fetchUserToken(connectionId, tedi.ownerUserId);
+		}
+		return toResolution(token);
+	} catch (error) {
+		return lookupUnavailable(error);
 	}
-
-	return token?.accessToken ?? null;
 }
 
 // =============================================================================
@@ -629,6 +672,31 @@ function isCodeModeApp(app: { metadata: unknown } | null): boolean {
 	return mcpConfig?.codeMode === true;
 }
 
+export function credentialLookupUnavailableResult(
+	appSlug: string,
+	mcpHost: string,
+	detail: string,
+) {
+	return {
+		app: appSlug,
+		url: `https://${mcpHost}/mcp`,
+		toolCount: null,
+		status: "unavailable" as const,
+		allPassed: false,
+		passCount: 0,
+		failCount: 1,
+		totalDurationMs: 0,
+		checks: [
+			{
+				name: "credential-lookup",
+				passed: false,
+				detail,
+				durationMs: 0,
+			},
+		],
+	};
+}
+
 export const mcpHealthContractRouter = mcpHealthOs.router({
 	run: authed.run.use(AUTHZ.appsRead).handler(async ({ input, context }) => {
 		const {
@@ -659,6 +727,7 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 				null,
 		);
 		let authHeaders: Record<string, string> | undefined;
+		let credential: AuthTokenResolution | undefined;
 
 		if (authStrategy === "service") {
 			authHeaders = buildServiceMcpHeaders(context, {
@@ -666,15 +735,12 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 				tediId,
 			});
 		} else if (authStrategy === "connection" && connectionId && tediId) {
-			const resolved = await resolveAuthToken(
+			credential = await resolveAuthToken(
 				context,
 				tediId,
 				connectionId,
 				scope ?? "tenant",
 			);
-			authHeaders = resolved
-				? { Authorization: `Bearer ${resolved}` }
-				: undefined;
 		} else if (authStrategy === "auto") {
 			if (isProtectedMcpApp(app)) {
 				authHeaders = buildServiceMcpHeaders(context, {
@@ -682,20 +748,27 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 					tediId,
 				});
 			} else if (connectionId && tediId) {
-				const resolved = await resolveAuthToken(
+				credential = await resolveAuthToken(
 					context,
 					tediId,
 					connectionId,
 					scope ?? "tenant",
 				);
-				authHeaders = resolved
-					? { Authorization: `Bearer ${resolved}` }
-					: undefined;
 			}
 		}
 
 		const mcpUrl = buildMcpUrl(mcpBaseUrl);
 		const mcpHost = buildMcpHost(appSlug, mcpBaseUrl);
+		if (credential?.status === "unavailable") {
+			return credentialLookupUnavailableResult(
+				appSlug,
+				mcpHost,
+				credential.detail,
+			);
+		}
+		if (credential?.status === "resolved") {
+			authHeaders = { Authorization: `Bearer ${credential.token}` };
+		}
 		const mcpService = context.env.MCP_SERVICE;
 		const overallStart = Date.now();
 		const checks = await runHealthChecks(
@@ -726,6 +799,7 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 			app: appSlug,
 			url: `https://${mcpHost}/mcp`,
 			toolCount,
+			status: "checked" as const,
 			allPassed: failCount === 0,
 			passCount,
 			failCount,

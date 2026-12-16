@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { resolveHealthProbeApp, runHealthChecks } from "./mcp-health";
+import {
+	credentialLookupUnavailableResult,
+	resolveAuthToken,
+	resolveHealthProbeApp,
+	runHealthChecks,
+} from "./mcp-health";
 
 describe("resolveHealthProbeApp", () => {
 	it("resolves user probes inside the caller organization", async () => {
@@ -173,5 +178,59 @@ describe("runHealthChecks", () => {
 		expect(missing?.headers.get("mcp-name")).toContain(
 			"missing-protocol-probe",
 		);
+	});
+});
+
+describe("resolveAuthToken", () => {
+	it("reports a rejecting tenant token lookup as unavailable instead of probing without credentials", async () => {
+		const context = { db: {}, env: {} } as BaseContext;
+		let userLookups = 0;
+		const credential = await resolveAuthToken(
+			context,
+			"tedi-1",
+			"initech",
+			"tenant",
+			{
+				getTedi: async () =>
+					({
+						id: "tedi-1",
+						organizationId: "org-acme",
+						ownerUserId: "user-1",
+					}) as never,
+				getOrganization: async () =>
+					({ id: "org-acme", descopeTenantId: "tenant-acme" }) as never,
+				fetchTenantToken: async () => {
+					throw new Error("Descope returned 503");
+				},
+				fetchUserToken: async () => {
+					userLookups += 1;
+					return null;
+				},
+			},
+		);
+
+		expect(credential).toEqual({
+			status: "unavailable",
+			detail: "credential lookup unavailable: Descope returned 503",
+		});
+		expect(userLookups).toBe(0);
+		if (credential.status !== "unavailable") return;
+		expect(
+			credentialLookupUnavailableResult(
+				"initech",
+				"initech.mcp.example.test",
+				credential.detail,
+			),
+		).toMatchObject({
+			status: "unavailable",
+			allPassed: false,
+			checks: [
+				{
+					name: "credential-lookup",
+					passed: false,
+					detail: "credential lookup unavailable: Descope returned 503",
+				},
+			],
+		});
 	});
 });
