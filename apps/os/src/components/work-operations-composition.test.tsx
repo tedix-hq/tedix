@@ -269,6 +269,28 @@ it.each([false, true])(
 	},
 );
 
+it("offers Retry, not a denial, when Sessions access cannot be checked", async () => {
+	api.reads["userSettings.getContext"] = new Error("context read failed");
+	const { host, unmount } = await mount(<AgentsApp config={{ version: 1 }} />);
+	try {
+		expect(host.textContent).not.toContain("unavailable for this account");
+		const retry = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Retry",
+		);
+		expect(retry).toBeDefined();
+		api.reads["userSettings.getContext"] = {
+			panelAccess: { agentSessions: false },
+		};
+		await act(async () => retry?.click());
+		await settle();
+		expect(host.textContent).toContain(
+			"Agent sessions are unavailable for this account.",
+		);
+	} finally {
+		await unmount();
+	}
+});
+
 it("retries each failed Office read from its own error", async () => {
 	viewport(false);
 	api.reads["userSettings.getContext"] = {
