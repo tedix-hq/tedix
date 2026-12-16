@@ -180,3 +180,27 @@ export function relsPath(part: string) {
 export function folder(part: string) {
 	return part.slice(0, part.lastIndexOf("/") + 1);
 }
+
+export function xmlText(element: XmlElement | undefined): string {
+	if (!element) return "";
+	return element.children
+		.map((child) => (typeof child === "string" ? child : xmlText(child)))
+		.join("");
+}
+
+export function firstDescendant(element: XmlElement, name: string) {
+	return descendants(element, name).next().value as XmlElement | undefined;
+}
+
+export function decodeText(bytes: Uint8Array) {
+	if (bytes[0] === 0xff && bytes[1] === 0xfe)
+		return new TextDecoder("utf-16le").decode(bytes.subarray(2));
+	try {
+		return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
+			bytes,
+		);
+	} catch {
+		// Older spreadsheet exports write single-byte text; keep every character readable.
+		return Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
+	}
+}
