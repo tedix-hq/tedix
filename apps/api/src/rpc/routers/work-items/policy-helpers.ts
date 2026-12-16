@@ -5,6 +5,7 @@ import {
 } from "@tedix/db/queries/work-items/admissions";
 import {
 	createError,
+	createErrorWithData,
 	createReasonedError,
 	ErrorCodes,
 	type BaseContext,
@@ -643,7 +644,15 @@ export async function assertActiveWorkItemOwner(
 	}
 }
 
-export function rethrowWorkItemWriteError(error: unknown): never {
+/**
+ * Pass `attemptId` for a write fenced to one Attempt. A stale or paused
+ * Attempt then answers CONFLICT with `data.retryable: false`, as heartbeats do,
+ * so a runner stops instead of repeating the write.
+ */
+export function rethrowWorkItemWriteError(
+	error: unknown,
+	options: { attemptId?: string } = {},
+): never {
 	if (
 		error instanceof Error &&
 		error.name === "WorkFactoryError" &&
@@ -656,6 +665,18 @@ export function rethrowWorkItemWriteError(error: unknown): never {
 		}
 		if (code === "INVALID_INPUT") {
 			throw createError(ErrorCodes.BAD_REQUEST, error.message);
+		}
+		if (
+			options.attemptId &&
+			(code === "STALE_ATTEMPT" || code === "ATTEMPT_PAUSED")
+		) {
+			throw createErrorWithData(
+				ErrorCodes.CONFLICT,
+				code === "STALE_ATTEMPT"
+					? `STALE_ATTEMPT: Attempt ${options.attemptId} is no longer current. Stop this run and do not retry. Check the Work Item before requesting a new Attempt.`
+					: error.message,
+				{ reason: code, attemptId: options.attemptId, retryable: false },
+			);
 		}
 		if (
 			code === "STALE_ATTEMPT" ||

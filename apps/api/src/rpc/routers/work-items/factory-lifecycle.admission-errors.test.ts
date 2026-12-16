@@ -43,6 +43,10 @@ const mocks = vi.hoisted(() => ({
 	preview: vi.fn(),
 	grant: vi.fn(),
 	project: vi.fn(),
+	appendSteps: vi.fn(),
+	submitEvidence: vi.fn(),
+	observer: vi.fn(),
+	normalizeEvidence: vi.fn(),
 }));
 
 vi.mock("./policy-helpers", async (importOriginal) => ({
@@ -55,7 +59,32 @@ vi.mock("../work-items-principal", async (importOriginal) => ({
 	verifiedExternalAgent: mocks.external,
 	verifiedActiveUserMembership: mocks.activeMember,
 	assertTediAccess: mocks.tediAccess,
+	workObservationPrincipal: mocks.observer,
 }));
+vi.mock(
+	"@tedix/db/queries/work-items/attempt-steps",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/attempt-steps")
+		>()),
+		appendWorkAttemptSteps: mocks.appendSteps,
+	}),
+);
+vi.mock("@tedix/db/queries/work-items/evidence", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/work-items/evidence")
+	>()),
+	submitWorkItemEvidence: mocks.submitEvidence,
+}));
+vi.mock(
+	"../../../services/work-evidence-resolution",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("../../../services/work-evidence-resolution")
+		>()),
+		normalizeSubmittedEvidence: mocks.normalizeEvidence,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/work-items/attempts")
@@ -112,6 +141,8 @@ import {
 	startAttemptProcedure,
 } from "./work-item-attempts";
 import { replaceAdmissionSpecificationProcedure } from "./factory-lifecycle";
+import { appendAttemptStepsProcedure } from "./attempt-steps";
+import { submitEvidenceProcedure } from "./work-item-evidence";
 import { getReadinessProcedure } from "./work-item-readiness";
 
 const workItem = {
@@ -308,6 +339,63 @@ it("returns a paused conflict without reading Work and logs one timing event", a
 	} finally {
 		info.mockRestore();
 	}
+});
+
+describe.each([
+	["STALE_ATTEMPT", "expired"],
+	["ATTEMPT_PAUSED", "resume before writing"],
+] as const)("a %s refusal of an Attempt write", (code, message) => {
+	const expected = {
+		code: "CONFLICT",
+		data: { reason: code, attemptId: heartbeatAttemptId, retryable: false },
+	};
+
+	it("tells a runner not to retry step appends", async () => {
+		mocks.external.mockResolvedValue({
+			executor: { type: "external_agent", id: "agent-1", sessionId: "s-1" },
+			externalSessionKey: "t3:s-1",
+		});
+		mocks.appendSteps.mockRejectedValue(new WorkFactoryError(code, message));
+		await expect(
+			appendAttemptStepsProcedure["~orpc"].handler!({
+				input: {
+					id: workItem.id,
+					attemptId: heartbeatAttemptId,
+					steps: [{ seq: 0, at: 1, kind: "message", text: "hello" }],
+				},
+				context: { db: {}, env: {} } as BaseContext,
+				path: ["workItems", "appendAttemptSteps"],
+				procedure: appendAttemptStepsProcedure,
+				signal: undefined,
+				lastEventId: undefined,
+			}),
+		).rejects.toMatchObject(expected);
+	});
+
+	it("tells a runner not to retry evidence submits", async () => {
+		mocks.observer.mockResolvedValue({ type: "tedi", id: "tedi-1" });
+		mocks.normalizeEvidence.mockResolvedValue({
+			uri: "https://example.test/proof",
+			metadata: {},
+		});
+		mocks.submitEvidence.mockRejectedValue(new WorkFactoryError(code, message));
+		await expect(
+			submitEvidenceProcedure["~orpc"].handler!({
+				input: {
+					id: workItem.id,
+					attemptId: heartbeatAttemptId,
+					claimKey: "verification",
+					kind: "test_report",
+					uri: "https://example.test/proof",
+				},
+				context: { db: {}, env: {} } as BaseContext,
+				path: ["workItems", "submitEvidence"],
+				procedure: submitEvidenceProcedure,
+				signal: undefined,
+				lastEventId: undefined,
+			}),
+		).rejects.toMatchObject(expected);
+	});
 });
 
 describe("verified executor readiness", () => {

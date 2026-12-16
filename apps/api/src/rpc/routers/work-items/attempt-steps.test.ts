@@ -450,7 +450,11 @@ describe("run log and steering", () => {
 				attemptId: attempt,
 				steps: [{ seq: 0, at: 1, kind: "message", text: "not mine" }],
 			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { reason: "STALE_ATTEMPT", attemptId: attempt, retryable: false },
+			message: expect.stringMatching(/no longer current.*stop.*do not retry/i),
+		});
 	});
 
 	it("preserves historical question steps", async () => {

@@ -190,7 +190,7 @@ export const appendAttemptStepsProcedure = runnerOs.appendAttemptSteps.handler(
 				})),
 			};
 		} catch (error) {
-			rethrowWorkItemWriteError(error);
+			rethrowWorkItemWriteError(error, { attemptId: input.attemptId });
 		}
 	},
 );

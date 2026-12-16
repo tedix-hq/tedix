@@ -180,6 +180,35 @@ describe("Work tool handler errors", () => {
 		executionId: "code-execution",
 	} as const;
 
+	it.each([
+		["tedix__append_attempt_steps", "workItems/appendAttemptSteps"],
+		["tedix__submit_evidence", "workItems/submitEvidence"],
+	])(
+		"marks a stale-Attempt refusal from %s as not retryable",
+		async (toolId, endpoint) => {
+			const agent = makeAgent({
+				status: 409,
+				data: {
+					code: "CONFLICT",
+					message: "STALE_ATTEMPT",
+					data: { reason: "STALE_ATTEMPT", retryable: false },
+				},
+			});
+			const result = await executeTool(
+				agent,
+				{ ...makeTool(), toolId, config: { transport: "rpc", endpoint } },
+				{},
+				options,
+			);
+			expect(result).toMatchObject({
+				isError: true,
+				_meta: {
+					"tedix/error": { code: "CONFLICT", status: 409, retryable: false },
+				},
+			});
+		},
+	);
+
 	it("passes a heartbeat refusal from oRPC to the Code Mode retry budget", async () => {
 		const agent = makeAgent({
 			status: 409,

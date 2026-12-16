@@ -93,7 +93,10 @@ export const submitEvidenceProcedure = factoryOs.submitEvidence.handler(
 			// (decisions/minimal-gates-over-pre-proof.md).
 			return resolveWorkEvidenceRow(context, evidence);
 		} catch (error) {
-			rethrowWorkItemWriteError(error);
+			rethrowWorkItemWriteError(
+				error,
+				input.attemptId ? { attemptId: input.attemptId } : {},
+			);
 		}
 	},
 );
