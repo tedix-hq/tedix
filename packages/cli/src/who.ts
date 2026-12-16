@@ -88,15 +88,16 @@ export function renderWho(
 
 export async function runWhoCommand(options: WhoOptions): Promise<number> {
 	const run = gitRunner(process.cwd());
-	let scan: ReturnType<typeof resolveScan>;
 	try {
-		scan = resolveScan(run);
+		if (run(["rev-parse", "--is-inside-work-tree"]).trim() !== "true")
+			throw new Error("not inside a work tree");
 	} catch {
 		console.error(
 			"tedix who reads a git repository, and this directory is not one.",
 		);
 		return 1;
 	}
+	const scan = resolveScan(run);
 	const scope = options.paths.length > 0 ? options.paths : changedPaths(run);
 	const commits = readCommits(run, options.hours, scan);
 	const report = buildReport(commits, scope, options.self ?? "");
