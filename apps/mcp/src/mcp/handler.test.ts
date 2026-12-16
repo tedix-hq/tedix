@@ -121,6 +121,27 @@ describe("internal transport failures", () => {
 			traceId: "trace",
 		} as unknown as ToolExecutionContext<ToolConfig>);
 
+	it("returns a retryable 502 when callApiRpc throws a non-timeout error", async () => {
+		const result = await new ToolHandler().execute({}, {
+			appId: "app",
+			env: {
+				ENVIRONMENT: "test",
+				API_SERVICE: {
+					fetch: async () => {
+						throw new Error("connection reset by peer");
+					},
+				},
+			},
+			config: { transport: "rpc", endpoint: "things/list" },
+			toolId: "list_things",
+			requestId: "request",
+		} as unknown as ToolExecutionContext<ToolConfig>);
+		expect(result).toEqual({
+			status: 502,
+			data: { error: "Tedix API unreachable; retry", retryable: true },
+		});
+	});
+
 	it("hides parser text when a JSON response body is broken", async () => {
 		const result = await run(
 			async () =>
@@ -129,8 +150,8 @@ describe("internal transport failures", () => {
 				}),
 		);
 		expect(result).toEqual({
-			status: 500,
-			data: { error: "Internal tool request failed" },
+			status: 502,
+			data: { error: "Tedix API unreachable; retry", retryable: true },
 		});
 	});
 
@@ -139,14 +160,14 @@ describe("internal transport failures", () => {
 			throw "boom secret";
 		});
 		expect(result).toEqual({
-			status: 500,
-			data: { error: "Internal tool request failed" },
+			status: 502,
+			data: { error: "Tedix API unreachable; retry", retryable: true },
 		});
 	});
 
 	it.each([
 		["timeout", new Error("request timed out"), 408],
-		["unavailable", new SyntaxError("Unexpected token <"), 500],
+		["unavailable", new SyntaxError("Unexpected token <"), 502],
 	])("logs a content-free %s line", async (outcome, error, status) => {
 		const spies = (["log", "info", "warn", "error"] as const).map((m) =>
 			vi.spyOn(console, m).mockImplementation(() => undefined),

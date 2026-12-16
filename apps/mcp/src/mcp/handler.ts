@@ -717,12 +717,10 @@ export class ToolHandler {
 				timeoutMs: timeout,
 				error: contentFreeMcpException(error),
 			});
-			// A parser failure echoes upstream body text; non-Errors carry no message.
-			const message =
-				error instanceof Error && !(error instanceof SyntaxError)
-					? error.message
-					: "Internal tool request failed";
-			return { data: { error: message }, status: 500 };
+			return {
+				data: { error: "Tedix API unreachable; retry", retryable: true },
+				status: 502,
+			};
 		} finally {
 			clearTimeout(timer);
 		}
