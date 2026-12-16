@@ -65,6 +65,7 @@ import {
 
 const OPENAPI_CONFIG_OVERLAY_KEYS = ["layoutId", "layoutSpec"] as const;
 const MAX_OPENAPI_SPEC_BYTES = 5 * 1024 * 1024;
+const OPENAPI_SPEC_FETCH_TIMEOUT_MS = 30_000;
 
 function jsonEqual(a: unknown, b: unknown): boolean {
 	return stableStringify(a ?? null) === stableStringify(b ?? null);
@@ -117,7 +118,10 @@ function writeCapabilityForMethod(
 	return "write";
 }
 
-async function parseOpenApiSpecResponse(response: Response): Promise<unknown> {
+async function parseOpenApiSpecResponse(
+	response: Response,
+	signal?: AbortSignal,
+): Promise<unknown> {
 	const declaredBytes = Number(response.headers.get("content-length"));
 	if (
 		Number.isFinite(declaredBytes) &&
@@ -133,17 +137,24 @@ async function parseOpenApiSpecResponse(response: Response): Promise<unknown> {
 	const decoder = new TextDecoder();
 	let receivedBytes = 0;
 	let text = "";
-	while (true) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		receivedBytes += value.byteLength;
-		if (receivedBytes > MAX_OPENAPI_SPEC_BYTES) {
-			await reader.cancel();
-			throw new Error(
-				`OpenAPI spec exceeded ${MAX_OPENAPI_SPEC_BYTES} bytes while downloading. Publish a service-specific or pre-filtered spec before enabling scheduled sync.`,
-			);
+	const abortRead = () => void reader.cancel(signal?.reason).catch(() => {});
+	signal?.addEventListener("abort", abortRead, { once: true });
+	try {
+		while (true) {
+			signal?.throwIfAborted();
+			const { done, value } = await reader.read();
+			if (done) break;
+			receivedBytes += value.byteLength;
+			if (receivedBytes > MAX_OPENAPI_SPEC_BYTES) {
+				await reader.cancel();
+				throw new Error(
+					`OpenAPI spec exceeded ${MAX_OPENAPI_SPEC_BYTES} bytes while downloading. Publish a service-specific or pre-filtered spec before enabling scheduled sync.`,
+				);
+			}
+			text += decoder.decode(value, { stream: true });
 		}
-		text += decoder.decode(value, { stream: true });
+	} finally {
+		signal?.removeEventListener("abort", abortRead);
 	}
 	text += decoder.decode();
 	const contentType = response.headers.get("content-type") ?? "";
@@ -157,8 +168,32 @@ async function parseOpenApiSpecResponse(response: Response): Promise<unknown> {
 	return parseYaml(text);
 }
 
+async function fetchOpenApiSpec(
+	specUrl: string,
+	timeoutMs = OPENAPI_SPEC_FETCH_TIMEOUT_MS,
+): Promise<unknown> {
+	const signal = AbortSignal.timeout(timeoutMs);
+	try {
+		const response = await fetch(specUrl, { signal });
+		if (!response.ok) {
+			throw new Error(
+				`OpenAPI spec fetch failed for ${specUrl}: HTTP ${response.status}`,
+			);
+		}
+		return await parseOpenApiSpecResponse(response, signal);
+	} catch (error) {
+		if (signal.aborted) {
+			throw new Error(
+				`OpenAPI spec fetch failed for ${specUrl}: timed out after ${timeoutMs}ms`,
+			);
+		}
+		throw error;
+	}
+}
+
 /** @internal */
 export const openApiToolImportTestInternals = {
+	fetchOpenApiSpec,
 	annotationsForMethod,
 	writeCapabilityForMethod,
 	parseOpenApiSpecResponse,
@@ -179,13 +214,7 @@ export async function executeOpenApiToolImport(
 		];
 		const parsedSpecs: JsonObject[] = [];
 		for (const specUrl of specUrls) {
-			const response = await fetch(specUrl);
-			if (!response.ok) {
-				throw new Error(
-					`OpenAPI spec fetch failed for ${specUrl}: HTTP ${response.status}`,
-				);
-			}
-			const parsed = await parseOpenApiSpecResponse(response);
+			const parsed = await fetchOpenApiSpec(specUrl);
 			if (!isRecord(parsed)) {
 				throw new Error(`OpenAPI spec must be a JSON object: ${specUrl}`);
 			}

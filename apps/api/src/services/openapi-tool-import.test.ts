@@ -89,6 +89,45 @@ describe("OpenAPI tool import", () => {
 		).rejects.toThrow("Publish a service-specific or pre-filtered spec");
 	});
 
+	it("fails a spec fetch that never answers", async () => {
+		vi.stubGlobal(
+			"fetch",
+			(_url: string, init: RequestInit) =>
+				new Promise((_resolve, reject) =>
+					init.signal?.addEventListener("abort", () =>
+						reject(init.signal?.reason),
+					),
+				),
+		);
+		await expect(
+			openApiToolImportTestInternals.fetchOpenApiSpec(
+				"https://api.example.test/openapi.json",
+				20,
+			),
+		).rejects.toThrow(
+			"OpenAPI spec fetch failed for https://api.example.test/openapi.json: timed out",
+		);
+		vi.unstubAllGlobals();
+	});
+
+	it("fails a spec whose body stalls mid-stream", async () => {
+		vi.stubGlobal("fetch", async () => {
+			const body = new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(new TextEncoder().encode('{"openapi":'));
+				},
+			});
+			return new Response(body);
+		});
+		await expect(
+			openApiToolImportTestInternals.fetchOpenApiSpec(
+				"https://api.example.test/openapi.json",
+				20,
+			),
+		).rejects.toThrow("OpenAPI spec fetch failed for");
+		vi.unstubAllGlobals();
+	});
+
 	it("scrubs stale connectionLabel when provider-backed sync owns credentials", () => {
 		const metadata = buildOpenApiSyncMetadata(
 			{
