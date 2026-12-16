@@ -54,6 +54,7 @@ import {
 	listArchivedOsWorkspacePurgeCandidates,
 } from "./archived-purge";
 import { confirmOsWorkspaceFile } from "./files";
+import { listOsGadgetRevisionsByIds } from "./gadgets";
 import {
 	buildOsGadgetRevisionCodeStatements,
 	osGadgetCodeSha256,
@@ -984,6 +985,17 @@ for (const store of ["d1", "postgres"] as const) {
 				createdByKind: "user",
 				createdById: "owner",
 			});
+			const byId = await listOsGadgetRevisionsByIds(db, {
+				organizationId: "org",
+				revisionIds: ["revision", "missing"],
+			});
+			expect([...byId.keys()]).toEqual(["revision"]);
+			expect(
+				await listOsGadgetRevisionsByIds(db, {
+					organizationId: "other",
+					revisionIds: ["revision"],
+				}),
+			).toEqual(new Map());
 			const files = '{"server.js":"export default 1"}';
 			const sha256 = await osGadgetCodeSha256(files);
 			const params = {

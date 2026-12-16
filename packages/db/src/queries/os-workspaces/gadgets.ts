@@ -411,7 +411,9 @@ export async function listOsGadgetRevisionsByIds(
 		.where(
 			and(
 				// Unary plus keeps SQLite on the primary key instead of the org index.
-				sql`+${osGadgetRevisions.organizationId} = ${params.organizationId}`,
+				coreStore(db) === "postgres"
+					? eq(osGadgetRevisions.organizationId, params.organizationId)
+					: sql`+${osGadgetRevisions.organizationId} = ${params.organizationId}`,
 				// bound-params: callers pass at most one revision id per listed gadget (limit 50)
 				inArray(osGadgetRevisions.id, params.revisionIds),
 			),
