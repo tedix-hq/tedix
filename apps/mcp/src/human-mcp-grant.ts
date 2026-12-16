@@ -38,6 +38,11 @@ type HumanMcpSelectionConfig = {
 	 * keeps failing closed.
 	 */
 	isReadOnlyCall?: () => Promise<boolean>;
+	/**
+	 * Longest the whole check may take. A call that must reach its tool by a
+	 * deadline gets its answer, a retryable `grant_check_timeout`, before it.
+	 */
+	maxBudgetMs?: number;
 };
 
 /** How long an earlier allow may stand in for a timed-out check of a read. */
@@ -256,7 +261,9 @@ export async function resolveHumanMcpSelection(
 	};
 	const grantKey = JSON.stringify([config.audience, input]);
 	const started = Date.now();
-	const deadline = started + HUMAN_MCP_GRANT_BUDGET_MS;
+	const deadline =
+		started +
+		Math.min(HUMAN_MCP_GRANT_BUDGET_MS, config.maxBudgetMs ?? Infinity);
 	let attempts = 0;
 	let failureKind: string | undefined;
 	let decision: HumanMcpGrantDecision | null = null;

@@ -57,6 +57,8 @@ const log = createMcpLogger("mcp.auth");
  * the API, which has answered in over 20 s while its database was saturated.
  */
 const EXTERNAL_AGENT_SESSION_BUDGET_MS = 3_000;
+/** Time left for the grant refusal to reach the caller before the pre-tool deadline refuses the call. */
+const PRE_TOOL_REFUSAL_RESERVE_MS = 250;
 
 export interface RequestAuthState {
 	request: Request;
@@ -592,6 +594,9 @@ export async function authenticateRequest(
 								request.headers.get("X-Tedix-Organization") ?? undefined,
 							isReadOnlyCall: () =>
 								isReadOnlyToolCall(request, earlyResolvedApp),
+							maxBudgetMs: phaseTimings.preToolBudgetMs(
+								PRE_TOOL_REFUSAL_RESERVE_MS,
+							),
 						},
 					);
 					markAuth("grant");

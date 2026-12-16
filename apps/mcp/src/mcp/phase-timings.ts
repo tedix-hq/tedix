@@ -33,6 +33,7 @@ class PhaseTimings {
 	private readonly marks: Record<string, number> = {};
 	private toolReached = false;
 	private refused = false;
+	private preToolDeadlineMs: number | undefined;
 	readonly phases: Record<Phase, number | null> = {
 		auth: null,
 		policy: null,
@@ -67,6 +68,21 @@ class PhaseTimings {
 	}
 	mark(name: string): void {
 		this.marks[name] = performance.now() - this.startedAt;
+	}
+	/** Record the pre-tool deadline so a stage can size its own wait to it. */
+	armPreToolDeadline(deadlineMs: number): void {
+		this.preToolDeadlineMs = deadlineMs;
+	}
+	/**
+	 * Milliseconds left before the pre-tool deadline, less `reserveMs` so a stage
+	 * can answer first. Undefined when the request has no such deadline.
+	 */
+	preToolBudgetMs(reserveMs = 0): number | undefined {
+		if (this.preToolDeadlineMs === undefined || this.toolReached) return;
+		return Math.max(
+			1,
+			this.preToolDeadlineMs - (performance.now() - this.startedAt) - reserveMs,
+		);
 	}
 	/**
 	 * The gateway is ready to start the tool. False when the pre-tool deadline
@@ -247,6 +263,7 @@ export async function withPreToolDeadline(
 	deadlineMs = PRE_TOOL_DEADLINE_MS,
 ): Promise<Response> {
 	const timings = requestPhaseTimings(ctx);
+	timings.armPreToolDeadline(deadlineMs);
 	const pending = stages();
 	const settled = pending.then(
 		() => undefined,

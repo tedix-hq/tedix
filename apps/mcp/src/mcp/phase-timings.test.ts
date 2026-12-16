@@ -77,6 +77,25 @@ describe("pre-tool deadline", () => {
 		});
 	});
 
+	it("tells a stage how long it may wait before the deadline refuses the call", async () => {
+		vi.useFakeTimers();
+		const ctx = context();
+		const timings = requestPhaseTimings(ctx);
+		expect(timings.preToolBudgetMs()).toBeUndefined();
+		void withPreToolDeadline(
+			ctx,
+			() => new Promise<Response>(() => {}),
+			() => {
+				return new Response("refused", { status: 503 });
+			},
+			1000,
+		);
+		await vi.advanceTimersByTimeAsync(300);
+		expect(timings.preToolBudgetMs(250)).toBe(450);
+		timings.reachTool();
+		expect(timings.preToolBudgetMs(250)).toBeUndefined();
+	});
+
 	it("leaves a call whose tool started before the deadline alone", async () => {
 		vi.useFakeTimers();
 		const ctx = context();

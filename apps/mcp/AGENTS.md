@@ -247,7 +247,11 @@ deadline with `reachTool()` (mount, just before dispatch), and
 `wrapToolCallTelemetry` refuses to run a tool for a call already refused, so a
 retry never repeats it. Any new path that runs a `tools/call` without going
 through that mount or wrapper must call `reachTool()` first. The
-external-agent session check also has its own 3 s budget.
+external-agent session check also has its own 3 s budget. The human grant check
+(15 s otherwise) is capped to the time left before that deadline, less 250 ms
+(`preToolBudgetMs`), so a slow grant answers a retryable 503
+`grant_check_timeout` instead of running into the deadline (`after_auth_client`,
+16 Dec 2026: grant reads of 4 to 6 s). Size any new auth-stage wait the same way.
 
 ## Sensitive-data latch
 

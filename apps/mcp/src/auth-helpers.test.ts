@@ -22,7 +22,10 @@ import {
 	resolveFreshExternalAgentAihAuthority,
 } from "./aih-m2m-scope-context";
 import { validateAuth } from "./auth-helpers";
-import { validateHumanMcpSelection } from "./human-mcp-grant";
+import {
+	resolveHumanMcpSelection,
+	validateHumanMcpSelection,
+} from "./human-mcp-grant";
 import { requestPhaseTimings } from "./mcp/phase-timings";
 import { authenticateRequest } from "./request-auth-stage";
 import { decideM2mAudiencePolicy } from "./m2m-token-audience";
@@ -114,6 +117,26 @@ describe("multi-organization MCP consent", () => {
 			validateHumanMcpSelection(payload, env, config),
 		).resolves.toBeNull();
 		expect(fetch).toHaveBeenCalledTimes(2);
+	});
+
+	it("answers a retryable timeout once the caller's budget is spent", async () => {
+		vi.useFakeTimers();
+		try {
+			const fetch = vi.fn(() => new Promise<Response>(() => {}));
+			const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+			const outcome = resolveHumanMcpSelection(payload, env, {
+				...config,
+				maxBudgetMs: 500,
+			});
+			await vi.advanceTimersByTimeAsync(500);
+			await expect(outcome).resolves.toEqual({
+				ok: false,
+				unavailable: true,
+				reason: "grant_check_timeout",
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("rejects wrong audience, missing client, duplicate tenants before API access", async () => {
