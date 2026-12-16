@@ -242,24 +242,25 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
 - **Plugin hooks** (`src/hooks/`) — `tedix hooks <situational-recall|session-start|prompt-context|capture-stop|capture-reply|await-input|status>`
   runs the plugin's host lifecycle hooks from the event JSON on stdin, so the
   plugin ships no scripts. `scripts/package-plugin.ts` builds its review ZIPs.
-  `prompt-context` runs its gateway, organization and answer reads together
-  and checks preferences and lessons each turn, injecting their text once per
-  session and again only on change. Unchanged sources stay silent.
+  `prompt-context` runs its gateway, organization and answer reads together.
+  It reads the connected preferences document every turn and caches the approved
+  lesson list for 2 minutes. It adds preferences and lessons once per session
+  and again only when they change.
   Each turn also shows up to three accepted Work items without a live Attempt,
   assigned to this harness
   or without an executor in the bound project, with Work IDs to inspect through
   the MCP connection or a compatible CLI workflow.
-  These suggestions use a 30-second cache; unavailable or expired reads are
+  These suggestions use a 2-minute cache; unavailable or expired reads are
   omitted. A suggestion still needs fresh admission before execution. Local
   session receipts contain only hashes; clear/compact resets delivery. Plugin
   hooks use a 10 KB allowance for initial context. A source trimmed to fit is retried on the next turn.
   Lessons retry once after 150 ms, with a 3-second retry deadline. Unavailable
-  sources are omitted; the organization id is cached for ten minutes
+  sources are omitted; the organization check is cached for 10 minutes
   (`src/hooks/context-cache.ts`); `TEDIX_HOOK_TRACE=1` prints step timings.
-  Pre-tool situational recall shares its approved lesson catalog for 30 seconds
+  Before a tool runs, `situational-recall` shares its approved lesson list for 5 minutes
   across local hook processes with the same login, organization, gateway,
   repository and harness. Concurrent cold reads share one fetch. Expired or
-  failed reads add no recall; prompt-time lessons still refresh each turn.
+  failed reads add no recall.
   Scope follows the nearest `.tedix/context.json` directory binding, then this
   chat's selected or admitted Work, then successful recent CLI calls. Other
   active organizations get one line. Hook reads never reinforce the selection.
@@ -284,9 +285,9 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   a candidate (at most 300 characters), quote and source metadata go to
   `record_session_feedback`. The private outbox retries classification and
   upload failures at the next capture boundary. Owner feedback auto-confirms;
-  project notes await review. Each prompt refreshes the approved lesson catalog
-  so feedback can reach another harness on its next turn. Host hook dispatch
-  must be enabled; installation alone is not delivery proof.
+  project notes await review. Approved feedback can reach another harness on a
+  later turn once its 2-minute lesson cache refreshes. Host hook dispatch must
+  be enabled; installation alone is not delivery proof.
   `tedix learn import-memory --directory <path>` previews feedback/project notes;
   `--date YYYY-MM-DD --type feedback --apply` imports only that selection,
   extracting from the full note locally and retaining the file path and hash.
