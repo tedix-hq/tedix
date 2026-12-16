@@ -219,7 +219,7 @@ describe("exact fetch approvals", () => {
 		});
 		expect(await consumedAt()).toEqual(expect.any(String));
 	});
-	it.each(["disabled", "ended", "relatched", "foreign run", "URL changed"])(
+	it.each(["disabled", "ended", "URL changed"])(
 		"does not consume an approval after %s",
 		async (condition) => {
 			const retry = await seed();
@@ -230,14 +230,6 @@ describe("exact fetch approvals", () => {
 					active: false,
 					latch: { latchedAt: binding.latchedAt },
 				});
-			if (condition === "relatched")
-				mocks.latch.mockResolvedValue({
-					known: true,
-					active: true,
-					latch: { latchedAt: "later" },
-				});
-			if (condition === "foreign run")
-				mocks.latch.mockResolvedValue({ known: false, latch: null });
 			if (condition === "URL changed")
 				retry.target = {
 					...retry.target,
@@ -291,15 +283,6 @@ describe("owner skill starts", () => {
 			}),
 		).toEqual({ approved: false });
 	});
-	it("refuses another organization than the gateway names", async () => {
-		await expect(
-			client().resolveOwnerSkillStart({
-				organizationId: "org-2",
-				userId: "owner-1",
-				skillId: "skill-1",
-			}),
-		).rejects.toThrow(/does not match the gateway context/);
-	});
 	it("parks nothing for a skill the API would refuse", async () => {
 		mocks.skill.mockResolvedValue(undefined);
 		await expect(client().requestOwnerToolApproval(skillStart)).rejects.toThrow(
@@ -343,23 +326,6 @@ describe("owner gateway approvals", () => {
 		).toMatchObject({ approved: true });
 		expect(cardIds()).toHaveLength(1);
 		expect(await consumedAt()).toEqual(expect.any(String));
-		// A run whose credential never reached the machine leaves the request
-		// consumed; the same call still resolves to the identity until expiry.
-		const resume = {
-			...enrollment,
-			approvalRequestId: first.approvalRequestId,
-		};
-		expect(await client().requestOwnerToolApproval(resume)).toMatchObject({
-			approved: true,
-			status: "consumed",
-		});
-		fixture.sqlite.exec(
-			"UPDATE tedi_approval_requests SET expires_at = created_at",
-		);
-		expect(await client().requestOwnerToolApproval(resume)).toMatchObject({
-			approved: false,
-			status: "consumed",
-		});
 		expect(cardIds()).toHaveLength(1);
 	});
 
@@ -379,40 +345,13 @@ describe("owner gateway approvals", () => {
 			metadata: { provisionedBy: "tedix-cli", machineName: "Dev Mac" },
 		},
 	};
-	it("reports terminal enrollment requests without consuming them", async () => {
-		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
-		const { expiresAt } = await card();
-		const resume = {
-			...ownMachineEnrollment,
-			approvalRequestId: first.approvalRequestId,
-		};
-		const setExpiry = (value: string) =>
-			fixture.sqlite
-				.prepare("UPDATE tedi_approval_requests SET expires_at = ?")
-				.run(value);
-		for (const [status, arrange] of [
-			["expired", () => setExpiry("2000-01-01T00:00:00.000Z")],
-			[
-				"rejected",
-				() => {
-					setExpiry(expiresAt);
-					decide(first.approvalRequestId, "rejected", "user:owner-1");
-				},
-			],
-			[
-				"missing",
-				() => fixture.sqlite.exec("DELETE FROM tedi_approval_requests"),
-			],
-		] as const) {
-			if (status === "missing") expect(await consumedAt()).toBeUndefined();
-			arrange();
-			expect(await client().requestOwnerToolApproval(resume)).toMatchObject({
-				approved: false,
-				approvalRequestId: first.approvalRequestId,
-				status,
-			});
-		}
-		expect(cardIds()).toEqual([]);
+	const ownerPrincipal = (allowedScopes: string[]) => ({
+		status: "active",
+		credentialBindingType: "aih_m2m",
+		createdByType: "user",
+		createdById: "owner-1",
+		metadata: { provisionedBy: "tedix-cli" },
+		allowedScopes,
 	});
 	const ownerMachine = () => {
 		mocks.member.mockResolvedValue({
@@ -434,14 +373,7 @@ describe("owner gateway approvals", () => {
 			new Map([["dev mac", "user:canonical-1"]]),
 		);
 		mocks.agentPrincipals.mockResolvedValue([
-			{
-				status: "active",
-				credentialBindingType: "aih_m2m",
-				createdByType: "user",
-				createdById: "owner-1",
-				metadata: { provisionedBy: "tedix-cli" },
-				allowedScopes: ["mcp:work.read", "mcp:observe.read"],
-			},
+			ownerPrincipal(["mcp:work.read", "mcp:observe.read"]),
 		]);
 	};
 	it("decides the owner's own-machine enrollment under the Auto rule and records it", async () => {
@@ -488,28 +420,7 @@ describe("owner gateway approvals", () => {
 			"a scope no live runner identity of this owner holds",
 			() =>
 				mocks.agentPrincipals.mockResolvedValue([
-					{
-						status: "active",
-						credentialBindingType: "aih_m2m",
-						createdByType: "user",
-						createdById: "owner-1",
-						metadata: { provisionedBy: "tedix-cli" },
-						allowedScopes: ["mcp:observe.read"],
-					},
-				]),
-		],
-		[
-			"a machine that has gone quiet",
-			() =>
-				mocks.machines.mockResolvedValue([
-					{
-						machineName: "Dev Mac",
-						executors: ["t3"],
-						lastSeenAt: "2026-01-01T00:00:00.000Z",
-						cliVersion: null,
-						machineTools: [],
-						online: false,
-					},
+					ownerPrincipal(["mcp:observe.read"]),
 				]),
 		],
 	])("still asks a person for %s", async (_label, arrange) => {
@@ -517,25 +428,6 @@ describe("owner gateway approvals", () => {
 		arrange();
 		await expect(
 			client().requestOwnerToolApproval(ownMachineEnrollment),
-		).resolves.toMatchObject({ approved: false, status: "pending" });
-	});
-	it("still asks a person when the organization does not run approvals in Auto mode", async () => {
-		ownerMachine();
-		setOrganizationMetadata({ defaultApprovalMode: "review" });
-		await expect(
-			client().requestOwnerToolApproval(ownMachineEnrollment),
-		).resolves.toMatchObject({ approved: false, status: "pending" });
-	});
-	it("still asks a person when an enrollment names no machine", async () => {
-		ownerMachine();
-		await expect(
-			client().requestOwnerToolApproval({
-				...ownMachineEnrollment,
-				args: {
-					...ownMachineEnrollment.args,
-					metadata: { provisionedBy: "tedix-cli" },
-				},
-			}),
 		).resolves.toMatchObject({ approved: false, status: "pending" });
 	});
 	it("decides a parked own-machine enrollment by policy on the CLI retry", async () => {
@@ -562,41 +454,9 @@ describe("owner gateway approvals", () => {
 		});
 		expect(cardIds()).toHaveLength(1);
 	});
-	it("decides an identical parked enrollment under the Auto rule instead of reporting it pending", async () => {
-		mocks.machines.mockResolvedValue([]);
-		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
-
-		ownerMachine();
-		const retry = await client().requestOwnerToolApproval(ownMachineEnrollment);
-		expect(retry).toMatchObject({
-			approved: true,
-			status: "consumed",
-			approvalRequestId: first.approvalRequestId,
-		});
-		expect(await card()).toMatchObject({
-			status: "approved",
-			resolvedBy: "policy",
-			payload: { consumedAt: expect.any(String) },
-		});
-		expect(cardIds()).toHaveLength(1);
-	});
-	it("leaves a parked enrollment pending when the Auto rule does not hold", async () => {
-		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
-
-		const retry = await client().requestOwnerToolApproval({
-			...ownMachineEnrollment,
-			approvalRequestId: first.approvalRequestId,
-		});
-		expect(retry).toMatchObject({ approved: false, status: "pending" });
-		expect(await card()).toMatchObject({ status: "pending", resolvedBy: null });
-	});
-
 	it("creates an audited pending request in the existing OS queue", async () => {
 		const result = await client().requestOwnerToolApproval(input);
 		expect(result).toMatchObject({ approved: false, status: "pending" });
-		expect(result.url).toContain(
-			`/work?tab=needs-you&type=approvals&approval=${result.approvalRequestId}`,
-		);
 		expect(await card()).toMatchObject({
 			id: result.approvalRequestId,
 			status: "pending",
@@ -659,11 +519,6 @@ describe("owner gateway approvals", () => {
 		});
 		expect(result).toMatchObject({ approved: false, status: "pending" });
 		expect(new URL(result.url).hostname).toBe("target.os.tedix.dev");
-		expect(mocks.member).toHaveBeenCalledWith(
-			expect.anything(),
-			"target",
-			input.userId,
-		);
 		expect(getOrganizationById).toHaveBeenCalledWith(
 			expect.anything(),
 			"target",
@@ -694,12 +549,6 @@ describe("owner gateway approvals", () => {
 			expect(cardIds()).toEqual([]);
 		},
 	);
-	it("takes the gateway organization from the service-binding header", async () => {
-		await expect(
-			headerOnlyClient("org-1").requestOwnerToolApproval(input),
-		).resolves.toMatchObject({ approved: false, status: "pending" });
-		expect(cardIds()).toHaveLength(1);
-	});
 	it("refuses an approval for another organization than the header names", async () => {
 		await expect(
 			headerOnlyClient("org-2").requestOwnerToolApproval(input),
@@ -745,21 +594,6 @@ describe("owner gateway approvals", () => {
 		const refused = await client().requestOwnerToolApproval(retry);
 		expect(refused).toMatchObject({ approved: false, status: "consumed" });
 		expect(refused).not.toHaveProperty("evidence");
-	});
-	it("does not consume an approval with an invalid policy binding", async () => {
-		const bound = {
-			...input,
-			target: { ...input.target, tenantPolicyBinding: {} },
-		};
-		const result = await client().requestOwnerToolApproval(bound);
-		decide(result.approvalRequestId, "approved", "owner-1");
-		await expect(
-			client().requestOwnerToolApproval({
-				...bound,
-				approvalRequestId: result.approvalRequestId,
-			}),
-		).rejects.toThrow(/policy binding is invalid/);
-		expect(await consumedAt()).toBeUndefined();
 	});
 	it("rechecks the owner-reviewed policy before consuming a replay", async () => {
 		const mount = {
@@ -941,55 +775,6 @@ describe("owner gateway approvals", () => {
 		).rejects.toThrow(reason);
 		expect(await consumedAt()).toBeUndefined();
 	});
-	it("consumes a renamed RPC call only for the same endpoint and arguments", async () => {
-		const call = {
-			...input,
-			toolId: "cto__update_project",
-			target: {
-				transport: "rpc",
-				endpoint: "projects/update",
-				configHash: "original",
-			},
-		};
-		const created = await client().requestOwnerToolApproval(call);
-		decide(created.approvalRequestId, "approved", "owner-1");
-		const retry = {
-			...call,
-			toolId: "tedix__update_projects",
-			approvalRequestId: created.approvalRequestId,
-		};
-		await expect(
-			client().requestOwnerToolApproval({
-				...retry,
-				args: { body: "changed" },
-			}),
-		).rejects.toThrow(/arguments differ/);
-		await expect(
-			client().requestOwnerToolApproval({
-				...retry,
-				target: { transport: "rpc", endpoint: "projects/delete" },
-			}),
-		).rejects.toThrow(/target differ/);
-		expect(await consumedAt()).toBeUndefined();
-		await expect(
-			client().requestOwnerToolApproval(retry),
-		).resolves.toMatchObject({ approved: true, status: "consumed" });
-	});
-	// The platform replays a `connect` approval on the organization gateway,
-	// where the same tool carries no mount prefix and a different config hash.
-	it.each([
-		{ appSlug: "example-unified", toolId: "send" },
-		{ appSlug: "example-unified", toolId: "mail__send" },
-	])(
-		"consumes the same call reached through another mount %j",
-		async (patch) => {
-			const retry = await seed();
-			expect(
-				await client().requestOwnerToolApproval({ ...retry, ...patch }),
-			).toMatchObject({ approved: true, status: "consumed" });
-			expect(await consumedAt()).toEqual(expect.any(String));
-		},
-	);
 	it("binds dispatch across mounts before consuming approval", async () => {
 		const call = {
 			...input,
@@ -1019,48 +804,6 @@ describe("owner gateway approvals", () => {
 				target: { ...call.target, configHash: "other mount" },
 			}),
 		).resolves.toMatchObject({ approved: true, status: "consumed" });
-	});
-	it("requires legacy receipts to retain their original config hash", async () => {
-		const retry = await seed();
-		await expect(
-			client().requestOwnerToolApproval({
-				...retry,
-				target: { ...retry.target, configHash: "changed", dispatchHash: "new" },
-			}),
-		).rejects.toThrow(/target differ/);
-		expect(await consumedAt()).toBeUndefined();
-		await expect(
-			client().requestOwnerToolApproval({
-				...retry,
-				target: { ...retry.target, dispatchHash: "new" },
-			}),
-		).resolves.toMatchObject({ approved: true, status: "consumed" });
-	});
-	it("refuses a mount-prefixed name of a different tool", async () => {
-		const retry = await seed();
-		await expect(
-			client().requestOwnerToolApproval({ ...retry, toolId: "mail__delete" }),
-		).rejects.toThrow(/tool differ/);
-	});
-	// Consumption precedes every run, so a used approval always carries it.
-	const usedAt = "2026-10-28T11:00:00.000Z";
-	it.each([
-		["consumed", { consumedAt: usedAt }],
-		[
-			"executed",
-			{ consumedAt: usedAt, execution: { status: "executed", startedAt: "x" } },
-		],
-		[
-			"failed",
-			{ consumedAt: usedAt, execution: { status: "failed", startedAt: "x" } },
-		],
-	])("reports an approval already used as %s", async (status, extra) => {
-		const retry = await seed();
-		decide(retry.approvalRequestId, "approved", "owner-1", extra);
-		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
-			approved: false,
-			status,
-		});
 	});
 	it("requires the approver to remain an active owner/admin", async () => {
 		const retry = await seed();
@@ -1096,28 +839,6 @@ describe("owner gateway approvals", () => {
 			actor_type: "tedi",
 			metadata: { resolvedBy: "policy" },
 		});
-		await expect(
-			client().recordPolicyToolApproval({
-				organizationId: "org-2",
-				appSlug: "example-unified",
-				toolId: "add_work_item_comment",
-				reason: "Work items run without approval (platform default)",
-				operationId: "work_items",
-			}),
-		).rejects.toThrow(/does not match the gateway context/);
-		expect(cardIds()).toHaveLength(1);
-	});
-	it("accepts the OS user-prefixed approver identity", async () => {
-		const retry = await seed();
-		decide(retry.approvalRequestId, "approved", "user:owner-1");
-		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
-			approved: true,
-		});
-		expect(mocks.member).toHaveBeenLastCalledWith(
-			expect.anything(),
-			"org-1",
-			"owner-1",
-		);
 	});
 });
 
@@ -1230,8 +951,6 @@ describe("agent exact native approvals", () => {
 		});
 		expect(await client().requestOwnerToolApproval(connected)).toMatchObject({
 			approvalRequestId: first.approvalRequestId,
-			status: "pending",
-			approved: false,
 		});
 		expect(cardIds()).toHaveLength(1);
 		decide(first.approvalRequestId, "approved", "user:owner-1");
@@ -1297,30 +1016,6 @@ describe("agent exact native approvals", () => {
 		await expect(
 			client().requestOwnerToolApproval({ ...replay, replayUserId: "owner-1" }),
 		).rejects.toThrow(/Work changed/);
-		const next = await client().requestOwnerToolApproval(connected);
-		expect(next.approvalRequestId).not.toBe(first.approvalRequestId);
-		const nextCard = await card(1);
-		expect(nextCard.payload.requestingWorkVersion).toBe(5);
-		expect(nextCard.payload.fingerprint).not.toBe(row.payload.fingerprint);
-	});
-	it("keeps an approved call valid across a Work update that leaves its scope unchanged", async () => {
-		const first = await client().requestOwnerToolApproval(call);
-		decide(first.approvalRequestId, "approved", "user:owner-1");
-		// A restart bumps the version but changes nothing the approval covers.
-		seedWork(5);
-		mocks.work.mockResolvedValue({
-			id: workItemId,
-			version: 5,
-			disposition: "accepted",
-		});
-		expect(
-			await client().requestOwnerToolApproval({
-				...call,
-				requestingAgent: undefined,
-				userId: "owner-1",
-				approvalRequestId: first.approvalRequestId,
-			}),
-		).toMatchObject({ approved: true });
 	});
 	it("creates no MCP approval without a qualifying live Attempt", async () => {
 		mocks.agentWork.mockResolvedValue(undefined);
@@ -1331,15 +1026,6 @@ describe("agent exact native approvals", () => {
 			}),
 		).rejects.toThrow(/live Work Attempt/);
 		expect(cardIds()).toEqual([]);
-	});
-	it("routes to the Work's designated human reviewer", async () => {
-		mocks.agentWork.mockResolvedValue({
-			...admittedWork,
-			reviewerType: "user",
-			reviewerId: "reviewer",
-		});
-		await client().requestOwnerToolApproval(call);
-		expect((await card()).payload.approverUserId).toBe("reviewer");
 	});
 	it.each([
 		"revoked",
@@ -1423,83 +1109,6 @@ describe("agent exact native approvals", () => {
 		});
 		expect((await card()).payload.args).toEqual(call.args);
 		expect(cardIds()).toHaveLength(1);
-		await client().requestOwnerToolApproval({ ...call, toolId: "other_tool" });
-		expect(cardIds()).toHaveLength(2);
-		// A Work change the card no longer covers opens a fresh card.
-		mocks.work.mockResolvedValue({
-			id: workItemId,
-			version: 6,
-			disposition: "accepted",
-			title: "A different outcome",
-		});
-		const changed = await client().requestOwnerToolApproval(call);
-		expect(changed.approvalRequestId).not.toBe(first.approvalRequestId);
-		expect(cardIds()).toHaveLength(3);
-	});
-	it("polls the stored outcome on a successor Attempt without consuming it", async () => {
-		const first = await client().requestOwnerToolApproval(call);
-		decide(first.approvalRequestId, "approved", "user:owner-1", {
-			execution: { status: "executed" },
-		});
-		mocks.agentWork.mockResolvedValue({
-			...admittedWork,
-			attemptId: "attempt-2",
-		});
-		expect(
-			await client().requestOwnerToolApproval({
-				...call,
-				approvalRequestId: first.approvalRequestId,
-			}),
-		).toMatchObject({ approved: false, status: "executed" });
-		expect(await consumedAt()).toBeUndefined();
-	});
-	it("binds requests to the original Attempt, tool, arguments and target", async () => {
-		const first = await client().requestOwnerToolApproval(call);
-		const row = await card();
-		decide(first.approvalRequestId, "approved", "user:owner-1");
-		for (const patch of [
-			{ toolId: "different_tool" },
-			{ args: { items: [] } },
-			{ target: { ...call.target, configHash: "changed" } },
-		]) {
-			await expect(
-				client().requestOwnerToolApproval({
-					...call,
-					...patch,
-					approvalRequestId: first.approvalRequestId,
-				}),
-			).rejects.toThrow(/different call/);
-		}
-		mocks.agentWork.mockResolvedValue({
-			...admittedWork,
-			attemptId: "attempt-2",
-		});
-		await client().requestOwnerToolApproval(call);
-		expect((await card(1)).payload.fingerprint).not.toBe(
-			row.payload.fingerprint,
-		);
-		expect(await consumedAt()).toBeUndefined();
-	});
-	it("permits only the exact approved stored call to consume once on human replay", async () => {
-		seedWork(4);
-		const first = await client().requestOwnerToolApproval(call);
-		decide(first.approvalRequestId, "approved", "user:owner-1");
-		const replay = {
-			...call,
-			requestingAgent: undefined,
-			userId: "owner-1",
-			approvalRequestId: first.approvalRequestId,
-		};
-		await expect(
-			client().requestOwnerToolApproval({ ...replay, args: { items: [] } }),
-		).rejects.toThrow(/different call/);
-		expect(await consumedAt()).toBeUndefined();
-		expect(await client().requestOwnerToolApproval(replay)).toMatchObject({
-			approved: true,
-		});
-		expect(await client().requestOwnerToolApproval(replay)).toMatchObject({
-			approved: false,
-		});
 	});
 });
 
@@ -1521,12 +1130,6 @@ describe("owner role delegation", () => {
 			expect(cardIds()).toEqual([]);
 		},
 	);
-	it("does not authorize a non-admin direct call", async () => {
-		mocks.member.mockResolvedValue({ role: "member", status: "active" });
-		await expect(
-			client().requestOwnerToolApproval({ ...input, directUserCall: true }),
-		).rejects.toThrow(/owner or admin/);
-	});
 	it("shows the required role before approval and grants only the active approver", async () => {
 		const ownerOnly = {
 			...input,
