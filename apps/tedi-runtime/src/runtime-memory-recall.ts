@@ -412,6 +412,7 @@ export async function brainDigestAddendum(
 	sessionKey?: string | null,
 	learningDisabled = false,
 	homeWorkOrder = false,
+	scheduledMaintenance = false,
 ): Promise<string> {
 	const recallPromise = recallLongTermMemoryBlock({
 		userText: memoryRecallQuery(userText, homeWorkOrder),
@@ -431,14 +432,19 @@ export async function brainDigestAddendum(
 				: null;
 		},
 	});
-	await this.ensureBrainDigestLoaded();
-	const digest = this.brainDigest ? serializeBrainDigest(this.brainDigest) : "";
+	if (!scheduledMaintenance) await this.ensureBrainDigestLoaded();
+	const digest =
+		!scheduledMaintenance && this.brainDigest
+			? serializeBrainDigest(this.brainDigest)
+			: "";
 	const { block: recall, ...report } = await recallPromise;
 	onRecall?.(report);
 	const current = await refreshTurnMemory({
 		userText,
 		remembered: [digest, recall].filter(Boolean).join("\n\n"),
-		history: this.messagesForSession(sessionKey ?? DEFAULT_SESSION_KEY),
+		history: scheduledMaintenance
+			? []
+			: this.messagesForSession(sessionKey ?? DEFAULT_SESSION_KEY),
 		refresh: async (references) => {
 			const platform = await this.getPlatformClient();
 			if (!platform) throw new Error("Task-state platform unavailable");

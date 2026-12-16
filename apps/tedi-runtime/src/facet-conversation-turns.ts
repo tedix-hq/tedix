@@ -25,6 +25,7 @@ import { type AudioAttachment, type TurnImagePart } from "@tedix/voice/stt";
 import type { SessionMessage } from "agents/sessions";
 import { tool, type ToolSet } from "ai";
 import { REPOSITORY_FEEDBACK_WAIT_TOOL } from "./repository-feedback-wait";
+import { MAINTENANCE_PROMPT_CACHE_SURFACE } from "./prompt-cache";
 import {
 	type AdaptiveLearningMode,
 	adaptiveLearningModeForTurn,
@@ -85,6 +86,7 @@ export const facetConversationTurns = {
 			guardedUserText: string;
 			userTs: number;
 			system: string;
+			stableSystemPrefix?: string;
 			runId: string;
 			maxSteps: number | null;
 			executionRestriction?: ChatTurnParams["executionRestriction"];
@@ -249,10 +251,15 @@ export const facetConversationTurns = {
 				runId: input.runId,
 				sessionKey: input.sessionKey,
 				system: input.system,
-				stableSystemPrefix: input.system.startsWith(this.state.systemPrompt)
-					? this.state.systemPrompt
-					: null,
-				promptCacheSurface: input.surface,
+				stableSystemPrefix:
+					input.stableSystemPrefix ??
+					(input.system.startsWith(this.state.systemPrompt)
+						? this.state.systemPrompt
+						: null),
+				promptCacheSurface:
+					input.surface === "mcp" && modelSurface === "cron"
+						? MAINTENANCE_PROMPT_CACHE_SURFACE
+						: input.surface,
 				toolDescriptors,
 			};
 			const scope = {

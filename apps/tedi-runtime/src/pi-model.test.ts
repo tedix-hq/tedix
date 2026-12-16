@@ -120,8 +120,9 @@ test("per-dispatch reservation precedes inference, and text/thinking/tool data a
 			order.push("reserve");
 			return { receipt: "request-1" };
 		},
-		settled: async (receipt, message) => {
+		settled: async (receipt, message, measurement) => {
 			assert.equal(receipt, "request-1");
+			assert.equal(measurement.cacheReadTokens, 2);
 			order.push("settle");
 			settled = message;
 		},
@@ -282,6 +283,26 @@ test("system section replacement removes stale instructions", () => {
 		assert.match(prompt[0].content, /new/);
 		assert.doesNotMatch(prompt[0].content, /old/);
 	}
+});
+
+test("tool registry insertion order does not change provider schemas", () => {
+	const read = {
+		name: "read",
+		description: "Read",
+		parameters: { type: "object" as const },
+	};
+	const list = { ...read, name: "list", description: "List" };
+	const first = piToSdkPrompt([
+		{ role: "system", content: "base", timestamp: 1, toolsAdded: [read, list] },
+	]);
+	const second = piToSdkPrompt([
+		{ role: "system", content: "base", timestamp: 2, toolsAdded: [list, read] },
+	]);
+	assert.deepEqual(first, second);
+	assert.deepEqual(
+		first.tools.map((tool) => tool.type === "function" && tool.name),
+		["list", "read"],
+	);
 });
 
 test("a tool call with no result is replayed with an error result, and a stray result is dropped", () => {

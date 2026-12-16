@@ -662,6 +662,9 @@ export const facetWorkflowTurns = {
 				sessionKey: input.sessionKey,
 				surface: "mcp",
 				system: setup.system,
+				...(setup.stableSystemPrefix
+					? { stableSystemPrefix: setup.stableSystemPrefix }
+					: {}),
 				tools: isMaintenanceCycle
 					? cronFacetToolSurface(setup.tools)
 					: setup.tools,

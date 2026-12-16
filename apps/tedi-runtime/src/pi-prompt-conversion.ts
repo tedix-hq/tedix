@@ -260,12 +260,14 @@ export function piToSdkPrompt(messages: readonly Message[]): {
 	}
 	return {
 		prompt,
-		tools: getCurrentTools(messages).map((tool) => ({
-			type: "function",
-			name: tool.name,
-			description: tool.description,
-			inputSchema: tool.parameters,
-		})),
+		tools: [...getCurrentTools(messages)]
+			.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+			.map((tool) => ({
+				type: "function",
+				name: tool.name,
+				description: tool.description,
+				inputSchema: tool.parameters,
+			})),
 	};
 }
 

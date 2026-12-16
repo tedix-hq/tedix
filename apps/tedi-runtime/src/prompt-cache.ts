@@ -3,6 +3,7 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { SystemModelMessage } from "ai";
 
 const PROMPT_CACHE_NAMESPACE_VERSION = 1;
+export const MAINTENANCE_PROMPT_CACHE_SURFACE = "mcp:maintenance";
 
 export interface PromptCacheIdentity {
 	orgId: string;
@@ -52,7 +53,7 @@ export interface ExplicitPromptCacheConfig {
 	providerOptions: {
 		azure: {
 			promptCacheKey: string;
-			promptCacheOptions: { mode: "explicit"; ttl: "30m" };
+			promptCacheOptions: { mode: "explicit" | "implicit"; ttl: "30m" };
 		};
 	};
 }
@@ -75,6 +76,7 @@ export function explicitPromptCacheConfig(
 		system: string;
 		stableSystemPrefix: string | null;
 		cacheKey: string | null;
+		surface?: string | null;
 	},
 ): ExplicitPromptCacheConfig | null {
 	if (
@@ -102,7 +104,15 @@ export function explicitPromptCacheConfig(
 		providerOptions: {
 			azure: {
 				promptCacheKey: input.cacheKey,
-				promptCacheOptions: { mode: "explicit", ttl: "30m" },
+				promptCacheOptions: {
+					// The stable breakpoint can be shared across scheduled runs.
+					// Let Azure also cache the growing transcript within each run.
+					mode:
+						input.surface === MAINTENANCE_PROMPT_CACHE_SURFACE
+							? "implicit"
+							: "explicit",
+					ttl: "30m",
+				},
 			},
 		},
 	};

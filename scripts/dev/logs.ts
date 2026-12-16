@@ -390,11 +390,24 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 			: {}),
 		...(source.event === "tedi.context.request"
 			? {
+					runId: source.runId,
 					stepNumber: source.stepNumber,
+					providerAttemptId: source.providerAttemptId,
+					systemPrefixKey: source.systemPrefixKey,
+					systemPrefixBytes: source.systemPrefixBytes,
 					estimatedSystemTokens: source.estimatedSystemTokens,
 					estimatedConversationTokens: source.estimatedConversationTokens,
 					estimatedToolTokens: source.estimatedToolTokens,
 					toolCount: source.toolCount,
+				}
+			: {}),
+		...(source.event === "tedi.context.usage"
+			? {
+					runId: source.runId,
+					stepNumber: source.stepNumber,
+					providerAttemptId: source.providerAttemptId,
+					inputTokens: source.inputTokens,
+					cacheReadTokens: source.cacheReadTokens,
 				}
 			: {}),
 		...(source.event === "db.query.slow"

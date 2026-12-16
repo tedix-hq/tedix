@@ -34,6 +34,7 @@ import {
 	renderOperatorConsentBlock,
 } from "./operator-consent";
 import { cacheOrderedSystemPrompt } from "./prompt-cache";
+import { facetTurnBudgetClass } from "./inference-guardrails";
 import {
 	type RepositoryMode,
 	MACHINE_AND_AGENT_TOOLS_NOTE,
@@ -137,6 +138,7 @@ export const facetMcpPrepare = {
 	): Promise<{
 		tools: ToolSet;
 		system: string;
+		stableSystemPrefix?: string;
 		turnBinding: ActiveTurnBinding | null;
 	}> {
 		// Work attribution belongs to dispatch, independently of gateway availability.
@@ -145,6 +147,9 @@ export const facetMcpPrepare = {
 			throw new Error("Incomplete Home-supervised MCP authority context");
 		}
 		const supervised = Boolean(input.workItemId && input.homeRunId);
+		const scheduledMaintenance =
+			!input.executionRestriction &&
+			facetTurnBudgetClass(input) === "maintenance_cycle";
 		if (
 			supervised &&
 			input.executionSurface === "native" &&
@@ -276,6 +281,7 @@ export const facetMcpPrepare = {
 						Boolean(input.executionRestriction),
 						input.homeWorkOrder === true,
 						Boolean(input.personChatConversationId),
+						scheduledMaintenance,
 					);
 			addenda?.catch(() => undefined);
 			// Read beside the addenda so it adds no wait of its own. Trusted turns
@@ -637,43 +643,46 @@ export const facetMcpPrepare = {
 			addendaMs,
 			setupMs: Date.now() - setupStartedAt,
 		});
-		const toolsNote =
-			workspaceToolGuidance({
-				supervised,
-				repositoryMode: input.repositoryMode,
-			}) +
-			(input.capabilityPlan
-				? ` This delegation is restricted to ${input.capabilityPlan.allowedToolIds.join(", ")}. Use tedix_mcp_call_tool with the exact schemas supplied below; arbitrary Code Mode is unavailable. If retrieval fails, report the capability gap rather than inventing a result.\n${wrapUntrustedInput(requiredSchemas.join("\n"), "delegated_tool_schemas")}`
-				: "");
+		const toolsNote = scheduledMaintenance
+			? "Use Tedix Unified Code Mode for scheduled work. Discover the exact callable and schema on demand, including tools for finding skills and reading their instructions."
+			: workspaceToolGuidance({
+					supervised,
+					repositoryMode: input.repositoryMode,
+				}) +
+				(input.capabilityPlan
+					? ` This delegation is restricted to ${input.capabilityPlan.allowedToolIds.join(", ")}. Use tedix_mcp_call_tool with the exact schemas supplied below; arbitrary Code Mode is unavailable. If retrieval fails, report the capability gap rather than inventing a result.\n${wrapUntrustedInput(requiredSchemas.join("\n"), "delegated_tool_schemas")}`
+					: "");
 		// Per-turn addenda (memory recall, matched directives, retrieved skills)
 		// follow the turn-invariant runtime contract so the provider prefix cache
 		// can reuse everything before them.
-		let system = cacheOrderedSystemPrompt(
-			[
-				this.state.systemPrompt,
-				mcpRuntime?.getSystemInstructions({ includeGuidance: !supervised }) ??
-					"",
-				toolsNote,
-				tools.run_machine_command && tools.start_agent_run
-					? MACHINE_AND_AGENT_TOOLS_NOTE
-					: tools.run_machine_command
-						? MACHINE_COMMAND_TOOLS_NOTE
-						: "",
-				isolatedRequest ? PERSONAL_REQUEST_READ_GUIDANCE : "",
-				CODE_MODE_BATCHING_NOTE,
-				trust === "untrusted" ? untrustedTurnSystemAddendum("mcp") : "",
-			],
-			[
-				coreMemory,
-				addenda,
-				input.taskReference ?? "",
-				tools.tedix_mcp_code && (input.homeConversationId || !supervised)
-					? eventTriggerReplyNote(
-							input.homeConversationId ?? input.conversationId,
-						)
+		const stableBlocks = [
+			this.state.systemPrompt,
+			mcpRuntime?.getSystemInstructions({
+				includeGuidance: !supervised && !scheduledMaintenance,
+			}) ?? "",
+			toolsNote,
+			tools.run_machine_command && tools.start_agent_run
+				? MACHINE_AND_AGENT_TOOLS_NOTE
+				: tools.run_machine_command
+					? MACHINE_COMMAND_TOOLS_NOTE
 					: "",
-			],
-		);
+			isolatedRequest ? PERSONAL_REQUEST_READ_GUIDANCE : "",
+			CODE_MODE_BATCHING_NOTE,
+			trust === "untrusted" ? untrustedTurnSystemAddendum("mcp") : "",
+		];
+		const stableSystemPrefix = scheduledMaintenance
+			? cacheOrderedSystemPrompt(stableBlocks, [])
+			: undefined;
+		let system = cacheOrderedSystemPrompt(stableBlocks, [
+			coreMemory,
+			addenda,
+			input.taskReference ?? "",
+			tools.tedix_mcp_code && (input.homeConversationId || !supervised)
+				? eventTriggerReplyNote(
+						input.homeConversationId ?? input.conversationId,
+					)
+				: "",
+		]);
 		// Runtime-authored consent block: appended to the
 		// SYSTEM prompt, never the user message, so the one trustworthy consent
 		// representation lives on the side of the turn tenant text cannot reach.
@@ -690,6 +699,7 @@ export const facetMcpPrepare = {
 				? {}
 				: noFundsTurnTools(tools, input.noFunds),
 			system: input.noFunds ? `${system}\n\n${NO_FUNDS_TURN_MESSAGE}` : system,
+			...(stableSystemPrefix ? { stableSystemPrefix } : {}),
 			turnBinding,
 		};
 	},

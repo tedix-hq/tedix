@@ -27,14 +27,19 @@ export function emptyUsage(): Usage {
 export function sdkToPiUsage(
 	usage: LanguageModelV2Usage | LanguageModelV3Usage | LanguageModelV4Usage,
 	model: Model<Api>,
-): { piUsage: Usage; measuredUsage: MeasuredUsage | undefined } {
+): {
+	piUsage: Usage;
+	measuredUsage: MeasuredUsage | undefined;
+	cacheReadTokens: number | null;
+} {
 	const detailed =
 		typeof usage.inputTokens === "object" && usage.inputTokens !== null
 			? (usage as LanguageModelV3Usage | LanguageModelV4Usage)
 			: undefined;
 	const legacy = detailed ? undefined : (usage as LanguageModelV2Usage);
-	const cacheRead =
-		detailed?.inputTokens.cacheRead ?? legacy?.cachedInputTokens ?? 0;
+	const cacheReadTokens =
+		detailed?.inputTokens.cacheRead ?? legacy?.cachedInputTokens ?? null;
+	const cacheRead = cacheReadTokens ?? 0;
 	const cacheWrite = detailed?.inputTokens.cacheWrite ?? 0;
 	const noCache = detailed?.inputTokens.noCache;
 	// SDK totals can be complete even when the provider omits cache details.
@@ -59,6 +64,7 @@ export function sdkToPiUsage(
 	};
 	cost.total = cost.input + cost.output + cost.cacheRead + cost.cacheWrite;
 	return {
+		cacheReadTokens,
 		piUsage: {
 			input,
 			output,

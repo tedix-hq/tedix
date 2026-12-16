@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
 	cacheOrderedSystemPrompt,
 	explicitPromptCacheConfig,
+	MAINTENANCE_PROMPT_CACHE_SURFACE,
 	promptCacheKey,
 } from "./prompt-cache";
 
@@ -49,6 +50,19 @@ assert.deepEqual(config.providerOptions, {
 		promptCacheOptions: { mode: "explicit", ttl: "30m" },
 	},
 });
+const maintenance = explicitPromptCacheConfig({
+	provider: "azure-openai",
+	model: "gpt-5.6-sol",
+	system: "stable persona\n\ncurrent task",
+	stableSystemPrefix: "stable persona",
+	cacheKey: key,
+	surface: MAINTENANCE_PROMPT_CACHE_SURFACE,
+});
+assert.equal(
+	maintenance?.providerOptions.azure.promptCacheOptions.mode,
+	"implicit",
+);
+assert.deepEqual(maintenance?.instructions[0], config.instructions[0]);
 
 for (const override of [
 	{ provider: "workers-ai" as const },

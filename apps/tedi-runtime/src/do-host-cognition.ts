@@ -225,6 +225,7 @@ export abstract class AgentTediDOCognitionMethods extends Agent<
 		sessionKey?: string | null,
 		learningDisabled?: boolean,
 		homeWorkOrder?: boolean,
+		scheduledMaintenance?: boolean,
 	): Promise<string> {
 		return runtimeMemory.brainDigestAddendum.call(
 			this.memoryHost(),
@@ -233,6 +234,7 @@ export abstract class AgentTediDOCognitionMethods extends Agent<
 			sessionKey,
 			learningDisabled,
 			homeWorkOrder,
+			scheduledMaintenance,
 		);
 	}
 
@@ -243,6 +245,7 @@ export abstract class AgentTediDOCognitionMethods extends Agent<
 		learningDisabled?: boolean,
 		homeWorkOrder?: boolean,
 		personChat?: boolean,
+		scheduledMaintenance?: boolean,
 	): Promise<string> {
 		return runtimeMemory.cognitiveAddenda.call(
 			this.memoryHost(),
@@ -252,6 +255,7 @@ export abstract class AgentTediDOCognitionMethods extends Agent<
 			learningDisabled,
 			homeWorkOrder,
 			personChat,
+			scheduledMaintenance,
 		);
 	}
 

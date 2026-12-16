@@ -117,10 +117,16 @@ export const conversationProjection = {
 		models.setProvider(
 			createTedixPiProvider<ConversationProviderReceipt>({
 				beforeDispatch: async (call, receipt) => {
+					const prefix = this.state.stableSystemPrefix;
 					console.log({
 						event: "tedi.context.request",
 						runId: receipt?.runId ?? this.state.runId,
 						stepNumber: receipt?.ordinal ?? null,
+						providerAttemptId: receipt?.providerAttempt.attemptId ?? null,
+						systemPrefixKey: this.state.promptCacheKey ?? null,
+						systemPrefixBytes: prefix
+							? new TextEncoder().encode(prefix).length
+							: 0,
 						estimatedSystemTokens: estimateSdkPromptTokens(
 							call.prompt.filter((message) => message.role === "system"),
 						),
@@ -234,9 +240,9 @@ export const conversationProjection = {
 						system: this.state.system ?? FALLBACK_SYSTEM,
 						stableSystemPrefix: this.state.stableSystemPrefix ?? null,
 						cacheKey: this.state.promptCacheKey ?? null,
+						surface: this.state.promptCacheSurface,
 					});
-					// The provider bridge owns lower-level wire options. Exact cache instruction
-					// blocks need its instructions->provider prompt adapter before enabling cache.
+					// Preserve Pi-owned system text around the parent-stamped cache boundary.
 					if (cache) {
 						const systemIndex = prompt.findIndex(
 							(message) => message.role === "system",
@@ -367,6 +373,15 @@ export const conversationProjection = {
 							.map((call) => call.id),
 						receipt.providerAttempt,
 					);
+					if (measurement.dispatched)
+						console.log({
+							event: "tedi.context.usage",
+							runId: receipt.runId,
+							stepNumber: receipt.ordinal,
+							providerAttemptId: receipt.providerAttempt.attemptId,
+							inputTokens: measurement.usage?.inputTokens ?? null,
+							cacheReadTokens: measurement.cacheReadTokens ?? null,
+						});
 					const settledText = assistantMessageText(
 						message.content.filter((part) => part.type === "text"),
 					);
@@ -418,7 +433,7 @@ export const conversationProjection = {
 												outputTokens: usage.outputTokens,
 												totalTokens: usage.totalTokens,
 												inputTokenDetails: {
-													cacheReadTokens: message.usage.cacheRead,
+													cacheReadTokens: measurement.cacheReadTokens,
 													cacheWriteTokens: message.usage.cacheWrite,
 												},
 												...(typeof message.usage.reasoning === "number"

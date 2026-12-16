@@ -128,6 +128,7 @@ export async function cognitiveAddenda(
 	homeWorkOrder = false,
 	/** A signed-in person sent this message in the chat; see `person-chat-recall.ts`. */
 	personChat = false,
+	scheduledMaintenance = false,
 ): Promise<string> {
 	let memoryRecall: MemoryRecallReport | null = null;
 	const recalledFactIds: string[] = [];
@@ -218,11 +219,18 @@ export async function cognitiveAddenda(
 							sessionKey,
 							learningDisabled,
 							homeWorkOrder,
+							scheduledMaintenance,
 						),
 			// Cached block into this turn, rebuild behind it (and one blocking
 			// build on a cold cache) — see {@link skillGuidanceAddendum}.
-			skillGuidance: () =>
-				learningDisabled ? restrictedGuidance() : this.skillGuidanceAddendum(),
+			skillGuidance: async () => {
+				const guidance = await (learningDisabled
+					? restrictedGuidance()
+					: this.skillGuidanceAddendum());
+				// Keep the corpus warm for retrieval. Scheduled tasks carry their
+				// own instructions and can discover further skills in Code Mode.
+				return scheduledMaintenance ? "" : guidance;
+			},
 			// Act-time top-K skill retrieval matched against this turn's task
 			// (AWM/Memp retrieve leg). Runs AFTER skillGuidance in the compose
 			// order, so a cold-start guidance build has already warmed the corpus.

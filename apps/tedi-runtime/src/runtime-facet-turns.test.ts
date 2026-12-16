@@ -64,6 +64,50 @@ assert.deepEqual(
 	),
 );
 assert.ok(prepared.tools.tedix_mcp_code);
+
+{
+	const probe = mcpFacetTurnProbe({
+		mcpRuntime: {
+			getSystemInstructions({ includeGuidance }: { includeGuidance: boolean }) {
+				return includeGuidance
+					? "MCP contract\n\nFull catalog"
+					: "MCP contract";
+			},
+		},
+		fields: {
+			async cognitiveAddenda(
+				_session: string,
+				message: string,
+				...args: unknown[]
+			) {
+				return `${args[4] ? "Scheduled recall" : "Ordinary recall"}: ${message}`;
+			},
+		},
+	});
+	const scheduled = {
+		...MCP_FACET_TURN_INPUT,
+		trustedInstructionOrigin: "cron",
+	};
+	const first = await probe.prepareMcpFacetTurn(scheduled);
+	const second = await probe.prepareMcpFacetTurn({
+		...scheduled,
+		conversationId: "another-conversation",
+		userMessage: "different task",
+	});
+	assert.ok(first.stableSystemPrefix);
+	assert.equal(first.stableSystemPrefix, second.stableSystemPrefix);
+	assert.ok(first.system.startsWith(first.stableSystemPrefix));
+	assert.ok(second.system.startsWith(first.stableSystemPrefix));
+	assert.match(first.system, /Scheduled recall: hello/);
+	assert.match(second.system, /Scheduled recall: different task/);
+	assert.doesNotMatch(first.system, /Full catalog/);
+	assert.equal(typeof first.tools.tedix_mcp_code?.execute, "function");
+
+	const ordinary = await probe.prepareMcpFacetTurn(MCP_FACET_TURN_INPUT);
+	assert.match(ordinary.system, /Full catalog/);
+	assert.match(ordinary.system, /Ordinary recall: hello/);
+}
+
 await assert.rejects(
 	mcpFacetTurnProbe({
 		fields: {

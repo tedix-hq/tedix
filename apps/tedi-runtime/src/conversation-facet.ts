@@ -73,8 +73,9 @@ export interface ConversationFacetState {
 	turnMetadata?: Record<string, unknown> | null;
 	/** Parent-stamped full system prompt (persona + addenda + MCP notes). */
 	system: string | null;
-	/** Stable parent-owned persona prefix eligible for provider prompt caching. */
+	/** Stable parent-owned system prefix eligible for provider prompt caching. */
 	stableSystemPrefix?: string | null;
+	promptCacheSurface?: string | null;
 	/** Opaque tenant+tedi+surface+prefix cache namespace. */
 	promptCacheKey?: string | null;
 	/** Parent-stamped per-role model ref (modelPolicy.chatModelRef). */

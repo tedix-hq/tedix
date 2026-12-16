@@ -176,6 +176,7 @@ export interface RuntimeMemoryHost {
 		sessionKey?: string | null,
 		learningDisabled?: boolean,
 		homeWorkOrder?: boolean,
+		scheduledMaintenance?: boolean,
 	): Promise<string>;
 	skillGuidanceAddendum(): Promise<string>;
 	retrievedSkillsAddendum(

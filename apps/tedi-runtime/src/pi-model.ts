@@ -66,6 +66,7 @@ export type TedixPiProviderOptions<R> = {
 		message: AssistantMessage,
 		measurement: {
 			usage: MeasuredUsage | undefined;
+			cacheReadTokens?: number;
 			dispatched: boolean;
 			/** The finish part's provider metadata (e.g. Auto Router routing receipts); never persisted on the message. */
 			providerMetadata?: SharedV3ProviderMetadata;
@@ -164,6 +165,7 @@ export function createTedixPiProvider<R>(
 			const inputs = new Map<string, string>();
 			let finish = false;
 			let measuredUsage: MeasuredUsage | undefined;
+			let cacheReadTokens: number | null = null;
 			let providerMetadata: SharedV3ProviderMetadata | undefined;
 			let failure: unknown;
 			try {
@@ -465,6 +467,7 @@ export function createTedixPiProvider<R>(
 								const usage = sdkToPiUsage(part.usage, model);
 								message.usage = usage.piUsage;
 								measuredUsage = usage.measuredUsage;
+								cacheReadTokens = usage.cacheReadTokens;
 								const reason =
 									typeof part.finishReason === "string"
 										? part.finishReason
@@ -528,6 +531,7 @@ export function createTedixPiProvider<R>(
 					try {
 						await config.settled?.(receipt, message, {
 							usage: measuredUsage,
+							...(cacheReadTokens === null ? {} : { cacheReadTokens }),
 							dispatched,
 							...(providerMetadata ? { providerMetadata } : {}),
 						});
