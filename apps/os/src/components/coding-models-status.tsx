@@ -28,6 +28,17 @@ export function providerStatus(
 			variant: "secondary",
 			detail: "Chat and coding skip this provider.",
 		};
+	if (
+		provider.monthlySpendLimitUsd !== undefined &&
+		spend &&
+		spend.costUsd >= provider.monthlySpendLimitUsd
+	)
+		return {
+			label: "Spend limit reached",
+			variant: "warning",
+			detail:
+				"Calls to this provider are blocked until the UTC month resets or the limit is raised.",
+		};
 	if (check)
 		return {
 			label: check.ok ? "Working" : "Error",

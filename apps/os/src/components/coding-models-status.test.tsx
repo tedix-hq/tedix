@@ -2,7 +2,44 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { TooltipProvider } from "@/components/kumo/tooltip";
-import { StatusBadge, type ProviderStatus } from "./coding-models-status";
+import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
+import {
+	providerStatus,
+	StatusBadge,
+	type ProviderStatus,
+} from "./coding-models-status";
+import { type ProviderSpend } from "./coding-models-shared";
+
+const spend = (costUsd: number): ProviderSpend => ({
+	costUsd,
+	calls: 3,
+	lastSuccessAt: "2026-12-01T00:00:00.000Z",
+	lastErrorAt: null,
+	lastErrorModel: null,
+	daily: [],
+	models: [],
+});
+
+it("shows Spend limit reached ahead of Working once spend meets the limit", () => {
+	const provider = {
+		enabled: true,
+		monthlySpendLimitUsd: 10,
+	} as RunnerProvider;
+	const check = { checkedAt: "2026-12-01T00:00:00.000Z", ok: true };
+	expect(providerStatus(provider, undefined, spend(10), check).label).toBe(
+		"Spend limit reached",
+	);
+	expect(providerStatus(provider, undefined, spend(12), undefined).label).toBe(
+		"Spend limit reached",
+	);
+	expect(providerStatus(provider, undefined, spend(9.99), check).label).toBe(
+		"Working",
+	);
+	expect(
+		providerStatus({ ...provider, enabled: false }, undefined, spend(12), check)
+			.label,
+	).toBe("Off");
+});
 
 it("lets keyboard users focus the status and read its detail", async () => {
 	const status: ProviderStatus = {
