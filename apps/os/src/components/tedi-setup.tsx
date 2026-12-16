@@ -58,9 +58,6 @@ function SetupItems({ items }: { items: TediSetup["items"] }) {
 					<Text role="label" tone="secondary">
 						{item.detail}
 					</Text>
-					<Text role="label" tone="secondary" className="break-all">
-						Requirement ID: {item.id}
-					</Text>
 					<ConnectionCapabilities capabilities={item.capabilities} />
 				</li>
 			))}

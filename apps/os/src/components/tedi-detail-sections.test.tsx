@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 const api = vi.hoisted(() => ({
+	getSetup: vi.fn(),
 	listAgentRuns: vi.fn(),
 	listSessionStates: vi.fn(),
 	listArtifacts: vi.fn(),
@@ -12,7 +13,7 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		workItems: { listAgentRuns: api.listAgentRuns },
-		tedis: { listSessionStates: api.listSessionStates },
+		tedis: { getSetup: api.getSetup, listSessionStates: api.listSessionStates },
 		cognitiveRuntime: {
 			listArtifacts: api.listArtifacts,
 			getArtifact: api.getArtifact,
@@ -46,6 +47,7 @@ vi.mock("@/components/kumo/link-provider", () => ({
 import { TediAgentRuns } from "./tedi-agent-runs";
 import { TediArtifacts } from "./tedi-artifacts";
 import { TediSessions } from "./tedi-sessions";
+import { TediSetupChecklist } from "./tedi-setup";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -75,6 +77,59 @@ async function render(ui: ReactNode) {
 		},
 	};
 }
+
+it("shows setup row details and capabilities without printing the requirement ID", async () => {
+	const requirementId = "connection:calendar:read";
+	api.getSetup.mockResolvedValue({
+		tediId: TEDI_ID,
+		observedAt: "2026-12-10T12:00:00.000Z",
+		items: [
+			{
+				id: requirementId,
+				kind: "connection",
+				state: "ready",
+				label: "Calendar",
+				detail: "Calendar access is configured.",
+				href: "/admin/connections",
+				capabilities: [
+					{
+						id: "calendar-read",
+						label: "Read events",
+						requiredScopes: [],
+						state: "connected",
+						setupUrl: "/admin/connections",
+						verified: true,
+					},
+				],
+			},
+		],
+	});
+	const { host, cleanup } = await render(
+		<TediSetupChecklist tediId={TEDI_ID} />,
+	);
+	try {
+		const diagnostics = () =>
+			[...host.querySelectorAll("button")].find(
+				(button) => button.textContent === "View setup diagnostics",
+			);
+		await vi.waitFor(() => expect(diagnostics()).toBeDefined());
+		expect(host.textContent).not.toContain(requirementId);
+		await act(async () => diagnostics()?.click());
+		const row = host
+			.querySelector('a[href="/admin/connections"]')
+			?.closest("li");
+		expect(row?.querySelector("a")?.textContent).toBe("Calendar");
+		expect(row?.textContent).toContain("Ready");
+		expect(row?.textContent).toContain("Calendar access is configured.");
+		expect(
+			row?.querySelector('[aria-label="Connection capabilities"]')?.textContent,
+		).toContain("Read events");
+		expect(row?.textContent).not.toContain("Requirement ID");
+		expect(row?.textContent).not.toContain(requirementId);
+	} finally {
+		cleanup();
+	}
+});
 
 it("shows loading rows, then an empty state with a next action for each section", async () => {
 	api.listAgentRuns.mockResolvedValue({ runs: [], windowDays: 7 });
