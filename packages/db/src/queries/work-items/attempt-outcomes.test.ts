@@ -315,9 +315,7 @@ describe("attempt outcome records", () => {
 		expect(report.projects).toMatchObject([
 			{ runs: 3, unpricedRuns: 1, costUsd: 0.25 },
 		]);
-		const page = await usage(db, {
-			unpricedBefore: report.unpriced[0],
-		});
+		const page = await usage(db, { unpricedBefore: report.unpriced[0] });
 		expect(page.unpriced).toEqual([]);
 		expect(page.groups).toEqual(report.groups);
 	});
@@ -394,6 +392,7 @@ describe("attempt outcome records", () => {
 			costTypeSegments: null,
 		});
 		seed(sqlite, "settled-codex", { projectId: "alpha" });
+		const reading = { before: 11, beforeAt: 0, after: 12, afterAt: 10 };
 		await run(db, "settled-codex", {
 			startedAt: iso(0),
 			settledAt: iso(9),
@@ -403,12 +402,7 @@ describe("attempt outcome records", () => {
 					harness: "codex",
 					costBasis: "subscription_share",
 					usage: { input: 100, output: 0 },
-					subscription: weeklyReading(at, {
-						before: 11,
-						beforeAt: 0,
-						after: 12,
-						afterAt: 10,
-					}),
+					subscription: weeklyReading(at, reading),
 				},
 			},
 		});
@@ -466,6 +460,12 @@ describe("attempt outcome records", () => {
 		const { at, iso } = clock();
 		const observation = (afterAt: number, after: number) =>
 			weeklyReading(at, { before: 11, beforeAt: 0, after, afterAt });
+		const window = { durationMinutes: 10_080, resetAt: at(24 * 60) };
+		const planUsageAtStart = {
+			source: "app-server",
+			observedAt: at(-3),
+			windows: [{ ...window, name: "Secondary", usedPercent: 11 }],
+		};
 		for (const [id, harness, provider, end, tokens, subscription] of [
 			["native", "codex", "openai", 2, 100, null],
 			["hosted-first", "t3", "codex", 3, 200, observation(4, 12)],
@@ -487,18 +487,7 @@ describe("attempt outcome records", () => {
 						estimatedCostUsd: 1,
 						subscription,
 						usage: { input: tokens, output: 0 },
-						planUsageAtStart: {
-							source: "app-server",
-							observedAt: at(-3),
-							windows: [
-								{
-									name: "Secondary",
-									durationMinutes: 10_080,
-									resetAt: at(24 * 60),
-									usedPercent: 11,
-								},
-							],
-						},
+						planUsageAtStart,
 					},
 				},
 			});
@@ -539,6 +528,10 @@ describe("attempt outcome records", () => {
 				groups.find((group) => group.basis === "subscription_estimate"),
 			).toMatchObject({ input: 900, costUsd: 1 });
 			expect(unpriced).toEqual([]);
+			// Overlapping hosted runs share one group per bucket.
+			const hostedRuns = hosted.map(({ runs }) => runs).sort();
+			expect(hostedRuns).toEqual(hourly ? [1, 2] : [3]);
+			expect(groups.reduce((sum, group) => sum + group.runs, 0)).toBe(6);
 			// Allocated subscription cost lands in the same project rollup.
 			expect(projects).toMatchObject([
 				{ projectId: "alpha", runs: 5, unpricedRuns: 0 },
@@ -642,10 +635,8 @@ describe("attempt outcome records", () => {
 			to: iso(60),
 			hourly: false,
 		});
-		expect(groups.map(({ harness }) => harness).sort()).toEqual([
-			"codex",
-			"t3",
-		]);
+		const harnesses = groups.map(({ harness }) => harness).sort();
+		expect(harnesses).toEqual(["codex", "t3"]);
 		for (const group of groups) {
 			expect(group).toMatchObject({
 				bucket: "2026-10-02",
@@ -724,8 +715,12 @@ describe("attempt outcome records", () => {
 			model: "model-served",
 			effort: "high",
 			decider: "clef",
+			tokensIn: 1200,
+			tokensOut: 340,
 			costMicros: 400_000,
 			estimatedCostUsd: 0.5,
+			startedAt: NOW,
+			finishedAt: LATER,
 			wallTimeMs: 3_600_000,
 			outcome: "succeeded",
 			reworkedAt: null,
@@ -851,11 +846,8 @@ describe("attempt outcome records", () => {
 		}
 		const hardOnly = [{ attempts: 1, successes: 1 }];
 		expect(await routing(db, { features: hard })).toMatchObject(hardOnly);
-		expect(
-			await routing(db, {
-				features: { difficulty: "hard", area: null, size: null },
-			}),
-		).toMatchObject(hardOnly);
+		const loose = { difficulty: "hard", area: null, size: null } as const;
+		expect(await routing(db, { features: loose })).toMatchObject(hardOnly);
 		expect(
 			await routing(db, {
 				features: { difficulty: "mechanical", area: "api", size: "small" },
@@ -871,11 +863,7 @@ describe("attempt outcome records", () => {
 			admissionKey: "a2",
 			startedAt: "2026-10-01T14:00:00.000Z",
 		});
-		const outcomeRows = () =>
-			db
-				.select()
-				.from(workAttemptOutcomes)
-				.where(eq(workAttemptOutcomes.orgId, "org"));
+		const outcomeRows = () => db.select().from(workAttemptOutcomes);
 		const rows = await outcomeRows();
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.reworkedAt).toBe("2026-10-01T14:00:00.000Z");
