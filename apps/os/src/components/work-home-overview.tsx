@@ -470,6 +470,10 @@ function OverviewSections() {
 					<WorkReadFailure
 						title="Stuck Work unavailable"
 						error={readiness.error ?? recovery.error}
+						onRetry={() => {
+							void Promise.all([readiness.refetch(), recovery.refetch()]);
+						}}
+						retrying={readiness.isFetching || recovery.isFetching}
 					/>
 				)}
 				{stuck.size ? (
@@ -501,6 +505,8 @@ function OverviewSections() {
 					<WorkReadFailure
 						title="This week's Work unavailable"
 						error={matters.error}
+						onRetry={() => matters.refetch()}
+						retrying={matters.isFetching}
 					/>
 				)}
 				{matters.data?.data.length ? (
