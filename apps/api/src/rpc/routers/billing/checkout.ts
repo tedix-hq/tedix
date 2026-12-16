@@ -13,7 +13,10 @@ import {
 	getBillingEntitlement,
 } from "@tedix/db/queries/billing/plans";
 import { countActiveBuilderSeats } from "@tedix/db/queries/organization-members";
-import { buildBillingSettingsUrl } from "../../../lib/billing-urls";
+import {
+	buildBillingSettingsUrl,
+	requireOsReturnUrl,
+} from "../../../lib/billing-urls";
 import { getStripe } from "../../../lib/stripe";
 import {
 	planSellsPayAsYouGo,
@@ -92,6 +95,16 @@ export const createCheckoutContract = os.createCheckout
 		if (!organizationId) {
 			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 		}
+		const inputSuccessUrl = requireOsReturnUrl(
+			input.successUrl,
+			env.OS_URL,
+			"successUrl",
+		);
+		const inputCancelUrl = requireOsReturnUrl(
+			input.cancelUrl,
+			env.OS_URL,
+			"cancelUrl",
+		);
 
 		const stripeEnvironment = resolveStripeEnvironment(env);
 		const stripeConfig = getStripeEnvironmentConfig(env, stripeEnvironment);
@@ -134,9 +147,9 @@ export const createCheckoutContract = os.createCheckout
 
 		const osUrl = env.OS_URL;
 		const successUrl =
-			input.successUrl ?? buildBillingSettingsUrl({ osUrl, state: "success" });
+			inputSuccessUrl ?? buildBillingSettingsUrl({ osUrl, state: "success" });
 		const cancelUrl =
-			input.cancelUrl ?? buildBillingSettingsUrl({ osUrl, state: "cancelled" });
+			inputCancelUrl ?? buildBillingSettingsUrl({ osUrl, state: "cancelled" });
 
 		// Reuse an existing customer. Subscription-mode Checkout creates one
 		// automatically when `customer` is omitted; `customer_creation` is valid
@@ -275,6 +288,16 @@ export const createTopUpCheckoutContract = os.createTopUpCheckout
 		if (!organizationId) {
 			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 		}
+		const inputSuccessUrl = requireOsReturnUrl(
+			input.successUrl,
+			env.OS_URL,
+			"successUrl",
+		);
+		const inputCancelUrl = requireOsReturnUrl(
+			input.cancelUrl,
+			env.OS_URL,
+			"cancelUrl",
+		);
 		const stripeEnvironment = resolveStripeEnvironment(env);
 		const now = new Date();
 		const pack = (
@@ -304,10 +327,10 @@ export const createTopUpCheckoutContract = os.createTopUpCheckout
 			pack.stripeLookupKey,
 		);
 		const successUrl =
-			input.successUrl ??
+			inputSuccessUrl ??
 			buildBillingSettingsUrl({ osUrl: env.OS_URL, state: "topup-success" });
 		const cancelUrl =
-			input.cancelUrl ??
+			inputCancelUrl ??
 			buildBillingSettingsUrl({ osUrl: env.OS_URL, state: "topup-cancelled" });
 		const nowMs = now.getTime();
 		const bucket = Math.floor(nowMs / (30 * 60 * 1_000));
@@ -376,6 +399,11 @@ export const createPortalContract = os.createPortal
 		if (!organizationId) {
 			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 		}
+		const inputReturnUrl = requireOsReturnUrl(
+			input.returnUrl,
+			env.OS_URL,
+			"returnUrl",
+		);
 
 		const stripeEnvironment = resolveStripeEnvironment(env);
 		const stripeConfig = getStripeEnvironmentConfig(env, stripeEnvironment);
@@ -395,7 +423,7 @@ export const createPortalContract = os.createPortal
 			customer: entitlement.account.stripeCustomerId,
 			configuration: stripeConfig.portalConfigurationId,
 			return_url:
-				input.returnUrl ?? buildBillingSettingsUrl({ osUrl: env.OS_URL }),
+				inputReturnUrl ?? buildBillingSettingsUrl({ osUrl: env.OS_URL }),
 		});
 
 		return { portalUrl: portalSession.url, stripeEnvironment };

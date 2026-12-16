@@ -10,6 +10,7 @@ import type { BaseContext } from "../orpc";
 const stripe = vi.hoisted(() => ({
 	prices: { list: vi.fn() },
 	checkout: { sessions: { create: vi.fn() } },
+	billingPortal: { sessions: { create: vi.fn() } },
 }));
 vi.mock("../../lib/stripe", () => ({ getStripe: async () => stripe }));
 
@@ -290,5 +291,86 @@ describe("credit top-up checkout", () => {
 			client.createTopUpCheckout({ packKey: "credits-999" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+	});
+});
+
+describe("Stripe return URLs", () => {
+	const external = "https://evil.example.com/admin/billing";
+	const tenant = "https://acme.os.example.test/admin/billing?tab=plan";
+
+	beforeEach(() => {
+		storage.plan.mockResolvedValue(planRow("growth", true));
+		storage.packs.mockResolvedValue([
+			{
+				id: "credits-1000-live-v1",
+				packKey: "credits-1000",
+				stripeLookupKey: "tedix_credits_1000_eur_v1",
+			},
+		]);
+		stripe.billingPortal.sessions.create.mockResolvedValue({
+			url: "https://billing.stripe.com/p/session_1",
+		});
+	});
+
+	it.each([
+		external,
+		"https://os.example.test.evil.example.com/",
+		"https://a.b.os.example.test/",
+		"http://os.example.test/admin/billing",
+		"https://os.example.test:8443/admin/billing",
+	])("refuses %s before creating a Stripe session", async (url) => {
+		const client = createRouterClient(billingContractRouter, {
+			context: context("live"),
+		});
+
+		await expect(
+			client.createCheckout({ tier: "growth", successUrl: url }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			client.createTopUpCheckout({ packKey: "credits-1000", cancelUrl: url }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(client.createPortal({ returnUrl: url })).rejects.toMatchObject(
+			{ code: "BAD_REQUEST" },
+		);
+		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+		expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+	});
+
+	it("passes OS and tenant OS URLs to Stripe", async () => {
+		storage.entitlement.mockResolvedValue({
+			account: {
+				status: "trial",
+				stripeEnvironment: "live",
+				stripeCustomerId: "cus_1",
+				stripeSubscriptionId: null,
+			},
+			plan: { allowOverage: false },
+		});
+		const client = createRouterClient(billingContractRouter, {
+			context: context("live"),
+		});
+		const own = "https://os.example.test/admin/billing?checkout=success";
+
+		await client.createCheckout({
+			tier: "growth",
+			successUrl: own,
+			cancelUrl: tenant,
+		});
+		await client.createTopUpCheckout({
+			packKey: "credits-1000",
+			successUrl: tenant,
+			cancelUrl: own,
+		});
+		await client.createPortal({ returnUrl: tenant });
+
+		const [subscription, topUp] = stripe.checkout.sessions.create.mock.calls;
+		expect(subscription[0]).toMatchObject({
+			success_url: own,
+			cancel_url: tenant,
+		});
+		expect(topUp[0]).toMatchObject({ success_url: tenant, cancel_url: own });
+		expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith(
+			expect.objectContaining({ return_url: tenant }),
+		);
 	});
 });
