@@ -144,6 +144,7 @@ describe("provider event D1 authority and outbox", () => {
 	it.each([
 		["active", "2026-01-01", "2026-01-03", null, true],
 		["active", null, "2026-01-01", null, true],
+		["error", null, "2026-01-01", null, true],
 		["error", "2026-01-01", "2026-01-01", "2026-01-03", false],
 		["error", "2026-01-01", "2026-01-01", "2026-01-01", true],
 		["disabled", "2026-01-01", "2026-01-01", null, false],
@@ -209,8 +210,16 @@ describe("provider event D1 authority and outbox", () => {
 	});
 	it("deduplicates redelivery and recovers expired claims without losing pending events", async () => {
 		const db = fixture();
-		expect(await addProviderEventDelivery(db, delivery())).toHaveLength(1);
-		expect(await addProviderEventDelivery(db, delivery())).toEqual([]);
+		const payload = { trust: "untrusted", eventId: "e1" };
+		expect(
+			await addProviderEventDelivery(db, delivery({ payload })),
+		).toMatchObject([{ payload }]);
+		expect(await addProviderEventDelivery(db, delivery({ payload }))).toEqual(
+			[],
+		);
+		expect(await pending(db, "2026-01-02")).toMatchObject([
+			{ id: "event", payload },
+		]);
 		expect(await claimEvent(db, "org-b", "2026-01-02", "2026-01-03")).toBe(
 			false,
 		);
@@ -479,6 +488,7 @@ describe("connection disconnect revocation", () => {
 					status,
 					subscriptionId: "trigger",
 					sentAt: status === "sent" ? sentAt : null,
+					payload: { notice: "Internal content" },
 				}),
 			);
 		expect(
