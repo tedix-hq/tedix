@@ -14,8 +14,8 @@ import {
 	persistWorkspaceOutputsPanelExpanded,
 	restoreWorkspaceOutputsPanelExpanded,
 	workspaceOutputsPanelItems,
-	type WorkspaceOutputsPanel,
-} from "@/components/workspace-outputs-panel";
+} from "@/components/workspace-outputs-model";
+import type { WorkspaceOutputsPanel } from "@/components/workspace-outputs-panel";
 import {
 	canvasDocFromSearch,
 	canvasDocsFromSearch,
