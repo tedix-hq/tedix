@@ -4,6 +4,22 @@ import { probeGateway, probeGatewayConnection } from "./gateway-probe";
 const json = (body: unknown, status = 200) =>
 	new Response(JSON.stringify(body), { status });
 
+function streamedResponse(chunks: string[], status = 200) {
+	const encoder = new TextEncoder();
+	let index = 0;
+	const pull = vi.fn((controller: ReadableStreamDefaultController) => {
+		const chunk = chunks[index++];
+		if (chunk === undefined) controller.close();
+		else controller.enqueue(encoder.encode(chunk));
+	});
+	const cancel = vi.fn();
+	const response = new Response(
+		new ReadableStream({ pull, cancel }, { highWaterMark: 0 }),
+		{ status },
+	);
+	return { response, pull, cancel };
+}
+
 it("uses a single authenticated request per scheduled gateway check", async () => {
 	const fetchImpl = vi.fn<typeof fetch>(async () =>
 		json({ data: [{ id: "m" }] }),
@@ -33,21 +49,74 @@ it("uses a single authenticated request per scheduled gateway check", async () =
 	);
 });
 
+it.each([
+	["Save and test", probeGateway, { status: "unreachable", models: [] }],
+	["scheduled check", probeGatewayConnection, "failed"],
+] as const)(
+	"rejects an oversized model list during %s",
+	async (_, probe, result) => {
+		const models = '{"data":[{"id":"m"}]}'.padEnd(1024 * 1024, " ");
+		const { response, pull, cancel } = streamedResponse([models, " ", " "]);
+		expect(
+			await probe({
+				baseUrl: "https://llm.example.com/v1",
+				apiKey: "test-key",
+				extraHeaders: {},
+				fetchImpl: async () => response,
+			}),
+		).toEqual(
+			typeof result === "string" ? result : expect.objectContaining(result),
+		);
+		expect(pull).toHaveBeenCalledTimes(2);
+		expect(cancel).toHaveBeenCalledOnce();
+	},
+);
+
 describe("probeGateway", () => {
-	it("never echoes the key", async () => {
+	it("cuts off an oversized chat error and redacts the key", async () => {
+		const { response, pull, cancel } = streamedResponse(
+			["bad key sk-secret ".padEnd(4096, "x"), "unread"],
+			401,
+		);
 		const failed = await probeGateway({
 			baseUrl: "https://llm.example.com/v1",
 			apiKey: "sk-secret",
 			model: "m",
 			fetchImpl: async (url) =>
-				String(url).endsWith("/models")
-					? json({}, 404)
-					: new Response("bad key sk-secret", { status: 401 }),
+				String(url).endsWith("/models") ? json({}, 404) : response,
 		});
 		expect(failed.status).toBe("auth_failed");
 		expect(failed.call.ok).toBe(false);
-		expect(failed.call.error).toContain("401");
-		expect(failed.call.error).not.toContain("sk-secret");
+		expect(failed.call.error).toBe(
+			"HTTP 401: bad key [key] " + "x".repeat(276),
+		);
+		expect(pull).toHaveBeenCalledOnce();
+		expect(cancel).toHaveBeenCalledOnce();
+	});
+
+	it("cuts off oversized usage responses without failing a successful chat", async () => {
+		const { response, pull, cancel } = streamedResponse([
+			'{"usage":{"prompt_tokens":9,"completion_tokens":2}}'.padEnd(
+				1024 * 1024,
+				" ",
+			),
+			" ",
+			"unread",
+		]);
+		const record = vi.fn();
+		const result = await probeGateway({
+			baseUrl: "https://llm.example.com/v1",
+			apiKey: "test-key",
+			fetchImpl: async (url) =>
+				String(url).endsWith("/models")
+					? json({ data: [{ id: "m" }] })
+					: response,
+			guard: { admit: async () => null, record },
+		});
+		expect(result.call.ok).toBe(true);
+		expect(record).not.toHaveBeenCalled();
+		expect(pull).toHaveBeenCalledTimes(2);
+		expect(cancel).toHaveBeenCalledOnce();
 	});
 
 	it("sends no chat call the guard refuses and records the usage of one it admits", async () => {

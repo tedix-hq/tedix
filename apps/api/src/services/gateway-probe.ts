@@ -1,4 +1,5 @@
 import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
 import type { z } from "zod";
 import type { testRunnerGatewayResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
@@ -8,6 +9,8 @@ import { testCallUsage, type ProviderTestGuard } from "./provider-test-usage";
 export type GatewayProbeResult = z.infer<typeof testRunnerGatewayResultSchema>;
 
 const PROBE_TIMEOUT_MS = 20_000;
+const MAX_JSON_BYTES = 1024 * 1024;
+const MAX_ERROR_BYTES = 4 * 1024;
 
 type Status = GatewayProbeResult["status"];
 
@@ -26,6 +29,37 @@ const short = (text: string) => text.replace(/\s+/g, " ").slice(0, 300);
 /** Never echo the key, even when a gateway reflects its request. */
 const scrub = (text: string, apiKey: string) =>
 	apiKey ? short(text.split(apiKey).join("[key]")) : short(text);
+
+async function readGatewayJson(response: Response): Promise<unknown> {
+	const bytes = await readBytesCapped(response, MAX_JSON_BYTES);
+	if (!bytes) {
+		// A declared oversize body is rejected by the reader before it is opened.
+		if (!response.bodyUsed) void response.body?.cancel().catch(() => undefined);
+		throw new Error("Gateway response exceeds 1 MiB");
+	}
+	return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+async function readGatewayError(response: Response): Promise<string> {
+	if (!response.body) return "";
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	let remaining = MAX_ERROR_BYTES;
+	let text = "";
+	try {
+		while (remaining > 0) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			const prefix = value.subarray(0, remaining);
+			text += decoder.decode(prefix, { stream: true });
+			remaining -= prefix.byteLength;
+		}
+		return text + decoder.decode();
+	} finally {
+		void reader.cancel().catch(() => undefined);
+		reader.releaseLock();
+	}
+}
 
 async function send(
 	fetchImpl: typeof fetch,
@@ -99,10 +133,7 @@ async function sendTestChat(
 	);
 	if (response.ok && input.guard) {
 		const usage = testCallUsage(
-			await response
-				.clone()
-				.json()
-				.catch(() => null),
+			await readGatewayJson(response).catch(() => null),
 		);
 		if (usage)
 			await input.guard.record(destination, usage).catch((cause: unknown) =>
@@ -130,7 +161,7 @@ export async function probeGatewayConnection(input: {
 		if (model) {
 			const sent = await sendTestChat(fetchImpl, input, model);
 			if ("refused" in sent) return "refused";
-			await sent.response.body?.cancel();
+			if (!sent.response.bodyUsed) await sent.response.body?.cancel();
 			return sent.response.ok ? "ok" : "failed";
 		}
 		const response = await send(
@@ -143,7 +174,7 @@ export async function probeGatewayConnection(input: {
 			await response.body?.cancel();
 			return "failed";
 		}
-		const body = (await response.json()) as { data?: unknown };
+		const body = (await readGatewayJson(response)) as { data?: unknown };
 		return Array.isArray(body.data) && body.data.length > 0 ? "ok" : "failed";
 	} catch {
 		return "failed";
@@ -186,7 +217,7 @@ export async function probeGateway(input: {
 			input.extraHeaders ?? {},
 		);
 		if (response.ok) {
-			const body = (await response.json()) as {
+			const body = (await readGatewayJson(response)) as {
 				data?: Array<{ id?: unknown }>;
 			};
 			models = (body.data ?? [])
@@ -195,6 +226,7 @@ export async function probeGateway(input: {
 				.slice(0, 500);
 			listed = true;
 		} else {
+			void response.body?.cancel().catch(() => undefined);
 			modelsError = `The gateway has no model list (HTTP ${response.status})`;
 			if (failedStatus(response.status) === "auth_failed")
 				listStatus = "auth_failed";
@@ -245,12 +277,12 @@ export async function probeGateway(input: {
 					model,
 					latencyMs,
 					error: scrub(
-						`HTTP ${response.status}: ${await response.text()}`,
+						`HTTP ${response.status}: ${await readGatewayError(response)}`,
 						input.apiKey,
 					),
 				},
 			};
-		await response.body?.cancel();
+		if (!response.bodyUsed) await response.body?.cancel();
 		return {
 			status: listed && models.length === 0 ? "no_models" : "ok",
 			models,
