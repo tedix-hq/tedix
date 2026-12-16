@@ -33,12 +33,14 @@ import { findRuntimeEventRow } from "./event-reads";
 import {
 	insertRuntimeEvent,
 	isWorkstationEgressEventKind,
-	nonNullRecord,
-	normalizeRuntimeEvent,
 	nowIso,
-	stringFromPayload,
 	workstationFromEgressEvent,
 } from "./events-policy";
+import {
+	nonNullRecord,
+	normalizeRuntimeEvent,
+	stringFromPayload,
+} from "./runtime-event-normalize";
 
 export async function recordWorkstationEgressTraceBundle(
 	context: BaseContext,

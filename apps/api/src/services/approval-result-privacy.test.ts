@@ -6,7 +6,7 @@ import {
 	canReadApprovalResult,
 	canReadApprovalResultForWork,
 } from "./approval-result-privacy";
-import { normalizeApprovalRequest as runtimeApproval } from "../rpc/routers/cognitive-runtime/events-policy";
+import { normalizeApprovalRequest as runtimeApproval } from "../rpc/routers/cognitive-runtime/runtime-event-normalize";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import type { BaseContext } from "../rpc/orpc";
 

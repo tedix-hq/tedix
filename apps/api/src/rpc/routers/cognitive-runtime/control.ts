@@ -39,19 +39,21 @@ import {
 } from "@tedix/api-contract/utils/runtime-approval-authority";
 import { parseCodemodeExecuteWritePayload } from "@tedix/api-contract/schemas/codemode-execute-write";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { approvalAuditActor } from "./runtime-event-normalize";
 import {
-	approvalAuditActor,
 	authed,
 	healthForIsolateTedi,
 	insertRuntimeEvent,
-	nextCursor,
+	nowIso,
+	requireTediAccess,
+} from "./events-policy";
+import { nextCursor } from "./runtime-event-cursors";
+import {
 	nonNullRecord,
 	normalizeApprovalRequest,
 	normalizeMessageAttachments,
 	normalizeTediConversationId,
-	nowIso,
-	requireTediAccess,
-} from "./events-policy";
+} from "./runtime-event-normalize";
 
 export const enqueueMessageRoute = authed.enqueueMessage
 	.use(AUTHZ.tedisWrite)

@@ -53,10 +53,8 @@ import {
 	skipOutputValidation,
 } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import {
-	insertRuntimeEvent,
-	resolveTediRuntimeBackend,
-} from "./cognitive-runtime/events-policy";
+import { insertRuntimeEvent } from "./cognitive-runtime/events-policy";
+import { resolveTediRuntimeBackend } from "./cognitive-runtime/runtime-event-normalize";
 
 const rationaleOs = implement(rationaleRecordsContract).$context<BaseContext>();
 const authOs = rationaleOs.use(withAuth);

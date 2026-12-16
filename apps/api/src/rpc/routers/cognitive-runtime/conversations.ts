@@ -11,21 +11,22 @@ import {
 	listTediConversationIndexRows,
 	listTediConversationTranscriptRows,
 } from "@tedix/db/queries/tedi-conversations";
+import { authed, requireTediAccess } from "./events-policy";
 import {
-	authed,
 	conversationMatchesInput,
 	inferConversationChannel,
-	jsonObjectArray,
 	nextCursor,
-	nonNullRecord,
-	normalizeRuntimeRef,
-	normalizeTediConversationIdForRead,
 	readPayloadAttachments,
 	readPayloadRole,
 	readPayloadText,
-	requireTediAccess,
+} from "./runtime-event-cursors";
+import {
+	jsonObjectArray,
+	nonNullRecord,
+	normalizeRuntimeRef,
+	normalizeTediConversationIdForRead,
 	stringFromPayload,
-} from "./events-policy";
+} from "./runtime-event-normalize";
 import { assembleCompletedContentFromDeltas } from "./recovery-artifacts";
 
 export const listConversationsRoute = authed.listConversations

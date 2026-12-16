@@ -30,10 +30,8 @@ import {
 import { episodeTraceId } from "../../episode-trace";
 import { noteFactLearned } from "@tedix/db/queries/memory-graph/expertise";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
-import {
-	insertRuntimeEvent,
-	resolveTediRuntimeBackend,
-} from "../cognitive-runtime/events-policy";
+import { insertRuntimeEvent } from "../cognitive-runtime/events-policy";
+import { resolveTediRuntimeBackend } from "../cognitive-runtime/runtime-event-normalize";
 import { withOrg } from "../../org-scope";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {

@@ -28,11 +28,11 @@ import { ProvisioningHttpError } from "@tedix/provisioning";
 import type { BaseContext } from "../orpc";
 import { cognitiveRuntimeContractRouter } from "./cognitive-runtime";
 import { buildInternalServiceBindingContext } from "./kernel/runtime-shared";
+import { normalizeRuntimeEvent } from "./cognitive-runtime/runtime-event-normalize";
 import {
-	normalizeRuntimeEvent,
 	notifyKernelChildApprovalBlock,
 	notifyKernelChildComplete,
-} from "./cognitive-runtime/events-policy";
+} from "./cognitive-runtime/kernel-child-notifications";
 
 const mocks = vi.hoisted(() => ({
 	cancelRuntimeTurn: vi.fn(),

@@ -11,10 +11,10 @@ import { getProvisioningConfig } from "../tedis/helpers";
 import {
 	authed,
 	healthForIsolateTedi,
-	normalizeRuntimeEvent,
 	nowIso,
 	requireTediAccess,
 } from "./events-policy";
+import { normalizeRuntimeEvent } from "./runtime-event-normalize";
 
 export const getStatusRoute = authed.getStatus
 	.use(AUTHZ.tedisRead)

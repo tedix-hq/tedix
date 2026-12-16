@@ -24,13 +24,15 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	authed,
 	insertRuntimeEvent,
-	nextCursor,
-	normalizeArtifact,
 	isTrustedRuntimeArtifactCaller,
 	nowIso,
 	requireTediAccess,
-	resolveTediRuntimeBackend,
 } from "./events-policy";
+import { nextCursor } from "./runtime-event-cursors";
+import {
+	normalizeArtifact,
+	resolveTediRuntimeBackend,
+} from "./runtime-event-normalize";
 
 export const listArtifactsRoute = authed.listArtifacts
 	.use(AUTHZ.tedisRead)

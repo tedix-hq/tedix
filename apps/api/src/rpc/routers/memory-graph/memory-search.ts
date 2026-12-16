@@ -26,10 +26,8 @@ import {
 import { episodeTraceId } from "../../episode-trace";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { getTediById } from "@tedix/db/queries/tedis";
-import {
-	insertRuntimeEvent,
-	resolveTediRuntimeBackend,
-} from "../cognitive-runtime/events-policy";
+import { insertRuntimeEvent } from "../cognitive-runtime/events-policy";
+import { resolveTediRuntimeBackend } from "../cognitive-runtime/runtime-event-normalize";
 import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
 import { withOrg } from "../../org-scope";
 import {
