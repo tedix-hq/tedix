@@ -7,8 +7,8 @@ import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organizatio
 import {
 	getMcpConsentResource,
 	listMcpConsentGrantClientsForTenant,
-	listMcpInboundClientAttempts,
 } from "@tedix/db/queries/mcp-consent";
+import { listMcpInboundClientAttempts } from "@tedix/db/queries/mcp-inbound-client-attempts";
 import {
 	getOrganizationById,
 	getOrganizationBySlug,

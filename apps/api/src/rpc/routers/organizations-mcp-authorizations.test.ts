@@ -8,10 +8,12 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import {
 	replaceMcpConsentSelection,
-	stageMcpConsentPending,
 	getMcpConsentGrant,
-	getMcpConsentPending,
 } from "@tedix/db/queries/mcp-consent";
+import {
+	getMcpConsentPending,
+	stageMcpConsentPending,
+} from "@tedix/db/queries/mcp-consent-pending";
 import {
 	mcpConsentGrants,
 	mcpConsentSelections,

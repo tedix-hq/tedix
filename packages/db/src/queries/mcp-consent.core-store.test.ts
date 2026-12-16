@@ -20,12 +20,16 @@ import {
 	listMcpConsentGrants,
 	listMcpConsentSignIns,
 	listMcpConsentSignInsForTenant,
-	listMcpInboundClientAttempts,
-	promoteMcpConsentPending,
-	recordMcpInboundClientAttempt,
 	replaceMcpConsentSelection,
-	stageMcpConsentPending,
 } from "./mcp-consent";
+import {
+	promoteMcpConsentPending,
+	stageMcpConsentPending,
+} from "./mcp-consent-pending";
+import {
+	listMcpInboundClientAttempts,
+	recordMcpInboundClientAttempt,
+} from "./mcp-inbound-client-attempts";
 
 async function createPostgres() {
 	const pg = await createPGliteFacade();

@@ -10,10 +10,12 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	listMcpConsentGrantClientsForTenant,
-	listMcpInboundClientAttempts,
-	recordMcpInboundClientAttempt,
 	replaceMcpConsentSelection,
 } from "./mcp-consent";
+import {
+	listMcpInboundClientAttempts,
+	recordMcpInboundClientAttempt,
+} from "./mcp-inbound-client-attempts";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");

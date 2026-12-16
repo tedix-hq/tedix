@@ -17,10 +17,10 @@ import {
 	getMcpConsentResource,
 	listMcpConsentGrants,
 	getMcpConsentSelection,
-	stageMcpConsentPending,
 	replaceMcpConsentSelection,
 	isMcpConsentAppInUse,
 } from "@tedix/db/queries/mcp-consent";
+import { stageMcpConsentPending } from "@tedix/db/queries/mcp-consent-pending";
 import {
 	evaluateInboundClientPolicy,
 	recordInboundClientVerdict,

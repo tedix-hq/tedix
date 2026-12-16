@@ -65,7 +65,6 @@ vi.mock("@tedix/db/queries/mcp-consent", () => ({
 	disableMcpConsentSelection: mocks.disableMcpConsentSelection,
 	getMcpConsentSelection: mocks.getMcpConsentSelection,
 	getMcpConsentGrant: mocks.getMcpConsentGrant,
-	getMcpConsentPending: mocks.getMcpConsentPending,
 	getMcpConsentVerificationState: async (
 		db: unknown,
 		key: {
@@ -100,11 +99,18 @@ vi.mock("@tedix/db/queries/mcp-consent", () => ({
 		};
 	},
 	finalizeMcpConsentGrant: mocks.finalizeMcpConsentGrant,
-	stageMcpConsentPending: mocks.stageMcpConsentPending,
-	promoteMcpConsentPending: mocks.promoteMcpConsentPending,
 	replaceMcpConsentSelection: mocks.replaceMcpConsentSelection,
 	isMcpConsentAppInUse: mocks.isMcpConsentAppInUse,
 	getMcpConsentResource: mocks.getMcpConsentResource,
+}));
+
+vi.mock("@tedix/db/queries/mcp-consent-pending", () => ({
+	getMcpConsentPending: mocks.getMcpConsentPending,
+	stageMcpConsentPending: mocks.stageMcpConsentPending,
+	promoteMcpConsentPending: mocks.promoteMcpConsentPending,
+}));
+
+vi.mock("@tedix/db/queries/mcp-inbound-client-attempts", () => ({
 	recordMcpInboundClientAttempt: mocks.recordMcpInboundClientAttempt,
 }));
 

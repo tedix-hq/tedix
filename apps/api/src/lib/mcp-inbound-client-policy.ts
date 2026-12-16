@@ -1,7 +1,7 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { classifyMcpClientRegistrationMethod } from "@tedix/auth/oauth-client-registration";
 import { isReadOnlyConsentSelection } from "@tedix/mcp-shared/auth/consent-scopes";
-import { recordMcpInboundClientAttempt } from "@tedix/db/queries/mcp-consent";
+import { recordMcpInboundClientAttempt } from "@tedix/db/queries/mcp-inbound-client-attempts";
 import {
 	isClientIdMetadataDocumentUrl,
 	McpInboundClientPolicySchema,

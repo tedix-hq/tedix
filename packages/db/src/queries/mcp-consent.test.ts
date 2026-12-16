@@ -21,15 +21,17 @@ import {
 	revokeMcpConsentGrant,
 	getMcpConsentResource,
 	listMcpConsentGrants,
-	stageMcpConsentPending,
-	getMcpConsentPending,
-	promoteMcpConsentPending,
 	disableMcpConsentSelection,
 	listMcpConsentSelections,
 	getMcpConsentSelection,
 	replaceMcpConsentSelection,
 	isMcpConsentAppInUse,
 } from "./mcp-consent";
+import {
+	getMcpConsentPending,
+	promoteMcpConsentPending,
+	stageMcpConsentPending,
+} from "./mcp-consent-pending";
 
 const GRANTS_MIGRATION = readFileSync(
 	new URL(

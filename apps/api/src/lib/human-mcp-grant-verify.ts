@@ -14,11 +14,13 @@ import {
 	type getMcpConsentResource,
 	listMcpConsentGrants,
 	getMcpConsentGrant,
-	getMcpConsentPending,
-	promoteMcpConsentPending,
 	getMcpConsentVerificationState,
 	finalizeMcpConsentGrant,
 } from "@tedix/db/queries/mcp-consent";
+import {
+	getMcpConsentPending,
+	promoteMcpConsentPending,
+} from "@tedix/db/queries/mcp-consent-pending";
 import {
 	D1ReadTimeoutError,
 	isTransientD1ReadError,

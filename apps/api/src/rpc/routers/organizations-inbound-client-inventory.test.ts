@@ -1,10 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import {
-	recordMcpInboundClientAttempt,
-	replaceMcpConsentSelection,
-} from "@tedix/db/queries/mcp-consent";
+import { replaceMcpConsentSelection } from "@tedix/db/queries/mcp-consent";
+import { recordMcpInboundClientAttempt } from "@tedix/db/queries/mcp-inbound-client-attempts";
 import {
 	mcpConsentGrants,
 	mcpConsentSelections,

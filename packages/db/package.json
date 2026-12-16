@@ -137,6 +137,8 @@
 		"./schema/mcp-event-subscriptions": "./src/schema/mcp-event-subscriptions.ts",
 		"./queries/mcp-payments": "./src/queries/mcp-payments.ts",
 		"./queries/mcp-consent": "./src/queries/mcp-consent.ts",
+		"./queries/mcp-consent-pending": "./src/queries/mcp-consent-pending.ts",
+		"./queries/mcp-inbound-client-attempts": "./src/queries/mcp-inbound-client-attempts.ts",
 		"./queries/token-exchange": "./src/queries/token-exchange.ts",
 		"./queries/mcp-event-subscriptions": "./src/queries/mcp-event-subscriptions.ts",
 		"./queries/mcp-governance": "./src/queries/mcp-governance.ts",
