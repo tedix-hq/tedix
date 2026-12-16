@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { machineInventoryChoices } from "@/components/machine-inventory-picker";
 
 const item = (principalId: string, principalName: string, n: number) =>
