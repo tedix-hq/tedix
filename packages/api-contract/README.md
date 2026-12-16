@@ -67,23 +67,21 @@ const os = implement(appsContract).$context<BaseContext>();
 
 ### Type Inference
 
+`@tedix/api-contract/types` exports one type, `RouterContractClient`. It gives the
+type of an oRPC client for a contract. Derive input and output types from the
+client's procedures:
+
 ```typescript
-import type {
-	InferContractInput,
-	InferContractOutput,
-	InferContractRouterInputs,
-	InferContractRouterOutputs,
-} from "@tedix/api-contract/types";
-import { apiContract } from "@tedix/api-contract/contracts/api";
+import type { RouterContractClient } from "@tedix/api-contract/types";
+import type { ApiContract } from "@tedix/api-contract/contracts/api";
+
+type ApiClient = RouterContractClient<ApiContract>;
 
 // Input type for create app
-type CreateAppInput = InferContractInput<typeof apiContract.apps.create>;
+type CreateAppInput = Parameters<ApiClient["apps"]["create"]>[0];
 
 // Output type for get app
-type AppOutput = InferContractOutput<typeof apiContract.apps.get>;
-
-// All input types for apps router
-type AppsInputs = InferContractRouterInputs<typeof apiContract.apps>;
+type AppOutput = Awaited<ReturnType<ApiClient["apps"]["get"]>>;
 ```
 
 ## Package Exports
@@ -92,16 +90,17 @@ type AppsInputs = InferContractRouterInputs<typeof apiContract.apps>;
 
 ### Schema Exports
 
-| Export                                     | Description                                     |
-| ------------------------------------------ | ----------------------------------------------- |
-| `@tedix/api-contract/schemas/common`       | Pagination, ID params, responses                |
-| `@tedix/api-contract/schemas/app`          | App-related schemas (AppSchema, VerticalSchema) |
-| `@tedix/api-contract/schemas/organization` | Organization schemas                            |
-| `@tedix/api-contract/schemas/config`       | Config validation schemas                       |
-| `@tedix/api-contract/schemas/adapters`     | Adapter schemas                                 |
-| `@tedix/api-contract/schemas/content`      | Content schemas                                 |
-| `@tedix/api-contract/schemas/layout`       | Layout schemas                                  |
-| `@tedix/api-contract/schemas/tools`        | Tool schemas                                    |
+| Export                                       | Description                                            |
+| -------------------------------------------- | ------------------------------------------------------ |
+| `@tedix/api-contract/schemas/common`         | Pagination, ID params, responses                       |
+| `@tedix/api-contract/schemas/app`            | App schemas (AppSchema, AppVisibilitySchema)           |
+| `@tedix/api-contract/schemas/app-mcp-config` | App MCP config (VerticalSchema, AppCapabilitiesSchema) |
+| `@tedix/api-contract/schemas/organization`   | Organization schemas                                   |
+| `@tedix/api-contract/schemas/config`         | Config validation schemas                              |
+| `@tedix/api-contract/schemas/adapters`       | Adapter schemas                                        |
+| `@tedix/api-contract/schemas/content`        | Content schemas                                        |
+| `@tedix/api-contract/schemas/layout`         | Layout schemas                                         |
+| `@tedix/api-contract/schemas/tools`          | Tool schemas                                           |
 
 ### Contract Exports
 
@@ -124,9 +123,9 @@ type AppsInputs = InferContractRouterInputs<typeof apiContract.apps>;
 
 ### Type Exports
 
-| Export                      | Description                                              |
-| --------------------------- | -------------------------------------------------------- |
-| `@tedix/api-contract/types` | Type utilities (InferContractInput, InferContractOutput) |
+| Export                      | Description                        |
+| --------------------------- | ---------------------------------- |
+| `@tedix/api-contract/types` | Client type (RouterContractClient) |
 
 ## Key Schemas
 
@@ -140,10 +139,14 @@ type AppsInputs = InferContractRouterInputs<typeof apiContract.apps>;
 ### App
 
 - `AppSchema` - Full app entity
-- `VerticalSchema` - App vertical enum
 - `AppVisibilitySchema` - Visibility enum
 - `DiscoveryStatusSchema` - Discovery pipeline status
 - `AppStoreStatusSchema` - App Store status
+
+### App MCP config
+
+- `VerticalSchema` - App vertical enum
+- `AppCapabilitiesSchema` - App capabilities
 
 ### Organization
 
@@ -156,19 +159,20 @@ type AppsInputs = InferContractRouterInputs<typeof apiContract.apps>;
 1. **Canonical source for shared types** - All apps import `Vertical`, `LayoutItem`, `AppCapabilities`, etc. from here
 2. **Apps import from here** - Most apps never import from `@tedix/db` (see approved storage owners in `scripts/db-access-exceptions.json`)
 3. **Contract-first** - Define schemas before implementation
-4. **Type inference** - Use `InferContractInput/Output` for type safety
+4. **Type inference** - Use `RouterContractClient` to type clients and derive procedure types
 5. **Single source** - No duplicate schemas across packages
 
 ## What This Package Provides
 
-| Category                 | Examples                                               | Import Path                                |
-| ------------------------ | ------------------------------------------------------ | ------------------------------------------ |
-| **App Schemas**          | `AppSchema`, `VerticalSchema`, `AppCapabilitiesSchema` | `@tedix/api-contract/schemas/app`          |
-| **Common Schemas**       | `PaginationSchema`, `AppIdParamSchema`                 | `@tedix/api-contract/schemas/common`       |
-| **Layout Schemas**       | `LayoutItemSchema`, `WidgetKey`                        | `@tedix/api-contract/schemas/layout`       |
-| **oRPC Contracts**       | `apiContract`                                          | `@tedix/api-contract/contracts/api`        |
-| **Individual Contracts** | `appsContract`, `organizationsContract`                | `@tedix/api-contract/contracts/apps`, etc. |
-| **Type Utilities**       | `InferContractInput`, `InferContractOutput`            | `@tedix/api-contract/types`                |
+| Category                 | Examples                                  | Import Path                                  |
+| ------------------------ | ----------------------------------------- | -------------------------------------------- |
+| **App Schemas**          | `AppSchema`, `AppVisibilitySchema`        | `@tedix/api-contract/schemas/app`            |
+| **App MCP Config**       | `VerticalSchema`, `AppCapabilitiesSchema` | `@tedix/api-contract/schemas/app-mcp-config` |
+| **Common Schemas**       | `PaginationSchema`, `AppIdParamSchema`    | `@tedix/api-contract/schemas/common`         |
+| **Layout Schemas**       | `LayoutItemSchema`, `WidgetKey`           | `@tedix/api-contract/schemas/layout`         |
+| **oRPC Contracts**       | `apiContract`                             | `@tedix/api-contract/contracts/api`          |
+| **Individual Contracts** | `appsContract`, `organizationsContract`   | `@tedix/api-contract/contracts/apps`, etc.   |
+| **Client Type**          | `RouterContractClient`                    | `@tedix/api-contract/types`                  |
 
 ## Work Task Contract adapter
 
