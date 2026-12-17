@@ -11,7 +11,7 @@ import {
 	LocalExecutorCapacityError,
 	LocalExecutorPreflightError,
 } from "./lane-routing";
-import { offersLocalModel } from "./scheduler-placement";
+import { offersLocalModel } from "./local-model-placement";
 import { AgentTurnUnconfirmedError } from "./lane-session";
 import { laneAgentExecutable } from "./lane-agent";
 import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";

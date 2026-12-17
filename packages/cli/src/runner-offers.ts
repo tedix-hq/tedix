@@ -24,7 +24,8 @@ import {
 	type ExecutorAvailability,
 	LocalExecutorPreflightError,
 } from "./lane-routing";
-import { routeLocalWork, type LocalModelServers } from "./scheduler-placement";
+import type { LocalModelServers } from "./local-model-placement";
+import { routeLocalWork } from "./scheduler-placement";
 import {
 	weeklyPace,
 	freshWeeklySubscriptionUse,
