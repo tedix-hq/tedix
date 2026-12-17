@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { AdapterSecretsDialog } from "./app-adapter-secret-bindings";
+import { ToolCreateDialog } from "./app-tool-create-dialog";
 import { AppToolsPage } from "./app-tools-page";
 
 const api = vi.hoisted(() => ({
@@ -10,6 +11,8 @@ const api = vi.hoisted(() => ({
 	adapters: vi.fn(),
 	gateway: vi.fn(),
 	reviews: vi.fn(),
+	preflight: vi.fn(),
+	create: vi.fn(),
 	listBindings: vi.fn(),
 	validateBindings: vi.fn(),
 	listAppSecrets: vi.fn(async () => ({ data: [] })),
@@ -18,7 +21,13 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		appTools: { list: api.tools, listPendingReviews: api.reviews },
+		appTools: {
+			list: api.tools,
+			listPendingReviews: api.reviews,
+			preflight: api.preflight,
+			create: api.create,
+		},
+		apps: { list: vi.fn() },
 		appAdapters: { list: api.adapters },
 		mcpServer: { previewToolScopes: api.gateway },
 		adapterBindings: {
@@ -37,6 +46,81 @@ vi.mock("@tanstack/react-router", async (original) => ({
 vi.mock("@/lib/app-permissions", () => ({
 	useCanManageApps: () => true,
 }));
+
+it("locks both safety choices while checking or saving a new tool", async () => {
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const preflight = Promise.withResolvers<{ valid: true; warnings: [] }>();
+	const save = Promise.withResolvers<never>();
+	api.preflight.mockReturnValueOnce(preflight.promise);
+	api.create.mockReturnValueOnce(save.promise);
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<ToolCreateDialog
+						appId="11111111-1111-4111-8111-111111111111"
+						open
+						onOpenChange={vi.fn()}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		const dialog = document.body.querySelector('[role="dialog"]')!;
+		const button = (label: string) =>
+			[...dialog.querySelectorAll("button")].find(
+				(button) => button.textContent === label,
+			)!;
+		const radios = () =>
+			[...dialog.querySelectorAll<HTMLElement>('[role="radiogroup"]')].map(
+				(group) => [...group.querySelectorAll<HTMLElement>('[role="radio"]')],
+			);
+		const expectDisabled = (disabled: boolean) => {
+			const groups = radios();
+			expect(groups).toHaveLength(2);
+			for (const group of groups) {
+				expect(group.length).toBeGreaterThan(0);
+				for (const radio of group) {
+					expect(radio.hasAttribute("data-disabled")).toBe(disabled);
+				}
+			}
+		};
+		await act(async () => {
+			const setValue = Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!;
+			for (const label of ["Tool ID", "Title"]) {
+				const input = [...dialog.querySelectorAll("label")].find(
+					(element) => element.textContent === label,
+				)!.control!;
+				setValue.call(input, "example_tool");
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			}
+		});
+		await act(async () => radios()[0]![1]!.click());
+		await act(async () => radios()[1]![0]!.click());
+		expectDisabled(false);
+
+		await act(async () => button("Check").click());
+		await vi.waitFor(() => expectDisabled(true));
+		await act(async () => preflight.resolve({ valid: true, warnings: [] }));
+		await vi.waitFor(() => expectDisabled(false));
+
+		await act(async () => button("Save").click());
+		await vi.waitFor(() => expectDisabled(true));
+		await act(async () => save.reject(new Error("Save failed")));
+		await vi.waitFor(() => expectDisabled(false));
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
 
 it("shows readable load errors and retries a failed tools request", async () => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

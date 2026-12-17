@@ -254,6 +254,7 @@ function ToolCreateForm({
 						legend="What does one call do?"
 						appearance="card"
 						value={safety.writeCapability}
+						disabled={busy}
 						onValueChange={(value) => updateSafety({ writeCapability: value })}
 					>
 						{WRITE_CAPABILITY_CHOICES.map((choice) => (
@@ -270,6 +271,7 @@ function ToolCreateForm({
 							legend="How far can one call reach?"
 							appearance="card"
 							value={safety.impact}
+							disabled={busy}
 							onValueChange={(value) => updateSafety({ impact: value })}
 						>
 							{impactChoices.map((choice) => (
