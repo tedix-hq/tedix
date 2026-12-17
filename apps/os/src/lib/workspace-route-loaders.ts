@@ -85,7 +85,7 @@ export async function prefetchCanvasRoute(
  *
  * So the verdict moves to the only layer that can tell those apart: the
  * component's own query, which distinguishes a settled `NOT_FOUND` from every
- * other failure (`DetailUnavailable`, `@/lib/orpc-error`). What stays in the
+ * other failure (`@/lib/orpc-error`). What stays in the
  * loader is the part that needs no read at all — a param whose SHAPE cannot
  * name a resource is still an immediate `notFound()`, evidence of absence
  * without asking the server.
@@ -95,8 +95,9 @@ export async function prefetchCanvasRoute(
  * the route renders, while the read stays in flight against the same cache
  * entry the component's `useQuery` subscribes to. A warm read still gates first
  * paint so the page paints with data; a slow one paints the skeleton and fills
- * in; a missing one paints the not-found state. No second request, no route
- * error boundary, and a timeout is never reported as "not found".
+ * in; a missing one paints the not-found state. The loader doesn't send read
+ * failures to the route boundary. Output detail does so if the read fails
+ * before any data is available.
  */
 
 export async function prefetchOutputRoute(

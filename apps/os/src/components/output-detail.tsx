@@ -91,7 +91,11 @@ function OutputDetail({
 	outputId: string;
 	readOnly: boolean;
 }) {
-	const detail = useQuery(outputDetailQueryOptions(outputId));
+	const detail = useQuery({
+		...outputDetailQueryOptions(outputId),
+		throwOnError: (error, query) =>
+			query.state.data === undefined && !isNotFoundError(error),
+	});
 	const workspaceId = detail.data?.output.workspaceId ?? "";
 	const workspace = useQuery({
 		...workspaceDetailQueryOptions(workspaceId),
