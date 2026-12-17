@@ -26,6 +26,14 @@ vi.mock("@/lib/query-options/home", () => ({
 }));
 vi.mock("@/lib/os-query-options", () => ({
 	osQuery: {
+		modelCatalog: {
+			list: {
+				queryOptions: () => ({
+					queryKey: ["models"],
+					queryFn: async () => ({ models: [] }),
+				}),
+			},
+		},
 		kernelRuntime: {
 			readToolResult: {
 				queryOptions: ({
@@ -75,6 +83,7 @@ vi.mock("@/components/chat-cards", () => ({
 }));
 
 import { HomeExecutionDetailView } from "./home-execution-detail";
+import { HomeExecutionDetailPage } from "./home-execution-detail-page";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -153,6 +162,36 @@ function detailProps(): Parameters<typeof HomeExecutionDetailView>[0] {
 		events: [],
 	};
 }
+
+it.each(["run", "trace"] as const)(
+	"offers one Retry button when the embedded Home execution %s read fails",
+	async (failedRead) => {
+		const { run, trace } = detailProps();
+		reads.run.mockResolvedValue({ run });
+		reads.trace.mockResolvedValue({ trace });
+		reads[failedRead].mockRejectedValueOnce(new Error("Request failed"));
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		act(() =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<HomeExecutionDetailPage runId={RUN_ID} embedded />
+				</QueryClientProvider>,
+			),
+		);
+		await flush();
+
+		const retries = Array.from(host.querySelectorAll("button")).filter(
+			(button) => /^Retry\b/.test(button.textContent?.trim() ?? ""),
+		);
+		expect(retries).toHaveLength(1);
+		act(() => retries[0]?.click());
+		await flush();
+		expect(reads[failedRead]).toHaveBeenCalledTimes(2);
+		expect(host.textContent).not.toContain("is unavailable");
+	},
+);
 
 it("names the last writer only after the push service accepts the notification", async () => {
 	const props = detailProps();

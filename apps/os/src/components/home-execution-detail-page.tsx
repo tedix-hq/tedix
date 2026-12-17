@@ -10,7 +10,6 @@ import {
 	executionTitle,
 	HomeExecutionFrame,
 } from "@/components/home-execution-frame";
-import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Page, PageBack, PageSection } from "@/components/kumo/page";
 import { DetailLayout } from "@/components/kumo/page-shell";
@@ -191,38 +190,20 @@ export function HomeExecutionDetailPage({
 					<LoadingArea className="h-20" label="Loading activity record" />
 				) : null}
 				{runQuery.isError ? (
-					<div className="grid gap-2">
-						<DetailUnavailable
-							resource="Home run"
-							error={runQuery.error}
-							onRetry={() => runQuery.refetch()}
-							retrying={runQuery.isFetching}
-						/>
-						<Button
-							variant="outline"
-							disabled={runQuery.isFetching}
-							onClick={() => void runQuery.refetch()}
-						>
-							Retry loading the Home run
-						</Button>
-					</div>
+					<DetailUnavailable
+						resource="Home run"
+						error={runQuery.error}
+						onRetry={() => runQuery.refetch()}
+						retrying={runQuery.isFetching}
+					/>
 				) : null}
 				{traceQuery.isError ? (
-					<div className="grid gap-2">
-						<DetailUnavailable
-							resource="Activity record"
-							error={traceQuery.error}
-							onRetry={() => traceQuery.refetch()}
-							retrying={traceQuery.isFetching}
-						/>
-						<Button
-							variant="outline"
-							disabled={traceQuery.isFetching}
-							onClick={() => void traceQuery.refetch()}
-						>
-							Retry loading activity
-						</Button>
-					</div>
+					<DetailUnavailable
+						resource="Activity record"
+						error={traceQuery.error}
+						onRetry={() => traceQuery.refetch()}
+						retrying={traceQuery.isFetching}
+					/>
 				) : null}
 			</Page>
 		);
