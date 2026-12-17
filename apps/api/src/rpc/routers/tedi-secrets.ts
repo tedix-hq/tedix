@@ -26,6 +26,7 @@ import {
 	TELEGRAM_SECRET_NAME,
 } from "@tedix/db/utils/telegram-secret-pilot";
 import { buildProvisioningConfig, invalidateConfig } from "@tedix/provisioning";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -100,6 +101,25 @@ function refreshTediRuntime(
 	if (waitUntil) waitUntil(job);
 }
 
+/** Records the change without the value or its hint. */
+function auditTediSecret(
+	context: BaseContext,
+	tedi: { id: string; organizationId: string },
+	action: "tedi.secret.set" | "tedi.secret.copied" | "tedi.secret.deleted",
+	metadata: { name: string; keyVersion: number; sourceTediId?: string },
+): Promise<void> {
+	const actor = auditActor(context);
+	return emitAuditEvent(context.db, {
+		organizationId: tedi.organizationId,
+		actorId: actor.actorId,
+		actorType: actor.actorType,
+		action,
+		resourceType: "tedi",
+		resourceId: tedi.id,
+		metadata: { ...actor.actorMetadata, ...metadata },
+	});
+}
+
 function getMasterKey(env: CloudflareEnv): string {
 	const masterKey = (env as { SECRETS_MASTER_KEY?: string }).SECRETS_MASTER_KEY;
 	if (!masterKey) {
@@ -162,6 +182,10 @@ export const setTediSecret = authedOs.set
 				tedi,
 				input.value,
 			);
+			await auditTediSecret(context, tedi, "tedi.secret.set", {
+				name: input.name,
+				keyVersion: revision,
+			});
 			const now = new Date().toISOString();
 			return {
 				id: `owner-local:${tedi.id}`,
@@ -190,6 +214,10 @@ export const setTediSecret = authedOs.set
 			hint,
 			userId,
 		);
+		await auditTediSecret(context, tedi, "tedi.secret.set", {
+			name: secret.name,
+			keyVersion: secret.keyVersion,
+		});
 
 		// Refresh runtime config after provider changes.
 		refreshTediRuntime(tedi, context.env, context.waitUntil, {
@@ -255,6 +283,11 @@ export const copyTediSecret = authedOs.copy
 			generateSecretHint(plaintext),
 			userId,
 		);
+		await auditTediSecret(context, targetTedi, "tedi.secret.copied", {
+			name: secret.name,
+			keyVersion: secret.keyVersion,
+			sourceTediId: sourceTedi.id,
+		});
 
 		refreshTediRuntime(targetTedi, context.env, context.waitUntil, {
 			refreshRuntime: shouldRefreshRuntimeForSecret(input.name),
@@ -297,6 +330,11 @@ export const deleteTediSecretProcedure = authedOs.delete
 			);
 
 		const deleted = await deleteTediSecretQuery(context.db, input.secretId);
+		if (deleted)
+			await auditTediSecret(context, tedi, "tedi.secret.deleted", {
+				name: existing.name,
+				keyVersion: existing.keyVersion,
+			});
 
 		// Refresh runtime config after provider credential removal.
 		refreshTediRuntime(tedi, context.env, context.waitUntil, {
