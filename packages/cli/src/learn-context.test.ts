@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type OrganizationTarget } from "./agent-context-targets";
 import { runContext } from "./learn-context";
+import { boardMatchSource } from "./learn-context-board";
 import { statePath, writeState } from "./learn-context-notes";
 import { runReview } from "./learn-review";
 const TARGET: OrganizationTarget = {
@@ -45,6 +46,7 @@ function claudeSession(id: string, title: string, asks: string[], day: number) {
 class Board {
 	items: any[] = [];
 	created: any[] = [];
+	finishedWorkError?: string;
 	/** Work interactions, answered as the server does (see work-interactions.ts). */
 	interactions: any[] = [];
 	constructor(
@@ -54,6 +56,8 @@ class Board {
 	async run(source: string) {
 		const work = {
 			list_work_items: async (input: any) => {
+				if (input.titleContains && this.finishedWorkError)
+					return { ok: false, error: this.finishedWorkError };
 				let rows = this.items.filter(
 					(r) =>
 						(!input.disposition || r.disposition === input.disposition) &&
@@ -302,6 +306,37 @@ describe("context and review", () => {
 		} finally {
 			rmSync(stateDir, { recursive: true, force: true });
 		}
+	});
+
+	it("caps the finished Work search at 2,000 rows per term", async () => {
+		const board = new Board(PROJECTS);
+		board.items = Array.from({ length: 2001 }, (_, i) => ({
+			id: `w-${i}`,
+			title: "Quartz",
+			disposition: "completed",
+		}));
+		const result = await board.run(
+			boardMatchSource({
+				candidates: [{ k: "quartz", t: "Quartz" }],
+				dispositions: ["completed"],
+				projects: false,
+			}),
+		);
+		expect(result.scanned.completed).toBe(2000);
+	});
+
+	it("reports a failed finished Work listing with its original detail", async () => {
+		const board = new Board(PROJECTS);
+		board.finishedWorkError = "board unavailable";
+		const out: string[] = [];
+		const result = await runContext(
+			["--no-model", "--dry-run", "--json"],
+			deps(board, "/nonexistent-state", out),
+		);
+		expect(result).toBe(2);
+		expect(out.join("\n")).toContain(
+			"listing Work Items failed: board unavailable",
+		);
 	});
 
 	it("reports an incomplete inbox only when there are more pages after page 30", async () => {

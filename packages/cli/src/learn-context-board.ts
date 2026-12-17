@@ -112,9 +112,9 @@ export function boardMatchSource(input: {
 		const seen = new Set(items.map((w) => w.id));
 		const terms = new Set(input.candidates.flatMap((c) => words(c.t).filter((w) => w.length >= 3).sort((a, b) => b.length - a.length).slice(0, 3)));
 		for (const titleContains of terms) {
-			for (let offset = 0; ; offset += 100) {
+			for (let offset = 0; offset < 2000; offset += 100) {
 				const r = await work.list_work_items({ titleContains, limit: 100, offset });
-				if (r?.ok === false || !Array.isArray(r?.data)) return { ok: false, error: "searching older Work Items failed: " + String(r?.error ?? "no data") };
+				if (r?.ok === false || !Array.isArray(r?.data)) return { ok: false, error: "listing Work Items failed: " + String(r?.error ?? "no data") };
 				for (const w of r.data) {
 					if (seen.has(w.id) || !input.dispositions.includes(w.disposition)) continue;
 					seen.add(w.id);
@@ -208,6 +208,8 @@ export async function matchBoard(
 			});
 		await inPool(jobs, 4, async (job) => {
 			const result = await call(boardMatchSource(job));
+			if (result.ok === false && typeof result.error === "string")
+				throw new Error(result.error);
 			if (!result.matches || typeof result.matches !== "object")
 				throw new Error("the board match returned no matches");
 			Object.assign(job.projects ? open : closed, result.matches);
