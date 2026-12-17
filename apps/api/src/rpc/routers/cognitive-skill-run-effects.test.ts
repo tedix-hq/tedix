@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
-import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
+import { createSkillWorkflowDispatchProcedures } from "@tedix/api-contract/contracts/cognitive-skills-workflows-drafts-and-certification";
+import { createSkillWorkflowEventProcedures } from "@tedix/api-contract/contracts/cognitive-skills-workflows-moves-and-connections";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
@@ -182,9 +183,10 @@ describe("workflow contract input limits", () => {
 	});
 
 	it("accepts omitted records and records at exactly 64 KiB", async () => {
-		const runSchema = skillsContract.runWorkflow["~orpc"].inputSchemas[0]!;
-		const eventSchema =
-			skillsContract.runWorkflowSendEvent["~orpc"].inputSchemas[0]!;
+		const { runWorkflow } = createSkillWorkflowDispatchProcedures();
+		const { runWorkflowSendEvent } = createSkillWorkflowEventProcedures();
+		const runSchema = runWorkflow["~orpc"].inputSchemas[0]!;
+		const eventSchema = runWorkflowSendEvent["~orpc"].inputSchemas[0]!;
 		for (const params of [undefined, atLimit]) {
 			expect(
 				await runSchema["~standard"].validate({ ...runInput, params }),

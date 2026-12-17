@@ -13,10 +13,6 @@ import {
 	SkillPreconditionsSchema,
 	SkillSummarySchema,
 } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
-import {
-	SkillMoveToTediInputSchema,
-	SkillMoveToTediResultSchema,
-} from "@tedix/api-contract/schemas/skill-move-schemas";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import {
 	SkillValidationIssueSchema,
@@ -26,6 +22,8 @@ import {
 } from "@tedix/api-contract/schemas/cognitive-skills";
 import { createSkillWorkshopProcedures } from "@tedix/api-contract/contracts/cognitive-skills-workshop";
 import { createSkillWorkflowProcedures } from "@tedix/api-contract/contracts/cognitive-skills-workflows";
+import { createSkillDraftProcedures } from "@tedix/api-contract/contracts/cognitive-skills-workflows-drafts-and-certification";
+import { createSkillMoveProcedures } from "@tedix/api-contract/contracts/cognitive-skills-workflows-moves-and-connections";
 
 const skillWorkshopProcedures = createSkillWorkshopProcedures();
 
@@ -164,39 +162,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 			}),
 		),
 
-	move: oc
-		.route({
-			method: "POST",
-			path: "/skills/move",
-			tags: ["cognitive"],
-			summary: "Move a skill within the catalog hierarchy",
-		})
-		.input(
-			z.object({
-				id: z.string(),
-				folderPath: SkillFolderPathSchema.nullable().describe(
-					"Destination catalog folder, or null for the catalog root. The immutable skill slug and URI are preserved.",
-				),
-			}),
-		)
-		.output(z.object({ entry: SkillEntrySchema })),
-
-	moveToTedi: oc
-		.route({
-			method: "POST",
-			path: "/skills/move-to-tedi",
-			tags: ["cognitive"],
-			summary: "Move a skill and its schedule to another tedi",
-			description:
-				"Transfers ownership of a skill to another active tedi in the same organization and moves its schedule with it (cron, enabled state, next run, revision and app bindings stay). Defaults to a dry run that reports every check: target active, no run in flight, the target's gateway access and the `tedi` namespace the skill's manifest declares, and owner consent that would not carry over. A real move is refused while any check fails. It writes one audit event naming the previous owner; moving the skill back with the returned rollback call reverses it.",
-			mcp: {
-				tool: "move_skill_to_tedi",
-				kind: "write",
-				scope: "mcp:skills.admin",
-			},
-		})
-		.input(SkillMoveToTediInputSchema)
-		.output(SkillMoveToTediResultSchema),
+	...createSkillMoveProcedures(),
 
 	listByOrg: oc
 		.route({
@@ -470,75 +436,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 			}),
 		),
 
-	inspectDraftReadMark: oc
-		.route({
-			method: "GET",
-			path: "/skills/draft-read-mark",
-			tags: ["cognitive"],
-			summary:
-				"Inspect the TTL read date of one organization-shared draft without renewing it.",
-			mcp: { scope: "mcp:skills.write" },
-		})
-		.input(z.object({ id: z.string().min(1) }))
-		.output(
-			z.object({
-				lastReadOn: z.iso.date().nullable(),
-			}),
-		),
-
-	sweepDraftTtl: oc
-		.route({
-			method: "POST",
-			path: "/skills/sweep-draft-ttl",
-			tags: ["cognitive"],
-			summary:
-				"Archive zero-usage draft skills past their TTL (execute-to-promote draft expiry).",
-			mcp: { scope: "mcp:skills.write" },
-		})
-		.input(
-			z.object({
-				olderThanDays: z
-					.number()
-					.min(0)
-					.max(365)
-					.optional()
-					.default(14)
-					.describe(
-						"Fallback draft inactivity TTL in days when the resolved pace layer has no draftTtlDays. Layer policy takes precedence; 0 expires all eligible drafts only in layers using this fallback.",
-					),
-				dryRun: z.boolean().optional().default(true),
-				limit: z.number().min(1).max(1000).optional().default(500),
-				review: z
-					.discriminatedUnion("action", [
-						z.object({ action: z.literal("preview") }),
-						z.object({
-							action: z.literal("archive"),
-							ids: z.array(z.string().min(1)).min(1).max(50),
-						}),
-					])
-					.optional()
-					.describe(
-						"Preview unused drafts or archive only reviewed IDs still eligible",
-					),
-			}),
-		)
-		.output(
-			z.object({
-				applied: z.boolean(),
-				archived: z.number(),
-				cutoff: z.string(),
-				entries: z.array(
-					z.object({
-						id: z.string(),
-						organizationId: z.string(),
-						tediId: z.string().nullable().optional(),
-						slug: z.string().nullable().optional(),
-						title: z.string(),
-						updatedAt: z.string().nullable().optional(),
-					}),
-				),
-			}),
-		),
+	...createSkillDraftProcedures(),
 
 	getForMcp: oc
 		.route({

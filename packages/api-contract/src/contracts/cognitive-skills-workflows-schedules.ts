@@ -1,0 +1,122 @@
+import "@orpc/openapi/extensions/route";
+import "../utils/mcp-route-meta";
+import { oc } from "@orpc/contract";
+import * as z from "zod";
+import { SkillLifecycleStateSchema } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
+import { SkillScheduleSchema } from "@tedix/api-contract/schemas/skill-run-schemas";
+import {
+	SkillScheduleControlInputSchema,
+	SkillScheduleControlResultSchema,
+	SkillScheduleUpdateInputSchema,
+	SkillScheduleUpdateResultSchema,
+} from "@tedix/api-contract/schemas/cognitive-skills";
+
+export function createSkillWorkflowScheduleListProcedures() {
+	return {
+		listWorkflowSchedules: oc
+			.route({
+				mcp: { tool: "list_skill_workflow_schedules", kind: "read" },
+				method: "GET",
+				path: "/skills/list-workflow-schedules",
+				tags: ["cognitive"],
+				summary: "List manifest-owned skill workflow schedules",
+			})
+			.input(
+				z.object({
+					skillId: z.string().optional(),
+					slug: z.string().optional(),
+					tediId: z.string().optional(),
+					enabled: z.boolean().optional(),
+					limit: z.number().int().min(1).max(200).optional().default(100),
+					offset: z
+						.number()
+						.int()
+						.min(0)
+						.optional()
+						.default(0)
+						.describe("Zero-based page offset; omitted by legacy callers"),
+					query: z
+						.string()
+						.trim()
+						.max(120)
+						.optional()
+						.describe("Optional cron or linked-skill metadata search"),
+				}),
+			)
+			.output(
+				z.object({
+					schedules: z.array(
+						SkillScheduleSchema.extend({
+							skillTitle: z.string().nullable(),
+							lifecycleState: SkillLifecycleStateSchema.nullable(),
+						}),
+					),
+					total: z.number().int().nonnegative(),
+					offset: z.number().int().nonnegative(),
+					limit: z.number().int().positive(),
+					nextOffset: z
+						.number()
+						.int()
+						.nonnegative()
+						.nullable()
+						.describe("Next page offset, or null when this is the last page"),
+				}),
+			),
+	};
+}
+
+export function createSkillWorkflowScheduleControlProcedures() {
+	return {
+		removeSchedule: oc
+			.route({
+				mcp: { tool: "remove_skill_schedule", kind: "write" },
+				method: "POST",
+				path: "/skills/remove-schedule",
+				tags: ["cognitive"],
+				summary: "Remove a skill schedule",
+				description:
+					"Owner/admin only. Removes capabilities.schedule from the skill revision and deletes its timer. Does not cancel runs already dispatched. Repeating the call is safe.",
+			})
+			.input(SkillScheduleControlInputSchema)
+			.output(z.object({ skillId: z.string(), removed: z.boolean() })),
+
+		pauseSchedule: oc
+			.route({
+				mcp: { tool: "pause_skill_schedule", kind: "write" },
+				method: "POST",
+				path: "/skills/pause-schedule",
+				tags: ["cognitive"],
+				summary: "Pause a skill's schedule",
+				description:
+					"Turn off future scheduled runs of one skill (capabilities.schedule.enabled: false) and nothing else: cron, params, workflow and body stay as they are, so resume_skill_schedule restores the same cadence. Use for 'pause the schedule of skill <id>'. Idempotent: an already paused schedule records no revision. Does not cancel an in-flight run; a factory lane is paused with pause_factory.",
+			})
+			.input(SkillScheduleControlInputSchema)
+			.output(SkillScheduleControlResultSchema),
+
+		resumeSchedule: oc
+			.route({
+				mcp: { tool: "resume_skill_schedule", kind: "write" },
+				method: "POST",
+				path: "/skills/resume-schedule",
+				tags: ["cognitive"],
+				summary: "Resume a skill's schedule",
+				description:
+					"Turn a paused skill schedule back on (capabilities.schedule.enabled: true) with its existing cron and params; does not run it immediately. Idempotent. The skill must be active to fire.",
+			})
+			.input(SkillScheduleControlInputSchema)
+			.output(SkillScheduleControlResultSchema),
+
+		updateSchedule: oc
+			.route({
+				mcp: { tool: "update_skill_schedule", kind: "write" },
+				method: "POST",
+				path: "/skills/update-schedule",
+				tags: ["cognitive"],
+				summary: "Update a skill's schedule",
+				description:
+					"Change one skill's schedule policy (capabilities.schedule.cron and/or enabled) in a single skill revision; params, workflow and body stay as they are. Use for 'run skill <id> at a different time' or a combined retime-and-toggle. Idempotent: an unchanged policy records no revision. A plain on/off flip can also use pause_skill_schedule/resume_skill_schedule.",
+			})
+			.input(SkillScheduleUpdateInputSchema)
+			.output(SkillScheduleUpdateResultSchema),
+	};
+}
