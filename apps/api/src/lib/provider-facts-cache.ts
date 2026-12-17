@@ -16,21 +16,48 @@ import {
  */
 const PROVIDER_FACTS_TTL_MS = 30_000;
 const PROVIDER_FACTS_MAX_ENTRIES = 500;
+/**
+ * How old an entry may be when it stands in for a provider that did not
+ * answer at all (see {@link ProviderFactsCache.lastVerified}). For a few
+ * minutes at a time the provider stalled every read, and every grant check
+ * that missed the 30-second cache was refused.
+ */
+export const LAST_VERIFIED_PROVIDER_FACTS_MAX_AGE_MS = 10 * 60_000;
 
 export class ProviderFactsCache<T> {
-	readonly #entries = new Map<string, { value: T; expiresAt: number }>();
+	readonly #entries = new Map<string, { value: T; storedAt: number }>();
 
 	get(key: string, now = Date.now()): T | null {
 		const entry = this.#entries.get(key);
 		if (!entry) return null;
-		if (entry.expiresAt > now) return entry.value;
-		this.#entries.delete(key);
+		if (now - entry.storedAt < PROVIDER_FACTS_TTL_MS) return entry.value;
+		if (now - entry.storedAt > LAST_VERIFIED_PROVIDER_FACTS_MAX_AGE_MS)
+			this.#entries.delete(key);
 		return null;
+	}
+
+	/**
+	 * The last complete answer, up to
+	 * {@link LAST_VERIFIED_PROVIDER_FACTS_MAX_AGE_MS} old, for a caller whose
+	 * own provider read failed. Forgotten entries are gone here too.
+	 */
+	lastVerified(
+		key: string,
+		now = Date.now(),
+	): { value: T; ageMs: number } | null {
+		const entry = this.#entries.get(key);
+		if (!entry) return null;
+		const ageMs = now - entry.storedAt;
+		if (ageMs > LAST_VERIFIED_PROVIDER_FACTS_MAX_AGE_MS) {
+			this.#entries.delete(key);
+			return null;
+		}
+		return { value: entry.value, ageMs };
 	}
 
 	set(key: string, value: T, now = Date.now()): void {
 		this.#entries.delete(key);
-		this.#entries.set(key, { value, expiresAt: now + PROVIDER_FACTS_TTL_MS });
+		this.#entries.set(key, { value, storedAt: now });
 		while (this.#entries.size > PROVIDER_FACTS_MAX_ENTRIES) {
 			const oldest = this.#entries.keys().next().value;
 			if (oldest === undefined) break;

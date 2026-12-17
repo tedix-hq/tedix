@@ -211,10 +211,21 @@ export async function verifyHumanMcpGrantStages(
 	let facts = providerFactsCache.get(factsKey);
 	if (facts && platformScope) {
 		const deadline = Date.now() + PROVIDER_BUDGET_MS;
+		const started = Date.now();
 		const user = await loadProviderUser(env, input.descopeUserId, deadline);
 		mark("provider_user");
-		if ("denied" in user)
+		if ("denied" in user) {
+			console.warn(
+				JSON.stringify({
+					_tr: "mcp_grant_provider_failed",
+					phases: ["user"],
+					phase_ms: { user: Date.now() - started },
+					past_deadline: Date.now() >= deadline,
+					budget_ms: PROVIDER_BUDGET_MS,
+				}),
+			);
 			return deny(Date.now() >= deadline ? "provider_timeout" : user.denied);
+		}
 		facts = { ...facts, ...user.facts };
 	} else if (facts) {
 		mark("provider_cache");
@@ -230,12 +241,44 @@ export async function verifyHumanMcpGrantStages(
 			ledger.resourceOwner,
 		);
 		if ("denied" in loaded) {
-			if (loaded.denied === "provider_unavailable" && Date.now() >= deadline)
-				return deny("provider_timeout");
-			return deny(loaded.denied);
+			// When the provider gives no answer at all, the last complete answer
+			// it gave for this exact consent (bounded age, never for platform
+			// administration) stands in rather than refusing every call while it
+			// stalls. Tedix revoke paths forget it; the ledger is still judged.
+			const last =
+				loaded.unreachable && !platformScope
+					? providerFactsCache.lastVerified(factsKey)
+					: null;
+			const failure = loaded.failure;
+			// Fixed phase names and durations only: no identity or grant data.
+			const detail = {
+				phases: failure?.phases ?? [],
+				phase_ms: failure?.phaseMs ?? {},
+				past_deadline: Date.now() >= deadline,
+				budget_ms: PROVIDER_BUDGET_MS,
+			};
+			if (!last) {
+				if (failure)
+					console.warn(
+						JSON.stringify({ _tr: "mcp_grant_provider_failed", ...detail }),
+					);
+				if (loaded.denied === "provider_unavailable" && Date.now() >= deadline)
+					return deny("provider_timeout");
+				return deny(loaded.denied);
+			}
+			console.warn(
+				JSON.stringify({
+					_tr: "mcp_grant_provider_last_verified",
+					...detail,
+					age_ms: last.ageMs,
+				}),
+			);
+			facts = last.value;
+			mark("provider_last_verified");
+		} else {
+			facts = loaded.facts;
+			if (facts.consentScopes) providerFactsCache.set(factsKey, facts);
 		}
-		facts = loaded.facts;
-		if (facts.consentScopes) providerFactsCache.set(factsKey, facts);
 	}
 	// Provider facts may be shared by requests with different tokens, so this
 	// request's own scopes are always judged against them here.

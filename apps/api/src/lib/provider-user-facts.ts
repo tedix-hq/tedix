@@ -21,9 +21,26 @@ export const PROVIDER_BUDGET_MS = 2_000;
  */
 const PROVIDER_ATTEMPT = { timeoutMs: 700, minAttemptMs: 500 } as const;
 
+type ProviderPhase = "registered_scopes" | "client" | "user" | "consent";
+
+/** Which provider reads failed and how long each read took, content-free. */
+export interface ProviderReadFailure {
+	phases: ProviderPhase[];
+	phaseMs: Partial<Record<ProviderPhase, number>>;
+	pastDeadline: boolean;
+}
+
 type ProviderFactsResult =
 	| { facts: ProviderGrantFacts }
-	| { denied: Extract<HumanMcpGrantDecision, { allowed: false }>["reason"] };
+	| {
+			denied: Extract<HumanMcpGrantDecision, { allowed: false }>["reason"];
+			/**
+			 * The provider gave no usable answer (a read failed or it returned an
+			 * error), as opposed to an answer that refuses this grant.
+			 */
+			unreachable?: true;
+			failure?: ProviderReadFailure;
+	  };
 
 type ProviderUserFacts = Pick<
 	ProviderGrantFacts,
@@ -74,9 +91,19 @@ export async function loadProviderFacts(
 	deadline: number,
 	resourceOwner?: { resourceUrl: string; resourceUrlOwners: number },
 ): Promise<ProviderFactsResult> {
+	let failure: ProviderReadFailure | undefined;
 	const deny = (
 		reason: Extract<HumanMcpGrantDecision, { allowed: false }>["reason"],
-	): ProviderFactsResult => ({ denied: reason });
+	): ProviderFactsResult => ({
+		denied: reason,
+		...(failure ? { failure } : {}),
+	});
+	const unreachable = (): ProviderFactsResult => ({
+		denied: "provider_unavailable",
+		unreachable: true,
+		...(failure ? { failure } : {}),
+	});
+	const phaseMs: ProviderReadFailure["phaseMs"] = {};
 	try {
 		const management = getManagementClient(
 			{
@@ -94,7 +121,7 @@ export async function loadProviderFacts(
 				async (span) => {
 					const started = Date.now();
 					const measure = async <T>(
-						phase: "registered_scopes" | "client" | "user" | "consent",
+						phase: ProviderPhase,
 						read: () => Promise<T>,
 					): Promise<T> => {
 						const start = Date.now();
@@ -102,10 +129,8 @@ export async function loadProviderFacts(
 							return await read();
 						} finally {
 							// Fixed phase names and durations only: no identity or grant data.
-							span.setAttribute(
-								`tedix.mcp_grant.${phase}_ms`,
-								Date.now() - start,
-							);
+							phaseMs[phase] = Date.now() - start;
+							span.setAttribute(`tedix.mcp_grant.${phase}_ms`, phaseMs[phase]);
 						}
 					};
 					try {
@@ -161,20 +186,18 @@ export async function loadProviderFacts(
 		)
 			.filter(([, result]) => result.status === "rejected")
 			.map(([phase]) => phase);
-		// Fixed phase names only, so the next stalled read names its endpoint.
+		// The caller logs it, with whether the grant was refused or served.
 		if (failed.length > 0)
-			console.warn(
-				JSON.stringify({
-					_tr: "mcp_grant_provider_failed",
-					phases: failed,
-					past_deadline: Date.now() >= deadline,
-				}),
-			);
-		if (scopeResult.status === "rejected") return deny("provider_unavailable");
+			failure = {
+				phases: failed,
+				phaseMs,
+				pastDeadline: Date.now() >= deadline,
+			};
+		if (scopeResult.status === "rejected") return unreachable();
 		const supported = scopeResult.value;
 		if (!supported || input.tokenScopes.some((scope) => !supported.has(scope)))
 			return deny("scope_missing");
-		if (clientResult.status === "rejected") return deny("provider_unavailable");
+		if (clientResult.status === "rejected") return unreachable();
 		const registered = clientResult.value.filter(
 			(client) =>
 				client.mcpServerId === input.mcpServerId &&
@@ -184,18 +207,13 @@ export async function loadProviderFacts(
 		);
 		if (registered.length !== 1) return deny("client_not_registered");
 		if (userResult.status === "rejected" || consentResult.status === "rejected")
-			return deny("provider_unavailable");
+			return unreachable();
 		const appId = registered[0]!.id;
 		const user = userResult.value;
 		const consents = consentResult.value;
-		if (
-			!user.ok ||
-			!user.data ||
-			!consents.ok ||
-			!Array.isArray(consents.data)
-		) {
+		if (!user.ok || !consents.ok) return unreachable();
+		if (!user.data || !Array.isArray(consents.data))
 			return deny("provider_unavailable");
-		}
 		if (
 			input.tokenScopes.includes("platform:admin") &&
 			!user.data.roleNames?.includes("platform-admin")
@@ -229,6 +247,6 @@ export async function loadProviderFacts(
 			},
 		};
 	} catch {
-		return deny("provider_unavailable");
+		return unreachable();
 	}
 }

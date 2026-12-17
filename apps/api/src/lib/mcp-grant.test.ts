@@ -18,6 +18,7 @@ import {
 	listHumanMcpAuthorizations,
 } from "./human-mcp-sign-ins";
 import { forgetHumanMcpProviderFacts } from "./mcp-grant";
+import { LAST_VERIFIED_PROVIDER_FACTS_MAX_AGE_MS } from "./provider-facts-cache";
 
 const mocks = vi.hoisted(() => ({
 	setAttribute: vi.fn(),
@@ -634,6 +635,41 @@ describe("verifyHumanMcpGrant", () => {
 				reason: "provider_timeout",
 			});
 			expect(mocks.finalizeMcpConsentGrant).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("serves the last verified provider facts while the provider times out, within a bounded age", async () => {
+		vi.useFakeTimers();
+		try {
+			const timeOut = () =>
+				mocks.searchDescopeMcpServerClients.mockImplementationOnce(
+					async (_env, _input, { deadline }) => {
+						vi.setSystemTime(deadline);
+						throw new Error("provider request timed out");
+					},
+				);
+			expect((await verifyGrant()).allowed).toBe(true);
+			// Past the 30-second reuse window, a stalled provider is not a refusal.
+			vi.advanceTimersByTime(60_000);
+			timeOut();
+			expect(await verifyGrant()).toMatchObject({ allowed: true });
+			// A Tedix revoke forgets the kept facts at once.
+			forgetHumanMcpProviderFacts({ descopeUserId: input.descopeUserId });
+			timeOut();
+			expect(await verifyGrant()).toMatchObject({
+				allowed: false,
+				reason: "provider_timeout",
+			});
+			// Past the bounded age, the timeout is a refusal again.
+			expect((await verifyGrant()).allowed).toBe(true);
+			vi.advanceTimersByTime(LAST_VERIFIED_PROVIDER_FACTS_MAX_AGE_MS + 1);
+			timeOut();
+			expect(await verifyGrant()).toMatchObject({
+				allowed: false,
+				reason: "provider_timeout",
+			});
 		} finally {
 			vi.useRealTimers();
 		}
