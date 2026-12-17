@@ -212,9 +212,14 @@ describe("ShareControls", () => {
 	it("retries a failed link load and disables Retry until it finishes", async () => {
 		const retry = Promise.withResolvers<{ items: OsShareLink[] }>();
 		sharesApi.list
-			.mockRejectedValueOnce(new Error("fetch failed"))
+			.mockRejectedValueOnce(
+				new Error("NetworkError when attempting to fetch resource."),
+			)
 			.mockReturnValueOnce(retry.promise);
 		const container = await openDialog();
+		expect(container.textContent).toContain(
+			"Can't load the link right now. Try again later.",
+		);
 		const button = findButton(container, "Retry");
 		expect(button.disabled).toBe(false);
 
@@ -227,6 +232,16 @@ describe("ShareControls", () => {
 		await flush();
 		expect(container.querySelector("[data-share-link-current]")).not.toBeNull();
 		expect(container.textContent).not.toContain("Can't load the link");
+	});
+
+	it("shows a short server message for a failed link load", async () => {
+		sharesApi.list.mockRejectedValue({
+			code: "FORBIDDEN",
+			message: "Sharing is disabled.",
+		});
+		const container = await openDialog();
+		expect(container.textContent).toContain("Sharing is disabled.");
+		expect(container.textContent).not.toContain("Try again later.");
 	});
 
 	it("creates a new link for the organization, not anyone with the link, by default", async () => {

@@ -1,5 +1,6 @@
 import type { osApi } from "@/lib/api";
 import { formatNameList } from "@/lib/format";
+import { errorMessage } from "@/lib/orpc-error";
 import { relativeTime } from "@/lib/time";
 import type { OsShareLink } from "@tedix/api-contract/contracts/os-shares";
 
@@ -39,13 +40,8 @@ export function shareExpiryLabel(
 	return `${verb} ${relativeTime(share.expiresAt)}`;
 }
 
-/** Server messages are written for people; bare status words are not. */
 export function shareErrorText(error: unknown, fallback: string): string {
-	const message = error instanceof Error ? error.message.trim() : "";
-	// "Not Found", "Forbidden", "fetch failed": a status, not an explanation.
-	return message.split(/\s+/).length >= 4
-		? message
-		: `${fallback} Try again later.`;
+	return errorMessage(error, `${fallback} Try again later.`);
 }
 
 /** What the server says a change would do, before it is made. */
