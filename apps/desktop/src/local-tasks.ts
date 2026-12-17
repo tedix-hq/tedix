@@ -588,6 +588,12 @@ export function runFolderTasks(
 		return session.id;
 	};
 
+	const backOff = (source: TaskSource, item: WorkItem, error: unknown) => {
+		refused.set(item.id, Date.now() + 60_000);
+		if (error instanceof LocalApiError && error.code === "UNAUTHORIZED")
+			sessions.delete(source.executor);
+	};
+
 	const work = async (source: TaskSource, item: WorkItem) => {
 		const sessionId = await session(source);
 		if (signal.aborted) return;
@@ -648,18 +654,26 @@ export function runFolderTasks(
 		await pending;
 		if (rejected.signal.aborted) return;
 		const stopped = signal.aborted;
-		await call(
-			"workItems/settleAttempt",
-			{
-				id: item.id,
-				attemptId: attempt.id,
-				outcome: stopped ? "cancelled" : outcome.ok ? "succeeded" : "failed",
-				summary: stopped
-					? "Tedix stopped running tasks in this folder."
-					: outcome.text.trim().slice(0, SUMMARY_LIMIT) || "No reply text.",
-			},
-			sessionId,
-		);
+		try {
+			await call(
+				"workItems/settleAttempt",
+				{
+					id: item.id,
+					attemptId: attempt.id,
+					outcome: stopped ? "cancelled" : outcome.ok ? "succeeded" : "failed",
+					summary: stopped
+						? "Tedix stopped running tasks in this folder."
+						: outcome.text.trim().slice(0, SUMMARY_LIMIT) || "No reply text.",
+				},
+				sessionId,
+			);
+		} catch (error) {
+			backOff(source, item, error);
+			log(
+				`local tasks: could not save the result of task ${item.id}: ${error instanceof Error ? error.message : error}`,
+			);
+			return;
+		}
 		log(
 			`local tasks: ${source.executor} ${outcome.ok ? "finished" : "failed"} task ${item.id}`,
 		);
@@ -693,10 +707,7 @@ export function runFolderTasks(
 			busy.add(source.executor);
 			void work(source, item)
 				.catch((error: unknown) => {
-					// A task this Mac cannot start now waits a minute before the next try.
-					refused.set(item.id, Date.now() + 60_000);
-					if (error instanceof LocalApiError && error.code === "UNAUTHORIZED")
-						sessions.delete(source.executor);
+					backOff(source, item, error);
 					log(
 						`local tasks: task ${item.id} did not start: ${error instanceof Error ? error.message : error}`,
 					);

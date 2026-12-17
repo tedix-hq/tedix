@@ -1,6 +1,7 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 
-mock.module("./log", () => ({ log: () => {} }));
+const log = mock<(line: string) => void>();
+mock.module("./log", () => ({ log }));
 
 const { runFolderTasks } = await import("./local-tasks");
 
@@ -75,3 +76,89 @@ test("starts a ready task that sits past the first 50 accepted tasks", async () 
 	});
 	expect(started).toEqual(["ready-task"]);
 });
+const task = {
+	id: "task-1",
+	title: "Test folder task",
+	description: null,
+	disposition: "accepted",
+	executorId: "local-api-openai",
+	executorType: "external_agent",
+	dispatchState: "ready",
+};
+
+test.each([
+	[
+		"externalAgentIdentity/openOwnerHostSession",
+		"local tasks: task task-1 did not start: Request refused",
+	],
+	[
+		"workItems/startAttempt",
+		"local tasks: task task-1 did not start: Request refused",
+	],
+	[
+		"workItems/settleAttempt",
+		"local tasks: could not save the result of task task-1: Request refused",
+	],
+])(
+	"reports a failure from %s at the right stage",
+	async (failure, expected) => {
+		const controller = new AbortController();
+		const reported = Promise.withResolvers<string>();
+		log.mockReset();
+		log.mockImplementation((line) => {
+			if (line.endsWith("Request refused")) reported.resolve(line);
+		});
+		const respond = async (url: Parameters<typeof fetch>[0]) => {
+			const path = String(url).replace("http://localhost:8790/rpc/", "");
+			if (path === failure)
+				return Response.json(
+					{ json: { message: "Request refused" } },
+					{ status: 503 },
+				);
+			switch (path) {
+				case "workItems/list":
+					return Response.json({ json: { data: [task] } });
+				case "externalAgentIdentity/openOwnerHostSession":
+					return Response.json({ json: { session: { id: "session-1" } } });
+				case "workItems/startAttempt":
+					return Response.json({ json: { attempt: { id: "attempt-1" } } });
+				case "https://api.openai.com/v1/chat/completions":
+					return Response.json({
+						choices: [{ message: { content: "Done." } }],
+					});
+				default:
+					throw new Error(`Unexpected request: ${path}`);
+			}
+		};
+		const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
+			Object.assign(respond, { preconnect: fetch.preconnect }),
+		);
+
+		try {
+			runFolderTasks(
+				import.meta.dir,
+				{ projectId: "project-1", workspaceId: "workspace-1", appId: "app-1" },
+				[
+					{
+						executor: "local-api-openai",
+						label: "Test agent",
+						provider: "openai",
+						key: "test-key",
+						model: "test-model",
+					},
+				],
+				controller.signal,
+			);
+
+			expect(await reported.promise).toBe(expected);
+			expect(log.mock.calls.flat()).toEqual(
+				failure === "workItems/settleAttempt"
+					? ["local tasks: local-api-openai started task task-1", expected]
+					: [expected],
+			);
+		} finally {
+			controller.abort();
+			fetchMock.mockRestore();
+		}
+	},
+);
