@@ -113,8 +113,12 @@ export function skillToolFields(
 	};
 }
 
+type SkillDiscoveryContext = Partial<
+	Pick<ServerContext, "apiClient" | "apiOrganizationId" | "env" | "ctx">
+>;
+
 const skillDiscoveryRowsCache = new WeakMap<
-	ServerContext,
+	SkillDiscoveryContext,
 	Promise<SkillDiscoveryRow[]>
 >();
 
@@ -125,12 +129,12 @@ const SKILL_DISCOVERY_HIDDEN_LIFECYCLES = new Set([
 ]);
 
 export function getSkillDiscoveryRows(
-	serverCtx: ServerContext,
+	serverCtx: SkillDiscoveryContext,
 ): Promise<SkillDiscoveryRow[]> {
 	const cached = skillDiscoveryRowsCache.get(serverCtx);
 	if (cached) return cached;
 	const loaded = (async (): Promise<SkillDiscoveryRow[]> => {
-		if (!serverCtx.apiClient?.skills?.listByOrg) return [];
+		if (!serverCtx.apiClient?.skills?.listByOrg || !serverCtx.env) return [];
 		try {
 			const result = await getCachedOrgSkillDiscovery({
 				apiClient: serverCtx.apiClient,

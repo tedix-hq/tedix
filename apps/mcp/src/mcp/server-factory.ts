@@ -23,8 +23,6 @@ import { setBoundedCacheEntry } from "../lib/bounded-cache";
 import { joinInFlightLoad } from "../lib/step-budget";
 import { withUpstreamRetry } from "../upstream";
 import { shouldBypassCodeModeForCaller } from "./caller-identity";
-import { hasPlatformMcpScope } from "./handler-caller-scope";
-import { isPlatformAudienceTool } from "@tedix/mcp-shared/auth/tool-scopes";
 import { buildServerInstructions } from "./server-instructions";
 import { buildCspForApp, fetchWidgetHtmlForApp } from "./server-widget-csp";
 import {
@@ -36,7 +34,7 @@ import {
 	type CachedAppData,
 } from "./app-context-cache";
 import { ToolHandler } from "./handler";
-import { copyCatalogTool } from "./catalog-projection";
+import { loadServerTools } from "./server-loaded-tools";
 import { withWorkReadDetail } from "./work-read-detail";
 import { resolveToolWidgetRoute } from "./utils/render-widget";
 import { registerResourceTemplates } from "./registration/resource-templates";
@@ -408,16 +406,6 @@ export async function buildMcpServer(
 	// surface (list, search, describe and invoke) for the authenticated caller.
 	// Code Mode outer tools and the native catalog pair are code-built and
 	// never come from cachedData.tools, so they are unaffected.
-	const grantAllowSet =
-		callerIdentity?.allowedTools != null
-			? new Set(callerIdentity.allowedTools)
-			: null;
-
-	// Staff tools are mounted only for platform principals and service calls.
-	const platformPrincipal =
-		callerIdentity?.authType === "service" ||
-		hasPlatformMcpScope(callerIdentity);
-
 	const codeModeRequested = cachedData.metadata?.mcpConfig?.codeMode === true;
 	// Programmatic direct tool calls should not materialize giant aggregate
 	// surfaces. They already identify the exact D1 tool they want; Code Mode
@@ -433,34 +421,19 @@ export async function buildMcpServer(
 			? new Set([requestedToolName])
 			: null;
 
-	// Count owners before applying caller filters. An opted-in name must identify
-	// one hydrated row even when the other owner would not be exposed.
-	const seenToolIds = new Set<string>();
-	const duplicateToolIds = new Set<string>();
-	for (const { toolId } of cachedData.tools) {
-		if (seenToolIds.has(toolId)) duplicateToolIds.add(toolId);
-		else seenToolIds.add(toolId);
-	}
-	for (const tool of cachedData.tools) {
-		const duplicate = duplicateToolIds.has(tool.toolId);
-		if (tool.config?.nativeDirect === true && duplicate) continue;
-		if (
-			tool.config?.transport === "catalog" &&
-			(!isConfiguredCatalogTool(tool) || duplicate)
-		)
-			continue;
-		if (allowSet && !allowSet.has(tool.toolId)) continue;
-		if (grantAllowSet && !grantAllowSet.has(tool.toolId)) continue;
-		if (!platformPrincipal && isPlatformAudienceTool(tool)) continue;
-		serverCtx.loadedTools.set(tool.toolId, copyCatalogTool(tool));
-	}
+	loadServerTools(
+		serverCtx.loadedTools,
+		cachedData.tools,
+		callerIdentity,
+		allowSet,
+	);
 
 	if (allowSet) {
 		console.log(
 			`[MCP] Filtered to ${serverCtx.loadedTools.size}/${cachedData.tools.length} tools (chatgptToolAllowlist)`,
 		);
 	}
-	if (grantAllowSet) {
+	if (callerIdentity?.allowedTools != null) {
 		console.log(
 			`[MCP] Filtered to ${serverCtx.loadedTools.size}/${cachedData.tools.length} tools (grant allowedTools)`,
 		);
@@ -485,6 +458,7 @@ export async function buildMcpServer(
 			server,
 			serverCtx,
 			shardCodeCall ? () => enrichToolsWithSkills(serverCtx) : undefined,
+			cachedData.tools,
 		);
 		if (!codeModeActive && shardCodeCall)
 			await enrichToolsWithSkills(serverCtx);

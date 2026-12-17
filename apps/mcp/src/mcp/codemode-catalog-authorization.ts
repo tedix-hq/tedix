@@ -82,7 +82,7 @@ type CatalogAuthorization =
 	  };
 
 export type CallerCatalogState = {
-	serverCtx: ServerContext;
+	serverCtx: Pick<ServerContext, "callerIdentity" | "appMetadata">;
 	tool: Parameters<ReturnType<typeof createNativeDescriptorLookup>>[0];
 	namespace: string;
 	describeNativeTool: ReturnType<typeof createNativeDescriptorLookup>;
@@ -189,7 +189,10 @@ export const CALLER_CATALOG_PROPERTIES = {
 } satisfies PropertyDescriptorMap;
 
 export function* catalogToolRows(
-	serverCtx: ServerContext,
+	serverCtx: Pick<
+		ServerContext,
+		"appSlug" | "connectionAppSlug" | "loadedTools"
+	>,
 	namespaceOverrides: Record<string, string> | undefined,
 	collisionKeys: ReadonlySet<string>,
 	platformMounts: ReturnType<typeof connectPlatformMounts>,

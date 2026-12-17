@@ -42,7 +42,10 @@ import type { DiscoveryAnnotations } from "./codemode-discovery-describe";
 import type { MountedCatalog } from "./codemode-mounted-catalog";
 
 export function buildDiscoverySearch(
-	serverCtx: ServerContext,
+	serverCtx: Pick<ServerContext, "app" | "callerIdentity"> &
+		Partial<
+			Pick<ServerContext, "apiClient" | "apiOrganizationId" | "env" | "ctx">
+		>,
 	{
 		catalog,
 		catalogBuiltAt,
@@ -59,7 +62,7 @@ export function buildDiscoverySearch(
 		platformCatalogFor,
 	}: MountedCatalog,
 	namespaces: string[],
-	{ annotateDiscovery }: DiscoveryAnnotations,
+	{ annotateDiscovery }: Pick<DiscoveryAnnotations, "annotateDiscovery">,
 	executionRefs?: CodeModeExecutionRefs,
 ) {
 	// localeCompare per comparison dominated the ranked sort at catalog scale;

@@ -37,8 +37,19 @@ import {
 
 export type Catalog = Record<string, Record<string, CatalogToolEntry>>;
 
+export type CatalogMountContext = Pick<
+	ServerContext,
+	| "app"
+	| "appSlug"
+	| "appMetadata"
+	| "connectionAppSlug"
+	| "callerIdentity"
+	| "loadedTools"
+	| "requestMeta"
+>;
+
 export function buildMountedCatalog(
-	serverCtx: ServerContext,
+	serverCtx: CatalogMountContext,
 	namespaceOverrides: Record<string, string> | undefined,
 	collisionKeys: ReadonlySet<string>,
 ) {

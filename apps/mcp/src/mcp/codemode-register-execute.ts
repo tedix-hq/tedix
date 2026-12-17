@@ -75,6 +75,7 @@ import {
 	resolveLazyCatalogProvider,
 	type describeCodeModeTools,
 } from "./codemode-register-discovery";
+import type { AppTool } from "./server-context";
 import { runRegisteredCodeMode } from "./codemode-register-dispatch";
 import { codeModeFailureResults } from "./codemode-register-failures";
 import { resolveCodeModeRuntimeUiProviders } from "./codemode-register-runtime-ui";
@@ -95,6 +96,7 @@ export function registerCodeModeExecute(
 		catalogSize,
 		takeExecution,
 		enrichDiscovery,
+		roleDiscoveryTools,
 	}: {
 		discovery: ReturnType<typeof describeCodeModeTools>;
 		mcpConfig: Record<string, unknown> | undefined;
@@ -111,6 +113,7 @@ export function registerCodeModeExecute(
 			groups: ReturnType<typeof buildLazyNamespaceGroups>;
 		};
 		enrichDiscovery: (() => Promise<void>) | undefined;
+		roleDiscoveryTools?: readonly AppTool[];
 	},
 ) {
 	const {
@@ -200,6 +203,7 @@ export function registerCodeModeExecute(
 				executionRefs,
 				collisionKeys,
 				enrichDiscovery,
+				roleDiscoveryTools,
 			);
 			const runtimeUiProviders = resolveCodeModeRuntimeUiProviders({
 				serverCtx,

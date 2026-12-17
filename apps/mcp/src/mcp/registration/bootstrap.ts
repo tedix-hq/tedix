@@ -70,8 +70,13 @@ const writeWidgetTelemetry = createTelemetryWriter("mcp.widget.analytics");
  * Satisfies OpenAI Apps SDK requirement of ≥1 tool during initialize handshake.
  */
 /** Literal wire identity and caller-relative eligibility; never an execution grant. */
+type NativeDescriptorContext = Pick<
+	ServerContext,
+	"appMetadata" | "appSlug" | "callerIdentity" | "loadedTools"
+>;
+
 function nativeDescriptor(
-	agent: ServerContext,
+	agent: NativeDescriptorContext,
 	tool: AppTool,
 	registry: ReadonlyArray<AppTool>,
 ) {
@@ -114,7 +119,7 @@ function nativeDescriptor(
 
 /** Index once per request; repeated full-registry copies exhaust large gateways. */
 export function createNativeDescriptorLookup(
-	agent: ServerContext,
+	agent: NativeDescriptorContext,
 	registry: Iterable<AppTool> = agent.loadedTools.values(),
 ) {
 	const byName = new Map<string, AppTool[]>();

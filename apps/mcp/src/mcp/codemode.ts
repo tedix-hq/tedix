@@ -15,7 +15,7 @@
  * @module @tedix/mcp/mcp/codemode
  */
 import { type McpServer } from "@modelcontextprotocol/server";
-import { type ServerContext } from "./server-context";
+import type { AppTool, ServerContext } from "./server-context";
 import { isCodeModeAvailable } from "@tedix/mcp-shared/codemode";
 import {
 	addPlatformAliasGroups,
@@ -47,6 +47,7 @@ export async function registerCodeModeTools(
 	server: McpServer,
 	serverCtx: ServerContext,
 	enrichDiscovery?: () => Promise<void>,
+	roleDiscoveryTools?: readonly AppTool[],
 ): Promise<boolean> {
 	const env = serverCtx.env;
 
@@ -151,6 +152,7 @@ export async function registerCodeModeTools(
 		catalogSize,
 		takeExecution,
 		enrichDiscovery,
+		roleDiscoveryTools,
 	});
 
 	writeCodeModeLog(() =>

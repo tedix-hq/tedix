@@ -9,7 +9,9 @@ import type { ServerContext } from "./server-context";
 
 export const CONNECT_PLATFORM_NAMESPACE = "tedix";
 
-export function connectPlatformMounts(server: ServerContext) {
+export function connectPlatformMounts(
+	server: Pick<ServerContext, "callerIdentity" | "appSlug" | "appMetadata">,
+) {
 	const selected = server.callerIdentity?.verifiedMultiOrgOrganizations;
 	if (
 		server.appSlug !== "connect" ||

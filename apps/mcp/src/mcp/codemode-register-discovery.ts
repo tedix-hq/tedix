@@ -23,6 +23,8 @@ import {
 	buildCodeModeDescription,
 	MAX_CODEMODE_DESCRIPTION_CHARS,
 } from "./codemode-guidance";
+import type { AppTool } from "./server-context";
+import { roleDiscoveryProbe } from "./codemode-role-discovery";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
 import { UI_TOOL_COUNT } from "./codemode-register-runtime-ui";
 
@@ -158,6 +160,7 @@ export function resolveLazyCatalogProvider(
 	executionRefs: CodeModeExecutionRefs,
 	collisionKeys: ReadonlySet<string>,
 	enrichDiscovery?: () => Promise<void>,
+	roleDiscoveryTools?: readonly AppTool[],
 ): ResolvedProvider {
 	let resolving: Promise<ResolvedProvider> | undefined;
 	const resolveCatalog = async () => {
@@ -171,17 +174,9 @@ export function resolveLazyCatalogProvider(
 			),
 		);
 	};
-	return {
-		name: "discover",
-		fns: Object.fromEntries(
-			[
-				"search",
-				"describe",
-				"list_namespaces",
-				"read_result",
-				"ls",
-				"read",
-			].map((name) => [
+	const functions = Object.fromEntries(
+		["search", "describe", "list_namespaces", "read_result", "ls", "read"].map(
+			(name) => [
 				name,
 				async (...args: unknown[]) => {
 					const resolved = await (resolving ??= resolveCatalog());
@@ -194,7 +189,17 @@ export function resolveLazyCatalogProvider(
 							JSON.stringify(result)?.length ?? 0;
 					return result;
 				},
-			]),
+			],
 		),
-	};
+	);
+	const verifyRoles =
+		roleDiscoveryTools &&
+		roleDiscoveryProbe(
+			serverCtx,
+			roleDiscoveryTools,
+			namespaceOverrides,
+			executionRefs,
+		);
+	if (verifyRoles) functions.verify_role_visibility = verifyRoles;
+	return { name: "discover", fns: functions };
 }

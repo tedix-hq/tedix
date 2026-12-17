@@ -23,6 +23,8 @@ import { enforceNativeToolScopeGate } from "./tool-registration-policy";
 
 import { catalogToolCallables } from "./codemode-catalog-authorization";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
+import { createExecutionRefs } from "./codemode-credit-admission";
+import { resolveLazyCatalogProvider } from "./codemode-register-discovery";
 import { MAX_QUERY_TERMS, searchQueryTerms } from "./codemode-catalog-search";
 import { withRetiredToolAliases } from "./retired-tool-aliases";
 import { addPlatformAliasGroups } from "./codemode-namespace-groups";
@@ -482,4 +484,96 @@ it("keeps platform-admin tools out of a tenant caller's discovery", async () => 
 			["billing.list_credits", false],
 		]),
 	);
+});
+
+it("verifies both discovery roles without mounting staff calls for the executor", async () => {
+	const member = tool({
+		toolId: "billing__get_my_credits",
+		description: "Read my credits",
+		config: { transport: "rpc", endpoint: "billing/getMyCredits" },
+	});
+	const staff = [
+		["grant_top_up_credits", "grantTopUpCredits"],
+		["set_account_credits", "setAccountCredits"],
+		["grant_usage_reset", "grantUsageReset"],
+	].map(([name, endpoint]) =>
+		tool({
+			toolId: `billing__${name}`,
+			description: "Manage credits",
+			config: { transport: "rpc", endpoint: `billing/${endpoint}` },
+		}),
+	);
+	const callerIdentity = {
+		authType: "external_agent",
+		organizationId: "org-fixture",
+		externalAgentSessionId: "session-fixture",
+		scopes: ["mcp:catalog.read"],
+	};
+	const ctx = {
+		app: { organizationId: "org-fixture" },
+		appSlug: "tedix-unified",
+		appMetadata: null,
+		callerIdentity,
+		loadedTools: new Map([[member.toolId, member]]),
+		codeModeCatalogComplete: true,
+		traceId: "trace-fixture",
+	} as unknown as ServerContext;
+	const refs = { ...createExecutionRefs(), executionId: "execution-fixture" };
+	const provider = resolveLazyCatalogProvider(
+		ctx,
+		undefined,
+		refs,
+		new Set(),
+		undefined,
+		[member, ...staff],
+	);
+
+	await expect(
+		provider.fns.verify_role_visibility!({ organization: "another" }),
+	).rejects.toThrow("no arguments");
+	await expect(provider.fns.verify_role_visibility!()).resolves.toMatchObject({
+		pass: true,
+		executionId: "execution-fixture",
+		traceId: "trace-fixture",
+		roles: [
+			{ role: "organization_member", platformAdmin: false, staffRows: 0 },
+			{ role: "platform_admin", platformAdmin: true, staffRows: 3 },
+		],
+	});
+	expect(ctx.callerIdentity).toBe(callerIdentity);
+	expect([...ctx.loadedTools.keys()]).toEqual([member.toolId]);
+	const discovery = await provider.fns.search!("credits");
+	expect(discovery).toMatchObject({
+		results: [expect.objectContaining({ callable: "billing.get_my_credits" })],
+	});
+
+	const tenant = { ...ctx, appSlug: "fixture-unified" };
+	const tenantProvider = resolveLazyCatalogProvider(
+		tenant,
+		undefined,
+		refs,
+		new Set(),
+		undefined,
+		[member],
+	);
+	await expect(
+		tenantProvider.fns.verify_role_visibility!(),
+	).resolves.toMatchObject({
+		pass: true,
+		roles: [{ staffRows: 0 }, { staffRows: 0 }],
+	});
+
+	const otherOrg = {
+		...ctx,
+		callerIdentity: { ...ctx.callerIdentity!, organizationId: "other-org" },
+	};
+	const refused = resolveLazyCatalogProvider(
+		otherOrg,
+		undefined,
+		refs,
+		new Set(),
+		undefined,
+		[member, ...staff],
+	);
+	expect(refused.fns.verify_role_visibility).toBeUndefined();
 });

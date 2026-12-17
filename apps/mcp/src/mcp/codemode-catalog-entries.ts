@@ -170,7 +170,7 @@ export function projectedToolIdentity(
 }
 
 export function codeModeCollisionOwners(
-	serverCtx: ServerContext,
+	serverCtx: Pick<ServerContext, "loadedTools">,
 	namespaceOverrides: Record<string, string> | undefined,
 ): Map<string, string[]> {
 	const owners = new Map<string, string[]>();
@@ -321,7 +321,7 @@ export function tediNativeInterfaceGroups(
 }
 
 export function callerTediNamespace(
-	serverCtx: ServerContext,
+	serverCtx: Pick<ServerContext, "callerIdentity" | "loadedTools">,
 	namespaceOverrides: Record<string, string> | undefined,
 ): string | undefined {
 	const callerTediId = serverCtx.callerIdentity?.tediId;
