@@ -37,7 +37,12 @@ export async function summarizeFeedOutcome(
 		!summary ||
 		summary === "NONE" ||
 		summary.length > 180 ||
-		/[\n{}]|https?:|[a-f\d]{8,}|\b(?:session|attempt|SHA)\b/i.test(summary)
+		/[\n{}]|https?:/i.test(summary) ||
+		/\b(?:ses_[a-z\d]+|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\b/i.test(
+			summary,
+		) ||
+		/\b(?:session|attempt|sha)(?:\s+|[:#-]\s*)[a-f\d]{7,}\b/i.test(summary) ||
+		/\b(?=[a-f\d]*[a-f])(?=[a-f\d]*\d)[a-f\d]{8,}\b/i.test(summary)
 	)
 		return null;
 	return scrubText(summary);
