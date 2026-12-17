@@ -8,6 +8,7 @@ import {
 	AppWindow,
 	ChartBar,
 	Check,
+	Code,
 	Globe,
 	Headphones,
 	Key,
@@ -72,7 +73,7 @@ export function FeaturesSection({
 			name: "API access",
 			description: "Programmatic access to manage your apps",
 			enabled: features.apiAccess || false,
-			icon: ChartBar,
+			icon: Code,
 		},
 		{
 			name: "Priority support",
