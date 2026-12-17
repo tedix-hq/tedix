@@ -36,9 +36,12 @@ export async function handleInternalRoutes(
 		if (!isServiceBinding(request.headers))
 			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
 		try {
-			const body = (await request.json()) as Record<string, unknown>;
+			const body = (await request.json().catch(() => null)) as Record<
+				string,
+				unknown
+			> | null;
 			if (
-				typeof body.organizationId !== "string" ||
+				typeof body?.organizationId !== "string" ||
 				!body.organizationId ||
 				typeof body.receiptId !== "string" ||
 				!body.receiptId ||
@@ -71,9 +74,12 @@ export async function handleInternalRoutes(
 		if (!isServiceBinding(request.headers))
 			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
 		try {
-			const body = (await request.json()) as Record<string, unknown>;
+			const body = (await request.json().catch(() => null)) as Record<
+				string,
+				unknown
+			> | null;
 			if (
-				typeof body.organizationId !== "string" ||
+				typeof body?.organizationId !== "string" ||
 				!body.organizationId ||
 				typeof body.receiptId !== "string" ||
 				!body.receiptId ||
@@ -122,9 +128,12 @@ export async function handleInternalRoutes(
 		if (!isServiceBinding(request.headers))
 			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
 		try {
-			const body = (await request.json()) as Record<string, unknown>;
+			const body = (await request.json().catch(() => null)) as Record<
+				string,
+				unknown
+			> | null;
 			if (
-				typeof body.organizationId !== "string" ||
+				typeof body?.organizationId !== "string" ||
 				!body.organizationId ||
 				typeof body.rootAppId !== "string" ||
 				!body.rootAppId ||
@@ -222,28 +231,21 @@ export async function handleInternalRoutes(
 		request.method === "POST" &&
 		url.pathname === "/__internal/invalidate-scope-cache"
 	) {
-		if (!isServiceBinding(request.headers)) {
-			return new Response(JSON.stringify(SERVICE_CALLS_ONLY), {
-				status: 403,
-				headers: { "Content-Type": "application/json" },
-			});
-		}
-		try {
-			const body = (await request.json()) as { mcpServerId?: string };
-			invalidateToolDefinitionsByScope();
-			const cleared = invalidateAihM2mClientScopeCache(
-				body.mcpServerId ? { mcpServerId: body.mcpServerId } : undefined,
-			);
-			return new Response(JSON.stringify({ ok: true, cleared }), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
-			});
-		} catch {
-			return new Response(JSON.stringify({ ok: true, cleared: 0 }), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
-			});
-		}
+		if (!isServiceBinding(request.headers))
+			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
+		const body = (await request.json().catch(() => null)) as {
+			mcpServerId?: unknown;
+		} | null;
+		if (!body || typeof body !== "object" || Array.isArray(body))
+			return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+		const { mcpServerId } = body;
+		if (mcpServerId !== undefined && typeof mcpServerId !== "string")
+			return Response.json({ error: "Invalid mcpServerId" }, { status: 400 });
+		invalidateToolDefinitionsByScope();
+		const cleared = invalidateAihM2mClientScopeCache(
+			mcpServerId ? { mcpServerId } : undefined,
+		);
+		return Response.json({ ok: true, cleared });
 	}
 
 	// Internal service-binding-only route: best-effort Workers Cache purge for
