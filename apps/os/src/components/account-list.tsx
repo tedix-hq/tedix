@@ -23,9 +23,14 @@ export function AccountList(props: AccountListProps) {
 	const groupsByProvider = new Map(
 		props.groups.map((group) => [group.provider.appId, group]),
 	);
-	const [showAvailable, setShowAvailable] = useState(false);
-	const availableOpen =
-		showAvailable || props.availableOpen || active.length === 0;
+	const defaultOpen = Boolean(props.availableOpen) || active.length === 0;
+	const [availableSection, setAvailableSection] = useState({
+		defaultOpen,
+		open: defaultOpen,
+	});
+	if (availableSection.defaultOpen !== defaultOpen) {
+		setAvailableSection({ defaultOpen, open: defaultOpen });
+	}
 	return (
 		<>
 			{active.length > 0 && (
@@ -49,7 +54,10 @@ export function AccountList(props: AccountListProps) {
 			)}
 			{available.length > 0 && (
 				<PageSection aria-label="Available to connect">
-					<Collapsible open={availableOpen} onOpenChange={setShowAvailable}>
+					<Collapsible
+						open={availableSection.open}
+						onOpenChange={(open) => setAvailableSection({ defaultOpen, open })}
+					>
 						<CollapsibleDefaultTrigger>
 							Available to connect
 							<span className="ms-1.5 text-kumo-subtle tabular-nums">
