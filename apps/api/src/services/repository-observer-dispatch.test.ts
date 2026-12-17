@@ -122,7 +122,7 @@ it.each([undefined, true])(
 			deps.schedule.mockResolvedValue(schedule);
 			await expect(
 				observeRepositoryEvent(context, "org-example", event),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			).rejects.toMatchObject({ code: "CONFLICT" });
 		}
 		expect(deps.schedule).toHaveBeenCalledWith(
 			context.db,
@@ -134,6 +134,18 @@ it.each([undefined, true])(
 		expect(deps.enqueue).not.toHaveBeenCalled();
 	},
 );
+
+it("returns a retryable error when the observer enqueue fails", async () => {
+	await configurePolicy(false);
+	deps.enqueue.mockResolvedValueOnce({ status: "failed" });
+
+	await expect(
+		observeRepositoryEvent(context, "org-example", event),
+	).rejects.toMatchObject({
+		code: "SERVICE_UNAVAILABLE",
+		message: "Observer dispatch failed; retry the same event",
+	});
+});
 
 it.each([{ repository: "attacker/fork" }, { branch: "other" }])(
 	"independent policy still rejects mismatched events %s",

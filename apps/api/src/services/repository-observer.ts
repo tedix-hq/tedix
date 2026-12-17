@@ -455,7 +455,7 @@ export async function observeRepositoryEvent(
 		factory?.skillId &&
 		!(await getSkillSchedule(context.db, factory.skillId, orgId))?.enabled
 	)
-		throw new ORPCError("FORBIDDEN", {
+		throw new ORPCError("CONFLICT", {
 			message: "Repository observer factory is paused",
 		});
 	if (event.repository !== config.repository || event.branch !== config.branch)
@@ -855,7 +855,7 @@ async function wakeObserver(
 		metadata: { source: "repository-observer", dispatchMode: "async" },
 	});
 	if (result.status === "failed")
-		throw new ORPCError("INTERNAL_SERVER_ERROR", {
+		throw new ORPCError("SERVICE_UNAVAILABLE", {
 			message: "Observer dispatch failed; retry the same event",
 		});
 }
