@@ -147,6 +147,11 @@ export function staleLaneReminder(db: DbQueryClient, now: string) {
 	))`;
 }
 
+const criticalQuestionPatterns =
+	DEFAULT_DECK_ROUTING.criticalQuestionPatterns.map(
+		(pattern) => new RegExp(pattern, "i"),
+	);
+
 /** Effects and owner-only topics remain human decisions, including malformed declarations. */
 function protectedExpiryRequest(row: WorkInteraction) {
 	const m = row.metadata;
@@ -168,9 +173,7 @@ function protectedExpiryRequest(row: WorkInteraction) {
 				d.data.protectedEffects.length > 0 ||
 				["approval", "outbound"].includes(d.data.kind))) ||
 		matchesDeckClass(classId, DEFAULT_DECK_ROUTING.criticalClasses) ||
-		DEFAULT_DECK_ROUTING.criticalQuestionPatterns.some((pattern) =>
-			new RegExp(pattern, "i").test(text),
-		) ||
+		criticalQuestionPatterns.some((pattern) => pattern.test(text)) ||
 		humanReservedActionClasses(text).length > 0 ||
 		humanOnlyAskReasons(row.subject).length > 0 ||
 		credentialCard(text, m)
