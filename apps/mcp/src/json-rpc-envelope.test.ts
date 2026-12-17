@@ -2,7 +2,28 @@ import { expect, it } from "vite-plus/test";
 import {
 	jsonRpcEnvelopeErrorResponse,
 	jsonRpcEnvelopeResponse,
+	resolvedMcpServerInfo,
 } from "./json-rpc-envelope";
+
+it("uses the default handshake identity when MCP config fields are invalid", () => {
+	const serverInfo = resolvedMcpServerInfo({
+		app: { name: "Example", description: null, logoUrl: null },
+		metadata: {
+			mcpConfig: {
+				serverName: 42,
+				serverVersion: {},
+				resourceDocumentation: "javascript:x",
+			},
+		},
+	});
+
+	expect(serverInfo).toMatchObject({
+		name: "Example MCP",
+		title: "Example MCP",
+		version: "1.0.0",
+	});
+	expect(serverInfo).not.toHaveProperty("websiteUrl");
+});
 
 it.each([
 	[-32_603, 500],

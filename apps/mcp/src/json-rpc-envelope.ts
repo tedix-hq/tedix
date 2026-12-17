@@ -45,20 +45,27 @@ export function jsonRpcEnvelopeResponse(
 }
 
 /** The handshake identity directories and hosts show for this server. */
-export function resolvedMcpServerInfo(
-	resolvedApp: Pick<ResolvedApp, "metadata"> & {
-		app: Pick<ResolvedApp["app"], "name" | "description" | "logoUrl">;
-	},
-) {
+export function resolvedMcpServerInfo(resolvedApp: {
+	metadata: { mcpConfig?: Record<string, unknown> } | null;
+	app: Pick<ResolvedApp["app"], "name" | "description" | "logoUrl">;
+}) {
 	const config = resolvedApp.metadata?.mcpConfig;
+	const serverName = config?.serverName;
+	const serverVersion = config?.serverVersion;
+	const resourceDocumentation = config?.resourceDocumentation;
 	const name =
-		(config?.serverName as string | undefined) ?? `${resolvedApp.app.name} MCP`;
-	const websiteUrl = config?.resourceDocumentation as string | undefined;
+		typeof serverName === "string" ? serverName : `${resolvedApp.app.name} MCP`;
+	const websiteUrl =
+		typeof resourceDocumentation === "string" &&
+		URL.canParse(resourceDocumentation) &&
+		["http:", "https:"].includes(new URL(resourceDocumentation).protocol)
+			? resourceDocumentation
+			: undefined;
 	const icon = resolvedApp.app.logoUrl;
 	return {
 		name,
 		title: name,
-		version: (config?.serverVersion as string | undefined) ?? "1.0.0",
+		version: typeof serverVersion === "string" ? serverVersion : "1.0.0",
 		...(resolvedApp.app.description
 			? { description: resolvedApp.app.description }
 			: {}),
