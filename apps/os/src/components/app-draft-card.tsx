@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
 import { createAppRuntimeServerCall } from "@/lib/app-runtime-session";
 import { osApi, osAppRuntimeCall } from "@/lib/api";
 import type { AppDraft, AppDraftFileChange } from "@/lib/app-runtime-drafts";
@@ -392,11 +393,13 @@ export function AppDraftCard({
 				</div>
 			)}
 			{!changes ? (
-				<Text as="p" role="label" tone="secondary" className="m-0">
-					{missingBase
-						? "The original version is unavailable for comparison."
-						: "Loading what this changes…"}
-				</Text>
+				missingBase ? (
+					<Text as="p" role="label" tone="secondary" className="m-0">
+						The original version is unavailable for comparison.
+					</Text>
+				) : (
+					<LoadingArea className="h-16" label="Loading what this changes" />
+				)
 			) : changes.length === 0 ? (
 				<Text as="p" role="label" tone="secondary" className="m-0">
 					This change matches version {proposal.baseRevision}.
