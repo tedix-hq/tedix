@@ -64,6 +64,7 @@ export function buildFlowPromoteTools(ctx: FlowContext): FlowToolDefinitions {
 					input,
 					SKILL_WORKFLOW_SURFACES.history.tediTool,
 				);
+				assertAuthorized(tediNs, SKILL_WORKFLOW_SURFACES.history.tediTool);
 				const limit =
 					typeof input.limit === "number" && input.limit > 0
 						? Math.min(Math.floor(input.limit), 100)

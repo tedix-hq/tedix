@@ -96,6 +96,24 @@ describe("flow.run", () => {
 	});
 });
 
+describe("flow.list", () => {
+	it("checks caller authorization before reading run history", async () => {
+		const { groups, calls } = makeGroups();
+		const provider = buildFlowProvider(groups, (namespace, tool) => {
+			if (namespace === "cto" && tool === "list_skill_workflow_history")
+				throw new Error("history not authorized");
+		});
+		const list = (
+			provider.tools as Record<
+				string,
+				{ execute: (input: unknown) => Promise<unknown> }
+			>
+		).list!;
+		await expect(list.execute({})).rejects.toThrow("history not authorized");
+		expect(calls).toEqual([]);
+	});
+});
+
 const DAY_INPUTS = {
 	type: "object",
 	properties: {
