@@ -94,9 +94,8 @@ export interface ModelCatalogEnv extends Omit<BedrockEnv, "AI"> {
 
 /**
  * Which providers the SERVING Worker can actually reach, derived from presence
- * checks only. Azure needs the authenticated gateway plus either Tedix's own
- * resource/base URL and deployment or the organization's own Azure key, which
- * brings its resource; Workers AI
+ * checks only. The organization's Azure key brings its own endpoint. Tedix-paid
+ * Azure requires its resource, deployment and authenticated gateway. Workers AI
  * needs only the `AI` binding. Anthropic, OpenAI and Google (the Gemini API)
  * need only the gateway: they run on an organization's own key, which its
  * providers config adds.
@@ -116,9 +115,10 @@ export function wiredProviders(
 		env.AZURE_OPENAI_RESOURCE?.trim() || env.AZURE_OPENAI_BASE_URL?.trim(),
 	);
 	if (
-		gatewayByok &&
-		((azureEndpoint && Boolean(env.AZURE_CHAT_DEPLOYMENT?.trim())) ||
-			(providers && providerKeyFor(providers, "azure-openai")))
+		(gatewayByok &&
+			azureEndpoint &&
+			Boolean(env.AZURE_CHAT_DEPLOYMENT?.trim())) ||
+		(providers && providerKeyFor(providers, "azure-openai"))
 	) {
 		wired.add("azure-openai");
 	}

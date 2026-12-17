@@ -130,14 +130,16 @@ export function resolveModelRoute(
 		};
 	}
 	if (parsed.provider === "azure-openai") {
-		const transport = azureGatewayTransport(environment);
-		if (!transport)
-			throw new Error("Azure OpenAI requires authenticated AI Gateway BYOK");
+		const tenant =
+			findCatalogEntry(modelRef, catalog)?.payer === "tenant" ||
+			!azureGatewayTransport(environment);
 		return {
 			apiType: "azure-responses",
 			baseUrl: azureBaseUrl(environment),
-			auth: "gateway-byok",
-			credentialRef: "gateway-stored:azure-openai",
+			auth: tenant ? "organization-key" : "gateway-byok",
+			credentialRef: tenant
+				? "organization-secret:azure-openai"
+				: "gateway-stored:azure-openai",
 			modelRef,
 			modelId: parsed.modelId,
 			environment,

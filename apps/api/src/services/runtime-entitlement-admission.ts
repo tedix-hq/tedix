@@ -300,6 +300,7 @@ export async function authorizeRuntimeInference(
 			identity.transportKind === "direct-https";
 		let residency =
 			identity.provider === "tenant" ||
+			identity.provider === "azure-openai" ||
 			pinnedKey ||
 			directVendorKey ||
 			directBedrock
@@ -357,10 +358,12 @@ export async function authorizeRuntimeInference(
 				entitlement: null,
 			};
 		if (ownKey) identity = freezeProviderExecutionIdentity(ownKey.identity);
-		// Without Tedix's own Azure resource, only the organization's key can run Azure.
+		// Only Providers can authorize direct Azure. Platform Azure needs its gateway.
 		if (
 			identity.provider === "azure-openai" &&
-			identity.providerResource === AZURE_ORGANIZATION_KEY_RESOURCE
+			!ownKey &&
+			(identity.providerResource === AZURE_ORGANIZATION_KEY_RESOURCE ||
+				identity.transportKind === "direct-https")
 		)
 			return {
 				allowed: false,
@@ -369,6 +372,18 @@ export async function authorizeRuntimeInference(
 					"Azure OpenAI models run here only on your organization's own Azure OpenAI key. An organization owner can add one on Settings > Providers.",
 				entitlement: null,
 			};
+		if (identity.provider === "azure-openai" && !ownKey) {
+			residency = await authorizeDataResidency({
+				db: residencyDb,
+				organizationId: input.request.organizationId,
+				execution: identity,
+				masterKey: input.env.SECRETS_MASTER_KEY,
+				now,
+				modality,
+			});
+			if (residency)
+				identity = freezeProviderExecutionIdentity(residency.member.execution);
+		}
 		// Likewise Workers AI without Tedix's account.
 		if (
 			identity.provider === "workers-ai" &&
@@ -449,6 +464,14 @@ export async function authorizeRuntimeInference(
 						inputTokens: input.request.estimatedInputTokens,
 					})
 				: null;
+		if (ownKey?.requiresRate && (await rateRead)?.status !== "resolved")
+			return {
+				allowed: false,
+				code: "provider_key_unavailable",
+				message:
+					"This Azure deployment needs a pricing rate to enforce the key's monthly spend limit.",
+				entitlement: null,
+			};
 		enterPhase("read_latest_decision");
 		const current = origin
 			? await latestHistoricalDecision(
@@ -583,7 +606,9 @@ export async function authorizeRuntimeInference(
 		}
 		enterPhase("final_execution_and_residency_reads");
 		const residencyRead = (
-			identity.provider === "tenant" || directVendorKey
+			identity.provider === "tenant" ||
+			directVendorKey ||
+			(identity.provider === "azure-openai" && tenantPaid)
 				? Promise.resolve(null)
 				: authorizeDataResidency({
 						db: residencyDb,

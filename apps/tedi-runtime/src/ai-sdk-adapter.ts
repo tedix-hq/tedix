@@ -4,7 +4,11 @@ import {
 	applyAiGatewayCustomCost,
 	regionalAzureGatewayUrl,
 } from "@tedix/workers-ai/gateway-transport";
-import { azureExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	azureDirectExecutionIdentity,
+	azureExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
+import { isDirectAzure } from "@tedix/workers-ai/azure-direct";
 /** Azure serving through authenticated AI Gateway, plus Tedix MCP tool adapters.
  * Agent tool turns use stateless Responses with BYOK and billing admission.
  * The separate observer/Chat helpers remain owned by llm.ts.
@@ -45,7 +49,7 @@ import {
 	aigMetadataHeader,
 	azureBaseUrl,
 	azureGatewayTransport,
-	usingAzureGateway,
+	fetchAdmittedDirectAzure,
 } from "./llm";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
 
@@ -125,7 +129,7 @@ export function selectAzureDeployment(
 /** Route recognized Azure SDK endpoints through authenticated Gateway BYOK. */
 export function azureGatewayRequest(
 	original: string,
-	providerRoot: string,
+	providerRoot: string | undefined,
 	body: unknown,
 ) {
 	const url = new URL(original);
@@ -150,7 +154,9 @@ export function azureGatewayRequest(
 		return {
 			api: "responses" as const,
 			model: value.model,
-			url: `${providerRoot}/${resource}/openai/v1/responses`,
+			url: providerRoot
+				? `${providerRoot}/${resource}/openai/v1/responses`
+				: url.href,
 		};
 	}
 	throw new Error(
@@ -165,12 +171,6 @@ function gatewayFetch(
 	beforeDispatch?: ProviderBeforeDispatch,
 ): typeof fetch | undefined {
 	const transport = azureGatewayTransport(env);
-	// The gateway is authenticated; no direct provider fallback is allowed.
-	if (!transport) {
-		throw new Error("Azure OpenAI requires authenticated AI Gateway BYOK");
-	}
-	// On the binding transport this is the pre-authenticated sentinel, not a token.
-	const aigToken = transport.authorization;
 	return async (input, init) => {
 		const requestGuard = requestInferenceOriginGuard(beforeDispatch);
 		const original =
@@ -186,7 +186,7 @@ function gatewayFetch(
 				: undefined);
 		const route = azureGatewayRequest(
 			original,
-			transport.providerRoot,
+			transport?.providerRoot,
 			rawBody,
 		);
 		const body = rawBody;
@@ -205,17 +205,26 @@ function gatewayFetch(
 		assertAiRequestSize(body, env.TEDI_MAX_AI_REQUEST_BYTES);
 		const reservedMetadata = await authorizeInferenceEntitlement(env, {
 			metadata,
-			execution: azureExecutionIdentity({
-				url: rewritten,
-				model,
-				accountId: env.AI_GATEWAY_ACCOUNT_ID,
-				gatewayId: env.AI_GATEWAY_LLM_ID,
-				transportKind: transport.kind,
-			}),
+			execution: transport
+				? azureExecutionIdentity({
+						url: rewritten,
+						model,
+						accountId: env.AI_GATEWAY_ACCOUNT_ID,
+						gatewayId: env.AI_GATEWAY_LLM_ID,
+						transportKind: transport.kind,
+					})
+				: azureDirectExecutionIdentity(model, "azure-responses"),
 			body,
 			beforeDispatch: requestGuard,
 			signal,
 		});
+		if (isDirectAzure(reservedMetadata.execution)) {
+			if (typeof body !== "string")
+				throw new Error("Azure Responses requires a JSON body");
+			return fetchAdmittedDirectAzure(env, reservedMetadata, body, signal);
+		}
+		if (!transport)
+			throw new Error("Azure OpenAI requires authenticated AI Gateway BYOK");
 		const send = azureGatewayTransport(
 			env,
 			reservedMetadata.beforeDispatch,
@@ -223,7 +232,7 @@ function gatewayFetch(
 		const metaHeader = aigMetadataHeader(reservedMetadata.attribution);
 		const headers = azureGatewayByokHeaders(
 			init?.headers ?? (input instanceof Request ? input.headers : undefined),
-			aigToken,
+			transport.authorization,
 			metaHeader,
 		);
 		const providerUrl = reservedMetadata.restricted
@@ -286,9 +295,6 @@ export function azureModel(
 	inspectRequest?: (request: ModelRequestTelemetry) => void,
 	beforeDispatch?: ProviderBeforeDispatch,
 ) {
-	if (!usingAzureGateway(env)) {
-		throw new Error("Azure OpenAI requires authenticated AI Gateway BYOK");
-	}
 	const common = {
 		apiKey: "cloudflare-ai-gateway-byok",
 		fetch: gatewayFetch(env, metadata, inspectRequest, beforeDispatch),

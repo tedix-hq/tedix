@@ -10,6 +10,7 @@ import {
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
+	azureDirectExecutionIdentity,
 	azureExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
@@ -29,6 +30,37 @@ import {
 	type KernelGatewayContext,
 } from "./gateway-attribution";
 import type { KernelEnv } from "./llm";
+import {
+	fetchDirectAzure,
+	isDirectAzure,
+} from "@tedix/workers-ai/azure-direct";
+import { coreDb } from "@tedix/db/core-store/scope";
+import { recordProviderKeyUsage } from "../../../services/provider-key-usage";
+import type { FleetAuthorityEnv } from "../../../lib/fleet-authority";
+
+export function fetchKernelDirectAzure(
+	env: FleetAuthorityEnv,
+	context: KernelGatewayContext,
+	execution: ProviderExecutionIdentity,
+	body: string,
+	signal?: AbortSignal | null,
+) {
+	const headers = new Headers();
+	applyKernelProviderCredential(context, headers);
+	return fetchDirectAzure({
+		execution,
+		apiKey: headers.get("api-key"),
+		body,
+		signal,
+		usage: {
+			organizationId: context.organizationId!,
+			executionId: context.executionId!,
+		},
+		recordUsage: async (request) => {
+			await recordProviderKeyUsage({ db: coreDb(env), env, request });
+		},
+	});
+}
 
 /**
  * Custom fetch that routes the kernel's AI-SDK Azure calls through the
@@ -36,7 +68,7 @@ import type { KernelEnv } from "./llm";
  * `apps/tedi-runtime/src/ai-sdk-adapter.ts` `gatewayFetch`: the SDK builds the
  * SDK-produced Azure URL and we deterministically rewrite it to the proven
  * gateway provider path rather than guessing the SDK's URL builder. Fail-safe:
- * missing Gateway configuration or a non-matching URL fails closed.
+ * platform calls require the gateway and tenant calls use their admitted endpoint.
  */
 export function azureGatewayByokHeaders(
 	source: HeadersInit | undefined,
@@ -72,15 +104,20 @@ export function kernelGatewayFetch(
 	const accountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
 	const gatewayId = env.AI_GATEWAY_LLM_ID?.trim();
 	const localProxy = localInferenceProxyUrl(env);
-	if (!accountId || !gatewayId) return undefined;
 	// The loopback maintainer bridge terminates a public-shaped gateway URL, so
 	// it is HTTPS-only by construction and never resolves a binding transport.
 	const transport = localProxy
 		? null
-		: resolveAiGatewayTransport(env, gatewayId, "azure-openai");
-	// The gateway is authenticated; no direct provider fallback is allowed.
-	if (!transport && !localProxy) return undefined;
-	const prefix = `${transport?.providerRoot ?? `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/azure-openai`}/`;
+		: resolveAiGatewayTransport(env, gatewayId ?? "", "azure-openai");
+	const ownsAzure =
+		typeof gatewayContext === "object" &&
+		gatewayContext.ownKeyVendors?.has("azure-openai");
+	const prefix = transport
+		? `${transport.providerRoot}/`
+		: localProxy && accountId && gatewayId
+			? `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/azure-openai/`
+			: null;
+	if (!prefix && !ownsAzure) return undefined;
 	const aigToken = transport?.authorization;
 	const send = transport?.fetch ?? fetch;
 	return async (input, init) => {
@@ -127,21 +164,36 @@ export function kernelGatewayFetch(
 			});
 		}
 		const model = payload.model;
-		const gatewayUrl = `${prefix}${resource}/openai/v1/responses`;
+		const gatewayUrl = prefix
+			? `${prefix}${resource}/openai/v1/responses`
+			: null;
+		const reservedContext = await reserveKernelBilling(env, {
+			context: gatewayContext,
+			execution: gatewayUrl
+				? azureExecutionIdentity({
+						url: gatewayUrl,
+						model,
+						accountId: env.AI_GATEWAY_ACCOUNT_ID,
+						gatewayId: env.AI_GATEWAY_LLM_ID,
+						transportKind: transport?.kind ?? "https",
+					})
+				: azureDirectExecutionIdentity(model, "azure-responses"),
+			body,
+		});
+		const regionalExecution = kernelRegionalExecution(reservedContext);
+		if (regionalExecution && isDirectAzure(regionalExecution))
+			return fetchKernelDirectAzure(
+				env,
+				reservedContext,
+				regionalExecution,
+				body as string,
+				init?.signal ?? (input instanceof Request ? input.signal : undefined),
+			);
+		if (!gatewayUrl)
+			throw new Error("Azure OpenAI requires authenticated AI Gateway BYOK");
 		const rewritten = localProxy
 			? `${localProxy}${new URL(gatewayUrl).pathname}`
 			: gatewayUrl;
-		const reservedContext = await reserveKernelBilling(env, {
-			context: gatewayContext,
-			execution: azureExecutionIdentity({
-				url: gatewayUrl,
-				model,
-				accountId: env.AI_GATEWAY_ACCOUNT_ID,
-				gatewayId: env.AI_GATEWAY_LLM_ID,
-				transportKind: transport?.kind ?? "https",
-			}),
-			body,
-		});
 		const sourceHeaders =
 			init?.headers ?? (input instanceof Request ? input.headers : undefined);
 		const headers = aigToken
@@ -156,7 +208,6 @@ export function kernelGatewayFetch(
 			headers.delete("cf-aig-authorization");
 		}
 		applyAiGatewayCustomCost(headers, kernelProviderRate(reservedContext));
-		const regionalExecution = kernelRegionalExecution(reservedContext);
 		const providerUrl = regionalExecution
 			? regionalAzureGatewayUrl(rewritten, regionalExecution)
 			: rewritten;

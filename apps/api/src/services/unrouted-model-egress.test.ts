@@ -1,3 +1,4 @@
+import { azureDirectExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import { describe, it, expect, vi, beforeEach } from "vite-plus/test";
 const policy = vi.hoisted(() => vi.fn());
 const reserve = vi.hoisted(() => vi.fn());
@@ -351,8 +352,10 @@ describe("admitted provider routes for learning and ledger models", () => {
 		AI_GATEWAY_LLM_ID: "example-gateway",
 		AZURE_OPENAI_RESOURCE: "tedix-platform",
 	};
-	const ledgerCall = () =>
-		fetchLedgerGatewayCompletion(ledgerEnv, {
+	const ledgerCall = (
+		env: Parameters<typeof fetchLedgerGatewayCompletion>[0] = ledgerEnv,
+	) =>
+		fetchLedgerGatewayCompletion(env, {
 			organizationId: "org_lark",
 			source: "agent-session-request-reflector",
 			billingSource: "system",
@@ -361,28 +364,51 @@ describe("admitted provider routes for learning and ledger models", () => {
 			prompt: "fixture",
 		});
 
-	it("sends an Azure ledger call admitted to the organization's key to its resource with its key", async () => {
-		const wire = vi.fn(
-			async (_url: string, _init: RequestInit) => new Response("{}"),
+	it("runs Azure ledger inference on the admitted tenant deployment and meters it without platform wiring", async () => {
+		const wire = vi.fn(async (_url: string, _init: RequestInit) =>
+			Response.json({ usage: { input_tokens: 8, output_tokens: 2 } }),
 		);
 		vi.stubGlobal("fetch", wire);
-		reserve.mockResolvedValue(admitted);
-		routed.mockReturnValue({
-			provider: "azure-openai",
-			providerResource: "tenant-resource",
+		reserve.mockResolvedValue({
+			...admitted,
+			organizationId: "org_lark",
+			executionId: "execution-1",
 		});
+		routed.mockReturnValue(
+			azureDirectExecutionIdentity(
+				"example-deployment",
+				"azure-responses",
+				"tenant-resource",
+			),
+		);
 		credential.mockImplementation((_context, headers: Headers) =>
 			ownKeyHeader(headers),
 		);
-		await ledgerCall();
+		const result = await ledgerCall({ DB: {} as D1Database });
+		await result?.json();
+		expect(reserve.mock.calls[0]?.[1].execution).toMatchObject({
+			transportKind: "direct-https",
+			gatewayId: null,
+			requestModel: "example-deployment",
+		});
 		const [url, init] = wire.mock.calls[0]!;
 		expect(url).toBe(
-			"https://gateway.ai.cloudflare.com/v1/example-account/example-gateway/azure-openai/tenant-resource/openai/v1/responses",
+			"https://tenant-resource.openai.azure.com/openai/v1/responses",
 		);
 		expect(new Headers(init.headers).get("api-key")).toBe(
 			"fictional-tenant-key",
 		);
+		expect(new Headers(init.headers).has("cf-aig-authorization")).toBe(false);
 		expect(init.redirect).toBe("manual");
+		expect(recordUsage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				request: expect.objectContaining({
+					executionId: "execution-1",
+					inputTokens: 8,
+					outputTokens: 2,
+				}),
+			}),
+		);
 	});
 
 	it("keeps a Tedix-paid Azure ledger call on the platform resource and sends nothing when refused", async () => {

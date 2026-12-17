@@ -2,6 +2,7 @@ import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embed
 import { requestInferenceOriginGuard } from "./runtime-inference-origin";
 import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
+	azureDirectExecutionIdentity,
 	azureExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 /**
@@ -28,7 +29,15 @@ import {
 	resolveAiGatewayTransport,
 } from "@tedix/workers-ai/gateway-transport";
 import { assertAiRequestSize } from "./ai-request-guard";
-import { authorizeInferenceEntitlement } from "./billing-reservation-client";
+import {
+	authorizeInferenceEntitlement,
+	recordProviderKeyUsage,
+	type AuthorizedInferenceRequest,
+} from "./billing-reservation-client";
+import {
+	fetchDirectAzure,
+	isDirectAzure,
+} from "@tedix/workers-ai/azure-direct";
 import {
 	applyAiGatewayCustomCost,
 	regionalAzureGatewayUrl,
@@ -54,9 +63,9 @@ export interface AzureChatEnv extends BedrockEnv {
 	 * AI Gateway attribution/observability. When both are set (they are, in every
 	 * isolate env block) the chat fetches route through
 	 * the gateway's `azure-openai` provider path instead of the Azure
-	 * resource root, so chat spend is counted and attributable per tedi via
-	 * `cf-aig-metadata`. Azure requests are disabled when this configuration is
-	 * incomplete; provider credentials never live in the Worker.
+	 * resource root, so platform chat spend is attributable via
+	 * `cf-aig-metadata`. Tenant Azure calls use the endpoint and key returned by
+	 * Providers admission and report usage directly.
 	 */
 	AI_GATEWAY_ACCOUNT_ID?: string;
 	/** Shared Gateway for chat, cognition, and voice. */
@@ -64,7 +73,7 @@ export interface AzureChatEnv extends BedrockEnv {
 	/**
 	 * Authenticated-gateway token. When set, sent as `cf-aig-authorization:
 	 * Bearer <token>` so an authenticated AI Gateway accepts the request. A CF
-	 * API token with "AI Gateway Run". Required for every Azure request.
+	 * API token with "AI Gateway Run". Required for Azure over the HTTPS gateway.
 	 */
 	CF_AI_GATEWAY_TOKEN?: string;
 	/**
@@ -346,11 +355,34 @@ export function withJsonInstruction(
 	];
 }
 
+export function fetchAdmittedDirectAzure(
+	env: AzureChatEnv,
+	admitted: AuthorizedInferenceRequest,
+	body: string,
+	signal?: AbortSignal | null,
+) {
+	const headers = new Headers();
+	admitted.applyProviderCredential(headers);
+	return fetchDirectAzure({
+		execution: admitted.execution,
+		apiKey: admitted.receipt.providerKeyId ? headers.get("api-key") : null,
+		body,
+		signal,
+		beforeDispatch: admitted.beforeDispatch,
+		usage: {
+			organizationId: admitted.attribution.orgId!,
+			executionId: admitted.receipt.executionId,
+		},
+		recordUsage: (usage) => recordProviderKeyUsage(env, usage),
+	});
+}
+
 export async function observerCompletion(
 	opts: ObserverCallOptions,
 ): Promise<string> {
 	const deployment = opts.deployment || opts.env.AZURE_OBSERVER_DEPLOYMENT;
-	const url = azureChatUrl(opts.env, deployment);
+	const transport = azureGatewayTransport(opts.env);
+	const url = transport ? azureChatUrl(opts.env, deployment) : null;
 	const json = opts.responseFormat !== "text";
 	const messages: Array<{ role: string; content: unknown }> = [
 		...(json ? withJsonInstruction(opts.messages) : opts.messages),
@@ -380,33 +412,45 @@ export async function observerCompletion(
 	const requestGuard = requestInferenceOriginGuard(opts.beforeDispatch);
 	const metadata = await authorizeInferenceEntitlement(opts.env, {
 		metadata: opts.metadata,
-		execution: azureExecutionIdentity({
-			url,
-			model: deployment,
-			accountId: opts.env.AI_GATEWAY_ACCOUNT_ID,
-			gatewayId: opts.env.AI_GATEWAY_LLM_ID,
-			transportKind: azureGatewayTransport(opts.env)?.kind ?? "https",
-		}),
+		execution:
+			transport && url
+				? azureExecutionIdentity({
+						url,
+						model: deployment,
+						accountId: opts.env.AI_GATEWAY_ACCOUNT_ID,
+						gatewayId: opts.env.AI_GATEWAY_LLM_ID,
+						transportKind: transport.kind,
+					})
+				: azureDirectExecutionIdentity(deployment, "azure-chat"),
 		body,
 		beforeDispatch: requestGuard,
 		signal: opts.signal,
 	});
-	const headers = new Headers(azureChatHeaders(opts.env, metadata.attribution));
-	metadata.applyProviderCredential(headers);
-	applyAiGatewayCustomCost(headers, metadata.receipt.providerRate);
-	opts.signal?.throwIfAborted();
-	const response = await azureGatewayFetch(opts.env, metadata.beforeDispatch)(
-		metadata.restricted
-			? regionalAzureGatewayUrl(url, metadata.execution)
-			: url,
-		{
-			method: "POST",
-			signal: opts.signal,
-			headers,
-			...(metadata.restricted ? { redirect: "manual" as const } : {}),
-			body,
-		},
-	);
+	const response = isDirectAzure(metadata.execution)
+		? await fetchAdmittedDirectAzure(opts.env, metadata, body, opts.signal)
+		: await fetchObserverThroughGateway();
+	async function fetchObserverThroughGateway() {
+		if (!url)
+			throw new Error("Azure OpenAI requires authenticated AI Gateway BYOK");
+		const headers = new Headers(
+			azureChatHeaders(opts.env, metadata.attribution),
+		);
+		metadata.applyProviderCredential(headers);
+		applyAiGatewayCustomCost(headers, metadata.receipt.providerRate);
+		opts.signal?.throwIfAborted();
+		return azureGatewayFetch(opts.env, metadata.beforeDispatch)(
+			metadata.restricted
+				? regionalAzureGatewayUrl(url, metadata.execution)
+				: url,
+			{
+				method: "POST",
+				signal: opts.signal,
+				headers,
+				...(metadata.restricted ? { redirect: "manual" as const } : {}),
+				body,
+			},
+		);
+	}
 	if (!response.ok) {
 		const detail = await response.text().catch(() => "");
 		throw new Error(

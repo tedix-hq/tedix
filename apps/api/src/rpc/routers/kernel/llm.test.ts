@@ -26,6 +26,7 @@ import { DatabaseSync } from "node:sqlite";
 import { type LanguageModel, streamText } from "ai";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { kernelGatewayMetadata } from "./gateway-attribution";
+import { organizationKeyVendors } from "./llm-selection";
 import {
 	azureGatewayByokHeaders,
 	configuredKernelModel,
@@ -114,6 +115,31 @@ describe("kernelModel provider selection", () => {
 		expect(typeof selected?.model === "object" && selected.model.modelId).toBe(
 			"gpt-6.1-sol",
 		);
+	});
+
+	it("selects tenant Azure with only its Providers key configured", () => {
+		const override = { modelRef: "azure-openai/gpt-6.1-sol" };
+		const ownKeyVendors = organizationKeyVendors({
+			"key/azure-openai": {
+				name: "Tenant Azure",
+				kind: "api_key",
+				enabled: true,
+				billing: "Own key",
+				models: {},
+				efforts: [],
+				apiKey: {
+					vendor: "azure-openai",
+					endpoint: "https://tenant-resource.openai.azure.com",
+					secretRef: "AZURE_KEY",
+				},
+				chatProviders: ["azure-openai"],
+			},
+		});
+		expect(kernelModel({}, override)).toBeNull();
+		expect(
+			kernelModel({}, override, { organizationId: "org-1", ownKeyVendors })
+				?.modelRef,
+		).toBe(override.modelRef);
 	});
 
 	it("uses authenticated Gateway BYOK instead of forwarding the Worker Azure key", () => {

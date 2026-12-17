@@ -1,5 +1,5 @@
 /**
- * Hosted chat uses AI Gateway. Local Tedix can also use a model over loopback.
+ * Hosted chat uses admitted provider routes. Local Tedix also supports loopback.
  */
 import type {
 	AssistantMessageEventStream,
@@ -11,11 +11,7 @@ import {
 } from "@tedix/api-contract/schemas/local-model";
 import type { VendorKeyProvider } from "@tedix/api-contract/schemas/provider-execution";
 import type { InferenceAdmissionPort, WorkspaceModelCall } from "./admission";
-import {
-	azureDeploymentOf,
-	azureGatewayRouteConfigured,
-	createAzureGatewayModel,
-} from "./model-azure";
+import { azureDeploymentOf, createAzureGatewayModel } from "./model-azure";
 import { createBedrockKeyModel } from "./model-bedrock";
 import { configuredWorkspaceModels } from "./model-catalog";
 import { createGatewayModel, createLocalModel } from "./model-completions";
@@ -87,10 +83,7 @@ export function createWorkspaceModel(
 			modelId.slice("aws-bedrock/".length),
 		);
 	// A catalog entry's Azure deployment runs on the admitted resource.
-	const deployment =
-		modelId && azureGatewayRouteConfigured(env)
-			? azureDeploymentOf(modelId)
-			: undefined;
+	const deployment = modelId ? azureDeploymentOf(modelId) : undefined;
 	const ownKeyWorkersAi = ownKey && Boolean(modelId?.startsWith("@cf/"));
 	if (
 		!modelId ||

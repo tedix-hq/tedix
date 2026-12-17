@@ -193,9 +193,11 @@ export const ProviderExecutionIdentitySchema = z
 				!(["azure-chat", "azure-responses"] as string[]).includes(
 					value.apiKind,
 				) ||
-				!(["gateway-https", "gateway-binding"] as string[]).includes(
-					value.transportKind,
-				)
+				!(
+					["gateway-https", "gateway-binding", "direct-https"] as string[]
+				).includes(value.transportKind) ||
+				(value.transportKind === "direct-https" &&
+					(value.gatewayAccountId !== null || value.gatewayId !== null))
 			)
 				ctx.addIssue({
 					code: "custom",
@@ -558,6 +560,25 @@ export function autoRoutedPricingIdentity(
  * resource answers to it.
  */
 export const AZURE_ORGANIZATION_KEY_RESOURCE = "-organization-key";
+
+/** Admission replaces the placeholder with the selected Providers key's resource. */
+export function azureDirectExecutionIdentity(
+	model: string,
+	apiKind: "azure-chat" | "azure-responses",
+	resource = AZURE_ORGANIZATION_KEY_RESOURCE,
+): ProviderExecutionIdentity {
+	return ProviderExecutionIdentitySchema.parse({
+		provider: "azure-openai",
+		requestModel: model,
+		gatewayAccountId: null,
+		gatewayId: null,
+		transportKind: "direct-https",
+		apiKind,
+		providerResource: resource,
+		providerOrigin: `https://${resource}.openai.azure.com`,
+		deployment: model,
+	});
+}
 
 /** Parse the final trusted transport URL, never gateway custom metadata. */
 export function azureExecutionIdentity(input: {

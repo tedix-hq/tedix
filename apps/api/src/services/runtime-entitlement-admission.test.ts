@@ -2,7 +2,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import * as coreStoreScope from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
 import {
-	AZURE_ORGANIZATION_KEY_RESOURCE,
+	azureDirectExecutionIdentity,
 	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
 	providerDeploymentScope,
 	vendorKeyExecutionIdentity,
@@ -81,6 +81,11 @@ vi.mock("./runtime-budget-admission", () => ({
 vi.mock("./provider-model-pricing", () => ({
 	resolveProviderModelRate: mocks.rate,
 	priceProviderUsage: mocks.priceUsage,
+	createProviderUsagePricer: () => async () => ({
+		costUsd: 0.01,
+		rateVersionId: "fixture-rate",
+		reason: null,
+	}),
 }));
 vi.mock("@tedix/db/queries/provider-executions", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/provider-executions")>()),
@@ -113,6 +118,7 @@ vi.mock("./data-residency", async (original) => ({
 }));
 import { authorizeRuntimeInference } from "./runtime-entitlement-admission";
 import { authorizeDataResidency } from "./data-residency";
+import { recordProviderKeyUsage } from "./provider-key-usage";
 const now = Date.parse("2026-09-20T07:00:00.000Z");
 const execution = {
 	provider: "azure-openai" as const,
@@ -250,12 +256,11 @@ describe("provider execution admission", () => {
 			},
 		});
 	});
-	it("runs Azure on the organization's own key without Tedix's Azure resource", async () => {
-		const placeholder = {
-			...execution,
-			providerResource: AZURE_ORGANIZATION_KEY_RESOURCE,
-			providerOrigin: `https://${AZURE_ORGANIZATION_KEY_RESOURCE}.openai.azure.com`,
-		};
+	it("admits Azure directly on the organization's own key without any platform Azure or gateway settings", async () => {
+		const placeholder = azureDirectExecutionIdentity(
+			"custom",
+			"azure-responses",
+		);
 		const admit = () =>
 			authorizeRuntimeInference({
 				plane: "organization_kernel",
@@ -264,7 +269,12 @@ describe("provider execution admission", () => {
 					TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 					SECRETS_MASTER_KEY: "master",
 				},
-				request: { ...request("managed"), execution: placeholder },
+				request: {
+					...request("managed"),
+					execution: placeholder,
+					idempotencyKey: crypto.randomUUID(),
+					metadata: { residencyModality: "text" },
+				},
 				nowMs: now,
 			});
 		// No Azure key: Tedix pays nothing and has no resource to send to.
@@ -300,8 +310,58 @@ describe("provider execution admission", () => {
 				providerResource: "org-resource",
 				providerOrigin: "https://org-resource.openai.azure.com",
 				deployment: "custom",
+				gatewayAccountId: null,
+				gatewayId: null,
+				transportKind: "direct-https",
 			},
 		});
+		// Residency uses the Providers destination, not the placeholder or a platform pool key.
+		mocks.residencyPolicy.mockResolvedValue({ mode: "eu", revision: 1 });
+		const member = {
+			memberKey: "verified-azure",
+			revision: 1,
+			modalities: ["text"],
+			jurisdiction: "eu",
+			credentialRef: "PROVIDER_AZURE_OPENAI_KEY",
+			evidenceRef: "https://evidence.example/eu",
+			expiresAt: "2026-12-01T00:00:00.000Z",
+			enabled: true,
+		};
+		mocks.residencyPool.mockResolvedValue([
+			{
+				...member,
+				execution: azureDirectExecutionIdentity(
+					"custom",
+					"azure-responses",
+					"different-resource",
+				),
+			},
+		]);
+		await expect(admit()).resolves.toMatchObject({
+			allowed: false,
+			code: "eu_provider_route_required",
+		});
+		mocks.residencyPool.mockResolvedValue([
+			{
+				...member,
+				execution: azureDirectExecutionIdentity(
+					"custom",
+					"azure-responses",
+					"org-resource",
+				),
+			},
+		]);
+		mocks.find.mockResolvedValue(null);
+		await expect(admit()).resolves.toMatchObject({
+			allowed: true,
+			tenantPaid: true,
+		});
+		expect(mocks.residencyReceipt).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				providerOrigin: "https://org-resource.openai.azure.com",
+			}),
+		);
 		// The organization pays: no credit hold, settled outside the wallet.
 		expect(mocks.budget).toHaveBeenCalledWith(
 			expect.objectContaining({ tenantPaid: true, execution: undefined }),
@@ -900,6 +960,80 @@ describe("native admission owning D1 guard", () => {
 				usage: expect.objectContaining({ inputTokens: 5, outputTokens: 1 }),
 			}),
 		);
+	});
+
+	it("charges reported Azure usage to the exact Providers key and refuses it at its monthly limit", async () => {
+		const f = await nativeFixture("managed");
+		using sqlite = f.sqlite;
+		const providerId = "key/azure-openai";
+		const providers = {
+			...platformRunnerPolicy.providers,
+			[providerId]: {
+				name: "Tenant Azure",
+				kind: "api_key",
+				enabled: true,
+				billing: "Own key",
+				apiKey: {
+					vendor: "azure-openai",
+					endpoint: "https://org-resource.openai.azure.com",
+					secretRef: "AZURE_KEY",
+				},
+				chatProviders: ["azure-openai"],
+				efforts: [],
+				models: {},
+				monthlySpendLimitUsd: 0.01,
+			},
+		};
+		mocks.providers.mockResolvedValue(providers);
+		const execution = azureDirectExecutionIdentity("custom", "azure-responses");
+		const admit = () =>
+			authorizeRuntimeInference({
+				...f.input,
+				plane: "organization_kernel",
+				request: {
+					...request("managed"),
+					execution,
+					idempotencyKey: crypto.randomUUID(),
+				},
+			});
+		await expect(admit()).resolves.toMatchObject({
+			allowed: false,
+			code: "provider_key_unavailable",
+		});
+		mocks.rate.mockResolvedValue({
+			status: "resolved",
+			rate: {
+				id: "fixture-rate",
+				inputMicrousdPerMillion: 1,
+				outputMicrousdPerMillion: 1,
+				cacheReadMicrousdPerMillion: 0,
+				cacheWriteMicrousdPerMillion: 0,
+			},
+		});
+		const decision = await admit();
+		expect(decision).toMatchObject({
+			allowed: true,
+			tenantPaid: true,
+			providerKeyId: providerId,
+		});
+		if (!decision.allowed) throw new Error("Expected tenant Azure admission");
+		await expect(
+			recordProviderKeyUsage({
+				db: f.db,
+				env: {},
+				request: {
+					organizationId: "org",
+					executionId: decision.executionId,
+					inputTokens: 7,
+					outputTokens: 3,
+				},
+			}),
+		).resolves.toEqual({ recorded: true });
+		await expect(admit()).resolves.toMatchObject({
+			allowed: false,
+			code: "provider_spend_limit_reached",
+		});
+		expect(f.wallet.live()).toBe(0);
 	});
 
 	it.each(["gateway", "direct"] as const)(

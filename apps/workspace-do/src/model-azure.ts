@@ -2,6 +2,7 @@ import type { Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { azureOpenAIResponsesApi } from "@earendil-works/pi-ai/api/azure-openai-responses.lazy";
 import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
+	azureDirectExecutionIdentity,
 	azureExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
@@ -21,10 +22,7 @@ import {
 // on the first model call, keeping it out of Worker startup (Cloudflare 10021).
 const azureResponses = azureOpenAIResponsesApi();
 
-/**
- * Tedix's AI Gateway route to Azure. An Azure call needs only this: the
- * organization's own key brings its resource, and admission names it.
- */
+/** Tedix's authenticated gateway route for platform Azure. */
 export function azureGatewayRouteConfigured(env: AzureGatewayEnv): boolean {
 	return Boolean(
 		configured(env.AI_GATEWAY_ACCOUNT_ID) &&
@@ -59,22 +57,21 @@ export function createAzureGatewayModel(
 	deploymentName?: string,
 	supportsImages = false,
 ): ModelPort {
-	// Admission sends the call to the organization's own resource when it has
-	// an Azure key; Tedix's resource serves only Tedix-paid calls.
+	// Build the SDK request for admission. If Providers supplies the key,
+	// admission returns the Azure destination that will actually receive it.
 	const resource =
 		configured(env.AZURE_OPENAI_RESOURCE) ?? AZURE_ORGANIZATION_KEY_RESOURCE;
 	const deployment = deploymentName ?? configured(env.AZURE_CHAT_DEPLOYMENT);
 	const account = configured(env.AI_GATEWAY_ACCOUNT_ID);
 	const gateway = configured(env.AI_GATEWAY_LLM_ID);
 	const token = configured(env.CF_AI_GATEWAY_TOKEN);
-	if (!deployment || !account || !gateway || !token) {
-		throw new Error(
-			"Workspace model is not configured: an Azure deployment, AI_GATEWAY_ACCOUNT_ID, AI_GATEWAY_LLM_ID and CF_AI_GATEWAY_TOKEN are required",
-		);
-	}
+	if (!deployment) throw new Error("Workspace Azure model needs a deployment");
+	const platformGateway = account && gateway && token;
 	// https://developers.cloudflare.com/ai-gateway/providers/azureopenai/
 	// Lowercase, so the logged path matches the admitted execution's resource.
-	const baseUrl = `https://gateway.ai.cloudflare.com/v1/${account}/${gateway}/azure-openai/${resource.toLowerCase()}/openai/v1`;
+	const baseUrl = platformGateway
+		? `https://gateway.ai.cloudflare.com/v1/${account}/${gateway}/azure-openai/${resource.toLowerCase()}/openai/v1`
+		: `https://${AZURE_ORGANIZATION_KEY_RESOURCE}.openai.azure.com/openai/v1`;
 	const model: Model<"azure-openai-responses"> = {
 		id: deployment,
 		name: deployment,
@@ -86,11 +83,12 @@ export function createAzureGatewayModel(
 		reasoning: false,
 		contextWindow: 128_000,
 		maxTokens: 16_000,
-		headers: {
-			"cf-aig-authorization": `Bearer ${token}`,
-			// Stored BYOK credentials are authoritative; never fall back to wholesale.
-			"cf-aig-no-wholesale": "true",
-		},
+		headers: platformGateway
+			? {
+					"cf-aig-authorization": `Bearer ${token}`,
+					"cf-aig-no-wholesale": "true",
+				}
+			: undefined,
 	};
 	let responseMetadata: { model?: string; usageReported: boolean } = {
 		usageReported: false,
@@ -154,13 +152,15 @@ export function createAzureGatewayModel(
 					return admittedProviderFetch({
 						admission,
 						call,
-						execution: azureExecutionIdentity({
-							url: url.href,
-							model: deployment,
-							accountId: account,
-							gatewayId: gateway,
-							transportKind: "https",
-						}),
+						execution: platformGateway
+							? azureExecutionIdentity({
+									url: url.href,
+									model: deployment,
+									accountId: account,
+									gatewayId: gateway,
+									transportKind: "https",
+								})
+							: azureDirectExecutionIdentity(deployment, "azure-responses"),
 						request: new Request(url, request),
 						maxOutputTokens: maxTokens,
 						imageCount,

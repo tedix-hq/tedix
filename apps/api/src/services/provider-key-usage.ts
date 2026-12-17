@@ -22,12 +22,9 @@ export async function clearProviderKeyUsageEstimate(
 }
 
 /**
- * Write the cost row of one call an organization's own Workers AI key paid.
- * That call goes to Cloudflare directly, so no gateway log prices it: the
- * sending Worker reports the tokens the response carried. The governed rate
- * for the admitted account prices them. The row is keyed by the execution,
- * so replayed reports do not add rows. It counts against the provider's
- * monthly spend limit.
+ * Record tokens from direct calls that an organization's Azure or Workers AI
+ * key paid. Use the governed rate for the admitted scope. The execution
+ * deduplicates reports and attributes spend to the key's monthly limit.
  */
 export async function recordProviderKeyUsage(input: {
 	db: DbQueryClient;
@@ -46,7 +43,12 @@ export async function recordProviderKeyUsage(input: {
 	if (
 		!execution ||
 		execution.organizationId !== request.organizationId ||
-		execution.provider !== "workers-ai" ||
+		(execution.provider !== "workers-ai" &&
+			!(
+				execution.provider === "azure-openai" &&
+				execution.transportKind === "direct-https" &&
+				execution.providerKeyId
+			)) ||
 		execution.settlementMode !== "external" ||
 		!execution.providerResource
 	)
@@ -61,7 +63,7 @@ export async function recordProviderKeyUsage(input: {
 	const occurredAt = (input.now ?? new Date()).toISOString();
 	const price = await createProviderUsagePricer(input.env)(
 		{
-			provider: "workers-ai",
+			provider: execution.provider,
 			modelId: execution.requestModel,
 			deploymentScope: execution.deploymentScope,
 			occurredAt,
@@ -96,14 +98,14 @@ export async function recordProviderKeyUsage(input: {
 		gatewayId: PROVIDER_KEY_USAGE_GATEWAY_ID,
 		snapshotAt: occurredAt,
 		model: execution.requestModel,
-		provider: "workers-ai",
+		provider: execution.provider,
 		providerResource: execution.providerResource,
 		providerBaseUrl: execution.providerOrigin,
-		deployment: null,
+		deployment: execution.deployment,
 		runId: execution.runId,
 		workItemId: execution.workItemId,
 		sessionType: execution.tediId ? "tedi" : "kernel",
-		source: "provider-key:workers-ai",
+		source: `provider-key:${execution.provider}`,
 		...actual,
 		executionId: execution.id,
 		embeddedAttribution: execution.embeddedAttribution,

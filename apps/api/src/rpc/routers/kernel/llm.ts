@@ -230,8 +230,8 @@ export interface KernelEnv extends BedrockEnv, LocalModelEnv {
 	 * AI Gateway attribution/observability. When both are set (they are, in the
 	 * api worker env) the kernel's Azure chat calls route through
 	 * the gateway's `azure-openai` provider path so kernel spend is counted
-	 * and tagged `surface:kernel` (distinct from per-tedi chat). Incomplete
-	 * configuration disables Azure and selects Workers AI.
+	 * and tagged `surface:kernel` (distinct from per-tedi chat). Tenant Azure
+	 * uses the direct route from Providers admission.
 	 */
 	AI_GATEWAY_ACCOUNT_ID?: string;
 	/** Shared Gateway for chat, cognition, and voice. */

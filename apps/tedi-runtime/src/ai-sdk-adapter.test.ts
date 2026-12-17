@@ -596,10 +596,6 @@ for (const [tool, input] of [
 			),
 		/missing its deployment/,
 	);
-	assert.throws(
-		() => azureModel({ AZURE_OPENAI_RESOURCE: "fixture" } as never),
-		/authenticated AI Gateway/,
-	);
 }
 
 const admission = (extra: Record<string, unknown> = {}) =>
@@ -1058,24 +1054,25 @@ for (const route of ["https", "binding"] as const) {
 	);
 }
 
-// Without Tedix's Azure resource, base URL or deployment, a catalog Azure
-// model runs on the organization's own key: admission names the key's
-// resource and the organization pays.
+// A tenant Azure deployment serves chat with all platform wiring absent.
 {
 	const admitted: any[] = [];
-	const {
-		AZURE_OPENAI_RESOURCE: _resource,
-		AZURE_CHAT_DEPLOYMENT: _deployment,
-		...gatewayOnly
-	} = baseEnv("https");
+	const reports: any[] = [];
 	const env = {
-		...gatewayOnly,
+		SECRETS_MASTER_KEY: "fixture-signing-secret",
+		TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 		API_SERVICE: {
 			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-				const envelope = (await new Request(input, init).json()) as any;
+				const rpc = new Request(input, init);
+				const envelope = (await rpc.json()) as any;
 				const request = envelope.json ?? envelope;
+				if (rpc.url.endsWith("/recordProviderKeyUsage")) {
+					reports.push(request);
+					return Response.json({ json: { recorded: true } });
+				}
 				admitted.push(request.execution);
 				return admission({
+					settlementMode: "managed",
 					tenantPaid: true,
 					providerKeyId: "key/azure-openai",
 					providerApiKey: "fictional-org-key",
@@ -1111,13 +1108,17 @@ for (const route of ["https", "binding"] as const) {
 			});
 		},
 	);
-	assert.equal(admitted[0].providerResource, "-organization-key");
+	assert.equal(admitted[0].transportKind, "direct-https");
+	assert.equal(admitted[0].gatewayAccountId, null);
 	assert.equal(admitted[0].requestModel, "gpt-5.6-terra");
 	assert.equal(sent.length, 1);
 	assert.equal(
 		sent[0]!.url,
-		"https://gateway.ai.cloudflare.com/v1/account/gateway/azure-openai/org-resource/openai/v1/responses",
+		"https://org-resource.openai.azure.com/openai/v1/responses",
 	);
+	assert.equal(sent[0]!.redirect, "manual");
 	assert.equal(sent[0]!.headers.get("api-key"), "fictional-org-key");
-	assert.equal(sent[0]!.headers.get("cf-aig-collect-log"), "true");
+	assert.equal(sent[0]!.headers.get("cf-aig-authorization"), null);
+	assert.equal(reports.length, 1);
+	assert.equal(reports[0].organizationId, "org");
 }

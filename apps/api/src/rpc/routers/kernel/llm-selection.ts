@@ -59,8 +59,8 @@ export function organizationKeyVendors(
 	providers: RunnerProviders,
 ): ReadonlySet<ModelProviderId> {
 	return new Set(
-		VENDOR_KEY_MODEL_PROVIDERS.filter((vendor) =>
-			providerKeyFor(providers, vendor),
+		(["azure-openai", ...VENDOR_KEY_MODEL_PROVIDERS] as const).filter(
+			(vendor) => providerKeyFor(providers, vendor),
 		),
 	);
 }
@@ -153,21 +153,10 @@ export function* providerKernelModels(
 				ownKeyVendors: organizationKeyVendors({ [id]: source }),
 			};
 			if (!tedix) afterTenant = true;
-			const endpoint =
-				source.apiKey?.vendor === "azure-openai"
-					? source.apiKey.endpoint
-					: undefined;
-			const modelEnv = endpoint
-				? {
-						...env,
-						AZURE_OPENAI_BASE_URL: endpoint,
-						AZURE_CHAT_DEPLOYMENT: entry.modelId,
-					}
-				: env;
 			const selected = gateway
-				? kernelGatewayChatModel(modelEnv, scoped, entry.ref, gateway)
+				? kernelGatewayChatModel(env, scoped, entry.ref, gateway)
 				: selectKernelModel(
-						modelEnv,
+						env,
 						{ modelRef: entry.ref },
 						scoped,
 						undefined,

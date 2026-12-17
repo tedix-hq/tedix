@@ -28,6 +28,10 @@ import {
 	applyProviderApiKey,
 	regionalAzureGatewayUrl,
 } from "@tedix/workers-ai/gateway-transport";
+import {
+	fetchDirectAzure,
+	isDirectAzure,
+} from "@tedix/workers-ai/azure-direct";
 import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
 import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
 
@@ -341,6 +345,21 @@ export async function admittedProviderFetch(input: {
 				await release("provider_request_not_sent");
 			throw error;
 		}
+	}
+
+	if (isDirectAzure(decision.providerExecution ?? input.execution)) {
+		return fetchDirectAzure({
+			execution: decision.providerExecution ?? input.execution,
+			apiKey: decision.providerKeyId ? (decision.providerApiKey ?? null) : null,
+			body,
+			signal: input.request.signal,
+			usage: {
+				organizationId: input.call.organizationId,
+				executionId: decision.executionId,
+			},
+			recordUsage: async (usage) =>
+				input.admission.recordProviderKeyUsage?.(usage),
+		});
 	}
 
 	// Amazon Bedrock chat runs only on the organization's own AWS key.

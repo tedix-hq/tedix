@@ -171,7 +171,11 @@ function untilAborted<T>(
 	signal: AbortSignal | null | undefined,
 ): Promise<T> {
 	if (!signal) return pending;
-	if (signal.aborted) return Promise.reject(signal.reason);
+	if (signal.aborted) {
+		// Starting the fetch can abort the signal synchronously and still return a rejected promise.
+		void pending.catch(() => {});
+		return Promise.reject(signal.reason);
+	}
 	return new Promise<T>((resolve, reject) => {
 		const onAbort = () => reject(signal.reason);
 		signal.addEventListener("abort", onAbort, { once: true });

@@ -1,8 +1,8 @@
 import {
+	azureDirectExecutionIdentity,
 	bedrockExecutionIdentity,
 	gatewayExecutionIdentity,
 	gatewayProviderOfRef,
-	ProviderExecutionIdentitySchema,
 	workersAiKeyExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
@@ -58,6 +58,7 @@ export type ProviderKeyAdmission =
 			kind: "key";
 			providerKeyId: string;
 			identity: ProviderExecutionIdentity;
+			requiresRate?: boolean;
 			transitions?: ProviderTransition[];
 	  } & (
 			| { awsCredentials: { accessKeyId: string; secretAccessKey: string } }
@@ -149,7 +150,7 @@ export async function admitProviderKey(input: {
 		tedixAccount:
 			!keyOnlyName &&
 			!(
-				vendor === "aws-bedrock" &&
+				(vendor === "aws-bedrock" || vendor === "azure-openai") &&
 				input.identity.transportKind === "direct-https"
 			),
 	});
@@ -261,13 +262,18 @@ async function admitOneKey(
 		kind: "key",
 		providerKeyId: found.id,
 		apiKey: value,
+		...(vendor === "azure-openai" && provider.monthlySpendLimitUsd !== undefined
+			? { requiresRate: true }
+			: {}),
 		identity:
 			vendor === "azure-openai"
-				? ProviderExecutionIdentitySchema.parse({
-						...input.identity,
-						providerResource: resource,
-						providerOrigin: `https://${resource}.openai.azure.com`,
-					})
+				? azureDirectExecutionIdentity(
+						input.identity.requestModel,
+						input.identity.apiKind === "azure-chat"
+							? "azure-chat"
+							: "azure-responses",
+						resource!,
+					)
 				: vendor === "workers-ai"
 					? workersAiKeyExecutionIdentity({
 							account: resource!,

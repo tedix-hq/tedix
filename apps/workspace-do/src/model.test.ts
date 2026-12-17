@@ -1,3 +1,4 @@
+import { azureDirectExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import {
@@ -515,15 +516,72 @@ test("Workers AI selection requires both explicit exact models and an executable
 		expect(() =>
 			createWorkspaceModel(workersEnv, attribution, admission().port, modelId),
 		).toThrow("not configured");
-	// Azure needs Tedix's gateway route; the resource comes from admission.
-	expect(() =>
-		createWorkspaceModel(
-			{},
-			attribution,
-			admission().port,
-			"azure-openai/fixture-org-deployment",
-		),
-	).toThrow("not configured");
+});
+
+test("workspace Azure sends to the admitted tenant deployment and records direct usage with no platform wiring", async () => {
+	const deployment = "fixture-org-deployment";
+	const ref = `azure-openai/${deployment}`;
+	const entry = modelCatalogEntry(ref, { payer: "tenant" });
+	expect(catalogWorkspaceModels({}, [entry])).toEqual([
+		{ id: ref, label: entry.label },
+	]);
+	const admitted = admission(() =>
+		allowed({
+			tenantPaid: true,
+			reservationId: null,
+			providerKeyId: "key/azure-openai",
+			providerApiKey: "fixture-key",
+			providerExecution: azureDirectExecutionIdentity(
+				deployment,
+				"azure-responses",
+				"fixture-org",
+			),
+		}),
+	);
+	const usage = spyOn(
+		Object.assign(admitted.port, {
+			async recordProviderKeyUsage() {},
+		}),
+		"recordProviderKeyUsage",
+	);
+	const sent: Request[] = [];
+	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+		sent.push(new Request(input, init));
+		return new Response(
+			`data: ${JSON.stringify({
+				type: "response.completed",
+				response: {
+					id: "fixture",
+					status: "completed",
+					output: [],
+					usage: { input_tokens: 7, output_tokens: 3 },
+				},
+			})}\n\n`,
+			{ headers: { "content-type": "text/event-stream" } },
+		);
+	});
+	const result = await createWorkspaceModel({}, attribution, admitted.port, ref)
+		.stream(context)
+		.result();
+	expect(result.stopReason).toBe("stop");
+	expect(admitted.authorized[0]?.execution).toMatchObject({
+		transportKind: "direct-https",
+		requestModel: deployment,
+		gatewayId: null,
+	});
+	expect(sent).toHaveLength(1);
+	expect(sent[0]!.url).toBe(
+		"https://fixture-org.openai.azure.com/openai/v1/responses",
+	);
+	expect(sent[0]!.headers.get("api-key")).toBe("fixture-key");
+	expect(sent[0]!.headers.has("cf-aig-authorization")).toBe(false);
+	expect(usage).toHaveBeenCalledWith(
+		expect.objectContaining({
+			executionId: EXECUTION_ID,
+			inputTokens: 7,
+			outputTokens: 3,
+		}),
+	);
 });
 
 test.each([

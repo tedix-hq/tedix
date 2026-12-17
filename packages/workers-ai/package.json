@@ -7,6 +7,7 @@
 	"type": "module",
 	"exports": {
 		"./gateway-transport": "./src/gateway-transport.ts",
+		"./azure-direct": "./src/azure-direct.ts",
 		"./bedrock": "./src/bedrock.ts",
 		"./vendor-key": "./src/vendor-key.ts",
 		"./jev": "./src/jev.ts",

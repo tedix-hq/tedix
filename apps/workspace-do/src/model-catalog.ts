@@ -116,7 +116,7 @@ function runnableWorkspaceModelId(
 	if (!id) return null;
 	const runs =
 		entry.provider === "azure-openai"
-			? azureGatewayRouteConfigured(env)
+			? entry.payer === "tenant" || azureGatewayRouteConfigured(env)
 			: vendor
 				? true
 				: entry.provider === "aws-bedrock"

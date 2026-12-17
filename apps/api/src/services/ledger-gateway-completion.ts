@@ -1,4 +1,7 @@
-import { azureExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	azureDirectExecutionIdentity,
+	azureExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 import type { RuntimeEntitlementUsageSourceSchema } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	aiGatewayCustomCost,
@@ -7,6 +10,8 @@ import {
 	type AiGatewayTransportEnv,
 } from "@tedix/workers-ai/gateway-transport";
 import type { z } from "zod";
+import { isDirectAzure } from "@tedix/workers-ai/azure-direct";
+import { fetchKernelDirectAzure } from "../rpc/routers/kernel/llm-azure";
 import {
 	applyKernelProviderCredential,
 	kernelProviderRate,
@@ -50,8 +55,10 @@ export async function fetchLedgerGatewayCompletion(
 	const gatewayId = env.AI_GATEWAY_LLM_ID ?? "";
 	const transport = resolveAiGatewayTransport(env, gatewayId, "azure-openai");
 	const resource = env.AZURE_OPENAI_RESOURCE?.trim().toLowerCase();
-	if (!transport || !resource || !/^[a-z0-9-]+$/.test(resource)) return null;
-	const url = `${transport.providerRoot}/${resource}/openai/v1/responses`;
+	const url =
+		transport && resource && /^[a-z0-9-]+$/.test(resource)
+			? `${transport.providerRoot}/${resource}/openai/v1/responses`
+			: null;
 	const body = JSON.stringify({
 		model: input.model,
 		instructions: input.system,
@@ -67,16 +74,28 @@ export async function fetchLedgerGatewayCompletion(
 			...(input.sessionKey ? { sessionKey: input.sessionKey } : {}),
 		},
 		source: input.billingSource,
-		execution: azureExecutionIdentity({
-			url,
-			model: input.model,
-			accountId: env.AI_GATEWAY_ACCOUNT_ID,
-			gatewayId,
-			transportKind: transport.kind,
-		}),
+		execution:
+			transport && url
+				? azureExecutionIdentity({
+						url,
+						model: input.model,
+						accountId: env.AI_GATEWAY_ACCOUNT_ID,
+						gatewayId,
+						transportKind: transport.kind,
+					})
+				: azureDirectExecutionIdentity(input.model, "azure-responses"),
 		body,
 	});
 	const routed = kernelRegionalExecution(admitted);
+	if (routed && isDirectAzure(routed))
+		return fetchKernelDirectAzure(
+			env,
+			admitted,
+			routed,
+			body,
+			AbortSignal.timeout(24_000),
+		);
+	if (!transport || !url) return null;
 	if (
 		routed &&
 		(routed.provider !== "azure-openai" || !routed.providerResource)
