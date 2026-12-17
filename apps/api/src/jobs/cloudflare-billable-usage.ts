@@ -199,17 +199,25 @@ export async function fetchBillableUsage(
 			res.status,
 		);
 	}
-	const body = (await res.json()) as {
-		success?: boolean;
-		result?: BillableUsageRow[];
-		errors?: unknown[];
-	};
-	if (body.success === false) {
+	let body: unknown;
+	try {
+		body = await res.json();
+	} catch {
+		body = null;
+	}
+	if (body === null || typeof body !== "object" || Array.isArray(body)) {
 		throw new CloudflareBillableUsageError(
-			`Cloudflare billable-usage reported failure: ${JSON.stringify(body.errors ?? [])}`,
+			`Cloudflare billable-usage returned a non-object body (HTTP ${res.status})`,
+			res.status,
 		);
 	}
-	return Array.isArray(body.result) ? body.result : [];
+	if ("success" in body && body.success === false) {
+		const errors = "errors" in body ? body.errors : undefined;
+		throw new CloudflareBillableUsageError(
+			`Cloudflare billable-usage reported failure: ${JSON.stringify(errors ?? [])}`,
+		);
+	}
+	return "result" in body && Array.isArray(body.result) ? body.result : [];
 }
 
 /**

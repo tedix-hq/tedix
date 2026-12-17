@@ -2,6 +2,8 @@ import type { DbClient } from "@tedix/db/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	type BillableUsageRow,
+	CloudflareBillableUsageError,
+	fetchBillableUsage,
 	ingestCloudflareBillableUsage,
 } from "./cloudflare-billable-usage";
 
@@ -57,7 +59,30 @@ function workersAiRow(
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 	recordBillingProviderReconciliation.mockClear();
+});
+
+describe("fetchBillableUsage", () => {
+	it.each(["null", "<html>", "[]"])(
+		"reports a non-object body for HTTP 200 with %s",
+		async (body) => {
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => new Response(body, { status: 200 })),
+			);
+
+			const { from, to } = options;
+			const result = fetchBillableUsage(env, { from, to });
+
+			await expect(result).rejects.toBeInstanceOf(CloudflareBillableUsageError);
+			await expect(result).rejects.toMatchObject({
+				message:
+					"Cloudflare billable-usage returned a non-object body (HTTP 200)",
+				status: 200,
+			});
+		},
+	);
 });
 
 describe("cloudflare billable usage ingestion", () => {
