@@ -7,26 +7,13 @@ import {
 import type { DbClient } from "@tedix/db/client";
 import { countRationaleRunToolEvents } from "@tedix/db/queries/rationale-records";
 import {
-	getObjectiveById,
-	updateObjective,
+	readObjectiveGateConfig,
+	saveObjectiveGateProgress,
 } from "@tedix/db/queries/tedi-objectives";
 
 // =============================================================================
 // Gate Graduation — Autonomy promotion logic
 // =============================================================================
-
-export interface GateGraduationResult {
-	/** Whether the gate config was updated */
-	updated: boolean;
-	/** Whether a graduation (level promotion) occurred */
-	graduated: boolean;
-	/** The previous autonomy level */
-	previousLevel: GateConfig["autonomyLevel"];
-	/** The new autonomy level */
-	newLevel: GateConfig["autonomyLevel"];
-	/** The updated streak count */
-	currentStreak: number;
-}
 
 /**
  * Compute the next gate config after a rationale outcome.
@@ -119,56 +106,51 @@ export function computeGateGraduation(
  *
  * Called from the rationale `complete` procedure. Loads the objective (scoped
  * to `orgId`, so another organization's objective is never read or written),
- * computes graduation, persists the updated gateConfig, and returns the result.
- *
- * No-ops gracefully when:
- * - objectiveId is null (ad-hoc rationale, not linked to an objective)
- * - Objective not found
- * - Gate config is empty/invalid (treated as "manual", still tracked)
+ * computes graduation, and saves it with an audit event on promotion.
  */
 export async function processGateGraduation(
 	db: DbClient,
-	orgId: string,
-	objectiveId: string | null | undefined,
-	outcomeStatus: RationaleOutcomeStatus,
+	record: {
+		id: string;
+		orgId: string;
+		objectiveId: string | null;
+		outcomeStatus: RationaleOutcomeStatus;
+	},
 	complexityScore?: number,
-): Promise<GateGraduationResult | null> {
-	if (!objectiveId) return null;
+): Promise<void> {
+	const { objectiveId, orgId } = record;
+	if (!objectiveId) return;
 
-	const objective = await getObjectiveById(db, objectiveId, orgId);
-	if (!objective) return null;
+	for (;;) {
+		const objective = await readObjectiveGateConfig(db, orgId, objectiveId);
+		if (!objective) return;
 
-	const currentConfig = parseGateConfig(objective.gateConfig);
-	const previousLevel = currentConfig.autonomyLevel;
-
-	const { newConfig, graduated } = computeGateGraduation(
-		currentConfig,
-		outcomeStatus,
-		complexityScore,
-	);
-
-	// Only write if something changed
-	const configChanged =
-		newConfig.currentStreak !== currentConfig.currentStreak ||
-		newConfig.autonomyLevel !== currentConfig.autonomyLevel ||
-		newConfig.lastGraduatedAt !== currentConfig.lastGraduatedAt;
-
-	if (configChanged) {
-		await updateObjective(
-			db,
-			objectiveId,
-			{ gateConfig: newConfig, updatedAt: new Date().toISOString() },
-			orgId,
+		const currentConfig = parseGateConfig(objective.snapshot);
+		const { newConfig, graduated } = computeGateGraduation(
+			currentConfig,
+			record.outcomeStatus,
+			complexityScore,
 		);
-	}
+		if (!graduated && newConfig.currentStreak === currentConfig.currentStreak) {
+			return;
+		}
 
-	return {
-		updated: configChanged,
-		graduated,
-		previousLevel,
-		newLevel: newConfig.autonomyLevel,
-		currentStreak: newConfig.currentStreak,
-	};
+		const saved = await saveObjectiveGateProgress(db, {
+			orgId,
+			id: objectiveId,
+			snapshot: objective.snapshot,
+			gateConfig: newConfig,
+			updatedAt: new Date().toISOString(),
+			graduation: graduated
+				? {
+						rationaleRecordId: record.id,
+						previousLevel: currentConfig.autonomyLevel,
+					}
+				: undefined,
+		});
+		if (saved) return;
+		// Another writer changed the gate; recompute against the new streak.
+	}
 }
 
 // =============================================================================

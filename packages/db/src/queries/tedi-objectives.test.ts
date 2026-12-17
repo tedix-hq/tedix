@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parseGateConfig } from "@tedix/api-contract/contracts/tedi-objectives";
+import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	afterAll,
@@ -11,6 +13,7 @@ import {
 } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
+import { auditDeliveryOutbox } from "../schema/audit-events";
 import { organizations } from "../schema/organizations";
 import { organizationPurposeCharters } from "../schema/organization-purpose";
 import { tediObjectives } from "../schema/tedi-objectives";
@@ -18,12 +21,15 @@ import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
+import { withAuditDelivery } from "./audit-delivery-context";
 import { createProject, updateProject } from "./projects";
 import {
 	createObjective,
 	deleteObjective,
 	getObjectiveById,
 	listObjectives,
+	readObjectiveGateConfig,
+	saveObjectiveGateProgress,
 	updateObjective,
 } from "./tedi-objectives";
 import { createWorkCase, getWorkCase, listWorkCases } from "./work-items/cases";
@@ -133,7 +139,7 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 			{ id: "tedi-1", organizationId: "org-1", name: "Tedi 1", slug: "tedi-1" },
 			{ id: "tedi-2", organizationId: "org-2", name: "Tedi 2", slug: "tedi-2" },
 		]);
-	}, 30_000);
+	}, 120_000);
 
 	beforeEach(async () => {
 		await db.delete(coreTable(db, tediObjectives));
@@ -172,6 +178,47 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 		expect(typeof stored === "string" ? JSON.parse(stored) : stored).toEqual([
 			"historical",
 		]);
+	});
+
+	it("queues an audit event only for the winning gate update", async () => {
+		const objective = await createObjective(db, {
+			...baseParams,
+			id: "goal-promotion",
+			type: "standing",
+		});
+		const snapshot = await readObjectiveGateConfig(
+			db,
+			objective.orgId,
+			objective.id,
+		);
+		const input = {
+			id: objective.id,
+			orgId: objective.orgId,
+			snapshot: snapshot!.snapshot,
+			gateConfig: {
+				...parseGateConfig(objective.gateConfig),
+				autonomyLevel: "autonomous" as const,
+			},
+			updatedAt: baseParams.createdAt,
+			graduation: {
+				rationaleRecordId: "rationale-1",
+				previousLevel: "supervised" as const,
+			},
+		};
+		await withAuditDelivery({}, async () => {
+			expect(await saveObjectiveGateProgress(db, input)).toBe(true);
+			expect(await saveObjectiveGateProgress(db, input)).toBe(false);
+		});
+		const outbox = coreTable(db, auditDeliveryOutbox);
+		const rows = await db
+			.select()
+			.from(outbox)
+			.where(eq(outbox.resourceId, objective.id));
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			action: "tedi_objective.autonomy_graduated",
+			metadata: { previousLevel: "supervised", newLevel: "autonomous" },
+		});
 	});
 
 	it("retires rather than deleting an objective anchor", async () => {

@@ -592,23 +592,24 @@ const completeProcedure = authOs.complete
 				"Access denied to this rationale record",
 			);
 		}
-		if (existing.outcomeStatus !== "pending") {
+		function replay(record: NonNullable<typeof existing>) {
 			if (
 				isIdempotentRationaleCompletion(
-					existing.outcomeStatus,
+					record.outcomeStatus,
 					input.outcomeStatus,
 					{
 						proofRefProvided: Boolean(input.proofRef),
 					},
 				)
 			) {
-				return existing;
+				return record;
 			}
 			throw createError(
 				ErrorCodes.CONFLICT,
-				`Cannot complete record with status "${existing.outcomeStatus}"`,
+				`Cannot complete record with status "${record.outcomeStatus}"`,
 			);
 		}
+		if (existing.outcomeStatus !== "pending") return replay(existing);
 		const evidence = parseEvidencePayload(existing.evidence);
 		// Proof gate: completeRationaleRecord resolves a proof-less
 		// `success` claim to `unverified`. All downstream success-gated effects
@@ -622,9 +623,17 @@ const completeProcedure = authOs.complete
 				outcomeStatus: input.outcomeStatus,
 				proofRef: input.proofRef,
 				completedAt: new Date().toISOString(),
+				pendingOnly: true,
 			},
 		);
 		if (!completed) {
+			const latest = await getRationaleRecordById(context.db, input.id);
+			if (
+				latest?.orgId === existing.orgId &&
+				latest.outcomeStatus !== "pending"
+			) {
+				return replay(latest);
+			}
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"Failed to complete rationale record",
@@ -663,7 +672,7 @@ const completeProcedure = authOs.complete
 			}
 		}
 
-		// Fire-and-forget: process gate graduation for linked objective.
+		// Best effort: process and audit gate graduation for the linked objective.
 		try {
 			// P5 complexity-weighted graduation (Goodhart guard): derive the
 			// episode's mechanical complexity so trivial successes cannot advance
@@ -681,21 +690,7 @@ const completeProcedure = authOs.complete
 					complexityScore = undefined;
 				}
 			}
-			const graduationResult = await processGateGraduation(
-				context.db,
-				existing.orgId,
-				existing.objectiveId,
-				completed.outcomeStatus,
-				complexityScore,
-			);
-			if (
-				graduationResult?.graduated &&
-				context.env.ENVIRONMENT === "development"
-			) {
-				console.log(
-					`[GateGraduation] Objective ${existing.objectiveId} graduated: ${graduationResult.previousLevel} → ${graduationResult.newLevel}`,
-				);
-			}
+			await processGateGraduation(context.db, completed, complexityScore);
 		} catch (err) {
 			if (context.env.ENVIRONMENT === "development") {
 				console.warn("[RationaleComplete] Gate graduation failed", {

@@ -70,6 +70,7 @@ export interface CompleteRationaleRecordParams {
 	 */
 	proofRef?: RationaleProofRef;
 	completedAt: string;
+	pendingOnly?: boolean;
 }
 
 /** Count terminal tool events for one rationale episode's runtime run. */
@@ -657,6 +658,9 @@ export async function completeRationaleRecord(
 			and(
 				eq(tediRationaleRecords.id, id),
 				eq(tediRationaleRecords.orgId, orgId),
+				params.pendingOnly
+					? eq(tediRationaleRecords.outcomeStatus, "pending")
+					: undefined,
 			),
 		)
 		.returning();

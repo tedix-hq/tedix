@@ -272,20 +272,54 @@ describe("rationale links stay inside the caller's organization", () => {
 		});
 		expect(gateConfigOf(OTHER_OBJECTIVE_ID)).toBe(GATE_CONFIG);
 	});
+});
 
-	it("still graduates the caller's own objective", async () => {
+it("audits exactly one autonomy promotion when a completion crosses the threshold", async () => {
+	sqlite.prepare("UPDATE tedi_objectives SET gate_config = ? WHERE id = ?").run(
+		JSON.stringify({
+			...JSON.parse(GATE_CONFIG),
+			graduationCriteria: { consecutiveSuccesses: 2 },
+		}),
+		OWN_OBJECTIVE_ID,
+	);
+	const audits = sqlite.prepare(
+		`SELECT organization_id, resource_id, metadata FROM audit_events
+		 WHERE action = 'tedi_objective.autonomy_graduated'`,
+	);
+	async function completionInput(runId: string) {
 		const record = await client.create({
 			...baseCreateInput(),
-			runId: "run-2",
+			runId,
 			toolCallRefs: ["a", "b"],
 			objectiveId: OWN_OBJECTIVE_ID,
 		});
-		await client.complete({
+		return {
 			id: record.id,
 			outcome: "done",
-			outcomeStatus: "success",
-			proofRef: { kind: "run", ref: "run-2" },
-		});
-		expect(gateConfigOf(OWN_OBJECTIVE_ID)).not.toBe(GATE_CONFIG);
+			outcomeStatus: "success" as const,
+			proofRef: { kind: "run" as const, ref: runId },
+		};
+	}
+
+	await client.complete(await completionInput("run-1"));
+	expect(audits.all()).toHaveLength(0);
+	const promotion = await completionInput("run-2");
+	await Promise.all([client.complete(promotion), client.complete(promotion)]);
+	await client.complete(promotion);
+
+	expect(JSON.parse(gateConfigOf(OWN_OBJECTIVE_ID))).toMatchObject({
+		autonomyLevel: "supervised",
+		currentStreak: 0,
+	});
+	const rows = audits.all();
+	expect(rows).toHaveLength(1);
+	expect(rows[0]).toMatchObject({
+		organization_id: ORG_ID,
+		resource_id: OWN_OBJECTIVE_ID,
+	});
+	expect(JSON.parse(String(rows[0]!.metadata))).toEqual({
+		rationaleRecordId: promotion.id,
+		previousLevel: "manual",
+		newLevel: "supervised",
 	});
 });
