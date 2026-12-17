@@ -511,7 +511,8 @@ interface Web {
  * - list_folder and read_file with a path under the person's home folder, such as "~/Downloads". Use these when
  *   the person asks to look at, list or read a folder or file on their computer. They are reads and need no
  *   approval in a private workspace. The machine refuses credential locations and anything outside the home folder. Do not use
- *   run_command for this.
+ *   run_command for this. On Mac, read_file extracts embedded text from PDFs up to 10 MiB under the home
+ *   folder. Use startLine and endLine to continue reading. Image-only pages need OCR.
  * - run_command: one shell command. Without a workspace it runs in the
  *   person's home folder on the first call. Each chat remembers the working folder for the home shell
  *   and for each workspace. Oversized output includes a local log path. Read it on the machine in

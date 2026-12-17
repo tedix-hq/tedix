@@ -1,3 +1,4 @@
+import { readMacPdf } from "./machine-pdf";
 import {
 	mkdtemp,
 	readdir,
@@ -161,6 +162,11 @@ export function machineHome(options: {
 			const info = await stat(file);
 			if (info.isDirectory())
 				throw new Error(`${path} is a folder; list it with list_folder`);
+			if (process.platform === "darwin" && /\.pdf$/i.test(file)) {
+				if (!info.isFile() || info.size > 10 * 1024 * 1024)
+					throw new Error("Choose a PDF file up to 10 MiB.");
+				return readMacPdf(file, FILE_MAX_BYTES);
+			}
 			if (info.size > FILE_MAX_BYTES)
 				throw new Error(
 					`${path} is too large to read as text (${info.size} bytes)`,

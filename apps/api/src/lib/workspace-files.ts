@@ -201,8 +201,6 @@ export function workspaceFileMimeMatches(mime: string, bytes: Uint8Array) {
 	}
 }
 
-/** The size PDF conversion is proven at elsewhere in this app. */
-const WORKSPACE_FILE_PDF_MAX_BYTES = 2 * 1024 * 1024;
 const PDF_CONVERSION_TIMEOUT_MS = 20_000;
 
 /** Turns PDF bytes into the converter's markdown; throws when it cannot. */
@@ -255,13 +253,7 @@ export async function readWorkspaceFileContent(
 		text: format === "csv" ? null : { status, text: "" },
 	});
 	if (!format) return none("unsupported");
-	if (
-		file.size >
-		(format === "pdf"
-			? WORKSPACE_FILE_PDF_MAX_BYTES
-			: WORKSPACE_FILE_EXTRACT_MAX_BYTES)
-	)
-		return none("too_large");
+	if (file.size > WORKSPACE_FILE_EXTRACT_MAX_BYTES) return none("too_large");
 	try {
 		const object = await env.SKILL_ARTIFACTS.get(key);
 		if (!object || object.size !== file.size) return none("failed");

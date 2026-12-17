@@ -7,6 +7,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import {
+	readWorkspaceFileContent,
 	verifyWorkspaceFileSignature,
 	workspaceFileSignature,
 } from "./workspace-files";
@@ -131,4 +132,26 @@ describe("workspace file signed capabilities", () => {
 		expect(await verify(url, "read", ["a", "b/c", "d"])).toBe(false);
 		expect(await verify(url, "read", ["a%2Fb", "c", "d"])).toBe(false);
 	});
+});
+
+it("extracts a large uploaded PDF but skips storage reads above the extraction budget", async () => {
+	const size = 8 * 1024 * 1024;
+	const get = vi.fn(async () => ({
+		size,
+		arrayBuffer: async () => new ArrayBuffer(size),
+	}));
+	const env = { SKILL_ARTIFACTS: { get } as unknown as R2Bucket };
+	const read = (size: number) =>
+		readWorkspaceFileContent(
+			env,
+			"scan",
+			{ filename: "scan.pdf", mimeType: "application/pdf", size },
+			async (bytes) => {
+				expect(bytes.byteLength).toBe(size);
+				return "### Page 10\nLast page";
+			},
+		);
+	expect((await read(size)).text?.text).toContain("Last page");
+	expect((await read(10 * 1024 * 1024 + 1)).text?.status).toBe("too_large");
+	expect(get).toHaveBeenCalledTimes(1);
 });
