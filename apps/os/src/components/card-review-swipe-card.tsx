@@ -9,10 +9,10 @@ import { Text } from "@/components/kumo/text";
 import {
 	isActionLabel,
 	plainWhy,
-	resultParts,
 	type ReviewCard,
 	sourceParts,
 } from "@tedix/api-contract/utils/card-review";
+import { resultParts } from "@tedix/api-contract/utils/card-review-run";
 import { decisionText } from "@/shared/os-copy";
 import { cn } from "@/lib/utils";
 import { useCardReviewSwipe } from "./use-card-review-gestures";

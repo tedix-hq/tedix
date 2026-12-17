@@ -21,9 +21,9 @@ import { osApi } from "@/lib/api";
 import {
 	type PendingRule,
 	plainWhy,
-	resultParts,
 	type ReviewCard,
 } from "@tedix/api-contract/utils/card-review";
+import { resultParts } from "@tedix/api-contract/utils/card-review-run";
 import { osQuery } from "@/lib/os-query-options";
 import { workspaceSchedulesQueryOptions } from "@/lib/query-options/workspaces";
 import { decisionText } from "@/shared/os-copy";

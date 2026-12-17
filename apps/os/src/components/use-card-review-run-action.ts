@@ -1,14 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, type Dispatch, type SetStateAction } from "react";
-import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-review";
+import type {
+	CardActionKind,
+	CardReviewSource,
+} from "@tedix/api-contract/schemas/os-card-review";
+import type { ReviewCard } from "@tedix/api-contract/utils/card-review";
 import {
-	cardActionKind,
 	DEFAULT_RESULT_COLUMN,
 	needsOrganise,
 	resultParts,
-	type ReviewCard,
 	runParams,
-} from "@tedix/api-contract/utils/card-review";
+} from "@tedix/api-contract/utils/card-review-run";
 import type { CardReviewActionResult } from "@/components/card-review-webmcp-tools";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
@@ -39,12 +41,12 @@ export function useCardReviewRunAction(setters: {
 		async (
 			current: ReviewCard,
 			from: CardReviewSource,
+			kind: CardActionKind,
 			label: string,
 			reason: string,
 		): Promise<CardReviewActionResult> => {
 			const run = from.run;
 			if (!run) return { ok: false, error: "This source has no run settings" };
-			const kind = cardActionKind(from, current);
 			setBusy(true);
 			setRunning(current.key);
 			setNeedsAccess(null);

@@ -147,6 +147,7 @@
 		"./utils/decision-expiry": "./src/utils/decision-expiry.ts",
 		"./utils/activity-feed": "./src/utils/activity-feed.ts",
 		"./utils/card-review": "./src/utils/card-review.ts",
+		"./utils/card-review-run": "./src/utils/card-review-run.ts",
 		"./utils/card-review-weights": "./src/utils/card-review-weights.ts",
 		"./utils/routing-mode": "./src/utils/routing-mode.ts",
 		"./utils/routing-profile": "./src/utils/routing-profile.ts",

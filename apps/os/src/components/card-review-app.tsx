@@ -18,18 +18,14 @@ import {
 } from "@/components/card-review-webmcp-tools";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import { cardActionKind } from "@tedix/api-contract/utils/card-review-run";
 import {
-	cardActionKind,
-	DEFAULT_RESULT_COLUMN,
 	doItLabel,
 	formatReason,
-	needsOrganise,
 	type PendingRule,
 	plainWhy,
 	reasonChips,
-	resultParts,
 	type ReviewCard,
-	runParams,
 	snoozeUntil,
 	type Verdict,
 	verdictCells,
@@ -228,6 +224,7 @@ export function CardReviewApp({
 				const result = await runCardAction(
 					card,
 					source,
+					cardActionKind(source, card),
 					actionLabel ?? decisionText("Do it"),
 					reason,
 				);
