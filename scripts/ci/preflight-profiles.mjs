@@ -24,6 +24,8 @@ export function procedureParityGates(files) {
 	const profiles = /^scripts\/ci\/preflight-(?:gates\.mjs$|profiles\.)/;
 	const api =
 		/^apps\/api\/src\/(rpc\/(?:routers\/|orpc\.|os-audit|fleet-authority-guards)|services\/tool-schema-(?:sync|overrides|projection))/;
+	const apiParityRunner =
+		/^apps\/api\/(?:package\.json|test\/(?:procedure-parity-preload|stubs\/cloudflare-workers)\.ts|scripts\/(?:check-)?lazy-imports\.ts)$/;
 	const nativeMcp =
 		/^apps\/mcp\/src\/mcp\/(?:home-surface-tools|aggregate-tedis|aggregate-tedi-catalog)/;
 	// The generated catalog embeds contract input schemas, so any schema or
@@ -33,8 +35,8 @@ export function procedureParityGates(files) {
 		{
 			name: "procedure parity API registries and MCP scope coverage",
 			workspace: "apps/api",
-			inputs: [api, mcpAuth, capabilities],
-			script: "test:unit",
+			inputs: [api, apiParityRunner, mcpAuth, capabilities],
+			script: "test:procedure-parity",
 			tests: [
 				"src/services/tool-schema-sync-scope-coverage.test.ts",
 				"src/rpc/os-audit.coverage.test.ts",

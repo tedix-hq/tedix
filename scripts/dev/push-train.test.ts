@@ -418,6 +418,36 @@ fi
 		}
 	}, 50_000);
 
+	test("a peer authorization outage leaves its ticket queued and lands ten healthy lanes", async () => {
+		const f = fixture(11);
+		const unavailable = f.tickets[5]!;
+		const hook = join(f.common, "hooks", "pre-push");
+		writeFileSync(
+			hook,
+			`#!/bin/sh
+if test -f file-5; then
+  sha="$(git log -1 --format=%H -- file-5)"
+  echo "pre-push: authorization unavailable for $sha: Lane authorization socket unavailable (ECONNRESET)" >&2
+  echo 'pre-push-verdict: {"kind":"infrastructure","gate":"Work authorization","timedOut":true}' >&2
+  exit 1
+fi
+`,
+		);
+		expect(await runTrain(f.repo, f.common, f.tickets)).toBe(true);
+		expect(readResult(unavailable.result)).toBeNull();
+		expect(existsSync(unavailable.file)).toBe(true);
+		expect(
+			git(f.remote, "rev-list", "--count", `${unavailable.lane.base}..main`),
+		).toBe("10");
+		expect(
+			git(f.remote, "ls-tree", "--name-only", "main").split("\n"),
+		).not.toContain("file-5");
+		for (const ticket of f.tickets.filter((ticket) => ticket !== unavailable)) {
+			expect(readResult(ticket.result)?.code).toBe(0);
+			expect(existsSync(ticket.file)).toBe(false);
+		}
+	}, 120_000);
+
 	test("an expired hold keeps its tickets and the next train can finish a gate past its hold", async () => {
 		const f = fixture(2);
 		expect(

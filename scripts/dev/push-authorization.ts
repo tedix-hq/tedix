@@ -108,9 +108,11 @@ async function currentWork(read: Read, workId: string) {
 
 type PeerInputs = { auth: Row; work: Row; attempt: Row };
 
-function deniedCommit(sha: string, error: unknown) {
+function commitAuthorizationError(sha: string, error: unknown) {
 	const reason = error instanceof Error ? error.message : String(error);
-	return new Error(`authorization failed for ${sha}: ${reason}`);
+	return new Error(
+		`authorization ${authorizationUnavailable(error) ? "unavailable" : "failed"} for ${sha}: ${reason.replace(/\s+/g, " ").trim()}`,
+	);
 }
 
 /** No local Attempt cache, bot exemption, or offline fallback can authorize a push. */
@@ -162,6 +164,10 @@ export async function authorizePush(
 					.split("\n")
 					.filter(Boolean);
 		for (const sha of commits) commitsToCheck.push({ ref: update.ref, sha });
+	}
+	const commitShas = new Set(commitsToCheck.map(({ sha }) => sha));
+	for (const sha of peers.keys()) {
+		if (!commitShas.has(sha)) throw new Error("Peer is outside the push range");
 	}
 	// Share reads within one hook pass. Each peer still answers under its own
 	// identity, and the post-gate pass starts a fresh batch.
@@ -224,18 +230,24 @@ export async function authorizePush(
 						`${workId}: push requires a live matching Work Attempt for ${session}`,
 					);
 				return {
+					sha,
 					expiry: Date.parse(String(attempt.expiresAt)),
 					receipt: `${ref} ${sha}: authorized push by Attempt ${attempt.id}`,
 				};
 			} catch (error) {
-				if (peers.size && !authorizationUnavailable(error))
-					throw deniedCommit(sha, error);
+				if (peers.size) throw commitAuthorizationError(sha, error);
 				throw error;
 			}
 		}),
 	);
-	if (results.some(({ expiry }) => expiry <= now()))
-		throw new Error("A matching Work Attempt expired during authorization");
+	const checkedAt = now();
+	const expired = results.find(({ expiry }) => expiry <= checkedAt);
+	if (expired) {
+		const error = new Error(
+			"A matching Work Attempt expired during authorization",
+		);
+		throw peers.size ? commitAuthorizationError(expired.sha, error) : error;
+	}
 	return results.map(({ receipt }) => receipt);
 }
 
@@ -585,39 +597,30 @@ async function authorizeTrain(
 		)
 			throw new Error("Unknown push train ticket");
 		const answer = (async () => {
-			try {
-				const pid = Number(ticket.split("-")[1]);
-				process.kill(pid, 0);
-				const lane = JSON.parse(
-					readFileSync(join(common, "push-queue", ticket), "utf8"),
-				);
-				if (
-					typeof lane.authSocket !== "string" ||
-					basename(lane.authSocket) !== `auth-${pid}.sock` ||
-					lane.branch !== null ||
-					trailer(root, sha, "Agent-Session") !== lane.agentSession
-				)
-					throw new Error("Push train session mismatch");
-				return await laneInputs(
-					lane,
-					ticket,
-					sha,
-					reader,
-					AbortSignal.timeout(authorizationAnswerMs()),
-				);
-			} catch (error) {
-				if (authorizationUnavailable(error)) throw error;
-				throw deniedCommit(sha, error);
-			}
+			const pid = Number(ticket.split("-")[1]);
+			process.kill(pid, 0);
+			const lane = JSON.parse(
+				readFileSync(join(common, "push-queue", ticket), "utf8"),
+			);
+			if (
+				typeof lane.authSocket !== "string" ||
+				basename(lane.authSocket) !== `auth-${pid}.sock` ||
+				lane.branch !== null ||
+				trailer(root, sha, "Agent-Session") !== lane.agentSession
+			)
+				throw new Error("Push train session mismatch");
+			return await laneInputs(
+				lane,
+				ticket,
+				sha,
+				reader,
+				AbortSignal.timeout(authorizationAnswerMs()),
+			);
 		})();
 		void answer.catch(() => {});
 		inputs.set(sha, answer);
 	}
-	const [receipts] = await Promise.all([
-		authorizePush(root, updates, reader.read, Date.now, inputs),
-		Promise.all(inputs.values()),
-	]);
-	return receipts;
+	return authorizePush(root, updates, reader.read, Date.now, inputs);
 }
 
 if (import.meta.main) {
@@ -647,10 +650,14 @@ if (import.meta.main) {
 		}
 		// The queue reads this line back into the push result and retry record.
 		console.error(
-			message.startsWith("authorization failed for ")
+			/^authorization (?:failed|unavailable) for /.test(message)
 				? `pre-push: ${message}`
 				: `pre-push: Work authorization refused: ${message}`,
 		);
-		process.exit(1);
+		// Older queue workers only know the train-wide timeout verdict. They
+		// must keep these tickets while newer workers can isolate the lane.
+		process.exit(
+			message.startsWith("authorization unavailable for ") ? TIMED_OUT : 1,
+		);
 	}
 }

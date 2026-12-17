@@ -264,11 +264,24 @@ printf '%s\n' "$body"
 	},
 );
 
-test("a dropped peer socket keeps the lane eligible for a later train", async () => {
-	const { root, repo, git, head, base } = fixture();
+test("a dropped peer socket identifies the deferred commit without a train-wide timeout", async () => {
+	const { root, repo, git, head, base, env } = fixture();
 	git("config", "tedix.pushOrganization", "fixture-org");
 	git("config", "tedix.pushWorkspace", "fixture-workspace");
-	const authSocket = join(root, "auth.sock");
+	const candidate = join(repo, ".worktrees", "push-train-fixture");
+	git("worktree", "add", "--detach", candidate, head);
+	const common = join(repo, ".git");
+	const peer = `2-${process.pid}`;
+	const authSocket = join(root, `auth-${process.pid}.sock`);
+	mkdirSync(join(common, "push-queue"));
+	writeFileSync(
+		join(common, "push-queue", peer),
+		JSON.stringify({ head, branch: null, agentSession: session, authSocket }),
+	);
+	writeFileSync(
+		join(common, "push-queue.lock"),
+		JSON.stringify({ train: true, lanes: ["1-1", peer], pid: process.pid }),
+	);
 	const server = createServer((socket) => {
 		socket.once("data", () => socket.destroy());
 	});
@@ -278,14 +291,38 @@ test("a dropped peer socket keeps the lane eligible for a later train", async ()
 			server.listen(authSocket, ready);
 		});
 		expect(
-			await checkQueuedLane(repo, "1-1", { head, base, authSocket }, 3000),
-		).toEqual({
-			late: true,
-		});
+			await checkQueuedLane(repo, peer, { head, base, authSocket }, 3000),
+		).toEqual({ late: true });
+		const hook = Bun.spawn(
+			[
+				process.execPath,
+				join(import.meta.dir, "push-authorization.ts"),
+				"refs/heads/main",
+				base,
+				head,
+			],
+			{
+				cwd: candidate,
+				env: {
+					...env,
+					TEDIX_PUSH_TRAIN_PEERS: JSON.stringify({ [head]: peer }),
+				},
+				stderr: "pipe",
+				timeout: 15_000,
+			},
+		);
+		const [status, error] = await Promise.all([
+			hook.exited,
+			new Response(hook.stderr).text(),
+		]);
+		expect(status, error).toBe(124);
+		expect(error).toContain(
+			`authorization unavailable for ${head}: Lane authorization socket unavailable`,
+		);
 	} finally {
 		server.close();
 	}
-});
+}, 30_000);
 
 test("wrong Work, organization, holder or session cannot authorize a commit", async () => {
 	const f = fixture();

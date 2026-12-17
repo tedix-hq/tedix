@@ -384,7 +384,7 @@ type Attempt = {
 	pushed: boolean;
 	accepted: { ticket: TrainTicket; sha: string }[];
 	skipped: Skip[];
-	denied?: TrainTicket;
+	authorization?: { ticket: TrainTicket; detail: string; unavailable?: true };
 	requeue?: string;
 	/** Null: preflight never loaded, so no gate judged the candidate. */
 	verdict?: GateVerdict | null;
@@ -828,26 +828,17 @@ export async function runTrain(
 				rmSync(journal, { force: true });
 				failure = `${push.out}\n${push.err}`;
 				verdict = pushRejection(failure);
-				if (verdict && gateTimedOut(verdict, gates))
-					return { pushed: false, accepted, skipped, requeue: verdict.gate };
-				// The hook already isolated this commit. Do not rediscover it
-				// by making the same failed authorization on each half.
 				const authorization = authorizationFailure(push.err);
-				const denied = accepted.find(
-					({ sha }) => sha === authorization?.sha,
-				)?.ticket;
-				if (denied)
+				const lane = accepted.find(({ sha }) => sha === authorization?.sha);
+				if (lane && authorization)
 					return {
 						pushed: false,
 						accepted,
 						skipped,
-						denied,
-						verdict: {
-							kind: "change",
-							gate: WORK_AUTHORIZATION_GATE,
-							detail: authorization!.detail,
-						},
+						authorization: { ticket: lane.ticket, ...authorization },
 					};
+				if (verdict && gateTimedOut(verdict, gates))
+					return { pushed: false, accepted, skipped, requeue: verdict.gate };
 				if (
 					verdict?.kind === "infrastructure" ||
 					fetchPushMain(integration, detachedGitEnv()).status !== 0 ||
@@ -895,15 +886,26 @@ export async function runTrain(
 				return;
 			}
 			const verdict = outcome.verdict ?? UNJUDGED;
-			if (outcome.denied) {
-				complete(outcome.denied, {
-					code: 1,
-					message: rejectLane(retryHooks, outcome.denied.lane.cwd, verdict),
-				});
-				const remaining = rejected.filter(
-					(ticket) => ticket !== outcome.denied,
+			if (outcome.authorization) {
+				const { ticket, detail, unavailable } = outcome.authorization;
+				if (unavailable) {
+					console.log(
+						`push: left ${basename(ticket.file)} out of this train; Work authorization was unavailable (${detail}), so it keeps its place.`,
+					);
+				} else {
+					complete(ticket, {
+						code: 1,
+						message: rejectLane(retryHooks, ticket.lane.cwd, {
+							kind: "change",
+							gate: WORK_AUTHORIZATION_GATE,
+							detail,
+						}),
+					});
+				}
+				await run(
+					rejected.filter((lane) => lane !== ticket),
+					true,
 				);
-				if (remaining.length) await run(remaining, true);
 				return;
 			}
 			// A gate that main fails too rejects every part of the candidate
@@ -974,6 +976,7 @@ export async function runTrain(
 			const solo = attempt([ticket]);
 			if (
 				solo.pushed ||
+				solo.authorization?.unavailable ||
 				requeue(solo, 1) ||
 				solo.skipped[0]?.reason === "timeout"
 			)
@@ -989,7 +992,13 @@ export async function runTrain(
 							: rejectLane(
 									retryHooks,
 									ticket.lane.cwd,
-									solo.verdict ?? UNJUDGED,
+									solo.authorization
+										? {
+												kind: "change",
+												gate: WORK_AUTHORIZATION_GATE,
+												detail: solo.authorization.detail,
+											}
+										: (solo.verdict ?? UNJUDGED),
 								),
 			});
 		}

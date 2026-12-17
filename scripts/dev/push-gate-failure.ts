@@ -24,7 +24,7 @@ export type GateVerdict = {
 /** The pre-push gate that checks each commit against a live Work Attempt. */
 export const WORK_AUTHORIZATION_GATE = "Work authorization";
 const AUTHORIZATION_FAILURE =
-	/^pre-push: (?:authorization failed for ([a-f0-9]{40}): |Work authorization refused: )(.+)$/m;
+	/^pre-push: (?:authorization (failed|unavailable) for ([a-f0-9]{40}): |Work authorization refused: )(.+)$/m;
 
 /**
  * The Work authorization gate's refusal in push output: the denied commit
@@ -32,15 +32,19 @@ const AUTHORIZATION_FAILURE =
  */
 export function authorizationFailure(
 	output: string,
-): { sha?: string; detail: string } | null {
+): { sha?: string; detail: string; unavailable?: true } | null {
 	const match = output.match(AUTHORIZATION_FAILURE);
 	if (!match) return null;
-	const detail = match[2]!
+	const detail = match[3]!
 		.replace(/^Error: /, "")
 		.replace(/\s+/g, " ")
 		.trim()
 		.slice(0, 400);
-	return { ...(match[1] ? { sha: match[1] } : {}), detail };
+	return {
+		...(match[2] ? { sha: match[2] } : {}),
+		...(match[1] === "unavailable" ? { unavailable: true } : {}),
+		detail,
+	};
 }
 
 const VERDICT_PREFIX = "pre-push-verdict: ";

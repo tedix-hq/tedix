@@ -20,6 +20,7 @@
 		"test": "bun run test:run",
 		"test:run": "bun scripts/test-run.ts",
 		"test:unit": "bun scripts/test-unit.ts",
+		"test:procedure-parity": "bun scripts/check-lazy-imports.ts && bun test --preload ./test/procedure-parity-preload.ts",
 		"test:workerd": "vp test run --config vitest.workerd.config.ts",
 		"test:watch": "vp test",
 		"test:ci": "bun run test:run",
