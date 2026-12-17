@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-crud";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import { skillsContractRouter } from "../cognitive";
 import type { WorkflowConfirmDispatcher } from "../kernel/workflow-confirm";
@@ -31,7 +32,7 @@ export function buildWorkflowConfirmDispatcher(
 				context.db,
 				input.organizationId,
 				input.workflowSlug,
-			).catch(() => null);
+			);
 			if (!skill) {
 				return {
 					workflowRunId: "",
@@ -68,11 +69,15 @@ export function buildWorkflowConfirmDispatcher(
 				status: "dispatched",
 			};
 		} catch (error) {
-			const msg = error instanceof Error ? error.message : String(error);
+			console.warn({
+				component: "kernel.workflow_confirm_dispatcher",
+				event: "workflow_confirm_dispatch_failed",
+				error: safeExceptionTopology(error),
+			});
 			return {
 				workflowRunId: "",
 				status: "failed",
-				error: msg.slice(0, 200),
+				error: "Workflow could not be started; try again",
 			};
 		}
 	};

@@ -29,6 +29,7 @@ vi.mock("./governance-policy", async (importOriginal) => ({
 
 import { kernelDelegationRecommendationFromRun } from "./delegation-work-order";
 import { startKernelTurn } from "./turn-delegation";
+import { buildWorkflowConfirmDispatcher } from "./workflow-confirm-dispatcher";
 
 function context(): BaseContext {
 	return {
@@ -36,6 +37,50 @@ function context(): BaseContext {
 		env: {} as CloudflareEnv,
 	} as BaseContext;
 }
+
+describe("Home workflow confirmation dispatcher", () => {
+	it("logs lookup failures safely and distinguishes them from missing skills", async () => {
+		const findFirst = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("private lookup error"))
+			.mockResolvedValueOnce(undefined);
+		const dispatch = buildWorkflowConfirmDispatcher({
+			...context(),
+			env: { SKILL_RUNTIME: {} } as CloudflareEnv,
+			db: { query: { skillEntries: { findFirst } } } as BaseContext["db"],
+		});
+		const input = {
+			organizationId: "org-1",
+			conversationId: "home:main",
+			homeRunId: "run-1",
+			workflowSlug: "weekly-report",
+		};
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(dispatch?.(input)).resolves.toEqual({
+				workflowRunId: "",
+				status: "failed",
+				error: "Workflow could not be started; try again",
+			});
+			await expect(dispatch?.(input)).resolves.toEqual({
+				workflowRunId: "",
+				status: "failed",
+				error: "skill 'weekly-report' not found",
+			});
+			expect(warn.mock.calls).toEqual([
+				[
+					{
+						component: "kernel.workflow_confirm_dispatcher",
+						event: "workflow_confirm_dispatch_failed",
+						error: { type: "Error" },
+					},
+				],
+			]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+});
 
 describe("startKernelTurn execution policy claim", () => {
 	beforeEach(() => {
