@@ -1,4 +1,9 @@
 import { createRouterClient } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import { upsertAdapter } from "@tedix/db/queries/adapters";
+import { createApp } from "@tedix/db/queries/app-records";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
 import {
@@ -61,6 +66,53 @@ describe("app-adapters authorization-plane composition", () => {
 				enabled: true,
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+
+	it("returns the same not-found error for foreign and unknown adapter IDs in every adapter handler", async () => {
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		try {
+			const db = createDbClient(createD1Facade(sqlite));
+			const app = await createApp(db, {
+				organizationId: ORGANIZATION_ID,
+				name: "Caller app",
+				slug: "caller-app",
+			});
+			const otherApp = await createApp(db, {
+				organizationId: "other-organization",
+				name: "Other app",
+				slug: "other-app",
+			});
+			if (!app || !otherApp) throw new Error("Failed to create fixture apps");
+			const adapter = await upsertAdapter(db, {
+				appId: otherApp.id,
+				name: "Fixture adapter",
+				adapterType: "custom",
+			});
+			const client = createRouterClient(appAdaptersContractRouter, {
+				context: apiKeyContext({ db, scopes: ["apps:read", "apps:write"] }),
+			});
+			const methods = [
+				"get",
+				"update",
+				"delete",
+				"enable",
+				"disable",
+				"setPriority",
+			] as const;
+			for (const method of methods) {
+				for (const adapterId of [adapter.id, "unknown-adapter"]) {
+					await expect(
+						client[method]({ appId: app.id, adapterId, priority: 1 }),
+						method,
+					).rejects.toMatchObject({
+						code: "NOT_FOUND",
+						message: "Adapter not found",
+					});
+				}
+			}
+		} finally {
+			sqlite.close();
+		}
 	});
 
 	describe("service-binding adapter organization", () => {

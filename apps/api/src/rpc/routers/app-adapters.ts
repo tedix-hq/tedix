@@ -15,7 +15,7 @@ import {
 } from "@tedix/api-contract/schemas/adapter-bindings";
 import {
 	deleteAdapter,
-	getAdapterById,
+	getAdapterByIdForApp,
 	getAdaptersByAppId,
 	toggleAdapterEnabled,
 	updateAdapterPriority,
@@ -48,6 +48,18 @@ const appAdaptersOs = implement(appAdaptersContract).$context<BaseContext>();
 const authedAppAdaptersOs = appAdaptersOs.use(withAuth);
 const readAppAdaptersOs = authedAppAdaptersOs.use(AUTHZ.appsRead);
 const manageAppAdaptersOs = authedAppAdaptersOs.use(AUTHZ.appsWrite);
+
+async function requireAdapterForApp(
+	db: BaseContext["db"],
+	appId: string,
+	adapterId: string,
+) {
+	const adapter = await getAdapterByIdForApp(db, adapterId, appId);
+	if (!adapter) {
+		throw createError(ErrorCodes.NOT_FOUND, "Adapter not found");
+	}
+	return adapter;
+}
 
 type AdapterWithMaybeBool = {
 	enabled: number | boolean | null;
@@ -132,19 +144,7 @@ export const getAppAdapter = readAppAdaptersOs.get
 		const orgId = context.organizationId;
 		await requireAppForOrg(db, orgId, appId);
 
-		const adapter = await getAdapterById(db, adapterId);
-
-		if (!adapter) {
-			throw createError(ErrorCodes.NOT_FOUND, "Adapter not found");
-		}
-
-		// Verify adapter belongs to the app
-		if (adapter.appId !== appId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Adapter does not belong to this app",
-			);
-		}
+		const adapter = await requireAdapterForApp(db, appId, adapterId);
 
 		const normalized = normalizeAdapterEnabled(adapter);
 		return {
@@ -277,19 +277,7 @@ export const updateAppAdapter = manageAppAdaptersOs.update
 		const orgId = context.organizationId;
 		await requireAppForOrg(db, orgId, appId);
 
-		const existingAdapter = await getAdapterById(db, adapterId);
-
-		if (!existingAdapter) {
-			throw createError(ErrorCodes.NOT_FOUND, "Adapter not found");
-		}
-
-		// Verify adapter belongs to the app
-		if (existingAdapter.appId !== appId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Adapter does not belong to this app",
-			);
-		}
+		const existingAdapter = await requireAdapterForApp(db, appId, adapterId);
 
 		console.log(`[Update] Updating adapter: ${adapterId}`);
 
@@ -376,19 +364,7 @@ export const deleteAppAdapter = manageAppAdaptersOs.delete
 		const orgId = context.organizationId;
 		await requireAppForOrg(db, orgId, appId);
 
-		const adapter = await getAdapterById(db, adapterId);
-
-		if (!adapter) {
-			throw createError(ErrorCodes.NOT_FOUND, "Adapter not found");
-		}
-
-		// Verify adapter belongs to the app
-		if (adapter.appId !== appId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Adapter does not belong to this app",
-			);
-		}
+		const adapter = await requireAdapterForApp(db, appId, adapterId);
 
 		await deleteAdapter(db, adapterId);
 
@@ -413,19 +389,7 @@ export const enableAppAdapter = manageAppAdaptersOs.enable
 		const orgId = context.organizationId;
 		await requireAppForOrg(db, orgId, appId);
 
-		const adapter = await getAdapterById(db, adapterId);
-
-		if (!adapter) {
-			throw createError(ErrorCodes.NOT_FOUND, "Adapter not found");
-		}
-
-		// Verify adapter belongs to the app
-		if (adapter.appId !== appId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Adapter does not belong to this app",
-			);
-		}
+		const adapter = await requireAdapterForApp(db, appId, adapterId);
 
 		// Validate required bindings before enabling
 		const bindings = await listBindingsForApp(db, {
@@ -455,7 +419,7 @@ export const enableAppAdapter = manageAppAdaptersOs.enable
 
 		console.log(`[Enable] Enabled adapter: ${adapter.name} (${adapterId})`);
 
-		const updatedAdapter = await getAdapterById(db, adapterId);
+		const updatedAdapter = await getAdapterByIdForApp(db, adapterId, appId);
 
 		if (!updatedAdapter) {
 			throw createError(
@@ -494,25 +458,13 @@ export const disableAppAdapter = manageAppAdaptersOs.disable
 		const orgId = context.organizationId;
 		await requireAppForOrg(db, orgId, appId);
 
-		const adapter = await getAdapterById(db, adapterId);
-
-		if (!adapter) {
-			throw createError(ErrorCodes.NOT_FOUND, "Adapter not found");
-		}
-
-		// Verify adapter belongs to the app
-		if (adapter.appId !== appId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Adapter does not belong to this app",
-			);
-		}
+		const adapter = await requireAdapterForApp(db, appId, adapterId);
 
 		await toggleAdapterEnabled(db, adapterId, false);
 
 		console.log(`[Disable] Disabled adapter: ${adapter.name} (${adapterId})`);
 
-		const updatedAdapter = await getAdapterById(db, adapterId);
+		const updatedAdapter = await getAdapterByIdForApp(db, adapterId, appId);
 
 		if (!updatedAdapter) {
 			throw createError(
@@ -551,19 +503,7 @@ export const setAppAdapterPriority = manageAppAdaptersOs.setPriority
 		const orgId = context.organizationId;
 		await requireAppForOrg(db, orgId, appId);
 
-		const adapter = await getAdapterById(db, adapterId);
-
-		if (!adapter) {
-			throw createError(ErrorCodes.NOT_FOUND, "Adapter not found");
-		}
-
-		// Verify adapter belongs to the app
-		if (adapter.appId !== appId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Adapter does not belong to this app",
-			);
-		}
+		const adapter = await requireAdapterForApp(db, appId, adapterId);
 
 		await updateAdapterPriority(db, adapterId, priority);
 
@@ -571,7 +511,7 @@ export const setAppAdapterPriority = manageAppAdaptersOs.setPriority
 			`[Priority] Set adapter priority to ${priority}: ${adapter.name} (${adapterId})`,
 		);
 
-		const updatedAdapter = await getAdapterById(db, adapterId);
+		const updatedAdapter = await getAdapterByIdForApp(db, adapterId, appId);
 
 		if (!updatedAdapter) {
 			throw createError(

@@ -51,6 +51,14 @@ export async function getAdapterById(
 	return db.query.appAdapters.findFirst({ where: { id: adapterId } });
 }
 
+export async function getAdapterByIdForApp(
+	db: DbClient,
+	adapterId: string,
+	appId: string,
+): Promise<AppAdapter | undefined> {
+	return db.query.appAdapters.findFirst({ where: { id: adapterId, appId } });
+}
+
 /**
  * Get enabled adapters for an app, ordered by priority
  * Used by the MCP engine to determine which adapters to query
