@@ -4,6 +4,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -13,7 +14,9 @@ import { join } from "node:path";
 import { forgetLinkedMachineDevice } from "./machine-device";
 import { machineToolHandlers } from "./machine-tool-handlers";
 import {
+	appendMachineToolAudit,
 	MACHINE_TOOLS_PAUSED_MESSAGE,
+	machineToolAuditPath,
 	type MachineToolAuditRecord,
 } from "./machine-tools-audit";
 import {
@@ -341,6 +344,36 @@ test("a paused machine runs no call and records who asked", async () => {
 		["after-resume", true],
 	]);
 	expect(audits[0]?.requestedBy).toEqual({ type: "tedi", id: "tedi-1" });
+});
+
+test("a 5 MB machine tool error appends one audit line under 3 KB", () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-machine-audit-"));
+	roots.push(root);
+	const path = machineToolAuditPath(root);
+	const record = {
+		callId: "failed-call",
+		tool: "run_command",
+		inputSha256: "a".repeat(64),
+		write: true,
+		ok: false,
+		startedAt: "2026-12-14T08:00:00.000Z",
+		durationMs: 5,
+	} satisfies MachineToolAuditRecord;
+
+	for (const character of ["x", "🛠", "\u0000"]) {
+		const error = character.repeat(5_000_000 / Buffer.byteLength(character));
+		appendMachineToolAudit(path, { ...record, error });
+	}
+	const [ascii, unicode, escaped, end] = readFileSync(path, "utf8").split("\n");
+	expect(end).toBe("");
+	for (const [line, prefix] of [
+		[ascii, "x".repeat(2_000)],
+		[unicode, "🛠".repeat(500)],
+		[escaped, "\u0000".repeat(333)],
+	] as const) {
+		expect(Buffer.byteLength(`${line}\n`)).toBeLessThan(3_000);
+		expect(JSON.parse(line ?? "")).toEqual({ ...record, error: prefix });
+	}
 });
 
 test("machine storage reports by area and cleans eligible folders with write tools", async () => {

@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 
 /** Rotate at this size, keeping one older file beside the current one. */
 const MAX_AUDIT_BYTES = 2 * 1024 * 1024;
+const MAX_AUDIT_ERROR_BYTES = 2_000;
 
 export interface MachineToolAuditRecord {
 	callId: string;
@@ -51,6 +52,18 @@ export function machineToolInputHash(input: unknown) {
 		.digest("hex");
 }
 
+function truncateAuditError(error: string) {
+	let bytes = 0;
+	let end = 0;
+	for (const character of error) {
+		// Count JSON escapes and UTF-8 bytes, excluding the surrounding quotes.
+		bytes += Buffer.byteLength(JSON.stringify(character)) - 2;
+		if (bytes > MAX_AUDIT_ERROR_BYTES) break;
+		end += character.length;
+	}
+	return error.slice(0, end);
+}
+
 /**
  * A local record of every call this machine answered, so its owner can see
  * what a tedi or person ran here without asking Tedix. The call id matches
@@ -67,7 +80,11 @@ export function appendMachineToolAudit(
 		} catch {
 			// No file yet.
 		}
-		appendFileSync(path, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+		const error =
+			record.error === undefined ? undefined : truncateAuditError(record.error);
+		appendFileSync(path, `${JSON.stringify({ ...record, error })}\n`, {
+			mode: 0o600,
+		});
 	} catch {
 		// The audit is best effort; it must never stop an answer.
 	}
