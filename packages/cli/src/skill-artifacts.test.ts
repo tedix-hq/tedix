@@ -32,6 +32,7 @@ it("lists every artifact page and saves exact contents to their run-relative pat
 	}));
 	const offsets: number[] = [];
 	const requested: string[] = [];
+	let failDownload = false;
 	const tools = {
 		list_run_artifacts: (input: { runId: string; offset: number }) => {
 			expect(input.runId).toBe(runId);
@@ -44,6 +45,8 @@ it("lists every artifact page and saves exact contents to their run-relative pat
 		get_run_artifact: (input: { runId: string; path: string }) => {
 			expect(input.runId).toBe(runId);
 			requested.push(input.path);
+			if (failDownload && input.path === path)
+				throw new Error("Download failed");
 			const content = contents[input.path]!;
 			return { content, sizeBytes: Buffer.byteLength(content) };
 		},
@@ -83,6 +86,36 @@ it("lists every artifact page and saves exact contents to their run-relative pat
 			runId,
 			artifacts,
 		});
+
+		await rm(join(destination, "empty.txt"));
+		requested.length = 0;
+		expect(
+			await runSkillCommand(options.prompt!, { ...ctx, saveDir: destination }),
+		).toBe(2);
+		expect(stderr).toHaveBeenLastCalledWith(
+			expect.stringContaining(
+				join(destination, localPath).slice(scratch.length),
+			),
+		);
+		expect(requested).toEqual([]);
+		await expect(
+			readFile(join(destination, "empty.txt")),
+		).rejects.toMatchObject({
+			code: "ENOENT",
+		});
+		expect(await readFile(join(destination, localPath), "utf8")).toBe(
+			contents[path]!,
+		);
+
+		await rm(join(destination, localPath));
+		failDownload = true;
+		expect(
+			await runSkillCommand(options.prompt!, { ...ctx, saveDir: destination }),
+		).toBe(2);
+		expect(stderr).toHaveBeenLastCalledWith(
+			expect.stringMatching(/Download failed\nAlready saved: .*empty\.txt/),
+		);
+		expect(await readFile(join(destination, "empty.txt"), "utf8")).toBe("");
 
 		await rm(join(destination, "outputs"), { recursive: true });
 		await rm(join(destination, "empty.txt"));

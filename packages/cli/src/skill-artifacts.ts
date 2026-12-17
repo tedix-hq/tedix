@@ -116,10 +116,34 @@ export async function runSkillArtifacts(ctx: SkillContext, runId: string) {
 		const destination = resolve(ctx.saveDir);
 		await mkdir(destination, { recursive: true, mode: 0o700 });
 		savedTo = await realpath(destination);
-		for (const [index, artifact] of artifacts.entries()) {
-			const file = await artifactDestination(savedTo, paths[index]!);
-			const content = await readArtifact(ctx, runId, artifact.path);
-			await writeFile(file, content, { flag: "wx", mode: 0o600 });
+		const destinations = new Map<string, string>();
+		for (const [index, parts] of paths.entries()) {
+			const file = await artifactDestination(savedTo, parts);
+			const existing = await lstat(file).catch((error) => {
+				if (error.code !== "ENOENT") throw error;
+			});
+			if (existing || destinations.has(file)) {
+				throw new Error(`Conflicting artifact destination: ${file}`);
+			}
+			destinations.set(file, artifacts[index]!.path);
+		}
+
+		const written: string[] = [];
+		for (const [file, path] of destinations) {
+			try {
+				const content = await readArtifact(ctx, runId, path);
+				await writeFile(file, content, { flag: "wx", mode: 0o600 });
+				written.push(file);
+			} catch (error) {
+				const reason = error instanceof Error ? error.message : String(error);
+				const saved = written.length
+					? `\nAlready saved: ${JSON.stringify(written)}`
+					: "";
+				throw new Error(
+					`Could not save artifact to ${file}: ${reason}${saved}`,
+					{ cause: error },
+				);
+			}
 		}
 	}
 	if (ctx.json) {
