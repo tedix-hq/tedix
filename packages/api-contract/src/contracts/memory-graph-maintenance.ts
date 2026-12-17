@@ -195,20 +195,33 @@ export const memoryGraphMaintenance = {
 	/** Graph DB health check */
 	health: oc
 		.route({
+			description: "Check whether the graph database is reachable and healthy.",
 			method: "GET",
 			path: "/memory/graph/health",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "get_graph_database_health",
+				renameFrom: "graph_health",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.output(MemoryGraphHealthOutputSchema),
 
 	/** Resume or restart the governed baseline repair, then drain its strict outbox prefix. */
 	sync: oc
 		.route({
+			description:
+				"Resume or restart the governed graph baseline repair and drain its outbox in order.",
 			method: "POST",
 			path: "/memory/graph/sync",
 			tags: ["memory-graph"],
-			mcp: { kind: "destructive", scope: "mcp:memory.admin" },
+			mcp: {
+				tool: "sync_memory_graph",
+				renameFrom: "graph_sync",
+				kind: "destructive",
+				scope: "mcp:memory.admin",
+			},
 		})
 		.input(
 			z.object({
@@ -263,10 +276,17 @@ export const memoryGraphMaintenance = {
 	/** Graph maintenance operations (orphan cleanup, dedup detection, stats) */
 	maintenance: oc
 		.route({
+			description:
+				"Run selected graph maintenance operations, including orphan cleanup, duplicate detection, statistics, or reindexing.",
 			method: "POST",
 			path: "/memory/graph/maintenance",
 			tags: ["memory-graph"],
-			mcp: { kind: "destructive", scope: "mcp:memory.admin" },
+			mcp: {
+				tool: "run_graph_maintenance",
+				renameFrom: "graph_maintenance",
+				kind: "destructive",
+				scope: "mcp:memory.admin",
+			},
 		})
 		.input(
 			z.object({
@@ -308,6 +328,8 @@ export const memoryGraphMaintenance = {
 		),
 	maintenanceTaskStatus: oc
 		.route({
+			description:
+				"Read the status of a graph data science refresh task by ID.",
 			method: "GET",
 			path: "/memory/graph/maintenance/task/status",
 			tags: ["memory-graph"],
@@ -321,15 +343,21 @@ export const memoryGraphMaintenance = {
 		.output(GraphGdsMaintenanceTaskSchema),
 	maintenanceTaskList: oc
 		.route({
+			description: "List graph data science refresh tasks and their status.",
 			method: "GET",
 			path: "/memory/graph/maintenance/task/list",
 			tags: ["memory-graph"],
-			mcp: { scope: "mcp:memory.admin" },
+			mcp: {
+				tool: "list_graph_gds_refresh_tasks",
+				renameFrom: "graph_maintenance_task_list",
+				scope: "mcp:memory.admin",
+			},
 		})
 		.input(z.object({}))
 		.output(z.object({ tasks: z.array(GraphGdsMaintenanceTaskSchema) })),
 	maintenanceTaskCancel: oc
 		.route({
+			description: "Cancel a graph data science refresh task by ID.",
 			method: "POST",
 			path: "/memory/graph/maintenance/task/cancel",
 			tags: ["memory-graph"],

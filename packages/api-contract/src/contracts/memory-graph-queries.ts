@@ -20,10 +20,17 @@ export const memoryGraphQueries = {
 	/** Get graph visualization data for dashboard rendering */
 	visualization: oc
 		.route({
+			description:
+				"Load nodes and edges for a knowledge map, decision trace, expertise view, or cross-tedi view.",
 			method: "GET",
 			path: "/memory/graph/visualization",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "get_graph_visualization",
+				renameFrom: "graph_visualization",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.input(
 			z.object({
@@ -81,10 +88,16 @@ export const memoryGraphQueries = {
 	/** Find structurally similar facts via graph topology (FastRP embeddings) */
 	similar: oc
 		.route({
+			description: "Find facts similar to a fact in the memory graph.",
 			method: "GET",
 			path: "/memory/graph/similar",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "find_similar_graph_facts",
+				renameFrom: "graph_similar",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.input(
 			z.object({
@@ -108,10 +121,16 @@ export const memoryGraphQueries = {
 	/** Find shortest path between two facts */
 	path: oc
 		.route({
+			description: "Find a path between two facts in the memory graph.",
 			method: "GET",
 			path: "/memory/graph/path",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "find_graph_path",
+				renameFrom: "graph_path",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.input(
 			z.object({
@@ -136,10 +155,16 @@ export const memoryGraphQueries = {
 	/** Detect knowledge communities/clusters using Louvain community detection */
 	communities: oc
 		.route({
+			description: "List groups of related facts in the memory graph.",
 			method: "GET",
 			path: "/memory/graph/communities",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "list_graph_communities",
+				renameFrom: "graph_communities",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.input(
 			z.object({
@@ -164,10 +189,16 @@ export const memoryGraphQueries = {
 	/** Get influence scores (PageRank) for facts */
 	influence: oc
 		.route({
+			description: "Read influence rankings from the memory graph.",
 			method: "GET",
 			path: "/memory/graph/influence",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "get_graph_influence",
+				renameFrom: "graph_influence",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.input(
 			z.object({
@@ -192,10 +223,17 @@ export const memoryGraphQueries = {
 	/** Deep graph traversal from a starting fact */
 	traverse: oc
 		.route({
+			description:
+				"Follow relationships from a starting fact up to the requested depth.",
 			method: "GET",
 			path: "/memory/graph/traverse",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "traverse_memory_graph",
+				renameFrom: "graph_traverse",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.input(
 			z.object({
@@ -232,10 +270,16 @@ export const memoryGraphQueries = {
 	/** Get edges for a specific fact */
 	edges: oc
 		.route({
+			description: "List relationships connected to a fact.",
 			method: "GET",
 			path: "/memory/graph/edges",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "list_graph_edges",
+				renameFrom: "graph_edges",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.input(
 			z.object({
@@ -262,10 +306,16 @@ export const memoryGraphQueries = {
 	/** Trace causal chain for a decision (upstream evidence + downstream effects) */
 	causalChain: oc
 		.route({
+			description: "Trace the causal links around a fact.",
 			method: "GET",
 			path: "/memory/graph/causal-chain",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "get_graph_causal_chain",
+				renameFrom: "graph_causal_chain",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.input(
 			z.object({
@@ -298,10 +348,17 @@ export const memoryGraphQueries = {
 	/** Find decisions with shared evidence (structural precedents) */
 	similarDecisions: oc
 		.route({
+			description:
+				"Find similar past decisions with their rationale, outcome, and match score.",
 			method: "GET",
 			path: "/memory/graph/similar-decisions",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "find_similar_decisions",
+				renameFrom: "graph_similar_decisions",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.input(
 			z.object({

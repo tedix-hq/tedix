@@ -13,10 +13,16 @@ export const memoryGraphOptimization = oc
 		/** Scan for improvement opportunities — both curiosity suggestions and optimization signals. */
 		scan: oc
 			.route({
+				description:
+					"Find curiosity suggestions and memory improvement signals for a tedi or domain.",
 				method: "GET",
 				path: "/memory/optimize/scan",
 				tags: ["memory-graph"],
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "scan_memory_improvements",
+					renameFrom: "optimize_scan",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(
 				z.object({
@@ -58,10 +64,15 @@ export const memoryGraphOptimization = oc
 		/** List all pending improvement items (curiosity queue + optimization backlog). */
 		backlog: oc
 			.route({
+				description: "List queued opportunities to improve memory.",
 				method: "GET",
 				path: "/memory/optimize/backlog",
 				tags: ["memory-graph"],
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "list_memory_optimization_backlog",
+					renameFrom: "optimize_backlog",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(
 				z.object({
@@ -103,10 +114,16 @@ export const memoryGraphOptimization = oc
 		/** Execute improvement lifecycle: create curiosity items, get next, complete, execute optimization, review results. */
 		execute: oc
 			.route({
+				description:
+					"Create, select, or complete a curiosity item, apply an optimization signal, or review its result.",
 				method: "POST",
 				path: "/memory/optimize/execute",
 				tags: ["memory-graph"],
-				mcp: { scope: "mcp:memory.write" },
+				mcp: {
+					tool: "apply_memory_optimization",
+					renameFrom: "optimize_execute",
+					scope: "mcp:memory.write",
+				},
 			})
 			.input(
 				z.object({

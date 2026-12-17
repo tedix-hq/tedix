@@ -12,6 +12,8 @@ export const memoryGraphSynthesis = {
 	// ---- Link ----
 	link: oc
 		.route({
+			description:
+				"Link two facts manually or propose links for a domain. Use dry run to preview automatic links.",
 			method: "POST",
 			path: "/memory/link",
 			tags: ["memory-graph"],
@@ -49,6 +51,8 @@ export const memoryGraphSynthesis = {
 	// ---- Synthesize ----
 	synthesize: oc
 		.route({
+			description:
+				"Summarize what the memory graph knows about a domain and count its gaps.",
 			method: "POST",
 			path: "/memory/synthesize",
 			tags: ["memory-graph"],
@@ -72,6 +76,8 @@ export const memoryGraphSynthesis = {
 	// ---- Opine ----
 	opine: oc
 		.route({
+			description:
+				"Form an opinion on a question from the available memory evidence.",
 			method: "POST",
 			path: "/memory/opine",
 			tags: ["memory-graph"],

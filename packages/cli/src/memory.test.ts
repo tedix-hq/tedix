@@ -118,7 +118,7 @@ test("memory health reads Brain findings and preserves counts and sample evidenc
 	};
 	const ctx = fixture(
 		"health",
-		"health_findings",
+		"get_memory_health_findings",
 		"memoryGraph/healthFindings",
 		report,
 	);
@@ -169,7 +169,7 @@ test("memory similar forwards the decision ID and includes the precedent outcome
 	};
 	const ctx = fixture(
 		"similar",
-		"graph_similar_decisions",
+		"find_similar_decisions",
 		"memoryGraph/graph/similarDecisions",
 		result,
 		"spring-plan",

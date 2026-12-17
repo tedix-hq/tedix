@@ -86,7 +86,7 @@ export async function readMemory(
 			throw new Error("Usage: tedix memory similar <decision-id> [--json]");
 		const raw = await callConfiguredNativeTool(
 			ctx,
-			"memory.graph_similar_decisions",
+			"memory.find_similar_decisions",
 			{ decisionId },
 		);
 		const result = parseServerResponse(
@@ -128,7 +128,11 @@ export async function readMemory(
 		);
 	}
 
-	const raw = await callConfiguredNativeTool(ctx, "memory.health_findings", {});
+	const raw = await callConfiguredNativeTool(
+		ctx,
+		"memory.get_memory_health_findings",
+		{},
+	);
 	const result = parseServerResponse(
 		MemoryHealthFindingsSchema,
 		raw,

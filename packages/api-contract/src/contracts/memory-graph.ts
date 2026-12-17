@@ -222,12 +222,15 @@ const base = oc.errors(baseErrors).route({ tags: ["memory-graph"] });
 export const memoryGraphContract = base.router({
 	browse: oc
 		.route({
+			description: "Browse memories by scope and filter.",
 			mcp: { tool: "browse_memories", kind: "read", scope: "mcp:memory.read" },
 		})
 		.input(MemoryBrowseInputSchema)
 		.output(MemoryBrowseOutputSchema),
 	listObservations: oc
 		.route({
+			description:
+				"List observations by topic or tedi, optionally including history.",
 			mcp: {
 				tool: "list_memory_observations",
 				kind: "read",
@@ -245,6 +248,8 @@ export const memoryGraphContract = base.router({
 		.output(z.strictObject({ facts: z.array(FactSchema) })),
 	consolidateObservations: oc
 		.route({
+			description:
+				"Consolidate repeated observations by topic or tedi and report overflow.",
 			mcp: {
 				tool: "consolidate_memory_observations",
 				kind: "write",
@@ -259,13 +264,18 @@ export const memoryGraphContract = base.router({
 		)
 		.output(z.strictObject({ observations: z.number(), overflow: z.number() })),
 	ask: oc
-		.route({ mcp: { scope: "mcp:memory.read" } })
+		.route({
+			description: "Answer a question using evidence from the memory graph.",
+			mcp: { scope: "mcp:memory.read" },
+		})
 		.input(MemoryQuestionInputSchema)
 		.output(MemoryQuestionOutputSchema),
 
 	// ---- Search (the main entry point) ----
 	search: oc
 		.route({
+			description:
+				"Search the memory graph for relevant facts and their sources.",
 			method: "POST",
 			path: "/memory/search",
 			tags: ["memory-graph"],
@@ -289,13 +299,19 @@ export const memoryGraphContract = base.router({
 
 	// ---- Audit (read-only exact memory fact inspection) ----
 	audit: oc
-		.route({ method: "POST", path: "/memory/audit", tags: ["memory-graph"] })
+		.route({
+			description: "Inspect exact memory facts and their stored details.",
+			method: "POST",
+			path: "/memory/audit",
+			tags: ["memory-graph"],
+		})
 		.input(MemoryGraphAuditInputSchema)
 		.output(MemoryGraphAuditOutputSchema),
 
 	// ---- Learn (store new knowledge) ----
 	learn: oc
 		.route({
+			description: "Store a new fact or observation in the memory graph.",
 			method: "POST",
 			path: "/memory/learn",
 			tags: ["memory-graph"],
@@ -394,6 +410,8 @@ export const memoryGraphContract = base.router({
 	// ---- Reflect (trigger consolidation) ----
 	reflect: oc
 		.route({
+			description:
+				"Review memories across a recent, full, or domain scope and consolidate facts and relationships.",
 			method: "POST",
 			path: "/memory/reflect",
 			tags: ["memory-graph"],
@@ -422,6 +440,7 @@ export const memoryGraphContract = base.router({
 	// ---- Domain management ----
 	listDomains: oc
 		.route({
+			description: "List memory domains.",
 			method: "GET",
 			path: "/memory/domains",
 			tags: ["memory-graph"],
@@ -432,6 +451,8 @@ export const memoryGraphContract = base.router({
 	// ---- Assemble context ----
 	assemble: oc
 		.route({
+			description:
+				"Assemble a tedi’s memory context for a query within a token budget, with links to the source facts.",
 			method: "POST",
 			path: "/memory/assemble",
 			tags: ["memory-graph"],
@@ -478,10 +499,17 @@ export const memoryGraphContract = base.router({
 	// ---- Expertise ----
 	expertise: oc
 		.route({
+			description:
+				"Read expertise and supporting evidence for a tedi or domain.",
 			method: "POST",
 			path: "/memory/expertise",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.write" },
+			mcp: {
+				tool: "get_memory_expertise",
+				renameFrom: "expertise_memory_graph",
+				kind: "read",
+				scope: "mcp:memory.write",
+			},
 		})
 		.input(
 			z.object({
@@ -521,6 +549,8 @@ export const memoryGraphContract = base.router({
 	// ---- Promote ----
 	promote: oc
 		.route({
+			description:
+				"Change a fact’s visibility or priority, with optional changes to its topic and review status.",
 			method: "POST",
 			path: "/memory/promote",
 			tags: ["memory-graph"],
@@ -547,6 +577,7 @@ export const memoryGraphContract = base.router({
 	// ---- Review (update lifecycle fields without promotion) ----
 	review: oc
 		.route({
+			description: "Update a fact’s review and lifecycle fields.",
 			method: "POST",
 			path: "/memory/review",
 			tags: ["memory-graph"],
@@ -594,6 +625,8 @@ export const memoryGraphContract = base.router({
 	// ---- Reindex (admin: rebuild vector index from D1) ----
 	reindex: oc
 		.route({
+			description:
+				"Rebuild the memory search index. Use dry run to count affected records first.",
 			method: "POST",
 			path: "/memory/reindex",
 			tags: ["memory-graph"],
@@ -625,10 +658,17 @@ export const memoryGraphContract = base.router({
 	// ---- Stats ----
 	stats: oc
 		.route({
+			description:
+				"Read fact, relationship, and domain counts, with fact types and average confidence.",
 			method: "GET",
 			path: "/memory/stats",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.read" },
+			mcp: {
+				tool: "get_memory_stats",
+				renameFrom: "stats_memory_graph",
+				kind: "read",
+				scope: "mcp:memory.read",
+			},
 		})
 		.output(
 			z.object({
@@ -645,10 +685,15 @@ export const memoryGraphContract = base.router({
 	gaps: oc.route({ tags: ["memory-graph"] }).router({
 		detect: oc
 			.route({
+				description: "Analyze a domain and record gaps in its knowledge.",
 				method: "POST",
 				path: "/memory/gaps/detect",
 				tags: ["memory-graph"],
-				mcp: { scope: "mcp:memory.write" },
+				mcp: {
+					tool: "detect_memory_gaps",
+					renameFrom: "gaps_detect",
+					scope: "mcp:memory.write",
+				},
 			})
 			.input(
 				z.object({
@@ -665,10 +710,15 @@ export const memoryGraphContract = base.router({
 
 		list: oc
 			.route({
+				description: "List knowledge gaps by domain, severity, or tedi.",
 				method: "POST",
 				path: "/memory/gaps/list",
 				tags: ["memory-graph"],
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "list_memory_gaps",
+					renameFrom: "gaps_list",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(
 				z.object({
@@ -682,10 +732,16 @@ export const memoryGraphContract = base.router({
 
 		resolve: oc
 			.route({
+				description:
+					"Close a knowledge gap and link the fact that resolved it.",
 				method: "POST",
 				path: "/memory/gaps/resolve",
 				tags: ["memory-graph"],
-				mcp: { scope: "mcp:memory.write" },
+				mcp: {
+					tool: "resolve_memory_gap",
+					renameFrom: "gaps_resolve",
+					scope: "mcp:memory.write",
+				},
 			})
 			.input(
 				z.object({
@@ -697,10 +753,16 @@ export const memoryGraphContract = base.router({
 
 		report: oc
 			.route({
+				description:
+					"Summarize open and resolved knowledge gaps by domain and severity.",
 				method: "GET",
 				path: "/memory/gaps/report",
 				tags: ["memory-graph"],
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "get_memory_gap_report",
+					renameFrom: "gaps_report",
+					scope: "mcp:memory.read",
+				},
 			})
 			.output(
 				z.object({
@@ -715,18 +777,29 @@ export const memoryGraphContract = base.router({
 	// ---- Health (extended) ----
 	health: oc
 		.route({
+			description: "Read memory health and graph connection status.",
 			method: "GET",
 			path: "/memory/health",
 			tags: ["memory-graph"],
-			mcp: { scope: "mcp:memory.read" },
+			mcp: {
+				tool: "get_memory_health",
+				renameFrom: "health_memory_graph",
+				scope: "mcp:memory.read",
+			},
 		})
 		.output(MemoryHealthSchema),
 	healthFindings: oc
 		.route({
+			description:
+				"Read checks and warnings about the health of the memory system.",
 			method: "GET",
 			path: "/memory/health/findings",
 			tags: ["memory-graph"],
-			mcp: { scope: "mcp:memory.read" },
+			mcp: {
+				tool: "get_memory_health_findings",
+				renameFrom: "health_findings",
+				scope: "mcp:memory.read",
+			},
 		})
 		.output(MemoryHealthFindingsSchema),
 
@@ -735,10 +808,16 @@ export const memoryGraphContract = base.router({
 	// ---- Feedback (retrieval→usage correlation) ----
 	feedback: oc
 		.route({
+			description:
+				"Record how retrieved facts were used or whether they were outdated, incorrect, or failed to help.",
 			method: "POST",
 			path: "/memory/feedback",
 			tags: ["memory-graph"],
-			mcp: { scope: "mcp:memory.write" },
+			mcp: {
+				tool: "record_memory_feedback",
+				renameFrom: "feedback_memory_graph",
+				scope: "mcp:memory.write",
+			},
 		})
 		.input(
 			z.object({
