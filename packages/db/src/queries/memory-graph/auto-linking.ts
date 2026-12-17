@@ -66,7 +66,7 @@ export async function listAutoLinkFacts(
 	scope = { ...scope, ...normalizeTenantScope(scope) };
 	if (scope.factIds?.length === 0) return [];
 	if ((scope.factIds?.length ?? 0) > 80)
-		throw new Error("Auto-link selection exceeds80facts");
+		throw new Error("Auto-link selection exceeds 80 facts");
 	const a = alias(memoryFacts, "a");
 	return db
 		.select({
