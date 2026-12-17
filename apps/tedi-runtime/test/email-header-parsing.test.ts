@@ -1,12 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-
-vi.mock("agents", () => ({
-	routeAgentEmail: vi.fn(),
-}));
-
-vi.mock("agents/email", () => ({
-	createSecureReplyEmailResolver: vi.fn(),
-}));
+import { describe, expect, it } from "vite-plus/test";
 
 import {
 	createEmailHeaderReader,
@@ -14,7 +6,7 @@ import {
 	extractEmailRecipient,
 	extractEmailRecipients,
 	parseInboundEmail,
-} from "../src/email-ingress";
+} from "../src/email-ingress-mime";
 
 describe("email header parsing", () => {
 	it("decodes RFC 2047 encoded subjects", () => {
