@@ -1,3 +1,4 @@
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { auditActor } from "../audit-helpers";
@@ -219,6 +220,32 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 
 		const setting = updates.metadata?.sensitiveDataEgressApproval;
 		const actor = auditActor(context);
+		const policyAuditActions = [
+			["agentRequestApprovals", "organization.agent_request_approvals_changed"],
+			["workProposalTriage", "organization.work_proposal_triage_changed"],
+			["agentBrowserChat", "organization.agent_browser_chat_changed"],
+			["gatewayVerification", "organization.gateway_verification_changed"],
+		] as const;
+		const policyAuditEvents = policyAuditActions.flatMap(([key, action]) => {
+			const value = updates.metadata?.[key];
+			const previousValue = existing.metadata?.[key] ?? null;
+			if (
+				value === undefined ||
+				stableStringify(value) === stableStringify(previousValue)
+			)
+				return [];
+			return [
+				{
+					organizationId,
+					actorId: actor.actorId,
+					actorType: actor.actorType,
+					action,
+					resourceType: "organization",
+					resourceId: organizationId,
+					metadata: { previousValue, value },
+				},
+			];
+		});
 		const updated = await updateOrganization(
 			db,
 			organizationId,
@@ -229,6 +256,7 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 					: {}),
 			},
 			[
+				...policyAuditEvents,
 				...(updates.metadata?.delegatedApprovals !== undefined
 					? [
 							{

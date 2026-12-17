@@ -14,6 +14,7 @@
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { organizationsContractRouter } from "./organizations";
 
 const ORGANIZATION_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 
@@ -105,7 +106,6 @@ function adminContext(): BaseContext {
 
 describe("organizations.update metadata merge", () => {
 	it("returns a 400 naming unknown settings before any write", async () => {
-		const { organizationsContractRouter } = await import("./organizations");
 		const { enrichInputValidationError } =
 			await import("../input-validation-error");
 		const { RPCHandler } = await import("@orpc/server/fetch");
@@ -167,7 +167,6 @@ describe("organizations.update metadata merge", () => {
 			}),
 		);
 
-		const { organizationsContractRouter } = await import("./organizations");
 		const client = createRouterClient(organizationsContractRouter, {
 			context: adminContext(),
 		});
@@ -214,7 +213,6 @@ describe("organizations.update metadata merge", () => {
 				...data,
 			}),
 		);
-		const { organizationsContractRouter } = await import("./organizations");
 		const client = createRouterClient(organizationsContractRouter, {
 			context: adminContext(),
 		});
@@ -246,7 +244,6 @@ describe("organizations.update metadata merge", () => {
 });
 
 it("tenant administrators cannot forge an automatic provider identity", async () => {
-	const { organizationsContractRouter } = await import("./organizations");
 	const client = createRouterClient(organizationsContractRouter, {
 		context: adminContext(),
 	});
@@ -267,7 +264,6 @@ describe("exact fetch approval settings", () => {
 			if (kind === "machine") context.authType = "apikey";
 			if (kind === "external agent")
 				context.externalAgentPrincipalId = "agent-1";
-			const { organizationsContractRouter } = await import("./organizations");
 			const client = createRouterClient(organizationsContractRouter, {
 				context,
 			});
@@ -289,7 +285,6 @@ describe("exact fetch approval settings", () => {
 				slug: "acme",
 				metadata: { sensitiveDataEgressApproval: !enabled },
 			});
-			const { organizationsContractRouter } = await import("./organizations");
 			await createRouterClient(organizationsContractRouter, {
 				context: adminContext(),
 			}).update({
@@ -406,7 +401,6 @@ describe("provider organization recovery", () => {
 });
 
 it("tenant administrators cannot replace protected provider onboarding defaults", async () => {
-	const { organizationsContractRouter } = await import("./organizations");
 	const client = createRouterClient(organizationsContractRouter, {
 		context: adminContext(),
 	});
@@ -440,7 +434,6 @@ it("tenant administrators cannot replace protected provider onboarding defaults"
 });
 
 it("only owners can change portfolio sections, including clearing the list", async () => {
-	const { organizationsContractRouter } = await import("./organizations");
 	const client = createRouterClient(organizationsContractRouter, {
 		context: adminContext(),
 	});
@@ -459,7 +452,6 @@ it("only owners can change portfolio sections, including clearing the list", asy
 
 describe("delegated approval settings", () => {
 	it("requires policy setup after creation so it cannot bypass owner authorization and audit", async () => {
-		const { organizationsContractRouter } = await import("./organizations");
 		await expect(
 			createRouterClient(organizationsContractRouter, {
 				context: adminContext(),
@@ -492,7 +484,6 @@ describe("delegated approval settings", () => {
 			};
 		if (kind === "tedi") context.tediId = "tedi";
 		if (kind === "api key") context.authType = "apikey";
-		const { organizationsContractRouter } = await import("./organizations");
 		mocks.updateOrganization.mockClear();
 		await expect(
 			createRouterClient(organizationsContractRouter, { context }).update({
@@ -505,7 +496,6 @@ describe("delegated approval settings", () => {
 	it.each([true, false])(
 		"audits the human owner's switch and lead assignments (enabled=%s)",
 		async (enabled) => {
-			const { organizationsContractRouter } = await import("./organizations");
 			const previousValue = { enabled: !enabled, leadAgents: {} };
 			const value = {
 				enabled,
@@ -538,4 +528,86 @@ describe("delegated approval settings", () => {
 			]);
 		},
 	);
+});
+
+it("audits owner policy changes once, including revocations", async () => {
+	const principalId = "11111111-1111-4111-8111-111111111111";
+	const previous = {
+		workProposalTriage: { enabled: true },
+		gatewayVerification: { principalId, fixtures: { "gateway/test": "model" } },
+	};
+	const metadata = {
+		agentRequestApprovals: { approver: "org_admin" as const },
+		workProposalTriage: { enabled: false },
+		agentBrowserChat: {
+			workspaceId: ORGANIZATION_ID,
+			principalIds: [principalId],
+		},
+		gatewayVerification: null,
+	};
+	const organization = {
+		id: ORGANIZATION_ID,
+		name: "Acme",
+		slug: "acme",
+		type: "organization",
+		createdAt: "2026-08-01T00:00:00.000Z",
+		updatedAt: "2026-08-02T00:00:00.000Z",
+	};
+	mocks.getMemberByUserId.mockResolvedValue({
+		status: "active",
+		role: "owner",
+		kind: "human",
+		userId: "user-1",
+	});
+	mocks.getOrganizationById.mockResolvedValue({
+		...organization,
+		metadata: previous,
+	});
+	mocks.updateOrganization.mockImplementation(
+		async (_db: unknown, _id: string, data: Record<string, unknown>) => {
+			const updated = { ...organization, ...data };
+			mocks.getOrganizationById.mockResolvedValue(updated);
+			return updated;
+		},
+	);
+	const client = createRouterClient(organizationsContractRouter, {
+		context: { ...adminContext(), userRole: "owner" },
+	});
+	const update = { organizationId: ORGANIZATION_ID, metadata };
+	await client.update(update);
+	const resource = {
+		organizationId: ORGANIZATION_ID,
+		resourceType: "organization",
+		resourceId: ORGANIZATION_ID,
+		actorId: "user-1",
+		actorType: "user",
+	};
+	expect(mocks.updateOrganization.mock.calls.at(-1)?.[3]).toEqual([
+		{
+			...resource,
+			action: "organization.agent_request_approvals_changed",
+			metadata: { previousValue: null, value: metadata.agentRequestApprovals },
+		},
+		{
+			...resource,
+			action: "organization.work_proposal_triage_changed",
+			metadata: {
+				previousValue: previous.workProposalTriage,
+				value: metadata.workProposalTriage,
+			},
+		},
+		{
+			...resource,
+			action: "organization.agent_browser_chat_changed",
+			metadata: { previousValue: null, value: metadata.agentBrowserChat },
+		},
+		{
+			...resource,
+			action: "organization.gateway_verification_changed",
+			metadata: { previousValue: previous.gatewayVerification, value: null },
+		},
+	]);
+
+	await client.update(update);
+	expect(mocks.updateOrganization.mock.calls.at(-1)?.[3]).toEqual([]);
 });
