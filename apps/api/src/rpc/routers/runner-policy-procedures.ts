@@ -14,22 +14,37 @@ import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
 	appendRunnerPolicyRevision,
 	listRunnerPolicyRevisions,
+	readCurrentRunnerPolicy,
 } from "@tedix/db/queries/runner-policy";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { withAuthorization } from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
 
+const MAX_CACHED_RUNNER_POLICIES = 64;
+const runnerPolicies = new Map<
+	string,
+	NonNullable<Awaited<ReturnType<typeof readCurrentRunnerPolicy>>>
+>();
+
 export const getRunnerPolicy = os.getRunnerPolicy
 	.use(withAuthorization("tedis:read", "work:read"))
 	.handler(async ({ context }) => {
 		const organizationId = requireOrgId(context);
-		const [current] = isD1CoreStore(context.env)
-			? []
-			: await listRunnerPolicyRevisions(context.db, organizationId, 1);
-		return current
-			? { current }
-			: { current: null, inherited: platformRunnerPolicy };
+		if (isD1CoreStore(context.env))
+			return { current: null, inherited: platformRunnerPolicy };
+		const current = await readCurrentRunnerPolicy(
+			context.db,
+			organizationId,
+			runnerPolicies.get(organizationId),
+		);
+		runnerPolicies.delete(organizationId);
+		if (!current) return { current: null, inherited: platformRunnerPolicy };
+		if (runnerPolicies.size >= MAX_CACHED_RUNNER_POLICIES) {
+			runnerPolicies.delete(runnerPolicies.keys().next().value!);
+		}
+		runnerPolicies.set(organizationId, current);
+		return { current };
 	});
 
 export const policyHistory = os.listRunnerPolicyRevisions

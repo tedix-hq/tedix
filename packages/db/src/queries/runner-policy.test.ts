@@ -6,6 +6,7 @@ import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	appendRunnerPolicyRevision,
 	listRunnerPolicyRevisions,
+	readCurrentRunnerPolicy,
 } from "./runner-policy";
 import { getOrgSecret } from "./organization-secrets";
 
@@ -56,6 +57,8 @@ it("keeps runner policy revisions per organization and fences a stale edit", asy
 			});
 		await save("first", 0, "first-owner", 10);
 		await save("second", 0, "second-owner", 40);
+		const cached = (await readCurrentRunnerPolicy(db, "first"))!;
+		expect(await readCurrentRunnerPolicy(db, "first", cached)).toBe(cached);
 		expect(await save("first", 1, "first-owner", 20)).toMatchObject({
 			revision: 2,
 			updatedAt,
@@ -65,6 +68,10 @@ it("keeps runner policy revisions per organization and fences a stale edit", asy
 		expect(
 			await save("first", 2, "routing-retune", 25, "leader established"),
 		).toMatchObject({ revision: 3, reason: "leader established" });
+		expect(await readCurrentRunnerPolicy(db, "first", cached)).toMatchObject({
+			revision: 3,
+			policy: { routing: { nearLimitPercent: 25 } },
+		});
 		expect(
 			(await listRunnerPolicyRevisions(db, "first", 20)).map(
 				({ revision, reason, policy }) => [

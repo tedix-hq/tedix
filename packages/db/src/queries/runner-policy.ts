@@ -69,6 +69,52 @@ export function listRunnerPolicyRevisions(
 		.limit(limit);
 }
 
+type RunnerPolicyRevision = Awaited<
+	ReturnType<typeof listRunnerPolicyRevisions>
+>[number];
+
+/** Verify the revision on the primary and read its payload only on a cache miss. */
+export async function readCurrentRunnerPolicy(
+	db: DbQueryClient,
+	organizationId: string,
+	cached?: RunnerPolicyRevision,
+): Promise<RunnerPolicyRevision | undefined> {
+	if (!cached) {
+		const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
+		return current;
+	}
+
+	const pg = db as unknown as PostgresJsDatabase;
+	// The primary-key index covers this lookup. Fetch the policy in the same
+	// snapshot when the revision differs, without a second network round trip.
+	const latest = pg
+		.select({ revision: revisions.revision })
+		.from(revisions)
+		.where(eq(revisions.organizationId, organizationId))
+		.orderBy(desc(revisions.revision))
+		.limit(1)
+		.as("latest");
+	const [row] = await pg
+		.select({
+			latestRevision: sql<number>`${latest.revision}`.as("latest_revision"),
+			current: revisionFields,
+		})
+		.from(latest)
+		.leftJoin(
+			revisions,
+			and(
+				eq(revisions.organizationId, organizationId),
+				eq(
+					revisions.revision,
+					sql`nullif(${latest.revision}, ${cached.revision})`,
+				),
+			),
+		);
+	return row?.latestRevision === cached.revision
+		? cached
+		: (row?.current ?? undefined);
+}
+
 export async function getRunnerChecks(
 	db: DbQueryClient,
 	orgId: string,

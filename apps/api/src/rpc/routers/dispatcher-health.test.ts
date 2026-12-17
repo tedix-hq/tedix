@@ -23,6 +23,7 @@ import {
 
 const runnerPolicy = vi.hoisted(() => ({
 	listRunnerPolicyRevisions: vi.fn(),
+	readCurrentRunnerPolicy: vi.fn(),
 	appendRunnerPolicyRevision: vi.fn(),
 	getOrganizationProviders: vi.fn(),
 }));
@@ -147,6 +148,7 @@ const postgres = { CORE_STORE: "postgres" };
 
 beforeEach(() => {
 	runnerPolicy.listRunnerPolicyRevisions.mockReset().mockResolvedValue([]);
+	runnerPolicy.readCurrentRunnerPolicy.mockReset().mockResolvedValue(undefined);
 	mocks.getDispatcherHealthSettings
 		.mockReset()
 		.mockResolvedValue({ reportStaleAfterSeconds: 300 });
@@ -553,9 +555,16 @@ describe("dispatcher health router", () => {
 				updatedAt: NOW,
 			},
 		);
-		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([saved]);
+		runnerPolicy.readCurrentRunnerPolicy.mockResolvedValue(saved);
 		await expect(owner.getRunnerPolicy()).resolves.toEqual({ current: saved });
+		await owner.getRunnerPolicy();
+		expect(runnerPolicy.readCurrentRunnerPolicy).toHaveBeenLastCalledWith(
+			{},
+			"org-1",
+			saved,
+		);
 
+		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([saved]);
 		asRole("admin");
 		const machineWritesOff = {
 			...saved.policy,
