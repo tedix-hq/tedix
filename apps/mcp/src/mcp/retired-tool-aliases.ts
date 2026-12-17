@@ -185,7 +185,7 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		endpoint: "osWorkspaces/conversations/moveTargets",
 	},
 	conversations_read_agent_browser_chat: {
-		current: "read_agent_browser_chat",
+		current: "read_verified_agent_test_chat",
 		endpoint: "osWorkspaces/conversations/readAgentBrowserChat",
 	},
 	conversations_read_chat_turn: {
@@ -197,7 +197,7 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		endpoint: "osWorkspaces/conversations/redirect",
 	},
 	conversations_send_agent_browser_message: {
-		current: "send_agent_browser_message",
+		current: "send_verified_agent_test_message",
 		endpoint: "osWorkspaces/conversations/sendAgentBrowserMessage",
 	},
 	executions_export: {

@@ -408,8 +408,8 @@ export const osWorkspacesContract = oc
 					summary:
 						"Read a verified agent session's test Chat workspace or reply",
 					mcp: {
-						tool: "read_agent_browser_chat",
-						nameScopes: { read_agent_browser_chat: "mcp:messaging" },
+						tool: "read_verified_agent_test_chat",
+						nameScopes: { read_verified_agent_test_chat: "mcp:messaging" },
 						renameFrom: "conversations_read_agent_browser_chat",
 						scope: "mcp:apps.read",
 					},
@@ -422,8 +422,8 @@ export const osWorkspacesContract = oc
 					path: "/conversations/agent-browser-chat/messages",
 					summary: "Start a test chat with one message as a verified agent",
 					mcp: {
-						tool: "send_agent_browser_message",
-						nameScopes: { send_agent_browser_message: "mcp:messaging" },
+						tool: "send_verified_agent_test_message",
+						nameScopes: { send_verified_agent_test_message: "mcp:messaging" },
 						renameFrom: "conversations_send_agent_browser_message",
 						scope: "mcp:apps.write",
 					},
