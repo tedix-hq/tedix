@@ -12,8 +12,10 @@ const { getRunArtifact, resolveRunArtifactTenantScope } = vi.hoisted(() => ({
 		organizationId: "org-1",
 	})),
 }));
-vi.mock("@tedix/db/queries/skill-run-artifacts", () => ({
+vi.mock("@tedix/db/queries/artifact-reads", () => ({
 	getRunArtifact,
+}));
+vi.mock("@tedix/db/queries/artifact-scope", () => ({
 	resolveRunArtifactTenantScope,
 }));
 vi.mock("@tedix/db/client", () => ({

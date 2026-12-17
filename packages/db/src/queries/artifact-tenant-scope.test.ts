@@ -5,7 +5,7 @@ import { skillRuns } from "../schema/cognitive";
 import { osGadgetExecutions } from "../schema/os-workspaces";
 import { createD1Facade } from "../test/d1-facade";
 import { tableDdl } from "../test/schema-ddl";
-import { resolveRunArtifactTenantScope } from "./skill-run-artifacts";
+import { resolveRunArtifactTenantScope } from "./artifact-scope";
 
 it("resolves signed artifact routing from either parent and refuses conflicting owners", async () => {
 	const sqlite = new DatabaseSync(":memory:");

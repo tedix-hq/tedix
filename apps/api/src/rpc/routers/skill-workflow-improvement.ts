@@ -3,7 +3,7 @@
 import { adoptSkillImprovementCopy } from "@tedix/db/queries/cognitive/skill-improvement-cleanup";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
-import { listRunArtifacts } from "@tedix/db/queries/skill-run-artifacts";
+import { listRunArtifacts } from "@tedix/db/queries/artifact-reads";
 import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";

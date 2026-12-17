@@ -1,4 +1,4 @@
-import { getRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
+import { getRunArtifact } from "@tedix/db/queries/artifact-reads";
 import { resolveSkillRunArtifactContents } from "../../../services/skill-workflow-inspection";
 import {
 	readWorkflowStepTediActivity,

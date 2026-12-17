@@ -87,7 +87,7 @@ import {
 	type SkillRuntimeExportFactories,
 } from "./runner-context";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import { getRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
+import { getRunArtifact } from "@tedix/db/queries/artifact-reads";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 

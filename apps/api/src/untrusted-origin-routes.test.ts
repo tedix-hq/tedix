@@ -44,7 +44,7 @@ const releaseMock = vi.hoisted(() => ({ active: vi.fn() }));
 vi.mock("@tedix/db/queries/artifact-policy/releases", () => ({
 	getActiveArtifactReleaseApproval: releaseMock.active,
 }));
-vi.mock("@tedix/db/queries/skill-run-artifacts", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/artifact-scope", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	resolveRunArtifactTenantScope: async () => ({ organizationId: "org-1" }),
 }));

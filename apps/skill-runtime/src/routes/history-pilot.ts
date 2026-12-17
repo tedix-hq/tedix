@@ -1,7 +1,5 @@
-import {
-	getRunArtifact,
-	validateArtifactPath,
-} from "@tedix/db/queries/skill-run-artifacts";
+import { getRunArtifact } from "@tedix/db/queries/artifact-reads";
+import { validateArtifactPath } from "@tedix/db/queries/artifact-writes";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";

@@ -181,12 +181,10 @@ export async function resolveSkillRunArtifacts(
 	warnings: string[];
 	truncated: boolean;
 }> {
-	const {
-		listRunArtifactsPage,
-		listRunOperationalArtifacts,
-		listRunWorkflowCallArtifacts,
-		listRunWorkflowStepArtifacts,
-	} = await import("@tedix/db/queries/skill-run-artifacts");
+	const { listRunArtifactsPage, listRunOperationalArtifacts } =
+		await import("@tedix/db/queries/artifact-reads");
+	const { listRunWorkflowCallArtifacts, listRunWorkflowStepArtifacts } =
+		await import("@tedix/db/queries/artifact-workflow-reads");
 	const requested = Math.min(Math.max(limit, 1), 2_000);
 	const readPage = async (offset: number, pageLimit: number) =>
 		kind === "steps"

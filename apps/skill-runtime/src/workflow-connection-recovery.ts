@@ -1,6 +1,6 @@
 import type { TenantScope } from "@tedix/db/tenant-scope";
 import { SkillWorkflowConnectionRecoverySchema } from "@tedix/api-contract/schemas/skill-move-schemas";
-import { getRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
+import { getRunArtifact } from "@tedix/db/queries/artifact-reads";
 import type { DbClient } from "@tedix/db/client";
 
 export function connectionRecoveryPath(epoch: number, type: string): string {

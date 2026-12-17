@@ -131,8 +131,7 @@ export function registerSkillMediaRoutes(
 		});
 		if (!ok) return c.text("Invalid or expired media token", 403);
 
-		const { getRunArtifact } =
-			await import("@tedix/db/queries/skill-run-artifacts");
+		const { getRunArtifact } = await import("@tedix/db/queries/artifact-reads");
 		const [{ configureLogStore }, { coreDb }] = await Promise.all([
 			import("@tedix/db/client"),
 			import("@tedix/db/core-store/scope"),
@@ -140,7 +139,7 @@ export function registerSkillMediaRoutes(
 		const db = coreDb(c.env);
 		configureLogStore(db, c.env);
 		const { resolveRunArtifactTenantScope } =
-			await import("@tedix/db/queries/skill-run-artifacts");
+			await import("@tedix/db/queries/artifact-scope");
 		const scope = await resolveRunArtifactTenantScope(db, runId);
 		if (!scope) return c.text("Not found", 404);
 		const artifact = await getRunArtifact(db, scope, runId, path);
@@ -238,8 +237,7 @@ export function registerSkillMediaRoutes(
 			return signedByteRedirect(signed.url);
 		}
 
-		const { getRunArtifact } =
-			await import("@tedix/db/queries/skill-run-artifacts");
+		const { getRunArtifact } = await import("@tedix/db/queries/artifact-reads");
 		const artifact = await getRunArtifact(
 			db,
 			{ organizationId: orgId },

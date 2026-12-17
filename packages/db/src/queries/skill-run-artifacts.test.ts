@@ -7,12 +7,13 @@ import {
 	listRunArtifacts,
 	listRunArtifactsPage,
 	listRunTimelineArtifacts,
-	listRunWorkflowCallArtifacts,
 	listRunWorkflowRuntimeObservationsForRuns,
+} from "./artifact-reads";
+import {
+	listRunWorkflowCallArtifacts,
 	listRunWorkflowStepArtifacts,
-	R2_BODY_THRESHOLD_BYTES,
-	recordRunArtifact,
-} from "./skill-run-artifacts";
+} from "./artifact-workflow-reads";
+import { R2_BODY_THRESHOLD_BYTES, recordRunArtifact } from "./artifact-writes";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const org = { organizationId: "org-1" };

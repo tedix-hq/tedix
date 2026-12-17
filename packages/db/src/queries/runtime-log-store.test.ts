@@ -34,7 +34,7 @@ import {
 	getRunArtifact,
 	listRunArtifacts,
 	listRunArtifactsPage,
-} from "./skill-run-artifacts";
+} from "./artifact-reads";
 
 const ORG = "org-fictional-lighthouse";
 const TEDI = "tedi-ada";

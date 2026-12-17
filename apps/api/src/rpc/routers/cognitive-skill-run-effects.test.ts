@@ -16,8 +16,8 @@ const mocks = vi.hoisted(() => ({
 	fetchNamedConnection: vi.fn(),
 	callSkillRuntime: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/skill-run-artifacts", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/skill-run-artifacts")>()),
+vi.mock("@tedix/db/queries/artifact-reads", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/artifact-reads")>()),
 	getRunArtifact: mocks.getRunArtifact,
 }));
 vi.mock("./connections/connection-candidates", async (load) => ({

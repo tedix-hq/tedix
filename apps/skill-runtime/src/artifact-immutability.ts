@@ -2,7 +2,7 @@ import {
 	INLINE_THRESHOLD_BYTES,
 	sha256HexSafe,
 	validateArtifactPath,
-} from "@tedix/db/queries/skill-run-artifacts";
+} from "@tedix/db/queries/artifact-writes";
 import {
 	getSkillRunArtifactStorageRow,
 	insertSkillRunArtifactOnce,

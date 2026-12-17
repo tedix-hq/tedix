@@ -14,7 +14,7 @@ import {
 	INLINE_THRESHOLD_BYTES,
 	recordRunArtifact,
 	sha256HexSafe,
-} from "@tedix/db/queries/skill-run-artifacts";
+} from "@tedix/db/queries/artifact-writes";
 import * as z from "zod";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 import {

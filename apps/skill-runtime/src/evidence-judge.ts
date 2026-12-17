@@ -1,5 +1,5 @@
 import { EVIDENCE_JUDGE_SESSION_PREFIX } from "@tedix/api-contract/utils/runtime-identity";
-import { sha256HexSafe } from "@tedix/db/queries/skill-run-artifacts";
+import { sha256HexSafe } from "@tedix/db/queries/artifact-writes";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 import { logEvidenceFailure } from "./control-log";
 import { listSkillRunArtifactInlineContent } from "./db";

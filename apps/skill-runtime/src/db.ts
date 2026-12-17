@@ -714,8 +714,7 @@ export async function getSkillRunArtifactInlineContent(
 	);
 	if (inline?.content_inline != null) return inline.content_inline;
 	if (!bucket) return null;
-	const { getRunArtifact } =
-		await import("@tedix/db/queries/skill-run-artifacts");
+	const { getRunArtifact } = await import("@tedix/db/queries/artifact-reads");
 	const run = await getSkillRun(db, runId);
 	if (!run) return null;
 	const row = await getRunArtifact(

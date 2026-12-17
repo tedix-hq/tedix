@@ -46,7 +46,7 @@ export const skillsListWorkflowRevisions = authedSkills.listWorkflowRevisions
 			},
 		);
 		const { listRunArtifactsForRunsByPath } =
-			await import("@tedix/db/queries/skill-run-artifacts");
+			await import("@tedix/db/queries/artifact-reads");
 		const manifests = await listRunArtifactsForRunsByPath(
 			context.db,
 			{ organizationId: context.organizationId },
@@ -320,7 +320,7 @@ export const skillsGetWorkflowReliability = authedSkills.getWorkflowReliability
 					},
 				);
 		const { listRunOperationalArtifactsForRuns } =
-			await import("@tedix/db/queries/skill-run-artifacts");
+			await import("@tedix/db/queries/artifact-reads");
 		const artifacts = await listRunOperationalArtifactsForRuns(
 			context.db,
 			{ organizationId: context.organizationId },

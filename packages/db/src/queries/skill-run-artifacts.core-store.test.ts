@@ -9,15 +9,17 @@ import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
+import { deleteRunArtifacts } from "./skill-run-artifacts";
 import {
-	deleteRunArtifacts,
 	getRunArtifact,
 	listRunArtifacts,
 	listRunArtifactsPage,
+} from "./artifact-reads";
+import {
 	listRunWorkflowCallArtifacts,
 	listRunWorkflowStepArtifacts,
-	recordRunArtifact,
-} from "./skill-run-artifacts";
+} from "./artifact-workflow-reads";
+import { recordRunArtifact } from "./artifact-writes";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const stores = ["d1", "postgres"] as const;

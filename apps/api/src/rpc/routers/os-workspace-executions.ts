@@ -9,7 +9,7 @@ import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
-import { getRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
+import { getRunArtifact } from "@tedix/db/queries/artifact-reads";
 import {
 	cutOverOsGadgetExecutionOutput,
 	getOsGadgetExecution,

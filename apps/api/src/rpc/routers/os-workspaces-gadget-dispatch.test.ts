@@ -10,7 +10,7 @@ import { createDbClient } from "@tedix/db/client";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { env as workerEnv } from "cloudflare:workers";
 import { retainGadgetExecutionBodies } from "../../services/os-gadget-execution-body-store";
-import { recordRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
+import { recordRunArtifact } from "@tedix/db/queries/artifact-writes";
 import * as personalDelegations from "@tedix/db/queries/personal-resource-delegations";
 import * as osWorkspaceResources from "@tedix/db/queries/os-workspaces/resources";
 import * as delegationAuthority from "../../services/personal-resource-delegation-authority";

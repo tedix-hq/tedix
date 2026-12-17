@@ -152,7 +152,7 @@ export async function loadSkillWorkflowRuntimeVariants(
 ): Promise<Map<string, SkillWorkflowRuntimeVariant[]>> {
 	if (runIds.length === 0) return new Map();
 	const { listRunWorkflowRuntimeObservationsForRuns } =
-		await import("@tedix/db/queries/skill-run-artifacts");
+		await import("@tedix/db/queries/artifact-reads");
 	const artifacts = await listRunWorkflowRuntimeObservationsForRuns(
 		context.db,
 		{ organizationId: requireOrgId(context) },
@@ -191,8 +191,7 @@ export async function loadSkillWorkflowRuntimeProvenance(
 	context: BaseContext,
 	runId: string,
 ): Promise<SkillWorkflowRuntimeProvenance> {
-	const { getRunArtifact } =
-		await import("@tedix/db/queries/skill-run-artifacts");
+	const { getRunArtifact } = await import("@tedix/db/queries/artifact-reads");
 	const manifest = await getRunArtifact(
 		context.db,
 		{ organizationId: requireOrgId(context) },

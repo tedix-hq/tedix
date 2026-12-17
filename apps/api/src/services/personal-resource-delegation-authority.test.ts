@@ -11,7 +11,7 @@ import * as workspaces from "@tedix/db/queries/os-workspaces/workspaces";
 import * as tedis from "@tedix/db/queries/tedi-reads";
 import * as skills from "@tedix/db/queries/cognitive/skill-crud";
 import * as runs from "@tedix/db/queries/skill-runs/reports";
-import * as artifacts from "@tedix/db/queries/skill-run-artifacts";
+import * as artifacts from "@tedix/db/queries/artifact-reads";
 import * as consents from "@tedix/db/queries/personal-resource-delegations";
 import * as vault from "../rpc/routers/connections/connection-candidates";
 import type { BaseContext } from "../rpc/orpc";

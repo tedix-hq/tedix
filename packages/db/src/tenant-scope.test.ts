@@ -14,7 +14,7 @@ import {
 	recordFactAccess,
 	updateFact,
 } from "./queries/memory-graph/facts";
-import { recordRunArtifact } from "./queries/skill-run-artifacts";
+import { recordRunArtifact } from "./queries/artifact-writes";
 
 const scope: TenantScope = {
 	organizationId: "fictional-orchard",

@@ -12,7 +12,7 @@
 
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { sha256HexSafe } from "@tedix/db/queries/skill-run-artifacts";
+import { sha256HexSafe } from "@tedix/db/queries/artifact-writes";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 import {
 	describeEvidenceFailure,

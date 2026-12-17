@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { AppRuntimeSkillReadSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { getRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
+import { getRunArtifact } from "@tedix/db/queries/artifact-reads";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import {

@@ -186,7 +186,7 @@ export async function enforceGroundingPolicy(input: {
 	// evidence records and the grounding summary, which are sealed.
 	const { skillRuntimeDb } = await import("./db");
 	const { recordRunArtifact } =
-		await import("@tedix/db/queries/skill-run-artifacts");
+		await import("@tedix/db/queries/artifact-writes");
 	await recordRunArtifact(
 		skillRuntimeDb(input.db),
 		{ organizationId: input.organizationId },
@@ -244,7 +244,7 @@ export async function scoreEvidence(
 	// the underlying verdicts remain sealed and content-addressed.
 	const { coreDb } = await import("@tedix/db/core-store/scope");
 	const { recordRunArtifact } =
-		await import("@tedix/db/queries/skill-run-artifacts");
+		await import("@tedix/db/queries/artifact-writes");
 	await recordRunArtifact(
 		coreDb(env),
 		{ organizationId: props.mcp.orgId },

@@ -76,6 +76,11 @@ vi.mock("@tedix/db/queries/skill-run-artifacts", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/skill-run-artifacts")
 	>()),
 	deleteRunArtifacts: mocks.deleteRunArtifacts,
+}));
+vi.mock("@tedix/db/queries/artifact-reads", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/artifact-reads")
+	>()),
 	listRunArtifacts: mocks.listRunArtifacts,
 	listRunArtifactsPage: mocks.listRunArtifactsPage,
 }));

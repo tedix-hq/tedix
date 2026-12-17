@@ -4,7 +4,7 @@ import { SkillWorkflowConnectionRecoverySchema } from "@tedix/api-contract/schem
 import {
 	getRunArtifact,
 	listRunTimelineArtifacts,
-} from "@tedix/db/queries/skill-run-artifacts";
+} from "@tedix/db/queries/artifact-reads";
 import {
 	isMethodAllowed,
 	parseCapabilityManifest,

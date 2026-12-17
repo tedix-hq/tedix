@@ -411,7 +411,9 @@ export const skillsRevokeSkillRun = authedSkills.revokeSkillRun
 		// safe and repairs a prior partial D1/R2/fact deletion.
 		// 1) D1 artifact rows. The (run_id, path) UNIQUE index handles
 		//    dupes; cascade FK takes care of any future child tables.
-		const { listRunArtifacts, deleteRunArtifacts } =
+		const { listRunArtifacts } =
+			await import("@tedix/db/queries/artifact-reads");
+		const { deleteRunArtifacts } =
 			await import("@tedix/db/queries/skill-run-artifacts");
 		const beforeArtifacts = await listRunArtifacts(
 			context.db,

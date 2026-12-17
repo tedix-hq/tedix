@@ -14,7 +14,7 @@ vi.mock("@tedix/db/queries/skill-runs/reports", async (load) => ({
 	...(await load<object>()),
 	getSkillRun: mocks.run,
 }));
-vi.mock("@tedix/db/queries/skill-run-artifacts", async (load) => ({
+vi.mock("@tedix/db/queries/artifact-reads", async (load) => ({
 	...(await load<object>()),
 	getRunArtifact: mocks.artifact,
 }));

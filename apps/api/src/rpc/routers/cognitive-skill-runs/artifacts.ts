@@ -187,8 +187,7 @@ export const skillsGetRunArtifact = authedSkills.getRunArtifact
 		if (input.skillId && run.skillId !== input.skillId) {
 			throw createError(ErrorCodes.NOT_FOUND, "Skill run not found");
 		}
-		const { getRunArtifact } =
-			await import("@tedix/db/queries/skill-run-artifacts");
+		const { getRunArtifact } = await import("@tedix/db/queries/artifact-reads");
 		const artifact = await getRunArtifact(
 			context.db,
 			{ organizationId: context.organizationId },
@@ -346,7 +345,7 @@ export const skillsListRunArtifacts = authedSkills.listRunArtifacts
 			throw createError(ErrorCodes.NOT_FOUND, "Skill run not found");
 		}
 		const { listRunArtifactsPage } =
-			await import("@tedix/db/queries/skill-run-artifacts");
+			await import("@tedix/db/queries/artifact-reads");
 		const fetched = await listRunArtifactsPage(
 			context.db,
 			{ organizationId: context.organizationId },
