@@ -35,12 +35,6 @@ const STATUSES = {
 	suspended: "Suspended",
 };
 
-function billingReturnUrl(checkout?: "success" | "cancelled") {
-	const url = new URL("/admin/billing?tab=plan", window.location.origin);
-	if (checkout) url.searchParams.set("checkout", checkout);
-	return url.toString();
-}
-
 function planPrice(plan: CreditPlan) {
 	return plan.priceMicros === 0
 		? "Free"
@@ -119,18 +113,13 @@ export function SubscriptionSection({
 	});
 	const checkout = useMutation({
 		mutationFn: (tier: (typeof SelfServeCheckoutPlanSchema.options)[number]) =>
-			osApi.billing.createCheckout({
-				tier,
-				successUrl: billingReturnUrl("success"),
-				cancelUrl: billingReturnUrl("cancelled"),
-			}),
+			osApi.billing.createCheckout({ tier }),
 		onSuccess: ({ checkoutUrl }) => {
 			window.location.href = checkoutUrl;
 		},
 	});
 	const portal = useMutation({
-		mutationFn: () =>
-			osApi.billing.createPortal({ returnUrl: billingReturnUrl() }),
+		mutationFn: () => osApi.billing.createPortal({}),
 		onSuccess: ({ portalUrl }) => {
 			window.location.href = portalUrl;
 		},

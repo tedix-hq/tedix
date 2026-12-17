@@ -294,7 +294,6 @@ describe("credit top-up checkout", () => {
 
 describe("Stripe return URLs", () => {
 	const external = "https://evil.example.com/admin/billing";
-	const tenant = "https://acme.os.example.test/admin/billing?tab=plan";
 
 	beforeEach(() => {
 		storage.plan.mockResolvedValue(planRow("growth", true));
@@ -312,6 +311,7 @@ describe("Stripe return URLs", () => {
 
 	it.each([
 		external,
+		"https://acme.os.example.test/admin/billing?tab=plan",
 		"https://os.example.test.evil.example.com/",
 		"https://a.b.os.example.test/",
 		"http://os.example.test/admin/billing",
@@ -334,7 +334,7 @@ describe("Stripe return URLs", () => {
 		expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
 	});
 
-	it("passes OS and tenant OS URLs to Stripe", async () => {
+	it("passes configured OS origin URLs to Stripe", async () => {
 		storage.entitlement.mockResolvedValue({
 			account: {
 				status: "trial",
@@ -347,28 +347,33 @@ describe("Stripe return URLs", () => {
 		const client = createRouterClient(billingContractRouter, {
 			context: context("live"),
 		});
-		const own = "https://os.example.test/admin/billing?checkout=success";
+		const billing = "https://os.example.test/admin/billing";
+		const success = `${billing}?checkout=success`;
+		const cancel = `${billing}?checkout=cancelled`;
 
 		await client.createCheckout({
 			tier: "growth",
-			successUrl: own,
-			cancelUrl: tenant,
+			successUrl: success,
+			cancelUrl: cancel,
 		});
 		await client.createTopUpCheckout({
 			packKey: "credits-1000",
-			successUrl: tenant,
-			cancelUrl: own,
+			successUrl: success,
+			cancelUrl: cancel,
 		});
-		await client.createPortal({ returnUrl: tenant });
+		await client.createPortal({ returnUrl: billing });
 
 		const [subscription, topUp] = stripe.checkout.sessions.create.mock.calls;
 		expect(subscription[0]).toMatchObject({
-			success_url: own,
-			cancel_url: tenant,
+			success_url: success,
+			cancel_url: cancel,
 		});
-		expect(topUp[0]).toMatchObject({ success_url: tenant, cancel_url: own });
+		expect(topUp[0]).toMatchObject({
+			success_url: success,
+			cancel_url: cancel,
+		});
 		expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith(
-			expect.objectContaining({ return_url: tenant }),
+			expect.objectContaining({ return_url: billing }),
 		);
 	});
 });

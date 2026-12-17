@@ -81,8 +81,6 @@ describe("the current billing plan", () => {
 			await act(async () => planButtons[1]!.click());
 			expect(createCheckout).toHaveBeenCalledWith({
 				tier: "startup",
-				successUrl: `${window.location.origin}/admin/billing?tab=plan&checkout=success`,
-				cancelUrl: `${window.location.origin}/admin/billing?tab=plan&checkout=cancelled`,
 			});
 			await vi.waitFor(async () => {
 				await act(async () => {});

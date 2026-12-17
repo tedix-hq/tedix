@@ -24,20 +24,12 @@ import { errorMessage } from "@/lib/orpc-error";
 import { billingTopUpPacksQueryOptions } from "@/lib/query-options/billing";
 import { osQuery } from "@/lib/os-query-options";
 
-function topUpReturnUrl(state: "topup-success" | "topup-cancelled") {
-	return `${window.location.origin}/admin/billing?checkout=${state}`;
-}
-
 export function BillingTopUpSection({ isTest }: { isTest: boolean }) {
 	const packsQuery = useQuery(billingTopUpPacksQueryOptions());
 	const history = useQuery(osQuery.billing.listTopUpPurchases.queryOptions({}));
 	const checkoutMutation = useMutation({
 		mutationFn: (packKey: string) =>
-			osApi.billing.createTopUpCheckout({
-				packKey,
-				successUrl: topUpReturnUrl("topup-success"),
-				cancelUrl: topUpReturnUrl("topup-cancelled"),
-			}),
+			osApi.billing.createTopUpCheckout({ packKey }),
 		onSuccess: (data) => {
 			window.location.href = data.checkoutUrl;
 		},

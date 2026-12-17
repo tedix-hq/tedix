@@ -7,11 +7,8 @@ export type BillingReturnState =
 	| "topup-cancelled";
 
 /**
- * Canonical destination for organization billing flows: Tedix OS
- * `/admin/billing`. OS tenancy is hostname-based (`{slug}.os.tedix.dev`
- * resolves the organization), so there is no slug path segment. The OS client
- * normally passes its own tenant-origin successUrl/cancelUrl/returnUrl; this
- * default covers callers that do not pass one.
+ * Default destination for billing flows: `/admin/billing` on the configured
+ * Tedix OS origin.
  *
  * The `state` param drives the OS return handshake
  * (`?checkout=success|cancelled|topup-success|topup-cancelled` — invalidate the billing reads, show a
@@ -28,9 +25,7 @@ export function buildBillingSettingsUrl(input: {
 }
 
 /**
- * Refuse a caller-supplied Stripe return URL outside Tedix OS, so a payment
- * session cannot send the payer to another site. The OS origin itself and its
- * tenant origins (`{slug}.{os-host}`, same scheme and port) are accepted.
+ * Require caller-supplied Stripe return URLs to use the configured OS origin.
  */
 export function requireOsReturnUrl(
 	value: string | undefined,
@@ -40,15 +35,9 @@ export function requireOsReturnUrl(
 	if (value === undefined) return undefined;
 	const os = new URL(osUrl);
 	const url = new URL(value);
-	const host = url.hostname;
-	const sameHost =
-		host === os.hostname ||
-		(host.endsWith(`.${os.hostname}`) &&
-			!host.slice(0, -os.hostname.length - 1).includes("."));
 	if (
 		url.protocol !== os.protocol ||
-		url.port !== os.port ||
-		!sameHost ||
+		url.origin !== os.origin ||
 		url.username ||
 		url.password
 	) {
