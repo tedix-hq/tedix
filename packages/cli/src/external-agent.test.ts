@@ -7,6 +7,7 @@ import {
 	finishExternalAgentSession,
 } from "./external-agent";
 import { resolveExternalAgentAuth } from "./external-agent-credentials";
+import { mintAihClientToken } from "./external-agent-gateway";
 import { exchangeSession } from "./external-agent-session-exchange";
 import {
 	defaultLocalPrincipalKey,
@@ -120,6 +121,47 @@ function m2mFetch(
 	return async (url: string | URL | Request, init?: RequestInit) =>
 		String(url) === M2M.tokenUrl ? tokenResponse() : exchange(url, init);
 }
+
+describe("external-agent identity token errors", () => {
+	test.each([429, 503])("advises retrying after HTTP %i", async (status) => {
+		await expect(
+			mintAihClientToken(
+				M2M,
+				async () => new Response(null, { status }),
+				new AbortController().signal,
+			),
+		).rejects.toThrow(
+			new RegExp(
+				`temporarily unavailable \\(${status}\\)\\. Try again later\\.$`,
+			),
+		);
+	});
+
+	test.each([400, 401])(
+		"advises re-enrollment after HTTP %i",
+		async (status) => {
+			await expect(
+				mintAihClientToken(
+					M2M,
+					async () => Response.json({ error: "invalid_client" }, { status }),
+					new AbortController().signal,
+				),
+			).rejects.toThrow(
+				/invalid_client.*may have been revoked.*tedix agent start/,
+			);
+		},
+	);
+
+	test("does not advise re-enrollment for malformed success responses", async () => {
+		await expect(
+			mintAihClientToken(
+				M2M,
+				async () => new Response("not JSON"),
+				new AbortController().signal,
+			),
+		).rejects.toThrow(/returned no usable access token\. Try again later\.$/);
+	});
+});
 
 describe("external-agent CLI session", () => {
 	test("settles an unfinished attempt before ending a session", async () => {

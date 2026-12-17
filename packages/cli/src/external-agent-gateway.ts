@@ -34,14 +34,35 @@ export async function mintAihClientToken(
 			resource: client.resource,
 		}).toString(),
 	});
+	if (
+		response.status === 429 ||
+		(response.status >= 500 && response.status < 600)
+	) {
+		throw new Error(
+			`External-agent identity token endpoint is temporarily unavailable (${response.status}). Try again later.`,
+		);
+	}
+
 	const payload: unknown = await response.json().catch(() => undefined);
+	const failure = `External-agent identity token request failed (${response.status})`;
+	if (response.status === 400 || response.status === 401) {
+		const oauthError =
+			isRecord(payload) && typeof payload.error === "string" && payload.error
+				? `: ${payload.error}`
+				: "";
+		throw new Error(
+			`${failure}${oauthError}. The principal's M2M client may have been revoked; an owner can run \`tedix agent start\` again to enroll this machine afresh.`,
+		);
+	}
+	if (!response.ok) throw new Error(`${failure}.`);
+
 	const token =
 		isRecord(payload) && typeof payload.access_token === "string"
 			? payload.access_token
 			: "";
-	if (!response.ok || !token)
+	if (!token)
 		throw new Error(
-			`External-agent identity token request failed (${response.status}). The principal's M2M client may have been revoked; an owner can run \`tedix agent start\` again to enroll this machine afresh.`,
+			`${failure}. The endpoint returned no usable access token. Try again later.`,
 		);
 	return token;
 }
