@@ -29,6 +29,7 @@ vi.mock("./checkout-lock", () => ({
 	},
 }));
 import { WorkstationDispatchUnknownError } from "./computer-body";
+import * as repoCloneExecution from "./repo-clone-execution";
 import { ensureCleanRepoTreeForTurn } from "./repo-preflight";
 import { readRepoSyncStatus, syncRepoIfConfigured } from "./repo-sync";
 
@@ -535,6 +536,26 @@ describe("finite repository transaction", () => {
 				);
 			}
 			expect(f.body.start).not.toHaveBeenCalled();
+		}));
+	it("keeps a clone syncing when its dispatch outcome is unknown during a status read", () =>
+		fixture(async (f) => {
+			const executionId = "pending-clone";
+			const observe = vi
+				.spyOn(repoCloneExecution, "observeRepoCloneExecution")
+				.mockRejectedValueOnce(
+					new WorkstationDispatchUnknownError(executionId),
+				);
+			try {
+				expect(
+					await readRepoSyncStatus(f.native, f.config, f.options),
+				).toMatchObject({
+					status: "syncing",
+					executionId,
+					executionState: "admitting",
+				});
+			} finally {
+				observe.mockRestore();
+			}
 		}));
 	it("does not clear or kill a mismatched retained clone during status reads", () =>
 		fixture(async (f) => {

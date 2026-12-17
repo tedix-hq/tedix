@@ -70,6 +70,25 @@ export type RepoSyncResult =
 			treePreflight?: RepoTreePreflight;
 	  };
 
+function classifyRepoSyncError(repoUrl: string, error: unknown) {
+	const dispatchUnknown = error instanceof WorkstationDispatchUnknownError;
+	const status = dispatchUnknown
+		? "syncing"
+		: isGitCredentialUnavailableError(error)
+			? "skipped_credentials"
+			: "failed";
+	return {
+		status,
+		...(dispatchUnknown
+			? { executionId: error.executionId, executionState: "admitting" as const }
+			: {}),
+		error: repoSyncFailure(
+			repoUrl,
+			error instanceof Error ? error.message : String(error),
+		),
+	} as const;
+}
+
 export async function syncRepoIfConfigured(
 	sandbox: WorkstationRuntimeBody,
 	tediConfig: TediConfig,
@@ -179,22 +198,7 @@ export async function syncRepoIfConfigured(
 			workdir,
 			repoUrl: repo.repoUrl,
 			strategy,
-			status:
-				error instanceof WorkstationDispatchUnknownError
-					? "syncing"
-					: isGitCredentialUnavailableError(error)
-						? "skipped_credentials"
-						: "failed",
-			...(error instanceof WorkstationDispatchUnknownError
-				? {
-						executionId: error.executionId,
-						executionState: "admitting" as const,
-					}
-				: {}),
-			error: repoSyncFailure(
-				repo.repoUrl,
-				error instanceof Error ? error.message : String(error),
-			),
+			...classifyRepoSyncError(repo.repoUrl, error),
 		};
 	}
 }
@@ -351,16 +355,14 @@ export async function readRepoSyncStatus(
 			strategy: repoStrategy,
 			workdir,
 		};
-	} catch (err) {
-		const error = err instanceof Error ? err.message : String(err);
+	} catch (error) {
 		return {
 			branch,
 			configured: true,
-			error,
 			repoUrl: repo.repoUrl,
-			status: "failed",
 			strategy: repoStrategy,
-			workdir: workdir || "",
+			workdir,
+			...classifyRepoSyncError(repo.repoUrl, error),
 		};
 	}
 }
