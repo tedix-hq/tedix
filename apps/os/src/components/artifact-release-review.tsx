@@ -327,9 +327,6 @@ export function ArtifactReleaseReview({
 									Get approved link
 								</Button>
 							) : null}
-							<Button variant="ghost" onClick={() => setOpen(false)}>
-								Close
-							</Button>
 						</div>
 						{query.data.review.activeApprovalId && releaseUrl ? (
 							<ClipboardText
@@ -341,6 +338,9 @@ export function ArtifactReleaseReview({
 						) : null}
 					</>
 				) : null}
+				<Button variant="ghost" onClick={() => setOpen(false)}>
+					Close
+				</Button>
 			</CardContent>
 			<StepUpDialog />
 		</Card>

@@ -120,7 +120,59 @@ async function waitForText(container: HTMLElement, value: string) {
 	throw new Error(`Timed out waiting for ${value}`);
 }
 
+async function renderReview() {
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	cleanups.push(() => {
+		root.unmount();
+		container.remove();
+	});
+	await act(async () => {
+		root.render(
+			<QueryClientProvider client={client}>
+				<ArtifactReleaseReview tediId="tedi-1" artifactId="source-1" />
+			</QueryClientProvider>,
+		);
+	});
+	return container;
+}
+
+async function clickButton(container: HTMLElement, label: string) {
+	await act(async () => {
+		click(
+			[...container.querySelectorAll("button")].find(
+				(button) => button.textContent === label,
+			) ?? null,
+		);
+	});
+}
+
 describe("ArtifactReleaseReview", () => {
+	it("closes while loading the preview and after the preview fails", async () => {
+		const preview = Promise.withResolvers<never>();
+		api.get.mockReturnValue(preview.promise);
+		const container = await renderReview();
+
+		await clickButton(container, "Review private artifact");
+		expect(
+			container.querySelector('[aria-label="Loading preview"]'),
+		).not.toBeNull();
+		await clickButton(container, "Close");
+		expect(container.textContent).toBe("Review private artifact");
+
+		await clickButton(container, "Review private artifact");
+		await act(async () => {
+			preview.reject(new Error("Could not load preview"));
+		});
+		await waitForText(container, "Preview unavailable");
+		await clickButton(container, "Close");
+		expect(container.textContent).toBe("Review private artifact");
+	});
+
 	it("moves from exact source preview through approval, link mint, and revocation", async () => {
 		const digestA = "a".repeat(64);
 		const digestB = "b".repeat(64);
@@ -204,33 +256,12 @@ describe("ArtifactReleaseReview", () => {
 			value: { writeText: api.writeText },
 		});
 		api.writeText.mockResolvedValue(undefined);
-		const container = document.createElement("div");
-		document.body.append(container);
-		const root = createRoot(container);
-		const client = new QueryClient({
-			defaultOptions: { queries: { retry: false } },
-		});
-		await act(async () => {
-			root.render(
-				<QueryClientProvider client={client}>
-					<ArtifactReleaseReview tediId="tedi-1" artifactId="source-1" />
-				</QueryClientProvider>,
-			);
-		});
-		cleanups.push(() => {
-			root.unmount();
-			container.remove();
-		});
-		await act(async () => {
-			click(
-				[...container.querySelectorAll("button")].find((button) =>
-					button.textContent?.includes("Review"),
-				) ?? null,
-			);
-			await Promise.resolve();
-		});
+		const container = await renderReview();
+		await clickButton(container, "Review private artifact");
 		await waitForText(container, "Original — always private");
-		expect(container.textContent).toContain("Original — always private");
+		await clickButton(container, "Close");
+		expect(container.textContent).toBe("Review private artifact");
+		await clickButton(container, "Review private artifact");
 		await act(async () => {
 			click(container.querySelector('[data-fill="Redacted candidate text"]'));
 		});
@@ -322,5 +353,7 @@ describe("ArtifactReleaseReview", () => {
 				childContentDigest: digestB,
 			}),
 		);
+		await clickButton(container, "Close");
+		expect(container.textContent).toBe("Review private artifact");
 	});
 });
