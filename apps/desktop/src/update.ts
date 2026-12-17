@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
 	accessSync,
 	constants,
+	createReadStream,
 	createWriteStream,
 	existsSync,
 	mkdtempSync,
@@ -32,7 +33,7 @@ export interface FoundUpdate {
 	version: string;
 	name: string;
 	sha256: string;
-	/** From the manifest; the download's own length wins when it has one. */
+	/** Expected download size from the manifest, or zero when absent. */
 	size: number;
 }
 
@@ -175,25 +176,25 @@ async function fetchApp(
 	stop: AbortSignal,
 	changed: () => void,
 ): Promise<void> {
-	const { version, name, sha256 } = update;
+	const { version, name, sha256, size } = update;
 	const folder = mkdtempSync(join(app.getPath("temp"), "tedix-update-"));
 	try {
 		const zip = join(folder, name);
-		const hash = createHash("sha256");
 		const download = await get(
 			`${RELEASES}/releases/${version}/${name}`,
 			30 * 60_000,
 			stop,
 		);
 		const length = Number(download.headers.get("content-length"));
-		if (length > 0) progress.total = length;
+		if (size <= 0 && length > 0) progress.total = length;
 		let shown = 0;
 		await pipeline(
 			Readable.fromWeb(download.body as never),
 			async function* (chunks: AsyncIterable<Buffer>) {
 				for await (const chunk of chunks) {
-					hash.update(chunk);
 					progress.received += chunk.length;
+					if (size > 0 && progress.received > size)
+						throw new Error("The download exceeds its release manifest size");
 					// About ten times a second is enough for a progress bar.
 					if (Date.now() - shown > 100) {
 						shown = Date.now();
@@ -205,7 +206,12 @@ async function fetchApp(
 			createWriteStream(zip),
 			{ signal: stop },
 		);
+		if (size > 0 && progress.received !== size)
+			throw new Error("The download is smaller than its release manifest size");
 		changed();
+		const hash = createHash("sha256");
+		for await (const chunk of createReadStream(zip, { signal: stop }))
+			hash.update(chunk);
 		if (hash.digest("hex") !== sha256)
 			throw new Error("The download did not match its checksum");
 		await ditto(["-x", "-k", zip, folder], { signal: stop });
