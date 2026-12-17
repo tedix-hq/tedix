@@ -8,9 +8,9 @@ export function runtimeRetentionSteps({
 	env,
 	db,
 	scheduledDate,
-}: RetentionCleanupContext): RetentionStep[] {
+}: RetentionCleanupContext) {
 	const maintenance = () => import("@tedix/db/queries/catalog/maintenance");
-	return [
+	const receiptsAndResults: RetentionStep[] = [
 		{
 			id: "api-key-usage-receipts",
 			run: async ({ deadlineMs }) => {
@@ -58,20 +58,22 @@ export function runtimeRetentionSteps({
 				return { kernelToolResultsDeleted: cleanup.deleted };
 			},
 		},
-		{
-			id: "platform-cron-abandoned",
-			run: async () => {
-				const { terminalizeAbandonedPlatformCronExecutions } =
-					await import("@tedix/db/queries/platform-cron-executions");
-				return {
-					platformCronExecutionsAbandoned:
-						await terminalizeAbandonedPlatformCronExecutions(
-							db,
-							scheduledDate.toISOString(),
-						),
-				};
-			},
+	];
+	const abandonedCron: RetentionStep = {
+		id: "platform-cron-abandoned",
+		run: async () => {
+			const { terminalizeAbandonedPlatformCronExecutions } =
+				await import("@tedix/db/queries/platform-cron-executions");
+			return {
+				platformCronExecutionsAbandoned:
+					await terminalizeAbandonedPlatformCronExecutions(
+						db,
+						scheduledDate.toISOString(),
+					),
+			};
 		},
+	};
+	const runtimeHistory: RetentionStep[] = [
 		{
 			id: "tedi-snapshots",
 			run: async () => {
@@ -167,35 +169,36 @@ export function runtimeRetentionSteps({
 				};
 			},
 		},
-		// Audit events stay 90 days in D1; each finished day is copied to the
-		// organization's R2 storage and kept indefinitely. The
-		// export takes its own budget, never past this step's deadline.
-		{
-			id: "audit-daily-export",
-			run: async ({ deadlineMs }) => {
-				const { configureLogStore } = await import("@tedix/db/client");
-				const { runAuditDailyExport } =
-					await import("../services/audit-daily-export");
-				// Tool events live in the logs store; read both like the audit API does.
-				const exportDb = coreDb(env);
-				configureLogStore(exportDb, env);
-				const auditExport = await runAuditDailyExport({
-					db: exportDb,
-					bucket: env.R2_BUCKET,
-					now: scheduledDate,
-					budgetMs: Math.max(
-						0,
-						Math.min(5 * 60_000, deadlineMs - Date.now() - 5_000),
-					),
-				});
-				console.log(
-					JSON.stringify({ event: "audit.daily_export.run", ...auditExport }),
-				);
-				return {
-					auditExportObjectsWritten: auditExport.objectsWritten,
-					auditExportObjectsDeleted: auditExport.objectsDeleted,
-				};
-			},
-		},
 	];
+	// Audit events stay 90 days in D1; each finished day is copied to the
+	// organization's R2 storage and kept indefinitely. The
+	// export takes its own budget, never past this step's deadline.
+	const auditExport: RetentionStep = {
+		id: "audit-daily-export",
+		run: async ({ deadlineMs }) => {
+			const { configureLogStore } = await import("@tedix/db/client");
+			const { runAuditDailyExport } =
+				await import("../services/audit-daily-export");
+			// Tool events live in the logs store; read both like the audit API does.
+			const exportDb = coreDb(env);
+			configureLogStore(exportDb, env);
+			const auditExport = await runAuditDailyExport({
+				db: exportDb,
+				bucket: env.R2_BUCKET,
+				now: scheduledDate,
+				budgetMs: Math.max(
+					0,
+					Math.min(5 * 60_000, deadlineMs - Date.now() - 5_000),
+				),
+			});
+			console.log(
+				JSON.stringify({ event: "audit.daily_export.run", ...auditExport }),
+			);
+			return {
+				auditExportObjectsWritten: auditExport.objectsWritten,
+				auditExportObjectsDeleted: auditExport.objectsDeleted,
+			};
+		},
+	};
+	return { receiptsAndResults, abandonedCron, runtimeHistory, auditExport };
 }

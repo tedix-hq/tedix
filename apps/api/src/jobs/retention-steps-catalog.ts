@@ -8,21 +8,21 @@ export function catalogRetentionSteps({
 	runId,
 	db,
 	scheduledDate,
-}: RetentionCleanupContext): RetentionStep[] {
+}: RetentionCleanupContext) {
 	const maintenance = () => import("@tedix/db/queries/catalog/maintenance");
-	return [
-		{
-			id: "catalog-snapshots",
-			run: async () => {
-				const { purgeOldCatalogSnapshots } =
-					await import("../services/catalog-snapshot-retention");
-				const { deleted } = await purgeOldCatalogSnapshots({
-					bucket: env.R2_BUCKET,
-					now: scheduledDate,
-				});
-				return { catalogSnapshotsDeleted: deleted };
-			},
+	const snapshots: RetentionStep = {
+		id: "catalog-snapshots",
+		run: async () => {
+			const { purgeOldCatalogSnapshots } =
+				await import("../services/catalog-snapshot-retention");
+			const { deleted } = await purgeOldCatalogSnapshots({
+				bucket: env.R2_BUCKET,
+				now: scheduledDate,
+			});
+			return { catalogSnapshotsDeleted: deleted };
 		},
+	};
+	const healthAndChanges: RetentionStep[] = [
 		{
 			id: "health-history",
 			run: async () => ({
@@ -52,6 +52,8 @@ export function catalogRetentionSteps({
 				).deleteOldToolTests(db, 30),
 			}),
 		},
+	];
+	const driftAndLifecycle: RetentionStep[] = [
 		{
 			id: "drift-reports",
 			run: async () => {
@@ -135,4 +137,5 @@ export function catalogRetentionSteps({
 			},
 		},
 	];
+	return { snapshots, healthAndChanges, driftAndLifecycle };
 }

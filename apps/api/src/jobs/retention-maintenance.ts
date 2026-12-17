@@ -257,9 +257,17 @@ function retentionCleanupSteps(
 	scheduledDate: Date,
 ): RetentionStep[] {
 	const context = { env, event, runId, db, scheduledDate };
+	const runtime = runtimeRetentionSteps(context);
+	const catalog = catalogRetentionSteps(context);
+	// Preserve the order used by saved checkpoints and the daily time budget.
 	return [
-		...runtimeRetentionSteps(context),
-		...catalogRetentionSteps(context),
+		...runtime.receiptsAndResults,
+		catalog.snapshots,
+		runtime.abandonedCron,
+		...catalog.healthAndChanges,
+		...runtime.runtimeHistory,
+		...catalog.driftAndLifecycle,
 		...workRetentionSteps(context),
+		runtime.auditExport,
 	];
 }
