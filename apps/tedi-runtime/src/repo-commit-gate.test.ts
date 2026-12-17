@@ -21,11 +21,13 @@ import {
 	);
 }
 
-// A path must never become a flag or a second command.
+// The gate only accepts paths that stay literal and cannot become flags.
 {
 	assert.equal(buildRepoCommitGateCommand(["--all"]), null);
 	assert.equal(buildRepoCommitGateCommand(["a.ts; rm -rf /"]), null);
 	assert.equal(buildRepoCommitGateCommand(["--all", "src/a.ts"]), null);
+	assert.equal(buildRepoCommitGateCommand(["#a.ts", "b.ts"]), null);
+	assert.equal(buildRepoCommitGateCommand(["src/*.ts"]), null);
 	assert.equal(buildRepoCommitGateCommand([]), null);
 }
 

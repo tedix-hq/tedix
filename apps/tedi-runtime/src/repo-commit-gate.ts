@@ -18,8 +18,8 @@
 
 import type { RepoCommitExactTreeValidation } from "@tedix/api-contract/schemas/repo-commit-write";
 
-/** Paths the gate refuses to pass to the script, so a path cannot become a flag. */
-const UNSAFE_PATH_RE = /^-|[\s"'`$;&|<>()\\]/;
+/** Characters allowed in an unquoted path argument to the gate script. */
+const SAFE_PATH_RE = /^[A-Za-z0-9._@+/-]+$/;
 
 export interface RepoCommitGateVerdict {
 	ok: boolean;
@@ -30,7 +30,10 @@ export interface RepoCommitGateVerdict {
 }
 
 export function buildRepoCommitGateCommand(paths: string[]): string | null {
-	if (!paths.length || paths.some((p) => !p || UNSAFE_PATH_RE.test(p)))
+	if (
+		!paths.length ||
+		paths.some((p) => p.startsWith("-") || !SAFE_PATH_RE.test(p))
+	)
 		return null;
 	return `bun scripts/ci/preflight-gates.mjs --files ${paths.join(" ")}`;
 }
