@@ -15,6 +15,7 @@ import {
 	getReadMarkDates,
 	unusedReportNote,
 } from "@tedix/db/queries/read-marks";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
@@ -74,11 +75,14 @@ export const skillsAuditLowQuality = authedSkills.auditLowQuality
 
 		let archivedCount = 0;
 		if (input.archive) {
+			const { actorId, actorType, actorMetadata } = auditActor(context);
 			for (const candidate of result.candidates) {
 				const entry = candidate.entry;
-				if (inUse.has(entry.id)) continue;
+				if (inUse.has(entry.id) || entry.lifecycleState === "archived")
+					continue;
 				const existingReasoning = entry.revisionReasoning?.trim();
-				const note = `Archived by audit_low_quality_skills: ${candidate.reasons.map((reason) => reason.code).join(", ")}`;
+				const reasonCodes = candidate.reasons.map((reason) => reason.code);
+				const note = `Archived by audit_low_quality_skills: ${reasonCodes.join(", ")}`;
 				await updateSkillEntry(context.db, entry.id, {
 					lifecycleState: "archived",
 					revision: (entry.revision ?? 1) + 1,
@@ -87,6 +91,15 @@ export const skillsAuditLowQuality = authedSkills.auditLowQuality
 						: note,
 				});
 				invalidateSkillCaches(context, orgId, "skill.archived");
+				await emitAuditEvent(context.db, {
+					organizationId: orgId,
+					actorId,
+					actorType,
+					action: "skill.archived",
+					resourceType: "skill",
+					resourceId: entry.id,
+					metadata: { ...actorMetadata, reasonCodes },
+				});
 				archivedCount += 1;
 			}
 		}
@@ -175,6 +188,19 @@ export const skillsSweepDraftTtl = authedSkills.sweepDraftTtl
 		});
 		if (!dryRun && result.archived > 0) {
 			invalidateSkillCaches(context, orgId, "skill.archived");
+			const { actorId, actorType, actorMetadata } = auditActor(context);
+			await emitAuditEvent(context.db, {
+				organizationId: orgId,
+				actorId,
+				actorType,
+				action: "skill.archived",
+				resourceType: "skill",
+				metadata: {
+					...actorMetadata,
+					reasonCodes: ["DRAFT_TTL_EXPIRED"],
+					skillIds: result.entries.map((entry) => entry.id),
+				},
+			});
 			console.log(
 				`[Skills] draft-TTL sweep archived ${result.archived} zero-use draft(s) for org ${orgId}: ${result.entries
 					.map((entry) => entry.slug ?? entry.id)

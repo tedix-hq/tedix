@@ -6,8 +6,14 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { skillEntries, skillSchedules } from "@tedix/db/schema/cognitive";
+import { auditEvents } from "@tedix/db/schema/audit-events";
+import {
+	skillEntries,
+	skillSchedules,
+	skillUsageEvents,
+} from "@tedix/db/schema/cognitive";
 import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
+import { policyPacks } from "@tedix/db/schema/control-plane";
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
 import {
 	osWorkspaceResources,
@@ -26,7 +32,11 @@ import {
 	skillsListByOrg,
 } from "./cognitive-skill-catalog";
 import { skillsImprove } from "./cognitive-skill-authoring";
-import { skillsInspectDraftReadMark } from "./cognitive-skill-hygiene";
+import {
+	skillsAuditLowQuality,
+	skillsInspectDraftReadMark,
+	skillsSweepDraftTtl,
+} from "./cognitive-skill-hygiene";
 
 const ORG_ID = "org-fixture";
 const CTO_TEDI_ID = "tedi-cto";
@@ -37,10 +47,13 @@ function fixture() {
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	sqlite.exec(
 		schemaDdl(
+			auditEvents,
 			skillEntries,
 			skillSchedules,
+			skillUsageEvents,
 			tediRuntimeEvents,
 			dispatcherHealthReports,
+			policyPacks,
 			projects,
 			osWorkspaces,
 			osWorkspaceResources,
@@ -65,11 +78,13 @@ function fixture() {
 	const tedi = (tediId: string, scopes = "tedis:read tedis:write") =>
 		createRouterClient(
 			{
+				auditLowQuality: skillsAuditLowQuality,
 				getForMcp: skillsGetForMcp,
 				getRetrievalOutcomes: skillsGetRetrievalOutcomes,
 				improve: skillsImprove,
 				inspectDraftReadMark: skillsInspectDraftReadMark,
 				listByOrg: skillsListByOrg,
+				sweepDraftTtl: skillsSweepDraftTtl,
 			},
 			{
 				context: {
@@ -238,6 +253,69 @@ it("limits read-mark inspection to org-shared drafts and the sweep permission", 
 	await expect(
 		tedi(CTO_TEDI_ID, "tedis:read").inspectDraftReadMark({ id: "shared" }),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+it("records a skill.archived event for each skill archived by the quality audit", async () => {
+	const { tedi, sqlite } = fixture();
+	sqlite.exec(`
+		INSERT INTO skill_entries (id, organization_id, slug, title, content, lifecycle_state)
+		VALUES ('weak-1', 'org-fixture', 'weak-1', 'Weak one', '# Weak one', 'active'),
+		       ('weak-2', 'org-fixture', 'weak-2', 'Weak two', '# Weak two', 'active')
+	`);
+	const client = tedi(CTO_TEDI_ID);
+	const events = sqlite.prepare(
+		"SELECT organization_id, actor_id, actor_type, resource_type, resource_id, metadata FROM audit_events WHERE action = 'skill.archived' ORDER BY resource_id",
+	);
+	await client.auditLowQuality({ archive: false, ownership: "baseline" });
+	expect(events.all()).toEqual([]);
+
+	const result = await client.auditLowQuality({
+		archive: true,
+		confirmBulkArchive: true,
+		ownership: "baseline",
+	});
+	expect(result.archivedCount).toBe(2);
+	expect(
+		events.all().map((row) => ({
+			...row,
+			metadata: JSON.parse(String(row.metadata)),
+		})),
+	).toEqual(
+		["weak-1", "weak-2"].map((id) => ({
+			organization_id: ORG_ID,
+			actor_id: CTO_TEDI_ID,
+			actor_type: "tedi",
+			resource_type: "skill",
+			resource_id: id,
+			metadata: { reasonCodes: ["UNPROVEN_ACTIVE", "WEAK_DESCRIPTION"] },
+		})),
+	);
+});
+
+it("records a draft TTL archive summary only when the sweep applies", async () => {
+	const { tedi, sqlite } = fixture();
+	sqlite.exec(`
+		INSERT INTO skill_entries (id, organization_id, slug, title, content, lifecycle_state, created_at, updated_at)
+		VALUES ('expired', 'org-fixture', 'expired', 'Expired', '# Expired', 'draft', '2000-01-01', '2000-01-01')
+	`);
+	const client = tedi(CTO_TEDI_ID);
+	const events = sqlite.prepare(
+		"SELECT actor_id, resource_type, metadata FROM audit_events WHERE action = 'skill.archived'",
+	);
+	expect((await client.sweepDraftTtl({ dryRun: true })).archived).toBe(1);
+	expect(events.all()).toEqual([]);
+
+	expect((await client.sweepDraftTtl({ dryRun: false })).archived).toBe(1);
+	expect(events.all()).toEqual([
+		{
+			actor_id: CTO_TEDI_ID,
+			resource_type: "skill",
+			metadata: JSON.stringify({
+				reasonCodes: ["DRAFT_TTL_EXPIRED"],
+				skillIds: ["expired"],
+			}),
+		},
+	]);
 });
 
 describe("skills.improve title-only edits", () => {
