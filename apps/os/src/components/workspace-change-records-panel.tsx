@@ -7,6 +7,7 @@ import { DateOnlyPicker } from "@/components/kumo/date-picker";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { workspaceChangeRecordsInfiniteOptions } from "@/lib/query-options/workspaces";
 import { absoluteTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -109,9 +110,7 @@ export function WorkspaceChangeRecordsPanel({
 			link.click();
 			setTimeout(() => URL.revokeObjectURL(url), 1000);
 		} catch (error) {
-			setExportError(
-				error instanceof Error ? error.message : "The export failed",
-			);
+			setExportError(errorMessage(error, "The export failed. Try again."));
 		} finally {
 			setExporting(false);
 		}
@@ -152,7 +151,7 @@ export function WorkspaceChangeRecordsPanel({
 			</div>
 			{exportError ? (
 				<Text role="label" tone="secondary" data-change-records-export-error>
-					The export could not be completed: {exportError}
+					{exportError}
 				</Text>
 			) : null}
 			{!range ? (
