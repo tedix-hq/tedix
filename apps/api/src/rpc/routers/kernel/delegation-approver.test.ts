@@ -58,6 +58,40 @@ describe("resolveDelegationApprover", () => {
 		expect(request.headers.get("X-Tedix-Host")).toBe("cto.tedi.tedix.dev");
 	});
 
+	it("returns an unresolved approver when the capability request times out", async () => {
+		vi.useFakeTimers();
+		const timeout = vi
+			.spyOn(AbortSignal, "timeout")
+			.mockImplementation((ms) => {
+				const controller = new AbortController();
+				setTimeout(() => controller.abort(), ms);
+				return controller.signal;
+			});
+		const fetch = vi.fn((_request: Request) => new Promise<Response>(() => {}));
+		try {
+			const resolution = resolve({
+				env: {
+					TEDI_SERVICE: { fetch } as unknown as Fetcher,
+					ENVIRONMENT: "production",
+				},
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			expect(timeout).toHaveBeenCalledWith(10_000);
+			const request = fetch.mock.calls[0]![0];
+			expect(request.signal.aborted).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(request.signal.aborted).toBe(true);
+			await expect(resolution).resolves.toMatchObject({
+				approver: null,
+				reason: expect.stringContaining("timed out after 10 seconds"),
+			});
+		} finally {
+			timeout.mockRestore();
+			vi.useRealTimers();
+		}
+	});
+
 	it.each([
 		["no designation", { designation: null }, /no delegation approver/],
 		[

@@ -60,12 +60,15 @@ function buildWorkApprovalWakeRequest(input: {
 	});
 }
 
+const CAPABILITY_PREFLIGHT_TIMEOUT_MS = 10_000;
+
 export function buildWorkApprovalCapabilityRequest(input: {
 	tediSlug: string;
 	domain: string;
 }): Request {
 	return new Request("https://tedi/hooks/review-capabilities", {
 		method: "GET",
+		signal: AbortSignal.timeout(CAPABILITY_PREFLIGHT_TIMEOUT_MS),
 		headers: {
 			"X-Tedix-Host": `${input.tediSlug}.tedi.${input.domain}`,
 			"X-Service-Binding": "true",
@@ -73,7 +76,34 @@ export function buildWorkApprovalCapabilityRequest(input: {
 	});
 }
 
-export async function assertWorkApprovalCapabilities(
+export async function preflightWorkApprovalCapabilities(
+	service: Fetcher,
+	input: Parameters<typeof buildWorkApprovalCapabilityRequest>[0],
+): Promise<void> {
+	const request = buildWorkApprovalCapabilityRequest(input);
+	const { signal } = request;
+	const { promise: timeout, reject } = Promise.withResolvers<never>();
+	const onTimeout = () =>
+		reject(
+			new DOMException(
+				`timed out after ${CAPABILITY_PREFLIGHT_TIMEOUT_MS / 1000} seconds`,
+				"TimeoutError",
+			),
+		);
+	signal.addEventListener("abort", onTimeout, { once: true });
+
+	try {
+		// Bound the wait even if the binding does not reject on abort.
+		await Promise.race([
+			timeout,
+			service.fetch(request).then(assertWorkApprovalCapabilities),
+		]);
+	} finally {
+		signal.removeEventListener("abort", onTimeout);
+	}
+}
+
+async function assertWorkApprovalCapabilities(
 	response: Response,
 ): Promise<void> {
 	if (!response.ok) {
@@ -132,11 +162,10 @@ export async function wakePendingWorkApproval(
 	if (!tedi?.slug || tedi.status !== "active" || !env.TEDI_SERVICE)
 		return false;
 	const domain = platformDomain(env);
-	await assertWorkApprovalCapabilities(
-		await env.TEDI_SERVICE.fetch(
-			buildWorkApprovalCapabilityRequest({ tediSlug: tedi.slug, domain }),
-		),
-	);
+	await preflightWorkApprovalCapabilities(env.TEDI_SERVICE, {
+		tediSlug: tedi.slug,
+		domain,
+	});
 	const response = await env.TEDI_SERVICE.fetch(
 		buildWorkApprovalWakeRequest({
 			candidate,

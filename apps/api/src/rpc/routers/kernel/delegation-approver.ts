@@ -15,10 +15,7 @@
 
 import type { DbClient } from "@tedix/db/client";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-import {
-	assertWorkApprovalCapabilities,
-	buildWorkApprovalCapabilityRequest,
-} from "../../../jobs/work-approval-redrive";
+import { preflightWorkApprovalCapabilities } from "../../../jobs/work-approval-redrive";
 import type { DelegationApproverDesignation } from "./dispatch-policy";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 
@@ -112,11 +109,10 @@ export async function resolveDelegationApprover(input: {
 		if (!input.env.TEDI_SERVICE)
 			return unresolved("the tedi runtime is unavailable for agent review");
 		const domain = platformDomain(input.env);
-		await assertWorkApprovalCapabilities(
-			await input.env.TEDI_SERVICE.fetch(
-				buildWorkApprovalCapabilityRequest({ tediSlug: tedi.slug, domain }),
-			),
-		);
+		await preflightWorkApprovalCapabilities(input.env.TEDI_SERVICE, {
+			tediSlug: tedi.slug,
+			domain,
+		});
 		return {
 			approver: { tediId: tedi.id, label: tedi.name?.trim() || tedi.slug },
 			reason: null,
