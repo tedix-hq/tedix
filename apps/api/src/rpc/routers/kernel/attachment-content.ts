@@ -48,11 +48,17 @@ export async function hydrateHomeHistory(
 					throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 						message: "Attachment resolver unavailable",
 					});
-				if ((resolved.size ?? 0) > remainingBytes) {
+				const size =
+					resolved.size ??
+					Buffer.from(
+						resolved.content.slice(resolved.content.indexOf(",") + 1),
+						"base64",
+					).length;
+				if (size > remainingBytes) {
 					omitted("history byte limit reached");
 					continue;
 				}
-				remainingBytes -= resolved.size ?? 0;
+				remainingBytes -= size;
 				if (
 					resolved.type === "image" ||
 					resolved.mimeType === "application/pdf"
