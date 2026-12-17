@@ -84,11 +84,24 @@ export function DeckReadView({
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [presenting, index, deck.slides, onEdit]);
+	const controls = (
+		<SlideDeckBar
+			index={index}
+			count={deck.slides.length}
+			onPrevious={() => go(index - 1)}
+			onNext={() => go(index + 1)}
+			onEdit={onEdit}
+			onPresent={() => setPresenting(true)}
+		/>
+	);
 	if (!slide)
 		return (
-			<Text role="body" tone="secondary">
-				This presentation has no slides yet.
-			</Text>
+			<div className="grid justify-items-center gap-3">
+				<Text role="body" tone="secondary">
+					This presentation has no slides yet.
+				</Text>
+				{controls}
+			</div>
 		);
 	return (
 		<div className="deck-read">
@@ -141,14 +154,7 @@ export function DeckReadView({
 					/>
 				</div>
 				<div className="deck-read-footer grid justify-items-center gap-3">
-					<SlideDeckBar
-						index={index}
-						count={deck.slides.length}
-						onPrevious={() => go(index - 1)}
-						onNext={() => go(index + 1)}
-						onEdit={onEdit}
-						onPresent={() => setPresenting(true)}
-					/>
+					{controls}
 					{slide.notes ? (
 						<Text
 							role="body"

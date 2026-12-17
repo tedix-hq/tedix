@@ -23,6 +23,7 @@ export const SLIDE_NAV_ATTRIBUTE = "data-slide-nav";
 export function DeckBarButton({
 	label,
 	shortcut,
+	shortcutLabel = shortcut,
 	disabled,
 	pressed,
 	onClick,
@@ -30,6 +31,7 @@ export function DeckBarButton({
 }: {
 	label: string;
 	shortcut?: string;
+	shortcutLabel?: string;
 	disabled?: boolean;
 	pressed?: boolean;
 	onClick: () => void;
@@ -57,7 +59,7 @@ export function DeckBarButton({
 			</TooltipTrigger>
 			<TooltipContent className="flex-row items-center gap-2">
 				{label}
-				{shortcut ? <Kbd>{shortcut}</Kbd> : null}
+				{shortcutLabel ? <Kbd>{shortcutLabel}</Kbd> : null}
 			</TooltipContent>
 		</Tooltip>
 	);
@@ -86,27 +88,30 @@ export function SlideDeckBar({
 	/** Extra controls, after the navigation group. */
 	children?: ReactNode;
 }) {
+	const isEmpty = count === 0;
 	return (
 		<div role="group" aria-label="Slide controls" className="slide-deck-bar">
 			<DeckBarButton
 				label="Previous slide"
-				shortcut="←"
-				disabled={index <= 0}
+				shortcut="ArrowLeft"
+				shortcutLabel="←"
+				disabled={isEmpty || index <= 0}
 				onClick={onPrevious}
 			>
 				<CaretLeft size={16} weight="bold" />
 			</DeckBarButton>
 			<span className="slide-deck-bar-count" role="status">
 				<span className="sr-only">Slide </span>
-				{index + 1}
+				{isEmpty ? 0 : index + 1}
 				<span aria-hidden> / </span>
 				<span className="sr-only"> of </span>
 				{count}
 			</span>
 			<DeckBarButton
 				label="Next slide"
-				shortcut="→"
-				disabled={index >= count - 1}
+				shortcut="ArrowRight"
+				shortcutLabel="→"
+				disabled={isEmpty || index >= count - 1}
 				onClick={onNext}
 			>
 				<CaretRight size={16} weight="bold" />
@@ -118,7 +123,12 @@ export function SlideDeckBar({
 					<PencilSimple size={16} />
 				</DeckBarButton>
 			) : null}
-			<DeckBarButton label="Present" shortcut="F" onClick={onPresent}>
+			<DeckBarButton
+				label="Present"
+				shortcut="F"
+				disabled={isEmpty}
+				onClick={onPresent}
+			>
 				<Play size={16} weight="fill" />
 			</DeckBarButton>
 		</div>
