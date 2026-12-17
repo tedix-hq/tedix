@@ -477,7 +477,11 @@ export const osSharesContract = oc
 		reviews: oc.router({
 			create: oc
 				.route({
-					mcp: { endpointScope: "mcp:apps.write" },
+					mcp: {
+						tool: "create_os_review_batch",
+						renameFrom: "reviews_create",
+						endpointScope: "mcp:apps.write",
+					},
 					method: "POST",
 					path: "/reviews",
 					summary: "Approve an immutable review batch",
@@ -505,7 +509,11 @@ export const osSharesContract = oc
 				.output(z.object({ batch: OsReviewBatchSchema })),
 			listFeedback: oc
 				.route({
-					mcp: { endpointScope: "mcp:apps.write" },
+					mcp: {
+						tool: "list_os_review_feedback",
+						renameFrom: "reviews_list_feedback",
+						endpointScope: "mcp:apps.write",
+					},
 					method: "GET",
 					path: "/reviews/feedback",
 					summary: "Read saved feedback for an owner-approved batch",
@@ -541,7 +549,11 @@ export const osSharesContract = oc
 				),
 			get: oc
 				.route({
-					mcp: { endpointScope: "mcp:apps.read" },
+					mcp: {
+						tool: "get_os_review_batch",
+						renameFrom: "reviews_get",
+						endpointScope: "mcp:apps.read",
+					},
 					method: "GET",
 					path: "/reviews",
 					summary: "Read a shared review batch",
@@ -555,7 +567,11 @@ export const osSharesContract = oc
 				),
 			saveFeedback: oc
 				.route({
-					mcp: { endpointScope: "mcp:apps.write" },
+					mcp: {
+						tool: "save_os_review_feedback",
+						renameFrom: "reviews_save_feedback",
+						endpointScope: "mcp:apps.write",
+					},
 					method: "POST",
 					path: "/reviews/feedback",
 					summary: "Save your review feedback",
@@ -569,7 +585,11 @@ export const osSharesContract = oc
 					summary: "Read your review of an app's active batch",
 					description:
 						"Workspace members see the same immutable batch an app's active review link shows recipients, with only their own saved feedback. Returns a null batch when no active review link is bound.",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "get_os_app_review",
+						renameFrom: "reviews_get_for_gadget",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(reviewGadgetInput.strict())
 				.output(
@@ -585,7 +605,11 @@ export const osSharesContract = oc
 					summary: "Save your review feedback from the workspace",
 					description:
 						"Writes the same per-reviewer, conflict-checked feedback record as the shared review link. Requires workspace access to the app and an active review link; never changes the source output.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "save_os_app_review_feedback",
+						renameFrom: "reviews_save_gadget_feedback",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(reviewGadgetInput.extend(reviewFeedbackFields))
 				.output(z.object({ feedback: OsReviewFeedbackSchema })),
@@ -677,7 +701,11 @@ export const osSharesContract = oc
 					summary: "Change a share link's note, expiry, role or access",
 					description:
 						"Edits an active link in place: the link keeps working at the same permanent URL. Requires os:admin, or running the private workspace the link's file is in. Narrowing the role, tightening access, or bringing the expiry forward ends live redemption sessions; recipients reopen the same link at the new settings.",
-					mcp: { scope: "mcp:apps.admin" },
+					mcp: {
+						tool: "update_os_share_link",
+						renameFrom: "shares_update",
+						scope: "mcp:apps.admin",
+					},
 				})
 				.input(
 					z

@@ -126,6 +126,35 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "get_os_compute_posture",
 		endpoint: "osCompute/posture",
 	},
+	// Retired os-shares tool names.
+	reviews_create: {
+		current: "create_os_review_batch",
+		endpoint: "osShares/reviews/create",
+	},
+	reviews_get: {
+		current: "get_os_review_batch",
+		endpoint: "osShares/reviews/get",
+	},
+	reviews_get_for_gadget: {
+		current: "get_os_app_review",
+		endpoint: "osShares/reviews/getForGadget",
+	},
+	reviews_list_feedback: {
+		current: "list_os_review_feedback",
+		endpoint: "osShares/reviews/listFeedback",
+	},
+	reviews_save_feedback: {
+		current: "save_os_review_feedback",
+		endpoint: "osShares/reviews/saveFeedback",
+	},
+	reviews_save_gadget_feedback: {
+		current: "save_os_app_review_feedback",
+		endpoint: "osShares/reviews/saveGadgetFeedback",
+	},
+	shares_update: {
+		current: "update_os_share_link",
+		endpoint: "osShares/shares/update",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",
