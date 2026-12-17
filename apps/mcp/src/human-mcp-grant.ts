@@ -284,7 +284,9 @@ export async function resolveHumanMcpSelection(
 		attempts: number,
 		failureKind: string,
 	): HumanMcpSelectionResult | undefined => {
-		if (!standIn) return undefined;
+		// A concurrent check may have invalidated this cached allow.
+		if (!standIn || lastAllowedSelections.get(grantKey) !== recent)
+			return undefined;
 		recordHumanMcpGrantCheck(env, {
 			clientId: input.clientId,
 			durationMs: Date.now() - started,
@@ -381,6 +383,7 @@ export async function resolveHumanMcpSelection(
 			reason === "grant_store_busy"
 		)
 			return { ok: false, unavailable: true, reason };
+		lastAllowedSelections.delete(grantKey);
 		if (reason === "consent_obsolete" || reason === "provider_consent_missing")
 			return { ok: false, unavailable: false, invalidToken: true, reason };
 		return invalid(reason);
@@ -398,16 +401,20 @@ export async function resolveHumanMcpSelection(
 			: organizationTenants.some(
 					(tenantId) => !(selected as unknown[]).includes(tenantId),
 				))
-	)
+	) {
+		lastAllowedSelections.delete(grantKey);
 		return invalid("selection_mismatch");
+	}
 	const effectiveScopes = decision.effectiveScopes;
 	if (effectiveScopes === undefined)
 		return { ok: false, unavailable: true, reason: "grant_check_failed" };
 	if (
 		effectiveScopes.length === 0 ||
 		effectiveScopes.some((scope) => !scopes.includes(scope))
-	)
+	) {
+		lastAllowedSelections.delete(grantKey);
 		return invalid("scope_missing");
+	}
 	const selection: MultiOrgMcpSelection = {
 		consentRevision,
 		organizations: decision.organizations,

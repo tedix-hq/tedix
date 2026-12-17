@@ -139,6 +139,59 @@ describe("multi-organization MCP consent", () => {
 		}
 	});
 
+	it.each([
+		[
+			"provider_consent_missing",
+			{ allowed: false, reason: "provider_consent_missing" },
+		],
+		["selection_mismatch", { organizations: [] }],
+		["scope_missing", { effectiveScopes: [] }],
+	])("forgets a cached grant after %s", async (reason, deniedFields) => {
+		const allowed = {
+			allowed: true,
+			effectiveScopes: ["mcp:apps.read"],
+			organizations: [
+				{
+					organizationId: "fixture-org",
+					descopeTenantId: payload.tedixSelectedOrganizations[0],
+					gatewaySlug: "fixture",
+				},
+			],
+		};
+		const fetch = vi
+			.fn(() => new Promise<Response>(() => {}))
+			.mockResolvedValueOnce(Response.json({ json: allowed }))
+			.mockResolvedValueOnce(
+				Response.json({ json: { ...allowed, ...deniedFields } }),
+			);
+		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+		const resolve = () =>
+			resolveHumanMcpSelection({ ...payload, dci: `fixture-${reason}` }, env, {
+				...config,
+				isReadOnlyCall: async () => true,
+				maxBudgetMs: 500,
+			});
+		await expect(resolve()).resolves.toMatchObject({ ok: true });
+		await expect(resolve()).resolves.toMatchObject({
+			ok: false,
+			unavailable: false,
+			reason,
+		});
+
+		vi.useFakeTimers();
+		try {
+			const read = resolve();
+			await vi.advanceTimersByTimeAsync(500);
+			await expect(read).resolves.toEqual({
+				ok: false,
+				unavailable: true,
+				reason: "grant_check_timeout",
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("rejects wrong audience, missing client, duplicate tenants before API access", async () => {
 		const fetch = vi.fn();
 		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
