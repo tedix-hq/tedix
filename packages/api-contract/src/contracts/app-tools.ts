@@ -290,7 +290,7 @@ export const appToolsContract = oc
 			.input(
 				AppIdParamSchema.extend({
 					...PaginationSchema.shape,
-					limit: z.coerce.number().min(1).max(500).default(50),
+					limit: z.coerce.number().int().min(1).max(500).default(50),
 					query: z
 						.string()
 						.trim()

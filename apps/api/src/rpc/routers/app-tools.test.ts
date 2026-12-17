@@ -6,6 +6,7 @@
  * prompts/list_changed when a prompt-type row is touched.
  */
 
+import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { createRouterClient } from "@orpc/server";
 import {
 	resolveMcpToolNamespace,
@@ -146,7 +147,7 @@ function makeHarness(permissions = ["apps:read", "apps:update"]) {
 
 	const client = createRouterClient(appToolsContractRouter, { context });
 	const flush = () => Promise.all(pending);
-	return { client, flush, published, invalidations };
+	return { client, context, flush, published, invalidations };
 }
 
 beforeEach(() => {
@@ -162,6 +163,36 @@ beforeEach(() => {
 });
 
 describe("app-tools list", () => {
+	it("rejects fractional REST limits before querying and accepts the integer bounds", async () => {
+		const { context } = makeHarness();
+		const handler = new OpenAPIHandler(appToolsContractRouter);
+		mocks.listToolsPage.mockResolvedValue({
+			rows: [],
+			total: 0,
+			inventoryTotal: 0,
+		});
+
+		const list = (limit: number) =>
+			handler.handle(
+				new Request(
+					`https://api.tedix.test/v1/apps/${APP_ID}/tools?limit=${limit}`,
+				),
+				{ prefix: "/v1", context },
+			);
+
+		expect((await list(2.5)).response?.status).toBe(400);
+		expect(mocks.listToolsPage).not.toHaveBeenCalled();
+
+		for (const limit of [1, 500]) {
+			expect((await list(limit)).response?.status).toBe(200);
+			expect(mocks.listToolsPage).toHaveBeenLastCalledWith(context.db, APP_ID, {
+				limit,
+				offset: 0,
+				query: undefined,
+			});
+		}
+	});
+
 	it("marks an unmapped tool without turning unknown scope into an empty grant", async () => {
 		const { client } = makeHarness();
 		const unmapped = makeToolRow({
