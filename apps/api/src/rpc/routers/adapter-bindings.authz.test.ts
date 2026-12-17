@@ -1,5 +1,8 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { upsertAdapter } from "@tedix/db/queries/adapters";
+import { setBinding } from "@tedix/db/queries/app-adapter-secret-bindings";
+import { createApp } from "@tedix/db/queries/app-records";
 import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -134,6 +137,90 @@ describe("adapter-bindings authorization-plane composition", () => {
 					secretScope: "organization",
 				}),
 			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		} finally {
+			sqlite.close();
+		}
+	});
+});
+
+describe("adapter binding audit trail", () => {
+	it("stores an audit row for set and both delete procedures", async () => {
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		try {
+			const context = apiKeyContext({ scopes: ["apps:write"] });
+			const db = createDbClient(createD1Facade(sqlite));
+			context.db = db;
+			const client = createRouterClient(adapterBindingsContractRouter, {
+				context,
+			});
+			const app = await createApp(db, {
+				organizationId: ORGANIZATION_ID,
+				name: "Fixture app",
+				slug: "fixture-app",
+			});
+			if (!app) throw new Error("Failed to create fixture app");
+			const { id: adapterId } = await upsertAdapter(db, {
+				appId: app.id,
+				name: "Fixture adapter",
+				adapterType: "custom",
+			});
+			const secret = await createOrgSecret(db, {
+				organizationId: ORGANIZATION_ID,
+				name: "token",
+				encryptedValue: "fixture-ciphertext",
+			});
+			const metadata = {
+				adapterId,
+				configPath: "auth.token",
+				secretScope: "organization" as const,
+				secretId: secret.id,
+			};
+			const auditQuery = sqlite.prepare(
+				"SELECT organization_id, action, resource_type, resource_id, metadata FROM audit_events ORDER BY rowid",
+			);
+			const auditRows = () =>
+				(auditQuery.all() as { metadata: string }[]).map((row) => ({
+					...row,
+					metadata: JSON.parse(row.metadata),
+				}));
+			const auditRow = (action: string, id: string) => ({
+				organization_id: ORGANIZATION_ID,
+				action,
+				resource_type: "adapter_binding",
+				resource_id: id,
+				metadata,
+			});
+
+			const binding = await client.set({ ...metadata, appId: app.id });
+			const setRow = auditRow("adapter_binding.set", binding.id);
+			expect(auditRows()).toEqual([setRow]);
+
+			await expect(client.delete({ bindingId: binding.id })).resolves.toEqual({
+				success: true,
+			});
+			const deleteRow = auditRow("adapter_binding.deleted", binding.id);
+			expect(auditRows()).toEqual([setRow, deleteRow]);
+
+			const next = await setBinding(
+				db,
+				adapterId,
+				app.id,
+				metadata.configPath,
+				secret.id,
+				metadata.secretScope,
+			);
+			const path = { adapterId, configPath: metadata.configPath };
+			await expect(client.deleteByPath(path)).resolves.toEqual({
+				success: true,
+			});
+			await expect(client.deleteByPath(path)).resolves.toEqual({
+				success: false,
+			});
+			expect(auditRows()).toEqual([
+				setRow,
+				deleteRow,
+				auditRow("adapter_binding.deleted", next.id),
+			]);
 		} finally {
 			sqlite.close();
 		}

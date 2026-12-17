@@ -197,7 +197,7 @@ export async function deleteBinding(
 		| { bindingId: string }
 		| { configPath: string }
 	),
-): Promise<boolean> {
+) {
 	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
 	const [deleted] = await db
 		.delete(bindings)
@@ -210,8 +210,14 @@ export async function deleteBinding(
 					: eq(bindings.configPath, params.configPath),
 			),
 		)
-		.returning({ id: bindings.id });
-	return !!deleted;
+		.returning({
+			id: bindings.id,
+			adapterId: bindings.adapterId,
+			configPath: bindings.configPath,
+			secretScope: bindings.secretScope,
+			secretId: bindings.secretId,
+		});
+	return deleted;
 }
 
 // =============================================================================

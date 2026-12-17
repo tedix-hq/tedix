@@ -31,7 +31,11 @@ import {
 import { getAppById } from "@tedix/db/queries/app-records";
 import { getAppSecretById } from "@tedix/db/queries/app-secrets";
 import { getOrgSecretById } from "@tedix/db/queries/organization-secrets";
-import type { SecretScope } from "@tedix/db/schema/app-adapter-secret-bindings";
+import type {
+	AppAdapterSecretBinding,
+	SecretScope,
+} from "@tedix/db/schema/app-adapter-secret-bindings";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { type OrgContext, withOrg } from "../org-scope";
@@ -174,6 +178,8 @@ export const setBindingProcedure = manageAdapterBindingsOs.set.handler(
 			secretScope as SecretScope,
 		);
 
+		await auditBindingChange(context, "adapter_binding.set", binding);
+
 		// Get full metadata for response
 		const bindings = await listBindingsForApp(db, scope);
 		const fullBinding = bindings.find((b) => b.id === binding.id);
@@ -204,8 +210,11 @@ export const deleteBindingProcedure = manageAdapterBindingsOs.delete.handler(
 			throw createError(ErrorCodes.NOT_FOUND, "Binding not found");
 		}
 
-		const success = await deleteBinding(db, { ...scope, bindingId });
-		return { success };
+		const deleted = await deleteBinding(db, { ...scope, bindingId });
+		if (deleted) {
+			await auditBindingChange(context, "adapter_binding.deleted", deleted);
+		}
+		return { success: !!deleted };
 	},
 );
 
@@ -219,9 +228,38 @@ export const deleteByPathProcedure =
 
 		requireAdminOrOwner(context);
 		const { scope } = await requireAdapterAccess(context, adapterId);
-		const success = await deleteBinding(db, { ...scope, configPath });
-		return { success };
+		const deleted = await deleteBinding(db, { ...scope, configPath });
+		if (deleted) {
+			await auditBindingChange(context, "adapter_binding.deleted", deleted);
+		}
+		return { success: !!deleted };
 	});
+
+function auditBindingChange(
+	context: OrgContext,
+	action: "adapter_binding.set" | "adapter_binding.deleted",
+	{
+		id,
+		adapterId,
+		configPath,
+		secretScope,
+		secretId,
+	}: Pick<
+		AppAdapterSecretBinding,
+		"id" | "adapterId" | "configPath" | "secretScope" | "secretId"
+	>,
+) {
+	const { actorId, actorType } = auditActor(context);
+	return emitAuditEvent(context.db, {
+		organizationId: context.organizationId,
+		actorId,
+		actorType,
+		action,
+		resourceType: "adapter_binding",
+		resourceId: id,
+		metadata: { adapterId, configPath, secretScope, secretId },
+	});
+}
 
 /**
  * Validate bindings for an adapter against ADAPTER_TYPE_SPECS
