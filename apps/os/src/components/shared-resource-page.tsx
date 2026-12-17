@@ -23,6 +23,7 @@ import {
 } from "@/components/kumo/card";
 import { CodeBlock } from "@/components/kumo/code";
 import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
 import { SharedReviewBatch } from "./shared-review-batch";
 import {
 	SharedWorkspaceContents,
@@ -258,11 +259,8 @@ export function SharedResourcePage() {
 
 	if (state.status === "loading") {
 		return (
-			<main
-				className="mx-auto grid min-h-screen w-full max-w-5xl place-items-center p-6"
-				aria-busy
-			>
-				<p className="text-kumo-subtle">Opening share…</p>
+			<main className="mx-auto grid min-h-screen w-full max-w-5xl place-items-center p-6">
+				<LoadingArea label="Opening share" />
 			</main>
 		);
 	}

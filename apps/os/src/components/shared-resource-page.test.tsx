@@ -98,6 +98,16 @@ afterEach(() => {
 });
 
 describe("SharedResourcePage", () => {
+	it("shows a labeled loading area while redemption is pending", async () => {
+		vi.mocked(fetch).mockImplementationOnce(() => new Promise(() => {}));
+
+		const container = await renderPage();
+		expect(
+			container.querySelector('[role="status"][aria-label="Opening share"]'),
+		).not.toBeNull();
+		expect(container.textContent).not.toContain("Opening share");
+	});
+
 	it("redeems the token from the fragment and keeps it out of the address and storage", async () => {
 		vi.mocked(fetch).mockResolvedValue(
 			new Response(JSON.stringify(payload()), { status: 200 }),
