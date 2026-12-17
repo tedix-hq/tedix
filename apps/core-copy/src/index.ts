@@ -1,3 +1,4 @@
+import { publishBillingPlans } from "./billing-plans.ts";
 import { syncIdentitySequences } from "./identities.ts";
 import { repairJsonStrings } from "./repair-json.ts";
 import { inspectPendingMigrations } from "./inspect-migrations.ts";
@@ -97,6 +98,10 @@ function jsonError(error: unknown): Response {
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
 		const url = new URL(request.url);
+		if (url.pathname === "/billing-plans" && request.method === "POST") {
+			const denied = await requireAdmin(request, env);
+			return denied ?? publishBillingPlans(request, env);
+		}
 		if (url.pathname === "/schema" && request.method === "POST") {
 			// An optional {"only": [migration names]} body takes the guarded
 			// additive rollout; an absent body applies non-deferred pending
