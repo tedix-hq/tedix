@@ -31,12 +31,15 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
+import { Text } from "@/components/kumo/text";
 import {
 	documentFromTemplate,
 	documentTemplates,
 	type DocumentTemplateId,
 } from "@/lib/document-templates";
+import { sentenceCase } from "@/lib/format";
 import {
 	activeWorkspacesQueryOptions,
 	canvasOutputsQueryOptions,
@@ -153,9 +156,14 @@ export function CreateDocumentDialog({
 		...activeWorkspacesQueryOptions(),
 		enabled: !workspaceId,
 	});
+	const noActiveWorkspaces =
+		workspaces.isSuccess && workspaces.data.items.length === 0;
 	// Every file lives in a workspace; default to the first one listed.
+	const workspaceItems = workspaces.data?.items;
 	const selectedWorkspace =
-		workspaceId ?? pickedWorkspace ?? workspaces.data?.items[0]?.id;
+		workspaceId ??
+		(noActiveWorkspaces ? undefined : pickedWorkspace) ??
+		workspaceItems?.[0]?.id;
 	const template = documentTemplates.find(
 		(candidate) => candidate.id === templateId,
 	)!;
@@ -271,15 +279,24 @@ export function CreateDocumentDialog({
 								label="Workspace"
 								placeholder="Choose a workspace"
 								value={selectedWorkspace}
-								items={workspaces.data?.items.map(({ id, name }) => ({
+								items={workspaceItems?.map(({ id, name }) => ({
 									value: id,
 									label: name,
 								}))}
 								onValueChange={(value) => {
 									if (value) setPickedWorkspace(value);
 								}}
-								disabled={create.isPending || workspaces.isPending}
+								disabled={
+									create.isPending || workspaces.isPending || noActiveWorkspaces
+								}
 							/>
+							{noActiveWorkspaces && (
+								<Text as="p" role="body" tone="secondary">
+									Every file needs a workspace. Go to{" "}
+									<Link href="/workspaces">Workspaces</Link> and choose{" "}
+									<strong>New workspace</strong>.
+								</Text>
+							)}
 							{workspaces.isError && (
 								<LoadError
 									title="Workspaces could not be loaded"
@@ -293,7 +310,7 @@ export function CreateDocumentDialog({
 					)}
 					{create.isError && (
 						<Alert variant="destructive">
-							<AlertTitle>{label} not created</AlertTitle>
+							<AlertTitle>{sentenceCase(`${label} not created`)}</AlertTitle>
 							<AlertDescription>
 								{errorMessage(
 									create.error,
