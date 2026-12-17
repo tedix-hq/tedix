@@ -41,6 +41,9 @@ export function WorkspaceChatResources({
 		...canvasOutputsQueryOptions(workspaceId),
 		enabled: open,
 	});
+	const activeFiles = (outputs.data?.items ?? []).filter(
+		(file) => file.status === "active",
+	);
 	return (
 		<PopoverRoot open={open} onOpenChange={setOpen}>
 			<Tooltip>
@@ -69,9 +72,19 @@ export function WorkspaceChatResources({
 					chat.
 				</PopoverDescription>
 				{outputs.isError ? (
-					<Text role="caption" tone="error">
-						Files could not be loaded.
-					</Text>
+					<div className="flex items-center justify-between gap-2">
+						<Text role="caption" tone="error">
+							Files could not be loaded.
+						</Text>
+						<Button
+							size="sm"
+							variant="ghost"
+							disabled={outputs.isFetching}
+							onClick={() => void outputs.refetch()}
+						>
+							Retry
+						</Button>
+					</div>
 				) : outputs.isPending ? (
 					<LoadingArea className="h-16" size="base" label="Loading files" />
 				) : (
@@ -80,28 +93,26 @@ export function WorkspaceChatResources({
 						data-focus-ring="inset"
 						aria-label="Select message files"
 					>
-						{(outputs.data?.items ?? [])
-							.filter((file) => file.status === "active")
-							.map((file) => (
-								<Button
-									key={file.id}
-									className="w-full min-w-0 justify-start"
-									title={file.title}
-									size="sm"
-									variant="ghost"
-									disabled={
-										selectedIds.includes(file.id) || selectedIds.length >= 5
-									}
-									onClick={() => {
-										onSelect({ outputId: file.id, title: file.title });
-										setOpen(false);
-									}}
-								>
-									<FileText aria-hidden size={14} className="shrink-0" />
-									<span className="min-w-0 truncate">{file.title}</span>
-								</Button>
-							))}
-						{outputs.data?.items.length === 0 ? (
+						{activeFiles.map((file) => (
+							<Button
+								key={file.id}
+								className="w-full min-w-0 justify-start"
+								title={file.title}
+								size="sm"
+								variant="ghost"
+								disabled={
+									selectedIds.includes(file.id) || selectedIds.length >= 5
+								}
+								onClick={() => {
+									onSelect({ outputId: file.id, title: file.title });
+									setOpen(false);
+								}}
+							>
+								<FileText aria-hidden size={14} className="shrink-0" />
+								<span className="min-w-0 truncate">{file.title}</span>
+							</Button>
+						))}
+						{activeFiles.length === 0 ? (
 							<Text role="caption">No files to select.</Text>
 						) : null}
 					</div>
