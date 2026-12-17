@@ -210,6 +210,8 @@ const getTediUsageProcedure = authedOs.getTediUsage
 // CALL COSTS PROCEDURE
 // =============================================================================
 
+const CALL_COST_ROW_LIMIT = 500;
+
 const getCallCostsProcedure = authedOs.getCallCosts
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ input, context }) => {
@@ -227,7 +229,7 @@ const getCallCostsProcedure = authedOs.getCallCosts
 		const costs = await getCallCosts(db, tediId, {
 			from,
 			model,
-			limit: days * 300,
+			limit: CALL_COST_ROW_LIMIT,
 		});
 		const normalizedCosts = costs.map((cost) => ({
 			id: cost.id,
