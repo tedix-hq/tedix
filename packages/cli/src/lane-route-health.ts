@@ -64,7 +64,12 @@ export function recordRouteResult(
 		(outcome === "failed" &&
 			(failure?.source === "runner" || failure?.source === "tedix"));
 	if (routing?.capacityRefused === true) return; // Provider capacity has its own backoff.
-	if (failed && failure?.category === "credential_exchange") return;
+	if (
+		failed &&
+		(failure?.category === "credential_exchange" ||
+			failure?.category === "provider_process_exited")
+	)
+		return;
 	if (!failed && outcome !== "succeeded" && outcome !== "landed_unverified")
 		return;
 	const at = receipt.routeHealthAt ?? now;

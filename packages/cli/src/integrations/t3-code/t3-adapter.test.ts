@@ -234,48 +234,64 @@ it("only accepts a terminal response from the run sent by the admitted Attempt",
 	expect(isCompatibleT3Version("unknown")).toBe(false);
 });
 
-it("recovers only the watched run's saved result after an OpenCode reconnect", () => {
-	const runId = "run:thread:thread-1:ordinal:2";
-	const declaration = 'TEDIX_LANE_RESULT {"outcome":"completed"}';
-	const state: T3ThreadState = {
-		thread: {
-			threadId: "thread-1",
-			status: "failed",
-			latestRunId: runId,
-			activeRunId: null,
-			providerInstanceId: "opencode",
-			model: "test-model",
-			worktreePath: "/example/checkout",
-			pendingRequestCount: 0,
-		},
-		error:
-			"OpenCode ended the turn with an error while T3 Code was reconnecting.",
-		messages: [
-			{
-				role: "assistant",
-				runId: "run:thread:thread-1:ordinal:1",
-				text: declaration,
+it.each([
+	[
+		"opencode",
+		"OpenCode ended the turn with an error while T3 Code was reconnecting.",
+		"transport_interrupted",
+	],
+	["codex", "Error: Codex app-server closed", "provider_process_exited"],
+])(
+	"recovers only the watched run's saved result after %s disconnects",
+	(providerInstanceId, error, kind) => {
+		const runId = "run:thread:thread-1:ordinal:2";
+		const declaration = 'TEDIX_LANE_RESULT {"outcome":"completed"}';
+		const state: T3ThreadState = {
+			thread: {
+				threadId: "thread-1",
+				status: "failed",
+				latestRunId: runId,
+				activeRunId: null,
+				providerInstanceId,
+				model: "test-model",
+				worktreePath: "/example/checkout",
+				pendingRequestCount: 0,
 			},
-			{ role: "user", runId, text: declaration },
-			{ role: "assistant", runId, text: "Partial progress" },
-		],
-	};
-	expect(t3TurnResult(state, runId)).toMatchObject({
-		exit: 1,
-		failure: { kind: "transport_interrupted", retryable: true, phase: "turn" },
-	});
-	expect(
-		t3TurnResult(
-			{ ...state, thread: { ...state.thread, activeRunId: runId } },
+			error,
+			messages: [
+				{
+					role: "assistant",
+					runId: "run:thread:thread-1:ordinal:1",
+					text: declaration,
+				},
+				{ role: "user", runId, text: declaration },
+				{ role: "assistant", runId, text: "Partial progress" },
+			],
+		};
+		expect(t3TurnResult(state, runId)).toMatchObject({
+			exit: 1,
+			failure: { kind, retryable: true, phase: "turn" },
+		});
+		expect(
+			t3TurnResult(
+				{ ...state, thread: { ...state.thread, activeRunId: runId } },
+				runId,
+			),
+		).toBeUndefined();
+		state.messages.splice(2, 0, {
+			role: "assistant",
 			runId,
-		),
-	).toBeUndefined();
-	state.messages.splice(2, 0, { role: "assistant", runId, text: declaration });
-	expect(t3TurnResult(state, runId)).toEqual({ exit: 0, message: declaration });
-	expect(
-		t3TurnResult({ ...state, error: "OpenCode rejected this model" }, runId),
-	).toEqual({ exit: 1, message: "OpenCode rejected this model" });
-});
+			text: declaration,
+		});
+		expect(t3TurnResult(state, runId)).toEqual({
+			exit: 0,
+			message: declaration,
+		});
+		expect(
+			t3TurnResult({ ...state, error: "Provider rejected this model" }, runId),
+		).toEqual({ exit: 1, message: "Provider rejected this model" });
+	},
+);
 
 it("reads an agent's version, account and version flag from T3's provider row", () => {
 	const row = {

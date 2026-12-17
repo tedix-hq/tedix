@@ -247,19 +247,35 @@ test.each([
 	{ first: "session-store error", second: "success" },
 	{ first: "provider startup message", second: "success" },
 	{ first: "provider startup failure", second: "provider startup message" },
+	{ first: "app-server exit", second: "success" },
+	{ first: "app-server exit", second: "app-server exit" },
 ])("retries $first once and settles on $second", async ({ first, second }) => {
 	const events = new AgentEvents();
 	let pending: AgentSessionSnapshot["pending"];
 	const sent: string[] = [];
+	const markers: string[] = [];
 	const session: AgentSession = {
 		events,
 		async startTurn({ text, marker }) {
+			expect(markers.at(-1)).toBe(marker);
 			sent.push(text);
 			const turnId = `turn-${sent.length}`;
 			pending = { marker, turnId };
 			events.push({ type: "turn_started", turnId, marker });
 			const outcome = sent.length === 1 ? first : second;
-			if (
+			if (outcome === "app-server exit")
+				events.push({
+					type: "turn_terminal",
+					turnId,
+					status: "failed",
+					failure: {
+						kind: "provider_process_exited",
+						phase: "turn",
+						retryable: true,
+						message: "Codex app-server closed",
+					},
+				});
+			else if (
 				outcome === "session-store error" ||
 				outcome === "provider startup failure"
 			)
@@ -303,16 +319,23 @@ test.each([
 			events.end();
 		},
 	};
-	const result = await runSessionTurn(await manage(session), "brief", {});
+	const result = await runSessionTurn(await manage(session), "brief", {
+		checkpoint: ({ marker }) => markers.push(marker),
+	});
 	expect(result).toMatchObject(
 		second === "success"
 			? { exit: 0, message: "done" }
-			: { exit: 1, message: providerStartError },
+			: second === "app-server exit"
+				? { exit: 1, failure: { kind: "provider_process_exited" } }
+				: { exit: 1, message: providerStartError },
 	);
+	expect(markers.at(-1)).toStartWith("[Tedix retry ");
 	expect(sent).toHaveLength(2);
 	expect(sent[1]).toContain(
 		first === "session-store error"
 			? "Failed to execute statement"
-			: "The provider could not start",
+			: first === "app-server exit"
+				? "app-server exited"
+				: "The provider could not start",
 	);
 });

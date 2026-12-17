@@ -449,6 +449,13 @@ export async function settleRun(
 						receipt.telemetry = telemetry;
 						receipt.transportInterrupted =
 							failure?.kind === "transport_interrupted";
+						if (failure?.kind === "provider_process_exited")
+							receipt.failure = {
+								category: "provider_process_exited",
+								step: "execution",
+								source: "runner",
+								detail: failure.message,
+							};
 						runner.save(path, receipt);
 					},
 					onNativeActivity: (activity) => {

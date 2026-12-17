@@ -30,6 +30,7 @@ export type AgentFailureKind =
 	| "rate_limit"
 	| "unavailable"
 	| "transport_interrupted"
+	| "provider_process_exited"
 	| "transient"
 	| "invalid"
 	| "fatal";

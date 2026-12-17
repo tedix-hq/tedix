@@ -24,6 +24,8 @@ const storeFailureRetry =
 const providerStartFailure = /^The provider could not start this turn(?:\.|$)/;
 const providerStartRetry =
 	"The provider could not start your previous turn. Retry the preceding request in this session.";
+const providerExitRetry =
+	"The Codex app-server exited during your previous turn. Check the checkout and Work for actions already completed, then continue the interrupted request and return the requested result.";
 const retryMarkerPrefix = "[Tedix retry ";
 
 export interface ManagedLaneSession {
@@ -280,21 +282,25 @@ export async function runSessionTurn(
 				const resultMessage = failure?.message ?? message;
 				const retryText = startupFailed
 					? providerStartRetry
-					: failure && storeFailure.test(failure.message)
-						? storeFailureRetry
-						: undefined;
+					: failure?.kind === "provider_process_exited"
+						? providerExitRetry
+						: failure && storeFailure.test(failure.message)
+							? storeFailureRetry
+							: undefined;
 				const finish = () =>
 					finishTurn(!failure && !startupFailed, resultMessage, failure);
 				if (!retryText || retried || stopped || checkStart()) return finish();
 
 				// Let the terminal turn's observer finish before sending again.
 				await sleep(500);
-				for (let wait = 0; session.isIdle && wait < 30; wait++) {
+				const isIdle = session.isIdle;
+				let idle = !isIdle;
+				for (let wait = 0; isIdle && !idle && wait < 30; wait++) {
 					if (stopped || checkStart()) return finish();
-					if (await runtime.read(session.isIdle)) break;
-					await sleep(1000);
+					idle = await runtime.read(isIdle);
+					if (!idle) await sleep(1000);
 				}
-				if (stopped || checkStart()) return finish();
+				if (!idle || stopped || checkStart()) return finish();
 				await delivery.beforeSend?.();
 				if (stopped || checkStart()) return finish();
 				retried = true;

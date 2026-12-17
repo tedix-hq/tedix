@@ -199,6 +199,14 @@ function t3ReconnectFailure(state: T3ThreadState, runId: string) {
 	);
 }
 
+function t3AppServerExited(state: T3ThreadState, runId: string) {
+	return (
+		state.thread.latestRunId === runId &&
+		["failed", "interrupted"].includes(state.thread.status) &&
+		/^(?:Error: )?Codex app-server closed$/i.test(state.error?.trim() ?? "")
+	);
+}
+
 function runResult(state: T3ThreadState, runId: string) {
 	if (
 		state.attempts?.some(
@@ -254,9 +262,10 @@ export function t3TurnResult(
 		throw new Error(
 			"T3 thread has a different latest run; its result cannot settle this Attempt",
 		);
-	if (t3ReconnectFailure(state, runId)) {
+	const appServerExited = t3AppServerExited(state, runId);
+	if (appServerExited || t3ReconnectFailure(state, runId)) {
 		if (thread.activeRunId !== null) return undefined;
-		// The reconnect error can hide an answer already persisted for this run.
+		// A provider disconnect can hide an answer already persisted for this run.
 		// Partial text and other runs' answers cannot replace a failed result.
 		const declaration = state.messages
 			.filter(
@@ -267,6 +276,15 @@ export function t3TurnResult(
 			)
 			.at(-1);
 		if (declaration) return { exit: 0, message: declaration.text };
+		if (appServerExited) {
+			const failure: AgentFailure = {
+				kind: "provider_process_exited",
+				message: "Codex app-server closed",
+				phase: "turn",
+				retryable: true,
+			};
+			return { exit: 1, message: failure.message, failure };
+		}
 		const failure = agentFailure(
 			{
 				kind: "transport_interrupted",
@@ -353,7 +371,9 @@ export function watchT3Turn(
 				reading = true;
 				void showT3Thread(threadId)
 					.then((state) =>
-						t3LaterRun(state.thread, runId) || t3ReconnectFailure(state, runId)
+						t3LaterRun(state.thread, runId) ||
+						t3ReconnectFailure(state, runId) ||
+						t3AppServerExited(state, runId)
 							? showT3Thread(threadId, resultMessages)
 							: state,
 					)

@@ -97,6 +97,7 @@ export interface RunnerFailure {
 		| "provider_stall"
 		| "stale_receipt"
 		| "transport_interrupted"
+		| "provider_process_exited"
 		| "runner_error";
 	step: string;
 	source: "agent" | "tedix" | "runner";
