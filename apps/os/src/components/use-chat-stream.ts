@@ -61,7 +61,7 @@ export function useChatStream({
 	// run-set refresh owns reconciliation; the browser does not duplicate it.
 	const realtimeDegraded = useRealtimeStatus().degraded;
 
-	const { isActive, activeRunIds, runSet } = useIsRunActive(
+	const { isActive, activeRunIds, runSet, runReadStatus } = useIsRunActive(
 		conversationId,
 		pendingRunId !== null,
 		realtimeDegraded,
@@ -149,6 +149,7 @@ export function useChatStream({
 		isActive,
 		activeRunIds,
 		runSet,
+		runReadStatus,
 		realtimeDegraded,
 		overlays,
 		conversationStreamStatus,

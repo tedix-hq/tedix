@@ -92,6 +92,9 @@ export const HomeRunSetSchema = z.object({
 	conversationId: z.string(),
 	activeRunIds: z.array(z.string()),
 	runs: z.array(HomeRunSchema),
+	// Omitted for a complete response. Unavailable means the page itself
+	// could not be read; partial means some enrichment is missing or stale.
+	readStatus: z.enum(["partial", "unavailable"]).optional(),
 	// Absent for compact summary responses or when the rebuildable approval projection cannot be read.
 	approvalMirrors: z.record(z.string(), HomeApprovalMirrorSchema).optional(),
 	updatedAt: z.string().nullable().optional(),
@@ -119,6 +122,8 @@ export const ReadHomeRunSetInputSchema = z.object({
 	 * callers keep the full shape by omitting this.
 	 */
 	summary: z.boolean().optional(),
+	/** Set false for live membership polling that never displays billing. */
+	includeSettledCharges: z.boolean().optional(),
 });
 export type ReadHomeRunSetInput = z.infer<typeof ReadHomeRunSetInputSchema>;
 

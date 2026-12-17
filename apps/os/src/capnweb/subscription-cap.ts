@@ -268,8 +268,13 @@ export class SubscriptionCap extends RpcTarget implements CapnSubscriptionApi {
 						continue;
 					}
 
-					refreshFailures = 0;
 					const { runSet } = result;
+					if (runSet.readStatus === "unavailable") {
+						refreshFailures += 1;
+						scheduleRefresh(pollRetryDelay(refreshFailures));
+						continue;
+					}
+					refreshFailures = 0;
 					const candidates: string[] = [];
 					if (newestObservedRunId === null) {
 						if (this.#cursor === null) {

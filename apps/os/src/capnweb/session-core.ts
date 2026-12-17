@@ -136,8 +136,8 @@ export class SessionCore {
 	async readRunSet(conversationId: string): Promise<HomeRunSet> {
 		const output = await this.call<{ runSet: unknown }>(
 			"kernelRuntime/readRunSet",
-			{ conversationId, summary: true },
-			{ retry: 1 },
+			{ conversationId, summary: true, includeSettledCharges: false },
+			{ retry: 0 },
 		);
 		return parseOrThrow(HomeRunSetSchema, output.runSet, "readRunSet result");
 	}

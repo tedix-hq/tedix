@@ -138,11 +138,17 @@ export function useIsRunActive(
 	isActive: boolean;
 	activeRunIds: string[];
 	runSet: HomeRunSet | undefined;
+	runReadStatus: HomeRunSet["readStatus"];
 } {
 	const query = useQuery({
 		...homeRunSetQueryOptions(conversationId ?? ""),
 		enabled: conversationId !== null,
 		refetchInterval: (current) => {
+			if (
+				current.state.data?.runSet.readStatus ||
+				current.state.status === "error"
+			)
+				return 30_000;
 			const active = (current.state.data?.runSet.activeRunIds.length ?? 0) > 0;
 			return pollingBackoff(
 				current,
@@ -157,10 +163,18 @@ export function useIsRunActive(
 		},
 		refetchIntervalInBackground: false,
 	});
-	const activeRunIds = query.data?.runSet.activeRunIds ?? [];
+	const runReadStatus =
+		query.data?.runSet.readStatus ??
+		(query.isError ? "unavailable" : undefined);
+	const runSet =
+		query.data?.runSet.readStatus === "unavailable"
+			? undefined
+			: query.data?.runSet;
+	const activeRunIds = runSet?.activeRunIds ?? [];
 	return {
 		isActive: forceActive || activeRunIds.length > 0,
 		activeRunIds,
-		runSet: query.data?.runSet,
+		runSet,
+		runReadStatus,
 	};
 }

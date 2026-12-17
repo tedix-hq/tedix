@@ -136,6 +136,41 @@ describe("readRunSet settled delegated charges", () => {
 		expect(result.runSet.runs).toHaveLength(1);
 		expect(result.runSet.runs[0]).not.toHaveProperty("settledCharge");
 	});
+
+	it("returns the durable page when billing stalls and omits billing from live polling", async () => {
+		vi.useFakeTimers();
+		try {
+			mocks.listRuns.mockResolvedValueOnce([delegatedRow("run-2", "tedi:c")]);
+			mocks.sumChargesByRun.mockImplementationOnce(() => new Promise(() => {}));
+			const read = client().readRunSet({
+				conversationId: "home:fictional",
+				limit: 1,
+				offset: 1,
+				summary: true,
+			});
+			await vi.advanceTimersByTimeAsync(2_000);
+			const { runSet } = await read;
+			expect(mocks.listRuns.mock.calls[0]![1]).toMatchObject({
+				limit: 1,
+				offset: 1,
+			});
+			expect(runSet.readStatus).toBe("partial");
+			expect(runSet.runs).toMatchObject([{ id: "run-2", status: "completed" }]);
+			expect(runSet.runs[0]).not.toHaveProperty("settledCharge");
+
+			mocks.listRuns.mockResolvedValueOnce([delegatedRow("run-2", "tedi:c")]);
+			const live = await client().readRunSet({
+				conversationId: "home:fictional",
+				summary: true,
+				includeSettledCharges: false,
+			});
+			expect(live.runSet.runs[0]?.id).toBe("run-2");
+			expect(live.runSet.readStatus).toBeUndefined();
+			expect(mocks.sumChargesByRun).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe("readConversationCharges", () => {

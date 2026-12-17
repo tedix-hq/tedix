@@ -10,7 +10,7 @@ import {
 	errorMessage,
 	isActiveHomeRunStatus,
 	resolveOrganizationId,
-	shouldFailSoftHomeRunSetRead,
+	withTimeout,
 } from "../kernel/runtime-shared";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { reconcileHomeRunRowsFromChildStatus } from "../kernel/run-store-reconciliation";
@@ -29,6 +29,10 @@ import { emptyKernelRunSet } from "./kernel-conversation-index";
 import { withDelegationResolutionRecovery } from "./delegation-resolution-recovery";
 import { summarizeRunSetReconciliation } from "./reconciliation-observability";
 
+const RUN_PAGE_BUDGET_MS = 3_000;
+const RUN_STATE_BUDGET_MS = 4_000;
+const RUN_CHARGES_BUDGET_MS = 2_000;
+
 export const readRunSetRoute = authed.readRunSet
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ context, input }) => {
@@ -38,62 +42,56 @@ export const readRunSetRoute = authed.readRunSet
 			organizationId,
 			required: "read",
 		});
-		const limit = input.limit ?? 50;
-		// Zero-based offset into the newest-first run rows. Default 0 keeps the
-		// no-offset caller's behavior identical (head page). The Home cockpit
-		// pages with offset>0 to backfill a heavy conversation's tail without
-		// inflating the SSR first page.
-		const offset = input.offset ?? 0;
-		let rows: KernelRuntimeRun[];
-		try {
-			rows = await listKernelRuntimeRuns(context.db, {
-				organizationId,
-				conversationId: input.conversationId,
-				limit,
-				offset,
-			});
-		} catch (error) {
-			if (shouldFailSoftHomeRunSetRead(error)) {
+		const readPart = <T>(part: string, pending: Promise<T>, budgetMs: number) =>
+			withTimeout(pending, budgetMs, part).catch((error) => {
 				console.warn("[kernelRuntime] run-set read failed", {
+					part,
 					organizationId,
 					conversationId: input.conversationId,
 					error: errorMessage(error),
 				});
-				return {
-					runSet: emptyKernelRunSet({
+				return undefined;
+			});
+		const rows = await readPart(
+			"run page",
+			listKernelRuntimeRuns(context.db, {
+				organizationId,
+				conversationId: input.conversationId,
+				limit: input.limit ?? 50,
+				offset: input.offset ?? 0,
+			}),
+			RUN_PAGE_BUDGET_MS,
+		);
+		if (!rows) {
+			return {
+				runSet: {
+					...emptyKernelRunSet({
 						conversationId: input.conversationId,
 						organizationId,
 					}),
-				};
-			}
-			throw error;
+					readStatus: "unavailable" as const,
+				},
+			};
 		}
-		const [{ childRunStatuses, unavailableChildRunKeys }, approvalMirrorRows] =
-			await Promise.all([
-				readChildRunStatusesForRunRows(context, rows),
-				listActiveKernelApprovalMirrors(context.db, {
-					organizationId,
-					parentConversationId: input.conversationId,
-					limit: 100,
-				}).catch((error) => {
-					// Rebuildable rendering projection: never let its absence or a
-					// transient read failure take down the canonical Home run-set.
-					console.warn("[kernelRuntime] approval-mirror read failed", {
-						organizationId,
-						conversationId: input.conversationId,
-						error: errorMessage(error),
-					});
-					return undefined;
-				}),
-			]);
-		const reconciledRows = await withDelegationResolutionRecovery(
-			context,
-			await reconcileHomeRunRowsFromChildStatus(context, {
-				unavailableChildRunKeys,
-				childRunStatuses,
-				rows,
-			}),
-		);
+		const [state, approvalMirrorRows] = await Promise.all([
+			readPart(
+				"run state",
+				readReconciledRunSet(context, rows),
+				RUN_STATE_BUDGET_MS,
+			),
+			input.summary
+				? undefined
+				: readPart(
+						"approval mirrors",
+						listActiveKernelApprovalMirrors(context.db, {
+							organizationId,
+							parentConversationId: input.conversationId,
+							limit: 100,
+						}),
+						RUN_STATE_BUDGET_MS,
+					),
+		]);
+		const reconciledRows = state?.rows ?? rows;
 		const reconciliation = summarizeRunSetReconciliation(rows, reconciledRows);
 		if (reconciliation) {
 			console.info("[kernelRuntime] run-set reconciliation applied", {
@@ -102,20 +100,34 @@ export const readRunSetRoute = authed.readRunSet
 				...reconciliation,
 			});
 		}
-		const fullRuns = await withDelegatedRunSettledCharges(
-			context,
-			organizationId,
-			reconciledRows.map((row) =>
-				normalizeHomeRunRecord(row, childRunStatuses),
-			),
+		const persistedRuns = reconciledRows.map((row) =>
+			normalizeHomeRunRecord(row, state?.childRunStatuses),
 		);
+		const fullRuns =
+			input.includeSettledCharges === false
+				? persistedRuns
+				: await readPart(
+						"delegated run charges",
+						withDelegatedRunSettledCharges(
+							context,
+							organizationId,
+							persistedRuns,
+						),
+						RUN_CHARGES_BUDGET_MS,
+					);
+		const partial =
+			!state ||
+			state.unavailableChildRunKeys.size > 0 ||
+			(!input.summary && !approvalMirrorRows) ||
+			!fullRuns;
 		// Summary mode: shed the per-run `metadata` bags and
 		// the approval-mirror rendering projection — both optional in the schema
 		// and both bulk a scanning agent never needed. Identity, status, timing,
 		// progress, and usage survive untouched.
+		const hydratedRuns = fullRuns ?? persistedRuns;
 		const runs = input.summary
-			? fullRuns.map(({ metadata: _metadata, ...run }) => run)
-			: fullRuns;
+			? hydratedRuns.map(({ metadata: _metadata, ...run }) => run)
+			: hydratedRuns;
 		return {
 			runSet: {
 				activeRunIds: runs
@@ -124,7 +136,8 @@ export const readRunSetRoute = authed.readRunSet
 				conversationId: input.conversationId,
 				organizationId,
 				runs,
-				...(approvalMirrorRows && !input.summary
+				...(partial ? { readStatus: "partial" as const } : {}),
+				...(approvalMirrorRows
 					? {
 							approvalMirrors: Object.fromEntries(
 								approvalMirrorRows.map((mirror) => [mirror.id, mirror]),
@@ -140,6 +153,23 @@ export const readRunSetRoute = authed.readRunSet
 		};
 	});
 
+async function readReconciledRunSet(
+	context: BaseContext,
+	rows: KernelRuntimeRun[],
+) {
+	const childState = await readChildRunStatusesForRunRows(context, rows);
+	return {
+		...childState,
+		rows: await withDelegationResolutionRecovery(
+			context,
+			await reconcileHomeRunRowsFromChildStatus(context, {
+				...childState,
+				rows,
+			}),
+		),
+	};
+}
+
 /**
  * Attach each delegated run's own Tedix credits. Delegated work reserves
  * credits under the child run, so that id is the charge key. Fail-soft: a
@@ -154,19 +184,14 @@ async function withDelegatedRunSettledCharges(
 		run.childRunId ? [run.childRunId] : [],
 	);
 	if (!childRunIds.length) return runs;
-	let byRun: Awaited<ReturnType<typeof sumRunCreditsByRun>>;
-	try {
-		byRun = await sumRunCreditsByRun(context.db, {
+	const byRun = await sumRunCreditsByRun(
+		context.db,
+		{
 			organizationId,
 			runIds: childRunIds,
-		});
-	} catch (error) {
-		console.warn("[kernelRuntime] delegated run charge read failed", {
-			organizationId,
-			error: errorMessage(error),
-		});
-		return runs;
-	}
+		},
+		RUN_CHARGES_BUDGET_MS,
+	);
 	return runs.map((run) => {
 		const charge = run.childRunId ? byRun.get(run.childRunId) : undefined;
 		return charge && charge.chargeCount > 0

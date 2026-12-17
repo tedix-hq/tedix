@@ -285,8 +285,13 @@ export function ChatThread({
 		cacheConversationRef,
 		pollingVisible,
 	});
-	const { isActive, runSet, conversationStreamStatus, transportActions } =
-		stream;
+	const {
+		isActive,
+		runSet,
+		runReadStatus,
+		conversationStreamStatus,
+		transportActions,
+	} = stream;
 	const tediTarget = composerTediTarget(
 		conversationId,
 		newConversationIdRef.current,
@@ -477,6 +482,13 @@ export function ChatThread({
 				workspaceId={workspaceId}
 				context={context}
 			/>
+			{conversationId && runReadStatus ? (
+				<p role="status" className="type-tedix-caption text-kumo-subtle">
+					{runReadStatus === "unavailable"
+						? "Run details are temporarily unavailable."
+						: "Some run details are temporarily unavailable."}
+				</p>
+			) : null}
 			<ChatThreadBody
 				conversationId={conversationId}
 				composerOnly={composerOnly}

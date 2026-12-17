@@ -8,6 +8,7 @@ import {
 	jsonRead,
 	sqliteIndexHint,
 } from "../../core-store/dialect";
+import { withinStatementBudget } from "../../core-store/statement-budget";
 import {
 	billingUsageCharges as schemaBillingUsageCharges,
 	billingUsageReservations as schemaBillingUsageReservations,
@@ -31,6 +32,7 @@ type RunCreditParams = {
 export async function sumRunCreditsByRun(
 	db: DbClient,
 	input: RunCreditParams,
+	budgetMs?: number,
 ): Promise<Map<string, RunCreditTotal>> {
 	const byRun = new Map<string, RunCreditTotal>();
 	const workspaceChat = input.workspaceChat;
@@ -93,7 +95,7 @@ export async function sumRunCreditsByRun(
 			),
 		)
 		.as("matched");
-	const rows = await db
+	const query = db
 		.select({
 			runId: matched.runId,
 			credits: sql<number>`coalesce(sum(${matched.credits}), 0)`.as("credits"),
@@ -101,6 +103,7 @@ export async function sumRunCreditsByRun(
 		})
 		.from(matched)
 		.groupBy(matched.runId);
+	const rows = await withinStatementBudget(db, query, budgetMs);
 	for (const row of rows) {
 		if (!row.runId) continue;
 		byRun.set(row.runId, {

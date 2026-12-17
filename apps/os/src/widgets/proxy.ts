@@ -47,6 +47,7 @@ const ALLOWED_WIDGET_METHODS: ReadonlySet<string> = new Set([
 const MAX_MCP_BODY_BYTES = 256 * 1024;
 const MAX_MCP_RESPONSE_BYTES = 1024 * 1024;
 const MCP_REQUEST_DEADLINE_MS = 15_000;
+const WIDGET_RESOURCE_DEADLINE_MS = 6_000;
 
 type ContentFreeException = {
 	name: string;
@@ -223,23 +224,36 @@ async function postJsonRpc(
 	headers: Record<string, string>,
 	body: Record<string, unknown>,
 	fetchImpl: WidgetProxyFetch,
+	deadlineMs = MCP_REQUEST_DEADLINE_MS,
 ): Promise<{ response: Response; text: string }> {
 	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), MCP_REQUEST_DEADLINE_MS);
-	try {
-		const response = await fetchImpl(endpoint, {
-			method: "POST",
-			headers,
-			body: JSON.stringify(body),
-			signal: controller.signal,
+	const timeout = new McpProxyError("Upstream MCP request timed out.", 504);
+	const timer = setTimeout(() => controller.abort(timeout), deadlineMs);
+	const deadline = new Promise<never>((_, reject) => {
+		controller.signal.addEventListener("abort", () => reject(timeout), {
+			once: true,
 		});
+	});
+	try {
+		const response = await Promise.race([
+			deadline,
+			fetchImpl(endpoint, {
+				method: "POST",
+				headers,
+				body: JSON.stringify(body),
+				signal: controller.signal,
+			}),
+		]);
 		const declaredLength = Number(
 			response.headers.get("Content-Length") ?? "0",
 		);
 		if (declaredLength > MAX_MCP_RESPONSE_BYTES) {
 			throw new McpProxyError("Upstream MCP response is too large.", 502);
 		}
-		const text = await readResponseTextBounded(response);
+		const text = await Promise.race([
+			deadline,
+			readResponseTextBounded(response, controller.signal),
+		]);
 		if (!response.ok) {
 			let rpcError: JsonRpcError | undefined;
 			try {
@@ -257,7 +271,7 @@ async function postJsonRpc(
 		return { response, text };
 	} catch (error) {
 		if (controller.signal.aborted) {
-			throw new McpProxyError("Upstream MCP request timed out.", 504);
+			throw timeout;
 		}
 		throw error;
 	} finally {
@@ -275,20 +289,33 @@ function rpcResultOrThrow(envelope: Record<string, unknown>): unknown {
 	return envelope.result;
 }
 
-async function readResponseTextBounded(response: Response): Promise<string> {
+async function readResponseTextBounded(
+	response: Response,
+	signal: AbortSignal,
+): Promise<string> {
 	if (!response.body) return "";
 	const reader = response.body.getReader();
+	const cancel = () => {
+		void reader.cancel().catch(() => {});
+	};
 	const chunks: Uint8Array[] = [];
 	let total = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		total += value.byteLength;
-		if (total > MAX_MCP_RESPONSE_BYTES) {
-			await reader.cancel().catch(() => {});
-			throw new McpProxyError("Upstream MCP response is too large.", 502);
+	signal.addEventListener("abort", cancel, { once: true });
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			signal.throwIfAborted();
+			if (done) break;
+			total += value.byteLength;
+			if (total > MAX_MCP_RESPONSE_BYTES) {
+				cancel();
+				throw new McpProxyError("Upstream MCP response is too large.", 502);
+			}
+			chunks.push(value);
 		}
-		chunks.push(value);
+	} finally {
+		signal.removeEventListener("abort", cancel);
+		reader.releaseLock();
 	}
 	const bytes = new Uint8Array(total);
 	let offset = 0;
@@ -317,6 +344,17 @@ export async function mcpCall(
 	credentialHeaders: Record<string, string>,
 	fetchImpl: WidgetProxyFetch = fetch,
 ): Promise<unknown> {
+	return callManagedMcp(appSlug, method, params, credentialHeaders, fetchImpl);
+}
+
+async function callManagedMcp(
+	appSlug: string,
+	method: string,
+	params: Record<string, unknown>,
+	credentialHeaders: Record<string, string>,
+	fetchImpl: WidgetProxyFetch,
+	widgetResourceDeadlineMs?: number,
+): Promise<unknown> {
 	const endpoint = buildSurfaceUrl("mcp", appSlug, { path: "endpoint" })!;
 	const baseHeaders: Record<string, string> = {
 		...credentialHeaders,
@@ -326,60 +364,44 @@ export async function mcpCall(
 	const clientCapabilities = {
 		extensions: { [MCP_TASKS_EXTENSION]: {} },
 	};
-	const discoveryRequest = bindModernMcpRequest(
-		"server/discover",
-		{},
-		{
+	const send = async (
+		id: number,
+		method: string,
+		params: Record<string, unknown>,
+		deadlineMs?: number,
+	) => {
+		const request = bindModernMcpRequest(method, params, {
 			clientName: MCP_CLIENT_NAME,
 			clientCapabilities,
-		},
-	);
-	const discovery = await postJsonRpc(
-		endpoint,
-		{ ...baseHeaders, ...discoveryRequest.headers },
-		{
-			jsonrpc: "2.0",
-			id: 1,
-			method: "server/discover",
-			params: discoveryRequest.params,
-		},
-		fetchImpl,
-	);
-	const discoveryResult = rpcResultOrThrow(
-		parseStreamableBody(
-			discovery.response.headers.get("Content-Type") ?? "",
-			discovery.text,
-		),
-	) as { supportedVersions?: unknown } | undefined;
-	if (
-		!Array.isArray(discoveryResult?.supportedVersions) ||
-		!discoveryResult.supportedVersions.includes(MCP_MODERN_PROTOCOL_VERSION)
-	) {
-		throw new McpProxyError(
-			`Tedix-managed MCP host does not advertise required protocol ${MCP_MODERN_PROTOCOL_VERSION}.`,
-			502,
+		});
+		const { response, text } = await postJsonRpc(
+			endpoint,
+			{ ...baseHeaders, ...request.headers },
+			{ jsonrpc: "2.0", id, method, params: request.params },
+			fetchImpl,
+			deadlineMs,
 		);
+		return rpcResultOrThrow(
+			parseStreamableBody(response.headers.get("Content-Type") ?? "", text),
+		);
+	};
+	// Widget resources use the pinned stateless protocol. Discovery would
+	// resolve the catalog again before the actual resource read can start.
+	if (widgetResourceDeadlineMs === undefined) {
+		const discovery = (await send(1, "server/discover", {})) as
+			| { supportedVersions?: unknown }
+			| undefined;
+		if (
+			!Array.isArray(discovery?.supportedVersions) ||
+			!discovery.supportedVersions.includes(MCP_MODERN_PROTOCOL_VERSION)
+		) {
+			throw new McpProxyError(
+				`Tedix-managed MCP host does not advertise required protocol ${MCP_MODERN_PROTOCOL_VERSION}.`,
+				502,
+			);
+		}
 	}
-
-	const modernRequest = bindModernMcpRequest(method, params, {
-		clientName: MCP_CLIENT_NAME,
-		clientCapabilities,
-	});
-	const call = await postJsonRpc(
-		endpoint,
-		{
-			...baseHeaders,
-			...modernRequest.headers,
-		},
-		{ jsonrpc: "2.0", id: 2, method, params: modernRequest.params },
-		fetchImpl,
-	);
-	return rpcResultOrThrow(
-		parseStreamableBody(
-			call.response.headers.get("Content-Type") ?? "",
-			call.text,
-		),
-	);
+	return send(2, method, params, widgetResourceDeadlineMs);
 }
 
 function upstreamFailureResponse(error: unknown): Response {
@@ -427,15 +449,22 @@ export async function handleWidgetResource(
 		return errorResponse(400, "Widget resources use ui:// URIs.");
 	}
 	try {
-		const result = await mcpCall(
+		const result = await callManagedMcp(
 			appSlug,
 			"resources/read",
 			{ uri },
 			credentialHeadersFrom(request, serviceIdentity),
 			fetchImpl,
+			WIDGET_RESOURCE_DEADLINE_MS,
 		);
 		return jsonResponse(result);
 	} catch (error) {
+		if (error instanceof McpProxyError && error.status === 504) {
+			return errorResponse(
+				503,
+				"This widget is temporarily unavailable. Try again.",
+			);
+		}
 		return upstreamFailureResponse(error);
 	}
 }

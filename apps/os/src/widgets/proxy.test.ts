@@ -157,11 +157,29 @@ describe("handleWidgetResource", () => {
 			}),
 		);
 		expect(response.status).toBe(200);
-		expect(calls).toHaveLength(2);
+		expect(calls.map((call) => call.body.method)).toEqual(["resources/read"]);
 		for (const call of calls) {
 			expect(call.headers.authorization).toBe("Bearer browser-session-jwt");
 			expect(call.headers.cookie).toBe("theme=dark; DS=browser-session-jwt");
 		}
+	});
+
+	it("marks only the widget unavailable when upstream stalls after sending headers", async () => {
+		vi.useFakeTimers();
+		const cancel = vi.fn();
+		const [request, url] = resourceRequest("acme", "ui://widgets/orders.html");
+		const upstream = vi.fn(
+			async () => new Response(new ReadableStream({ cancel })),
+		);
+		const pending = handleWidgetResource(request, url, upstream);
+		await vi.advanceTimersByTimeAsync(6_000);
+		const response = await pending;
+		expect(upstream).toHaveBeenCalledTimes(1);
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({
+			error: { message: "This widget is temporarily unavailable. Try again." },
+		});
+		expect(cancel).toHaveBeenCalledOnce();
 	});
 
 	it("forwards only a verified service-binding user projection when supplied", async () => {
