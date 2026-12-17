@@ -11,6 +11,7 @@ import {
 	kernelRuntimeRuns,
 	kernelWakeQueue,
 	TEDI_RUNTIME_EVENT_KIND_VALUES,
+	tediApprovalRequests,
 	tediArtifacts,
 	tediRuntimeEvents,
 	tediSessionStates,
@@ -543,6 +544,113 @@ describe("cognitive runtime router invariants", () => {
 		// reject it rather than replacing the byte and accepting a changed value.
 		expect(RuntimeEventCursorSchema.safeParse("_w").success).toBe(false);
 		expect(RuntimeEventCursorSchema.safeParse("abcd=").success).toBe(false);
+	});
+
+	it("pages artifacts, approvals, conversations and transcripts across tied timestamps", async () => {
+		const db = createRuntimeDb();
+		const client = createRuntimeClient(createContext(db));
+		const createdAt = "2026-05-25T08:00:00.000Z";
+		const ids = ["a", "e", "c", "b", "d"];
+		const conversationId = "agent:main:transcript";
+		await db.insert(tediArtifacts).values(
+			ids.map((id) => ({
+				id,
+				organizationId: ORG_ID,
+				tediId: TEDI_ID,
+				kind: "document" as const,
+				name: id,
+				createdAt: "2026-05-25 08:00:00",
+			})),
+		);
+		await db.insert(tediApprovalRequests).values(
+			ids.map((id) => ({
+				id,
+				orgId: ORG_ID,
+				tediId: TEDI_ID,
+				actionType: "test",
+				description: id,
+				payload: {},
+				createdAt,
+				expiresAt: "2026-05-26T08:00:00.000Z",
+			})),
+		);
+		const event = {
+			organizationId: ORG_ID,
+			tediId: TEDI_ID,
+			runtimeBackend: "custom",
+			createdAt,
+		} as const;
+		for (const id of ids) {
+			db.events.push(
+				normalizeRuntimeEventInsert({
+					...event,
+					id: `session-${id}`,
+					conversationId: `agent:main:session-${id}`,
+					kind: "message.received",
+				}),
+				normalizeRuntimeEventInsert({
+					...event,
+					id,
+					conversationId,
+					kind: "message.received",
+				}),
+			);
+		}
+		db.events.push(
+			normalizeRuntimeEventInsert({
+				...event,
+				id: "earlier-event-for-session-e",
+				conversationId: "agent:main:session-e",
+				kind: "message.received",
+			}),
+		);
+
+		const input = { tediId: TEDI_ID, limit: 2 };
+		async function pageIds<
+			T extends { id: string },
+			P extends { nextCursor: string | null },
+		>(
+			read: (cursor: string | undefined) => Promise<P>,
+			items: (page: P) => T[],
+		) {
+			let cursor: string | undefined;
+			const collected: string[] = [];
+			for (let index = 0; index < 3; index++) {
+				const page = await read(cursor);
+				collected.push(...items(page).map(({ id }) => id));
+				cursor = page.nextCursor ?? undefined;
+				if (!cursor) break;
+			}
+			expect(cursor).toBeUndefined();
+			return collected;
+		}
+
+		const descending = ["e", "d", "c", "b", "a"];
+		expect(
+			await pageIds(
+				(cursor) => client.listArtifacts({ ...input, cursor }),
+				(page) => page.artifacts,
+			),
+		).toEqual(descending);
+		expect(
+			await pageIds(
+				(cursor) => client.listApprovals({ ...input, cursor }),
+				(page) => page.approvals,
+			),
+		).toEqual(descending);
+		expect(
+			await pageIds(
+				(cursor) =>
+					client.listConversations({ ...input, cursor, search: "session-" }),
+				(page) => page.conversations,
+			),
+		).toEqual(descending.map((id) => `agent:main:session-${id}`));
+		expect(
+			await pageIds(
+				(cursor) => client.readMessages({ ...input, cursor, conversationId }),
+				(page) => page.messages,
+			),
+		).toEqual(["d", "e", "b", "c", "a"]);
 	});
 
 	it("binds workstation egress evidence to its tenant, run and source event", async () => {

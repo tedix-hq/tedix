@@ -1,15 +1,18 @@
-import { and, desc, eq, isNotNull, lt, notExists, or, sql } from "drizzle-orm";
+import { Buffer } from "node:buffer";
+import { and, desc, eq, isNotNull, notExists, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
+import { coreStore } from "../core-store/dialect";
 import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
 import { tediSessionStates as schemaTediSessionStates } from "../schema/tedi-sessions";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
+import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
 import {
-	compareCreatedAtId,
-	mergeLogStoreRows,
-	readLogStores,
-} from "../utils/log-store";
-import type { TediRuntimeEventRow } from "./tedi-runtime-events";
+	runtimeRowsBefore,
+	type TediRuntimeEventCursor,
+	type TediRuntimeEventRow,
+} from "./tedi-runtime-events";
 
 export type TediConversationCompactionEventRow = Pick<
 	TediRuntimeEventRow,
@@ -44,12 +47,13 @@ export async function listTediConversationIndexRows(
 	input: {
 		organizationId: string;
 		tediId: string;
-		before?: string;
+		before?: TediRuntimeEventCursor | string;
 		limit: number;
 	} & TenantScope,
 ): Promise<TediRuntimeEventRow[]> {
 	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	const tediSessionStates = coreTable(db, schemaTediSessionStates);
+	const newer = alias(tediRuntimeEvents, "newer_event");
 	input = { ...input, ...normalizeTenantScope(input) };
 	return db
 		.select()
@@ -74,9 +78,22 @@ export async function listTediConversationIndexRows(
 							),
 						),
 				),
-				input.before
-					? lt(tediRuntimeEvents.createdAt, input.before)
-					: undefined,
+				// Keep only the latest row per conversation across all pages.
+				isNotNull(tediRuntimeEvents.conversationId),
+				notExists(
+					db
+						.select({ one: sql`1` })
+						.from(newer)
+						.where(
+							and(
+								eq(newer.organizationId, tediRuntimeEvents.organizationId),
+								eq(newer.tediId, tediRuntimeEvents.tediId),
+								eq(newer.conversationId, tediRuntimeEvents.conversationId),
+								sql`(${newer.createdAt}, ${newer.id}) > (${tediRuntimeEvents.createdAt}, ${tediRuntimeEvents.id})`,
+							),
+						),
+				),
+				runtimeRowsBefore(tediRuntimeEvents, input.before),
 			),
 		)
 		.orderBy(desc(tediRuntimeEvents.createdAt), desc(tediRuntimeEvents.id))
@@ -108,7 +125,7 @@ export async function listTediConversationTranscriptRows(
 	input: {
 		tediId: string;
 		conversationId: string;
-		before?: string;
+		before?: TediRuntimeEventCursor | string;
 		limit: number;
 	} & TenantScope,
 ): Promise<TediRuntimeEventRow[]> {
@@ -117,13 +134,28 @@ export async function listTediConversationTranscriptRows(
 	const pages = await readLogStores(
 		db,
 		(store) => listTediConversationTranscriptRows(store, input),
-		{ to: input.before },
+		{
+			to:
+				typeof input.before === "string"
+					? input.before
+					: input.before?.createdAt,
+		},
 	);
 	if (pages)
 		return mergeLogStoreRows(pages, {
-			compare: compareCreatedAtId("desc"),
+			// The merge and each store's cursor must compare the same bytes.
+			compare: (a, b) =>
+				Buffer.compare(Buffer.from(b.createdAt), Buffer.from(a.createdAt)) ||
+				Buffer.compare(Buffer.from(b.id), Buffer.from(a.id)),
 			limit: input.limit,
 		});
+	const order =
+		coreStore(db) === "postgres"
+			? {
+					createdAt: sql`${tediRuntimeEvents.createdAt} COLLATE "C"`,
+					id: sql`${tediRuntimeEvents.id} COLLATE "C"`,
+				}
+			: tediRuntimeEvents;
 	return db
 		.select()
 		.from(tediRuntimeEvents)
@@ -138,12 +170,10 @@ export async function listTediConversationTranscriptRows(
 					eq(tediRuntimeEvents.kind, "message.completed"),
 					eq(tediRuntimeEvents.kind, "run.completed"),
 				),
-				input.before
-					? lt(tediRuntimeEvents.createdAt, input.before)
-					: undefined,
+				runtimeRowsBefore(order, input.before),
 			),
 		)
-		.orderBy(desc(tediRuntimeEvents.createdAt))
+		.orderBy(desc(order.createdAt), desc(order.id))
 		.limit(input.limit);
 }
 

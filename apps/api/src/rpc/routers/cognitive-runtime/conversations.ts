@@ -1,4 +1,5 @@
 import { AUTHZ } from "../../orpc-authorization";
+import { encodeRuntimeEventCursor } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
 import {
 	type TediConversation,
 	type TediConversationCompaction,
@@ -15,7 +16,8 @@ import { authed, requireTediAccess } from "./events-policy";
 import {
 	conversationMatchesInput,
 	inferConversationChannel,
-	nextCursor,
+	decodeRuntimeListCursor,
+	nextRuntimeEventCursor,
 	readPayloadAttachments,
 	readPayloadRole,
 	readPayloadText,
@@ -34,17 +36,17 @@ export const listConversationsRoute = authed.listConversations
 	.handler(async ({ context, input }) => {
 		const tedi = await requireTediAccess(context, input.tediId);
 		const limit = input.limit ?? 100;
-		// the package query excludes org-scoped soft-deleted sessions.
+		const scanLimit = input.channel || input.search ? limit * 10 : limit;
 		const rows = await listTediConversationIndexRows(context.db, {
 			organizationId: tedi.organizationId,
 			tediId: input.tediId,
-			before: input.cursor,
-			limit: limit * 10,
+			before: decodeRuntimeListCursor(input.cursor),
+			limit: scanLimit,
 		});
-		const byConversation = new Map<string, TediConversation>();
-		for (const row of rows) {
-			if (!row.conversationId || byConversation.has(row.conversationId))
-				continue;
+		const conversations: TediConversation[] = [];
+		let nextCursor = nextRuntimeEventCursor(rows, scanLimit);
+		for (const [index, row] of rows.entries()) {
+			if (!row.conversationId) continue;
 			const payload = nonNullRecord(row.payload);
 			const conversationPayload = nonNullRecord(payload?.conversation);
 			const title =
@@ -69,13 +71,13 @@ export const listConversationsRoute = authed.listConversations
 				metadata: conversationPayload ?? payload,
 			};
 			if (!conversationMatchesInput(conversation, input)) continue;
-			byConversation.set(row.conversationId, conversation);
-			if (byConversation.size >= limit) break;
+			conversations.push(conversation);
+			if (conversations.length === limit) {
+				if (index + 1 < rows.length) nextCursor = encodeRuntimeEventCursor(row);
+				break;
+			}
 		}
-		return {
-			conversations: [...byConversation.values()],
-			nextCursor: nextCursor(rows, limit * 10),
-		};
+		return { conversations, nextCursor };
 	});
 
 export const readMessagesRoute = authed.readMessages
@@ -114,7 +116,7 @@ export const readMessagesRoute = authed.readMessages
 				organizationId: tedi.organizationId,
 				tediId: input.tediId,
 				conversationId,
-				before: input.cursor,
+				before: decodeRuntimeListCursor(input.cursor),
 				limit,
 			}),
 			getLatestTediConversationCompactionEvent(context.db, {
@@ -135,6 +137,7 @@ export const readMessagesRoute = authed.readMessages
 			});
 			if (parsed.success) compaction = parsed.data;
 		}
+		const nextCursor = nextRuntimeEventCursor(rows, limit);
 		const orderedRows = rows.reverse();
 		const completedRuns = new Map<string, string>();
 		const runsWithCompletedMessage = new Set<string>();
@@ -242,6 +245,6 @@ export const readMessagesRoute = authed.readMessages
 				};
 			}),
 			compaction,
-			nextCursor: nextCursor(rows, limit),
+			nextCursor,
 		};
 	});

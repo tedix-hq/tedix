@@ -6,7 +6,10 @@ import type {
 	TediMessage,
 } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { TediMessageRole } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
-import { encodeRuntimeEventCursor } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
+import {
+	decodeRuntimeEventCursor,
+	encodeRuntimeEventCursor,
+} from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
 import {
 	nonNullRecord,
 	normalizeAttachmentContent,
@@ -30,14 +33,9 @@ export async function mappedDispatchRunIds(
 	return [mappedRunId];
 }
 
-export function nextCursor<
-	T extends {
-		createdAt: string;
-	},
->(rows: T[], limit: number): string | null {
-	return rows.length === limit
-		? (rows[rows.length - 1]?.createdAt ?? null)
-		: null;
+// Previously issued cursors for these lists were bare timestamps.
+export function decodeRuntimeListCursor(cursor: string | undefined) {
+	return cursor ? (decodeRuntimeEventCursor(cursor) ?? cursor) : undefined;
 }
 
 export function nextRuntimeEventCursor(

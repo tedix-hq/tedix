@@ -47,7 +47,10 @@ import {
 	nowIso,
 	requireTediAccess,
 } from "./events-policy";
-import { nextCursor } from "./runtime-event-cursors";
+import {
+	decodeRuntimeListCursor,
+	nextRuntimeEventCursor,
+} from "./runtime-event-cursors";
 import {
 	nonNullRecord,
 	normalizeApprovalRequest,
@@ -496,12 +499,12 @@ export const listApprovalsRoute = authed.listApprovals
 			tediId: input.tediId,
 			organizationId: tedi.organizationId,
 			status,
-			before: input.cursor,
+			before: decodeRuntimeListCursor(input.cursor),
 			limit,
 		});
 		return {
 			approvals: rows.map((row) => normalizeApprovalRequest(row, context)),
-			nextCursor: nextCursor(rows, limit),
+			nextCursor: nextRuntimeEventCursor(rows, limit),
 		};
 	});
 

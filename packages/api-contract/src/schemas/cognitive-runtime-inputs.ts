@@ -28,18 +28,6 @@ export const ConversationListCursorSchema = z.string().refine((value) => {
 	return separatorAt > 0 && separatorAt < value.length - 1;
 }, "Invalid conversation cursor");
 
-export const ListConversationsInputSchema = z.object({
-	tediId: z.string(),
-	limit: z.number().int().positive().max(500).optional(),
-	cursor: ConversationListCursorSchema.optional(),
-	search: z.string().optional(),
-	channel: z.string().optional(),
-	includeArchived: z.boolean().optional(),
-});
-export type ListConversationsInput = z.infer<
-	typeof ListConversationsInputSchema
->;
-
 export const ReadMessagesInputSchema = z.object({
 	tediId: z.string(),
 	conversationId: z.string(),
@@ -169,8 +157,17 @@ export function decodeRuntimeEventCursor(
 			!Array.isArray(parsed) ||
 			parsed.length !== 2 ||
 			typeof parsed[0] !== "string" ||
-			!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u.test(parsed[0]) ||
-			!Number.isFinite(Date.parse(parsed[0])) ||
+			// Older rows can retain the database's UTC CURRENT_TIMESTAMP text.
+			!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z| \d{2}:\d{2}:\d{2})$/u.test(
+				parsed[0],
+			) ||
+			!Number.isFinite(
+				Date.parse(
+					parsed[0].includes(" ")
+						? `${parsed[0].replace(" ", "T")}Z`
+						: parsed[0],
+				),
+			) ||
 			typeof parsed[1] !== "string" ||
 			parsed[1].length === 0
 		) {
@@ -190,6 +187,18 @@ export const RuntimeEventCursorSchema = z
 	.refine((value) => decodeRuntimeEventCursor(value) !== null, {
 		message: "Invalid runtime event cursor",
 	});
+
+export const ListConversationsInputSchema = z.object({
+	tediId: z.string(),
+	limit: z.number().int().positive().max(500).optional(),
+	cursor: RuntimeEventCursorSchema.optional(),
+	search: z.string().optional(),
+	channel: z.string().optional(),
+	includeArchived: z.boolean().optional(),
+});
+export type ListConversationsInput = z.infer<
+	typeof ListConversationsInputSchema
+>;
 
 export const ApproveInputSchema = z.object({
 	tediId: z.string(),

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { unixTime } from "../core-store/dialect";
@@ -16,6 +16,10 @@ import {
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { normalizeStoredJsonText } from "../utils/json";
 import { prefixedColumns } from "../utils/select";
+import {
+	runtimeRowsBefore,
+	type TediRuntimeEventCursor,
+} from "./tedi-runtime-events";
 
 export type TediArtifactRow = typeof schemaTediArtifacts.$inferSelect;
 export type TediArtifactInsert = typeof schemaTediArtifacts.$inferInsert;
@@ -63,7 +67,7 @@ export async function listTediApprovalRequests(
 		tediId: string;
 		organizationId: string;
 		status: TediApprovalRequestRow["status"];
-		before?: string;
+		before?: TediRuntimeEventCursor | string;
 		limit: number;
 	},
 ): Promise<TediApprovalRequestRow[]> {
@@ -76,12 +80,13 @@ export async function listTediApprovalRequests(
 				eq(tediApprovalRequests.tediId, input.tediId),
 				eq(tediApprovalRequests.orgId, input.organizationId),
 				eq(tediApprovalRequests.status, input.status),
-				input.before
-					? lt(tediApprovalRequests.createdAt, input.before)
-					: undefined,
+				runtimeRowsBefore(tediApprovalRequests, input.before),
 			),
 		)
-		.orderBy(desc(tediApprovalRequests.createdAt))
+		.orderBy(
+			desc(tediApprovalRequests.createdAt),
+			desc(tediApprovalRequests.id),
+		)
 		.limit(input.limit);
 }
 
@@ -107,7 +112,7 @@ export async function listTediArtifacts(
 		messageId?: string;
 		kind?: TediArtifactRow["kind"];
 		name?: string;
-		before?: string;
+		before?: TediRuntimeEventCursor | string;
 		limit: number;
 	} & TenantScope,
 ): Promise<TediArtifactRow[]> {
@@ -123,13 +128,13 @@ export async function listTediArtifacts(
 		...(input.runId ? [eq(tediArtifacts.runId, input.runId)] : []),
 		...(input.messageId ? [eq(tediArtifacts.messageId, input.messageId)] : []),
 		...(input.kind ? [eq(tediArtifacts.kind, input.kind)] : []),
-		...(input.before ? [lt(tediArtifacts.createdAt, input.before)] : []),
+		runtimeRowsBefore(tediArtifacts, input.before),
 	];
 	return db
 		.select()
 		.from(tediArtifacts)
 		.where(and(...conditions))
-		.orderBy(desc(tediArtifacts.createdAt))
+		.orderBy(desc(tediArtifacts.createdAt), desc(tediArtifacts.id))
 		.limit(input.limit);
 }
 

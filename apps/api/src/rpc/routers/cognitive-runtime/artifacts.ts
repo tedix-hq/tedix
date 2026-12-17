@@ -29,7 +29,10 @@ import {
 	nowIso,
 	requireTediAccess,
 } from "./events-policy";
-import { nextCursor } from "./runtime-event-cursors";
+import {
+	decodeRuntimeListCursor,
+	nextRuntimeEventCursor,
+} from "./runtime-event-cursors";
 import {
 	normalizeArtifact,
 	resolveTediRuntimeBackend,
@@ -48,7 +51,7 @@ export const listArtifactsRoute = authed.listArtifacts
 			messageId: input.messageId,
 			kind: input.kind,
 			name: input.name,
-			before: input.cursor,
+			before: decodeRuntimeListCursor(input.cursor),
 			limit,
 		});
 		return {
@@ -60,7 +63,7 @@ export const listArtifactsRoute = authed.listArtifacts
 					),
 				}),
 			),
-			nextCursor: nextCursor(rows, limit),
+			nextCursor: nextRuntimeEventCursor(rows, limit),
 		};
 	});
 

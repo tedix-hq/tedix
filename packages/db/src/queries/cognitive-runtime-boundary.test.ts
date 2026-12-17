@@ -427,7 +427,7 @@ describe("cognitive runtime query boundary", () => {
 		).resolves.toMatchObject([{ id: "event-assistant" }, { id: "event-user" }]);
 		await expect(
 			listTediConversationIndexRows(db, { ...scope, limit: 10 }),
-		).resolves.toHaveLength(2);
+		).resolves.toMatchObject([{ id: "event-assistant" }]);
 
 		sqlite.exec(`
 			INSERT INTO tedi_session_states (

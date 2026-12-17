@@ -1,5 +1,6 @@
 import {
 	type SQL,
+	type SQLWrapper,
 	and,
 	asc,
 	desc,
@@ -7,6 +8,7 @@ import {
 	getColumns,
 	gte,
 	inArray,
+	lt,
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
@@ -28,6 +30,15 @@ export type TediRuntimeEventCursor = Pick<
 	TediRuntimeEventRow,
 	"createdAt" | "id"
 >;
+
+export function runtimeRowsBefore(
+	table: { createdAt: SQLWrapper; id: SQLWrapper },
+	before: TediRuntimeEventCursor | string | undefined,
+): SQL | undefined {
+	if (!before) return undefined;
+	if (typeof before === "string") return lt(table.createdAt, before);
+	return sql`(${table.createdAt}, ${table.id}) < (${before.createdAt}, ${before.id})`;
+}
 
 export async function insertTediRuntimeEvent(
 	db: DbClient,
@@ -208,9 +219,7 @@ export async function listTediRuntimeEventsForRouter(
 			: []),
 		...(input.since ? [gte(tediRuntimeEvents.createdAt, input.since)] : []),
 		...(input.before
-			? [
-					sql`(${tediRuntimeEvents.createdAt}, ${tediRuntimeEvents.id}) < (${input.before.createdAt}, ${input.before.id})`,
-				]
+			? [runtimeRowsBefore(tediRuntimeEvents, input.before)]
 			: []),
 	];
 	const base = db

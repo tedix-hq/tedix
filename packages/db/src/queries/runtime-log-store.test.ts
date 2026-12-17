@@ -202,6 +202,28 @@ describe("merged runtime event reads", () => {
 		expect(transcript.map((row) => row.id)).toEqual(["e2", "e1"]);
 	});
 
+	it("pages tied transcript rows across stores in the SQL cursor order", async () => {
+		const main = store();
+		const logs = store();
+		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		const createdAt = "2026-09-03T00:00:00.000Z";
+		main.tedi("a", createdAt);
+		logs.tedi("B", createdAt);
+		const input = {
+			organizationId: ORG,
+			tediId: TEDI,
+			conversationId: "conv-1",
+			limit: 1,
+		};
+		const first = await listTediConversationTranscriptRows(main.db, input);
+		expect(first.map(({ id }) => id)).toEqual(["a"]);
+		const second = await listTediConversationTranscriptRows(main.db, {
+			...input,
+			before: first[0]!,
+		});
+		expect(second.map(({ id }) => id)).toEqual(["B"]);
+	});
+
 	it("finds a single row in whichever store holds it", async () => {
 		const { main } = split();
 		expect(
