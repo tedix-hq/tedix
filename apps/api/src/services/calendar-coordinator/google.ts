@@ -77,7 +77,7 @@ export function googleCalendarAdapter(
 			url,
 			init,
 		)) as Wire | null;
-	const getCalendar = async (id: string): Promise<CalendarInfo> => {
+	const readCalendar = async (id: string): Promise<CalendarInfo> => {
 		const raw = await read(
 			`${root}/users/me/calendarList/${encodeURIComponent(id)}`,
 		);
@@ -91,6 +91,17 @@ export function googleCalendarAdapter(
 			ownerEmail: raw.primary ? raw.id : null,
 			conditionalWrites: true,
 		};
+	};
+	const calendars = new Map<string, Promise<CalendarInfo>>();
+	const getCalendar = (id: string): Promise<CalendarInfo> => {
+		const cached = calendars.get(id);
+		if (cached) return cached;
+		const pending = readCalendar(id).catch((error) => {
+			calendars.delete(id);
+			throw error;
+		});
+		calendars.set(id, pending);
+		return pending;
 	};
 	const snapshot = async (
 		route: CalendarRoute,

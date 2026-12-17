@@ -178,8 +178,16 @@ export async function resolveCalendarAdapter(
 			return token;
 		};
 		const initial = await fresh("read");
+		const googleReadAdapter =
+			selection.adapter === "google"
+				? googleCalendarAdapter(
+						initial.accessToken,
+						async () => (await fresh("read")).accessToken,
+					)
+				: null;
 		const adapterFor = async (operation: string) => {
 			const token = await fresh(operation);
+			if (operation === "read" && googleReadAdapter) return googleReadAdapter;
 			const authorize = async () => (await fresh(operation)).accessToken;
 			return selection.adapter === "google"
 				? googleCalendarAdapter(token.accessToken, authorize)
