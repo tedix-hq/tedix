@@ -347,6 +347,23 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "get_tedi_mcp_access_health",
 		endpoint: "tediAppAssignments/mcpAccessHealth",
 	},
+	// Retired tedis tool names.
+	inventory_tedis_deletion: {
+		current: "record_tedi_deletion_inventory",
+		endpoint: "tedis/inventoryDeletion",
+	},
+	portable_git_read_access: {
+		current: "issue_portable_git_read_access",
+		endpoint: "tedis/portableGitReadAccess",
+	},
+	portable_import_begin: {
+		current: "begin_portable_tedi_import",
+		endpoint: "tedis/portableImportBegin",
+	},
+	portable_snapshot_page: {
+		current: "get_portable_tedi_snapshot_page",
+		endpoint: "tedis/portableSnapshotPage",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",

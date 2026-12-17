@@ -256,7 +256,11 @@ export const tedisContract = oc
 				method: "GET",
 				path: "/portable-snapshot-page",
 				summary: "Read one page of a tedi's portable cognitive snapshot",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: {
+					tool: "get_portable_tedi_snapshot_page",
+					renameFrom: "portable_snapshot_page",
+					scope: "mcp:tedis.read",
+				},
 			})
 			.input(PortableTediSnapshotPageInputSchema)
 			.output(PortableTediSnapshotPageOutputSchema),
@@ -267,7 +271,11 @@ export const tedisContract = oc
 				path: "/portable-git-read-access",
 				summary:
 					"Issue short-lived read access to the tedi's Artifacts Git repo",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: {
+					tool: "issue_portable_git_read_access",
+					renameFrom: "portable_git_read_access",
+					scope: "mcp:tedis.write",
+				},
 			})
 			.input(PortableTediGitReadAccessInputSchema)
 			.output(PortableTediGitReadAccessOutputSchema),
@@ -277,7 +285,11 @@ export const tedisContract = oc
 				method: "POST",
 				path: "/portable-import-begin",
 				summary: "Create a paused tedi for a validated portable import",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: {
+					tool: "begin_portable_tedi_import",
+					renameFrom: "portable_import_begin",
+					scope: "mcp:tedis.write",
+				},
 			})
 			.input(PortableTediImportBeginInputSchema)
 			.output(PortableTediImportBeginOutputSchema),
@@ -555,7 +567,11 @@ export const tedisContract = oc
 				path: "/{tediId}/deletion-inventory",
 
 				summary: "Record a read-only tedi deletion inventory",
-				mcp: { tool: "inventory_tedis_deletion", audience: "platform" },
+				mcp: {
+					tool: "record_tedi_deletion_inventory",
+					renameFrom: "inventory_tedis_deletion",
+					audience: "platform",
+				},
 			})
 			.input(
 				TediIdParamSchema.extend({
