@@ -31,33 +31,10 @@ import { runtimeSubmissions as schemaRuntimeSubmissions } from "../schema/runtim
 import { tediCallCosts as schemaTediCallCosts } from "../schema/tedis";
 import { workInteractions as schemaWorkInteractions } from "../schema/work-factory";
 import { workAttempts as schemaWorkAttempts } from "../schema/work-items";
-
-/**
- * Counts of stored skill-run, scheduler, submission, harness and approval rows
- * that a fallback still reads (Work 4158787a). Each count decides whether that
- * fallback can be deleted: zero means no stored row needs it.
- */
-export interface LegacySkillRunFallbacksReport {
-	/** Factory workflow.ts still holding the template-v1 slot guard. */
-	factoryWorkflowsWithSlotGuard: number;
-	/** Runs fenced only by a REVOKED error marker, without workflow_retired_at. */
-	revokedRunsWithoutRetirement: number;
-	runsWithoutRevision: number;
-	/** Of those, runs that are still the latest run of their skill. */
-	latestRunsWithoutRevision: number;
-	submissionsWithoutPhase: number;
-	openSubmissionsWithoutPhase: number;
-	/** Open skill_workflow submissions whose metadata has no workflowExecutionEpoch. */
-	openWorkflowSubmissionsWithoutEpoch: number;
-	harnessVersionsWithoutOrg: number;
-	/** Pending or approved, unconsumed owner tool approvals without target.dispatchHash. */
-	ownerToolApprovalsWithoutDispatchHash: number;
-	/** Pending or approved repo commit approvals without a changeFingerprint. */
-	repoCommitApprovalsWithoutFingerprint: number;
-	commitmentWakeCheckpointRows: number;
-	cronLedgerRows: number;
-	cronLedgerRowsLast24h: number;
-}
+import type {
+	LegacyDisplayStateRow,
+	LegacySkillRunFallbacksReport,
+} from "./production-reports";
 
 export async function readLegacySkillRunFallbacksReport(
 	db: DbQueryClient,
@@ -178,13 +155,6 @@ export async function readLegacySkillRunFallbacksReport(
 		cronLedgerRows: cronCounts?.cronLedgerRows ?? 0,
 		cronLedgerRowsLast24h: cronCounts?.cronLedgerRowsLast24h ?? 0,
 	};
-}
-
-/** One stored shape an old display path still handles, and how many rows hold it. */
-export interface LegacyDisplayStateRow {
-	path: string;
-	state: string;
-	rows: number;
 }
 
 const LEGACY_DELEGATION_PREFIXES = [

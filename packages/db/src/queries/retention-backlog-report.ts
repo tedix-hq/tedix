@@ -1,7 +1,7 @@
 import { and, asc, gt, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
-import { coreStore, type CoreStore } from "../core-store/dialect";
+import { coreStore } from "../core-store/dialect";
 import { tedis as schemaTedis } from "../schema/tedis";
 import {
 	D1_RETENTION_TABLES,
@@ -13,55 +13,8 @@ import {
 	D1RetentionEstimateDeadlineError,
 	estimateD1RetentionBacklog,
 } from "./d1-retention-estimate";
-
-export interface RetentionBacklogReportRow {
-	table: string;
-	store: CoreStore;
-	/** "active" when a retention policy row runs on the table. */
-	policy: "active" | "none";
-	keepDays: number;
-	/**
-	 * D1: the rowid span, an upper bound on stored rows. Postgres: the
-	 * planner's row estimate across the table and its partitions.
-	 */
-	estimatedRows: number | null;
-	/** Rows older than the keep window; null when only "some" is known. */
-	eligibleRows: number | null;
-	/** UTC day of the oldest stored row, D1 only. */
-	oldestDay: string | null;
-	/** Set when this table could not be read; the other tables still report. */
-	error?: "read_failed";
-}
-
-async function estimatedTableRows(
-	db: DbQueryClient,
-	tableName: string,
-	table: (typeof D1_RETENTION_TABLES)[string]["table"],
-): Promise<number | null> {
-	if (coreStore(db) === "postgres") {
-		const [row] =
-			(await db.all(sql`SELECT coalesce(sum(greatest(c.reltuples, 0)), 0) AS estimated_rows
-			FROM pg_class c
-			WHERE c.oid = to_regclass(${tableName})
-				OR c.oid IN (SELECT i.inhrelid FROM pg_inherits i WHERE i.inhparent = to_regclass(${tableName}))`)) as Array<{
-				estimated_rows: number | string | null;
-			}>;
-		const value = Number(row?.estimated_rows ?? Number.NaN);
-		return Number.isFinite(value) ? Math.round(value) : null;
-	}
-	const [row] = (await db.all(
-		sql`SELECT (SELECT max(rowid) FROM ${table}) - (SELECT min(rowid) FROM ${table}) + 1 AS estimated_rows`,
-	)) as Array<{ estimated_rows: number | null }>;
-	return row?.estimated_rows == null ? 0 : Number(row.estimated_rows);
-}
-
-function utcDay(value: unknown): string | null {
-	if (typeof value === "number" && Number.isFinite(value))
-		return new Date(value * 1000).toISOString().slice(0, 10);
-	if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value))
-		return value.slice(0, 10);
-	return null;
-}
+import type { RetentionBacklogReportRow } from "./production-reports";
+import { estimatedTableRows, utcDay } from "./report-explain";
 
 /**
  * Stored and expired row estimates for every retention-engine table, from

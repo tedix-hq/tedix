@@ -35,31 +35,10 @@ import { appCatalogSyncLogs as schemaAppCatalogSyncLogs } from "../schema/catalo
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../schema/provider-executions";
 import { tediCallCosts as schemaTediCallCosts } from "../schema/tedis";
 import { aggregateEntryMissingAppId } from "./app-reference-maintenance";
-
-/**
- * Counts of stored app metadata still in a shape that a read path converts at
- * read time (Work 3ff56d3e). Each count decides whether that conversion can be
- * deleted: zero means no stored row needs it.
- */
-export interface LegacyAppMetadataReport {
-	apps: number;
-	/** D1 text that is not JSON; Postgres jsonb cannot hold it. */
-	metadataNotJson: number;
-	/** The whole metadata value is a JSON string (double-encoded). */
-	metadataJsonString: number;
-	/** mcpConfig.scopeSync.registerPath, syncPathTemplate or syncMethod set. */
-	scopeSyncLegacyKeys: number;
-	blogConfigLanguage: number;
-	/** Apps with an aggregateApps or inactiveAggregateApps entry without appId. */
-	aggregateEntriesWithoutAppId: number;
-	/** Catalog base apps without a boolean mcpConfig.autoSync. */
-	catalogBaseAppsWithoutAutoSync: number;
-	/** OpenAPI-synced apps that still hold a top-level mcpConfig.connectionLabel. */
-	openApiAppsWithConnectionLabel: number;
-	appsWithConnectionLabel: number;
-	/** Sync logs labelled only by a `*-live` filesProcessed entry. */
-	syncLogsWithLiveFileMarker: number;
-}
+import type {
+	LegacyAppMetadataReport,
+	LegacyBillingReportRow,
+} from "./production-reports";
 
 export async function readLegacyAppMetadataReport(
 	db: DbQueryClient,
@@ -157,11 +136,6 @@ export async function readLegacyAppMetadataReport(
  * SQLite's `CURRENT_TIMESTAMP` form, so a bound never splits the cutover day.
  */
 export const WALLET_CUTOVER_DAY = "2026-11-23";
-
-export type LegacyBillingReportRow = Record<
-	string,
-	string | number | boolean | null
-> & { check: string };
 
 /**
  * Aggregates that decide whether the pre-wallet billing paths can be deleted

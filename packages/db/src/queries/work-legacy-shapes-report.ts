@@ -23,16 +23,7 @@ import {
 } from "../schema/work-items";
 import { iterateProjectsWithRecurringWork } from "./projects";
 import { uncontractedChildWorkItem } from "./work-items/stale-delegation-sweep";
-
-export interface WorkLegacyShapeReportRow {
-	/** The legacy cohort counted. */
-	check: string;
-	/** The sweep inventory ids whose removal waits on this count. */
-	inventory: string;
-	count: number | null;
-	/** Set when this count could not be read; the other counts still report. */
-	error?: "read_failed" | "deadline";
-}
+import type { WorkLegacyShapeReportRow } from "./production-reports";
 
 interface LegacyCheck {
 	check: string;

@@ -8,6 +8,7 @@
 	"exports": {
 		"./queries/work-items/agent-scorecard": "./src/queries/work-items/agent-scorecard.ts",
 		"./queries/automation-inventory": "./src/queries/automation-inventory.ts",
+		"./queries/production-reports": "./src/queries/production-reports.ts",
 		"./queries/report-explain": "./src/queries/report-explain.ts",
 		"./queries/retention-backlog-report": "./src/queries/retention-backlog-report.ts",
 		"./queries/legacy-app-billing-reports": "./src/queries/legacy-app-billing-reports.ts",

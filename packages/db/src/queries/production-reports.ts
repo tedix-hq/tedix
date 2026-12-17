@@ -1,0 +1,101 @@
+/**
+ * Row shapes of the reviewed production report catalog. Each report is a
+ * bounded aggregate, catalog-statistics or query-plan read: none returns a
+ * stored row, none writes, and none takes SQL from its caller. The statements
+ * live in the sibling report modules.
+ */
+
+import type { CoreStore } from "../core-store/dialect";
+
+export interface RetentionBacklogReportRow {
+	table: string;
+	store: CoreStore;
+	/** "active" when a retention policy row runs on the table. */
+	policy: "active" | "none";
+	keepDays: number;
+	/**
+	 * D1: the rowid span, an upper bound on stored rows. Postgres: the
+	 * planner's row estimate across the table and its partitions.
+	 */
+	estimatedRows: number | null;
+	/** Rows older than the keep window; null when only "some" is known. */
+	eligibleRows: number | null;
+	/** UTC day of the oldest stored row, D1 only. */
+	oldestDay: string | null;
+	/** Set when this table could not be read; the other tables still report. */
+	error?: "read_failed";
+}
+
+/**
+ * Counts of stored app metadata still in a shape that a read path converts at
+ * read time (Work 3ff56d3e). Each count decides whether that conversion can be
+ * deleted: zero means no stored row needs it.
+ */
+export interface LegacyAppMetadataReport {
+	apps: number;
+	/** D1 text that is not JSON; Postgres jsonb cannot hold it. */
+	metadataNotJson: number;
+	/** The whole metadata value is a JSON string (double-encoded). */
+	metadataJsonString: number;
+	/** mcpConfig.scopeSync.registerPath, syncPathTemplate or syncMethod set. */
+	scopeSyncLegacyKeys: number;
+	blogConfigLanguage: number;
+	/** Apps with an aggregateApps or inactiveAggregateApps entry without appId. */
+	aggregateEntriesWithoutAppId: number;
+	/** Catalog base apps without a boolean mcpConfig.autoSync. */
+	catalogBaseAppsWithoutAutoSync: number;
+	/** OpenAPI-synced apps that still hold a top-level mcpConfig.connectionLabel. */
+	openApiAppsWithConnectionLabel: number;
+	appsWithConnectionLabel: number;
+	/** Sync logs labelled only by a `*-live` filesProcessed entry. */
+	syncLogsWithLiveFileMarker: number;
+}
+
+export type LegacyBillingReportRow = Record<
+	string,
+	string | number | boolean | null
+> & { check: string };
+
+/**
+ * Counts of stored skill-run, scheduler, submission, harness and approval rows
+ * that a fallback still reads (Work 4158787a). Each count decides whether that
+ * fallback can be deleted: zero means no stored row needs it.
+ */
+export interface LegacySkillRunFallbacksReport {
+	/** Factory workflow.ts still holding the template-v1 slot guard. */
+	factoryWorkflowsWithSlotGuard: number;
+	/** Runs fenced only by a REVOKED error marker, without workflow_retired_at. */
+	revokedRunsWithoutRetirement: number;
+	runsWithoutRevision: number;
+	/** Of those, runs that are still the latest run of their skill. */
+	latestRunsWithoutRevision: number;
+	submissionsWithoutPhase: number;
+	openSubmissionsWithoutPhase: number;
+	/** Open skill_workflow submissions whose metadata has no workflowExecutionEpoch. */
+	openWorkflowSubmissionsWithoutEpoch: number;
+	harnessVersionsWithoutOrg: number;
+	/** Pending or approved, unconsumed owner tool approvals without target.dispatchHash. */
+	ownerToolApprovalsWithoutDispatchHash: number;
+	/** Pending or approved repo commit approvals without a changeFingerprint. */
+	repoCommitApprovalsWithoutFingerprint: number;
+	commitmentWakeCheckpointRows: number;
+	cronLedgerRows: number;
+	cronLedgerRowsLast24h: number;
+}
+
+/** One stored shape an old display path still handles, and how many rows hold it. */
+export interface LegacyDisplayStateRow {
+	path: string;
+	state: string;
+	rows: number;
+}
+
+export interface WorkLegacyShapeReportRow {
+	/** The legacy cohort counted. */
+	check: string;
+	/** The sweep inventory ids whose removal waits on this count. */
+	inventory: string;
+	count: number | null;
+	/** Set when this count could not be read; the other counts still report. */
+	error?: "read_failed" | "deadline";
+}
