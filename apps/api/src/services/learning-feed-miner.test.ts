@@ -263,4 +263,50 @@ describe("mineLearningFeed", () => {
 		for (const call of vi.mocked(findCurrentFactsByTopicKey).mock.calls)
 			expect(call[1]).toEqual({ organizationId: "org-1" });
 	});
+
+	it("keeps the quoted lesson and evidence when every distilled rule lacks sources", async () => {
+		const decisions = [event("e1"), event("e4")];
+		vi.mocked(listLearningInteractionsForReflection).mockImplementation(
+			async (_db, input) =>
+				input.surfaces[0] === "decision_capture" ? decisions : [],
+		);
+		const [quoted] = buildDecisionLessons(decisions);
+
+		await mineLearningFeed(db, {
+			orgId: "org-1",
+			distill: async () => [{ rule: "Unsupported rule", sources: [] }],
+		});
+
+		expect(createFact).toHaveBeenCalledOnce();
+		expect(vi.mocked(createFact).mock.calls[0]![1]).toMatchObject({
+			content: quoted!.content,
+			source: "learning-feed:decision:org-1:e4",
+			metadata: { learningFeed: { evidenceEventIds: ["e4", "e1"] } },
+		});
+	});
+
+	it("keeps only sourced rules and their evidence when distillation returns both", async () => {
+		vi.mocked(listLearningInteractionsForReflection).mockImplementation(
+			async (_db, input) =>
+				input.surfaces[0] === "decision_capture"
+					? [event("e1"), event("e4")]
+					: [],
+		);
+
+		await mineLearningFeed(db, {
+			orgId: "org-1",
+			distill: async ({ replies }) => [
+				{ rule: "Unsupported rule", sources: [] },
+				{ rule: "Wait until Monday to deploy", sources: [replies![0]!] },
+			],
+		});
+
+		const fact = vi.mocked(createFact).mock.calls[0]![1];
+		expect(fact.content).toContain("Wait until Monday to deploy");
+		expect(fact.content).not.toContain("Unsupported rule");
+		expect(fact).toMatchObject({
+			source: "learning-feed:decision:org-1:e1",
+			metadata: { learningFeed: { evidenceEventIds: ["e1"] } },
+		});
+	});
 });

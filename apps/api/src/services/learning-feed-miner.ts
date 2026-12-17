@@ -264,13 +264,14 @@ async function writeDecisionLessons(
 				);
 			continue;
 		}
-		const lesson: DecisionLessonDraft = rules
+		const sourcedRules = rules?.filter(({ sources }) => sources.length > 0);
+		const lesson: DecisionLessonDraft = sourcedRules?.length
 			? {
 					...quoted,
 					content: clip(
 						[
 							quoted.content.split("\n")[0]!,
-							...rules.map(({ rule }) => `- ${rule}`),
+							...sourcedRules.map(({ rule }) => `- ${rule}`),
 						].join("\n"),
 						FACT_CHARS,
 					),
@@ -278,7 +279,9 @@ async function writeDecisionLessons(
 						...quoted.metadata,
 						evidenceEventIds: [
 							...new Set(
-								rules.flatMap((r) => r.sources.map((source) => source.id)),
+								sourcedRules.flatMap(({ sources }) =>
+									sources.map((source) => source.id),
+								),
 							),
 						],
 						distilled: DISTILL_VERSION,
