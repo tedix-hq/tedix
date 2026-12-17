@@ -6,7 +6,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { personalAccessNeed } from "./os-workspace-schedules";
+import { personalAccessNeed } from "./schedule-access";
 
 const GMAIL_SCOPES = [
 	"https://www.googleapis.com/auth/gmail.readonly",

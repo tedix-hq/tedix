@@ -599,8 +599,7 @@ export const capability = internal.capability.handler(
 		if (input.operation === "skills.run") {
 			if (resource.providerId !== "tedix" || resource.resourceType !== "skill")
 				throw createError(ErrorCodes.FORBIDDEN, "Slot is not a skill");
-			const { osWorkspaceScheduleProcedures } =
-				await import("./os-workspace-schedules");
+			const { runNow } = await import("./schedule-actions");
 			const args = z.record(z.string(), z.unknown()).parse(input.args);
 			const skillInput = RunWorkspaceSkillNowInputSchema.parse({
 				...args,
@@ -608,7 +607,7 @@ export const capability = internal.capability.handler(
 				skillId: resource.providerResourceId,
 			});
 			return JsonValueSchema.parse(
-				await callProcedure(osWorkspaceScheduleProcedures.runNow, skillInput, {
+				await callProcedure(runNow, skillInput, {
 					context: acting,
 				}),
 			);
