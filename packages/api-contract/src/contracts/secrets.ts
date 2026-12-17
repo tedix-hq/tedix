@@ -218,7 +218,11 @@ export const organizationSecretsContract = {
 			summary: "Compare master key fingerprints across Workers",
 			description:
 				"Platform operator read: a non-reversible fingerprint of each SECRETS_MASTER_KEY rotation-window entry per Worker, and whether the fleet agrees on the encrypting key.",
-			mcp: { audience: "platform" },
+			mcp: {
+				tool: "compare_master_key_fingerprints",
+				renameFrom: "master_key_fingerprints",
+				audience: "platform",
+			},
 		})
 		.input(z.object({}).strict())
 		.output(MasterKeyFingerprintsResponseSchema),

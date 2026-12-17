@@ -335,6 +335,11 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "list_routing_history",
 		endpoint: "routingMode/history",
 	},
+	// Retired secrets tool names.
+	master_key_fingerprints: {
+		current: "compare_master_key_fingerprints",
+		endpoint: "secrets/masterKeyFingerprints",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",
