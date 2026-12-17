@@ -45,12 +45,22 @@ try {
 				}),
 			}
 		: { skipped: "No task test tool configured" };
-	const health = await fetch(new URL("/health", url));
-	const healthBody = health.ok
-		? ((await health.json()) as { deployedSha?: unknown })
-		: {};
-	const deployedSha =
-		typeof healthBody.deployedSha === "string" ? healthBody.deployedSha : null;
+	const signal = AbortSignal.timeout(15000);
+	let deployedSha: string | null = null;
+	try {
+		const health = await fetch(new URL("/health", url), {
+			signal,
+			redirect: "error",
+		});
+		if (health.ok) {
+			const healthBody = (await health.json()) as { deployedSha?: unknown };
+			if (typeof healthBody.deployedSha === "string") {
+				deployedSha = healthBody.deployedSha;
+			}
+		}
+	} catch (error) {
+		if (!signal.aborted) throw error;
+	}
 	console.log(
 		JSON.stringify({
 			ok: true,
