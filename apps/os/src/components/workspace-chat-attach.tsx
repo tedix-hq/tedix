@@ -1,3 +1,4 @@
+import { useChatFileDrop } from "./use-chat-file-drop";
 import { formatPercentPoints } from "@/lib/format";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import { WithTooltip } from "@/components/kumo/tooltip";
@@ -5,7 +6,6 @@ import {
 	type ClipboardEvent,
 	type ComponentProps,
 	createContext,
-	type DragEvent,
 	useCallback,
 	useContext,
 	useEffect,
@@ -57,10 +57,6 @@ const DropContext = createContext<((target: DropTarget) => () => void) | null>(
 	null,
 );
 
-function carriesFiles(event: DragEvent) {
-	return Array.from(event.dataTransfer.types).includes("Files");
-}
-
 /**
  * The workspace chat panel as a place to drop files. The composer inside it
  * says what to do with them through `useWorkspaceChatFileDrop`; while no
@@ -72,52 +68,20 @@ export function WorkspaceChatDropZone({
 	...props
 }: ComponentProps<"div">) {
 	const target = useRef<DropTarget | null>(null);
-	const depth = useRef(0);
-	const [active, setActive] = useState(false);
 	const register = useCallback((next: DropTarget) => {
 		target.current = next;
 		return () => {
 			if (target.current === next) target.current = null;
 		};
 	}, []);
-	const reset = () => {
-		depth.current = 0;
-		setActive(false);
-	};
-	const accepts = (event: DragEvent) =>
-		target.current !== null && carriesFiles(event);
+	const { active, dropHandlers } = useChatFileDrop(
+		() => target.current !== null,
+		() => target.current?.full() ?? true,
+		(files) => target.current?.onFiles(files),
+	);
 	return (
 		<DropContext.Provider value={register}>
-			<div
-				{...props}
-				className={cn("relative", className)}
-				onDragEnter={(event) => {
-					if (!accepts(event)) return;
-					event.preventDefault();
-					depth.current += 1;
-					setActive(true);
-				}}
-				onDragOver={(event) => {
-					if (!accepts(event)) return;
-					event.preventDefault();
-					event.dataTransfer.dropEffect = target.current?.full()
-						? "none"
-						: "copy";
-					setActive(true);
-				}}
-				onDragLeave={() => {
-					depth.current = Math.max(0, depth.current - 1);
-					if (depth.current === 0) setActive(false);
-				}}
-				onDragEnd={reset}
-				onDrop={(event) => {
-					if (!accepts(event)) return;
-					event.preventDefault();
-					event.stopPropagation();
-					reset();
-					target.current?.onFiles(Array.from(event.dataTransfer.files));
-				}}
-			>
+			<div {...props} className={cn("relative", className)} {...dropHandlers}>
 				{children}
 				{active ? (
 					<Surface

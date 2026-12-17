@@ -142,11 +142,6 @@ export function ChatThreadComposer({
 		setAttachmentError,
 		blockedByAttachedImage,
 		composerAttachmentError,
-		onDragEnter,
-		onDragOver,
-		onDragLeave,
-		onDragEnd,
-		onDrop,
 		onPickFiles,
 	} = attachmentDraft;
 	const { pendingRun, steer, cancelRun, retryRun, steeringRunId } = runControls;
@@ -297,11 +292,6 @@ export function ChatThreadComposer({
 		<form
 			data-slot="chat-composer"
 			className="chat-composer relative mx-auto w-full shrink-0 max-w-3xl rounded-2xl border border-kumo-hairline bg-kumo-base shadow-tedix-raised transition-shadow duration-tedix-standard focus-within:shadow-tedix-floating motion-reduce:transition-none"
-			onDragEnter={onDragEnter}
-			onDragOver={onDragOver}
-			onDragLeave={onDragLeave}
-			onDragEnd={onDragEnd}
-			onDrop={onDrop}
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (dictation.phase !== "idle") {

@@ -35,6 +35,7 @@ export async function prepareChatAttachment(
 ): Promise<{ blob: Blob; mimeType: string }> {
 	const mimeType =
 		file.type ||
+		(/\.pdf$/i.test(file.name) ? "application/pdf" : "") ||
 		(/\.(txt|md|csv|log|ts|tsx|js|py|html|css)$/i.test(file.name)
 			? "text/plain"
 			: /\.json$/i.test(file.name)
@@ -52,7 +53,9 @@ export async function prepareChatAttachment(
 		)
 			throw new Error("Attach a PNG, JPEG, WebP, PDF, or UTF-8 text file.");
 		if (file.size > CHAT_ATTACHMENT_MAX_BYTES)
-			throw new Error("Attachments must be at most 1 MiB.");
+			throw new Error(
+				`${file.name} exceeds the 1 MiB chat limit. Choose a smaller file or split it into separate messages.`,
+			);
 		return { blob: file, mimeType };
 	}
 	if (file.size > 25 * CHAT_ATTACHMENT_MAX_BYTES)

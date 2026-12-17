@@ -1,4 +1,5 @@
-import { useRef, useState, type DragEvent, type ChangeEvent } from "react";
+import { useChatFileDrop } from "./use-chat-file-drop";
+import { useRef, useState, type ChangeEvent } from "react";
 import {
 	type ComposerAttachment,
 	attachmentType,
@@ -10,8 +11,6 @@ export function useChatAttachments(imageRefusal: string | null) {
 	const [preparingAttachments, setPreparingAttachments] = useState(false);
 	const attachmentPickGeneration = useRef(0);
 	const attachmentPreparationRef = useRef(false);
-	const attachmentDragDepth = useRef(0);
-	const [attachmentDragActive, setAttachmentDragActive] = useState(false);
 	// Why the last pick refused an image, if it did. Cleared by the next pick,
 	// by a model change, and on conversation switch.
 	const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -25,10 +24,6 @@ export function useChatAttachments(imageRefusal: string | null) {
 	const composerAttachmentError = blockedByAttachedImage
 		? imageRefusal
 		: attachmentError;
-	const resetAttachmentDrag = () => {
-		attachmentDragDepth.current = 0;
-		setAttachmentDragActive(false);
-	};
 	const addComposerFiles = (selected: File[]) => {
 		// Ref fence also covers a picker and drop arriving before React rerenders.
 		if (attachmentPreparationRef.current || selected.length === 0) return;
@@ -73,39 +68,18 @@ export function useChatAttachments(imageRefusal: string | null) {
 				}
 			});
 	};
+	const drop = useChatFileDrop(
+		() => true,
+		() => preparingAttachments || attachments.length >= 5,
+		addComposerFiles,
+	);
 	const resetAttachments = () => {
 		setAttachmentError(null);
 		attachmentPickGeneration.current += 1;
 		attachmentPreparationRef.current = false;
-		attachmentDragDepth.current = 0;
-		setAttachmentDragActive(false);
+		drop.reset();
 		setAttachments([]);
 		setPreparingAttachments(false);
-	};
-	const onDragEnter = (event: DragEvent<HTMLFormElement>) => {
-		if (!Array.from(event.dataTransfer.types).includes("Files")) return;
-		event.preventDefault();
-		attachmentDragDepth.current += 1;
-		setAttachmentDragActive(true);
-	};
-	const onDragOver = (event: DragEvent<HTMLFormElement>) => {
-		if (!Array.from(event.dataTransfer.types).includes("Files")) return;
-		event.preventDefault();
-		event.dataTransfer.dropEffect =
-			preparingAttachments || attachments.length >= 5 ? "none" : "copy";
-		setAttachmentDragActive(true);
-	};
-	const onDragLeave = () => {
-		attachmentDragDepth.current = Math.max(0, attachmentDragDepth.current - 1);
-		if (attachmentDragDepth.current === 0) setAttachmentDragActive(false);
-	};
-	const onDragEnd = resetAttachmentDrag;
-	const onDrop = (event: DragEvent<HTMLFormElement>) => {
-		if (!Array.from(event.dataTransfer.types).includes("Files")) return;
-		event.preventDefault();
-		event.stopPropagation();
-		resetAttachmentDrag();
-		addComposerFiles(Array.from(event.dataTransfer.files));
 	};
 	const onPickFiles = (event: ChangeEvent<HTMLInputElement>) => {
 		addComposerFiles(Array.from(event.target.files ?? []));
@@ -115,17 +89,13 @@ export function useChatAttachments(imageRefusal: string | null) {
 		attachments,
 		setAttachments,
 		preparingAttachments,
-		attachmentDragActive,
+		attachmentDragActive: drop.active,
 		attachmentInputRef,
 		setAttachmentError,
 		blockedByAttachedImage,
 		composerAttachmentError,
 		resetAttachments,
-		onDragEnter,
-		onDragOver,
-		onDragLeave,
-		onDragEnd,
-		onDrop,
+		dropHandlers: drop.dropHandlers,
 		onPickFiles,
 	};
 }

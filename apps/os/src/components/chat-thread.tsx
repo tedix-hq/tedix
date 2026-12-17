@@ -461,6 +461,7 @@ export function ChatThread({
 	return (
 		<div
 			ref={pushVisibilityRef}
+			{...attachmentDraft.dropHandlers}
 			className={
 				composerOnly
 					? "flex min-h-0 flex-col gap-4"
