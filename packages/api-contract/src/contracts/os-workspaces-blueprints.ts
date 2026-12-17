@@ -246,7 +246,7 @@ export const blueprintsContract = oc.router({
 			path: "/blueprints/{blueprintId}/publish",
 			summary: "Publish a Tedix OS blueprint",
 			description:
-				"Marks the blueprint published and stamps publishedAt on its current revision. Fails BAD_REQUEST when no revision exists yet.",
+				"Marks the blueprint published and stamps publishedAt on its current revision. Fails CONFLICT when no revision exists yet or a concurrent change prevents publishing or reading that revision.",
 		})
 		.route({
 			mcp: {
@@ -464,7 +464,7 @@ export const blueprintsContract = oc.router({
 			path: "/blueprints/{blueprintId}/visibility",
 			summary: "Set Tedix OS blueprint catalog visibility",
 			description:
-				"Only a published blueprint owned by the caller's organization may change visibility (BAD_REQUEST otherwise). `catalog` lists it in the cross-organization gallery — name, description, app count, and the organization's display name become visible to every authenticated tenant; `org` retracts it.",
+				"Changes the visibility of a blueprint owned by the caller's organization. Fails CONFLICT if the blueprint is unpublished. `catalog` lists it in the cross-organization gallery — name, description, app count, and the organization's display name become visible to every authenticated tenant; `org` retracts it.",
 		})
 		.route({
 			mcp: {

@@ -267,10 +267,9 @@ describe("blueprints", () => {
 			currentRevisionId: null,
 		});
 
-		// Publishing an empty draft is a caller error, not a conflict.
 		await expect(
 			c.org1.blueprints.publish({ blueprintId: blueprint.id }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "CONFLICT" });
 
 		const revised = await c.org1.blueprints.revise({
 			blueprintId: blueprint.id,
@@ -931,18 +930,18 @@ describe("blueprint gallery", () => {
 		const { blueprint } = await c.org1.blueprints.create({ name: "Draft Pod" });
 		expect(blueprint.visibility).toBe("org");
 
-		// A draft cannot enter the catalog.
+		await c.org1.blueprints.revise({
+			blueprintId: blueprint.id,
+			definition: { gadgets: [] },
+		});
+
 		await expect(
 			c.org1.blueprints.setVisibility({
 				blueprintId: blueprint.id,
 				visibility: "catalog",
 			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "CONFLICT" });
 
-		await c.org1.blueprints.revise({
-			blueprintId: blueprint.id,
-			definition: { gadgets: [] },
-		});
 		await c.org1.blueprints.publish({ blueprintId: blueprint.id });
 
 		// Another tenant cannot flip the flag on a blueprint it does not own.

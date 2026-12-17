@@ -151,7 +151,7 @@ export const blueprintsPublish = publishOs.blueprints.publish.handler(
 		const blueprint = await requireBlueprint(context, input.blueprintId);
 		if (!blueprint.currentRevisionId) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Blueprint has no revision to publish; record one with blueprints.revise first",
 			);
 		}
@@ -173,8 +173,8 @@ export const blueprintsPublish = publishOs.blueprints.publish.handler(
 		});
 		if (!revision) {
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
-				"Published revision was not observable after the publish batch",
+				ErrorCodes.CONFLICT,
+				"Published revision is no longer available; re-read the blueprint",
 			);
 		}
 		return {
@@ -189,7 +189,7 @@ export const blueprintsSetVisibility =
 		const blueprint = await requireBlueprint(context, input.blueprintId);
 		if (blueprint.status !== "published") {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Only a published blueprint can change catalog visibility; publish it first",
 			);
 		}
