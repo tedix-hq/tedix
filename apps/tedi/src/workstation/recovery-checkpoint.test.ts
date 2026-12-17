@@ -48,7 +48,13 @@ function storageFixture() {
 	const storage = {
 		get: vi.fn(async (key: string) => {
 			const value = objects.get(key);
-			return value ? { etag: value.etag, text: async () => value.text } : null;
+			return value
+				? {
+						etag: value.etag,
+						size: Buffer.byteLength(value.text),
+						text: async () => value.text,
+					}
+				: null;
 		}),
 		put: vi.fn(
 			async (
@@ -393,6 +399,35 @@ describe("Git checkpoint preservation", () => {
 				expect(run(f.target, "git rev-parse HEAD").trim()).toBe(
 					f.preparedStartSha,
 				);
+			}),
+	);
+	it.each(["patch", "bundle"])(
+		"rejects an oversized %s before reading its body",
+		async (kind) =>
+			usingFixture(async (f) => {
+				commit(f.source, "unpublished\n");
+				writeFileSync(join(f.source, "file.txt"), "dirty\n");
+				await persist(f.capture);
+				const manifest = f.manifest();
+				const key = kind === "patch" ? manifest.patchKey : manifest.bundle.key;
+				const object = (await f.store.storage.get(key))!;
+				const text = vi.fn(object.text);
+				expect(
+					await restore({
+						...f.restore,
+						storage: {
+							...f.store.storage,
+							get: async (requestedKey) =>
+								requestedKey === key
+									? { ...object, size: object.size + 1, text }
+									: f.store.storage.get(requestedKey),
+						},
+					}),
+				).toMatchObject({
+					status: "failed",
+					error: `recovery ${kind} integrity check failed`,
+				});
+				expect(text).not.toHaveBeenCalled();
 			}),
 	);
 	it("refuses dirty work and incompatible newer preparation without changing checkout", async () =>

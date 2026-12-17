@@ -40,7 +40,9 @@ export type RecoveryCheckpointProvenance = {
 };
 
 type CheckpointStorage = {
-	get(key: string): Promise<{ etag: string; text(): Promise<string> } | null>;
+	get(
+		key: string,
+	): Promise<{ etag: string; size: number; text(): Promise<string> } | null>;
 	put(
 		key: string,
 		value: string,
@@ -116,6 +118,9 @@ function fail(error: unknown): WorkstationRecoveryCheckpointResult {
 }
 function byteLength(value: string): number {
 	return new TextEncoder().encode(value).byteLength;
+}
+function base64Length(bytes: number): number {
+	return 4 * Math.ceil(bytes / 3);
 }
 async function sha256(value: string): Promise<string> {
 	const digest = await crypto.subtle.digest(
@@ -395,6 +400,12 @@ export async function restoreWorkstationRecoveryCheckpoint(
 		}
 		const patchObject = await input.storage.get(manifest.patchKey);
 		if (!patchObject) throw new Error("recovery patch is missing");
+		const maxPatchSize =
+			manifest.patchEncoding === "base64"
+				? base64Length(manifest.bytes)
+				: manifest.bytes;
+		if (patchObject.size > maxPatchSize)
+			throw new Error("recovery patch integrity check failed");
 		const patch = await patchObject.text();
 		if (
 			(manifest.patchEncoding === "base64"
@@ -407,6 +418,8 @@ export async function restoreWorkstationRecoveryCheckpoint(
 		if (manifest.bundle) {
 			const object = await input.storage.get(manifest.bundle.key);
 			if (!object) throw new Error("recovery bundle is missing");
+			if (object.size > base64Length(manifest.bundle.bytes))
+				throw new Error("recovery bundle integrity check failed");
 			bundleBase64 = await object.text();
 			if (
 				decode(bundleBase64).length !== manifest.bundle.bytes ||
