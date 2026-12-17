@@ -24,6 +24,18 @@ vi.mock("@tedix/db/queries/provider-events", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	listProviderEventSubscriptions: mocks.listSubscriptions,
 }));
+const eventApp = {
+	id: "77777777-7777-4777-8777-777777777777",
+	slug: "fictional-mcp",
+	connectionProviderId: "fictional-mcp",
+};
+vi.mock("@tedix/db/queries/app-reference-maintenance", () => ({
+	listAppsReferencingConnectionProvider: async () => [eventApp],
+}));
+vi.mock("@tedix/db/queries/app-records", () => ({
+	getAppByIdForOrganization: async (_db: unknown, id: string) =>
+		id === eventApp.id ? { ...eventApp, metadata: {} } : undefined,
+}));
 vi.mock("@tedix/db/queries/skill-schedules", () => ({
 	listSkillSchedules: async () => [],
 }));
@@ -198,6 +210,25 @@ describe("event triggers", () => {
 });
 
 describe("conversation event triggers", () => {
+	test("names the usable app when a trigger picks one that cannot send events", async () => {
+		await expect(
+			client({ authType: "tedi", tediId, tediScopes: ["tedis:write"] }).create({
+				event: "mcp_event",
+				tediId,
+				connectionInstanceId,
+				providerId: "fictional-mcp",
+				appId: "88888888-8888-4888-8888-888888888888",
+				eventName: "thread.run_settled",
+				arguments: { threadIds: ["thread-1"] },
+				conversationId: "home:c-1",
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining(eventApp.id),
+		});
+		expect(mocks.registerSubscription).not.toHaveBeenCalled();
+	});
+
 	test("defaults to the Home conversation of the run the edge names, never a caller's header", async () => {
 		const trigger = {
 			event: "mcp_event" as const,

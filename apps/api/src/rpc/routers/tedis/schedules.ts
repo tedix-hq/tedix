@@ -322,40 +322,43 @@ async function resolveMcpEventSource(
 		);
 	};
 	const [apps, accounts] = await Promise.all([
-		input.appId
-			? []
-			: listAppsReferencingConnectionProvider(db, input.providerId, {
-					organizationId,
-				}).then(async (rows) => {
-					const apps = await Promise.all(
-						rows
-							.filter((row) => row.connectionProviderId === input.providerId)
-							.map((row) =>
-								getAppByIdForOrganization(db, row.id, organizationId),
-							),
-					);
-					// An app still waiting for its tenant endpoint cannot list events.
-					return apps.flatMap((app) => {
-						if (!app) return [];
-						const config = readAppMcpConfig(app);
-						return config.tenantMcpEndpointRequired && !config.tenantMcpBinding
-							? []
-							: [app];
-					});
-				}),
+		listAppsReferencingConnectionProvider(db, input.providerId, {
+			organizationId,
+		}).then(async (rows) => {
+			const apps = await Promise.all(
+				rows
+					.filter((row) => row.connectionProviderId === input.providerId)
+					.map((row) => getAppByIdForOrganization(db, row.id, organizationId)),
+			);
+			// An app still waiting for its tenant endpoint cannot list events.
+			return apps.flatMap((app) => {
+				if (!app) return [];
+				const config = readAppMcpConfig(app);
+				return config.tenantMcpEndpointRequired && !config.tenantMcpBinding
+					? []
+					: [app];
+			});
+		}),
 		input.connectionInstanceId
 			? []
 			: listConnectionInstances(db, { organizationId }).then((rows) =>
 					rows.filter((row) => row.providerId === input.providerId),
 				),
 	]);
+	const appLabels = apps.map((app) => `appId ${app.id} (${app.slug})`);
+	// A named app that cannot list events would fail inside registration.
+	if (input.appId && !apps.some((app) => app.id === input.appId))
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			`App ${input.appId} cannot send ${input.providerId} events in this organization. ${appLabels.length ? `Leave out appId or use ${appLabels.join(", ")}` : `No app here can send ${input.providerId} events`}`,
+		);
 	return {
 		appId:
 			input.appId ??
 			pick(
 				"app",
 				apps.map((app) => app.id),
-				apps.map((app) => `appId ${app.id} (${app.slug})`),
+				appLabels,
 			),
 		connectionInstanceId:
 			input.connectionInstanceId ??
