@@ -70,6 +70,75 @@ it("dispatches a healthy schedule after advancing a full batch of stale owners",
 	expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("dispatches a due schedule when the budget-status fetch times out", async () => {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite.exec(`
+		INSERT INTO tedis (id, organization_id, name, slug)
+		VALUES ('owner', 'org-1', 'Owner', 'owner');
+		INSERT INTO skill_entries (id, organization_id, tedi_id, title, content, files, lifecycle_state)
+		VALUES ('skill', 'org-1', 'owner', 'Scheduled skill',
+			'---\ncapabilities:\n  schedule:\n    cron: "0 * * * *"\n    enabled: true\n---',
+			'{"scripts/workflow.ts":"export default {};"}', 'active');
+		INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, next_fire_at)
+		VALUES ('schedule', 'org-1', 'skill', 'owner', '0 * * * *', '{}', '2026-12-16T04:00:00.000Z');
+	`);
+
+	const budgetFetch = vi.fn(
+		(_url: string, init?: RequestInit) =>
+			new Promise<Response>((_resolve, reject) => {
+				const signal = init?.signal;
+				signal?.addEventListener("abort", () => reject(signal.reason), {
+					once: true,
+				});
+			}),
+	);
+	const dispatch = vi.fn(async () =>
+		Response.json({
+			runId: "scheduled-run",
+			workflowInstanceId: "scheduled-workflow",
+		}),
+	);
+	const env = {
+		DB: createD1Facade(sqlite),
+		TEDI_SERVICE: { fetch: budgetFetch },
+		SKILL_RUNTIME: { fetch: dispatch },
+	} as unknown as CloudflareEnv;
+
+	vi.useFakeTimers();
+	const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+		const controller = new AbortController();
+		setTimeout(
+			() => controller.abort(new DOMException("Timed out", "TimeoutError")),
+			ms,
+		);
+		return controller.signal;
+	});
+	try {
+		const scan = dispatchDueSkillSchedules(env, Date.UTC(2026, 11, 16, 4));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(budgetFetch).toHaveBeenCalledWith(
+			expect.stringContaining("/__admin/budget-status"),
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+		);
+		expect(timeout).toHaveBeenCalledWith(5000);
+		await vi.advanceTimersByTimeAsync(4999);
+		expect(dispatch).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(dispatch).toHaveBeenCalledTimes(1);
+		expect(await scan).toMatchObject({
+			dispatched: 1,
+			failed: 0,
+			runs: [
+				{ skillId: "skill", runId: "scheduled-run", status: "dispatched" },
+			],
+		});
+	} finally {
+		timeout.mockRestore();
+		vi.useRealTimers();
+		sqlite.close();
+	}
+});
+
 describe("scheduled personal consent envelope", () => {
 	const row = {
 		id: "20000000-0000-4000-8000-000000000001",

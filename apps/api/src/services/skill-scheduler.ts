@@ -137,6 +137,7 @@ export async function makeTediBudgetProbe(
 					`https://${tediHost(env, slug)}/__admin/budget-status?admissionClass=${admissionClass}`,
 					{
 						method: "GET",
+						signal: AbortSignal.timeout(5000),
 						headers: {
 							"X-Tedix-Host": tediHost(env, slug),
 							"X-Service-Binding": "true",
