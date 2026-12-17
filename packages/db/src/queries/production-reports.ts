@@ -99,3 +99,12 @@ export interface WorkLegacyShapeReportRow {
 	/** Set when this count could not be read; the other counts still report. */
 	error?: "read_failed" | "deadline";
 }
+
+/** One table and organization of the unused plugin tables; null organization for an empty table. */
+export interface RetiredPluginTableReportRow {
+	table: string;
+	organizationId: string | null;
+	rows: number;
+	/** SHA-256 over the organization's rows in id order; null when there are none. */
+	sha256: string | null;
+}

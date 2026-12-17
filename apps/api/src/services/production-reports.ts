@@ -27,6 +27,7 @@ import {
 	readLegacySkillRunFallbacksReport,
 } from "@tedix/db/queries/legacy-skill-display-reports";
 import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes-report";
+import { readRetiredPluginTablesReport } from "@tedix/db/queries/retired-plugin-tables-report";
 import {
 	listUnreservedTokenCallGroups,
 	listUnreservedTokenCallOrganizations,
@@ -150,6 +151,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
+		pages: false,
+	},
+	retired_plugin_tables: {
+		title: "Unused plugin tables before their drop",
+		description:
+			"For tedi_plugins, tedi_plugin_installs and tedi_plugin_events: per organization, the row count and a SHA-256 over its rows in id order (keys sorted, JSON parsed), so the core store's copy can be compared with an archive export before the tables are dropped. An empty table reports one row with zero rows. Returns no stored value.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 20_000,
 		pages: false,
 	},
 });
@@ -319,6 +329,21 @@ async function runWorkLegacyShapes(
 ): Promise<ProductionReportRun> {
 	const db = input.context.db;
 	const report = await readWorkLegacyShapesReport(db, {
+		deadline: input.deadline,
+	});
+	return {
+		rows: report.rows.map((row) => ({ ...row })),
+		complete: report.complete,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+async function runRetiredPluginTables(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const report = await readRetiredPluginTablesReport(db, {
 		deadline: input.deadline,
 	});
 	return {
@@ -581,6 +606,7 @@ const RUNNERS: Record<
 	unreserved_token_calls: runUnreservedTokenCalls,
 	legacy_display_states: runLegacyDisplayStates,
 	work_item_legacy_shapes: runWorkLegacyShapes,
+	retired_plugin_tables: runRetiredPluginTables,
 };
 
 export async function runProductionReport(
