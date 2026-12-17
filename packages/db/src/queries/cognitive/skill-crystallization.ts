@@ -17,7 +17,7 @@ import {
 	SKILL_PROVEN_MIN_SUCCESSES,
 	SkillLifecycleTransitionError,
 } from "../skill-lifecycle";
-import { createMuscleMemory } from "./muscle-memory";
+import { upsertMuscleMemory } from "./muscle-memory";
 import { updateSkillEntry } from "./skill-crud";
 
 /**
@@ -120,7 +120,7 @@ export async function crystallizeMuscleFromSkill(
 	});
 
 	await assertSkillPaceLayerEval(db, skill, "record");
-	const entry = await createMuscleMemory(db, {
+	const entry = await upsertMuscleMemory(db, {
 		id: crypto.randomUUID(),
 		tediId: params.tediId,
 		organizationId: params.organizationId,

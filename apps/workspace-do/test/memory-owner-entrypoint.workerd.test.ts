@@ -63,10 +63,10 @@ describe("memory through the runtime service entrypoint", () => {
 		).toEqual({ facts: [], nextOffset: null });
 		expect(
 			await runtime.ownedMemory(owner, access, {
-				operation: "fallbackRecall",
-				input: {},
+				operation: "lexicalRecall",
+				input: { query: "Cobalt migration" },
 			}),
-		).toEqual([expect.objectContaining({ id: "org-fact" })]);
+		).toEqual([expect.objectContaining({ factId: "org-fact" })]);
 	});
 
 	test("denies foreign organization, workspace and personal owners before touching the namespace", async () => {

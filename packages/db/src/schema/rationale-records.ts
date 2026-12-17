@@ -96,7 +96,7 @@ export const tediRationaleRecords = sqliteTable(
 		/**
 		 * Execution link (WS1): tool-call identifiers/spans from the runtime
 		 * event ledger (`tedi_runtime_events`), e.g.
-		 * `{runId}:step:{stepNumber}:{toolName}`. JSON array of strings.
+		 * `{runId}:step:{stepNumber}:{index}:{toolName}`. JSON array of strings.
 		 */
 		toolCallRefs: text("tool_call_refs", { mode: "json" }).$type<string[]>(),
 

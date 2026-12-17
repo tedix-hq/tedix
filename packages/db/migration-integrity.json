@@ -2520,6 +2520,10 @@
 		{
 			"name": "20261217164759_bedrock_direct_execution/migration.sql",
 			"sha256": "9fef81c08524348fb25c4e309935b0c9f195f2cf29d4dc9c088857ecc8e9e403"
+		},
+		{
+			"name": "20261217203538_muscle_memory_unique_name/migration.sql",
+			"sha256": "9ae1fbd1d2feba743486f0cb2875849ba5d81457e5e390d6de39f785fded41fe"
 		}
 	]
 }

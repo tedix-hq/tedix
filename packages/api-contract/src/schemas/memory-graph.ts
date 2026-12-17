@@ -281,7 +281,6 @@ export const RecallProvenanceSchema = z.object({
 	),
 	fusionScore: z.number(),
 	rerankScore: z.number().optional(),
-	fallback: z.boolean().optional(),
 	replacesFactIds: z.array(z.string()).optional(),
 });
 

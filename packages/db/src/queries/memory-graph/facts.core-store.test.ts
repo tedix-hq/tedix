@@ -23,7 +23,6 @@ import {
 	readConsolidation,
 } from "./observations";
 import {
-	fallbackRecall,
 	lexicalRecall,
 	graphRecall,
 	temporalRecall,
@@ -370,14 +369,8 @@ for (const store of ["d1", "postgres"] as const)
 				db.delete(resolutions).where(eq(resolutions.id, "recall-resolution")),
 			).rejects.toThrow();
 
-			const recallIds = (rows: ({ factId: string } | { id: string })[]) =>
-				rows
-					.map((r) => ("factId" in r ? r.factId : r.id))
-					.filter((id) => id.startsWith("recall-"));
-			expect(recallIds(await fallbackRecall(db, scope))).toEqual([
-				"recall-current",
-				"recall-ending",
-			]);
+			const recallIds = (rows: { factId: string }[]) =>
+				rows.map((r) => r.factId).filter((id) => id.startsWith("recall-"));
 			expect(recallIds(await lexicalRecall(db, scope, "Neptune", 450))).toEqual(
 				["recall-current"],
 			);

@@ -514,7 +514,7 @@ export const tediMuscleMemory = sqliteTable(
 		index("idx_muscle_memory_kind").on(table.kind),
 		index("idx_muscle_memory_origin").on(table.origin),
 		index("idx_muscle_memory_source_skill").on(table.sourceSkillId),
-		index("idx_muscle_memory_tedi_name").on(table.tediId, table.name),
+		uniqueIndex("idx_muscle_memory_tedi_name").on(table.tediId, table.name),
 	],
 );
 

@@ -367,18 +367,17 @@ export async function listStaleLearningFeedLessons(
 }
 
 /**
- * Archived lessons under these exact topic keys. A lesson a person archived
+ * Archived lessons under this exact topic key. A lesson a person archived
  * still covers its decisions: the miner must not learn them again.
  */
 export async function listArchivedLearningFeedLessons(
 	db: DbQueryClient,
 	tenantScope: TenantScope,
-	topicKeys: string[],
+	topicKey: string,
 	limit = 50,
 ): Promise<StaleLearningFeedLessonRow[]> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
-	if (topicKeys.length === 0) return [];
 	return db
 		.select({
 			id: memoryFacts.id,
@@ -389,8 +388,7 @@ export async function listArchivedLearningFeedLessons(
 		.where(
 			and(
 				eq(memoryFacts.organizationId, orgId),
-				// bound-params: capped at 10 keys (callers pass a topic key and its legacy key)
-				inArray(memoryFacts.topicKey, topicKeys.slice(0, 10)),
+				eq(memoryFacts.topicKey, topicKey),
 				isNotNull(memoryFacts.archivedAt),
 			),
 		)

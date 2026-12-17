@@ -69,11 +69,7 @@ export async function recallContextMemoryFacts(
 	cache.set(key, entry);
 	try {
 		const rows = await result;
-		if (
-			(!rows.length || rows.some((row) => row.provenance.fallback)) &&
-			cache.get(key) === entry
-		)
-			cache.delete(key);
+		if (!rows.length && cache.get(key) === entry) cache.delete(key);
 		return rows;
 	} catch (error) {
 		if (cache.get(key) === entry) cache.delete(key);

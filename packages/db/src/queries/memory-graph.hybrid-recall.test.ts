@@ -12,8 +12,7 @@ import {
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
-	backfillFactSearch,
-	fallbackRecall,
+	pruneExpiredFactRecall,
 	graphRecall,
 	hydrateRecall,
 	lexicalRecall,
@@ -245,21 +244,18 @@ describe("canonical hybrid recall D1 queries", () => {
 		expect(
 			(await lexicalRecall(db, liveScope, "amber")).map((f) => f.factId),
 		).toEqual(["current"]);
-		sqlite.exec("DELETE FROM memory_fact_fts_recall WHERE fact_id='current'");
-		expect(
-			await backfillFactSearch(db, { organizationId: scope.organizationId }),
-		).toBe(1);
-		expect(
-			await backfillFactSearch(db, { organizationId: scope.organizationId }),
-		).toBe(0);
 		sqlite.exec(
 			"INSERT INTO memory_fact_fts_recall(rowid,fact_id,organization_id,text,entity_names) SELECT rowid,fact_id,organization_id,text,entity_names FROM memory_fact_search_documents WHERE fact_id='ended'",
 		);
 		expect(
-			await backfillFactSearch(db, { organizationId: scope.organizationId }),
+			await pruneExpiredFactRecall(db, {
+				organizationId: scope.organizationId,
+			}),
 		).toBe(1);
 		expect(
-			await backfillFactSearch(db, { organizationId: scope.organizationId }),
+			await pruneExpiredFactRecall(db, {
+				organizationId: scope.organizationId,
+			}),
 		).toBe(0);
 		sqlite.exec(
 			`UPDATE memory_facts SET metadata='{"learningFeed":{"evidence":{"state":"held"}}}' WHERE id='current'`,
@@ -380,7 +376,6 @@ describe("canonical hybrid recall D1 queries", () => {
 				.get(),
 		).toEqual({ state: "held" });
 		expect(await lexicalRecall(db, scope, "cobalt")).toEqual([]);
-		expect(await fallbackRecall(db, scope)).toEqual([]);
 	});
 	it("does not let an invalidated contradiction suppress its active replacement with the same timestamp", async () => {
 		const { db, sqlite, add } = fixture();
@@ -403,7 +398,7 @@ describe("canonical hybrid recall D1 queries", () => {
 			(await lexicalRecall(db, scope, "Vessel-3")).map((fact) => fact.factId),
 		).toEqual(["v3"]);
 	});
-	it("syncs insert, content update, delete and idempotent backfill with tenant isolation", async () => {
+	it("syncs insert, content update and delete with tenant isolation", async () => {
 		const { sqlite, db, add } = fixture();
 		add("a", "cobalt launch checklist");
 		add("b", "cobalt secret checklist", "fictional-b");
@@ -419,13 +414,6 @@ describe("canonical hybrid recall D1 queries", () => {
 		expect(
 			(await lexicalRecall(db, scope, "amber")).map((x) => x.factId),
 		).toEqual(["a"]);
-		sqlite.prepare("DELETE FROM memory_fact_fts WHERE fact_id='a'").run();
-		expect(
-			await backfillFactSearch(db, { organizationId: scope.organizationId }),
-		).toBe(1);
-		expect(
-			await backfillFactSearch(db, { organizationId: scope.organizationId }),
-		).toBe(0);
 		sqlite.prepare("DELETE FROM memory_facts WHERE id='a'").run();
 		expect(await lexicalRecall(db, scope, "amber")).toEqual([]);
 		expect(

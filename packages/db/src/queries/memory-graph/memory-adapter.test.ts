@@ -112,7 +112,7 @@ describe("organization fact memory", () => {
 			})),
 		);
 	});
-	it("maps legacy review statuses without changing reader, search or edge results", async () => {
+	it("maps fact review statuses without changing reader, search or edge results", async () => {
 		const { db, memory } = fixture();
 		const statuses = [
 			"pending",

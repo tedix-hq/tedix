@@ -11,7 +11,7 @@ import {
 } from "./tedi-memory-reflection";
 
 vi.mock("@tedix/db/queries/memory-graph/hybrid-recall", () => ({
-	backfillFactSearch: vi.fn().mockResolvedValue(1),
+	pruneExpiredFactRecall: vi.fn().mockResolvedValue(1),
 }));
 
 const listEvents = vi.hoisted(() => vi.fn());
@@ -119,7 +119,7 @@ it("dispatches nightly reflection for every active organization across pages", a
 	);
 
 	expect(counts).toEqual({
-		searchRowsBackfilled: activeIds.length,
+		recallRowsPruned: activeIds.length,
 		organizationsDispatched: activeIds.length,
 		workflowsDispatched: activeIds.length,
 	});

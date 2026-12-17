@@ -5,6 +5,11 @@ import type { DbQueryClient } from "../../query-client";
 import { memoryFacts as d1MemoryFacts } from "../../schema/memory-graph";
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
+function organizationVisible(db: DbQueryClient): SQL {
+	const memoryFacts = coreTable(db, d1MemoryFacts);
+	return sql`(${memoryFacts.visibility} <> 'private' OR ${memoryFacts.visibility} IS NULL)`;
+}
+
 function lessonPredicate(
 	db: DbQueryClient,
 	scope: TenantScope,
@@ -19,13 +24,7 @@ function lessonPredicate(
 		lt(topicKey, "learning-feed;"),
 		isNull(memoryFacts.validTo),
 		or(
-			and(
-				isNull(memoryFacts.tediId),
-				or(
-					sql`(${memoryFacts.visibility} <> 'private' OR ${memoryFacts.visibility} IS NULL)`,
-					sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} IS NULL`,
-				),
-			),
+			and(isNull(memoryFacts.tediId), organizationVisible(db)),
 			viewerUserId
 				? and(
 						eq(memoryFacts.visibility, "private"),
@@ -73,15 +72,9 @@ export async function listRules(
 			and(
 				lessonPredicate(db, scope, viewerUserId),
 				options.scope === "personal"
-					? and(
-							eq(memoryFacts.visibility, "private"),
-							sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} IS NOT NULL`,
-						)
+					? eq(memoryFacts.visibility, "private")
 					: options.scope === "organization"
-						? or(
-								sql`(${memoryFacts.visibility} <> 'private' OR ${memoryFacts.visibility} IS NULL)`,
-								sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} IS NULL`,
-							)
+						? organizationVisible(db)
 						: undefined,
 				options.state ? sql`${state} = ${options.state}` : undefined,
 			),

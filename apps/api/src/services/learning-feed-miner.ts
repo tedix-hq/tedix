@@ -103,11 +103,9 @@ import {
 	groupKey,
 	isReplaceableLesson,
 	type LearningFeedFactMetadata,
-	learningFeedTopicKey,
 	type Meta,
 	ownerOf,
 	rec,
-	scopeOf,
 	text,
 } from "./learning-feed-lessons";
 import {
@@ -184,22 +182,11 @@ async function writeDecisionLessons(
 			{ organizationId: orgId },
 			topicKey,
 		);
-		// Lessons written before personal scoping used the shared key; events a
-		// reviewed one covers are not learned again.
-		const legacyKey = learningFeedTopicKey(scopeOf(topicEvents[0]!));
-		const legacy =
-			legacyKey === topicKey
-				? []
-				: await findCurrentFactsByTopicKey(
-						db,
-						{ organizationId: orgId },
-						legacyKey,
-					);
 		// A lesson a person archived is not current, but still covers its events.
 		const archived = await listArchivedLearningFeedLessons(
 			db,
 			{ organizationId: orgId },
-			[...new Set([topicKey, legacyKey])],
+			topicKey,
 		);
 		const guards = await listRuleMiningGuards(
 			db,
@@ -207,7 +194,7 @@ async function writeDecisionLessons(
 			ownerUserId,
 		);
 		const covered = new Set(
-			[...current, ...legacy, ...archived, ...guards]
+			[...current, ...archived, ...guards]
 				.filter((f) => !isReplaceableLesson(f))
 				.flatMap((f) => evidenceIdsOf(f.metadata)),
 		);
@@ -220,21 +207,8 @@ async function writeDecisionLessons(
 		}
 		const [quoted] = buildDecisionLessons(topicEvents, covered);
 		if (!quoted) continue;
-		const evidence = new Set(quoted.metadata.evidenceEventIds);
-		// The miner's earlier lessons this one replaces: every one under this
-		// key, and a shared-key one whose evidence this lesson fully contains.
-		const replaced = [
-			...new Map(
-				[
-					...current.filter(isReplaceableLesson),
-					...legacy.filter(
-						(f) =>
-							isReplaceableLesson(f) &&
-							evidenceIdsOf(f.metadata).every((id) => evidence.has(id)),
-					),
-				].map((f) => [f.id, f]),
-			).values(),
-		];
+		// The miner's earlier lessons under this key are the ones this replaces.
+		const replaced = current.filter(isReplaceableLesson);
 		// Nothing new since the active lesson for this scope: no churn. A
 		// pending one from before auto-confirmation is rewritten as active, and
 		// a quoted one is rewritten once a distiller is available.

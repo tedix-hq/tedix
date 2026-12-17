@@ -80,20 +80,23 @@ describe("verified memory reader routing", () => {
 			serviceAccount: { clientId: "client-a", scope: "mcp:memory.read" },
 		});
 		await readOwnedMemory(caller, config, owner, {
-			operation: "fallbackRecall",
-			input: { tediId: "b" },
+			operation: "temporalRecall",
+			input: { query: "recent", tediId: "b" },
 		});
 		expect(runtime.ownedMemory).toHaveBeenCalledWith(
 			owner,
 			expect.objectContaining({ principalId: "m2m:client-a" }),
-			{ operation: "fallbackRecall", input: { tediId: undefined } },
+			{
+				operation: "temporalRecall",
+				input: { query: "recent", tediId: undefined },
+			},
 		);
 		await expect(
 			readOwnedMemory(
 				caller,
 				config,
 				{ kind: "personal", organizationId, principalId: "m2m:client-a" },
-				{ operation: "fallbackRecall", input: {} },
+				{ operation: "temporalRecall", input: { query: "recent" } },
 			),
 		).rejects.toThrow("canonical service principal");
 		await expect(
@@ -101,7 +104,7 @@ describe("verified memory reader routing", () => {
 				caller,
 				config,
 				{ kind: "workspace", organizationId, workspaceId: "ws" },
-				{ operation: "fallbackRecall", input: {} },
+				{ operation: "temporalRecall", input: { query: "recent" } },
 			),
 		).rejects.toThrow("canonical service principal");
 		expect(mocks.workspace).not.toHaveBeenCalled();
@@ -116,7 +119,7 @@ describe("verified memory reader routing", () => {
 			}),
 			config,
 			{ kind: "personal", organizationId, principalId: "service:service-a" },
-			{ operation: "fallbackRecall", input: {} },
+			{ operation: "temporalRecall", input: { query: "recent" } },
 		);
 		expect(runtime.ownedMemory).toHaveBeenCalledTimes(2);
 	});
@@ -166,7 +169,7 @@ describe("verified memory reader routing", () => {
 				}),
 				config,
 				owner,
-				{ operation: "fallbackRecall", input: {} },
+				{ operation: "temporalRecall", input: { query: "recent" } },
 			),
 		).rejects.toThrow("identity");
 		expect(runtime.ownedMemory).not.toHaveBeenCalled();
@@ -186,7 +189,7 @@ describe("verified memory reader routing", () => {
 				context({ tediScopes: ["mcp:memory.write"] }),
 				config,
 				owner,
-				{ operation: "fallbackRecall", input: {} },
+				{ operation: "temporalRecall", input: { query: "recent" } },
 			),
 		).rejects.toThrow("permission");
 		expect(runtime.ownedMemory).not.toHaveBeenCalled();
@@ -202,7 +205,7 @@ describe("verified memory reader routing", () => {
 				context({ authType: "user", user, oidcScopes: [] }),
 				config,
 				owner,
-				{ operation: "fallbackRecall", input: {} },
+				{ operation: "temporalRecall", input: { query: "recent" } },
 			),
 		).rejects.toThrow("permission");
 		await expect(
@@ -210,7 +213,7 @@ describe("verified memory reader routing", () => {
 				context({ authType: "user", user: { ...user, permissions: [] } }),
 				config,
 				owner,
-				{ operation: "fallbackRecall", input: {} },
+				{ operation: "temporalRecall", input: { query: "recent" } },
 			),
 		).rejects.toThrow("permission");
 		expect(runtime.ownedMemory).not.toHaveBeenCalled();
@@ -221,7 +224,7 @@ describe("verified memory reader routing", () => {
 				context(),
 				config,
 				{ kind: "workspace", organizationId: "foreign", workspaceId: "ws" },
-				{ operation: "fallbackRecall", input: {} },
+				{ operation: "temporalRecall", input: { query: "recent" } },
 			),
 		).rejects.toThrow("authenticated organization");
 		expect(mocks.workspace).not.toHaveBeenCalled();
@@ -242,8 +245,8 @@ describe("verified memory reader routing", () => {
 		};
 		mocks.workspace.mockResolvedValue(workspace);
 		await readOwnedMemory(context(), config, scoped, {
-			operation: "fallbackRecall",
-			input: {},
+			operation: "temporalRecall",
+			input: { query: "recent" },
 		});
 		expect(mocks.workspace).toHaveBeenCalledWith(undefined, {
 			organizationId,
@@ -258,8 +261,8 @@ describe("verified memory reader routing", () => {
 		mocks.visible.mockRejectedValue(new Error("access revoked"));
 		await expect(
 			readOwnedMemory(context(), config, scoped, {
-				operation: "fallbackRecall",
-				input: {},
+				operation: "temporalRecall",
+				input: { query: "recent" },
 			}),
 		).rejects.toThrow("access revoked");
 		expect(runtime.ownedMemory).toHaveBeenCalledTimes(1);
@@ -269,14 +272,14 @@ describe("verified memory reader routing", () => {
 			context(),
 			config,
 			{ kind: "personal", organizationId, principalId: "tedi:a" },
-			{ operation: "fallbackRecall", input: {} },
+			{ operation: "temporalRecall", input: { query: "recent" } },
 		);
 		await expect(
 			readOwnedMemory(
 				context(),
 				config,
 				{ kind: "personal", organizationId, principalId: "tedi:b" },
-				{ operation: "fallbackRecall", input: {} },
+				{ operation: "temporalRecall", input: { query: "recent" } },
 			),
 		).rejects.toThrow("another principal");
 		await expect(
@@ -284,7 +287,7 @@ describe("verified memory reader routing", () => {
 				context(),
 				{ plane: "platform-d1", db: {} as BaseContext["db"] },
 				{ kind: "personal", organizationId, principalId: "tedi:a" },
-				{ operation: "fallbackRecall", input: {} },
+				{ operation: "temporalRecall", input: { query: "recent" } },
 			),
 		).rejects.toThrow("owner-partitioned");
 		expect(runtime.ownedMemory).toHaveBeenCalledTimes(1);
@@ -413,7 +416,6 @@ describe("gateway policy parity on migrated source and tenant SQLite", () => {
 					operation: "temporalRecall",
 					input: { query: "November 3", tediId: "forged" },
 				},
-				{ operation: "fallbackRecall", input: { tediId: "forged" } },
 			] as const;
 			for (const request of requests) {
 				const timed = {

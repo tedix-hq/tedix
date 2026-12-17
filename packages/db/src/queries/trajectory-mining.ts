@@ -178,11 +178,10 @@ export interface TrajectorySkillProposalDraft {
 // ============================================================================
 
 /**
- * Parse one WS1 tool-call ref. Canonical shape (do.ts `toolCallRefsForRun`):
- * `{runId}:step:{stepNumber}:{index}:{toolName}`. The documented legacy shape
- * `{runId}:step:{stepNumber}:{toolName}` (no index) is tolerated. `runId` may
- * itself contain colons (fireKeys do), so the parser anchors on the LAST
- * `:step:` marker rather than splitting the whole string.
+ * Parse one WS1 tool-call ref (do.ts `toolCallRefsForRun`):
+ * `{runId}:step:{stepNumber}:{index}:{toolName}`. `runId` may itself contain
+ * colons (fireKeys do), so the parser anchors on the LAST `:step:` marker
+ * rather than splitting the whole string.
  */
 export function parseToolCallRef(ref: string): ParsedToolCallRef | null {
 	const marker = ":step:";
@@ -190,23 +189,14 @@ export function parseToolCallRef(ref: string): ParsedToolCallRef | null {
 	if (at <= 0) return null;
 	const runId = ref.slice(0, at);
 	const rest = ref.slice(at + marker.length).split(":");
-	if (rest.length < 2) return null;
+	if (rest.length < 3) return null;
 	const stepNumber = Number(rest[0]);
 	if (!Number.isInteger(stepNumber) || stepNumber < 0) return null;
-	if (rest.length === 2) {
-		const toolName = rest[1]?.trim();
-		if (!toolName) return null;
-		return { runId, stepNumber, index: 0, toolName };
-	}
-	const maybeIndex = Number(rest[1]);
-	if (Number.isInteger(maybeIndex) && maybeIndex >= 0) {
-		const toolName = rest.slice(2).join(":").trim();
-		if (!toolName) return null;
-		return { runId, stepNumber, index: maybeIndex, toolName };
-	}
-	const toolName = rest.slice(1).join(":").trim();
+	const index = Number(rest[1]);
+	if (!Number.isInteger(index) || index < 0) return null;
+	const toolName = rest.slice(2).join(":").trim();
 	if (!toolName) return null;
-	return { runId, stepNumber, index: 0, toolName };
+	return { runId, stepNumber, index, toolName };
 }
 
 /**

@@ -27,7 +27,6 @@ const READ_OPERATIONS = [
 	"graphRecall",
 	"temporalRecall",
 	"hydrateRecall",
-	"fallbackRecall",
 ] as const;
 type MemoryReadOperation = (typeof READ_OPERATIONS)[number];
 type MemoryReadConfig =

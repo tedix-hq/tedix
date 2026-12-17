@@ -3,14 +3,12 @@ import type { DbClient } from "@tedix/db/client";
 import { getDomainByName } from "@tedix/db/queries/memory-graph/domains";
 import { recordFactAccess } from "@tedix/db/queries/memory-graph/facts";
 import type { MemoryFact } from "@tedix/db/schema/memory-graph";
-import type { GraphClient } from "../integrations/graph-db/neo4j";
 import {
 	boundRecall,
 	HYBRID_RECALL_BUDGET_MS,
 	type RecallEnvironment,
 	type RecallProvenance,
 } from "./memory-hybrid-recall";
-import { InfluenceCache } from "./memory-graph-influence-cache";
 import { recallContextMemoryFacts } from "./memory-context-recall";
 export interface AssembleParams {
 	query: string;
@@ -31,10 +29,6 @@ export interface AssembleResult {
 		provenance: RecallProvenance;
 	}>;
 }
-const influenceCache = new InfluenceCache();
-export function invalidateInfluenceCache(orgId?: string): void {
-	influenceCache.invalidate(orgId);
-}
 function section(fact: MemoryFact, tediId: string): string {
 	if (fact.visibility === "org") return "Org Knowledge";
 	if (fact.visibility === "shared") return "Shared Knowledge";
@@ -43,7 +37,6 @@ function section(fact: MemoryFact, tediId: string): string {
 export async function assembleContext(
 	db: DbClient,
 	params: AssembleParams,
-	graphClient?: GraphClient,
 ): Promise<AssembleResult> {
 	const end = performance.now() + HYBRID_RECALL_BUDGET_MS;
 	const domains = await boundRecall(
@@ -72,19 +65,6 @@ export async function assembleContext(
 		topK: 25,
 		budgetMs: end - performance.now(),
 	});
-	if (graphClient && ranked.some((item) => item.provenance.fallback)) {
-		const map = await boundRecall(
-			() => influenceCache.get(graphClient, params.orgId),
-			Math.min(50, end - performance.now()),
-			new Map<string, number>(),
-		);
-		for (const item of ranked) {
-			const rank = map.get(item.fact.id);
-			if (rank !== undefined)
-				item.score *= rank > 0.1 ? 1.2 : rank > 0.05 ? 1.1 : 1;
-		}
-		ranked.sort((a, b) => b.score - a.score);
-	}
 	const selected = ranked.slice(0, 25);
 	const provenanceById = new Map(
 		selected.map((item) => [item.factId, item.provenance]),

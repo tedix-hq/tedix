@@ -1,28 +1,16 @@
 import { and, desc, eq, gte, isNotNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
 import {
 	type MuscleMemoryKind,
 	type MuscleMemoryOrigin,
 	type NewTediMuscleMemoryItem,
 	type TediMuscleMemoryItem,
-	tediMuscleMemory,
+	tediMuscleMemory as d1MuscleMemory,
 } from "../../schema/cognitive";
 import { SKILL_PROVEN_MIN_SUCCESSES } from "../skill-lifecycle";
 
 export type { MuscleMemoryKind, MuscleMemoryOrigin };
-
-export async function createMuscleMemory(
-	db: DbClient,
-	entry: NewTediMuscleMemoryItem,
-): Promise<TediMuscleMemoryItem> {
-	const id = entry.id ?? crypto.randomUUID();
-	const [created] = await db
-		.insert(tediMuscleMemory)
-		.values({ ...entry, id })
-		.returning();
-	if (!created) throw new Error(`Failed to create muscle memory: ${id}`);
-	return created;
-}
 
 export async function listMuscleMemory(
 	db: DbClient,
@@ -34,6 +22,7 @@ export async function listMuscleMemory(
 		limit?: number;
 	},
 ): Promise<TediMuscleMemoryItem[]> {
+	const tediMuscleMemory = coreTable(db, d1MuscleMemory);
 	const conditions = [
 		eq(tediMuscleMemory.organizationId, orgId),
 		eq(tediMuscleMemory.tediId, tediId),
@@ -52,11 +41,7 @@ export async function listMuscleMemory(
 			)!,
 		);
 	}
-	const requestedLimit = options?.limit ?? 50;
-	const queryLimit = options?.includeUnproven
-		? requestedLimit
-		: Math.min(Math.max(requestedLimit * 3, requestedLimit), 200);
-	const rows = await db
+	return db
 		.select()
 		.from(tediMuscleMemory)
 		.where(and(...conditions))
@@ -64,20 +49,7 @@ export async function listMuscleMemory(
 			desc(tediMuscleMemory.usageCount),
 			desc(tediMuscleMemory.createdAt),
 		)
-		.limit(queryLimit);
-	if (options?.includeUnproven) return rows;
-
-	// Legacy ingestion could create the same named procedure more than once.
-	// Keep the most-used/newest row from the ordering above in runtime recall,
-	// while includeUnproven remains an exact administrative inventory.
-	const seenNames = new Set<string>();
-	return rows
-		.filter((entry) => {
-			if (seenNames.has(entry.name)) return false;
-			seenNames.add(entry.name);
-			return true;
-		})
-		.slice(0, requestedLimit);
+		.limit(options?.limit ?? 50);
 }
 
 /** Org-scoped single-entry read; returns undefined for foreign-org ids. */
@@ -86,6 +58,7 @@ export async function getMuscleMemoryById(
 	id: string,
 	orgId: string,
 ): Promise<TediMuscleMemoryItem | undefined> {
+	const tediMuscleMemory = coreTable(db, d1MuscleMemory);
 	const rows = await db
 		.select()
 		.from(tediMuscleMemory)
@@ -110,6 +83,7 @@ export async function recordMuscleUsage(
 	success: boolean,
 	organizationId: string,
 ): Promise<TediMuscleMemoryItem | undefined> {
+	const tediMuscleMemory = coreTable(db, d1MuscleMemory);
 	const now = new Date().toISOString();
 	const [updated] = await db
 		.update(tediMuscleMemory)
@@ -138,31 +112,21 @@ export async function upsertMuscleMemory(
 	db: DbClient,
 	item: NewTediMuscleMemoryItem,
 ): Promise<TediMuscleMemoryItem> {
-	// NOTE: D1's HTTP API rejects interactive transactions. Read-then-write
-	// without wrapping. The (tedi_id, name) lookup before insert/update is a
-	// best-effort race guard.
-	const existing = await db.query.tediMuscleMemory.findFirst({
-		where: { tediId: item.tediId, name: item.name },
-	});
-
-	if (existing) {
-		const { id: _id, ...updates } = item;
-		const [updated] = await db
-			.update(tediMuscleMemory)
-			.set({
-				...updates,
-				version: existing.version + 1,
-				updatedAt: new Date().toISOString(),
-			})
-			.where(eq(tediMuscleMemory.id, existing.id))
-			.returning();
-		return updated!;
-	}
-
-	const id = item.id ?? crypto.randomUUID();
-	const [created] = await db
+	const tediMuscleMemory = coreTable(db, d1MuscleMemory);
+	const { id = crypto.randomUUID(), organizationId, ...updates } = item;
+	const [entry] = await db
 		.insert(tediMuscleMemory)
-		.values({ ...item, id })
+		.values({ ...updates, organizationId, id })
+		.onConflictDoUpdate({
+			target: [tediMuscleMemory.tediId, tediMuscleMemory.name],
+			set: {
+				...updates,
+				version: sql`${tediMuscleMemory.version} + 1`,
+				updatedAt: new Date().toISOString(),
+			},
+			setWhere: eq(tediMuscleMemory.organizationId, organizationId),
+		})
 		.returning();
-	return created!;
+	if (!entry) throw new Error("Muscle memory belongs to another organization");
+	return entry;
 }

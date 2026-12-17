@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
 	getBacklog: vi.fn(),
 	getClient: vi.fn(),
 	getReadiness: vi.fn(),
-	invalidateCache: vi.fn(),
 	refresh: vi.fn(),
 	releaseLease: vi.fn(),
 	renewLease: vi.fn(),
@@ -36,10 +35,6 @@ vi.mock("@tedix/db/queries/graph-projection-maintenance", () => ({
 
 vi.mock("../integrations/graph-db/client", () => ({
 	getGraphClient: mocks.getClient,
-}));
-
-vi.mock("./memory-graph-context-assembly", () => ({
-	invalidateInfluenceCache: mocks.invalidateCache,
 }));
 
 const db = {} as Parameters<typeof refreshGraphProjectionAlgorithms>[0]["db"];
@@ -138,7 +133,6 @@ describe("controlled graph algorithm refresh", () => {
 				gdsEpoch: null,
 			}),
 		);
-		expect(mocks.invalidateCache).not.toHaveBeenCalled();
 		const leaseToken = mocks.acquireLease.mock.calls[0]![2];
 		expect(mocks.releaseLease).toHaveBeenCalledWith(db, "org-1", leaseToken);
 	});

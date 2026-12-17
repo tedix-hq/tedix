@@ -1,0 +1,41 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "f10699b8-2e20-4b4e-b027-ae5a78d8e59d",
+	"prevIds": ["b6b8af8d-a06e-4f47-98e4-9329ff17fbc9"],
+	"footprints": [
+		{
+			"statementType": "recreate_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_muscle_memory",
+				"idx_muscle_memory_tedi_name"
+			],
+			"writes": [
+				"s|idx|public.idx_muscle_memory_tedi_name",
+				"n|idx|public.idx_muscle_memory_tedi_name",
+				"e|idx|public.idx_muscle_memory_tedi_name",
+				"n|rel|public.idx_muscle_memory_tedi_name"
+			],
+			"reads": [
+				"n|tbl|public.tedi_muscle_memory",
+				"n|sch|public",
+				"n|col|public.tedi_muscle_memory.tedi_id",
+				"n|col|public.tedi_muscle_memory.name"
+			],
+			"sharedWrites": [],
+			"sqlHash": "22b28f5307e949d1"
+		}
+	],
+	"deltas": [
+		{
+			"op": "alter",
+			"key": "indexes\u0000[\"public\",\"idx_muscle_memory_tedi_name\"]",
+			"set": {
+				"isUnique": true
+			}
+		}
+	]
+}

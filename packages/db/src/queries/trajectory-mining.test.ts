@@ -69,16 +69,6 @@ describe("parseToolCallRef", () => {
 		});
 	});
 
-	it("tolerates the documented legacy 4-part shape (no index)", () => {
-		const parsed = parseToolCallRef("run-1:step:2:get_skill");
-		expect(parsed).toEqual({
-			runId: "run-1",
-			stepNumber: 2,
-			index: 0,
-			toolName: "get_skill",
-		});
-	});
-
 	it("rejects refs without a :step: marker or tool name", () => {
 		expect(parseToolCallRef("run-1:directives:3")).toBeNull();
 		expect(parseToolCallRef("run-1:step:2")).toBeNull();

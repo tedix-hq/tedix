@@ -49,7 +49,8 @@ export function listRecentOrganizationMemoryRevisions(
 		sql<number>`${jsonRead(db, receipt, ["revision"], "number")}`.mapWith(
 			Number,
 		);
-	// Normalize legacy UTC timestamps that use a space and omit milliseconds.
+	// Captured revisions carry the fact's SQL CURRENT_TIMESTAMP form (a space,
+	// no milliseconds) beside adapter ISO times; compare them as instants.
 	const revisionTime =
 		coreStore(db) === "postgres"
 			? sql`nullif(${writtenAt}, '')::timestamp`
@@ -211,7 +212,7 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 				[]) as unknown as MemoryRevision[],
 		);
 		let current = history.at(-1);
-		// Capture a legacy fact, or an edit made through an existing fact writer.
+		// Capture a fact written, or edited, by a writer other than this adapter.
 		if (!current || contentFor(current.value) !== fact.content) {
 			const hash = await hashValue(fact.content);
 			current = {

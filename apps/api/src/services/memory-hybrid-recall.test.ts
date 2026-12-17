@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
 	graph: vi.fn(),
 	temporal: vi.fn(),
 	hydrate: vi.fn(),
-	fallback: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/memory-graph/hybrid-recall", async (original) => ({
 	...(await original<
@@ -23,7 +22,6 @@ vi.mock("@tedix/db/queries/memory-graph/hybrid-recall", async (original) => ({
 	graphRecall: mocks.graph,
 	temporalRecall: mocks.temporal,
 	hydrateRecall: mocks.hydrate,
-	fallbackRecall: mocks.fallback,
 }));
 vi.mock("./runtime-entitlement-admission", () => ({
 	authorizeRuntimeInference: vi.fn(),
@@ -55,7 +53,6 @@ beforeEach(() => {
 	mocks.graph.mockResolvedValue([]);
 	mocks.temporal.mockResolvedValue([]);
 	mocks.hydrate.mockResolvedValue([fact("a"), fact("b")]);
-	mocks.fallback.mockResolvedValue([fact("a")]);
 });
 afterEach(() => vi.useRealTimers());
 describe("hybrid memory orchestration", () => {

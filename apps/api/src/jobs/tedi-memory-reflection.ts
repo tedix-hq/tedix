@@ -148,11 +148,11 @@ async function enrichMemory(
 ): Promise<Record<string, number>> {
 	console.log(`[Scheduled] Starting MemoryReflectionWorkflow (${runId})`);
 	const { listOrganizations } = await import("@tedix/db/queries/organizations");
-	const { backfillFactSearch } =
+	const { pruneExpiredFactRecall } =
 		await import("@tedix/db/queries/memory-graph/hybrid-recall");
 	const db = coreDb(env);
 
-	let searchRowsBackfilled = 0;
+	let recallRowsPruned = 0;
 	let organizationsDispatched = 0;
 	for (let offset = 0; ; offset += ORGANIZATION_PAGE_SIZE) {
 		const orgs = await listOrganizations(db, {
@@ -161,11 +161,11 @@ async function enrichMemory(
 		});
 		for (const org of orgs) {
 			try {
-				searchRowsBackfilled += await backfillFactSearch(db, {
+				recallRowsPruned += await pruneExpiredFactRecall(db, {
 					organizationId: org.id,
 				});
 			} catch (error) {
-				console.warn("[Scheduled] Memory search backfill unavailable", {
+				console.warn("[Scheduled] Memory recall prune unavailable", {
 					orgId: org.id,
 					error: error instanceof Error ? error.name : "unknown",
 				});
@@ -186,7 +186,7 @@ async function enrichMemory(
 	}
 
 	return {
-		searchRowsBackfilled,
+		recallRowsPruned,
 		organizationsDispatched,
 		workflowsDispatched: organizationsDispatched,
 	};

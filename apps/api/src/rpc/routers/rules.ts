@@ -74,8 +74,7 @@ async function caller(context: BaseContext) {
 function result(fact: MemoryFact): Rule {
 	const feed = record(fact.metadata?.learningFeed);
 	const managed = record(fact.metadata?.managedRule);
-	const personal =
-		fact.visibility === "private" && typeof feed.ownerUserId === "string";
+	const personal = fact.visibility === "private";
 	const revisions = (fact.metadata?.memoryAdapterRevisions ??
 		[]) as unknown as MemoryRevision[];
 	const history: Rule["history"] = revisions.map((r) => ({

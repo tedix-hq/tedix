@@ -23,7 +23,6 @@ import {
 } from "@tedix/db/queries/graph-projection/readiness";
 import { commitGraphProjectionMaintenanceGdsSuccess } from "@tedix/db/queries/graph-projection-maintenance";
 import { getGraphClient } from "../integrations/graph-db/client";
-import { invalidateInfluenceCache } from "./memory-graph-context-assembly";
 import { graphProjectionReadAdmission } from "./graph-projection-certification";
 
 export class GraphProjectionAlgorithmRefreshError extends Error {
@@ -186,7 +185,6 @@ export async function refreshGraphProjectionAlgorithms(input: {
 				"Graph GDS refresh was canceled or lost its terminal readiness fence; no freshness stamp was recorded",
 			);
 		}
-		invalidateInfluenceCache(input.organizationId);
 		return { watermark, epoch };
 	} finally {
 		await releaseGraphProjectionLease(

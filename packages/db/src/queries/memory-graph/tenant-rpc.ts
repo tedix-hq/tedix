@@ -86,11 +86,6 @@ const operations = {
 		scope: TenantScope,
 		input: Omit<Parameters<typeof browseMemory>[1], keyof TenantScope>,
 	) => browseMemory(store.db, { ...input, ...scope }),
-	fallbackRecall: (
-		store: Store,
-		scope: TenantScope,
-		input: Omit<recall.RecallScope, keyof TenantScope>,
-	) => recall.fallbackRecall(store.db, { ...input, ...scope }),
 	createFact: (
 		store: Store,
 		scope: TenantScope,

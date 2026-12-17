@@ -865,21 +865,6 @@ export async function hydrateRecall(
 	const rows = await withinBudget(db, select, budgetMs);
 	return filterEvidenceBackedLessons(db, scope, rows);
 }
-export async function fallbackRecall(
-	db: DbQueryClient,
-	scope: RecallScope,
-): Promise<MemoryFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	scope = { ...scope, ...normalizeTenantScope(scope) };
-	const rows = await db
-		.select()
-		.from(memoryFacts)
-		.where(eligible(db, scope))
-		.orderBy(desc(memoryFacts.confidence), desc(memoryFacts.createdAt))
-		.limit(100);
-	return filterEvidenceBackedLessons(db, scope, rows);
-}
-
 /**
  * Count at most one retrieval per fact every five minutes. Expertise uses this
  * approximate frequency; lifecycle readers retain freshness within five minutes.
@@ -919,36 +904,26 @@ export async function recordRecallAccess(
 		);
 }
 
-/** Repair old rows in bounded, repeatable chunks; new writes are trigger-synced. */
-export async function backfillFactSearch(
+/**
+ * Drop recall-index rows whose fact ended or expired since it was indexed.
+ * The recall view compares valid_to and expiresAt with the current time, so
+ * passing time (not a write) is what makes these rows stale.
+ */
+export async function pruneExpiredFactRecall(
 	db: DbQueryClient,
 	tenantScope: TenantScope,
 	limit = 500,
 ): Promise<number> {
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
-	// Postgres searches source rows directly and has no FTS5 projection to repair.
+	// Postgres searches source rows directly and has no FTS5 projection.
 	if (coreStore(db) === "postgres") return 0;
 	// Stays raw: FTS5 shadow tables and changes() reads have no Drizzle builder.
-	const results = await db.batch([
-		db.run(sql`INSERT OR REPLACE INTO memory_fact_fts(rowid, fact_id, organization_id, text, entity_names)
-		SELECT rowid, fact_id, organization_id, text, entity_names FROM memory_fact_search_documents d
-		WHERE d.organization_id = ${orgId} AND NOT EXISTS (SELECT 1 FROM memory_fact_fts x WHERE x.rowid = d.rowid)
-		ORDER BY d.rowid LIMIT ${Math.min(500, Math.max(1, limit))}`),
-		db.get<{ changed: number }>(sql`SELECT changes() AS changed`),
+	const [, pruned] = await db.batch([
 		db.run(sql`DELETE FROM memory_fact_fts_recall WHERE rowid IN (
 		SELECT rowid FROM memory_fact_fts_recall x WHERE x.organization_id = ${orgId}
 		AND NOT EXISTS (SELECT 1 FROM memory_fact_recall_documents d WHERE d.rowid = x.rowid)
 		ORDER BY rowid LIMIT ${Math.min(500, Math.max(1, limit))})`),
 		db.get<{ changed: number }>(sql`SELECT changes() AS changed`),
-		db.run(sql`INSERT OR REPLACE INTO memory_fact_fts_recall(rowid, fact_id, organization_id, text, entity_names)
-		SELECT rowid, fact_id, organization_id, text, entity_names FROM memory_fact_recall_documents d
-		WHERE d.organization_id = ${orgId} AND NOT EXISTS (SELECT 1 FROM memory_fact_fts_recall x WHERE x.rowid = d.rowid)
-		ORDER BY d.rowid LIMIT ${Math.min(500, Math.max(1, limit))}`),
-		db.get<{ changed: number }>(sql`SELECT changes() AS changed`),
 	]);
-	return (
-		(results[1]?.changed ?? 0) +
-		(results[3]?.changed ?? 0) +
-		(results[5]?.changed ?? 0)
-	);
+	return pruned?.changed ?? 0;
 }

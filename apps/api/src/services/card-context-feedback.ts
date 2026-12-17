@@ -229,7 +229,7 @@ async function learnCardContext(
 		listArchivedLearningFeedLessons(
 			context.db,
 			{ organizationId: organizationId },
-			[topicKey],
+			topicKey,
 		),
 	]);
 	// Respect edits, rejection and removal in Brain; repeated clicks cannot recreate a rule.

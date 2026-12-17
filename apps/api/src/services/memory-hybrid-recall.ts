@@ -1,11 +1,9 @@
 import { MEMORY_RERANK_MODEL } from "@tedix/api-contract/schemas/retrieval-models";
 import type { DbClient } from "@tedix/db/client";
 import {
-	fallbackRecall,
 	graphRecall,
 	hydrateRecall,
 	lexicalRecall,
-	recallTerms,
 	temporalRecall,
 	type RecallCandidate,
 	type RecallScope,
@@ -98,18 +96,6 @@ export function fuseRecall(
 		(a, b) => b.score - a.score || a.factId.localeCompare(b.factId),
 	);
 }
-export function legacyRecallScore(fact: MemoryFact, query: string): number {
-	const terms = recallTerms(query);
-	const text = `${fact.summary ?? ""}\n${fact.content}`.toLowerCase();
-	return (
-		(terms.length
-			? terms.filter((term) => text.includes(term)).length / terms.length
-			: 0) *
-			0.65 +
-		fact.confidence * 0.35 +
-		(fact.priority === "core" ? 0.2 : 0)
-	);
-}
 
 export async function recallMemoryFacts(
 	db: DbClient,
@@ -129,27 +115,10 @@ export async function recallMemoryFacts(
 		);
 	const left = () => Math.max(0, end - performance.now());
 	const topK = Math.min(100, Math.max(1, params.topK ?? 10));
-	let missingIndex = false;
 	const armBudget = Math.min(450, left());
 	const [lexical, graph, temporal] = await Promise.all([
 		boundRecall(
-			async () => {
-				try {
-					return await lexicalRecall(db, params, params.query, armBudget);
-				} catch (error) {
-					let cause: unknown = error;
-					for (let depth = 0; depth < 4 && cause; depth++) {
-						if (
-							/no such (table|module).*memory_fact_fts|no such module.*fts5/i.test(
-								String(cause),
-							)
-						)
-							missingIndex = true;
-						cause = cause instanceof Error ? cause.cause : undefined;
-					}
-					return [];
-				}
-			},
+			() => lexicalRecall(db, params, params.query, armBudget),
 			armBudget,
 			[],
 		),
@@ -164,22 +133,6 @@ export async function recallMemoryFacts(
 			[],
 		),
 	]);
-	if (missingIndex) {
-		const rows = await boundRecall(
-			() => fallbackRecall(db, params),
-			Math.min(300, left()),
-			[],
-		);
-		return rows
-			.map((fact) => ({
-				factId: fact.id,
-				fact,
-				score: legacyRecallScore(fact, params.query),
-				provenance: { arms: [], fusionScore: 0, fallback: true },
-			}))
-			.sort((a, b) => b.score - a.score || a.factId.localeCompare(b.factId))
-			.slice(0, topK);
-	}
 	const fused = fuseRecall({ lexical, graph, temporal });
 	// Hydrate all arm candidates before taking the rerank shortlist: private,
 	// cross-tenant or expired semantic IDs cannot displace eligible candidates.

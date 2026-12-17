@@ -341,21 +341,3 @@ it("lets a gateway agent manage only its authenticated person's personal rules",
 		).state,
 	).toBe("active");
 });
-
-it("includes legacy team lessons whose default private visibility has no personal owner", async () => {
-	const f = fixture();
-	const id = crypto.randomUUID();
-	await f.db.insert(memoryFacts).values({
-		id,
-		organizationId: "org-1",
-		content: "A legacy team lesson.",
-		factType: "preference",
-		topicKey: "learning-feed:decision:general:general:legacy",
-		reviewStatus: "confirmed",
-		usePolicy: "can_use_as_instruction",
-	});
-	expect(
-		(await f.client().list({ scope: "organization" })).rules,
-	).toMatchObject([{ id, scope: "organization", origin: "mined" }]);
-	expect((await f.client().list({ scope: "personal" })).rules).toEqual([]);
-});

@@ -10848,7 +10848,7 @@ export const tediMuscleMemory = pgTable(
 		index("idx_muscle_memory_kind").on(t["kind"]),
 		index("idx_muscle_memory_origin").on(t["origin"]),
 		index("idx_muscle_memory_source_skill").on(t["sourceSkillId"]),
-		index("idx_muscle_memory_tedi_name").on(t["tediId"], t["name"]),
+		uniqueIndex("idx_muscle_memory_tedi_name").on(t["tediId"], t["name"]),
 		foreignKey({
 			name: "tedi_muscle_memory_tedi_id_tedis_id_fk",
 			columns: [t["tediId"]],
