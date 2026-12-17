@@ -16,6 +16,7 @@ import { coreTable } from "@tedix/db/core-store/client";
 import * as coreStoreClient from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { isSkillRunWorkflowRetired } from "@tedix/db/queries/skill-runtime-fences";
+import { listRuntimeGatewayApps } from "@tedix/db/queries/skill-runtime-store";
 import { listSkillRunsForOrg } from "@tedix/db/queries/skill-runs/list";
 import { and, eq } from "drizzle-orm";
 import { apps } from "@tedix/db/schema/apps";
@@ -530,6 +531,27 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(
 				await resolveSkillWorkflowMcpGateway(db, "other", "tedi"),
 			).toBeNull();
+		});
+
+		test("caps the gateway app list in ascending slug order", async () => {
+			const slugs = Array.from(
+				{ length: 502 },
+				(_, index) => `test-app-${String(index).padStart(3, "0")}`,
+			);
+			const fixtures = slugs.toReversed().map((slug) => ({
+				id: slug,
+				organizationId: "other",
+				name: slug,
+				slug,
+			}));
+			const table = coreTable(db, apps);
+			const batchSize = 10; // Keep inserts, including bound defaults, under D1's limit.
+			for (let start = 0; start < fixtures.length; start += batchSize) {
+				await db.insert(table).values(fixtures.slice(start, start + batchSize));
+			}
+
+			const rows = await listRuntimeGatewayApps(db, "other");
+			expect(rows.map((row) => row.slug)).toEqual(slugs.slice(0, 500));
 		});
 
 		test("fences epoch start and outcome until the run is retired", async () => {

@@ -482,15 +482,22 @@ export async function listRuntimeGatewayApps(
 	db: DbClient,
 	organizationId: string,
 ) {
+	const limit = 500;
 	const t = coreTable(db, apps);
-	return db
+	const rows = await db
 		.select({
 			organization_id: t.organizationId,
 			slug: t.slug,
 			metadata: t.metadata,
 		})
 		.from(t)
-		.where(eq(t.organizationId, organizationId));
+		.where(eq(t.organizationId, organizationId))
+		.orderBy(asc(t.slug))
+		.limit(limit + 1);
+	if (rows.length <= limit) return rows;
+
+	console.warn("runtime_gateway_apps_truncated", { organizationId, limit });
+	return rows.slice(0, limit);
 }
 
 export async function getRuntimeArtifactInlineContent(
