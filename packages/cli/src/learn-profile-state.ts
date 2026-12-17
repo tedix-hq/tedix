@@ -24,12 +24,21 @@ export interface ProfileState {
 	space?: { organization: string; workspaceId: string; outputId?: string };
 }
 
+function isPlainObject(value: unknown): boolean {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export function readProfileState(path: string): ProfileState {
 	try {
 		const state = JSON.parse(readFileSync(path, "utf8"));
-		if (state?.version === 1) return state;
+		if (
+			state?.version === 1 &&
+			isPlainObject(state.facts) &&
+			isPlainObject(state.summaries)
+		)
+			return state;
 	} catch {
-		/* First run. */
+		/* Missing or unreadable cache. */
 	}
 	return { version: 1, facts: {}, summaries: {} };
 }

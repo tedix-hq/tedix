@@ -1,6 +1,31 @@
 import { describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { publicText } from "./learn-profile-digest";
 import { publishDocSource } from "./learn-profile-document";
+import { readAllFacts, readProfileState } from "./learn-profile-state";
+
+describe("readProfileState", () => {
+	it("resets malformed version 1 caches so facts can be read", async () => {
+		const home = mkdtempSync(join(tmpdir(), "tedix-learn-profile-"));
+		try {
+			const path = join(home, "state.json");
+			for (const cached of [
+				{ version: 1 },
+				{ version: 1, facts: null, summaries: {} },
+				{ version: 1, facts: {}, summaries: [] },
+			]) {
+				writeFileSync(path, JSON.stringify(cached));
+				const state = readProfileState(path);
+				await expect(readAllFacts([], state, home)).resolves.toEqual([]);
+				expect(state).toEqual({ version: 1, facts: {}, summaries: {} });
+			}
+		} finally {
+			rmSync(home, { recursive: true, force: true });
+		}
+	});
+});
 
 describe("profile summaries", () => {
 	it("removes contact details and secrets while preserving dates and short numbers", () => {
