@@ -22,6 +22,8 @@ import {
 	assembleCompletedContentFromDeltas,
 } from "./recovery-artifacts";
 
+const MAX_PROMOTION_DELTAS = 2_000;
+
 export async function findCompletedMessageForRun(
 	context: BaseContext,
 	input: {
@@ -167,7 +169,15 @@ export async function promoteLatestDeltaToCompletedMessage(
 		runId: input.runId,
 		kind: "message.delta",
 		order: "asc",
+		limit: MAX_PROMOTION_DELTAS,
 	});
+	if (deltas.length >= MAX_PROMOTION_DELTAS) {
+		console.warn(
+			"[cognitiveRuntime.recordEvent] skipped completed message promotion at delta limit",
+			{ runId: input.runId, tediId: input.tediId, deltaCount: deltas.length },
+		);
+		return null;
+	}
 	if (deltas.length === 0) return null;
 	const {
 		content: bestContent,

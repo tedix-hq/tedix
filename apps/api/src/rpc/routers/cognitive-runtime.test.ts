@@ -993,6 +993,44 @@ describe("cognitive runtime router invariants", () => {
 		},
 	);
 
+	it("bounds the delta read and skips promotion for a long completed run", async () => {
+		const db = createRuntimeDb();
+		const client = createRuntimeClient(createContext(db));
+		const run = { conversationId: "agent:main:qa", runId: "run-long-stream" };
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		db.events.push(
+			...Array.from({ length: 2_001 }, (_, index) =>
+				normalizeRuntimeEventInsert({
+					id: `delta-${index}`,
+					organizationId: ORG_ID,
+					tediId: TEDI_ID,
+					kind: "message.delta",
+					...run,
+					messageId: "assistant:run-long-stream",
+					sequence: index + 1,
+					delta: "token ",
+					runtimeBackend: AGENTS_RUNTIME.backend,
+					createdAt: new Date(
+						Date.parse("2026-05-25T08:00:00.000Z") + index,
+					).toISOString(),
+				}),
+			),
+		);
+
+		await completeRun(client, run, "2026-05-25T08:01:00.000Z");
+
+		expect(db.events.some((event) => event.kind === "run.completed")).toBe(
+			true,
+		);
+		expect(db.events.some((event) => event.kind === "message.completed")).toBe(
+			false,
+		);
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining("skipped completed message promotion"),
+			{ runId: run.runId, tediId: TEDI_ID, deltaCount: 2_000 },
+		);
+	});
+
 	it("assembles chunked deltas into a pending message while streaming", async () => {
 		const client = createRuntimeClient(createContext(createRuntimeDb()));
 		const run = { conversationId: "agent:main:qa", runId: "run-streaming" };
