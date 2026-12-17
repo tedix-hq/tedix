@@ -21,6 +21,13 @@ import {
 } from "./supervise-runners";
 
 export const MACHINE_TOOLS_LOG = "dev.tedix.machine-tools.log";
+const MACHINE_TOOLS_STOP_GRACE_MS = 10_000;
+
+interface RunningMachineTools {
+	child: RunnerChild;
+	startedAt: number;
+	stopTimer?: ReturnType<typeof setTimeout>;
+}
 
 /**
  * Keeps one process per machine answering a tedi's machine tool calls, apart
@@ -29,7 +36,7 @@ export const MACHINE_TOOLS_LOG = "dev.tedix.machine-tools.log";
  * it signs in as that runner does, and restarted like a runner.
  */
 export class MachineToolsDuty {
-	private running: { child: RunnerChild; startedAt: number } | undefined;
+	private running: RunningMachineTools | undefined;
 	private exits: number[] = [];
 	private restartAt = 0;
 
@@ -79,12 +86,17 @@ export class MachineToolsDuty {
 			/* Counted as an exit below. */
 		}
 		if (!child?.pid) return this.noteExit(null, now);
-		const entry = { child, startedAt: now };
+		const entry: RunningMachineTools = { child, startedAt: now };
 		this.running = entry;
 		this.log(`started (pid ${child.pid})`);
 		child.onExit((code) => {
 			if (this.running !== entry) return;
 			this.running = undefined;
+			if (entry.stopTimer !== undefined) {
+				clearTimeout(entry.stopTimer);
+				this.log("exited after stop request");
+				return;
+			}
 			const at = (this.deps.now ?? Date.now)();
 			// Left for changed settings or an updated CLI: start again at once.
 			if (
@@ -112,8 +124,11 @@ export class MachineToolsDuty {
 	/** Called when no runner serves machine tools and when the supervisor exits. */
 	stop(): void {
 		const entry = this.running;
-		if (!entry) return;
-		this.running = undefined;
+		if (!entry || entry.stopTimer !== undefined) return;
+		entry.stopTimer = setTimeout(() => {
+			this.log("did not exit after SIGTERM; sending SIGKILL");
+			entry.child.stop("SIGKILL");
+		}, MACHINE_TOOLS_STOP_GRACE_MS).unref();
 		this.log("stopping");
 		entry.child.stop("SIGTERM");
 	}

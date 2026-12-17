@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	spyOn,
+	test,
+	vi,
+} from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
@@ -22,6 +30,7 @@ import {
 } from "./lane-process-recovery";
 import { listRunners } from "./supervise-runners-command";
 import { readDutyStatuses } from "./supervise-duty-status";
+import { MachineToolsDuty } from "./supervise-machine-tools";
 import {
 	hasRetainedRunners,
 	RUNNERS_FILE,
@@ -59,6 +68,69 @@ beforeEach(() => {
 	config = mkdtempSync(join(tmpdir(), "tedix-runners-"));
 });
 afterEach(() => rmSync(config, { recursive: true, force: true }));
+
+describe("supervising machine tools", () => {
+	test.each([true, false])(
+		"waits for the exit callback before replacing the child (exits on SIGTERM: %s)",
+		(exitsOnTerm) => {
+			const signals: NodeJS.Signals[] = [];
+			const exits: Parameters<RunnerChild["onExit"]>[0][] = [];
+			const duty = new MachineToolsDuty({
+				env: { TEDIX_CONFIG_DIR: config, PATH: "" },
+				log: () => {},
+				program: () => ["/bin/tedix", []],
+				spawn: (_command, args) => {
+					expect(args).toContain("--machine-tools-only");
+					return {
+						pid: 100 + exits.length,
+						onExit: (listener) => exits.push(listener),
+						stop: (signal) => signals.push(signal),
+					};
+				},
+			});
+			const write = (enabled: boolean) =>
+				writeFileSync(
+					join(config, RUNNERS_FILE),
+					JSON.stringify({ version: 1, runners: [runner({ enabled })] }),
+				);
+
+			vi.useFakeTimers();
+			try {
+				write(true);
+				duty.tick();
+				expect(exits).toHaveLength(1);
+				write(false);
+				duty.tick();
+				duty.stop();
+				write(true);
+				duty.tick();
+				expect(exits).toHaveLength(1);
+				expect(duty.isRunning()).toBe(true);
+				expect(signals).toEqual(["SIGTERM"]);
+				vi.advanceTimersByTime(9_999);
+				expect(signals).toEqual(["SIGTERM"]);
+
+				if (!exitsOnTerm) {
+					vi.advanceTimersByTime(1);
+					expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+					duty.tick();
+					expect(exits).toHaveLength(1);
+				}
+
+				exits[0]!(null, exitsOnTerm ? "SIGTERM" : "SIGKILL");
+				expect(duty.isRunning()).toBe(false);
+				duty.tick();
+				expect(exits).toHaveLength(2);
+				vi.advanceTimersByTime(10_000);
+				expect(signals).toEqual(
+					exitsOnTerm ? ["SIGTERM"] : ["SIGTERM", "SIGKILL"],
+				);
+			} finally {
+				vi.useRealTimers();
+			}
+		},
+	);
+});
 
 describe("running the dispatchers", () => {
 	type Fake = RunnerChild & {
