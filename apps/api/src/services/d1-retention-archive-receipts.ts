@@ -79,15 +79,30 @@ export async function writeD1RetentionRowTraceReceipt(
 	return written !== null;
 }
 
+export class D1RetentionArchiveStorageError extends Error {
+	constructor(cause: unknown) {
+		super("Retention archive storage read failed", { cause });
+		this.name = "D1RetentionArchiveStorageError";
+	}
+}
+
+async function readArchiveStorage<T>(read: () => Promise<T>): Promise<T> {
+	try {
+		return await read();
+	} catch (error) {
+		throw new D1RetentionArchiveStorageError(error);
+	}
+}
+
 async function verifyArchive(
 	bucket: Pick<R2Bucket, "get">,
 	receipt: D1RetentionArchiveReceipt,
 ): Promise<NonNullable<D1RetentionArchiveReadResult["readback"]>> {
-	const object = await bucket.get(receipt.objectKey);
+	const object = await readArchiveStorage(() => bucket.get(receipt.objectKey));
 	if (!object) return { status: "missing" };
 	if (object.size !== receipt.compressedBytes)
 		return { status: "size_mismatch", compressedBytes: object.size };
-	const bytes = await object.arrayBuffer();
+	const bytes = await readArchiveStorage(() => object.arrayBuffer());
 	const sha256 = await sha256Hex(bytes);
 	if (sha256 !== receipt.sha256) return { status: "checksum_mismatch", sha256 };
 	let ndjson: string;
@@ -131,7 +146,9 @@ export async function readD1RetentionArchiveReceipt(
 
 	const runId = `cron-${input.scheduledTime}`;
 	const prefix = receiptPrefix(input.table, organizationId, runId);
-	const page = await bucket.list({ prefix, limit: 1, cursor: input.cursor });
+	const page = await readArchiveStorage(() =>
+		bucket.list({ prefix, limit: 1, cursor: input.cursor }),
+	);
 	const nextCursor = page.truncated ? page.cursor : null;
 	const entry = page.objects[0];
 	if (!entry) return { receipt: null, readback: null, nextCursor };
@@ -140,9 +157,9 @@ export async function readD1RetentionArchiveReceipt(
 		!/^[a-f0-9]{64}\.json$/.test(entry.key.slice(prefix.length))
 	)
 		throw new Error("Invalid archive receipt key");
-	const object = await bucket.get(entry.key);
+	const object = await readArchiveStorage(() => bucket.get(entry.key));
 	if (!object) return { receipt: null, readback: null, nextCursor };
-	const bytes = await object.arrayBuffer();
+	const bytes = await readArchiveStorage(() => object.arrayBuffer());
 	if ((await sha256Hex(bytes)) !== entry.key.slice(prefix.length, -5))
 		throw new Error("Invalid archive receipt checksum");
 	const receipt = D1RetentionArchiveReceiptSchema.parse(

@@ -171,24 +171,27 @@ const verifyRetentionArchive = authedOrganizationsOs.verifyRetentionArchive
 	.handler(async ({ input, context }) => {
 		if (!getD1RetentionTableSpec(input.table))
 			throw createError(ErrorCodes.BAD_REQUEST, "Unsupported retention table");
-		const { readD1RetentionArchiveReceipt } =
+		const { D1RetentionArchiveStorageError, readD1RetentionArchiveReceipt } =
 			await import("../../services/d1-retention-archive-receipts");
-		try {
-			return await readD1RetentionArchiveReceipt(
-				context.env.TEDI_R2_BUCKET,
-				context.organizationId,
-				input,
-			);
-		} catch (error) {
+		const result = await readD1RetentionArchiveReceipt(
+			context.env.TEDI_R2_BUCKET,
+			context.organizationId,
+			input,
+		).catch((error: unknown) => {
 			console.error({
 				event: "d1.retention.archive_readback_failed",
 				exception: safeExceptionTopology(error),
 			});
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
+				error instanceof D1RetentionArchiveStorageError
+					? ErrorCodes.SERVICE_UNAVAILABLE
+					: ErrorCodes.INTERNAL_SERVER_ERROR,
 				"Archive receipt could not be read",
 			);
-		}
+		});
+		if (result.receipt === null && result.nextCursor === null)
+			throw createError(ErrorCodes.NOT_FOUND, "Archive receipt not found");
+		return result;
 	});
 
 /**

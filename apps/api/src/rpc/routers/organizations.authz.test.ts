@@ -104,10 +104,8 @@ describe("organizations authorization-plane composition", () => {
 			const client = createRouterClient(organizationsContractRouter, {
 				context,
 			});
-			await expect(client.verifyRetentionArchive(input)).resolves.toEqual({
-				receipt: null,
-				readback: null,
-				nextCursor: null,
+			await expect(client.verifyRetentionArchive(input)).rejects.toMatchObject({
+				code: "NOT_FOUND",
 			});
 		}
 		expect(list).toHaveBeenCalledTimes(3);
@@ -131,6 +129,31 @@ describe("organizations authorization-plane composition", () => {
 			});
 		}
 		expect(list).not.toHaveBeenCalled();
+	});
+
+	it("returns SERVICE_UNAVAILABLE when R2 fails to read a listed retention receipt", async () => {
+		const key = `d1-archive-receipts/v1/audit_events/${ORGANIZATION_ID}/cron-0/${"a".repeat(64)}.json`;
+		const get = vi
+			.fn<R2Bucket["get"]>()
+			.mockRejectedValue(new Error("R2 unavailable"));
+		const env = {
+			ENVIRONMENT: "test",
+			TEDI_R2_BUCKET: {
+				list: async () => ({ objects: [{ key }], truncated: false }),
+				get,
+			},
+		} as unknown as CloudflareEnv;
+		const client = createRouterClient(organizationsContractRouter, {
+			context: userContext({ env, userRole: "owner" }),
+		});
+
+		await expect(
+			client.verifyRetentionArchive({
+				scheduledTime: 0,
+				table: "audit_events",
+			}),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		expect(get).toHaveBeenCalledWith(key);
 	});
 
 	it("requires apps:read machine scope for organization-bound reads", async () => {
