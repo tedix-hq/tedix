@@ -160,7 +160,7 @@ const createProcedure = authOs.create
 		const existing = await getProjectByKey(context.db, orgId, input.key);
 		if (existing) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				`Project key "${input.key}" already exists in this organization`,
 			);
 		}
