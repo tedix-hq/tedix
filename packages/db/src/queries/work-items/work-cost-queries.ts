@@ -703,6 +703,7 @@ export async function summarizeWorkCostVariance(
 		limit?: number;
 	},
 ) {
+	const limit = Math.min(Math.max(Math.trunc(p.limit ?? 500), 1), 500);
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
 	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
 	const actual = observedCostMicros(db, outcomes);
@@ -774,7 +775,7 @@ export async function summarizeWorkCostVariance(
 				cohort.tool,
 				cohort.model,
 			)
-			.limit(p.limit ?? 500),
+			.limit(limit + 1),
 		db
 			.with(cohort)
 			.select({
@@ -824,7 +825,8 @@ export async function summarizeWorkCostVariance(
 	return {
 		since: p.since,
 		until: p.until,
-		byAgentAndModel,
+		byAgentAndModel: byAgentAndModel.slice(0, limit),
+		byAgentAndModelTruncated: byAgentAndModel.length > limit,
 		worstWorkItems,
 		unpricedAttempts: unpricedAttempts.slice(0, 50),
 		unpricedAttemptsTruncated: unpricedAttempts.length > 50,

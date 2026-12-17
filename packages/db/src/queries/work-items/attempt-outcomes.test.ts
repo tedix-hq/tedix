@@ -11,7 +11,11 @@ import { startWorkItemAttempt } from "./attempts";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import { recordExpiredAttemptCost } from "./expired-attempt-cost";
 import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
-import { readRunnerUsage, sumWorkItemRunCosts } from "./work-cost-queries";
+import {
+	readRunnerUsage,
+	summarizeWorkCostVariance,
+	sumWorkItemRunCosts,
+} from "./work-cost-queries";
 import { summarizeTaskLabels } from "./task-label-report";
 import {
 	summarizeRoutingOutcomes,
@@ -152,6 +156,35 @@ function weeklyReading(
 }
 
 describe("attempt outcome records", () => {
+	it("clamps the cost variance group limit and reports omitted groups", async () => {
+		const { sqlite, db } = fixture();
+		seed(sqlite, "cost-work");
+		const addAttempt = sqlite.prepare(
+			`INSERT INTO work_attempt_outcomes
+			 (id, org_id, work_item_id, attempt_id, attempt_number, work_kind, risk_level, executor_type, executor_id, tool, model, started_at, finished_at, outcome)
+			 VALUES (?, 'org', 'cost-work', ?, ?, 'coding', 'medium', 'tedi', 'worker', 'tedi', ?, ?, ?, 'succeeded')`,
+		);
+		for (let attempt = 1; attempt <= 501; attempt++) {
+			const id = `attempt-${attempt}`;
+			addAttempt.run(id, id, attempt, `model-${attempt}`, NOW, LATER);
+		}
+
+		for (const [limit, expected] of [
+			[undefined, 500],
+			[1000, 500],
+			[0, 1],
+		] as const) {
+			const report = await summarizeWorkCostVariance(db, {
+				orgId: "org",
+				since: NOW,
+				until: LATER,
+				limit,
+			});
+			expect(report.byAgentAndModel).toHaveLength(expected);
+			expect(report.byAgentAndModelTruncated).toBe(true);
+		}
+	});
+
 	it("counts each completed item once and includes its earlier retries in the project cost", async () => {
 		const { sqlite, db } = fixture();
 		const since = "2026-10-02T00:00:00.000Z";

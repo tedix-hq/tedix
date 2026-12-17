@@ -187,6 +187,7 @@ export const GetAttemptOutcomeSummaryResultSchema = z.object({
 					WorkCostVarianceTotalsSchema.shape,
 				),
 			),
+			byAgentAndModelTruncated: z.boolean(),
 			worstWorkItems: z.array(
 				WorkCostVarianceTotalsSchema.extend({
 					workItemId: z.uuid(),

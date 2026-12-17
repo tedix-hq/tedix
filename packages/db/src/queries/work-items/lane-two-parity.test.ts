@@ -761,5 +761,6 @@ for (const store of ["d1", "postgres"] as const)
 			expect(report.unpricedAttempts).toMatchObject([
 				{ workItemId: "cost-work", model: "m" },
 			]);
+			expect(report.byAgentAndModelTruncated).toBe(false);
 		});
 	});
