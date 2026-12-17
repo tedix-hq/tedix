@@ -1,3 +1,4 @@
+import { ORPCError, ResponseError } from "@orpc/client";
 import { POPPY_SCOPES } from "@tedix/api-contract/schemas/personal-agent-session";
 import { getApiClient } from "./lib/api-client";
 import { poppyAccessError, poppyAccessToken } from "./personal-agent-session";
@@ -102,7 +103,17 @@ export async function handlePersonalAgentConversations(input: {
 				...(result.httpStatus === 429 ? { "Retry-After": "60" } : {}),
 			},
 		});
-	} catch {
+	} catch (error) {
+		if (
+			error instanceof ORPCError &&
+			error.cause instanceof ResponseError &&
+			error.cause.response.status >= 400 &&
+			error.cause.response.status < 500
+		)
+			return Response.json(
+				{ error: "invalid_request" },
+				{ status: 400, headers },
+			);
 		return Response.json({ error: "unavailable" }, { status: 503, headers });
 	}
 }
