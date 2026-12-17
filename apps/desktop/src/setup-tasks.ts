@@ -198,24 +198,36 @@ export async function enableTasks(
 				);
 		} else {
 			mkdirSync(repo, { recursive: true });
-			if (!isCodeProject(repo)) {
-				await run("git", ["init", "-q", repo], { timeoutMs: 15_000 });
-				await run(
-					"git",
-					[
-						"-C",
-						repo,
-						"-c",
-						"user.name=Tedix",
-						"-c",
-						"user.email=local@tedix.local",
-						"commit",
-						"--allow-empty",
-						"-q",
-						"-m",
-						"Initialize workspace",
-					],
-					{ timeoutMs: 15_000 },
+			const initialized = isCodeProject(repo);
+			if (!initialized)
+				await must(run("git", ["init", "-q", repo], { timeoutMs: 15_000 }));
+			// A failed first commit leaves the Git folder behind for the next try.
+			if (
+				!initialized ||
+				!(
+					await run("git", ["-C", repo, "rev-parse", "--verify", "HEAD"], {
+						timeoutMs: 15_000,
+					})
+				).ok
+			) {
+				await must(
+					run(
+						"git",
+						[
+							"-C",
+							repo,
+							"-c",
+							"user.name=Tedix",
+							"-c",
+							"user.email=local@tedix.local",
+							"commit",
+							"--allow-empty",
+							"-q",
+							"-m",
+							"Initialize workspace",
+						],
+						{ timeoutMs: 15_000 },
+					),
 				);
 			}
 		}

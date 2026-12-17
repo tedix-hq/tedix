@@ -3,6 +3,7 @@ import { afterAll, expect, mock, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	rmSync,
 	statSync,
@@ -35,6 +36,7 @@ let sharedLoginFenced = false;
 const expiredWorkspaces = new Set<string>();
 const fixtureSignInCode = "a".repeat(90);
 let setupListOutput: string | undefined;
+let failingGitCommand: "init" | "commit" | undefined;
 const shell = await import("./shell");
 mock.module("./shell", () => ({
 	...shell,
@@ -57,6 +59,13 @@ mock.module("./shell", () => ({
 			return { ok: true, output: setupListOutput };
 		}
 		calls.push(args);
+		if (file === "git" && failingGitCommand) {
+			if (args.includes(failingGitCommand))
+				return { ok: false, output: `fatal: ${failingGitCommand} failed` };
+			if (args[0] === "init") mkdirSync(join(folder, "no-project", ".git"));
+			if (args.includes("rev-parse"))
+				return { ok: false, output: "fatal: Needed a single revision" };
+		}
 		if (args.includes("login")) {
 			options.onLine?.("https://example.com/authorize");
 			const result = new Promise<RunResult>((resolve) => {
@@ -271,6 +280,41 @@ test("one task-enable action waits for authorization then installs and starts wi
 	expect(starts).toBe(1);
 	expect(setupState().steps["run:codex"]?.done).toBeTruthy();
 });
+
+test.each(["init", "commit"] as const)(
+	"a failed git %s stops runner setup and shows Git's output",
+	async (command) => {
+		const repo = join(folder, "no-project");
+		rmSync(repo, { recursive: true, force: true });
+		failingGitCommand = command;
+		try {
+			const enabling = begin();
+			await loginStarted;
+			saved.set("example", "org_example");
+			current = "example";
+			approve({ ok: true, output: signedInMessage("example") });
+			await enabling;
+
+			expect(steps["run:codex"]?.details).toContain(`fatal: ${command} failed`);
+			expect(calls.some((args) => args.includes("--install"))).toBe(false);
+			expect(starts).toBe(0);
+			if (command === "init") {
+				expect(calls.some((args) => args.includes("--allow-empty"))).toBe(
+					false,
+				);
+			} else {
+				calls.length = 0;
+				await setupAction("run-tasks", "codex", host);
+				expect(steps["run:codex"]?.details).toContain("fatal: commit failed");
+				expect(calls.some((args) => args.includes("--install"))).toBe(false);
+				expect(starts).toBe(0);
+			}
+		} finally {
+			failingGitCommand = undefined;
+			rmSync(repo, { recursive: true, force: true });
+		}
+	},
+);
 
 test("adding another organization enrolls the same tool under its own profile and rules", async () => {
 	writeFileSync(
