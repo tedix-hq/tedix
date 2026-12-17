@@ -31,7 +31,7 @@ import { AppRuntimePreview } from "@/components/app-runtime-panel";
 import { AppRuntimeDrafts } from "@/components/app-runtime-drafts";
 import { isAppDraftProposal } from "@/lib/app-runtime-drafts";
 import { type CanvasDocSelection } from "@/lib/canvas-search";
-import { errorMessage } from "@/lib/orpc-error";
+import { orpcErrorReason } from "@/lib/orpc-error";
 import { LoadingArea } from "@/components/loading-area";
 import { EditorOpening } from "@/components/app-loading";
 import { CanvasCodeWorkbench } from "@/components/canvas-code-workbench";
@@ -208,7 +208,7 @@ export function CanvasDocPanel({
 					}}
 					retrying={detail.isFetching}
 					help={
-						errorMessage(detail.error) === "Output source access is unavailable"
+						orpcErrorReason(detail.error) === "output_source_access"
 							? "This document uses restricted sources. Workspace access does not grant access to those sources. Ask the document owner for a version they can share with you."
 							: undefined
 					}

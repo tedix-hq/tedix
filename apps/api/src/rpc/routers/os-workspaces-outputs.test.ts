@@ -466,7 +466,7 @@ describe("outputs", () => {
 			message: expect.stringMatching(
 				/not shared with you.*Ask the workspace owner/,
 			),
-			data: { retryable: false },
+			data: { reason: "output_source_access", retryable: false },
 		});
 		await expect(
 			c.org1.outputs.revise({

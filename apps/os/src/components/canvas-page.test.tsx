@@ -1017,6 +1017,22 @@ it("shows one document loader, then only the load error with Retry", async () =>
 	expect(loaders()).toHaveLength(0);
 });
 
+it("shows restricted source help with an overridden document error message", async () => {
+	mockLists();
+	osWorkspacesApi.gadgets.get.mockRejectedValue({
+		code: "FORBIDDEN",
+		message: "Ask the workspace owner for access.",
+		data: { reason: "output_source_access" },
+	});
+
+	const container = await openDoc("Report gadget");
+	await vi.waitFor(() => {
+		expect(container.textContent).toContain(
+			"This document uses restricted sources.",
+		);
+	});
+});
+
 it("shows the author and time of a pending suggestion and copies its ID", async () => {
 	mockLists();
 	const revision = gadgetRevisionFixture();

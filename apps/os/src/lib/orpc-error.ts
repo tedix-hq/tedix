@@ -18,6 +18,15 @@ export function orpcErrorCode(error: unknown): string | null {
 	return typeof code === "string" ? code : null;
 }
 
+/** The machine-readable reason in oRPC error data, when present. */
+export function orpcErrorReason(error: unknown): string | null {
+	if (typeof error !== "object" || error === null) return null;
+	const data = (error as { data?: unknown }).data;
+	if (typeof data !== "object" || data === null) return null;
+	const reason = (data as { reason?: unknown }).reason;
+	return typeof reason === "string" ? reason : null;
+}
+
 /**
  * True when the read was REFUSED for this principal rather than failing.
  * `UNAUTHORIZED` (no/expired credential) and `FORBIDDEN` (credential lacks the

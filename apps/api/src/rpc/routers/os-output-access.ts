@@ -159,6 +159,7 @@ export async function requireDerivedRevisionsAccess(
 	for (const revision of distinct.values()) {
 		if (!(await canReadDerivedRevision(context, revision))) {
 			throw createErrorWithData(ErrorCodes.FORBIDDEN, message, {
+				reason: "output_source_access",
 				retryable: false,
 			});
 		}
