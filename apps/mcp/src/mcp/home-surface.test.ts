@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import { isMcpToolVisibleToCaller } from "@tedix/mcp-shared/auth/tool-scopes";
 
@@ -10,6 +11,22 @@ describe("home surface tools", () => {
 		const toolIds = tools.map((tool) => tool.toolId);
 		expect(toolIds).toContain("home__read_home_run_set");
 		expect(toolIds).not.toContain("home__run_async_task_canary");
+	});
+
+	it.each([
+		"home__list_kernel_trace_bundles",
+		"home__read_delegated_tedi_traces",
+	])("bounds every string input on %s", (toolId) => {
+		const tool = tools.find((entry) => entry.toolId === toolId)!;
+		const stringProperties = Object.entries(
+			tool.inputSchema.properties ?? {},
+		).filter(
+			([, property]) => isRecord(property) && property.type === "string",
+		);
+		expect(stringProperties.length).toBeGreaterThan(0);
+		for (const [name, property] of stringProperties) {
+			expect(property, name).toMatchObject({ minLength: 1, maxLength: 128 });
+		}
 	});
 
 	it("requires the memory read scope for organization revision history", () => {

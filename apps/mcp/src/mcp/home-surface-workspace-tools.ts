@@ -20,10 +20,14 @@ const LIST_KERNEL_TRACE_BUNDLES_SCHEMA: ToolInputJsonSchema = {
 	properties: {
 		runId: {
 			type: "string",
+			minLength: 1,
+			maxLength: 128,
 			description: "Optional Home run id to filter to one kernel trace bundle.",
 		},
 		harnessVersionId: {
 			type: "string",
+			minLength: 1,
+			maxLength: 128,
 			description:
 				"Optional kernel harness version id to filter trace bundles.",
 		},
@@ -41,16 +45,22 @@ const READ_DELEGATED_TEDI_TRACES_SCHEMA: ToolInputJsonSchema = {
 		// to harness/listTraceBundles, which authorizes it via requireTediAccess.
 		tediId: {
 			type: "string",
+			minLength: 1,
+			maxLength: 128,
 			description:
 				"The delegated tedi's id (from a Home run's delegatedTediId).",
 		},
 		runId: {
 			type: "string",
+			minLength: 1,
+			maxLength: 128,
 			description:
 				"Optional child run id (a Home run's childRunId) to filter to that delegated turn's bundle.",
 		},
 		harnessVersionId: {
 			type: "string",
+			minLength: 1,
+			maxLength: 128,
 			description: "Optional harness version id to filter trace bundles.",
 		},
 		limit: { type: "integer", minimum: 1, maximum: 200 },
