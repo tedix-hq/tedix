@@ -19,6 +19,12 @@ vi.mock("./generic-task-store", async (importOriginal) => {
 });
 
 import {
+	bindModernMcpRequest,
+	MCP_TASKS_EXTENSION,
+} from "@tedix/mcp-shared/protocol";
+import { createMcpServer } from "@tedix/mcp-shared/server";
+import { mountMcp } from "@tedix/mcp-shared/transport";
+import {
 	buildAggregateTaskHandlers,
 	buildSelectedOrganizationTaskHandlers,
 } from "./aggregate-task-handlers";
@@ -66,6 +72,58 @@ function stubFetch(
 	);
 	return calls;
 }
+
+it("returns a safe client error from tasks/get when the Home runtime denies access", async () => {
+	const taskId = "home-run-1";
+	const upstreamMessage = "Private runtime error details";
+	const calls = stubFetch(() =>
+		jsonResponse({ json: { message: upstreamMessage } }, 403),
+	);
+	const serverInfo = { name: "test", version: "1" };
+	const method = "tasks/get";
+	const { headers, params } = bindModernMcpRequest(
+		method,
+		{ taskId },
+		{
+			clientName: "test",
+			clientCapabilities: { extensions: { [MCP_TASKS_EXTENSION]: {} } },
+		},
+	);
+	const response = await mountMcp(
+		createMcpServer(serverInfo),
+		new Request("https://mcp.test/mcp", {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Accept: "application/json, text/event-stream",
+				...headers,
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method,
+				params,
+			}),
+		}),
+		{
+			route: null,
+			discover: { serverInfo, capabilities: { tools: {} } },
+			taskHandlers: buildAggregateTaskHandlers({
+				env: ENV,
+				organizationId: "org-1",
+			}),
+		},
+	);
+	expect(calls).toEqual([
+		{ url: "https://api/rpc/kernelRuntime/readRun", body: { runId: taskId } },
+	]);
+	const body = await response.text();
+	expect(body).not.toContain(upstreamMessage);
+	expect(JSON.parse(body)).toMatchObject({
+		id: 1,
+		error: { code: -32_600, message: "Access to the Home task is denied" },
+	});
+});
 
 describe("aggregate task handlers — tedi-run routing", () => {
 	it("does not delegate tedi read authority to an external agent without it", async () => {

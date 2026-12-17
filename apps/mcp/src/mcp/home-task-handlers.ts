@@ -115,20 +115,25 @@ async function callKernelRuntime(
 				`kernel runtime request timed out after ${HOME_TASK_RPC_TIMEOUT_MS}ms`,
 			);
 		}
-		const message = error instanceof Error ? error.message : String(error);
-		throw new McpTaskError(
-			-32_603,
-			`kernel runtime request failed: ${message}`,
-		);
+		throw new McpTaskError(-32_603, "Home task request failed");
 	}
 }
 
-function upstreamErrorMessage(data: unknown, status: number): string {
-	if (isRecord(data)) {
-		if (typeof data.message === "string" && data.message) return data.message;
-		if (typeof data.error === "string" && data.error) return data.error;
+function checkHomeTaskResponse(status: number, taskId: string): void {
+	if (status < 400) return;
+	// The runtime uses 404 for both unknown tasks and tasks in another org.
+	if (status === 404) throw McpTaskError.notFound(taskId);
+	if (status === 401 || status === 403) {
+		throw new McpTaskError(-32_600, "Access to the Home task is denied", {
+			taskId,
+		});
 	}
-	return `kernel runtime request failed with status ${status}`;
+	if (status < 500) {
+		throw new McpTaskError(-32_000, "Home task request was rejected", {
+			taskId,
+		});
+	}
+	throw new McpTaskError(-32_603, "Home task request failed", { taskId });
 }
 
 /** Loose structural check — the contract (`HomeRunSchema`) guarantees shape;
@@ -294,14 +299,7 @@ export function buildHomeTaskHandlers(
 			"kernelRuntime/readRun",
 			{ runId: taskId },
 		);
-		// Cross-org task ids surface as 404 — readRun's query is org-scoped,
-		// so "exists in another org" and "does not exist" are identical here.
-		if (status === 404) throw McpTaskError.notFound(taskId);
-		if (status >= 400) {
-			throw new McpTaskError(-32_603, upstreamErrorMessage(data, status), {
-				taskId,
-			});
-		}
+		checkHomeTaskResponse(status, taskId);
 		const run = extractRun(data);
 		if (!run) {
 			throw new McpTaskError(
@@ -349,14 +347,7 @@ export function buildHomeTaskHandlers(
 				"kernelRuntime/cancelRun",
 				{ runId: taskId, reason: "Canceled via MCP tasks/cancel" },
 			);
-			if (status === 404) throw McpTaskError.notFound(taskId);
-			if (status >= 400) {
-				// e.g. CONFLICT when the run is already terminal — surface the
-				// upstream message as a structured task error.
-				throw new McpTaskError(-32_000, upstreamErrorMessage(data, status), {
-					taskId,
-				});
-			}
+			checkHomeTaskResponse(status, taskId);
 			const run = extractRun(data);
 			if (!run) {
 				throw new McpTaskError(
