@@ -15,6 +15,7 @@ import { requireOrgId } from "../org-scope";
 import { machineReporterAccount } from "./machines-principal";
 import { withAuthorization } from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
+import { readPlatformCheckFixture } from "./platform-check-verification";
 import {
 	getRunnerPolicy,
 	policyHistory,
@@ -247,4 +248,5 @@ export const dispatcherHealthContractRouter = os.router({
 	testProviderKey,
 	listProviderKeyModels,
 	getProviderKeySpend,
+	readPlatformCheckFixture,
 });

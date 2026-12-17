@@ -175,3 +175,19 @@ Check for HTTP 500 and JSON-RPC `-32603` with `retryable: true` and
 an access-denied code with no retry fields. Capture the deployed SHA from
 `/health` and the response's Cloudflare Ray ID for each request. Clear the
 binding after the check.
+
+### Verify the platform MCP fixture from an independent Check
+
+The private API release configuration can set
+`PLATFORM_CHECK_VERIFICATION_GRANT` for one Check. Its JSON fields are
+`organizationId`, `checkWorkItemId`, `checkWorkVersion`, `testOrganizationId`
+and `expiresAt` (UTC). Use the Check's organization and a different,
+designated test organization for the billing read. Leave the binding unset
+outside the verification window.
+
+From the Check's own running, admitted external-agent session, call
+`home.verify_platform_check` with `checkWorkItemId` and `attemptId`.
+The result includes the selected tools' MCP parameter schemas, the
+confirmation-stage probe, usage-reset counts for the test organization and an
+audit ID. The probe does not run platform tools or issue approvals. Save the
+audit ID and the observed results on the Check.

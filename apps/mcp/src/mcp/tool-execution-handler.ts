@@ -47,6 +47,7 @@ import type { executeTool as executeToolEntry } from "./tool-execution";
 import { buildWidgetUiMeta } from "./tool-execution-preflight";
 import { deferToolIfEligible } from "./tool-deferral";
 import { shapeToolResult } from "./tool-result-shaping";
+import { PLATFORM_CHECK_TOOL } from "@tedix/api-contract/schemas/platform-check-verification";
 
 const log = createMcpLogger("mcp.tool_execution");
 
@@ -211,6 +212,16 @@ export async function executeWithHandler(
 			effectiveArgs,
 			executeTool,
 		);
+		if (
+			result.status === 200 &&
+			tool.id === `home:${PLATFORM_CHECK_TOOL.name}` &&
+			toolConfig.transport === "rpc" &&
+			toolConfig.endpoint === PLATFORM_CHECK_TOOL.endpoint
+		) {
+			const { projectPlatformCheckFixture } =
+				await import("./platform-check-verification");
+			result.data = await projectPlatformCheckFixture(agent, result.data);
+		}
 		saveLap("upstreamMs");
 		return await shapeToolResult({
 			agent,

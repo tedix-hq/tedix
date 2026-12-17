@@ -24,7 +24,7 @@ const HISTORY_DAYS = 30;
 const MAX_GRANT_DAYS = 366;
 const DAY_MS = 86_400_000;
 
-async function readUsageResets(
+export async function readUsageResets(
 	context: BaseContext,
 	organizationId: string,
 	now: Date,

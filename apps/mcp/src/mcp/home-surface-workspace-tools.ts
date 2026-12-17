@@ -4,6 +4,10 @@ import {
 } from "@tedix/api-contract/schemas/hook-context";
 import { RecentMemoryRevisionsInputSchema } from "@tedix/api-contract/schemas/memory-graph";
 import {
+	PLATFORM_CHECK_TOOL,
+	PlatformCheckInputSchema,
+} from "@tedix/api-contract/schemas/platform-check-verification";
+import {
 	SAVED_GATEWAY_VERIFICATION_TOOL,
 	verifySavedGatewayInputSchema,
 } from "@tedix/api-contract/schemas/dispatcher-health";
@@ -92,6 +96,14 @@ export const HOME_SURFACE_WORKSPACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		inputSchema: zodToToolInputJsonSchema(HookWorkBoundaryInputSchema),
 		annotations: READ_ONLY,
 		projectionEndpoint: "hooks/readWorkBoundary",
+	},
+	{
+		name: PLATFORM_CHECK_TOOL.name,
+		description:
+			"Inspect platform tool wire schemas and confirmation behavior, and read usage-reset counts for the test organization granted to this independent Check.",
+		inputSchema: zodToToolInputJsonSchema(PlatformCheckInputSchema),
+		annotations: READ_ONLY,
+		rpcEndpoint: PLATFORM_CHECK_TOOL.endpoint,
 	},
 	{
 		name: SAVED_GATEWAY_VERIFICATION_TOOL.name,

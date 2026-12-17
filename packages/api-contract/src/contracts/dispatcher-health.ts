@@ -37,6 +37,11 @@ import {
 	ReportRunnerThroughputInputSchema,
 } from "../schemas/runner-throughput";
 import { RunnerRulesResultSchema } from "../schemas/runner-rules";
+import {
+	PLATFORM_CHECK_TOOL,
+	PlatformCheckFixtureSchema,
+	PlatformCheckInputSchema,
+} from "../schemas/platform-check-verification";
 
 export const dispatcherHealthContract = oc
 	.route({ tags: ["dispatcher-health"], prefix: "/dispatcher-health" })
@@ -198,6 +203,19 @@ export const dispatcherHealthContract = oc
 			})
 			.input(testRunnerGatewayInputSchema)
 			.output(testRunnerGatewayResultSchema),
+		readPlatformCheckFixture: oc
+			.route({
+				mcp: {
+					hidden: true,
+					endpointScope: "mcp:work.read",
+					nameScopes: { [PLATFORM_CHECK_TOOL.name]: "mcp:work.read" },
+				},
+				method: "POST",
+				path: "/platform-check-fixture",
+				summary: "Read the fixture granted to an active independent Check",
+			})
+			.input(PlatformCheckInputSchema)
+			.output(PlatformCheckFixtureSchema),
 		verifySavedGateway: oc
 			.route({
 				mcp: { endpointScope: "mcp:work.write" },
