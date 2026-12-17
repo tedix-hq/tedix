@@ -292,6 +292,23 @@ describe("Lead executor process", () => {
 			agent: "true",
 		});
 	});
+	test("logs the malformed Lead configuration file and its parse error", async () => {
+		writeFileSync(join(config, "supervisor-lead.json"), "{");
+		const duty = new LeadDuty({
+			env: { TEDIX_CONFIG_DIR: config },
+			read: async () => {
+				throw new Error("unexpected remote read");
+			},
+		});
+
+		await duty.tick(true);
+
+		expect(duty.failed).toBe(true);
+		const log = readFileSync(join(config, "supervisor.log"), "utf8");
+		expect(log).toContain(
+			"Lead: duty failed: Invalid JSON in supervisor-lead.json: JSON Parse error",
+		);
+	});
 	test("retries a failed health report off the pass until it succeeds", async () => {
 		writeFileSync(
 			join(config, "supervisor-lead.json"),

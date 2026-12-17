@@ -8,7 +8,7 @@ import {
 	renameSync,
 	writeFileSync,
 } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { McpNativeContextSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { cliRead, ORGANIZATION_PROBE, type ReadJson } from "./hooks/hook-io";
@@ -18,6 +18,7 @@ import { AgentRuntime } from "./agent-runtime";
 import { agentTraits } from "./agent-traits";
 import { AgentTurnUnconfirmedError, runSessionTurn } from "./lane-session";
 import { laneChildEnv } from "./lane-child-env";
+import { errorMessageText } from "./lane-step-text";
 import { beginFileLock } from "./local-file-lock";
 import {
 	recordDutyStatus,
@@ -219,6 +220,16 @@ export function leadRunner(
 	};
 }
 
+function readLeadJson(path: string) {
+	const contents = readFileSync(path, "utf8");
+	try {
+		return JSON.parse(contents);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : "unknown error";
+		throw new Error(`Invalid JSON in ${basename(path)}: ${message}`);
+	}
+}
+
 const HEALTH_RETRY_DELAYS_MS = [2_000, 8_000, 30_000];
 
 /** An opt-in duty of the existing supervisor; receipts survive --once and restarts. */
@@ -271,9 +282,10 @@ export class LeadDuty {
 		this.observe?.();
 		if (!this.running) {
 			this.running = this.pass()
-				.catch(() => {
+				.catch((error: unknown) => {
 					this.failed = true;
-					this.log("duty failed; inspect configuration and retained receipt");
+					const message = errorMessageText(error).replace(/\s+/g, " ");
+					this.log(`duty failed: ${message || "unknown error"}`);
 				})
 				.finally(() => {
 					this.running = undefined;
@@ -287,7 +299,7 @@ export class LeadDuty {
 		const root = configDir(this.deps.env);
 		const path = join(root, "supervisor-lead.json");
 		if (!existsSync(path)) return;
-		const value = JSON.parse(readFileSync(path, "utf8"));
+		const value = readLeadJson(path);
 		if (value.enabled === false) return;
 		const config = configSchema.parse(value);
 		let latestDuty: SupervisorDutyStatus | undefined;
@@ -315,9 +327,7 @@ export class LeadDuty {
 		try {
 			if (!lock.ready()) return;
 			const statePath = join(root, "supervisor", "lead-state.json");
-			const state = existsSync(statePath)
-				? JSON.parse(readFileSync(statePath, "utf8"))
-				: {};
+			const state = existsSync(statePath) ? readLeadJson(statePath) : {};
 			// A child can outlive a crashed supervisor. Never launch over it, even when overdue.
 			if (
 				Number.isSafeInteger(state.pid) &&
