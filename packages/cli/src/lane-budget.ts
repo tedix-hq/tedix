@@ -23,11 +23,11 @@ import {
 	type RoutingPolicy,
 } from "./lane-routing";
 import {
-	parseBudgetSignal,
 	withPreviousUsage,
 	type BudgetSnapshot,
 	type ExecutorBudgets,
 } from "./scheduler-pacing";
+import { parseBudgetSignal } from "./scheduler-usage";
 
 function configDir(env: NodeJS.ProcessEnv): string {
 	return env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");

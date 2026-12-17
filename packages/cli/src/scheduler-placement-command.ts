@@ -29,12 +29,8 @@ import {
 	type LocalExecutor,
 	type RoutingPolicy,
 } from "./lane-routing";
-import {
-	describeUsage,
-	nearUsageLimit,
-	type BudgetSnapshot,
-	type ExecutorBudgets,
-} from "./scheduler-pacing";
+import { type BudgetSnapshot, type ExecutorBudgets } from "./scheduler-pacing";
+import { describeUsage, nearUsageLimit } from "./scheduler-usage";
 
 /**
  * Each tool's availability as this Mac's runners last saw it, from the

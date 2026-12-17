@@ -6,11 +6,8 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { codexAppServer } from "./codex-lane-thread";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
-import {
-	parseBudgetSignal,
-	type BudgetSnapshot,
-	type UsageWindow,
-} from "./scheduler-pacing";
+import { type BudgetSnapshot, type UsageWindow } from "./scheduler-pacing";
+import { parseBudgetSignal } from "./scheduler-usage";
 
 function resetTime(value: unknown): number | undefined {
 	const at =
