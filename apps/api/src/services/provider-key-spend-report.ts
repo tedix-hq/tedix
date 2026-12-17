@@ -24,6 +24,7 @@ type SpendReport = z.infer<typeof providerKeySpendResultSchema>;
 // The MCP RPC transport allows 15 seconds, including API authentication,
 // isolate startup and response serialization. Reserve time for those stages.
 const READ_BUDGET_MS = 9_000;
+const DAY_MS = 86_400_000;
 
 function summarizeKey(
 	providerId: string,
@@ -80,13 +81,15 @@ export async function readProviderKeySpendReport(
 ): Promise<SpendReport> {
 	const started = Date.now();
 	const deadline = started + READ_BUDGET_MS;
-	const since = providerKeySpendMonthStart(new Date(started));
+	const asOf = input.runnerRange?.asOf ?? new Date(started).toISOString();
+	const since = providerKeySpendMonthStart(new Date(asOf));
 	const continuation: SpendInput[] = [];
 	const providers: SpendReport["providers"] = [];
 
 	async function read<T>(
 		resume: SpendInput,
 		run: () => Promise<T>,
+		retry = () => continuation.push(resume),
 	): Promise<T | undefined> {
 		const remaining = deadline - Date.now();
 		if (remaining > 0) {
@@ -115,17 +118,18 @@ export async function readProviderKeySpendReport(
 				elapsedMs: Date.now() - started,
 			});
 		}
-		continuation.push(resume);
+		retry();
 	}
 
 	const section = input.providerId ? "providers" : input.section;
-	const checks =
+	const checksRead =
 		!section || section === "checks"
-			? await read({ section: "checks" }, () =>
+			? read({ section: "checks" }, () =>
 					listProviderConnectionChecks(db, organizationId),
 				)
 			: undefined;
-	if (!section || section === "providers") {
+	async function readProviders() {
+		if (section && section !== "providers") return;
 		const configured = await read(
 			{
 				section: "providers",
@@ -175,24 +179,58 @@ export async function readProviderKeySpendReport(
 			}
 		}
 	}
-	const runner =
+	const to = input.runnerRange?.to ?? asOf;
+	const pendingFrom = input.runnerRange?.from ?? since;
+	const from =
+		section === "runner"
+			? new Date(
+					Math.max(Date.parse(pendingFrom), Date.parse(to) - DAY_MS),
+				).toISOString()
+			: since;
+	const runnerRange = { from, to, asOf };
+	const resumeRunner = (from: string, to: string) =>
+		continuation.push({ section: "runner", runnerRange: { from, to, asOf } });
+	const runnerRead =
 		!section || section === "runner"
-			? await read({ section: "runner" }, () =>
-					readRunnerUsage(db, {
-						orgId: organizationId,
-						from: since,
-						to: new Date(started).toISOString(),
-						hourly: false,
-						groupsDeadline: deadline,
-					}),
+			? read(
+					{ section: "runner" },
+					() =>
+						readRunnerUsage(db, {
+							orgId: organizationId,
+							from: since,
+							to: asOf,
+							hourly: false,
+							groupsDeadline: deadline,
+							bedrockWindow: runnerRange,
+						}),
+					() => {
+						if (!section) {
+							// Runner-only requests start with a bounded page by default.
+							return continuation.push({ section: "runner" });
+						}
+						const startMs = Date.parse(from);
+						const midpoint = Math.floor((startMs + Date.parse(to)) / 2);
+						if (midpoint <= startMs) return resumeRunner(from, to);
+						const split = new Date(midpoint).toISOString();
+						resumeRunner(split, to);
+						return resumeRunner(from, split);
+					},
 				)
 			: undefined;
+	// The sections read different tables, so they share the budget concurrently.
+	const [checks, runner] = await Promise.all([
+		checksRead,
+		runnerRead,
+		readProviders(),
+	]);
+	if (from > pendingFrom) resumeRunner(pendingFrom, from);
 	return {
 		since,
 		checks: checks ?? [],
 		providers,
 		excludes: [...RUNNER_BEDROCK_EXCLUDES],
 		runnerBedrock: runner ? summarizeRunnerBedrock(runner.groups) : null,
+		...(runner && section === "runner" && { runnerRange }),
 		...(continuation.length > 0 && { continuation }),
 	};
 }

@@ -305,7 +305,7 @@ describe("attempt outcome records", () => {
 		const insert = sqlite.prepare(
 			`INSERT INTO tedi_call_costs
 			 (id, gateway_log_id, gateway_id, org_id, tedi_id, run_id, work_item_id, snapshot_at, model, input_tokens, output_tokens, estimated_cost_usd, cost_basis, billing_reservation_id)
-			 VALUES ('call-' || ?1, 'log-' || ?1, 'test', ?2, ?3, ?4, ?5, '${NOW}', 'test-model', 8, 2, ?6,
+			 VALUES ('call-' || ?1, 'log-' || ?1, 'test', ?2, ?3, ?4, ?5, '${NOW}', 'opencode/amazon-bedrock/test-model', 8, 2, ?6,
 			   CASE WHEN ?6 IS NULL THEN 'unknown' ELSE 'governed_estimate' END, CASE ?1 WHEN 1 THEN 'test-reservation' END)`,
 		);
 		for (const row of [
@@ -342,7 +342,7 @@ describe("attempt outcome records", () => {
 					runs: 1,
 					input: 8,
 					output: 2,
-					model: "test-model",
+					model: "opencode/amazon-bedrock/test-model",
 				}),
 				expect.objectContaining({ basis: "no_agent_turn", costUsd: 0 }),
 				expect.objectContaining({
@@ -361,6 +361,25 @@ describe("attempt outcome records", () => {
 		const page = await usage(db, { unpricedBefore: report.unpriced[0] });
 		expect(page.unpriced).toEqual([]);
 		expect(page.groups).toEqual(report.groups);
+		const split = "2026-10-01T12:10:00.000Z";
+		const bedrockPage = await usage(reportDb, {
+			groupsDeadline: Date.now() + 9_000,
+			bedrockWindow: { from: NOW, to: split },
+		});
+		expect(plans.at(-1)?.join("\n")).toMatch(indexed);
+		expect(bedrockPage.groups).toEqual(
+			report.groups.filter(
+				(group) => group.model === "opencode/amazon-bedrock/test-model",
+			),
+		);
+		expect(
+			(
+				await usage(db, {
+					groupsDeadline: Date.now() + 9_000,
+					bedrockWindow: { from: split, to: LATER },
+				})
+			).groups,
+		).toEqual([]);
 	});
 
 	it("attributes expired external_agent runs to their routed harness instead of external_agent", async () => {

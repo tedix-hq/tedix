@@ -262,7 +262,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-policy/provider-key-spend",
 				summary: "This month's estimated spend of each own-key provider",
 				description:
-					"Sums the priced calls each own-key provider paid for since the first of the month (UTC), from the AI Gateway cost ledger. The ledger leaves out Bedrock calls a runner makes with credentials on its own host; the excludes field says so and runnerBedrock totals those from Attempt usage, matching get_agent_usage per UTC day. Also returns each enabled own key or gateway's latest scheduled connection check. If part of the read exceeds its budget, repeat each input in continuation to fetch the missing sections. A null runnerBedrock means the runner section was not read.",
+					"Sums priced own-key calls for the UTC month from the AI Gateway cost ledger and returns saved connection checks. runnerBedrock covers Attempt usage, including Bedrock calls made with credentials on the runner host. A runner-only read starts with at most one day and returns runnerRange for the window covered. Repeat each input in continuation to fetch missing sections or disjoint runner windows. A null runnerBedrock indicates no runner window was read. Unpriced calls are counted separately.",
 			})
 			.input(providerKeySpendInputSchema)
 			.output(providerKeySpendResultSchema),

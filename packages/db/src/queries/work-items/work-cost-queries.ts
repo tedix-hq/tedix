@@ -7,6 +7,7 @@ import {
 	gte,
 	inArray,
 	isNull,
+	like,
 	lt,
 	lte,
 	or,
@@ -162,6 +163,8 @@ export async function readRunnerUsage(
 		hourly: boolean;
 		/** Spend only needs the same usage groups, without project or unpriced details. */
 		groupsDeadline?: number;
+		/** Read only metered Bedrock groups of Attempts started in this UTC window, keeping the settlement cutoff. */
+		bedrockWindow?: { from: string; to: string };
 		attemptPricing?: RoutingPolicy["attemptPricing"];
 		unpricedBefore?: { startedAt: string; attemptId: string };
 	},
@@ -229,7 +232,10 @@ export async function readRunnerUsage(
 	);
 	const startedInReport = and(
 		settledScope,
-		gte(attempts.startedAt, input.from),
+		gte(attempts.startedAt, input.bedrockWindow?.from ?? input.from),
+		input.bedrockWindow
+			? lt(attempts.startedAt, input.bedrockWindow.to)
+			: undefined,
 	);
 	const reportStart = Date.parse(input.from);
 	// A quota step can use readings and tokens from the beginning of its cycle.
@@ -315,6 +321,9 @@ export async function readRunnerUsage(
 	const model = sql<
 		string | null
 	>`coalesce(${receipts.model}, ${recordedModel})`;
+	const bedrockModel = input.bedrockWindow
+		? or(like(model, "amazon-bedrock/%"), like(model, "%/amazon-bedrock/%"))
+		: undefined;
 	const missingCostReason = sql<string>`CASE
 		WHEN ${receipts.attemptId} IS NOT NULL THEN 'provider_receipt_unpriced'
 		WHEN ${nativeRun} THEN 'missing_provider_receipt'
@@ -369,7 +378,13 @@ export async function readRunnerUsage(
 			.from(attempts)
 			.leftJoin(outcomes, outcomeOf)
 			.leftJoin(receipts, receiptOf)
-			.where(and(startedInReport, or(other, sql`${confirmedNoTurn}`, useRelay)))
+			.where(
+				and(
+					startedInReport,
+					bedrockModel,
+					or(other, sql`${confirmedNoTurn}`, useRelay),
+				),
+			)
 			.groupBy(
 				sql.raw("usage_bucket"),
 				sql.raw("usage_harness"),
@@ -520,11 +535,15 @@ export async function readRunnerUsage(
 						remainingBudget(deadline),
 					),
 					[] as Awaited<typeof unpricedQuery>,
-					await withinStatementBudget(
-						db,
-						subscriptionQuery,
-						remainingBudget(deadline),
-					),
+					// Plan allocation scans the whole month and its quota history.
+					// Bedrock runs are metered, never plan-billed, so a Bedrock window skips it.
+					input.bedrockWindow
+						? ([] as Awaited<typeof subscriptionQuery>)
+						: await withinStatementBudget(
+								db,
+								subscriptionQuery,
+								remainingBudget(deadline),
+							),
 					[],
 				] as const);
 	const { costs, planMovement } = allocateSubscriptionCosts(

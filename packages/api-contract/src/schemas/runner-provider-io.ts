@@ -67,10 +67,35 @@ export const listProviderKeyModelsInputSchema = z.strictObject({
 export const listProviderKeyModelsResultSchema = z.strictObject({
 	models: z.array(z.string()),
 });
-export const providerKeySpendInputSchema = z.strictObject({
-	section: z.enum(["providers", "runner", "checks"]).optional(),
-	providerId: z.string().min(1).max(200).optional(),
+const runnerSpendRangeSchema = z.strictObject({
+	from: z.iso.datetime({ precision: 3 }),
+	to: z.iso.datetime({ precision: 3 }),
+	asOf: z.iso.datetime({ precision: 3 }),
 });
+
+export const providerKeySpendInputSchema = z
+	.strictObject({
+		section: z.enum(["providers", "runner", "checks"]).optional(),
+		providerId: z.string().min(1).max(200).optional(),
+		runnerRange: runnerSpendRangeSchema
+			.describe(
+				"UTC runner window [from, to), with the original settlement cutoff asOf. Pass it back unchanged from continuation.",
+			)
+			.optional(),
+	})
+	.refine(
+		({ section, providerId, runnerRange }) =>
+			!runnerRange ||
+			(section === "runner" &&
+				!providerId &&
+				runnerRange.from.slice(0, 7) === runnerRange.asOf.slice(0, 7) &&
+				runnerRange.from < runnerRange.to &&
+				runnerRange.to <= runnerRange.asOf),
+		{
+			path: ["runnerRange"],
+			message: "Expected a runner range within the UTC month ending at asOf.",
+		},
+	);
 
 /** Estimated spend this month of each own-key provider whose usage Tedix can attribute. */
 export const providerKeySpendResultSchema = z.strictObject({
@@ -117,6 +142,8 @@ export const providerKeySpendResultSchema = z.strictObject({
 	),
 	/** Calls the providers' figures leave out, so a quiet key is not read as an idle one. */
 	excludes: z.array(z.string()),
+	/** The successfully read runner page. If omitted with a summary, it covers month-to-date. */
+	runnerRange: runnerSpendRangeSchema.optional(),
 	/**
 	 * Bedrock usage of runner Attempts this month, the same Attempt usage
 	 * get_agent_usage totals, including calls made with credentials on the
