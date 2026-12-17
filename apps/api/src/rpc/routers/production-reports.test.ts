@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { eq } from "drizzle-orm";
 import { listWorkItemCommentPage } from "@tedix/db/queries/work-items/comments";
+import * as targets from "@tedix/db/queries/retention-backlog-report";
 import { organizations } from "@tedix/db/schema/organizations";
 import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { workAttempts, workItems } from "@tedix/db/schema/work-items";
@@ -10,6 +11,7 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { productionReportsContractRouter } from "./production-reports";
+import * as admin from "./tedis/runtime-admin";
 
 const runner = vi.hoisted(() => ({
 	agent: vi.fn<typeof import("./work-items-principal").verifiedExternalAgent>(),
@@ -187,6 +189,46 @@ describe("production reports", () => {
 			eligibleRows: 0,
 			oldestDay: null,
 		});
+	});
+
+	it("does not certify an empty reminder inventory when a runtime reports a schedule error", async () => {
+		const { client } = await fixture({
+			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
+		});
+		const page = vi
+			.spyOn(targets, "listTediRuntimeTargetsPage")
+			.mockResolvedValue([
+				{ id: "one", slug: "one" },
+				{ id: "two", slug: "two" },
+			]);
+		const read = vi
+			.spyOn(admin, "agentAdminFetch")
+			.mockResolvedValueOnce({
+				ok: true,
+				status: 200,
+				json: { ok: true, schedules: [] },
+			})
+			.mockResolvedValueOnce({
+				ok: true,
+				status: 200,
+				json: { ok: true, schedules: [], error: "read failed" },
+			});
+		try {
+			const result = await client.run({
+				reportId: "legacy_guest_reminder_targets",
+				workItemId: WORK_ID,
+				attemptId: ATTEMPT_ID,
+			});
+			expect(result).toMatchObject({
+				complete: false,
+				rows: [
+					{ tedisInspected: 1, tedisUnavailable: 1, legacyHashedTargets: 0 },
+				],
+			});
+		} finally {
+			read.mockRestore();
+			page.mockRestore();
+		}
 	});
 
 	it("resumes namespace listing after the page cap and requires Cloudflare exhaustion metadata", async () => {

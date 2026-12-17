@@ -78,7 +78,8 @@ export const PRODUCTION_REPORTS: Readonly<
 			"Across live tedis, counts scheduled chat reminders and those still addressed only by the older hashed caller-and-chat target (no guestReminder owner). Reads each tedi's schedule list; pages by tedi.",
 		scope: "platform",
 		source: "tedi_runtime",
-		timeLimitMs: 25_000,
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 10_000,
 		pages: true,
 	},
 	durable_object_inventory: {
@@ -87,7 +88,7 @@ export const PRODUCTION_REPORTS: Readonly<
 			"Per Durable Object namespace in the installation's Cloudflare account: its Worker and class, the number of objects and how many hold stored data. Never returns object ids. Pages by namespace.",
 		scope: "platform",
 		source: "cloudflare_api",
-		timeLimitMs: 25_000,
+		timeLimitMs: 10_000,
 		pages: true,
 	},
 	agent_scorecard_query_plan: {
@@ -397,7 +398,7 @@ async function runLegacyGuestReminders(
 					? result.json
 					: null;
 			const schedules =
-				body?.ok === true && Array.isArray(body.schedules)
+				body?.ok === true && body.error == null && Array.isArray(body.schedules)
 					? body.schedules
 					: null;
 			if (!schedules) {
@@ -425,7 +426,7 @@ async function runLegacyGuestReminders(
 	const more = stopped || tedis.length === TEDI_PAGE;
 	return {
 		rows: [counts],
-		complete: !more,
+		complete: !more && counts.tedisUnavailable === 0,
 		nextCursor: more ? (lastId ?? input.cursor ?? null) : null,
 		store: null,
 	};
@@ -433,7 +434,7 @@ async function runLegacyGuestReminders(
 
 const CF_API = "https://api.cloudflare.com/client/v4";
 const CF_OBJECT_PAGE = 10_000;
-const CF_TIMEOUT_MS = 10_000;
+const CF_TIMEOUT_MS = 4_000;
 
 const CF_NAMESPACE_PAGE_SIZE = 100;
 const CF_NAMESPACE_PAGE_LIMIT = 10;
