@@ -163,7 +163,9 @@ export function workAttemptLimitAvailable(db: object) {
 			? sql`true`
 			: sql`typeof(${workItems.maxAttempts}) = 'integer'`;
 	// Nest the expression so SELECT projections preserve correlated outer columns.
-	return sql<boolean>`${sql`(
+	// A missing factory cycle can yield SQL NULL. Return false for both the
+	// readiness read and write predicates that negate this check.
+	return sql<boolean>`${sql`coalesce((
 		(${jsonType(db, workItems.metadata, ["factoryCycle"])} IS NULL AND (
 			CASE WHEN ${externalLane(db)}
 				OR ${jsonType(db, workItems.metadata, ["laneExecution"])} = 'object'
@@ -194,7 +196,7 @@ export function workAttemptLimitAvailable(db: object) {
 				WHERE factory_prior.org_id = ${workItems.orgId}
 				AND factory_prior.work_item_id = ${workItems.id})
 			< ${workItems.maxAttempts}
-		))`}`;
+		)), false)`}`;
 }
 
 export function workAttemptLimitReason(

@@ -15,8 +15,12 @@ import {
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "../../schema/external-agent-identity";
-import { workBudgetReservations } from "../../schema/work-factory";
 import {
+	workAdmissions,
+	workBudgetReservations,
+} from "../../schema/work-factory";
+import {
+	workAttempts,
 	workEvents,
 	workItemComments,
 	workItems,
@@ -24,7 +28,8 @@ import {
 import { getWorkApprovalProposal } from "./approval-reads";
 import { reassignIdleWork } from "./idle-reassignment";
 import { prepareWorkAdmission, previewWorkAdmission } from "./admission-record";
-import { deriveWorkItemReadiness } from "./readiness";
+import { deriveWorkItemReadiness, readWorkItemReadiness } from "./readiness";
+import { grantLaneAttempt } from "./lane-attempt-grants";
 import { readWorkListReadiness } from "./list-readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { listReadyWork } from "./scheduler";
@@ -210,6 +215,80 @@ for (const store of ["d1", "postgres"] as const)
 		}, 120_000);
 		afterAll(async () => {
 			await close?.();
+		});
+
+		it("grants one run for the unchanged default failure limit shown by readiness", async () => {
+			const workItemId = "lane-versioned-retry";
+			const executorId = "retry-runner";
+			const executorSessionId = "retry-session";
+			const externalSessionKey = `codex:${executorSessionId}`;
+			const lane = { executorType: "external_agent", executorId } as const;
+			await insertPrincipal(executorId);
+			await insertSessions(executorId, [[executorSessionId, "codex", "model"]]);
+			await insertWork(workItemId, {
+				...runnable,
+				...lane,
+				dispatchState: "ready",
+			});
+			const identity = {
+				orgId,
+				workItemId,
+				...lane,
+				executorSessionId,
+				externalSessionKey,
+			};
+			for (const attemptNumber of [1, 2]) {
+				const admissionId = `${workItemId}-admission-${attemptNumber}`;
+				await db.insert(coreTable(db, workAdmissions)).values({
+					...identity,
+					id: admissionId,
+					workItemVersion: 1,
+					admissionSpecRevision: `spec-${workItemId}`,
+					decision: "admitted",
+					decidedAt: at,
+					expiresAt: expires,
+					createdAt: at,
+				});
+				await db.insert(coreTable(db, workAttempts)).values({
+					...identity,
+					id: `${workItemId}-attempt-${attemptNumber}`,
+					admissionId,
+					attemptNumber,
+					runtimeState: "failed",
+					outcome: "failed",
+					startedAt: at,
+					heartbeatAt: at,
+					expiresAt: expires,
+					finishedAt: at,
+				});
+			}
+			const read = () =>
+				readWorkItemReadiness(db, { orgId, workItemId, derivedAt: at });
+			const held = await read();
+			if (!held || !("laneRetry" in held.readiness))
+				throw new Error("Expected readiness to offer a retry");
+			expect(held?.readiness).toMatchObject({
+				state: "evaluation_required",
+				laneRetry: { workItemVersion: 1, attemptId: `${workItemId}-attempt-2` },
+			});
+			const retry = held.readiness.laneRetry;
+			const grant = {
+				orgId,
+				workItemId,
+				attemptId: retry.attemptId,
+				expectedWorkItemVersion: retry.workItemVersion,
+				requireFailureLimit: true,
+				actor: { type: "user", id: "owner" } as const,
+				reason: "Allow one more run",
+				now: at,
+			};
+			await expect(grantLaneAttempt(db, grant)).resolves.toMatchObject({
+				attemptId: retry.attemptId,
+			});
+			expect((await read())?.readiness).toMatchObject({ state: "ready" });
+			await expect(grantLaneAttempt(db, grant)).rejects.toMatchObject({
+				code: "CONFLICT",
+			});
 		});
 
 		it.skipIf(store !== "postgres")(
