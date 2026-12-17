@@ -1,5 +1,6 @@
 import { errorText } from "./format-trace-inspect";
 import {
+	callGatewayTool,
 	readGatewayProjection,
 	type GatewayProjectionClient,
 } from "./gateway-projection";
@@ -125,7 +126,7 @@ export async function runGrowthCommand(ctx: GrowthContext): Promise<number> {
 			}
 			let value: unknown;
 			try {
-				value = await readGatewayProjection(
+				value = await callGatewayTool(
 					ctx.client,
 					"platform.create_growth_snapshots",
 					{ tediId, orgId, snapshotDate, metrics },
