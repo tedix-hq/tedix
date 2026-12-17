@@ -489,12 +489,42 @@ async function download(path: string, timeoutMs: number): Promise<Response> {
 	return response;
 }
 
+async function downloadBytes(
+	path: string,
+	timeoutMs: number,
+	maxBytes: number,
+): Promise<Buffer> {
+	const response = await download(path, timeoutMs);
+	const reader = response.body?.getReader();
+	if (!reader) return Buffer.alloc(0);
+
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) return Buffer.concat(chunks, total);
+			total += value.byteLength;
+			if (total > maxBytes) {
+				// Cancellation must not delay or replace the size error.
+				void reader.cancel().catch(() => {});
+				throw new Error(
+					`The download for ${path} exceeds the ${maxBytes}-byte size limit`,
+				);
+			}
+			chunks.push(value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+}
+
 /** The published tool for this Mac, refused unless it matches that release's SHA256SUMS. */
-async function fetchRelease(version: string): Promise<Buffer> {
+export async function fetchRelease(version: string): Promise<Buffer> {
 	const asset = `tedix-${version}-darwin-${process.arch === "arm64" ? "arm64" : "x64"}`;
-	const sums = await (
-		await download(`releases/${version}/SHA256SUMS`, 30_000)
-	).text();
+	const sums = new TextDecoder().decode(
+		await downloadBytes(`releases/${version}/SHA256SUMS`, 30_000, 64 * 1024),
+	);
 	const expected = sums
 		.split("\n")
 		.map((line) => line.trim().split(/\s+/))
@@ -502,10 +532,10 @@ async function fetchRelease(version: string): Promise<Buffer> {
 	const sha256 = expected[0]?.[0] ?? "";
 	if (expected.length !== 1 || !/^[0-9a-f]{64}$/.test(sha256))
 		throw new Error(`Release ${version} lists no single checksum for ${asset}`);
-	const bytes = Buffer.from(
-		await (
-			await download(`releases/${version}/${asset}`, 10 * 60_000)
-		).arrayBuffer(),
+	const bytes = await downloadBytes(
+		`releases/${version}/${asset}`,
+		10 * 60_000,
+		300 * 1024 * 1024,
 	);
 	if (createHash("sha256").update(bytes).digest("hex") !== sha256)
 		throw new Error("The download did not match its checksum");
