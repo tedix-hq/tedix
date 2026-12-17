@@ -24,8 +24,11 @@ const folder = join(import.meta.dir, "..", "cli", arch);
 const target = join(folder, "tedix");
 mkdirSync(folder, { recursive: true });
 
-async function get(path: string): Promise<Response> {
-	const response = await fetch(`${BASE}/${path}`, { redirect: "error" });
+async function get(path: string, timeoutMs: number): Promise<Response> {
+	const response = await fetch(`${BASE}/${path}`, {
+		redirect: "error",
+		signal: AbortSignal.timeout(timeoutMs),
+	});
 	if (!response.ok) throw new Error(`${BASE}/${path}: HTTP ${response.status}`);
 	return response;
 }
@@ -38,13 +41,18 @@ if (rest[0] === "--file") {
 	const version =
 		rest[0] ??
 		String(
-			((await (await get("latest.json")).json()) as { version?: unknown })
-				.version,
+			(
+				(await (await get("latest.json", 30_000)).json()) as {
+					version?: unknown;
+				}
+			).version,
 		);
 	if (!/^\d+\.\d+\.\d+$/.test(version))
 		throw new Error(`Not a version: ${version}`);
 	const asset = `tedix-${version}-darwin-${arch}`;
-	const sums = await (await get(`releases/${version}/SHA256SUMS`)).text();
+	const sums = await (
+		await get(`releases/${version}/SHA256SUMS`, 30_000)
+	).text();
 	const expected = sums
 		.split("\n")
 		.map((line) => line.trim().split(/\s+/))
@@ -52,7 +60,9 @@ if (rest[0] === "--file") {
 	if (expected.length !== 1 || !/^[0-9a-f]{64}$/.test(expected[0]![0]!))
 		throw new Error(`Expected exactly one checksum for ${asset}`);
 	const bytes = Buffer.from(
-		await (await get(`releases/${version}/${asset}`)).arrayBuffer(),
+		await (
+			await get(`releases/${version}/${asset}`, 10 * 60_000)
+		).arrayBuffer(),
 	);
 	const actual = createHash("sha256").update(bytes).digest("hex");
 	if (actual !== expected[0]![0])
