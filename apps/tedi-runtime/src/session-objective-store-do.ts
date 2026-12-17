@@ -125,6 +125,15 @@ const objectiveRow = (r: ObjectiveSqlRow): ObjectiveRow => ({
 	updatedAt: r.updated_at,
 });
 
+const DEFAULT_LIST_LIMIT = 100;
+const MAX_LIST_LIMIT = 500;
+
+function clampListLimit(limit: number): number {
+	return Number.isFinite(limit)
+		? Math.min(MAX_LIST_LIMIT, Math.max(1, Math.floor(limit)))
+		: DEFAULT_LIST_LIMIT;
+}
+
 export class DoSessionObjectiveStore {
 	private schemaReady = false;
 
@@ -241,11 +250,14 @@ export class DoSessionObjectiveStore {
 		access: SessionObjectiveAccess,
 		userId: string,
 		now = Date.now(),
+		limit = DEFAULT_LIST_LIMIT,
 	): SessionStateRow[] {
 		this.admit(access, now);
 		return this.runner.sql<SessionSqlRow>`
-				SELECT * FROM agent_session_states WHERE user_id = ${userId}
+				SELECT * FROM agent_session_states
+				WHERE user_id = ${userId} AND deleted_at IS NULL
 				ORDER BY pinned_at IS NULL, pinned_at DESC, updated_at DESC
+				LIMIT ${clampListLimit(limit)}
 			`.map(sessionRow);
 	}
 
@@ -315,10 +327,12 @@ export class DoSessionObjectiveStore {
 	listObjectives(
 		access: SessionObjectiveAccess,
 		now = Date.now(),
+		limit = DEFAULT_LIST_LIMIT,
 	): ObjectiveRow[] {
 		this.admit(access, now);
 		return this.runner.sql<ObjectiveSqlRow>`
 				SELECT * FROM agent_objectives ORDER BY priority ASC, id ASC
+				LIMIT ${clampListLimit(limit)}
 			`.map(objectiveRow);
 	}
 

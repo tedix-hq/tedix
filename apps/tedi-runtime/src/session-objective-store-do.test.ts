@@ -115,3 +115,39 @@ assert.equal(
 	store.listObjectives(access({ entitlementEpoch: 9 }), now).length,
 	1,
 );
+
+// Fill both tables to 600 rows, including deleted sessions that sort first.
+const listAccess = access({ entitlementEpoch: 9 });
+for (let index = 0; index < 599; index++) {
+	const deleted = index < 50;
+	store.updateSessionState(
+		listAccess,
+		{
+			opId: `list-session-${index}`,
+			userId: "u1",
+			sessionKey: `list-session-${index}`,
+			patch: { deleted, pinned: deleted },
+		},
+		now + 1,
+	);
+	store.upsertObjective(
+		listAccess,
+		{
+			opId: `list-objective-${index}`,
+			objective: { id: `list-objective-${index}`, title: "Test objective" },
+		},
+		now,
+	);
+}
+
+const defaultSessions = store.listSessionStates(listAccess, "u1", now);
+assert.equal(defaultSessions.length, 100);
+assert.ok(defaultSessions.every((session) => session.deletedAt === null));
+assert.equal(defaultSessions[0]?.sessionKey, "s1");
+assert.equal(store.listObjectives(listAccess, now).length, 100);
+const cappedSessions = store.listSessionStates(listAccess, "u1", now, 600);
+assert.equal(cappedSessions.length, 500);
+assert.ok(cappedSessions.every((session) => session.deletedAt === null));
+assert.equal(store.listObjectives(listAccess, now, 600).length, 500);
+assert.equal(store.listSessionStates(listAccess, "u1", now, 2.5).length, 2);
+assert.equal(store.listObjectives(listAccess, now, -1).length, 1);
