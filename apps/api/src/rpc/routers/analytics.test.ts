@@ -177,6 +177,32 @@ describe("analytics router freshness", () => {
 		mocks.insertAuditEvent.mockResolvedValue("receipt");
 	});
 
+	it("rejects widget events when the app has no organization", async () => {
+		mocks.getOrganizationIdsForApps.mockResolvedValue(new Map());
+		const context = createContext();
+		context.user = undefined;
+		context.authType = undefined;
+		context.headers = new Headers({ "X-Service-Binding": "true" });
+
+		await expect(
+			createClient(context).trackWidgetEvents({
+				expectedAppId: APP_ID,
+				events: [
+					{
+						id: crypto.randomUUID(),
+						appId: APP_ID,
+						sessionId: "test-session",
+						eventType: "item_click",
+					},
+				],
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: `Missing organizationId for widget event (appId: ${APP_ID})`,
+		});
+		expect(mocks.trackWidgetEvents).not.toHaveBeenCalled();
+	});
+
 	it("records embedded attention only for matching signed installation authority", async () => {
 		mocks.resolveActiveProviderInstallationForOutcome.mockResolvedValue({
 			id: "33333333-3333-4333-8333-333333333333",

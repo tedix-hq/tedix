@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import type { WidgetEvent } from "@tedix/api-contract/schemas/app-analytics-schemas";
 import {
 	getOrganizationIdsForApps,
@@ -158,6 +159,7 @@ export const trackWidgetEventsProcedure = analyticsOs.trackWidgetEvents
 			await trackWidgetEvents(db, resolvedEvents);
 			return { success: true, tracked: input.events.length };
 		} catch (error) {
+			if (error instanceof ORPCError) throw error;
 			console.error("[Analytics] Failed to track widget events", {
 				exception: safeExceptionTopology(error),
 			});
