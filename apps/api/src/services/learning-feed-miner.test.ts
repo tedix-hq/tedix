@@ -70,6 +70,7 @@ import {
 	findCurrentFactsByTopicKey,
 	findFactBySourceHash,
 } from "@tedix/db/queries/memory-graph/facts";
+import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/memory-adapter";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
 import type { Tedi } from "@tedix/db/schema/tedis";
@@ -192,6 +193,35 @@ describe("routing", () => {
 });
 
 describe("mineLearningFeed", () => {
+	it("stops distilling and writing lessons when the fact change budget is exhausted", async () => {
+		const release = {
+			meta: {
+				scope: { repo: "acme", harness: "claude-code", topic: "release" },
+			},
+		};
+		vi.mocked(listLearningInteractionsForReflection).mockImplementation(
+			async (_db, input) =>
+				input.surfaces[0] === "decision_capture"
+					? [
+							event("e1"),
+							event("e2"),
+							event("e3", release),
+							event("e4", release),
+						]
+					: [],
+		);
+		vi.mocked(createFact).mockRejectedValueOnce(
+			new FactChangeBudgetExceeded("org-1"),
+		);
+		const distill = vi.fn(async () => null);
+
+		const result = await mineLearningFeed(db, { orgId: "org-1", distill });
+
+		expect(result).toMatchObject({ budgetHit: true, factsWritten: 0 });
+		expect(distill).toHaveBeenCalledTimes(1);
+		expect(createFact).toHaveBeenCalledTimes(1);
+	});
+
 	it("never mixes organizations", async () => {
 		vi.mocked(listLearningInteractionsForReflection).mockImplementation(
 			async (_db, input) =>

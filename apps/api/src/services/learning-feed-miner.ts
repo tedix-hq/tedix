@@ -396,7 +396,10 @@ async function writeDecisionLessons(
 			if (error instanceof FactChangeBudgetExceeded) return null;
 			throw error;
 		});
-		if (created === null) continue;
+		if (created === null) {
+			result.budgetHit = true;
+			return;
+		}
 		result.factsWritten++;
 		for (const old of replaced) {
 			await invalidateFact(
