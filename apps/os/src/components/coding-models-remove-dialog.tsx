@@ -11,6 +11,7 @@ import {
 } from "@/components/kumo/alert-dialog";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { providerSecret } from "./coding-models-shared";
 
@@ -67,7 +68,18 @@ export function RemoveProviderDialog({
 							</Button>
 						</>
 					) : !uses ? (
-						<Text role="body">Checking what uses this provider…</Text>
+						<div
+							role="status"
+							aria-label="Checking what uses this provider"
+							className="grid gap-2"
+						>
+							{[0, 1].map((row) => (
+								<div key={row} className="flex items-start gap-2">
+									<Skeleton className="size-4 shrink-0 rounded-sm" />
+									<Skeleton className="h-5 w-3/4" />
+								</div>
+							))}
+						</div>
 					) : uses.length ? (
 						<>
 							<Text role="body" weight="medium">
