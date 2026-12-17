@@ -1,5 +1,6 @@
 import { SupervisorActivityResultSchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { parseServerResponse } from "./server-response";
+import { stripControlChars } from "./terminal";
 import { callConfiguredNativeTool } from "./work-native";
 import type { NativeToolContext } from "./work";
 
@@ -23,7 +24,10 @@ export async function readSupervisorActivity(
 
 	return [
 		`Live deployments today (${activity.total})`,
-		...activity.recent.map(({ liveAt, title }) => `  ${liveAt}  ${title}`),
+		...activity.recent.map(
+			({ liveAt, title }) =>
+				`  ${stripControlChars(liveAt)}  ${stripControlChars(title)}`,
+		),
 		"",
 		`Recent routing decisions (${activity.routing.length})`,
 		...activity.routing.map(
@@ -32,13 +36,13 @@ export async function readSupervisorActivity(
 					? "Jev"
 					: "Clef";
 				const decision = executor
-					? `${decider} chose ${executor}`
+					? `${decider} chose ${stripControlChars(executor)}`
 					: `${decider} returned no eligible route`;
 				const confidence =
 					likelihood === null
 						? ""
 						: ` · ${Math.round(likelihood * 100)}% likelihood`;
-				return `  ${at}  ${decision}  ${title}${confidence}`;
+				return `  ${stripControlChars(at)}  ${decision}  ${stripControlChars(title)}${confidence}`;
 			},
 		),
 	].join("\n");
