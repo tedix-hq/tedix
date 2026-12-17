@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
@@ -36,24 +37,9 @@ function usePermission(
 	return context.data?.authority.permissions.includes(permission) ?? false;
 }
 
-function TrustNotice({ tediId, address }: { tediId: string; address: string }) {
-	const recipients = useQuery(tediEmailTrustedRecipientsQueryOptions(tediId));
-	if (recipients.isPending) return null;
-	if (recipients.isError) {
-		return (
-			<Text role="caption" tone="secondary">
-				Trusted-recipient list unavailable. Your send is the approval.
-			</Text>
-		);
-	}
-	const trusted = recipients.data.recipients.some(
-		(r) => !r.revokedAt && r.address.toLowerCase() === address.toLowerCase(),
-	);
+function TrustNoticeContent({ trusted }: { trusted: boolean }) {
 	return (
-		<div
-			className="flex flex-wrap items-center gap-2"
-			data-testid="reply-trust"
-		>
+		<div className="flex flex-wrap items-center gap-2">
 			<Badge variant={trusted ? "success" : "warning"}>
 				{trusted ? "Trusted recipient" : "Not a trusted recipient"}
 			</Badge>
@@ -62,6 +48,38 @@ function TrustNotice({ tediId, address }: { tediId: string; address: string }) {
 					? "This tedi may email this address without approval."
 					: "This tedi's own replies to this address need approval. Sending here counts as yours."}
 			</Text>
+		</div>
+	);
+}
+
+function TrustNotice({ tediId, address }: { tediId: string; address: string }) {
+	const recipients = useQuery(tediEmailTrustedRecipientsQueryOptions(tediId));
+	const trusted = recipients.data?.recipients.some(
+		(r) => !r.revokedAt && r.address.toLowerCase() === address.toLowerCase(),
+	);
+	return (
+		<div className="grid [&>*]:col-start-1 [&>*]:row-start-1">
+			{/* Reserve room for the longer notice even when it wraps. */}
+			<div className="invisible" aria-hidden="true">
+				<TrustNoticeContent trusted={false} />
+			</div>
+			<div>
+				{recipients.isPending ? (
+					<Skeleton
+						className="h-5 w-36 rounded-full"
+						role="status"
+						aria-label="Checking recipient trust"
+					/>
+				) : recipients.isError ? (
+					<Text role="caption" tone="secondary">
+						Trusted-recipient list unavailable. Your send is the approval.
+					</Text>
+				) : (
+					<div data-testid="reply-trust">
+						<TrustNoticeContent trusted={trusted ?? false} />
+					</div>
+				)}
+			</div>
 		</div>
 	);
 }

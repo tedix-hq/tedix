@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { tediEmailTrustedRecipientsQueryOptions } from "@/lib/query-options/tedis";
 import { TrustedRecipientsCard } from "./mailbox-trusted-recipients";
+import { TediMailboxReply } from "./tedi-mailbox-reply";
 
 const { listTrustedRecipients, revokeTrustedRecipient } = vi.hoisted(() => ({
 	listTrustedRecipients: vi.fn(),
@@ -21,10 +22,67 @@ vi.mock("@/lib/api", async (original) => {
 							listTrustedRecipients,
 							revokeTrustedRecipient,
 							addTrustedRecipient: actual.osApi.tediEmail.addTrustedRecipient,
+							replyEmail: actual.osApi.tediEmail.replyEmail,
 						}
 					: Reflect.get(target, key),
 		}),
 	};
+});
+
+vi.mock("@/lib/use-os-preferences", async (original) => ({
+	...(await original<typeof import("@/lib/use-os-preferences")>()),
+	useOsOperationalContext: () => ({
+		data: {
+			authority: { permissions: ["integrations:manage", "settings:manage"] },
+		},
+	}),
+}));
+
+it("shows a trust placeholder until the reply recipient check resolves", async () => {
+	const tediId = "00000000-0000-4000-8000-000000000001";
+	const result = Promise.withResolvers<{ recipients: [] }>();
+	listTrustedRecipients.mockReturnValueOnce(result.promise);
+	const client = new QueryClient();
+	const container = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(container);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<TediMailboxReply
+						tediId={tediId}
+						threadId="thread"
+						messages={[
+							{
+								direction: "inbound",
+								from: { email: "recipient@example.com" },
+								to: [],
+							},
+						]}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => container.querySelector("button")!.click());
+		const placeholder = () =>
+			container.querySelector('[aria-label="Checking recipient trust"]');
+		const notice = () => container.querySelector('[data-testid="reply-trust"]');
+		expect(placeholder()).not.toBeNull();
+		expect(notice()).toBeNull();
+
+		result.resolve({ recipients: [] });
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(notice()?.textContent).toContain("Not a trusted recipient");
+		});
+		expect(placeholder()).toBeNull();
+	} finally {
+		await act(async () => root.unmount());
+		container.remove();
+		client.clear();
+		vi.unstubAllGlobals();
+	}
 });
 
 it("keeps a trusted recipient on Cancel and revokes it only after confirmation", async () => {
