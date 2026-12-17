@@ -14,7 +14,10 @@ import {
 	listMemberRepresentatives,
 	listTedisByMemberDescopeUserIds,
 } from "@tedix/db/queries/member-reads";
-import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
+import {
+	countMembersByOrganization,
+	getMembersByOrganization,
+} from "@tedix/db/queries/member-memberships";
 import {
 	removeMember as removeMemberD1,
 	setMemberPermissions as setMemberPermissionsD1,
@@ -135,12 +138,10 @@ export const listMembersContract = authedMembersOs.listMembers
 			role,
 		});
 
-		// Count total members (for pagination)
-		const allMembers = await getMembersByOrganization(db, organizationId, {
+		const total = await countMembersByOrganization(db, organizationId, {
 			status,
 			role,
 		});
-		const total = allMembers.length;
 
 		return {
 			data: await resolveMemberIdentities(db, organizationId, members),

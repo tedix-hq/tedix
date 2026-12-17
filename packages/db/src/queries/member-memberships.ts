@@ -1,6 +1,7 @@
 import { coreTable } from "../core-store/client";
 import { jsonRead, booleanValue } from "../core-store/dialect";
 import type { DbClient } from "../client";
+import type { DbQueryClient } from "../query-client";
 import { apps as d1Apps } from "../schema/apps";
 import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
 import { tedis as d1Tedis } from "../schema/tedis";
@@ -21,7 +22,7 @@ import type {
  * @param opts - Filter options
  */
 export async function getMembersByOrganization(
-	db: DbClient,
+	db: DbQueryClient,
 	organizationId: string,
 	opts?: {
 		status?: MemberStatus;
@@ -31,6 +32,33 @@ export async function getMembersByOrganization(
 	},
 ): Promise<OrganizationMember[]> {
 	const organizationMembers = coreTable(db, d1OrganizationMembers);
+
+	return db
+		.select()
+		.from(organizationMembers)
+		.where(memberFilters(organizationMembers, organizationId, opts))
+		.orderBy(desc(organizationMembers.createdAt))
+		.limit(opts?.limit ?? 100)
+		.offset(opts?.offset ?? 0);
+}
+
+export async function countMembersByOrganization(
+	db: DbQueryClient,
+	organizationId: string,
+	opts?: { status?: MemberStatus; role?: MemberRole },
+): Promise<number> {
+	const organizationMembers = coreTable(db, d1OrganizationMembers);
+	return db.$count(
+		organizationMembers,
+		memberFilters(organizationMembers, organizationId, opts),
+	);
+}
+
+function memberFilters(
+	organizationMembers: typeof d1OrganizationMembers,
+	organizationId: string,
+	opts?: { status?: MemberStatus; role?: MemberRole },
+) {
 	const conditions = [eq(organizationMembers.organizationId, organizationId)];
 
 	if (opts?.status) {
@@ -41,13 +69,7 @@ export async function getMembersByOrganization(
 		conditions.push(eq(organizationMembers.role, opts.role));
 	}
 
-	return db
-		.select()
-		.from(organizationMembers)
-		.where(and(...conditions))
-		.orderBy(desc(organizationMembers.createdAt))
-		.limit(opts?.limit ?? 100)
-		.offset(opts?.offset ?? 0);
+	return and(...conditions);
 }
 
 /**

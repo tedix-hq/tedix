@@ -509,3 +509,41 @@ describe("browser agent member identity", () => {
 		).rejects.toThrow();
 	});
 });
+
+it("counts all matching members when paginating past the default limit", async () => {
+	const { db, client } = await fixture();
+	const bulk = Array.from({ length: 147 }, (_, index) => ({
+		id: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`,
+		organizationId: org,
+		descopeUserId: `bulk-provider-${index}`,
+		email: `bulk-${index}@fictional.example`,
+		role: "member" as const,
+		status: "active" as const,
+	}));
+	for (let start = 0; start < bulk.length; start += 10) {
+		await db.insert(organizationMembers).values(bulk.slice(start, start + 10));
+	}
+
+	const input = { organizationId: org, limit: 50, offset: 50 };
+	const page = await client.listMembers(input);
+	expect(page.data).toHaveLength(50);
+	expect(page.pagination).toEqual({
+		limit: 50,
+		offset: 50,
+		total: 150,
+		hasMore: true,
+	});
+
+	await db
+		.update(organizationMembers)
+		.set({ status: "deactivated" })
+		.where(eq(organizationMembers.id, tediMember));
+	const filtered = await client.listMembers({
+		...input,
+		offset: 100,
+		status: "active",
+		role: "member",
+	});
+	expect(filtered.data).toHaveLength(48);
+	expect(filtered.pagination).toMatchObject({ total: 148, hasMore: false });
+});
