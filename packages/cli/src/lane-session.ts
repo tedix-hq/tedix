@@ -12,13 +12,12 @@ import type {
 	AgentTurnTelemetry,
 } from "./agent-adapter";
 import type { AgentRuntime } from "./agent-runtime";
+import { sessionStoreFailure } from "./agent-failure";
 import { laneLimitReason, type LaneLimitState } from "./lane-limits";
 
 export class AgentTurnUnconfirmedError extends Error {}
 export class AgentStopUnconfirmedError extends AgentTurnUnconfirmedError {}
 
-/** The agent host's local session store failed a statement; the same turn usually works moments later. */
-const storeFailure = /Failed to execute statement/i;
 const storeFailureRetry =
 	'Your previous turn stopped because the local session store failed a statement ("Failed to execute statement"). Check the checkout and the Work for what is already done, then continue from there without repeating finished work.';
 const providerStartFailure = /^The provider could not start this turn(?:\.|$)/;
@@ -274,7 +273,19 @@ export async function runSessionTurn(
 				break;
 			} else if (event.type === "turn_terminal") {
 				if (event.status === "interrupted") return finishInterrupted();
-				const failure = event.status === "failed" ? event.failure : undefined;
+				const terminalFailure =
+					event.status === "failed" ? event.failure : undefined;
+				const storeFailed =
+					terminalFailure &&
+					(terminalFailure.kind === "session_store_unavailable" ||
+						sessionStoreFailure.test(terminalFailure.message));
+				const failure: AgentFailure | undefined = storeFailed
+					? {
+							...terminalFailure,
+							kind: "session_store_unavailable",
+							retryable: !retried,
+						}
+					: terminalFailure;
 				// The host can report a startup failure as a final assistant message.
 				const startupFailed = providerStartFailure.test(
 					(failure?.message ?? finalMessage ?? "").trim(),
@@ -284,7 +295,7 @@ export async function runSessionTurn(
 					? providerStartRetry
 					: failure?.kind === "provider_process_exited"
 						? providerExitRetry
-						: failure && storeFailure.test(failure.message)
+						: storeFailed
 							? storeFailureRetry
 							: undefined;
 				const finish = () =>

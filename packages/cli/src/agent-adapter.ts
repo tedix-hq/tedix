@@ -29,6 +29,7 @@ export type AgentFailureKind =
 	| "quota"
 	| "rate_limit"
 	| "unavailable"
+	| "session_store_unavailable"
 	| "transport_interrupted"
 	| "provider_process_exited"
 	| "transient"

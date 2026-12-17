@@ -1,11 +1,14 @@
 import type { AgentFailure, AgentFailureKind } from "./agent-adapter";
 import { AgentUnavailable } from "./agent-unavailable";
 
+export const sessionStoreFailure = /Failed to execute statement/i;
+
 const kinds = new Set<AgentFailureKind>([
 	"auth",
 	"quota",
 	"rate_limit",
 	"unavailable",
+	"session_store_unavailable",
 	"transport_interrupted",
 	"transient",
 	"invalid",

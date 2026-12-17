@@ -1,5 +1,6 @@
 import { agentTraits } from "./agent-traits";
 import * as z from "zod";
+import { redactAgentMessage, sessionStoreFailure } from "./agent-failure";
 import { CliReadError } from "./hooks/hook-io";
 import type { LaneDeferral } from "./lane-result";
 
@@ -96,6 +97,7 @@ export interface RunnerFailure {
 		| "provider_quota"
 		| "provider_stall"
 		| "stale_receipt"
+		| "session_store_unavailable"
 		| "transport_interrupted"
 		| "provider_process_exited"
 		| "runner_error";
@@ -112,6 +114,19 @@ export function runnerFailure(
 	model?: string,
 ): RunnerFailure {
 	const message = String(error);
+	if (
+		step === "execution" &&
+		!(error instanceof CliReadError) &&
+		sessionStoreFailure.test(message)
+	)
+		return {
+			category: "session_store_unavailable",
+			step,
+			source: "runner",
+			detail: redactAgentMessage(
+				error instanceof Error ? error.message : message,
+			),
+		};
 	if (
 		/compaction\.failed|context (?:length|window|size)|n_ctx|exceeds? the (?:available )?context|context overflow/i.test(
 			message,

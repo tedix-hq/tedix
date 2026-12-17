@@ -449,13 +449,24 @@ export async function settleRun(
 						receipt.telemetry = telemetry;
 						receipt.transportInterrupted =
 							failure?.kind === "transport_interrupted";
-						if (failure?.kind === "provider_process_exited")
+						if (
+							failure?.kind === "provider_process_exited" ||
+							failure?.kind === "session_store_unavailable"
+						)
 							receipt.failure = {
-								category: "provider_process_exited",
-								step: "execution",
+								category: failure.kind,
+								step:
+									failure.kind === "provider_process_exited"
+										? "execution"
+										: "agent_result",
 								source: "runner",
 								detail: failure.message,
 							};
+						else if (
+							telemetry.outcome === "succeeded" &&
+							receipt.failure?.category === "session_store_unavailable"
+						)
+							delete receipt.failure;
 						runner.save(path, receipt);
 					},
 					onNativeActivity: (activity) => {
@@ -828,6 +839,7 @@ export async function settleRun(
 		!/^\s*TEDIX_LANE_RESULT\b/m.test(runMessage);
 	const providerFault =
 		exit !== 0 &&
+		receipt.failure?.category !== "session_store_unavailable" &&
 		!run.stop &&
 		!receipt.approvalWait &&
 		!!providerFailure &&
@@ -853,6 +865,7 @@ export async function settleRun(
 	const agentAnswered = /^\s*TEDIX_LANE_RESULT\b/m.test(runMessage);
 	if (
 		exit !== 0 &&
+		receipt.failure?.category !== "session_store_unavailable" &&
 		!receipt.providerRecovery &&
 		!run.stop &&
 		!receipt.approvalWait &&

@@ -245,6 +245,7 @@ const providerStartError =
 
 test.each([
 	{ first: "session-store error", second: "success" },
+	{ first: "session-store error", second: "session-store error" },
 	{ first: "provider startup message", second: "success" },
 	{ first: "provider startup failure", second: "provider startup message" },
 	{ first: "app-server exit", second: "success" },
@@ -327,7 +328,17 @@ test.each([
 			? { exit: 0, message: "done" }
 			: second === "app-server exit"
 				? { exit: 1, failure: { kind: "provider_process_exited" } }
-				: { exit: 1, message: providerStartError },
+				: second === "session-store error"
+					? {
+							exit: 1,
+							message: "Failed to execute statement",
+							failure: {
+								kind: "session_store_unavailable",
+								retryable: false,
+								phase: "turn",
+							},
+						}
+					: { exit: 1, message: providerStartError },
 	);
 	expect(markers.at(-1)).toStartWith("[Tedix retry ");
 	expect(sent).toHaveLength(2);

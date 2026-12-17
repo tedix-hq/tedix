@@ -29,6 +29,7 @@ import type { LocalExecutor } from "./lane-routing";
 import type { NativeModelCatalog } from "./lane-route-pool";
 import type { RunnerDuty } from "./supervise-runner-records";
 import { testRoutingPolicy } from "./lane-routing.fixture";
+import type { AgentFailure } from "./agent-adapter";
 const dirs: string[] = [];
 afterEach(() => {
 	for (const path of dirs.splice(0))
@@ -103,6 +104,8 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		>(),
 		dispatchPageSize: 100,
 		exit: 0,
+		turnFailure: undefined as AgentFailure | undefined,
+		settlements: [] as Record<string, unknown>[],
 		stopped: false,
 		missing: false,
 		history: [] as Record<string, unknown>[],
@@ -403,6 +406,10 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					response = { rules: { content: "Own the Attempt", version: 1 } };
 				if (verb === "start" && args[4] !== "agent" && control.workError)
 					throw control.workError;
+				if (verb === "settle")
+					control.settlements.push(
+						JSON.parse(args[args.indexOf("--input") + 1]!),
+					);
 				if (
 					verb === "settle" &&
 					(control.clefPick || control.completeOnSettle)
@@ -477,28 +484,33 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				const resultPath = deps?.nativeAgent?.outputPath;
 				if (args[args.indexOf("--executor") + 1] === "codex" && resultPath)
 					writeFileSync(resultPath, result);
-				deps?.onTelemetry?.({
-					executor: args[args.indexOf("--executor") + 1] as LocalExecutor,
-					model: "test-model",
-					provider: "test-provider",
-					reasoningEffort: null,
-					brief: "",
-					startedAt: at,
-					heartbeatAt: at,
-					finishedAt: at,
-					outcome: control.stopped
-						? "stopped"
-						: control.exit
-							? "failed"
-							: "succeeded",
-					finalMessage: `${control.message}\nTEDIX_LANE_RESULT ${result}`,
-					tools: {},
-					usage: null,
-					shas: [],
-					workItems: [],
-					corrections: [],
-					source: "wrapper",
-				});
+				deps?.onTelemetry?.(
+					{
+						executor: args[args.indexOf("--executor") + 1] as LocalExecutor,
+						model: "test-model",
+						provider: "test-provider",
+						reasoningEffort: null,
+						brief: "",
+						startedAt: at,
+						heartbeatAt: at,
+						finishedAt: at,
+						outcome: control.stopped
+							? "stopped"
+							: control.exit
+								? "failed"
+								: "succeeded",
+						finalMessage:
+							control.turnFailure?.message ??
+							`${control.message}\nTEDIX_LANE_RESULT ${result}`,
+						tools: {},
+						usage: null,
+						shas: [],
+						workItems: [],
+						corrections: [],
+						source: "wrapper",
+					},
+					control.turnFailure,
+				);
 				return control.exit;
 			},
 		});
@@ -513,6 +525,30 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 	return { dir, item, control, create, receiptPath, retry, duties, options };
 }
 
+it("settles an exhausted OpenCode session-store failure as infrastructure", async () => {
+	const f = fixture();
+	f.control.clefPick = "opencode";
+	f.control.exit = 1;
+	f.control.turnFailure = {
+		kind: "session_store_unavailable",
+		phase: "turn",
+		retryable: false,
+		message: "Failed to execute statement",
+	};
+
+	await pass(f.create());
+
+	expect(f.control.settlements).toHaveLength(1);
+	expect(f.control.settlements[0]).toMatchObject({
+		metadata: {
+			failureCategory: "session_store_unavailable",
+			failureClass: "environment",
+			failureSource: "runner",
+			failureStep: "agent_result",
+		},
+	});
+});
+
 it("logs a route backoff at two infrastructure failures and retries the Work on another route", async () => {
 	const f = fixture();
 	f.control.clefPick = "opencode";
@@ -522,7 +558,10 @@ it("logs a route backoff at two infrastructure failures and retries the Work on 
 		throw new Error("Failed to execute statement");
 	};
 	await pass(f.create());
-	expect(f.retry().failure).toMatchObject({ source: "runner" });
+	expect(f.retry().failure).toMatchObject({
+		category: "session_store_unavailable",
+		source: "runner",
+	});
 
 	f.control.attemptId = "44444444-4444-4444-8444-444444444445";
 	await pass(f.create());
