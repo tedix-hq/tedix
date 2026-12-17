@@ -1,7 +1,12 @@
 import { TediMailboxReply } from "@/components/tedi-mailbox-reply";
 import { ViewOriginal } from "@/components/tedi-mailbox-original";
 import { EnvelopeSimple } from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useMutation,
+	useMutationState,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
@@ -217,6 +222,14 @@ export function InboxCard({ tediId }: { tediId: string }) {
 		onError: (error) =>
 			toast.error(errorMessage(error, "Could not update the thread")),
 	});
+	const pendingMarks = useMutationState({
+		filters: {
+			mutationKey: osQuery.tediEmail.mark.mutationKey(),
+			exact: true,
+			status: "pending",
+		},
+		select: (mutation) => mutation.state.variables as typeof mark.variables,
+	});
 
 	return (
 		<Card>
@@ -265,6 +278,10 @@ export function InboxCard({ tediId }: { tediId: string }) {
 					<ul className="space-y-2" aria-label="Inbox threads">
 						{inbox.data.threads.map((thread) => {
 							const expanded = openThreadId === thread.id;
+							const busy = pendingMarks.some(
+								(mark) =>
+									mark?.tediId === tediId && mark.threadId === thread.id,
+							);
 							const sender = formatRecipient(
 								thread.latestMessage?.direction === "inbound"
 									? thread.latestMessage.from
@@ -333,7 +350,7 @@ export function InboxCard({ tediId }: { tediId: string }) {
 												<Button
 													variant="ghost"
 													size="sm"
-													disabled={mark.isPending}
+													disabled={busy}
 													onClick={() =>
 														mark.mutate({
 															tediId,
@@ -348,7 +365,7 @@ export function InboxCard({ tediId }: { tediId: string }) {
 											<Button
 												variant="ghost"
 												size="sm"
-												disabled={mark.isPending}
+												disabled={busy}
 												onClick={() =>
 													mark.mutate({
 														tediId,
@@ -362,7 +379,7 @@ export function InboxCard({ tediId }: { tediId: string }) {
 											<Button
 												variant="ghost"
 												size="sm"
-												disabled={mark.isPending}
+												disabled={busy}
 												onClick={() =>
 													mark.mutate({
 														tediId,
