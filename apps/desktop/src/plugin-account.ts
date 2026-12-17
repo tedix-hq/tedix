@@ -133,7 +133,13 @@ export async function codexPluginAccounts(
 		for (;;) {
 			const line = await iterator.next();
 			if (line.done) throw new Error("Codex did not finish the account check.");
-			const reply = JSON.parse(line.value);
+			let reply: { id?: number; method?: string; error?: unknown; result: T };
+			try {
+				reply = JSON.parse(line.value);
+			} catch {
+				continue;
+			}
+			if (!reply || typeof reply !== "object") continue;
 			if (reply.method && reply.id != null)
 				throw new Error("Finish the requested authorization inside Codex.");
 			if (reply.id !== target) continue;
@@ -171,11 +177,10 @@ export async function codexPluginAccounts(
 					}
 				>;
 			};
-			const page: { data: Server[]; nextCursor?: string } = await request(
-				"mcpServerStatus/list",
-				{ threadId: thread.id, cursor },
-			);
-			const server = page.data.find(
+			const page: { data?: Server[]; nextCursor?: string } | null | undefined =
+				await request("mcpServerStatus/list", { threadId: thread.id, cursor });
+			const servers = Array.isArray(page?.data) ? page.data : [];
+			const server = servers.find(
 				(s) => s.name === "codex_apps" && s.tools["tedix.get_profile"],
 			);
 			if (server) {
@@ -236,7 +241,7 @@ export async function codexPluginAccounts(
 					);
 				return [{ email, key: selected.key }];
 			}
-			cursor = page.nextCursor ?? null;
+			cursor = page?.nextCursor ?? null;
 		} while (cursor);
 		throw new Error("Connect the Tedix plugin in Codex first.");
 	} finally {

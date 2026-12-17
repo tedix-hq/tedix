@@ -1,9 +1,74 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { saveAccount, preferredAccount } from "./plugin-account";
+import {
+	codexPluginAccounts,
+	saveAccount,
+	preferredAccount,
+} from "./plugin-account";
+
+function fakeCodex(t: TestContext, page: object, startupLines: string[] = []) {
+	const directory = mkdtempSync(join(tmpdir(), "tedix-fake-codex-"));
+	t.after(() => rmSync(directory, { recursive: true, force: true }));
+	const command = join(directory, "codex.js");
+	writeFileSync(
+		command,
+		`#!${process.execPath}
+const { createInterface } = require("node:readline");
+for (const line of ${JSON.stringify(startupLines)}) console.log(line);
+const results = {
+	initialize: {},
+	"thread/start": { thread: { id: "test-thread" } },
+	"mcpServerStatus/list": ${JSON.stringify(page)},
+};
+createInterface({ input: process.stdin }).on("line", (line) => {
+	const { id, method } = JSON.parse(line);
+	if (id !== undefined) console.log(JSON.stringify({ id, result: results[method] }));
+});
+`,
+		{ mode: 0o700 },
+	);
+	return command;
+}
+
+test("Codex plugin accounts are returned after non-protocol stdout lines", async (t) => {
+	const command = fakeCodex(
+		t,
+		{
+			data: [
+				{
+					name: "codex_apps",
+					tools: {
+						"tedix.get_profile": {
+							inputSchema: {
+								properties: {
+									link_id: {
+										description:
+											'Select an account:\n[{"link_id":"first","profile_email":"first@example.com"}]',
+									},
+								},
+							},
+						},
+					},
+				},
+			],
+		},
+		["Starting Codex app-server", "null"],
+	);
+	assert.deepEqual(await codexPluginAccounts(command), [
+		{ email: "first@example.com", key: "first" },
+	]);
+});
+
+test("Codex plugin account check gives setup guidance when the page has no data", async (t) => {
+	const command = fakeCodex(t, {});
+	await assert.rejects(codexPluginAccounts(command), {
+		name: "Error",
+		message: "Connect the Tedix plugin in Codex first.",
+	});
+});
 
 test("switching accounts preserves the user's other Codex instructions", () => {
 	const directory = mkdtempSync(join(tmpdir(), "tedix-account-test-"));
