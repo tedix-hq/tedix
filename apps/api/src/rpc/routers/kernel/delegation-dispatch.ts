@@ -270,7 +270,7 @@ function decideDelegationDispatchWithinCapacity(
 		return {
 			canAutoDispatch: false,
 			mode: "blocked",
-			reason: `delegation depth ${depth} exceeds the maximum chain depth of ${MAX_DELEGATION_DEPTH}; deepen the plan, do not deepen the delegation chain`,
+			reason: `delegation depth ${depth} reached the maximum chain depth of ${MAX_DELEGATION_DEPTH}; widen the plan instead of deepening the delegation chain`,
 			failure: { category: "policy", retryable: false },
 		};
 	}
