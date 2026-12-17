@@ -1,9 +1,8 @@
 /**
  * Design Widget UI Tool
  *
- * MCP tool that uses tedi enrichment to generate json-render
- * layout specs for widget UIs. Falls back to tedi enrichment when sampling
- * is unavailable.
+ * The tool always generates json-render layout specs through tedi enrichment.
+ * It validates the spec and can regenerate it once if it would render blank.
  *
  * @module @tedix/mcp/mcp/tools/design-widget-ui
  */
@@ -135,8 +134,8 @@ function buildDesignPrompt(params: {
 /**
  * Register the `design_widget_ui` tool on the MCP server.
  *
- * Uses the tedi-enrichment path to generate json-render layout specs.
- * Falls back to tedi enrichment via the API if sampling is unavailable.
+ * Always generates specs through tedi enrichment, then validates them and
+ * allows one regeneration round if the spec would render blank.
  */
 export function registerDesignWidgetUiTool(agent: ServerContext): void {
 	const registeredTool = agent.server.registerTool(
@@ -235,9 +234,7 @@ export function registerDesignWidgetUiTool(agent: ServerContext): void {
 				editMode,
 			});
 
-			// 3. Generate the layout spec via the tedi-enrichment path. MCP sampling
-			// (`sampling/createMessage`) is removed here — it is deprecated in the
-			// 2026-07-28 revision in favor of direct integration.
+			// 3. Generate the layout spec through tedi enrichment.
 			let spec: Spec | null = null;
 			const tediId = agent.appMetadata?.mcpConfig?.tediPolicy?.tediId;
 
