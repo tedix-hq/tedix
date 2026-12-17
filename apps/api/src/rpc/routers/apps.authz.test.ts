@@ -1,4 +1,8 @@
 import { createRouterClient } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import { getAuditEventsByResource } from "@tedix/db/queries/audit";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
 import { appsContractRouter } from "./apps";
@@ -198,10 +202,35 @@ describe("tenant gateway membership", () => {
 			.mockResolvedValue(new Map([["org-1", { slug: "org-unified" }]]));
 		gatewayMocks.write.mockReset().mockResolvedValue([{ id: gatewayId }]);
 	});
-	const client = () =>
+	const client = (db?: ReturnType<typeof createDbClient>) =>
 		createRouterClient(appsContractRouter, {
-			context: userContext({ permissions: ["apps:read", "apps:update"] }),
+			context: userContext({ db, permissions: ["apps:read", "apps:update"] }),
 		});
+
+	function auditDb() {
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		return createDbClient(createD1Facade(sqlite));
+	}
+
+	async function expectMembershipAudit(
+		db: ReturnType<typeof auditDb>,
+		enabled: boolean,
+	) {
+		const rows = await getAuditEventsByResource(db, "org-1", "app", APP_ID);
+		expect(rows).toEqual([
+			expect.objectContaining({
+				actorId: "user-1",
+				actorType: "user",
+				action: enabled
+					? "app.gateway_membership.enabled"
+					: "app.gateway_membership.disabled",
+				resourceType: "app",
+				resourceId: APP_ID,
+				metadata: expect.objectContaining({ gatewayId, enabled }),
+			}),
+		]);
+	}
+
 	it("resolves only the caller's canonical gateway and installed app", async () => {
 		await expect(
 			client().getGatewayMembership({ appId: APP_ID }),
@@ -210,9 +239,11 @@ describe("tenant gateway membership", () => {
 			enabled: false,
 			unavailableReason: null,
 		});
+		const db = auditDb();
 		await expect(
-			client().setGatewayMembership({ appId: APP_ID, enabled: true }),
+			client(db).setGatewayMembership({ appId: APP_ID, enabled: true }),
 		).resolves.toEqual({ success: true });
+		await expectMembershipAudit(db, true);
 		expect(gatewayMocks.records).toHaveBeenCalledWith(
 			expect.anything(),
 			"org-1",
@@ -290,9 +321,11 @@ describe("tenant gateway membership", () => {
 			...gateway,
 			organizationId: "org-1",
 		});
+		const db = auditDb();
 		await expect(
-			client().setGatewayMembership({ appId: APP_ID, enabled: true }),
+			client(db).setGatewayMembership({ appId: APP_ID, enabled: true }),
 		).resolves.toEqual({ success: true });
+		await expectMembershipAudit(db, true);
 		expect(gatewayMocks.update).toHaveBeenCalledWith(
 			expect.anything(),
 			"org-1",
@@ -315,8 +348,10 @@ describe("tenant gateway membership", () => {
 		await expect(
 			client().setGatewayMembership({ appId: APP_ID, enabled: true }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		const db = auditDb();
 		await expect(
-			client().setGatewayMembership({ appId: APP_ID, enabled: false }),
+			client(db).setGatewayMembership({ appId: APP_ID, enabled: false }),
 		).resolves.toEqual({ success: true });
+		await expectMembershipAudit(db, false);
 	});
 });

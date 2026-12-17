@@ -175,6 +175,26 @@ export const setGatewayMembership = authedAppsOs.setGatewayMembership
 					ErrorCodes.CONFLICT,
 					"Gateway changed. Refresh and try again.",
 				);
+			const { auditActor, emitAuditEvent } = await import("../audit-helpers");
+			const actor = auditActor(context);
+			await emitAuditEvent(context.db, {
+				organizationId: orgId,
+				actorId: actor.actorId,
+				actorType: actor.actorType,
+				action: input.enabled
+					? "app.gateway_membership.enabled"
+					: "app.gateway_membership.disabled",
+				resourceType: "app",
+				resourceId: state.app.id,
+				metadata: {
+					...actor.actorMetadata,
+					gatewayId: state.gateway.id,
+					enabled: input.enabled,
+				},
+				ipAddress: context.headers.get("CF-Connecting-IP"),
+				userAgent: context.headers.get("User-Agent"),
+			});
+
 			if (input.enabled && state.cmsSiteSlug) {
 				const gateway = await linkCmsAuthoringGateway(
 					context,
