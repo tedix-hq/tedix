@@ -245,6 +245,23 @@ export async function promoteMcpConsentPending(
 	// Sign-ins idle past the TTL are removed instead of pruned by count; an
 	// active installation keeps refreshing last_used_at so it never lapses.
 	const expire = db.delete(grants).where(and(grantKey, grantIdleCondition(db)));
-	const [rows] = await db.batch([promote, grant, expire]);
+	// An activated candidate is no longer staged; left behind, it would count
+	// as in use and keep the provider consent after the app is disabled.
+	const pending = coreTable(db, d1McpConsentPending);
+	const consumed = db.delete(pending).where(
+		and(
+			eq(pending.descopeUserId, input.descopeUserId),
+			eq(pending.mcpServerId, input.mcpServerId),
+			eq(pending.clientId, input.clientId),
+			eq(pending.revision, input.revision),
+			exists(
+				db
+					.select({ one: sql`1` })
+					.from(grants)
+					.where(and(grantKey, eq(grants.revision, input.revision))),
+			),
+		),
+	);
+	const [rows] = await db.batch([promote, grant, expire, consumed]);
 	return rows.length === 1;
 }

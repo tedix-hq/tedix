@@ -318,6 +318,19 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		expect(await isMcpConsentAppInUse(db, app)).toBe(true);
 	});
 
+	it("stops counting a promoted consent once its sign-in is revoked", async () => {
+		const { db } = fixture();
+		const app = { descopeUserId: key.descopeUserId, appId: authority.appId };
+		const staged = await stageMcpConsentPending(db, {
+			...pending,
+			expectedActiveRevision: null,
+		});
+		expect(await promoteMcpConsentPending(db, staged)).toBe(true);
+		expect(await getMcpConsentPending(db, staged)).toBeNull();
+		await revokeMcpConsentGrant(db, staged);
+		expect(await isMcpConsentAppInUse(db, app)).toBe(false);
+	});
+
 	it("adds a step-up permission while keeping the earlier installation signed in", async () => {
 		const { db } = fixture();
 		await replaceMcpConsentSelection(db, active);
