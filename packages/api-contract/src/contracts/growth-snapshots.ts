@@ -89,7 +89,11 @@ export const growthSnapshotsContract = oc
 				description:
 					"Get the most recent cognitive metric snapshot for a tedi. Used for headline deltas.",
 				tags: ["growth"],
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "get_latest_growth_snapshot",
+					renameFrom: "latest_growth_snapshots",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(z.object({ tediId: z.uuid() }))
 			.output(GrowthSnapshotSchema.nullable()),

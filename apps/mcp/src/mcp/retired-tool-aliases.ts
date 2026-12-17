@@ -68,6 +68,11 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "get_flywheel_pulse",
 		endpoint: "flywheelHealth/pulse",
 	},
+	// Retired growth-snapshots tool names.
+	latest_growth_snapshots: {
+		current: "get_latest_growth_snapshot",
+		endpoint: "growthSnapshots/latest",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",
