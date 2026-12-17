@@ -12,6 +12,7 @@ import {
 	executeOpenApiToolImport,
 	openApiToolImportTestInternals,
 } from "./openapi-tool-import";
+import { defaultOpenApiWidgetForOutput } from "./openapi-widget-defaults";
 
 const CANARY = "https://hooks.example.test/secret-token";
 
@@ -58,6 +59,53 @@ const baseResult = {
 };
 
 describe("OpenAPI tool import", () => {
+	it("infers generated table column formats without treating every at suffix as a timestamp", () => {
+		const widget = defaultOpenApiWidgetForOutput("list_places", {
+			type: "object",
+			properties: {
+				results: {
+					type: "array",
+					items: {
+						type: "object",
+						properties: {
+							lat: { type: "number" },
+							format: { type: "string" },
+							createdAt: { type: "string" },
+							updated_at: { type: "string" },
+							recorded: { type: "string", format: "date-time" },
+							startDate: { type: "string" },
+							endTime: { type: "string" },
+						},
+					},
+				},
+			},
+		});
+
+		expect(widget?.config).toMatchObject({
+			layoutId: "list_places:results",
+			layoutSpec: {
+				elements: {
+					table: {
+						props: {
+							columns: expect.arrayContaining([
+								expect.objectContaining({ field: "lat", format: "number" }),
+								expect.objectContaining({ field: "format", format: "text" }),
+								expect.objectContaining({ field: "createdAt", format: "date" }),
+								expect.objectContaining({
+									field: "updated_at",
+									format: "date",
+								}),
+								expect.objectContaining({ field: "recorded", format: "date" }),
+								expect.objectContaining({ field: "startDate", format: "date" }),
+								expect.objectContaining({ field: "endTime", format: "date" }),
+							]),
+						},
+					},
+				},
+			},
+		});
+	});
+
 	it("rejects injected arguments that collide with upstream parameters", () => {
 		expect(() =>
 			inputSchemaForOperation(

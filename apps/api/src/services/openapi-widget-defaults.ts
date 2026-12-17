@@ -46,7 +46,8 @@ function scalarColumnFormat(
 	if (
 		format === "date" ||
 		format === "date-time" ||
-		normalized.endsWith("at") ||
+		/_at$/i.test(field) ||
+		/[a-z]At$/.test(field) ||
 		normalized.endsWith("date") ||
 		normalized.endsWith("time")
 	) {
@@ -212,7 +213,7 @@ export function defaultOpenApiWidgetForOutput(
 	return {
 		widgetKey: "render",
 		config: {
-			layoutId: defaults?.layoutId ?? arrayProjection.key ?? toolId,
+			layoutId: defaults?.layoutId ?? `${toolId}:${arrayProjection.key}`,
 			layoutSpec,
 		},
 	};

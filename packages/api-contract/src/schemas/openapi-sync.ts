@@ -23,7 +23,9 @@ export const OpenApiWidgetDefaultsSchema = z.object({
 		.string()
 		.min(1)
 		.optional()
-		.describe("Widget route/layout id. Defaults to the output array key."),
+		.describe(
+			"Widget route/layout id. Defaults to <toolId>:<output array key> (data for a root array).",
+		),
 	title: z
 		.string()
 		.min(1)
