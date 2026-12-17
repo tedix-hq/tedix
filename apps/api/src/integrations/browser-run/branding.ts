@@ -38,7 +38,6 @@ export interface BrandingScrapeResult {
 	success: boolean;
 	branding?: BrandingResult;
 	metadata?: MetadataResult;
-	error?: string;
 }
 
 function ensureHttpUrl(url: string): string {
@@ -171,10 +170,8 @@ export async function scrapeBrandingFromUrl(
 		};
 
 		if (!metadata.title && !metadata.description && !branding.logo) {
-			return {
-				success: false,
-				error: "Failed to scrape homepage - no branding or metadata extracted",
-			};
+			console.warn("[BrowserRun] No branding or metadata found on homepage");
+			return { success: false };
 		}
 
 		return {
@@ -186,9 +183,6 @@ export async function scrapeBrandingFromUrl(
 		console.error("[BrowserRun] Branding scrape error", {
 			exception: safeExceptionTopology(error),
 		});
-		return {
-			success: false,
-			error: error instanceof Error ? error.message : "Unknown error",
-		};
+		return { success: false };
 	}
 }

@@ -496,8 +496,8 @@ export const refreshBrandingProcedure = authedAppsOs.refreshBranding
 
 		if (!scrape.success) {
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
-				scrape.error || "Failed to refresh branding",
+				ErrorCodes.BAD_GATEWAY,
+				"Could not read branding from the homepage.",
 			);
 		}
 
