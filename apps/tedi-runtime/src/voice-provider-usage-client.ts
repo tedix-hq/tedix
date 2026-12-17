@@ -49,21 +49,21 @@ export async function recordVoiceProviderUsage(
 	}
 	let failureReason: "invalid_response" | "rpc_failed" = "invalid_response";
 	let lastException: ExceptionTopology | undefined;
-	for (let attempt = 1; attempt <= 3; attempt++) {
+	for (let attempt = 0; attempt < 3; attempt++) {
+		if (attempt > 0) {
+			await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+		}
 		try {
-			const result = await callRpc<RecordVoiceProviderUsageResponse>(
-				"billing/recordVoiceProviderUsage",
-				input,
-				{
-					apiUrl: "https://api",
-					fetch: serviceBindingFetch(env.API_SERVICE),
-					headers: {
-						"X-Service-Binding": "true",
-						"X-Tedix-Org-Id": "system",
-					},
+			const result = await callRpc("billing/recordVoiceProviderUsage", input, {
+				apiUrl: "https://api",
+				fetch: serviceBindingFetch(env.API_SERVICE),
+				headers: {
+					"X-Service-Binding": "true",
+					"X-Tedix-Org-Id": "system",
 				},
-			);
-			if (unwrapResponse(result)) return result;
+			});
+			const receipt = unwrapResponse(result);
+			if (receipt) return receipt;
 			failureReason = "invalid_response";
 			lastException = undefined;
 		} catch (error) {

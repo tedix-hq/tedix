@@ -15,25 +15,25 @@ const input = {
 
 {
 	const requests: Request[] = [];
+	const receipt = {
+		usageId: "usage-1",
+		providerCostMicros: 1_540,
+		providerCostQuality: "estimated",
+		rateCardVersion: "workers-ai-2026-07-31",
+	};
 	const result = await recordVoiceProviderUsage(
 		{
 			API_SERVICE: {
 				fetch: async (request: Request) => {
 					requests.push(request);
-					return Response.json({
-						json: {
-							usageId: "usage-1",
-							providerCostMicros: 1_540,
-							providerCostQuality: "estimated",
-							rateCardVersion: "workers-ai-2026-07-31",
-						},
-					});
+					// The RPC transport decodes the outer envelope.
+					return Response.json({ json: { json: receipt } });
 				},
 			} as unknown as Fetcher,
 		},
 		input,
 	);
-	assert.equal(result?.usageId, "usage-1");
+	assert.deepEqual(result, receipt);
 	assert.equal(requests.length, 1);
 	assert.equal(
 		new URL(requests[0]?.url ?? "https://invalid").pathname,
