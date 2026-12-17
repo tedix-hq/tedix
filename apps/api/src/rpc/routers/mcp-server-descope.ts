@@ -21,10 +21,15 @@ export function buildUpdatedMcpConfig(params: {
 }
 
 function isDescopeUnreachable(error: unknown): boolean {
-	if (error instanceof TypeError) return true;
+	if (!(error instanceof Error)) return false;
+
+	// workerd reports network failures as Error, while Node fetch uses TypeError.
 	return (
-		error instanceof Error &&
-		(error.name === "AbortError" || error.name === "TimeoutError")
+		error.name === "AbortError" ||
+		error.name === "TimeoutError" ||
+		error.message === "Network connection lost." ||
+		error.message.startsWith("Network connection failed: ") ||
+		(error instanceof TypeError && error.message === "fetch failed")
 	);
 }
 

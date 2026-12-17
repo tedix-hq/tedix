@@ -133,12 +133,21 @@ describe("Descope failures surface as gateway errors", () => {
 		expect(error.message).not.toContain("descope secret");
 	});
 
-	it("register: a network failure is a 503", async () => {
+	it.each([
+		["network connection lost", new Error("Network connection lost.")],
+		["DNS failure", new Error("Network connection failed: " + RAW)],
+		["Node fetch failure", new TypeError("fetch failed")],
+		["aborted fetch", new DOMException(RAW, "AbortError")],
+		["timed-out fetch", new DOMException(RAW, "TimeoutError")],
+	])("register: %s is a 503", async (_label, failure) => {
 		stubApp();
-		mocks.registerDescopeMcpResource.mockRejectedValue(new TypeError(RAW));
-		const error = await rejection(makeClient().register({ appId: APP_ID }));
-		expect(error.code).toBe("SERVICE_UNAVAILABLE");
-		expect(error.message).not.toContain("K000123");
+		mocks.registerDescopeMcpResource.mockRejectedValue(failure);
+		await expect(
+			makeClient().register({ appId: APP_ID }),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			message: "Descope is temporarily unreachable. Try again shortly.",
+		});
 	});
 
 	it("register: a response without an ID is a 502", async () => {
@@ -148,12 +157,19 @@ describe("Descope failures surface as gateway errors", () => {
 		expect(error.code).toBe("BAD_GATEWAY");
 	});
 
-	it("register: refreshing an already-registered server maps failures", async () => {
+	it("register: a TypeError while preparing a refresh maps to 502", async () => {
 		stubApp({ descopeResourceId: "res-1" });
-		mocks.loadDescopeMcpServer.mockRejectedValue(new Error(RAW));
-		const error = await rejection(makeClient().register({ appId: APP_ID }));
-		expect(error.code).toBe("BAD_GATEWAY");
-		expect(error.message).not.toContain("K000123");
+		mocks.loadDescopeMcpServer.mockResolvedValue({
+			id: "res-1",
+			tags: [null],
+		});
+		await expect(
+			makeClient().register({ appId: APP_ID }),
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "Descope rejected the MCP server request.",
+		});
+		expect(mocks.updateMcpServerRegistration).not.toHaveBeenCalled();
 	});
 
 	it("syncScopes: a Descope failure records lastError and skips the success audit", async () => {
