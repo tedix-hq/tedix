@@ -191,6 +191,7 @@ export function parseOptions(argv: string[]): {
 	if (wsEnv) options.workspace = wsEnv;
 	const positional: string[] = [];
 	const auditFlags: string[] = [];
+	const limitValues: (string | undefined)[] = [];
 	let command: string | undefined;
 	let commentText: string | undefined;
 	let commentTextFlags = 0;
@@ -414,7 +415,7 @@ export function parseOptions(argv: string[]): {
 				options.pollIntervalMs = readNumberOption(arg, args[++index]);
 				break;
 			case "--limit":
-				options.limit = readNumberOption(arg, args[++index]);
+				limitValues.push(args[++index]);
 				break;
 			case "--artifact-limit":
 				options.artifactLimit = readNumberOption(arg, args[++index]);
@@ -569,6 +570,15 @@ export function parseOptions(argv: string[]): {
 			throw new Error(
 				`Unexpected value for ${arg}; check tedix ${command ?? "help"} --help`,
 			);
+		}
+	}
+
+	for (const value of limitValues) {
+		if (command === "members") {
+			const raw = value?.trim() ?? "";
+			options.limit = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+		} else {
+			options.limit = readNumberOption("--limit", value);
 		}
 	}
 

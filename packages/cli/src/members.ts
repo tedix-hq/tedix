@@ -16,7 +16,7 @@ import type { NativeToolContext } from "./work";
 const MEMBERS_SCOPE = "mcp:settings";
 
 export function membersUsage(): string {
-	return `tedix members list [--limit <n>] [--offset <n>] [--json]
+	return `tedix members list [--limit <1-100>] [--offset <n>] [--json]
 tedix members get <member-id> [--json]
 tedix members roles [--json]
 tedix members scopes [--json]
@@ -35,6 +35,28 @@ export interface MembersCommandContext extends NativeToolContext {
 	positionals: string[];
 	limit?: number;
 	offset?: string;
+}
+
+export function membersPaginationError({
+	positionals,
+	limit,
+	offset,
+}: Pick<MembersCommandContext, "positionals" | "limit" | "offset">):
+	| string
+	| undefined {
+	const verb = positionals[0] ?? "list";
+	if (
+		offset !== undefined &&
+		(verb !== "list" ||
+			!/^\d+$/.test(offset) ||
+			!Number.isSafeInteger(Number(offset)))
+	)
+		return "--offset must be a whole number, used with list";
+	if (limit !== undefined) {
+		if (verb !== "list") return "--limit is only used with list";
+		if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+			return "--limit must be 1 to 100";
+	}
 }
 
 const MemberListSchema = z.object({
@@ -141,13 +163,6 @@ export async function runMembersCommand(
 		if (id && !z.uuid().safeParse(id).success)
 			throw new Error(`"${id}" is not a member ID (a UUID)`);
 		const offset = ctx.offset === undefined ? undefined : Number(ctx.offset);
-		if (
-			offset !== undefined &&
-			(!Number.isInteger(offset) || offset < 0 || verb !== "list")
-		)
-			throw new Error("--offset must be a whole number, used with list");
-		if (ctx.limit !== undefined && (verb !== "list" || ctx.limit < 1))
-			throw new Error("--limit must be at least 1, used with list");
 
 		if (verb === "list") {
 			const page = await call(

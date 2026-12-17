@@ -1,6 +1,7 @@
 import { parseEventWebhook } from "./events";
 import { runWhoCommand } from "./who";
 import { parseOptions } from "./options";
+import { membersPaginationError } from "./members";
 import { resolveAuth } from "./auth-resolve";
 import { findCommand } from "./commands";
 import {
@@ -116,6 +117,18 @@ export async function runGatewayCommand() {
 	// Validate before any login work so a usage error never touches credentials.
 	if (supervisorActivity && options.positionals?.length !== 1)
 		throw new Error("Usage: tedix host-agent activity [--json]");
+	if (command === "members") {
+		const error = membersPaginationError({
+			positionals: options.positionals ?? [],
+			limit: options.limit,
+			offset: options.offset,
+		});
+		if (error) {
+			console.error(error);
+			process.exitCode = 2;
+			return;
+		}
+	}
 	const outputVerb =
 		command === "output" ? options.positionals?.[0] : undefined;
 	if (command === "output" && outputVerb !== "list" && outputVerb !== "show")
