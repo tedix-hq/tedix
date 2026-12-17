@@ -8,6 +8,7 @@ import type {
 	VerifyResponse,
 } from "@x402/core/types";
 import { registerExactEvmScheme } from "@x402/evm/exact/server";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { validateUrl } from "@tedix/ssrf-guard";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
 
@@ -116,7 +117,15 @@ async function getResourceServer(
 }
 
 export function decodeFacilitatorPaymentToken(token: string): PaymentPayload {
-	const payload = decodePaymentSignatureHeader(token);
+	let payload: PaymentPayload;
+	try {
+		payload = decodePaymentSignatureHeader(token);
+	} catch {
+		throw new Error("Invalid x402 payment token");
+	}
+	if (!isRecord(payload)) {
+		throw new Error("Invalid x402 payment token");
+	}
 	if (payload.x402Version !== 2) {
 		throw new Error(
 			`Facilitator mode requires x402 v2 payment payloads, received v${payload.x402Version}`,

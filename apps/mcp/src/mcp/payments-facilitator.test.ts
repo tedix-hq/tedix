@@ -2,7 +2,10 @@ import { encodePaymentSignatureHeader } from "@x402/core/http";
 import type { PaymentPayload } from "@x402/core/types";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AppTool, ServerContext } from "./server-context";
-import { clearFacilitatorCacheForTests } from "./x402-facilitator";
+import {
+	clearFacilitatorCacheForTests,
+	decodeFacilitatorPaymentToken,
+} from "./x402-facilitator";
 
 const ORG_ID = "0f0f0f0f-0000-4000-8000-000000000001";
 const RECIPIENT = "0x1111111111111111111111111111111111111111";
@@ -115,6 +118,12 @@ async function issuePayment(
 		paymentToken: encodePaymentSignatureHeader(paymentPayload),
 	};
 }
+
+it.each([btoa("null"), "%%%"])("rejects malformed x402 token %s", (token) => {
+	expect(() => decodeFacilitatorPaymentToken(token)).toThrow(
+		/^Invalid x402 payment token$/,
+	);
+});
 
 describe("x402 facilitator settlement", () => {
 	beforeEach(() => {
