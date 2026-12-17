@@ -528,6 +528,11 @@ export async function handleAttemptGatewayRequest(
 		// Stop the deadline at headers so it cannot abort the response body.
 		clearTimeout(timer);
 	}
+	if (upstream.status === 401 || upstream.status === 403)
+		return error(
+			502,
+			`${route.provider.name} rejected its provider key (${upstream.status}). Check the key in Settings > Providers.`,
+		);
 	if (vendor !== "gateway" && !upstream.ok)
 		return error(
 			upstream.status >= 400 ? upstream.status : 502,

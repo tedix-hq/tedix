@@ -585,6 +585,38 @@ describe("own-key credentials for an Attempt", () => {
 		expect(mocks.session).not.toHaveBeenCalled();
 	});
 
+	it("distinguishes upstream key refusals from Attempt authentication failures", async () => {
+		const as = fixture(gatewayRoute);
+		mocks.providers.mockResolvedValue(gatewayAt("https://llm.example.com/v1"));
+		const context = as("runner");
+		const credential = await relayCredential(context, "gateway/acme");
+		const relay = relayer(context, credential, "/chat/completions", {
+			authorization: `Bearer ${credential.apiKey}`,
+		});
+		const body = {
+			model: gatewayRoute.model,
+			messages: [{ role: "user", content: "hello" }],
+		};
+
+		for (const status of [401, 403]) {
+			stubUpstream(() => new Response(null, { status }));
+			const response = await relay(body);
+			expect(response.status).toBe(502);
+			expect(await response.json()).toMatchObject({
+				error: {
+					message: expect.stringContaining(
+						"Acme gateway rejected its provider key",
+					),
+				},
+			});
+		}
+
+		for (const status of [429, 503]) {
+			stubUpstream(() => new Response(null, { status }));
+			expect((await relay(body)).status).toBe(status);
+		}
+	});
+
 	it("holds one Bedrock key's chat, relayed and direct coding calls to its monthly limit", async () => {
 		const claude = "anthropic.claude-sonnet-4-6";
 		const nova = "us.amazon.nova-micro-v1:0";
