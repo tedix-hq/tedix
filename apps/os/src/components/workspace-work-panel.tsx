@@ -147,6 +147,11 @@ export function WorkspaceWorkPanel({
 	const attemptQueries = useQueries({
 		queries: visibleIds.map(projectActiveAttemptsQueryOptions),
 	});
+	// Retrying a failed query with no data makes it pending again.
+	const failedAttemptQueries = attemptQueries.filter(
+		(query) => query.isError || (query.isPending && query.isFetched),
+	);
+	const hasFailedAttempts = failedAttemptQueries.length > 0;
 	const attempts = attemptQueries.flatMap(
 		(query) => query.data?.data.map((entry) => entry.attempt) ?? [],
 	);
@@ -185,13 +190,30 @@ export function WorkspaceWorkPanel({
 				openProjectManager={openProjectManager}
 			/>
 			<div className="grid gap-5 p-4 md:p-6">
-				{attemptQueries.some(
-					(query) => query.isError || query.data?.hasMore,
-				) ? (
-					<Text role="caption" tone="secondary">
-						Some live progress is unavailable; work without a current run shows
-						its accepted status.
-					</Text>
+				{hasFailedAttempts ||
+				attemptQueries.some((query) => query.data?.hasMore) ? (
+					<div className="flex flex-wrap items-baseline gap-x-2">
+						<Text role="caption" tone="secondary">
+							Some live progress is unavailable; work without a current run
+							shows its accepted status.
+						</Text>
+						{hasFailedAttempts && (
+							<Button
+								size="xs"
+								variant="link"
+								disabled={failedAttemptQueries.some(
+									(query) => query.fetchStatus !== "idle",
+								)}
+								onClick={() => {
+									for (const query of failedAttemptQueries) {
+										void query.refetch({ cancelRefetch: false });
+									}
+								}}
+							>
+								Retry
+							</Button>
+						)}
+					</div>
 				) : null}
 				{links.isError || itemQueries.some((query) => query.isError) ? (
 					<LoadError
