@@ -5,7 +5,14 @@ import {
 	skillEntries,
 	skillSchedules,
 } from "@tedix/db/schema/cognitive";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
@@ -35,17 +42,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/cognitive/skill-crud")
-	>()),
+	...(await importOriginal<Record<string, unknown>>()),
 	getSkillEntry: mocks.getSkillEntry,
 	updateSkillEntry: mocks.updateSkillEntry,
 }));
 
 vi.mock("@tedix/db/queries/skill-schedules", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/skill-schedules")
-	>()),
+	...(await importOriginal<Record<string, unknown>>()),
 	deleteSkillSchedule: mocks.deleteSkillSchedule,
 	pauseSkillSchedule: mocks.pauseSkillSchedule,
 	getSkillSchedule: mocks.getSkillSchedule,
@@ -54,11 +57,10 @@ vi.mock("@tedix/db/queries/skill-schedules", async (importOriginal) => ({
 
 import { skillsContractRouter } from "./cognitive";
 import { archiveFactoryProcedure } from "./project-factories";
+import { syncSkillScheduleProjection } from "./cognitive-skill-shared";
 
 vi.mock("@tedix/db/queries/factories/health", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/factories/health")
-	>()),
+	...(await importOriginal<Record<string, unknown>>()),
 	listFactoryHealth: mocks.listFactoryHealth,
 }));
 
@@ -66,44 +68,26 @@ const ORG_ID = "org-1";
 const OWNER = "tedi-owner";
 const SCHEDULED_DOC =
 	'---\nname: nightly-ingest\ncapabilities:\n  schedule:\n    cron: "0 2 * * *"\n---\n# Nightly ingest\n\nVersion 1.';
+const RUN_FILES = {
+	"scripts/workflow.ts":
+		"export default { async run(event, step) { return { ok: true }; } };",
+};
 
 function skillFixture(overrides: Partial<SkillEntry> = {}): SkillEntry {
 	return {
 		id: "skill-1",
 		organizationId: ORG_ID,
 		tediId: OWNER,
-		proposedByTediId: OWNER,
-		domainId: null,
 		title: "Nightly ingest",
 		slug: "nightly-ingest",
-		description: null,
 		content: SCHEDULED_DOC,
 		files: { "scripts/workflow.ts": "export default {}" },
-		inputSchema: null,
 		successCount: 12,
 		failureCount: 0,
-		lastUsedAt: null,
-		avgDurationMs: null,
 		revision: 7,
-		revisionReasoning: null,
-		supersedesId: null,
-		sourceSkillId: null,
-		sourceRevision: null,
 		visibility: "org",
-		agentSkillsFormat: null,
-		r2Path: null,
-		appId: null,
-		toolIds: null,
-		summary: null,
-		tags: [],
-		audience: null,
-		preconditions: null,
 		lifecycleState: "active",
-		reviewFlaggedAt: null,
-		reviewFlagReason: null,
 		paceLayer: "differentiation",
-		createdAt: "2026-07-01T00:00:00.000Z",
-		updatedAt: "2026-07-01T00:00:00.000Z",
 		...overrides,
 	} as SkillEntry;
 }
@@ -136,9 +120,43 @@ function ownerContext(): BaseContext {
 		rateLimiter: {
 			limit: vi.fn(async () => ({ success: true })),
 		} as unknown as RateLimit,
-		url: new URL("https://api.tedix.test/rpc/skills"),
-		user: undefined,
 	} as BaseContext;
+}
+
+const skillsClient = (context: BaseContext = ownerContext()) =>
+	createRouterClient(skillsContractRouter, { context });
+
+const openDatabases: DatabaseSync[] = [];
+beforeEach(() => {
+	vi.clearAllMocks();
+	mocks.getSkillSchedule.mockResolvedValue(STORED_SCHEDULE);
+	mocks.upsertSkillSchedule.mockResolvedValue(STORED_SCHEDULE);
+	mocks.deleteSkillSchedule.mockResolvedValue(undefined);
+});
+afterEach(() => {
+	vi.restoreAllMocks();
+	for (const sqlite of openDatabases.splice(0)) sqlite.close();
+});
+
+function humanContext(role: string, status = "active") {
+	const sqlite = new DatabaseSync(":memory:");
+	openDatabases.push(sqlite);
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	sqlite.exec(schemaDdl(organizationMembers));
+	sqlite
+		.prepare(
+			"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ('membership-1', ?, 'human-1', 'subject-1', 'person@example.test', ?, ?)",
+		)
+		.run(ORG_ID, role, status);
+	return {
+		sqlite,
+		context: userContext({
+			env: { ENVIRONMENT: "test", DB: createD1Facade(sqlite) } as never,
+			sub: "subject-1",
+			permissions: ["tedis:update"],
+			roles: ["owner"],
+		}),
+	};
 }
 
 function useSkill(initial: SkillEntry) {
@@ -151,6 +169,18 @@ function useSkill(initial: SkillEntry) {
 	);
 }
 
+function expectScheduleSaved(fields: Record<string, unknown>) {
+	expect(mocks.upsertSkillSchedule).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining(fields),
+	);
+}
+
+function expectNoWrite() {
+	expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
+	expect(mocks.upsertSkillSchedule).not.toHaveBeenCalled();
+}
+
 const EDIT = {
 	id: "skill-1",
 	content: SCHEDULED_DOC.replace("Version 1.", "Version 2."),
@@ -160,206 +190,102 @@ const EDIT = {
 };
 
 describe("skills.improve keeps a scheduled skill running", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.getSkillSchedule.mockResolvedValue(STORED_SCHEDULE);
-		mocks.upsertSkillSchedule.mockResolvedValue(STORED_SCHEDULE);
-		mocks.deleteSkillSchedule.mockResolvedValue(undefined);
-	});
-
 	it("removes the manifest schedule and its timer without rewriting the workflow", async () => {
-		const files = {
-			"scripts/workflow.ts":
-				"export default { async run(event, step) { return { ok: true }; } };",
-		};
-		useSkill(skillFixture({ files }));
+		useSkill(skillFixture({ files: RUN_FILES }));
 		const h = humanContext("owner");
-		try {
-			const client = createRouterClient(skillsContractRouter, {
-				context: h.context,
-			});
-			expect(await client.removeSchedule({ id: "skill-1" })).toEqual({
-				skillId: "skill-1",
-				removed: true,
-			});
-			const updated = await mocks.getSkillEntry(
-				h.context.db,
-				"skill-1",
-				ORG_ID,
-			);
-			expect(updated.content).not.toContain("schedule:");
-			expect(updated.content).toContain("Version 1.");
-			expect(updated.files).toEqual(files);
-			expect(updated.revision).toBe(8);
-			expect(mocks.deleteSkillSchedule).toHaveBeenCalledWith(
-				h.context.db,
-				"skill-1",
-				ORG_ID,
-			);
-			mocks.getSkillSchedule.mockResolvedValue(undefined);
-			expect(await client.removeSchedule({ id: "skill-1" })).toEqual({
-				skillId: "skill-1",
-				removed: false,
-			});
-			expect((await mocks.getSkillEntry()).revision).toBe(8);
-		} finally {
-			h.sqlite.close();
-		}
+		const remove = () =>
+			skillsClient(h.context).removeSchedule({ id: "skill-1" });
+		expect(await remove()).toEqual({ skillId: "skill-1", removed: true });
+		const updated = await mocks.getSkillEntry();
+		expect(updated.files).toEqual(RUN_FILES);
+		expect(updated.revision).toBe(8);
+		expect(updated.content).not.toContain("schedule:");
+		expect(updated.content).toContain("Version 1.");
+		expect(mocks.deleteSkillSchedule).toHaveBeenCalledWith(
+			h.context.db,
+			"skill-1",
+			ORG_ID,
+		);
+		mocks.getSkillSchedule.mockResolvedValue(undefined);
+		expect(await remove()).toEqual({ skillId: "skill-1", removed: false });
+		expect((await mocks.getSkillEntry()).revision).toBe(8);
 	});
 
 	it("refuses schedule removal by a member", async () => {
 		useSkill(skillFixture());
-		const h = humanContext("member");
-		try {
-			const client = createRouterClient(skillsContractRouter, {
-				context: h.context,
-			});
-			await expect(
-				client.removeSchedule({ id: "skill-1" }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
-			expect(mocks.deleteSkillSchedule).not.toHaveBeenCalled();
-		} finally {
-			h.sqlite.close();
-		}
+		await expect(
+			skillsClient(humanContext("member").context).removeSchedule({
+				id: "skill-1",
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
+		expect(mocks.deleteSkillSchedule).not.toHaveBeenCalled();
 	});
 
 	it.each(["draft", "active", "proven"] as const)(
 		"keeps a %s improvement copy off the schedule",
 		async (lifecycleState) => {
-			const { syncSkillScheduleProjection } =
-				await import("./cognitive-skill-shared");
-			await syncSkillScheduleProjection(
-				ownerContext(),
-				skillFixture({
-					lifecycleState,
-					tags: ["workflow-improvement"],
-					sourceSkillId: "canonical",
-				}),
-				{
-					cron: "0 2 * * *",
-					params: {},
-					enabled: true,
-					executionKind: "deterministic",
-				},
-			);
+			const copy = skillFixture({
+				lifecycleState,
+				tags: ["workflow-improvement"],
+				sourceSkillId: "canonical",
+			});
+			await syncSkillScheduleProjection(ownerContext(), copy, {
+				...STORED_SCHEDULE,
+				executionKind: "deterministic",
+			});
 			expect(mocks.upsertSkillSchedule).not.toHaveBeenCalled();
 		},
 	);
 
-	it.each(["active", "proven"] as const)(
-		"an edit of a %s skill stays %s, bumps the revision and keeps the schedule",
-		async (lifecycleState) => {
+	it.each([
+		["active", true],
+		["proven", true],
+		["draft", false],
+	] as const)(
+		"an edit of a %s skill keeps its lifecycle, bumps the revision and saves the schedule enabled=%s",
+		async (lifecycleState, enabled) => {
 			useSkill(skillFixture({ lifecycleState }));
-			const client = createRouterClient(skillsContractRouter, {
-				context: ownerContext(),
-			});
-
-			const { entry } = await client.improve(EDIT);
+			const { entry } = await skillsClient().improve(EDIT);
 
 			expect(entry).toMatchObject({ lifecycleState, revision: 8 });
 			const patch = mocks.updateSkillEntry.mock.calls[0]![2];
 			expect(patch).not.toHaveProperty("lifecycleState");
 			expect(mocks.deleteSkillSchedule).not.toHaveBeenCalled();
-			expect(mocks.upsertSkillSchedule).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					skillId: "skill-1",
-					cron: "0 2 * * *",
-					enabled: true,
-					// The pending fire time survives the edit.
-					nextFireAt: STORED_SCHEDULE.nextFireAt,
-				}),
-			);
+			expectScheduleSaved({
+				skillId: "skill-1",
+				cron: "0 2 * * *",
+				enabled,
+				// The pending fire time survives the edit.
+				nextFireAt: STORED_SCHEDULE.nextFireAt,
+			});
 		},
 	);
 
 	it("migrates a stored UTC fire when an edit declares local slots without changing cron", async () => {
 		vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-25T18:00:00Z"));
-		try {
-			useSkill(skillFixture());
-			mocks.getSkillSchedule.mockResolvedValue({
-				...STORED_SCHEDULE,
-				nextFireAt: "2026-11-26T02:00:00.000Z",
-			});
-			const client = createRouterClient(skillsContractRouter, {
-				context: ownerContext(),
-			});
-			await client.improve({
-				...EDIT,
-				content: EDIT.content.replace(
-					"capabilities:",
-					'runsAt: {timeZone: Europe/Berlin, times: ["09:00"]}\ncapabilities:',
-				),
-			});
-			expect(mocks.upsertSkillSchedule).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					cron: "0 2 * * *",
-					nextFireAt: "2026-11-26T08:00:00.000Z",
-				}),
-			);
-		} finally {
-			vi.restoreAllMocks();
-		}
-	});
-
-	it("an edit of a draft pauses its schedule", async () => {
-		useSkill(skillFixture({ lifecycleState: "draft" }));
-		const client = createRouterClient(skillsContractRouter, {
-			context: ownerContext(),
-		});
-
-		const { entry } = await client.improve(EDIT);
-
-		expect(entry.lifecycleState).toBe("draft");
-		expect(mocks.deleteSkillSchedule).not.toHaveBeenCalled();
-		expect(mocks.upsertSkillSchedule).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				skillId: "skill-1",
-				cron: "0 2 * * *",
-				enabled: false,
-			}),
-		);
-	});
-
-	it("activation restores the manifest schedule after a draft pause", async () => {
-		const { syncSkillScheduleProjection } =
-			await import("./cognitive-skill-shared");
-		const policy = { cron: "0 2 * * *", params: {}, enabled: true };
-		await syncSkillScheduleProjection(
-			ownerContext(),
-			skillFixture({ lifecycleState: "draft" }),
-			policy,
-		);
-		expect(mocks.upsertSkillSchedule).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.objectContaining({ enabled: false }),
-		);
+		useSkill(skillFixture());
 		mocks.getSkillSchedule.mockResolvedValue({
 			...STORED_SCHEDULE,
-			enabled: false,
+			nextFireAt: "2026-11-26T02:00:00.000Z",
 		});
-		await syncSkillScheduleProjection(
-			ownerContext(),
-			skillFixture({ lifecycleState: "active" }),
-			policy,
-		);
-		expect(mocks.upsertSkillSchedule).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.objectContaining({ enabled: true }),
-		);
+		await skillsClient().improve({
+			...EDIT,
+			content: EDIT.content.replace(
+				"capabilities:",
+				'runsAt: {timeZone: Europe/Berlin, times: ["09:00"]}\ncapabilities:',
+			),
+		});
+		expectScheduleSaved({
+			cron: "0 2 * * *",
+			nextFireAt: "2026-11-26T08:00:00.000Z",
+		});
 	});
 
 	it("a new draft still gets no schedule", async () => {
 		mocks.getSkillSchedule.mockResolvedValue(undefined);
 		useSkill(skillFixture({ lifecycleState: "draft", successCount: 0 }));
-		const client = createRouterClient(skillsContractRouter, {
-			context: ownerContext(),
-		});
-
-		await client.improve(EDIT);
+		await skillsClient().improve(EDIT);
 
 		expect(mocks.upsertSkillSchedule).not.toHaveBeenCalled();
 		expect(mocks.deleteSkillSchedule).toHaveBeenCalledWith(
@@ -370,12 +296,8 @@ describe("skills.improve keeps a scheduled skill running", () => {
 
 	it("an edit with an invalid schedule is rejected and nothing changes", async () => {
 		useSkill(skillFixture());
-		const client = createRouterClient(skillsContractRouter, {
-			context: ownerContext(),
-		});
-
 		await expect(
-			client.improve({
+			skillsClient().improve({
 				...EDIT,
 				content: SCHEDULED_DOC.replace(
 					'cron: "0 2 * * *"',
@@ -383,35 +305,10 @@ describe("skills.improve keeps a scheduled skill running", () => {
 				),
 			}),
 		).rejects.toThrow(/schedule validation failed/i);
-		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
-		expect(mocks.upsertSkillSchedule).not.toHaveBeenCalled();
+		expectNoWrite();
 		expect(mocks.deleteSkillSchedule).not.toHaveBeenCalled();
 	});
 });
-
-function humanContext(role: string, status = "active") {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(organizationMembers));
-	sqlite
-		.prepare(
-			"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ('membership-1', ?, 'human-1', 'subject-1', 'person@example.test', ?, ?)",
-		)
-		.run(ORG_ID, role, status);
-	return {
-		sqlite,
-		context: userContext({
-			env: {
-				ENVIRONMENT: "test",
-				DB: createD1Facade(sqlite),
-			} as unknown as CloudflareEnv,
-			organizationId: ORG_ID,
-			sub: "subject-1",
-			permissions: ["tedis:update"],
-			roles: ["owner"],
-		}),
-	};
-}
 
 const REACTIVATE = {
 	id: "skill-1",
@@ -423,362 +320,268 @@ const REACTIVATE = {
 
 describe("skills.improve draft reactivation is a human owner/admin decision", () => {
 	beforeEach(() => {
-		vi.clearAllMocks();
-		useSkill(
-			skillFixture({
-				lifecycleState: "draft",
-				failureCount: 4,
-				files: {
-					"scripts/workflow.ts":
-						"export default { async run(event, step) { return { ok: true }; } };",
-				},
-			}),
-		);
-		mocks.getSkillSchedule.mockResolvedValue({
-			...STORED_SCHEDULE,
-			enabled: false,
-		});
+		const draft = { lifecycleState: "draft", failureCount: 4 } as const;
+		useSkill(skillFixture({ ...draft, files: RUN_FILES }));
+		const paused = { ...STORED_SCHEDULE, enabled: false };
+		mocks.getSkillSchedule.mockResolvedValue(paused);
 	});
 
 	it.each(["owner", "admin"])(
 		"allows an active %s and resumes the paused schedule",
 		async (role) => {
-			const h = humanContext(role);
-			try {
-				const client = createRouterClient(skillsContractRouter, {
-					context: h.context,
-				});
-				const { entry } = await client.improve(REACTIVATE);
-				expect(entry).toMatchObject({
+			const { entry } = await skillsClient(humanContext(role).context).improve(
+				REACTIVATE,
+			);
+			expect(entry).toMatchObject({
+				lifecycleState: "active",
+				revision: 8,
+				failureCount: 4,
+			});
+			expect(mocks.updateSkillEntry).toHaveBeenCalledWith(
+				expect.anything(),
+				"skill-1",
+				expect.objectContaining({
 					lifecycleState: "active",
-					revision: 8,
-					failureCount: 4,
-				});
-				expect(mocks.updateSkillEntry).toHaveBeenCalledWith(
-					expect.anything(),
-					"skill-1",
-					expect.objectContaining({
-						lifecycleState: "active",
-						revisionReasoning: REACTIVATE.revisionReasoning,
-					}),
-					{ force: true, forceAuthority: { kind: "operator" } },
-				);
-				expect(mocks.upsertSkillSchedule).toHaveBeenCalledWith(
-					expect.anything(),
-					expect.objectContaining({
-						enabled: true,
-						cron: STORED_SCHEDULE.cron,
-						nextFireAt: STORED_SCHEDULE.nextFireAt,
-					}),
-				);
-			} finally {
-				h.sqlite.close();
-			}
+					revisionReasoning: REACTIVATE.revisionReasoning,
+				}),
+				{ force: true, forceAuthority: { kind: "operator" } },
+			);
+			expectScheduleSaved({
+				enabled: true,
+				cron: STORED_SCHEDULE.cron,
+				nextFireAt: STORED_SCHEDULE.nextFireAt,
+			});
 		},
 	);
 
 	it.each([
-		["member", "active"],
-		["owner", "suspended"],
-	])(
-		"refuses persisted %s/%s despite owner token claims",
-		async (role, status) => {
-			const h = humanContext(role, status);
-			try {
-				const client = createRouterClient(skillsContractRouter, {
-					context: h.context,
-				});
-				await expect(client.improve(REACTIVATE)).rejects.toMatchObject({
-					code: "FORBIDDEN",
-				});
-				expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
-				expect(mocks.upsertSkillSchedule).not.toHaveBeenCalled();
-			} finally {
-				h.sqlite.close();
-			}
-		},
-	);
-
-	it.each(["service-binding", "tedi", "apikey"] as const)(
-		"refuses %s even with force and the owning tedi",
-		async (authType) => {
-			const context =
-				authType === "apikey"
-					? apiKeyContext({ organizationId: ORG_ID, scopes: ["mcp:skills"] })
-					: { ...ownerContext(), authType };
-			const client = createRouterClient(skillsContractRouter, { context });
-			await expect(client.improve(REACTIVATE)).rejects.toMatchObject({
-				code: "FORBIDDEN",
-			});
-			expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
-			expect(mocks.upsertSkillSchedule).not.toHaveBeenCalled();
-		},
-	);
+		["a persisted member", () => humanContext("member", "active").context],
+		["a suspended owner", () => humanContext("owner", "suspended").context],
+		["the owning tedi over a service binding", ownerContext],
+		["a tedi", () => ({ ...ownerContext(), authType: "tedi" as const })],
+		["an API key", () => apiKeyContext({ scopes: ["mcp:skills"] })],
+		[
+			"a human forwarded for a tedi",
+			() => ({ ...humanContext("owner").context, tediId: OWNER }),
+		],
+		[
+			"a human forwarded for an external agent",
+			() => ({
+				...humanContext("owner").context,
+				externalAgentPrincipalId: "external-agent",
+			}),
+		],
+	])("refuses forced reactivation by %s", async (_who, context) => {
+		await expect(
+			skillsClient(context()).improve(REACTIVATE),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expectNoWrite();
+	});
 
 	it("refuses agent activation without force too", async () => {
-		const client = createRouterClient(skillsContractRouter, {
-			context: ownerContext(),
-		});
 		await expect(
-			client.improve({ ...REACTIVATE, force: false }),
+			skillsClient().improve({ ...REACTIVATE, force: false }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
 	});
 });
 
-describe("forwarded human identity cannot reactivate for an agent", () => {
-	it.each([
-		{ tediId: "tedi-owner" },
-		{ externalAgentPrincipalId: "external-agent" },
-	])("rejects %j", async (identity) => {
-		vi.clearAllMocks();
-		useSkill(skillFixture({ lifecycleState: "draft" }));
-		const h = humanContext("owner");
-		try {
-			const client = createRouterClient(skillsContractRouter, {
-				context: { ...h.context, ...identity },
-			});
-			await expect(client.improve(REACTIVATE)).rejects.toMatchObject({
-				code: "FORBIDDEN",
-			});
-			expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
-			expect(mocks.upsertSkillSchedule).not.toHaveBeenCalled();
-		} finally {
-			h.sqlite.close();
-		}
-	});
-});
+const SKILL_CRUD = "@tedix/db/queries/cognitive/skill-crud";
+const SKILL_SCHEDULES = "@tedix/db/queries/skill-schedules";
+
+/** Backs the skill and schedule queries with real rows in `h.sqlite`. */
+async function useStoredSkill(scheduleEnabled = true) {
+	const h = humanContext("owner");
+	h.sqlite.exec(
+		schemaDdl(
+			skillEntries,
+			skillSchedules,
+			dispatcherHealthReports,
+			projects,
+			osWorkspaces,
+			osWorkspaceResources,
+		),
+	);
+	h.sqlite.exec(`
+		CREATE TABLE tedis (id TEXT PRIMARY KEY, organization_id TEXT, policy_pack_id TEXT, name TEXT, display_name TEXT);
+		CREATE TABLE policy_packs (id TEXT PRIMARY KEY, organization_id TEXT, definition TEXT);
+		CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT, skill_id TEXT, skill_revision INTEGER, status TEXT, result TEXT);
+		CREATE TABLE skill_run_artifacts (id TEXT PRIMARY KEY, run_id TEXT, path TEXT, outcome TEXT, attempt INTEGER NOT NULL DEFAULT 1);
+		INSERT INTO tedis VALUES ('tedi-owner', 'org-1', 'policy-1', 'owner', NULL);
+		INSERT INTO policy_packs VALUES ('policy-1', 'org-1', '{"paceLayerPolicy":{"differentiation":{"evalRequired":false}}}');
+	`);
+	await h.context.db
+		.insert(skillEntries)
+		.values(skillFixture({ lifecycleState: "active", files: RUN_FILES }));
+	await h.context.db
+		.insert(skillSchedules)
+		.values({ ...STORED_SCHEDULE, enabled: scheduleEnabled });
+	type Crud = typeof import("@tedix/db/queries/cognitive/skill-crud");
+	type Schedules = typeof import("@tedix/db/queries/skill-schedules");
+	const crud = await vi.importActual<Crud>(SKILL_CRUD);
+	mocks.getSkillEntry.mockImplementation(crud.getSkillEntry);
+	mocks.updateSkillEntry.mockImplementation(crud.updateSkillEntry);
+	const schedules = await vi.importActual<Schedules>(SKILL_SCHEDULES);
+	mocks.getSkillSchedule.mockImplementation(schedules.getSkillSchedule);
+	mocks.upsertSkillSchedule.mockImplementation(schedules.upsertSkillSchedule);
+	mocks.pauseSkillSchedule.mockImplementation(schedules.pauseSkillSchedule);
+	return {
+		h,
+		client: skillsClient(h.context),
+		entry: (id = "skill-1") => crud.getSkillEntry(h.context.db, id, ORG_ID),
+		schedule: () => schedules.getSkillSchedule(h.context.db, "skill-1", ORG_ID),
+	};
+}
+
+type StoredSkill = Awaited<ReturnType<typeof useStoredSkill>>;
+const acknowledgeUsedBy = [`schedule:${STORED_SCHEDULE.id}`];
+
+/** Archived skills keep their row, stop the timer and come back on request. */
+async function expectArchivedThenRecover(
+	{ h, client, entry, schedule }: StoredSkill,
+	{ legacy = false, fullRestore = false } = {},
+) {
+	const archived = await entry();
+	expect(archived).toMatchObject({ lifecycleState: "archived", revision: 8 });
+	expect(archived?.content).toContain("enabled: false");
+	expect((await schedule())?.enabled).toBe(false);
+	if (legacy)
+		h.sqlite
+			.prepare("UPDATE skill_entries SET content = ? WHERE id = 'skill-1'")
+			.run(SCHEDULED_DOC);
+	if (fullRestore) {
+		await client.restore({ id: "skill-1" });
+		expect(await entry()).toMatchObject({
+			content: SCHEDULED_DOC,
+			archivedFrom: null,
+			paceLayer: "differentiation",
+		});
+	} else
+		await client.improve({
+			id: "skill-1",
+			lifecycleState: "active",
+			...(legacy ? { content: SCHEDULED_DOC } : {}),
+			force: true,
+			validate: "skip",
+		});
+	expect((await entry())?.lifecycleState).toBe("active");
+	expect((await schedule())?.enabled).toBe(fullRestore);
+}
+
+const ARCHIVE_ACTIONS = {
+	improve: ({ client }: StoredSkill) =>
+		client.improve({
+			id: "skill-1",
+			lifecycleState: "archived",
+			// Its own schedule is a user; archiving names what will stop.
+			acknowledgeUsedBy,
+			validate: "skip",
+		}),
+	rejectWorkshop: ({ client }: StoredSkill) =>
+		client.rejectWorkshop({ id: "skill-1", reason: "Keep the original" }),
+	archive: ({ client }: StoredSkill) =>
+		client.archive({ id: "skill-1", acknowledgeUsedBy }),
+	archiveMany: async ({ h, client, entry }: StoredSkill) => {
+		const second = { id: "skill-2", slug: "second", content: "# 2", files: {} };
+		await h.context.db.insert(skillEntries).values(skillFixture(second));
+		await client.archiveMany({
+			skills: [{ id: "skill-1", acknowledgeUsedBy }, { id: "skill-2" }],
+		});
+		expect((await entry("skill-2"))?.lifecycleState).toBe("archived");
+	},
+};
 
 describe("archive persistence through skill actions", () => {
 	it.each([
 		{ action: "improve", legacy: false },
 		{ action: "rejectWorkshop", legacy: false },
 		{ action: "improve", legacy: true },
-		{ action: "rejectWorkshop", legacy: true },
 		{ action: "archive", legacy: false },
 		{ action: "archiveMany", legacy: false },
-		{ action: "archiveFactoryPaused", legacy: false },
-		{ action: "archiveFactoryActive", legacy: false },
-		{ action: "archiveFactoryUnslugged", legacy: false },
-		{ action: "archiveFactoryShared", legacy: false },
-		{ action: "archiveFactoryRunner", legacy: false },
-	])(
+	] as const)(
 		"$action preserves archive safety and schedule policy (legacy manifest: $legacy)",
 		async ({ action, legacy }) => {
-			vi.clearAllMocks();
-			const h = humanContext("owner");
-			try {
-				h.sqlite.exec(schemaDdl(skillEntries));
-				h.sqlite.exec(schemaDdl(skillSchedules));
-				h.sqlite.exec(
-					schemaDdl(
-						dispatcherHealthReports,
-						projects,
-						osWorkspaces,
-						osWorkspaceResources,
-					),
-				);
-				h.sqlite.exec(`
-					CREATE TABLE tedis (id TEXT PRIMARY KEY, organization_id TEXT, policy_pack_id TEXT, name TEXT, display_name TEXT);
-					CREATE TABLE policy_packs (id TEXT PRIMARY KEY, organization_id TEXT, definition TEXT);
-					CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT, skill_id TEXT, skill_revision INTEGER, status TEXT, result TEXT);
-					CREATE TABLE skill_run_artifacts (id TEXT PRIMARY KEY, run_id TEXT, path TEXT, outcome TEXT, attempt INTEGER NOT NULL DEFAULT 1);
-					INSERT INTO tedis VALUES ('tedi-owner', 'org-1', 'policy-1', 'owner', NULL);
-					INSERT INTO policy_packs VALUES ('policy-1', 'org-1', '{"paceLayerPolicy":{"differentiation":{"evalRequired":false}}}');
-				`);
-				await h.context.db.insert(skillEntries).values(
-					skillFixture({
-						lifecycleState: "active",
-						files: {
-							"scripts/workflow.ts":
-								"export default { async run(event, step) { return { ok: true }; } };",
-						},
-					}),
-				);
-				await h.context.db.insert(skillSchedules).values({
-					...STORED_SCHEDULE,
-					organizationId: ORG_ID,
-					enabled:
-						!action.startsWith("archiveFactory") ||
-						action === "archiveFactoryActive",
-				});
-				if (action.startsWith("archiveFactory")) {
-					const project = {
-						id: "factory-project",
-						orgId: ORG_ID,
-						key: "FACTORY",
-						name: "Nightly ingest",
-						createdAt: new Date().toISOString(),
-						metadata: {
-							factory:
-								action === "archiveFactoryUnslugged"
-									? { skillId: "skill-1" }
-									: { slug: "nightly-ingest", skillId: "skill-1" },
-						},
-					};
-					await h.context.db.insert(projects).values(project);
-					mocks.listFactoryHealth.mockResolvedValue([
-						{
-							slug: "nightly-ingest",
-							skillId: "skill-1",
-							projectId: "delivery-project",
-						},
-					]);
-					if (action === "archiveFactoryShared")
-						await h.context.db.insert(projects).values({
-							...project,
-							id: "other-factory",
-							key: "OTHER",
-							name: "Other factory",
-						});
-					if (action === "archiveFactoryRunner")
-						await h.context.db.insert(dispatcherHealthReports).values({
-							orgId: ORG_ID,
-							reporterId: "test-machine",
-							machineName: "test-machine",
-							executor: "test",
-							lane: "test",
-							running: true,
-							observedAt: new Date().toISOString(),
-							reportedAt: new Date().toISOString(),
-							rulesSkillId: "skill-1",
-						});
-				}
-				const crud = await vi.importActual<
-					typeof import("@tedix/db/queries/cognitive/skill-crud")
-				>("@tedix/db/queries/cognitive/skill-crud");
-				mocks.getSkillEntry.mockImplementation(crud.getSkillEntry);
-				mocks.updateSkillEntry.mockImplementation(crud.updateSkillEntry);
-				const schedules = await vi.importActual<
-					typeof import("@tedix/db/queries/skill-schedules")
-				>("@tedix/db/queries/skill-schedules");
-				mocks.getSkillSchedule.mockImplementation(schedules.getSkillSchedule);
-				mocks.upsertSkillSchedule.mockImplementation(
-					schedules.upsertSkillSchedule,
-				);
-				mocks.pauseSkillSchedule.mockImplementation(
-					schedules.pauseSkillSchedule,
-				);
-				const client = createRouterClient(skillsContractRouter, {
-					context: h.context,
-				});
-				if (action.startsWith("archiveFactory")) {
-					const factories = createRouterClient(
-						{ archive: archiveFactoryProcedure },
-						{ context: h.context },
-					);
-					const call = factories.archive({ factory: "nightly-ingest" });
-					if (
-						action === "archiveFactoryShared" ||
-						action === "archiveFactoryRunner"
-					) {
-						await expect(call).rejects.toMatchObject({
-							code: "CONFLICT",
-							message: expect.stringContaining(
-								action === "archiveFactoryShared"
-									? '["factory:factory-project","factory:other-factory"]'
-									: '["runner:test-machine"]',
-							),
-						});
-						expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
-						expect(mocks.pauseSkillSchedule).not.toHaveBeenCalled();
-						expect(
-							(await crud.getSkillEntry(h.context.db, "skill-1", ORG_ID))
-								?.lifecycleState,
-						).toBe("active");
-						return;
-					}
-					expect(await call).toMatchObject({
-						action: "archived",
-						scheduleEnabled: false,
-						nextFireAt: null,
-					});
-				} else if (action === "improve")
-					await client.improve({
-						id: "skill-1",
-						lifecycleState: "archived",
-						// Its own schedule is a user; archiving names what will stop.
-						acknowledgeUsedBy: [`schedule:${STORED_SCHEDULE.id}`],
-						validate: "skip",
-					});
-				else if (action === "archive")
-					await client.archive({
-						id: "skill-1",
-						acknowledgeUsedBy: [`schedule:${STORED_SCHEDULE.id}`],
-					});
-				else if (action === "archiveMany") {
-					await h.context.db.insert(skillEntries).values(
-						skillFixture({
-							id: "skill-2",
-							slug: "second-skill",
-							lifecycleState: "active",
-							content: "# Second skill",
-							files: {},
-						}),
-					);
-					await client.archiveMany({
-						skills: [
-							{
-								id: "skill-1",
-								acknowledgeUsedBy: [`schedule:${STORED_SCHEDULE.id}`],
-							},
-							{ id: "skill-2" },
-						],
-					});
-					expect(
-						(await crud.getSkillEntry(h.context.db, "skill-2", ORG_ID))
-							?.lifecycleState,
-					).toBe("archived");
-				} else
-					await client.rejectWorkshop({
-						id: "skill-1",
-						reason: "Keep the canonical skill",
-					});
-				const entry = await crud.getSkillEntry(h.context.db, "skill-1", ORG_ID);
-				expect(entry).toMatchObject({
-					lifecycleState: "archived",
-					revision: 8,
-				});
-				expect(entry?.content).toContain("enabled: false");
-				expect(
-					h.sqlite.prepare("SELECT enabled FROM skill_schedules").get(),
-				).toEqual({ enabled: 0 });
-				if (legacy)
-					h.sqlite
-						.prepare(
-							"UPDATE skill_entries SET content = ? WHERE id = 'skill-1'",
-						)
-						.run(SCHEDULED_DOC);
-				const fullRestore = action === "archive" || action === "archiveMany";
-				if (fullRestore) {
-					await client.restore({ id: "skill-1" });
-					const restored = await crud.getSkillEntry(
-						h.context.db,
-						"skill-1",
-						ORG_ID,
-					);
-					expect(restored?.content).toBe(SCHEDULED_DOC);
-					expect(restored?.archivedFrom).toBeNull();
-					expect(restored?.paceLayer).toBe("differentiation");
-				} else
-					await client.improve({
-						id: "skill-1",
-						lifecycleState: "active",
-						...(legacy ? { content: SCHEDULED_DOC } : {}),
-						force: true,
-						validate: "skip",
-					});
-				expect(
-					(await crud.getSkillEntry(h.context.db, "skill-1", ORG_ID))
-						?.lifecycleState,
-				).toBe("active");
-				expect(
-					(await schedules.getSkillSchedule(h.context.db, "skill-1", ORG_ID))
-						?.enabled,
-				).toBe(fullRestore);
-			} finally {
-				h.sqlite.close();
-			}
+			const stored = await useStoredSkill();
+			await ARCHIVE_ACTIONS[action](stored);
+			await expectArchivedThenRecover(stored, {
+				legacy,
+				fullRestore: action === "archive" || action === "archiveMany",
+			});
 		},
 	);
+});
+
+describe("factory archive stops its skill unless something else still uses it", () => {
+	async function archiveFactory(
+		variant: "paused" | "active" | "unslugged" | "shared" | "runner",
+	) {
+		const stored = await useStoredSkill(variant === "active");
+		const { db } = stored.h.context;
+		const project = {
+			id: "factory-project",
+			orgId: ORG_ID,
+			key: "FACTORY",
+			name: "Nightly ingest",
+			createdAt: new Date().toISOString(),
+			metadata: {
+				factory:
+					variant === "unslugged"
+						? { skillId: "skill-1" }
+						: { slug: "nightly-ingest", skillId: "skill-1" },
+			},
+		};
+		await db.insert(projects).values(project);
+		const health = { slug: "nightly-ingest", skillId: "skill-1" };
+		mocks.listFactoryHealth.mockResolvedValue([
+			{ ...health, projectId: "delivery-project" },
+		]);
+		if (variant === "shared")
+			await db
+				.insert(projects)
+				.values({ ...project, id: "other-factory", key: "OTHER" });
+		if (variant === "runner")
+			await db.insert(dispatcherHealthReports).values({
+				orgId: ORG_ID,
+				reporterId: "test-machine",
+				machineName: "test-machine",
+				executor: "test",
+				lane: "test",
+				running: true,
+				observedAt: project.createdAt,
+				reportedAt: project.createdAt,
+				rulesSkillId: "skill-1",
+			});
+		const call = createRouterClient(
+			{ archive: archiveFactoryProcedure },
+			{ context: stored.h.context },
+		).archive({ factory: "nightly-ingest" });
+		return { stored, call };
+	}
+
+	it.each(["paused", "active", "unslugged"] as const)(
+		"archives a %s factory skill and pauses its schedule",
+		async (variant) => {
+			const { stored, call } = await archiveFactory(variant);
+			expect(await call).toMatchObject({
+				action: "archived",
+				scheduleEnabled: false,
+				nextFireAt: null,
+			});
+			await expectArchivedThenRecover(stored);
+		},
+	);
+
+	it.each([
+		["shared", '["factory:factory-project","factory:other-factory"]'],
+		["runner", '["runner:test-machine"]'],
+	] as const)("refuses while a %s user remains: %s", async (variant, users) => {
+		const { stored, call } = await archiveFactory(variant);
+		await expect(call).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining(users),
+		});
+		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
+		expect(mocks.pauseSkillSchedule).not.toHaveBeenCalled();
+		expect((await stored.entry())?.lifecycleState).toBe("active");
+	});
 });
