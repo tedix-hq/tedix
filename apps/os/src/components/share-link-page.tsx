@@ -21,6 +21,7 @@ import {
 	shareLinkPath,
 	storeShareLinkSession,
 } from "@/lib/share-link-session";
+import { pollShareSession, shareRequest } from "@/lib/share-session-refresh";
 
 // App links do not need the file viewers or workspace sharing controls.
 const SharedResourceView = lazy(() =>
@@ -55,17 +56,6 @@ type PageState =
 
 /** Back from sign-in: the page must not send the visitor round again. */
 const SIGN_IN_PARAM = "sign-in";
-
-async function shareRequest(path: string, body: unknown): Promise<OpenedShare> {
-	const response = await fetch(path, {
-		method: "POST",
-		credentials: "include",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
-	});
-	if (!response.ok) throw new Error("Share unavailable");
-	return (await response.json()) as OpenedShare;
-}
 
 /**
  * A refresh that says the file is `unchanged` carries no body: the page keeps
@@ -132,15 +122,20 @@ async function openShareLink(
 	const stored = readShareLinkSession(id);
 	if (stored) {
 		try {
-			const payload = await shareRequest("/api/os-shared/session", {
-				sessionToken: stored,
-			});
+			const payload = await shareRequest<OpenedShare>(
+				"/api/os-shared/session",
+				{
+					sessionToken: stored,
+				},
+			);
 			return { payload, sessionToken: stored };
 		} catch {
 			storeShareLinkSession(id, null);
 		}
 	}
-	const payload = await shareRequest("/api/os-shared/open", { id });
+	const payload = await shareRequest<OpenedShare>("/api/os-shared/open", {
+		id,
+	});
 	if (payload.needsEmailCode) return "email";
 	if (payload.needsSignIn) return "sign-in";
 	if (!payload.sessionToken) throw new Error("Share unavailable");
@@ -250,12 +245,12 @@ export function ShareLinkPage({
 		if (!preview && (backFromSignIn || url.hash))
 			window.history.replaceState(null, "", shareLinkPath(id));
 		let alive = true;
-		let timer: number | undefined;
+		let stopRefreshing: (() => void) | undefined;
 		const fail = () => {
 			if (!alive) return;
 			storeShareLinkSession(id, null);
+			lastReady.current = null;
 			setState({ status: "unavailable", signedIn: backFromSignIn });
-			if (timer !== undefined) window.clearInterval(timer);
 		};
 		if (opening.current?.id !== id)
 			opening.current = { id, promise: openSharePage(id, preview) };
@@ -289,31 +284,37 @@ export function ShareLinkPage({
 					);
 				// Every read is rechecked, so turning the link off or narrowing
 				// it reaches an open page within seconds.
-				timer = window.setInterval(() => {
-					const shown = lastReady.current?.payload.resource;
-					shareRequest("/api/os-shared/session", {
-						sessionToken: opened.sessionToken,
-						// A file whose version has not changed is not sent again.
-						...(shown?.type === "output"
-							? { knownRevisionId: shown.revision.id }
-							: {}),
-					}).then((payload) => {
-						if (alive)
-							showReady({
-								payload: {
-									...keepShownContent(payload, shown),
-									access: opened.payload.access,
-									...(preview ? { canManage: false } : {}),
-								},
+				stopRefreshing = pollShareSession(
+					async () => {
+						const shown = lastReady.current?.payload.resource;
+						const payload = await shareRequest<OpenedShare>(
+							"/api/os-shared/session",
+							{
 								sessionToken: opened.sessionToken,
-							});
-					}, fail);
-				}, 3000);
+								// A file whose version has not changed is not sent again.
+								...(shown?.type === "output"
+									? { knownRevisionId: shown.revision.id }
+									: {}),
+							},
+						);
+						return keepShownContent(payload, shown);
+					},
+					(payload) =>
+						showReady({
+							payload: {
+								...payload,
+								access: opened.payload.access,
+								...(preview ? { canManage: false } : {}),
+							},
+							sessionToken: opened.sessionToken,
+						}),
+					fail,
+				);
 			})
 			.catch(fail);
 		return () => {
 			alive = false;
-			if (timer !== undefined) window.clearInterval(timer);
+			stopRefreshing?.();
 		};
 	}, [id, verification, preview]);
 
@@ -474,11 +475,14 @@ function ShareEmailForm({
 					setBusy(true);
 					setError("");
 					try {
-						const result = await shareRequest("/api/os-shared/email/verify", {
-							id,
-							email,
-							code,
-						});
+						const result = await shareRequest<OpenedShare>(
+							"/api/os-shared/email/verify",
+							{
+								id,
+								email,
+								code,
+							},
+						);
 						if (!result.sessionToken) {
 							setError(
 								"Code invalid or expired. Check the code or request a new one.",

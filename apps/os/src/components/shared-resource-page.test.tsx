@@ -86,16 +86,13 @@ async function renderPage() {
 }
 
 beforeEach(() => {
-	vi.useRealTimers();
 	window.sessionStorage.clear();
 	vi.stubGlobal("fetch", vi.fn());
-	// The page rechecks an open session every 3s; only the revocation test
-	// drives that poll, with fake timers.
-	vi.stubGlobal("setInterval", vi.fn());
 });
 
 afterEach(() => {
 	while (cleanups.length > 0) cleanups.pop()?.();
+	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 });
@@ -116,28 +113,54 @@ describe("SharedResourcePage", () => {
 	});
 
 	it("replaces an already-open resource when the live session is revoked", async () => {
-		vi.useFakeTimers();
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 		vi.mocked(fetch)
 			.mockResolvedValueOnce(
 				new Response(JSON.stringify(payload()), { status: 200 }),
 			)
 			.mockResolvedValueOnce(new Response("not found", { status: 404 }));
-		window.history.replaceState(null, "", `/shared#token=${TOKEN}`);
-		const container = document.createElement("div");
-		document.body.append(container);
-		const root = createRoot(container);
-		await act(async () => {
-			root.render(<SharedResourcePage />);
-			await vi.runOnlyPendingTimersAsync();
-		});
+		const container = await renderPage();
+		expect(container.querySelector("[data-widget]")).not.toBeNull();
 		await act(async () => {
 			await vi.advanceTimersByTimeAsync(3000);
 		});
-		expect(container.querySelector("[data-widget]")).toBeNull();
-		act(() => root.unmount());
-		container.remove();
-		vi.useRealTimers();
+		expect(container.textContent).toContain(
+			"This share is no longer available",
+		);
 	});
+
+	it("skips a pending refresh, keeps the share open on 503 and recovers on the next tick", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const failedRefresh = Promise.withResolvers<Response>();
+		const updated = payload();
+		updated.resource.gadget.name = "Updated dashboard";
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(Response.json(payload()))
+			.mockReturnValueOnce(failedRefresh.promise)
+			.mockResolvedValueOnce(Response.json(updated));
+		const container = await renderPage();
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(6000);
+		});
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(fetch).toHaveBeenLastCalledWith(
+			"/api/os-shared/session",
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+		);
+
+		await act(async () => {
+			failedRefresh.resolve(new Response(null, { status: 503 }));
+		});
+		expect(container.querySelector("h1")?.textContent).toBe("Launch dashboard");
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(3000);
+		});
+		expect(container.querySelector("h1")?.textContent).toBe(
+			"Updated dashboard",
+		);
+	});
+
 	it("ignores a late response from the old share after a new fragment is opened", async () => {
 		let resolveOld: (response: Response) => void = () => {};
 		vi.mocked(fetch).mockImplementationOnce(

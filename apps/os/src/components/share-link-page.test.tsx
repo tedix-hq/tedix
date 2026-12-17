@@ -88,6 +88,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	while (cleanups.length > 0) cleanups.pop()?.();
+	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 });
@@ -108,4 +109,33 @@ it("resumes this tab's session instead of opening the link again", async () => {
 	expect(window.sessionStorage.getItem(`tedix.os.share.${OTHER_ID}`)).toBe(
 		"other",
 	);
+});
+
+it("keeps the permanent share open after a 503 and stops after three consecutive failures", async () => {
+	await import("./shared-resource-page");
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	const updated = opened();
+	updated.resource.workspace.name = "Updated room";
+	vi.mocked(fetch)
+		.mockResolvedValueOnce(json(opened()))
+		.mockResolvedValueOnce(new Response(null, { status: 503 }))
+		.mockResolvedValueOnce(json(updated))
+		.mockImplementation(async () => new Response(null, { status: 503 }));
+	const container = await renderPage();
+	const advance = (ms: number) =>
+		act(async () => {
+			await vi.advanceTimersByTimeAsync(ms);
+		});
+
+	await advance(3000);
+	expect(container.querySelector("h1")?.textContent).toBe("Launch room");
+	expect(window.sessionStorage.getItem(`tedix.os.share.${ID}`)).toBe(SESSION);
+	await advance(3000);
+	expect(container.querySelector("h1")?.textContent).toBe("Updated room");
+	await advance(6000);
+	expect(container.querySelector("h1")?.textContent).toBe("Updated room");
+	await advance(6000);
+	expect(container.querySelector("[data-share-unavailable]")).not.toBeNull();
+	expect(window.sessionStorage.getItem(`tedix.os.share.${ID}`)).toBeNull();
+	expect(fetch).toHaveBeenCalledTimes(6);
 });

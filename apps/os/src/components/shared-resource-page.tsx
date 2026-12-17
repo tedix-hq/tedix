@@ -37,6 +37,7 @@ import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
 import { followDeviceTheme } from "@/lib/theme";
 import { absoluteTime } from "@/lib/time";
 import { adoptShareLinkAddress } from "@/lib/share-link-session";
+import { pollShareSession, shareRequest } from "@/lib/share-session-refresh";
 
 type SharedGadget = {
 	id: string;
@@ -100,20 +101,6 @@ type PageState =
 	| { status: "loading" }
 	| { status: "ready"; payload: SharePayload; sessionToken: string }
 	| { status: "unavailable" };
-
-async function shareRequest(
-	path: string,
-	body: unknown,
-): Promise<SharePayload> {
-	const response = await fetch(path, {
-		method: "POST",
-		credentials: "include",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
-	});
-	if (!response.ok) throw new Error("Share unavailable");
-	return (await response.json()) as SharePayload;
-}
 
 function SharedGadgetCard({
 	gadget,
@@ -207,10 +194,10 @@ export function SharedResourcePage() {
 				return;
 			}
 			let alive = true;
-			let timer: number | undefined;
+			let stopRefreshing: (() => void) | undefined;
 			stopCurrent = () => {
 				alive = false;
-				if (timer !== undefined) window.clearInterval(timer);
+				stopRefreshing?.();
 			};
 			const fail = () => {
 				if (!alive) return;
@@ -219,7 +206,8 @@ export function SharedResourcePage() {
 				stopCurrent();
 			};
 			const opening =
-				pending ?? shareRequest("/api/os-shared/redeem", { token });
+				pending ??
+				shareRequest<SharePayload>("/api/os-shared/redeem", { token });
 			pendingOpening.current = opening;
 			opening
 				.then((payload) => {
@@ -243,15 +231,15 @@ export function SharedResourcePage() {
 						return;
 					}
 					setState({ status: "ready", payload, sessionToken });
-					timer = window.setInterval(() => {
-						shareRequest("/api/os-shared/session", { sessionToken }).then(
-							(next) => {
-								if (alive)
-									setState({ status: "ready", payload: next, sessionToken });
-							},
-							fail,
-						);
-					}, 3000);
+					stopRefreshing = pollShareSession(
+						() =>
+							shareRequest<SharePayload>("/api/os-shared/session", {
+								sessionToken,
+							}),
+						(next) =>
+							setState({ status: "ready", payload: next, sessionToken }),
+						fail,
+					);
 				})
 				.catch(fail);
 		};
