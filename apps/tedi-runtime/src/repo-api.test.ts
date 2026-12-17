@@ -69,6 +69,27 @@ const REPO = "platform";
 const REF = "main";
 const TOKEN = "ghp_test_token_never_logged";
 
+// Throwing on a GitHub error must release its unread response body.
+{
+	const url = `https://api.github.com/repos/${OWNER}/${REPO}/git/refs`;
+	for (const [status, error] of [
+		[401, RepoAuthError],
+		[403, RepoAuthError],
+		[404, RepoNotFoundError],
+		[422, Error],
+		[500, Error],
+	] as const) {
+		const response = jsonResponse({ message: "GitHub error" }, status);
+		mockFetch(() => response);
+		await assert.rejects(ghWrite(url, "POST", {}, TOKEN), error);
+		assert.ok(response.bodyUsed, `close the GitHub ${status} response body`);
+	}
+
+	const payload = { message: "Reference already exists" };
+	mockFetch(() => jsonResponse(payload, 422));
+	assert.deepEqual(await ghWrite(url, "POST", {}, TOKEN, true), payload);
+}
+
 async function loadTree(opts: {
 	owner: string;
 	repo: string;

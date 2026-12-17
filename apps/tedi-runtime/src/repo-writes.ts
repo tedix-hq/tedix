@@ -86,6 +86,12 @@ async function ghWriteWithSignal<T>(
 		signal,
 	});
 
+	if (allow422 && res.status === 422) {
+		return res.json() as Promise<T>;
+	}
+
+	if (!res.ok) await res.body?.cancel();
+
 	if (res.status === 404) {
 		throw new RepoNotFoundError("(unknown)", "(unknown)");
 	}
@@ -106,10 +112,6 @@ async function ghWriteWithSignal<T>(
 			throw new RepoRateLimitError(Number(resetHeader));
 		}
 		throw new RepoAuthError("GitHub returned 403 Forbidden");
-	}
-
-	if (allow422 && res.status === 422) {
-		return res.json() as Promise<T>;
 	}
 
 	if (!res.ok) {

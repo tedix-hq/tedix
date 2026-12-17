@@ -741,11 +741,13 @@ assert.ok(
 	// A slash-bearing branch is ambiguous against the trees route; the probe
 	// keeps the gate by retrying the remote default tip.
 	const retried: string[] = [];
+	const missingRef = new Response("Not found", { status: 404 });
 	const slashRef = await probeRepoCheckoutKb(
 		{ ...probeAuth, ref: "feature/x" },
 		(async (url: string) => {
 			retried.push(String(url));
-			if (retried.length === 1) return new Response("", { status: 404 });
+			if (retried.length === 1) return missingRef;
+			assert.ok(missingRef.bodyUsed, "close the 404 body before probing HEAD");
 			return new Response(
 				JSON.stringify({
 					tree: [{ path: "a.ts", type: "blob", size: 1024 }],

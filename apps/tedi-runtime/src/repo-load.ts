@@ -487,7 +487,10 @@ export async function probeRepoCheckoutKb(
 							signal,
 						},
 					);
-					if (!res.ok) return undefined;
+					if (!res.ok) {
+						await res.body?.cancel();
+						return undefined;
+					}
 					return (await res.json()) as {
 						tree?: unknown;
 						truncated?: unknown;
