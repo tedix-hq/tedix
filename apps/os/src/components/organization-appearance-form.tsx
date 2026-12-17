@@ -136,17 +136,22 @@ export function OrganizationAppearanceForm({
 	const [theme, setTheme] = useState<OrganizationOsTheme>(
 		initialTheme ?? DEFAULT_ORGANIZATION_OS_THEME,
 	);
-	const [saved, setSaved] = useState(false);
+	const [publishedDraft, setPublishedDraft] = useState<OrganizationOsTheme>();
 	const [confirmingReset, setConfirmingReset] = useState(false);
 	const validation = OrganizationOsThemeSchema.safeParse(theme);
 	const save = useMutation({
-		mutationFn: (next: OrganizationOsTheme | null) =>
+		mutationFn: ({
+			next,
+		}: {
+			next: OrganizationOsTheme | null;
+			draft: OrganizationOsTheme;
+		}) =>
 			osApi.organizations.update({
 				organizationId,
 				metadata: { osTheme: next },
 			}),
-		onMutate: () => setSaved(false),
-		onSuccess: async () => {
+		onMutate: () => setPublishedDraft(undefined),
+		onSuccess: async (_result, { draft }) => {
 			await Promise.all([
 				queryClient.invalidateQueries({
 					queryKey: osQueryKeys.organizationDetail(),
@@ -155,7 +160,7 @@ export function OrganizationAppearanceForm({
 					queryKey: osQueryKeys.operationalContext(),
 				}),
 			]);
-			setSaved(true);
+			setPublishedDraft(draft);
 		},
 	});
 	const patchPalette = (
@@ -205,12 +210,15 @@ export function OrganizationAppearanceForm({
 				isPending={save.isPending}
 				error={save.error}
 				onConfirm={() =>
-					save.mutate(null, {
-						onSuccess: () => {
-							setTheme(DEFAULT_ORGANIZATION_OS_THEME);
-							setConfirmingReset(false);
+					save.mutate(
+						{ next: null, draft: DEFAULT_ORGANIZATION_OS_THEME },
+						{
+							onSuccess: () => {
+								setTheme(DEFAULT_ORGANIZATION_OS_THEME);
+								setConfirmingReset(false);
+							},
 						},
-					})
+					)
 				}
 			/>
 			<SettingsSectionContent className="space-y-5">
@@ -345,7 +353,7 @@ export function OrganizationAppearanceForm({
 					</p>
 				)}
 				<div className="flex items-center justify-end gap-3">
-					{saved && (
+					{theme === publishedDraft && (
 						<span className="inline-flex items-center gap-1 type-tedix-control text-kumo-success">
 							<Check className="size-4" /> Published
 						</span>
@@ -353,7 +361,9 @@ export function OrganizationAppearanceForm({
 					<Button
 						disabled={save.isPending || !validation.success}
 						onClick={() => {
-							if (validation.success) save.mutate(validation.data);
+							if (validation.success) {
+								save.mutate({ next: validation.data, draft: theme });
+							}
 						}}
 					>
 						{save.isPending ? "Publishing…" : "Publish appearance"}
