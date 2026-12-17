@@ -1,4 +1,7 @@
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { type BaseContext, getProvisioningConfig } from "./helpers";
+
+const MAX_ADMIN_RESPONSE_BYTES = 1024 * 1024;
 
 /**
  * Fetch the isolate DO admin endpoint through the tedi edge Worker.
@@ -81,14 +84,22 @@ export async function agentAdminFetch(
 				options.body !== undefined ? JSON.stringify(options.body) : undefined,
 			signal: controller.signal,
 		});
-		controller.signal.throwIfAborted();
 		let json: unknown = null;
 		try {
-			json = await response.json();
+			const bytes = await readBytesCapped(
+				response,
+				MAX_ADMIN_RESPONSE_BYTES,
+				controller.signal,
+			);
+			if (bytes === null)
+				return {
+					error: "admin response too large",
+					failure: "transport_failure",
+				};
+			json = JSON.parse(new TextDecoder().decode(bytes));
 		} catch {
 			json = null;
 		}
-		// Body parsing can swallow an abort; the original owned deadline still wins.
 		controller.signal.throwIfAborted();
 		return { ok: response.ok, status: response.status, json };
 	} catch (error) {
