@@ -198,9 +198,11 @@ function FactDetails({
 function MemoryRuleDetails({
 	lesson,
 	rule,
+	evidenceStatus,
 }: {
 	lesson: AgentLessonEntry;
 	rule?: Rule;
+	evidenceStatus: ReactNode;
 }) {
 	return (
 		<div className="grid gap-4">
@@ -216,44 +218,46 @@ function MemoryRuleDetails({
 					<MemoryRuleActions key={rule.revision} rule={rule} />
 				</>
 			)}
-			<Collapsible>
-				<CollapsibleDefaultTrigger className="min-h-11">
-					Evidence
-				</CollapsibleDefaultTrigger>
-				<CollapsibleDefaultContent keepMounted>
-					<div className="grid gap-3 pt-2">
-						{lesson.evidence?.sources.length ? (
-							lesson.evidence.sources.map((source) => (
-								<blockquote
-									key={`${source.kind}:${source.id}`}
-									className="m-0 border-l border-kumo-line pl-4"
-								>
-									{collapseWhitespace(source.quote) !==
-										collapseWhitespace(lesson.text) && (
-										<Text className="whitespace-pre-wrap wrap-anywhere">
-											{source.quote}
-										</Text>
-									)}
-									<Text
-										role="caption"
-										tone="secondary"
-										className="wrap-anywhere"
+			{evidenceStatus ?? (
+				<Collapsible>
+					<CollapsibleDefaultTrigger className="min-h-11">
+						Evidence
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent keepMounted>
+						<div className="grid gap-3 pt-2">
+							{lesson.evidence?.sources.length ? (
+								lesson.evidence.sources.map((source) => (
+									<blockquote
+										key={`${source.kind}:${source.id}`}
+										className="m-0 border-l border-kumo-line pl-4"
 									>
-										{source.kind}: {source.id}
-									</Text>
-								</blockquote>
-							))
-						) : (
-							<Text tone="secondary">No source quotes recorded.</Text>
-						)}
-						<Text tone="secondary">
-							{lesson.learnedFrom
-								? `${lesson.learnedFrom.replies} decisions cited`
-								: "No decision history recorded."}
-						</Text>
-					</div>
-				</CollapsibleDefaultContent>
-			</Collapsible>
+										{collapseWhitespace(source.quote) !==
+											collapseWhitespace(lesson.text) && (
+											<Text className="whitespace-pre-wrap wrap-anywhere">
+												{source.quote}
+											</Text>
+										)}
+										<Text
+											role="caption"
+											tone="secondary"
+											className="wrap-anywhere"
+										>
+											{source.kind}: {source.id}
+										</Text>
+									</blockquote>
+								))
+							) : (
+								<Text tone="secondary">No source quotes recorded.</Text>
+							)}
+							<Text tone="secondary">
+								{lesson.learnedFrom
+									? `${lesson.learnedFrom.replies} decisions cited`
+									: "No decision history recorded."}
+							</Text>
+						</div>
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			)}
 		</div>
 	);
 }
@@ -384,6 +388,18 @@ export function MemoryBrowser({
 		const evidence = new Map(
 			(lessons.data?.lessons ?? []).map((lesson) => [lesson.id, lesson]),
 		);
+		const evidenceStatus = lessons.isError ? (
+			<LoadError
+				title="Rule evidence is unavailable"
+				error={lessons.error}
+				onRetry={() => void lessons.refetch()}
+				retrying={lessons.isFetching}
+			/>
+		) : lessons.isPending ? (
+			<Text role="caption" tone="secondary">
+				Loading rule evidence…
+			</Text>
+		) : null;
 		rows = (rules.data?.rules ?? []).map((rule) => ({
 			id: rule.id,
 			body: rule.text,
@@ -402,6 +418,7 @@ export function MemoryBrowser({
 						}
 					}
 					rule={rule}
+					evidenceStatus={evidenceStatus}
 				/>
 			),
 		}));

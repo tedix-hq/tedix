@@ -1,12 +1,40 @@
 import type { Fact } from "@tedix/api-contract/schemas/memory-graph";
 import { RATIONALE_OUTCOME_STATUSES } from "@tedix/api-contract/constants/enums";
 import type { RationaleRecord } from "@tedix/api-contract/schemas/rationale-records";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
-import { decisionRow } from "./memory-browser";
+import { memorySearchSchema } from "@/lib/memory-browser";
+import { decisionRow, MemoryBrowser } from "./memory-browser";
 import { ObservationEvidence } from "./memory-observations";
 
-vi.mock("@/lib/api", () => ({ osApi: {} }));
+const { listRules, listLessons } = vi.hoisted(() => ({
+	listRules: vi.fn(),
+	listLessons: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({
+	osApi: {
+		rules: {
+			list: listRules,
+			create: vi.fn(),
+			update: vi.fn(),
+			retire: vi.fn(),
+			restore: vi.fn(),
+			approve: vi.fn(),
+		},
+		agentTurnTriage: { listLessons },
+		memoryGraph: {
+			browse: vi.fn(),
+			listDomains: vi.fn(),
+			optimize: { backlog: vi.fn() },
+		},
+		knowledge: { list: vi.fn() },
+		rationaleRecords: { list: vi.fn(), getById: vi.fn() },
+	},
+}));
+vi.mock("./lesson-effectiveness", () => ({ LessonEffectiveness: () => null }));
 vi.mock("./memory-causal-chain", () => ({ MemoryCausalChain: () => null }));
 vi.mock("./memory-similar-decisions", () => ({
 	MemorySimilarDecisions: () => null,
@@ -100,5 +128,67 @@ it("labels observation states with capitalised words", () => {
 		);
 		expect(html).toContain(`>${label}<`);
 		expect(html).not.toContain(`>${state}<`);
+	}
+});
+
+it("retries a failed evidence lookup from the open rule details", async () => {
+	const rule = {
+		id: "rule-1",
+		text: "Keep decision records",
+		state: "active",
+		origin: "written",
+		scope: "personal",
+		revision: 1,
+		createdAt: "2026-01-01T00:00:00Z",
+	};
+	listRules.mockResolvedValue({ rules: [rule] });
+	listLessons
+		.mockRejectedValueOnce(new Error("Evidence lookup failed"))
+		.mockResolvedValueOnce({ lessons: [] });
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<MemoryBrowser
+						search={memorySearchSchema.parse({ tab: "rules", detail: rule.id })}
+						onSearch={() => {}}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		const dialog = await vi.waitFor(() => {
+			const dialog = document.querySelector('[role="dialog"]');
+			expect(dialog?.textContent).toContain("Rule evidence is unavailable");
+			return dialog!;
+		});
+		expect(dialog.textContent).toContain(rule.text);
+		expect(dialog.textContent).not.toContain("No source quotes recorded.");
+		expect(dialog.textContent).not.toContain("No decision history recorded.");
+
+		await act(async () => {
+			const retry = [...dialog.querySelectorAll("button")].find(
+				(button) => button.textContent === "Retry",
+			);
+			expect(retry).toBeDefined();
+			retry?.click();
+		});
+		await vi.waitFor(() => {
+			expect(dialog.textContent).not.toContain("Rule evidence is unavailable");
+			expect(dialog.textContent).toContain("No source quotes recorded.");
+		});
+		expect(listLessons).toHaveBeenCalledTimes(2);
+		expect(listRules).toHaveBeenCalledTimes(1);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
 	}
 });
