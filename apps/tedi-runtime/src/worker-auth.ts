@@ -322,8 +322,10 @@ export async function authenticateAcpUpgrade(
 				}),
 		};
 	} catch (err) {
-		const msg = err instanceof Error ? err.message : "invalid token";
-		return { ok: false, response: unauthorized(hostname, msg) };
+		console.warn("[acp-auth] JWT validation failed", {
+			message: err instanceof Error ? err.message : "Unknown error",
+		});
+		return { ok: false, response: unauthorized(hostname, "Invalid token") };
 	}
 }
 

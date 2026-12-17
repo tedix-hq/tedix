@@ -22,7 +22,7 @@ mock.module("@tedix/auth/jwt", () => ({
 	decodeTokenUnsafe: (token: string) => payloads.get(token) ?? null,
 	validateToken: async (token: string) => {
 		const payload = payloads.get(token);
-		if (!payload) throw new Error("invalid token");
+		if (!payload) throw new Error("internal detail");
 		return payload;
 	},
 }));
@@ -69,6 +69,19 @@ for (const [token, reason] of [
 	const result = await admit(token);
 	assert.equal(result.ok, false, `${reason} is rejected`);
 	if (!result.ok) assert.equal(result.response.status, 401, reason);
+}
+
+const invalid = await admit("invalid");
+assert.equal(invalid.ok, false);
+if (!invalid.ok) {
+	assert.equal(invalid.response.status, 401);
+	assert.deepEqual(await invalid.response.json(), {
+		error: "Unauthorized",
+		message: "Invalid token",
+	});
+	const challenge = invalid.response.headers.get("WWW-Authenticate") ?? "";
+	assert.match(challenge, /error_description="Invalid token"/);
+	assert.doesNotMatch(challenge, /internal detail/);
 }
 
 const untenanted = await admit("user-b", {
