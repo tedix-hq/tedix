@@ -168,7 +168,7 @@ export const rationaleRecordsContract = oc
 			.input(
 				z.object({
 					tediId: z.uuid(),
-					limit: z.number().min(1).max(100).default(20),
+					limit: z.coerce.number().int().min(1).max(100).default(20),
 				}),
 			)
 			.output(

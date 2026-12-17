@@ -10,6 +10,7 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
+import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createRouterClient } from "@orpc/server";
@@ -128,6 +129,30 @@ beforeEach(() => {
 	seedObjective(OWN_OBJECTIVE_ID, ORG_ID);
 	seedObjective(OTHER_OBJECTIVE_ID, OTHER_ORG_ID);
 	client = makeClient();
+});
+
+it("limits the rationale chain using a whole-number HTTP query parameter", async () => {
+	for (let index = 0; index < 6; index++) {
+		await client.create({
+			...baseCreateInput(),
+			runId: `${TEDI_ID}:mcp:${index}`,
+		});
+	}
+
+	const handler = new OpenAPIHandler(rationaleRecordsContractRouter);
+	const context = makeContext();
+	const url = `https://api.tedix.test/rationale-records/chain/${TEDI_ID}`;
+
+	const valid = await handler.handle(new Request(`${url}?limit=5`), {
+		context,
+	});
+	expect(valid.response?.status).toBe(200);
+	expect((await valid.response?.json()).data).toHaveLength(5);
+
+	const fractional = await handler.handle(new Request(`${url}?limit=2.5`), {
+		context,
+	});
+	expect(fractional.response?.status).toBe(400);
 });
 
 describe("write_rationale execution-link invariant", () => {

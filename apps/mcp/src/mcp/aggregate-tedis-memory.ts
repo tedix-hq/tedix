@@ -66,7 +66,7 @@ export const RATIONALE_CHAIN_SCHEMA: ToolInputJsonSchema = {
 	type: "object",
 	properties: {
 		limit: {
-			type: "number",
+			type: "integer",
 			minimum: 1,
 			maximum: 100,
 			description:
