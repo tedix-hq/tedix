@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
-import { authorizeWorkspaceResourceRead } from "./os-workspace-resource-read-authority";
+import {
+	authorizeWorkspaceResourceRead,
+	resolveWorkspacePersonalReadCredential,
+} from "./os-workspace-resource-read-authority";
 
 const mocks = vi.hoisted(() => ({
 	workspace: vi.fn(),
@@ -10,6 +13,15 @@ const mocks = vi.hoisted(() => ({
 	roles: vi.fn(),
 	management: vi.fn(),
 	workspaceRole: vi.fn(),
+	skillRun: vi.fn(),
+	delegation: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
+	getSkillRun: mocks.skillRun,
+}));
+vi.mock("./personal-resource-delegation-authority", () => ({
+	authorizePersonalResourceDelegation: mocks.delegation,
+	resolvePersonalResourceDelegatedCredential: mocks.delegation,
 }));
 vi.mock("@tedix/db/queries/os-workspace-access", () => ({
 	readWorkspaceRuntimeRole: mocks.workspaceRole,
@@ -271,5 +283,55 @@ describe("Workspace resource read authority", () => {
 				input,
 			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+
+	it("refuses a personal credential unless the run admits a read on the resource's account", async () => {
+		const accountId = "33333333-3333-4333-8333-333333333333";
+		const personal = {
+			...resource,
+			connectionScope: "user",
+			connectionInstanceId: accountId,
+			personalOwnerUserId: "owner-1",
+		} as never;
+		const source = {
+			workspaceResourceId: resourceId,
+			workspaceId,
+			providerId: "google-drive",
+			resourceType: "file",
+			providerResourceId: "drive-file-123",
+			connectionScope: "user",
+			personalOwnerUserId: "owner-1",
+			connectionInstanceId: accountId,
+			delegationId: "44444444-4444-4444-8444-444444444444",
+			toolIds: ["osWorkspaces.resources.readFile"],
+			requiredScopes: [],
+			operations: ["read"],
+		};
+		const runContext = {
+			...tediContext,
+			env: { DB: {}, ENVIRONMENT: "test" },
+			headers: new Headers({
+				"X-Tedix-Mcp-Tool-Id": "osWorkspaces.resources.readFile",
+				"X-Tedix-Skill-Run-Id": "run-1",
+			}),
+		} as unknown as BaseContext;
+		for (const refused of [
+			{ ...source, operations: ["write"] },
+			{ ...source, delegationId: undefined },
+			{
+				...source,
+				connectionInstanceId: "55555555-5555-4555-8555-555555555555",
+			},
+		]) {
+			mocks.skillRun.mockResolvedValueOnce({
+				skillId: "skill-1",
+				skillRevision: 1,
+				resourceAccessEnvelope: { version: 1, sources: [refused] },
+			});
+			await expect(
+				resolveWorkspacePersonalReadCredential(runContext, personal, []),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		}
+		expect(mocks.delegation).not.toHaveBeenCalled();
 	});
 });

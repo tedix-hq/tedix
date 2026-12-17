@@ -80,44 +80,22 @@ export async function authorizeWorkspaceResourceRead(
 			);
 		}
 		if (resource.connectionScope === "user") {
-			const runId = context.headers.get("X-Tedix-Skill-Run-Id");
-			const run = runId
-				? await getSkillRun(
-						context.db,
-						runId,
-						organizationId,
-						context.env.ENVIRONMENT,
-					)
-				: null;
-			const envelope = OsDerivedAccessEnvelopeSchema.safeParse(
-				run?.resourceAccessEnvelope,
+			const admitted = await requireAdmittedPersonalReadSource(
+				context,
+				resource,
 			);
-			const source = envelope.success
-				? envelope.data.sources.find(
-						(source) =>
-							source.workspaceResourceId === resource.id &&
-							source.connectionScope === "user" &&
-							source.operations.includes("read"),
-					)
-				: undefined;
-			const toolId = context.headers.get("X-Tedix-Mcp-Tool-Id");
-			if (!run || !source || !toolId || !run.skillId || !run.skillRevision)
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Personal resource read requires exact admitted run consent",
-				);
 			await authorizePersonalResourceDelegation(context, {
-				delegationId: source.delegationId!,
+				delegationId: admitted.delegationId,
 				tediId: context.tediId,
-				skillId: run.skillId,
-				skillRevision: run.skillRevision,
+				skillId: admitted.skillId,
+				skillRevision: admitted.skillRevision,
 				workspaceId: resource.workspaceId,
 				resourceId: resource.id,
-				connectionInstanceId: source.connectionInstanceId!,
+				connectionInstanceId: admitted.connectionInstanceId,
 				providerId: resource.providerId,
 				providerResourceId: resource.providerResourceId,
 				operation: "read",
-				toolId,
+				toolId: admitted.toolId,
 				requiredScopes,
 			});
 		}
@@ -178,6 +156,57 @@ export async function authorizeWorkspaceResourceRead(
 	}
 
 	return { resource, requiredScopes };
+}
+
+/**
+ * The admitted run's personal read source for this exact resource and account.
+ * Refused before any delegation lookup when the run, tool, read operation,
+ * consent or account is missing or differs from the resource.
+ */
+async function requireAdmittedPersonalReadSource(
+	context: BaseContext,
+	resource: OsWorkspaceResourceRow,
+) {
+	const runId = context.headers.get("X-Tedix-Skill-Run-Id");
+	const run = runId
+		? await getSkillRun(
+				context.db,
+				runId,
+				resource.organizationId,
+				context.env.ENVIRONMENT,
+			)
+		: null;
+	const envelope = OsDerivedAccessEnvelopeSchema.safeParse(
+		run?.resourceAccessEnvelope,
+	);
+	const source = envelope.success
+		? envelope.data.sources.find(
+				(source) =>
+					source.workspaceResourceId === resource.id &&
+					source.connectionScope === "user" &&
+					source.operations.includes("read"),
+			)
+		: undefined;
+	const toolId = context.headers.get("X-Tedix-Mcp-Tool-Id");
+	if (
+		!run?.skillId ||
+		!run.skillRevision ||
+		!toolId ||
+		!source?.delegationId ||
+		!source.connectionInstanceId ||
+		source.connectionInstanceId !== resource.connectionInstanceId
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Personal resource read requires exact admitted run consent",
+		);
+	return {
+		skillId: run.skillId,
+		skillRevision: run.skillRevision,
+		toolId,
+		delegationId: source.delegationId,
+		connectionInstanceId: source.connectionInstanceId,
+	};
 }
 
 export function requireReadableWorkspaceResource(
@@ -246,43 +275,19 @@ export async function resolveWorkspacePersonalReadCredential(
 			"Exact personal resource account is required",
 		);
 	if (context.tediId) {
-		const runId = context.headers.get("X-Tedix-Skill-Run-Id");
-		const run = runId
-			? await getSkillRun(
-					context.db,
-					runId,
-					resource.organizationId,
-					context.env.ENVIRONMENT,
-				)
-			: null;
-		const parsed = OsDerivedAccessEnvelopeSchema.safeParse(
-			run?.resourceAccessEnvelope,
-		);
-		const source = parsed.success
-			? parsed.data.sources.find(
-					(source) =>
-						source.workspaceResourceId === resource.id &&
-						source.connectionScope === "user",
-				)
-			: undefined;
-		const toolId = context.headers.get("X-Tedix-Mcp-Tool-Id");
-		if (!run?.skillRevision || !source || !toolId)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"No admitted personal resource read exists",
-			);
+		const admitted = await requireAdmittedPersonalReadSource(context, resource);
 		const resolved = await resolvePersonalResourceDelegatedCredential(context, {
-			delegationId: source.delegationId!,
+			delegationId: admitted.delegationId,
 			tediId: context.tediId,
-			skillId: run.skillId,
-			skillRevision: run.skillRevision,
+			skillId: admitted.skillId,
+			skillRevision: admitted.skillRevision,
 			workspaceId: resource.workspaceId,
 			resourceId: resource.id,
-			connectionInstanceId: resource.connectionInstanceId,
+			connectionInstanceId: admitted.connectionInstanceId,
 			providerId: resource.providerId,
 			providerResourceId: resource.providerResourceId,
 			operation: "read",
-			toolId,
+			toolId: admitted.toolId,
 			requiredScopes,
 		});
 		return resolved.accessToken;
