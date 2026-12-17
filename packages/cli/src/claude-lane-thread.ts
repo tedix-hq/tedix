@@ -96,13 +96,23 @@ export async function createClaudeLaneThread(
 	}, timeoutMs);
 	try {
 		const initialized = await call({ subtype: "initialize" });
-		const native = JSON.parse(
-			readFileSync(
-				join(claudeConfigDirectory(env, cwd), "sessions", `${child.pid}.json`),
-				"utf8",
-			),
-		);
+		let native: unknown;
+		try {
+			native = JSON.parse(
+				readFileSync(
+					join(
+						claudeConfigDirectory(env, cwd),
+						"sessions",
+						`${child.pid}.json`,
+					),
+					"utf8",
+				),
+			);
+		} catch {
+			native = undefined;
+		}
 		if (
+			!isObject(native) ||
 			initialized.pid !== child.pid ||
 			native.pid !== child.pid ||
 			typeof native.startedAt !== "number" ||
