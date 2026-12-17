@@ -4,6 +4,7 @@ import { useContext, useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { OsTopbarMenuContext } from "@/components/os-topbar-actions-context";
+import { errorMessage } from "@/lib/orpc-error";
 import type { SupportReport } from "@tedix/api-contract/schemas/support";
 import {
 	redactSupportReport,
@@ -115,9 +116,7 @@ export function SupportGetHelp({ organization }: { organization: string }) {
 			);
 		} catch (cause) {
 			setError(
-				cause instanceof Error
-					? cause.message
-					: "Could not file support request",
+				errorMessage(cause, "Could not file the support request. Try again."),
 			);
 		} finally {
 			setBusy(false);
