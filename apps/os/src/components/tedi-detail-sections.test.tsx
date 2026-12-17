@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 const api = vi.hoisted(() => ({
 	getSetup: vi.fn(),
+	inspectRuntimeRecovery: vi.fn(),
 	listAgentRuns: vi.fn(),
 	listSessionStates: vi.fn(),
 	updateSessionState: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("@/lib/api", () => ({
 		workItems: { listAgentRuns: api.listAgentRuns },
 		tedis: {
 			getSetup: api.getSetup,
+			inspectRuntimeRecovery: api.inspectRuntimeRecovery,
 			listSessionStates: api.listSessionStates,
 			updateSessionState: api.updateSessionState,
 		},
@@ -26,6 +28,11 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 vi.mock("@/lib/tedi-permissions", () => ({ useCanManageTedis: () => false }));
+vi.mock("@/lib/use-os-preferences", () => ({
+	useOsOperationalContext: () => ({
+		data: { authority: { permissions: ["platform:admin"] } },
+	}),
+}));
 vi.mock("@/components/kumo/link-provider", () => ({
 	OsRouterLink: ({
 		to,
@@ -51,6 +58,7 @@ vi.mock("@/components/kumo/link-provider", () => ({
 
 import { TediAgentRuns } from "./tedi-agent-runs";
 import { TediArtifacts } from "./tedi-artifacts";
+import { TediRecoveryDiagnostic } from "./tedi-recovery-diagnostic";
 import { TediSessions } from "./tedi-sessions";
 import { TediSetupChecklist } from "./tedi-setup";
 
@@ -290,3 +298,66 @@ it.each(["Pin", "Unpin"])(
 		}
 	},
 );
+
+it("shows recovery error guidance and details, then retries the same inspection", async () => {
+	const sessionKey = "agent:main:recovery";
+	api.inspectRuntimeRecovery
+		.mockRejectedValueOnce(
+			Object.assign(new Error("Recovery read timed out"), {
+				code: "TIMEOUT",
+				data: { traceId: "recovery-trace" },
+			}),
+		)
+		.mockResolvedValueOnce({
+			ok: true,
+			runtime: "pi",
+			sessionKey,
+			sampledAt: "2026-12-10T12:00:00.000Z",
+			conversationId: "recovery-conversation",
+			scheduling: "running",
+			operation: null,
+			tasks: [],
+			submissions: [],
+			taskCount: 0,
+			submissionCount: 0,
+			truncated: false,
+		});
+	const { host, cleanup } = await render(
+		<TediRecoveryDiagnostic tediId={TEDI_ID} />,
+	);
+	const button = (label: string) =>
+		[...host.querySelectorAll("button")].find(
+			(item) => item.textContent === label,
+		);
+	try {
+		const input = host.querySelector<HTMLInputElement>(
+			'[aria-label="Exact session key"]',
+		)!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input, sessionKey);
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => button("Inspect recovery")!.click());
+		await vi.waitFor(() => expect(button("Retry")).toBeDefined());
+		expect(host.textContent).toContain("This is taking longer than usual.");
+		await act(async () => button("Details")!.click());
+		expect(host.textContent).toContain("Recovery read timed out");
+		expect(host.textContent).toContain("Trace ID: recovery-trace");
+
+		await act(async () => button("Retry")!.click());
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Scheduling: running"),
+		);
+		expect(
+			api.inspectRuntimeRecovery.mock.calls.map(([input]) => input),
+		).toEqual([
+			{ tediId: TEDI_ID, sessionKey },
+			{ tediId: TEDI_ID, sessionKey },
+		]);
+	} finally {
+		cleanup();
+	}
+});

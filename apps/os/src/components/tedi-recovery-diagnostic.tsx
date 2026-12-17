@@ -19,10 +19,12 @@ function RecoveryDiagnosticResult({
 	data,
 	error,
 	pending,
+	onRetry,
 }: {
 	data?: TediRuntimeRecoveryDiagnosticResponse;
-	error?: boolean;
+	error?: unknown;
 	pending?: boolean;
+	onRetry: () => unknown;
 }) {
 	if (pending)
 		return (
@@ -36,7 +38,7 @@ function RecoveryDiagnosticResult({
 			<LoadError
 				title="Recovery state is unavailable"
 				error={error}
-				help="Session state is unknown. Try inspecting again."
+				onRetry={onRetry}
 			/>
 		);
 	if (!data)
@@ -173,8 +175,9 @@ export function TediRecoveryDiagnostic({ tediId }: { tediId: string }) {
 				</Button>
 				<RecoveryDiagnosticResult
 					data={requestedTargetMatches ? diagnostic.data : undefined}
-					error={requestedTargetMatches && diagnostic.isError}
+					error={requestedTargetMatches ? diagnostic.error : undefined}
 					pending={requestedTargetMatches && diagnostic.isFetching}
+					onRetry={() => diagnostic.refetch()}
 				/>
 			</CardContent>
 		</Card>
