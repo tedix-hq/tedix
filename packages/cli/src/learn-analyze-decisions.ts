@@ -78,13 +78,15 @@ export async function extractDecisions(
 				continue;
 			}
 			if (!Array.isArray(parsed)) continue;
+			const usedIndexes = new Set<number>();
 			for (const entry of parsed) {
-				const source = Number.isInteger(entry?.i)
-					? chunk[entry.i - 1]
-					: undefined;
+				const index = entry?.i;
+				if (!Number.isInteger(index) || usedIndexes.has(index)) continue;
+				const source = chunk[index - 1];
 				if (!source || typeof entry.decision !== "string") continue;
 				const decision = short(entry.decision, 140);
 				if (decision.length < 6) continue;
+				usedIndexes.add(index);
 				out.push({
 					...source,
 					decision,

@@ -1,5 +1,23 @@
 import { describe, expect, it } from "bun:test";
 import { CATEGORIES, categoryIntro, syncSource } from "./learn-analyze";
+import { decisionLog, extractDecisions } from "./learn-analyze-decisions";
+
+it("counts a repeated model index once in the decision log", async () => {
+	const candidate = {
+		text: "Let's use D1 batches",
+		session: "session-1",
+		at: "2026-01-01T00:00:00Z",
+	};
+	const entry = { i: 1, decision: "Use D1 batches" };
+	const decisions = await extractDecisions([candidate], async () =>
+		JSON.stringify([entry, entry]),
+	);
+
+	expect(decisions).toEqual([
+		{ ...candidate, decision: entry.decision, because: "" },
+	]);
+	expect(decisionLog(decisions).map(({ count }) => count)).toEqual([1]);
+});
 
 describe("syncSource", () => {
 	/** Runs the Code Mode program against an in-memory board as one person. */
