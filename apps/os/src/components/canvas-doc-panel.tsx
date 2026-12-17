@@ -444,9 +444,9 @@ export function CanvasDocPanel({
 						</>
 					)}
 				</div>
-			) : (
+			) : !detail.isPending && !detail.isError ? (
 				<LoadingArea className="h-64" label="Loading document" />
-			)}
+			) : null}
 			{draftError && (
 				<Alert variant="destructive">
 					<AlertTitle>The draft could not be saved</AlertTitle>

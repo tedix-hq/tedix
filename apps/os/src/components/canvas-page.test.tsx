@@ -988,6 +988,35 @@ it("retries the connected sources read when Retry is clicked", () => {
 	expect(refetch).toHaveBeenCalledOnce();
 });
 
+it("shows one document loader, then only the load error with Retry", async () => {
+	mockLists();
+	const room = collab.useCollabDoc.getMockImplementation()!;
+	collab.useCollabDoc.mockImplementation((input) => ({
+		...room(input),
+		session: null,
+		status: "connecting",
+	}));
+	const load = Promise.withResolvers<never>();
+	osWorkspacesApi.gadgets.get
+		.mockReturnValueOnce(load.promise)
+		.mockRejectedValue(new Error("Document read failed"));
+
+	const container = await openDoc("Report gadget");
+	const loaders = () =>
+		container.querySelectorAll('[aria-label="Loading document"]');
+	expect(loaders()).toHaveLength(1);
+
+	load.reject(new Error("Document read failed"));
+	await flush();
+	expect(loaders()).toHaveLength(0);
+	const error = container.querySelector('[data-slot="load-error"]')!;
+	expect(error.textContent).toContain("The document is unavailable");
+	click(findButton(error, "Retry"));
+	await flush();
+	expect(osWorkspacesApi.gadgets.get).toHaveBeenCalledTimes(2);
+	expect(loaders()).toHaveLength(0);
+});
+
 it("shows the author and time of a pending suggestion and copies its ID", async () => {
 	mockLists();
 	const revision = gadgetRevisionFixture();
