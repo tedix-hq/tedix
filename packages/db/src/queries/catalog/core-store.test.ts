@@ -16,7 +16,9 @@ import {
 import { organizations as schemaOrganizations } from "../../schema/organizations";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedStore } from "../../test/migrated-stores";
 import { createPGliteFacade } from "../../test/pglite-facade";
+import { collectStaleLastSeenIssues } from "./catalog-quality-issues";
 import {
 	checkCatalogBrowseTotals,
 	getCatalogCategories,
@@ -29,6 +31,44 @@ import {
 } from "./vendor-variants";
 
 const stores = ["d1", "postgres"] as const;
+
+it("counts stale catalog rows the same in UTC and America/New_York", async () => {
+	const { db, engine, close } = await createMigratedStore("postgres");
+	try {
+		const catalogAppId = "stale-time-zone";
+		const detectedAt = new Date().toISOString();
+		await db.insert(coreTable(db, schemaAppCatalog)).values({
+			id: catalogAppId,
+			name: "Fictional time zone test app",
+			connectorType: "MCP",
+			status: "ENABLED",
+			lastSyncedAt: detectedAt,
+		});
+		const minuteMs = 60_000;
+		const cutoff = Date.parse(detectedAt) - 24 * 60 * minuteMs;
+		await db.insert(coreTable(db, schemaAppCatalogMcpTools)).values(
+			[-30, 30].map((minutesFromCutoff) => ({
+				id: `stale-time-zone-${minutesFromCutoff}`,
+				catalogAppId,
+				toolName: `tool_${minutesFromCutoff}`,
+				detectedAt,
+				lastSeenAt: new Date(
+					cutoff + minutesFromCutoff * minuteMs,
+				).toISOString(),
+			})),
+		);
+
+		const options = { catalogAppId, staleLastSeenDays: 1 };
+		await engine!.exec("SET TIME ZONE 'UTC'");
+		const utcIssues = await collectStaleLastSeenIssues(db, options);
+		expect(utcIssues.map(({ count }) => count)).toEqual([1]);
+
+		await engine!.exec("SET TIME ZONE 'America/New_York'");
+		expect(await collectStaleLastSeenIssues(db, options)).toEqual(utcIssues);
+	} finally {
+		await close();
+	}
+}, 30_000);
 
 async function applyPostgresMigrations(engine: {
 	exec: (sql: string) => Promise<unknown>;

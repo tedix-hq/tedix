@@ -637,8 +637,9 @@ export async function collectStaleLastSeenIssues(
 				and(
 					eq(appCatalog.status, "ENABLED"),
 					isNull(surface.removedAt),
+					// Match SQLite's elapsed days across daylight-saving changes.
 					postgres
-						? sql`${surface.lastSeenAt}::timestamptz < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - ${staleLastSeenDays} * interval '1 day'`
+						? sql`${surface.lastSeenAt}::timestamptz < now() - ${staleLastSeenDays} * interval '24 hours'`
 						: sql`julianday(${surface.lastSeenAt}) < julianday('now', ${threshold})`,
 					scopedToCatalogApp(appCatalog.id, options.catalogAppId),
 				),
