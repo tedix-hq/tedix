@@ -11,10 +11,13 @@ import type { LocalExecutor } from "./lane-routing";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 
 const PREFLIGHT_TIMEOUT_MS = 35_000;
+const PREFLIGHT_SECOND_TIMEOUT_MS = 90_000;
 const PREFLIGHT_CACHE_MS = 5 * 60_000;
 const PREFLIGHT_RETRY_MS = 30_000;
+const CLAUDE_INIT_TIMEOUT = "Claude init timed out";
 
 type PreflightExecutor = LocalExecutor;
+type DoctorOutput = { stdout: string; stderr: string };
 type Probe = (
 	executor: PreflightExecutor,
 	cwd: string,
@@ -28,20 +31,25 @@ const diagnostic = (value: unknown) =>
 		? value.replace(/\s+/g, " ").trim().slice(0, 160)
 		: "";
 
-async function codexPreflight(cwd: string) {
+async function codexPreflight(
+	cwd: string,
+	timeout: number,
+	onInvalidReport: (output: DoctorOutput) => void,
+): Promise<{ reason: string; retry?: true } | undefined> {
 	const report = await laneCommand(
 		"codex",
 		["doctor", "--network-only", "--json"],
 		{
 			cwd,
 			env: laneChildEnv(),
-			timeout: PREFLIGHT_TIMEOUT_MS,
+			timeout,
 			killSignal: "SIGKILL",
 		},
 	);
-	if (report.error?.code === "ETIMEDOUT") return "Codex Doctor timed out";
+	if (report.error?.code === "ETIMEDOUT")
+		return { reason: "Codex Doctor timed out", retry: true };
 	if (report.error?.code)
-		return `Codex Doctor could not run (${report.error.code})`;
+		return { reason: `Codex Doctor could not run (${report.error.code})` };
 
 	let data: unknown;
 	try {
@@ -55,17 +63,27 @@ async function codexPreflight(cwd: string) {
 			const detail = [diagnostic(failed.id), diagnostic(failed.summary)]
 				.filter(Boolean)
 				.join(": ");
-			return detail || "A Codex network check failed";
+			return { reason: detail || "A Codex network check failed" };
 		}
 		if (report.status === 0) {
 			if (data.overallStatus === "ok" || data.overallStatus === "warning")
 				return;
-			return `Codex Doctor reported ${diagnostic(data.overallStatus) || "an unknown health status"}`;
+			return {
+				reason: `Codex Doctor reported ${diagnostic(data.overallStatus) || "an unknown health status"}`,
+			};
 		}
+		return {
+			reason: `Codex Doctor ${exitReason(report.status, report.signal)}`,
+		};
 	}
-	return report.status === 0
-		? "Codex Doctor did not return a valid network report"
-		: `Codex Doctor ${exitReason(report.status, report.signal)}`;
+	onInvalidReport({ stdout: report.stdout, stderr: report.stderr });
+	return {
+		reason:
+			report.status === 0
+				? "Codex Doctor did not return a valid network report"
+				: `Codex Doctor ${exitReason(report.status, report.signal)}`,
+		retry: true,
+	};
 }
 
 function claudeInitFailure(event: Record<string, unknown>) {
@@ -112,7 +130,10 @@ async function claudeSignedIn(cwd: string): Promise<string | undefined> {
 		return "Claude Code is not signed in; run `claude` and sign in";
 }
 
-function claudePreflight(cwd: string): Promise<string | undefined> {
+function claudePreflight(
+	cwd: string,
+	timeoutMs: number,
+): Promise<string | undefined> {
 	return new Promise((resolve) => {
 		// Claude emits system/init at the start of a turn. Use a loopback model
 		// endpoint so the synthetic prompt cannot reach a provider before we stop.
@@ -152,10 +173,7 @@ function claudePreflight(cwd: string): Promise<string | undefined> {
 			child.kill();
 			kill = setTimeout(() => child.kill("SIGKILL"), 2_000);
 		};
-		const timeout = setTimeout(
-			() => finish("Claude init timed out"),
-			PREFLIGHT_TIMEOUT_MS,
-		);
+		const timeout = setTimeout(() => finish(CLAUDE_INIT_TIMEOUT), timeoutMs);
 		lines.on("line", (line) => {
 			let event: unknown;
 			try {
@@ -228,19 +246,37 @@ export function openCodePreflight(
 export function cachedExecutorPreflight(
 	cwd: string,
 	onFailure: (executor: PreflightExecutor, reason: string) => void,
-	probe: Probe = (executor, cwd, model) => {
-		const kind = agentTraits(executor).localPreflight;
-		return kind === "codex-doctor"
-			? codexPreflight(cwd)
-			: kind === "opencode-config"
-				? Promise.resolve(
-						openCodePreflight(process.env, openCodeLaneEnv, model),
-					)
-				: claudeSignedIn(cwd).then(
-						async (signedOut) => signedOut ?? (await claudePreflight(cwd)),
-					);
-	},
+	probe?: Probe,
+	onInvalidDoctorReport: (output: DoctorOutput) => void = () => {},
 ) {
+	const check: Probe =
+		probe ??
+		(async (executor, cwd, model) => {
+			const kind = agentTraits(executor).localPreflight;
+			if (kind === "codex-doctor") {
+				const first = await codexPreflight(
+					cwd,
+					PREFLIGHT_TIMEOUT_MS,
+					onInvalidDoctorReport,
+				);
+				if (!first?.retry) return first?.reason;
+				return (
+					await codexPreflight(
+						cwd,
+						PREFLIGHT_SECOND_TIMEOUT_MS,
+						onInvalidDoctorReport,
+					)
+				)?.reason;
+			}
+			if (kind === "opencode-config")
+				return openCodePreflight(process.env, openCodeLaneEnv, model);
+			const signedOut = await claudeSignedIn(cwd);
+			if (signedOut) return signedOut;
+			const reason = await claudePreflight(cwd, PREFLIGHT_TIMEOUT_MS);
+			return reason === CLAUDE_INIT_TIMEOUT
+				? claudePreflight(cwd, PREFLIGHT_SECOND_TIMEOUT_MS)
+				: reason;
+		});
 	const cache = new Map<
 		string,
 		{
@@ -261,7 +297,7 @@ export function cachedExecutorPreflight(
 		const running = pending.get(key);
 		if (running) return running;
 		const checked = Promise.resolve()
-			.then(() => probe(executor, cwd, model))
+			.then(() => check(executor, cwd, model))
 			.catch(() => "Could not run executor pre-flight")
 			.then((reason) => {
 				const failures = reason ? (prior?.failures ?? 0) + 1 : 0;

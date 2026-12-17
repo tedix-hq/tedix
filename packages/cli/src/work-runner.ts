@@ -314,6 +314,12 @@ export class WorkRunner {
 					`${executor}: ${reason}`,
 				),
 			deps.preflight,
+			(output) =>
+				this.log(
+					"codex-doctor-invalid-report",
+					undefined,
+					JSON.stringify(output),
+				),
 		);
 		this.renewLease = this.deps.createHeartbeat(options.scope);
 		this.latestAttempt = latestLeaseAttempt(
