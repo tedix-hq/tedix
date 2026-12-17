@@ -19,7 +19,7 @@ import { splitGadgetProposalContent } from "./collaboration-merge";
 
 import { createDurableSqliteFixture } from "../../test/durable-sqlite-fixture";
 import { createTenantStoreDb } from "../durable-sqlite/tenant-store";
-import { mergeOsOutputProposal } from "../durable-sqlite/os-outputs";
+import { mergeOsOutputProposal } from "../durable-sqlite/os-output-revisions";
 
 const objectClients = new WeakMap<
 	Parameters<typeof mergeProposal>[0],

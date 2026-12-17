@@ -22,7 +22,7 @@ import { resolveWorkEvidenceReference } from "./work-evidence-resolution";
 import type { BaseContext } from "../rpc/orpc";
 
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
-import { getOsOutputRevision as readObjectRevision } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import { getOsOutputRevision as readObjectRevision } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");

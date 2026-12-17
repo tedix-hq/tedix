@@ -18,7 +18,7 @@ import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-fe
 import { getOsOutputRevision as getStoredOutputRevision } from "../../services/workspace-output-storage";
 import { mapOsOutputRevisionRow } from "../../services/os-output-library";
 import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
-import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import {
 	authorizeDerivedOutputSources,
 	parseDerivedAccessEnvelope,

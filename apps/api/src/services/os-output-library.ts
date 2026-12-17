@@ -11,7 +11,7 @@ import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-co
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { workspaceUploadKind } from "@tedix/api-contract/utils/workspace-file-text";
-import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import {
 	listWorkspaceOutputLibrary,
 	type WorkspaceOutputLibraryRow,

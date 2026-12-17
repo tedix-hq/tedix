@@ -14,8 +14,10 @@ import type {
 import type { TenantStoreImportBatch } from "../../tenant-store/store";
 import type { TenantStoreDb } from "./tenant-store";
 import * as outputs from "./os-outputs";
+import * as revisions from "./os-output-revisions";
+import * as folders from "./os-output-folders";
 
-export type OutputTransferSnapshot = outputs.OutputTransferSnapshot;
+export type OutputTransferSnapshot = revisions.OutputTransferSnapshot;
 export type OutputTransferResult =
 	| { ok: true; output: NonNullable<OutputQueryResults["get"]> }
 	| { ok: false; reason: "not_found" | "conflict" };
@@ -76,9 +78,9 @@ export interface OutputQueryInputs {
 		revision: NewOsOutputRevisionRow;
 		excerpt?: string;
 	};
-	revise: { params: outputs.CreateOsOutputRevisionParams; excerpt?: string };
+	revise: { params: revisions.CreateOsOutputRevisionParams; excerpt?: string };
 	mergeProposal: CommitCollaborationOutputParams;
-	thin: Parameters<typeof outputs.thinOsOutputRevisions>[2] & {
+	thin: Parameters<typeof revisions.thinOsOutputRevisions>[2] & {
 		/** Origin of export links, for the core reference recheck before deletion. */
 		exportOrigin: string;
 	};
@@ -99,20 +101,20 @@ export interface OutputQueryInputs {
 
 export interface OutputQueryResults {
 	resources: ResourceQueryResult;
-	purge: ReturnType<typeof outputs.purgeWorkspaceDocuments>;
+	purge: ReturnType<typeof revisions.purgeWorkspaceDocuments>;
 	initialize: "object";
 	placementPlan: DocumentTransfer[];
-	snapshot: Awaited<ReturnType<typeof outputs.snapshotOutput>>;
-	import: Awaited<ReturnType<typeof outputs.importOutput>>;
+	snapshot: Awaited<ReturnType<typeof revisions.snapshotOutput>>;
+	import: Awaited<ReturnType<typeof revisions.importOutput>>;
 	list: Awaited<ReturnType<typeof outputs.listOsOutputs>>;
 	activeSheet: Awaited<ReturnType<typeof outputs.getActiveSheetByTitle>>;
 	get: Awaited<ReturnType<typeof outputs.getOsOutput>>;
 	current: { output: OsOutputRow; revision: OsOutputRevisionRow } | undefined;
-	revision: Awaited<ReturnType<typeof outputs.getOsOutputRevision>>;
+	revision: Awaited<ReturnType<typeof revisions.getOsOutputRevision>>;
 	revisionByNumber: Awaited<
-		ReturnType<typeof outputs.getOsOutputRevisionByNumber>
+		ReturnType<typeof revisions.getOsOutputRevisionByNumber>
 	>;
-	history: Awaited<ReturnType<typeof outputs.listOsOutputRevisions>>;
+	history: Awaited<ReturnType<typeof revisions.listOsOutputRevisions>>;
 	create: Awaited<ReturnType<typeof outputs.createOsOutput>>;
 	// Older workspace Workers return only the revision on success.
 	revise:
@@ -122,15 +124,15 @@ export interface OutputQueryResults {
 				revision: OsOutputRevisionRow;
 				projectionQueued?: true;
 		  }
-		| Extract<outputs.CreateOsOutputRevisionResult, { ok: false }>;
-	mergeProposal: ReturnType<typeof outputs.mergeOsOutputProposal>;
+		| Extract<revisions.CreateOsOutputRevisionResult, { ok: false }>;
+	mergeProposal: ReturnType<typeof revisions.mergeOsOutputProposal>;
 	thin: string[];
 	bodyReferences: string[];
 	rebody: boolean;
 	update: Awaited<ReturnType<typeof outputs.updateOsOutput>>;
 	delete: Awaited<ReturnType<typeof outputs.deleteOsOutput>>;
 	folders: string[];
-	renameFolder: ReturnType<typeof outputs.renameOsOutputFolder>;
+	renameFolder: ReturnType<typeof folders.renameOsOutputFolder>;
 	deleteFolder: number;
 }
 
@@ -188,7 +190,7 @@ async function execute(
 	});
 	switch (query.op) {
 		case "purge":
-			return outputs.purgeWorkspaceDocuments(db, scope);
+			return revisions.purgeWorkspaceDocuments(db, scope);
 		case "resources":
 			return executeWorkspaceResourceQuery(db, scope, query.query);
 		case "placementPlan":
@@ -196,14 +198,14 @@ async function execute(
 			throw new Error("Workspace authority requires the shared inventory");
 		case "snapshot":
 			if (!(await owned(query.outputId))) return undefined;
-			return outputs.snapshotOutput(db, params(query.outputId));
+			return revisions.snapshotOutput(db, params(query.outputId));
 		case "import":
 			if (
 				query.snapshot.output.organizationId !== scope.organizationId ||
 				query.snapshot.output.workspaceId !== scope.workspaceId
 			)
 				throw new Error("Output transfer scope mismatch");
-			return outputs.importOutput(db, query.snapshot);
+			return revisions.importOutput(db, query.snapshot);
 		case "activeSheet":
 			return outputs.getActiveSheetByTitle(db, {
 				...scope,
@@ -226,7 +228,7 @@ async function execute(
 				output.status !== "active"
 			)
 				return undefined;
-			const revision = await outputs.getOsOutputRevision(db, {
+			const revision = await revisions.getOsOutputRevision(db, {
 				organizationId: scope.organizationId,
 				revisionId: output.currentRevisionId,
 			});
@@ -234,7 +236,7 @@ async function execute(
 			return { output, revision };
 		}
 		case "revision": {
-			const revision = await outputs.getOsOutputRevision(db, {
+			const revision = await revisions.getOsOutputRevision(db, {
 				organizationId: scope.organizationId,
 				revisionId: query.revisionId,
 			});
@@ -243,13 +245,13 @@ async function execute(
 		}
 		case "revisionByNumber":
 			if (!(await owned(query.outputId))) return undefined;
-			return outputs.getOsOutputRevisionByNumber(db, {
+			return revisions.getOsOutputRevisionByNumber(db, {
 				...params(query.outputId),
 				revision: query.revision,
 			});
 		case "history":
 			if (!(await owned(query.outputId))) return [];
-			return outputs.listOsOutputRevisions(
+			return revisions.listOsOutputRevisions(
 				db,
 				params(query.outputId),
 				query.options,
@@ -264,26 +266,30 @@ async function execute(
 				throw new Error("Output create scope mismatch");
 			return outputs.createOsOutput(db, query.output, query.revision);
 		case "mergeProposal":
-			return outputs.mergeOsOutputProposal(db, scope, query);
+			return revisions.mergeOsOutputProposal(db, scope, query);
 		case "revise":
 			if (query.params.organizationId !== scope.organizationId)
 				throw new Error("Output revision scope mismatch");
 			await owned(query.params.outputId);
-			return outputs.createOsOutputRevision(db, query.params);
+			return revisions.createOsOutputRevision(db, query.params);
 		case "thin":
 			await owned(query.outputId);
-			return outputs.thinOsOutputRevisions(db, scope, query);
+			return revisions.thinOsOutputRevisions(db, scope, query);
 		case "bodyReferences":
 			return [
-				...(await outputs.referencedOutputBodyKeys(db, scope, query.bodyKeys)),
+				...(await revisions.referencedOutputBodyKeys(
+					db,
+					scope,
+					query.bodyKeys,
+				)),
 			];
 		case "rebody": {
-			const revision = await outputs.getOsOutputRevision(db, {
+			const revision = await revisions.getOsOutputRevision(db, {
 				organizationId: scope.organizationId,
 				revisionId: query.revisionId,
 			});
 			if (!revision || !(await owned(revision.outputId))) return false;
-			return outputs.replaceOsOutputRevisionBody(db, {
+			return revisions.replaceOsOutputRevisionBody(db, {
 				organizationId: scope.organizationId,
 				revisionId: query.revisionId,
 				previousSha256: query.previousSha256,
@@ -306,10 +312,10 @@ async function execute(
 			await owned(query.outputId);
 			return outputs.deleteOsOutput(db, params(query.outputId));
 		case "folders":
-			return outputs.listOsOutputFolders(db, scope);
+			return folders.listOsOutputFolders(db, scope);
 		case "renameFolder":
-			return outputs.renameOsOutputFolder(db, scope, query.from, query.to);
+			return folders.renameOsOutputFolder(db, scope, query.from, query.to);
 		case "deleteFolder":
-			return outputs.deleteOsOutputFolder(db, scope, query.path);
+			return folders.deleteOsOutputFolder(db, scope, query.path);
 	}
 }

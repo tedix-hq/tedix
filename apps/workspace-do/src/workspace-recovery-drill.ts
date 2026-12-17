@@ -21,9 +21,9 @@ import {
 import {
 	createOsOutput,
 	getOsOutput,
-	getOsOutputRevision,
 	updateOsOutput,
 } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import { getOsOutputRevision } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { readDurableObjectJurisdiction } from "@tedix/worker-kit/durable-objects";

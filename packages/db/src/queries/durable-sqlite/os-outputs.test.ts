@@ -14,6 +14,7 @@ import { schemaDdl } from "../../test/schema-ddl";
 import type { TenantStoreDb } from "./tenant-store";
 import { createTenantStoreDb } from "./tenant-store";
 import * as tenant from "./os-outputs";
+import * as revisions from "./os-output-revisions";
 import { executeOutputQuery } from "./output-rpc";
 
 const BODY = '{"kind":"document","blocks":[]}';
@@ -85,17 +86,17 @@ describe("workspace object outputs", () => {
 			target = tenantDb();
 		try {
 			await seedTenant(source.db);
-			const snapshot = (await tenant.snapshotOutput(source.db, {
+			const snapshot = (await revisions.snapshotOutput(source.db, {
 				organizationId: "org-1",
 				outputId: "out-1",
 			}))!;
 			snapshot.output.workspaceId = "ws-2";
-			await tenant.importOutput(target.db, snapshot);
-			expect(await tenant.importOutput(target.db, snapshot)).toEqual(
+			await revisions.importOutput(target.db, snapshot);
+			expect(await revisions.importOutput(target.db, snapshot)).toEqual(
 				snapshot.output,
 			);
 			await expect(
-				tenant.importOutput(target.db, {
+				revisions.importOutput(target.db, {
 					...snapshot,
 					output: { ...snapshot.output, title: "Conflicting file" },
 				}),
@@ -107,7 +108,9 @@ describe("workspace object outputs", () => {
 					{ ...snapshot.revisions[0]!, outputId: "out-2", id: "rev-3" },
 				],
 			};
-			await expect(tenant.importOutput(target.db, invalid)).rejects.toThrow();
+			await expect(
+				revisions.importOutput(target.db, invalid),
+			).rejects.toThrow();
 			expect(
 				await tenant.getOsOutput(target.db, {
 					organizationId: "org-1",
@@ -115,7 +118,7 @@ describe("workspace object outputs", () => {
 				}),
 			).toBeUndefined();
 			expect(
-				await tenant.getOsOutputRevision(target.db, {
+				await revisions.getOsOutputRevision(target.db, {
 					organizationId: "org-1",
 					revisionId: "rev-2",
 				}),
@@ -141,7 +144,7 @@ describe("workspace object outputs", () => {
 			createdById: "tedi-1",
 			expectedRevision: 1,
 		};
-		expect(await tenant.createOsOutputRevision(t.db, params)).toEqual({
+		expect(await revisions.createOsOutputRevision(t.db, params)).toEqual({
 			ok: true,
 			output: {
 				...first.output,
@@ -167,7 +170,7 @@ describe("workspace object outputs", () => {
 			}),
 		).toMatchObject({ currentRevisionId: "rev-2" });
 		expect(
-			await tenant.createOsOutputRevision(t.db, { ...params, id: "rev-3" }),
+			await revisions.createOsOutputRevision(t.db, { ...params, id: "rev-3" }),
 		).toEqual({ ok: false, reason: "revision_conflict" });
 		t.sqlite.close();
 	});
@@ -175,7 +178,7 @@ describe("workspace object outputs", () => {
 	it("dedupes a byte-identical save on the digest alone", async () => {
 		const t = tenantDb();
 		await seedTenant(t.db);
-		const same = await tenant.createOsOutputRevision(t.db, {
+		const same = await revisions.createOsOutputRevision(t.db, {
 			id: "rev-same",
 			organizationId: "org-1",
 			outputId: "out-1",
@@ -288,7 +291,7 @@ describe("workspace object outputs", () => {
 			}),
 		).toBe(true);
 		expect(
-			await tenant.getOsOutputRevision(t.db, {
+			await revisions.getOsOutputRevision(t.db, {
 				organizationId: "org-1",
 				revisionId: "rev-1",
 			}),
@@ -299,13 +302,13 @@ describe("workspace object outputs", () => {
 		const t = tenantDb();
 		await seedTenant(t.db);
 		expect(
-			await tenant.getOsOutputRevisionByNumber(t.db, {
+			await revisions.getOsOutputRevisionByNumber(t.db, {
 				organizationId: "org-1",
 				outputId: "out-1",
 				revision: 1,
 			}),
 		).toMatchObject({ id: "rev-1", bodyR2Key: "org-1/outputs/out-1/rev-1" });
-		const meta = await tenant.listOsOutputRevisions(t.db, {
+		const meta = await revisions.listOsOutputRevisions(t.db, {
 			organizationId: "org-1",
 			outputId: "out-1",
 		});
@@ -313,13 +316,13 @@ describe("workspace object outputs", () => {
 		expect(meta[0]).not.toHaveProperty("content");
 		const scope = { organizationId: "org-1", workspaceId: "ws-1" };
 		expect(
-			await tenant.referencedOutputBodyKeys(t.db, scope, [
+			await revisions.referencedOutputBodyKeys(t.db, scope, [
 				"org-1/outputs/out-1/rev-1",
 				"missing",
 			]),
 		).toEqual(new Set(["org-1/outputs/out-1/rev-1"]));
 		expect(
-			await tenant.referencedOutputBodyKeys(
+			await revisions.referencedOutputBodyKeys(
 				t.db,
 				{ ...scope, workspaceId: "ws-2" },
 				["org-1/outputs/out-1/rev-1"],
@@ -381,14 +384,14 @@ describe("workspace object outputs", () => {
 			rebody({ ...scope, workspaceId: "ws-2" }, "rev-1", previousSha256),
 		).rejects.toThrow("Output is outside this workspace");
 		expect(
-			await tenant.getOsOutputRevision(t.db, {
+			await revisions.getOsOutputRevision(t.db, {
 				organizationId: "org-1",
 				revisionId: "rev-1",
 			}),
 		).toMatchObject({ contentSha256: previousSha256 });
 		expect(await rebody(scope, "rev-1", previousSha256)).toBe(true);
 		expect(
-			await tenant.getOsOutputRevision(t.db, {
+			await revisions.getOsOutputRevision(t.db, {
 				organizationId: "org-1",
 				revisionId: "rev-1",
 			}),

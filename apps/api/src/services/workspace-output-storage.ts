@@ -8,8 +8,8 @@ import type {
 import type {
 	ListOsOutputsOptions,
 	UpdateOsOutputPatch,
-	CreateOsOutputRevisionParams as ObjectRevisionParams,
 } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import type { CreateOsOutputRevisionParams as ObjectRevisionParams } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import type {
 	OutputTransferResult,
 	WorkspaceOutputRuntime,

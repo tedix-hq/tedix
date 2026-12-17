@@ -1,12 +1,14 @@
 import {
 	createOsOutput,
-	createOsOutputRevision,
 	getOsOutput,
+	listOsOutputs,
+} from "@tedix/db/queries/durable-sqlite/os-outputs";
+import {
+	createOsOutputRevision,
 	getOsOutputRevision,
 	getOsOutputRevisionByNumber,
 	replaceOsOutputRevisionBody,
-	listOsOutputs,
-} from "@tedix/db/queries/durable-sqlite/os-outputs";
+} from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import { migrateSheetBlocks } from "@tedix/workspace-feed/sheet-block-migration";
 import { canonicalizeStoredOutputBody } from "@tedix/workspace-feed/output-body";
 import {

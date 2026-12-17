@@ -559,6 +559,8 @@
 		"./queries/tedi-observability": "./src/queries/tedi-observability.ts",
 		"./queries/tedi-orphan-runs": "./src/queries/tedi-orphan-runs.ts",
 		"./queries/tedi-runtime-events": "./src/queries/tedi-runtime-events.ts",
+		"./queries/durable-sqlite/os-output-folders": "./src/queries/durable-sqlite/os-output-folders.ts",
+		"./queries/durable-sqlite/os-output-revisions": "./src/queries/durable-sqlite/os-output-revisions.ts",
 		"./queries/durable-sqlite/os-outputs": "./src/queries/durable-sqlite/os-outputs.ts",
 		"./queries/durable-sqlite/output-rpc": "./src/queries/durable-sqlite/output-rpc.ts",
 		"./queries/durable-sqlite/organization-log-rpc": "./src/queries/durable-sqlite/organization-log-rpc.ts",

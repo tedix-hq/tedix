@@ -35,7 +35,7 @@ import {
 	mapOsOutputRow,
 	outputLibraryRowsFromIndex,
 } from "../../services/os-output-library";
-import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import { isOsWorkspaceVisibleTo } from "@tedix/db/queries/os-workspaces/workspaces";
 import { listWorkspaceOutputIndexSheets } from "@tedix/db/queries/workspace-feed/read";
 import {

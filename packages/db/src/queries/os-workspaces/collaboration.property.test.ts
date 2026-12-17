@@ -13,7 +13,7 @@ import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import { createD1Facade } from "../../test/d1-facade";
 import { createDurableSqliteFixture } from "../../test/durable-sqlite-fixture";
 import { schemaDdl } from "../../test/schema-ddl";
-import { mergeOsOutputProposal } from "../durable-sqlite/os-outputs";
+import { mergeOsOutputProposal } from "../durable-sqlite/os-output-revisions";
 import { createTenantStoreDb } from "../durable-sqlite/tenant-store";
 import {
 	createOsCollaborationProposal,

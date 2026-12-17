@@ -5,7 +5,7 @@ import {
 	type OutputQuery,
 	type OutputQueryResult,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
-import { purgeWorkspaceDocuments } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import { purgeWorkspaceDocuments } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { purgeWorkspaceSkillCollaboration } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
 import { unreferencedObjectOutputRevisions } from "@tedix/db/queries/os-workspaces/output-revision-thinning";
