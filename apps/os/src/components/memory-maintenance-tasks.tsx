@@ -3,6 +3,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
+import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { relativeTime } from "@/lib/time";
 
@@ -27,9 +28,11 @@ export function MemoryMaintenanceTasks() {
 	});
 	const cancel = useMutation({
 		...osQuery.memoryGraph.graph.maintenanceTaskCancel.mutationOptions(),
-		onError: () =>
+		onError: (error) =>
 			toast.error("Could not cancel the task", {
-				description: "Only an owner or admin can cancel maintenance.",
+				description: isAuthorizationError(error)
+					? "Only an owner or admin can cancel maintenance."
+					: errorMessage(error, "Try again in a moment."),
 			}),
 		onSuccess: async () => {
 			toast.success("Cancel requested");
