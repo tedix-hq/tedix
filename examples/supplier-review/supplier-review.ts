@@ -131,7 +131,7 @@ const turn = await tedix.kernelRuntime.enqueueMessage({
 		workpiece: { kind: "output", id: folderDocument.id },
 	},
 });
-if (turn.status !== "queued" && turn.status !== "needs_delegation") {
+if (turn.status === "failed" || turn.status === "requires_approval") {
 	throw new Error(
 		`Home could not take the request (${turn.status}${turn.error ? `: ${turn.error}` : ""}). --ask needs model calls: restart with bun run-local --inference --workers-ai-account=<account-id>.`,
 	);

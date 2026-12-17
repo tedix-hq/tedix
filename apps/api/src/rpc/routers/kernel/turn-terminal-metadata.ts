@@ -114,7 +114,6 @@ export async function settleKernelTurn(
 		settledAt,
 		dispatchAwareCompletedAt,
 		dispatchWorkOrder,
-		answeredInHome,
 	} = settlement;
 	const settlementInputs = await readTurnSettlementInputs(deps, input, options);
 	const [, , currentRun] = settlementInputs;
@@ -307,9 +306,11 @@ export async function settleKernelTurn(
 							? ("queued" as const)
 							: autoDispatchFailed
 								? ("failed" as const)
-								: answeredInHome
-									? ("completed" as const)
-									: ("needs_delegation" as const),
+								: // Only an undispatched delegate route waits for a tedi
+									// choice; every other settled route is a finished turn.
+									kernelResult?.route?.routeKind === "delegate_tedi"
+									? ("needs_delegation" as const)
+									: ("completed" as const),
 		run,
 		homePlan: homePlan ?? undefined,
 		assistantMessage: {

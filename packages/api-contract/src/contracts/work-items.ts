@@ -110,7 +110,14 @@ const JsonRecordSchema = z.record(z.string(), z.unknown());
  * `null` means there is no canonical Attempt.
  */
 export const WorkItemListRowSchema = WorkItemSchema.extend({
-	attemptGrantCount: z.number().int().nonnegative().optional(),
+	attemptGrantCount: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.describe(
+			"Owner-granted Attempt retries. Always present on `dispatchReadyOnly` rows; omitted otherwise.",
+		),
 	readiness: WorkListReadinessSchema.nullable().optional(),
 	epics: z.array(WorkCaseSchema.pick({ id: true, title: true })).optional(),
 	blockers: z.array(WorkItemSchema.pick({ id: true, title: true })).optional(),

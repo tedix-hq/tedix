@@ -28,7 +28,6 @@ import {
 	encodeChatContext,
 	invalidateHomeTranscript,
 	mergeHomeMessages,
-	needsDelegationChoice,
 	nextIdempotencyKey,
 	userMessageFromEnqueue,
 } from "@/components/chat-transcript";
@@ -216,7 +215,7 @@ export function useChatThreadSend({
 				idempotencyKey: variables.idempotencyKey,
 			});
 			setNotice(
-				needsDelegationChoice(output)
+				output.status === "needs_delegation"
 					? "Choose which tedi should handle this: pick one next to the model, then send again."
 					: null,
 			);

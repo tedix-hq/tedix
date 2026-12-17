@@ -28,7 +28,7 @@ async function settleInterceptedTurn(
 	outcome: {
 		content: string;
 		status: "completed" | "failed";
-		returnStatus: "completed" | "needs_delegation" | "failed";
+		returnStatus: "completed" | "failed";
 		metadata: Record<string, unknown>;
 		error: string | null;
 	},
@@ -234,7 +234,7 @@ export async function runWorkflowConfirmIntercept(
 				return settleInterceptedTurn(deps, input, {
 					content: workflowContent,
 					status: workflowStatus,
-					returnStatus: workflowOk ? "needs_delegation" : "failed",
+					returnStatus: workflowOk ? "completed" : "failed",
 					metadata: workflowMeta,
 					error: workflowOk
 						? null

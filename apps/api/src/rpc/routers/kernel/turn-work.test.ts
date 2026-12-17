@@ -571,6 +571,28 @@ describe("runKernelTurnWork progress seam", () => {
 		).toMatchObject({ status: "queued" });
 	});
 
+	it("waits for a tedi choice only on an undispatched delegate route", async () => {
+		const settle = (routeKind: KernelRouteDecision["routeKind"]) =>
+			runKernelTurnWork(
+				stubDeps({
+					kernel: async () =>
+						({
+							route: route({ routeKind }),
+							assistantContent: "Which tedi should take this?",
+							evidence: null,
+						}) as unknown as KernelResult,
+				}),
+				turnInput(),
+			);
+
+		const delegate = await settle("delegate_tedi");
+		const question = await settle("ask_human");
+
+		expect(delegate.status).toBe("needs_delegation");
+		expect(question.status).toBe("completed");
+		expect(question.run.status).toBe("completed");
+	});
+
 	it("observe-only suppresses streamed success prose and every write-proposal effect", async () => {
 		const deltas: string[] = [];
 		const writeProposalPlanner = vi.fn(async () => ({
@@ -670,7 +692,7 @@ describe("runKernelTurnWork progress seam", () => {
 			},
 		});
 		expect(JSON.stringify(result.run.metadata)).not.toContain("Authorization");
-		expect(result.status).toBe("needs_delegation");
+		expect(result.status).toBe("completed");
 		expect(recorder.stages).not.toContain("Awaiting approval");
 	});
 
@@ -1273,8 +1295,7 @@ describe("runKernelTurnWork workflow confirm → dispatch intercept", () => {
 		expect(kernel).not.toHaveBeenCalled();
 		expect(dispatched).toEqual([{ workflowSlug: "customer-onboarding" }]);
 		expect(recorder.stages[0]).toBe("Starting customer-onboarding workflow");
-		// Dispatch-snapshot status (run row is authoritative "completed").
-		expect(result.status).toBe("needs_delegation");
+		expect(result.status).toBe("completed");
 		expect(result.run.status).toBe("completed");
 		expect(result.assistantMessage.content).toContain("wf-run-9");
 		expect(result.assistantMessage.content).toContain("customer-onboarding");

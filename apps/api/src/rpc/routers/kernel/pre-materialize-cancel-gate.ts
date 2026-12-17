@@ -225,10 +225,9 @@ export async function runPreMaterializeCancelGate(params: {
 		return {
 			idempotencyKey: runId,
 			conversationId,
-			// The enqueue contract's narrow union has no `canceled` member; the
-			// neutral terminal (same choice as the quiet inbox-wake no-op) carries
-			// the truthful run snapshot (run.status === "canceled", DB authoritative).
-			status: "needs_delegation" as const,
+			// The enqueue contract has no `canceled` member; the turn is finished,
+			// and the run snapshot carries the truth (run.status === "canceled").
+			status: "completed" as const,
 			run: canceledRun,
 			homePlan: undefined,
 			assistantMessage: {

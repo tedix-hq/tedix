@@ -252,7 +252,7 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		return {
 			idempotencyKey: runId,
 			conversationId: "home:do",
-			status: "needs_delegation" as const,
+			status: "completed" as const,
 			run: {
 				id: runId,
 				organizationId: ORG_ID,

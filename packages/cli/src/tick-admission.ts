@@ -736,7 +736,8 @@ export async function admitListedWork(
 						host.running.has(item.id)
 					)
 						continue;
-					item = selected;
+					// The move's reply is a plain Work read without the listed grant count.
+					item = { ...selected, attemptGrantCount: item.attemptGrantCount };
 				} else {
 					const availability = host.availability[assigned as LocalExecutor];
 					if (

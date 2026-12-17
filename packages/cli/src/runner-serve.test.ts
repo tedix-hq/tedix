@@ -1053,7 +1053,6 @@ describe("dispatcher admission", () => {
 			itemCount: 2,
 		});
 		const [held, other] = items as [DispatchItem, DispatchItem];
-		held.attemptGrantCount = 0;
 		control.releaseTurnsImmediately = true;
 		control.projectionReadiness.set(held.id, {
 			ready: false,

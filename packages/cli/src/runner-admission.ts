@@ -64,15 +64,12 @@ export class RunnerAdmission {
 
 	rememberAttemptLimit(item: DispatchItem, readiness: QueueReadiness) {
 		if (readiness.ready || !readiness.attemptLimitReached) return false;
-		// Older servers omit the grant count. Keep checking in that case so
-		// their owner-granted retries still work.
 		const hold = this.attemptLimitHolds.get(item.id);
 		if (
-			item.attemptGrantCount !== undefined &&
-			(!hold ||
-				hold.version < item.version ||
-				(hold.version === item.version &&
-					hold.grantCount < item.attemptGrantCount))
+			!hold ||
+			hold.version < item.version ||
+			(hold.version === item.version &&
+				hold.grantCount < item.attemptGrantCount)
 		) {
 			const reason = readiness.reasons[0]?.detail ?? "Attempt limit reached";
 			this.attemptLimitHolds.set(item.id, {

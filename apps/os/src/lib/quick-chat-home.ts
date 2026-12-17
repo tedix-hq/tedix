@@ -179,7 +179,7 @@ export async function runQuickChatHomeTurn(
 		isWrittenAnswer(output.assistantMessage)
 	)
 		return { text: output.assistantMessage.content.trim() };
-	if (output.status === "needs_delegation" && !TERMINAL.has(run.status))
+	if (output.status === "needs_delegation")
 		return {
 			text: "Home could not choose a tedi for this. Pick a tedi above and ask again.",
 		};

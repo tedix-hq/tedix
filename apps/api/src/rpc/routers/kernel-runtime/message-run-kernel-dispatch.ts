@@ -204,7 +204,7 @@ export async function dispatchMessageKernelTurn(
 			// the run row was inserted with status "running" and
 			// kernelRoute/kernelEvidence null — the DO patches both when the
 			// turn completes. The top-level contract status enum has no
-			// "running" (queued | failed | needs_delegation |
+			// "running" (queued | failed | needs_delegation | completed |
 			// requires_approval), so "queued" is the closest allowed value:
 			// the turn is accepted and still executing under the DO.
 			// `assistantMessage` is intentionally omitted (optional in

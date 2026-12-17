@@ -40,6 +40,7 @@ export const item = (n = 1): DispatchItem => ({
 	metadata: { executor: "codex" },
 	accountableOwnerType: "user",
 	accountableOwnerId: "fictional-owner",
+	attemptGrantCount: 0,
 });
 export const options: ServeOptions = {
 	executor: "codex",

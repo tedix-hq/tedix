@@ -201,11 +201,7 @@ async function sendHomeMessage(
 			output.error ?? "The chat router could not accept the message.",
 		);
 	}
-	// The enqueue contract also uses needs_delegation for terminal Home turns.
-	// The durable run status distinguishes an answer from a worker selection.
-	const terminal =
-		output.run.status === "completed" || output.run.status === "canceled";
-	if (output.status === "needs_delegation" && !terminal) {
+	if (output.status === "needs_delegation") {
 		// Not an error: the kernel wants an explicit worker. Hand the agent the
 		// roster so it can retry with delegateToTediId (or delegate_task_to_tedi).
 		return webMcpResult(
@@ -223,9 +219,9 @@ async function sendHomeMessage(
 		{
 			conversationId: output.conversationId,
 			idempotencyKey: output.idempotencyKey,
-			status: terminal ? output.run.status : output.status,
+			status: output.status === "completed" ? output.run.status : output.status,
 			runId: output.run.id,
-			...(terminal && output.assistantMessage
+			...(output.status === "completed" && output.assistantMessage
 				? { content: output.assistantMessage.content }
 				: {}),
 		},

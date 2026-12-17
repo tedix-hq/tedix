@@ -68,6 +68,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		metadata: { executor: "any-local" },
 		accountableOwnerType: null,
 		accountableOwnerId: null,
+		attemptGrantCount: 0,
 	};
 	const options: ServeOptions = {
 		executor: "any-local",

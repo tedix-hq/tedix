@@ -307,7 +307,7 @@ if (process.env.TEDIX_LOCAL_INFERENCE_ENABLED === "true") {
 		idempotencyKey: crypto.randomUUID(),
 	});
 	assert(
-		enqueue.status === "queued" || enqueue.status === "needs_delegation",
+		enqueue.status === "queued" || enqueue.status === "completed",
 		`Local inference enqueue returned ${enqueue.status}: ${enqueue.error ?? "no detail"}`,
 	);
 

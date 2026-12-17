@@ -111,26 +111,6 @@ export function finishedDelegationsByMessage(
 	return byMessage;
 }
 
-/** The enqueue status union retains a legacy `needs_delegation` sentinel for
- * every fast terminal Kernel turn. Only a typed delegate route is a real
- * request for operator choice; direct Home answers must not show that notice. */
-export function needsDelegationChoice(
-	output: EnqueueHomeMessageOutput,
-): boolean {
-	if (output.status !== "needs_delegation") return false;
-	const metadata = output.run.metadata;
-	if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
-		return false;
-	}
-	const route = metadata.kernelRoute;
-	return Boolean(
-		route &&
-		typeof route === "object" &&
-		!Array.isArray(route) &&
-		(route as Record<string, unknown>).routeKind === "delegate_tedi",
-	);
-}
-
 /** localStorage key for the per-conversation composer draft. A not-yet-created
  * conversation (`conversationId === null`) drafts under the shared "new" key. */
 export function chatDraftKey(conversationId: string | null): string {

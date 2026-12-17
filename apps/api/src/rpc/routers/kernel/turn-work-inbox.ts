@@ -275,7 +275,7 @@ export async function runInboxWakeIntercept(
 			return {
 				idempotencyKey: runId,
 				conversationId,
-				status: "needs_delegation" as const,
+				status: "completed" as const,
 				run: wakeRun,
 				homePlan: undefined,
 				// Sentinel: no assistant message written to the conversation.
@@ -590,7 +590,7 @@ export async function runInboxWakeIntercept(
 		return {
 			idempotencyKey: runId,
 			conversationId,
-			status: "needs_delegation" as const,
+			status: "completed" as const,
 			run: wakeRun,
 			homePlan: undefined,
 			assistantMessage: {
