@@ -486,31 +486,44 @@ export async function checkPlatformAuthorization(
 		options?.args &&
 		agent.apiClient?.mcpGovernance?.resolveAgentLifecycleAuthorization
 	) {
+		const principalId = agent.callerIdentity.externalAgentPrincipalId;
+		const approveLifecycleWrite = (resolvedBy: string) => {
+			emitGovernanceAuditEvent(
+				agent,
+				tool,
+				"destructive_approved",
+				"admitted_lifecycle_write",
+				{ resolvedBy },
+			);
+			reportApprovalEvidence(options, {
+				kind: "attempt_lifecycle",
+				approverId: principalId,
+				approvedAt: new Date().toISOString(),
+				singleUse: false,
+			});
+			return null;
+		};
+		// Step reports and heartbeats are refused by their API handlers unless
+		// this active session holds the named live Attempt, so the gateway does
+		// not wait on a second lookup of the same fence (up to 7 s, 17 Dec 2026).
+		if (
+			(lifecycleEndpoint.data === "workItems/appendAttemptSteps" ||
+				lifecycleEndpoint.data === "workItems/heartbeatAttempt") &&
+			agent.callerIdentity.organizationId === agent.app.organizationId &&
+			typeof options.args.id === "string" &&
+			typeof options.args.attemptId === "string"
+		)
+			return approveLifecycleWrite("attempt_fence");
 		try {
 			const resolution =
 				await agent.apiClient.mcpGovernance.resolveAgentLifecycleAuthorization({
 					organizationId: agent.app.organizationId,
-					principalId: agent.callerIdentity.externalAgentPrincipalId,
+					principalId,
 					sessionId: agent.callerIdentity.externalAgentSessionId,
 					endpoint: lifecycleEndpoint.data,
 					args: options.args,
 				});
-			if (resolution.approved) {
-				emitGovernanceAuditEvent(
-					agent,
-					tool,
-					"destructive_approved",
-					"admitted_lifecycle_write",
-					{ resolvedBy: "attempt" },
-				);
-				reportApprovalEvidence(options, {
-					kind: "attempt_lifecycle",
-					approverId: agent.callerIdentity.externalAgentPrincipalId,
-					approvedAt: new Date().toISOString(),
-					singleUse: false,
-				});
-				return null;
-			}
+			if (resolution.approved) return approveLifecycleWrite("attempt");
 		} catch {
 			return preDispatchUnavailableToolResult(
 				"attempt_authorization_unavailable",

@@ -155,6 +155,36 @@ it("returns a typed refusal when Attempt authorization cannot be checked", async
 	expect(ctx.server.server.elicitInput).not.toHaveBeenCalled();
 });
 
+it("lets a runner report its own Attempt's steps without a second fence lookup", async () => {
+	for (const callerOrg of ["fictional-org", "other-org"]) {
+		const ctx = context("external_agent");
+		Object.assign(ctx.callerIdentity!, { organizationId: callerOrg });
+		const resolve = vi.fn(async () => ({ approved: false }));
+		Object.assign(ctx.apiClient.mcpGovernance, {
+			resolveAgentLifecycleAuthorization: resolve,
+		});
+		const binding = tool(
+			"append_work_attempt_steps",
+			"workItems/appendAttemptSteps",
+		);
+		const result = await requireDestructiveToolApproval(
+			ctx,
+			binding,
+			resolveToolAnnotations(binding),
+			{
+				args: { id: "own-work", attemptId: "own-attempt", steps: [] },
+				allowSyncMrtr: false,
+			},
+		);
+		if (callerOrg === "fictional-org") {
+			expect(result).toBeNull();
+			expect(resolve).not.toHaveBeenCalled();
+		} else {
+			expect(resolve).toHaveBeenCalledOnce();
+		}
+	}
+});
+
 it("never extends the platform default to an external agent", async () => {
 	for (const optedOut of [false, true]) {
 		const ctx = context("external_agent");
