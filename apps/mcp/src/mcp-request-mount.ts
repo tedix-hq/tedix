@@ -13,7 +13,10 @@ import {
 	isDiscoveryShardTool,
 	loadDiscoveryToolDefinition,
 } from "./aggregate-discovery-shards";
-import { AGGREGATE_SURFACE_CACHE_TTL_MS } from "./aggregate-surface-cache";
+import {
+	AGGREGATE_SURFACE_CACHE_TTL_MS,
+	releaseAggregateSchemaCaches,
+} from "./aggregate-surface-cache";
 import {
 	compactCodeModeTools,
 	modernDiscoverInstructions,
@@ -194,6 +197,7 @@ export async function mountMcpRequest({
 		aggregateApps,
 		filteredAggregateApps,
 		shardDiscovery,
+		loadGatewayTool,
 		hydratedAggregateTedis,
 		codeModeCatalogComplete,
 	} = catalog;
@@ -263,6 +267,9 @@ export async function mountMcpRequest({
 		requestBody,
 		request.headers,
 	);
+	// A Connect selection may span many gateways. Release any schemas another
+	// request loaded since we read the shards before importing Code Mode.
+	if (shardDiscovery) releaseAggregateSchemaCaches();
 	const server = await buildMcpServer(
 		cachedData,
 		callerIdentity,
@@ -284,7 +291,7 @@ export async function mountMcpRequest({
 						aggregateApps,
 						getApiClient({ serviceFetch: env.API_SERVICE }),
 					)
-			: undefined,
+			: loadGatewayTool,
 		codeModeCatalogComplete,
 		personalAgentSession,
 	);

@@ -45,6 +45,13 @@ import type { FetchWidgetOptions } from "./utils/widget";
  */
 export interface AppTool {
 	id: string;
+	/** Server-resolved source of an aggregate contract row's full definition. */
+	gatewayIndexSource?: {
+		slug: string;
+		appId?: string;
+		hostOrganizationId?: string;
+		toolId: string;
+	};
 	/** Only populated by fresh server-side policy mount resolution. */
 	policyMountAppIds?: string[];
 	toolId: string;

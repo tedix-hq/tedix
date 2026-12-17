@@ -29,6 +29,7 @@ import {
 	toInternalResolveResult,
 	internalToolCache,
 } from "./aggregate-internal-tools";
+import { loadGatewayToolDefinition } from "./aggregate-gateway-index";
 import { deferAggregateRevalidation } from "./aggregate-revalidation";
 import { aggregateAndPrefixTools } from "./aggregate-surface";
 import {
@@ -319,6 +320,71 @@ describe("aggregate snapshot memory", () => {
 		await loadRoot();
 		expect(colo.cache.match).toHaveBeenCalled();
 		await settleBackground();
+	});
+
+	it("loads only the requested definition after a cold gateway reads its contract snapshot", async () => {
+		const mount = {
+			slug: "source",
+			appId: "source-app",
+			hostOrganizationId: "org-test",
+			prefix: "mount",
+			connectionLabel: "gateway-account",
+		};
+		const load = (entry: AggregateAppEntry) =>
+			aggregateAndPrefixTools([entry], env, new Set(), ctx, "root", activation);
+		const full = await load(mount);
+		await settleBackground();
+		resolveUpstreamToolsInternally.mockImplementationOnce(async () => {
+			const source = sourceApp(["read_item", "list_items"]);
+			return {
+				...source,
+				tools: source.tools.map((tool) => ({
+					...tool,
+					inputSchema: { type: "object" },
+				})),
+			};
+		});
+		const contract = { ...mount, projection: "contract" } as const;
+		await load(contract);
+		await settleBackground();
+		aggregateSurfaceCache.clear();
+		resolveUpstreamToolsInternally.mockClear();
+
+		const cold = await load(contract);
+		expect(resolveUpstreamToolsInternally).not.toHaveBeenCalled();
+		expect(cold.tools.map((tool) => tool.inputSchema)).toEqual([
+			{ type: "object" },
+			{ type: "object" },
+		]);
+		const row = cold.tools[0]!;
+		expect(row.config?._discoveryShard).toBe(true);
+		resolveUpstreamToolsInternally.mockResolvedValueOnce(
+			sourceApp(["read_item"]),
+		);
+		expect(await loadGatewayToolDefinition(row, env, ctx, activation)).toEqual(
+			full.tools[0],
+		);
+		expect(resolveUpstreamToolsInternally).toHaveBeenCalledExactlyOnceWith(
+			{
+				slug: "source",
+				appId: "source-app",
+				hostOrganizationId: "org-test",
+				toolId: "read_item",
+			},
+			env,
+			{ toolIds: ["read_item"] },
+			activation.value,
+			true,
+			ctx,
+		);
+		await expect(
+			loadGatewayToolDefinition(
+				{ ...row, updatedAt: "older" },
+				env,
+				ctx,
+				activation,
+			),
+		).rejects.toThrow("Gateway tool definition has changed");
 	});
 
 	describe("snapshot serialization", () => {

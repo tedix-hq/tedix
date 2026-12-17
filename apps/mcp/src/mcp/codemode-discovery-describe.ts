@@ -201,6 +201,9 @@ export function buildDiscoveryDescribe(
 			// The declaration renders the output type, so ts loads it.
 			const includeOutputSchema =
 				format === "ts" || record?.includeOutputSchema === true;
+			const gatewayIndexTool = (meta as CallerCatalogEntry)[
+				CALLER_CATALOG_STATE
+			]?.tool.gatewayIndexSource;
 			const described = projectCatalogMeta(
 				meta,
 				true,
@@ -210,7 +213,7 @@ export function buildDiscoveryDescribe(
 			await annotateDiscovery(
 				{ results: [described] },
 				true,
-				includeOutputSchema,
+				includeOutputSchema || !!gatewayIndexTool,
 			);
 			await annotateConditionalAccess(described);
 			if (!isRecord(described)) return described;
@@ -244,15 +247,21 @@ export function buildDiscoveryDescribe(
 					...(authorized ? {} : { missingScopes }),
 				};
 			}
-			const envelopeKeys = resultEnvelopeKeys(meta);
+			// A gateway index row loads its result shape with its input. Use it
+			// for the summary even when the caller did not ask for raw JSON Schema.
+			const outputSchema = gatewayIndexTool
+				? (described.outputSchema as CatalogToolEntry["outputSchema"])
+				: meta.outputSchema;
+			const envelopeKeys = resultEnvelopeKeys({ ...meta, outputSchema });
+			if (!includeOutputSchema) delete described.outputSchema;
 			return {
 				...described,
 				...(envelopeKeys ? { resultEnvelopeKeys: envelopeKeys } : {}),
-				resultType: resultTypeFromSchema(meta.outputSchema),
-				...(meta.outputSchema
+				resultType: resultTypeFromSchema(outputSchema),
+				...(outputSchema
 					? {
 							outputSchemaProvenance:
-								meta.outputSchema["x-tedix-provenance"] === "inferred"
+								outputSchema["x-tedix-provenance"] === "inferred"
 									? "inferred"
 									: "declared",
 						}

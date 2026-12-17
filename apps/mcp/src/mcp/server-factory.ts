@@ -19,7 +19,6 @@ import { toolResponseTimeoutMs } from "../tool-response-timeout";
 import type { McpResultCacheHint } from "@tedix/mcp-shared/transport";
 import { createMcpLogger } from "../log";
 import { type ApiClient, getApiClient } from "../lib/api-client";
-import { releaseAggregateSchemaCaches } from "../aggregate-surface-cache";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
 import { joinInFlightLoad } from "../lib/step-budget";
 import { withUpstreamRetry } from "../upstream";
@@ -321,10 +320,6 @@ export async function buildMcpServer(
 	}
 > {
 	const startTime = Date.now();
-	// Full schemas from earlier gateway calls can exhaust the isolate while
-	// importing Code Mode beside this request's compact catalog.
-	if (loadDiscoveryTool) releaseAggregateSchemaCaches();
-
 	// Create org-scoped API client for skill fetching
 	const orgApiClient = getApiClient({
 		serviceFetch: env.API_SERVICE,

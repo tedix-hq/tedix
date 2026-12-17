@@ -68,6 +68,7 @@ export async function prefixAggregateEntry({
 		};
 	}
 	const prefix = entry.prefix ?? entry.slug;
+	const gatewayIndex = entry.projection === "contract" && !entry.organizationId;
 	const routingLabel = !appConnectionProviderId
 		? (entry.inheritedRoutingLabel ?? appConnectionLabel ?? undefined)
 		: undefined;
@@ -312,6 +313,16 @@ export async function prefixAggregateEntry({
 			}
 			return {
 				...tool,
+				...(gatewayIndex
+					? {
+							gatewayIndexSource: {
+								slug: entry.slug,
+								appId: entry.appId,
+								hostOrganizationId: entry.hostOrganizationId,
+								toolId: tool.toolId,
+							},
+						}
+					: {}),
 				...(capturePolicyMountPath
 					? { policyMountAppIds: sourceAppId ? [sourceAppId] : undefined }
 					: {}),
@@ -319,6 +330,7 @@ export async function prefixAggregateEntry({
 				title: `${prefix}__${tool.title}`,
 				config: {
 					...aggregateConfig,
+					...(gatewayIndex ? { _discoveryShard: true } : {}),
 					...(sourceAppId ? { _sourceAppId: sourceAppId } : {}),
 					...(sourceEmbeddedHostDelegation
 						? {

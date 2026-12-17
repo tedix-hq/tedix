@@ -5,6 +5,7 @@ import {
 	loadDiscoveryShards,
 	refreshDiscoveryShards,
 } from "./aggregate-discovery-shards";
+import { loadGatewayToolDefinition } from "./aggregate-gateway-index";
 import {
 	applyHostConnectionDefaultsToAggregateEntries,
 	withAggregateHostOrganization,
@@ -17,7 +18,7 @@ import {
 	aggregateSurfaceRetainedRows,
 	releaseAggregateSchemaCaches,
 } from "./aggregate-surface-cache";
-import type { AggregateAppEntry } from "./aggregate-types";
+import type { AggregateAppEntry, InternalAppTool } from "./aggregate-types";
 import {
 	extractDirectToolCallArguments,
 	extractDirectlyCalledCodeModeNamespaces,
@@ -273,6 +274,12 @@ export async function hydrateMcpRequestCatalog({
 				),
 				cachedData?.metadata?.mcpConfig ?? null,
 			);
+	const useGatewayIndex =
+		!multiOrgResource &&
+		requestedToolName === "code" &&
+		cachedData.metadata?.mcpConfig?.codeMode === true &&
+		aggregateNamespaces?.size !== 0 &&
+		aggregateApps.length > 0;
 	const filteredAggregateApps = filterAggregateAppsForCodeNamespaces(
 		aggregateApps,
 		aggregateNamespaces,
@@ -280,8 +287,9 @@ export async function hydrateMcpRequestCatalog({
 			| Record<string, string>
 			| undefined,
 	).map((entry) =>
-		// Bootstrap eligibility needs routing and policy metadata, never schemas.
-		requestedToolName === "get_info"
+		// Bootstrap and Code Mode need the registry first. Code Mode restores
+		// full definitions only for the tools it describes or executes.
+		requestedToolName === "get_info" || useGatewayIndex
 			? { ...entry, projection: "contract" as const }
 			: entry,
 	);
@@ -312,9 +320,10 @@ export async function hydrateMcpRequestCatalog({
 		: [];
 	// Release warm full schemas before reading and decoding the compact index.
 	if (useDiscoveryIndex) releaseAggregateSchemaCaches();
-	const activation = useDiscoveryIndex
-		? await readAggregateActivationEpoch(env, ctx)
-		: undefined;
+	const activation =
+		useDiscoveryIndex || (useGatewayIndex && filteredAggregateApps.length > 0)
+			? await readAggregateActivationEpoch(env, ctx)
+			: undefined;
 	// Emit before loading graphs: an exceededMemory kill never reaches the
 	// aggregate summary. Counts identify the branch without recording programs.
 	if (multiOrgResource) {
@@ -605,6 +614,11 @@ export async function hydrateMcpRequestCatalog({
 		aggregateApps,
 		filteredAggregateApps,
 		shardDiscovery,
+		loadGatewayTool:
+			useGatewayIndex && activation
+				? (tool: InternalAppTool) =>
+						loadGatewayToolDefinition(tool, env, ctx, activation)
+				: undefined,
 		hydratedAggregateTedis,
 		codeModeCatalogComplete,
 	};
