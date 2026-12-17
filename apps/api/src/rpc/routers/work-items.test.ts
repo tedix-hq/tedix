@@ -204,9 +204,8 @@ describe("Work Item router canonical specification reads and writes", () => {
 		).toMatchObject({ enabled: 0 });
 	});
 
-	it("requires bounded purpose and rejects a foreign project or inactive objective", async () => {
+	it("requires bounded purpose and rejects an inactive objective", async () => {
 		seedProject({ objective: OBJECTIVE_ID });
-		seedProject({ id: OTHER_ORG_ID, org: OTHER_ORG_ID });
 		const c = client();
 		await expect(c.create({ title: "Unlinked work" })).rejects.toThrow(
 			/PURPOSE_REQUIRED/,
@@ -218,17 +217,36 @@ describe("Work Item router canonical specification reads and writes", () => {
 			objectiveId: OBJECTIVE_ID,
 			workClass: "objective",
 		});
-		await expect(
-			c.create({
-				...PURPOSE,
-				title: "Foreign project",
-				projectId: OTHER_ORG_ID,
-			}),
-		).rejects.toThrow(/different organization/);
 		pauseObjective();
 		await expect(
 			c.create({ ...PURPOSE, title: "Objective work" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	});
+
+	it("returns the same create error for missing and foreign Work context IDs", async () => {
+		const c = client();
+		const projectInput = { title: "Project work", projectId: PROJECT_ID };
+		const projectError = { code: "NOT_FOUND", message: "Project not found" };
+		await expect(c.create(projectInput)).rejects.toMatchObject(projectError);
+		seedProject({ org: OTHER_ORG_ID });
+		await expect(c.create(projectInput)).rejects.toMatchObject(projectError);
+
+		const objectiveInput = { title: "Objective work", objectiveId: ITEM };
+		const objectiveError = {
+			code: "NOT_FOUND",
+			message: "Objective not found",
+		};
+		await expect(c.create(objectiveInput)).rejects.toMatchObject(
+			objectiveError,
+		);
+		sql("UPDATE tedi_objectives SET id=?, org_id=? WHERE id=?").run(
+			ITEM,
+			OTHER_ORG_ID,
+			OBJECTIVE_ID,
+		);
+		await expect(c.create(objectiveInput)).rejects.toMatchObject(
+			objectiveError,
+		);
 	});
 
 	it("maps a refused child delegation on create to a client error, not a 500", async () => {

@@ -43,20 +43,16 @@ import {
 
 function rethrowWorkItemContextError(error: unknown): never {
 	if (error instanceof WorkItemProjectError) {
-		throw createError(
-			error.code === "not_found" ? ErrorCodes.NOT_FOUND : ErrorCodes.FORBIDDEN,
-			error.message,
-		);
+		throw createError(ErrorCodes.NOT_FOUND, "Project not found");
 	}
 	if (error instanceof WorkItemPurposeError) {
-		throw createError(
-			error.code === "objective_not_found"
-				? ErrorCodes.NOT_FOUND
-				: error.code === "objective_wrong_org"
-					? ErrorCodes.FORBIDDEN
-					: ErrorCodes.BAD_REQUEST,
-			error.message,
-		);
+		if (
+			error.code === "objective_not_found" ||
+			error.code === "objective_wrong_org"
+		) {
+			throw createError(ErrorCodes.NOT_FOUND, "Objective not found");
+		}
+		throw createError(ErrorCodes.BAD_REQUEST, error.message);
 	}
 	rethrowWorkControlError(error);
 }
