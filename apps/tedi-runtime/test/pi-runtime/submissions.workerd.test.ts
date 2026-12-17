@@ -87,6 +87,36 @@ describe("native Pi provider and durable storage", () => {
 		});
 	});
 
+	it("preserves messages and facet state when a durable fresh turn includes inline images", async () => {
+		const agent = await fixture(crypto.randomUUID());
+		await agent.turn("existing");
+
+		await runInDurableObject(agent, async (actual) => {
+			const session = await actual.nativePiSession();
+			const messages = await session.messages();
+			const state = structuredClone(actual.state);
+			expect(messages.length).toBeGreaterThan(0);
+
+			await expect(
+				actual.runConfiguredConversationTurn({
+					...actual["configuredTurn"]("rejected"),
+					freshHistory: true,
+					images: [
+						{
+							kind: "base64",
+							data: "AA==",
+							mediaType: "image/png",
+							fileName: "inline.png",
+						},
+					],
+				}),
+			).rejects.toThrow("Durable image turns require private imageRefs");
+
+			expect(await session.messages()).toEqual(messages);
+			expect(actual.state).toEqual(state);
+		});
+	});
+
 	it("keeps overlapping reservations and late receipts distinct across eviction", async () => {
 		const name = crypto.randomUUID();
 		const agent = await fixture(name);

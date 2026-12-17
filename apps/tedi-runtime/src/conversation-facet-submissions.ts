@@ -186,6 +186,8 @@ export const conversationSubmissions = {
 		input: ConfiguredConversationTurn,
 		onReady?: (submissionId: string) => Promise<void>,
 	): Promise<{ priorTurnCount: number; result: ConversationFacetTurnResult }> {
+		if (input.images?.length && input.durableSubmissionId)
+			throw new Error("Durable image turns require private imageRefs");
 		const id = input.durableSubmissionId ?? crypto.randomUUID();
 		await this["acceptFacetRuntimeTurn"]({
 			runId: input.configuration.runId,
@@ -211,8 +213,6 @@ export const conversationSubmissions = {
 			await this.session.clearMessages();
 		this["heapProxy"] = new TurnHeapProxy();
 		const text = input.text;
-		if (input.images?.length && input.durableSubmissionId)
-			throw new Error("Durable image turns require private imageRefs");
 		this["setState"]({ ...this.state, imageRefs: input.imageRefs ?? [] });
 		const pending: PendingFacetSubmission = {
 			originalUiMessage: input.originalUiMessage,
