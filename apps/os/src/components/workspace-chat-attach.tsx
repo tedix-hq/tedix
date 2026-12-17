@@ -33,6 +33,7 @@ import {
 	WorkspaceFilePreview,
 	WorkspaceLocalFilePreview,
 } from "@/components/workspace-file-preview";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { cn } from "@/lib/utils";
 import { uploadWorkspaceChatFile } from "@/lib/workspace-file-upload";
@@ -239,8 +240,7 @@ export function useWorkspaceChatUploads({
 				})
 				.catch((error: unknown) =>
 					patch({
-						error:
-							error instanceof Error ? error.message : "File upload failed.",
+						error: errorMessage(error, "File upload failed."),
 					}),
 				)
 				.finally(() => {

@@ -6,6 +6,7 @@ import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
 import { Surface } from "@/components/kumo/surface";
+import { errorMessage } from "@/lib/orpc-error";
 import { uploadWorkspaceFile } from "@/lib/workspace-file-upload";
 import { osQuery } from "@/lib/os-query-options";
 import {
@@ -110,8 +111,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 				} catch (error) {
 					if (!signal.aborted) {
 						toast.error(`Could not upload ${file.name}`, {
-							description:
-								error instanceof Error ? error.message : "File upload failed.",
+							description: errorMessage(error, "File upload failed."),
 						});
 					}
 				} finally {
@@ -281,8 +281,7 @@ export function WorkspaceFileUpload({
 			}
 		} catch (error) {
 			toast.error(`Could not upload ${file.name}`, {
-				description:
-					error instanceof Error ? error.message : "File upload failed.",
+				description: errorMessage(error, "File upload failed."),
 			});
 		} finally {
 			busyRef.current = false;
