@@ -11,7 +11,10 @@ import {
 	rollbackPolicyPackRevision,
 } from "@tedix/db/queries/control-plane/revisions";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-import type { PolicyPackDefinition } from "@tedix/db/schema/control-plane";
+import type {
+	PolicyPack,
+	PolicyPackDefinition,
+} from "@tedix/db/schema/control-plane";
 import { invalidateConfig, triggerCronSync } from "@tedix/provisioning";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
@@ -86,6 +89,37 @@ async function emitPolicyPinAudit(
 	});
 }
 
+async function emitPolicyPackAudit(
+	context: BaseContext,
+	organizationId: string,
+	action:
+		| "policy_pack.created"
+		| "policy_pack.revised"
+		| "policy_pack.archived",
+	revision: PolicyPack,
+): Promise<void> {
+	const actor = auditActor(context);
+	await emitAuditEvent(context.db, {
+		organizationId: revision.organizationId ?? organizationId,
+		actorId: actor.actorId,
+		actorType: actor.actorType,
+		action,
+		resourceType: "policy_pack",
+		resourceId: revision.id,
+		metadata: {
+			revisionId: revision.id,
+			version: revision.version,
+			changeSummary: revision.changeSummary,
+		},
+		ipAddress: context.headers.get("CF-Connecting-IP"),
+		userAgent: context.headers.get("User-Agent"),
+	}).catch((err) => {
+		console.error(`[ControlPlane] Failed to emit audit event for ${action}`, {
+			exception: safeExceptionTopology(err),
+		});
+	});
+}
+
 export const listPolicyPacksProcedure = authedOs.listPolicyPacks
 	.use(AUTHZ.settingsRead)
 	.handler(async ({ input, context }) => {
@@ -141,6 +175,7 @@ export const createPolicyPackProcedure = authedOs.createPolicyPack
 			publishedBy: publishedBy(context),
 			changeSummary: "Initial revision",
 		});
+		await emitPolicyPackAudit(context, orgId, "policy_pack.created", pack);
 		invalidateKernelContextCache(
 			context,
 			input.organizationId ?? orgId,
@@ -318,6 +353,7 @@ export const publishPolicyPackRevisionProcedure =
 				}),
 				"Policy pack not found",
 			);
+			await emitPolicyPackAudit(context, orgId, "policy_pack.revised", revised);
 			invalidateKernelContextCache(
 				context,
 				existing?.organizationId ?? orgId,
@@ -411,7 +447,7 @@ export const deletePolicyPackProcedure = authedOs.deletePolicyPack
 			},
 			input.acknowledgeDependents,
 		);
-		unwrapRevision(
+		const archived = unwrapRevision(
 			await publishPolicyPackRevision(context.db, {
 				revisionId: input.id,
 				status: "archived",
@@ -420,6 +456,7 @@ export const deletePolicyPackProcedure = authedOs.deletePolicyPack
 			}),
 			"Policy pack not found",
 		);
+		await emitPolicyPackAudit(context, orgId, "policy_pack.archived", archived);
 		invalidateKernelContextCache(
 			context,
 			existing?.organizationId ?? orgId,

@@ -77,6 +77,71 @@ function setup() {
 }
 
 describe("control-plane immutable revision API", () => {
+	it("audits each policy pack lifecycle mutation once", async () => {
+		const { client, sqlite } = setup();
+		const readAudit = () =>
+			sqlite
+				.prepare(
+					"SELECT organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata FROM audit_events ORDER BY rowid",
+				)
+				.all()
+				.map(({ metadata, ...row }) => ({
+					...row,
+					metadata: JSON.parse(String(metadata)),
+				}));
+		const auditFor = (
+			action: string,
+			revisionId: string,
+			version: number,
+			changeSummary: string,
+		) => ({
+			organization_id: "org-1",
+			actor_id: "user-1",
+			actor_type: "user",
+			action,
+			resource_type: "policy_pack",
+			resource_id: revisionId,
+			metadata: { revisionId, version, changeSummary },
+		});
+
+		const initial = await client.createPolicyPack({
+			name: "Cron policy",
+			slug: "sample-cron",
+			definition: {},
+		});
+		const created = auditFor(
+			"policy_pack.created",
+			initial.id,
+			1,
+			"Initial revision",
+		);
+		expect(readAudit()).toEqual([created]);
+
+		const next = await client.publishPolicyPackRevision({
+			id: initial.id,
+			expectedVersion: 1,
+			definition: { cronPolicy: { disableCognitiveDefaults: true } },
+			changeSummary: "Disable default cron jobs",
+		});
+		const revised = auditFor(
+			"policy_pack.revised",
+			next.id,
+			2,
+			"Disable default cron jobs",
+		);
+		expect(readAudit()).toEqual([created, revised]);
+
+		await client.deletePolicyPack({ id: next.id });
+		const head = (await client.listPolicyPackRevisions({ id: next.id }))
+			.data[0];
+		expect(head.status).toBe("archived");
+		expect(readAudit()).toEqual([
+			created,
+			revised,
+			auditFor("policy_pack.archived", head.id, 3, "Archived definition"),
+		]);
+	});
+
 	it("publishes, diffs, rolls back, and exposes exact binding history headlessly", async () => {
 		const { client, sqlite } = setup();
 		const initial = await client.createRuntimeProfile({
