@@ -15,7 +15,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, spyOn, test, vi } from "bun:test";
 import { startCliUpdates } from "./supervise-command";
-import { reloadSupervisorAfterUpdate } from "./supervise-launch-agent";
+import {
+	reloadSupervisorAfterUpdate,
+	systemLaunchctl,
+} from "./supervise-launch-agent";
 import { SUPERVISOR_UPDATE_PID } from "@tedix/api-contract/utils/desktop-shell";
 import { runUpdateCommand, type UpdateRuntime } from "./update";
 import { installNewerRelease, runRollbackCommand } from "./update-install";
@@ -178,6 +181,15 @@ function fixture(options?: {
 }
 
 describe("CLI update lifecycle", () => {
+	test("a hung launchctl call returns a timeout failure", () => {
+		const run = systemLaunchctl("/bin/sh", 100);
+
+		expect(run(["-c", "trap '' TERM; exec sleep 2"])).toEqual({
+			status: 1,
+			output: "launchctl timed out after 100 ms",
+		});
+	});
+
 	test.skipIf(process.platform !== "darwin")(
 		"a manual upgrade leaves a cooperating LaunchAgent in charge of its runners",
 		async () => {

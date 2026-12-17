@@ -104,12 +104,21 @@ export interface LaunchctlResult {
 }
 export type Launchctl = (args: string[]) => LaunchctlResult;
 
-export function systemLaunchctl(bin = "launchctl"): Launchctl {
+export function systemLaunchctl(
+	bin = "/bin/launchctl",
+	timeoutMs = 30_000,
+): Launchctl {
 	return (args) => {
 		const result = spawnSync(bin, args, {
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
+			timeout: timeoutMs,
+			killSignal: "SIGKILL",
 		});
+		if (
+			(result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
+		)
+			return { status: 1, output: `launchctl timed out after ${timeoutMs} ms` };
 		return {
 			status: result.status ?? 1,
 			output: `${result.stdout ?? ""}${result.stderr ?? ""}`.trim(),
