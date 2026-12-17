@@ -1,5 +1,6 @@
 import type { DescopeClient } from "./descope.ts";
 import { normalizeConnectionScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
+import { guardedFetch } from "@tedix/ssrf-guard";
 import { descopeFetch, descopeManagementFetch } from "./descope-fetch.ts";
 import { DESCOPE_DEFAULT_BASE_URL } from "./types.ts";
 import { trimTrailingSlashes } from "./utils.ts";
@@ -198,8 +199,7 @@ function normalizeLogoContentType(
 	return logoContentTypeFromUrl(url);
 }
 
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-	const bytes = new Uint8Array(buffer);
+function bytesToBase64(bytes: Uint8Array): string {
 	let binary = "";
 	const chunkSize = 0x8000;
 	for (let offset = 0; offset < bytes.length; offset += chunkSize) {
@@ -212,29 +212,46 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 
 async function fetchLogoDataUri(logoUrl: string): Promise<string | null> {
 	try {
-		const response = await fetch(logoUrl, {
+		const response = await guardedFetch(logoUrl, {
 			signal: AbortSignal.timeout(5000),
 			headers: {
 				Accept: "image/avif,image/webp,image/svg+xml,image/*,*/*;q=0.8",
 				"User-Agent": "Tedix Descope Logo Sync/1.0 (+https://tedix.dev)",
 			},
 		});
-		if (!response.ok) return null;
-		const contentType = normalizeLogoContentType(
-			response.headers.get("content-type"),
-			logoUrl,
-		);
-		if (!contentType) return null;
-		const contentLength = Number(response.headers.get("content-length"));
-		if (
-			Number.isFinite(contentLength) &&
-			contentLength > MAX_DESCOPE_LOGO_BYTES
-		)
-			return null;
-		const buffer = await response.arrayBuffer();
-		if (buffer.byteLength === 0 || buffer.byteLength > MAX_DESCOPE_LOGO_BYTES)
-			return null;
-		return `data:${contentType};base64,${arrayBufferToBase64(buffer)}`;
+		const reader = response.body?.getReader();
+		if (!reader) return null;
+		try {
+			if (!response.ok) return null;
+			const contentType = normalizeLogoContentType(
+				response.headers.get("content-type"),
+				logoUrl,
+			);
+			if (!contentType) return null;
+			const contentLength = Number(response.headers.get("content-length"));
+			if (
+				Number.isFinite(contentLength) &&
+				contentLength > MAX_DESCOPE_LOGO_BYTES
+			)
+				return null;
+
+			let buffer: Uint8Array | undefined;
+			let size = 0;
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				if (size + value.byteLength > MAX_DESCOPE_LOGO_BYTES) return null;
+				if (value.byteLength === 0) continue;
+				buffer ??= new Uint8Array(MAX_DESCOPE_LOGO_BYTES);
+				buffer.set(value, size);
+				size += value.byteLength;
+			}
+			if (!buffer) return null;
+			return `data:${contentType};base64,${bytesToBase64(buffer.subarray(0, size))}`;
+		} finally {
+			void reader.cancel().catch(() => {});
+			reader.releaseLock();
+		}
 	} catch {
 		return null;
 	}
