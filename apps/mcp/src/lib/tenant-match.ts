@@ -166,6 +166,13 @@ function hasAihTenantMembership(
 	);
 }
 
+type TenantMatchFailureReason =
+	| "no_tenant_context"
+	| "tenant_lookup_failed"
+	| "org_has_no_tenant"
+	| "not_member"
+	| "tenant_mismatch";
+
 /**
  * Returns true when the JWT's active tenant maps to the app's owning org.
  *
@@ -181,7 +188,7 @@ export async function jwtTenantMatchesApp(
 	payload: Record<string, unknown> | undefined | null,
 	appOrgId: string,
 	env: ApiClientFactoryEnv,
-): Promise<{ ok: true } | { ok: false; reason: string }> {
+): Promise<{ ok: true } | { ok: false; reason: TenantMatchFailureReason }> {
 	const jwtTenant = extractJwtTenantId(payload);
 	if (
 		!jwtTenant &&
@@ -189,7 +196,7 @@ export async function jwtTenantMatchesApp(
 	) {
 		return {
 			ok: false,
-			reason: "JWT has no tenant context",
+			reason: "no_tenant_context",
 		};
 	}
 	const lookup = await getOrgDescopeTenantId(appOrgId, env);
@@ -201,7 +208,7 @@ export async function jwtTenantMatchesApp(
 		);
 		return {
 			ok: false,
-			reason: `Tenant lookup for app organization "${appOrgId}" failed; retry shortly`,
+			reason: "tenant_lookup_failed",
 		};
 	}
 	const expectedTenant = lookup.descopeTenantId;
@@ -211,7 +218,7 @@ export async function jwtTenantMatchesApp(
 		);
 		return {
 			ok: false,
-			reason: `App organization "${appOrgId}" has no Descope tenant id`,
+			reason: "org_has_no_tenant",
 		};
 	}
 	if (!jwtTenant && hasAihTenantMembership(payload, expectedTenant)) {
@@ -220,13 +227,13 @@ export async function jwtTenantMatchesApp(
 	if (!jwtTenant) {
 		return {
 			ok: false,
-			reason: `JWT has no active tenant and is not a member of app tenant "${expectedTenant}"`,
+			reason: "not_member",
 		};
 	}
 	if (jwtTenant !== expectedTenant) {
 		return {
 			ok: false,
-			reason: `JWT tenant "${jwtTenant}" does not match app's tenant "${expectedTenant}"`,
+			reason: "tenant_mismatch",
 		};
 	}
 	return { ok: true };

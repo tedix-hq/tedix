@@ -22,6 +22,25 @@ vi.mock("./api-client", () => ({
 import { jwtTenantMatchesApp } from "./tenant-match";
 
 describe("tenant-match", () => {
+	it("rejects a token without tenant context", async () => {
+		await expect(
+			jwtTenantMatchesApp({}, "org_no_context", env),
+		).resolves.toEqual({ ok: false, reason: "no_tenant_context" });
+	});
+
+	it("rejects when the tenant lookup fails", async () => {
+		failingOrgs.add("org_unavailable");
+		await expect(
+			jwtTenantMatchesApp({ dct: "tenant_caller" }, "org_unavailable", env),
+		).resolves.toEqual({ ok: false, reason: "tenant_lookup_failed" });
+	});
+
+	it("rejects when the app organization has no tenant", async () => {
+		await expect(
+			jwtTenantMatchesApp({ dct: "tenant_caller" }, "org_without_tenant", env),
+		).resolves.toEqual({ ok: false, reason: "org_has_no_tenant" });
+	});
+
 	it("rejects an AIH access token that is not a member of the app tenant", async () => {
 		orgTenants.set("org_aih_other", "tenant_expected");
 		await expect(
@@ -36,8 +55,7 @@ describe("tenant-match", () => {
 			),
 		).resolves.toEqual({
 			ok: false,
-			reason:
-				'JWT has no active tenant and is not a member of app tenant "tenant_expected"',
+			reason: "not_member",
 		});
 	});
 
@@ -56,8 +74,7 @@ describe("tenant-match", () => {
 			),
 		).resolves.toEqual({
 			ok: false,
-			reason:
-				'JWT tenant "tenant_wrong_active" does not match app\'s tenant "tenant_expected_active"',
+			reason: "tenant_mismatch",
 		});
 	});
 
@@ -68,8 +85,7 @@ describe("tenant-match", () => {
 			jwtTenantMatchesApp({ dct: "tenant_tedix" }, "org_acme_mismatch", env),
 		).resolves.toEqual({
 			ok: false,
-			reason:
-				'JWT tenant "tenant_tedix" does not match app\'s tenant "tenant_acme"',
+			reason: "tenant_mismatch",
 		});
 	});
 });
