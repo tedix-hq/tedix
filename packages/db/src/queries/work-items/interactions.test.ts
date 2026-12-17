@@ -5,7 +5,7 @@ import { routeWorkOwnershipRequest } from "./route-ownership-request";
 import { auditEvents } from "../../schema/audit-events";
 import { parseKernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { searchAuditEvents } from "../audit";
 import { createDbQueryClient } from "../../query-client";
@@ -310,6 +310,52 @@ describe("question delegation", () => {
 		tediId: "worker",
 		now: NOW,
 	};
+	it("reports a D1 overload safely and preserves response race conflicts", async () => {
+		const { db, sqlite } = question();
+		const respond = () =>
+			respondToWorkInteraction(db, {
+				...input,
+				id: "reply",
+				responder: input.actor,
+				responseKind: "answer",
+				body: "Yes",
+				resolvesRequest: true,
+			});
+		const runBatch = db.batch.bind(db);
+		const batch = vi.spyOn(db, "batch");
+		batch.mockRejectedValueOnce(
+			new Error("Failed query: INSERT INTO work_interaction_responses", {
+				cause: new Error("D1_ERROR: database is overloaded"),
+			}),
+		);
+		const outage = respond();
+		await expect(outage).rejects.toHaveProperty(
+			"message",
+			"Interaction response database temporarily unavailable",
+		);
+		await expect(outage).rejects.not.toHaveProperty("code", "CONFLICT");
+
+		batch.mockRejectedValueOnce(
+			new Error("Failed query: INSERT INTO work_interaction_responses", {
+				cause: new Error(
+					"D1_ERROR: interaction response is stale or unauthorized: SQLITE_CONSTRAINT",
+				),
+			}),
+		);
+		await expect(respond()).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "CONFLICT: Interaction response lost its resolution race",
+		});
+
+		batch.mockImplementationOnce((statements) => {
+			sqlite.exec("UPDATE work_interactions SET version=2 WHERE id='mine'");
+			return runBatch(statements);
+		});
+		await expect(respond()).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "CONFLICT: Interaction response lost its resolution race",
+		});
+	});
 	it("lists a question routed to the lead agent for its owner and refuses another member at the trigger", async () => {
 		const { db, sqlite } = question();
 		const LEAD = "2592da7a-0000-4000-8000-000000000001";

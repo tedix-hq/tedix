@@ -47,6 +47,10 @@ import {
 } from "../../schema/work-factory";
 import { WorkControlError } from "./factory-validation";
 import { noteWorkItemChange } from "../../core-store/work-change";
+import {
+	D1ReadTimeoutError,
+	isTransientD1ReadError,
+} from "../../utils/d1-retry";
 import { validateActor } from "./interactions";
 
 export interface RespondWorkInteractionParams {
@@ -81,6 +85,9 @@ const RESPONSE_KINDS_BY_REQUEST_KIND: Record<
 	handoff: ["handoff_accepted", "handoff_declined"],
 	coordination: ["coordination_update"],
 };
+const RESPONSE_GUARD_MESSAGE =
+	/^(?:D1_ERROR: )?(interaction response lost resolution race|interaction response is stale or unauthorized|invalid interaction response state|interaction response kind does not match request|invalid response actor)(?:: SQLITE_CONSTRAINT(?:_TRIGGER)?)?$/;
+const RESPONSE_RACE_MESSAGE = "Interaction response lost its resolution race";
 /**
  * The tedi auto reply that resolved a user's question, when the question is
  * resolved and that is how; null otherwise. Such a question still takes the
@@ -342,9 +349,9 @@ export async function respondToWorkInteraction(
 				),
 		)
 		.returning();
-	let response: WorkInteractionResponse;
+	let responses: WorkInteractionResponse[];
 	try {
-		const [responses] = await db.batch([
+		[responses] = await db.batch([
 			responseInsert,
 			// A closure that asks for no delivery (`metadata.delivery: "none"`) is
 			// ledgered with the answer as already settled (no channel), so no
@@ -542,17 +549,29 @@ export async function respondToWorkInteraction(
 					),
 				),
 		]);
-		if (!responses[0]) throw new Error("lost race");
-		response = responses[0];
 	} catch (error) {
-		const cause = error instanceof Error ? error.message : String(error);
-		throw new WorkControlError(
-			"CONFLICT",
-			cause === "lost race" || /resolution race|stale/.test(cause)
-				? "Interaction response lost its resolution race"
-				: `Interaction response was rejected: ${cause}`,
-		);
+		if (error instanceof D1ReadTimeoutError) throw error;
+		if (isTransientD1ReadError(error))
+			throw new Error("Interaction response database temporarily unavailable", {
+				cause: error,
+			});
+		let cause = error;
+		for (let depth = 0; cause instanceof Error && depth < 8; depth++) {
+			const guard = RESPONSE_GUARD_MESSAGE.exec(cause.message)?.[1];
+			if (guard)
+				throw new WorkControlError(
+					"CONFLICT",
+					guard === "interaction response lost resolution race" ||
+						guard === "interaction response is stale or unauthorized"
+						? RESPONSE_RACE_MESSAGE
+						: "Interaction response was rejected",
+				);
+			cause = cause.cause;
+		}
+		throw new Error("Could not save interaction response", { cause: error });
 	}
+	const response = responses[0];
+	if (!response) throw new WorkControlError("CONFLICT", RESPONSE_RACE_MESSAGE);
 	if (
 		p.responder.type === "user" &&
 		(resolvesRequest || corrects) &&
