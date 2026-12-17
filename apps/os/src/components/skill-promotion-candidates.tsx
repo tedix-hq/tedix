@@ -14,6 +14,7 @@ import { Collection } from "@/components/kumo/page";
 import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { SkillChip } from "@/components/skill-chip";
 import { lifecycleTone } from "@/components/skills-page-labels";
 import { osApi } from "@/lib/api";
@@ -190,7 +191,7 @@ export function SkillPromotionCandidates() {
 							skill. Review what changes before you confirm.
 						</DialogDescription>
 					</DialogHeader>
-					{preview.isPending && <Text role="body">Checking the skill…</Text>}
+					{preview.isPending && <ListSkeleton rows={3} rowClassName="h-6" />}
 					{preview.isError && (
 						<Text as="p" role="body" aria-live="polite">
 							Couldn’t preview this promotion:{" "}
