@@ -227,6 +227,7 @@ function YourDiscussions() {
 function ShareUpdate({ onPosted }: { onPosted: () => void }) {
 	const [itemId, setItemId] = useState("");
 	const list = useInfiniteQuery(workItemPagesQueryOptions({}));
+	const tasks = list.data?.pages.flatMap((page) => page.data) ?? [];
 	return (
 		<Surface
 			render={<section aria-label="Share an update" />}
@@ -239,35 +240,41 @@ function ShareUpdate({ onPosted }: { onPosted: () => void }) {
 					onRetry={() => list.refetch()}
 				/>
 			)}
-			<div className="grid gap-1">
-				<Label htmlFor="work-home-post-task">Task</Label>
-				<Select
-					value={itemId}
-					onValueChange={(value) => setItemId(value ?? "")}
-				>
-					<SelectTrigger
-						id="work-home-post-task"
-						aria-label="Task"
-						className="min-w-0 w-full"
+			{list.isSuccess && tasks.length === 0 ? (
+				<Text as="p" tone="secondary">
+					No tasks yet. Create a task to share an update.
+				</Text>
+			) : (
+				<div className="grid gap-1">
+					<Label htmlFor="work-home-post-task">Task</Label>
+					<Select
+						value={itemId}
+						onValueChange={(value) => setItemId(value ?? "")}
 					>
-						<SelectValue
-							placeholder={list.isPending ? "Loading tasks…" : "Choose a task"}
-						/>
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="">
-							{list.isPending ? "Loading tasks…" : "Choose a task"}
-						</SelectItem>
-						{list.data?.pages
-							.flatMap((page) => page.data)
-							.map((task) => (
+						<SelectTrigger
+							id="work-home-post-task"
+							aria-label="Task"
+							className="min-w-0 w-full"
+						>
+							<SelectValue
+								placeholder={
+									list.isPending ? "Loading tasks…" : "Choose a task"
+								}
+							/>
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="">
+								{list.isPending ? "Loading tasks…" : "Choose a task"}
+							</SelectItem>
+							{tasks.map((task) => (
 								<SelectItem key={task.id} value={task.id}>
 									{task.title}
 								</SelectItem>
 							))}
-					</SelectContent>
-				</Select>
-			</div>
+						</SelectContent>
+					</Select>
+				</div>
+			)}
 			{list.hasNextPage && (
 				<Button
 					variant="ghost"
