@@ -2,6 +2,7 @@ import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { EditorFilePicker } from "./app-runtime-file-slots";
 import { AppRuntimeSandbox } from "./app-runtime-sandbox";
 import {
 	AppRuntimeDraftProvider,
@@ -156,6 +157,34 @@ async function settle(change: () => void) {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	});
 }
+
+it("shows loading in the editor file picker until the workspace file list arrives", async () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	cleanups.push(() => act(() => root.unmount()));
+	const render = (
+		resources: Parameters<typeof EditorFilePicker>[0]["resources"],
+	) =>
+		root.render(
+			<EditorFilePicker
+				open
+				workspaceId="workspace"
+				resources={resources}
+				onPick={() => {}}
+			/>,
+		);
+	const emptyMessage = "There are no uploaded files in this workspace.";
+	const loading = '[role="status"][aria-label="Loading workspace files"]';
+
+	await settle(() => render(undefined));
+	expect(document.body.querySelector(loading)).not.toBeNull();
+	expect(document.body.textContent).not.toContain(emptyMessage);
+
+	await settle(() => render([]));
+	expect(document.body.querySelector(loading)).toBeNull();
+	expect(document.body.textContent).toContain(emptyMessage);
+});
 
 it("opens a sheet whose binding is outside the workspace resource list", () => {
 	const view = setup("readSheet", true);

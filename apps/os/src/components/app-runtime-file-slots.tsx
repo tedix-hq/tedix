@@ -13,6 +13,7 @@ import {
 import { AppLoading } from "@/components/app-loading";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -211,7 +212,7 @@ export function EditorFilePicker({
 	open: boolean;
 	onPick: (resourceId: string | null) => void;
 }) {
-	const pickableFiles = (resources ?? []).filter(
+	const pickableFiles = resources?.filter(
 		(resource) =>
 			resource.workspaceId === workspaceId &&
 			resource.providerId === "tedix" &&
@@ -229,7 +230,15 @@ export function EditorFilePicker({
 				<DialogHeader>
 					<DialogTitle>Insert workspace file</DialogTitle>
 				</DialogHeader>
-				{pickableFiles.length ? (
+				{pickableFiles === undefined ? (
+					<div
+						role="status"
+						aria-busy="true"
+						aria-label="Loading workspace files"
+					>
+						<ListSkeleton rowClassName="h-9" />
+					</div>
+				) : pickableFiles.length ? (
 					<ul className="m-0 grid list-none gap-1 p-0">
 						{pickableFiles.map((resource) => (
 							<li key={resource.id}>
@@ -244,7 +253,7 @@ export function EditorFilePicker({
 						))}
 					</ul>
 				) : (
-					<p className="text-kumo-subtle">
+					<p className="type-tedix-body text-kumo-subtle">
 						There are no uploaded files in this workspace.
 					</p>
 				)}
