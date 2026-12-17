@@ -255,6 +255,15 @@ export function childRunStatusFromSummary(
 	}
 }
 
+export function isTerminalChildRunStatus(status: unknown): boolean {
+	return (
+		status === "completed" ||
+		status === "partial" ||
+		status === "failed" ||
+		status === "canceled"
+	);
+}
+
 export function isActiveHomeRunStatus(status: TediRunStatus): boolean {
 	return (
 		status === "queued" ||

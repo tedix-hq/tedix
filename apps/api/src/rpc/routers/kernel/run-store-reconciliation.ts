@@ -36,6 +36,7 @@ import {
 	childRunStatusKey,
 	errorMessage,
 	homeRunProgress,
+	isTerminalChildRunStatus,
 	isTerminalHomeRunStatus,
 	nonNullRecord,
 	nowIso,
@@ -118,13 +119,9 @@ async function stopCanceledParentChildIfLive(
 		runId: row.childRunId,
 	});
 	const childStatus = summary ? childRunStatusFromSummary(summary) : null;
-	const childTerminal =
-		childStatus === "completed" ||
-		childStatus === "failed" ||
-		childStatus === "canceled";
 	const at = nowIso();
 	let marker: Record<string, unknown>;
-	if (childTerminal) {
+	if (isTerminalChildRunStatus(childStatus)) {
 		// Child already settled on its own — record the decision so the summary
 		// read never repeats, but do not fire a stop RPC.
 		marker = {

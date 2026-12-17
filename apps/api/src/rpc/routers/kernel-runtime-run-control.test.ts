@@ -1144,67 +1144,73 @@ describe("kernel runtime router: run-control", () => {
 		expect(stopper).toHaveBeenCalledTimes(1);
 	});
 
-	it("#3 run-set reconcile records a skipped marker (no stop RPC) when the canceled parent's child already settled", async () => {
-		const db = createKernelRuntimeDb();
-		const childRunId = "tedi-cto:mcp:home-cancel-settled-1_auto_tedi-cto";
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-cancel-settled-1",
-				organizationId: ORG_ID,
+	it.each([
+		{ childRunStatus: "completed", stopReason: undefined },
+		{ childRunStatus: "partial", stopReason: "step_ceiling" },
+	])(
+		"#3 run-set reconcile skips stopping a $childRunStatus child of a canceled parent",
+		async ({ childRunStatus, stopReason }) => {
+			const db = createKernelRuntimeDb();
+			const childRunId = "tedi-cto:mcp:home-cancel-settled-1_auto_tedi-cto";
+			db.runs.push(
+				normalizeKernelRuntimeRunInsert({
+					id: "home-cancel-settled-1",
+					organizationId: ORG_ID,
+					conversationId: "home:cancel-settled",
+					status: "canceled",
+					delegatedTediId: "tedi-cto",
+					childRunId,
+					childConversationId: "agent:main:delegation-y",
+					metadata: { delegatedChildStop: null },
+					createdAt: "2026-06-06T08:00:00.000Z",
+					completedAt: "2026-06-06T08:00:30.000Z",
+					updatedAt: "2026-06-06T08:00:30.000Z",
+				}),
+			);
+			db.runtimeEvents.push(
+				childRuntimeEvent({
+					createdAt: "2026-06-06T08:01:00.000Z",
+					id: "child-cancel-settled-message",
+					kind: "message.completed",
+					payload: { role: "assistant", content: "Done before the cancel." },
+					runId: childRunId,
+					tediId: "tedi-cto",
+				}),
+				childRuntimeEvent({
+					createdAt: "2026-06-06T08:01:01.000Z",
+					id: "child-cancel-settled-completed",
+					kind: "run.completed",
+					payload: { status: "completed", stopReason },
+					runId: childRunId,
+					tediId: "tedi-cto",
+				}),
+			);
+			const stopper = vi.fn(async () => ({
+				attempted: true,
+				outcome: "succeeded" as const,
+			}));
+			kernelRuntimeTestHooks.setChildStopperForTest(stopper);
+			const client = createKernelRuntimeClient(createContext(db));
+
+			await client.readRunSet({
 				conversationId: "home:cancel-settled",
-				status: "canceled",
-				delegatedTediId: "tedi-cto",
-				childRunId,
-				childConversationId: "agent:main:delegation-y",
-				metadata: { delegatedChildStop: null },
-				createdAt: "2026-06-06T08:00:00.000Z",
-				completedAt: "2026-06-06T08:00:30.000Z",
-				updatedAt: "2026-06-06T08:00:30.000Z",
-			}),
-		);
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:00.000Z",
-				id: "child-cancel-settled-message",
-				kind: "message.completed",
-				payload: { role: "assistant", content: "Done before the cancel." },
-				runId: childRunId,
-				tediId: "tedi-cto",
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:01.000Z",
-				id: "child-cancel-settled-completed",
-				kind: "run.completed",
-				payload: { status: "completed" },
-				runId: childRunId,
-				tediId: "tedi-cto",
-			}),
-		);
-		const stopper = vi.fn(async () => ({
-			attempted: true,
-			outcome: "succeeded" as const,
-		}));
-		kernelRuntimeTestHooks.setChildStopperForTest(stopper);
-		const client = createKernelRuntimeClient(createContext(db));
+				limit: 10,
+			});
 
-		await client.readRunSet({
-			conversationId: "home:cancel-settled",
-			limit: 10,
-		});
-
-		expect(stopper).not.toHaveBeenCalled();
-		const row = db.runs.find(
-			(candidate) => candidate.id === "home-cancel-settled-1",
-		);
-		expect(
-			(row?.metadata as Record<string, unknown> | null)
-				?.canceledChildStopReconcile,
-		).toMatchObject({
-			attempted: false,
-			outcome: "skipped",
-			childRunStatus: "completed",
-		});
-	});
+			expect(stopper).not.toHaveBeenCalled();
+			const row = db.runs.find(
+				(candidate) => candidate.id === "home-cancel-settled-1",
+			);
+			expect(
+				(row?.metadata as Record<string, unknown> | null)
+					?.canceledChildStopReconcile,
+			).toMatchObject({
+				attempted: false,
+				outcome: "skipped",
+				childRunStatus,
+			});
+		},
+	);
 
 	it("#5 surfaces intermediate child progress as an idempotent work-card event without polluting the transcript", async () => {
 		const db = createKernelRuntimeDb();

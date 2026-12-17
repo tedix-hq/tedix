@@ -1,5 +1,5 @@
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import { nonNullRecord } from "./runtime-shared";
+import { isTerminalChildRunStatus, nonNullRecord } from "./runtime-shared";
 
 /**
  * The child runtime aborts inference and tools at its own deadline and then
@@ -7,13 +7,6 @@ import { nonNullRecord } from "./runtime-shared";
  * the Home deadline lost its turn (eviction, lost continuation, dropped retry).
  */
 export const DELEGATED_CHILD_STALL_GRACE_MS = 5 * 60_000;
-
-const TERMINAL_CHILD_STATUSES = new Set([
-	"completed",
-	"partial",
-	"failed",
-	"canceled",
-]);
 
 function delegationDeadlineMs(row: KernelRuntimeRun): number | null {
 	const metadata = nonNullRecord(row.metadata);
@@ -34,11 +27,7 @@ export function stalledChildRunStatus(
 	childRunStatus: Record<string, unknown>,
 	now = Date.now(),
 ): Record<string, unknown> | null {
-	if (
-		typeof childRunStatus.childRunStatus === "string" &&
-		TERMINAL_CHILD_STATUSES.has(childRunStatus.childRunStatus)
-	)
-		return null;
+	if (isTerminalChildRunStatus(childRunStatus.childRunStatus)) return null;
 	const deadlineMs = delegationDeadlineMs(row);
 	if (deadlineMs === null) return null;
 	const startedMs = Date.parse(row.startedAt ?? row.createdAt);
