@@ -81,6 +81,27 @@ describe("lane launcher", () => {
 		).toBe(0);
 		expect(retry).toEqual(saved);
 	});
+	it.each(["null", "{", "[]"])(
+		"names the input flag when a saved observation contains %s",
+		async (input) => {
+			const dir = mkdtempSync(join(tmpdir(), "lane-report-test-"));
+			dirs.push(dir);
+			const path = join(dir, "observation.json");
+			writeFileSync(path, input);
+			const report = async () => {
+				throw new Error("unexpected report");
+			};
+			await expect(
+				runSessionProcess(
+					["report", "--input", input, "--session-transcript", path],
+					{ report },
+				),
+			).rejects.toThrow("--input must be a JSON object");
+			await expect(
+				runSessionProcess(["report", "--input-file", path], { report }),
+			).rejects.toThrow("--input-file must be a JSON object");
+		},
+	);
 	it("does not traverse for an untrusted native thread id", () => {
 		expect(
 			codexTranscript("../../other", { CODEX_HOME: "/not/read" }),

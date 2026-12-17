@@ -2,8 +2,10 @@ import { readFileSync, existsSync } from "node:fs";
 import {
 	ReportWorkAgentSessionStatusInputSchema,
 	LaneTelemetryInputSchema,
+	WorkAgentSessionHarnessSchema,
 } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-text";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { agentTraits } from "./agent-traits";
 import localExecutorModels from "./local-executor-models.json";
 import { toolUsageLabel } from "./lane-run-devin";
@@ -35,29 +37,37 @@ export async function reportSavedLaneObservation(
 	scope: string[],
 	sendReport: typeof reportLaneObservation,
 ) {
-	const input = JSON.parse(
-		options.has("--input-file")
-			? readFileSync(options.get("--input-file")!, "utf8")
-			: (options.get("--input") ?? "{}"),
-	);
+	const flag = options.has("--input-file") ? "--input-file" : "--input";
+	const source =
+		flag === "--input-file"
+			? readFileSync(options.get(flag)!, "utf8")
+			: (options.get(flag) ?? "{}");
+	let input: unknown;
+	try {
+		input = JSON.parse(source);
+	} catch {
+		throw new Error(`${flag} must be a JSON object`);
+	}
+	if (!isRecord(input)) throw new Error(`${flag} must be a JSON object`);
+
 	const path = options.get("--lane-transcript");
-	if (path && agentTraits(input.harness).transcripts) {
+	const harness = WorkAgentSessionHarnessSchema.safeParse(input.harness).data;
+	if (path && harness && agentTraits(harness).transcripts) {
 		try {
 			const { parseLaneTranscript } = await import("./lane-telemetry");
-			const parsed = await parseLaneTranscript(path, input.harness);
+			const parsed = await parseLaneTranscript(path, harness);
 			const rateScope =
 				options.get("--rate-scope") ??
-				input.telemetry?.rateScope ??
+				(isRecord(input.telemetry) ? input.telemetry.rateScope : undefined) ??
 				process.env.TEDIX_LANE_RATE_SCOPE;
 			input.telemetry = {
 				...parsed.telemetry,
 				source: "hook",
 				...(rateScope ? { rateScope } : {}),
+				...(input.state === "working"
+					? { finishedAt: null, outcome: null }
+					: {}),
 			};
-			if (input.state === "working") {
-				input.telemetry.finishedAt = null;
-				input.telemetry.outcome = null;
-			}
 		} catch {
 			/* Keep the status when a transcript is not available yet. */
 		}
