@@ -77,6 +77,37 @@ assert.equal(
 	);
 }
 
+// A server that never sends headers should release the request on timeout.
+{
+	const { createArtifactsGitHttp } = await import("./artifacts-git");
+	const originalFetch = globalThis.fetch;
+	const originalTimeout = AbortSignal.timeout;
+	try {
+		AbortSignal.timeout = () => originalTimeout(10);
+		globalThis.fetch = (async (_input, init) => {
+			const signal = init?.signal;
+			assert.ok(signal, "Artifacts Git fetch must have a deadline signal");
+			return new Promise<Response>((_resolve, reject) => {
+				signal.addEventListener("abort", () => reject(signal.reason), {
+					once: true,
+				});
+			});
+		}) as typeof fetch;
+		await assert.rejects(
+			createArtifactsGitHttp(async () => {}).request({
+				url: "https://artifacts.example/repo.git/info/refs",
+			}),
+			{
+				name: "TimeoutError",
+				message: /Artifacts Git request timed out after \d+ms/,
+			},
+		);
+	} finally {
+		globalThis.fetch = originalFetch;
+		AbortSignal.timeout = originalTimeout;
+	}
+}
+
 // Exercise the real isomorphic-git protocol and HTTP adapter; only the
 // Artifacts RPC and external Git server are test boundaries.
 {

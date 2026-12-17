@@ -37,8 +37,8 @@ import {
 // step succeeds; daily-log content has no symlinks so neither stub is
 // ever actually invoked.
 import git, { type HttpClient, type PushResult } from "isomorphic-git";
-import http from "isomorphic-git/http/web";
 import { MemoryFS } from "./memory-fs";
+import { TimeoutError } from "./with-timeout";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 
 /**
@@ -60,6 +60,8 @@ function artifactsRemoteUrl(
 	return `https://${accountId}.artifacts.cloudflare.net/git/${namespace}/${repoName}.git`;
 }
 
+const ARTIFACTS_GIT_REQUEST_TIMEOUT_MS = 30_000;
+
 export type ArtifactsAssertReady = () => Promise<void>;
 export interface ArtifactsPushReceipt {
 	commitOid: string;
@@ -69,7 +71,7 @@ export interface ArtifactsPushReceipt {
 }
 /** Collect upload bytes before fencing the actual HTTP effect. Response bytes are original receipts. */
 export function createArtifactsGitHttp(
-	assertReady: ArtifactsAssertReady,
+	assertReady?: ArtifactsAssertReady,
 ): HttpClient {
 	return {
 		request: async ({
@@ -95,14 +97,32 @@ export function createArtifactsGitHttp(
 					offset += part.byteLength;
 				}
 			}
-			await assertReady();
-			const response = await fetch(url, {
-				...fetchOptions,
-				method,
-				headers,
-				body: upload,
-				signal: signal ?? fetchOptions.signal,
-			});
+			await assertReady?.();
+			const timeout = AbortSignal.timeout(ARTIFACTS_GIT_REQUEST_TIMEOUT_MS);
+			const callerSignal = signal ?? fetchOptions.signal;
+			const requestSignal = callerSignal
+				? AbortSignal.any([timeout, callerSignal])
+				: timeout;
+			const requestError = (error: unknown) =>
+				timeout.aborted && requestSignal.reason === timeout.reason
+					? new TimeoutError(
+							"Artifacts Git request",
+							ARTIFACTS_GIT_REQUEST_TIMEOUT_MS,
+						)
+					: error;
+
+			let response: Response;
+			try {
+				response = await fetch(url, {
+					...fetchOptions,
+					method,
+					headers,
+					body: upload,
+					signal: requestSignal,
+				});
+			} catch (error) {
+				throw requestError(error);
+			}
 			async function* received() {
 				if (!response.body) return;
 				const reader = response.body.getReader();
@@ -112,6 +132,8 @@ export function createArtifactsGitHttp(
 						if (next.done) return;
 						yield next.value;
 					}
+				} catch (error) {
+					throw requestError(error);
 				} finally {
 					reader.releaseLock();
 				}
@@ -514,7 +536,7 @@ async function readFilesWithTokenWithStatus(
 	try {
 		await git.clone({
 			fs,
-			http,
+			http: createArtifactsGitHttp(),
 			dir,
 			url: token.remote,
 			ref: TEDIX_ARTIFACTS_DEFAULT_BRANCH,
@@ -561,7 +583,7 @@ async function listFilesWithTokenWithStatus(
 	try {
 		await git.clone({
 			fs,
-			http,
+			http: createArtifactsGitHttp(),
 			dir,
 			url: token.remote,
 			ref: TEDIX_ARTIFACTS_DEFAULT_BRANCH,
