@@ -444,7 +444,7 @@ const outcome = (
 	id: string,
 	model: string,
 	effort: string | null,
-	outcome: "succeeded" | "failed",
+	outcome: "succeeded" | "failed" | "rejected",
 ) => ({
 	id: `outcome-${id}`,
 	orgId: ORG_1,
@@ -1014,7 +1014,7 @@ it("seeds a new route from its family and paces its shared subscription", async 
 				finishedAt,
 			},
 			{
-				...outcome(`other-${n}`, "other", "low", "failed"),
+				...outcome(`other-${n}`, "other", "low", "rejected"),
 				finishedAt: new Date(now).toISOString(),
 			},
 		]);

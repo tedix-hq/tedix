@@ -17,30 +17,18 @@
  * Item — the rework-or-reopen signal.
  */
 
-import {
-	and,
-	desc,
-	eq,
-	gte,
-	inArray,
-	lte,
-	ne,
-	notExists,
-	or,
-	sql,
-	type SQL,
-} from "drizzle-orm";
+import { and, desc, eq, gte, lte, ne, sql, type SQL } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { booleanValue, jsonRead, unixTime } from "../../core-store/dialect";
+import { jsonRead, unixTime } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttemptOutcomeRow,
 	type WorkItemKind,
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
-	workAttempts as d1WorkAttempts,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { outcomeFailureAttribution } from "./attempt-failure-attribution";
 import { personalWorkFeedPredicate } from "./personal-feed";
 
 export interface WorkAttemptOutcomeSummaryRow {
@@ -124,7 +112,7 @@ export async function summarizeWorkAttemptOutcomes(
 		policyRevision?: number;
 		headroomAbove?: number;
 		headroomAtMost?: number;
-		/** Omit lease expiries and failures attributed to the runner or Tedix. */
+		/** Omit lease expiries and failures the model is not known to own. */
 		excludeInfrastructure?: boolean;
 		since?: string;
 		until?: string;
@@ -139,7 +127,6 @@ export async function summarizeWorkAttemptOutcomes(
 ): Promise<WorkAttemptOutcomeSummary<WorkAttemptOutcomeReportRow>> {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
 	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
 	const interactions = coreTable(db, d1WorkInteractions);
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 500), 1), 1000);
 	const reportedCostMicros = sql`COALESCE(${outcomes.costMicros}, ${outcomes.estimatedCostUsd} * 1000000)`;
@@ -153,27 +140,6 @@ export async function summarizeWorkAttemptOutcomes(
 		? sql`(case when ${outcomes.finishedAt} >= ${params.recentSince} then 1.0 else ${params.olderWeight ?? 0.5} end)`
 		: sql`1.0`;
 	const verified = sql`(${outcomes.outcome}='succeeded' and ${outcomes.reworkedAt} is null)`;
-	// Historical outcome rows omit failure provenance. Read the original Attempt.
-	const infrastructureFailure = db
-		.select({ one: sql`1` })
-		.from(attempts)
-		.where(
-			and(
-				eq(attempts.id, outcomes.attemptId),
-				eq(attempts.orgId, outcomes.orgId),
-				eq(attempts.workItemId, outcomes.workItemId),
-				or(
-					inArray(jsonRead(db, attempts.metadata, ["failureSource"]), [
-						"runner",
-						"tedix",
-					]),
-					eq(
-						jsonRead(db, attempts.metadata, ["agentTurnStarted"], "boolean"),
-						booleanValue(db, false),
-					),
-				),
-			),
-		);
 	// Assign a request to the Attempt in progress when it was created. Its
 	// resolution may come later, including after a waiting Attempt settles.
 	const waitSeconds = sql`${unixTime(db, interactions.resolvedAt)} - ${unixTime(db, interactions.createdAt)}`;
@@ -308,10 +274,7 @@ export async function summarizeWorkAttemptOutcomes(
 				params.excludeInfrastructure
 					? and(
 							ne(outcomes.outcome, "expired"),
-							or(
-								eq(outcomes.outcome, "succeeded"),
-								notExists(infrastructureFailure),
-							),
+							sql`coalesce(${outcomeFailureAttribution(db, outcomes)}, 'model') = 'model'`,
 						)
 					: undefined,
 				params.projectId ? eq(outcomes.projectId, params.projectId) : undefined,

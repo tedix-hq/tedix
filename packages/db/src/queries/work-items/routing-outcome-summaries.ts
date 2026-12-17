@@ -4,27 +4,27 @@ import {
 	eq,
 	getTableName,
 	gte,
-	inArray,
 	lte,
-	notExists,
 	notInArray,
-	or,
 	sql,
 	type SQL,
 } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
+import { coreStore, jsonRead } from "../../core-store/dialect";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkItemKind,
-	workAttempts as d1WorkAttempts,
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
 	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import type { RoutingOutcomeSummary } from "../../schema/routing-mode";
 import { historicalTaskFeatures } from "./realized-task-features";
+import {
+	type AttemptFailureAttribution,
+	outcomeFailureAttribution,
+} from "./attempt-failure-attribution";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import { observedCostMicros } from "./work-cost-queries";
 
@@ -235,34 +235,9 @@ export async function summarizeRoutingOutcomes(
 			? sql`extract(epoch from (${params.until}::timestamptz - ${outcomes.finishedAt}::timestamptz))::double precision / 86400`
 			: sql`julianday(${params.until}) - julianday(${outcomes.finishedAt})`;
 	const weight = sql`pow(2, -(${ageDays}) / 7.0)`;
-	// Failure provenance is on the original Attempt, including for historical rows.
-	const attempts = coreTable(db, d1WorkAttempts);
-	const infrastructureFailure = db
-		.select({ one: sql`1` })
-		.from(attempts)
-		.where(
-			and(
-				eq(attempts.id, outcomes.attemptId),
-				eq(attempts.orgId, outcomes.orgId),
-				eq(attempts.workItemId, outcomes.workItemId),
-				or(
-					inArray(jsonRead(db, attempts.metadata, ["failureSource"]), [
-						"runner",
-						"tedix",
-					]),
-					eq(jsonRead(db, attempts.metadata, ["failureClass"]), "environment"),
-					eq(
-						jsonRead(
-							db,
-							attempts.metadata,
-							["routing", "capacityRefused"],
-							"boolean",
-						),
-						booleanValue(db, true),
-					),
-				),
-			),
-		);
+	// Failures outside the model's control are counted beside the route's
+	// results, never in them. Grouped like the evidence, so it is read once.
+	const attribution = outcomeFailureAttribution(db, outcomes);
 	const { viewerUserId, checks } = params;
 	// The Work row is read by key as a scalar subquery. As an EXISTS or a join,
 	// Postgres took the feature filter for about one row and scanned every Work
@@ -285,10 +260,6 @@ export async function summarizeRoutingOutcomes(
 		gte(outcomes.finishedAt, params.since),
 		lte(outcomes.finishedAt, params.until),
 		notInArray(outcomes.outcome, ["cancelled", "expired"]),
-		or(
-			notInArray(outcomes.outcome, ["failed", "rejected"]),
-			notExists(infrastructureFailure),
-		),
 		params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
 		params.features ? taskFeatureMatch(db, params.features) : undefined,
 		checks === "only" ? sql`${reviewStep} = 'check'` : undefined,
@@ -309,6 +280,7 @@ export async function summarizeRoutingOutcomes(
 			effort: outcomes.effort,
 			provider: sql<string | null>`${provider}`.as("g_provider_key"),
 			evidence: evidence.as("g_evidence"),
+			attribution: attribution.as("g_failure_attribution"),
 			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
 			weightedAttempts: sql<number>`sum(${weight})`
 				.mapWith(Number)
@@ -337,6 +309,7 @@ export async function summarizeRoutingOutcomes(
 			// The output name: a repeated expression gets new bound parameters,
 			// and Postgres would not match it to the selected one.
 			sql`${sql.identifier("g_evidence")}`,
+			sql`${sql.identifier("g_failure_attribution")}`,
 		);
 	const rows = await withinStatementBudget(db, query, params.budgetMs);
 	const routes = new Map<
@@ -356,6 +329,11 @@ export async function summarizeRoutingOutcomes(
 			pricedAttempts: number;
 			tokensIn: number;
 			tokensOut: number;
+			/** Failures kept out of the route's results, by who they belong to. */
+			excludedFailures: Record<
+				Exclude<AttemptFailureAttribution, "model">,
+				number
+			>;
 		}
 	>();
 	for (const row of rows) {
@@ -381,7 +359,13 @@ export async function summarizeRoutingOutcomes(
 			pricedAttempts: 0,
 			tokensIn: 0,
 			tokensOut: 0,
+			excludedFailures: { dispatch: 0, infrastructure: 0, unknown: 0 },
 		};
+		routes.set(key, route);
+		if (row.attribution && row.attribution !== "model") {
+			route.excludedFailures[row.attribution] += row.attempts;
+			continue;
+		}
 		route.attempts += row.attempts;
 		if (row.evidence === "verified") route.verifiedSuccesses += row.attempts;
 		if (row.evidence === "self_reported")
@@ -393,7 +377,6 @@ export async function summarizeRoutingOutcomes(
 		route.pricedAttempts += row.pricedAttempts;
 		route.tokensIn += row.tokensIn;
 		route.tokensOut += row.tokensOut;
-		routes.set(key, route);
 	}
 	return [...routes.values()]
 		.sort(
@@ -409,6 +392,12 @@ export async function summarizeRoutingOutcomes(
 		.map(({ workKind: _workKind, ...route }) => ({
 			...route,
 			successes: route.verifiedSuccesses + route.selfReportedSuccesses,
+			/** Every settled result, including the excluded failures. */
+			rawAttempts:
+				route.attempts +
+				route.excludedFailures.dispatch +
+				route.excludedFailures.infrastructure +
+				route.excludedFailures.unknown,
 		}));
 }
 

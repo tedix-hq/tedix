@@ -208,6 +208,16 @@ export const ScoredRoutingChoiceSchema = z.object({
 	selfReportedSuccesses: z.number().int().nonnegative().optional(),
 	/** Measured success rate; null without results. Older receipts omit this. */
 	successRate: z.number().min(0).max(1).nullable().optional(),
+	/** Success rate counting the excluded failures too; set only when some were excluded. */
+	rawSuccessRate: z.number().min(0).max(1).optional(),
+	/** Failures kept out of `attempts` because the model did not own them, or their cause is unknown. */
+	excludedFailures: z
+		.object({
+			dispatch: z.number().int().nonnegative(),
+			infrastructure: z.number().int().nonnegative(),
+			unknown: z.number().int().nonnegative(),
+		})
+		.optional(),
 	expectedCostUsd: z.number().nonnegative().nullable(),
 	/**
 	 * Expected spend until the Work lands: the cost per run, failed runs

@@ -35,7 +35,8 @@ const attempt = (
 	workKind: "research",
 	outcome,
 	reworkedAt: null,
-	infrastructureFailure: false,
+	failureAttribution:
+		outcome === "failed" || outcome === "rejected" ? "model" : null,
 	...extra,
 });
 
@@ -55,11 +56,14 @@ describe("calibrationSuccess", () => {
 		expect(calibrationSuccess(attempt("d", null))).toBeNull();
 		expect(calibrationSuccess(attempt("d", "cancelled"))).toBeNull();
 		expect(calibrationSuccess(attempt("d", "expired"))).toBeNull();
-		expect(
-			calibrationSuccess(
-				attempt("d", "failed", { infrastructureFailure: true }),
-			),
-		).toBeNull();
+		for (const failureAttribution of [
+			"infrastructure",
+			"dispatch",
+			"unknown",
+		] as const)
+			expect(
+				calibrationSuccess(attempt("d", "rejected", { failureAttribution })),
+			).toBeNull();
 	});
 });
 

@@ -90,7 +90,11 @@ export interface ScoringOutcome {
 	costMicros: number;
 	/** Attempts whose spend was reported. */
 	pricedAttempts: number;
+	/** Failures kept out of `attempts`: dispatch, infrastructure or unknown cause. */
+	excludedFailures?: ExcludedFailures;
 }
+
+type ExcludedFailures = NonNullable<ScoredChoice["excludedFailures"]>;
 
 type RouteSettings = Pick<
 	ScoringOutcome,
@@ -315,6 +319,11 @@ export function pickRoute(input: {
 		let selfReportedSuccesses = 0;
 		let costMicros = 0;
 		let pricedAttempts = 0;
+		const excluded: ExcludedFailures = {
+			dispatch: 0,
+			infrastructure: 0,
+			unknown: 0,
+		};
 		for (const row of input.outcomes) {
 			if (!same(row, choice)) continue;
 			addOutcome(route, row);
@@ -323,8 +332,12 @@ export function pickRoute(input: {
 			selfReportedSuccesses += row.selfReportedSuccesses ?? 0;
 			costMicros += row.costMicros;
 			pricedAttempts += row.pricedAttempts;
+			for (const key of ["dispatch", "infrastructure", "unknown"] as const)
+				excluded[key] += row.excludedFailures?.[key] ?? 0;
 		}
 		const ownPricedAttempts = pricedAttempts;
+		const excludedCount =
+			excluded.dispatch + excluded.infrastructure + excluded.unknown;
 		if (!pricedAttempts && input.costOutcomes !== input.outcomes) {
 			for (const row of input.costOutcomes ?? []) {
 				if (!row.pricedAttempts || !same(row, choice)) continue;
@@ -367,6 +380,10 @@ export function pickRoute(input: {
 			verifiedSuccesses,
 			selfReportedSuccesses,
 			successRate: attempts ? successes / attempts : null,
+			...(excludedCount > 0 && {
+				rawSuccessRate: successes / (attempts + excludedCount),
+				excludedFailures: excluded,
+			}),
 			expectedSuccess,
 			...(expectedSuccess !== estimate && {
 				uncalibratedSuccess: estimate,

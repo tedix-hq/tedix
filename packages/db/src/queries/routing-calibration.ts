@@ -6,7 +6,6 @@ import {
 	isNotNull,
 	lte,
 	notInArray,
-	or,
 	sql,
 } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
@@ -19,9 +18,9 @@ import {
 } from "../schema/routing-mode";
 import {
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
-	workAttempts as d1WorkAttempts,
 	workItems as d1WorkItems,
 } from "../schema/work-items";
+import { outcomeFailureAttribution } from "./work-items/attempt-failure-attribution";
 
 /** Picks made in the window, with the decision detail that carries each prediction. */
 export async function listRoutingCalibrationPicks(
@@ -48,40 +47,13 @@ export async function listRoutingCalibrationPicks(
 
 /**
  * Settled Attempts finished in the window, keyed by the routing decision that
- * picked them. Infrastructure failures come from the original Attempt.
+ * picked them, with the failure attribution route scoring also reads.
  */
 export async function listRoutingCalibrationAttempts(
 	db: DbQueryClient,
 	params: { since: string; until: string },
 ) {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const attempts = coreTable(db, d1WorkAttempts);
-	const infrastructureFailure = db
-		.select({ one: sql`1` })
-		.from(attempts)
-		.where(
-			and(
-				eq(attempts.id, outcomes.attemptId),
-				eq(attempts.orgId, outcomes.orgId),
-				eq(attempts.workItemId, outcomes.workItemId),
-				or(
-					inArray(jsonRead(db, attempts.metadata, ["failureSource"]), [
-						"runner",
-						"tedix",
-					]),
-					eq(jsonRead(db, attempts.metadata, ["failureClass"]), "environment"),
-					eq(
-						jsonRead(
-							db,
-							attempts.metadata,
-							["routing", "capacityRefused"],
-							"boolean",
-						),
-						true,
-					),
-				),
-			),
-		);
 	return db
 		.select({
 			decisionId: sql<string>`${jsonRead(db, outcomes.metadata, ["routing", "decisionId"])}`,
@@ -89,8 +61,9 @@ export async function listRoutingCalibrationAttempts(
 			workKind: outcomes.workKind,
 			outcome: outcomes.outcome,
 			reworkedAt: outcomes.reworkedAt,
-			infrastructureFailure:
-				sql<boolean>`exists(${infrastructureFailure})`.mapWith(Boolean),
+			failureAttribution: outcomeFailureAttribution(db, outcomes).as(
+				"failure_attribution",
+			),
 		})
 		.from(outcomes)
 		.where(

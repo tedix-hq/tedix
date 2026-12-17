@@ -184,6 +184,14 @@ export interface RoutingOutcomeSummary {
 	pricedAttempts: number;
 	tokensIn: number;
 	tokensOut: number;
+	/** Failures kept out of `attempts`; older snapshots omit them. */
+	excludedFailures?: {
+		dispatch: number;
+		infrastructure: number;
+		unknown: number;
+	};
+	/** Every settled result, including the excluded failures. */
+	rawAttempts?: number;
 }
 
 /**

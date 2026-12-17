@@ -14,6 +14,7 @@ import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
 import { readRunnerUsage, sumWorkItemRunCosts } from "./work-cost-queries";
 import { summarizeTaskLabels } from "./task-label-report";
 import { summarizeRoutingOutcomes } from "./routing-outcome-summaries";
+import { listRoutingCalibrationAttempts } from "../routing-calibration";
 
 type Db = ReturnType<typeof createDbQueryClient>;
 type StartParams = Parameters<typeof startWorkItemAttempt>[1];
@@ -776,21 +777,73 @@ describe("attempt outcome records", () => {
 		]);
 	});
 
-	it("learns from model failures but excludes interrupted and refused Attempts", async () => {
+	it("learns from model failures but excludes failures the model does not own", async () => {
 		const { sqlite, db } = fixture();
-		for (const [id, outcome, metadata] of [
+		const agent = { failureSource: "agent", usage: { input: 10, output: 5 } };
+		const cases = [
 			["success", "succeeded", {}],
-			["model", "failed", {}],
+			["model", "failed", agent],
+			["verdict", "rejected", {}],
 			["runner", "failed", { failureSource: "runner" }],
 			["platform", "rejected", { failureSource: "tedix" }],
 			["environment", "failed", { failureClass: "environment" }],
 			["capacity", "rejected", { routing: { capacityRefused: true } }],
+			["credential", "failed", { failureCategory: "credential_exchange" }],
+			[
+				"store",
+				"failed",
+				{ ...agent, failureReason: "Failed to execute statement" },
+			],
+			[
+				"provider",
+				"failed",
+				agent,
+				"Result:\nThe provider could not start this turn. Retry the turn.",
+			],
+			["no-usage", "failed", { failureSource: "agent" }],
+			["unreadable", "failed", agent, "Result:\nNo final message"],
+			["no-provenance", "failed", {}],
 			["cancelled", "cancelled", {}],
-		] as const) {
+		] as const;
+		for (const [id, outcome, metadata, summary] of cases) {
 			seed(sqlite, id);
-			await run(db, id, { outcome, metadata });
+			await run(db, id, { outcome, metadata, summary });
 		}
-		expect(await routing(db)).toMatchObject([{ attempts: 2, successes: 1 }]);
+		expect(await routing(db)).toMatchObject([
+			{
+				attempts: 3,
+				successes: 1,
+				rawAttempts: 13,
+				excludedFailures: { dispatch: 2, infrastructure: 5, unknown: 3 },
+			},
+		]);
+		// Calibration reads the same attribution for each Attempt.
+		sqlite.exec(
+			`UPDATE work_attempt_outcomes SET metadata = json_set(coalesce(metadata, '{}'), '$.routing', json_object('decisionId', work_item_id))`,
+		);
+		const calibration = await listRoutingCalibrationAttempts(db, {
+			since: NOW,
+			until: LATER,
+		});
+		expect(
+			Object.fromEntries(
+				calibration.map((row) => [row.decisionId, row.failureAttribution]),
+			),
+		).toEqual({
+			success: null,
+			model: "model",
+			verdict: "model",
+			runner: "infrastructure",
+			platform: "infrastructure",
+			environment: "infrastructure",
+			capacity: "dispatch",
+			credential: "dispatch",
+			store: "infrastructure",
+			provider: "infrastructure",
+			"no-usage": "unknown",
+			unreadable: "unknown",
+			"no-provenance": "unknown",
+		});
 	});
 
 	it("credits a landing below a verified success until a Check confirms or fails it", async () => {
@@ -885,6 +938,10 @@ describe("attempt outcome records", () => {
 					},
 					runnerMetrics: { tokensOut: tokens, tokensIn: 100_000 },
 					...(id === "infra" && { failureSource: "runner" }),
+					...(id === "two" && {
+						failureSource: "agent",
+						usage: { input: 10, output: 5 },
+					}),
 				},
 			});
 		}

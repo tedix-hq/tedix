@@ -46,8 +46,16 @@ export interface CalibrationAttempt {
 	workKind: string;
 	outcome: string | null;
 	reworkedAt: string | null;
-	/** Failed for a reason outside the model's control (runner, environment, capacity). */
-	infrastructureFailure: boolean;
+	/**
+	 * Who a failure belongs to; only a model failure counts. Null for an
+	 * Attempt that did not fail. Route scoring reads the same attribution.
+	 */
+	failureAttribution:
+		| "model"
+		| "dispatch"
+		| "infrastructure"
+		| "unknown"
+		| null;
 }
 
 export interface CalibrationRow {
@@ -75,12 +83,13 @@ export interface CalibrationRow {
 
 /**
  * True for a success, false for a failure, null when the Attempt does not
- * count at all (cancelled, expired, unsettled, or an infrastructure failure).
+ * count at all (cancelled, expired, unsettled, or a failure outside the
+ * model's control or of unknown cause).
  */
 export function calibrationSuccess(
 	attempt: Pick<
 		CalibrationAttempt,
-		"outcome" | "reworkedAt" | "infrastructureFailure"
+		"outcome" | "reworkedAt" | "failureAttribution"
 	>,
 ): boolean | null {
 	if (!attempt.outcome) return null;
@@ -88,7 +97,7 @@ export function calibrationSuccess(
 		return null;
 	if (
 		(attempt.outcome === "failed" || attempt.outcome === "rejected") &&
-		attempt.infrastructureFailure
+		attempt.failureAttribution !== "model"
 	)
 		return null;
 	return (
