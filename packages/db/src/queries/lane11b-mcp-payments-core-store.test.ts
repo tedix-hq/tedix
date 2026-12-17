@@ -301,6 +301,20 @@ for (const store of ["d1", "postgres"] as const) {
 					})
 				).map((row) => row.id),
 			).toEqual(["reservation-1"]);
+			await upsertMcpPaymentReservation(db, {
+				...reservation,
+				id: "reservation-2",
+				requirementId: "req-res-2",
+			});
+			expect(
+				(
+					await listMcpPaymentReservations(db, {
+						organizationId: ORG,
+						requirementId: "req-res-1",
+						limit: 10,
+					})
+				).map((row) => row.id),
+			).toEqual(["reservation-1"]);
 			expect(
 				await disableMcpPaymentPolicy(db, {
 					id: "policy-1",

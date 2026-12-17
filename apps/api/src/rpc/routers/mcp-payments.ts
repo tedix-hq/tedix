@@ -730,6 +730,7 @@ const listReservationsProcedure = authedOs.listReservations
 			tediId: input.tediId,
 			appSlug: input.appSlug,
 			toolId: input.toolId,
+			requirementId: input.requirementId,
 			status: input.status,
 			limit: input.limit,
 		});

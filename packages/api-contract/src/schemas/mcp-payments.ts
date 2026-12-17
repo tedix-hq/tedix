@@ -415,6 +415,7 @@ export const McpPaymentListReservationsInputSchema = z.object({
 	tediId: z.uuid().optional(),
 	appSlug: z.string().min(1).max(100).optional(),
 	toolId: z.string().min(1).max(200).optional(),
+	requirementId: z.string().min(1).max(200).optional(),
 	status: McpPaymentReservationStatusSchema.optional(),
 	limit: z.coerce.number().int().min(1).max(500).default(100),
 });

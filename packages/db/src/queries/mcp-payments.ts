@@ -680,6 +680,7 @@ export interface ListMcpPaymentReservationsOptions {
 	tediId?: string;
 	appSlug?: string;
 	toolId?: string;
+	requirementId?: string;
 	status?: McpPaymentReservationStatus;
 	limit: number;
 }
@@ -700,6 +701,11 @@ export async function listMcpPaymentReservations(
 	}
 	if (options.toolId) {
 		conditions.push(eq(mcpPaymentReservations.toolId, options.toolId));
+	}
+	if (options.requirementId) {
+		conditions.push(
+			eq(mcpPaymentReservations.requirementId, options.requirementId),
+		);
 	}
 	if (options.status) {
 		conditions.push(eq(mcpPaymentReservations.status, options.status));
