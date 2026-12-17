@@ -55,7 +55,13 @@ export function resolveCommitFlag(value: string, cwd = process.cwd()): string {
 	// `^{commit}` rejects a tag or tree that happens to share the prefix, and
 	// `--verify` makes an ambiguous short sha an error rather than a guess.
 	const resolved = runGit(
-		["rev-parse", "--verify", "--quiet", `${trimmed}^{commit}`],
+		[
+			"rev-parse",
+			"--verify",
+			"--quiet",
+			"--end-of-options",
+			`${trimmed}^{commit}`,
+		],
 		cwd,
 	);
 	if (resolved) return resolved;

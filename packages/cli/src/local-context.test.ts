@@ -4,7 +4,23 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
-import { appendLocalRepoContext } from "./local-context";
+import { appendLocalRepoContext, resolveCommitFlag } from "./local-context";
+
+test("rejects a Git option as a commit revision", () => {
+	const cwd = mkdtempSync(join(tmpdir(), "tedix-local-context-"));
+	try {
+		execFileSync("git", ["init", "--quiet", "--initial-branch=main"], {
+			cwd,
+			env: detachedGitEnv(),
+		});
+
+		expect(() => resolveCommitFlag("--all", cwd)).toThrow(
+			"--commit --all does not resolve to a commit in this repository.",
+		);
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
 
 test("chat repository status stays within 50 lines and counts omitted entries", () => {
 	const cwd = mkdtempSync(join(tmpdir(), "tedix-local-context-"));
