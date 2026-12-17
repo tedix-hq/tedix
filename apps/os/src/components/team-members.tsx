@@ -178,9 +178,12 @@ function TeamMembersPanelBody({
 		staleTime: 30_000,
 	});
 
-	function invalidateMembers() {
+	function invalidateMembers(options?: { throwOnError: boolean }) {
 		return Promise.all([
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.members() }),
+			queryClient.invalidateQueries(
+				{ queryKey: osQueryKeys.members() },
+				options,
+			),
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.member() }),
 		]);
 	}
@@ -219,7 +222,10 @@ function TeamMembersPanelBody({
 	});
 
 	if (membersQuery.isPending) return <MembersPanelPending />;
-	if (membersQuery.isError) {
+	if (
+		membersQuery.isLoadingError ||
+		(membersQuery.isRefetchError && !showInvite)
+	) {
 		return (
 			<LoadError
 				title="The member list is unavailable"
@@ -340,7 +346,7 @@ function TeamMembersPanelBody({
 					organizationId={organizationId}
 					onCancel={() => setShowInvite(false)}
 					onSettled={async (members) => {
-						await invalidateMembers();
+						await invalidateMembers({ throwOnError: true });
 						if (members.length > 0) {
 							setNotice(
 								members.length === 1

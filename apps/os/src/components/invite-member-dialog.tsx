@@ -293,6 +293,15 @@ export function InviteMemberDialog({
 							<AlertDescription>{message}</AlertDescription>
 						</Alert>
 					))}
+					{inviteMutation.isError ? (
+						<Alert
+							variant="destructive"
+							description={errorMessage(
+								inviteMutation.error,
+								"Invitations were sent but the member list could not be refreshed.",
+							)}
+						/>
+					) : null}
 					<DialogFooter>
 						<Button
 							disabled={pending}
