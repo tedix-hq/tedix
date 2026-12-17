@@ -625,7 +625,7 @@ describe("public Worker isolation", () => {
 		);
 		const [url, init] = fetchMock.mock.calls[0]!;
 		expect(String(url)).toBe(
-			"https://api.descope.com/v1/outbound/oauth/connect",
+			`${env.DESCOPE_BASE_URL}/v1/outbound/oauth/connect`,
 		);
 		expect(new Headers(init?.headers).get("Authorization")).toBe(
 			"Bearer test-project:refresh-outbound",

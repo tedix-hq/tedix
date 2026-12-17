@@ -3,6 +3,7 @@ import {
 	buildSessionBrokerAuthorizeUrl,
 	type SessionBrokerIntent,
 } from "@tedix/auth/session-broker";
+import { DESCOPE_MANAGEMENT_BASE_URL } from "@tedix/auth/types";
 import { decodeUnverifiedJwtClaims } from "@tedix/auth/web";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { noStoreHeaders } from "./broker-response";
@@ -38,10 +39,14 @@ export async function startOutboundConnect(
 		return outboundFailureRedirect(intent, "account_mismatch");
 	const callback = new URL(OUTBOUND_CALLBACK_PATH, request.url);
 	callback.searchParams.set("intent", intent.intentId);
+	const baseUrl = (env.DESCOPE_BASE_URL || DESCOPE_MANAGEMENT_BASE_URL).replace(
+		/\/+$/,
+		"",
+	);
 	// Starting a provider flow is not idempotent: descopeFetch bounds each
 	// attempt and retries only Descope's pre-execution 429.
 	const response = await descopeFetch(
-		"https://api.descope.com/v1/outbound/oauth/connect",
+		`${baseUrl}/v1/outbound/oauth/connect`,
 		{
 			method: "POST",
 			headers: {
