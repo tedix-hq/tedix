@@ -92,11 +92,7 @@ function fixture() {
 		expiresAt: new Date(Date.now() + 300_000).toISOString(),
 	};
 	const read = (args: string[]) =>
-		args[0] === "auth"
-			? auth
-			: args[1] === "get"
-				? { workItem: work }
-				: { data: [attempt] };
+		args[0] === "auth" ? auth : { work, attempts: [attempt] };
 	return {
 		root,
 		repo,
@@ -150,18 +146,10 @@ if (process.env.EXPIRE_DURING_CHECK) {
 		writeFileSync(
 			join(bin, "tedix"),
 			String.raw`#!/bin/sh
-printf '%s\t%s\n' "$1 $2 $3 $4" "$PWD" >> "$AUTH_CALLS"
+printf '%s\t%s\t%s\n' "$1 $2 $3 $4" "$PWD" "$5" >> "$AUTH_CALLS"
 case "$5 $6" in
   'auth status') reply=auth ;;
-  'work get')
-    if [ "$WORK_SCHEMA_ERROR" = 1 ]; then
-      printf '%s\n' '{"message":"Reference not found: #/$defs/__schema0"}'
-      exit 2
-    fi
-    reply=detail
-    ;;
-  code\ *) reply=work ;;
-  'work attempts')
+  code\ *)
     if [ "$WORK_READ_RESET" = 1 ]; then
       echo 'ECONNRESET: The socket connection was closed unexpectedly' >&2
       exit 1
@@ -180,17 +168,14 @@ printf '%s\n' "$body"
 		const writeResponse = (name: string, body: unknown) =>
 			writeFileSync(join(data, `${name}.json`), `${JSON.stringify(body)}\n`);
 		writeResponse("auth", f.auth);
-		writeResponse("work", f.work);
-		writeResponse("detail", { workItem: f.work });
 		const expired = { ...f.attempt, expiresAt: "2000-01-01T00:00:00Z" };
-		writeResponse("expired", { data: [expired] });
+		writeResponse("expired", { work: f.work, attempts: [expired] });
 		const calls = join(root, "calls");
 		const runEnv = {
 			...env,
 			PATH: `${bin}:${process.env.PATH}`,
 			AUTH_FIXTURE: data,
 			AUTH_CALLS: calls,
-			WORK_SCHEMA_ERROR: path === "ordinary" ? "1" : "0",
 			TEDIX_PUSH_ORGANIZATION: "fixture-org",
 			TEDIX_PUSH_WORKSPACE: "fixture-workspace",
 		};
@@ -219,7 +204,7 @@ printf '%s\n' "$body"
 							? expired
 							: {}),
 				};
-				writeResponse("attempts", { data: [attempt] });
+				writeResponse("attempts", { work: f.work, attempts: [attempt] });
 				writeFileSync(calls, "");
 				const result = spawnSync(
 					"git",
@@ -242,7 +227,7 @@ printf '%s\n' "$body"
 				expect(after).toBe(state === "live" ? f.head : before);
 				if (state === "unavailable") {
 					expect(result.stderr).toContain(
-						'pre-push-verdict: {"kind":"infrastructure","gate":"Work authorization"}',
+						'pre-push-verdict: {"kind":"infrastructure","gate":"Work authorization","timedOut":true}',
 					);
 					expect(result.stderr).not.toContain("Work authorization refused");
 				} else {
@@ -250,7 +235,11 @@ printf '%s\n' "$body"
 						state === "live" ? "authorized" : "live matching Work Attempt",
 					);
 				}
-				for (const line of readFileSync(calls, "utf8").trim().split("\n")) {
+				const callsMade = readFileSync(calls, "utf8").trim().split("\n");
+				expect(
+					callsMade.filter((line) => line.endsWith("\tcode")),
+				).toHaveLength(state === "live" ? 2 : 1);
+				for (const line of callsMade) {
 					const [selectors, cwd] = line.split("\t");
 					expect(selectors).toBe(
 						"--organization fixture-org --workspace fixture-workspace",
@@ -261,7 +250,7 @@ printf '%s\n' "$body"
 			},
 		);
 		test("refuses the push when the lease expires during checks", () => {
-			writeResponse("attempts", { data: [f.attempt] });
+			writeResponse("attempts", { work: f.work, attempts: [f.attempt] });
 			const result = spawnSync("git", ["push", "origin", "HEAD:main"], {
 				cwd: repo,
 				env: { ...runEnv, EXPIRE_DURING_CHECK: "1" },
@@ -326,7 +315,7 @@ test("wrong Work, organization, holder or session cannot authorize a commit", as
 	).rejects.toThrow("unavailable");
 	await expect(
 		authorizePush(f.repo, update, (args) =>
-			args[1] === "attempts" ? { data: [] } : f.read(args),
+			args[0] === "code" ? { work: f.work, attempts: [] } : f.read(args),
 		),
 	).rejects.toThrow("no current Attempt");
 	f.auth.wouldUse = "stored-login:fixture";

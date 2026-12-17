@@ -283,6 +283,9 @@ if (outcome === "assertion") {
 		const result = check(["timeout", "timeout", "pass"]);
 		expect(result.status).toBe(1);
 		expect(result.apiCalls).toBe(2);
+		expect(result.stderr).toContain(
+			'pre-push-verdict: {"kind":"infrastructure","gate":"procedure parity API registries and MCP scope coverage","timedOut":true}',
+		);
 	});
 
 	test("does not retry an API parity assertion failure", () => {

@@ -343,7 +343,7 @@ exit "$status"
 		).not.toContain("red");
 	}, 120_000);
 
-	test("a gate timeout kills the child and leaves the unchanged train queued to land", async () => {
+	test("a timeout without gate telemetry keeps the train queued to land", async () => {
 		const f = fixture(2);
 		const stall = join(f.root, "stall");
 		writeFileSync(stall, "");
@@ -353,12 +353,9 @@ exit "$status"
 			join(f.common, "hooks", "pre-push"),
 			`#!/bin/sh
 if test -f '${stall}'; then
-  python3 '${wrapper}' 150 'fixture hang' sh -c "sleep 0.5; touch '${marker}'"
-  rc=$?
-  if test "$rc" = 124; then
-    echo 'pre-push-verdict: {"kind":"infrastructure","gate":"fixture hang"}' >&2
-  fi
-  exit "$rc"
+  python3 '${wrapper}' 150 'Work authorization' sh -c "sleep 0.5; touch '${marker}'" 2>&1 |
+    sed '/^pre-push-timing:/d' >&2
+  exit 1
 fi
 `,
 		);

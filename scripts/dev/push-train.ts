@@ -87,9 +87,10 @@ export function gateTimedOut(
 ): boolean {
 	return (
 		verdict?.kind === "infrastructure" &&
-		gates.some(
-			({ name, outcome }) => name === verdict.gate && outcome === "timed out",
-		)
+		(verdict.timedOut === true ||
+			gates.some(
+				({ name, outcome }) => name === verdict.gate && outcome === "timed out",
+			))
 	);
 }
 

@@ -77,16 +77,33 @@ function actor(auth: Row) {
 }
 
 async function currentWork(read: Read, workId: string) {
-	const [detail, attempts] = await Promise.all([
-		read(["work", "get", workId, "--json"]),
-		read(["work", "attempts", workId, "--limit", "1", "--json"]),
-	]);
-	const ledger = row(attempts);
-	const item = row(detail);
-	const work = row(item.workItem ?? item);
-	if (!Array.isArray(ledger.data) || ledger.data.length !== 1)
+	const id = JSON.stringify(workId);
+	// Use one projected Code Mode request per identity instead of starting
+	// two CLI clients and loading the full Work detail for every lane.
+	const result = row(
+		await read([
+			"code",
+			`async () => {
+			const [item, attempts] = await Promise.all([
+				work.get_work_items_by_id({
+					id: ${id}, view: "item",
+					_fields: ["workItem.id", "workItem.orgId", "workItem.disposition"],
+				}),
+				work.list_work_item_attempts({
+					id: ${id}, limit: 1,
+					_fields: ["data.id", "data.runtimeState", "data.outcome",
+						"data.finishedAt", "data.executorType", "data.executorId",
+						"data.externalSessionKey", "data.expiresAt"],
+				}),
+			]);
+			return { work: item.workItem, attempts: attempts.data };
+		}`,
+			"--json",
+		]),
+	);
+	if (!Array.isArray(result.attempts) || result.attempts.length !== 1)
 		throw new Error(`${workId}: no current Attempt`);
-	return { work, attempt: row(ledger.data[0]) };
+	return { work: row(result.work), attempt: row(result.attempts[0]) };
 }
 
 type PeerInputs = { auth: Row; work: Row; attempt: Row };
@@ -283,80 +300,44 @@ export async function laneRunEnded(
 function liveReader(root: string) {
 	const { organization, workspace } = pushSelectors(root);
 	const read: Read = async (command) => {
-		let args = command;
-		for (;;) {
-			const child = Bun.spawn(
-				[
-					"tedix",
-					"--organization",
-					organization,
-					"--workspace",
-					workspace,
-					...args,
-				],
-				{
-					cwd: homedir(),
-					env: detachedGitEnv(),
-					stdout: "pipe",
-					stderr: "pipe",
-					timeout: authorizationAnswerMs(),
-					killSignal: "SIGKILL",
-				},
-			);
-			const [out, err, status] = await Promise.all([
-				new Response(child.stdout).text(),
-				new Response(child.stderr).text(),
-				child.exited,
-			]);
-			if (status === 0) return JSON.parse(out);
-			const failure = out + err;
-			if (
-				args === command &&
-				command[0] === "work" &&
-				command[1] === "get" &&
-				/Reference not found: #\/\$defs\//.test(failure)
-			) {
-				// The native result schema can fail before returning the Work.
-				// Read the same Work using the same login and organization.
-				const input = JSON.stringify({
-					id: command[2],
-					detail: "full",
-					_fields: [
-						"workItem.id",
-						"workItem.orgId",
-						"workItem.disposition",
-						"workItem.workKind",
-					],
-				});
-				args = [
-					"code",
-					`async () => {
-							const { results } = await discover.search({ query: "get_work_items_by_id", limit: 8 });
-							const tool = results.find((entry) => entry.callable === "work.get_work_items_by_id" || entry.callable === "tedix.get_work_items_by_id");
-							if (!tool?.authorized) throw Error("Work read not authorized");
-							const result = tool.callable === "work.get_work_items_by_id"
-								? await work.get_work_items_by_id(${input})
-								: await tedix.get_work_items_by_id({ args: ${input} });
-							return result.workItem;
-						}`,
-					"--json",
-				];
-				continue;
-			}
-			const detail = String(failure || child.signalCode || `exit ${status}`)
-				.replace(/\s+/g, " ")
-				.trim()
-				.slice(0, 240);
-			const message = `Tedix ${command.slice(0, 2).join(" ")} unavailable (${detail})`;
-			if (
-				!LANE_RUN_ENDED.test(failure) &&
-				(child.signalCode ||
-					LANE_CREDENTIAL_EXPIRED.test(failure) ||
-					TRANSIENT_READ.test(failure))
-			)
-				throw new AuthorizationUnavailable(message);
-			throw new Error(message);
-		}
+		const child = Bun.spawn(
+			[
+				"tedix",
+				"--organization",
+				organization,
+				"--workspace",
+				workspace,
+				...command,
+			],
+			{
+				cwd: homedir(),
+				env: detachedGitEnv(),
+				stdout: "pipe",
+				stderr: "pipe",
+				timeout: authorizationAnswerMs(),
+				killSignal: "SIGKILL",
+			},
+		);
+		const [out, err, status] = await Promise.all([
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+			child.exited,
+		]);
+		if (status === 0) return JSON.parse(out);
+		const failure = out + err;
+		const detail = String(failure || child.signalCode || `exit ${status}`)
+			.replace(/\s+/g, " ")
+			.trim()
+			.slice(0, 240);
+		const message = `Tedix ${command[0] === "code" ? "Work batch" : command.slice(0, 2).join(" ")} unavailable (${detail})`;
+		if (
+			!LANE_RUN_ENDED.test(failure) &&
+			(child.signalCode ||
+				LANE_CREDENTIAL_EXPIRED.test(failure) ||
+				TRANSIENT_READ.test(failure))
+		)
+			throw new AuthorizationUnavailable(message);
+		throw new Error(message);
 	};
 	return { read, workspace, organization };
 }

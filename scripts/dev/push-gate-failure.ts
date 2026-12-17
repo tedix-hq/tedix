@@ -16,6 +16,7 @@ export type GateFailureKind = "change" | "infrastructure" | "main";
 export type GateVerdict = {
 	kind: GateFailureKind;
 	gate: string;
+	timedOut?: true;
 	/** The gate's own one-line reason, when it printed one the queue can read. */
 	detail?: string;
 };
@@ -59,6 +60,13 @@ const REJECTED =
 const MACHINE_EXHAUSTED =
 	/JavaScript heap out of memory|\bENOSPC\b|\bENOMEM\b|\bEMFILE\b|\bENFILE\b|Cannot allocate memory|too many open files/i;
 
+export function gateReportedTimeout(output: string): boolean {
+	if (REJECTED.test(output)) return false;
+	const failed = output.match(FAILED_TEST)?.length ?? 0;
+	const timedOut = output.match(TIMED_OUT)?.length ?? 0;
+	return timedOut > 0 && failed <= timedOut;
+}
+
 /**
  * Why a gate that exited non-zero failed. A timeout only excuses the gate when
  * every failed test in it timed out: one assertion beside a timeout is still
@@ -73,10 +81,8 @@ export function gateFailureKind(run: {
 }): "change" | "infrastructure" {
 	if (run.signal || run.spawnFailed) return "infrastructure";
 	if (REJECTED.test(run.output)) return "change";
-	const failed = run.output.match(FAILED_TEST)?.length ?? 0;
-	const timedOut = run.output.match(TIMED_OUT)?.length ?? 0;
-	if (timedOut > 0 && failed <= timedOut) return "infrastructure";
-	if (failed === 0 && MACHINE_EXHAUSTED.test(run.output))
+	if (gateReportedTimeout(run.output)) return "infrastructure";
+	if (!run.output.match(FAILED_TEST) && MACHINE_EXHAUSTED.test(run.output))
 		return "infrastructure";
 	return "change";
 }
@@ -109,7 +115,13 @@ export function parseVerdict(output: string): GateVerdict | null {
 				typeof verdict?.gate === "string" &&
 				["change", "infrastructure", "main"].includes(verdict.kind)
 			)
-				return { kind: verdict.kind, gate: verdict.gate };
+				return {
+					kind: verdict.kind,
+					gate: verdict.gate,
+					...(verdict.kind === "infrastructure" && verdict.timedOut === true
+						? { timedOut: true }
+						: {}),
+				};
 		} catch {
 			// A torn line is no verdict; the caller falls back to "change".
 		}
@@ -146,15 +158,23 @@ export const UNNAMED_GATE = "pre-push gates";
  */
 export function pushRejection(output: string): GateVerdict | null {
 	const verdict = parseVerdict(output);
-	if (verdict) return verdict;
-	// The hook authorizes before any gate runs, so no gate line names it.
+	if (verdict && verdict.kind !== "infrastructure") return verdict;
+	// The hook can refuse authorization without a gate timing or verdict.
 	const denied = authorizationFailure(output);
-	if (denied)
+	if (!verdict && denied)
 		return {
 			kind: "change",
 			gate: WORK_AUTHORIZATION_GATE,
 			detail: denied.detail,
 		};
+	// A candidate may run an older hook, or the hook may be interrupted after
+	// reporting the timeout but before writing its verdict.
+	const timeout = [
+		...output.matchAll(/^pre-push: (.+?)(?::)? timed out(?: in \S+)?\r?$/gm),
+	].at(-1)?.[1];
+	if (timeout && (!verdict || verdict.gate === timeout))
+		return { kind: "infrastructure", gate: timeout, timedOut: true };
+	if (verdict) return verdict;
 	const gate = failedPushGate(output);
 	return gate === null ? null : { kind: "change", gate };
 }

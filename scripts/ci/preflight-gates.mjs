@@ -105,6 +105,7 @@ import { baseCheckout, markBaseFailures } from "./preflight-baseline.mjs";
 import {
 	formatVerdict,
 	gateFailureKind,
+	gateReportedTimeout,
 	overallVerdict,
 } from "../dev/push-gate-failure.ts";
 import {
@@ -905,7 +906,9 @@ for (const [index, gate] of active.entries()) {
 		finishProgress(gate.name, "skipped (script missing)", started);
 		continue;
 	}
-	const timedOut = result.status === TIMED_OUT;
+	const timedOut =
+		result.status === TIMED_OUT ||
+		(result.status !== 0 && gateReportedTimeout(output));
 	finishProgress(
 		gate.name,
 		timedOut ? "timed out" : result.status === 0 ? "passed" : "failed",
@@ -926,6 +929,7 @@ for (const [index, gate] of active.entries()) {
 			gate,
 			output,
 			ms: Date.now() - started,
+			...(timedOut ? { timedOut: true } : {}),
 			kind: gateFailureKind({
 				output,
 				signal: result.signal,
@@ -1017,7 +1021,11 @@ if (advice) console.error(advice);
 console.error(
 	formatVerdict(
 		overallVerdict(
-			failures.map(({ gate, kind }) => ({ kind, gate: gate.name })),
+			failures.map(({ gate, kind, timedOut }) => ({
+				kind,
+				gate: gate.name,
+				timedOut,
+			})),
 		),
 	),
 );

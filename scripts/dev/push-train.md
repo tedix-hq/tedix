@@ -9,16 +9,14 @@ order, retaining their messages, authors and provenance trailers.
 
 Clean, detached runner worktrees with one commit can share a train across
 sessions. Each waiting process checks its own cherry-pick and authorizes it
-through its own CLI before and after the shared gates. When the train forms,
-every joining lane is first asked at once to authorize its own commit; a lane
-refused then fails before any gate, and one that cannot answer within its
-budget keeps its queue place for a later train. The same check runs again
-before every re-gated candidate (after a split, a refused lane or a conflict
-retry), so a lane whose run ended mid-train does not cost the others another
-gate run. While it waits, a runner lane also asks its own CLI every two
-minutes whether its run has ended, and leaves the queue at once when it has.
-The hook contacts it
-over a private local socket. Credentials stay with the submitting process.
+through its own CLI before and after the shared gates. The hook asks all
+participating lanes at once over private local sockets. Each lane reads its
+Work and current Attempt in one request. Credentials stay with the
+submitting process. When rebuilding after a timeout, split, refused lane or
+conflict, the queue can check peers before integration. A peer that cannot
+answer in time keeps its ticket for a later train. While it waits, a runner
+lane also asks its own CLI every two minutes whether its run has ended, and
+leaves the queue when it has.
 Other tickets need the same known session as the holder. A ticket without a
 known session pushes alone.
 

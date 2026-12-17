@@ -42,7 +42,7 @@ authorize() {
 			bun "$root/scripts/dev/push-authorization.ts" "${authorization_updates[@]}"
 		authorization_status=$?
 		if ((authorization_status == 124)); then
-			echo 'pre-push-verdict: {"kind":"infrastructure","gate":"Work authorization"}' >&2
+			echo 'pre-push-verdict: {"kind":"infrastructure","gate":"Work authorization","timedOut":true}' >&2
 		fi
 		return "$authorization_status"
 	fi

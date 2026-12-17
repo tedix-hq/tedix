@@ -740,6 +740,7 @@ async function main() {
 		await Bun.sleep(REQUEUE_PAUSE_MS);
 	};
 	let expectedHead = head.out;
+	let recoveringTrain = false;
 	queue: for (;;) {
 		await waitForLock();
 		held = true;
@@ -820,7 +821,9 @@ async function main() {
 						);
 					}
 				: undefined;
-			if (admit) tickets = await admit(tickets);
+			// A normally formed train batches authorization in the hook. Check
+			// individual peers only during recovery, so a slow peer can sit out.
+			if (recoveringTrain && admit) tickets = await admit(tickets);
 			const published = await runTrain(
 				process.cwd(),
 				commonDir,
@@ -840,6 +843,7 @@ async function main() {
 				console.log(
 					`push: queue hold expired; keeping ticket ${ticketName} queued.`,
 				);
+			recoveringTrain = true;
 			releaseLock();
 			await Bun.sleep(REQUEUE_PAUSE_MS);
 			continue;

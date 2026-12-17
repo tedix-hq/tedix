@@ -35,7 +35,7 @@ try:
         while True:
             if time.monotonic() - started >= 30:
                 record_wait(started, "timed out")
-                print('pre-push-verdict: {"kind":"infrastructure","gate":"pre-push gate lock"}',
+                print('pre-push-verdict: {"kind":"infrastructure","gate":"pre-push gate lock","timedOut":true}',
                       file=sys.stderr, flush=True)
                 sys.exit(1)
             time.sleep(0.1)
