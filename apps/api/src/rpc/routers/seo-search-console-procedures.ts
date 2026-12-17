@@ -7,6 +7,7 @@ import { createError, ErrorCodes } from "../orpc";
 import {
 	claimSiteVerification,
 	getGscAccessToken,
+	googleFetch,
 	type GoogleVerificationMethod,
 	type GoogleVerificationSiteType,
 	GSC_BASE,
@@ -230,10 +231,14 @@ export const submitSitemap = authedOs.submitSitemap
 			// Register the site in Search Console first (idempotent — no-ops if
 			// already added). The /sitemaps PUT below 403s if the site isn't
 			// yet a property, even when the SA is a verified owner.
-			await fetch(`${WMT_BASE}/sites/${encodeURIComponent(siteUrl)}`, {
-				method: "PUT",
-				headers: { Authorization: `Bearer ${accessToken}` },
-			}).catch(() => {
+			await googleFetch(
+				`${WMT_BASE}/sites/${encodeURIComponent(siteUrl)}`,
+				{
+					method: "PUT",
+					headers: { Authorization: `Bearer ${accessToken}` },
+				},
+				"GSC property registration",
+			).catch(() => {
 				/* tolerate — sitemap PUT below will surface any real auth issue */
 			});
 
@@ -638,12 +643,13 @@ export const deleteGoogleProperty = authedOs.deleteGoogleProperty
 			const accessToken = await getGscAccessToken(context, orgId);
 
 			// 1) Remove the GSC property
-			const gscResp = await fetch(
+			const gscResp = await googleFetch(
 				`${WMT_BASE}/sites/${encodeURIComponent(siteUrl)}`,
 				{
 					method: "DELETE",
 					headers: { Authorization: `Bearer ${accessToken}` },
 				},
+				"GSC property deletion",
 			);
 			const gscRemoved = gscResp.ok || gscResp.status === 204;
 			const gscStatus = gscResp.status;
@@ -654,9 +660,11 @@ export const deleteGoogleProperty = authedOs.deleteGoogleProperty
 			let verificationStatus: number | null = null;
 			if (input.releaseVerification ?? true) {
 				try {
-					const listResp = await fetch(`${SV_BASE}/webResource`, {
-						headers: { Authorization: `Bearer ${accessToken}` },
-					});
+					const listResp = await googleFetch(
+						`${SV_BASE}/webResource`,
+						{ headers: { Authorization: `Bearer ${accessToken}` } },
+						"siteVerification resource listing",
+					);
 					if (listResp.ok) {
 						const listBody = (await listResp.json()) as {
 							items?: Array<{ id?: string; site?: { identifier?: string } }>;
@@ -667,12 +675,13 @@ export const deleteGoogleProperty = authedOs.deleteGoogleProperty
 								it.site?.identifier === verificationSite.identifier,
 						);
 						if (match?.id) {
-							const delResp = await fetch(
+							const delResp = await googleFetch(
 								`${SV_BASE}/webResource/${encodeURIComponent(match.id)}`,
 								{
 									method: "DELETE",
 									headers: { Authorization: `Bearer ${accessToken}` },
 								},
+								"siteVerification resource deletion",
 							);
 							verificationStatus = delResp.status;
 							verificationReleased = delResp.ok || delResp.status === 204;

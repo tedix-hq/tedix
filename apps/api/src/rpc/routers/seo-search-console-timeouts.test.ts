@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import {
+	afterEach,
 	beforeAll,
 	beforeEach,
 	describe,
@@ -8,7 +9,13 @@ import {
 	vi,
 } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { GOOGLE_REQUEST_TIMEOUT_MS } from "./google-search-console";
+import {
+	GOOGLE_REQUEST_TIMEOUT_MS,
+	gscFetch,
+	requestSiteVerificationToken,
+	SV_BASE,
+	WMT_BASE,
+} from "./google-search-console";
 import { seoContractRouter } from "./seo";
 
 const mocks = vi.hoisted(() => ({ getAppById: vi.fn() }));
@@ -69,6 +76,45 @@ function tokenThenHang(url: unknown, init?: RequestInit) {
 	return neverResponds(url, init);
 }
 
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
+
+describe("Google Search Console upstream responses", () => {
+	it.each([
+		{
+			status: 503,
+			body: '{"error":{"message":"Unavailable"}}',
+			code: "BAD_GATEWAY",
+		},
+		{
+			status: 200,
+			body: "<html>Unexpected response</html>",
+			code: "BAD_GATEWAY",
+		},
+		{ status: 401, body: "Unauthorized", code: "FORBIDDEN" },
+		{ status: 403, body: "Forbidden", code: "FORBIDDEN" },
+	])("maps upstream HTTP $status to $code", async ({ status, body, code }) => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(body, { status })),
+		);
+		const siteUrl = "https://example.com/";
+
+		await expect(
+			requestSiteVerificationToken(
+				{ type: "SITE", identifier: siteUrl, gscSiteUrl: siteUrl },
+				"META",
+				"sa-token",
+			),
+		).rejects.toMatchObject({ code });
+		await expect(
+			gscFetch(`${WMT_BASE}/sites`, "sa-token"),
+		).rejects.toMatchObject({ code });
+	});
+});
+
 describe("Google Search Console requests against a never-responding Google", () => {
 	beforeAll(async () => {
 		const { privateKey } = await crypto.subtle.generateKey(
@@ -88,7 +134,6 @@ describe("Google Search Console requests against a never-responding Google", () 
 	});
 
 	beforeEach(() => {
-		vi.restoreAllMocks();
 		mocks.getAppById.mockResolvedValue({
 			id: APP_ID,
 			organizationId: ORG_ID,
@@ -147,6 +192,82 @@ describe("Google Search Console requests against a never-responding Google", () 
 					startDate: "2026-01-01",
 					endDate: "2026-01-31",
 				}),
+			tokenThenHang,
+		);
+	});
+
+	const siteUrl = "https://example.com/";
+	const propertyUrl = `${WMT_BASE}/sites/${encodeURIComponent(siteUrl)}`;
+	const resourceListUrl = `${SV_BASE}/webResource`;
+
+	it.each([
+		{
+			operation: "sitemap registration",
+			stalledUrl: propertyUrl,
+			submitSitemap: true,
+		},
+		{
+			operation: "verification listing",
+			stalledUrl: resourceListUrl,
+			submitSitemap: false,
+		},
+		{
+			operation: "verification deletion",
+			stalledUrl: `${resourceListUrl}/resource-id`,
+			submitSitemap: false,
+		},
+	])(
+		"continues after $operation times out",
+		async ({ stalledUrl, submitSitemap }) => {
+			let stalledSignal: AbortSignal | null | undefined;
+			const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+				if (url === stalledUrl) {
+					stalledSignal = init?.signal;
+					if (!stalledSignal) throw new Error("Missing timeout signal");
+					return neverResponds(url, init);
+				}
+				if (url === "https://oauth2.googleapis.com/token") {
+					return tokenThenHang(url, init);
+				}
+				if (url === resourceListUrl) {
+					return Response.json({
+						items: [{ id: "resource-id", site: { identifier: siteUrl } }],
+					});
+				}
+				return new Response(null, { status: 204 });
+			});
+			vi.stubGlobal("fetch", fetchMock);
+			const client = makeClient({
+				GOOGLE_SERVICE_ACCOUNT_KEY: serviceAccountKey,
+			});
+
+			if (submitSitemap) {
+				await expect(
+					client.submitSitemap({ appId: APP_ID }),
+				).resolves.toMatchObject({ success: true });
+				expect(fetchMock).toHaveBeenCalledWith(
+					expect.stringContaining("/sitemaps/"),
+					expect.objectContaining({ method: "PUT" }),
+				);
+			} else {
+				await expect(
+					client.deleteGoogleProperty({ appId: APP_ID }),
+				).resolves.toMatchObject({
+					gscRemoved: true,
+					verificationReleased: false,
+					verificationStatus: null,
+				});
+			}
+			expect(stalledSignal).toMatchObject({ aborted: true });
+			expect(AbortSignal.timeout).toHaveBeenCalledWith(
+				GOOGLE_REQUEST_TIMEOUT_MS,
+			);
+		},
+	);
+
+	it("times out the primary property deletion", async () => {
+		await expectUnavailable(
+			(client) => client.deleteGoogleProperty({ appId: APP_ID }),
 			tokenThenHang,
 		);
 	});

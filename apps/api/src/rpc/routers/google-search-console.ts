@@ -13,7 +13,7 @@ interface GscEnv extends CloudflareEnv {
 
 export const GOOGLE_REQUEST_TIMEOUT_MS = 15_000;
 
-async function googleFetch(
+export async function googleFetch(
 	url: string,
 	init: RequestInit,
 	label: string,
@@ -267,11 +267,15 @@ export async function requestSiteVerificationToken(
 		},
 		"siteVerification token request",
 	);
-	const body = (await resp.json()) as VerificationTokenResponse;
-	if (!resp.ok || !body.token) {
+	const body = (await resp
+		.json()
+		.catch(() => null)) as VerificationTokenResponse | null;
+	if (!resp.ok || typeof body?.token !== "string" || !body.token) {
 		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
-			`siteVerification token request failed: ${body.error?.message ?? `HTTP ${resp.status}`}`,
+			resp.status === 401 || resp.status === 403
+				? ErrorCodes.FORBIDDEN
+				: ErrorCodes.BAD_GATEWAY,
+			`siteVerification token request failed: ${body?.error?.message ?? `HTTP ${resp.status}`}`,
 		);
 	}
 	if (method === "META") {
@@ -342,18 +346,19 @@ export async function gscFetch(
 		throw createError(
 			response.status === 401 || response.status === 403
 				? ErrorCodes.FORBIDDEN
-				: ErrorCodes.INTERNAL_SERVER_ERROR,
+				: ErrorCodes.BAD_GATEWAY,
 			`GSC API ${method} ${url} failed: ${response.status} ${text.slice(0, 500)}`,
 		);
 	}
 	if (opts.expectJson === false || response.status === 204) {
 		return null;
 	}
-	const text = await response.text();
-	if (!text) return null;
 	try {
-		return JSON.parse(text);
+		return await response.json();
 	} catch {
-		return null;
+		throw createError(
+			ErrorCodes.BAD_GATEWAY,
+			`GSC API ${method} ${url} returned an invalid JSON response`,
+		);
 	}
 }
