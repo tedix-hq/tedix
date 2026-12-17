@@ -173,9 +173,17 @@ export async function answerChatTurnWithLocalModel(
 	const signal = options.signal
 		? AbortSignal.any([options.signal, deadline])
 		: deadline;
+	const unavailable = () => {
+		signal.throwIfAborted();
+		throw new Error(
+			`Start ${name === "lmstudio" ? "LM Studio" : "Ollama"} on this Mac and try again`,
+		);
+	};
 	if (name === "ollama") {
 		const tags = new URL("/api/tags", endpoint);
-		const listing = await fetchLocal(tags, { signal, redirect: "error" });
+		const listing = await fetchLocal(tags, { signal, redirect: "error" }).catch(
+			unavailable,
+		);
 		if (
 			!listing.ok ||
 			!localServerModels("ollama", await listing.json()).includes(turn.model)
@@ -195,12 +203,7 @@ export async function answerChatTurnWithLocalModel(
 			],
 			stream: true,
 		}),
-	}).catch(() => {
-		signal.throwIfAborted();
-		throw new Error(
-			`Start ${name === "lmstudio" ? "LM Studio" : "Ollama"} on this Mac and try again`,
-		);
-	});
+	}).catch(unavailable);
 	if (!response.ok || !response.body) {
 		await response.body?.cancel();
 		throw new Error(
@@ -226,7 +229,12 @@ export async function answerChatTurnWithLocalModel(
 					finished = true;
 					break;
 				}
-				const event: unknown = JSON.parse(data);
+				let event: unknown;
+				try {
+					event = JSON.parse(data);
+				} catch {
+					throw new Error("The local model server sent an unreadable reply");
+				}
 				if (!isRecord(event) || event.error)
 					throw new Error(
 						"The local model server stopped before finishing its reply",
