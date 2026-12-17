@@ -50,11 +50,6 @@ for (const [configured, expected] of [
 const backing = new ArrayBuffer(16);
 const bodies: Array<{ name: string; body: BodyInit; bytes: number }> = [
 	{ name: "UTF-8 string", body: "é🙂", bytes: 6 },
-	{
-		name: "URLSearchParams serialization",
-		body: new URLSearchParams({ q: "é 🙂" }),
-		bytes: 21,
-	},
 	{ name: "Blob", body: new Blob(["é🙂"]), bytes: 6 },
 	{ name: "ArrayBuffer", body: new ArrayBuffer(6), bytes: 6 },
 	{
@@ -87,6 +82,21 @@ for (const { name, body, bytes } of bodies) {
 		},
 	);
 }
+
+const query = "é 🙂";
+const searchParams = new URLSearchParams({ q: query });
+const encodedByteLimit = 20;
+assert.ok(`q=${query}`.length < encodedByteLimit);
+assert.throws(
+	() => assertAiRequestSize(searchParams, String(encodedByteLimit)),
+	(error) => {
+		assert.ok(error instanceof AiRequestTooLargeError);
+		assert.equal(error.bytes, 21);
+		assert.equal(error.limit, encodedByteLimit);
+		return true;
+	},
+);
+assert.doesNotThrow(() => assertAiRequestSize(searchParams, "21"));
 
 for (const body of [
 	null,

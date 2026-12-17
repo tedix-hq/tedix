@@ -19,6 +19,11 @@ export function resolveMaxAiRequestBytes(configured?: string): number {
 		: DEFAULT_MAX_AI_REQUEST_BYTES;
 }
 
+/**
+ * Checks the serialized byte size of bodies available in memory.
+ * FormData and ReadableStream bodies are unchecked because their wire size
+ * requires multipart serialization or reading the stream.
+ */
 export function assertAiRequestSize(
 	body: BodyInit | null | undefined,
 	configuredLimit?: string,
@@ -27,7 +32,8 @@ export function assertAiRequestSize(
 	let bytes: number | null = null;
 	if (typeof body === "string")
 		bytes = new TextEncoder().encode(body).byteLength;
-	else if (body instanceof URLSearchParams) bytes = body.toString().length;
+	else if (body instanceof URLSearchParams)
+		bytes = new TextEncoder().encode(body.toString()).byteLength;
 	else if (body instanceof Blob) bytes = body.size;
 	else if (body instanceof ArrayBuffer) bytes = body.byteLength;
 	else if (ArrayBuffer.isView(body)) bytes = body.byteLength;
