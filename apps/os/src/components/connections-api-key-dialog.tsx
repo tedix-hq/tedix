@@ -47,7 +47,7 @@ export function ApiKeyConnectDialog({
 					credentialFields: Object.fromEntries(
 						inputFields.map((field, index) => [
 							field.name,
-							value.values[index] ?? "",
+							value.values[index]?.trim() ?? "",
 						]),
 					),
 				});
