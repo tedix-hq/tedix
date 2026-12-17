@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DETACHED } from "./agent-status-report";
 import { runDecisionCapture } from "./decision-capture";
 import { workToolCall } from "./decision-capture-calls";
+import { stateDir, writeState } from "./decision-capture-state";
 import type { JsonObject } from "./hook-io";
 
 /** Checks for opt-in decision capture: pairing, redaction, opt-in and fail-silent behaviour. */
@@ -219,6 +227,14 @@ const TRIAGE_OK = {
 };
 
 const state = () => join(config, "decision-capture", `${SESSION}.json`);
+
+test("a failed state rename leaves no temporary file", () => {
+	const folder = stateDir({ TEDIX_CONFIG_DIR: config });
+	mkdirSync(state());
+
+	expect(() => writeState(state(), { pending: "token" })).toThrow(/rename/);
+	expect(readdirSync(folder)).toEqual([`${SESSION}.json`]);
+});
 
 describe("tedix hooks capture-stop / capture-reply", () => {
 	test("selected Work is the context and secrets are redacted", async () => {

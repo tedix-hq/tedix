@@ -32,7 +32,12 @@ export interface TurnState extends JsonObject {
 export function writeState(path: string, value: JsonObject): void {
 	const temporary = `${path}.${randomUUID().replaceAll("-", "")}.tmp`;
 	writeFileSync(temporary, JSON.stringify(value), { mode: 0o600, flag: "wx" });
-	renameSync(temporary, path);
+	try {
+		renameSync(temporary, path);
+	} catch (error) {
+		rmSync(temporary, { force: true });
+		throw error;
+	}
 }
 
 /** Atomic rename: exactly one hook process owns whatever the file held. */
