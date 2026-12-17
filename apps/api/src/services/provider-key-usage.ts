@@ -24,15 +24,14 @@ export async function clearProviderKeyUsageEstimate(
 /**
  * Write the cost row of one call an organization's own Workers AI key paid.
  * That call goes to Cloudflare directly, so no gateway log prices it: the
- * sending Worker reports the tokens the response carried. Tedix's own Workers
- * AI rate prices them (Cloudflare's list price does not depend on the
- * account). The row is keyed by the execution, so a replayed report writes
- * nothing, and it counts against the provider's monthly spend limit.
+ * sending Worker reports the tokens the response carried. The governed rate
+ * for the admitted account prices them. The row is keyed by the execution,
+ * so replayed reports do not add rows. It counts against the provider's
+ * monthly spend limit.
  */
 export async function recordProviderKeyUsage(input: {
 	db: DbQueryClient;
 	env: FleetAuthorityEnv & {
-		AI_GATEWAY_ACCOUNT_ID?: string;
 		D1_REQUESTS?: Parameters<typeof emitCallCostDataPoints>[0];
 	};
 	request: RecordProviderKeyUsageInput;
@@ -59,23 +58,16 @@ export async function recordProviderKeyUsage(input: {
 		cacheReadTokens: cached,
 		cacheWriteTokens: 0,
 	};
-	const referenceAccount = input.env.AI_GATEWAY_ACCOUNT_ID?.trim();
 	const occurredAt = (input.now ?? new Date()).toISOString();
-	const price = referenceAccount
-		? await createProviderUsagePricer(input.env)(
-				{
-					provider: "workers-ai",
-					modelId: execution.requestModel,
-					deploymentScope: JSON.stringify(["workers-ai", referenceAccount]),
-					occurredAt,
-				},
-				tokens,
-			)
-		: {
-				costUsd: null,
-				rateVersionId: null,
-				reason: "missing_rate" as string | null,
-			};
+	const price = await createProviderUsagePricer(input.env)(
+		{
+			provider: "workers-ai",
+			modelId: execution.requestModel,
+			deploymentScope: execution.deploymentScope,
+			occurredAt,
+		},
+		tokens,
+	);
 	if (phase && price.costUsd === null) return { recorded: false };
 	const actual = {
 		...tokens,

@@ -1,4 +1,7 @@
-import { workersAiKeyExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	providerDeploymentScope,
+	workersAiKeyExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { recordProviderKeyUsage } from "./provider-key-usage";
 
@@ -23,6 +26,7 @@ const identity = workersAiKeyExecutionIdentity({
 });
 const execution = {
 	...identity,
+	deploymentScope: providerDeploymentScope(identity),
 	id: "00000000-0000-4000-8000-000000000001",
 	organizationId: "org-1",
 	tediId: "tedi-1",
@@ -40,7 +44,7 @@ const request = {
 const run = (overrides = {}) =>
 	recordProviderKeyUsage({
 		db: {} as never,
-		env: { AI_GATEWAY_ACCOUNT_ID: "tedix-account" } as never,
+		env: {},
 		request: { ...request, ...overrides },
 	});
 
@@ -56,12 +60,12 @@ describe("recordProviderKeyUsage", () => {
 		});
 	});
 
-	it("prices the tokens at Tedix's Workers AI rate and writes one execution-keyed row", async () => {
+	it("prices the tokens at the admitted account's Workers AI rate and writes one execution-keyed row", async () => {
 		expect(await run()).toEqual({ recorded: true });
 		expect(mocks.price).toHaveBeenCalledWith(
 			expect.objectContaining({
 				provider: "workers-ai",
-				deploymentScope: JSON.stringify(["workers-ai", "tedix-account"]),
+				deploymentScope: JSON.stringify(["workers-ai-key", "orgacct123"]),
 			}),
 			{
 				inputTokens: 1000,

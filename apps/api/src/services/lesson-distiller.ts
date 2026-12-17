@@ -13,6 +13,7 @@
  */
 
 import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
+import { modelEnvOrganization } from "./unrouted-model-egress";
 
 const DISTILL_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /** Follows long instructions and cites well; 128k context. */
@@ -329,7 +330,9 @@ export async function runDistillModel(
 								},
 							},
 						}
-					: {}),
+					: modelEnvOrganization(env)
+						? { surface }
+						: {}),
 			},
 		) as Promise<unknown>;
 		// A call cut at its timeout still writes its billing records; keep the

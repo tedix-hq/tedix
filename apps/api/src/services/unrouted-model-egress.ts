@@ -2,7 +2,10 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { runtimeInferenceDenialMessage } from "@tedix/api-contract/schemas/runtime-entitlements";
-import { WORKERS_AI_KEY_ORIGIN } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	WORKERS_AI_KEY_ORIGIN,
+	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
+} from "@tedix/api-contract/schemas/provider-execution";
 import { getOrganizationResidencyPolicy } from "@tedix/db/queries/data-residency";
 import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
 import { DataResidencyError } from "./data-residency";
@@ -127,33 +130,43 @@ export function organizationModelEnv<
 	const scoped = { ...env };
 	checks.set(scoped, check);
 	organizations.set(scoped, organizationId);
-	if (env.AI && typeof env.AI === "object") {
-		scoped.AI = new Proxy(env.AI, {
+	const configured = options.billWorkersAiSurface;
+	const binding = env.AI && typeof env.AI === "object" ? env.AI : undefined;
+	const account = env.AI_GATEWAY_ACCOUNT_ID?.trim();
+	const ownKeyOnly = configured !== undefined && (!binding || !account);
+	const target = binding ?? (ownKeyOnly ? {} : undefined);
+	if (target) {
+		scoped.AI = new Proxy(target, {
 			get(target, property) {
 				const value = Reflect.get(target, property, target);
-				if (property === "run" && typeof value === "function")
-					return async (model: string, body: unknown, request?: AiOptions) => {
+				if (property === "run" && (ownKeyOnly || typeof value === "function"))
+					return async (
+						model: string,
+						body: unknown,
+						optionsForRun?: AiOptions & { surface?: string },
+					) => {
+						const { surface, ...bindingOptions } = optionsForRun ?? {};
+						let request =
+							surface === undefined ? optionsForRun : bindingOptions;
 						if (options.admittedElsewhere)
 							throw new Error(
 								"This model feature admits its own calls; a Workers AI binding call was refused",
 							);
-						const configured = options.billWorkersAiSurface;
-						const requested = request?.gateway?.metadata?.surface;
+						const requested = request?.gateway?.metadata?.surface ?? surface;
 						const source =
 							typeof configured === "string"
 								? configured
 								: configured?.find((surface) => surface === requested);
 						const admit =
 							configured !== undefined &&
-							env.TEDIX_BILLING_SETTLEMENT_MODE === "managed";
+							(ownKeyOnly || env.TEDIX_BILLING_SETTLEMENT_MODE === "managed");
 						await check({ admitted: admit });
 						request?.signal?.throwIfAborted();
 						let admittedExecutionId: string | null = null;
 						let admittedReservationId: string | null = null;
 						if (admit) {
 							const gateway = request?.gateway;
-							const gatewayAccountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
-							if (!gateway?.id?.trim() || !gatewayAccountId)
+							if (!ownKeyOnly && !gateway?.id?.trim())
 								throw new Error(
 									"Workers AI credit admission requires a gateway and account",
 								);
@@ -176,8 +189,10 @@ export function organizationModelEnv<
 								execution: {
 									provider: "workers-ai",
 									requestModel: model,
-									gatewayAccountId,
-									gatewayId: gateway.id,
+									gatewayAccountId: ownKeyOnly
+										? WORKERS_AI_ORGANIZATION_KEY_ACCOUNT
+										: account!,
+									gatewayId: ownKeyOnly ? null : gateway!.id,
 									transportKind: "workers-ai-binding",
 									apiKind: "workers-ai-chat",
 									providerResource: null,
@@ -223,12 +238,14 @@ export function organizationModelEnv<
 										estimateKernelTokens(serialized).output,
 								});
 							}
+							if (ownKeyOnly)
+								throw new Error("Workers AI has no admitted organization key");
 							admittedExecutionId = admitted.executionId ?? null;
 							admittedReservationId = admitted.billingReservationId ?? null;
 							request = {
 								...request,
 								gateway: {
-									...gateway,
+									...gateway!,
 									metadata: kernelGatewayMetadata(admitted),
 								},
 							};
