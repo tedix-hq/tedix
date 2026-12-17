@@ -7,12 +7,17 @@ import { getApiClient } from "./lib/api-client";
 import type { ResolvedApp } from "./resolution";
 
 /** Inspect only bounded envelopes; never retain their content in the traffic row. */
-async function envelope(
+export async function envelope(
 	body: Request | Response,
 ): Promise<Record<string, unknown> | null> {
 	const reader = body.body?.getReader();
 	if (!reader) return null;
 	const decoder = new TextDecoder();
+	const eventBoundary = body.headers
+		.get("content-type")
+		?.includes("text/event-stream")
+		? /\r?\n\r?\n/g
+		: null;
 	let text = "";
 	let size = 0;
 	try {
@@ -22,20 +27,35 @@ async function envelope(
 			size += value.byteLength;
 			if (size > 4 * 1024 * 1024) return null;
 			text += decoder.decode(value, { stream: true });
-			if (body.headers.get("content-type")?.includes("text/event-stream")) {
-				for (const event of text.split(/\r?\n\r?\n/).slice(0, -1)) {
-					const data = event
-						.split(/\r?\n/)
-						.filter((line) => line.startsWith("data:"))
-						.map((line) => line.slice(5).trimStart())
-						.join("\n");
-					if (!data) continue;
-					const parsed: unknown = JSON.parse(data);
-					if (isRecord(parsed) && ("result" in parsed || "error" in parsed))
-						return parsed;
+			if (!eventBoundary) continue;
+			let eventStart = 0;
+			for (
+				let match = eventBoundary.exec(text);
+				match;
+				match = eventBoundary.exec(text)
+			) {
+				const data = text
+					.slice(eventStart, match.index)
+					.split(/\r?\n/)
+					.filter((line) => line.startsWith("data:"))
+					.map((line) => line.slice(5).trimStart())
+					.join("\n");
+				eventStart = eventBoundary.lastIndex;
+				if (!data) continue;
+				let parsed: unknown;
+				try {
+					parsed = JSON.parse(data);
+				} catch {
+					continue;
 				}
+				if (isRecord(parsed) && ("result" in parsed || "error" in parsed))
+					return parsed;
 			}
+			text = text.slice(eventStart);
+			// Recheck only the suffix where a split CRLF separator could start.
+			eventBoundary.lastIndex = Math.max(0, text.length - 3);
 		}
+		if (eventBoundary) return null;
 		const parsed: unknown = JSON.parse(text + decoder.decode());
 		return isRecord(parsed) ? parsed : null;
 	} catch {
