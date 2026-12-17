@@ -28,6 +28,7 @@ import {
 	type VoiceRouteCandidate,
 	workersAiVoiceDeploymentScope,
 } from "./billing";
+import { WORKERS_AI_TTS_MODEL } from "./provider-models";
 
 /** Max characters synthesized per call — TTS providers cap input; keep spoken
  * replies short and bounded. Longer assistant text is truncated at a sentence-ish
@@ -167,7 +168,6 @@ function gatewayMetadata(
 	]);
 }
 
-const WORKERS_AI_TTS_MODEL = "@cf/deepgram/aura-1";
 const WORKERS_AI_KEY_ORIGIN = "https://api.cloudflare.com";
 
 async function synthesizeAzure(

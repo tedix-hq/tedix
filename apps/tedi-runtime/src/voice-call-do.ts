@@ -45,6 +45,7 @@ import {
 	installVoiceWireGuard,
 	SingleSpeakerGate,
 } from "@tedix/voice/runtime";
+import { WORKERS_AI_STREAMING_STT_MODEL } from "@tedix/voice/provider-models";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { Agent, type Connection, type ConnectionContext } from "agents";
 import {
@@ -329,7 +330,7 @@ export class VoiceCallDO extends VoiceAgentBase {
 			tediId: ctx.tediId,
 			providerUsageId: `workers-ai:voice-stt:${ctx.callId}`,
 			provider: "workers-ai",
-			model: "@cf/deepgram/flux",
+			model: WORKERS_AI_STREAMING_STT_MODEL,
 			usageKind: "voice_stt",
 			unit: "seconds",
 			quantity: Math.max(

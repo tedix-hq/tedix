@@ -27,8 +27,6 @@ import {
 	relayCoreChanges,
 } from "@tedix/db/core-store/work-change";
 import { setD1LedgerOrganization, withD1Ledger } from "@tedix/db/slow-query";
-import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { mountEmbeddedCapability } from "@tedix/chat-transport/embedded-mount";
 import {
 	isServiceBinding,
@@ -52,9 +50,6 @@ import { CALLER_TRUST_HEADER } from "@tedix/mcp-shared/auth/caller-trust";
 import { TEDI_MCP_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import { handleProtectedResource } from "@tedix/mcp-shared/well-known";
 import { getDescopeAuthServerUrl } from "@tedix/mcp-shared/well-known/oauth";
-import { encodeBase64Audio, transcribeAudioAttachment } from "@tedix/voice/stt";
-import { VoiceBillingRefusal } from "@tedix/voice/billing";
-import { runtimeVoiceBilling } from "./voice-billing";
 import {
 	agentStatusPayload,
 	agentWakePayload,
@@ -79,6 +74,12 @@ import { resolveSlugFromHost } from "./slug-routing";
 import { VoiceCallDO } from "./voice-call-do";
 import { VoiceInputDO } from "./voice-input-do";
 import {
+	handleVoiceCall,
+	handleVoiceInput,
+	handleVoiceProviderHealth,
+	handleVoiceTranscription,
+} from "./voice-routes";
+import {
 	handleWorkspaceAppValidate,
 	WORKSPACE_APP_VALIDATE_PATH,
 	handleWorkspaceAppCall,
@@ -90,7 +91,6 @@ import {
 	WORKSPACE_APP_REVOKE_PATH,
 	WORKSPACE_APP_STORAGE_PATH,
 } from "./workspace-app-route";
-import { probeVoiceProviders } from "./voice-probes";
 import {
 	fetchIsolateDo,
 	probeAgentHealth,
@@ -121,8 +121,6 @@ export { SynthesisSessionFacet } from "./synthesis-session-facet";
 // These are referenced from `durable_objects.bindings[*].class_name` and
 // `workflows[*].class_name` in `wrangler.jsonc`.
 export { AgentTediDO, ChatTurnWorkflow, VoiceCallDO, VoiceInputDO };
-
-const DEFAULT_VOICE_SESSION_KEY = "agent:main:main";
 
 // ---------------------------------------------------------------------------
 // Main fetch
@@ -280,10 +278,6 @@ const worker = {
 		const configRefreshDecision = configRefreshEdgeDecision(request);
 		const isMcp = url.pathname === "/mcp" || url.pathname.startsWith("/mcp/");
 		const isAcp = url.pathname === "/acp" || url.pathname.startsWith("/acp/");
-		const isVoiceCall = url.pathname === "/voice/call";
-		const isVoiceInput = url.pathname === "/voice/input";
-		const isVoiceTranscription = url.pathname === "/voice/transcribe";
-		const isVoiceProviderHealth = url.pathname === "/voice/provider-health";
 		const isChatStreamHook = url.pathname === "/hooks/chat-stream";
 		const isInjectHook = url.pathname === "/hooks/inject";
 		const isReviewCapabilitiesHook =
@@ -382,308 +376,15 @@ const worker = {
 			);
 		}
 
-		// /voice/provider-health — authenticated provider probe for live voice.
-		// This checks the SAME Workers AI primitives `VoiceCallDO` needs before a
-		// call: Flux/Nova streaming STT websocket creation and Aura TTS synthesis.
-		// It deliberately does NOT touch the `VOICE_CALL` DO or the canonical tedi
-		// loop, so it separates provider/account/config health from call protocol
-		// and `onTurn` consult bugs.
-		if (isVoiceProviderHealth) {
-			if (request.method !== "GET") {
-				return new Response("Method Not Allowed", { status: 405 });
-			}
-			const auth = await authenticateAcpUpgrade(request, env, tedi);
-			if (!auth.ok) return auth.response;
-			return probeVoiceProviders(env, {
-				stt: "@cf/deepgram/flux",
-				tts: "@cf/deepgram/aura-1",
-			});
-		}
-
-		// /voice/call — LIVE BROWSER VOICE CALL WebSocket. Upgrades to the SIBLING
-		// `VoiceCallDO` (`withVoice(Agent)`), keyed `${slug}:${conversationKey}`.
-		// Auth MIRRORS the `/acp` WS path (Tedi V2 JWT / gateway browser token via
-		// `Sec-WebSocket-Protocol: bearer-<token>`, ?jwt=, cookie, or the
-		// service-binding bypass). The VoiceCallDO holds NO canonical state — its
-		// `onTurn` consults the canonical `AgentTediDO` loop via RPC. Requires the
-		// `AI` binding (Deepgram STT/TTS); missing → clean 501, never a crash.
-		if (isVoiceCall) {
-			if (!(env as { AI?: unknown }).AI) {
-				return new Response(
-					JSON.stringify({
-						error: "Not Implemented",
-						message: "Voice (Workers AI) binding is not configured",
-					}),
-					{ status: 501, headers: { "Content-Type": "application/json" } },
-				);
-			}
-			const upgrade = request.headers.get("Upgrade")?.toLowerCase();
-			if (upgrade !== "websocket") {
-				// Plain GET → capability probe (no auth, no DO touch).
-				return Response.json({
-					status: "ok",
-					service: "tedi-runtime-voice",
-					transport: "websocket",
-					slug: tedi.slug,
-				});
-			}
-			const auth = await authenticateAcpUpgrade(request, env, tedi);
-			if (!auth.ok) return auth.response;
-
-			// Conversation key: explicit `?conversation=` wins; default to the
-			// canonical `agent:main:main` so a voice call lands in the SAME
-			// conversation as the tedi's default chat session.
-			const conversationKey =
-				url.searchParams.get("conversation") ?? DEFAULT_VOICE_SESSION_KEY;
-
-			// Stamp the context the VoiceCallDO reads at onConnect: slug, the
-			// canonical `isolateAgentId` (so it can `TEDI_AGENT.idFromName(...)`),
-			// and the conversation key. The DO instance is keyed
-			// `${slug}:${conversationKey}` via idFromName.
-			const voiceUrl = new URL(request.url);
-			voiceUrl.searchParams.set("slug", tedi.slug);
-			voiceUrl.searchParams.set("agent", tedi.isolateAgentId);
-			voiceUrl.searchParams.set("conversation", conversationKey);
-			voiceUrl.searchParams.set("tedi", tedi.id);
-			if (tedi.orgId) voiceUrl.searchParams.set("organization", tedi.orgId);
-
-			const headersForVoice = new Headers(request.headers);
-			headersForVoice.set("X-Tedi-Id", tedi.id);
-			if (tedi.orgId) headersForVoice.set("X-Tedi-Org-Id", tedi.orgId);
-			headersForVoice.set("X-Tedi-Slug", tedi.slug);
-			headersForVoice.set("X-Tedi-Auth-Subject", auth.subject);
-			headersForVoice.delete(ACTING_USER_HEADER);
-			if (auth.actingUserId)
-				headersForVoice.set(ACTING_USER_HEADER, auth.actingUserId);
-			if (auth.tediId) headersForVoice.set("X-Tedi-Auth-TediId", auth.tediId);
-			if (auth.orgId) headersForVoice.set("X-Tedi-Auth-OrgId", auth.orgId);
-
-			const voiceRequest = new Request(voiceUrl.toString(), {
-				method: request.method,
-				headers: headersForVoice,
-				body: request.body,
-			});
-
-			const voiceNs = (
-				env as unknown as {
-					VOICE_CALL: {
-						idFromName(name: string): unknown;
-						get(id: unknown): { fetch(req: Request): Promise<Response> };
-					};
-				}
-			).VOICE_CALL;
-			const voiceStub = durableObjectStubByName(
-				voiceNs,
-				env,
-				`${tedi.slug}:${conversationKey}`,
-			);
-			const doResponse = await voiceStub.fetch(voiceRequest);
-
-			// Echo the auth-bearing subprotocol on the 101, exactly like /acp — a
-			// browser `new WebSocket(url, ["bearer-<token>"])` closes the socket
-			// unless the server echoes one offered protocol verbatim.
-			const acceptedProtocol = pickEchoableSubprotocol(
-				request.headers.get("Sec-WebSocket-Protocol"),
-			);
-			if (
-				acceptedProtocol &&
-				doResponse.status === 101 &&
-				doResponse.webSocket &&
-				!doResponse.headers.get("Sec-WebSocket-Protocol")
-			) {
-				const echoedHeaders = new Headers(doResponse.headers);
-				echoedHeaders.set("Sec-WebSocket-Protocol", acceptedProtocol);
-				return new Response(doResponse.body, {
-					status: doResponse.status,
-					statusText: doResponse.statusText,
-					headers: echoedHeaders,
-					webSocket: doResponse.webSocket,
-				});
-			}
-			return doResponse;
-		}
-
-		// /voice/input — DICTATION-ONLY WebSocket. Upgrades to the SIBLING
-		// `VoiceInputDO` (`withVoiceInput(Agent)`), keyed `${slug}:input`.
-		// STT-only: no TTS, no LLM consult. The browser streams PCM16 and
-		// receives `transcript` / `transcript_interim` events back. Auth MIRRORS
-		// the `/voice/call` path (Tedi V2 JWT / gateway browser token). Requires
-		// the same AI binding as `/voice/call`.
-		if (isVoiceInput) {
-			if (!(env as { AI?: unknown }).AI) {
-				return new Response(
-					JSON.stringify({
-						error: "Not Implemented",
-						message: "Voice (Workers AI) binding is not configured",
-					}),
-					{ status: 501, headers: { "Content-Type": "application/json" } },
-				);
-			}
-			const upgrade = request.headers.get("Upgrade")?.toLowerCase();
-			if (upgrade !== "websocket") {
-				// Plain GET → capability probe (no auth, no DO touch).
-				return Response.json({
-					status: "ok",
-					service: "tedi-runtime-voice-input",
-					transport: "websocket",
-					slug: tedi.slug,
-				});
-			}
-			const auth = await authenticateAcpUpgrade(request, env, tedi);
-			if (!auth.ok) return auth.response;
-
-			// Stamp validated attribution for VoiceInputDO diagnostics and direct
-			// provider-usage recording. Query params survive the DO upgrade path.
-			const inputUrl = new URL(request.url);
-			inputUrl.searchParams.set("slug", tedi.slug);
-			inputUrl.searchParams.set("tedi", tedi.id);
-			if (tedi.orgId) inputUrl.searchParams.set("organization", tedi.orgId);
-
-			const headersForInput = new Headers(request.headers);
-			headersForInput.set("X-Tedi-Id", tedi.id);
-			if (tedi.orgId) headersForInput.set("X-Tedi-Org-Id", tedi.orgId);
-			headersForInput.set("X-Tedi-Slug", tedi.slug);
-			headersForInput.set("X-Tedi-Auth-Subject", auth.subject);
-			headersForInput.delete(ACTING_USER_HEADER);
-			if (auth.actingUserId)
-				headersForInput.set(ACTING_USER_HEADER, auth.actingUserId);
-			if (auth.tediId) headersForInput.set("X-Tedi-Auth-TediId", auth.tediId);
-			if (auth.orgId) headersForInput.set("X-Tedi-Auth-OrgId", auth.orgId);
-
-			const inputRequest = new Request(inputUrl.toString(), {
-				method: request.method,
-				headers: headersForInput,
-				body: request.body,
-			});
-
-			const inputNs = (
-				env as unknown as {
-					VOICE_INPUT: {
-						idFromName(name: string): unknown;
-						get(id: unknown): { fetch(req: Request): Promise<Response> };
-					};
-				}
-			).VOICE_INPUT;
-			// Keyed `${slug}:input` — dictation sessions are ephemeral and per-slug.
-			// Single-active-session enforcement is inside VoiceInputDO.beforeCallStart.
-			const inputStub = durableObjectStubByName(
-				inputNs,
-				env,
-				`${tedi.slug}:input`,
-			);
-			const doResponse = await inputStub.fetch(inputRequest);
-
-			// Echo the auth-bearing subprotocol on the 101 — same pattern as /acp
-			// and /voice/call.
-			const acceptedProtocol = pickEchoableSubprotocol(
-				request.headers.get("Sec-WebSocket-Protocol"),
-			);
-			if (
-				acceptedProtocol &&
-				doResponse.status === 101 &&
-				doResponse.webSocket &&
-				!doResponse.headers.get("Sec-WebSocket-Protocol")
-			) {
-				const echoedHeaders = new Headers(doResponse.headers);
-				echoedHeaders.set("Sec-WebSocket-Protocol", acceptedProtocol);
-				return new Response(doResponse.body, {
-					status: doResponse.status,
-					statusText: doResponse.statusText,
-					headers: echoedHeaders,
-					webSocket: doResponse.webSocket,
-				});
-			}
-			return doResponse;
-		}
-
-		if (isVoiceTranscription) {
-			const origin = request.headers.get("Origin") ?? "";
-			const corsHeaders = new Headers({
-				"Access-Control-Allow-Headers": "Authorization, Content-Type",
-				"Access-Control-Allow-Methods": "POST, OPTIONS",
-				// Echoed raw, then enforced below against auth.allowedOrigin (403):
-				// a per-tedi single origin, not the worker-kit allowlist.
-				"Access-Control-Allow-Origin": origin,
-				Vary: "Origin",
-			});
-			if (request.method === "OPTIONS")
-				return new Response(null, { status: 204, headers: corsHeaders });
-			if (request.method !== "POST")
-				return new Response("Method Not Allowed", {
-					status: 405,
-					headers: corsHeaders,
-				});
-			const auth = await authenticateAcpUpgrade(request, env, tedi);
-			if (!auth.ok) return auth.response;
-			if (auth.allowedOrigin && origin !== auth.allowedOrigin)
-				return new Response("Forbidden", { status: 403, headers: corsHeaders });
-			let file: File | string | null = null;
-			let language: string | undefined;
-			try {
-				const form = await request.formData();
-				file = form.get("file");
-				const requestedLanguage = form.get("language");
-				if (typeof requestedLanguage === "string") language = requestedLanguage;
-			} catch {
-				// handled by the validation below
-			}
-			if (!(file instanceof File) || file.size === 0)
-				return Response.json(
-					{ error: "Audio file is required" },
-					{ status: 400, headers: corsHeaders },
-				);
-			if (file.size > 25 * 1024 * 1024)
-				return Response.json(
-					{ error: "Audio recording is too large" },
-					{ status: 413, headers: corsHeaders },
-				);
-			try {
-				const result = await transcribeAudioAttachment(
-					env as unknown as Parameters<typeof transcribeAudioAttachment>[0],
-					{
-						type: "audio",
-						content: encodeBase64Audio(
-							new Uint8Array(await file.arrayBuffer()),
-						),
-						fileName: file.name || "dictation.webm",
-						mimeType: file.type || "audio/webm",
-					},
-					{
-						billing: runtimeVoiceBilling(env, {
-							organizationId: tedi.orgId ?? "",
-							tediId: tedi.id,
-							userId: auth.actingUserId,
-						}),
-						gatewayMetadata: {
-							channel: "composer-dictation",
-							tediId: tedi.id,
-							organizationId: tedi.orgId ?? undefined,
-						},
-						language,
-					},
-				);
-				return Response.json(result, { headers: corsHeaders });
-			} catch (error) {
-				if (error instanceof VoiceBillingRefusal)
-					return Response.json(
-						{ error: error.message, code: error.code },
-						{ status: 403, headers: corsHeaders },
-					);
-				console.error("[tedi.voice.transcription] failed", {
-					tediId: tedi.id,
-					exception: exceptionTopology(error),
-				});
-				return Response.json(
-					{
-						error:
-							error instanceof Error &&
-							/^(EU_PROVIDER_|RESIDENCY_POLICY_)/.test(error.message)
-								? error.message
-								: "Transcription failed",
-					},
-					{ status: 502, headers: corsHeaders },
-				);
-			}
+		switch (url.pathname) {
+			case "/voice/provider-health":
+				return handleVoiceProviderHealth(request, env, tedi);
+			case "/voice/call":
+				return handleVoiceCall(request, env, tedi);
+			case "/voice/input":
+				return handleVoiceInput(request, env, tedi);
+			case "/voice/transcribe":
+				return handleVoiceTranscription(request, env, tedi);
 		}
 
 		// `/__admin/*` — operator workflow control surface (P11.3). The Worker
