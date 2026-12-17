@@ -51,8 +51,8 @@ export async function registerFlowWatchTask(input: {
 }
 
 /**
- * Apply a terminal skill-run report from skill-runtime. Returns whether a
- * task row was settled (false for a run with no task, or one already settled).
+ * Apply a terminal skill-run report from skill-runtime. Returns true only
+ * when the report settles an open task row.
  */
 export async function settleFlowWatchTask(
 	env: CloudflareEnv,
@@ -63,7 +63,7 @@ export async function settleFlowWatchTask(
 	if (
 		typeof organizationId !== "string" ||
 		typeof runId !== "string" ||
-		typeof status !== "string"
+		(status !== "completed" && status !== "failed" && status !== "cancelled")
 	)
 		return false;
 	const taskId = flowWatchTaskId(runId);

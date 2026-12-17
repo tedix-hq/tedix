@@ -10,6 +10,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { eq } from "drizzle-orm";
+import { flowWatchTaskId, settleFlowWatchTask } from "./flow-watch-task";
+import { publishMcpTaskNotification } from "../subscription-publisher";
 import {
 	cancelGenericTask,
 	createGenericTask,
@@ -66,6 +68,36 @@ for (const store of ["d1", "postgres"] as const) {
 		}, 30000);
 		afterAll(async () => {
 			await close?.();
+		});
+
+		it("leaves a flow watch task untouched when the run is still running", async () => {
+			await withCoreStore(env, async () => {
+				const runId = crypto.randomUUID();
+				const organizationId = "org";
+				const rowId = await createGenericTask({
+					env,
+					taskId: flowWatchTaskId(runId),
+					orgId: organizationId,
+					appId: "app",
+					toolName: "flow.watch",
+				});
+				const table = coreTable(db, mcpTasks);
+				const readRow = () =>
+					db.select().from(table).where(eq(table.id, rowId));
+				const before = await readRow();
+				expect(before).toMatchObject([{ status: "working" }]);
+				vi.mocked(publishMcpTaskNotification).mockClear();
+
+				await expect(
+					settleFlowWatchTask(env as CloudflareEnv, {
+						organizationId,
+						runId,
+						status: "running",
+					}),
+				).resolves.toBe(false);
+				expect(await readRow()).toEqual(before);
+				expect(publishMcpTaskNotification).not.toHaveBeenCalled();
+			});
 		});
 
 		it("keeps cross-org task handles isolated at the store boundary", async () => {
