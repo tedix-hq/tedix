@@ -268,7 +268,7 @@ in-flow sticky chrome inside its own scroller uses local `z-10` or below.
 ### Tenant OS appearance
 
 Organization admins may publish a constrained appearance profile
-(`OrganizationOsThemeSchema` in `packages/api-contract/src/schemas/organization.ts`):
+(`OrganizationOsThemeSchema` in `packages/api-contract/src/schemas/os-theme.ts`):
 light/dark accent, background, foreground, surface contrast, and allowlisted
 fonts. It never carries arbitrary CSS, classes, or font URLs; color pairs are
 contrast-validated at the API, and secondary surfaces are derived with
