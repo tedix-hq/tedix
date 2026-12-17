@@ -23,13 +23,26 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { ItemLinks } from "./workspace-item-access";
-import { workspaceAddress } from "./workspace-share-text";
+import {
+	errorText,
+	inviteFailureText,
+	workspaceAddress,
+} from "./workspace-share-text";
 
 it("builds the workspace address without a key", () => {
 	const workspaceId = "11111111-1111-4111-8111-111111111111";
 	expect(workspaceAddress("https://os.example.test", workspaceId)).toBe(
 		`https://os.example.test/shared/workspace/${workspaceId}`,
 	);
+});
+
+it("uses the sharing fallbacks when a request fails to reach the server", () => {
+	const error = new TypeError("Failed to fetch");
+	const fallback = "Couldn't save the link.";
+	const email = "person@example.test";
+
+	expect(errorText(error, fallback)).toBe(fallback);
+	expect(inviteFailureText(email, error)).toBe(`Couldn't add ${email}.`);
 });
 
 it.each(["gadget", "output"] as const)(

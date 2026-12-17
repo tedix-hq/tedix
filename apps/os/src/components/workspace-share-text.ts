@@ -3,6 +3,7 @@ import type {
 	OsCollaboratorRole,
 	OsCollaboratorTarget,
 } from "@tedix/api-contract/schemas/os-collaborators";
+import { errorMessage } from "@/lib/orpc-error";
 import { sourceLabel } from "@/lib/workspace-sources";
 
 export const ROLE_LABEL: Record<OsCollaboratorRole, string> = {
@@ -38,7 +39,7 @@ export function parseInviteEmails(text: string): string[] {
 
 /** Why one address could not be added, naming that address. */
 export function inviteFailureText(email: string, error: unknown): string {
-	const message = error instanceof Error ? error.message.trim() : "";
+	const message = errorMessage(error, "").trim();
 	if (!message) return `Couldn't add ${email}.`;
 	return message.includes("that email")
 		? message.replace("that email", email)
@@ -76,7 +77,7 @@ export function removalConsequences(
 }
 
 export function errorText(error: unknown, fallback: string): string {
-	return error instanceof Error && error.message ? error.message : fallback;
+	return errorMessage(error, fallback);
 }
 
 /** After a role change, name anyone else whose access fell with it. */
