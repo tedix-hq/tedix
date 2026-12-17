@@ -11,6 +11,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { gadgetExecutionsQueryOptions } from "@/lib/query-options/workspace-apps";
@@ -128,9 +129,8 @@ export function AppCallLogs({
 		if (live && pane.current)
 			pane.current.scrollTop = pane.current.scrollHeight;
 	}, [live, lastLine, level]);
-	const emptyMessage = traces.isPending
-		? "Loading logs…"
-		: level !== "all"
+	const emptyMessage =
+		level !== "all"
 			? "No lines at this level."
 			: !live
 				? "Paused. Resume to see new lines."
@@ -219,11 +219,21 @@ export function AppCallLogs({
 						{line.message}
 					</div>
 				))}
-				{!traces.isError && lines.length === 0 && (
+				{live && traces.isPending ? (
+					<div
+						role="status"
+						aria-label="Loading logs"
+						className="grid gap-2 py-1"
+					>
+						<Skeleton aria-hidden className="h-3 w-4/5" />
+						<Skeleton aria-hidden className="h-3 w-3/5" />
+						<Skeleton aria-hidden className="h-3 w-2/3" />
+					</div>
+				) : !traces.isError && lines.length === 0 ? (
 					<Text as="span" role="label" tone="secondary" className="font-sans">
 						{emptyMessage}
 					</Text>
-				)}
+				) : null}
 			</Surface>
 			{(clipped || traces.data?.truncated) && (
 				<Text role="caption" tone="secondary">
