@@ -92,6 +92,7 @@ export async function listLatestWorkAttemptSummaries(
 		workItemIds: string[];
 		includeDelivery?: boolean;
 		includeCommitProof?: boolean;
+		includeCiEvidence?: boolean;
 		includeFirstStart?: boolean;
 		includeAttemptNumber?: boolean;
 	},
@@ -107,6 +108,7 @@ export async function listLatestWorkAttemptSummaries(
 			firstAttemptStartedAt?: string | null;
 			attemptNumber?: number;
 			commitProof?: { shas: string[]; repository: string | null };
+			ci?: { runId: number; commitSha: string; href: string };
 			delivery?: {
 				landedAt: string | null;
 				verifiedAt: string | null;
@@ -166,7 +168,7 @@ export async function listLatestWorkAttemptSummaries(
 				outcome: workAttempts.outcome,
 				finishedAt: workAttempts.finishedAt,
 				...delivery,
-				...(params.includeCommitProof
+				...(params.includeCommitProof || params.includeCiEvidence
 					? {
 							settlementJson: sql<
 								string | null
@@ -177,6 +179,16 @@ export async function listLatestWorkAttemptSummaries(
 								"merge",
 								"repository",
 							]),
+						}
+					: {}),
+				...(params.includeCiEvidence
+					? {
+							laneRepositoryProof: jsonRead(
+								db,
+								workAttempts.metadata,
+								["laneResult", "repositoryProof"],
+								"json",
+							).as("lane_repository_proof"),
 						}
 					: {}),
 				...(params.includeAttemptNumber
@@ -210,6 +222,7 @@ export async function listLatestWorkAttemptSummaries(
 			remaining,
 			settlementJson,
 			mergeRepository,
+			laneRepositoryProof,
 			...row
 		} of rows) {
 			const settlement = settlementJson
@@ -220,9 +233,13 @@ export async function listLatestWorkAttemptSummaries(
 				settlement && "repository" in settlement
 					? (settlement.repository ?? mergeRepository)
 					: mergeRepository;
+			const ci = params.includeCiEvidence
+				? readAttemptCiEvidence(settlement, laneRepositoryProof)
+				: undefined;
 			summaries.set(workItemId, {
 				...row,
-				...(shas.length
+				...(ci ? { ci } : {}),
+				...(params.includeCommitProof && shas.length
 					? {
 							commitProof: {
 								shas,
@@ -250,6 +267,51 @@ export async function listLatestWorkAttemptSummaries(
 		}
 	}
 	return summaries;
+}
+
+function readAttemptCiEvidence(
+	settlement: ReturnType<typeof WorkAttemptSettlementSchema.parse> | undefined,
+	proof: unknown,
+) {
+	if (
+		settlement?.mode === "repository_commit" ||
+		settlement?.mode === "verified_existing"
+	) {
+		const href = settlement.evidenceUri;
+		if (
+			/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+(?:\/attempts\/\d+)?$/.test(
+				href,
+			)
+		)
+			return {
+				runId: settlement.runId,
+				commitSha: settlement.runCommitSha,
+				href,
+			};
+	}
+	if (typeof proof === "string") {
+		try {
+			proof = JSON.parse(proof);
+		} catch {
+			return;
+		}
+	}
+	if (!proof || typeof proof !== "object") return;
+	const { repository, runId, commitSha } = proof as Record<string, unknown>;
+	if (
+		typeof repository === "string" &&
+		/^[\w.-]+\/[\w.-]+$/.test(repository) &&
+		typeof runId === "number" &&
+		Number.isSafeInteger(runId) &&
+		runId > 0 &&
+		typeof commitSha === "string" &&
+		/^[a-f0-9]{40}$/i.test(commitSha)
+	)
+		return {
+			runId,
+			commitSha,
+			href: `https://github.com/${repository}/actions/runs/${runId}`,
+		};
 }
 
 export async function getWorkItemIdForAttempt(

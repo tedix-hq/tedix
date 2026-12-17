@@ -471,6 +471,44 @@ const AppRuntimeWorkPageSchema = z.strictObject({
 export const AppRuntimeWorkReadSchema = z.union([
 	AppRuntimeWorkPageSchema,
 	z.strictObject({
+		view: z.literal("groups"),
+		projectId: z.uuid(),
+		cursor: z
+			.strictObject({ createdAt: z.iso.datetime(), id: z.uuid() })
+			.optional(),
+		limit: z.number().int().min(1).max(50).default(20),
+	}),
+	z.strictObject({
+		view: z.literal("group"),
+		projectId: z.uuid(),
+		epicId: z.uuid(),
+		limit: z.number().int().min(1).max(20).default(20),
+		offset: z.number().int().min(0).max(10000).default(0),
+		workItemIds: z
+			.array(z.uuid())
+			.min(1)
+			.max(20)
+			.optional()
+			.describe(
+				"Refresh these group members only. Every ID must still belong to the granted project's group.",
+			),
+	}),
+	z.strictObject({
+		view: z.literal("groupChanges"),
+		projectId: z.uuid(),
+		epicId: z.uuid(),
+		afterSequence: z
+			.number()
+			.int()
+			.nonnegative()
+			.max(Number.MAX_SAFE_INTEGER)
+			.optional()
+			.describe(
+				"Omit to get a cursor before loading the group snapshot, then pass the returned cursor to read changes.",
+			),
+		limit: z.number().int().min(1).max(100).default(50),
+	}),
+	z.strictObject({
 		view: z.literal("areaSummary"),
 		projectId: z.uuid(),
 	}),

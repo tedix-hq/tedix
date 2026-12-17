@@ -326,6 +326,25 @@ export async function getWorkCase(
 	return requireWorkCase(db, p.orgId, p.caseId);
 }
 
+export async function getProjectWorkGroup(
+	db: DbQueryClient,
+	p: { orgId: string; projectId: string; epicId: string },
+) {
+	const cases = coreTable(db, d1WorkCases);
+	const [group] = await db
+		.select({ id: cases.id, title: cases.title, stage: cases.stage })
+		.from(cases)
+		.where(
+			and(
+				eq(cases.orgId, p.orgId),
+				eq(cases.projectId, p.projectId),
+				eq(cases.id, p.epicId),
+			),
+		)
+		.limit(1);
+	return group;
+}
+
 export async function listWorkCases(
 	db: DbQueryClient,
 	p: {

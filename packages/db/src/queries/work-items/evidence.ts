@@ -256,24 +256,23 @@ export async function submitWorkItemEvidence(
 	return evidence;
 }
 
-export async function listWorkItemEvidence(
+interface ListWorkItemEvidenceParams {
+	orgId: string;
+	workItemId: string;
+	attemptId?: string;
+	claimKey?: string;
+	disposition?: WorkEvidence["disposition"];
+	cursor?: { submittedAt: string; id: string };
+	limit?: number;
+}
+
+function buildWorkItemEvidencePage(
 	db: DbQueryClient,
-	params: {
-		orgId: string;
-		workItemId: string;
-		attemptId?: string;
-		claimKey?: string;
-		disposition?: WorkEvidence["disposition"];
-		cursor?: { submittedAt: string; id: string };
-		limit?: number;
-	},
-): Promise<{
-	data: WorkEvidence[];
-	nextCursor: { submittedAt: string; id: string } | null;
-}> {
+	params: ListWorkItemEvidenceParams,
+	limit: number,
+) {
 	const { workEvidence } = evidenceTables(db);
-	const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 50)), 100);
-	const rows = await db
+	return db
 		.select()
 		.from(workEvidence)
 		.where(
@@ -302,6 +301,9 @@ export async function listWorkItemEvidence(
 		)
 		.orderBy(desc(workEvidence.submittedAt), desc(workEvidence.id))
 		.limit(limit + 1);
+}
+
+function workItemEvidencePage(rows: WorkEvidence[], limit: number) {
 	const data = rows.slice(0, limit),
 		last = data.at(-1);
 	return {
@@ -311,6 +313,36 @@ export async function listWorkItemEvidence(
 				? { submittedAt: last.submittedAt, id: last.id }
 				: null,
 	};
+}
+
+export async function listWorkItemEvidence(
+	db: DbQueryClient,
+	params: ListWorkItemEvidenceParams,
+) {
+	const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 50)), 100);
+	return workItemEvidencePage(
+		await buildWorkItemEvidencePage(db, params, limit),
+		limit,
+	);
+}
+
+/** Reuse the indexed evidence read for the members on one bounded group page. */
+export async function listGroupVerificationEvidence(
+	db: DbQueryClient,
+	orgId: string,
+	workItemIds: readonly string[],
+) {
+	const limit = 3;
+	const [first, ...rest] = workItemIds.map((workItemId) =>
+		buildWorkItemEvidencePage(
+			db,
+			{ orgId, workItemId, claimKey: "verification" },
+			limit,
+		),
+	);
+	if (!first) return [];
+	const pages = await db.batch([first, ...rest]);
+	return pages.map((rows) => workItemEvidencePage(rows, limit));
 }
 
 export async function getWorkItemEvidence(

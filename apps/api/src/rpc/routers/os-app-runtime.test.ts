@@ -42,7 +42,10 @@ import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
 import { projects } from "@tedix/db/schema/projects";
 import {
+	workAttemptOutcomes,
 	workAttempts,
+	workEvents,
+	workEvidence,
 	workItemRelations,
 	workItems,
 } from "@tedix/db/schema/work-items";
@@ -2582,6 +2585,214 @@ describe("workspace app live Work board reads", () => {
 			toolId: "read_work_attempt_outcomes",
 			providerResourceId: "org-1",
 		});
+	});
+
+	it("pages a granted Work group and refreshes only its current project members", async () => {
+		const f = await boardFixture();
+		const epicId = crypto.randomUUID();
+		const otherEpicId = crypto.randomUUID();
+		const second = crypto.randomUUID();
+		const orgId = "org-1";
+		const href = "https://github.com/example/project/actions/runs/12";
+		const sha = "a".repeat(40);
+		await f.db.insert(workCases).values(
+			[
+				[epicId, projectId],
+				[otherEpicId, otherProjectId],
+			].map(([id, projectId]) => ({
+				id: id!,
+				projectId,
+				orgId,
+				title: "Test group",
+				kind: "delivery",
+				accountableOwnerType: "system" as const,
+				accountableOwnerId: "tedix",
+				openedAt: at,
+				createdAt: at,
+				updatedAt: at,
+			})),
+		);
+		await f.db.insert(workItems).values(
+			[
+				{ id: second, title: "Second member", createdAt: at },
+				{
+					id: crypto.randomUUID(),
+					title: "Observed push",
+					createdAt: at,
+					metadata: {
+						repositoryObserver: 1,
+						event: { kind: "push", sha },
+						shipResults: {
+							api: { green: true, occurredAt: at, evidenceUrl: href },
+						},
+					},
+				},
+			].map((item) => ({ ...workDefaults, orgId, projectId, ...item })),
+		);
+		await f.db.insert(workCaseItems).values(
+			[boardItem, second, otherItem].map((workItemId) => ({
+				id: crypto.randomUUID(),
+				orgId,
+				caseId: epicId,
+				workItemId,
+				discoveredAt: at,
+			})),
+		);
+		await f.db.insert(workItemRelations).values(
+			[second, otherItem].map((fromWorkItemId) => ({
+				id: crypto.randomUUID(),
+				orgId,
+				fromWorkItemId,
+				toWorkItemId: boardItem,
+				relationType: "blocks" as const,
+				createdAt: at,
+			})),
+		);
+		const attemptId = crypto.randomUUID();
+		const evidenceId = crypto.randomUUID();
+		await seedAttempts(f, orgId, at, [
+			{ workItemId: second, runtimeState: "running" },
+			{
+				id: attemptId,
+				workItemId: boardItem,
+				finishedAt: at,
+				runtimeState: "finished",
+				outcome: "succeeded",
+				metadata: {
+					settlement: { mode: "commit", commitShas: [sha] },
+					laneResult: {
+						repositoryProof: {
+							repository: "example/project",
+							commitSha: sha,
+							runId: 12,
+						},
+						evidenceRefs: [evidenceId],
+					},
+				},
+			},
+		]);
+		await f.db.insert(workEvidence).values({
+			id: evidenceId,
+			orgId,
+			workItemId: boardItem,
+			attemptId,
+			claimKey: "verification",
+			kind: "test_report",
+			uri: href,
+			submittedByType: "system",
+			submittedById: "test",
+			submittedAt: at,
+		});
+		await f.db.insert(workAttemptOutcomes).values({
+			id: crypto.randomUUID(),
+			orgId,
+			attemptId,
+			workItemId: boardItem,
+			attemptNumber: 1,
+			workKind: "coding",
+			riskLevel: "low",
+			projectId,
+			executorType: "tedi",
+			executorId: "tedi-1",
+			outcome: "succeeded",
+			startedAt: at,
+			finishedAt: at,
+			estimatedCostUsd: 0.125,
+		});
+		const query = { projectId, epicId };
+		const group = { view: "group", ...query };
+		const changes = { view: "groupChanges", ...query };
+		const baseline = (await f.readBoard(changes)) as { afterSequence: number };
+		expect(await f.readBoard({ view: "groups", projectId })).toMatchObject({
+			groups: [{ id: epicId }],
+			nextCursor: null,
+		});
+		expect(await f.readBoard({ ...group, limit: 1 })).toMatchObject({
+			rows: [expect.anything()],
+			nextOffset: 1,
+		});
+		expect(await f.readBoard({ ...group, limit: 1, offset: 1 })).toMatchObject({
+			rows: [expect.anything()],
+			nextOffset: null,
+		});
+		const refreshed = await f.readBoard({ ...group, workItemIds: [boardItem] });
+		expect(refreshed).toMatchObject({
+			rows: [
+				{
+					id: boardItem,
+					readiness: { ready: false },
+					blockers: [{ id: second }],
+					activeAgent: null,
+					ci: { href, commitSha: sha },
+					ship: { sha, results: { api: { green: true, evidenceUrl: href } } },
+					verification: {
+						verifiedAt: at,
+						evidence: [{ id: evidenceId, href }],
+						hasMore: false,
+					},
+					cost: { usd: 0.125, runs: 1, unreported: 0 },
+				},
+			],
+		});
+		expect(
+			await f.readBoard({ ...group, workItemIds: [second] }),
+		).toMatchObject({
+			rows: [
+				{
+					id: second,
+					activeAgent: { executorId: "tedi-1" },
+					ci: null,
+					ship: null,
+					verification: { verifiedAt: null, evidence: [], hasMore: false },
+					cost: null,
+				},
+			],
+		});
+		for (const denied of [
+			{ ...group, workItemIds: [boardItem, otherItem] },
+			{ ...group, projectId: otherProjectId },
+			{ ...changes, epicId: otherEpicId },
+		])
+			await expectErrorCode(f.readBoard(denied), "FORBIDDEN");
+		await f.db.insert(workEvents).values(
+			[boardItem, otherItem, second].map((workItemId) => ({
+				id: crypto.randomUUID(),
+				orgId,
+				workItemId,
+				occurredAt: at,
+				eventType: "work.specification_updated",
+				actorType: "system" as const,
+				actorId: "test",
+				payload: { privateNote: "private" },
+			})),
+		);
+		const delta = (await f.readBoard({
+			...changes,
+			afterSequence: baseline.afterSequence,
+			limit: 1,
+		})) as { afterSequence: number };
+		expect(delta).toMatchObject({
+			changes: [
+				{
+					workItemId: boardItem,
+					timestamp: at,
+					type: "work.specification_updated",
+				},
+			],
+			hasMore: true,
+		});
+		expect(JSON.stringify(delta)).not.toContain("private");
+		const last = (await f.readBoard({
+			...changes,
+			afterSequence: delta.afterSequence,
+		})) as { afterSequence: number };
+		expect(last).toMatchObject({
+			changes: [{ workItemId: second }],
+			hasMore: false,
+		});
+		expect(
+			await f.readBoard({ ...changes, afterSequence: last.afterSequence }),
+		).toMatchObject({ changes: [], hasMore: false });
 	});
 
 	it("reads epic progress only within the granted project and reports live dependencies", async () => {

@@ -23,6 +23,7 @@ import {
 	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
+import { workCaseItems } from "../../schema/work-factory";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import { excludeWorkItemProject } from "./project-access";
 
@@ -233,6 +234,78 @@ const CHANGE_BY_EVENT_TYPE = {
 } as const;
 
 const WORK_STATE_CHANGE_EVENT_TYPES = Object.keys(CHANGE_BY_EVENT_TYPE);
+
+/** Project-indexed ledger for a group's current members. Never expose payloads. */
+export async function readWorkGroupChanges(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		projectId: string;
+		epicId: string;
+		afterSequence?: number;
+		limit: number;
+	},
+) {
+	const events = coreTable(db, d1WorkEvents);
+	const projectScope = and(
+		eq(events.orgId, p.orgId),
+		eq(events.projectId, p.projectId),
+	);
+	const [head] = await db
+		.select({ sequence: events.sequence })
+		.from(events)
+		.where(projectScope)
+		.orderBy(desc(events.sequence))
+		.limit(1);
+	const through = head?.sequence ?? 0;
+	const after = p.afterSequence;
+	if (after === undefined || after >= through)
+		return { changes: [], afterSequence: after ?? through, hasMore: false };
+
+	const items = coreTable(db, d1WorkItems);
+	const links = coreTable(db, workCaseItems);
+	const members = db
+		.select({ id: items.id })
+		.from(links)
+		.innerJoin(
+			items,
+			and(eq(items.orgId, links.orgId), eq(items.id, links.workItemId)),
+		)
+		.where(
+			and(
+				eq(links.orgId, p.orgId),
+				eq(links.caseId, p.epicId),
+				eq(items.projectId, p.projectId),
+			),
+		);
+	const rows = await db
+		.select({
+			sequence: events.sequence,
+			id: events.id,
+			workItemId: events.workItemId,
+			type: events.eventType,
+			timestamp: events.occurredAt,
+		})
+		.from(events)
+		.where(
+			and(
+				projectScope,
+				// bound-params: membership is resolved with org, group and project IDs.
+				inArray(events.workItemId, members),
+				gt(events.sequence, after),
+				lte(events.sequence, through),
+			),
+		)
+		.orderBy(asc(events.sequence))
+		.limit(p.limit + 1);
+	const changes = rows.slice(0, p.limit);
+	const hasMore = rows.length > p.limit;
+	return {
+		changes,
+		afterSequence: hasMore ? changes.at(-1)!.sequence : through,
+		hasMore,
+	};
+}
 
 export type WorkStateChangeEventRow = Pick<
 	WorkEvent,

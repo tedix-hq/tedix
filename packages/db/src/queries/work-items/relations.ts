@@ -1,7 +1,11 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { recordWorkRelationEdges } from "../decision-graph-writers";
 import { coreTable } from "../../core-store/client";
-import { anyIds, jsonParameter } from "../../core-store/dialect";
+import {
+	anyIds,
+	jsonParameter,
+	sqliteIndexHint,
+} from "../../core-store/dialect";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import { decisionEdges } from "../../schema/decision-graph";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -157,10 +161,11 @@ export function listActiveWorkItemBlockers(
 	db: DbQueryClient,
 	orgId: string,
 	workItemIds: readonly string[],
+	scope?: { projectId: string; limit: number },
 ) {
 	const items = coreTable(db, workItems);
 	const relations = coreTable(db, workItemRelations);
-	return db
+	const query = db
 		.select({
 			workItemId: relations.toWorkItemId,
 			id: items.id,
@@ -176,8 +181,12 @@ export function listActiveWorkItemBlockers(
 		)
 		.where(
 			and(
-				eq(relations.orgId, orgId),
+				// For a bounded group page, seek its incoming edges by target.
+				scope
+					? sql`${sqliteIndexHint(db, relations.orgId)} = ${orgId}`
+					: eq(relations.orgId, orgId),
 				anyIds(db, relations.toWorkItemId, workItemIds),
+				scope ? eq(items.projectId, scope.projectId) : undefined,
 				eq(relations.relationType, "blocks"),
 				dependencyBlocks(
 					db,
@@ -192,6 +201,7 @@ export function listActiveWorkItemBlockers(
 			),
 		)
 		.orderBy(asc(items.createdAt), asc(items.id));
+	return scope ? query.limit(scope.limit) : query;
 }
 
 export async function findWorkItemsBlockedBy(

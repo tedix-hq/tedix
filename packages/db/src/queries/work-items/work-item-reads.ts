@@ -240,6 +240,7 @@ export interface ListWorkItemsPageOptions {
 	/** Leave out one project's rows before counting and paging. */
 	excludeProjectId?: string;
 	epicId?: string;
+	workItemIds?: readonly string[];
 	parentWorkItemId?: string | null;
 	disposition?: WorkItem["disposition"];
 	/** Leave out rows with this disposition, e.g. proposals still in triage. */
@@ -403,6 +404,9 @@ export async function listWorkItemsPage(
 		isNull(storeWorkItems.dispatchState),
 	);
 	const filters = [
+		options.workItemIds
+			? anyIds(db, storeWorkItems.id, options.workItemIds)
+			: undefined,
 		options.epicId
 			? exists(
 					db
@@ -421,7 +425,9 @@ export async function listWorkItemsPage(
 			? undefined
 			: options.projectId === null
 				? isNull(storeWorkItems.projectId)
-				: eq(storeWorkItems.projectId, options.projectId),
+				: options.workItemIds
+					? sql`${sqliteIndexHint(db, storeWorkItems.projectId)} = ${options.projectId}`
+					: eq(storeWorkItems.projectId, options.projectId),
 		options.excludeProjectId
 			? or(
 					isNull(storeWorkItems.projectId),
@@ -675,9 +681,10 @@ export async function listWorkItemsPage(
 				)
 			: undefined,
 	];
-	// Drive D1 text search from FTS rowids instead of scanning the org index.
+	// Drive D1 search and targeted refresh from the requested row IDs.
 	const orgFilter =
-		options.searchText !== undefined && coreStore(db) === "d1"
+		(options.searchText !== undefined || options.workItemIds) &&
+		coreStore(db) === "d1"
 			? sql`${sqliteIndexHint(db, storeWorkItems.orgId)} = ${options.orgId}`
 			: eq(storeWorkItems.orgId, options.orgId);
 	const where = and(orgFilter, ...filters);

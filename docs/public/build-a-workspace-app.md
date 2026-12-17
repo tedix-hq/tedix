@@ -1236,7 +1236,7 @@ working on it, or `null`). `limit` is 1 to 50; `pagination.hasMore` says
 whether another page exists. Rows come only from the bound project. Passing a
 different `projectId` is refused.
 
-Two other views read the same bound project:
+Other views read the same bound project:
 
 - `{ view: "progress", projectId }` returns counts and the open items that
   need attention. Each listed item says whether it is waiting on a person
@@ -1249,6 +1249,23 @@ Two other views read the same bound project:
   result per surface for that commit (`green`, `occurredAt`, `evidenceUrl`).
   The first push is the branch head; the newest push with a green result is
   what Ship last reported live.
+- `{ view: "groups", projectId, limit, cursor }` lists work groups for a
+  picker. Pass `nextCursor` as `cursor` to continue. Each page contains up to
+  50 groups.
+- `{ view: "group", projectId, epicId, limit, offset }` reads up to 20
+  members, with `nextOffset` for the next page. It includes readiness,
+  active agent, blockers, CI, Ship, verification evidence and reported run
+  costs. A missing CI receipt, Ship result, or cost is `null`. Work linked
+  from another project stays outside the results. Bind and grant that
+  project in its own slot to read its Work.
+- Call `{ view: "groupChanges", projectId, epicId }` before loading the
+  member pages. Poll with the returned `afterSequence` for timestamped
+  activity, advancing it on every response. Continue immediately when
+  `hasMore` is true. Refresh the affected members by supplying up to 20
+  `workItemIds` to the `group` view. The whole selection is refused if
+  any ID has left the group or project. Reload member pages periodically
+  to reconcile membership changes and data that changes between Work events,
+  such as runner heartbeats.
 
 Any Work slot also accepts `{ view: "deployment" }`. It asks each Tedix
 surface which commit it serves right now and returns `readAt` and

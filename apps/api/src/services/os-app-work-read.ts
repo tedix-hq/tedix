@@ -55,7 +55,10 @@ export async function readWorkspaceAppWork(
 			!hasRequiredScope(context, "mcp:work.read") ||
 			resource.resourceType !== "project" ||
 			resource.connectionScope !== "tenant" ||
-			("view" in args && args.view !== "progress" && args.view !== "ship") ||
+			("view" in args &&
+				!["progress", "ship", "groups", "group", "groupChanges"].includes(
+					args.view,
+				)) ||
 			(await excludedAgentReviewProjectId(context, resource.organizationId)) ===
 				resource.providerResourceId
 		)
@@ -138,6 +141,33 @@ async function readWorkData(
 	);
 	if (!project) throw workReadForbidden();
 	const projectSummary = { id: project.id, name: project.name };
+	if (
+		"view" in args &&
+		(args.view === "groups" ||
+			args.view === "group" ||
+			args.view === "groupChanges")
+	) {
+		if (
+			resource.connectionScope !== "tenant" ||
+			(await excludedAgentReviewProjectId(context, resource.organizationId)) ===
+				project.id
+		)
+			throw workReadForbidden();
+		const { readWorkspaceWorkGroup } = await import("./os-app-work-group");
+		const { data, count } = await readWorkspaceWorkGroup(
+			context.db,
+			resource.organizationId,
+			args,
+		);
+		return {
+			data: { project: projectSummary, ...data },
+			receipt: {
+				toolId: "read_work_group",
+				epicId: "epicId" in args ? args.epicId : undefined,
+				output: { view: args.view, count },
+			},
+		};
+	}
 	let result;
 	let receipt;
 	if ("view" in args && args.view === "ship") {
