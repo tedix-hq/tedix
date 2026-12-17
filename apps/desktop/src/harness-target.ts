@@ -166,6 +166,14 @@ function claudeCode(): string | undefined {
 	}
 }
 
+function isStandaloneCommand(candidate: string, bundled: string): boolean {
+	try {
+		return realpathSync(candidate) !== realpathSync(bundled);
+	} catch {
+		return false;
+	}
+}
+
 export function harnessTarget(host: Harness) {
 	const spec = HOSTS[host];
 	const app = desktopAppPath(spec.app);
@@ -179,8 +187,9 @@ export function harnessTarget(host: Harness) {
 	const names = "commands" in spec ? spec.commands : [host];
 	const standalone = names
 		.map((name) =>
-			findCommand(name, (candidate) =>
-				bundled ? realpathSync(candidate) !== realpathSync(bundled) : true,
+			findCommand(
+				name,
+				(candidate) => !bundled || isStandaloneCommand(candidate, bundled),
 			),
 		)
 		.find(Boolean);
