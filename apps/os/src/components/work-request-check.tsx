@@ -2,7 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { Textarea } from "@/components/kumo/textarea";
+import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -17,8 +19,13 @@ export function WorkRequestCheck({ itemId }: { itemId: string }) {
 				id: itemId,
 				reason: reason.trim(),
 			}),
-		onSuccess: () => {
+		onSuccess: (check) => {
 			setOpen(false);
+			toast.success("Check requested", {
+				description: check?.id ? (
+					<Link href={`/work/items/${check.id}`}>Open Check</Link>
+				) : undefined,
+			});
 			return client.invalidateQueries({
 				queryKey: osQuery.workItems.key({ type: "query" }),
 			});
