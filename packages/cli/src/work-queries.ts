@@ -280,6 +280,8 @@ export async function workCreate(
 	if (!t) throw new Error('work create requires a "<title>"');
 	const { as, desc, kind, priority, objective, workClass, expires, risk } =
 		ctx.work;
+	if (expires !== undefined && !workClass)
+		throw new Error("--expires requires --class");
 	const create = mutationCallable(as, "work.create_work_items");
 	const riskLevel =
 		risk === undefined

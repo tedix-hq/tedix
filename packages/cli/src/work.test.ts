@@ -1280,6 +1280,14 @@ describe("work create", () => {
 	const epic = "44444444-4444-4444-8444-444444444444";
 	const project = "55555555-5555-4555-8555-555555555555";
 
+	test("rejects --expires without --class before looking up an epic", async () => {
+		const { ctx, nativeCalls } = makeContext({ epic, project, expires: "72h" });
+		await expect(capture("create x", ctx)).rejects.toThrow(
+			"--expires requires --class",
+		);
+		expect(nativeCalls).toEqual([]);
+	});
+
 	test("does not create an item when the epic lookup fails", async () => {
 		const fixture = makeContext({ epic, project }, undefined, () => {
 			throw new Error("Epic not found");
