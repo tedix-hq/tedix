@@ -87,7 +87,7 @@ const ASK_SCHEMA: ToolInputJsonSchema = {
 export const CONVERSATIONS_LIST_SCHEMA: ToolInputJsonSchema = {
 	type: "object",
 	properties: {
-		limit: { type: "number" },
+		limit: { type: "integer", minimum: 1, maximum: 100 },
 		search: { type: "string" },
 		channel: { type: "string" },
 		includeDerivedTitles: { type: "boolean" },
@@ -100,7 +100,7 @@ const SESSION_READ_SCHEMA: ToolInputJsonSchema = {
 	type: "object",
 	properties: {
 		session_key: { type: "string" },
-		limit: { type: "number" },
+		limit: { type: "integer", minimum: 1, maximum: 100 },
 	},
 	required: ["session_key"],
 	additionalProperties: false,
