@@ -9,6 +9,7 @@ import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
+import { listPendingFactoryCardRevisions } from "./factory-card-revisions";
 import {
 	recordLearningInteraction,
 	recordLearningInteractionsBatch,
@@ -73,6 +74,57 @@ for (const store of ["d1", "postgres"] as const)
 			occurredAt: at,
 			issueKey: "queue",
 			metadata: { decisionClass: "factory:example:queue" },
+		});
+
+		it("returns pending factory card requests with parsed metadata", async () => {
+			const organizationId = "factory-card-org";
+			await db.insert(coreTable(db, organizations)).values({
+				id: organizationId,
+				name: "Factory Card Org",
+				slug: organizationId,
+			});
+			const targetId = "factory-card-output";
+			const metadata = {
+				schema: "tedix.factory-card-change.v1",
+				cardId: "card",
+				instruction: "Shorten the draft",
+				sourceRevision: 2,
+			};
+			const request = {
+				...signal("factory-card-pending"),
+				organizationId,
+				targetType: "output",
+				targetId,
+				metadata,
+			};
+			const pending = await recordLearningInteraction(db, request);
+			const paired = await recordLearningInteraction(db, {
+				...request,
+				clientEventId: "factory-card-paired",
+			});
+			await recordLearningInteractionsBatch(db, [
+				{
+					...signal(`factory-card-rewrite:${paired.event.id}`),
+					organizationId,
+					eventKind: "edited",
+					targetId,
+				},
+				{
+					...signal(`factory-card-rewrite:${pending.event.id}`),
+					organizationId: "other",
+					eventKind: "edited",
+					targetId,
+				},
+			]);
+
+			expect(
+				await listPendingFactoryCardRevisions(
+					db,
+					organizationId,
+					targetId,
+					"owner",
+				),
+			).toEqual([expect.objectContaining({ id: pending.event.id, metadata })]);
 		});
 
 		it("keeps exact events across mixed history and later writes", async () => {

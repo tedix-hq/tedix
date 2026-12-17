@@ -1,7 +1,9 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
+import { coreTable } from "../core-store/client";
 import { jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { learningInteractionEvents as events } from "../schema/learning-feedback";
+import { learningInteractionEvents } from "../schema/learning-feedback";
 
 export async function listPendingFactoryCardRevisions(
 	db: DbQueryClient,
@@ -9,6 +11,8 @@ export async function listPendingFactoryCardRevisions(
 	outputId: string,
 	personId: string,
 ) {
+	const events = coreTable(db, learningInteractionEvents);
+	const paired = alias(events, "paired");
 	return db
 		.select()
 		.from(events)
@@ -18,8 +22,24 @@ export async function listPendingFactoryCardRevisions(
 				eq(events.scopeKind, "personal"),
 				eq(events.scopeId, personId),
 				eq(events.targetId, outputId),
-				sql`${jsonRead(db, events.metadata, ["schema"])}='tedix.factory-card-change.v1'`,
-				sql`NOT EXISTS (SELECT 1 FROM learning_interaction_events paired WHERE paired.organization_id=${orgId} AND paired.client_event_id=('factory-card-rewrite:' || ${events.id}))`,
+				eq(
+					jsonRead(db, events.metadata, ["schema"]),
+					"tedix.factory-card-change.v1",
+				),
+				notExists(
+					db
+						.select({ one: sql`1` })
+						.from(paired)
+						.where(
+							and(
+								eq(paired.organizationId, orgId),
+								eq(
+									paired.clientEventId,
+									sql`'factory-card-rewrite:' || ${events.id}`,
+								),
+							),
+						),
+				),
 			),
 		)
 		.orderBy(desc(events.occurredAt))
