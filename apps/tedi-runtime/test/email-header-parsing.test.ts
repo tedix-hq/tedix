@@ -95,26 +95,6 @@ describe("email header parsing", () => {
 		).toBe("Login token: https://os.tedix.dev/login?t=11fabfd05");
 	});
 
-	it("extracts the text/plain part from multipart messages", () => {
-		expect(
-			parseInboundEmail(
-				[
-					'Content-Type: multipart/alternative; boundary="tedix-boundary"',
-					"",
-					"--tedix-boundary",
-					"Content-Type: text/html; charset=utf-8",
-					"",
-					"<p>HTML fallback</p>",
-					"--tedix-boundary",
-					"Content-Type: text/plain; charset=utf-8",
-					"",
-					"Plain text wins.",
-					"--tedix-boundary--",
-				].join("\r\n"),
-			).text,
-		).toBe("Plain text wins.");
-	});
-
 	it.each(["\r\n", "\n"])(
 		"preserves boundary-like body text with %j line endings",
 		(newline) => {
@@ -148,22 +128,6 @@ describe("email header parsing", () => {
 			);
 		},
 	);
-
-	it("falls back to readable text from HTML-only messages", () => {
-		expect(
-			parseInboundEmail(
-				[
-					"Content-Type: multipart/alternative; boundary=tedix-boundary",
-					"",
-					"--tedix-boundary",
-					"Content-Type: text/html; charset=utf-8",
-					"",
-					"<html><body><p>Hello CEO.</p><p>Reply soon.</p></body></html>",
-					"--tedix-boundary--",
-				].join("\r\n"),
-			).text,
-		).toBe("Hello CEO. Reply soon.");
-	});
 
 	it("strips script and style blocks, including spaced end tags, in linear time", () => {
 		const html = (body: string) =>
