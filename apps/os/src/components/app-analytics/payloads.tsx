@@ -1,7 +1,7 @@
 import { formatDurationMs } from "@/lib/time";
 import { formatBytes } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
-import type { ToolCallPayload } from "@tedix/api-contract/schemas/analytics";
+import type { ToolCallPayload } from "@tedix/api-contract/schemas/tedi-observability-schemas";
 import { CaretDown, CaretRight } from "@phosphor-icons/react";
 import { useState } from "react";
 import { LoadingArea } from "@/components/loading-area";

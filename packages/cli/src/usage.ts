@@ -1,4 +1,4 @@
-import { CodemodeAnalyticsSummarySchema } from "@tedix/api-contract/schemas/analytics";
+import { CodemodeAnalyticsSummarySchema } from "@tedix/api-contract/schemas/codemode-widget-analytics-schemas";
 import {
 	type GatewayProjectionClient,
 	readGatewayProjection,

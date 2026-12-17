@@ -1,4 +1,4 @@
-import { WidgetLifecycleEventSchema } from "@tedix/api-contract/schemas/analytics";
+import { WidgetLifecycleEventSchema } from "@tedix/api-contract/schemas/codemode-widget-analytics-schemas";
 import type { z } from "zod";
 
 export type WidgetLifecycleEvent = z.infer<typeof WidgetLifecycleEventSchema>;

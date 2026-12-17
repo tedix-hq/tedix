@@ -1,4 +1,4 @@
-import { WidgetLifecycleEventSchema } from "@tedix/api-contract/schemas/analytics";
+import { WidgetLifecycleEventSchema } from "@tedix/api-contract/schemas/codemode-widget-analytics-schemas";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

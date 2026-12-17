@@ -5,7 +5,7 @@ import type {
 	TraceEvidenceCoverage,
 	TraceEvidenceSummary,
 	TraceFreshnessCoverage,
-} from "@tedix/api-contract/schemas/analytics";
+} from "@tedix/api-contract/schemas/tedi-observability-schemas";
 import { extractFactIdsFromEvidence } from "@tedix/api-contract/utils/fact-evidence";
 import {
 	listAnalyticsRationaleEvidence,

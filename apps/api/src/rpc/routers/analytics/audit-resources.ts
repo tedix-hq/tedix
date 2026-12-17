@@ -1,8 +1,8 @@
+import type { AppDescriptor } from "@tedix/api-contract/schemas/app-analytics-schemas";
 import type {
-	AppDescriptor,
 	PrincipalDescriptor,
 	ToolDescriptor,
-} from "@tedix/api-contract/schemas/analytics";
+} from "@tedix/api-contract/schemas/execution-drilldown-schemas";
 import {
 	humanizeIdentifier,
 	unresolvedTool,

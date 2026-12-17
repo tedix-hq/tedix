@@ -2,7 +2,7 @@ import * as z from "zod";
 import {
 	AppSummarySchema,
 	AppToolBreakdownSchema,
-} from "@tedix/api-contract/schemas/analytics";
+} from "@tedix/api-contract/schemas/app-analytics-schemas";
 import {
 	innerFailureMessage,
 	resolveCodeResult,

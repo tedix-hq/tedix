@@ -1,4 +1,4 @@
-import type { TediObservabilitySnapshot } from "@tedix/api-contract/schemas/analytics";
+import type { TediObservabilitySnapshot } from "@tedix/api-contract/schemas/tedi-observability-schemas";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import {

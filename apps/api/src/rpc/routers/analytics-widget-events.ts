@@ -1,4 +1,4 @@
-import type { WidgetEvent } from "@tedix/api-contract/schemas/analytics";
+import type { WidgetEvent } from "@tedix/api-contract/schemas/app-analytics-schemas";
 import {
 	getOrganizationIdsForApps,
 	trackWidgetEvents,

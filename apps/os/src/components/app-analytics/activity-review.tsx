@@ -1,10 +1,10 @@
 import { formatDurationMs } from "@/lib/time";
 import { formatPercent } from "@/lib/format";
-import type { HumanActivityReviewSchema } from "@tedix/api-contract/schemas/analytics";
+import type { PrincipalDescriptor } from "@tedix/api-contract/schemas/execution-drilldown-schemas";
 import type {
 	ActivityReviewGroup,
-	PrincipalDescriptor,
-} from "@tedix/api-contract/schemas/analytics";
+	HumanActivityReviewSchema,
+} from "@tedix/api-contract/schemas/tedi-observability-schemas";
 import { Lightbulb } from "@phosphor-icons/react";
 import type { z } from "zod";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";

@@ -3,10 +3,8 @@
  * The caller uses Analytics Engine as a sampled fallback.
  */
 
-import type {
-	ExecutionDrilldown,
-	ExecutionEvent,
-} from "@tedix/api-contract/schemas/analytics";
+import type { ExecutionEvent } from "@tedix/api-contract/schemas/app-analytics-schemas";
+import type { ExecutionDrilldown } from "@tedix/api-contract/schemas/execution-drilldown-schemas";
 
 /** Audit event fields used by the drilldown. */
 export interface AuditDrilldownRow {

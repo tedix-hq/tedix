@@ -1,6 +1,6 @@
 import { formatDurationMs } from "@/lib/time";
 import { formatCount, formatNumber, formatPercentPoints } from "@/lib/format";
-import type { CodemodeAnalyticsSummarySchema } from "@tedix/api-contract/schemas/analytics";
+import type { CodemodeAnalyticsSummarySchema } from "@tedix/api-contract/schemas/codemode-widget-analytics-schemas";
 import { Code } from "@phosphor-icons/react";
 import type { z } from "zod";
 import { Badge } from "@/components/kumo/badge";

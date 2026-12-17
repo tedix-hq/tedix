@@ -1,6 +1,6 @@
 import { formatDurationMs } from "@/lib/time";
 import { useQuery } from "@tanstack/react-query";
-import type { ActivityItem } from "@tedix/api-contract/schemas/analytics";
+import type { ActivityItem } from "@tedix/api-contract/schemas/execution-drilldown-schemas";
 import { Info, Users } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 import { LoadingArea } from "@/components/loading-area";

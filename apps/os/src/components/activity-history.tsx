@@ -3,7 +3,7 @@ import {
 	ClockCounterClockwise,
 } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ActivityItem } from "@tedix/api-contract/schemas/analytics";
+import type { ActivityItem } from "@tedix/api-contract/schemas/execution-drilldown-schemas";
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
 import {
 	type OwnerToolExecutionNextStep,

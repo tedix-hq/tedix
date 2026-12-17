@@ -8,27 +8,33 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import * as z from "zod";
+import { AnalyticsMetricsSchema } from "../schemas/analytics";
 import {
-	AnalyticsMetricsSchema,
 	AppActivityFreshnessSchema,
 	AppSummarySchema,
 	AppTimeSeriesSchema,
 	AppToolBreakdownSchema,
+	RecentExecutionsSchema,
+	WidgetEventSchema,
+} from "../schemas/app-analytics-schemas";
+import {
 	CodemodeAnalyticsSummarySchema,
 	ExternalAgentValidationSloSchema,
 	EmbeddedProviderActivitySchema,
+	WidgetLifecycleHealthSchema,
+	WidgetLifecycleEventSchema,
+} from "../schemas/codemode-widget-analytics-schemas";
+import {
 	ExecutionDrilldownSchema,
-	HumanActivityReviewSchema,
 	RecentActivitySchema,
-	RecentExecutionsSchema,
+} from "../schemas/execution-drilldown-schemas";
+import {
+	HumanActivityReviewSchema,
 	TediObservabilitySnapshotSchema,
 	SkillRetrievalUtilitySchema,
 	ToolCallPayloadsSchema,
 	TraceActivitySchema,
-	WidgetEventSchema,
-	WidgetLifecycleHealthSchema,
-	WidgetLifecycleEventSchema,
-} from "../schemas/analytics";
+} from "../schemas/tedi-observability-schemas";
 import { AppIdParamSchema } from "../schemas/common";
 
 export const TediObservabilitySnapshotInputSchema = z.object({

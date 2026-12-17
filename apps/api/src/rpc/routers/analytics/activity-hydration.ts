@@ -1,11 +1,11 @@
+import type { AppDescriptor } from "@tedix/api-contract/schemas/app-analytics-schemas";
 import type {
 	ActivityItem,
-	ActivityReviewGroup,
-	AppDescriptor,
 	IdentityCoverage,
 	PrincipalDescriptor,
 	ToolDescriptor,
-} from "@tedix/api-contract/schemas/analytics";
+} from "@tedix/api-contract/schemas/execution-drilldown-schemas";
+import type { ActivityReviewGroup } from "@tedix/api-contract/schemas/tedi-observability-schemas";
 import {
 	listAnalyticsAppsByIds,
 	listAnalyticsAppsBySlugs,

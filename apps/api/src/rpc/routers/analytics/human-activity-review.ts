@@ -1,10 +1,10 @@
+import type { AppDescriptor } from "@tedix/api-contract/schemas/app-analytics-schemas";
+import type { ActivityItem } from "@tedix/api-contract/schemas/execution-drilldown-schemas";
 import type {
-	ActivityItem,
 	ActivityReviewGroup,
-	AppDescriptor,
 	HumanActivityReview,
 	TraceEvidenceSummary,
-} from "@tedix/api-contract/schemas/analytics";
+} from "@tedix/api-contract/schemas/tedi-observability-schemas";
 import {
 	mergeCoverage,
 	buildToolSummaries,
