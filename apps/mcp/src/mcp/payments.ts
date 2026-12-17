@@ -289,17 +289,6 @@ export async function checkToolPayment(params: {
 	}
 
 	if (policy.mode === "facilitator" && typeof proof === "string") {
-		const organizationId = paymentOrganizationId(params.agent);
-		if (!coreStoreReady(params.agent.env) || !organizationId) {
-			return rejectForBudget({
-				allowed: false,
-				reason: "durable_receipt_store_unavailable",
-				amount: policy.amount,
-				currency: policy.currency ?? "USDC",
-				network: policy.network,
-				requirementId,
-			});
-		}
 		if (!policy.facilitatorUrl) {
 			return rejectForBudget({
 				allowed: false,
