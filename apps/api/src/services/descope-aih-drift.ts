@@ -19,7 +19,7 @@ import { buildConnectionProviderMaps } from "@tedix/db/queries/connection-provid
 import {
 	constrainToApprovedMcpServerScopes,
 	resolveTediAihClientScopesForApp,
-} from "../lib/tedi-aih-client-scopes";
+} from "../lib/tedi-aih-scopes";
 
 type JsonRecord = Record<string, unknown>;
 

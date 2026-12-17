@@ -1,11 +1,11 @@
 import type { TediAppAssignmentRole } from "@tedix/api-contract/schemas/tedi-app-assignments";
 import {
 	type AihEnv,
-	aihClientSecretNames,
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
 	getDescopeMcpServerClientSecret,
 	loadDescopeMcpServer,
+	type McpServerClientCreateParams,
 	type McpServerClientRecord,
 	searchDescopeMcpServerClients,
 	updateDescopeMcpServerClient,
@@ -18,24 +18,20 @@ import {
 } from "@tedix/auth/tedi-identity";
 import { getManagementClient } from "@tedix/auth/client";
 import type { DbClient } from "@tedix/db/client";
-import { getAppMetadataJson } from "@tedix/db/queries/app-records";
-import { getAppsByOrganization } from "@tedix/db/queries/apps";
-import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import type { App } from "@tedix/db/schema/apps";
 import {
-	deleteTediSecret,
-	getTediSecret,
-	upsertTediSecret,
-} from "@tedix/db/queries/tedi-secrets";
-import {
-	decryptTediSecret,
-	encryptTediSecret,
-	timingSafeCompare,
-} from "@tedix/db/utils/secrets-encryption";
-import {
 	constrainToApprovedMcpServerScopes,
+	diffScopes,
+	getDescopeMcpResourceId,
+	normalizeScopes,
 	resolveTediAihClientScopesForApp,
-} from "./tedi-aih-client-scopes";
+	scopesEqual,
+} from "./tedi-aih-scopes";
+import {
+	checkAihCredentialSecrets,
+	deleteAihCredentialSecrets,
+	storeAihCredentials,
+} from "./tedi-aih-secrets";
 
 type TediAihClientIdentity = {
 	id: string;
@@ -143,13 +139,6 @@ export async function attestTediDescopeSubject(
 	};
 }
 
-function getDescopeMcpResourceId(app: App): string | null {
-	const metadata = getAppMetadataJson(app);
-	const mcpConfig = metadata?.mcpConfig as Record<string, unknown> | undefined;
-	const value = mcpConfig?.descopeResourceId;
-	return typeof value === "string" && value.trim() ? value : null;
-}
-
 function getTediClientName(
 	tedi: Pick<TediAihClientIdentity, "id" | "slug">,
 ): string {
@@ -169,195 +158,36 @@ async function findExistingTediClient(params: {
 	return clientsByName.find((client) => client.name === clientName);
 }
 
-/**
- * The tedis whose AIH client on one of the organization's unified gateways
- * (`*-unified` apps) was issued without `scope`. A client may narrow a tedi
- * below its D1 profile and the gateway enforces the narrower set, so a tedi
- * returned here cannot call a tool that needs `scope` through that gateway. A
- * tedi with no client there is not returned. Throws when Descope fails.
- */
-export async function tedisDeniedUnifiedGatewayScope(params: {
-	env: AihEnv;
-	db: DbClient;
-	organizationId: string;
-	scope: string;
-}): Promise<Set<string>> {
-	// The search returns every client on the gateway (17.5 MB, ~3 s on 24 Nov),
-	// so a reply turn reuses an answer from the last few minutes.
-	const key = JSON.stringify([params.organizationId, params.scope]);
-	const cached = deniedScopeCache.get(key);
-	if (cached && cached.expiresAt > Date.now()) return new Set(cached.denied);
-	const denied = await searchTedisDeniedUnifiedGatewayScope(params);
-	deniedScopeCache.set(key, {
-		denied: [...denied],
-		expiresAt: Date.now() + DENIED_SCOPE_CACHE_MS,
-	});
-	return denied;
-}
-
-const DENIED_SCOPE_CACHE_MS = 5 * 60_000;
-const deniedScopeCache = new Map<
-	string,
-	{ denied: string[]; expiresAt: number }
->();
-
-/** Test hook: drop remembered denied-scope answers. */
-export function forgetTedisDeniedUnifiedGatewayScope(): void {
-	deniedScopeCache.clear();
-}
-
-async function searchTedisDeniedUnifiedGatewayScope(params: {
-	env: AihEnv;
-	db: DbClient;
-	organizationId: string;
-	scope: string;
-}): Promise<Set<string>> {
-	const serverIds = (
-		await getAppsByOrganization(params.db, params.organizationId)
-	)
-		.filter((app) => app.slug.endsWith("-unified"))
-		.map(getDescopeMcpResourceId)
-		.filter((id): id is string => id !== null);
-	const clients = (
-		await Promise.all(
-			serverIds.map((mcpServerId) =>
-				searchDescopeMcpServerClients(
-					params.env,
-					{ mcpServerId },
-					{ deadline: Date.now() + 12_000, timeoutMs: 10_000 },
-				),
-			),
-		)
-	).flat();
-	const denied = new Set<string>();
-	for (const client of clients) {
-		const tediTag = client.tags?.find((tag) => tag.startsWith("tedi:"));
-		if (tediTag && !hasScope(client.scopes ?? [], params.scope))
-			denied.add(tediTag.slice("tedi:".length));
-	}
-	return denied;
-}
-
 function getClientId(client: McpServerClientRecord): string | null {
 	return client.clientId ?? client.client_id ?? null;
 }
 
-function normalizeScopes(
-	scopes: readonly string[] | null | undefined,
-): string[] {
-	return [...new Set(scopes ?? [])].filter(Boolean).sort();
-}
-
-function scopesEqual(
-	left: readonly string[] | null | undefined,
-	right: readonly string[] | null | undefined,
-): boolean {
-	const a = normalizeScopes(left);
-	const b = normalizeScopes(right);
-	return a.length === b.length && a.every((scope, index) => scope === b[index]);
-}
-
-function diffScopes(params: {
-	expected: readonly string[];
-	actual: readonly string[];
-}) {
-	const actualSet = new Set(params.actual);
-	const expectedSet = new Set(params.expected);
-	return {
-		missingScopes: params.expected.filter((scope) => !actualSet.has(scope)),
-		extraScopes: params.actual.filter((scope) => !expectedSet.has(scope)),
-	};
-}
-
-async function storeSecret(params: {
-	db: DbClient;
-	masterKey: string;
-	tediId: string;
-	name: string;
-	value: string;
-	createdBy?: string | null;
-}) {
-	const encrypted = await encryptTediSecret(
-		params.masterKey,
-		params.tediId,
-		params.value,
-	);
-	await upsertTediSecret(
-		params.db,
-		params.tediId,
-		params.name,
-		encrypted,
-		null,
-		params.createdBy ?? null,
-	);
-}
-
-async function storeAihCredentials(params: {
-	db: DbClient;
-	masterKey: string;
-	tediId: string;
-	appSlug: string;
-	mcpServerId: string;
-	clientId: string;
-	clientSecret: string;
-	createdBy?: string | null;
-}) {
-	const appNames = aihClientSecretNames(params.appSlug);
-	const resourceNames = aihClientSecretNames(params.mcpServerId);
-	const secretPairs: Array<readonly [string, string]> = [
-		[appNames.clientIdName, params.clientId],
-		[appNames.clientSecretName, params.clientSecret],
-		[resourceNames.clientIdName, params.clientId],
-		[resourceNames.clientSecretName, params.clientSecret],
-	];
-
-	for (const [name, value] of secretPairs) {
-		await storeSecret({
-			db: params.db,
-			masterKey: params.masterKey,
-			tediId: params.tediId,
-			name,
-			value,
-			createdBy: params.createdBy,
+async function syncDescopeClient(
+	env: AihEnv,
+	client: McpServerClientCreateParams,
+	existing: McpServerClientRecord | undefined,
+) {
+	if (existing && scopesEqual(existing.scopes, client.scopes)) {
+		await updateDescopeMcpServerClient(env, { id: existing.id, ...client });
+		const clientId = getClientId(existing);
+		if (!clientId) {
+			throw new Error(
+				`AIH client ${existing.id} for ${client.name} is missing clientId`,
+			);
+		}
+		const clientSecret = await getDescopeMcpServerClientSecret(env, {
+			id: existing.id,
+			mcpServerId: client.mcpServerId,
+		});
+		return { clientId, clientSecret };
+	}
+	if (existing) {
+		await deleteDescopeMcpServerClient(env, {
+			id: existing.id,
+			mcpServerId: client.mcpServerId,
 		});
 	}
-
-	return appNames;
-}
-
-async function deleteSecretByName(params: {
-	db: DbClient;
-	tediId: string;
-	name: string;
-}) {
-	const secret = await getTediSecret(params.db, params.tediId, params.name);
-	if (secret) {
-		await deleteTediSecret(params.db, secret.id);
-	}
-}
-
-async function deleteAihCredentialSecrets(params: {
-	db: DbClient;
-	tediId: string;
-	appSlug: string;
-	mcpServerId: string;
-}) {
-	const appNames = aihClientSecretNames(params.appSlug);
-	const resourceNames = aihClientSecretNames(params.mcpServerId);
-	const names = [
-		appNames.clientIdName,
-		appNames.clientSecretName,
-		resourceNames.clientIdName,
-		resourceNames.clientSecretName,
-	];
-
-	for (const name of new Set(names)) {
-		await deleteSecretByName({
-			db: params.db,
-			tediId: params.tediId,
-			name,
-		});
-	}
+	return createDescopeMcpServerClient(env, client);
 }
 
 export async function ensureTediAihClientForApp(params: {
@@ -369,133 +199,53 @@ export async function ensureTediAihClientForApp(params: {
 	role: TediAppAssignmentRole;
 	createdBy?: string | null;
 }): Promise<TediAihClientSyncResult> {
-	const mcpServerId = getDescopeMcpResourceId(params.app);
-	const desiredScopes = resolveTediAihClientScopesForApp({
-		app: params.app,
-		role: params.role,
-		tedi: params.tedi,
-	});
+	const { env, db, masterKey, tedi, app, role, createdBy } = params;
+	const mcpServerId = getDescopeMcpResourceId(app);
+	const desiredScopes = resolveTediAihClientScopesForApp({ app, role, tedi });
+	const subject = { appId: app.id, appSlug: app.slug, tediId: tedi.id };
 
 	if (!mcpServerId) {
 		return {
 			status: "skipped",
-			appId: params.app.id,
-			appSlug: params.app.slug,
-			tediId: params.tedi.id,
+			...subject,
 			scopes: desiredScopes,
 			reason: "App has no mcpConfig.descopeResourceId",
 		};
 	}
-	const server = await loadDescopeMcpServer(params.env, mcpServerId);
+	const server = await loadDescopeMcpServer(env, mcpServerId);
 	const scopes = constrainToApprovedMcpServerScopes(
 		desiredScopes,
 		server.approvedScopes,
 	);
 
-	const clientName = getTediClientName(params.tedi);
-	const existing = await findExistingTediClient({
-		env: params.env,
-		mcpServerId,
-		tedi: params.tedi,
-	});
-
-	if (existing) {
-		if (!scopesEqual(existing.scopes, scopes)) {
-			await deleteDescopeMcpServerClient(params.env, {
-				id: existing.id,
-				mcpServerId,
-			});
-			const credentials = await createDescopeMcpServerClient(params.env, {
-				name: clientName,
-				mcpServerId,
-				scopes,
-				tags: [`tedi:${params.tedi.id}`, `app:${params.app.slug}`],
-			});
-			const secretNames = await storeAihCredentials({
-				db: params.db,
-				masterKey: params.masterKey,
-				tediId: params.tedi.id,
-				appSlug: params.app.slug,
-				mcpServerId,
-				clientId: credentials.clientId,
-				clientSecret: credentials.clientSecret,
-				createdBy: params.createdBy,
-			});
-			return {
-				status: "updated",
-				appId: params.app.id,
-				appSlug: params.app.slug,
-				tediId: params.tedi.id,
-				mcpServerId,
-				clientId: credentials.clientId,
-				scopes,
-				secretNames,
-			};
-		}
-
-		await updateDescopeMcpServerClient(params.env, {
-			id: existing.id,
+	const clientName = getTediClientName(tedi);
+	const existing = await findExistingTediClient({ env, mcpServerId, tedi });
+	const { clientId, clientSecret } = await syncDescopeClient(
+		env,
+		{
 			name: clientName,
 			mcpServerId,
 			scopes,
-			tags: [`tedi:${params.tedi.id}`, `app:${params.app.slug}`],
-		});
-		const clientId = getClientId(existing);
-		if (!clientId) {
-			throw new Error(
-				`AIH client ${existing.id} for ${clientName} is missing clientId`,
-			);
-		}
-		const clientSecret = await getDescopeMcpServerClientSecret(params.env, {
-			id: existing.id,
-			mcpServerId,
-		});
-		const secretNames = await storeAihCredentials({
-			db: params.db,
-			masterKey: params.masterKey,
-			tediId: params.tedi.id,
-			appSlug: params.app.slug,
-			mcpServerId,
-			clientId,
-			clientSecret,
-			createdBy: params.createdBy,
-		});
-		return {
-			status: "updated",
-			appId: params.app.id,
-			appSlug: params.app.slug,
-			tediId: params.tedi.id,
-			mcpServerId,
-			clientId,
-			scopes,
-			secretNames,
-		};
-	}
-
-	const credentials = await createDescopeMcpServerClient(params.env, {
-		name: clientName,
-		mcpServerId,
-		scopes,
-		tags: [`tedi:${params.tedi.id}`, `app:${params.app.slug}`],
-	});
+			tags: [`tedi:${tedi.id}`, `app:${app.slug}`],
+		},
+		existing,
+	);
 	const secretNames = await storeAihCredentials({
-		db: params.db,
-		masterKey: params.masterKey,
-		tediId: params.tedi.id,
-		appSlug: params.app.slug,
+		db,
+		masterKey,
+		tediId: tedi.id,
+		appSlug: app.slug,
 		mcpServerId,
-		clientId: credentials.clientId,
-		clientSecret: credentials.clientSecret,
-		createdBy: params.createdBy,
+		clientId,
+		clientSecret,
+		createdBy,
 	});
 
 	return {
-		status: "created",
-		appId: params.app.id,
-		appSlug: params.app.slug,
-		tediId: params.tedi.id,
+		status: existing ? "updated" : "created",
+		...subject,
 		mcpServerId,
-		clientId: credentials.clientId,
+		clientId,
 		scopes,
 		secretNames,
 	};
@@ -510,139 +260,67 @@ export async function validateTediAihClientForApp(params: {
 	role: TediAppAssignmentRole;
 	identity?: TediDescopeSubjectAttestation;
 }): Promise<TediAihClientAccessValidationResult> {
+	const { env, db, masterKey, tedi, app, role } = params;
 	const identity =
-		params.identity ??
-		(await attestTediDescopeSubject(params.env, params.tedi));
+		params.identity ?? (await attestTediDescopeSubject(env, tedi));
 	const evidenceRefs = [
 		`descope-user://${encodeURIComponent(identity.subjectId)}`,
-		`tedi://${params.tedi.id}`,
+		`tedi://${tedi.id}`,
 	];
-	const mcpServerId = getDescopeMcpResourceId(params.app);
-	const desiredScopes = resolveTediAihClientScopesForApp({
-		app: params.app,
-		role: params.role,
-		tedi: params.tedi,
-	});
-	const clientName = getTediClientName(params.tedi);
-
-	const emptySecrets = {
-		appClientId: false,
-		appClientSecret: false,
-		resourceClientId: false,
-		resourceClientSecret: false,
+	const mcpServerId = getDescopeMcpResourceId(app);
+	const desiredScopes = resolveTediAihClientScopesForApp({ app, role, tedi });
+	const subject = {
+		appId: app.id,
+		appSlug: app.slug,
+		tediId: tedi.id,
+		role,
+		clientName: getTediClientName(tedi),
+		identity,
+		evidenceRefs,
 	};
 
 	if (!mcpServerId) {
 		return {
 			status: "skipped",
 			ok: false,
-			appId: params.app.id,
-			appSlug: params.app.slug,
-			tediId: params.tedi.id,
-			role: params.role,
-			clientName,
+			...subject,
 			expectedScopes: desiredScopes,
 			clientScopes: [],
 			missingScopes: desiredScopes,
 			extraScopes: [],
-			secrets: emptySecrets,
-			identity,
-			evidenceRefs,
+			secrets: {
+				appClientId: false,
+				appClientSecret: false,
+				resourceClientId: false,
+				resourceClientSecret: false,
+			},
 			reason: "App has no mcpConfig.descopeResourceId",
 		};
 	}
-	const server = await loadDescopeMcpServer(params.env, mcpServerId);
+	const server = await loadDescopeMcpServer(env, mcpServerId);
 	const expectedScopes = constrainToApprovedMcpServerScopes(
 		desiredScopes,
 		server.approvedScopes,
 	);
 
-	const existing = await findExistingTediClient({
-		env: params.env,
-		mcpServerId,
-		tedi: params.tedi,
-	});
+	const existing = await findExistingTediClient({ env, mcpServerId, tedi });
 	const clientScopes = normalizeScopes(existing?.scopes);
 	const { missingScopes, extraScopes } = diffScopes({
 		expected: expectedScopes,
 		actual: clientScopes,
 	});
 
-	const appNames = aihClientSecretNames(params.app.slug);
-	const resourceNames = aihClientSecretNames(mcpServerId);
-	const [appClientId, appClientSecret, resourceClientId, resourceClientSecret] =
-		await Promise.all([
-			getTediSecret(params.db, params.tedi.id, appNames.clientIdName),
-			getTediSecret(params.db, params.tedi.id, appNames.clientSecretName),
-			getTediSecret(params.db, params.tedi.id, resourceNames.clientIdName),
-			getTediSecret(params.db, params.tedi.id, resourceNames.clientSecretName),
-		]);
-	const secrets = {
-		appClientId: Boolean(appClientId),
-		appClientSecret: Boolean(appClientSecret),
-		resourceClientId: Boolean(resourceClientId),
-		resourceClientSecret: Boolean(resourceClientSecret),
-	};
-	const hasSecrets =
-		secrets.appClientId &&
-		secrets.appClientSecret &&
-		secrets.resourceClientId &&
-		secrets.resourceClientSecret;
-	let credentialsMatch = false;
-	let credentialsUnreadable = false;
-	if (
-		existing &&
-		hasSecrets &&
-		appClientId &&
-		appClientSecret &&
-		resourceClientId &&
-		resourceClientSecret
-	) {
-		try {
-			const clientId = getClientId(existing);
-			if (clientId) {
-				const [
-					storedAppClientId,
-					storedAppClientSecret,
-					storedResourceClientId,
-					storedResourceClientSecret,
-					liveClientSecret,
-				] = await Promise.all([
-					decryptTediSecret(
-						params.masterKey,
-						params.tedi.id,
-						appClientId.encryptedValue,
-					),
-					decryptTediSecret(
-						params.masterKey,
-						params.tedi.id,
-						appClientSecret.encryptedValue,
-					),
-					decryptTediSecret(
-						params.masterKey,
-						params.tedi.id,
-						resourceClientId.encryptedValue,
-					),
-					decryptTediSecret(
-						params.masterKey,
-						params.tedi.id,
-						resourceClientSecret.encryptedValue,
-					),
-					getDescopeMcpServerClientSecret(params.env, {
-						id: existing.id,
-						mcpServerId,
-					}),
-				]);
-				credentialsMatch =
-					timingSafeCompare(storedAppClientId, clientId) &&
-					timingSafeCompare(storedResourceClientId, clientId) &&
-					timingSafeCompare(storedAppClientSecret, liveClientSecret) &&
-					timingSafeCompare(storedResourceClientSecret, liveClientSecret);
-			}
-		} catch {
-			credentialsUnreadable = true;
-		}
-	}
+	const clientId = existing ? getClientId(existing) : null;
+	const { secrets, hasSecrets, credentialsMatch, credentialsUnreadable } =
+		await checkAihCredentialSecrets({
+			env,
+			db,
+			masterKey,
+			tediId: tedi.id,
+			appSlug: app.slug,
+			mcpServerId,
+			client: existing ? { id: existing.id, clientId } : undefined,
+		});
 	const hasExpectedScopes =
 		missingScopes.length === 0 && extraScopes.length === 0;
 	const accessOk =
@@ -652,20 +330,14 @@ export async function validateTediAihClientForApp(params: {
 	return {
 		status: ok ? "valid" : "invalid",
 		ok,
-		appId: params.app.id,
-		appSlug: params.app.slug,
-		tediId: params.tedi.id,
-		role: params.role,
+		...subject,
 		mcpServerId,
-		clientId: existing ? (getClientId(existing) ?? undefined) : undefined,
-		clientName,
+		clientId: clientId ?? undefined,
 		expectedScopes,
 		clientScopes,
 		missingScopes,
 		extraScopes,
 		secrets,
-		identity,
-		evidenceRefs,
 		reason: ok
 			? undefined
 			: !identity.verified
@@ -688,47 +360,38 @@ export async function deleteTediAihClientForApp(params: {
 	tedi: TediAihClientIdentity;
 	app: App;
 }): Promise<TediAihClientSyncResult> {
-	const mcpServerId = getDescopeMcpResourceId(params.app);
+	const { env, db, tedi, app } = params;
+	const mcpServerId = getDescopeMcpResourceId(app);
 	const scopes = resolveTediAihClientScopesForApp({
-		app: params.app,
+		app,
 		role: "observer",
-		tedi: params.tedi,
+		tedi,
 	});
+	const subject = { appId: app.id, appSlug: app.slug, tediId: tedi.id };
 
 	if (!mcpServerId) {
 		return {
 			status: "skipped",
-			appId: params.app.id,
-			appSlug: params.app.slug,
-			tediId: params.tedi.id,
+			...subject,
 			scopes,
 			reason: "App has no mcpConfig.descopeResourceId",
 		};
 	}
 
-	const existing = await findExistingTediClient({
-		env: params.env,
-		mcpServerId,
-		tedi: params.tedi,
-	});
+	const existing = await findExistingTediClient({ env, mcpServerId, tedi });
 	if (existing) {
-		await deleteDescopeMcpServerClient(params.env, {
-			id: existing.id,
-			mcpServerId,
-		});
+		await deleteDescopeMcpServerClient(env, { id: existing.id, mcpServerId });
 	}
 	await deleteAihCredentialSecrets({
-		db: params.db,
-		tediId: params.tedi.id,
-		appSlug: params.app.slug,
+		db,
+		tediId: tedi.id,
+		appSlug: app.slug,
 		mcpServerId,
 	});
 
 	return {
 		status: existing ? "deleted" : "skipped",
-		appId: params.app.id,
-		appSlug: params.app.slug,
-		tediId: params.tedi.id,
+		...subject,
 		mcpServerId,
 		scopes: [],
 		reason: existing ? "AIH client deleted" : "No matching AIH client found",

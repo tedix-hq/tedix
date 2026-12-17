@@ -6,6 +6,7 @@ import {
 	TEDI_MCP_SCOPES,
 } from "@tedix/auth/app-assignment-policy";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
+import type { App } from "@tedix/db/schema/apps";
 
 const OBSERVER_SCOPES = [
 	"mcp:catalog.read",
@@ -19,6 +20,40 @@ const TEDI_OBSERVER_SCOPES = TEDI_MCP_SCOPES.filter((scope) =>
 	scope.endsWith(".read"),
 );
 const AGGREGATE_TEDI_WORK_SCOPES = ["mcp:work.read", "mcp:work.write"] as const;
+
+export function getDescopeMcpResourceId(app: App): string | null {
+	const metadata = getAppMetadataJson(app);
+	const mcpConfig = metadata?.mcpConfig as Record<string, unknown> | undefined;
+	const value = mcpConfig?.descopeResourceId;
+	return typeof value === "string" && value.trim() ? value : null;
+}
+
+export function normalizeScopes(
+	scopes: readonly string[] | null | undefined,
+): string[] {
+	return [...new Set(scopes ?? [])].filter(Boolean).sort();
+}
+
+export function scopesEqual(
+	left: readonly string[] | null | undefined,
+	right: readonly string[] | null | undefined,
+): boolean {
+	const a = normalizeScopes(left);
+	const b = normalizeScopes(right);
+	return a.length === b.length && a.every((scope, index) => scope === b[index]);
+}
+
+export function diffScopes(params: {
+	expected: readonly string[];
+	actual: readonly string[];
+}) {
+	const actualSet = new Set(params.actual);
+	const expectedSet = new Set(params.expected);
+	return {
+		missingScopes: params.expected.filter((scope) => !actualSet.has(scope)),
+		extraScopes: params.actual.filter((scope) => !expectedSet.has(scope)),
+	};
+}
 
 // Keys are ignored here: every mcp:* value under any toolScopes key joins the
 // Tedi credential allowlist for this app. A key that matches no tool is still

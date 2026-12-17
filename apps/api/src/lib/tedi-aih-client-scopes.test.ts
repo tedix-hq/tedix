@@ -5,7 +5,7 @@ import {
 	constrainToApprovedMcpServerScopes,
 	isTediCapabilityDowngrade,
 	resolveTediAihClientScopesForApp,
-} from "./tedi-aih-client-scopes";
+} from "./tedi-aih-scopes";
 
 it("keeps only scopes admitted by the target Descope Resource", () => {
 	expect(

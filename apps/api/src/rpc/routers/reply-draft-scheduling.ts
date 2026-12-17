@@ -104,7 +104,7 @@ export async function tedisDeniedReplyDraftWrite(
 	if (!DESCOPE_PROJECT_ID || !DESCOPE_MANAGEMENT_KEY) return new Set();
 	try {
 		const { tedisDeniedUnifiedGatewayScope } =
-			await import("../../lib/tedi-aih-client-sync");
+			await import("../../lib/tedi-aih-denied-scopes");
 		return await tedisDeniedUnifiedGatewayScope({
 			env: { DESCOPE_PROJECT_ID, DESCOPE_MANAGEMENT_KEY, DESCOPE_BASE_URL },
 			db: context.db,

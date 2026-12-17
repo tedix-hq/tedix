@@ -20,7 +20,7 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
  * autoSend guardrails, and acceptance is measured from cited responses.
  */
 
-import { forgetTedisDeniedUnifiedGatewayScope } from "../../lib/tedi-aih-client-sync";
+import { forgetTedisDeniedUnifiedGatewayScope } from "../../lib/tedi-aih-denied-scopes";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import {
