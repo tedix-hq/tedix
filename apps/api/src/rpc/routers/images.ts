@@ -36,6 +36,7 @@ import {
 	requestDirectUpload,
 	uploadImageBytes,
 } from "../../lib/cf-images";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { createScopeMiddleware } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -198,7 +199,13 @@ export const deleteImageContract = authedImagesOs.delete.handler(
 		});
 		const imageId = extractImageId(currentUrl);
 		if (imageId) {
-			await deleteCfImage(env, imageId);
+			await deleteCfImage(env, imageId).catch((error) => {
+				console.warn("image_cloudflare_delete_failed", {
+					entityType,
+					entityId,
+					exception: safeExceptionTopology(error),
+				});
+			});
 		}
 		await updateEntityImageUrl(context.db, {
 			entityType,

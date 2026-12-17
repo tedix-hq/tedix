@@ -151,6 +151,22 @@ describe("organization image target membership", () => {
 			url: null,
 		});
 	});
+	it("clears the image URL and returns success when Cloudflare deletion fails", async () => {
+		const imageId = "33333333-3333-4333-8333-333333333333";
+		mocks.getUrl.mockResolvedValueOnce(
+			`https://imagedelivery.net/test-account/${imageId}/public`,
+		);
+		mocks.remove.mockRejectedValueOnce(new Error("Image already deleted"));
+
+		await expect(client().delete(target)).resolves.toEqual({ success: true });
+
+		expect(mocks.remove).toHaveBeenCalledWith(expect.anything(), imageId);
+		expect(mocks.updateUrl).toHaveBeenCalledWith(expect.anything(), {
+			...target,
+			organizationId: orgB,
+			url: null,
+		});
+	});
 	it("refuses a confirmation for an image issued to another target", async () => {
 		mocks.getImage.mockResolvedValue({
 			id: "new-image",
