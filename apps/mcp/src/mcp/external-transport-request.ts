@@ -35,19 +35,22 @@ export function prepareExternalTransportRequest(
 	ctx: ToolExecutionContext<ToolConfig>,
 	config: ToolConfig,
 ): ExternalTransportRequestParams | RpcToolResult {
-	// Merge static headers — support {paramName} placeholders resolved from input
 	if (config.staticHeaders) {
+		const consumedParams = new Set<string>();
 		for (const [name, value] of Object.entries(config.staticHeaders)) {
 			const resolved = value.replace(/\{(\w+)\}/g, (_, key: string) => {
-				const v = params[key];
-				if (v !== undefined && v !== null) {
-					delete params[key]; // consume like path params
-					return String(v);
+				const input = Object.hasOwn(params, key) ? params[key] : undefined;
+				if (input === undefined || input === null || input === "") {
+					throw new ExternalRequestInputError(
+						`Missing static header input: ${key}`,
+					);
 				}
-				return "";
+				consumedParams.add(key);
+				return String(input);
 			});
 			if (resolved) headers[name] = resolved;
 		}
+		for (const key of consumedParams) delete params[key];
 	}
 
 	const headerParams = consumeNamedParams(

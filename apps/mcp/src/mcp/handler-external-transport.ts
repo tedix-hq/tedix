@@ -38,9 +38,6 @@ export async function executeExternalTransport(
 	);
 	if ("status" in target) return target;
 
-	const requestParams = prepareExternalTransportRequest(target, ctx, config);
-	if ("status" in requestParams) return requestParams;
-	const { credentialReceipt } = requestParams;
 	const { delegation } = target;
 
 	const method = config.method ?? "POST";
@@ -52,6 +49,10 @@ export async function executeExternalTransport(
 		: controller.signal;
 
 	try {
+		const requestParams = prepareExternalTransportRequest(target, ctx, config);
+		if ("status" in requestParams) return requestParams;
+		const { credentialReceipt } = requestParams;
+
 		if (config.bodyEncoding === "gmail-rfc2822") {
 			return await executeGmailRfc2822(
 				target,

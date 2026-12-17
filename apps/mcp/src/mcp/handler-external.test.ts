@@ -101,6 +101,31 @@ describe("external gateway timeout retries", () => {
 	});
 });
 
+describe("external static headers", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("names the missing token and rejects the request before sending Authorization", async () => {
+		const providerFetch = vi.fn(async () => Response.json({ ok: true }));
+		vi.stubGlobal("fetch", providerFetch);
+
+		const result = await new ToolHandler().execute(
+			{},
+			ctx({
+				transport: "external",
+				baseUrl: "https://provider.example",
+				endpoint: "messages",
+				staticHeaders: { Authorization: "Bearer {token}" },
+			}),
+		);
+
+		expect(providerFetch).not.toHaveBeenCalled();
+		expect(result).toMatchObject({
+			status: 400,
+			data: { error: "Missing static header input: token" },
+		});
+	});
+});
+
 describe("external response size limit", () => {
 	afterEach(() => vi.unstubAllGlobals());
 
