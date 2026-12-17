@@ -16,7 +16,12 @@ export function log(line: string): void {
 		} catch {
 			/* No log yet. */
 		}
-		appendFileSync(file, `${new Date().toISOString()} ${line}\n`);
+		const message = line.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (character) => {
+			if (character === "\n") return "\\n";
+			if (character === "\r") return "\\r";
+			return `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`;
+		});
+		appendFileSync(file, `${new Date().toISOString()} ${message}\n`);
 	} catch {
 		/* A log that cannot be written must not stop the app. */
 	}
