@@ -605,7 +605,7 @@ const completeProcedure = authOs.complete
 				return existing;
 			}
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				`Cannot complete record with status "${existing.outcomeStatus}"`,
 			);
 		}
