@@ -14,6 +14,7 @@ import {
 	osConnectionSubscriptions,
 } from "@tedix/db/schema/os-workspaces";
 import { organizations } from "@tedix/db/schema/organizations";
+import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { dispatchConnectionEvents } from "./os-connection-events";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
@@ -407,6 +408,27 @@ describe("workspace app triggers", () => {
 				enabled: true,
 			}),
 		).rejects.toBeDefined();
+		const events = await f.db.select().from(auditDeliveryOutbox);
+		expect(events).toHaveLength(3);
+		expect(events).toEqual(
+			expect.arrayContaining(
+				[
+					{ triggerId: "morning", enabled: true },
+					{ triggerId: "morning", enabled: false },
+					{ triggerId: "saved", enabled: false },
+				].map((change) =>
+					expect.objectContaining({
+						organizationId: "org-1",
+						actorId: "user-1",
+						actorType: "user",
+						action: "os_app.trigger_enabled_changed",
+						resourceType: "os_gadget",
+						resourceId: gadgetId,
+						metadata: { gadgetId, ...change },
+					}),
+				),
+			),
+		);
 	});
 
 	it("runs a schedule once per fire time, as the revision author with the app's grants", async () => {
@@ -725,9 +747,11 @@ describe("workspace app triggers", () => {
 			}),
 		});
 		const scope = { workspaceId, gadgetId };
-		expect(
-			await client.triggerWebhook({ ...scope, triggerId: "inbound" }),
-		).toEqual({
+		const webhook = await client.triggerWebhook({
+			...scope,
+			triggerId: "inbound",
+		});
+		expect(webhook).toEqual({
 			url: `https://api.example.test/webhooks/app-triggers/org-1/${gadgetId}/inbound`,
 			secret: await appTriggerWebhookSecret(key, {
 				organizationId: "org-1",
@@ -745,6 +769,19 @@ describe("workspace app triggers", () => {
 		await expect(
 			client.triggerWebhook({ ...scope, triggerId: "inbound" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const events = await f.db.select().from(auditDeliveryOutbox);
+		expect(events).toEqual([
+			expect.objectContaining({
+				organizationId: "org-1",
+				actorId: "user-1",
+				actorType: "user",
+				action: "os_app.trigger_webhook_secret_issued",
+				resourceType: "os_gadget",
+				resourceId: gadgetId,
+				metadata: { gadgetId, triggerId: "inbound" },
+			}),
+		]);
+		expect(JSON.stringify(events)).not.toContain(webhook.secret);
 	});
 });
 

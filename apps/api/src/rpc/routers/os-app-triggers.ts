@@ -7,6 +7,7 @@ import {
 	setOsAppTriggerEnabled,
 	lastOsAppTriggerRuns,
 } from "@tedix/db/queries/os-workspaces/app-triggers";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { createError, ErrorCodes } from "../orpc";
 import { queryDb } from "./workspace-request-context";
 import { requireBuilder } from "./os-app-drafts";
@@ -56,6 +57,20 @@ export const setTriggerEnabled = author.setTriggerEnabled.handler(
 				ErrorCodes.CONFLICT,
 				"The app changed. Refresh and try again.",
 			);
+		const { actorId, actorType } = auditActor(context);
+		await emitAuditEvent(context.db, {
+			organizationId: scope.organizationId,
+			actorId,
+			actorType,
+			action: "os_app.trigger_enabled_changed",
+			resourceType: "os_gadget",
+			resourceId: scope.gadgetId,
+			metadata: {
+				gadgetId: scope.gadgetId,
+				triggerId: input.triggerId,
+				enabled: input.enabled,
+			},
+		});
 		return { enabled: input.enabled };
 	},
 );
@@ -77,7 +92,7 @@ export const triggerWebhook = author.triggerWebhook.handler(
 			gadgetId: scope.gadgetId,
 			triggerId: input.triggerId,
 		};
-		return {
+		const webhook = {
 			url: new URL(
 				appTriggerWebhookPath(target),
 				context.env.API_URL,
@@ -87,5 +102,16 @@ export const triggerWebhook = author.triggerWebhook.handler(
 				target,
 			),
 		};
+		const { actorId, actorType } = auditActor(context);
+		await emitAuditEvent(context.db, {
+			organizationId: scope.organizationId,
+			actorId,
+			actorType,
+			action: "os_app.trigger_webhook_secret_issued",
+			resourceType: "os_gadget",
+			resourceId: scope.gadgetId,
+			metadata: { gadgetId: scope.gadgetId, triggerId: input.triggerId },
+		});
+		return webhook;
 	},
 );
