@@ -215,6 +215,63 @@ it("keeps the section and its Link skill button when the read fails, and retries
 	}
 });
 
+it.each([
+	["Link all 2", "Link"],
+	["Link", "Link all 2"],
+])("clears a failed %s error when %s succeeds", async (failed, succeeded) => {
+	const message = "Could not link the skill.";
+	const items = [
+		{ skillId: "skill-inbox", name: "Inbox cards" },
+		{ skillId: "skill-review", name: "Review cards" },
+	].map((skill) => ({
+		...skill,
+		reason: "factory_project",
+		status: "would_link",
+	}));
+	const linkResult = () => {
+		mocks.list.mockResolvedValue({ items: [schedule(null)] });
+		return Promise.resolve({});
+	};
+	mocks.list.mockResolvedValue({ items: [] });
+	mocks.skills.mockResolvedValue({
+		entries: [{ id: "skill-inbox", title: "Inbox cards" }],
+	});
+	mocks.link.mockImplementation(() =>
+		failed === "Link" ? Promise.reject(new Error(message)) : linkResult(),
+	);
+	mocks.linkFactorySkills.mockImplementation(({ dryRun }) => {
+		if (dryRun) return Promise.resolve({ items });
+		return failed === "Link all 2"
+			? Promise.reject(new Error(message))
+			: linkResult();
+	});
+
+	const view = await mount();
+	try {
+		await act(async () => view.button("Link skill")!.click());
+		await settle();
+		const dialog = document.querySelector(
+			"[data-workspace-skill-link-dialog]",
+		)!;
+		const clickLink = async (label: string) => {
+			const button = [...dialog.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === label,
+			);
+			await act(async () => button!.click());
+			await settle();
+		};
+		await clickLink(failed);
+		expect(dialog.textContent).toContain(message);
+		await clickLink(succeeded);
+		expect(
+			dialog.querySelector("button[aria-label='Inbox cards is linked']"),
+		).not.toBeNull();
+		expect(dialog.textContent).not.toContain(message);
+	} finally {
+		await view.close();
+	}
+});
+
 describe("unlinking a skill", () => {
 	const dialogButton = (label: string) =>
 		[...document.body.querySelectorAll("[role=alertdialog] button")].find(

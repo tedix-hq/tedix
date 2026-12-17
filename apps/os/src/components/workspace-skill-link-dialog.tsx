@@ -54,6 +54,9 @@ export function WorkspaceSkillLinkDialog({
 }) {
 	const queryClient = useQueryClient();
 	const [search, setSearch] = useState("");
+	const [lastLinkAction, setLastLinkAction] = useState<"one" | "suggested">(
+		"one",
+	);
 	const query = search.trim();
 	const suggestions = useQuery({
 		...workspaceSkillSuggestionsQueryOptions(workspaceId),
@@ -97,7 +100,8 @@ export function WorkspaceSkillLinkDialog({
 	const pending = (suggestions.data?.items ?? []).filter(
 		(item) => item.status === "would_link" && !linked.has(item.skillId),
 	);
-	const error = linkOne.error ?? linkSuggested.error;
+	const error =
+		lastLinkAction === "suggested" ? linkSuggested.error : linkOne.error;
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent size="base">
@@ -128,7 +132,10 @@ export function WorkspaceSkillLinkDialog({
 										size="sm"
 										variant="secondary"
 										disabled={linkSuggested.isPending}
-										onClick={() => linkSuggested.mutate()}
+										onClick={() => {
+											setLastLinkAction("suggested");
+											linkSuggested.mutate();
+										}}
 									>
 										{pending.length === 1
 											? "Link it"
@@ -205,7 +212,10 @@ export function WorkspaceSkillLinkDialog({
 														? `${skill.title} is linked`
 														: `Link ${skill.title}`
 												}
-												onClick={() => linkOne.mutate(skill.id)}
+												onClick={() => {
+													setLastLinkAction("one");
+													linkOne.mutate(skill.id);
+												}}
 											>
 												{isLinked ? "Linked" : "Link"}
 											</Button>
