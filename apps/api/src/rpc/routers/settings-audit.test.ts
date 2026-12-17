@@ -5,12 +5,16 @@ import { auditEvents } from "@tedix/db/schema/audit-events";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import { organizationSecrets } from "@tedix/db/schema/organization-secrets";
 import { organizations } from "@tedix/db/schema/organizations";
-import { roleTemplates } from "@tedix/db/schema";
+import { mcpToolApprovalGrants, roleTemplates } from "@tedix/db/schema";
 import { userConfigs } from "@tedix/db/schema/user-configs";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userContext } from "../test-context";
+import {
+	setActionTypeOptIn,
+	setOrganizationAutoApproval,
+} from "./mcp-governance-opt-ins";
 import { organizationSecretsContractRouter } from "./organization-secrets";
 import {
 	createApiKeyContract,
@@ -162,6 +166,85 @@ describe("settings routers persist actor audit rows", () => {
 			sqlite.close();
 		}
 	});
+});
+
+describe("approval settings audit", () => {
+	const groupId = "workspace_management";
+
+	it.each([
+		{
+			change: { kind: "group", groupId, enabled: false },
+			action: "auto_approval_policy.changed",
+			metadata: { groupId, enabled: false },
+		},
+		{
+			change: { kind: "tool", toolName: "Start_Widget_Preview", mode: "auto" },
+			action: "auto_approval_policy.changed",
+			metadata: { toolName: "start_widget_preview", mode: "auto" },
+		},
+		{
+			change: { kind: "agentDelegation", enabled: true },
+			action: "agent_delegation_policy.changed",
+			metadata: { enabled: true },
+		},
+		{
+			change: { actionType: "comment_on_issue", enabled: true },
+			action: "action_type_opt_in.changed",
+			metadata: { actionType: "comment_on_issue", enabled: true },
+		},
+	] as const)(
+		"persists one audit row for $change",
+		async ({ change, action, metadata }) => {
+			const sqlite = new DatabaseSync(":memory:");
+			try {
+				sqlite.exec(
+					schemaDdl(organizations, auditEvents, mcpToolApprovalGrants),
+				);
+				const db = createDbClient(createD1Facade(sqlite));
+				await db
+					.insert(organizations)
+					.values({ id: org, name: "Example", slug: "example" });
+				const context = userContext({
+					db,
+					organizationId: org,
+					userId: "person-a",
+					sub: "person-a",
+					permissions: ["settings:manage"],
+				});
+				context.organizationMembership = {
+					organizationId: org,
+					subject: "person-a",
+					id: "member-a",
+					userId: "person-a",
+					descopeUserId: "person-a",
+					kind: "human",
+					role: "owner",
+					status: "active",
+					customPermissions: null,
+				};
+				const client = createRouterClient(
+					{ setOrganizationAutoApproval, setActionTypeOptIn },
+					{ context },
+				);
+				if ("kind" in change) await client.setOrganizationAutoApproval(change);
+				else await client.setActionTypeOptIn(change);
+
+				expect(await db.select().from(auditEvents)).toMatchObject([
+					{
+						organizationId: org,
+						actorId: "person-a",
+						actorType: "user",
+						resourceType: "organization",
+						resourceId: org,
+						action,
+						metadata,
+					},
+				]);
+			} finally {
+				sqlite.close();
+			}
+		},
+	);
 });
 
 vi.mock("@tedix/db/queries/mcp-consent", async (original) => ({

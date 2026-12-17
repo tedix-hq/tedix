@@ -95,6 +95,13 @@ export const setOrganizationAutoApproval = authOs.setOrganizationAutoApproval
 				"Only an organization owner or admin can change what runs without asking",
 			);
 		const reason = `set by user:${context.userId}`;
+		const auditContext = {
+			organizationId,
+			actorId: context.userId,
+			actorType: "user" as const,
+			resourceType: "organization",
+			resourceId: organizationId,
+		};
 		if (input.kind === "agentDelegation") {
 			await setOrganizationAutoApprovalEntry(context.db, {
 				organizationId,
@@ -104,12 +111,8 @@ export const setOrganizationAutoApproval = authOs.setOrganizationAutoApproval
 				reason,
 			});
 			await emitAuditEvent(context.db, {
-				organizationId,
-				actorId: context.userId,
-				actorType: "user",
+				...auditContext,
 				action: "agent_delegation_policy.changed",
-				resourceType: "organization",
-				resourceId: organizationId,
 				metadata: { enabled: input.enabled },
 			});
 		} else if (input.kind === "group") {
@@ -124,6 +127,11 @@ export const setOrganizationAutoApproval = authOs.setOrganizationAutoApproval
 				value: input.groupId,
 				enabled: !input.enabled,
 				reason,
+			});
+			await emitAuditEvent(context.db, {
+				...auditContext,
+				action: "auto_approval_policy.changed",
+				metadata: { groupId: input.groupId, enabled: input.enabled },
 			});
 		} else {
 			const toolName = autoApprovalToolName(input.toolName);
@@ -142,6 +150,11 @@ export const setOrganizationAutoApproval = authOs.setOrganizationAutoApproval
 						(kind === "tool_off" && input.mode === "ask"),
 					reason,
 				});
+			await emitAuditEvent(context.db, {
+				...auditContext,
+				action: "auto_approval_policy.changed",
+				metadata: { toolName, mode: input.mode },
+			});
 		}
 		const [entries, agentDelegation] = await Promise.all([
 			listOrganizationAutoApproval(context.db, { organizationId }),
@@ -175,6 +188,15 @@ export const setActionTypeOptIn = authOs.setActionTypeOptIn
 			actionType: input.actionType,
 			enabled: input.enabled,
 			reason: `set by user:${context.userId}`,
+		});
+		await emitAuditEvent(context.db, {
+			organizationId,
+			actorId: context.userId,
+			actorType: "user",
+			action: "action_type_opt_in.changed",
+			resourceType: "organization",
+			resourceId: organizationId,
+			metadata: { actionType: input.actionType, enabled: input.enabled },
 		});
 		return {
 			actionType: input.actionType,
