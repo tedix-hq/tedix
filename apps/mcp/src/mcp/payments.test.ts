@@ -2,7 +2,10 @@ import { X402_PAYMENT_META_KEY } from "@tedix/mcp-shared/payment";
 import { PaymentRequiredV2Schema } from "@x402/core/schemas";
 import { describe, expect, it } from "vite-plus/test";
 import { checkToolPayment } from "./payments";
-import { getToolPaymentPolicy } from "./payments-policy";
+import {
+	DEFAULT_PAYMENT_TTL_SECONDS,
+	getToolPaymentPolicy,
+} from "./payments-policy";
 import type { AppTool, ServerContext } from "./server-context";
 
 const ORG_ID = "0f0f0f0f-0000-4000-8000-000000000001";
@@ -71,6 +74,21 @@ function agentWithFailingDb(): ServerContext {
 		callerIdentity: undefined,
 	} as unknown as ServerContext;
 }
+
+describe("getToolPaymentPolicy ttlSeconds", () => {
+	it("falls back to the default for out-of-range TTLs", () => {
+		for (const ttlSeconds of [-5, 0, 1.5, 1e15]) {
+			expect(
+				getToolPaymentPolicy(paidTool({ ...basePayment(), ttlSeconds }))
+					?.ttlSeconds,
+			).toBe(DEFAULT_PAYMENT_TTL_SECONDS);
+		}
+		expect(
+			getToolPaymentPolicy(paidTool({ ...basePayment(), ttlSeconds: 600 }))
+				?.ttlSeconds,
+		).toBe(600);
+	});
+});
 
 describe("checkToolPayment budget gate", () => {
 	it("fails closed on a paused budget even with a valid mock proof", async () => {

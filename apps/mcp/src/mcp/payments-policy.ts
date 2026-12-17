@@ -13,6 +13,7 @@ export const log = createMcpLogger("mcp.payments");
 const PAYMENT_POLICY_META_KEY = "x-tedix/payment";
 
 export const DEFAULT_PAYMENT_TTL_SECONDS = 300;
+const MAX_PAYMENT_TTL_SECONDS = 86_400;
 
 export interface TedixToolPaymentPolicy {
 	enabled: boolean;
@@ -164,7 +165,10 @@ export function getToolPaymentPolicy(
 				? policy.facilitatorUrl
 				: undefined,
 		ttlSeconds:
-			typeof policy.ttlSeconds === "number"
+			typeof policy.ttlSeconds === "number" &&
+			Number.isSafeInteger(policy.ttlSeconds) &&
+			policy.ttlSeconds > 0 &&
+			policy.ttlSeconds <= MAX_PAYMENT_TTL_SECONDS
 				? policy.ttlSeconds
 				: DEFAULT_PAYMENT_TTL_SECONDS,
 		mode: policy.mode === "facilitator" ? "facilitator" : "mock",
