@@ -1,4 +1,5 @@
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
+import { OrgIdParamSchema } from "@tedix/api-contract/schemas/common";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
 import { z } from "zod";
@@ -225,6 +226,27 @@ export async function buildRpcToolRequest(
 	// `allowExplicitAppId` or `allowExplicitTediId` in their D1 config.
 	// No hardcoded endpoint lists — tedis self-configure without code deploys.
 	enforceContextParams(params, ctx, config, endpoint, ctx.toolInputSchema);
+	if (transport === "rpc" && endpoint === "members/listMembers") {
+		// Code Mode knows the selected organization even when the caller omits
+		// the input. This also covers platform callers, whom opt-in injection
+		// skips so their explicit targets can pass through.
+		const organizationId = OrgIdParamSchema.shape.organizationId;
+		if (params.organizationId === undefined) {
+			params.organizationId =
+				organizationId.safeParse(ctx.callerIdentity?.organizationId).data ??
+				ctx.app?.organizationId;
+		}
+		if (!organizationId.safeParse(params.organizationId).success) {
+			return {
+				status: 400,
+				data: {
+					code: "BAD_REQUEST",
+					error: "Select an organization or pass its UUID in organizationId.",
+					retryable: false,
+				},
+			};
+		}
+	}
 	if (
 		!credentialDerivedTediActor &&
 		includeAggregateTediIdParam &&

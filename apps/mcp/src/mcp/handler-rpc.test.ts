@@ -146,6 +146,56 @@ it("keeps Work event reads without a valid id off the API binding", async () => 
 	expect(apiFetch).toHaveBeenCalledOnce();
 });
 
+it("uses the selected organization for member lists and keeps invalid targets off the API binding", async () => {
+	const selectedId = "e6b2feb1-18fa-4014-88a9-d031859e5b2c";
+	const explicitId = "cab2218c-654c-47dc-b404-d20538f39b95";
+	const context = ctx({
+		transport: "rpc",
+		endpoint: "members/listMembers",
+		injectOrganizationId: true,
+	});
+	context.toolId = "list_members";
+	context.callerIdentity = {
+		authType: "oauth",
+		userId: "user_1",
+		organizationId: selectedId,
+		scopes: ["platform:admin"],
+	};
+	const apiFetch = vi.fn(async (request: Request) => ({
+		target: request.headers.get("X-Tedix-Org-Id"),
+		body: await request.json(),
+	}));
+	context.env.API_SERVICE = {
+		fetch: async (request: Request) =>
+			Response.json({ json: await apiFetch(request) }),
+	} as unknown as Fetcher;
+	const handler = new ToolHandler();
+
+	for (const args of [{ limit: 1 }, { limit: 1, organizationId: explicitId }]) {
+		const target = args.organizationId ?? selectedId;
+		await expect(handler.execute(args, context)).resolves.toMatchObject({
+			status: 200,
+			data: { target, body: { json: { limit: 1, organizationId: target } } },
+		});
+	}
+
+	for (const args of [{ organizationId: null }, { organizationId: "org_1" }]) {
+		await expect(handler.execute(args, context)).resolves.toMatchObject({
+			status: 400,
+			data: {
+				code: "BAD_REQUEST",
+				error: expect.stringContaining("organizationId"),
+			},
+		});
+	}
+	context.callerIdentity.organizationId = undefined;
+	await expect(handler.execute({}, context)).resolves.toHaveProperty(
+		"status",
+		400,
+	);
+	expect(apiFetch).toHaveBeenCalledTimes(2);
+});
+
 describe("API transport retry", () => {
 	function withApi(endpoint: string, apiFetch: ReturnType<typeof vi.fn>) {
 		const context = ctx({ transport: "rpc", endpoint });
