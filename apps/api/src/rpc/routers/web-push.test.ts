@@ -64,6 +64,58 @@ describe("personal Web Push API", () => {
 			"chat-c",
 		]);
 	});
+	it("keeps the newest 20 visibility rows for the caller after 30 writes", async () => {
+		const { client, db } = setup();
+		const caller = client();
+		const requests = Array.from({ length: 30 }, (_, index) => ({
+			clientId: `00000000-0000-4000-8000-${String(30 - index).padStart(12, "0")}`,
+			conversationId: `chat-${String(index).padStart(2, "0")}`,
+		}));
+		await client("org-b").setVisibility(requests[0]);
+		await client("org-a", "person-b").setVisibility(requests[0]);
+		await caller.setPreferences({ mutedProjectIds: [] });
+
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			for (const [index, request] of requests.entries()) {
+				vi.setSystemTime(new Date(Date.UTC(2026, 11, 17, 0, 0, index)));
+				await caller.setVisibility(request);
+			}
+		} finally {
+			vi.useRealTimers();
+		}
+
+		const rows = await db.select().from(userConfigs);
+		const callerVisibility = rows.filter(
+			(row) =>
+				row.userId === "person-a" &&
+				row.namespace === "os.push:org-a" &&
+				row.key.startsWith("visible:"),
+		);
+		expect(
+			callerVisibility.map((row) => row.value.conversationId).sort(),
+		).toEqual(requests.slice(10).map((request) => request.conversationId));
+		expect(rows).toHaveLength(23);
+		expect(rows).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					userId: "person-a",
+					namespace: "os.push:org-b",
+					key: `visible:${requests[0].clientId}`,
+				}),
+				expect.objectContaining({
+					userId: "person-b",
+					namespace: "os.push:org-a",
+					key: `visible:${requests[0].clientId}`,
+				}),
+				expect.objectContaining({
+					userId: "person-a",
+					namespace: "os.push:org-a",
+					key: "preferences",
+				}),
+			]),
+		);
+	});
 	it("refuses a test notification when push is not configured", async () => {
 		const { client } = setup();
 		await expect(client().sendTest({})).rejects.toMatchObject({

@@ -65,7 +65,7 @@ export async function listUserConfigs(
 		.limit(Math.min(Math.max(input.limit ?? 100, 1), 500));
 }
 
-export async function upsertUserConfig(
+export function buildUpsertUserConfigStatement(
 	db: DbQueryClient,
 	input: {
 		userId: string;
@@ -73,13 +73,10 @@ export async function upsertUserConfig(
 		key: string;
 		value: Record<string, JsonValue>;
 	},
-): Promise<UserConfig> {
+) {
 	const userConfigs = coreTable(db, schemaUserConfigs);
 	const now = new Date().toISOString();
-	// RETURNING, not a read-back: a concurrent delete of the same key (the OS
-	// clears a push visibility lease while renewing it) can land between the
-	// write and a second SELECT, which then finds no row.
-	const [saved] = await db
+	return db
 		.insert(userConfigs)
 		.values({
 			id: crypto.randomUUID(),
@@ -96,8 +93,17 @@ export async function upsertUserConfig(
 				value: input.value,
 				updatedAt: now,
 			},
-		})
-		.returning();
+		});
+}
+
+export async function upsertUserConfig(
+	db: DbQueryClient,
+	input: UserConfigKey & { value: Record<string, JsonValue> },
+): Promise<UserConfig> {
+	// RETURNING, not a read-back: a concurrent delete of the same key (the OS
+	// clears a push visibility lease while renewing it) can land between the
+	// write and a second SELECT, which then finds no row.
+	const [saved] = await buildUpsertUserConfigStatement(db, input).returning();
 	if (!saved) {
 		throw new Error(
 			`Failed to upsert user config: ${input.userId}/${input.namespace}/${input.key}`,

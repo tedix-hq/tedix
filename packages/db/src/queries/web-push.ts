@@ -1,8 +1,11 @@
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, ne, notInArray, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
 import { userConfigs as schemaUserConfigs } from "../schema/user-configs";
-import { upsertUserConfig } from "./user-configs";
+import {
+	buildUpsertUserConfigStatement,
+	upsertUserConfig,
+} from "./user-configs";
 import { anyIds, likeText } from "../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 
@@ -19,6 +22,46 @@ export async function savePushConfig(
 		key,
 		value,
 	});
+}
+const PUSH_VISIBILITY_CAP = 20;
+
+export async function savePushVisibility(
+	db: DbQueryClient,
+	scope: { organizationId: string; userId: string },
+	key: `visible:${string}`,
+	conversationId: string,
+) {
+	const userConfigs = coreTable(db, schemaUserConfigs);
+	const namespace = pushNamespace(scope.organizationId);
+	const otherVisibilityRows = and(
+		eq(userConfigs.userId, scope.userId),
+		eq(userConfigs.namespace, namespace),
+		likeText(db, userConfigs.key, "visible:%"),
+		ne(userConfigs.key, key),
+	);
+	const newestOtherKeys = db
+		.select({ key: userConfigs.key })
+		.from(userConfigs)
+		.where(otherVisibilityRows)
+		.orderBy(
+			sql`${userConfigs.updatedAt} DESC NULLS LAST`,
+			desc(userConfigs.key),
+		)
+		.limit(PUSH_VISIBILITY_CAP - 1);
+
+	await db.batch([
+		db
+			.delete(userConfigs)
+			.where(
+				and(otherVisibilityRows, notInArray(userConfigs.key, newestOtherKeys)),
+			),
+		buildUpsertUserConfigStatement(db, {
+			userId: scope.userId,
+			namespace,
+			key,
+			value: { conversationId },
+		}),
+	]);
 }
 export async function listPushConfigs(
 	db: DbQueryClient,

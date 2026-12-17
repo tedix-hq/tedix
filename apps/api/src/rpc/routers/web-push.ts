@@ -12,6 +12,7 @@ import {
 	listPushConfigs,
 	listPushSubscriptionKeys,
 	savePushConfig,
+	savePushVisibility,
 } from "@tedix/db/queries/web-push";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -163,11 +164,9 @@ export const webPushRouter = webPushOs.router({
 	}),
 	setVisibility: os.setVisibility.handler(async ({ context, input }) => {
 		const scope = userScope(context);
-		const key = `visible:${input.clientId}`;
+		const key = `visible:${input.clientId}` as const;
 		if (input.conversationId)
-			await savePushConfig(context.db, scope, key, {
-				conversationId: input.conversationId,
-			});
+			await savePushVisibility(context.db, scope, key, input.conversationId);
 		else await deletePushConfig(context.db, scope, key);
 		return { ok: true as const };
 	}),
