@@ -8,8 +8,8 @@ import {
 	foldDefaultAccounts,
 	getConnectionsOverview,
 	readConnectionsOverview,
-	readGoogleAccountEmail,
 } from "./inventory";
+import { readGoogleAccountEmail } from "./personal-account-usage";
 
 const mocks = vi.hoisted(() => ({
 	fetchToken: vi.fn(),
