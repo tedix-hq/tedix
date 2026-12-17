@@ -45,31 +45,7 @@ function rateAuthorityDb(context: BaseContext) {
 	return resolveFleetAuthorityDb(context.env);
 }
 
-/**
- * The organization's coding providers and their price lists. A store that
- * cannot be read falls back to the platform's providers so telemetry and
- * settlement keep pricing.
- */
-export async function readOrganizationProviders(
-	context: BaseContext,
-	organizationId: string | null | undefined,
-) {
-	if (organizationId && context.db && !isD1CoreStore(context.env)) {
-		try {
-			const [current] = await listRunnerPolicyRevisions(
-				context.db,
-				organizationId,
-				1,
-			);
-			return effectiveProviders(current?.policy);
-		} catch {
-			// Unreachable policy store must not block telemetry or settlement.
-		}
-	}
-	return effectiveProviders(null);
-}
-
-export async function readOrganizationAttemptPricing(
+async function readOrganizationRunnerPolicy(
 	context: BaseContext,
 	organizationId: string | null | undefined,
 ) {
@@ -81,11 +57,29 @@ export async function readOrganizationAttemptPricing(
 			organizationId,
 			1,
 		);
-		return (current?.policy ?? platformRunnerPolicy).routing.attemptPricing;
+		// An organization without a revision inherits the platform's pricing.
+		return current?.policy ?? platformRunnerPolicy;
 	} catch {
 		// Unreachable policy store must not block telemetry or settlement.
 	}
 	return undefined;
+}
+
+export async function readOrganizationProviders(
+	context: BaseContext,
+	organizationId: string | null | undefined,
+) {
+	return effectiveProviders(
+		await readOrganizationRunnerPolicy(context, organizationId),
+	);
+}
+
+export async function readOrganizationAttemptPricing(
+	context: BaseContext,
+	organizationId: string | null | undefined,
+) {
+	const policy = await readOrganizationRunnerPolicy(context, organizationId);
+	return policy?.routing?.attemptPricing;
 }
 
 export async function resolveOrganizationAttemptPricing(
@@ -95,18 +89,23 @@ export async function resolveOrganizationAttemptPricing(
 	provider: string | null | undefined,
 	model?: string | null,
 ): Promise<AttemptPricing | undefined> {
-	const attemptPricing = await readOrganizationAttemptPricing(
-		context,
-		organizationId,
+	const policy = await readOrganizationRunnerPolicy(context, organizationId);
+	return resolveRunnerAttemptPricing(
+		policy?.routing,
+		executors,
+		provider,
+		model,
 	);
-	if (!attemptPricing) return undefined;
+}
+
+function resolveRunnerAttemptPricing(
+	routing: Parameters<typeof resolveAttemptPricing>[0],
+	executors: readonly (string | null | undefined)[],
+	provider: string | null | undefined,
+	model?: string | null,
+) {
 	for (const executor of executors) {
-		const match = resolveAttemptPricing(
-			{ attemptPricing },
-			executor,
-			provider,
-			model,
-		);
+		const match = resolveAttemptPricing(routing, executor, provider, model);
 		if (match) return match;
 	}
 }
@@ -265,9 +264,12 @@ export async function priceLaneTelemetryUsage(
 	const { telemetry } = params;
 	if (!telemetry.usage || !telemetry.provider)
 		return { ...unknown, costReason: "missing_model_or_provider" };
-	const orgPricing = await resolveOrganizationAttemptPricing(
+	const policy = await readOrganizationRunnerPolicy(
 		context,
 		params.organizationId,
+	);
+	const orgPricing = resolveRunnerAttemptPricing(
+		policy?.routing,
 		params.executors ?? [],
 		telemetry.provider,
 		telemetry.model,
@@ -290,10 +292,7 @@ export async function priceLaneTelemetryUsage(
 		return { ...unknown, costReason: "rate_scope_unavailable" };
 	try {
 		const db = rateAuthorityDb(context);
-		const providers = await readOrganizationProviders(
-			context,
-			params.organizationId,
-		);
+		const providers = effectiveProviders(policy);
 		let scopeExcludedRates = false;
 		let foundScopedRates = false;
 		for (const providerCandidate of priceListCandidates(

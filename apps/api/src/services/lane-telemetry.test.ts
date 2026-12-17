@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { appendRunnerPolicyRevision } from "@tedix/db/queries/runner-policy";
 import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
@@ -355,12 +355,18 @@ describe("lane list-price estimates", () => {
 				source: "wrapper",
 			};
 
+			const query = vi.spyOn(engine, "query");
 			const orgScoped = await attemptRunnerMetrics(
 				context,
 				null,
 				{ runnerTelemetry },
 				"org-priced",
 			);
+			expect(
+				query.mock.calls.filter(([sql]) =>
+					sql.includes('from "runner_policy_revisions"'),
+				),
+			).toHaveLength(1);
 			expect(orgScoped).toMatchObject({
 				costBasis: "metered_rate",
 				rateVersionIds: ["rate-org-scope"],
@@ -373,6 +379,20 @@ describe("lane list-price estimates", () => {
 			});
 			// 100 uncached * $1/M + 80 cached * $0.10/M + 20 cacheWrite * $2.50/M + 20 output * $10/M = 358 microUSD
 			expect(orgScoped.estimatedCostUsd).toBe(0.000358);
+
+			query.mockRejectedValueOnce(new Error("policy store unavailable"));
+			expect(
+				await attemptRunnerMetrics(
+					context,
+					null,
+					{ runnerTelemetry },
+					"org-priced",
+				),
+			).toMatchObject({
+				costBasis: "metered_rate",
+				rateVersionIds: ["rate-platform"],
+			});
+			query.mockRestore();
 
 			const platformFallback = await attemptRunnerMetrics(
 				context,
