@@ -76,6 +76,8 @@ export function createToolInputProgress(): ToolInputProgress {
 			} catch {
 				return null;
 			}
+			if (chunk === null || typeof chunk !== "object" || Array.isArray(chunk))
+				return null;
 			const type = typeof chunk.type === "string" ? chunk.type : "";
 			const toolCallId =
 				typeof chunk.toolCallId === "string" ? chunk.toolCallId : "";
@@ -98,10 +100,8 @@ export function createToolInputProgress(): ToolInputProgress {
 				calls.set(toolCallId, state);
 				return { kind: "tool_input", toolCallId, chars: state.chars };
 			}
-			// The arguments are complete or the tool has answered. Either way the
-			// indicator is done and the per-call state would otherwise leak for the
-			// lifetime of the Durable Object.
 			if (
+				type === "tool-input-error" ||
 				type.startsWith("tool-input-available") ||
 				type.startsWith("tool-output")
 			)
