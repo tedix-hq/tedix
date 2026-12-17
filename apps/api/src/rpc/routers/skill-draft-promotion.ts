@@ -74,7 +74,7 @@ export const skillsRequestDraftPromotion = authedSkills.requestDraftPromotion
 			return skillDraftPromotionResult(existing, false);
 		if (skill.lifecycleState !== "draft")
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				`This flow is already ${skill.lifecycleState ?? "unknown"}; only a draft can ask to be kept`,
 			);
 		const completed = await listSkillRunsForSkill(
