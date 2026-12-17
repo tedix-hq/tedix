@@ -134,7 +134,13 @@ export function buildCredentialErrorMessage(
 ): string {
 	const genericMessage =
 		"Connection credential not found. Connect the provider in My accounts (/account/connections), or ask an administrator to connect it for the organization in Admin > Connections.";
-	if (result.retryable && result.detail) return result.detail;
+	const normalizedDetail = result.detail?.replace(/\s+/g, " ").trim();
+	const maxDetailLength = 300;
+	const detail =
+		normalizedDetail && normalizedDetail.length > maxDetailLength
+			? `${normalizedDetail.slice(0, maxDetailLength - 3).trimEnd()}...`
+			: normalizedDetail;
+	if (result.retryable && detail) return detail;
 	if (
 		result.status === 403 &&
 		result.detail?.includes("Not granted for this connection")
@@ -148,11 +154,11 @@ export function buildCredentialErrorMessage(
 	}
 	if (result.status !== undefined && result.status !== 404) {
 		return `Connection credential lookup failed (status ${result.status})${
-			result.detail ? `: ${result.detail}` : ""
+			detail ? `: ${detail}` : ""
 		}`;
 	}
-	if (result.detail) {
-		return `${genericMessage} (${result.detail})`;
+	if (detail) {
+		return `${genericMessage} (${detail})`;
 	}
 	return genericMessage;
 }
