@@ -201,10 +201,13 @@ export async function runHarnessCommand(ctx: HarnessContext): Promise<number> {
 		}
 		const namespace = tedi.replace(/[^a-zA-Z0-9_]/g, "_");
 		if (verb === "compare") {
-			if (!candidate || !SLUG.test(candidate)) {
+			if (!candidate || !SLUG.test(candidate) || ctx.positionals.length !== 3) {
 				throw new Error(
-					"Pass the version id to compare, e.g. tedix harness compare <tedi> <version>",
+					"Pass one version ID with tedix harness compare <tedi> <version>",
 				);
+			}
+			if (ctx.limit !== undefined) {
+				throw new Error("--limit does not apply to tedix harness compare");
 			}
 			if (ctx.base !== undefined && !SLUG.test(ctx.base)) {
 				throw new Error("--base must be a harness version id");

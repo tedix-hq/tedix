@@ -60,3 +60,47 @@ it.each([
 		stdout.mockRestore();
 	}
 });
+
+it.each([
+	{
+		name: "an extra positional",
+		args: ["hv_2"],
+		error: "Pass one version ID with tedix harness compare <tedi> <version>",
+	},
+	{
+		name: "--limit",
+		args: ["--limit", "5"],
+		error: "--limit does not apply to tedix harness compare",
+	},
+])(
+	"rejects $name on harness compare without calling the gateway",
+	async (example) => {
+		const { command, options } = parseOptions([
+			"-w",
+			"connect",
+			"harness",
+			"compare",
+			"example-tedi",
+			"hv_1",
+			...example.args,
+		]);
+		const runCode = mock(async (_source: string) => ({ result: null }));
+		const stderr = spyOn(console, "error").mockImplementation(() => {});
+		try {
+			expect(command).toBe("harness");
+			expect(
+				await runHarnessCommand({
+					client: { runCode },
+					json: options.json,
+					positionals: options.positionals ?? [],
+					limit: options.limit,
+					base: options.harnessBase,
+				}),
+			).toBe(1);
+			expect(stderr.mock.calls).toEqual([[example.error]]);
+			expect(runCode).not.toHaveBeenCalled();
+		} finally {
+			stderr.mockRestore();
+		}
+	},
+);
