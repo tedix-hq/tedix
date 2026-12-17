@@ -583,6 +583,12 @@ async function purgeConversations(run: PurgeRun, tally: KindTally) {
 				tally.deleted += eligible.length;
 				await cleanupToolResults(run, purged.evictedToolResults);
 			} catch (error) {
+				if (isDatabaseBusy(error)) {
+					for (const id of eligible) tally.withdraw(id);
+					tally.cursor = beforeEligible;
+					run.budget.stoppedBy = "database_busy";
+					return;
+				}
 				console.warn("[OsArchivedPurge] conversation purge failed", {
 					purgeId: run.purgeId,
 					count: eligible.length,

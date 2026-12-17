@@ -26,7 +26,7 @@ import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
 import { runtimeSubmissions } from "@tedix/db/schema/runtime-submissions";
 import { and, eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { purgeArchivedOsItems } from "../../services/os-archived-purge";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 import {
@@ -479,6 +479,47 @@ describe("purge_archived_os_items", () => {
 		});
 		expect(narrowed.conversations?.nextAfterId).toBeUndefined();
 		expect(await conversationRow(t, "chat-40")).toBeDefined();
+	});
+
+	it("resumes before unpurged conversations after a transient D1 batch error", async () => {
+		const archivedAt = "2026-10-02T00:00:00.000Z";
+		await seedConversation(t, "chat-0", { archivedAt, pinnedAt: archivedAt });
+		await seedConversation(t, "chat-1", { archivedAt });
+		await seedConversation(t, "chat-2", { archivedAt });
+		vi.spyOn(t.env.DB, "batch").mockRejectedValueOnce(
+			new Error("D1_ERROR: database is locked"),
+		);
+		const input = { kinds: ["conversations" as const], dryRun: false };
+		const options = {
+			workspacePreferenceNamespace: "tedix-os-workspaces:org-1",
+			now: () => 0,
+		};
+		const first = await purgeArchivedOsItems(t.adminContext(), input, options);
+		expect(first).toMatchObject({
+			complete: false,
+			stoppedBy: "database_busy",
+			conversations: {
+				examined: 1,
+				eligible: 0,
+				deleted: 0,
+				skippedByReason: { pinned: 1 },
+				remaining: 2,
+				nextAfterId: "chat-0",
+			},
+		});
+
+		const resumed = await purgeArchivedOsItems(
+			t.adminContext(),
+			{
+				...input,
+				resumeAfter: { conversations: first.conversations?.nextAfterId },
+			},
+			options,
+		);
+		expect(resumed).toMatchObject({
+			complete: true,
+			conversations: { deleted: 2, remaining: 0 },
+		});
 	});
 
 	it("leaves eligible conversations it cannot afford to delete for the next call", async () => {
