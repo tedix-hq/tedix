@@ -10,7 +10,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { withFileLockSync } from "./local-file-lock";
@@ -288,13 +288,14 @@ export interface CursorStatus {
 	problem?: string;
 }
 
-/** The Cursor CLI is `agent` (with `cursor-agent` as an accepted alias). */
-export function cursorCommand(): string | undefined {
+function findCursorCommand(env: NodeJS.ProcessEnv) {
 	for (const name of ["cursor-agent", "agent"]) {
-		for (const directory of (process.env.PATH ?? "").split(delimiter)) {
+		for (const directory of (env.PATH ?? "").split(delimiter)) {
+			if (!directory) continue;
+			const path = resolve(directory, name);
 			try {
-				accessSync(join(directory, name), constants.X_OK);
-				return name;
+				accessSync(path, constants.X_OK);
+				return { name, path };
 			} catch {
 				/* Continue searching PATH; the asynchronous setup checks the version. */
 			}
@@ -303,8 +304,13 @@ export function cursorCommand(): string | undefined {
 	return undefined;
 }
 
+/** The Cursor CLI is `agent` (with `cursor-agent` as an accepted alias). */
+export function cursorCommand(env = process.env): string | undefined {
+	return findCursorCommand(env)?.name;
+}
+
 export function cursorStatus(env = process.env): CursorStatus {
-	const command = cursorCommand();
+	const command = findCursorCommand(env);
 	const status: CursorStatus = {
 		host: "cursor",
 		found: Boolean(command) || existsSync(cursorConfigDirectory(env)),
@@ -316,7 +322,8 @@ export function cursorStatus(env = process.env): CursorStatus {
 		status.problem = error instanceof Error ? error.message : String(error);
 	}
 	if (command) {
-		const version = spawnSync(command, ["--version"], {
+		const version = spawnSync(command.path, ["--version"], {
+			env,
 			encoding: "utf8",
 			timeout: 20_000,
 		});

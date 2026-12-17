@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	acpConformanceFixture,
 	fictionalAcpAgent,
@@ -10,6 +10,7 @@ import {
 import { adapterConformance } from "./agent-conformance.test-support";
 import { AgentRuntime } from "./agent-runtime";
 import { cursorAdapter } from "./cursor-agent-adapter";
+import { cursorCommand, cursorStatus } from "./cursor-config";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -22,6 +23,33 @@ function directory() {
 	directories.push(path);
 	return path;
 }
+
+it("uses the supplied PATH for Cursor status and skips empty entries", () => {
+	const cwd = process.cwd();
+	const project = directory();
+	const bin = directory();
+	writeFileSync(join(project, "agent"), "#!/bin/sh\necho unexpected\n", {
+		mode: 0o755,
+	});
+	writeFileSync(join(bin, "agent"), "#!/bin/sh\necho 1.2.3\n", { mode: 0o755 });
+	const env = {
+		CURSOR_CONFIG_DIR: join(project, "missing-config"),
+		PATH: `${delimiter}/nonexistent`,
+	};
+	process.chdir(project);
+	try {
+		expect(cursorCommand(env)).toBeUndefined();
+		expect(cursorStatus(env).found).toBe(false);
+		const installedEnv = { ...env, PATH: `${delimiter}${bin}` };
+		expect(cursorCommand(installedEnv)).toBe("agent");
+		expect(cursorStatus(installedEnv)).toMatchObject({
+			found: true,
+			version: "1.2.3",
+		});
+	} finally {
+		process.chdir(cwd);
+	}
+});
 
 adapterConformance("cursor", () => {
 	const dir = directory();
