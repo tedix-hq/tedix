@@ -24,7 +24,7 @@ import {
 	getTedixCreditsOff,
 } from "@tedix/db/queries/runner-policy";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health";
-import { authorizeRouteResidency } from "./data-residency";
+import { authorizeRouteResidency, DataResidencyError } from "./data-residency";
 import { pushMachineToolCalls } from "./machine-connections";
 import { listOrganizationMachines } from "./machine-tool-calls";
 import {
@@ -113,7 +113,7 @@ async function routeResidencyRefusal(
 		});
 		return null;
 	} catch (error) {
-		return error instanceof Error
+		return error instanceof DataResidencyError
 			? error.message
 			: "The organization's data residency setting could not be verified. No model request was sent.";
 	}

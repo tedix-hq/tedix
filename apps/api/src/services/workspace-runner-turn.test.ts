@@ -43,7 +43,8 @@ vi.mock("@tedix/db/queries/work-items/dispatcher-health", () => ({
 vi.mock("@tedix/db/queries/tedi-usage", () => ({
 	insertCallCosts: mocks.insertCallCosts,
 }));
-vi.mock("./data-residency", () => ({
+vi.mock("./data-residency", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./data-residency")>()),
 	authorizeRouteResidency: mocks.authorizeRouteResidency,
 }));
 vi.mock("./machine-connections", () => ({
@@ -57,6 +58,7 @@ vi.mock("./organization-machine", () => ({
 	readQueuedMachineCall: mocks.readQueuedMachineCall,
 }));
 
+const { DataResidencyError } = await import("./data-residency");
 const { useRunnerChatTurn } = await import("./workspace-runner-turn");
 
 const ENV = {} as CloudflareEnv;
@@ -342,18 +344,39 @@ describe("useRunnerChatTurn Claude subscription admission", () => {
 		]);
 	});
 
-	it("refuses a route not approved for the organization's residency setting", async () => {
+	it("shows the residency fallback when the lookup fails with a database error", async () => {
 		mocks.getOrganizationProviders.mockResolvedValue(claudeProviders(true));
 		mocks.listDispatcherHealthReports.mockResolvedValue(machineReport(true));
 		mocks.authorizeRouteResidency.mockRejectedValue(
-			new Error("This model route is not verified for EU processing."),
+			new Error("D1_ERROR: database unavailable"),
 		);
 
 		const result = await useRunnerChatTurn(ENV, queue);
 
 		expect(result).toEqual({
 			status: "refused",
-			message: "This model route is not verified for EU processing.",
+			message:
+				"The organization's data residency setting could not be verified. No model request was sent.",
+		});
+		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
+	});
+
+	it("refuses a route not approved for the organization's residency setting", async () => {
+		mocks.getOrganizationProviders.mockResolvedValue(claudeProviders(true));
+		mocks.listDispatcherHealthReports.mockResolvedValue(machineReport(true));
+		mocks.authorizeRouteResidency.mockRejectedValue(
+			new DataResidencyError(
+				"EU_PROVIDER_ROUTE_REQUIRED",
+				"This model route is not verified for EU processing.",
+			),
+		);
+
+		const result = await useRunnerChatTurn(ENV, queue);
+
+		expect(result).toEqual({
+			status: "refused",
+			message:
+				"EU_PROVIDER_ROUTE_REQUIRED: This model route is not verified for EU processing.",
 		});
 		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
 	});
