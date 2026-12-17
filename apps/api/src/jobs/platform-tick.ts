@@ -298,7 +298,7 @@ export async function sweepOrphanRunsTick(
 	try {
 		const { coreDb } = await import("@tedix/db/core-store/scope");
 		const { sweepOrphanRuns } =
-			await import("../rpc/routers/cognitive-runtime/recovery-artifacts");
+			await import("../rpc/routers/cognitive-runtime/orphan-runs");
 		const { propagateSweptChildFailureToHomeRun } =
 			await import("../rpc/routers/kernel/run-store");
 		const { cleanupOrphanWorkflows } =

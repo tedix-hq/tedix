@@ -5,7 +5,7 @@ import {
 	findOrphanRuns,
 	getOrphanRunHealth,
 	sweepOrphanRuns,
-} from "./cognitive-runtime/recovery-artifacts";
+} from "./cognitive-runtime/orphan-runs";
 
 type RuntimeEventRow = typeof tediRuntimeEvents.$inferSelect;
 type DispatchMapping = {

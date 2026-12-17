@@ -22,7 +22,7 @@ import {
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { findOrphanRuns } from "./cognitive-runtime/recovery-artifacts";
+import { findOrphanRuns } from "./cognitive-runtime/orphan-runs";
 
 const NOW = new Date("2026-07-30T12:00:00.000Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();

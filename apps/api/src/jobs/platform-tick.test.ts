@@ -17,7 +17,7 @@ vi.mock("./orphan-workflow-cleanup", () => ({
 vi.mock("@tedix/db/queries/tedi-runtime-leases", () => ({
 	getAlwaysOnTedis: fixtures.getAlwaysOnTedis,
 }));
-vi.mock("../rpc/routers/cognitive-runtime/recovery-artifacts", () => ({
+vi.mock("../rpc/routers/cognitive-runtime/orphan-runs", () => ({
 	sweepOrphanRuns: fixtures.sweepOrphanRuns,
 }));
 vi.mock("../rpc/routers/kernel/run-store", () => ({

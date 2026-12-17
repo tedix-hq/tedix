@@ -50,9 +50,9 @@ import {
 import {
 	findCompletedMessageForRun,
 	promoteLatestDeltaToCompletedMessage,
-	recordWorkstationEgressTraceBundle,
 	repairCompletedMessageContent,
-} from "./recovery-artifacts";
+} from "./completed-message-repair";
+import { recordWorkstationEgressTraceBundle } from "./workstation-trace-bundle";
 import {
 	isCompactionEventKind,
 	startCompactionReflection,
