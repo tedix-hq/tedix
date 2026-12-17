@@ -2,10 +2,8 @@ import {
 	modelCatalogEntry,
 	modelCatalogConfig,
 } from "@tedix/api-contract/test/model-catalog";
-import type {
-	OsBlueprintDefinition,
-	OsBlueprintRequirements,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintRequirements } from "@tedix/api-contract/schemas/os-blueprint-requirements";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

@@ -2,7 +2,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	OsBlueprintDefinitionSchema,
 	type OsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { describe, expect, it } from "vite-plus/test";
 import { planBlueprintApply } from "./blueprint-provisioning";
 

@@ -17,7 +17,7 @@ import {
 	AppServerStorageListResultSchema,
 	type AppRuntimeRole,
 } from "@tedix/api-contract/schemas/os-app-runtime";
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
 import {

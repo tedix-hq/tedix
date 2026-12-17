@@ -2,10 +2,12 @@ import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import {
 	type OsBlueprintDefinition,
+	parseStoredOsBlueprintDefinition,
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
+import {
 	type OsBlueprintUpgradeReport,
 	type OsWorkspaceBlueprintDecision,
-	parseStoredOsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	getOsBlueprint,

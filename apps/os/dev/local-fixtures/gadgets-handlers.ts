@@ -5,7 +5,7 @@ import {
 	mergeAppText,
 	hasAppConflictMarkers,
 } from "@tedix/api-contract/utils/app-draft-merge";
-import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import { demoWorkOutcomesId } from "../demo-pack";
 import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";

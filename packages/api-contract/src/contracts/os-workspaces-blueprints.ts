@@ -6,14 +6,16 @@ import {
 	BlueprintApplyInputSchema,
 	BlueprintApplyReceiptSchema,
 } from "../schemas/blueprint-provisioning";
+import { OsBlueprintStatusSchema } from "@tedix/api-contract/schemas/os-blueprint-lineage";
+import { OsBlueprintStewardTediIdSchema } from "@tedix/api-contract/schemas/os-blueprint-requirements";
 import {
 	OsBlueprintDefinitionSchema,
-	OsBlueprintInstalledAssetsSchema,
 	OsBlueprintPreflightSchema,
-	OsBlueprintStewardTediIdSchema,
-	OsBlueprintExportSchema,
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
+import { OsBlueprintExportSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
+import {
+	OsBlueprintInstalledAssetsSchema,
 	OsBlueprintRevisionSchema,
-	OsBlueprintStatusSchema,
 } from "@tedix/api-contract/schemas/os-blueprints";
 import {
 	OsBlueprintResourceBindingSchema,

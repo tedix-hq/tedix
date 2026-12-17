@@ -2,7 +2,7 @@ import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime
 import {
 	type OsAppDraftContent,
 	OsAppDraftContentSchema,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { type OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import { type OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { canonicalJsonText } from "@/lib/diff/canonical-json";

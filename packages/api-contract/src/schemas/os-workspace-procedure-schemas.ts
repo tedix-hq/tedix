@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { OsBlueprintPreflightSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsBlueprintPreflightSchema } from "@tedix/api-contract/schemas/os-blueprint-definition";
 
 export const revisionConflictErrors = {
 	CONFLICT: {

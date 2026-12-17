@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import {
 	compileFactoryCycle,

@@ -18,11 +18,11 @@
  * and `resolvedPin` is populated only from a row that was really read.
  */
 
+import type { OsBlueprintRequirements } from "@tedix/api-contract/schemas/os-blueprint-requirements";
 import type {
 	OsBlueprintDefinition,
 	OsBlueprintPreflight,
-	OsBlueprintRequirements,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { WorkItemExecutionPreflightDecision } from "@tedix/api-contract/schemas/work-execution";
 import type { DbClient } from "@tedix/db/client";

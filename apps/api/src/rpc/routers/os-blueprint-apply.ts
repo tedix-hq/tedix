@@ -2,7 +2,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { BlueprintApplyReceiptSchema } from "@tedix/api-contract/schemas/blueprint-provisioning";
-import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
+import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { coreQueryDb } from "@tedix/db/core-store/scope";

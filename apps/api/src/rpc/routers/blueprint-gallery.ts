@@ -1,7 +1,7 @@
 import { singleAppStarter } from "@tedix/api-contract/utils/os-app-starter";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
-import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
+import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import {
 	CATALOG_PREVIEW_APP_LIMIT,
 	getCatalogOsBlueprint,

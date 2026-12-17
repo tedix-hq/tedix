@@ -1,7 +1,5 @@
-import type {
-	OsBlueprintDefinition,
-	OsBlueprintRequirements,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintRequirements } from "@tedix/api-contract/schemas/os-blueprint-requirements";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { DbClient } from "@tedix/db/client";
 import { resolveConnectionAvailability } from "./connection-availability";

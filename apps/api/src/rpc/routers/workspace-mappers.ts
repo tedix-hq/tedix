@@ -1,13 +1,15 @@
 import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import {
 	type OsBlueprintPreflight,
-	type OsBlueprintRevision,
-	type OsWorkspaceBlueprintDecision,
-	type OsWorkspaceRollbackReference,
 	parseStoredOsBlueprintDefinition,
 	OsBlueprintPreflightSchema,
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
+import {
+	type OsWorkspaceBlueprintDecision,
+	type OsWorkspaceRollbackReference,
 	OsWorkspaceBlueprintDecisionSchema,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
+import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
 import {
 	type OsCollaborationProposal,
 	OsCollaborationProposalSchema,

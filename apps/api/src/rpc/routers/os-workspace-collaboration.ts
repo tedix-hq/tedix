@@ -12,10 +12,8 @@ import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access"
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import {
-	OsAppDraftContentSchema,
-	parseStoredOsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";

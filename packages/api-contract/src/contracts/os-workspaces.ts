@@ -26,7 +26,7 @@ import {
 	OsBlueprintAppUpdatePreviewSchema,
 	OsBlueprintAppUpdateDraftInputSchema,
 	OsBlueprintAppUpdateDraftResultSchema,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { OsGadgetRevisionSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	OsCollaborationDocumentTypeSchema,

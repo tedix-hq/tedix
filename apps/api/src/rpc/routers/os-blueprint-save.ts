@@ -1,10 +1,10 @@
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import { type OsBlueprintOutputRequirement } from "@tedix/api-contract/schemas/os-blueprint-requirements";
 import {
 	OsBlueprintDefinitionSchema,
-	type OsBlueprintOutputRequirement,
 	parseStoredOsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";

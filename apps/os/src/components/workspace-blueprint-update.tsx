@@ -4,7 +4,7 @@ import { useState } from "react";
 import type {
 	OsAppDraftContent,
 	OsBlueprintUpgradeReport,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";

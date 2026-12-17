@@ -1,8 +1,6 @@
 import { Plus, Trash } from "@phosphor-icons/react";
-import type {
-	OsBlueprintDefinition,
-	OsBlueprintRevision,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm, useStore } from "@tanstack/react-form";
 import type { ReactNode } from "react";

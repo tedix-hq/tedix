@@ -5,7 +5,7 @@ import {
 	AppDraftRoomSubmitResultSchema,
 	type AppDraftRoomSubmissionSchema,
 } from "@tedix/api-contract/schemas/os-app-runtime";
-import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
 import { appDraftRoomName } from "@tedix/api-contract/utils/app-draft-room";
 import { createError, ErrorCodes } from "../rpc/orpc";

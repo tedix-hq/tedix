@@ -26,11 +26,11 @@ import {
 	OsOutputLibraryPreviewSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { OsCreatedByKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import { OsBlueprintPreflightSchema } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import {
-	OsBlueprintPreflightSchema,
 	OsWorkspaceBlueprintDecisionSchema,
 	OsWorkspaceRollbackReferenceSchema,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { Sha256HexSchema } from "./common";
 
 export const WorkspaceRecoveryDrillInputSchema = z.object({

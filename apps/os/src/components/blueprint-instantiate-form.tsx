@@ -6,7 +6,7 @@ import type { OsWorkspaceResourceSelection } from "@tedix/api-contract/schemas/o
 import type {
 	OsBlueprintDefinition,
 	OsBlueprintPreflight,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useForm, useStore } from "@tanstack/react-form";

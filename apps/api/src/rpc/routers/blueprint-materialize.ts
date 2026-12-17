@@ -4,7 +4,7 @@ import {
 	type OsBlueprintDefinition,
 	type OsBlueprintPreflight,
 	parseStoredOsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { type OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { getOsBlueprintRevision } from "@tedix/db/queries/os-workspaces/blueprints";
 import {

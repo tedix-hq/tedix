@@ -1,7 +1,5 @@
-import type {
-	OsBlueprintPreflight,
-	OsBlueprintRequirements,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintRequirements } from "@tedix/api-contract/schemas/os-blueprint-requirements";
+import type { OsBlueprintPreflight } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { DbClient } from "@tedix/db/client";
 import { getPolicyPackBySlugForOrganization } from "@tedix/db/queries/control-plane/definitions";
 import {

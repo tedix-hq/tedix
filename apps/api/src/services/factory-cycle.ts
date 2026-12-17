@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { type FactoryBlueprint } from "@tedix/api-contract/schemas/factory-blueprints";
-import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
+import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { type CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import { WorkItemAcceptanceContractSchema } from "@tedix/api-contract/schemas/work-item-record";
 import { WorkAdmissionSpecificationSchema } from "@tedix/api-contract/schemas/work-readiness";

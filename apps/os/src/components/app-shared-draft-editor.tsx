@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
 	OsAppDraftContentSchema,
 	type OsAppDraftContent,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { type OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
 import { CanvasCodeEditor } from "@/components/canvas-editor";

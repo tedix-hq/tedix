@@ -9,7 +9,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { call as callProcedure, ORPCError } from "@orpc/server";
 import { z } from "zod";
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { OsGadgetRevisionSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import {

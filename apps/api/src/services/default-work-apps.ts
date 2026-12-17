@@ -1,5 +1,5 @@
 import { getOsBlueprintRevision } from "@tedix/db/queries/os-workspaces/blueprints";
-import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
+import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { installWorkspaceApp } from "./workspace-resource-storage";
 import { workLayouts } from "@tedix/api-contract/blueprints/work-layout";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
@@ -10,7 +10,7 @@ import {
 import { appRuntimeCodeLength } from "@tedix/api-contract/utils/app-runtime";
 import { initializeWorkspaceDocumentOwner } from "./workspace-document-owner";
 import { ORPCError } from "@orpc/server";
-import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { instantiateOsBlueprint } from "./os-workspace-outputs";
 import {

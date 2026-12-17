@@ -1,7 +1,5 @@
-import type {
-	OsBlueprintDefinition,
-	OsBlueprintRequirements,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintRequirements } from "@tedix/api-contract/schemas/os-blueprint-requirements";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { DbClient } from "@tedix/db/client";
 import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-crud";
 // The same digest projection the skill-run and blueprint-export paths use.

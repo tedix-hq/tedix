@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vite-plus/test";
-import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type { DbClient } from "@tedix/db/client";
 import assurance from "./agent-surface-assurance.fixture.json";

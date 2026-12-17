@@ -19,14 +19,16 @@
  */
 
 import {
-	type OsAppDraftContent,
 	type OsBlueprintDefinition,
-	type OsBlueprintGadgetChange,
 	type OsBlueprintPreflight,
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
+import {
+	type OsAppDraftContent,
+	type OsBlueprintGadgetChange,
 	type OsBlueprintRequirementChange,
 	type OsBlueprintUpgradeDecisionSummary,
 	type OsBlueprintUpgradeReport,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import type {
 	ExecutionPreflightPin,

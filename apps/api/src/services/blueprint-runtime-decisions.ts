@@ -3,7 +3,7 @@ import {
 	type ModelCatalogEntry,
 	parseModelRef,
 } from "@tedix/api-contract/schemas/model-catalog";
-import type { OsBlueprintRequirements } from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintRequirements } from "@tedix/api-contract/schemas/os-blueprint-requirements";
 import type { DbClient } from "@tedix/db/client";
 import {
 	getRuntimeProfileById,

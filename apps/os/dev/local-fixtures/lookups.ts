@@ -8,10 +8,8 @@ import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog-apps"
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { OsBlueprintWithVisibility as OsBlueprint } from "@tedix/api-contract/schemas/os-blueprint-gallery";
-import type {
-	OsBlueprintPreflight,
-	OsBlueprintRevision,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintPreflight } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
 import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type {

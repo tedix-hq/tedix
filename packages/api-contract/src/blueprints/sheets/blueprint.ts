@@ -4,7 +4,7 @@ import { SHEET_BLUEPRINT_VERSION } from "../../assets/office-editor-versions";
 import {
 	OsBlueprintDefinitionSchema,
 	type OsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
 import {
 	OsOutputContentSchema,
 	OsOutputPatchSchema,

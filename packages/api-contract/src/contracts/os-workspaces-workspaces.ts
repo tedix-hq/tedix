@@ -15,12 +15,12 @@ import {
 	WorkspaceActivityItemSchema,
 	WorkspaceChangeKindSchema,
 } from "../schemas/workspace-feed";
+import { OsBlueprintStewardTediIdSchema } from "@tedix/api-contract/schemas/os-blueprint-requirements";
 import {
-	OsBlueprintInstalledAssetsSchema,
-	OsBlueprintStewardTediIdSchema,
 	OsBlueprintUpgradeReportSchema,
 	OsWorkspaceBlueprintDecisionSchema,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
+import { OsBlueprintInstalledAssetsSchema } from "@tedix/api-contract/schemas/os-blueprints";
 import {
 	WorkspaceConversationChargesInputSchema,
 	WorkspaceConversationChargesSchema,

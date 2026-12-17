@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import {
 	diffAppText,

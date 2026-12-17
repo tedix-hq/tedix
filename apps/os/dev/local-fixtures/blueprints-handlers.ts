@@ -1,11 +1,9 @@
 /** Local fixture handlers: Blueprint procedures. */
 
 import type { OsBlueprintWithVisibility as OsBlueprint } from "@tedix/api-contract/schemas/os-blueprint-gallery";
-import type {
-	OsBlueprintPreflight,
-	OsBlueprintExport,
-	OsBlueprintRevision,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintPreflight } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import type { OsBlueprintExport } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
+import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
 import type {
 	OsGadget,
 	OsGadgetRevision,

@@ -19,13 +19,15 @@
 
 import {
 	OS_BLUEPRINT_LINEAGE_DEPTH,
-	OS_BLUEPRINT_EXPORT_ENVELOPE_VERSION,
-	type OsBlueprintDefinition,
-	type OsBlueprintExport,
 	type OsBlueprintLineage,
 	type OsBlueprintLineageEntry,
 	OsBlueprintLineageSchema,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-lineage";
+import { type OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import {
+	OS_BLUEPRINT_EXPORT_ENVELOPE_VERSION,
+	type OsBlueprintExport,
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { type OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
 import type {
 	OsBlueprintRevisionRow,

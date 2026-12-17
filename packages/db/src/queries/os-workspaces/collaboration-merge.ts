@@ -1,5 +1,5 @@
 import { osGadgetHasWorkNavigation } from "./gadget-navigation";
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";

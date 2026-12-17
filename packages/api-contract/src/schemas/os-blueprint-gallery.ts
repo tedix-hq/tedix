@@ -1,9 +1,7 @@
 import * as z from "zod";
 import { OsAppStarterSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
-import {
-	OsBlueprintGadgetSchema,
-	OsBlueprintSchema,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import { OsBlueprintGadgetSchema } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import { OsBlueprintSchema } from "@tedix/api-contract/schemas/os-blueprints";
 
 /**
  * Catalog visibility of a blueprint: `org` keeps it private to its

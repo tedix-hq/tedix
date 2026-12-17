@@ -15,15 +15,17 @@
  */
 
 import {
+	type OsBlueprintStewardRequirement,
+	type OsBlueprintTediTemplate,
+} from "@tedix/api-contract/schemas/os-blueprint-requirements";
+import {
 	OS_BLUEPRINT_MAX_SKILL_ASSETS,
 	OS_BLUEPRINT_SKILL_WORKFLOW_FILE,
 	type OsBlueprintDefinition,
-	type OsBlueprintInstalledAssets,
 	type OsBlueprintSkillAsset,
 	OsBlueprintSkillAssetSchema,
-	type OsBlueprintStewardRequirement,
-	type OsBlueprintTediTemplate,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
+import { type OsBlueprintInstalledAssets } from "@tedix/api-contract/schemas/os-blueprints";
 import type { DbClient } from "@tedix/db/client";
 import {
 	getSkillEntry,

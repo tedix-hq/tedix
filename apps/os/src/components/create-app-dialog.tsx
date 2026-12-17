@@ -20,7 +20,7 @@ import type {
 	OsAppStarterSlot,
 	OsWorkspaceResource,
 } from "@tedix/api-contract/schemas/os-workspace-resources";
-import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type {
 	OsGadget,
 	OsGadgetManifest,

@@ -21,7 +21,7 @@ import {
 	listOsGadgetRevisions,
 } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { setOsAppTriggerEnabled } from "@tedix/db/queries/os-workspaces/app-triggers";
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	APP_RUNTIME_ENTRY,

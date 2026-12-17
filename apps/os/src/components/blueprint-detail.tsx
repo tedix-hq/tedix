@@ -3,10 +3,8 @@ import type {
 	OsBlueprintVisibility,
 	OsBlueprintWithVisibility,
 } from "@tedix/api-contract/schemas/os-blueprint-gallery";
-import type {
-	OsBlueprintDefinition,
-	OsBlueprintStatus,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintStatus } from "@tedix/api-contract/schemas/os-blueprint-lineage";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {

@@ -1,8 +1,6 @@
 import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
-import type {
-	OsBlueprintDefinition,
-	OsBlueprintRevision,
-} from "@tedix/api-contract/schemas/os-blueprints";
+import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

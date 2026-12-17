@@ -1,7 +1,7 @@
 import {
 	OsAppDraftContentSchema,
 	type OsAppDraftContent,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { and, count, eq, inArray, ne, or } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";

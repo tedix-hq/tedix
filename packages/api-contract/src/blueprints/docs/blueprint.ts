@@ -3,7 +3,7 @@ import portableDocClient from "./doc-client.v3.generated.json";
 import {
 	OsBlueprintDefinitionSchema,
 	type OsBlueprintDefinition,
-} from "@tedix/api-contract/schemas/os-blueprints";
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
 import {
 	OsDocumentBlockSchema,
 	OsDocumentPatchOpSchema,
