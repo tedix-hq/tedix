@@ -348,6 +348,7 @@ export async function shapeToolResult(input: {
 						typeof toolConfig.endpoint === "string"
 							? toolConfig.endpoint
 							: undefined,
+					useDocumentCommitReceipt: toolConfig.transport === "rpc",
 					args,
 					result: structuredContent,
 					actor: agent.callerIdentity?.tediId

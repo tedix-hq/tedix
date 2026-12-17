@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	actionReadbackPlan,
 	verifyAction,
@@ -91,6 +91,41 @@ describe("verified action receipts", () => {
 		});
 		expect(receipt.id).toMatch(/^[0-9a-f-]{36}$/);
 		expect(renderActionReceipt(receipt)).toContain("archived, revision 2");
+	});
+	it("acknowledges a native document commit without a second document fetch", async () => {
+		const read = vi.fn(async () => ({
+			output: { id: "output-1", status: "active" },
+			currentRevision: { revision: 3 },
+		}));
+		const write = {
+			...input,
+			operation: "os.patch_os_document",
+			endpoint: "osWorkspaces/outputs/patchDocument",
+			args: { outputId: "output-1" },
+			result: {
+				output: {
+					id: "output-1",
+					kind: "document",
+					currentRevisionId: "revision-2",
+				},
+				revision: { id: "revision-2", outputId: "output-1", revision: 2 },
+			},
+			read,
+		};
+		expect(
+			await verifyAction({ ...write, useDocumentCommitReceipt: true }),
+		).toMatchObject({
+			verified: false,
+			state: "saved revision 2; independent read-back not performed",
+			url: "https://os.example.test/outputs/output-1",
+		});
+		expect(read).not.toHaveBeenCalled();
+
+		expect(await verifyAction(write)).toMatchObject({
+			verified: true,
+			state: "active, revision 3",
+		});
+		expect(read).toHaveBeenCalledOnce();
 	});
 	it.each([
 		async () => {

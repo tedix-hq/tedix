@@ -270,17 +270,45 @@ export const outputsPatchSlides = authorOs.outputs.patchSlides.handler(
 	},
 );
 
+function outputSaveTiming() {
+	const start = performance.now();
+	let mark = start;
+	const durations: Record<string, number> = {};
+	return {
+		lap(stage: string) {
+			const now = performance.now();
+			durations[stage] = Math.round(now - mark);
+			mark = now;
+		},
+		log(event: string) {
+			console.info({
+				event,
+				...durations,
+				handlerMs: Math.round(performance.now() - start),
+			});
+		},
+	};
+}
+
 export const outputsPatchDocument = authorOs.outputs.patchDocument.handler(
 	async ({ input, context }) => {
+		const { lap, log } = outputSaveTiming();
 		requireSavableText(input);
 		const output = await requireOutput(context, input.outputId);
+		lap("outputLookupMs");
 		if (output.kind !== "document") {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				`outputs.patchDocument edits documents; this output is a ${output.kind}`,
 			);
 		}
-		const base = await requireCurrentOutputRevision(context, output);
+		// Documents use the canonical stored body directly; only sheets need block hydration.
+		const base = await requireCurrentOutputRevision(
+			context,
+			output,
+			lap,
+			false,
+		);
 		if (
 			input.expectedRevision !== undefined &&
 			input.expectedRevision !== base.revision
@@ -303,20 +331,23 @@ export const outputsPatchDocument = authorOs.outputs.patchDocument.handler(
 				error instanceof Error ? error.message : "Invalid document patch",
 			);
 		}
-		return persistEditedOutputRevision(context, output, base, next, input.note);
+		lap("editMs");
+		const saved = await persistEditedOutputRevision(
+			context,
+			output,
+			base,
+			next,
+			input.note,
+			lap,
+		);
+		log("os_output_document_patched");
+		return saved;
 	},
 );
 
 export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 	async ({ input, context }) => {
-		const start = performance.now();
-		let mark = start;
-		const durations: Record<string, number> = {};
-		const lap = (stage: string) => {
-			const now = performance.now();
-			durations[stage] = Math.round(now - mark);
-			mark = now;
-		};
+		const { lap, log } = outputSaveTiming();
 		requireSavableText(input);
 		const output = await requireOutput(
 			context,
@@ -358,11 +389,7 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 			});
 			if (!revision) throw new Error("Saved sheet revision is missing");
 			lap("replyBodyMs");
-			console.info({
-				event: "os_output_sheet_range_saved",
-				...durations,
-				handlerMs: Math.round(performance.now() - start),
-			});
+			log("os_output_sheet_range_saved");
 			return {
 				output: blockSave.output,
 				revision: mapOsOutputRevisionRow(revision),
@@ -415,11 +442,7 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 			input.note,
 			lap,
 		);
-		console.info({
-			event: "os_output_sheet_range_saved",
-			...durations,
-			handlerMs: Math.round(performance.now() - start),
-		});
+		log("os_output_sheet_range_saved");
 		return saved;
 	},
 );

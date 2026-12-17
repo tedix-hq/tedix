@@ -235,6 +235,7 @@ export function actionReadbackPlan(
 export async function verifyAction(input: {
 	operation: string;
 	endpoint?: string;
+	useDocumentCommitReceipt?: boolean;
 	args: Record<string, unknown>;
 	result: unknown;
 	actor: string;
@@ -254,6 +255,30 @@ export async function verifyAction(input: {
 		state: "verification unavailable",
 		checkedAt: new Date().toISOString(),
 	};
+	if (
+		input.useDocumentCommitReceipt &&
+		input.endpoint === "osWorkspaces/outputs/patchDocument"
+	) {
+		const data = asRecord(input.result);
+		const output = asRecord(data?.output);
+		const revision = asRecord(data?.revision);
+		const id = input.args.outputId;
+		if (
+			typeof id === "string" &&
+			output?.id === id &&
+			output.kind === "document" &&
+			revision?.outputId === id &&
+			typeof revision.id === "string" &&
+			revision.id === output.currentRevisionId &&
+			typeof revision.revision === "number"
+		) {
+			// The workspace returned its committed pointer. An independent
+			// reader may observe a later revision or have different access.
+			receipt.url = new URL(`/outputs/${id}`, input.origin).href;
+			receipt.state = `saved revision ${revision.revision}; independent read-back not performed`;
+			return receipt;
+		}
+	}
 	const plan = actionReadbackPlan(
 		input.operation,
 		input.args,
