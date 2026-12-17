@@ -22,7 +22,7 @@ import {
 	type ToolCallback,
 	wrapToolCallTelemetry,
 } from "./middleware/telemetry";
-import { resourceNotFound } from "./registration/resource-templates";
+import { resourceNotFound } from "./registration/resource-template-helpers";
 import type { ServerContext } from "./server-context";
 import {
 	computeSkillPath,

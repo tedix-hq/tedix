@@ -29,7 +29,8 @@ It is imported directly by these non-test source files, grouped by package:
 - **`apps/docs`** — `src/source.ts`
 - **`apps/mcp`** — `src/interaction-events.ts`, `src/mcp/exact-egress-fetch.ts`,
   `src/mcp/handler-external-transport.ts`, `src/mcp/mcp-transport-connect.ts`,
-  `src/mcp/registration/resource-templates.ts`, `src/mcp/x402-facilitator.ts`
+  `src/mcp/registration/catalog-prompts.ts`,
+  `src/mcp/registration/catalog-resource-reads.ts`, `src/mcp/x402-facilitator.ts`
 - **`apps/tedi-workstation-egress-broker`** — `src/index.ts`
 - **`apps/tedi-workstation-runtime`** — `src/egress.ts`
 - **`apps/workspace-do`** — `src/web.ts`
