@@ -87,6 +87,7 @@ export async function getActivePurposeCharter(
 export async function getPurposeCharterById(
 	db: DbClient,
 	id: string,
+	orgId: string,
 ): Promise<OrganizationPurposeCharter | undefined> {
 	const organizationPurposeCharters = coreTable(
 		db,
@@ -95,7 +96,12 @@ export async function getPurposeCharterById(
 	const rows = await db
 		.select()
 		.from(organizationPurposeCharters)
-		.where(eq(organizationPurposeCharters.id, id))
+		.where(
+			and(
+				eq(organizationPurposeCharters.id, id),
+				eq(organizationPurposeCharters.orgId, orgId),
+			),
+		)
 		.limit(1);
 	return rows[0];
 }

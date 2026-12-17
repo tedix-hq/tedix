@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	getMemberByCanonicalUserId: vi.fn(),
 	getMemberByUserId: vi.fn(),
 	getObjectiveById: vi.fn(),
+	getPurposeCharterById: vi.fn(),
 	getTediByIdForOrganization: vi.fn(),
 	updateObjective: vi.fn(),
 }));
@@ -16,6 +17,10 @@ vi.mock("@tedix/db/queries/member-reads", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getMemberByCanonicalUserId: mocks.getMemberByCanonicalUserId,
 	getMemberByUserId: mocks.getMemberByUserId,
+}));
+
+vi.mock("@tedix/db/queries/organization-purpose", () => ({
+	getPurposeCharterById: mocks.getPurposeCharterById,
 }));
 
 vi.mock("@tedix/db/queries/tedi-objectives", async (original) => ({
@@ -166,4 +171,40 @@ it("keeps tedi-backed creation compatible and accepts a team owner without a ted
 		client.update({ id: goalId, accountableOwnerType: "user" }),
 	).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	expect(mocks.updateObjective).not.toHaveBeenCalled();
+});
+
+it("returns the same not-found error for foreign and missing purpose charters", async () => {
+	const foreignCharter = {
+		id: "40000000-0000-4000-8000-000000000001",
+		orgId: "10000000-0000-4000-8000-000000000002",
+	};
+	const missingCharterId = "40000000-0000-4000-8000-000000000002";
+	mocks.getPurposeCharterById.mockImplementation(
+		async (_db, id, charterOrgId) =>
+			id === foreignCharter.id &&
+			(charterOrgId === undefined || charterOrgId === foreignCharter.orgId)
+				? foreignCharter
+				: undefined,
+	);
+
+	const client = objectiveClient("owner");
+	for (const purposeCharterId of [foreignCharter.id, missingCharterId]) {
+		await expect(
+			client.update({ id: goalId, purposeCharterId }),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "Purpose Charter not found",
+		});
+	}
+	expect(mocks.updateObjective).not.toHaveBeenCalled();
+});
+
+it("returns not-found when the objective update matches no row", async () => {
+	mocks.updateObjective.mockResolvedValue(undefined);
+	await expect(
+		objectiveClient("owner").update({ id: goalId, title: "New title" }),
+	).rejects.toMatchObject({
+		code: "NOT_FOUND",
+		message: "Objective not found",
+	});
 });

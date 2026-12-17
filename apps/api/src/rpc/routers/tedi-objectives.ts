@@ -172,12 +172,13 @@ async function assertPurposeCharterAccess(
 	purposeCharterId: string,
 	orgId: string,
 ): Promise<void> {
-	const charter = await getPurposeCharterById(context.db, purposeCharterId);
+	const charter = await getPurposeCharterById(
+		context.db,
+		purposeCharterId,
+		orgId,
+	);
 	if (!charter) {
-		throw createError(ErrorCodes.BAD_REQUEST, "Purpose Charter not found");
-	}
-	if (charter.orgId !== orgId) {
-		throw createError(ErrorCodes.FORBIDDEN, "Purpose Charter is out of scope");
+		throw createError(ErrorCodes.NOT_FOUND, "Purpose Charter not found");
 	}
 }
 
@@ -309,7 +310,7 @@ const updateProcedure = authOs.update
 		});
 
 		if (!updated) {
-			throw createError(ErrorCodes.BAD_REQUEST, "Failed to update objective");
+			throw createError(ErrorCodes.NOT_FOUND, "Objective not found");
 		}
 
 		return updated;

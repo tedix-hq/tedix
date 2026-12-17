@@ -321,8 +321,12 @@ for (const store of ["d1", "postgres"] as const) {
 				[1, "superseded"],
 			]);
 			expect(
-				(await purpose.getPurposeCharterById(db, "charter-1"))?.principles,
+				(await purpose.getPurposeCharterById(db, "charter-1", "org-a"))
+					?.principles,
 			).toEqual(["Keep evidence"]);
+			expect(
+				await purpose.getPurposeCharterById(db, "charter-1", "org-b"),
+			).toBeUndefined();
 			await expect(
 				purpose.createPurposeCharterRevision(db, {
 					id: "charter-1",
