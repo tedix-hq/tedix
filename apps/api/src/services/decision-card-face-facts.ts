@@ -46,8 +46,10 @@ function restates(fact: string, face: string) {
 	}
 	const numbers = fact.match(NUMBER) ?? [];
 	if (numbers.length) {
-		const bare = face.replace(/,/g, "");
-		return numbers.some((number) => bare.includes(number.replace(/,/g, "")));
+		const shown = new Set(
+			(face.match(NUMBER) ?? []).map((number) => number.replace(/,/g, "")),
+		);
+		return numbers.some((number) => shown.has(number.replace(/,/g, "")));
 	}
 	const anchors = ENGLISH.test(fact) ? stems(fact) : [];
 	if (!anchors.length) return true;
