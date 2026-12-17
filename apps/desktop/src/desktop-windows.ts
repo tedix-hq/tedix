@@ -211,6 +211,7 @@ export function createDesktopWindows({
 		windowState.osPageOnShow = undefined;
 		if (page) void windowState.os?.webContents.loadURL(page).catch(() => {});
 		void app.dock?.show();
+		if (window.isMinimized()) window.restore();
 		window.show();
 		window.focus();
 	}
@@ -423,11 +424,60 @@ export function createDesktopWindows({
 		windowState.layoutMain = layout;
 		layout();
 		window.on("resize", layout);
-		// The page's sidebar can open, close or move; the entry follows it.
-		setInterval(() => {
+		let sidebarTimer: ReturnType<typeof setInterval> | undefined;
+		let recovery: ReturnType<typeof setTimeout> | undefined;
+		const crashes: number[] = [];
+		const refreshSidebar = () => {
+			if (view.webContents.isDestroyed() || view.webContents.isCrashed())
+				return;
 			void findSidebar();
 			void watchSidebar();
-		}, 1000);
+		};
+		const resumeSidebar = () => {
+			if (sidebarTimer || !window.isVisible() || window.isMinimized()) return;
+			refreshSidebar();
+			sidebarTimer = setInterval(refreshSidebar, 1000);
+		};
+		const pauseSidebar = () => {
+			clearInterval(sidebarTimer);
+			sidebarTimer = undefined;
+		};
+		window.on("show", resumeSidebar);
+		window.on("restore", resumeSidebar);
+		window.on("hide", pauseSidebar);
+		window.on("minimize", pauseSidebar);
+		window.once("closed", () => {
+			pauseSidebar();
+			clearTimeout(recovery);
+		});
+		// Reload only the OS page. A renderer failure must not restart runners.
+		view.webContents.on("render-process-gone", (_event, { reason }) => {
+			clearTimeout(recovery);
+			if (
+				windowState.quitting ||
+				!["crashed", "oom", "killed", "abnormal-exit"].includes(reason)
+			)
+				return;
+			const now = Date.now();
+			while (crashes.length && now - crashes[0]! >= 60_000) crashes.shift();
+			log(`OS renderer ended (${reason})`);
+			if (crashes.length >= 3) return;
+			crashes.push(now);
+			recovery = setTimeout(
+				() => {
+					const contents = view.webContents;
+					if (
+						windowState.quitting ||
+						window.isDestroyed() ||
+						contents.isDestroyed() ||
+						!contents.isCrashed()
+					)
+						return;
+					contents.reload();
+				},
+				500 * 2 ** (crashes.length - 1),
+			);
+		});
 
 		// Editors and other sites belong in the browser, outside the OS view.
 		view.webContents.setWindowOpenHandler(({ url }) => {

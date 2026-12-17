@@ -171,6 +171,46 @@ function mount(
 }
 
 describe("WorkspaceChat", () => {
+	it("prepares a standalone research request without sending or copying the thread", async () => {
+		const fake = fakeClient("c1");
+		fake.feed([started]);
+		sessionStorage.setItem(
+			"tedix.workspace-chat.draft.ws-1.c1",
+			"Review the desktop menu",
+		);
+		mount(fake);
+		await act(async () =>
+			host
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Prepare a background task"]',
+				)!
+				.click(),
+		);
+		const done = document.querySelector<HTMLTextAreaElement>(
+			'[role="dialog"] textarea',
+		)!;
+		act(() => {
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(done, "List three improvements");
+			done.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () =>
+			Array.from(
+				document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+			)
+				.find((button) => button.textContent === "Review in chat")!
+				.click(),
+		);
+		const request = host.querySelector("textarea")!.value;
+		expect(request).toContain("Review the desktop menu");
+		expect(request).toContain("List three improvements");
+		expect(request).toContain("do not change files");
+		expect(request).not.toContain(started.text);
+		expect(fake.calls).not.toContainEqual(["sendTurn", expect.anything()]);
+	});
+
 	it.each(["Send", "Enter"])(
 		"previews a dropped image and sends it without a caption via %s",
 		async (method) => {

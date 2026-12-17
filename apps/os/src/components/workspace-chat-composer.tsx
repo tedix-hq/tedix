@@ -41,6 +41,7 @@ import {
 	type PendingChatFile,
 } from "@/lib/workspace-chat-state";
 import { useReturnedMessages } from "./workspace-chat-queued";
+import { BackgroundTask } from "./workspace-chat-task";
 import type { WorkspaceChatProps } from "./workspace-chat";
 
 export function Composer({
@@ -392,6 +393,19 @@ export function Composer({
 						attachments={attachments}
 						disabledReason={disabledReason}
 					/>
+					{draft.trim() &&
+					!disabledReason &&
+					!uploads.busy &&
+					!selected.length &&
+					!appSelection.focus &&
+					dictation.phase === "idle" &&
+					state.approvalMode?.mode !== "read_only" ? (
+						<BackgroundTask
+							key={attachmentKey}
+							draft={draft}
+							onPrepare={setDraft}
+						/>
+					) : null}
 				</ComposerToolbar>
 			</div>
 		</form>
