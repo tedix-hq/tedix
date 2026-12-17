@@ -47,7 +47,7 @@ import {
 	OS_GADGET_RUN_ENDPOINT,
 	OS_GADGET_TASK_PREFIX,
 } from "./os-gadget-task";
-import { UPSTREAM_TASK_PREFIX } from "./upstream-task";
+import { UPSTREAM_TASK_PREFIX } from "./upstream-task-ids";
 import type { AppTool, ServerContext } from "./server-context";
 import {
 	buildEnrichmentRequest,

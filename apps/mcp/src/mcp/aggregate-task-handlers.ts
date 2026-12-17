@@ -64,10 +64,10 @@ import {
 import {
 	cancelUpstreamTask,
 	getUpstreamTaskState,
-	isUpstreamTaskId,
 	updateUpstreamTaskInput,
-	type UpstreamTaskToolDescriptor,
 } from "./upstream-task";
+import { isUpstreamTaskId } from "./upstream-task-ids";
+import type { UpstreamTaskToolDescriptor } from "./upstream-task-links";
 
 const TEDI_TASK_PREFIX = "tedi:";
 const GRAPH_GDS_TASK_PREFIX = "graph-gds-";

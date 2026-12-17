@@ -44,7 +44,7 @@ import {
 	OS_GADGET_RUN_ENDPOINT,
 	type OsGadgetTaskMarker,
 } from "./os-gadget-task";
-import type { UpstreamTaskMarker } from "./upstream-task";
+import type { UpstreamTaskMarker } from "./upstream-task-links";
 import type { McpApp } from "./types";
 import { buildQueryString } from "./utils/query-params";
 import { materializeRestRoute, RestRouteInputError } from "./utils/rest-route";

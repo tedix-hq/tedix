@@ -11,10 +11,8 @@ import { recordUpstreamOutcome } from "./upstream-health-recorder";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { auditConnectionAccountUse } from "./connection-account-audit";
 import type { fetchConnectionToken } from "./handler-connection-credentials";
-import {
-	linkUpstreamTask,
-	readUpstreamCreateTaskResult,
-} from "./upstream-task";
+import { readUpstreamCreateTaskResult } from "./upstream-task-ids";
+import { linkUpstreamTask } from "./upstream-task-links";
 import type { ToolExecutionContext, RpcToolResult } from "./handler";
 import {
 	TEDIX_KERNEL_RUN_META_KEY,
