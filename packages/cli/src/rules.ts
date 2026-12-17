@@ -128,8 +128,12 @@ export async function runRulesCommand(
 			if (args.length) throw new Error(rulesUsage());
 			if (ctx.limit !== undefined && !(ctx.limit >= 1 && ctx.limit <= 100))
 				throw new Error("--limit must be 1 to 100");
-			const offset = ctx.offset === undefined ? undefined : Number(ctx.offset);
-			if (offset !== undefined && !(Number.isInteger(offset) && offset >= 0))
+			const rawOffset = ctx.offset?.trim();
+			const offset = rawOffset === undefined ? undefined : Number(rawOffset);
+			if (
+				rawOffset !== undefined &&
+				(!/^\d+$/.test(rawOffset) || !Number.isSafeInteger(offset))
+			)
 				throw new Error("--offset must be a whole number, 0 or more");
 			const result = await call(
 				ctx,
