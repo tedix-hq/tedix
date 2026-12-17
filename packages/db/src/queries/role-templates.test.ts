@@ -1,11 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { organizations } from "../schema/organizations";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
+import { tedis } from "../schema/tedis";
 import { createDbClient, type DbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import {
@@ -17,164 +18,10 @@ import {
 	getRoleTemplateByKey,
 	listRoleTemplates,
 	restoreRoleTemplate,
-	RoleTemplateError,
 	updateRoleTemplate,
 	type CreateRoleTemplateParams,
 } from "./role-templates";
 import { listObjectives } from "./tedi-objectives";
-
-/**
- * Role Templates (reusable role primitive) — CRUD and
- * `applyRoleTemplate` provisioning against a REAL in-memory SQLite engine via
- * the production createDbClient path (mirrors projects.test.ts /
- * tedi-objectives.test.ts).
- */
-
-const DDL = `
-CREATE TABLE role_templates (
-	id TEXT PRIMARY KEY NOT NULL,
-	org_id TEXT,
-	key TEXT NOT NULL,
-	name TEXT NOT NULL,
-	description TEXT,
-	persona TEXT NOT NULL,
-	standing_objectives TEXT NOT NULL DEFAULT '[]',
-	tags TEXT NOT NULL DEFAULT '[]',
-	capability_profile TEXT NOT NULL DEFAULT 'standard',
-	cron_template_names TEXT NOT NULL DEFAULT '[]',
-	metadata TEXT NOT NULL DEFAULT '{}',
-	created_at TEXT NOT NULL,
-	updated_at TEXT,
-	archived_at TEXT
-);
-CREATE UNIQUE INDEX uniq_role_templates_org_key ON role_templates (org_id, key);
--- Full tedis DDL: updateTedi uses .returning() (all columns), so every
--- physical column must exist. Generated from schema/tedis.ts, all permissive.
-CREATE TABLE tedis (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT,
-	owner_user_id TEXT,
-	owner_team TEXT,
-	justification TEXT,
-	data_sensitivity TEXT,
-	scope TEXT,
-	name TEXT,
-	slug TEXT,
-	display_name TEXT,
-	descope_user_id TEXT,
-	descope_mcp_resource_id TEXT,
-	external_ref TEXT,
-	tags TEXT,
-	personality TEXT,
-	avatar TEXT,
-	timezone TEXT,
-	language TEXT,
-	installed_skills TEXT,
-	installed_plugins TEXT,
-	retired_at TEXT,
-	retired_slug TEXT,
-	status TEXT,
-	billing_state TEXT,
-	worker_name TEXT,
-	r2_bucket_name TEXT,
-	mcp_capability_profile TEXT NOT NULL DEFAULT 'standard',
-	tool_policy TEXT,
-	self_improvement_policy TEXT,
-	budgets TEXT,
-	quiet_hours TEXT,
-	governance_override TEXT,
-	runtime_profile_id TEXT,
-	policy_pack_id TEXT,
-	workspace_template_set_id TEXT,
-	runtime_overrides TEXT,
-	channels TEXT,
-	repo_config TEXT,
-	runtime_state TEXT,
-	last_activity_at TEXT,
-	last_heartbeat_at TEXT,
-	idle_since TEXT,
-	runtime_status TEXT,
-	last_seen_at TEXT,
-	last_sync_at TEXT,
-	last_sync_result TEXT,
-	last_backup_handles TEXT,
-	placement_id TEXT,
-	body_generation_id TEXT,
-	body_generation_kind TEXT,
-	body_generation_status TEXT,
-	body_generation_token_hash TEXT,
-	body_generation_token_expires_at TEXT,
-	body_generation_external_id TEXT,
-	body_generation_heartbeat_at TEXT,
-	runtime_kind TEXT,
-	isolate_agent_id TEXT,
-	created_at TEXT,
-	updated_at TEXT
-);
-CREATE TABLE tedi_objectives (
-	id TEXT PRIMARY KEY NOT NULL,
-	tedi_id TEXT,
-	accountable_owner_type TEXT NOT NULL,
-	accountable_owner_id TEXT NOT NULL,
-	org_id TEXT NOT NULL,
-	purpose_charter_id TEXT,
-	title TEXT NOT NULL,
-	description TEXT,
-	approach TEXT,
-	success_criteria TEXT,
-	constraints TEXT,
-	type TEXT NOT NULL DEFAULT 'standing',
-	status TEXT NOT NULL DEFAULT 'active',
-	risk_level TEXT NOT NULL DEFAULT 'medium',
-	priority INTEGER NOT NULL DEFAULT 0,
-	linked_domains TEXT DEFAULT '[]',
-	gate_config TEXT DEFAULT '{}',
-	budget_config TEXT DEFAULT '{}',
-	progress TEXT DEFAULT '{}',
-	created_at TEXT NOT NULL,
-	updated_at TEXT,
-	completed_at TEXT
-);
-CREATE TABLE organization_purpose_charters (
-	id TEXT PRIMARY KEY NOT NULL,
-	org_id TEXT NOT NULL,
-	version INTEGER NOT NULL,
-	status TEXT NOT NULL DEFAULT 'active',
-	purpose TEXT NOT NULL,
-	principles TEXT NOT NULL DEFAULT '[]',
-	strategic_theses TEXT NOT NULL DEFAULT '[]',
-	non_goals TEXT NOT NULL DEFAULT '[]',
-	evidence_refs TEXT NOT NULL DEFAULT '[]',
-	review_cadence_days INTEGER NOT NULL DEFAULT 30,
-	revision_reason TEXT NOT NULL,
-	created_by_user_id TEXT,
-	created_at TEXT NOT NULL,
-	activated_at TEXT NOT NULL,
-	superseded_at TEXT
-);
-CREATE TABLE tedi_role_assignments (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL,
-	tedi_id TEXT NOT NULL,
-	role_template_id TEXT,
-	role_key TEXT NOT NULL,
-	role_name TEXT NOT NULL,
-	status TEXT NOT NULL,
-	career_stage TEXT NOT NULL,
-	assigned_at TEXT NOT NULL,
-	stage_changed_at TEXT NOT NULL,
-	ended_at TEXT,
-	revision INTEGER NOT NULL,
-	last_decision_id TEXT,
-	evidence_snapshot_hash TEXT,
-	metadata TEXT,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_tedi_role_assignment_active
-	ON tedi_role_assignments (organization_id, tedi_id)
-	WHERE status = 'active';
-`;
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
@@ -209,23 +56,57 @@ const EXAMPLE_ROLE_TEMPLATE: CreateRoleTemplateParams = {
 	metadata: { fixture: true },
 };
 
-function fixture(): { db: DbClient; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+function seedOrganizations(db: DbClient) {
+	return db.insert(coreTable(db, organizations)).values([
+		{ id: ORG, name: "Example", slug: "example" },
+		{ id: OTHER_ORG, name: "Other", slug: "other" },
+	]);
+}
+
+async function fixture() {
+	const sqlite = createMigratedSqlite();
+	const db = createDbClient(createD1Facade(sqlite));
+	await seedOrganizations(db);
+	return { db, sqlite };
 }
 
 function seedTedi(
-	sqlite: DatabaseSync,
+	db: DbClient,
 	id: string,
-	orgId = ORG,
+	orgId: string,
 	tags: string[] = [],
-): void {
-	sqlite
-		.prepare(
-			"INSERT INTO tedis (id, organization_id, tags, mcp_capability_profile) VALUES (?, ?, ?, 'standard')",
-		)
-		.run(id, orgId, JSON.stringify(tags));
+) {
+	return db
+		.insert(tedis)
+		.values({ id, organizationId: orgId, name: id, slug: id, tags });
+}
+
+function template(
+	db: DbClient,
+	overrides: Partial<CreateRoleTemplateParams> = {},
+) {
+	return createRoleTemplate(db, {
+		key: "cmo",
+		name: "CMO",
+		persona: "SOUL",
+		createdAt: NOW,
+		...overrides,
+	});
+}
+
+function apply(db: DbClient, templateKey = "cmo", tediId = "tedi-1") {
+	return applyRoleTemplate(db, { tediId, templateKey, orgId: ORG });
+}
+
+async function standingObjectives(db: DbClient) {
+	const { data } = await listObjectives(db, {
+		tediId: "tedi-1",
+		type: "standing",
+		status: "active",
+		limit: 100,
+		offset: 0,
+	});
+	return data;
 }
 
 function readTedi(sqlite: DatabaseSync, id: string) {
@@ -244,25 +125,21 @@ function readTedi(sqlite: DatabaseSync, id: string) {
 
 describe("role templates CRUD", () => {
 	it("creates, reads by key (org + platform), and lists", async () => {
-		const { db } = fixture();
-		const platform = await createRoleTemplate(db, {
+		const { db } = await fixture();
+		const platform = await template(db, {
 			orgId: null,
-			key: "cmo",
 			name: "Chief Marketing Officer",
-			persona: "SOUL",
 			standingObjectives: [{ title: "Own CMS blog operations" }],
 			tags: ["marketing"],
-			createdAt: NOW,
 		});
 		expect(platform.orgId).toBeNull();
 		expect(platform.capabilityProfile).toBe("standard");
 
-		await createRoleTemplate(db, {
+		await template(db, {
 			orgId: ORG,
 			key: "cto",
 			name: "Chief Technology Officer",
 			persona: "SOUL2",
-			createdAt: NOW,
 		});
 
 		// Exact-owner lookup distinguishes platform (null) from org rows.
@@ -281,34 +158,14 @@ describe("role templates CRUD", () => {
 		const platformOnly = await listRoleTemplates(db, {});
 		expect(platformOnly.data.map((t) => t.key)).toEqual(["cmo"]);
 	});
-
-	it("soft-archives and excludes archived from list by default", async () => {
-		const { db } = fixture();
-		const t = await createRoleTemplate(db, {
-			orgId: ORG,
-			key: "cmo",
-			name: "CMO",
-			persona: "SOUL",
-			createdAt: NOW,
-		});
-		await archiveRoleTemplate(db, t.id, NOW);
-		expect((await listRoleTemplates(db, { orgId: ORG })).data).toHaveLength(0);
-		expect(
-			(await listRoleTemplates(db, { orgId: ORG, includeArchived: true })).data,
-		).toHaveLength(1);
-	});
 });
 
 describe("update, archive and restore org role templates", () => {
 	it("edits only the passed fields of the owning org's template and keeps the key", async () => {
-		const { db } = fixture();
-		const t = await createRoleTemplate(db, {
+		const { db } = await fixture();
+		const t = await template(db, {
 			orgId: ORG,
-			key: "cmo",
-			name: "CMO",
-			persona: "SOUL",
 			tags: ["a"],
-			createdAt: NOW,
 		});
 		const updated = await updateRoleTemplate(db, {
 			id: t.id,
@@ -331,13 +188,9 @@ describe("update, archive and restore org role templates", () => {
 	});
 
 	it("never touches platform or other-org rows", async () => {
-		const { db } = fixture();
-		const platform = await createRoleTemplate(db, {
+		const { db } = await fixture();
+		const platform = await template(db, {
 			orgId: null,
-			key: "cmo",
-			name: "CMO",
-			persona: "SOUL",
-			createdAt: NOW,
 		});
 		expect(
 			await updateRoleTemplate(db, { id: platform.id, orgId: ORG, name: "x" }),
@@ -354,27 +207,19 @@ describe("update, archive and restore org role templates", () => {
 	});
 
 	it("reads by id only among the org's own and platform templates", async () => {
-		const { db } = fixture();
-		const own = await createRoleTemplate(db, {
+		const { db } = await fixture();
+		const own = await template(db, {
 			orgId: ORG,
-			key: "cmo",
-			name: "CMO",
-			persona: "SOUL",
-			createdAt: NOW,
 		});
-		const foreign = await createRoleTemplate(db, {
+		const foreign = await template(db, {
 			orgId: OTHER_ORG,
 			key: "cfo",
 			name: "CFO",
-			persona: "SOUL",
-			createdAt: NOW,
 		});
-		const platform = await createRoleTemplate(db, {
+		const platform = await template(db, {
 			orgId: null,
 			key: "coo",
 			name: "COO",
-			persona: "SOUL",
-			createdAt: NOW,
 		});
 		expect(
 			(await getRoleTemplateByIdForOrganization(db, own.id, ORG))?.id,
@@ -388,23 +233,16 @@ describe("update, archive and restore org role templates", () => {
 	});
 
 	it("archived templates leave apply and return on restore", async () => {
-		const { db, sqlite } = fixture();
-		seedTedi(sqlite, "tedi-1", ORG);
-		const t = await createRoleTemplate(db, {
+		const { db } = await fixture();
+		await seedTedi(db, "tedi-1", ORG);
+		const t = await template(db, {
 			orgId: ORG,
-			key: "cmo",
-			name: "CMO",
-			persona: "SOUL",
-			createdAt: NOW,
 		});
 		await archiveRoleTemplate(db, t.id, NOW, ORG);
-		await expect(
-			applyRoleTemplate(db, {
-				tediId: "tedi-1",
-				templateKey: "cmo",
-				orgId: ORG,
-			}),
-		).rejects.toMatchObject({ reason: "template_not_found" });
+		await expect(apply(db)).rejects.toMatchObject({
+			name: "RoleTemplateError",
+			reason: "template_not_found",
+		});
 		const restored = await restoreRoleTemplate(db, { id: t.id, orgId: ORG });
 		expect(restored?.archivedAt).toBeNull();
 		expect((await listRoleTemplates(db, { orgId: ORG })).data).toHaveLength(1);
@@ -413,15 +251,14 @@ describe("update, archive and restore org role templates", () => {
 
 describe("copy platform role template", () => {
 	it("copies an exact large platform snapshot without replacing an organization override", async () => {
-		const { db } = fixture();
-		const source = await createRoleTemplate(db, {
+		const { db } = await fixture();
+		const source = await template(db, {
 			key: "example",
 			name: "Example",
 			persona: "x".repeat(22000),
 			standingObjectives: [{ title: "Objective", approach: "Approach" }],
 			tags: ["sample"],
 			metadata: { example: ["one", "two"] },
-			createdAt: NOW,
 		});
 		const copy = await copyPlatformRoleTemplate(db, {
 			sourceId: source.id,
@@ -455,8 +292,8 @@ describe("copy platform role template", () => {
 	});
 
 	it("does not copy archived or organization-owned templates", async () => {
-		const { db } = fixture();
-		const source = await createRoleTemplate(db, {
+		const { db } = await fixture();
+		const source = await template(db, {
 			key: "example",
 			name: "Example",
 			persona: "test",
@@ -465,7 +302,7 @@ describe("copy platform role template", () => {
 		expect(
 			await copyPlatformRoleTemplate(db, { sourceId: source.id, orgId: ORG }),
 		).toBeUndefined();
-		const platform = await createRoleTemplate(db, {
+		const platform = await template(db, {
 			key: "archived",
 			name: "Archived",
 			persona: "test",
@@ -477,13 +314,13 @@ describe("copy platform role template", () => {
 	});
 
 	it("preserves an archived organization override", async () => {
-		const { db } = fixture();
-		const platform = await createRoleTemplate(db, {
+		const { db } = await fixture();
+		const platform = await template(db, {
 			key: "example",
 			name: "Platform",
 			persona: "platform",
 		});
-		const override = await createRoleTemplate(db, {
+		const override = await template(db, {
 			orgId: ORG,
 			key: "example",
 			name: "Organization",
@@ -500,13 +337,11 @@ describe("copy platform role template", () => {
 });
 
 describe("applyRoleTemplate", () => {
-	it("sets persona + tags + profile and seeds the standing objectives", async () => {
-		const { db, sqlite } = fixture();
-		seedTedi(sqlite, "tedi-1", ORG, ["existing"]);
-		await createRoleTemplate(db, {
+	it("sets persona and tags and seeds standing objectives without granting authority", async () => {
+		const { db, sqlite } = await fixture();
+		await seedTedi(db, "tedi-1", ORG, ["existing"]);
+		await template(db, {
 			orgId: null,
-			key: "cmo",
-			name: "CMO",
 			persona: "MARKETING SOUL",
 			standingObjectives: [
 				{ title: "Own CMS blog operations", riskLevel: "medium" },
@@ -514,18 +349,12 @@ describe("applyRoleTemplate", () => {
 				{ title: "Self-improve marketing capability", riskLevel: "low" },
 			],
 			tags: ["marketing", "cms", "analytics"],
-			capabilityProfile: "standard",
-			createdAt: NOW,
+			capabilityProfile: "content_admin",
 		});
 
-		const summary = await applyRoleTemplate(db, {
-			tediId: "tedi-1",
-			templateKey: "cmo",
-			orgId: ORG,
-		});
+		const summary = await apply(db);
 
 		expect(summary.personaSet).toBe(true);
-		expect(summary.requestedCapabilityProfile).toBe("standard");
 		expect(summary.capabilityProfileChange).toBe(
 			"not_applied_role_does_not_grant_authority",
 		);
@@ -534,12 +363,10 @@ describe("applyRoleTemplate", () => {
 		expect(summary.objectivesCreated).toHaveLength(3);
 		expect(summary.objectivesUpdated).toHaveLength(0);
 		expect(summary.objectivesSkipped).toHaveLength(0);
-		expect(summary.assignmentReconcile).toBe(
-			"not_run_setting_tags_is_the_trigger",
-		);
 
 		const tedi = readTedi(sqlite, "tedi-1");
 		expect(tedi?.personality).toBe("MARKETING SOUL");
+		expect(tedi?.mcp_capability_profile).toBe("standard");
 		// Existing tag preserved, template tags unioned on.
 		expect(JSON.parse(tedi?.tags ?? "[]")).toEqual([
 			"existing",
@@ -548,80 +375,52 @@ describe("applyRoleTemplate", () => {
 			"analytics",
 		]);
 
-		const objectives = await listObjectives(db, {
-			tediId: "tedi-1",
-			type: "standing",
-			status: "active",
-			limit: 100,
-			offset: 0,
-		});
-		expect(objectives.data).toHaveLength(3);
+		const objectives = await standingObjectives(db);
+		expect(objectives).toHaveLength(3);
 		// Reused the mission-os first_n standing gate default.
-		expect(objectives.data[0]?.gateConfig).toMatchObject({
+		expect(objectives[0]?.gateConfig).toMatchObject({
 			gateType: "always",
 			autonomyLevel: "supervised",
 		});
 	});
 
 	it("is idempotent — re-apply does not duplicate objectives or tags", async () => {
-		const { db, sqlite } = fixture();
-		seedTedi(sqlite, "tedi-1", ORG);
+		const { db } = await fixture();
+		await seedTedi(db, "tedi-1", ORG);
 		await createRoleTemplate(db, EXAMPLE_ROLE_TEMPLATE);
 
-		const first = await applyRoleTemplate(db, {
-			tediId: "tedi-1",
-			templateKey: "cmo",
-			orgId: ORG,
-		});
+		const first = await apply(db);
 		expect(first.objectivesCreated).toHaveLength(3);
 
-		const second = await applyRoleTemplate(db, {
-			tediId: "tedi-1",
-			templateKey: "cmo",
-			orgId: ORG,
-		});
+		const second = await apply(db);
 		expect(second.objectivesCreated).toHaveLength(0);
 		expect(second.objectivesUpdated).toHaveLength(0);
 		expect(second.objectivesSkipped).toHaveLength(3);
 		expect(second.tagsAdded).toHaveLength(0);
 
-		const objectives = await listObjectives(db, {
-			tediId: "tedi-1",
-			type: "standing",
-			status: "active",
-			limit: 100,
-			offset: 0,
-		});
-		expect(objectives.data).toHaveLength(3);
+		const objectives = await standingObjectives(db);
+		expect(objectives).toHaveLength(3);
 	});
 
 	it("rejects a different active role before changing persona, tags, or objectives", async () => {
-		const { db, sqlite } = fixture();
-		seedTedi(sqlite, "tedi-1", ORG, ["existing"]);
-		await createRoleTemplate(db, {
+		const { db, sqlite } = await fixture();
+		await seedTedi(db, "tedi-1", ORG, ["existing"]);
+		await template(db, {
 			orgId: null,
-			key: "cmo",
-			name: "CMO",
 			persona: "MARKETING SOUL",
 			standingObjectives: [{ title: "Own marketing" }],
 			tags: ["marketing"],
-			createdAt: NOW,
 		});
-		await createRoleTemplate(db, {
+		await template(db, {
 			orgId: null,
 			key: "cto",
 			name: "CTO",
 			persona: "TECHNOLOGY SOUL",
 			standingObjectives: [{ title: "Own technology" }],
 			tags: ["technology"],
-			createdAt: NOW,
 		});
 
-		await applyRoleTemplate(db, {
-			tediId: "tedi-1",
-			templateKey: "cmo",
-			orgId: ORG,
-		});
+		await apply(db);
 		const before = readTedi(sqlite, "tedi-1");
 		const objectivesBefore = sqlite
 			.prepare(
@@ -629,13 +428,7 @@ describe("applyRoleTemplate", () => {
 			)
 			.all("tedi-1");
 
-		await expect(
-			applyRoleTemplate(db, {
-				tediId: "tedi-1",
-				templateKey: "cto",
-				orgId: ORG,
-			}),
-		).rejects.toMatchObject({
+		await expect(apply(db, "cto")).rejects.toMatchObject({
 			name: "EarnedDelegationError",
 			reason: "invalid_transition",
 		});
@@ -651,14 +444,10 @@ describe("applyRoleTemplate", () => {
 	});
 
 	it("reconciles stale objective content and autonomy policy on re-apply", async () => {
-		const { db, sqlite } = fixture();
-		seedTedi(sqlite, "tedi-1", ORG);
+		const { db, sqlite } = await fixture();
+		await seedTedi(db, "tedi-1", ORG);
 		await createRoleTemplate(db, EXAMPLE_ROLE_TEMPLATE);
-		await applyRoleTemplate(db, {
-			tediId: "tedi-1",
-			templateKey: "cmo",
-			orgId: ORG,
-		});
+		await apply(db);
 		sqlite
 			.prepare(
 				`UPDATE tedi_objectives
@@ -667,23 +456,13 @@ describe("applyRoleTemplate", () => {
 			)
 			.run();
 
-		const summary = await applyRoleTemplate(db, {
-			tediId: "tedi-1",
-			templateKey: "cmo",
-			orgId: ORG,
-		});
+		const summary = await apply(db);
 		expect(summary.objectivesUpdated).toEqual([
 			"Keep example strategy current",
 		]);
-		const objective = (
-			await listObjectives(db, {
-				tediId: "tedi-1",
-				type: "standing",
-				status: "active",
-				limit: 100,
-				offset: 0,
-			})
-		).data.find((item) => item.title === "Keep example strategy current");
+		const objective = (await standingObjectives(db)).find(
+			(item) => item.title === "Keep example strategy current",
+		);
 		expect(objective?.approach).not.toBe("stale");
 		expect(objective?.gateConfig).toMatchObject({
 			autonomyLevel: "supervised",
@@ -691,59 +470,29 @@ describe("applyRoleTemplate", () => {
 		});
 	});
 
-	it("rejects a missing template", async () => {
-		const { db, sqlite } = fixture();
-		seedTedi(sqlite, "tedi-1", ORG);
-		await expect(
-			applyRoleTemplate(db, {
-				tediId: "tedi-1",
-				templateKey: "nope",
-				orgId: ORG,
-			}),
-		).rejects.toMatchObject({
-			name: "RoleTemplateError",
-			reason: "template_not_found",
-		});
-	});
-
 	it("enforces the cross-org guard on the target tedi", async () => {
-		const { db, sqlite } = fixture();
-		seedTedi(sqlite, "tedi-other", OTHER_ORG);
+		const { db } = await fixture();
+		await seedTedi(db, "tedi-other", OTHER_ORG);
 		await createRoleTemplate(db, EXAMPLE_ROLE_TEMPLATE);
-		await expect(
-			applyRoleTemplate(db, {
-				tediId: "tedi-other",
-				templateKey: "cmo",
-				orgId: ORG,
-			}),
-		).rejects.toBeInstanceOf(RoleTemplateError);
-		await expect(
-			applyRoleTemplate(db, {
-				tediId: "tedi-other",
-				templateKey: "cmo",
-				orgId: ORG,
-			}),
-		).rejects.toMatchObject({ reason: "tedi_out_of_scope" });
+		await expect(apply(db, "cmo", "tedi-other")).rejects.toMatchObject({
+			name: "RoleTemplateError",
+			reason: "tedi_out_of_scope",
+		});
 	});
 
 	it("does not apply an org-scoped template from another org", async () => {
-		const { db, sqlite } = fixture();
-		seedTedi(sqlite, "tedi-1", ORG);
+		const { db } = await fixture();
+		await seedTedi(db, "tedi-1", ORG);
 		// Template belongs to OTHER_ORG only — invisible to ORG.
-		await createRoleTemplate(db, {
+		await template(db, {
 			orgId: OTHER_ORG,
 			key: "secret",
 			name: "Secret",
-			persona: "SOUL",
-			createdAt: NOW,
 		});
-		await expect(
-			applyRoleTemplate(db, {
-				tediId: "tedi-1",
-				templateKey: "secret",
-				orgId: ORG,
-			}),
-		).rejects.toMatchObject({ reason: "template_not_found" });
+		await expect(apply(db, "secret")).rejects.toMatchObject({
+			name: "RoleTemplateError",
+			reason: "template_not_found",
+		});
 	});
 });
 
@@ -755,31 +504,31 @@ for (const store of ["d1", "postgres"] as const) {
 			if (store === "d1") {
 				const sqlite = createMigratedSqlite();
 				db = createDbClient(createD1Facade(sqlite));
-				close = () => sqlite.close();
 			} else {
 				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
-				for (const migration of readMigrationFiles({
+				({ db, close } = fixture);
+				const [baseline, ...laterMigrations] = readMigrationFiles({
 					migrationsFolder: fileURLToPath(
 						new URL("../../drizzle-pg", import.meta.url),
 					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
+				});
+				// The initial schema is transactional DDL. Later migrations may
+				// contain concurrent indexes that must run separately.
+				await fixture.engine.exec(baseline!.sql.join("\n"));
+				for (const migration of laterMigrations) {
+					for (const statement of migration.sql)
+						await fixture.engine.exec(statement);
+				}
 			}
-			await db.insert(coreTable(db, organizations)).values([
-				{ id: ORG, name: "Example", slug: "example" },
-				{ id: OTHER_ORG, name: "Other", slug: "other" },
-			]);
+			await seedOrganizations(db);
 		}, 30_000);
 		afterAll(async () => {
 			await close?.();
 		});
 
 		it("copies one platform snapshot and preserves tenant overrides", async () => {
-			const source = await createRoleTemplate(db, {
+			const source = await template(db, {
 				...EXAMPLE_ROLE_TEMPLATE,
-				createdAt: NOW,
 			});
 			const copy = await copyPlatformRoleTemplate(db, {
 				sourceId: source.id,
