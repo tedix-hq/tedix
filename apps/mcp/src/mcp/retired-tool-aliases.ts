@@ -340,6 +340,8 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "compare_master_key_fingerprints",
 		endpoint: "secrets/masterKeyFingerprints",
 	},
+	// Retired skills tool names.
+	usage_skills: { current: "track_skill_usage", endpoint: "skills/usage" },
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",

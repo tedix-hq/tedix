@@ -498,7 +498,12 @@ export const skillsContract = cognitiveRouter("skills").router({
 		.output(z.object({ entries: z.array(SkillEntrySchema) })),
 
 	usage: oc
-		.route({ method: "POST", path: "/skills/usage", tags: ["cognitive"] })
+		.route({
+			mcp: { tool: "track_skill_usage", renameFrom: "usage_skills" },
+			method: "POST",
+			path: "/skills/usage",
+			tags: ["cognitive"],
+		})
 		.input(
 			z.object({
 				id: z.string(),
