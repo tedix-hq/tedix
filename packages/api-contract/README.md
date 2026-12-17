@@ -90,17 +90,18 @@ type AppOutput = Awaited<ReturnType<ApiClient["apps"]["get"]>>;
 
 ### Schema Exports
 
-| Export                                       | Description                                            |
-| -------------------------------------------- | ------------------------------------------------------ |
-| `@tedix/api-contract/schemas/common`         | Pagination, ID params, responses                       |
-| `@tedix/api-contract/schemas/app`            | App schemas (AppSchema, AppVisibilitySchema)           |
-| `@tedix/api-contract/schemas/app-mcp-config` | App MCP config (VerticalSchema, AppCapabilitiesSchema) |
-| `@tedix/api-contract/schemas/organization`   | Organization schemas                                   |
-| `@tedix/api-contract/schemas/config`         | Config validation schemas                              |
-| `@tedix/api-contract/schemas/adapters`       | Adapter schemas                                        |
-| `@tedix/api-contract/schemas/content`        | Content schemas                                        |
-| `@tedix/api-contract/schemas/layout`         | Layout schemas                                         |
-| `@tedix/api-contract/schemas/tools`          | Tool schemas                                           |
+| Export                                              | Description                                            |
+| --------------------------------------------------- | ------------------------------------------------------ |
+| `@tedix/api-contract/schemas/common`                | Pagination, ID params, responses                       |
+| `@tedix/api-contract/schemas/app`                   | App schemas (AppSchema, AppVisibilitySchema)           |
+| `@tedix/api-contract/schemas/app-mcp-config`        | App MCP config (VerticalSchema, AppCapabilitiesSchema) |
+| `@tedix/api-contract/schemas/organization`          | Organization schemas                                   |
+| `@tedix/api-contract/schemas/organization-api-keys` | Organization API key schemas                           |
+| `@tedix/api-contract/schemas/config`                | Config validation schemas                              |
+| `@tedix/api-contract/schemas/adapters`              | Adapter schemas                                        |
+| `@tedix/api-contract/schemas/content`               | Content schemas                                        |
+| `@tedix/api-contract/schemas/layout`                | Layout schemas                                         |
+| `@tedix/api-contract/schemas/tools`                 | Tool schemas                                           |
 
 ### Contract Exports
 
@@ -110,16 +111,11 @@ type AppOutput = Awaited<ReturnType<ApiClient["apps"]["get"]>>;
 | `@tedix/api-contract/contracts/apps`          | Apps contract                        |
 | `@tedix/api-contract/contracts/organizations` | Organizations contract               |
 | `@tedix/api-contract/contracts/members`       | Members contract                     |
-| `@tedix/api-contract/contracts/items`         | Items contract                       |
 | `@tedix/api-contract/contracts/content`       | Content contract                     |
 | `@tedix/api-contract/contracts/analytics`     | Analytics contract                   |
-| `@tedix/api-contract/contracts/blog`          | Blog contract                        |
-| `@tedix/api-contract/contracts/widgets`       | Widgets contract                     |
-| `@tedix/api-contract/contracts/templates`     | Templates contract                   |
 | `@tedix/api-contract/contracts/secrets`       | Secrets contract                     |
 | `@tedix/api-contract/contracts/listings`      | Listings contract                    |
 | `@tedix/api-contract/contracts/workflows`     | Workflows contract                   |
-| `@tedix/api-contract/contracts/chat`          | Chat contract                        |
 
 ### Type Exports
 
@@ -152,7 +148,7 @@ type AppOutput = Awaited<ReturnType<ApiClient["apps"]["get"]>>;
 
 - `OrganizationSchema` - Organization entity
 - `MemberSchema` - Organization member
-- `ApiKeySchema` - API key entity
+- `ApiKeySchema` - API key entity from `@tedix/api-contract/schemas/organization-api-keys`
 
 ## Design Principles
 
@@ -164,15 +160,16 @@ type AppOutput = Awaited<ReturnType<ApiClient["apps"]["get"]>>;
 
 ## What This Package Provides
 
-| Category                 | Examples                                  | Import Path                                  |
-| ------------------------ | ----------------------------------------- | -------------------------------------------- |
-| **App Schemas**          | `AppSchema`, `AppVisibilitySchema`        | `@tedix/api-contract/schemas/app`            |
-| **App MCP Config**       | `VerticalSchema`, `AppCapabilitiesSchema` | `@tedix/api-contract/schemas/app-mcp-config` |
-| **Common Schemas**       | `PaginationSchema`, `AppIdParamSchema`    | `@tedix/api-contract/schemas/common`         |
-| **Layout Schemas**       | `LayoutItemSchema`, `WidgetKey`           | `@tedix/api-contract/schemas/layout`         |
-| **oRPC Contracts**       | `apiContract`                             | `@tedix/api-contract/contracts/api`          |
-| **Individual Contracts** | `appsContract`, `organizationsContract`   | `@tedix/api-contract/contracts/apps`, etc.   |
-| **Client Type**          | `RouterContractClient`                    | `@tedix/api-contract/types`                  |
+| Category                 | Examples                                  | Import Path                                                                         |
+| ------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------- |
+| **App Schemas**          | `AppSchema`, `AppVisibilitySchema`        | `@tedix/api-contract/schemas/app`                                                   |
+| **App MCP Config**       | `VerticalSchema`, `AppCapabilitiesSchema` | `@tedix/api-contract/schemas/app-mcp-config`                                        |
+| **Common Schemas**       | `PaginationSchema`, `AppIdParamSchema`    | `@tedix/api-contract/schemas/common`                                                |
+| **Layout Schemas**       | `LayoutItemSchema`                        | `@tedix/api-contract/schemas/layout`                                                |
+| **Config Schemas**       | `WidgetKey`                               | `@tedix/api-contract/schemas/config`                                                |
+| **oRPC Contracts**       | `apiContract`                             | `@tedix/api-contract/contracts/api`                                                 |
+| **Individual Contracts** | `appsContract`, `organizationsContract`   | `@tedix/api-contract/contracts/apps`, `@tedix/api-contract/contracts/organizations` |
+| **Client Type**          | `RouterContractClient`                    | `@tedix/api-contract/types`                                                         |
 
 ## Work Task Contract adapter
 
