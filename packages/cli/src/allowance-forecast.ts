@@ -6,6 +6,7 @@ import type {
 } from "@tedix/api-contract/schemas/allowance-forecast";
 import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-routing";
 import {
+	type AttemptQuotaSample,
 	type BudgetSnapshot,
 	nearLimitFor,
 	type PacePolicy,
@@ -54,7 +55,9 @@ const round = (value: number) => Math.round(value * 10) / 10;
  * usable allowance (above the reserve, which tapers to the near-limit floor
  * toward reset) is spread over the remaining days, so a quiet day leaves a
  * larger share for the next. Burn comes from the plan's own readings, which
- * include interactive use, not only runner Attempts.
+ * include interactive use, not only runner Attempts. A window admits another
+ * run only while that burn plus the measured use of one Attempt fits today's
+ * share.
  */
 export function forecastWindows(
 	policy: ForecastPolicy,
@@ -63,6 +66,7 @@ export function forecastWindows(
 	now: number,
 	executor = id,
 	model?: string,
+	attemptSamples: readonly AttemptQuotaSample[] = [],
 ): AllowanceWindowForecast[] {
 	const { reserve } = paceReserve(policy, id, budget, now);
 	const floor = nearLimitFor(policy, id, executor);
@@ -112,6 +116,21 @@ export function forecastWindows(
 						: average !== null
 							? ([average, "window_average"] as const)
 							: ([null, null] as const);
+			const samples = attemptSamples.filter(
+				(sample) =>
+					(!sample.window || sample.window === reading.name) &&
+					(!sample.resetAt ||
+						Math.abs(sample.resetAt - reading.resetAt) < HOUR_MS),
+			);
+			const attemptPercent = samples.length
+				? samples.reduce((sum, sample) => sum + sample.percent, 0) /
+					samples.length
+				: null;
+			const forecastToday =
+				rate === null ? null : rate * Math.min(24, hoursLeft);
+			const runFits =
+				attemptPercent === null ||
+				(forecastToday ?? 0) + attemptPercent <= share;
 			const projectedUse = rate === null ? null : rate * hoursLeft;
 			const projectedLeft =
 				projectedUse === null
@@ -133,16 +152,18 @@ export function forecastWindows(
 			const state: SubscriptionAllowanceState =
 				usable <= 0
 					? "exhausted"
-					: daysShort !== null
-						? daysShort > 0
-							? "ahead_of_pace"
-							: hoursLeft <= taperHours &&
-								  projectedLeft! - floor >= EXPIRING_SPARE_POINTS
-								? "expiring"
-								: "within_pace"
-						: used > linearAllowed
-							? "ahead_of_pace"
-							: "within_pace";
+					: !runFits
+						? "ahead_of_pace"
+						: daysShort !== null
+							? daysShort > 0
+								? "ahead_of_pace"
+								: hoursLeft <= taperHours &&
+									  projectedLeft! - floor >= EXPIRING_SPARE_POINTS
+									? "expiring"
+									: "within_pace"
+							: used > linearAllowed
+								? "ahead_of_pace"
+								: "within_pace";
 			return {
 				window: reading.name,
 				state,
@@ -151,7 +172,8 @@ export function forecastWindows(
 				reservePercent: round(reserveNow),
 				todaySharePercent: round(share),
 				forecastTodayPercent:
-					rate === null ? null : round(rate * Math.min(24, hoursLeft)),
+					forecastToday === null ? null : round(forecastToday),
+				attemptPercent: attemptPercent === null ? null : round(attemptPercent),
 				burnPercentPerHour: rate === null ? null : Math.round(rate * 100) / 100,
 				burnBasis: basis,
 				projectedLeftAtResetPercent:
@@ -172,8 +194,12 @@ function describeWindow(window: AllowanceWindowForecast) {
 		window.projectedLeftAtResetPercent === null
 			? ""
 			: `, ${window.projectedLeftAtResetPercent}% left at reset`;
+	const run =
+		typeof window.attemptPercent === "number"
+			? `, ${window.attemptPercent} per run`
+			: "";
 	const short = window.daysShort ? `, ${window.daysShort} days short` : "";
-	return `${window.window} ${state}: ${window.usedPercent}% used, ${window.todaySharePercent} points for today, ${burn}${left}${short}`;
+	return `${window.window} ${state}: ${window.usedPercent}% used, ${window.todaySharePercent} points for today, ${burn}${run}${left}${short}`;
 }
 
 /** The plan's state: its most limiting window decides; stale or missing readings never count as spare. */
@@ -184,6 +210,7 @@ export function planForecast(
 	now: number,
 	executor = id,
 	model?: string,
+	attemptSamples?: readonly AttemptQuotaSample[],
 ): PlanAllowanceForecast {
 	if (!budget || budget.source !== "native")
 		return {
@@ -191,7 +218,15 @@ export function planForecast(
 			state: budget ? "stale" : "missing",
 			windows: [],
 		};
-	const windows = forecastWindows(policy, id, budget, now, executor, model);
+	const windows = forecastWindows(
+		policy,
+		id,
+		budget,
+		now,
+		executor,
+		model,
+		attemptSamples,
+	);
 	const fresh =
 		now >= budget.observedAt &&
 		now - budget.observedAt <=
@@ -212,6 +247,11 @@ export function planForecast(
 	};
 }
 
+const slack = (window: AllowanceWindowForecast) =>
+	window.todaySharePercent -
+	(window.forecastTodayPercent ?? 0) -
+	(window.attemptPercent ?? 0);
+
 /** What a route's subscription reading or startup credits allow, for the route picker. */
 export function routeAllowance(
 	policy: ForecastPolicy,
@@ -222,6 +262,7 @@ export function routeAllowance(
 	model: string | undefined,
 	creditPace: ReturnType<typeof startupCreditPace> | undefined,
 	credit: NonNullable<RoutingPolicy["startupCredits"]>[string] | undefined,
+	attemptSamples?: readonly AttemptQuotaSample[],
 ): RouteAllowance | undefined {
 	if (creditPace && credit) {
 		const ahead = creditPace.ahead === true;
@@ -242,15 +283,22 @@ export function routeAllowance(
 		};
 	}
 	if (!reading?.windows?.length) return undefined;
-	const plan = planForecast(policy, id, reading, now, executor, model);
+	const plan = planForecast(
+		policy,
+		id,
+		reading,
+		now,
+		executor,
+		model,
+		attemptSamples,
+	);
 	if (plan.state === "missing") return undefined;
 	const binding = plan.windows.reduce<AllowanceWindowForecast | undefined>(
 		(worst, window) =>
 			!worst ||
 			severity[window.state] < severity[worst.state] ||
 			(severity[window.state] === severity[worst.state] &&
-				window.todaySharePercent - (window.forecastTodayPercent ?? 0) <
-					worst.todaySharePercent - (worst.forecastTodayPercent ?? 0))
+				slack(window) < slack(worst))
 				? window
 				: worst,
 		undefined,

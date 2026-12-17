@@ -5,7 +5,19 @@ import { join } from "node:path";
 const FILE = "credit-headroom.state";
 const DAY_MS = 86_400_000;
 
-type Entry = { at: number; windows: string[]; costUsd: number };
+/**
+ * `windows` had headroom on a comparable subscription route; `belowMargin`
+ * only on routes below the success margin. Older rows have no `belowMargin`.
+ */
+type Entry = {
+	at: number;
+	windows: string[];
+	belowMargin?: string[];
+	costUsd: number;
+};
+
+const windowList = (value: unknown): value is string[] =>
+	Array.isArray(value) && value.every((item) => typeof item === "string");
 
 function read(directory: string): Entry[] {
 	try {
@@ -14,7 +26,8 @@ function read(directory: string): Entry[] {
 			? rows.filter(
 					(row): row is Entry =>
 						typeof row?.at === "number" &&
-						Array.isArray(row.windows) &&
+						windowList(row.windows) &&
+						(row.belowMargin === undefined || windowList(row.belowMargin)) &&
 						typeof row.costUsd === "number",
 				)
 			: [];
@@ -23,16 +36,26 @@ function read(directory: string): Entry[] {
 	}
 }
 
-/** Remember a credit pick made while a subscription window still had spendable allowance. */
+const bounded = (windows: readonly string[]) =>
+	windows.slice(0, 16).map((window) => window.slice(0, 200));
+
+/** Remember a metered pick made while a subscription window still had spendable allowance. */
 export function recordCreditUseWithHeadroom(
 	directory: string,
 	now: number,
-	pick: { windows: readonly string[]; costUsd: number | null },
+	pick: {
+		windows: readonly string[];
+		belowMargin?: readonly string[];
+		costUsd: number | null;
+	},
 ) {
 	const rows = read(directory).filter((row) => now - row.at < DAY_MS);
 	rows.push({
 		at: now,
-		windows: pick.windows.slice(0, 16).map((window) => window.slice(0, 200)),
+		windows: bounded(pick.windows),
+		...(pick.belowMargin?.length
+			? { belowMargin: bounded(pick.belowMargin) }
+			: {}),
 		costUsd: Math.max(0, pick.costUsd ?? 0),
 	});
 	try {
@@ -46,7 +69,11 @@ export function recordCreditUseWithHeadroom(
 	}
 }
 
-/** The trailing day's credit picks made while subscription allowance was spendable. */
+/**
+ * The trailing day's metered picks made while subscription allowance was
+ * spendable: avoidable when a comparable route had it, below margin when only
+ * routes below the success margin did.
+ */
 export function creditUseWithHeadroom(
 	directory: string,
 	now: number,
@@ -55,20 +82,52 @@ export function creditUseWithHeadroom(
 		(row) => row.at <= now && now - row.at < DAY_MS,
 	);
 	const byWindow: CreditUseWithHeadroom["byWindow"] = {};
-	for (const row of rows)
-		for (const window of new Set(row.windows)) {
-			if (!byWindow[window] && Object.keys(byWindow).length >= 16) continue;
-			const entry = (byWindow[window] ??= { picks: 0, estimatedCostUsd: 0 });
-			entry.picks += 1;
-			entry.estimatedCostUsd += row.costUsd;
+	const entry = (window: string) => {
+		if (!byWindow[window] && Object.keys(byWindow).length >= 16)
+			return undefined;
+		return (byWindow[window] ??= {
+			picks: 0,
+			estimatedCostUsd: 0,
+			belowMarginPicks: 0,
+			belowMarginCostUsd: 0,
+		});
+	};
+	let picks = 0;
+	let cost = 0;
+	let belowMarginPicks = 0;
+	let belowMarginCost = 0;
+	for (const row of rows) {
+		if (row.windows.length) {
+			picks += 1;
+			cost += row.costUsd;
+		} else if (row.belowMargin?.length) {
+			belowMarginPicks += 1;
+			belowMarginCost += row.costUsd;
 		}
+		for (const window of new Set(row.windows)) {
+			const counts = entry(window);
+			if (!counts) continue;
+			counts.picks += 1;
+			counts.estimatedCostUsd += row.costUsd;
+		}
+		for (const window of new Set(row.belowMargin)) {
+			const counts = entry(window);
+			if (!counts) continue;
+			counts.belowMarginPicks! += 1;
+			counts.belowMarginCostUsd! += row.costUsd;
+		}
+	}
 	const cents = (value: number) => Math.round(value * 100) / 100;
-	for (const entry of Object.values(byWindow))
-		entry.estimatedCostUsd = cents(entry.estimatedCostUsd);
+	for (const counts of Object.values(byWindow)) {
+		counts.estimatedCostUsd = cents(counts.estimatedCostUsd);
+		counts.belowMarginCostUsd = cents(counts.belowMarginCostUsd ?? 0);
+	}
 	return {
 		since: new Date(now - DAY_MS).toISOString(),
-		picks: rows.length,
-		estimatedCostUsd: cents(rows.reduce((sum, row) => sum + row.costUsd, 0)),
+		picks,
+		estimatedCostUsd: cents(cost),
+		belowMarginPicks,
+		belowMarginCostUsd: cents(belowMarginCost),
 		byWindow,
 	};
 }

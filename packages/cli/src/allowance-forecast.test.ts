@@ -1,4 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	creditUseWithHeadroom,
+	recordCreditUseWithHeadroom,
+} from "./allowance-credit-use";
 import {
 	forecastWindows,
 	planForecast,
@@ -145,5 +152,63 @@ describe("subscription allowance forecast", () => {
 			"Weekly · Fable",
 		]);
 		expect(fable?.state).toBe("ahead_of_pace");
+	});
+
+	it("admits a run only while plan burn plus a measured Attempt fits today's share", () => {
+		const budget = reading(52, 3, { usedPercent: 51, hoursAgo: 3 });
+		const forecast = (samples: { window?: string; percent: number }[]) =>
+			forecastWindows(
+				policy,
+				"claudeAgent",
+				budget,
+				now,
+				"t3",
+				undefined,
+				samples,
+			)[0]!;
+		const light = forecast([{ percent: 3 }, { window: "Weekly", percent: 2 }]);
+		expect(light.state).toBe("within_pace");
+		expect(light.attemptPercent).toBe(2.5);
+		const heavy = forecast([{ window: "Weekly", percent: 6 }]);
+		expect(heavy.forecastTodayPercent! + 6).toBeGreaterThan(
+			heavy.todaySharePercent,
+		);
+		expect(heavy.state).toBe("ahead_of_pace");
+		// Another window's samples say nothing about this one.
+		expect(forecast([{ window: "Weekly · Fable", percent: 30 }]).state).toBe(
+			"within_pace",
+		);
+	});
+});
+
+describe("credit use while subscription headroom was available", () => {
+	it("keeps picks where only a weaker route had headroom apart from avoidable spend", () => {
+		const directory = mkdtempSync(join(tmpdir(), "credit-use-"));
+		try {
+			recordCreditUseWithHeadroom(directory, now - HOUR, {
+				windows: ["claudeAgent Weekly"],
+				costUsd: 1.2,
+			});
+			recordCreditUseWithHeadroom(directory, now, {
+				windows: [],
+				belowMargin: ["claudeAgent Weekly"],
+				costUsd: 4,
+			});
+			const use = creditUseWithHeadroom(directory, now);
+			expect(use).toMatchObject({
+				picks: 1,
+				estimatedCostUsd: 1.2,
+				belowMarginPicks: 1,
+				belowMarginCostUsd: 4,
+			});
+			expect(use.byWindow["claudeAgent Weekly"]).toEqual({
+				picks: 1,
+				estimatedCostUsd: 1.2,
+				belowMarginPicks: 1,
+				belowMarginCostUsd: 4,
+			});
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
 	});
 });

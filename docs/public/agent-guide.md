@@ -1178,27 +1178,38 @@ Claude and ChatGPT window to its reset from the plan's own readings, which
 include interactive use as well as runner Attempts. It spreads the allowance
 left above the reserve over the days left, so a quiet day leaves a larger
 share for the next one. The reserve tapers to the near-limit floor in the last
-`paceTaperHours` (30 by default). A model's own window, such as
-`Weekly · Fable`, limits only that model, and the plan's shared window still
-applies. Among routes within five percentage points of the best expected
-success, Clef picks in this order:
+`paceTaperHours` (30 by default). A window admits another run only while the
+forecast for today plus the measured use of one Attempt on that route still
+fits today's share. A model's own window, such as `Weekly · Fable`, limits
+only that model, and the plan's shared window still applies. Among routes
+within five percentage points of the best expected success, Clef picks in
+this order:
 
 1. Subscription allowance that would otherwise expire unused at reset.
-2. Subscription allowance whose forecast fits today's share. Of two such
-   routes, the one with its own spare window wins, then the one with more
-   room left today.
-3. Azure or Bedrock credits, lowest expected cost per landed Work first.
-   Credits configured in `startupCredits` within their daily pace come before
-   credits whose balance is not reported.
-4. A subscription route that is ahead of pace or exhausted, or whose reading
-   is older than 30 minutes or missing. None of these count as spare allowance.
+2. Subscription allowance whose forecast fits today's share. A route with its
+   own spare window, such as Fable, comes first for hard Work and last for
+   other Work, unless that window would otherwise expire. Then the route with
+   more room left today wins.
+3. Azure or Bedrock credits whose reported balance covers the run's expected
+   cost: an available provider credit pool, or `startupCredits` after
+   today's spend. Credits within their
+   daily pace come before credits ahead of it. Among these, the lowest
+   expected cost per landed Work wins; routes within 20% of that cost compete
+   on measured run time.
+4. A subscription route that is ahead of pace.
+5. A metered route without a reported credit balance that covers the run.
+6. A subscription route that is exhausted, or whose reading is older than
+   30 minutes or missing. None of these count as spare allowance.
 
-Configured route order and share limits do not decide these picks. Model
-exclusions, hard-tier reservations, backoffs and near-limit floors still
-apply. The receipt names the state of each route's allowance. Dispatcher
-health reports each plan window's forecast: allowance left at reset, days it
-runs short and the reading's age. It also counts credit picks made while a
-subscription window still had allowance within its pace.
+An escalation step applies the same order among the routes eligible at that
+step. Configured route order and share limits do not decide these picks.
+Model exclusions, hard-tier reservations, backoffs and near-limit floors
+still apply. The receipt names the state of each route's allowance and its
+measured run time. Dispatcher health reports each plan window's forecast:
+allowance left at reset, days it runs short and the reading's age. It also
+counts metered picks made while a subscription window still had allowance
+within its pace, apart from picks where only routes below the success margin
+had that allowance.
 
 Before it judges, Clef reads three task features from the Work's title,
 description, kind and tags: difficulty (`mechanical`, `general` or `hard`),

@@ -40,6 +40,8 @@ export const AllowanceWindowForecastSchema = z.strictObject({
 	todaySharePercent: z.number().min(0).max(100),
 	/** Forecast use over the next 24 hours; null without a burn rate. */
 	forecastTodayPercent: z.number().nonnegative().nullable(),
+	/** Measured mean use of one runner Attempt; null without samples. Older runners omit it. */
+	attemptPercent: z.number().nonnegative().nullable().optional(),
 	burnPercentPerHour: z.number().nonnegative().nullable(),
 	/** Recent readings, the window's average since it started, or both averaged. */
 	burnBasis: z.enum(["recent", "window_average", "blended"]).nullable(),
@@ -80,19 +82,26 @@ export const PlanAllowanceForecastSchema = z.strictObject({
 export type PlanAllowanceForecast = z.infer<typeof PlanAllowanceForecastSchema>;
 
 /**
- * Credit routes picked while a comparable subscription route had spendable
- * allowance, over the trailing day, keyed by the spare subscription window.
+ * Metered routes picked while a subscription route had spendable allowance,
+ * over the trailing day, keyed by the spare subscription window. `picks` and
+ * `estimatedCostUsd` count picks where a comparable route had the headroom;
+ * the `belowMargin` fields count picks where only routes below the success
+ * margin had it. Older runners omit the `belowMargin` fields.
  */
 export const CreditUseWithHeadroomSchema = z.strictObject({
 	since: z.iso.datetime(),
 	picks: z.number().int().nonnegative(),
 	estimatedCostUsd: z.number().nonnegative(),
+	belowMarginPicks: z.number().int().nonnegative().optional(),
+	belowMarginCostUsd: z.number().nonnegative().optional(),
 	byWindow: z
 		.record(
 			z.string().min(1).max(200),
 			z.strictObject({
 				picks: z.number().int().nonnegative(),
 				estimatedCostUsd: z.number().nonnegative(),
+				belowMarginPicks: z.number().int().nonnegative().optional(),
+				belowMarginCostUsd: z.number().nonnegative().optional(),
 			}),
 		)
 		.refine((rows) => Object.keys(rows).length <= 16, "At most 16 windows"),

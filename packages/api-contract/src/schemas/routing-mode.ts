@@ -233,6 +233,8 @@ export const ScoredRoutingChoiceSchema = z.object({
 	/** Metered spend (credits or provider bills), or a share of a subscription plan's allowance. */
 	costBasis: z.enum(["metered_rate", "subscription_share"]).optional(),
 	costSource: z.enum(["measured", "similar", "none"]).optional(),
+	/** Mean wall time of the route's measured runs; null without one. Older receipts omit it. */
+	expectedDurationMs: z.number().nonnegative().nullable().optional(),
 	/** Whether the route has its own measured results. */
 	measured: z.boolean(),
 	evidenceLevel: z.enum(["route", "model", "family", "all", "none"]).optional(),
@@ -277,8 +279,13 @@ export const RoutingScoreSchema = z.object({
 		.nullable(),
 	choices: z.array(ScoredRoutingChoiceSchema).max(64),
 	summary: z.string(),
-	/** Subscription windows within pace while allowance pacing picked a credit route. */
+	/** Subscription windows with headroom on comparable routes while allowance pacing picked a metered route. */
 	subscriptionHeadroomSkipped: z.array(z.string().max(200)).max(16).optional(),
+	/** Subscription windows with headroom only on routes below the success margin when a metered route was picked. */
+	subscriptionHeadroomBelowMargin: z
+		.array(z.string().max(200))
+		.max(16)
+		.optional(),
 	// Older receipts from the scored pick also carry these.
 	importance: z.enum(["routine", "important", "critical"]).optional(),
 	bar: z.number().min(0).max(1).optional(),

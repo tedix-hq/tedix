@@ -556,6 +556,12 @@ export async function decideTool(
 							state: reported.state,
 							summary: reported.summary,
 							windows: reported.windows,
+							...(reported.credits && {
+								credits: {
+									balanceUsd: reported.credits.balanceUsd,
+									dailySpendUsd: reported.credits.dailySpendUsd,
+								},
+							}),
 						}
 					: {
 							subscription,
@@ -612,6 +618,7 @@ export async function decideTool(
 		recentPicks,
 		preferConfiguredOrder: input.preferConfiguredOrder,
 		allowancePacing: input.allowancePacing,
+		hardWork: workTier === "hard",
 	});
 	mark("scoring");
 	const decider = askingJev ? "Jev" : "Clef";

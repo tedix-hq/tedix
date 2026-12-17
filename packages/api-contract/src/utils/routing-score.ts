@@ -88,8 +88,11 @@ export interface ChoiceAllowance {
 		| "state"
 		| "todaySharePercent"
 		| "forecastTodayPercent"
+		| "attemptPercent"
 		| "modelSpecific"
 	>[];
+	/** A metered route's reported credit balance; without one it is not credit-backed. */
+	credits?: { balanceUsd: number; dailySpendUsd: number | null };
 }
 
 /** Recorded results for one tool, model and effort on a kind of Work. */
@@ -116,6 +119,10 @@ export interface ScoringOutcome {
 	costMicros: number;
 	/** Attempts whose spend was reported. */
 	pricedAttempts: number;
+	/** Summed wall time of the Attempts that recorded one, in ms. */
+	wallTimeMs?: number;
+	/** Attempts that recorded a wall time. */
+	timedAttempts?: number;
 	/** Failures kept out of `attempts`: dispatch, infrastructure or unknown cause. */
 	excludedFailures?: ExcludedFailures;
 }
@@ -243,13 +250,14 @@ function shareReason(
 function pickLadderRoute(
 	ladder: NonNullable<RoutingProfile["escalationLadder"]>,
 	request: NonNullable<Parameters<typeof pickRoute>[0]["escalation"]>,
-	candidates: readonly {
+	candidates: readonly (AllowanceCandidate & {
 		choice: ScoredChoice & { expectedSuccess: number };
 		allowancePace: string | null;
 		paced: string | null;
 		hasPacedAllowance: boolean;
 		creditHold?: string;
-	}[],
+	})[],
+	allowancePacing: boolean,
 ): RoutingScore {
 	const previous = request.previous;
 	const priorStep = previous
@@ -293,7 +301,12 @@ function pickLadderRoute(
 			choice.expectedSuccess >= bestSuccess - ADAPTIVE_SUCCESS_MARGIN,
 	);
 	let selected = hardStart ?? comparable[0];
-	if (!hardStart && selected) {
+	const paced =
+		allowancePacing && !hardStart && pool.length
+			? allowancePick(pool, request.hard)
+			: undefined;
+	if (paced) selected = pool.find(({ choice }) => choice.key === paced.chosen);
+	else if (!hardStart && selected) {
 		for (const candidate of comparable) {
 			const price = candidate.choice.expectedCostUsd;
 			const current = selected.choice.expectedCostUsd;
@@ -326,12 +339,15 @@ function pickLadderRoute(
 		choices: candidates.map((candidate) => ({
 			...candidate.choice,
 			eligible: hardStart ? candidate === hardStart : pool.includes(candidate),
+			...(allowancePacing ? allowanceReceipt(candidate.allowance) : {}),
 		})),
-		summary:
-			`${label}: ${choice ? routeLabel(choice) : "no eligible route at this step"}.${why}` +
-			(cost == null || !choice
-				? ""
-				: ` Estimated $${cost.toPrecision(3)} per Attempt with ${percent(choice.expectedSuccess)} expected success.`),
+		summary: paced
+			? `${label}.${why} ${paced.summary}`
+			: `${label}: ${choice ? routeLabel(choice) : "no eligible route at this step"}.${why}` +
+				(cost == null || !choice
+					? ""
+					: ` Estimated $${cost.toPrecision(3)} per Attempt with ${percent(choice.expectedSuccess)} expected success.`),
+		...paced?.headroom,
 	};
 }
 
@@ -366,6 +382,8 @@ export function pickRoute(input: {
 	 * order, allowance draws and share limits.
 	 */
 	allowancePacing?: boolean;
+	/** Hard Work, which a model's own allowance window is kept for. */
+	hardWork?: boolean;
 	/** Results on this kind of Work. */
 	outcomes: readonly ScoringOutcome[];
 	/** Broader results for pricing routes with no spend in the matched sample. */
@@ -470,6 +488,13 @@ export function pickRoute(input: {
 				excluded[key] += row.excludedFailures?.[key] ?? 0;
 		}
 		const ownPricedAttempts = pricedAttempts;
+		let wallTimeMs = 0;
+		let timedAttempts = 0;
+		for (const row of input.outcomes)
+			if (row.timedAttempts && same(row, choice)) {
+				wallTimeMs += row.wallTimeMs ?? 0;
+				timedAttempts += row.timedAttempts;
+			}
 		const excludedCount =
 			excluded.dispatch + excluded.infrastructure + excluded.unknown;
 		if (!pricedAttempts && input.costOutcomes !== input.outcomes) {
@@ -479,6 +504,12 @@ export function pickRoute(input: {
 				pricedAttempts += row.pricedAttempts;
 			}
 		}
+		if (!timedAttempts && input.costOutcomes !== input.outcomes)
+			for (const row of input.costOutcomes ?? [])
+				if (row.timedAttempts && same(row, choice)) {
+					wallTimeMs += row.wallTimeMs ?? 0;
+					timedAttempts += row.timedAttempts;
+				}
 		const unitCost =
 			typeof choice.unitCost === "number" &&
 			Number.isFinite(choice.unitCost) &&
@@ -541,6 +572,9 @@ export function pickRoute(input: {
 			}),
 			...(choice.costBasis && { costBasis: choice.costBasis }),
 			costSource: pricedAttempts ? "measured" : "none",
+			expectedDurationMs: timedAttempts
+				? Math.round(wallTimeMs / timedAttempts)
+				: null,
 			measured: attempts > 0,
 		} satisfies ScoredChoice;
 		const pool = choice.creditPool;
@@ -565,14 +599,23 @@ export function pickRoute(input: {
 		// Key the stream by route so filtering or reordering the menu cannot redraw it.
 		const random = randomStream(`${seed}:route:${choice.key}`);
 		const a = gamma(alpha, random);
-		const allowancePace = paceReason(choice, seed, now);
+		// Allowance pacing replaces the pace draw with the runner's forecast.
+		const allowancePace = input.allowancePacing
+			? null
+			: paceReason(choice, seed, now);
 		return {
-			choice: { ...scored, creditPool: pool, creditHold },
+			// Absent keys, not undefined ones, so the stored receipt matches.
+			choice: {
+				...scored,
+				...(pool && { creditPool: pool }),
+				...(creditHold && { creditHold }),
+			},
 			creditHold,
 			draw: a / (a + gamma(beta, random)),
 			allowancePace,
-			hasPacedAllowance:
-				!!choice.pace && Date.parse(choice.pace.resetsAt) > now,
+			hasPacedAllowance: input.allowancePacing
+				? subscriptionTier(choice.allowance) <= 1
+				: !!choice.pace && Date.parse(choice.pace.resetsAt) > now,
 			paced: input.allowancePacing
 				? null
 				: (allowancePace ??
@@ -594,14 +637,7 @@ export function pickRoute(input: {
 		({ choice, paced, allowance, creditHold }) => ({
 			...choice,
 			eligible: !creditHold && (!paced || !eligible.length),
-			...(input.allowancePacing && allowance
-				? {
-						allowance: {
-							state: allowance.state ?? "unreported",
-							summary: allowance.summary,
-						},
-					}
-				: {}),
+			...(input.allowancePacing ? allowanceReceipt(allowance) : {}),
 		}),
 	);
 	if (!runnableWithCredit.length)
@@ -624,6 +660,7 @@ export function pickRoute(input: {
 			profile.escalationLadder,
 			input.escalation,
 			candidates,
+			input.allowancePacing === true,
 		);
 	type Candidate = (typeof candidates)[number];
 	const cheaper = (best: Candidate, candidate: Candidate) => {
@@ -656,13 +693,15 @@ export function pickRoute(input: {
 		);
 	};
 	if (input.allowancePacing) {
-		const pacing = allowancePick(runnableWithCredit);
+		const paced = allowancePick(runnableWithCredit, input.hardWork === true);
 		return {
 			basis: all.attempts ? "sampled" : "default_route",
-			...pacing,
+			chosen: paced.chosen,
+			fallback: null,
 			summary:
 				(creditHolds.length ? `${creditHolds.join(". ")}. ` : "") +
-				pacing.summary,
+				paced.summary,
+			...paced.headroom,
 			choices,
 		};
 	}
@@ -782,58 +821,145 @@ type AllowanceCandidate = {
 		| "effort"
 		| "expectedCostUsd"
 		| "expectedCostPerLandedUsd"
-	> & { expectedSuccess: number };
+		| "expectedDurationMs"
+	> & { expectedSuccess: number; creditPool?: CreditPoolReading };
 	allowance?: ChoiceAllowance;
 };
 
+/** Credit routes this close to the lowest cost per landed Work compete on measured run time. */
+const COST_TIE_SHARE = 0.2;
+
+const spareWindow = (window: Pick<AllowanceWindowForecast, "state">): boolean =>
+	window.state === "within_pace" || window.state === "expiring";
+
+/**
+ * A subscription route's tier: 0 would expire unused, 1 within today's
+ * pace, 4 ahead of pace, 6 exhausted, stale or missing. Other routes are 5.
+ */
+function subscriptionTier(allowance: ChoiceAllowance | undefined) {
+	if (!allowance?.subscription) return 5;
+	return allowance.state === "expiring"
+		? 0
+		: allowance.state === "within_pace"
+			? 1
+			: allowance.state === "ahead_of_pace"
+				? 4
+				: 6;
+}
+
+/**
+ * Credit left for this run: the provider's available pool balance, else the
+ * configured startup credits after today's spend; null when neither is reported.
+ */
+function creditLeft({ allowance, choice }: AllowanceCandidate) {
+	const pool = choice.creditPool;
+	if (pool?.constraint === "available" && pool.remainingUsd !== null)
+		return pool.remainingUsd;
+	return allowance?.credits
+		? allowance.credits.balanceUsd - (allowance.credits.dailySpendUsd ?? 0)
+		: null;
+}
+
 /**
  * Lower tiers win among comparable routes: subscription allowance that would
- * expire, then allowance within today's pace, then credits. A subscription
- * reading that is stale, missing or ahead of pace never counts as spare.
+ * expire, then allowance within today's pace, then credits whose reported
+ * balance covers this run's expected cost (2 within their pace, 3 ahead), then
+ * subscription allowance ahead of pace, then metered routes without verified
+ * credit for the run. A stale, missing or exhausted reading comes last.
  */
-function allowanceTier(allowance: ChoiceAllowance | undefined) {
-	if (allowance?.subscription)
-		return allowance.state === "expiring"
-			? 0
-			: allowance.state === "within_pace"
-				? 1
-				: 5;
-	return allowance?.state === "credits_available"
-		? 2
-		: allowance?.state === "credits_ahead_of_pace"
-			? 4
-			: 3;
+function allowanceTier(candidate: AllowanceCandidate) {
+	const { allowance, choice } = candidate;
+	if (allowance?.subscription) return subscriptionTier(allowance);
+	const left = creditLeft(candidate);
+	const cost = choice.expectedCostUsd;
+	if (left === null || cost === null || left < cost) return 5;
+	return allowance?.state === "credits_ahead_of_pace" ? 3 : 2;
 }
 
 const TIER_REASON = [
 	"its subscription allowance would otherwise expire unused at reset",
 	"its subscription allowance is within today's forecast pace",
-	"no comparable subscription route has allowance within today's pace, so it uses credits within their pace at the lowest cost per landed Work",
-	"no comparable subscription route has allowance within today's pace, so it uses credits (balance not reported)",
-	"no comparable subscription route has allowance within today's pace; its credits run ahead of their pace",
-	"no comparable route has spendable subscription allowance or credits",
+	"no comparable subscription route has allowance within today's pace, so it uses credits within their pace whose balance covers this run",
+	"no comparable subscription route has allowance within today's pace, so it uses credits whose balance covers this run, though they run ahead of their pace",
+	"no comparable route has allowance within today's pace or verified credits for this run, so it uses subscription allowance ahead of pace",
+	"no comparable route has spendable subscription allowance or verified credits for this run",
+	"no comparable route has a fresh subscription reading or verified credits for this run",
 ];
 
-/** Points of today's share left after the forecast; larger is safer. */
+/** Points of today's share left after the forecast and one measured run; larger is safer. */
 function todaySlack(allowance: ChoiceAllowance | undefined) {
 	return Math.min(
 		...(allowance?.windows ?? []).map(
-			(window) => window.todaySharePercent - (window.forecastTodayPercent ?? 0),
+			(window) =>
+				window.todaySharePercent -
+				(window.forecastTodayPercent ?? 0) -
+				(window.attemptPercent ?? 0),
 		),
 	);
 }
 
-const dedicatedSpare = (allowance: ChoiceAllowance | undefined) =>
-	allowance?.windows.some(
-		(window) =>
-			window.modelSpecific &&
-			(window.state === "within_pace" || window.state === "expiring"),
-	) ?? false;
+/**
+ * A model's own window (such as "Weekly · Fable") is spent on hard Work, or
+ * when it would otherwise expire: 1 then, -1 on other Work, 0 without one.
+ */
+function dedicatedFit(allowance: ChoiceAllowance | undefined, hard: boolean) {
+	const own = (allowance?.windows ?? []).filter(
+		(window) => window.modelSpecific && spareWindow(window),
+	);
+	if (!own.length) return 0;
+	return hard || own.some((window) => window.state === "expiring") ? 1 : -1;
+}
 
 const costPerLanded = ({ choice }: AllowanceCandidate) =>
 	choice.expectedCostPerLandedUsd ?? Number.POSITIVE_INFINITY;
 
-function allowancePick(candidates: readonly AllowanceCandidate[]) {
+const durationPerLanded = ({ choice }: AllowanceCandidate) =>
+	typeof choice.expectedDurationMs === "number"
+		? choice.expectedDurationMs / choice.expectedSuccess
+		: Number.POSITIVE_INFINITY;
+
+function allowanceReceipt(allowance: ChoiceAllowance | undefined) {
+	return allowance
+		? {
+				allowance: {
+					state: allowance.state ?? "unreported",
+					summary: allowance.summary,
+				},
+			}
+		: {};
+}
+
+function describeAllowance(candidate: AllowanceCandidate, hard: boolean) {
+	const { allowance } = candidate;
+	if (allowance?.subscription)
+		return `${(allowance.state ?? "missing").replaceAll("_", " ")}${
+			dedicatedFit(allowance, hard) < 0 ? ", own window kept for hard Work" : ""
+		}`;
+	const tier = allowanceTier(candidate);
+	return tier === 2
+		? "credits"
+		: tier === 3
+			? "credits ahead of pace"
+			: creditLeft(candidate) === null
+				? "credits, balance not reported"
+				: candidate.choice.expectedCostUsd === null
+					? "credits, run cost unknown"
+					: "credits below this run's cost";
+}
+
+const minutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
+
+/**
+ * Among routes within the success margin of the best, take the lowest
+ * allowance tier. Subscription routes then prefer a model's own window when
+ * the Work fits it and the most slack in today's share; credit routes prefer
+ * the lowest cost per landed Work, and the fastest measured run among those
+ * within `COST_TIE_SHARE` of it.
+ */
+function allowancePick(
+	candidates: readonly AllowanceCandidate[],
+	hard: boolean,
+) {
 	const best = Math.max(
 		...candidates.map(({ choice }) => choice.expectedSuccess),
 	);
@@ -841,47 +967,77 @@ function allowancePick(candidates: readonly AllowanceCandidate[]) {
 	const comparable = candidates.filter(
 		({ choice }) => choice.expectedSuccess >= floor,
 	);
-	const rank = (left: AllowanceCandidate, right: AllowanceCandidate) => {
-		const tier = allowanceTier(left.allowance);
-		return (
-			tier - allowanceTier(right.allowance) ||
-			(tier <= 1
-				? Number(dedicatedSpare(right.allowance)) -
-						Number(dedicatedSpare(left.allowance)) ||
-					todaySlack(right.allowance) - todaySlack(left.allowance)
-				: tier <= 4
-					? costPerLanded(left) - costPerLanded(right)
-					: 0) ||
-			right.choice.expectedSuccess - left.choice.expectedSuccess
-		);
-	};
-	const pick = [...comparable].sort(rank)[0]!;
-	const tier = allowanceTier(pick.allowance);
-	const spare =
-		pick.allowance?.subscription === true
-			? []
-			: candidates.filter(({ allowance }) => allowanceTier(allowance) <= 1);
-	const skippedHeadroom = [
-		...new Set(
-			spare.flatMap(({ choice, allowance }) =>
-				(allowance?.windows ?? [])
+	const tier = Math.min(...comparable.map(allowanceTier));
+	const pool = comparable.filter(
+		(candidate) => allowanceTier(candidate) === tier,
+	);
+	const cheapest = Math.min(...pool.map(costPerLanded));
+	const pick =
+		tier <= 1
+			? [...pool].sort(
+					(left, right) =>
+						dedicatedFit(right.allowance, hard) -
+							dedicatedFit(left.allowance, hard) ||
+						todaySlack(right.allowance) - todaySlack(left.allowance) ||
+						right.choice.expectedSuccess - left.choice.expectedSuccess,
+				)[0]!
+			: pool
 					.filter(
-						(window) =>
-							window.state === "within_pace" || window.state === "expiring",
+						(candidate) =>
+							costPerLanded(candidate) <= cheapest * (1 + COST_TIE_SHARE),
 					)
+					.sort(
+						(left, right) =>
+							durationPerLanded(left) - durationPerLanded(right) ||
+							costPerLanded(left) - costPerLanded(right) ||
+							right.choice.expectedSuccess - left.choice.expectedSuccess,
+					)[0]!;
+	const fit =
+		tier <= 1 && dedicatedFit(pick.allowance, hard) > 0
+			? hard
+				? "; its model's own window has headroom for this hard Work"
+				: "; its model's own window would otherwise expire"
+			: "";
+	const duration = pick.choice.expectedDurationMs;
+	const speed =
+		tier >= 2 && typeof duration === "number"
+			? costPerLanded(pick) > cheapest
+				? ` Measured runs take about ${minutes(duration)}, faster than a cheaper comparable route within ${percent(COST_TIE_SHARE)} of its cost.`
+				: ` Measured runs take about ${minutes(duration)}.`
+			: "";
+	const spare = ({ allowance }: AllowanceCandidate) =>
+		subscriptionTier(allowance) <= 1;
+	const headroomWindows = (list: readonly AllowanceCandidate[]) => [
+		...new Set(
+			list.flatMap(({ choice, allowance }) =>
+				(allowance?.windows ?? [])
+					.filter(spareWindow)
 					.map((window) =>
 						`${allowance?.plan ?? choice.tool} ${window.window}`.slice(0, 200),
 					),
 			),
 		),
 	];
+	const onSubscription = pick.allowance?.subscription === true;
+	// Headroom on a comparable route was avoidable credit spend; headroom only
+	// on routes below the success margin was not.
+	const skipped = onSubscription
+		? []
+		: headroomWindows(comparable.filter(spare));
+	const belowMargin = onSubscription
+		? []
+		: headroomWindows(
+				candidates.filter(
+					(candidate) => !comparable.includes(candidate) && spare(candidate),
+				),
+			);
 	const others = candidates
 		.filter((candidate) => candidate !== pick)
 		.slice(0, 4)
-		.map(({ choice, allowance }) =>
-			choice.expectedSuccess < floor
-				? `${routeLabel(choice)}: ${percent(choice.expectedSuccess)} expected success, below ${percent(floor)}`
-				: `${routeLabel(choice)}: ${allowance?.subscription ? (allowance.state ?? "missing").replaceAll("_", " ") : allowance?.state === "credits_available" ? "credits" : allowance?.state === "credits_ahead_of_pace" ? "credits ahead of pace" : "credits, balance not reported"}`,
+		.map((candidate) =>
+			candidate.choice.expectedSuccess < floor
+				? `${routeLabel(candidate.choice)}: ${percent(candidate.choice.expectedSuccess)} expected success, below ${percent(floor)}`
+				: `${routeLabel(candidate.choice)}: ${describeAllowance(candidate, hard)}`,
 		);
 	const price = pick.choice.expectedCostUsd;
 	const detail = pick.allowance?.summary
@@ -889,13 +1045,18 @@ function allowancePick(candidates: readonly AllowanceCandidate[]) {
 		: "";
 	return {
 		chosen: pick.choice.key,
-		fallback: null,
 		summary:
-			`Allowance pacing chose ${routeLabel(pick.choice)}: ${TIER_REASON[tier]}${detail}.` +
+			`Allowance pacing chose ${routeLabel(pick.choice)}: ${TIER_REASON[tier]}${fit}${detail}.` +
 			(price === null ? "" : ` About $${price.toPrecision(3)} per run.`) +
+			speed +
 			(others.length ? ` Others: ${others.join("; ")}.` : ""),
-		...(skippedHeadroom.length
-			? { subscriptionHeadroomSkipped: skippedHeadroom.slice(0, 16) }
-			: {}),
-	} as const;
+		headroom: {
+			...(skipped.length > 0 && {
+				subscriptionHeadroomSkipped: skipped.slice(0, 16),
+			}),
+			...(belowMargin.length > 0 && {
+				subscriptionHeadroomBelowMargin: belowMargin.slice(0, 16),
+			}),
+		},
+	};
 }

@@ -8536,6 +8536,17 @@
 																	}
 																]
 															},
+															"attemptPercent": {
+																"anyOf": [
+																	{
+																		"type": "number",
+																		"minimum": 0
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
 															"burnPercentPerHour": {
 																"anyOf": [
 																	{
@@ -8628,6 +8639,15 @@
 												"type": "number",
 												"minimum": 0
 											},
+											"belowMarginPicks": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											},
+											"belowMarginCostUsd": {
+												"type": "number",
+												"minimum": 0
+											},
 											"byWindow": {
 												"type": "object",
 												"propertyNames": {
@@ -8644,6 +8664,15 @@
 															"maximum": 9007199254740991
 														},
 														"estimatedCostUsd": {
+															"type": "number",
+															"minimum": 0
+														},
+														"belowMarginPicks": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														"belowMarginCostUsd": {
 															"type": "number",
 															"minimum": 0
 														}

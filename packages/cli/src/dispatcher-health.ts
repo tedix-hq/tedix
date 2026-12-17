@@ -203,7 +203,8 @@ export function collectDispatcherHealth(
 			}
 			if (running) {
 				const creditUse = creditUseWithHeadroom(directory, now);
-				if (creditUse.picks) creditUseByLane.set(name, creditUse);
+				if (creditUse.picks || creditUse.belowMarginPicks)
+					creditUseByLane.set(name, creditUse);
 			}
 			if (source.admissionPass?.since)
 				problemStarts.set(name, source.admissionPass.since);

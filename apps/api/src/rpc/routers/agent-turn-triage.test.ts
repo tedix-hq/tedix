@@ -1268,14 +1268,32 @@ it("paces subscription allowance ahead of credits and treats a missing reading a
 		],
 		summary: `Weekly ${state.replace("_", " ")}`,
 	});
-	const choose = (allowance?: ReturnType<typeof forecast>) =>
+	const credits = {
+		state: "credits_available" as const,
+		observedAt: null,
+		windows: [],
+		credits: {
+			balanceUsd: 500,
+			targetDailyUsd: 20,
+			dailySpendUsd: 0,
+			expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+		},
+		summary: "Credits $500 left, within their daily pace of $20.00",
+	};
+	const choose = (
+		allowance?: ReturnType<typeof forecast>,
+		bedrockAllowance: typeof credits | null = credits,
+	) =>
 		client(context).chooseTool({
 			title: "Example Work",
 			allowancePacing: true,
 			tools: [
-				threadTool([{ model: bedrock }, { model: plan }], {
+				threadTool([{ model: bedrock, unitCost: 1.06 }, { model: plan }], {
 					load: load([
-						capacity("opencode/amazon-bedrock"),
+						{
+							...capacity("opencode/amazon-bedrock"),
+							...(bedrockAllowance && { allowance: bedrockAllowance }),
+						},
 						{ ...capacity("claudeAgent"), ...(allowance && { allowance }) },
 					]),
 				}),
@@ -1289,6 +1307,9 @@ it("paces subscription allowance ahead of credits and treats a missing reading a
 	});
 	const ahead = await choose(forecast("ahead_of_pace"));
 	expect(ahead.selectedModel).toBe(bedrock);
+	// Without a reported credit balance, Bedrock is not credit-backed overflow.
+	const unbacked = await choose(forecast("ahead_of_pace"), null);
+	expect(unbacked.selectedModel).toBe(plan);
 	const missing = await choose();
 	expect(missing).toMatchObject({
 		selectedModel: bedrock,

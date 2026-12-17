@@ -30,14 +30,21 @@ const plan = (
 	windows: state === "stale" || state === "missing" ? [] : windows,
 });
 
-const credits: ChoiceAllowance = {
+const unreported: ChoiceAllowance = {
 	subscription: false,
 	state: null,
 	summary: null,
 	windows: [],
 };
+const credits = (balanceUsd = 500): ChoiceAllowance => ({
+	subscription: false,
+	state: "credits_available",
+	summary: `Credits $${balanceUsd} left`,
+	windows: [],
+	credits: { balanceUsd, dailySpendUsd: 0 },
+});
 
-const bedrock = (allowance = credits): ScoringChoice => ({
+const bedrock = (allowance = credits()): ScoringChoice => ({
 	key: "bedrock-opus",
 	tool: "t3",
 	model: "opencode/amazon-bedrock/us.anthropic.claude-opus-5-5",
@@ -45,14 +52,14 @@ const bedrock = (allowance = credits): ScoringChoice => ({
 	unitCost: 1.06,
 	allowance,
 });
-const azure: ScoringChoice = {
+const azure = (allowance = credits()): ScoringChoice => ({
 	key: "azure-astra",
 	tool: "t3",
 	model: "opencode/azure/gpt-6.2-astra",
 	effort: null,
 	unitCost: 4.05,
-	allowance: credits,
-};
+	allowance,
+});
 const opus = (allowance: ChoiceAllowance): ScoringChoice => ({
 	key: "plan-opus",
 	tool: "t3",
@@ -70,7 +77,28 @@ const fable = (allowance: ChoiceAllowance): ScoringChoice => ({
 	allowance,
 });
 
-function choose(choices: ScoringChoice[], outcomes: ScoringOutcome[] = []) {
+const outcome = (
+	model: string,
+	successes: number,
+	timing?: { wallTimeMs: number; timedAttempts: number },
+): ScoringOutcome => ({
+	tool: "t3",
+	model,
+	effort: model.startsWith("claudeAgent") ? "high" : null,
+	attempts: 40,
+	successes,
+	weightedAttempts: 40,
+	weightedSuccesses: successes,
+	costMicros: 0,
+	pricedAttempts: 0,
+	...timing,
+});
+
+function choose(
+	choices: ScoringChoice[],
+	outcomes: ScoringOutcome[] = [],
+	extra: Partial<Parameters<typeof pickRoute>[0]> = {},
+) {
 	return pickRoute({
 		choices,
 		allowancePacing: true,
@@ -79,12 +107,13 @@ function choose(choices: ScoringChoice[], outcomes: ScoringOutcome[] = []) {
 		seed: "work",
 		// Share limits are traffic quotas; allowance pacing ignores them.
 		recentPicks: new Map([["model:claude-opus-5-5", 90]]),
+		...extra,
 	});
 }
 
 describe("allowance pacing", () => {
 	it("uses subscription allowance within today's pace before credits listed first", () => {
-		const score = choose([bedrock(), azure, opus(plan("within_pace"))]);
+		const score = choose([bedrock(), azure(), opus(plan("within_pace"))]);
 		expect(score.chosen).toBe("plan-opus");
 		expect(score.summary).toContain(
 			"its subscription allowance is within today's forecast pace",
@@ -92,11 +121,44 @@ describe("allowance pacing", () => {
 		expect(score.subscriptionHeadroomSkipped).toBeUndefined();
 	});
 
-	it("sends a spike ahead of pace to the cheaper credit route", () => {
-		const score = choose([azure, bedrock(), opus(plan("ahead_of_pace"))]);
+	it("sends a spike ahead of pace to the cheaper route with verified credits", () => {
+		const score = choose([azure(), bedrock(), opus(plan("ahead_of_pace"))]);
 		expect(score.chosen).toBe("bedrock-opus");
-		expect(score.summary).toContain("so it uses credits");
+		expect(score.summary).toContain("whose balance covers this run");
 		expect(score.summary).toContain("ahead of pace");
+	});
+
+	it("does not treat an unreported or short credit balance as overflow", () => {
+		for (const allowance of [unreported, credits(0.5)]) {
+			const score = choose([bedrock(allowance), opus(plan("ahead_of_pace"))]);
+			expect(score.chosen).toBe("plan-opus");
+			expect(score.summary).toContain(
+				"uses subscription allowance ahead of pace",
+			);
+		}
+		const spent = credits(5);
+		spent.credits!.dailySpendUsd = 4.5;
+		expect(choose([bedrock(spent), opus(plan("ahead_of_pace"))]).chosen).toBe(
+			"plan-opus",
+		);
+		// An available provider credit pool is a verified balance too.
+		const pooled = {
+			...bedrock(unreported),
+			creditPool: {
+				id: "bedrock-pool",
+				name: "Bedrock credits",
+				asOf: new Date().toISOString(),
+				expiresAt: "2027-06-30T00:00:00.000Z",
+				originalUsd: 1000,
+				remainingUsd: 400,
+				windowSpentUsd: null,
+				windowElapsed: null,
+				constraint: "available" as const,
+			},
+		};
+		expect(choose([pooled, opus(plan("ahead_of_pace"))]).chosen).toBe(
+			"bedrock-opus",
+		);
 	});
 
 	it("does not count a stale or missing reading as spare allowance", () => {
@@ -119,48 +181,73 @@ describe("allowance pacing", () => {
 		expect(score.summary).toContain("would otherwise expire unused");
 	});
 
-	it("routes suitable hard Work to Fable while its own and the standard windows have headroom", () => {
+	it("spends Fable's own window on hard Work and keeps it from routine Work", () => {
 		const shared = window("Weekly", "within_pace", 10, 6);
-		const score = choose([
-			bedrock(),
-			opus(plan("within_pace", [shared])),
+		const menu = [
 			fable(
 				plan("within_pace", [
 					shared,
 					window("Weekly · Fable", "within_pace", 22, 1),
 				]),
 			),
-		]);
-		expect(score.chosen).toBe("plan-fable");
+			bedrock(),
+			opus(plan("within_pace", [shared])),
+		];
+		const hard = choose(menu, [], { hardWork: true });
+		expect(hard.chosen).toBe("plan-fable");
+		expect(hard.summary).toContain("headroom for this hard Work");
+		const routine = choose(menu);
+		expect(routine.chosen).toBe("plan-opus");
+		expect(routine.summary).toContain("own window kept for hard Work");
 	});
 
 	it("moves off Fable when its own window runs ahead of pace", () => {
 		const shared = window("Weekly", "within_pace", 10, 6);
-		const score = choose([
-			bedrock(),
-			fable(
-				plan("ahead_of_pace", [
-					shared,
-					window("Weekly · Fable", "ahead_of_pace", 2, 9),
-				]),
-			),
-			opus(plan("within_pace", [shared])),
-		]);
+		const score = choose(
+			[
+				bedrock(),
+				fable(
+					plan("ahead_of_pace", [
+						shared,
+						window("Weekly · Fable", "ahead_of_pace", 2, 9),
+					]),
+				),
+				opus(plan("within_pace", [shared])),
+			],
+			[],
+			{ hardWork: true },
+		);
 		expect(score.chosen).toBe("plan-opus");
 	});
 
-	it("keeps a clearly better credit route and reports the skipped subscription headroom", () => {
-		const outcome = (model: string, successes: number) => ({
-			tool: "t3",
-			model,
-			effort: model.startsWith("claudeAgent") ? "high" : null,
-			attempts: 40,
-			successes,
-			weightedAttempts: 40,
-			weightedSuccesses: successes,
-			costMicros: 0,
-			pricedAttempts: 0,
-		});
+	it("takes the faster credit route when its cost is close to the cheapest", () => {
+		const slow = { ...bedrock(), key: "bedrock-slow", unitCost: 1.0 };
+		const fast = {
+			...bedrock(),
+			key: "bedrock-fast",
+			model: "opencode/amazon-bedrock-eu/us.anthropic.claude-opus-5-5",
+			unitCost: 1.15,
+		};
+		const outcomes = [
+			outcome(slow.model!, 30, {
+				wallTimeMs: 40 * 1_800_000,
+				timedAttempts: 40,
+			}),
+			outcome(fast.model!, 30, { wallTimeMs: 40 * 600_000, timedAttempts: 40 }),
+		];
+		const score = choose([slow, fast, opus(plan("ahead_of_pace"))], outcomes);
+		expect(score.chosen).toBe("bedrock-fast");
+		expect(score.summary).toContain("Measured runs take about 10 min");
+		expect(
+			score.choices.find((choice) => choice.key === "bedrock-slow")
+				?.expectedDurationMs,
+		).toBe(1_800_000);
+		// Twice the price is not a close cost, however fast.
+		const pricey = { ...fast, unitCost: 2.5 };
+		expect(choose([slow, pricey], outcomes).chosen).toBe("bedrock-slow");
+	});
+
+	it("reports headroom on a clearly weaker subscription route apart from avoidable credit use", () => {
 		const score = choose(
 			[opus(plan("within_pace")), bedrock()],
 			[
@@ -170,6 +257,45 @@ describe("allowance pacing", () => {
 		);
 		expect(score.chosen).toBe("bedrock-opus");
 		expect(score.summary).toContain("expected success, below");
-		expect(score.subscriptionHeadroomSkipped).toEqual(["claudeAgent Weekly"]);
+		expect(score.subscriptionHeadroomSkipped).toBeUndefined();
+		expect(score.subscriptionHeadroomBelowMargin).toEqual([
+			"claudeAgent Weekly",
+		]);
+	});
+
+	it("paces allowance among the routes of an escalation step", () => {
+		const step = [
+			{ tool: "t3", model: bedrock().model, effort: null },
+			{ tool: "t3", model: opus(plan("within_pace")).model, effort: "high" },
+		];
+		const profile = {
+			defaultRoute: null,
+			routes: [],
+			escalationLadder: {
+				steps: [step, [{ tool: "t3", model: azure().model, effort: null }]],
+			},
+		};
+		// The plan route's share costs more per run, so a cost-only step would take Bedrock.
+		const menu = (state: ChoiceAllowance["state"]) => [
+			bedrock(),
+			azure(),
+			{ ...opus(plan(state)), unitCost: 2 },
+		];
+		const within = choose(menu("within_pace"), [], {
+			profile,
+			escalation: { hard: false },
+		});
+		expect(within.chosen).toBe("plan-opus");
+		expect(within.summary).toContain("Escalation step 1 of 2");
+		expect(within.summary).toContain("within today's forecast pace");
+		expect(
+			within.choices.find((choice) => choice.key === "bedrock-opus")?.allowance
+				?.state,
+		).toBe("credits_available");
+		const ahead = choose(menu("ahead_of_pace"), [], {
+			profile,
+			escalation: { hard: false },
+		});
+		expect(ahead.chosen).toBe("bedrock-opus");
 	});
 });

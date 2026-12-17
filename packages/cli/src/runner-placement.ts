@@ -904,10 +904,13 @@ export class RunnerToolChoice {
 			decider,
 			reason,
 		};
-		const skippedHeadroom = answer.scoring?.subscriptionHeadroomSkipped;
-		if (skippedHeadroom?.length)
+		const skippedHeadroom = answer.scoring?.subscriptionHeadroomSkipped ?? [];
+		const belowMarginHeadroom =
+			answer.scoring?.subscriptionHeadroomBelowMargin ?? [];
+		if (skippedHeadroom.length || belowMarginHeadroom.length)
 			recordCreditUseWithHeadroom(this.host.directory, now, {
 				windows: skippedHeadroom,
+				belowMargin: belowMarginHeadroom,
 				costUsd:
 					answer.scoring?.choices.find(
 						(choice) => choice.key === answer.chosenKey,

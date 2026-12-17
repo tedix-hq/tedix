@@ -298,6 +298,12 @@ export async function summarizeRoutingOutcomes(
 			tokensOut: sql<number>`coalesce(sum(${outcomes.tokensOut}), 0)`
 				.mapWith(Number)
 				.as("g_tokens_out"),
+			wallTimeMs: sql<number>`coalesce(sum(${outcomes.wallTimeMs}), 0)`
+				.mapWith(Number)
+				.as("g_wall_time_ms"),
+			timedAttempts: sql<number>`count(${outcomes.wallTimeMs})`
+				.mapWith(Number)
+				.as("g_timed_attempts"),
 		})
 		.from(outcomes)
 		.where(where)
@@ -330,6 +336,8 @@ export async function summarizeRoutingOutcomes(
 			pricedAttempts: number;
 			tokensIn: number;
 			tokensOut: number;
+			wallTimeMs: number;
+			timedAttempts: number;
 			/** Failures kept out of the route's results, by who they belong to. */
 			excludedFailures: Record<
 				Exclude<AttemptFailureAttribution, "model">,
@@ -360,6 +368,8 @@ export async function summarizeRoutingOutcomes(
 			pricedAttempts: 0,
 			tokensIn: 0,
 			tokensOut: 0,
+			wallTimeMs: 0,
+			timedAttempts: 0,
 			excludedFailures: { dispatch: 0, infrastructure: 0, unknown: 0 },
 		};
 		routes.set(key, route);
@@ -378,6 +388,8 @@ export async function summarizeRoutingOutcomes(
 		route.pricedAttempts += row.pricedAttempts;
 		route.tokensIn += row.tokensIn;
 		route.tokensOut += row.tokensOut;
+		route.wallTimeMs += row.wallTimeMs;
+		route.timedAttempts += row.timedAttempts;
 	}
 	return [...routes.values()]
 		.sort(

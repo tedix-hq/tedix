@@ -795,6 +795,7 @@ export function routeLocalWork(
 							traits.hostedMultiProvider ? t3Model : model,
 							creditPace,
 							credit,
+							options?.attemptSamples?.(route.executor, model),
 						),
 					)
 				: undefined,

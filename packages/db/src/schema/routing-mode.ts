@@ -184,6 +184,10 @@ export interface RoutingOutcomeSummary {
 	pricedAttempts: number;
 	tokensIn: number;
 	tokensOut: number;
+	/** Summed wall time of the Attempts that recorded one; older snapshots omit it. */
+	wallTimeMs?: number;
+	/** Attempts that recorded a wall time; older snapshots omit it. */
+	timedAttempts?: number;
 	/** Failures kept out of `attempts`; older snapshots omit them. */
 	excludedFailures?: {
 		dispatch: number;
