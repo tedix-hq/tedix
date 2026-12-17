@@ -795,6 +795,28 @@ test.each([
 		});
 		await ws.awaitTurn(own, started.turnId, 20000);
 		const events = await conversationEvents(ws, own, started.conversationId);
+		if (scenario.actorKind === "service") {
+			await runInDurableObject(ws, async (instance) => {
+				// Check the recorded sender even when policy says a person sent it.
+				const port = (instance as unknown as WorkspaceDO)[
+					"svc"
+				].dataPorts.tenantDataPort(own, "service", started, {
+					mode: "auto",
+					personSent: true,
+					shared: false,
+				});
+				await expect(
+					port.publishAppDraft({
+						appId,
+						proposalId: crypto.randomUUID(),
+						expectedSequence: 0,
+						rationale: "Update the screen",
+					}),
+				).rejects.toThrow(
+					"Only a person's own message can publish an app draft without asking.",
+				);
+			});
+		}
 		const publishes = await runInDurableObject(
 			ws,
 			async (_instance, state) =>

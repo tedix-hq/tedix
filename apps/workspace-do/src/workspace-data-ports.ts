@@ -179,7 +179,7 @@ export function createWorkspaceDataPorts(host: Host) {
 					throw new Error(
 						`This draft combines edits that clashed with a newer version of the app, so a person checks the result before it goes live, even in Auto. ${waits}`,
 					);
-				if (!turn || !started || !policy?.personSent)
+				if (!turn || started?.actor_kind !== "user" || !policy?.personSent)
 					throw new Error(
 						`Only a person's own message can publish an app draft without asking. ${waits}`,
 					);
