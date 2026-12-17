@@ -292,6 +292,27 @@ describe("credit top-up checkout", () => {
 	});
 });
 
+describe("Stripe billing portal", () => {
+	it.each([
+		{ stripeCustomerId: null, stripeEnvironment: "live" },
+		{ stripeCustomerId: "cus_test", stripeEnvironment: "test" },
+	])(
+		"requires a customer in the active Stripe environment (%j)",
+		async (account) => {
+			storage.entitlement.mockResolvedValue({ account });
+			const client = createRouterClient(billingContractRouter, {
+				context: context("live"),
+			});
+
+			await expect(client.createPortal({})).rejects.toMatchObject({
+				code: "CONFLICT",
+				message: "No active subscription. Subscribe first.",
+			});
+			expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+		},
+	);
+});
+
 describe("Stripe return URLs", () => {
 	const external = "https://evil.example.com/admin/billing";
 

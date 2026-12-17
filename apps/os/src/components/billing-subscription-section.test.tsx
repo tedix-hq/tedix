@@ -7,8 +7,9 @@ import { handleLocalRpc } from "../../dev/local-fixtures";
 import { CREDIT_PLANS } from "../../dev/local-fixtures/billing";
 import { SubscriptionSection } from "./billing-subscription-section";
 
-const { createCheckout, listPlans } = vi.hoisted(() => ({
+const { createCheckout, createPortal, listPlans } = vi.hoisted(() => ({
 	createCheckout: vi.fn(),
+	createPortal: vi.fn(),
 	listPlans: vi.fn(),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -16,7 +17,7 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		billing: {
 			createCheckout,
-			createPortal: vi.fn(),
+			createPortal,
 			listPlans,
 			getPaymentDetails: vi
 				.fn()
@@ -34,6 +35,37 @@ function overview(): BillingOverview {
 }
 
 describe("the current billing plan", () => {
+	it("displays the subscribe hint when opening the portal conflicts", async () => {
+		const hint = "No active subscription. Subscribe first.";
+		createPortal.mockRejectedValue(
+			Object.assign(new Error(hint), { code: "CONFLICT" }),
+		);
+		listPlans.mockResolvedValue(CREDIT_PLANS);
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		const client = new QueryClient();
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<SubscriptionSection overview={overview()} />
+					</QueryClientProvider>,
+				);
+			});
+			const portalButton = [...container.querySelectorAll("button")].find(
+				(button) => button.textContent === "Manage in portal",
+			);
+			await act(async () => portalButton!.click());
+			await vi.waitFor(async () => {
+				await act(async () => {});
+				expect(container.textContent).toContain(hint);
+			});
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+		}
+	});
+
 	it("prices each plan by organization fee, builder seat and active agent, with approvers and viewers free", async () => {
 		listPlans.mockResolvedValue(CREDIT_PLANS);
 		createCheckout.mockImplementation(() => new Promise(() => {}));

@@ -412,7 +412,7 @@ export const createPortalContract = os.createPortal
 			!entitlement?.account.stripeCustomerId ||
 			entitlement.account.stripeEnvironment !== stripeEnvironment
 		) {
-			throw baseErrorConstructors.BAD_REQUEST({
+			throw baseErrorConstructors.CONFLICT({
 				message: "No active subscription. Subscribe first.",
 			});
 		}
