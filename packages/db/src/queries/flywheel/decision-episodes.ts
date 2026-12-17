@@ -187,7 +187,7 @@ export async function getDecisionEpisodeProjections(
 			and(eq(records.tediId, access.tediId), eq(records.orgId, access.orgId)),
 		)
 		.orderBy(desc(records.createdAt))
-		.limit(limit);
+		.limit(Math.min(Math.max(limit, 1), 25));
 	if (decisions.length === 0) return [];
 
 	const decisionIds = decisions.map((decision) => decision.id);
@@ -200,7 +200,7 @@ export async function getDecisionEpisodeProjections(
 	const objectiveIds = decisions
 		.map((decision) => decision.objectiveId)
 		.filter((objectiveId): objectiveId is string => Boolean(objectiveId));
-	// Two statements keep each under D1's 100 bound parameters at the API's
+	// Two statements keep each under D1's 100 bound parameters at this query's
 	// 25-decision cap (ids + objectives ≤ 50, LIKE pairs ≤ 50).
 	const idPredicates = [
 		...(storedWorkItemIds.length > 0
