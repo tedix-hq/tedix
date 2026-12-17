@@ -14,6 +14,8 @@ export function requestFilingFitModel(
 		const workOptions = [...workItemIds, "NONE", "UNCLEAR"];
 		if (projectOptions.length > 255)
 			throw new Error("Request filing portfolio exceeds choice options");
+		if (workOptions.length > 255)
+			throw new Error("Request filing work items exceed choice options");
 		const result = await executeJevJudgment({
 			db,
 			env,
