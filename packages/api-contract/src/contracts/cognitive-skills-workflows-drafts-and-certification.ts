@@ -98,6 +98,13 @@ export function createSkillWorkflowDispatchProcedures() {
 					scope: "mcp:skills.write",
 				},
 			})
+			.errors({
+				PRECONDITION_FAILED: {
+					message:
+						"Confirm before running a skill that can make destructive changes.",
+					data: z.object({ skillRevision: z.number().int().positive() }),
+				},
+			})
 			.input(
 				z.object({
 					...StatelessDestructiveConfirmationShape,

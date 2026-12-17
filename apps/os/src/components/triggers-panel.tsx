@@ -6,8 +6,10 @@ import type {
 	WorkflowDefinition,
 	WorkflowDefinitionHealth,
 } from "@tedix/api-contract/contracts/workflows";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { useMemo, useState } from "react";
 import { RunStatusChip } from "@/components/activity-runs";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { IconFrame } from "@/components/kumo/icon-frame";
@@ -36,7 +38,7 @@ import {
 	workflowDefinitionHealthQueryOptions,
 	workflowDefinitionsQueryOptions,
 } from "@/lib/query-options/skills";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsFormattingPreferences, osTimeZone } from "@/lib/format";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -360,10 +362,12 @@ function TriggersEmpty() {
 // ---------------------------------------------------------------------------
 
 type RunNowInput = {
-	scheduleId: string;
 	skillId: string;
 	tediId: string;
 	params: Record<string, unknown>;
+	idempotencyKey: string;
+	confirmDestructive: boolean;
+	expectedSkillRevision?: number;
 };
 
 export function TriggersPanel({
@@ -400,6 +404,7 @@ export function TriggersPanel({
 	const tediNames = useTediNames();
 	const [editing, setEditing] = useState<SkillSchedule | null>(null);
 	const [notices, setNotices] = useState<Record<string, string>>({});
+	const [runToConfirm, setRunToConfirm] = useState<RunNowInput | null>(null);
 	const timezone =
 		osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const update = useUpdateSkillSchedule((result) =>
@@ -425,13 +430,24 @@ export function TriggersPanel({
 	const runNow = useMutation({
 		mutationFn: (input: RunNowInput) =>
 			osApi.skills.runWorkflow({
-				skillId: input.skillId,
-				tediId: input.tediId,
-				params: input.params,
-				idempotencyKey: crypto.randomUUID(),
-				confirmDestructive: true,
+				...input,
 				reason: "Operator run-now from the Tedix OS Triggers surface",
 			}),
+		onError: (error, input) => {
+			if (
+				!input.confirmDestructive &&
+				orpcErrorCode(error) === "PRECONDITION_FAILED" &&
+				isRecord(error) &&
+				isRecord(error.data) &&
+				typeof error.data.skillRevision === "number"
+			) {
+				setRunToConfirm({
+					...input,
+					expectedSkillRevision: error.data.skillRevision,
+				});
+			}
+		},
+		onSuccess: () => setRunToConfirm(null),
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.skillRuns() });
 			queryClient.invalidateQueries({
@@ -482,16 +498,14 @@ export function TriggersPanel({
 									definition ? healthByDefinitionId[definition.id] : undefined
 								}
 								tediNames={tediNames}
-								runPending={
-									runNow.isPending &&
-									runNow.variables?.scheduleId === schedule.id
-								}
+								runPending={runNow.isPending || runToConfirm !== null}
 								onRunNow={() =>
 									runNow.mutate({
-										scheduleId: schedule.id,
 										skillId: schedule.skillId,
 										tediId: schedule.tediId,
 										params: schedule.params,
+										idempotencyKey: crypto.randomUUID(),
+										confirmDestructive: false,
 									})
 								}
 								controlPending={
@@ -525,7 +539,7 @@ export function TriggersPanel({
 			{/* role="alert"/"status" is a raw HTML attribute; Text's own `role`
 			    prop is the Tedix type role and shadows it, so these stay plain
 			    elements rather than losing the ARIA announcement. */}
-			{runNow.isError && (
+			{runNow.isError && runToConfirm === null && (
 				<p className="m-0 text-kumo-danger text-sm" role="alert">
 					{errorMessage(runNow.error, "The run could not be started.")}
 				</p>
@@ -542,6 +556,27 @@ export function TriggersPanel({
 					{errorMessage(update.error, "The schedule could not be saved.")}
 				</p>
 			)}
+			<ConfirmDialog
+				open={runToConfirm !== null}
+				onOpenChange={(open) => {
+					if (!open) {
+						setRunToConfirm(null);
+						runNow.reset();
+					}
+				}}
+				title="Run this skill now?"
+				description="This skill can make changes you may not be able to undo."
+				confirmLabel="Run skill"
+				pendingLabel="Starting…"
+				isPending={runNow.isPending}
+				error={runNow.variables?.confirmDestructive ? runNow.error : undefined}
+				destructive
+				onConfirm={() => {
+					if (runToConfirm) {
+						runNow.mutate({ ...runToConfirm, confirmDestructive: true });
+					}
+				}}
+			/>
 			{editing ? (
 				<SkillScheduleDialog
 					schedule={editing}

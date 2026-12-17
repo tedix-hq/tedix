@@ -68,7 +68,7 @@ export function skillRunCreatedBy(context: BaseContext): string {
 export const skillsRunWorkflow = authedSkills.runWorkflow
 	.use(AUTHZ.tedisWrite)
 	.use(withOrg)
-	.handler(async ({ input, context }) => {
+	.handler(async ({ input, context, errors }) => {
 		const orgId = context.organizationId;
 		if (
 			input.certification &&
@@ -131,6 +131,16 @@ export const skillsRunWorkflow = authedSkills.runWorkflow
 		const skillDoc =
 			files?.["SKILL.md"] ?? (skill.content as string | null) ?? "";
 		const capabilityManifest = parseCapabilityManifest(skillDoc);
+		// Interactive clients send false before prompting. Existing automation
+		// omits the flag; its tool calls remain subject to gateway checks.
+		if (
+			input.confirmDestructive === false &&
+			capabilityManifest.expectedAnnotations.destructive === true
+		) {
+			throw errors.PRECONDITION_FAILED({
+				data: { skillRevision: skill.revision },
+			});
+		}
 		const resourceAccessEnvelope = input.resourceAccessEnvelope
 			? await validatePersonalRunSources(context, {
 					tediId: input.tediId,

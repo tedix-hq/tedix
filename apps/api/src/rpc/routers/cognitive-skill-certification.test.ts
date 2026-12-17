@@ -85,6 +85,33 @@ beforeEach(() => {
 		status: "queued",
 	});
 });
+describe("interactive workflow dispatch", () => {
+	it("refuses an unconfirmed destructive skill before dispatch", async () => {
+		mocks.getSkillEntry.mockResolvedValue({
+			...(await mocks.getSkillEntry()),
+			lifecycleState: "active",
+			content:
+				"---\ncapabilities:\n  expectedAnnotations:\n    destructive: true\n---\n# Example",
+		});
+		const run = client();
+		const request = { skillId: input.skillId, tediId: input.tediId };
+		await expect(
+			run({ ...request, confirmDestructive: false }),
+		).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+			data: { skillRevision: 7 },
+		});
+		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
+
+		await run({
+			...request,
+			confirmDestructive: true,
+			expectedSkillRevision: 7,
+		});
+		expect(mocks.callSkillRuntime).toHaveBeenCalledOnce();
+	});
+});
+
 describe("certification run admission", () => {
 	it("dispatches a Home test through the unchanged native owner guard", async () => {
 		const context = {
