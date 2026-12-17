@@ -206,6 +206,16 @@ the image bytes are loaded for the model request.
   operatorId)` is the operator port: `import` (only for the organization named
   in `TEDI_MEMORY_OWNER_PILOT`), `abort` and `restore`. Each returns the
   parity report; see `packages/db/README.md`.
+  `moveOrganizationSkillCollaboration(organizationId, action, operatorId)`
+  runs the skill drafts pilot (draft grants, draft proposals and share-skill
+  read grants, which move as one family) over every workspace of one
+  organization. `parity` reports row counts and content hashes per table,
+  core against the owner store, per workspace and for the organization.
+  `import` (only when `WORKSPACE_SKILL_COLLABORATION_PILOT` names the
+  organization) copies core rows in and makes the owner authoritative.
+  `restore` copies owner rows back to core and returns authority to core
+  only when parity then matches; it keeps the owner rows, deletes nothing in
+  core, and blocks automatic cutover until the next `import`.
 - WebSocket: forward the upgrade to `InternalEntrypoint.fetch` with
   `X-Workspace-Org`, `X-Workspace-Id`, `X-Workspace-Actor-Id` and a path
   ending in `/subscribe`. Frames follow `src/wire.ts`: the client sends

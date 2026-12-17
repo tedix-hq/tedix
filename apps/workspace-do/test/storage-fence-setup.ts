@@ -6,7 +6,7 @@ import {
 } from "@tedix/db/schema/os-collaborators";
 import { runInDurableObject, env, reset } from "cloudflare:test";
 import { getTableColumns, getTableName } from "drizzle-orm";
-import type { SQLiteTable } from "drizzle-orm/sqlite-core";
+import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 import {
 	osGadgets,
@@ -573,6 +573,10 @@ export function ddl(table: SQLiteTable): string {
 		else if (column.notNull && !column.hasDefault) parts.push("NOT NULL");
 		return parts.join(" ");
 	});
+	for (const key of getTableConfig(table).primaryKeys)
+		columns.push(
+			`PRIMARY KEY (${key.columns.map((c) => `"${c.name}"`).join(", ")})`,
+		);
 	return `CREATE TABLE IF NOT EXISTS "${getTableName(table)}" (${columns.join(", ")})`;
 }
 

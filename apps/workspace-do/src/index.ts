@@ -1,4 +1,11 @@
 import { sweepWorkspaceSchemaVersions } from "./schema-sweep";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { withWorkspaceCoreStore } from "./core-store";
+import type {
+	SkillCollaborationMoveAction,
+	SkillCollaborationMoveReport,
+} from "./workspace-output-admin";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
 import {
 	copyGadgetExecutionBody,
@@ -677,6 +684,66 @@ export class InternalEntrypoint
 			scope,
 			query,
 		);
+	}
+	/**
+	 * Operator port for the skill collaboration pilot over every workspace of
+	 * one organization: per-workspace reports plus per-table totals and an
+	 * organization content hash. `import` requires the organization itself in
+	 * `WORKSPACE_SKILL_COLLABORATION_PILOT`.
+	 */
+	async moveOrganizationSkillCollaboration(
+		organizationId: string,
+		action: SkillCollaborationMoveAction,
+		operatorId: string,
+	) {
+		if (
+			action === "import" &&
+			this.env.WORKSPACE_SKILL_COLLABORATION_PILOT !== organizationId
+		)
+			throw new Error(
+				"This organization is not selected for the skill collaboration pilot",
+			);
+		const { listSkillCollaborationPilotWorkspaceIds } =
+			await import("@tedix/db/queries/durable-sqlite/workspace-skill-collaboration");
+		const workspaceIds = await withWorkspaceCoreStore(this.env, this.ctx, () =>
+			listSkillCollaborationPilotWorkspaceIds(
+				coreQueryDb(this.env),
+				organizationId,
+			),
+		);
+		const workspaces: SkillCollaborationMoveReport[] = [];
+		for (const workspaceId of workspaceIds) {
+			const scope = { organizationId, workspaceId };
+			workspaces.push(
+				await stubFor(this.env, scope).moveWorkspaceSkillCollaboration(
+					scope,
+					action,
+					operatorId,
+				),
+			);
+		}
+		const tables = await Promise.all(
+			(workspaces[0]?.tables ?? []).map(async ({ table }, i) => {
+				const rows = workspaces.map((w) => w.tables[i]!);
+				return {
+					table,
+					coreRows: rows.reduce((n, t) => n + t.coreRows, 0),
+					ownerRows: rows.reduce((n, t) => n + t.ownerRows, 0),
+					coreSha256: await sha256Hex(rows.map((t) => t.coreSha256).join("\n")),
+					ownerSha256: await sha256Hex(
+						rows.map((t) => t.ownerSha256).join("\n"),
+					),
+					match: rows.every((t) => t.match),
+				};
+			}),
+		);
+		return {
+			organizationId,
+			action,
+			parity: workspaces.every((w) => w.parity),
+			tables,
+			workspaces,
+		};
 	}
 
 	outputQuery<K extends OutputOperation>(

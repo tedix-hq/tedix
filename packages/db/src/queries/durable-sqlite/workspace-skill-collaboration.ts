@@ -1,8 +1,10 @@
-import { and, eq, isNull, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, isNull, sql, type SQLWrapper } from "drizzle-orm";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { osShareSkillReadGrants } from "../../schema/os-shares";
 import {
+	osWorkspaces,
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
 } from "../../schema/os-workspaces";
@@ -94,13 +96,11 @@ async function submitDraftProposal(
 ) {
 	// This read and the proposal commit are serialized with grant changes.
 	const grant = await getOsWorkspaceSkillDraftGrant(db, params);
-	if (
-		!(
-			grant?.enabled &&
-			grant.skillId === params.skillId &&
-			Date.parse(grant.expiresAt) > Date.now()
-		)
-	)
+	if (!(
+		grant?.enabled &&
+		grant.skillId === params.skillId &&
+		Date.parse(grant.expiresAt) > Date.now()
+	))
 		return { allowed: false as const };
 	const proposal = params.newProposal
 		? await createOsWorkspaceSkillDraftProposal(db, params.newProposal)
@@ -219,16 +219,175 @@ export async function readWorkspaceSkillCollaborationSource(
 	return { grantRows, proposalRows, shareRows };
 }
 
+export type WorkspaceSkillCollaborationSnapshot = Awaited<
+	ReturnType<typeof readWorkspaceSkillCollaborationSource>
+>;
+
+const grantKey = [
+	osWorkspaceSkillDraftGrants.organizationId,
+	osWorkspaceSkillDraftGrants.memberId,
+	osWorkspaceSkillDraftGrants.workspaceId,
+	osWorkspaceSkillDraftGrants.resourceId,
+];
+
+/** Upserts by primary key, so a repeated cutover after a restore replaces the stale copy. */
 export function importWorkspaceSkillCollaboration(
 	db: TenantStoreDb,
-	snapshot: Awaited<ReturnType<typeof readWorkspaceSkillCollaborationSource>>,
+	snapshot: WorkspaceSkillCollaborationSnapshot,
 ) {
 	for (const row of snapshot.grantRows)
-		db.insert(osWorkspaceSkillDraftGrants).values(row).run();
+		db.insert(osWorkspaceSkillDraftGrants)
+			.values(row)
+			.onConflictDoUpdate({ target: grantKey, set: row })
+			.run();
 	for (const row of snapshot.proposalRows)
-		db.insert(osWorkspaceSkillDraftProposals).values(row).run();
+		db.insert(osWorkspaceSkillDraftProposals)
+			.values(row)
+			.onConflictDoUpdate({
+				target: osWorkspaceSkillDraftProposals.id,
+				set: row,
+			})
+			.run();
 	for (const row of snapshot.shareRows)
-		db.insert(osShareSkillReadGrants).values(row).run();
+		db.insert(osShareSkillReadGrants)
+			.values(row)
+			.onConflictDoUpdate({ target: osShareSkillReadGrants.id, set: row })
+			.run();
+}
+
+/** Every owner-store row of this workspace's family, unbounded. */
+export function readWorkspaceSkillCollaborationOwner(
+	db: TenantStoreDb,
+	scope: Scope,
+): WorkspaceSkillCollaborationSnapshot {
+	return {
+		grantRows: db
+			.select()
+			.from(osWorkspaceSkillDraftGrants)
+			.where(workspacePredicate(osWorkspaceSkillDraftGrants, scope))
+			.all(),
+		proposalRows: db
+			.select()
+			.from(osWorkspaceSkillDraftProposals)
+			.where(workspacePredicate(osWorkspaceSkillDraftProposals, scope))
+			.all(),
+		shareRows: db
+			.select()
+			.from(osShareSkillReadGrants)
+			.where(workspacePredicate(osShareSkillReadGrants, scope))
+			.all(),
+	};
+}
+
+/**
+ * Restore statements that copy owner rows back into core, owner wins by
+ * primary key. Core rows absent from the owner are left for parity to report.
+ */
+export function buildRestoreWorkspaceSkillCollaborationStatements(
+	source: DbQueryClient,
+	snapshot: WorkspaceSkillCollaborationSnapshot,
+) {
+	const grants = coreTable(source, osWorkspaceSkillDraftGrants);
+	const proposals = coreTable(source, osWorkspaceSkillDraftProposals);
+	const shares = coreTable(source, osShareSkillReadGrants);
+	return [
+		...snapshot.grantRows.map((row) =>
+			source
+				.insert(grants)
+				.values(row)
+				.onConflictDoUpdate({
+					target: [
+						grants.organizationId,
+						grants.memberId,
+						grants.workspaceId,
+						grants.resourceId,
+					],
+					set: row,
+				}),
+		),
+		...snapshot.proposalRows.map((row) =>
+			source
+				.insert(proposals)
+				.values(row)
+				.onConflictDoUpdate({ target: proposals.id, set: row }),
+		),
+		...snapshot.shareRows.map((row) =>
+			source
+				.insert(shares)
+				.values(row)
+				.onConflictDoUpdate({ target: shares.id, set: row }),
+		),
+	];
+}
+
+export interface SkillCollaborationTableParity {
+	table: string;
+	coreRows: number;
+	ownerRows: number;
+	coreSha256: string;
+	ownerSha256: string;
+	match: boolean;
+}
+
+function canonical(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+	if (value && typeof value === "object")
+		return `{${Object.entries(value as Record<string, unknown>)
+			.filter(([, v]) => v !== undefined)
+			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+			.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
+			.join(",")}}`;
+	return JSON.stringify(value ?? null);
+}
+
+/** Order-independent content hash: canonical rows (sorted keys), sorted. */
+async function rowsSha256(rows: readonly object[]) {
+	const lines = rows.map(canonical).sort();
+	return sha256Hex(lines.join("\n"));
+}
+
+/** Row counts and content hashes per table for one workspace, core vs owner. */
+export async function compareWorkspaceSkillCollaboration(
+	core: WorkspaceSkillCollaborationSnapshot,
+	owner: WorkspaceSkillCollaborationSnapshot,
+): Promise<SkillCollaborationTableParity[]> {
+	const tables = [
+		["os_workspace_skill_draft_grants", "grantRows"],
+		["os_workspace_skill_draft_proposals", "proposalRows"],
+		["os_share_skill_read_grants", "shareRows"],
+	] as const;
+	return Promise.all(
+		tables.map(async ([table, key]) => {
+			const coreSha256 = await rowsSha256(core[key]);
+			const ownerSha256 = await rowsSha256(owner[key]);
+			return {
+				table,
+				coreRows: core[key].length,
+				ownerRows: owner[key].length,
+				coreSha256,
+				ownerSha256,
+				match:
+					core[key].length === owner[key].length && coreSha256 === ownerSha256,
+			};
+		}),
+	);
+}
+
+/** Every workspace of the organization, for an organization-wide parity run. */
+export async function listSkillCollaborationPilotWorkspaceIds(
+	source: DbQueryClient,
+	organizationId: string,
+) {
+	const workspaces = coreTable(source, osWorkspaces);
+	const rows = await source
+		.select({ id: workspaces.id })
+		.from(workspaces)
+		.where(eq(workspaces.organizationId, organizationId))
+		.orderBy(asc(workspaces.id))
+		.limit(501);
+	if (rows.length > 500)
+		throw new Error("Organization exceeds the skill collaboration pilot limit");
+	return rows.map((row) => row.id);
 }
 
 export function purgeWorkspaceSkillCollaboration(

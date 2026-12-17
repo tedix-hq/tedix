@@ -300,6 +300,37 @@ test("moves skill collaboration receipts once and fences revoked replay after ev
 		id: proposal.id,
 		sourceRevision: 4,
 	});
+
+	// Core is stale once the owner store is authoritative.
+	const move = (action: "parity" | "import" | "restore") =>
+		ws.moveWorkspaceSkillCollaboration(pilot, action, "operator");
+	const stale = await move("parity");
+	expect(stale).toMatchObject({ authority: "owner", parity: false });
+	expect(stale.tables.map((t) => [t.table, t.coreRows, t.ownerRows])).toEqual([
+		["os_workspace_skill_draft_grants", 1, 1],
+		["os_workspace_skill_draft_proposals", 1, 1],
+		["os_share_skill_read_grants", 1, 1],
+	]);
+	const restored = await move("restore");
+	expect(restored).toMatchObject({ authority: "restored", parity: true });
+	expect(
+		(await db.select().from(osWorkspaceSkillDraftGrants))[0]?.enabled,
+	).toBe(false);
+	// Core serves again and the restore marker blocks automatic cutover.
+	await ws.workspaceSkillCollaboration(pilot, {
+		operation: "setGrant",
+		params: { ...grant, updatedAt: "2026-11-02T00:00:00.000Z" },
+	});
+	expect(await submit()).toMatchObject({ allowed: true });
+	expect(await move("parity")).toMatchObject({
+		authority: "restored",
+		parity: false,
+	});
+	const imported = await move("import");
+	expect(imported).toMatchObject({ authority: "owner", parity: true });
+	expect(imported.tables.every((t) => t.coreSha256 === t.ownerSha256)).toBe(
+		true,
+	);
 	await ws.outputQuery(pilot, { op: "purge" });
 	await runInDurableObject(ws, async (instance) => {
 		await expect(

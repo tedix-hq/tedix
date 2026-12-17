@@ -23,6 +23,10 @@ import type { ConversationProjection } from "./conversation-projection";
 import type { WorkspaceCurrentOutput } from "./app-output-read";
 import type { WorkspaceSkillCollaborationRuntime } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
 import type {
+	SkillCollaborationMoveAction,
+	SkillCollaborationMoveReport,
+} from "./workspace-output-admin";
+import type {
 	OutputQuery,
 	OutputQueryResult,
 	OutputTransferResult,
@@ -171,6 +175,11 @@ export interface WorkspaceRpc
 		outputId: string,
 	): Promise<void>;
 	workspaceSkillCollaboration: WorkspaceSkillCollaborationRuntime["workspaceSkillCollaboration"];
+	moveWorkspaceSkillCollaboration(
+		scope: WorkspaceScope,
+		action: SkillCollaborationMoveAction,
+		operatorId: string,
+	): Promise<SkillCollaborationMoveReport>;
 	outputQuery<K extends OutputQuery["op"]>(
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,

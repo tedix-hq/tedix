@@ -17,6 +17,10 @@ import type {
 import type { WorkspaceCurrentOutput } from "./app-output-read";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceServices } from "./workspace-do-wiring";
+import type {
+	SkillCollaborationMoveAction,
+	SkillCollaborationMoveReport,
+} from "./workspace-output-admin";
 import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-drill";
 
 export type OutputRpcServices = Pick<
@@ -82,6 +86,18 @@ export abstract class WorkspaceDoOutputRpc extends TenantStore<WorkspaceEnv> {
 		query: SkillCollaborationQuery<K>,
 	): Promise<SkillCollaborationResult<K>> {
 		return this.svc.outputAdmin.workspaceSkillCollaboration(scope, query);
+	}
+
+	moveWorkspaceSkillCollaboration(
+		scope: WorkspaceScope,
+		action: SkillCollaborationMoveAction,
+		operatorId: string,
+	): Promise<SkillCollaborationMoveReport> {
+		return this.svc.outputAdmin.moveWorkspaceSkillCollaboration(
+			scope,
+			action,
+			operatorId,
+		);
 	}
 
 	outputQuery<K extends OutputQuery["op"]>(

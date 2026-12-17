@@ -12,12 +12,16 @@ import {
 } from "./app-output-read";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import {
+	buildRestoreWorkspaceSkillCollaborationStatements,
+	compareWorkspaceSkillCollaboration,
 	executeWorkspaceSkillCollaboration,
 	importWorkspaceSkillCollaboration,
+	readWorkspaceSkillCollaborationOwner,
 	readWorkspaceSkillCollaborationSource,
 	type SkillCollaborationOperation,
 	type SkillCollaborationQuery,
 	type SkillCollaborationResult,
+	type SkillCollaborationTableParity,
 } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import { initializeWorkspaceDirectory } from "@tedix/db/queries/durable-sqlite/os-outputs";
@@ -39,6 +43,30 @@ import type { WorkspaceStorage } from "./runtime";
 import type { SqlEventLedger } from "./event-ledger";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
 import type { createWorkspaceOutputQuery } from "./workspace-output-query";
+
+const SKILL_COLLABORATION_OWNER = "workspace-skill-collaboration-owner";
+/** Set by a verified restore; blocks automatic cutover until an operator imports again. */
+const SKILL_COLLABORATION_RESTORED = "workspace-skill-collaboration-restored";
+
+export type SkillCollaborationMoveAction = "parity" | "import" | "restore";
+
+export interface SkillCollaborationMoveReport extends WorkspaceScope {
+	authority: "core" | "owner" | "restored";
+	parity: boolean;
+	tables: SkillCollaborationTableParity[];
+}
+
+/** The pilot names one `organization/workspace`, or one organization for all its workspaces. */
+export function skillCollaborationPilotSelected(
+	env: WorkspaceEnv,
+	scope: WorkspaceScope,
+): boolean {
+	const pilot = env.WORKSPACE_SKILL_COLLABORATION_PILOT;
+	return (
+		pilot === scope.organizationId ||
+		pilot === `${scope.organizationId}/${scope.workspaceId}`
+	);
+}
 
 export interface WorkspaceOutputAdminDeps {
 	env: WorkspaceEnv;
@@ -273,13 +301,13 @@ export class WorkspaceOutputAdmin {
 								"Share link is no longer eligible for skill reads",
 							);
 					}
-					const authorityKey = "workspace-skill-collaboration-owner";
+					const authorityKey = SKILL_COLLABORATION_OWNER;
 					if (store.get(authorityKey))
 						return executeWorkspaceSkillCollaboration<K>(owner, scope, query);
 
 					if (
-						env.WORKSPACE_SKILL_COLLABORATION_PILOT !==
-						`${scope.organizationId}/${scope.workspaceId}`
+						store.get(SKILL_COLLABORATION_RESTORED) ||
+						!skillCollaborationPilotSelected(env, scope)
 					)
 						return executeWorkspaceSkillCollaboration<K>(source, scope, query);
 
@@ -295,6 +323,86 @@ export class WorkspaceOutputAdmin {
 				});
 			},
 		);
+	}
+
+	/**
+	 * Operator port for the skill collaboration pilot. `parity` compares core
+	 * with the owner store per table; `import` copies core rows in and makes
+	 * the owner authoritative; `restore` copies owner rows back to core and
+	 * returns authority to core only when parity then matches. Owner rows are
+	 * kept, and nothing in core is deleted.
+	 */
+	async moveWorkspaceSkillCollaboration(
+		scope: WorkspaceScope,
+		action: SkillCollaborationMoveAction,
+		operatorId: string,
+	): Promise<SkillCollaborationMoveReport> {
+		const { env, ctx, store, projection, db } = this.#d;
+		if (!operatorId.trim())
+			throw new Error("A skill collaboration move names its operator");
+		return withWorkspaceCoreStore(env, ctx, async () => {
+			this.#d.bindScope(scope);
+			if (action === "import") await this.initializeOutputs(scope);
+			const run =
+				action === "import"
+					? projection.writeOutputs
+					: projection.serializeOutput;
+			return run(async () => {
+				const source = coreQueryDb(env);
+				const authority = (): SkillCollaborationMoveReport["authority"] =>
+					store.get(SKILL_COLLABORATION_OWNER)
+						? "owner"
+						: store.get(SKILL_COLLABORATION_RESTORED)
+							? "restored"
+							: "core";
+				const report = async () => {
+					const tables = await compareWorkspaceSkillCollaboration(
+						await readWorkspaceSkillCollaborationSource(source, scope),
+						readWorkspaceSkillCollaborationOwner(db, scope),
+					);
+					return {
+						...scope,
+						authority: authority(),
+						parity: tables.every((t) => t.match),
+						tables,
+					};
+				};
+				if (action === "import" && authority() !== "owner") {
+					if (!skillCollaborationPilotSelected(env, scope))
+						throw new Error(
+							"This workspace is not selected for the skill collaboration pilot",
+						);
+					const snapshot = await readWorkspaceSkillCollaborationSource(
+						source,
+						scope,
+					);
+					ctx.storage.transactionSync(() => {
+						importWorkspaceSkillCollaboration(db, snapshot);
+						store.put(SKILL_COLLABORATION_OWNER, true);
+						store.delete(SKILL_COLLABORATION_RESTORED);
+					});
+				}
+				if (action === "restore" && authority() === "owner") {
+					const statements = buildRestoreWorkspaceSkillCollaborationStatements(
+						source,
+						readWorkspaceSkillCollaborationOwner(db, scope),
+					);
+					const [first, ...rest] = statements;
+					if (first) await source.batch([first, ...rest]);
+					const checked = await report();
+					if (!checked.parity) return checked;
+					ctx.storage.transactionSync(() => {
+						store.delete(SKILL_COLLABORATION_OWNER);
+						store.put(SKILL_COLLABORATION_RESTORED, {
+							operatorId,
+							restoredAt: new Date().toISOString(),
+							tables: checked.tables,
+						});
+					});
+				}
+				return report();
+			});
+		});
 	}
 
 	/**

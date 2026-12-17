@@ -423,6 +423,26 @@ Organization and tedi memory families that Wave 4A3 (3754b9dd) owns and that are
 
 Keyed by organization and workspace and read inside one workspace. Families written in one batch move together.
 
+Pilot status (857263d4, source only; live parity, pilot and restore drill
+not yet run):
+
+- Skill drafts (`os_workspace_skill_draft_grants`,
+  `os_workspace_skill_draft_proposals`, with `os_share_skill_read_grants`)
+  is the first pilot family. `WORKSPACE_SKILL_COLLABORATION_PILOT` selects one
+  organization, and the workspace runtime's
+  `moveOrganizationSkillCollaboration` reports per-table row counts and
+  content hashes, imports, and restores to core without deleting either copy
+  (`apps/workspace-do/README.md`).
+- Readers found outside one workspace, so these are not yet clean
+  TenantStore candidates: `provider_event_subscriptions` (platform due scan
+  `dueProviderEventSubscriptions`, connection-wide disable, nullable
+  `workspace_id`; its channels and deliveries stay in core),
+  `calendar_coordinator_configurations` (organization-wide
+  `getCalendarCoordinatorForSubscription`; plans, mirrors and mutations are
+  fenced on the configuration row in one statement) and
+  `personal_resource_delegations` (owner-wide and tedi-and-skill-wide reads in
+  connection access and the skill scheduler).
+
 | table                                 | owner area      | scope                       | access                                                                                                                                                                                                                                                | atomic partners                                                                                             | retention                        | reason                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------- | --------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `provider_event_subscriptions`        | MCP and gateway | organization+workspace+tedi | W: —<br>R: provider-events.ts                                                                                                                                                                                                                         | —                                                                                                           | lifetime of owner row            | Keyed by organization+workspace and read inside one workspace; candidate for that workspace's TenantStore.                                                                                                                                                                                                                                                                     |
