@@ -123,7 +123,7 @@ describe("reportUnclassifiedWriteCapability", () => {
 	// to enabled rows made the backlog look smaller than it is — a disabled row
 	// is one re-enable away from being a live undeclared tool, and a backlog
 	// report that under-counts itself is the one failure it cannot have.
-	it("counts a DISABLED undeclared tool, and says it is disabled", async () => {
+	it("counts enabled and disabled undeclared tools in the summary", async () => {
 		const db = setup();
 		await seedApp(db, "app-1", "atlassian");
 		await seedTool(db, {
@@ -134,9 +134,18 @@ describe("reportUnclassifiedWriteCapability", () => {
 			writeCapability: null,
 		});
 
-		const report = await reportUnclassifiedWriteCapability(db, {});
+		await seedTool(db, {
+			id: "t-on",
+			appId: "app-1",
+			toolId: "list_projects",
+		});
 
-		expect(report.totalTools).toBe(1);
+		const report = await reportUnclassifiedWriteCapability(db);
+
+		expect(report.totalTools).toBe(2);
+		expect(report.summary).toContain(
+			"2 tool(s) across 1 app(s) have no declared write capability",
+		);
 		const item = report.items.find((row) => row.toolId === "nuke_tenant");
 		expect(item).toBeDefined();
 		expect(item?.enabled).toBe(false);

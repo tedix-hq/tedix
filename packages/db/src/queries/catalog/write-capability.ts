@@ -61,7 +61,7 @@ export interface UnclassifiedWriteCapabilityItem {
 
 export interface UnclassifiedWriteCapabilityReport {
 	checkedAt: string;
-	/** Every tool row with a NULL declaration, enabled or not, regardless of `limit`. */
+	/** Enabled and disabled tools with no declared write capability, regardless of `limit`. */
 	totalTools: number;
 	/** Distinct apps owning those rows. */
 	totalApps: number;
@@ -165,7 +165,7 @@ export async function reportUnclassifiedWriteCapability(
 	const summary =
 		totalTools === 0
 			? "Every tool declares a write capability."
-			: `${totalTools} enabled tool(s) across ${totalApps} app(s) have no declared write capability (UNDECLARED → gated). ` +
+			: `${totalTools} tool(s) across ${totalApps} app(s) have no declared write capability (UNDECLARED → gated). ` +
 				`Listed ${items.length}${items.length < totalTools ? ` of ${totalTools}` : ""}` +
 				(staleSync > 0 ? `; ${staleSync} fixable by re-syncing the app` : "") +
 				".";
