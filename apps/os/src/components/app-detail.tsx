@@ -243,9 +243,8 @@ export function AppOverviewPage() {
 							</EmptyMedia>
 							<EmptyTitle>No tools yet</EmptyTitle>
 							<EmptyDescription>
-								This app has no D1 tool rows. Register verb-first tools through
-								the Tedix CLI or the app's config pipeline — the same rows serve
-								MCP clients and render here.
+								Tools you add through the Tedix CLI or the app's config appear
+								here and are available to MCP clients.
 							</EmptyDescription>
 						</EmptyHeader>
 					</Empty>
