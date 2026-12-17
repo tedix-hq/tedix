@@ -12,7 +12,7 @@ import { configDir } from "./supervise-drivers";
 import { supervisorMachineEvents } from "./supervisor-machine-events";
 
 export const LIVE_HEALTH_INTERVAL_MS = 4_000;
-const LIVE_MEMORY_INTERVAL_MS = 20_000;
+const LIVE_ADMISSION_INTERVAL_MS = 20_000;
 /** The supervisor's own beat; Tedix OS shows it down after 45 s of silence. */
 export const SUPERVISOR_BEAT_INTERVAL_MS = 20_000;
 /** Each report's retries share this; the first attempt gets DETAIL_TIMEOUT_MS. */
@@ -62,6 +62,8 @@ export function refreshHealth(
 			admission = {
 				availableMemoryBytes: status.availableMemoryBytes,
 				minAvailableMemoryBytes: status.minAvailableMemoryBytes,
+				availableDiskBytes: status.availableDiskBytes,
+				minAvailableDiskBytes: status.minAvailableDiskBytes,
 				holdReason:
 					status.availableMemoryBytes === undefined
 						? "Machine admission could not read its state"
@@ -95,6 +97,7 @@ export function refreshHealth(
 			duty?.dispatcherHoldReason?.replace(/\d+(?:\.\d+)?/g, "#"),
 			duty?.admission?.holdReason?.replace(/\d+(?:\.\d+)?/g, "#"),
 			duty?.admission?.minAvailableMemoryBytes,
+			duty?.admission?.minAvailableDiskBytes,
 			duty?.providerPauses,
 			duty?.providers?.map((row) => [
 				row.id,
@@ -110,7 +113,7 @@ export function refreshHealth(
 		if (
 			!full &&
 			previous?.fingerprint === fingerprint &&
-			(!duty?.admission || now - previous.at < LIVE_MEMORY_INTERVAL_MS)
+			(!duty?.admission || now - previous.at < LIVE_ADMISSION_INTERVAL_MS)
 		)
 			return [];
 		return [{ report, key, fingerprint, at: now }];

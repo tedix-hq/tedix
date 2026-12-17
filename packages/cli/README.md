@@ -142,17 +142,17 @@ precedence. Resuming a native session keeps its recorded model.
 ## Runner limits
 
 All `runner serve` processes for the same Mac account share a cap of 10 runs,
-including runs kept across runner restarts. Set this machine's cap and minimum
-available memory in `~/.tedix/machine-admission/settings.json`, for example
-`{"maxRuns":8,"minAvailableMemoryBytes":5368709120}`. This file is shared even
+including runs kept across runner restarts. Set the cap and the memory and disk
+floors in `~/.tedix/machine-admission/settings.json`, for example
+`{"maxRuns":8,"minAvailableMemoryBytes":5368709120,"minAvailableDiskBytes":100000000000}`. This file is shared even
 when runners use different workspaces or `TEDIX_CONFIG_DIR` values. Changes
 apply on the next admission check.
 
 New runs wait when the cap is reached, free RAM falls below 5 GiB by
-default, or macOS reports critical memory pressure. CPU load and warning
-pressure do not hold runs. Existing runs
+default, macOS reports critical memory pressure, or the disk holding
+dispatcher checkouts has less than 100 GB free by default. Existing runs
 continue. On macOS, available memory includes free, inactive and speculative
-pages. An unreadable memory sample or admission store also holds new runs.
+pages. An unreadable resource sample or admission store also holds new runs.
 The runner records the hold in its log and readiness observations;
 `tedix scheduler placement` shows the machine count, cap and current hold reason
 (`machineAdmission` in its JSON output). Upgrade all runners to enforce the

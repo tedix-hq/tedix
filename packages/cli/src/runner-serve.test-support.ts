@@ -145,6 +145,7 @@ export function fixture({
 		machineAdmission: machineAdmission({
 			directory: join(dir, "machine-admission"),
 			configRoot: dir,
+			freeDiskBytes: () => Number.MAX_SAFE_INTEGER,
 			memory: () => ({ availableBytes: 64 * 1024 ** 3, pressure: "normal" }),
 		}),
 		hasRepository: () => true,

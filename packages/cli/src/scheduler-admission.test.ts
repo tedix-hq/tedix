@@ -19,6 +19,7 @@ function fixture(maxRuns = 2) {
 	const options = {
 		directory,
 		configRoot: join(directory, "config"),
+		freeDiskBytes: () => 200_000_000_000,
 		memory: (): MachineMemory => ({
 			availableBytes: 32 * 1024 ** 3,
 			pressure: "normal",
@@ -26,6 +27,40 @@ function fixture(maxRuns = 2) {
 	};
 	return { directory, options, guard: machineAdmission(options) };
 }
+
+it("holds new runs below the disk floor and admits them when space recovers", () => {
+	const { directory, options } = fixture();
+	let available = 99_000_000_000;
+	const guard = machineAdmission({
+		...options,
+		freeDiskBytes: () => available,
+	});
+	const receipt = join(directory, "next.json");
+	const holdReason =
+		"Free disk space 99.0 GB is below the 100 GB floor; new runs are held";
+	expect(guard.status()).toMatchObject({
+		count: 0,
+		availableDiskBytes: available,
+		minAvailableDiskBytes: 100_000_000_000,
+		holdReason,
+	});
+	const held = guard.reserve(receipt);
+	expect(held.token).toBeUndefined();
+	expect(held.status.holdReason).toBe(holdReason);
+
+	writeFileSync(
+		join(directory, "settings.json"),
+		JSON.stringify({ minAvailableDiskBytes: 90_000_000_000 }),
+	);
+	const reserved = guard.reserve(receipt);
+	expect(reserved.status).toMatchObject({ count: 1, holdReason: null });
+	expect(reserved.token).toBeDefined();
+	available = 89_000_000_000;
+	expect(reserved.claimExecutor?.("executor", 1)).toContain("90 GB floor");
+	available = 91_000_000_000;
+	expect(reserved.claimExecutor?.("executor", 1)).toBeNull();
+	reserved.release?.();
+});
 
 it("samples memory without the lock and counts a reservation made during sampling", () => {
 	const { directory, options, guard } = fixture(1);
@@ -76,7 +111,7 @@ it("atomically caps racing runner processes and reclaims crashed preparations", 
 		source,
 		`
 import { machineAdmission } from ${JSON.stringify(new URL("./scheduler-admission.ts", import.meta.url).pathname)};
-const guard = machineAdmission({ directory: process.argv[2], configRoot: process.argv[3], memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure: "normal" }) });
+const guard = machineAdmission({ directory: process.argv[2], configRoot: process.argv[3], freeDiskBytes: () => 200_000_000_000, memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure: "normal" }) });
 let reservation;
 process.on("message", () => {
  reservation = guard.reserve(process.argv[4]);

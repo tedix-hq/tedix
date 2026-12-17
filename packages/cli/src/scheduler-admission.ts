@@ -20,6 +20,7 @@ import {
 	sep,
 } from "node:path";
 import * as z from "zod";
+import { statfsFreeBytes } from "./lane-retention-disk";
 import { withFileLockSync } from "./local-file-lock";
 
 const Settings = z.object({
@@ -29,6 +30,7 @@ const Settings = z.object({
 		.int()
 		.positive()
 		.default(5 * 1024 ** 3),
+	minAvailableDiskBytes: z.number().int().positive().default(100_000_000_000),
 });
 const State = z.object({
 	roots: z.array(z.string()),
@@ -57,6 +59,8 @@ export interface MachineAdmissionStatus {
 	availableMemoryBytes?: number;
 	minAvailableMemoryBytes?: number;
 	memoryPressure?: MachineMemory["pressure"];
+	availableDiskBytes?: number;
+	minAvailableDiskBytes?: number;
 }
 
 export interface MachineRunReservation {
@@ -139,6 +143,18 @@ function names(path: string, directoriesOnly = false) {
 	}
 }
 
+function readAvailableDisk(path: string): number {
+	try {
+		return statfsFreeBytes(path);
+	} catch (error) {
+		// A new runner may not have a dispatchers directory yet.
+		const parent = dirname(path);
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === path)
+			throw error;
+		return readAvailableDisk(parent);
+	}
+}
+
 function canonicalPath(path: string, links = 0): string {
 	try {
 		return realpathSync.native(path);
@@ -196,6 +212,7 @@ export function machineAdmission(
 		directory?: string;
 		configRoot?: string;
 		memory?: () => MachineMemory;
+		freeDiskBytes?: () => number;
 	} = {},
 ) {
 	const home = join(homedir(), ".tedix");
@@ -247,6 +264,9 @@ export function machineAdmission(
 	const readState = () =>
 		State.parse(readJson(statePath, { roots: [], reservations: {} }));
 	const configPath = resolve(configRoot);
+	const freeDiskBytes =
+		options.freeDiskBytes ??
+		(() => readAvailableDisk(join(configPath, "dispatchers")));
 	const discover = () => {
 		const { roots, scannedAt } = readState();
 		const startedAt = Date.now();
@@ -271,6 +291,7 @@ export function machineAdmission(
 	};
 	const inspect = (
 		sample: MachineMemory,
+		availableDiskBytes: number,
 		discovery: ReturnType<typeof discover>,
 		reservedReceipt?: string,
 	) => {
@@ -316,19 +337,21 @@ export function machineAdmission(
 			else delete state.reservations[key];
 		}
 		state.receipts = [...active.keys()];
-		// CPU load never holds runs. Only low free RAM (or critical pressure,
-		// the crash zone) does.
 		const floorGiB = (settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1);
 		const freeGiB = (sample.availableBytes / 1024 ** 3).toFixed(1);
+		const diskFloorGB = settings.minAvailableDiskBytes / 1e9;
+		const freeDiskGB = (availableDiskBytes / 1e9).toFixed(1);
 		const holdReason =
-			sample.availableBytes < settings.minAvailableMemoryBytes
-				? `Free RAM ${freeGiB} GiB is below the ${floorGiB} GiB floor; new runs are held`
-				: sample.pressure === "critical"
-					? `macOS memory pressure is critical (free RAM ${freeGiB} GiB, floor ${floorGiB} GiB); new runs are held`
-					: active.size >=
-						  settings.maxRuns + (active.has(reservedReceipt ?? "") ? 1 : 0)
-						? `Machine run cap reached (${active.size}/${settings.maxRuns}); new runs are held`
-						: null;
+			availableDiskBytes < settings.minAvailableDiskBytes
+				? `Free disk space ${freeDiskGB} GB is below the ${diskFloorGB} GB floor; new runs are held`
+				: sample.availableBytes < settings.minAvailableMemoryBytes
+					? `Free RAM ${freeGiB} GiB is below the ${floorGiB} GiB floor; new runs are held`
+					: sample.pressure === "critical"
+						? `macOS memory pressure is critical (free RAM ${freeGiB} GiB, floor ${floorGiB} GiB); new runs are held`
+						: active.size >=
+							  settings.maxRuns + (active.has(reservedReceipt ?? "") ? 1 : 0)
+							? `Machine run cap reached (${active.size}/${settings.maxRuns}); new runs are held`
+							: null;
 		return {
 			state,
 			active,
@@ -339,6 +362,8 @@ export function machineAdmission(
 				availableMemoryBytes: sample.availableBytes,
 				minAvailableMemoryBytes: settings.minAvailableMemoryBytes,
 				memoryPressure: sample.pressure,
+				availableDiskBytes,
+				minAvailableDiskBytes: settings.minAvailableDiskBytes,
 			} satisfies MachineAdmissionStatus,
 		};
 	};
@@ -348,7 +373,12 @@ export function machineAdmission(
 	) => {
 		const discovery = discover();
 		const sample = memory();
-		return lock(() => operation(inspect(sample, discovery, reservedReceipt)));
+		const availableDiskBytes = freeDiskBytes();
+		return lock(() =>
+			operation(
+				inspect(sample, availableDiskBytes, discovery, reservedReceipt),
+			),
+		);
 	};
 	const unavailable = (error: unknown): MachineAdmissionStatus => ({
 		count: null,

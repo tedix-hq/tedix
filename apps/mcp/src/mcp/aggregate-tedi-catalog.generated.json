@@ -7630,6 +7630,16 @@
 												"exclusiveMinimum": 0,
 												"maximum": 9007199254740991
 											},
+											"availableDiskBytes": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											},
+											"minAvailableDiskBytes": {
+												"type": "integer",
+												"exclusiveMinimum": 0,
+												"maximum": 9007199254740991
+											},
 											"holdReason": {
 												"anyOf": [
 													{

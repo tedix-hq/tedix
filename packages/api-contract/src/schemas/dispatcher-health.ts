@@ -317,6 +317,8 @@ export const HostAppNameSchema = z.string().trim().min(1).max(100);
 export const MachineAdmissionHealthSchema = z.object({
 	availableMemoryBytes: z.number().int().nonnegative().optional(),
 	minAvailableMemoryBytes: z.number().int().positive().optional(),
+	availableDiskBytes: z.number().int().nonnegative().optional(),
+	minAvailableDiskBytes: z.number().int().positive().optional(),
 	holdReason: z.string().max(500).nullable(),
 });
 export type MachineAdmissionHealth = z.infer<
