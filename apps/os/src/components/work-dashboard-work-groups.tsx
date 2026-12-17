@@ -55,12 +55,16 @@ export function WorkGroups({
 						const percent = eligible
 							? Math.round((finished / eligible) * 100)
 							: 0;
+						const allCancelled =
+							eligible === 0 && cancelled !== undefined && cancelled > 0;
 						const caption =
 							cancelled === undefined
 								? "Progress unavailable"
-								: eligible + cancelled
-									? `${finished} of ${eligible} finished, ${cancelled} cancelled (${formatPercentPoints(percent)})`
-									: "No Work linked yet";
+								: allCancelled
+									? `All ${formatCount(cancelled)} linked items were cancelled`
+									: eligible
+										? `${finished} of ${eligible} finished, ${cancelled} cancelled (${formatPercentPoints(percent)})`
+										: "No Work linked yet";
 						const target = epic.targetResolutionAt;
 						const pace =
 							cancelled !== undefined && target
@@ -78,7 +82,7 @@ export function WorkGroups({
 									</Link>
 									{pace && <Badge variant={pace.variant}>{pace.label}</Badge>}
 								</div>
-								{cancelled !== undefined && (
+								{cancelled !== undefined && !allCancelled && (
 									<Meter
 										label={`${epic.title} progress`}
 										hideLabel

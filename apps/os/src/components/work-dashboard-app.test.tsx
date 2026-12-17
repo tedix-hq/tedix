@@ -266,30 +266,41 @@ it("reports cancelled Work separately and uses eligible Work for the meter and p
 			limit: 50,
 		},
 	}).queryKey;
+	const cancelledGroupId = "1afef8b8-b921-4af7-90b2-a0db1722e848";
+	const mixedGroup = {
+		id: "1afef8b8-b921-4af7-90b2-a0db1722e847",
+		orgId: "4b2fcd0f-c968-4db8-a5ca-604dcbf04676",
+		projectId,
+		objectiveId: null,
+		kind: "delivery",
+		title: "Example group",
+		description: null,
+		stage: "executing",
+		accountableOwnerType: "system",
+		accountableOwnerId: "example",
+		openedAt,
+		targetResolutionAt: new Date(now + 28 * day).toISOString(),
+		proofRef: null,
+		closedAt: null,
+		createdAt: openedAt,
+		updatedAt: null,
+		version: 1,
+		openItemCount: 1,
+		finishedItemCount: 1,
+		cancelledItemCount: 1,
+		totalItemCount: 2,
+	} as const;
 	client.setQueryData(listKey, {
 		data: [
+			mixedGroup,
 			{
-				id: "1afef8b8-b921-4af7-90b2-a0db1722e847",
-				orgId: "4b2fcd0f-c968-4db8-a5ca-604dcbf04676",
-				projectId,
-				objectiveId: null,
-				kind: "delivery",
-				title: "Example group",
-				description: null,
-				stage: "executing",
-				accountableOwnerType: "system",
-				accountableOwnerId: "example",
-				openedAt,
-				targetResolutionAt: new Date(now + 28 * day).toISOString(),
-				proofRef: null,
-				closedAt: null,
-				createdAt: openedAt,
-				updatedAt: null,
-				version: 1,
-				openItemCount: 1,
-				finishedItemCount: 1,
-				cancelledItemCount: 1,
-				totalItemCount: 2,
+				...mixedGroup,
+				id: cancelledGroupId,
+				title: "All-cancelled group",
+				openItemCount: 0,
+				finishedItemCount: 0,
+				cancelledItemCount: 3,
+				totalItemCount: 0,
 			},
 		],
 		nextCursor: null,
@@ -320,14 +331,19 @@ it("reports cancelled Work separately and uses eligible Work for the meter and p
 				</QueryClientProvider>,
 			),
 		);
-		const group = host.querySelector(
-			'section[aria-labelledby="dash-epics"] ul > li',
-		);
+		const groupRow = (id: string) =>
+			host.querySelector(`a[href="/work/cases/${id}"]`)?.closest("li");
+		const group = groupRow(mixedGroup.id);
+		const cancelledGroup = groupRow(cancelledGroupId);
 		expect(group?.textContent).toContain("1 of 2 finished, 1 cancelled");
 		expect(group?.textContent).toContain("Behind");
 		expect(
 			group?.querySelector('[role="meter"]')?.getAttribute("aria-valuenow"),
 		).toBe("50");
+		expect(cancelledGroup?.textContent).toContain(
+			"All 3 linked items were cancelled",
+		);
+		expect(cancelledGroup?.querySelector('[role="meter"]')).toBeNull();
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
