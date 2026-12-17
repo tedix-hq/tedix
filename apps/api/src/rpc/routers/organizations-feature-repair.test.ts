@@ -84,7 +84,7 @@ describe("CMS custom-domain entitlement repair", () => {
 		});
 		await expect(
 			client.repairCmsDomainEntitlement({ organizationId: ORGANIZATION_ID }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
 		expect(mocks.updateOrganization).not.toHaveBeenCalled();
 	});
 

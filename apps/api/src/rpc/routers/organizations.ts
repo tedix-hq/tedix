@@ -127,7 +127,7 @@ export const repairCmsDomainEntitlementContract =
 					?.customDomain
 			)
 				throw createError(
-					ErrorCodes.FORBIDDEN,
+					ErrorCodes.PRECONDITION_FAILED,
 					"The active billing plan does not include custom domains",
 				);
 
