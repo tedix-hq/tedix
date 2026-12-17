@@ -2,7 +2,7 @@ import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config
 import { MAX_MCP_RESPONSE_BYTES } from "@tedix/mcp-shared/bounded-mcp-response";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { type ToolExecutionContext, ToolHandler } from "./handler";
-import { fetchTediConnectionToken } from "./handler-connection-credentials";
+import { fetchTediConnectionToken } from "./credential-token-lookup";
 import { executeExternalTransport } from "./handler-external-transport";
 import { exactEgressFetchUrl } from "./exact-egress-fetch";
 

@@ -14,10 +14,10 @@ import {
 	normalizeCallerIdentity,
 } from "./caller-identity";
 import {
-	fetchConnectionToken,
 	getClientCredentialsCacheKey,
 	resolveClientCredentialsToken,
-} from "./handler-connection-credentials";
+} from "./credential-cache";
+import { fetchConnectionToken } from "./handler-connection-credentials";
 import {
 	getTedixManagedTediHost,
 	resolveManagedMcpAuthHeaders,

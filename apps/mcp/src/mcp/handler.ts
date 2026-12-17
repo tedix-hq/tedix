@@ -49,11 +49,9 @@ import type { McpApp } from "./types";
 import { buildQueryString } from "./utils/query-params";
 import { materializeRestRoute, RestRouteInputError } from "./utils/rest-route";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	fetchConnectionToken,
-	fetchOrgConnectionToken,
-	selectedConnectionInstanceId,
-} from "./handler-connection-credentials";
+import { fetchConnectionToken } from "./handler-connection-credentials";
+import { selectedConnectionInstanceId } from "./credential-identity";
+import { fetchOrgConnectionToken } from "./credential-token-lookup";
 import { executeExternalTransport } from "./handler-external-transport";
 import type { ToolGatewayRouteState } from "./tool-gateway";
 import { executeMcpTransport } from "./handler-mcp-transport";

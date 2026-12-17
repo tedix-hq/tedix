@@ -194,8 +194,10 @@ describe("hung credential lookups", () => {
 		async ({ path, ctx }) => {
 			vi.useFakeTimers();
 			try {
-				const { fetchConnectionToken, CREDENTIAL_LOOKUP_TIMEOUT_MS } =
+				const { fetchConnectionToken } =
 					await import("./handler-connection-credentials");
+				const { CREDENTIAL_LOOKUP_TIMEOUT_MS } =
+					await import("./credential-errors");
 				hungApi.fetch.mockClear();
 				const pending = fetchConnectionToken(
 					{ ...base, ...ctx } as unknown as ToolExecutionContext<ToolConfig>,
@@ -221,7 +223,7 @@ describe("hung credential lookups", () => {
 		try {
 			const { ToolHandler } = await import("./handler");
 			const { CREDENTIAL_LOOKUP_TIMEOUT_MS } =
-				await import("./handler-connection-credentials");
+				await import("./credential-errors");
 			const pending = new ToolHandler().execute({}, {
 				...base,
 				config: {

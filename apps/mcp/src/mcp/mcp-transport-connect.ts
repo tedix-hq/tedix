@@ -32,11 +32,13 @@ import {
 	connectionCredentialReceipt,
 	credentialFailureStatus,
 	type ForwardedConnectionCredential,
-	type fetchConnectionToken,
+} from "./credential-errors";
+import {
 	getClientCredentialsCacheKey,
 	resolveClientCredentialsToken,
-	selectedConnectionInstanceId,
-} from "./handler-connection-credentials";
+} from "./credential-cache";
+import { selectedConnectionInstanceId } from "./credential-identity";
+import type { fetchConnectionToken } from "./handler-connection-credentials";
 import {
 	type ResolvedOrgToolGateway,
 	resolveOrgToolGateway,

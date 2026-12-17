@@ -88,7 +88,7 @@ export function readUpstreamCreateTaskResult(
 
 /**
  * The human whose personal access the caller may replay. Mirrors
- * `credentialActingUserId` in handler-connection-credentials: a tedi or M2M
+ * `credentialActingUserId` in credential-identity: a tedi or M2M
  * caller's `userId` names a machine record, not an acting human.
  */
 export function actingUserId(

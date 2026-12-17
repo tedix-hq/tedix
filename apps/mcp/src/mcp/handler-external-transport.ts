@@ -37,12 +37,14 @@ import {
 	connectionCredentialReceipt,
 	credentialFailureStatus,
 	type ForwardedConnectionCredential,
-	fetchConnectionToken,
-	fetchOrgConnectionToken,
+} from "./credential-errors";
+import {
 	getClientCredentialsCacheKey,
 	resolveClientCredentialsToken,
-	selectedConnectionInstanceId,
-} from "./handler-connection-credentials";
+} from "./credential-cache";
+import { selectedConnectionInstanceId } from "./credential-identity";
+import { fetchOrgConnectionToken } from "./credential-token-lookup";
+import { fetchConnectionToken } from "./handler-connection-credentials";
 import type { ToolExecutionContext, RpcToolResult } from "./handler";
 
 /** Only allow safe path characters in endpoint — no traversal, query strings, or fragments.

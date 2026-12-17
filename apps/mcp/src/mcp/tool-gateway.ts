@@ -26,7 +26,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import { callApiRpc } from "../lib/rpc";
-import { credentialDelegationHeaders } from "./handler-connection-credentials";
+import { credentialDelegationHeaders } from "./credential-identity";
 import type { ToolExecutionContext } from "./handler";
 
 const log = createMcpLogger("mcp.tool_gateway");
