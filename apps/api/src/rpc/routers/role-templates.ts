@@ -81,7 +81,7 @@ const createProcedure = authOs.create
 		});
 		if (existing) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				`Role template "${input.key}" already exists in this organization`,
 			);
 		}

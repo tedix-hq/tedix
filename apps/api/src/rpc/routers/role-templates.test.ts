@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
+	byKey: vi.fn(),
 	copy: vi.fn(),
 	byId: vi.fn(),
 	update: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock("@tedix/db/queries/role-templates", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/role-templates")
 	>()),
+	getRoleTemplateByKey: mocks.byKey,
 	copyPlatformRoleTemplate: mocks.copy,
 	getRoleTemplateByIdForOrganization: mocks.byId,
 	updateRoleTemplate: mocks.update,
@@ -38,6 +40,17 @@ function context(overrides: Partial<BaseContext> = {}): BaseContext {
 		...overrides,
 	} as BaseContext;
 }
+
+it("returns CONFLICT when the organization already has the role template key", async () => {
+	mocks.byKey.mockResolvedValueOnce({ id: SOURCE, orgId: ORG, key: "cmo" });
+	const client = createRouterClient(roleTemplatesContractRouter, {
+		context: () => context(),
+	});
+
+	await expect(
+		client.create({ key: "cmo", name: "CMO", persona: "SOUL" }),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+});
 
 describe("copy platform role template authorization", () => {
 	beforeEach(() => {
