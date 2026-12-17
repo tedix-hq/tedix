@@ -21,6 +21,8 @@ import { mountMcp } from "@tedix/mcp-shared/transport";
 import { buildAggregateTaskHandlers } from "./aggregate-task-handlers";
 import { type ToolExecutionContext } from "./handler";
 import { resetUpstreamEraCache } from "./upstream-era-cache";
+import { upstreamTaskResultToState } from "./upstream-task";
+import { UPSTREAM_TASK_POLL_INTERVAL_MS } from "./upstream-task-links";
 
 // End-to-end: the gateway's MCP transport and aggregate tasks/* surface
 // against one in-process task-capable upstream served by the same mountMcp
@@ -151,6 +153,51 @@ beforeEach(() => {
 	resetUpstreamEraCache();
 	store.createGenericTask.mockReset().mockResolvedValue("row_1");
 	store.readGenericTaskInputSnapshot.mockReset();
+});
+
+describe("upstream task state", () => {
+	it("clamps a zero poll interval and truncates a 100,000-character status message", () => {
+		const state = upstreamTaskResultToState(GATEWAY_TASK_ID, {
+			task: {
+				taskId: UPSTREAM_TASK_ID,
+				status: "working",
+				pollInterval: 0,
+				ttl: -1,
+				statusMessage: "x".repeat(100_000),
+			},
+		});
+
+		expect(state).toMatchObject({
+			taskId: GATEWAY_TASK_ID,
+			pollIntervalMs: 1_000,
+			ttlMs: null,
+			statusMessage: "x".repeat(2_000),
+		});
+	});
+
+	it.each([
+		[-1, 1_000],
+		[65_000, 60_000],
+		[undefined, UPSTREAM_TASK_POLL_INTERVAL_MS],
+	])(
+		"bounds a Tedix poll interval of %s ms to %s ms",
+		(pollIntervalMs, expected) => {
+			const state = upstreamTaskResultToState(GATEWAY_TASK_ID, {
+				status: "input_required",
+				pollIntervalMs,
+				ttlMs: 0,
+			});
+			expect(state).toMatchObject({ pollIntervalMs: expected, ttlMs: 0 });
+		},
+	);
+
+	it("truncates the message in a failed task", () => {
+		const state = upstreamTaskResultToState(GATEWAY_TASK_ID, {
+			status: "failed",
+			error: { code: -32_000, message: "x".repeat(100_000) },
+		});
+		expect(state.error).toEqual({ code: -32_000, message: "x".repeat(2_000) });
+	});
 });
 
 describe("aggregate tasks/* — upstream routing", () => {

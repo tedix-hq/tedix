@@ -31,6 +31,7 @@ import {
 import type { UpstreamTaskMethod } from "./upstream-task-client";
 
 const UPSTREAM_TASK_TIMEOUT_MS = 10_000;
+const MAX_UPSTREAM_TASK_MESSAGE_LENGTH = 2_000;
 
 function taskOutcomeError(
 	taskId: string,
@@ -64,7 +65,7 @@ function taskOutcomeError(
  * dialects (spec `ttl`/`pollInterval` and the Tedix `ttlMs`/`pollIntervalMs`
  * envelope) and replacing the upstream id with the gateway-owned one.
  */
-function upstreamTaskResultToState(
+export function upstreamTaskResultToState(
 	taskId: string,
 	result: Record<string, unknown>,
 ): McpTaskState {
@@ -85,18 +86,24 @@ function upstreamTaskResultToState(
 		status,
 		createdAt,
 		lastUpdatedAt: stringField(record.lastUpdatedAt) ?? createdAt,
-		ttlMs: ttl,
+		ttlMs: ttl !== null && Number.isFinite(ttl) && ttl >= 0 ? ttl : null,
 	};
 	if (typeof record.statusMessage === "string") {
-		state.statusMessage = record.statusMessage;
+		state.statusMessage = record.statusMessage.slice(
+			0,
+			MAX_UPSTREAM_TASK_MESSAGE_LENGTH,
+		);
 	}
 	if (status === "working" || status === "input_required") {
-		state.pollIntervalMs =
+		const pollInterval =
 			typeof record.pollIntervalMs === "number"
 				? record.pollIntervalMs
 				: typeof record.pollInterval === "number"
 					? record.pollInterval
 					: UPSTREAM_TASK_POLL_INTERVAL_MS;
+		state.pollIntervalMs = Number.isFinite(pollInterval)
+			? Math.min(60_000, Math.max(1_000, pollInterval))
+			: UPSTREAM_TASK_POLL_INTERVAL_MS;
 	}
 	if (status === "input_required" && isRecord(record.inputRequests)) {
 		state.inputRequests = record.inputRequests;
@@ -110,7 +117,7 @@ function upstreamTaskResultToState(
 			code: typeof error?.code === "number" ? error.code : -32_603,
 			message:
 				typeof error?.message === "string"
-					? error.message
+					? error.message.slice(0, MAX_UPSTREAM_TASK_MESSAGE_LENGTH)
 					: "Upstream task failed",
 			...(error && "data" in error ? { data: error.data } : {}),
 		};
