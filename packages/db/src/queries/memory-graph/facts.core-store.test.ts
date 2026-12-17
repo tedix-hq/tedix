@@ -164,7 +164,7 @@ for (const store of ["d1", "postgres"] as const)
 				name: "Tedi",
 				slug: "tedi",
 			});
-		});
+		}, 120_000); // Postgres migration passed 30 s at host load 60 (17 Dec 2026).
 		afterAll(async () => {
 			await close?.();
 		});
@@ -460,13 +460,13 @@ for (const store of ["d1", "postgres"] as const)
 				"meridian-target",
 			]);
 			// A word no eligible fact holds must not become the only term searched
-			// and empty the search. The API passes a budget, which takes a separate
-			// Postgres path; 5 s tolerates fixture load on a busy host.
+			// and empty the search. The API's budgeted Postgres path took 13-17 s at
+			// host load 40-60 (17 Dec 2026); an expired budget returns [].
 			for (const query of ["meridian quasarzzz", "meridian retiredzzz"])
-				expect((await recalled(query, 5_000)).length).toBeGreaterThan(0);
+				expect((await recalled(query, 60_000)).length).toBeGreaterThan(0);
 			// 450 archived "lantern" facts outrank the one eligible match.
 			expect(await recalled("lantern")).toEqual(["lantern-live"]);
-		});
+		}, 180_000);
 		it.runIf(store === "postgres")(
 			"keeps exact lexical ranking during and after vector backfill",
 			async () => {
