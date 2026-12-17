@@ -55,10 +55,10 @@ export function AdminAutomationInventory() {
 				<Table scrollLabel="Automations by organization">
 					<TableHeader>
 						<TableRow>
-							<TableHead>Organization</TableHead>
-							<TableHead>Skill schedules</TableHead>
-							<TableHead>Factories</TableHead>
-							<TableHead>App triggers</TableHead>
+							<TableHead scope="col">Organization</TableHead>
+							<TableHead scope="col">Skill schedules</TableHead>
+							<TableHead scope="col">Factories</TableHead>
+							<TableHead scope="col">App triggers</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -92,10 +92,11 @@ export function AdminAutomationInventory() {
 					<div>
 						<Button
 							variant="secondary"
-							disabled={inventory.isFetching}
+							disabled={inventory.isFetchingNextPage}
+							loading={inventory.isFetchingNextPage}
 							onClick={() => void inventory.fetchNextPage()}
 						>
-							{inventory.isFetchingNextPage ? "Loading…" : "Load more"}
+							Load more
 						</Button>
 					</div>
 				) : null}

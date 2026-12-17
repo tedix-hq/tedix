@@ -52,6 +52,8 @@ beforeEach(() => {
 });
 
 it("keeps the inventory from organization admins and loads the next organization page for platform admins", async () => {
+	const background = Promise.withResolvers<unknown>();
+	const nextPage = Promise.withResolvers<unknown>();
 	mocks.inventory
 		.mockResolvedValueOnce({
 			organizations: [
@@ -65,18 +67,8 @@ it("keeps the inventory from organization admins and loads the next organization
 			],
 			nextCursor: "org-a",
 		})
-		.mockResolvedValueOnce({
-			organizations: [
-				{
-					organizationId: "org-b",
-					organizationName: "Beta",
-					skillSchedules: 0,
-					factories: { healthy: 0, paused: 0 },
-					osAppTriggers: { enabled: 0, disabled: 0 },
-				},
-			],
-			nextCursor: null,
-		});
+		.mockReturnValueOnce(background.promise)
+		.mockReturnValueOnce(nextPage.promise);
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -104,7 +96,41 @@ it("keeps the inventory from organization admins and loads the next organization
 		await vi.waitFor(() =>
 			expect(rows()).toEqual([["Alphaorg-a", "4", "3", "5"]]),
 		);
-		await act(async () => host.querySelector("button")?.click());
+		expect(
+			Array.from(host.querySelectorAll("thead th"), (cell) =>
+				cell.getAttribute("scope"),
+			),
+		).toEqual(["col", "col", "col", "col"]);
+
+		await act(async () => {
+			void client.refetchQueries({ type: "active" });
+		});
+		expect(mocks.inventory).toHaveBeenCalledTimes(2);
+		const loadMore = host.querySelector("button");
+		expect(loadMore?.textContent).toBe("Load more");
+		expect(loadMore?.disabled).toBe(false);
+		expect(loadMore?.querySelector('[role="status"]')).toBeNull();
+
+		await act(async () => loadMore?.click());
+		await vi.waitFor(() => expect(loadMore?.disabled).toBe(true));
+		expect(loadMore?.textContent).toBe("Load more");
+		expect(
+			loadMore?.querySelector('[role="status"][aria-label="Loading"]'),
+		).toBeTruthy();
+		await act(async () =>
+			nextPage.resolve({
+				organizations: [
+					{
+						organizationId: "org-b",
+						organizationName: "Beta",
+						skillSchedules: 0,
+						factories: { healthy: 0, paused: 0 },
+						osAppTriggers: { enabled: 0, disabled: 0 },
+					},
+				],
+				nextCursor: null,
+			}),
+		);
 		await vi.waitFor(() =>
 			expect(rows()).toEqual([
 				["Alphaorg-a", "4", "3", "5"],
@@ -112,6 +138,7 @@ it("keeps the inventory from organization admins and loads the next organization
 			]),
 		);
 		expect(mocks.inventory.mock.calls.map(([input]) => input)).toEqual([
+			{ after: undefined, limit: 5 },
 			{ after: undefined, limit: 5 },
 			{ after: "org-a", limit: 5 },
 		]);
