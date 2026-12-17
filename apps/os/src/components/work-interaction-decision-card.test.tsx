@@ -75,6 +75,32 @@ const preview = WorkInteractionInboxRowSchema.parse({
 	responseCount: 0,
 });
 
+it("shows an accessible skeleton while reading the full request for a preview", async () => {
+	client = new QueryClient();
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<WorkInteractionDecisionCard
+					requestId={preview.request.id}
+					preview={preview}
+				/>
+			</QueryClientProvider>,
+		),
+	);
+
+	expect(get).toHaveBeenCalled();
+	expect(host.textContent).toContain(preview.request.subject);
+	expect(
+		host.querySelector(
+			'[data-slot="skeleton"][role="status"][aria-label="Loading request"]',
+		),
+	).not.toBeNull();
+	expect(host.textContent).not.toContain("Loading request");
+});
+
 it("sends the original request to the person chosen on its card", async () => {
 	client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },

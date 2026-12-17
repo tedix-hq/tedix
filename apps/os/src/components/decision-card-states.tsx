@@ -18,6 +18,7 @@ import { createElement, type ContextType, type ReactNode } from "react";
 import { manualStep } from "@/components/decision-card-choices";
 import { DecisionProposalBody } from "@/components/decision-proposal-body";
 import { DecisionAttentionContext } from "@/components/decision-attention-context";
+import { Skeleton } from "@/components/kumo/skeleton";
 import {
 	WorkDecisionCard,
 	type DecisionCardFeedback,
@@ -110,7 +111,11 @@ export function DecisionCardPreview({
 							/>
 						)}
 						{!readFailed && (
-							<p role="status">{decisionText("Loading request")}</p>
+							<Skeleton
+								className="h-4 w-28 max-w-full"
+								role="status"
+								aria-label={decisionText("Loading request")}
+							/>
 						)}
 					</>
 				}
