@@ -179,13 +179,18 @@ export function GoodAtPopover({
 	onSave: (line: string) => void;
 }) {
 	const [line, setLine] = useState(saved);
+	const trimmedLine = line.trim();
 	return (
 		<ModelEditorPopover
 			label="What it is good at"
 			action={`Edit what ${name} is good at`}
 			icon={<PencilSimple aria-hidden size={12} />}
 			reset={() => setLine(saved)}
-			onSave={busy || line.trim() === saved ? undefined : () => onSave(line)}
+			onSave={
+				busy || trimmedLine === saved.trim()
+					? undefined
+					: () => onSave(trimmedLine)
+			}
 		>
 			<Text role="label" weight="medium">
 				Good at

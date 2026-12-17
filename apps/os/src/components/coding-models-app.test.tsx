@@ -33,6 +33,7 @@ vi.mock("@/lib/api", () => {
 });
 
 const { CodingModelsApp } = await import("./coding-models-app");
+const { GoodAtPopover } = await import("./coding-models-editors");
 const { UsageTab } = await import("./coding-models-usage-tab");
 const { OverviewTab } = await import("./coding-models-overview-tab");
 const { ProviderKeyDialog } = await import("./coding-model-add-dialog");
@@ -53,6 +54,46 @@ const save = () =>
 		(button) => button.textContent?.trim() === "Save and test",
 	)!;
 const submit = async () => act(async () => save().click());
+
+it("saves the trimmed Good at line and skips whitespace-only edits", async () => {
+	const onSave = vi.fn();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () =>
+			root.render(
+				<GoodAtPopover
+					name="Example"
+					saved=" Coding "
+					busy={false}
+					onSave={onSave}
+				/>,
+			),
+		);
+		await act(async () =>
+			host
+				.querySelector<HTMLButtonElement>(
+					'button[aria-label="Edit what Example is good at"]',
+				)!
+				.click(),
+		);
+		const saveButton = [...document.querySelectorAll("button")].find(
+			(button) => button.textContent?.trim() === "Save",
+		)!;
+		await enter("What Example is good at", "Coding");
+		expect(saveButton.disabled).toBe(true);
+
+		await enter("What Example is good at", "  Refactors  ");
+		await act(async () => saveButton.click());
+		expect(onSave).toHaveBeenCalledExactlyOnceWith("Refactors");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
 
 it("checks Cloudflare account and gateway ids before the dialogs save", async () => {
 	const accountId = "0123456789abcdef0123456789abcdef";
