@@ -28,6 +28,14 @@ export function kernelWriteSummary(
 		typeof args.startColumn === "number" &&
 		Array.isArray(args.cells)
 	) {
+		const sheet = outputTitle ? name : "your sheet";
+		const width = args.cells.reduce(
+			(maxWidth, row) =>
+				Array.isArray(row) ? Math.max(maxWidth, row.length) : maxWidth,
+			0,
+		);
+		if (width === 0) return `Update cells in ${sheet}`;
+
 		const cell = (row: number, column: number) => {
 			let letters = "";
 			for (let n = column + 1; n > 0; n = Math.floor((n - 1) / 26)) {
@@ -36,14 +44,11 @@ export function kernelWriteSummary(
 			return `${letters}${row + 1}`;
 		};
 		const start = cell(args.startRow, args.startColumn);
-		const width = Math.max(
-			...args.cells.map((row) => (Array.isArray(row) ? row.length : 0)),
-		);
 		const end = cell(
 			args.startRow + args.cells.length - 1,
 			args.startColumn + width - 1,
 		);
-		summary = `Update cells ${start === end ? start : `${start}:${end}`} in ${outputTitle ? name : "your sheet"}`;
+		summary = `Update cells ${start === end ? start : `${start}:${end}`} in ${sheet}`;
 	} else if (
 		(toolName.split(/\.|__/).at(-1) ?? toolName) === "create_work_items" &&
 		typeof args.title === "string"

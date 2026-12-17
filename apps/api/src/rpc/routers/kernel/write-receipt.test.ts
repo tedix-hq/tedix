@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { kernelWriteCardContent } from "./write-card";
+import { kernelWriteCardContent, kernelWriteSummary } from "./write-card";
 import {
 	renderKernelWriteReceipt,
 	kernelOutputReceipt,
@@ -9,6 +9,20 @@ import {
 const id = "7c0723ef-fed7-4482-9454-4716ddfd5879";
 
 describe("Home write approval summary", () => {
+	it.each([
+		{ cells: [], expected: "Update cells in “Budget”" },
+		{ cells: [[]], expected: "Update cells in “Budget”" },
+		{ cells: [[1], [2, 3]], expected: "Update cells A1:B2 in “Budget”" },
+	])("summarizes sheet cells $cells", ({ cells, expected }) => {
+		expect(
+			kernelWriteSummary({
+				toolName: "os.set_os_sheet_range",
+				outputTitle: "Budget",
+				args: { startRow: 0, startColumn: 0, cells },
+			}),
+		).toBe(expected);
+	});
+
 	it("explains member-first connections and the organization fallback before approval", () => {
 		const content = kernelWriteCardContent({
 			approvalRequestId: id,
