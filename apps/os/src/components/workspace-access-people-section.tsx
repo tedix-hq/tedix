@@ -35,10 +35,7 @@ export function PeopleSection({
 			<ul className="m-0 grid list-none p-0">
 				<PersonRow
 					name={data?.ownerName ?? "Owner"}
-					you={
-						Boolean(data?.isOwner && you) &&
-						you?.displayName === data?.ownerName
-					}
+					you={Boolean(data?.isOwner)}
 					trailing={<Badge variant="secondary">Owner</Badge>}
 				/>
 				{visibility === "org" ? (

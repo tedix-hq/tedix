@@ -1,8 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 import { TooltipProvider } from "@/components/kumo/tooltip";
+import {
+	workspaceCollaboratorsQueryOptions,
+	workspacePresenceQueryOptions,
+} from "@/lib/query-options/workspaces";
 
 const reads = vi.hoisted(() => ({ gadget: vi.fn(), output: vi.fn() }));
 vi.mock("@/lib/api", () => ({
@@ -11,7 +16,11 @@ vi.mock("@/lib/api", () => ({
 			gadgets: { get: reads.gadget },
 			outputs: { get: reads.output },
 		},
-		osCollaborators: { list: async () => ({ collaborators: [] }) },
+		osCollaborators: {
+			list: async () => ({ collaborators: [] }),
+			presence: vi.fn(),
+			suggestPeople: vi.fn(),
+		},
 		osShares: {
 			shares: {
 				list: async () => ({ items: [] }),
@@ -22,12 +31,55 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 
+import { WorkspaceAccess } from "./workspace-access-panel";
 import { ItemLinks } from "./workspace-item-access";
 import {
 	errorText,
 	inviteFailureText,
 	workspaceAddress,
 } from "./workspace-share-text";
+
+it.each([
+	{ isOwner: true, displayName: "Renamed user", expected: "Robin (you)" },
+	{ isOwner: true, displayName: undefined, expected: "Robin (you)" },
+	{ isOwner: false, displayName: "Robin", expected: "Robin" },
+])(
+	"labels the owner row for $isOwner ownership and $displayName presence",
+	({ isOwner, displayName, expected }) => {
+		const workspaceId = "11111111-1111-4111-8111-111111111111";
+		const client = new QueryClient();
+		client.setQueryData(
+			workspaceCollaboratorsQueryOptions(workspaceId).queryKey,
+			{
+				role: "build",
+				isOwner,
+				ownerName: "Robin",
+				collaborators: [],
+				links: [],
+			},
+		);
+		if (displayName !== undefined) {
+			client.setQueryData(workspacePresenceQueryOptions(workspaceId).queryKey, {
+				workspaceId,
+				userId: "viewer",
+				displayName,
+				role: isOwner ? "owner" : "build",
+			});
+		}
+		const container = document.createElement("div");
+		container.innerHTML = renderToStaticMarkup(
+			<QueryClientProvider client={client}>
+				<TooltipProvider>
+					<WorkspaceAccess workspaceId={workspaceId} visibility="private" />
+				</TooltipProvider>
+			</QueryClientProvider>,
+		);
+		expect(
+			container.querySelector('[aria-label="People with access"] li .truncate')
+				?.textContent,
+		).toBe(expected);
+	},
+);
 
 it("builds the workspace address without a key", () => {
 	const workspaceId = "11111111-1111-4111-8111-111111111111";
