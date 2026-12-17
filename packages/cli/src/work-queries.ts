@@ -179,7 +179,7 @@ export function expiresToIso(
 	return relativeTimeToIso(raw, now, flag, 1);
 }
 
-function relativeTimeToIso(
+export function relativeTimeToIso(
 	raw: string,
 	now: number,
 	flag: string,

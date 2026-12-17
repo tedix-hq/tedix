@@ -212,7 +212,7 @@ export function parseOptions(argv: string[]): {
 		const consumed =
 			((command === "output" && arg === "--kind") ||
 			(command === "usage" && arg === "--model") ||
-			(arg === "--since" && command !== "work")
+			((arg === "--since" || arg === "--until") && command !== "work")
 				? undefined
 				: parseWorkOption(args, index, options)) ??
 			parseFlowOption(args, index, options) ??

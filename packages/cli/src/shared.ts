@@ -220,6 +220,8 @@ export interface CliOptions {
 	workModel?: string;
 	/** `work activity`: lookback duration or ISO timestamp. */
 	workSince?: string;
+	/** `work outcomes`: end of the window, a duration ago or an ISO instant. */
+	workUntil?: string;
 	/** `work list`: keep items created or changed at or after this instant. */
 	workChangedSince?: string;
 	/** `work list`: keep items created or changed at or before this instant. */

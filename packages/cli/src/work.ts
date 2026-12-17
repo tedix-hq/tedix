@@ -86,6 +86,7 @@ import {
 	workClaimFiles,
 	workEpics,
 	workEpicChange,
+	workOutcomes,
 } from "./work-factory";
 
 export interface WorkOptions {
@@ -208,8 +209,10 @@ export interface WorkOptions {
 	worktree?: boolean;
 	/** Optional parent directory for the provisioned worktree. */
 	worktreeRoot?: string;
-	/** `activity`: lookback duration or ISO timestamp. */
+	/** `activity`, `outcomes`: lookback duration or ISO timestamp. */
 	since?: string;
+	/** `outcomes`: end of the window, a duration ago or an ISO timestamp. */
+	until?: string;
 	/** `list`: keep items created or changed at or after this instant. */
 	changedSince?: string;
 	/** `list`: keep items created or changed at or before this instant. */
@@ -396,6 +399,9 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
              See the same recovery signals as in Tedix OS. Follow the printed More command
              for the next page, or pass nextCursor from JSON. --limit takes 1–100 (default 50).
            · scorecard [--json] (tedi and runner activity over the last 24 hours)
+           · outcomes [--project <id>] [--kind <kind>] [--since <duration|iso>]
+                [--until <duration|iso>] [--limit <n>] [--json] (finished Attempts by task
+                kind, tool and model: success, landed and rework rates, cost and time per success)
            In a terminal, list and find shorten titles to fit the width; piped output keeps
            them whole.
            Each accepted row shows its readiness, the same check runners use: ready, or why it
@@ -573,6 +579,7 @@ const VERBS: Record<string, VerbHandler> = {
 	health: (ctx, id) => workHealth(ctx, id),
 	verification: workVerification,
 	scorecard: (ctx) => workScorecard(ctx),
+	outcomes: (ctx, id) => workOutcomes(ctx, id),
 	find: (ctx, id, text) => workFind(ctx, text ? `${id} ${text}` : id),
 	create: (ctx, id, text) => workCreate(ctx, text ? `${id} ${text}` : id),
 	accept: (ctx, id) => workAccept(ctx, id),
@@ -739,8 +746,14 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 	}
 	if (ctx.work.repoKey !== undefined && verb !== "claim-files")
 		throw new Error("--repo-key is only valid with work claim-files");
-	if (ctx.work.since !== undefined && verb !== "activity")
-		throw new Error("--since is only valid with work activity");
+	if (
+		ctx.work.since !== undefined &&
+		verb !== "activity" &&
+		verb !== "outcomes"
+	)
+		throw new Error("--since is only valid with work activity and outcomes");
+	if (ctx.work.until !== undefined && verb !== "outcomes")
+		throw new Error("--until is only valid with work outcomes");
 	if (ctx.work.epic !== undefined && verb !== "create" && verb !== "list")
 		throw new Error("--epic is only valid with work create and work list");
 	if (

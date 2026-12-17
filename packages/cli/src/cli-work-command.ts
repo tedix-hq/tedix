@@ -137,6 +137,7 @@ export async function runWorkCommand(
 				: {}),
 			...(options.workSession ? { session: options.workSession } : {}),
 			since: options.workSince,
+			until: options.workUntil,
 			changedSince: options.workChangedSince,
 			changedUntil: options.workChangedUntil,
 			...(options.workReadiness ? { readiness: options.workReadiness } : {}),

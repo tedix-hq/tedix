@@ -86,6 +86,7 @@
 		"workItems/editComment",
 		"workItems/getAdmissionSpecification",
 		"workItems/getAgentScorecard",
+		"workItems/getAttemptOutcomeSummary",
 		"workItems/getById",
 		"workItems/getCase",
 		"workItems/getCheckpointProjection",

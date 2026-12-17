@@ -809,6 +809,12 @@ how many finished or failed, and the models observed for each tedi and runner.
 Finished includes failures. `--json` returns the rows as an array, with `null`
 when no model was observed.
 
+`tedix -w connect work outcomes` shows finished Attempts per task kind, tool,
+model and effort: how many succeeded, landed or needed rework, and the cost and
+time per success. Narrow it with `--project <id>`, `--kind <kind>`,
+`--since <duration|iso>` and `--until <duration|iso>` (for example `--since 7d`).
+`--limit` takes 1–1000 rows. `--json` returns `observedAt` and the rows.
+
 ### Local Work runner
 
 `tedix runner serve --executor codex --rules <skill-uuid> --project <project-uuid> --repo <checkout>`

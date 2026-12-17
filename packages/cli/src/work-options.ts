@@ -37,6 +37,7 @@ const valueOptions = {
 	"--description": "workDesc",
 	"--kind": "workKind",
 	"--since": "workSince",
+	"--until": "workUntil",
 	"--changed-since": "workChangedSince",
 	"--changed-until": "workChangedUntil",
 	"--readiness": "workReadiness",

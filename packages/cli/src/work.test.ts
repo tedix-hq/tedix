@@ -852,6 +852,75 @@ test("work portfolio does not undercount ready items beyond the first 500 accept
 	expect(sources).toHaveLength(3);
 });
 
+test("work outcomes sends its filters and prints one row per bucket", async () => {
+	const row = {
+		workKind: "coding",
+		tool: "codex",
+		model: "gpt",
+		effort: null,
+		attempts: 4,
+		succeeded: 3,
+		landedUnverified: 0,
+		waitingOnUser: 0,
+		failed: 1,
+		rejected: 0,
+		cancelled: 0,
+		expired: 0,
+		reworked: 1,
+		decidedByClef: 0,
+		decidedByRules: 4,
+		decidedByExplore: 0,
+		tokensIn: 10,
+		tokensOut: 5,
+		costUsd: 3,
+		successRate: 0.75,
+		landedRate: 0.75,
+		reworkRate: 0.25,
+		costPerSuccessUsd: 1,
+		timePerSuccessMs: 125_000,
+		roundsPerSuccess: 1,
+		pricedAttempts: 4,
+		personWaitSamples: 0,
+		averagePersonWaitSeconds: null,
+	};
+	const { options } = parseOptions([
+		"work",
+		"outcomes",
+		"--project",
+		ITEM,
+		"--kind",
+		"coding",
+		"--since",
+		"2026-12-01",
+		"--until",
+		"2026-12-08",
+	]);
+	const { ctx, sources } = makeContext(
+		{
+			project: options.workProject,
+			kind: options.workKind,
+			since: options.workSince,
+			until: options.workUntil,
+		},
+		undefined,
+		() => ({ observedAt: "2026-12-17T00:00:00.000Z", rows: [row] }),
+		{ json: false },
+	);
+	const result = await capture("outcomes", ctx);
+	expect(result.code).toBe(0);
+	expect(sources).toEqual([
+		`work.get_attempt_outcome_summary(${JSON.stringify({
+			projectId: ITEM,
+			workKind: "coding",
+			since: "2026-12-01T00:00:00.000Z",
+			until: "2026-12-08T00:00:00.000Z",
+		})})`,
+	]);
+	expect(result.out[1]).toMatch(
+		/^coding\s+codex\s+gpt\s+—\s+4\s+75%\s+75%\s+25%\s+\$3\.00\s+\$1\.00\s+2m 5s$/,
+	);
+});
+
 test("work find reports when matches were cut at the limit", async () => {
 	const rows = [boardRow({}), boardRow({})];
 	const respond = (source: string) => {
