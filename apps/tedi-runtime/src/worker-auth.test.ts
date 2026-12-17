@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mock as nodeMock } from "node:test";
 
 // The voice and ACP socket routes (/voice/call, /voice/input,
 // /voice/transcribe, /voice/provider-health and the WebSocket upgrade) all
@@ -96,3 +97,85 @@ if (same.ok) {
 	assert.equal(same.actingUserId, "user-b");
 	assert.equal(same.orgId, "tenant-b");
 }
+
+const { handleVoiceProviderHealth } = await import("./voice-routes");
+function voiceHealth(
+	run: (
+		model: string,
+		input: Record<string, unknown>,
+		options: Record<string, unknown>,
+	) => Promise<unknown>,
+	config: { AI_GATEWAY_LLM_ID?: string } = {},
+) {
+	return handleVoiceProviderHealth(
+		new Request("https://tedi-b.example/voice/provider-health", {
+			headers: { Authorization: "Bearer user-b" },
+		}),
+		{ ...env, ...config, AI: { run } } as unknown as Cloudflare.Env,
+		tediB,
+	);
+}
+
+const providerStall = new Promise<never>(() => {});
+nodeMock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+try {
+	const config = { AI_GATEWAY_LLM_ID: "test-gateway" };
+	const stalledInference = voiceHealth(() => providerStall, config);
+	const stalledBody = voiceHealth(async (_model, _input, options) => {
+		if (options.websocket) {
+			return { webSocket: { accept() {}, close() {} } };
+		}
+		if (!options.gateway) return new Response("audio");
+		assert.deepEqual(options.gateway, { id: "test-gateway" });
+		await new Promise<void>((resolve) => setTimeout(resolve, 6_000));
+		return { arrayBuffer: () => providerStall };
+	}, config);
+	// Fail promptly if the response is still pending after the fake deadline.
+	const fallback = () =>
+		new Promise<never>((_, reject) => {
+			setImmediate(() => reject(new Error("Voice health missed its deadline")));
+		});
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	nodeMock.timers.tick(6_000);
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	nodeMock.timers.tick(4_000);
+
+	const inference = await (
+		await Promise.race([stalledInference, fallback()])
+	).json();
+	const timeout = { ok: false, error: "timeout", ms: 10_000 };
+	assert.partialDeepStrictEqual(inference, {
+		status: "degraded",
+		stt: { flux: timeout },
+		tts: { raw: timeout, gateway: timeout },
+	});
+
+	const body = await (await Promise.race([stalledBody, fallback()])).json();
+	assert.partialDeepStrictEqual(body, {
+		status: "degraded",
+		stt: { flux: { ok: true } },
+		tts: { raw: { ok: true }, gateway: timeout },
+	});
+} finally {
+	nodeMock.timers.reset();
+}
+
+let rawCalls = 0;
+const missingGateway = await (
+	await voiceHealth(async (_model, _input, options) => {
+		if (options.websocket) {
+			return { webSocket: { accept() {}, close() {} } };
+		}
+		assert.deepEqual(options, { returnRawResponse: true });
+		rawCalls++;
+		return new Response("audio");
+	})
+).json();
+assert.partialDeepStrictEqual(missingGateway, {
+	status: "degraded",
+	tts: {
+		raw: { ok: true },
+		gateway: { ok: false, error: "AI_GATEWAY_LLM_ID not configured" },
+	},
+});
+assert.equal(rawCalls, 1);

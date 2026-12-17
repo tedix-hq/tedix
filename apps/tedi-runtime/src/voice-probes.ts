@@ -1,3 +1,7 @@
+import { TimeoutError, withTimeout } from "./with-timeout";
+
+const VOICE_PROBE_TIMEOUT_MS = 10_000;
+
 type AiRunner = {
 	run(
 		model: string,
@@ -10,14 +14,38 @@ function rawAi(env: Cloudflare.Env): AiRunner | null {
 	return (env as { AI?: AiRunner }).AI ?? null;
 }
 
+async function runVoiceProbe(
+	probe: () => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+	const startedAt = Date.now();
+	try {
+		const result = await withTimeout(
+			probe(),
+			VOICE_PROBE_TIMEOUT_MS,
+			"Voice provider probe",
+		);
+		return { ...result, ms: Date.now() - startedAt };
+	} catch (error) {
+		return {
+			ok: false,
+			error:
+				error instanceof TimeoutError
+					? "timeout"
+					: error instanceof Error
+						? error.message
+						: String(error),
+			ms: Date.now() - startedAt,
+		};
+	}
+}
+
 async function probeVoiceSttWebSocket(
 	env: Cloudflare.Env,
 	model: string,
 ): Promise<Record<string, unknown>> {
 	const ai = rawAi(env);
 	if (!ai) return { model, ok: false, error: "AI binding unavailable" };
-	const startedAt = Date.now();
-	try {
+	const result = await runVoiceProbe(async () => {
 		const resp = (await ai.run(
 			model,
 			{
@@ -27,30 +55,12 @@ async function probeVoiceSttWebSocket(
 			{ websocket: true },
 		)) as { webSocket?: WebSocket };
 		const ws = resp.webSocket;
-		if (!ws) {
-			return {
-				model,
-				ok: false,
-				hasWebSocket: false,
-				ms: Date.now() - startedAt,
-			};
-		}
+		if (!ws) return { ok: false, hasWebSocket: false };
 		ws.accept();
 		ws.close(1000, "provider health probe");
-		return {
-			model,
-			ok: true,
-			hasWebSocket: true,
-			ms: Date.now() - startedAt,
-		};
-	} catch (err) {
-		return {
-			model,
-			ok: false,
-			error: err instanceof Error ? err.message : String(err),
-			ms: Date.now() - startedAt,
-		};
-	}
+		return { ok: true, hasWebSocket: true };
+	});
+	return { model, ...result };
 }
 
 async function probeVoiceTts(
@@ -58,19 +68,20 @@ async function probeVoiceTts(
 	model: string,
 	gateway: boolean,
 ): Promise<Record<string, unknown>> {
-	const ai = rawAi(env);
-	if (!ai) {
+	const gatewayId = gateway ? env.AI_GATEWAY_LLM_ID : null;
+	if (gateway && !gatewayId) {
 		return {
 			model,
 			ok: false,
-			error: "AI binding unavailable",
+			gateway,
+			error: "AI_GATEWAY_LLM_ID not configured",
 		};
 	}
-	const startedAt = Date.now();
-	try {
-		const gatewayId = (env as { AI_GATEWAY_LLM_ID?: string }).AI_GATEWAY_LLM_ID;
+	const ai = rawAi(env);
+	if (!ai) return { model, ok: false, error: "AI binding unavailable" };
+	const result = await runVoiceProbe(async () => {
 		const options: Record<string, unknown> = { returnRawResponse: true };
-		if (gateway && gatewayId) options.gateway = { id: gatewayId };
+		if (gatewayId) options.gateway = { id: gatewayId };
 		const response = (await ai.run(
 			model,
 			{ text: "Tedix voice provider health.", speaker: "asteria" },
@@ -78,24 +89,14 @@ async function probeVoiceTts(
 		)) as Response;
 		const body = await response.arrayBuffer();
 		return {
-			model,
 			ok: response.ok,
 			status: response.status,
 			contentType: response.headers.get("content-type"),
 			bytes: body.byteLength,
-			gateway,
-			gatewayId: gateway ? (gatewayId ?? null) : null,
-			ms: Date.now() - startedAt,
+			gatewayId,
 		};
-	} catch (err) {
-		return {
-			model,
-			ok: false,
-			gateway,
-			error: err instanceof Error ? err.message : String(err),
-			ms: Date.now() - startedAt,
-		};
-	}
+	});
+	return { model, gateway, ...result };
 }
 
 export async function probeVoiceProviders(
@@ -119,9 +120,11 @@ export async function probeVoiceProviders(
 		environment,
 		diagnosis: localWorkersAiWebSocketLimitation
 			? "local Workers AI binding returned no streaming STT WebSocket; validate live calls on a deployed Worker runtime"
-			: sttOk
-				? "streaming STT and TTS providers are reachable"
-				: "streaming STT provider did not return a WebSocket",
+			: !sttOk
+				? "streaming STT provider did not return a WebSocket"
+				: ttsOk
+					? "streaming STT and TTS providers are reachable"
+					: "a TTS provider probe failed",
 		stt: { flux },
 		tts: { raw: ttsRaw, gateway: ttsGateway },
 	});
