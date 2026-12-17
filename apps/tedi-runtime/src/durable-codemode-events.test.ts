@@ -91,8 +91,22 @@ const storage = {
 	},
 	get: async (k: string) => rows.get(k),
 	delete: async (k: string) => rows.delete(k),
-	list: async ({ prefix }: { prefix: string }) =>
-		new Map([...rows].filter(([k]) => k.startsWith(prefix))),
+	list: async ({
+		prefix,
+		startAfter,
+		limit,
+	}: {
+		prefix: string;
+		startAfter?: string;
+		limit?: number;
+	}) =>
+		new Map(
+			[...rows.keys()]
+				.filter((key) => key.startsWith(prefix) && key > (startAfter ?? ""))
+				.sort()
+				.slice(0, limit)
+				.map((key) => [key, rows.get(key)]),
+		),
 };
 let available = false;
 const pending: Promise<unknown>[] = [];
