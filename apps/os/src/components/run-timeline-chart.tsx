@@ -1,7 +1,7 @@
 import type {
 	SkillWorkflowRunTimeline,
 	SkillWorkflowTimelineEvent,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-run-schemas";
 import { PauseIcon, PlayIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";

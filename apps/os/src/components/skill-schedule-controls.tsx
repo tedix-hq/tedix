@@ -5,7 +5,7 @@
  * scheduler row cannot drift apart.
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { SkillSchedule } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";

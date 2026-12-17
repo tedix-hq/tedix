@@ -9,8 +9,8 @@
  * dependencies, so a dry run says exactly what would break under the target.
  */
 
-import type { SkillMoveCheck } from "@tedix/api-contract/schemas/cognitive";
-import type { SkillSchedule } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillMoveCheck } from "@tedix/api-contract/schemas/skill-move-schemas";
+import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import type { App } from "@tedix/db/schema/apps";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";

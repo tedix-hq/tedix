@@ -9,7 +9,7 @@ import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import {
 	SKILL_DRAFT_PROMOTION_ACTION,
 	SKILL_DRAFT_PROMOTION_MIN_RUNS,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
 import { deterministicUuid } from "../../services/provisional-outcome-promotion";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { AUTHZ } from "../orpc-authorization";

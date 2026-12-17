@@ -1,7 +1,7 @@
 import type {
 	SkillWorkflowRunTimeline,
 	SkillWorkflowTimelineEvent,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-run-schemas";
 
 export function runTimelineFixture(
 	run: SkillWorkflowRunTimeline["run"],

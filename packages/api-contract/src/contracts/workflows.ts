@@ -8,7 +8,7 @@ import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import * as z from "zod";
-import { SkillLifecycleStateSchema } from "../schemas/cognitive";
+import { SkillLifecycleStateSchema } from "../schemas/skill-lifecycle-schemas";
 import { JsonValueSchema } from "../schemas/common";
 
 // =============================================================================

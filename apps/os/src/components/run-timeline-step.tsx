@@ -1,6 +1,6 @@
 import { LoadingArea } from "@/components/loading-area";
 import { useQuery } from "@tanstack/react-query";
-import type { SkillWorkflowTimelineEvent } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowTimelineEvent } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Surface } from "@/components/kumo/surface";

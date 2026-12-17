@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { SkillWorkflowTimelineEvent } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowTimelineEvent } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {

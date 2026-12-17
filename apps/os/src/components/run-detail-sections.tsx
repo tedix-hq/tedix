@@ -1,9 +1,7 @@
 import { Brain, Package } from "@phosphor-icons/react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import type {
-	SkillRun,
-	SkillWorkflowArtifactSummary,
-} from "@tedix/api-contract/schemas/cognitive";
+import type { SkillRun } from "@tedix/api-contract/schemas/skill-run-schemas";
+import type { SkillWorkflowArtifactSummary } from "@tedix/api-contract/schemas/skill-move-schemas";
 import type { RationaleRecord } from "@tedix/api-contract/schemas/rationale-records";
 import {
 	RUN_ERROR_HEADLINE_LENGTH,

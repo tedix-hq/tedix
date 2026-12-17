@@ -1,4 +1,4 @@
-import { SkillWorkflowReliabilitySchema } from "@tedix/api-contract/schemas/cognitive";
+import { SkillWorkflowReliabilitySchema } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { readFileSync } from "node:fs";
 import { basename, dirname, relative } from "node:path";

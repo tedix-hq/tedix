@@ -1,6 +1,6 @@
 import { requireOrgId } from "../../org-scope";
 import { ORPCError } from "@orpc/server";
-import type { SkillWorkflowStep } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowStep } from "@tedix/api-contract/schemas/skill-move-schemas";
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,

@@ -1,7 +1,7 @@
 import {
 	SkillWorkflowTimelineEventSchema,
 	type SkillWorkflowTimelineEvent,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-run-schemas";
 import { encodeTimelineReceipt } from "@tedix/api-contract/utils/workflow-timeline-receipt";
 
 type Receipt = Record<string, unknown>;

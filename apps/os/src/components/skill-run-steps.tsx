@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import type { SkillRun } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type {
-	SkillRun,
 	SkillWorkflowStep,
 	SkillWorkflowToolCall,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-move-schemas";
 import { CostChip } from "@/components/cost-chip";
 import { Badge } from "@/components/kumo/badge";
 import { Empty } from "@/components/kumo/empty";

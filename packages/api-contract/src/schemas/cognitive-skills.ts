@@ -3,16 +3,16 @@ import {
 	skillInputSchemaField,
 	skillWorkshopChangeValue,
 } from "@tedix/api-contract/contracts/cognitive";
+import { CognitiveVisibilitySchema } from "@tedix/api-contract/schemas/knowledge-entry";
+import { FactoryLaneTemplateParamsSchema } from "@tedix/api-contract/schemas/factory-lane-template";
+import { SkillEntrySchema } from "@tedix/api-contract/schemas/cognitive";
 import {
-	CognitiveVisibilitySchema,
-	FactoryLaneTemplateParamsSchema,
-	SkillEntrySchema,
 	SkillFolderPathSchema,
 	SkillLifecycleStateSchema,
 	SkillPaceLayerSchema,
 	SkillPreconditionsSchema,
-	SkillRunStatusSchema,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
+import { SkillRunStatusSchema } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 
 const WORKFLOW_INPUT_MAX_BYTES = 64 * 1024;

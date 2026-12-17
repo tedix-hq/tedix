@@ -3,18 +3,20 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { cognitiveRouter } from "@tedix/api-contract/contracts/cognitive";
 import * as z from "zod";
+import { CognitiveVisibilitySchema } from "@tedix/api-contract/schemas/knowledge-entry";
+import { SkillEntrySchema } from "@tedix/api-contract/schemas/cognitive";
 import {
-	CognitiveVisibilitySchema,
-	SkillEntrySchema,
 	SkillUsedBySchema,
 	SkillFolderPathSchema,
 	SkillLifecycleStateSchema,
 	SkillPortfolioBalanceSchema,
 	SkillPreconditionsSchema,
+	SkillSummarySchema,
+} from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
+import {
 	SkillMoveToTediInputSchema,
 	SkillMoveToTediResultSchema,
-	SkillSummarySchema,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-move-schemas";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import {
 	SkillValidationIssueSchema,

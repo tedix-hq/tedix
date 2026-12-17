@@ -1,8 +1,8 @@
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type {
-	SkillEntry,
 	SkillRunSummary,
 	SkillSchedule,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-run-schemas";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import { WORKFLOW_SOURCE_PATH } from "@/lib/skill-anatomy";
 import { normalizeD1Timestamp, shortDeadline } from "@/lib/time";

@@ -7,7 +7,7 @@ import {
 	CognitiveVisibilitySchema,
 	KnowledgeEntrySchema,
 	KnowledgeEntryTypeSchema,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/knowledge-entry";
 
 export const knowledgeContract = cognitiveRouter("knowledge").router({
 	synthesize: oc

@@ -13,7 +13,7 @@ import {
 	OsGadgetManifestSchema,
 } from "@tedix/api-contract/schemas/os-gadgets";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { SkillRunStatus } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillRunStatus } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";

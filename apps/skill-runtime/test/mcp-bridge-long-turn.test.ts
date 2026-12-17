@@ -6,7 +6,7 @@ import {
 	SkillWorkflowTediTaskReferenceSchema,
 	SkillWorkflowTediTaskSigningPayloadSchema,
 	WORKFLOW_TEDI_TASK_SIGNATURE_CONTEXT,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-move-schemas";
 import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
 
 mock.module("cloudflare:workers", () => ({

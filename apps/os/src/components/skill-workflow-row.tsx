@@ -3,7 +3,7 @@ import type {
 	WorkflowDefinition,
 	WorkflowDefinitionHealth,
 } from "@tedix/api-contract/contracts/workflows";
-import type { SkillSchedule } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type { ComponentType } from "react";
 import { type CardRunLinkProps, RunLinkChip } from "@/components/chat-cards";
 import {

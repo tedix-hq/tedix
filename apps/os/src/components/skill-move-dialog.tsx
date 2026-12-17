@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SkillMoveCheckSchema } from "@tedix/api-contract/schemas/cognitive";
+import { SkillMoveCheckSchema } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";

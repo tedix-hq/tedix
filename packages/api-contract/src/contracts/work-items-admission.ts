@@ -23,10 +23,8 @@ import {
 	WorkResourcePoolSchema,
 	WorkResourceReadGrantSchema,
 } from "@tedix/api-contract/schemas/work-readiness";
-import {
-	SkillEntrySchema,
-	SkillRunSchema,
-} from "@tedix/api-contract/schemas/cognitive";
+import { SkillEntrySchema } from "@tedix/api-contract/schemas/cognitive";
+import { SkillRunSchema } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { OsWorkspaceSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { WorkEvidenceKindSchema } from "@tedix/api-contract/schemas/work-evidence";
 import {

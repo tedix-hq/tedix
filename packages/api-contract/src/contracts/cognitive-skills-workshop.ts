@@ -2,13 +2,9 @@ import "../utils/mcp-route-meta";
 import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { CognitiveVisibilitySchema } from "@tedix/api-contract/schemas/knowledge-entry";
 import {
-	CognitiveVisibilitySchema,
 	SkillEntrySchema,
-	SkillLifecycleStateSchema,
-	SkillPromotionCandidateSchema,
-	RequestSkillDraftPromotionInputSchema,
-	SkillDraftPromotionRequestSchema,
 	WorkspaceSkillDraftTargetSchema,
 	WorkspaceSkillDraftGrantReadInputSchema,
 	WorkspaceSkillDraftGrantSchema,
@@ -18,6 +14,12 @@ import {
 	WorkspaceSkillDraftProposalRefSchema,
 	WorkspaceSkillDraftListSchema,
 } from "@tedix/api-contract/schemas/cognitive";
+import {
+	SkillLifecycleStateSchema,
+	SkillPromotionCandidateSchema,
+	RequestSkillDraftPromotionInputSchema,
+	SkillDraftPromotionRequestSchema,
+} from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
 import {
 	ProposeWorkflowImprovementInputSchema,
 	SkillPremortemGateShape,

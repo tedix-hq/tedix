@@ -2,7 +2,7 @@ import { formatCount } from "@/lib/format";
 import type {
 	SkillWorkflowRunTimeline,
 	SkillWorkflowTimelineEvent,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-run-schemas";
 
 function timestamp(value: string | null): number | null {
 	const parsed = value === null ? NaN : Date.parse(value);

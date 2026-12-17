@@ -1,5 +1,5 @@
 import type { TenantScope } from "@tedix/db/tenant-scope";
-import { SkillWorkflowConnectionRecoverySchema } from "@tedix/api-contract/schemas/cognitive";
+import { SkillWorkflowConnectionRecoverySchema } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { getRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
 import type { DbClient } from "@tedix/db/client";
 

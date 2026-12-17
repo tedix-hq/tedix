@@ -1,4 +1,4 @@
-import type { FactoryLaneTemplateParams } from "@tedix/api-contract/schemas/cognitive";
+import type { FactoryLaneTemplateParams } from "@tedix/api-contract/schemas/factory-lane-template";
 import * as z from "zod";
 import asset from "./factory-lane-template.v1.json";
 

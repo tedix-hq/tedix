@@ -1,9 +1,9 @@
 import { CloudCheck, Lightning, PlugsConnected } from "@phosphor-icons/react";
+import type { SkillRun } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type {
-	SkillRun,
 	SkillWorkflowStep,
 	SkillWorkflowToolCall,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-move-schemas";
 import { dynamicSkillDefinitionId } from "@tedix/api-contract/constants/workflow-definition-keys";
 import type { WorkflowDefinitionHealth } from "@tedix/api-contract/contracts/workflows";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";

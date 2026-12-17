@@ -6,7 +6,7 @@
 import * as z from "zod";
 import { DataSensitivitySchema } from "./agent-requests";
 import { ModelGenerationPolicySchema } from "./model-generation";
-import { SkillScheduleSchema } from "./cognitive";
+import { SkillScheduleSchema } from "./skill-run-schemas";
 import { JsonValueSchema } from "./common";
 import { ProviderEventStatusSchema } from "./provider-events";
 import {

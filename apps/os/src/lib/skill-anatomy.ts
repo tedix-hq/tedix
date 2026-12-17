@@ -1,7 +1,5 @@
-import type {
-	SkillEntry,
-	SkillWorkflowStep,
-} from "@tedix/api-contract/schemas/cognitive";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowStep } from "@tedix/api-contract/schemas/skill-move-schemas";
 
 export const WORKFLOW_SOURCE_PATH = "scripts/workflow.ts";
 const SKILL_DOC_PATH = "SKILL.md";

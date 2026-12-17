@@ -2,7 +2,7 @@ import {
 	SkillWorkflowTimelineEventSchema,
 	type SkillWorkflowTimelineEvent,
 	type SkillWorkflowRunTimeline,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-run-schemas";
 import {
 	decodeTimelineReceipt,
 	SkillWorkflowTimelineReceiptSchema,

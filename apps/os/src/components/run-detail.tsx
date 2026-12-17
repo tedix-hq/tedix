@@ -6,7 +6,7 @@ import {
 } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import type { SkillWorkflowStep } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowStep } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { useEffect, useRef, useState } from "react";
 import { RunStatusChip } from "@/components/activity-runs";
 import { DetailUnavailable } from "@/components/detail-unavailable";

@@ -1,4 +1,4 @@
-import type { SkillRunStatus } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillRunStatus } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { Badge } from "@/components/kumo/badge";
 import { sentenceCase } from "@/lib/format";
 import { TONE_BADGE_VARIANTS } from "@/lib/status-tone";

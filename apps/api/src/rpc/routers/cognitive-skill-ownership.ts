@@ -4,7 +4,7 @@ import { transferWorkspaceSkillTediRoles } from "../../services/os-workspace-ted
 import type {
 	SkillMoveCheck,
 	SkillMoveToTediResult,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-move-schemas";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { getManagementClient } from "@tedix/auth/client";
 import { getAssignedAppRoles } from "@tedix/auth/fga";

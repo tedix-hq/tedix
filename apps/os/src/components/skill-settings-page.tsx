@@ -1,9 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink, useParams } from "@tanstack/react-router";
-import type {
-	SkillEntry,
-	SkillUser,
-} from "@tedix/api-contract/schemas/cognitive";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillUser } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
 import { useMemo } from "react";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { Badge } from "@/components/kumo/badge";

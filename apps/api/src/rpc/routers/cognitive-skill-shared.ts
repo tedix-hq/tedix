@@ -52,7 +52,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { adviseSkillAdjacency } from "../../services/jev-skill-adjacency";
 import { JevUsagePersistenceError } from "../../services/jev-judgment";
 import { renderFactoryLaneSkill } from "../../services/skill-factory-lane-template";
-import type { FactoryLaneTemplateParams } from "@tedix/api-contract/schemas/cognitive";
+import type { FactoryLaneTemplateParams } from "@tedix/api-contract/schemas/factory-lane-template";
 
 export function compactPromotionCandidate(entry: SkillEntry) {
 	return {

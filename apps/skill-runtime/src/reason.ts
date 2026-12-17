@@ -33,7 +33,7 @@
  * bridge enforces a hard per-run call ceiling that tenant code cannot raise.
  */
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type { SkillWorkflowTediTaskReference } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowTediTaskReference } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 import { logSkillRuntimeWarning } from "./control-log";

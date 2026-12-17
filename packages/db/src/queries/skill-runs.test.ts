@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";

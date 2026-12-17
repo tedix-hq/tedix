@@ -3,8 +3,8 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import { SkillLifecycleStateSchema } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
 import {
-	SkillLifecycleStateSchema,
 	SkillRunSchema,
 	SkillRunPastEpochSchema,
 	SkillRunStatusSchema,
@@ -13,6 +13,8 @@ import {
 	SkillWorkflowRetryCandidateSchema,
 	SkillWorkflowRunTimelineSchema,
 	SkillScheduleSchema,
+} from "@tedix/api-contract/schemas/skill-run-schemas";
+import {
 	SkillRetrievalOutcomesSchema,
 	SkillWorkflowArtifactSummarySchema,
 	SkillWorkflowReliabilitySchema,
@@ -20,7 +22,7 @@ import {
 	SkillWorkflowStepSchema,
 	SkillWorkflowStepTediActivitySchema,
 	SkillWorkflowToolCallSchema,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-move-schemas";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import {
 	CheckWorkItemWatchInputSchema,

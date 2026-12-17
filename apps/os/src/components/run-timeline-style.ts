@@ -1,4 +1,4 @@
-import type { SkillWorkflowTimelineEvent } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowTimelineEvent } from "@tedix/api-contract/schemas/skill-run-schemas";
 
 // Each lane gets its own hue so parallel work reads apart; red stays reserved
 // for failures and pending calls are hollow.

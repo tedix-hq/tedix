@@ -1,7 +1,5 @@
-import type {
-	SkillEntry,
-	SkillLifecycleState,
-} from "@tedix/api-contract/schemas/cognitive";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillLifecycleState } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
 import {
 	formatSkillReference,
 	parseSkillReferenceLines,

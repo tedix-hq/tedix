@@ -2,7 +2,7 @@ import type {
 	SkillRunStatus,
 	SkillRunSummary,
 	SkillRunTrigger,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-run-schemas";
 import * as z from "zod";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import { normalizeD1Timestamp } from "@/lib/time";

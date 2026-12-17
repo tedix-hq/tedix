@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { SkillRun } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillRun } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

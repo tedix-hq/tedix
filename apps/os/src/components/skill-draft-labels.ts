@@ -1,8 +1,8 @@
 import type {
 	SkillRun,
 	SkillRunSummary,
-	SkillWorkflowToolCall,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-run-schemas";
+import type { SkillWorkflowToolCall } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { relativeTime } from "@/lib/time";
 

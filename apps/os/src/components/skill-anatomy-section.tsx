@@ -1,8 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import type {
-	SkillEntry,
-	SkillRunSummary,
-} from "@tedix/api-contract/schemas/cognitive";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillRunSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { useMemo } from "react";
 import { Badge } from "@/components/kumo/badge";
 import {

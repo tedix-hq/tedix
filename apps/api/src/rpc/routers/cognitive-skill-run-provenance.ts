@@ -1,5 +1,5 @@
 import { requireOrgId } from "../org-scope";
-import type { SkillWorkflowRuntimeVariant } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowRuntimeVariant } from "@tedix/api-contract/schemas/skill-move-schemas";
 import type { SkillRun } from "@tedix/db/schema/cognitive";
 import type { BaseContext } from "../orpc";
 import {

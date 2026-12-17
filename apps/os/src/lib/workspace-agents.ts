@@ -1,4 +1,4 @@
-import type { SkillRunSummary } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillRunSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type { OsWorkspaceSchedule } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { normalizeD1Timestamp } from "@/lib/time";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";

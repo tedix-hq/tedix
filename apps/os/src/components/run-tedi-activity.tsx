@@ -1,6 +1,6 @@
 import { LoadingArea } from "@/components/loading-area";
 import { useQuery } from "@tanstack/react-query";
-import type { SkillWorkflowStepTediActivitySchema } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowStepTediActivitySchema } from "@tedix/api-contract/schemas/skill-move-schemas";
 import type { z } from "zod";
 import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";

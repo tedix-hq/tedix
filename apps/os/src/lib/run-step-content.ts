@@ -1,4 +1,4 @@
-import type { SkillWorkflowTimelineEvent } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowTimelineEvent } from "@tedix/api-contract/schemas/skill-run-schemas";
 
 export function stepTitle(event: SkillWorkflowTimelineEvent) {
 	if (event.method === "run_tedi_turn") return "Ask an assistant";

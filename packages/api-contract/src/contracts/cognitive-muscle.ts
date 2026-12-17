@@ -5,9 +5,9 @@ import { cognitiveRouter } from "@tedix/api-contract/contracts/cognitive";
 import * as z from "zod";
 import {
 	MuscleMemoryKindSchema,
-	MuscleMemoryOriginSchema,
 	MuscleMemorySchema,
 } from "@tedix/api-contract/schemas/cognitive";
+import { MuscleMemoryOriginSchema } from "@tedix/api-contract/schemas/knowledge-entry";
 import { SkillPremortemGateShape } from "@tedix/api-contract/schemas/cognitive-skills";
 
 export const muscleContract = cognitiveRouter("muscle").router({

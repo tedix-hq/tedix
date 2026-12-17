@@ -1,14 +1,14 @@
 import {
 	SkillWorkflowConnectionRecoverySchema,
 	SkillWorkflowStepAuthorMetadataSchema,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-move-schemas";
+import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type {
-	SkillRunCostSummary,
 	SkillWorkflowArtifactSummary,
 	SkillWorkflowReliability,
 	SkillWorkflowStep,
 	SkillWorkflowToolCall,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-move-schemas";
 import { readPinnedCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import type { SkillRun } from "@tedix/db/schema/cognitive";
 import type { SkillRunSummaryRow } from "@tedix/db/queries/skill-runs/list";

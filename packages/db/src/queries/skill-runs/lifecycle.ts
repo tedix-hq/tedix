@@ -1,4 +1,4 @@
-import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";

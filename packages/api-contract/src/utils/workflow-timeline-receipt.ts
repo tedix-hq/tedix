@@ -2,7 +2,7 @@ import * as z from "zod";
 import {
 	SkillWorkflowTimelineEventSchema,
 	type SkillWorkflowTimelineEvent,
-} from "../schemas/cognitive";
+} from "../schemas/skill-run-schemas";
 
 /**
  * Stored form of a workflow timeline receipt (`timeline/epochs/...` rows).

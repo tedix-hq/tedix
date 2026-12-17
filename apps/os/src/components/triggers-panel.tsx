@@ -1,7 +1,7 @@
 import { OS_COPY } from "@/shared/os-copy";
 import { Alarm, Play } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { SkillSchedule } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type {
 	WorkflowDefinition,
 	WorkflowDefinitionHealth,

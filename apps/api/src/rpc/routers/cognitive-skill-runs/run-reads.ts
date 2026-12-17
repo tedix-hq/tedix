@@ -1,6 +1,6 @@
 import { buildSkillWorkflowTimeline } from "../../../services/skill-workflow-timeline";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { SkillWorkflowConnectionRecoverySchema } from "@tedix/api-contract/schemas/cognitive";
+import { SkillWorkflowConnectionRecoverySchema } from "@tedix/api-contract/schemas/skill-move-schemas";
 import {
 	getRunArtifact,
 	listRunTimelineArtifacts,

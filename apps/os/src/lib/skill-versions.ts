@@ -1,7 +1,5 @@
-import type {
-	SkillEntry,
-	SkillWorkflowRevision,
-} from "@tedix/api-contract/schemas/cognitive";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillWorkflowRevision } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { formatCount, formatPercent } from "@/lib/format";
 
 const ID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;

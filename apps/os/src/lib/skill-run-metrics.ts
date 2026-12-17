@@ -1,4 +1,4 @@
-import type { SkillRunSummary } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillRunSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { normalizeD1Timestamp } from "@/lib/time";
 
 export const METRIC_RANGES = ["24h", "7d", "30d"] as const;

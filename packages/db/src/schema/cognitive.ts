@@ -14,7 +14,7 @@ import {
 	MUSCLE_KIND,
 	MUSCLE_ORIGIN,
 } from "@tedix/api-contract/constants/enums";
-import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { SensitiveDataLatch } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import { sql } from "drizzle-orm";

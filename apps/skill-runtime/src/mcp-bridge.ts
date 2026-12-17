@@ -11,7 +11,7 @@ import {
 	SkillWorkflowTediTaskSigningPayloadSchema,
 	WORKFLOW_TEDI_TASK_SIGNATURE_CONTEXT,
 	type SkillWorkflowTediTaskReference,
-} from "@tedix/api-contract/schemas/cognitive";
+} from "@tedix/api-contract/schemas/skill-move-schemas";
 import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
 import {
 	type CapabilityManifest,
