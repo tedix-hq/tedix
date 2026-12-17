@@ -14,6 +14,18 @@ The package owns socket sharing, explicit capability disposal, embedded-session 
 - `embedded-capability` exposes a bounded session rooted in verified tenant, origin, user, and conversation claims.
 - `embedded-mount` mounts the WebSocket-only Cap'n Web root.
 - `runtime-frames` adapts the existing private runtime event stream into capability callbacks.
+- `resume-watermark` retains replay cursors across transport sessions that close cleanly.
+- `embedded-contract` defines the embedded chat RPC interfaces and shared stream error codes.
+- `voice-composer` manages browser voice recording and transcription for the chat composer.
+- `page-tools` defines and validates page tool descriptors, calls, and results.
+- `page-tool-broker` coordinates page tool calls, confirmations, and timeouts.
+- `untrusted-input` marks external text as untrusted and neutralizes fence markers within it.
+- `repair-json-unicode` replaces lone Unicode surrogates in JSON string values and keys.
+- `escape-html` escapes special characters in text for HTML output.
+- `markdown` renders chat Markdown and binds code block copy buttons.
+- `transcript-reducer` folds chat turn and tool activity events into transcript state.
+- `client-turn-milestones` defines client turn timing milestones and validates batches of them.
+- `composer-semantics` provides helpers for IME composition keys and sticky scrolling.
 
 The embedded widget's canonical source is `apps/widget/src/embed/embed.mjs`; its classic-script bundle is generated, not hand-edited.
 
