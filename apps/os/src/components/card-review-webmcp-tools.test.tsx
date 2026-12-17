@@ -440,6 +440,13 @@ describe("Do it that runs the source's skill", () => {
 		expect(allow?.textContent).toContain("never sends or deletes");
 		// The agent's press never grants anything by itself.
 		expect(api.schedules.setPersonalAccess).not.toHaveBeenCalled();
+		const proxyError = new Error("<html>Bad gateway</html>");
+		proxyError.name = "MalformedResponseError";
+		api.schedules.setPersonalAccess.mockRejectedValueOnce(proxyError);
+		await act(async () => allow!.click());
+		expect(box?.textContent).toContain("Try again in a moment.");
+		expect(box?.textContent).not.toContain(proxyError.message);
+
 		await act(async () => allow!.click());
 		await flush();
 		expect(api.schedules.setPersonalAccess).toHaveBeenCalledWith({

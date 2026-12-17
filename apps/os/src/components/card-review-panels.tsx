@@ -24,6 +24,7 @@ import {
 	type ReviewCard,
 } from "@tedix/api-contract/utils/card-review";
 import { resultParts } from "@tedix/api-contract/utils/card-review-run";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { workspaceSchedulesQueryOptions } from "@/lib/query-options/workspaces";
 import { decisionText } from "@/shared/os-copy";
@@ -242,9 +243,7 @@ export function AllowOrganising({
 			toast.success(`Tedix can now organise your ${name}.`);
 			onAllowed();
 		} catch (failure) {
-			setError(
-				failure instanceof Error ? failure.message : "Try again in a moment.",
-			);
+			setError(errorMessage(failure, "Try again in a moment."));
 		} finally {
 			setPending(false);
 		}
