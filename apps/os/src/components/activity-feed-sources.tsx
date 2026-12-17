@@ -14,7 +14,7 @@ import { useOsLocale } from "@/lib/use-os-locale";
 import {
 	resultFeedItems,
 	workFeedItems,
-} from "@tedix/api-contract/utils/activity-feed";
+} from "@tedix/api-contract/utils/activity-feed-items";
 
 export interface FeedSourceState {
 	items: ActivityFeedItem[];

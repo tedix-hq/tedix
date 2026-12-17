@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { ReportWorkAgentSessionStatusInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
-import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
+import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-text";
 import { AgentRuntime } from "./agent-runtime";
 import { runSessionTurn } from "./lane-session";
 import type { hostedAgentAdapters } from "./t3";

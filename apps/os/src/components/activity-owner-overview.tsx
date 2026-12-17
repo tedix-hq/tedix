@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { ActivityAreaUpdateSchema } from "@tedix/api-contract/schemas/os-activity-feed";
 import { isCriticalDeckCard } from "@tedix/api-contract/utils/deck-curator";
-import { plainFeedText } from "@tedix/api-contract/utils/activity-feed";
+import { plainFeedText } from "@tedix/api-contract/utils/activity-feed-text";
 import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { PROJECT_HEALTH_LABELS } from "@/lib/project-health-labels";

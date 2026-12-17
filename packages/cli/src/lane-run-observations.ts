@@ -3,7 +3,7 @@ import {
 	ReportWorkAgentSessionStatusInputSchema,
 	LaneTelemetryInputSchema,
 } from "@tedix/api-contract/schemas/work-agent-sessions";
-import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
+import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-text";
 import { agentTraits } from "./agent-traits";
 import localExecutorModels from "./local-executor-models.json";
 import { toolUsageLabel } from "./lane-run-devin";

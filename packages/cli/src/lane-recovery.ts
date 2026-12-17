@@ -1,7 +1,7 @@
 import { admittedLaneFence } from "./lane-result-proof";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
-import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
+import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-text";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 import { LaneOutcomeReadError, validateCheckResult } from "./lane-result";

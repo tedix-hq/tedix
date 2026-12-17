@@ -4,7 +4,7 @@ import { focusDay } from "@tedix/api-contract/utils/focus-feed";
 import {
 	machineText,
 	plainFeedText,
-} from "@tedix/api-contract/utils/activity-feed";
+} from "@tedix/api-contract/utils/activity-feed-text";
 import { OS_COPY } from "@/shared/os-copy";
 
 export const ACTIVITY_WHO = [

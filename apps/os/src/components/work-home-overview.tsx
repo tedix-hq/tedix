@@ -28,10 +28,8 @@ import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemPagesQueryOptions } from "@/lib/query-options/work";
 import { useOsPreferences } from "@/lib/use-os-preferences";
-import {
-	EMPTY_FEED_PREFERENCES,
-	plainFeedText,
-} from "@tedix/api-contract/utils/activity-feed";
+import { EMPTY_FEED_PREFERENCES } from "@tedix/api-contract/utils/activity-feed";
+import { plainFeedText } from "@tedix/api-contract/utils/activity-feed-text";
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
 import { Button } from "./kumo/button";
 import { Checkbox } from "./kumo/checkbox";

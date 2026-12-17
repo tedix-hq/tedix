@@ -1,6 +1,6 @@
 import type { WorkActorReference } from "@tedix/api-contract/schemas/os-work-actor";
 import { PersonalAgentContributionSchema } from "@tedix/api-contract/schemas/personal-agent-inbound";
-import { personalAgentActorFields } from "@tedix/api-contract/utils/activity-feed";
+import { personalAgentActorFields } from "@tedix/api-contract/utils/activity-feed-items";
 
 export interface ActorProfile {
 	name: string;

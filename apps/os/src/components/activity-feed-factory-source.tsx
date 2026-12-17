@@ -21,7 +21,7 @@ import {
 	type ReviewCard,
 	scoredCards,
 } from "@tedix/api-contract/utils/card-review";
-import { sentence } from "@tedix/api-contract/utils/activity-feed";
+import { sentence } from "@tedix/api-contract/utils/activity-feed-text";
 
 /** Read existing factory sheets; decisions and provider actions remain with their owners. */
 export function ActivityFeedFactorySource({

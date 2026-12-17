@@ -20,8 +20,8 @@ import {
 	approvalFeedItems,
 	retiredDeckFeedItems,
 	deckPipelineFeedItems,
-	sentence,
-} from "@tedix/api-contract/utils/activity-feed";
+} from "@tedix/api-contract/utils/activity-feed-items";
+import { sentence } from "@tedix/api-contract/utils/activity-feed-text";
 import {
 	rankFocusFeed,
 	focusSelection,

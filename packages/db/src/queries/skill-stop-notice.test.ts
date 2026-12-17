@@ -1,4 +1,4 @@
-import { decisionFeedItems } from "@tedix/api-contract/utils/activity-feed";
+import { decisionFeedItems } from "@tedix/api-contract/utils/activity-feed-items";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";

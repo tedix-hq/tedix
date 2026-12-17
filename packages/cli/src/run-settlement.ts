@@ -1,7 +1,7 @@
 import { type OwnKeyCredential } from "./agent-traits";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
-import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
+import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-text";
 import { t3ProviderKey } from "@tedix/api-contract/utils/routing-route";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";

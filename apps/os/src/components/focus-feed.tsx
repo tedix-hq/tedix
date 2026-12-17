@@ -67,6 +67,8 @@ import {
 	approvalFeedItems,
 	correctionFeedItems,
 	decisionFeedItems,
+} from "@tedix/api-contract/utils/activity-feed-items";
+import {
 	EMPTY_FEED_PREFERENCES,
 	feedLearningInput,
 } from "@tedix/api-contract/utils/activity-feed";
