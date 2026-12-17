@@ -1385,6 +1385,76 @@ it("keeps an orphan hold while a foreign Attempt lease is live", async () => {
 	);
 });
 
+it("re-admits expired T3 Work in a separate checkout and backs off only the stuck provider", async () => {
+	const f = fixture();
+	const { repo: source } = gitFixture();
+	const work = f.items[0]!;
+	const attemptId = "99999999-9999-4999-8999-999999999999";
+	const session = "t3:thread-1";
+	const repo = join(f.dir, "runs", `${work.id}-${work.version}`, "repo");
+	await provisionLaneWorktree(source, repo);
+	saveReceipt(f.dir, {
+		phase: "running",
+		admissionState: "admitted",
+		attemptId,
+		session,
+		executorKey: "key",
+		repo,
+		sourceRepo: source,
+		t3Turn: { marker: "prior turn", runId: "run-1" },
+	});
+	f.control.history.data = [
+		{
+			id: attemptId,
+			externalSessionKey: session,
+			runtimeState: "expired",
+			outcome: "expired",
+			metadata: { dispatchVersion: work.version },
+		},
+	];
+	const check = { runId: "run-1", activity: "same", unchangedSince: 1000 };
+	f.deps.t3StopRetainedTurn = async (_thread, turn) =>
+		turn.stopCheck
+			? {
+					status: "abandoned",
+					runId: "run-1",
+					provider: "opencode",
+					model: "amazon-bedrock/test",
+				}
+			: { status: "pending", check };
+	const initial = f.restart();
+	initial.options.repo = source;
+	await initial.tick();
+	await initial.drain();
+	expect(readReceipt(f.dir).t3Turn).toMatchObject({ stopCheck: check });
+	const starts = () =>
+		f.events.filter(
+			(event) => event.args[4] === "work" && event.verb === "start",
+		);
+	expect(starts()).toHaveLength(0);
+
+	// Restart between observations: the receipt, not a process-local timer,
+	// proves the old interrupt was sent.
+	const retry = f.restart();
+	retry.options.repo = source;
+	f.control.releaseTurnsImmediately = true;
+	await retry.tick();
+	await retry.drain();
+	expect(starts()).toHaveLength(1);
+	expect(f.control.installed).toHaveLength(1);
+	expect(f.control.installed[0]).not.toBe(repo);
+	expect(existsSync(repo)).toBe(true);
+	expect(f.briefs[0]).toContain(
+		"may still be reachable by an abandoned T3 turn",
+	);
+	expect(
+		retry.offers.routeBackoff(work, "t3", "opencode/amazon-bedrock/other"),
+	).toContain("provider backoff");
+	expect(
+		retry.offers.routeBackoff(work, "t3", "opencode/azure/other"),
+	).toBeUndefined();
+});
+
 describe("watching and steering a run", () => {
 	const fromOwner = (id: string, body: string) => ({
 		id,

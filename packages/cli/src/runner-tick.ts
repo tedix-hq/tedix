@@ -32,7 +32,7 @@ import {
 import {
 	devinStatus,
 	t3Availability,
-	stopExpiredT3,
+	stopRetainedT3,
 } from "./runner-availability";
 import { holdForLogin, resumeIdentityApprovals } from "./runner-login";
 
@@ -147,7 +147,7 @@ export function tickTakeoverHost(runner: WorkRunner) {
 		recoverOrphan: runner.recovery.recoverOrphan,
 		recoverPendingTurnEnd: runner.recovery.recoverPendingTurnEnd,
 		resumeAfterRestart: runner.recovery.resumeAfterRestart,
-		stopExpiredT3,
+		stopRetainedT3: stopRetainedT3.bind(undefined, runner),
 		stopForResume: runner.recovery.stopForResume,
 		reconcileOpenCodeTerminalEvidence:
 			runner.recovery.reconcileOpenCodeTerminalEvidence,
@@ -395,7 +395,7 @@ async function heldRunState(
 		row.pendingObservation !== undefined ||
 		row.completionPending === true ||
 		(row.pid && alive(row.pid)) ||
-		(row.t3Turn && !(await stopExpiredT3(row)))
+		(row.t3Turn && !(await stopRetainedT3(runner, row)))
 	)
 		return held(`${local}; ${server}; its run could still be active`);
 	runner.log(
@@ -403,7 +403,7 @@ async function heldRunState(
 		itemId,
 		`${local}; ${server}; no local process. Recovering its receipt so a fresh Attempt can start`,
 	);
-	row.note = orphanStopNote(row);
+	if (!row.held && !row.t3Turn?.abandoned) row.note = orphanStopNote(row);
 	runner.leases.withdrawPush(row);
 	await runner.recovery.recoverOrphan(row, history);
 	runner.releasedAttempts.set(row.attemptId, row);

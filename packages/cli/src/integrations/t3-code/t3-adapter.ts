@@ -7,6 +7,7 @@ import type {
 import { agentFailure } from "../../agent-failure";
 import { AgentEvents } from "../../agent-runtime";
 import type { T3Adapter } from "../../t3";
+import { stopRetainedT3Turn } from "./t3-retained-turn";
 import { T3Unavailable } from "./t3-connection";
 import {
 	endpointCache,
@@ -87,6 +88,7 @@ const adapter: T3Adapter = {
 		approvals: true,
 	}),
 	openSession: openT3Session,
+	stopRetainedTurn: stopRetainedT3Turn,
 	async probe() {
 		let config: T3Config;
 		try {

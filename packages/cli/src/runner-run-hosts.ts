@@ -4,7 +4,7 @@ import { operatorUserId } from "./runner-waits";
 import {
 	devinStatus,
 	t3Availability,
-	stopExpiredT3,
+	stopRetainedT3,
 } from "./runner-availability";
 
 export function runProviderRouteHost(runner: WorkRunner) {
@@ -77,7 +77,7 @@ export function runCheckoutHost(runner: WorkRunner) {
 			return runner.reportedMissingCheckouts;
 		},
 		rules: runner.rules,
-		stopExpiredT3,
+		stopRetainedT3: stopRetainedT3.bind(undefined, runner),
 	};
 }
 

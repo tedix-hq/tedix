@@ -17,6 +17,7 @@ import type { ExecutorBudgets } from "./scheduler-pacing";
 import {
 	hostedAgentAdapters,
 	loadT3,
+	type T3Adapter,
 	type T3ProjectRow,
 	type T3Status,
 	type T3ThreadRow,
@@ -107,6 +108,7 @@ export interface RunnerDeps {
 	preflight?: Parameters<typeof cachedExecutorPreflight>[2];
 	discoverLocalModelServers: typeof discoverLocalModelServers;
 	t3Probe: () => Promise<T3Status>;
+	t3StopRetainedTurn: NonNullable<T3Adapter["stopRetainedTurn"]>;
 	/** The local T3 host's threads and projects, tidied after runs end. */
 	t3Threads: {
 		list(view?: "archived"): Promise<T3ThreadRow[]>;
@@ -253,6 +255,12 @@ export const defaultDeps: RunnerDeps = {
 		return host.productName
 			? { ...status, productName: host.productName }
 			: status;
+	},
+	t3StopRetainedTurn: async (threadId, turn) => {
+		const host = await loadT3();
+		return (
+			(await host.stopRetainedTurn?.(threadId, turn)) ?? { status: "pending" }
+		);
 	},
 	t3Threads: {
 		async list(view) {

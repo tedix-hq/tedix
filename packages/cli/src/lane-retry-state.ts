@@ -117,6 +117,7 @@ export function needsLeaseAfterRestart(row: Receipt): boolean {
 			row.phase === "settling") &&
 		row.admissionState === "admitted" &&
 		!row.leaseRejected &&
+		!row.t3Turn?.stopRequested &&
 		row.outcome !== "expired" &&
 		!!row.repo &&
 		!!row.executorKey &&

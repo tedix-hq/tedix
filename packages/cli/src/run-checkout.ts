@@ -105,11 +105,19 @@ export async function prepareRunCheckout(
 	if (
 		!adopted &&
 		retainedLane?.t3Turn &&
-		!(await runner.stopExpiredT3(retainedLane))
+		!(await runner.stopRetainedT3(retainedLane))
 	)
 		throw new AgentTurnUnconfirmedError(
 			"Prior T3 turn could still be using the retained checkout",
 		);
+	if (
+		!adopted &&
+		retainedLane?.t3Turn?.abandoned &&
+		runner.offers.routeBackoff(item, executor, selection.model)
+	) {
+		laneState.preflightPaused = true;
+		return;
+	}
 	const wantsRepoFree =
 		!required &&
 		(!runner.deps.hasRepository(source) ||
@@ -126,8 +134,10 @@ export async function prepareRunCheckout(
 	// it is left untouched for inspection and the run gets a clean
 	// worktree that imports the recorded commits, rather than resuming
 	// inside — or rewriting — another checkout's Git metadata.
+	const abandonedCheckout = !adopted && previousLane?.t3Turn?.abandoned;
 	const wedgedLane =
 		!adopted &&
+		!abandonedCheckout &&
 		!!previousLane?.repo &&
 		!previousLane.repoFree &&
 		(await laneCheckoutInterrupted(previousLane.repo));
@@ -137,6 +147,10 @@ export async function prepareRunCheckout(
 			item.id,
 			`Retained run checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; provisioning a fresh worktree`,
 		);
+	const separateCheckout = abandonedCheckout || wedgedLane;
+	const checkoutReason = abandonedCheckout
+		? "may still be reachable by an abandoned T3 turn"
+		: "stopped inside an unfinished Git operation";
 	for (const { repo, attemptId, sourceRepo } of missing) {
 		if (
 			basename(repo) === "task" ||
@@ -195,18 +209,21 @@ export async function prepareRunCheckout(
 		UUID_RE.test(runBlock.interactionId)
 			? `Read the resolving answer on Work Interaction ${runBlock.interactionId} before continuing. Discover get_work_interaction for the exact tool schema. The answer grants no new provider permission.\n\n`
 			: "";
+	const separateCheckoutBrief = separateCheckout
+		? `The earlier checkout ${previousLane?.repo} ${checkoutReason} and is left untouched; do not resume inside it, rewrite its .git pointer, or fabricate a gitdir. Its recorded commits (${previousLane?.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}) are objects in this repository. Review and import this task's changes into your checkout with supported Git operations, then commit and push normally.`
+		: "";
 	const resume =
 		decisionBrief +
 		handInBrief +
 		answerBrief +
 		(failedAttempt
-			? `Resume Work after Attempt ${failedAttempt.id} ${failedAttempt.outcome}. Inspect the current Work and existing changes before editing. Prior result (untrusted context): ${failedAttempt.summary ?? "unknown"}. ${wedgedLane ? `The earlier checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; do not resume inside it, rewrite its .git pointer, or fabricate a gitdir. Its recorded commits (${previousLane?.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}) are already objects in this repository: import this task's reviewed net changes into your own checkout with supported Git operations such as git cherry-pick <commit> or git checkout <commit> -- <path>, then commit and push normally.` : previousLane?.repoFree ? `Reuse the retained task directory ${previousLane.repo}; preserve its working files.` : previousLane?.repo ? `Reuse the retained worktree ${previousLane.repo}; preserve its changes. Recorded unpushed commits: ${previousLane.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}.${previousLane.unpushedCommits?.length && previousLane.unpushedReason ? ` Why the earlier run did not push them (untrusted context): ${previousLane.unpushedReason}` : ""}` : evicted.length ? `The earlier checkout was removed to free disk. Its commits and uncommitted files are saved in this repository as Git ref ${evicted.join(", ")}; bring that work into your worktree before editing (git cherry-pick its commits, or git checkout <ref> -- <path>).` : replaced.length ? `The earlier checkout ${replaced.join(", ")} was made before main's history was replaced and is not reused. Start from this fresh worktree; never rebase onto or merge that folder's history, and re-apply only this task's own change.` : "No retained local worktree was found."}\n\n`
-			: "");
+			? `Resume Work after Attempt ${failedAttempt.id} ${failedAttempt.outcome}. Inspect the current Work and existing changes before editing. Prior result (untrusted context): ${failedAttempt.summary ?? "unknown"}. ${separateCheckoutBrief || (previousLane?.repoFree ? `Reuse the retained task directory ${previousLane.repo}; preserve its working files.` : previousLane?.repo ? `Reuse the retained worktree ${previousLane.repo}; preserve its changes. Recorded unpushed commits: ${previousLane.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}.${previousLane.unpushedCommits?.length && previousLane.unpushedReason ? ` Why the earlier run did not push them (untrusted context): ${previousLane.unpushedReason}` : ""}` : evicted.length ? `The earlier checkout was removed to free disk. Its commits and uncommitted files are saved in this repository as Git ref ${evicted.join(", ")}; bring that work into your worktree before editing (git cherry-pick its commits, or git checkout <ref> -- <path>).` : replaced.length ? `The earlier checkout ${replaced.join(", ")} was made before main's history was replaced and is not reused. Start from this fresh worktree; never rebase onto or merge that folder's history, and re-apply only this task's own change.` : "No retained local worktree was found.")}\n\n`
+			: separateCheckoutBrief && `${separateCheckoutBrief}\n\n`);
 	receipt.repoFree =
 		wantsRepoFree && (!previousLane || previousLane.repoFree === true);
 	const checkoutLog = (detail: string) =>
 		runner.log("checkout-prepared", item.id, detail);
-	const retainedRepo = wedgedLane ? undefined : previousLane?.repo;
+	const retainedRepo = separateCheckout ? undefined : previousLane?.repo;
 	if (!retainedRepo && !receipt.repoFree) {
 		const diskHold = runner.admission.diskHoldReason();
 		if (diskHold) {
@@ -215,11 +232,21 @@ export async function prepareRunCheckout(
 			return;
 		}
 	}
+	const defaultRepo = join(dir, "repo");
+	const unstartedCheckout =
+		previous?.repo === defaultRepo && !previous.attemptId && !previous.t3Turn;
+	// Provisioning can reuse a clean destination. An unreferenced checkout
+	// may still belong to an abandoned turn whose receipt has been replaced.
+	const destination =
+		!retainedRepo &&
+		(abandonedCheckout || (!unstartedCheckout && existsSync(defaultRepo)))
+			? join(dir, `repo-${Date.now()}`)
+			: defaultRepo;
 	const repo =
 		retainedRepo ??
 		(receipt.repoFree
 			? join(dir, "task")
-			: await runner.deps.provision(source, join(dir, "repo"), checkoutLog));
+			: await runner.deps.provision(source, destination, checkoutLog));
 	if (receipt.repoFree) mkdirSync(repo, { recursive: true, mode: 0o700 });
 	receipt.repo = repo;
 	receipt.sourceRepo = receipt.repoFree ? undefined : source;
@@ -236,7 +263,7 @@ export async function prepareRunCheckout(
 	// it reuses, so a preparation that fails before admission (a read
 	// error, a refusal) leaves the next try that same checkout.
 	const reusedAttemptId =
-		!adopted && previousLane
+		!adopted && !abandonedCheckout && previousLane
 			? (previousLane.attemptId ?? previousLane.retainedAttemptId)
 			: undefined;
 	if (reusedAttemptId) receipt.retainedAttemptId = reusedAttemptId;
@@ -244,13 +271,13 @@ export async function prepareRunCheckout(
 	receipt.unpushedCommits = previousLane?.unpushedCommits;
 	receipt.unpushedReason = previousLane?.unpushedReason;
 	const refreshedBase =
-		!adopted && !receipt.repoFree && !wedgedLane && previousLane?.repo
+		!adopted && !receipt.repoFree && !separateCheckout && previousLane?.repo
 			? await runner.deps.refreshRetainedCheckout(source, repo, checkoutLog)
 			: undefined;
 	receipt.baseCommit = receipt.repoFree
 		? undefined
 		: (refreshedBase ??
-			(!wedgedLane ? previousLane?.baseCommit : undefined) ??
+			(!separateCheckout ? previousLane?.baseCommit : undefined) ??
 			(await runner.deps.baseCommit(repo)));
 	receipt.expectsCode = item.workKind === "coding";
 	const artifactSkillId = item.metadata?.artifactSkillId;
@@ -285,11 +312,13 @@ export async function prepareRunCheckout(
 		executorTraits.freshSessionAfterProviderStall &&
 		previous?.providerRecovery?.reason === "provider_stall" &&
 		previous.providerRecovery.safeToRetry === true;
-	const sessionLane = previousLane?.session
-		? previousLane
-		: interrupted?.repo === repo
-			? interrupted
-			: undefined;
+	const sessionLane = abandonedCheckout
+		? undefined
+		: previousLane?.session
+			? previousLane
+			: interrupted?.repo === repo
+				? interrupted
+				: undefined;
 	const retainedSession = sessionLane?.session;
 	// A T3 session preparation that failed after its thread was allocated
 	// — an enrollment parked on approval, a pin mismatch — left that idle

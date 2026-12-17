@@ -18,6 +18,7 @@ import {
 	t3Endpoint,
 } from "./t3-endpoint";
 import { t3TurnResult } from "./t3-run-result";
+import { stopRetainedT3Turn, T3_INTERRUPT_STALE_MS } from "./t3-retained-turn";
 import type { T3ThreadState } from "./t3-schemas";
 import { normalizeT3ThreadId } from "./t3-threads";
 
@@ -39,6 +40,76 @@ it("does not count time the runner's own loop was blocked against T3", async () 
 	await new Promise((done) => setTimeout(done, 400));
 	expect(expired).toBe(true);
 	cancel();
+});
+
+it("abandons only the interrupted T3 run after a full window without progress", async () => {
+	const state: T3ThreadState = {
+		thread: {
+			threadId: "thread-1",
+			status: "running",
+			latestRunId: "run-1",
+			activeRunId: "run-1",
+			providerInstanceId: "opencode",
+			model: "amazon-bedrock/test",
+			worktreePath: "/example/checkout",
+			pendingRequestCount: 0,
+		},
+		messages: [{ role: "user", runId: "run-1", text: "Work marker" }],
+		error: null,
+	};
+	const interruptions: string[][] = [];
+	let now = 1000;
+	let unreachable = false;
+	const deps = {
+		read: async () => {
+			if (unreachable) throw new T3Unavailable("Read unavailable");
+			return state;
+		},
+		interrupt: async (...args: string[]) => {
+			interruptions.push(args);
+		},
+		now: () => now,
+	};
+	const turn = { marker: "Work marker" };
+	const first = await stopRetainedT3Turn("thread-1", turn, deps);
+	if (first.status !== "pending" || !first.check)
+		throw new Error("Expected a recorded interrupt");
+	now += T3_INTERRUPT_STALE_MS;
+	state.messages.push({ role: "assistant", runId: "run-1", text: "Progress" });
+	const progressed = await stopRetainedT3Turn(
+		"thread-1",
+		{ ...turn, stopCheck: first.check },
+		deps,
+	);
+	if (progressed.status !== "pending" || !progressed.check)
+		throw new Error("Progress should restart the clock");
+	const retained = { ...turn, stopCheck: progressed.check };
+	now += T3_INTERRUPT_STALE_MS - 1;
+	expect(await stopRetainedT3Turn("thread-1", retained, deps)).toMatchObject({
+		status: "pending",
+	});
+	now++;
+	unreachable = true;
+	expect(await stopRetainedT3Turn("thread-1", retained, deps)).toEqual({
+		status: "pending",
+	});
+	unreachable = false;
+	expect(await stopRetainedT3Turn("thread-1", retained, deps)).toEqual({
+		status: "abandoned",
+		runId: "run-1",
+		provider: "opencode",
+		model: "amazon-bedrock/test",
+	});
+	state.thread.activeRunId = state.thread.latestRunId = "run-2";
+	expect(await stopRetainedT3Turn("thread-1", retained, deps)).toEqual({
+		status: "pending",
+	});
+	state.thread.activeRunId = null;
+	state.thread.status = "interrupted";
+	expect(await stopRetainedT3Turn("thread-1", retained, deps)).toEqual({
+		status: "stopped",
+	});
+	expect(interruptions).toEqual([["thread-1", "run-1"]]);
 });
 
 it("only accepts a terminal response from the run sent by the admitted Attempt", () => {

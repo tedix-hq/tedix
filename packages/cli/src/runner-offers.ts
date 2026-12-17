@@ -10,6 +10,8 @@ import {
 } from "@tedix/api-contract/schemas/work-agent-runs";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { t3ProviderKey } from "@tedix/api-contract/utils/routing-route";
+import { hostedAgentAdapters } from "./t3";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { basename, dirname } from "node:path";
 import type { ReportedProviderStatus } from "@tedix/api-contract/schemas/dispatcher-health";
@@ -217,6 +219,29 @@ export class RunnerOffers {
 		model: string | undefined,
 		load?: Record<LocalExecutor, ToolLoad>,
 	) {
+		const hosted = hostedAgentAdapters.get(executor);
+		if (hosted && model) {
+			let route: ReturnType<typeof hosted.parseRoute> | undefined;
+			try {
+				route = hosted.parseRoute(model);
+			} catch {
+				// Placement reports invalid model routes.
+			}
+			if (route) {
+				const provider = t3ProviderKey(route.provider, route.model);
+				const backoffs = this.host.budgets[executor]?.providerBackoffs;
+				const until = Math.max(
+					backoffs?.[provider]?.backoffUntil ?? 0,
+					backoffs?.[route.provider]?.backoffUntil ?? 0,
+					backoffs?.[model]?.backoffUntil ?? 0,
+				);
+				if (until > Date.now()) {
+					const reason = `${executor}/${provider}: provider backoff until ${new Date(until).toISOString()}`;
+					this.host.log("route-backoff", item.id, `Skipped ${reason}`);
+					return reason;
+				}
+			}
+		}
 		const byModel = load
 			? load[executor]?.routeBackoffs
 			: localRouteBackoffs(this.host.directory, Date.now()).get(executor);

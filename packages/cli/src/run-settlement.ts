@@ -27,7 +27,10 @@ import {
 	PROVIDER_PERMISSION_FAILURE_NOTE,
 	PROVIDER_ROUTE_FAILURE_NOTE,
 } from "./lane-routing";
-import { AgentTurnUnconfirmedError } from "./lane-session";
+import {
+	AgentStopUnconfirmedError,
+	AgentTurnUnconfirmedError,
+} from "./lane-session";
 import { createDevinWorkBridge } from "./devin-work-bridge";
 import { closeAcpLaneState } from "./acp-lane-session";
 import { parseCodexProviderApprovalRequest } from "./lane-provider-requests";
@@ -174,7 +177,7 @@ export async function settleRun(
 			laneState.ownKeyRelay.bind(credential);
 		else ownKeyEnv = executorTraits.ownKeys!.env(credential);
 	}
-	const runTurn = (turnBrief: string) =>
+	const launchTurn = (turnBrief: string) =>
 		runSessionTurn(turnBrief, {
 			receipt,
 			item,
@@ -484,6 +487,22 @@ export async function settleRun(
 					},
 				}),
 		});
+	const runTurn = async (turnBrief: string) => {
+		try {
+			return await launchTurn(turnBrief);
+		} catch (error) {
+			if (error instanceof AgentStopUnconfirmedError && receipt.t3Turn) {
+				if (run.stop) receipt.held = true;
+				else if (receipt.approvalWait)
+					receipt.laneResult = {
+						...fence,
+						outcome: "deferred",
+						reason: `Waiting for exact-call approval ${receipt.approvalWait.id}`,
+					};
+			}
+			throw error;
+		}
+	};
 	// A stop that arrived during preparation starts no turn at all.
 	laneState.failureStep = "execution";
 	let exit: number;

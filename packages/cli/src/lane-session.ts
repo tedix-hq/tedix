@@ -14,6 +14,7 @@ import type { AgentRuntime } from "./agent-runtime";
 import { laneLimitReason, type LaneLimitState } from "./lane-limits";
 
 export class AgentTurnUnconfirmedError extends Error {}
+export class AgentStopUnconfirmedError extends AgentTurnUnconfirmedError {}
 
 /** The agent host's local session store failed a statement; the same turn usually works moments later. */
 const storeFailure = /Failed to execute statement/i;
@@ -296,10 +297,13 @@ export async function runSessionTurn(
 			}
 		}
 		if (!(await stopConfirmation.promise))
-			throw new Error("Agent run stop could not be confirmed");
+			throw new AgentStopUnconfirmedError(
+				"Agent run stop could not be confirmed",
+			);
 		return finishInterrupted();
 	} catch (error) {
-		if (pending) throw new AgentTurnUnconfirmedError(String(error));
+		if (pending && !(error instanceof AgentTurnUnconfirmedError))
+			throw new AgentTurnUnconfirmedError(String(error));
 		throw error;
 	} finally {
 		clearStopTimers();

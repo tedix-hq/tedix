@@ -110,7 +110,7 @@ export async function takeOverRetainedRuns(
 			if (host.running.has(row.itemId) || host.preparing.has(row.itemId))
 				continue;
 			if (
-				(row.t3Turn && !(await host.stopExpiredT3(row))) ||
+				(row.t3Turn && !(await host.stopRetainedT3(row))) ||
 				!(await host.stopForResume(row))
 			) {
 				holdOrphan(row, "Cannot confirm the expired run stopped");
@@ -270,8 +270,20 @@ export async function takeOverRetainedRuns(
 				row.pendingCommitProof === undefined &&
 				!row.completionPending
 			) {
+				if (row.t3Turn) {
+					// A closed observer is not a stopped turn. In particular,
+					// don't resume or settle over an unacknowledged interrupt.
+					if (!(await host.stopRetainedT3(row))) {
+						holdOrphan(row, "Waiting for the T3 turn to stop");
+						continue;
+					}
+					host.leases.withdrawPush(row);
+				}
 				row.phase = "settling";
-				row.outcome = "failed";
+				row.outcome =
+					row.t3Turn?.stopRequested && (row.held || row.approvalWait)
+						? "cancelled"
+						: "failed";
 				row.note =
 					row.note || "Recorded agent process is dead; local work retained";
 				row.failure ??= {
@@ -299,12 +311,11 @@ export async function takeOverRetainedRuns(
 				attempt?.externalSessionKey === row.session &&
 				attemptEnded(attempt)
 			) {
-				if (row.t3Turn && !(await host.stopExpiredT3(row))) {
-					host.log(
-						"orphan-unverified",
-						row.itemId,
-						"T3 run could not be confirmed stopped; retaining the checkout and Attempt receipt",
-					);
+				if (row.t3Turn && !(await host.stopRetainedT3(row))) {
+					const reason =
+						"T3 run could not be confirmed stopped; retaining the checkout and Attempt receipt";
+					blockers.set(row.itemId, reason);
+					host.log("orphan-unverified", row.itemId, reason);
 					continue;
 				}
 				if (
@@ -317,7 +328,8 @@ export async function takeOverRetainedRuns(
 							row.repo,
 						)))
 				) {
-					row.note = orphanStopNote(row);
+					if (!row.held && !row.t3Turn?.abandoned)
+						row.note = orphanStopNote(row);
 					host.recheckAfter.delete(orphanKey);
 					await host.recoverOrphan(row, history);
 					host.releasedAttempts.set(row.attemptId, row);

@@ -9,7 +9,21 @@ import type { AgentAdapter, AgentProbe } from "./agent-adapter";
 export interface T3TurnReceipt {
 	marker: string;
 	runId?: string;
+	stopRequested?: true;
+	stopCheck?: T3StopCheck;
+	abandoned?: true;
 }
+
+export interface T3StopCheck {
+	runId: string;
+	activity: string;
+	unchangedSince: number;
+}
+
+export type T3RetainedTurnStatus =
+	| { status: "pending"; check?: T3StopCheck }
+	| { status: "stopped" }
+	| { status: "abandoned"; runId: string; provider: string; model: string };
 
 export interface T3Status {
 	environmentId: string;
@@ -54,6 +68,10 @@ export interface T3Adapter extends AgentAdapter {
 	remove?(env?: NodeJS.ProcessEnv): string[];
 	setupStatus?(env?: NodeJS.ProcessEnv): T3SetupStatus;
 	verifySetup?(): Promise<void>;
+	stopRetainedTurn?(
+		threadId: string,
+		turn: T3TurnReceipt,
+	): Promise<T3RetainedTurnStatus>;
 	/** Threads in the requested view; `busy` while a run or request is open. */
 	listThreads?(view?: "archived"): Promise<T3ThreadRow[]>;
 	/** Archive keeps the transcript; an archived thread is done. */

@@ -6,7 +6,10 @@ import {
 	LocalExecutorPreflightError,
 } from "./lane-routing";
 import { AgentUnavailable } from "./agent-unavailable";
-import { AgentTurnUnconfirmedError } from "./lane-session";
+import {
+	AgentStopUnconfirmedError,
+	AgentTurnUnconfirmedError,
+} from "./lane-session";
 import { type LaneAgent } from "./lane-agent";
 import type { MachineRunReservation } from "./scheduler-admission";
 import { closeAcpLaneState, type AcpLaneState } from "./acp-lane-session";
@@ -332,9 +335,13 @@ export async function prepareAndRun(
 			(laneState.admitted || !laneState.admissionSent)
 		) {
 			laneState.preflightPaused = true;
-			receipt.note = error.message;
+			receipt.note = receipt.held ? "Stopped by a person" : error.message;
 			runner.log("t3-turn-unconfirmed", candidate.id, error.message);
-			if (laneState.admitted && receipt.t3Turn) runner.save(path, receipt);
+			if (laneState.admitted && receipt.t3Turn) {
+				if (error instanceof AgentStopUnconfirmedError)
+					receipt.t3Turn.stopRequested = true;
+				runner.save(path, receipt);
+			}
 			return;
 		}
 		if (error instanceof LocalExecutorPreflightError) {
