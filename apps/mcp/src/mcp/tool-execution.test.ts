@@ -173,6 +173,26 @@ function makeAgent(result: FakeRpcResult): ServerContext {
 	} as unknown as ServerContext;
 }
 
+it("keeps an emoji that starts at the 50th UTF-16 unit in the invoked preview", async () => {
+	const agent = makeAgent({ status: 200, data: {} });
+	const preview = `${"a".repeat(49)}😀`;
+	vi.mocked(agent.toolHandler.buildTextContent).mockReturnValueOnce(
+		`${preview} trailing text`,
+	);
+
+	const result = await executeTool(
+		agent,
+		makeTool(),
+		{},
+		{
+			adapterScope: "primary",
+			resultStrategy: "merge",
+		},
+	);
+
+	expect(result._meta?.["openai/toolInvocation/invoked"]).toBe(preview);
+});
+
 describe("Work tool handler errors", () => {
 	const options = {
 		adapterScope: "all",

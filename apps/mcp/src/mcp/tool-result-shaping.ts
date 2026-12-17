@@ -214,9 +214,7 @@ export async function shapeToolResult(input: {
 				traceId: agent.traceId,
 				callerIdentity: agent.callerIdentity
 					? {
-							authType:
-								(agent.callerIdentity.authType as "oauth" | "anonymous") ??
-								"anonymous",
+							authType: agent.callerIdentity.authType,
 							userId: agent.callerIdentity.userId,
 							scopes: agent.callerIdentity.scopes,
 						}
@@ -707,6 +705,11 @@ export async function shapeToolResult(input: {
 			...saveTimings,
 		});
 	}
+	const previewCodePoints: string[] = [];
+	for (const codePoint of textContent) {
+		previewCodePoints.push(codePoint);
+		if (previewCodePoints.length === 50) break;
+	}
 	return {
 		content: [
 			...(!fieldSelection && homeAckText
@@ -726,7 +729,7 @@ export async function shapeToolResult(input: {
 			...(actionReceipt ? { [ACTION_RECEIPT_META_KEY]: actionReceipt } : {}),
 			"openai/widgetAccessible": tool.widgetAccessible ?? true,
 			"openai/toolInvocation/invoking": `Processing ${tool.title}...`,
-			"openai/toolInvocation/invoked": textContent.substring(0, 50),
+			"openai/toolInvocation/invoked": previewCodePoints.join(""),
 			...structuredMetadata,
 			...(result.credentialReceipt
 				? { [CONNECTED_CREDENTIAL_META_KEY]: result.credentialReceipt }

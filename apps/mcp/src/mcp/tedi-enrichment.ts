@@ -11,6 +11,7 @@ import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import { LAYOUT_CATALOG_YAML_PROMPT } from "@tedix/api-contract/generated/layout-catalog-prompt";
 import { createMcpLogger } from "../log";
+import type { CallerAuthType } from "./caller-identity";
 
 const log = createMcpLogger("mcp.tedi_enrichment");
 
@@ -30,7 +31,7 @@ interface TediEnrichmentRequest {
 			vertical?: string;
 		};
 		callerIdentity?: {
-			authType: "oauth" | "anonymous";
+			authType: CallerAuthType;
 			userId?: string;
 			scopes?: string[];
 		};
@@ -108,11 +109,7 @@ export function buildEnrichmentRequest(params: {
 	/** Skip layout catalog prompt for text-only enrichment (e.g., content_answer) */
 	skipCatalogPrompt?: boolean;
 	traceId?: string;
-	callerIdentity?: {
-		authType: "oauth" | "anonymous";
-		userId?: string;
-		scopes?: string[];
-	};
+	callerIdentity?: TediEnrichmentRequest["payload"]["callerIdentity"];
 	policy: {
 		allowedEnrichmentTools: string[];
 		blockedEnrichmentTools: string[];
