@@ -2,18 +2,29 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { tediEmailTrustedRecipientsQueryOptions } from "@/lib/query-options/tedis";
+import { toast } from "@/components/kumo/toast";
+import {
+	tediEmailInboxQueryOptions,
+	tediEmailThreadQueryOptions,
+	tediEmailTrustedRecipientsQueryOptions,
+} from "@/lib/query-options/tedis";
 import { InboxCard } from "./mailbox-inbox";
 import { TrustedRecipientsCard } from "./mailbox-trusted-recipients";
 import { TediMailboxReply } from "./tedi-mailbox-reply";
 
-const { listInbox, listTrustedRecipients, mark, revokeTrustedRecipient } =
-	vi.hoisted(() => ({
-		listInbox: vi.fn(),
-		listTrustedRecipients: vi.fn(),
-		mark: vi.fn(),
-		revokeTrustedRecipient: vi.fn(),
-	}));
+const {
+	getAttachment,
+	listInbox,
+	listTrustedRecipients,
+	mark,
+	revokeTrustedRecipient,
+} = vi.hoisted(() => ({
+	getAttachment: vi.fn(),
+	listInbox: vi.fn(),
+	listTrustedRecipients: vi.fn(),
+	mark: vi.fn(),
+	revokeTrustedRecipient: vi.fn(),
+}));
 
 vi.mock("@/lib/api", async (original) => {
 	const actual = await original<typeof import("@/lib/api")>();
@@ -23,11 +34,13 @@ vi.mock("@/lib/api", async (original) => {
 			get: (target, key) =>
 				key === "tediEmail"
 					? {
+							getAttachment,
 							listInbox,
 							listTrustedRecipients,
 							mark,
 							revokeTrustedRecipient,
 							addTrustedRecipient: actual.osApi.tediEmail.addTrustedRecipient,
+							readThread: actual.osApi.tediEmail.readThread,
 							replyEmail: actual.osApi.tediEmail.replyEmail,
 						}
 					: Reflect.get(target, key),
@@ -118,6 +131,104 @@ it("keeps inbox actions enabled on other threads while an archive is pending", a
 		await act(async () => root.unmount());
 		container.remove();
 		client.clear();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("downloads a zero-byte attachment with its original filename", async () => {
+	const tediId = "00000000-0000-4000-8000-000000000001";
+	const threadId = "thread";
+	const thread = {
+		id: threadId,
+		tediId,
+		organizationId: "test-org",
+		status: "open",
+		subjectNorm: "Empty attachment",
+		senderTrust: "trusted",
+		unreadCount: 0,
+		lastMessageAt: "2026-01-01T00:00:00Z",
+	} as const;
+	const message = {
+		id: "message",
+		threadId,
+		tediId,
+		organizationId: thread.organizationId,
+		direction: "inbound" as const,
+		status: "received" as const,
+		subject: thread.subjectNorm,
+		fromAddr: "sender@example.com",
+		from: { email: "sender@example.com" },
+		to: [],
+		attachments: [
+			{
+				id: "attachment",
+				messageId: "message",
+				filename: "empty.txt",
+				contentType: "text/plain",
+				r2Key: "attachments/empty.txt",
+				size: 0,
+			},
+		],
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+	});
+	client.setQueryData(tediEmailInboxQueryOptions(tediId).queryKey, {
+		threads: [{ ...thread, latestMessage: message }],
+		nextCursor: null,
+	});
+	client.setQueryData(tediEmailThreadQueryOptions(tediId, threadId).queryKey, {
+		thread,
+		messages: [message],
+	});
+	getAttachment.mockResolvedValueOnce({ contentBase64: "", truncated: false });
+	const downloadError = vi.spyOn(toast, "error");
+	const downloads: { url: string; filename: string }[] = [];
+	const clickLink = vi
+		.spyOn(HTMLAnchorElement.prototype, "click")
+		.mockImplementation(function (this: HTMLAnchorElement) {
+			downloads.push({ url: this.href, filename: this.download });
+		});
+	const createObjectURL = vi.fn((_blob: Blob) => "blob:empty-attachment");
+	vi.stubGlobal(
+		"URL",
+		class extends URL {
+			static createObjectURL = createObjectURL;
+			static revokeObjectURL = vi.fn();
+		},
+	);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const container = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(container);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<InboxCard tediId={tediId} />
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () =>
+			container
+				.querySelector<HTMLButtonElement>("[aria-expanded=false]")!
+				.click(),
+		);
+		await act(async () =>
+			container
+				.querySelector<HTMLButtonElement>('[aria-label="Attachments"] button')!
+				.click(),
+		);
+		expect(downloadError).not.toHaveBeenCalled();
+		expect(downloads).toEqual([
+			{ url: "blob:empty-attachment", filename: "empty.txt" },
+		]);
+		expect(createObjectURL.mock.calls[0]?.[0].size).toBe(0);
+	} finally {
+		await act(async () => root.unmount());
+		container.remove();
+		client.clear();
+		clickLink.mockRestore();
+		downloadError.mockRestore();
 		vi.unstubAllGlobals();
 	}
 });

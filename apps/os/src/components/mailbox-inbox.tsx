@@ -92,7 +92,7 @@ function AttachmentList({
 				attachmentId: attachment.id,
 				maxBytes: ATTACHMENT_DOWNLOAD_LIMIT,
 			});
-			if (result.truncated || !result.contentBase64) {
+			if (result.truncated || result.contentBase64 == null) {
 				throw new Error("This attachment is too large to download here.");
 			}
 			const blob = new Blob([base64ToBytes(result.contentBase64)], {
