@@ -44,12 +44,9 @@ export async function registerAppPrompts(agent: ServerContext): Promise<void> {
 		}
 
 		const promptCb: PromptCallback = (args) => {
-			let text = template;
-			for (const [key, value] of Object.entries(
-				args as Record<string, string>,
-			)) {
-				text = text.replaceAll(`{{${key}}}`, value);
-			}
+			const text = template.replace(/\{\{(\w+)\}\}/g, (match, key: string) =>
+				Object.hasOwn(args, key) ? (args[key] as string) : match,
+			);
 
 			return {
 				messages: [

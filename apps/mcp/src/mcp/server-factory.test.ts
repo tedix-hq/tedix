@@ -271,6 +271,42 @@ function catalogRow(
 	} as import("./server-context").AppTool;
 }
 
+it("renders prompt arguments literally in a single pass", async () => {
+	const cached = createCachedData();
+	cached.tools = [
+		catalogRow({
+			toolId: "literal_prompt",
+			toolTypeId: "prompt",
+			inputSchema: {
+				type: "object",
+				properties: {
+					value: { type: "string" },
+					other: { type: "string" },
+				},
+			},
+			config: { template: "{{value}}" },
+		}),
+	];
+	const server = await buildMcpServer(
+		cached,
+		undefined,
+		createEnv(),
+		createExecutionContext(),
+	);
+	try {
+		const { request } = await connectLegacyClient(server);
+		const response = await request("prompts/get", {
+			name: "literal_prompt",
+			arguments: { value: "$& {{other}}", other: "expanded" },
+		});
+		expect(response.result?.messages).toEqual([
+			{ role: "user", content: { type: "text", text: "$& {{other}}" } },
+		]);
+	} finally {
+		await server.close();
+	}
+});
+
 it("refuses a tools/call with malformed expectedAnnotations before execution", async () => {
 	const cached = createCachedData();
 	const toolId = "fixture_get_item";
