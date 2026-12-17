@@ -81,8 +81,10 @@ const pausedFile = () => join(configDir(), "runners-paused");
 const legacyPausedFile = () => join(app.getPath("userData"), "runners-paused");
 export function runnersPaused(): boolean {
 	if (existsSync(legacyPausedFile())) {
-		if (!existsSync(pausedFile()))
+		if (!existsSync(pausedFile())) {
+			mkdirSync(configDir(), { recursive: true, mode: 0o700 });
 			writeFileSync(pausedFile(), new Date().toISOString());
+		}
 		rmSync(legacyPausedFile(), { force: true });
 	}
 	return existsSync(pausedFile());
