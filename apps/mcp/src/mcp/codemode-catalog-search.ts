@@ -654,11 +654,14 @@ const QUERY_FILLER_TERMS = new Set([
 	"with",
 ]);
 
+// Each term can be scored against every row in the catalog.
+export const MAX_QUERY_TERMS = 16;
+
 /** A discovery query's search terms, without filler words when any remain. */
 export function searchQueryTerms(query: string): string[] {
 	const terms = normalizeSearchTerms(query);
 	const meaningful = terms.filter((term) => !QUERY_FILLER_TERMS.has(term));
-	return meaningful.length > 0 ? meaningful : terms;
+	return (meaningful.length > 0 ? meaningful : terms).slice(0, MAX_QUERY_TERMS);
 }
 
 function normalizeSearchText(value: string): string {

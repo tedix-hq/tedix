@@ -23,10 +23,18 @@ import { enforceNativeToolScopeGate } from "./tool-registration-policy";
 
 import { catalogToolCallables } from "./codemode-catalog-authorization";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
+import { MAX_QUERY_TERMS, searchQueryTerms } from "./codemode-catalog-search";
 import { withRetiredToolAliases } from "./retired-tool-aliases";
 import { addPlatformAliasGroups } from "./codemode-namespace-groups";
 import { platformCallableOwners } from "./codemode-connect-platform";
 import type { AppTool, ServerContext } from "./server-context";
+
+it("caps long catalog queries to the first meaningful search terms", () => {
+	const words = Array.from({ length: 500 }, (_, index) => `word${index}`);
+	const query = `the ${words[0]} ${words.join(" and ")}`;
+
+	expect(searchQueryTerms(query)).toEqual(words.slice(0, MAX_QUERY_TERMS));
+});
 
 function tool(overrides: Partial<AppTool>): AppTool {
 	return {
