@@ -5,9 +5,11 @@ import {
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Switch } from "@/components/kumo/switch";
 import { Textarea } from "@/components/kumo/textarea";
 import { osQuery } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 
 export function ConnectionResourceLimitsEditor({
 	row,
@@ -68,20 +70,31 @@ export function ConnectionResourceLimitsEditor({
 	};
 	return (
 		<div className="grid min-w-0 gap-3 border-t border-kumo-line pt-4">
-			<div className="flex flex-wrap items-center gap-3">
-				<Switch
-					className="min-h-6 min-w-11"
-					aria-label={`Limit repositories for ${row.accountLabel ?? row.provider.name}`}
-					checked={limited}
-					disabled={disabled}
-					onCheckedChange={(checked) => set({ limited: checked })}
-				/>
-				<span>
-					{limited
-						? "Only these repositories"
-						: "All repositories this account can access"}
-				</span>
-			</div>
+			{limits.isPending ? (
+				<div
+					role="status"
+					aria-label="Loading resource limits"
+					className="flex items-center gap-3"
+				>
+					<Skeleton aria-hidden="true" className="h-6 w-11 rounded-full" />
+					<Skeleton aria-hidden="true" className="h-4 w-48" />
+				</div>
+			) : limits.data ? (
+				<div className="flex flex-wrap items-center gap-3">
+					<Switch
+						className="min-h-6 min-w-11"
+						aria-label={`Limit repositories for ${row.accountLabel ?? row.provider.name}`}
+						checked={limited}
+						disabled={disabled}
+						onCheckedChange={(checked) => set({ limited: checked })}
+					/>
+					<span>
+						{limited
+							? "Only these repositories"
+							: "All repositories this account can access"}
+					</span>
+				</div>
+			) : null}
 			<p className="m-0 text-kumo-subtle">
 				{row.connectionInstanceId
 					? "Organization-wide limits still apply to this account."
@@ -119,8 +132,8 @@ export function ConnectionResourceLimitsEditor({
 			) : null}
 			{save.isError ? (
 				<p role="alert">
-					Resource limits could not be saved. Your changes are still here; try
-					again.
+					{errorMessage(save.error, "Resource limits could not be saved.")} Your
+					changes are still here; try again.
 				</p>
 			) : null}
 			{save.isSuccess ? <p role="status">Resource limits saved.</p> : null}

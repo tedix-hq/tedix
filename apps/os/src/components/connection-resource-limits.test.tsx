@@ -34,14 +34,19 @@ const flush = async () =>
 		await new Promise((done) => setTimeout(done, 20));
 	});
 
-async function mount({ failRead = false, failSave = false } = {}) {
+async function mount({
+	failRead = false,
+	failSave = false,
+	readReady = Promise.resolve(),
+} = {}) {
 	let allowedResources: ConnectionAllowedResources | null = null;
 	mocks.get.mockImplementation(async () => {
+		await readReady;
 		if (failRead) throw new Error("Unavailable");
 		return { allowedResources };
 	});
 	mocks.set.mockImplementation(async (input) => {
-		if (failSave) throw new Error("Unavailable");
+		if (failSave) throw new Error("This account no longer has access.");
 		allowedResources = input.allowedResources;
 		return { allowedResources };
 	});
@@ -84,7 +89,9 @@ it("saves an empty list as deny-all and keeps the draft after a failed save", as
 	await view.click(view.host.querySelector('[role="switch"]')!);
 	await view.click(view.save());
 	expect(mocks.set.mock.calls[0]![0].allowedResources).toEqual([]);
-	expect(view.host.textContent).toContain("could not be saved");
+	expect(view.host.querySelector('[role="alert"]')?.textContent).toContain(
+		"This account no longer has access.",
+	);
 	expect(
 		view.host.querySelector('[role="switch"]')?.getAttribute("aria-checked"),
 	).toBe("true");
@@ -92,11 +99,29 @@ it("saves an empty list as deny-all and keeps the draft after a failed save", as
 
 it("keeps settings read-only when the current limits cannot be read", async () => {
 	const view = await mount({ failRead: true });
-	expect(
-		view.host.querySelector<HTMLButtonElement>('[role="switch"]')!.disabled,
-	).toBe(true);
+	expect(view.host.querySelector('[role="switch"]')).toBeNull();
 	expect(view.save()).toBeUndefined();
 	expect(mocks.set).not.toHaveBeenCalled();
+});
+
+it("shows placeholders instead of the switch and its label until limits load", async () => {
+	const { promise, resolve } = Promise.withResolvers<void>();
+	const { host } = await mount({ readReady: promise });
+	expect(
+		host.querySelector('[role="status"]')?.getAttribute("aria-label"),
+	).toBe("Loading resource limits");
+	expect(host.querySelector('[role="switch"]')).toBeNull();
+	expect(host.textContent).not.toContain(
+		"All repositories this account can access",
+	);
+
+	resolve();
+	await flush();
+	expect(host.querySelector('[role="status"]')).toBeNull();
+	expect(host.querySelector('[role="switch"]')).not.toBeNull();
+	expect(host.textContent).toContain(
+		"All repositories this account can access",
+	);
 });
 
 it("links the repository textarea to its help text and validation message", async () => {
