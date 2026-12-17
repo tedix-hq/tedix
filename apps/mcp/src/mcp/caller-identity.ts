@@ -1,14 +1,17 @@
 import { readTediEndpointCeiling } from "../tedi-tool-ceiling";
 
-export type CallerAuthType =
-	| "user"
-	| "m2m"
-	| "tedi"
-	| "service"
-	| "apiKey"
-	| "oauth"
-	| "external_agent"
-	| "anonymous";
+const CALLER_AUTH_TYPES = [
+	"user",
+	"m2m",
+	"tedi",
+	"service",
+	"apiKey",
+	"oauth",
+	"external_agent",
+	"anonymous",
+] as const;
+
+export type CallerAuthType = (typeof CALLER_AUTH_TYPES)[number];
 
 export type DelegationMode =
 	| "agent"
@@ -467,7 +470,8 @@ function readAllowedToolsHeader(raw: string | null): string[] | null {
 export function extractCallerIdentity(
 	request: Request,
 ): CallerIdentity | undefined {
-	const authType = request.headers.get("x-tedix-auth-type");
+	const authTypeHeader = request.headers.get("x-tedix-auth-type");
+	const authType = CALLER_AUTH_TYPES.find((type) => type === authTypeHeader);
 	if (!authType) return undefined;
 	const trustedWorkflowHeaders = authType === "service";
 	const parsePositiveIntegerHeader = (name: string): number | undefined => {
@@ -506,7 +510,7 @@ export function extractCallerIdentity(
 		"x-tedix-auth-tenant-policy-fenced",
 	);
 	return {
-		authType: authType as CallerAuthType,
+		authType,
 		tenantPolicyFenced:
 			tenantPolicyFenced === "true" || tenantPolicyFenced === "false"
 				? tenantPolicyFenced === "true"

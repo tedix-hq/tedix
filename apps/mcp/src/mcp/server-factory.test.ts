@@ -185,7 +185,15 @@ it("shares one app context lookup between concurrent cold-cache callers", async 
 	);
 });
 
-describe("extractCallerIdentity — trusted workflow provenance", () => {
+describe("extractCallerIdentity", () => {
+	it("rejects an unknown auth type", () => {
+		const request = new Request("https://mcp.test/mcp", {
+			headers: { "x-tedix-auth-type": "bogus" },
+		});
+
+		expect(extractCallerIdentity(request)).toBeUndefined();
+	});
+
 	it("ignores workflow trust headers on non-service identities", () => {
 		const identity = extractCallerIdentity(
 			new Request("https://mcp.test/mcp", {
@@ -201,6 +209,7 @@ describe("extractCallerIdentity — trusted workflow provenance", () => {
 			}),
 		);
 
+		expect(identity?.authType).toBe("oauth");
 		expect(identity?.workflowStepId).toBeUndefined();
 		expect(identity?.skillRunId).toBeUndefined();
 		expect(identity?.skillId).toBeUndefined();
