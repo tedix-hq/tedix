@@ -336,6 +336,28 @@ export const updateRequestProcedure = writeOs.updateRequest.handler(
 				ErrorCodes.BAD_REQUEST,
 				"Closing a request as done needs evidence: a commit SHA, link or note",
 			);
+		if (input.acceptanceChecks && !input.workItemId)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Acceptance checks require canonical Work",
+			);
+		const requestScope = {
+			organizationId: owner.organizationId,
+			userId: owner.userId,
+			id: input.id,
+		};
+		if (input.workItemId) {
+			const source = await getAgentSessionRequest(context.db, requestScope);
+			if (!source) throw createError(ErrorCodes.NOT_FOUND, "Request not found");
+			const { bindLocalKernelRequest } =
+				await import("../../kernel/request-local-source");
+			await bindLocalKernelRequest(
+				context,
+				source,
+				input.workItemId,
+				input.acceptanceChecks ?? [],
+			);
+		}
 		await updateAgentSessionRequests(context.db, {
 			...owner,
 			updates: [
@@ -348,11 +370,7 @@ export const updateRequestProcedure = writeOs.updateRequest.handler(
 			],
 			now: new Date().toISOString(),
 		});
-		const row = await getAgentSessionRequest(context.db, {
-			organizationId: owner.organizationId,
-			userId: owner.userId,
-			id: input.id,
-		});
+		const row = await getAgentSessionRequest(context.db, requestScope);
 		if (!row) throw createError(ErrorCodes.NOT_FOUND, "Request not found");
 		return { request: requestOutput(row) };
 	},

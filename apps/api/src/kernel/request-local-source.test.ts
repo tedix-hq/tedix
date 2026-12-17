@@ -1,3 +1,4 @@
+import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
@@ -10,6 +11,7 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { recordAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import { getKernelRequest } from "@tedix/db/queries/kernel-requests";
 import type { BaseContext } from "../rpc/orpc";
+import { updateRequestProcedure } from "../rpc/routers/work-agent-session-events";
 import {
 	captureLocalKernelRequests,
 	bindLocalKernelRequest,
@@ -30,18 +32,22 @@ vi.mock("@tedix/db/queries/kernel-runtime-support", () => ({
 }));
 const now = "2026-10-17T10:00:00.000Z";
 const owner = { organizationId: "org-example", userId: "user-ada" };
+const projectId = "00000000-0000-4000-8000-000000000001";
+const workItemId = "00000000-0000-4000-8000-000000000011";
 const session = {
 	...owner,
 	harness: "codex" as const,
 	sessionKey: "session-one",
 	sourceAt: now,
 };
-async function fixture() {
+async function fixture(workProjectId = projectId) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbClient(createD1Facade(sqlite));
 	const context = {
+		...owner,
 		db,
 		env: {},
+		headers: new Headers(),
 		authType: "user",
 		user: { sub: owner.userId },
 	} as BaseContext;
@@ -62,14 +68,14 @@ async function fixture() {
 	const source = (
 		await db
 			.update(agentSessionRequests)
-			.set({ projectId: "project-one", updatedAt: now })
+			.set({ projectId, updatedAt: now })
 			.where(eq(agentSessionRequests.id, recorded!.id))
 			.returning()
 	)[0]!;
 	await db.insert(workItems).values({
-		id: "work-one",
+		id: workItemId,
 		orgId: owner.organizationId,
-		projectId: "project-one",
+		projectId: workProjectId,
 		title: "Authorized brief",
 		disposition: "completed",
 		admissionSpecRevision: "test",
@@ -110,23 +116,58 @@ describe("private local request adapter", () => {
 			captureLocalKernelRequests(context, { ...session, userId: "user-other" }),
 		).rejects.toThrow("owner mismatch");
 	});
-	it("refuses cross-owner and wrong-project binding", async () => {
+	it("returns FORBIDDEN for cross-owner binding", async () => {
 		const { context, source } = await fixture();
 		await expect(
 			bindLocalKernelRequest(
 				context,
 				{ ...source, userId: "user-other" },
-				"work-one",
+				workItemId,
 				[],
 			),
-		).rejects.toThrow("owner mismatch");
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+
+	it("returns BAD_REQUEST from updateRequest for Work in another project", async () => {
+		const { context, source } = await fixture(
+			"00000000-0000-4000-8000-000000000002",
+		);
 		await expect(
-			bindLocalKernelRequest(
-				context,
-				{ ...source, projectId: "project-other" },
-				"work-one",
-				[],
+			call(
+				updateRequestProcedure,
+				{ id: source.id, status: source.status, workItemId },
+				{ context },
 			),
-		).rejects.toThrow("share the same");
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message:
+				"Request and Work must share the same organization and filed project",
+		});
+	});
+
+	it("returns CONFLICT from updateRequest when another Work owns the binding", async () => {
+		const { context, db, source } = await fixture();
+		const otherWorkItemId = "00000000-0000-4000-8000-000000000012";
+		await db.insert(workItems).values({
+			id: otherWorkItemId,
+			orgId: owner.organizationId,
+			projectId,
+			title: "Another brief",
+			disposition: "completed",
+			admissionSpecRevision: "test",
+			createdAt: now,
+		});
+		const update = { id: source.id, status: source.status };
+		await call(updateRequestProcedure, { ...update, workItemId }, { context });
+		await expect(
+			call(
+				updateRequestProcedure,
+				{ ...update, workItemId: otherWorkItemId },
+				{ context },
+			),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "Request already belongs to another canonical Work",
+		});
 	});
 });

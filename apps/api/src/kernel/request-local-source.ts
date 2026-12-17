@@ -14,7 +14,7 @@ import {
 } from "@tedix/db/queries/kernel-requests";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
-import type { BaseContext } from "../rpc/orpc";
+import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { applyKernelRequestEvent, driveKernelRequest } from "./request-driver";
 import { receivedKernelRequest, kernelWorkOrder } from "./request-coordinator";
 import { readKernelRequestPolicy } from "./request-home-source";
@@ -84,27 +84,33 @@ export async function bindLocalKernelRequest(
 		(context.userId ?? context.user?.sub ?? context.descopeUserId) !==
 		source.userId
 	)
-		throw new Error("Private request owner mismatch");
+		throw createError(ErrorCodes.FORBIDDEN, "Private request owner mismatch");
 	const policy = await readKernelRequestPolicy(context, source.organizationId);
-	if (!policy) throw new Error("Kernel request acceptance is not configured");
+	if (!policy)
+		throw createError(
+			ErrorCodes.PRECONDITION_FAILED,
+			"Kernel request acceptance is not configured",
+		);
 	if (
 		policy.localSessionKeys &&
 		!policy.localSessionKeys.includes(source.sessionKey)
 	)
-		throw new Error("Session is outside the configured acceptance cohort");
+		throw createError(
+			ErrorCodes.PRECONDITION_FAILED,
+			"Session is outside the configured acceptance cohort",
+		);
 	const work = await getWorkItemById(
 		context.db,
 		workItemId,
 		source.organizationId,
 	);
 	if (!work || work.projectId !== source.projectId)
-		throw new Error(
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
 			"Request and Work must share the same organization and filed project",
 		);
 	let row = await capture(context, source, policy);
 	if (!row) throw new Error("Private source ownership unavailable");
-	if (row.snapshot.workItemId && row.snapshot.workItemId !== workItemId)
-		throw new Error("Request already belongs to another canonical Work");
 	const now = new Date().toISOString();
 	if (row.snapshot.state === "received")
 		row = await applyKernelRequestEvent(
@@ -113,6 +119,11 @@ export async function bindLocalKernelRequest(
 			{ kind: "file", workItemId },
 			policy,
 			now,
+		);
+	if (row.snapshot.workItemId && row.snapshot.workItemId !== workItemId)
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"Request already belongs to another canonical Work",
 		);
 	if (row.snapshot.state === "filed")
 		row = await applyKernelRequestEvent(

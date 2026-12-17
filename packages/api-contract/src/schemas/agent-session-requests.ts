@@ -163,6 +163,8 @@ export const UpdateAgentSessionRequestInputSchema = z.strictObject({
 		.max(300)
 		.optional()
 		.describe("Why: a commit SHA, link or note. Required for `done`."),
+	workItemId: z.uuid().optional(),
+	acceptanceChecks: z.array(KernelAcceptanceCheckSchema).max(20).optional(),
 });
 
 export const UpdateAgentSessionRequestResultSchema = z.strictObject({
