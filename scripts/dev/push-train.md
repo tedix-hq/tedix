@@ -97,15 +97,16 @@ is active and checks landing on `origin/main` before settling it.
 Without a ticket ID, `bun run push --status` fetches main and checks whether the
 current checkout's commit is on `origin/main`.
 
-The lock records the running train's tickets. The queue stops starting work
-after nine minutes, reserving the rest of the ten-minute target for cleanup
-and checking publication if Git timed out. The base budgets are four minutes
-per `git push`, 90 seconds per queue gate, 150 seconds for API parity, and
-30 seconds for an authorization read. These budgets double above a one-minute
-load of 80 and triple above 120, subject to the enclosing deadline. Each
-authorization pass is capped at three minutes, and the gate lock waits up to
-30 seconds. A shared gate timeout leaves the candidate's tickets queued.
-The next candidate runs its full checks and both live authorization passes.
+The lock records the running train's tickets. After nine minutes, the holder
+stops starting candidates. An active push keeps the lock and can finish within
+its own budget. Unfinished lanes keep their tickets for another hold. The base
+budgets are four minutes per `git push`, 90 seconds per queue gate, 150 seconds
+for API parity, and 30 seconds for an authorization read. These budgets double
+above a one-minute load of 80 and triple above 120, subject to their enclosing
+command's deadline. Each authorization pass is capped at three minutes, and the
+gate lock waits up to 30 seconds. A shared gate timeout leaves the candidate's
+tickets queued. The next candidate runs its full checks and both live
+authorization passes.
 
 Every lock hold appends its duration to
 `<git-common-dir>/push-queue-history.jsonl` (at least the last 200 or 48 hours).

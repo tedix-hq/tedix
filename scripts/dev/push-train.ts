@@ -394,8 +394,6 @@ type Attempt = {
 const UNJUDGED: GateVerdict = { kind: "change", gate: "pre-push gates" };
 const UNREACHABLE = refusalSentence({ reason: "fetch" });
 const CHECKOUT_RECOVERY_MS = 60_000;
-export const HOLD_EXPIRED =
-	"Push refused: the push queue reached its time limit before this lane could pass all gates; run bun run push again.";
 const SKIP_MESSAGES: Record<Skip["reason"], string> = {
 	conflict: refusalSentence({ reason: "conflict" }),
 	scan: refusalSentence({ reason: "secret-scan" }),
@@ -480,13 +478,7 @@ export async function runTrain(
 		rmSync(ticket.file, { force: true });
 	};
 	const remaining = () => deadline - Date.now();
-	const refuseExpired = (batch: TrainTicket[]) => {
-		if (remaining() > 0) return false;
-		for (const ticket of batch)
-			complete(ticket, { code: 1, message: HOLD_EXPIRED });
-		return true;
-	};
-	if (refuseExpired(tickets)) return false;
+	if (remaining() <= 0) return false;
 	// Vite cannot load workspace tests from Git's metadata directory.
 	const worktreeRoot = join(commonDir, "..", ".worktrees");
 	mkdirSync(worktreeRoot, { recursive: true });
@@ -587,12 +579,14 @@ export async function runTrain(
 	const integration = setup.path;
 	const journal = join(commonDir, `${basename(integration)}.json`);
 	try {
+		if (remaining() <= 0) return false;
 		const remote = trainGit(integration, [
 			"remote",
 			"get-url",
 			"--push",
 			"origin",
 		]);
+		if (remote.status === TIMED_OUT && remaining() <= 0) return false;
 		if (!remote.ok)
 			throw new Error("could not identify the integration remote");
 		const requirePrivateRules = pushesToCanonicalRepo(remote.out);
@@ -689,7 +683,9 @@ export async function runTrain(
 						requeue: "git fetch",
 					};
 				if (fetch.status !== 0) break;
-				const base = trainGit(integration, ["rev-parse", "origin/main"]).out;
+				if (remaining() <= 0)
+					return { pushed: false, accepted, skipped, requeue: "queue hold" };
+				const base = git(integration, ["rev-parse", "origin/main"]).out;
 				if (!base) break;
 				const reset = trainGit(integration, ["reset", "--hard", base]);
 				if (reset.status === TIMED_OUT)
@@ -770,12 +766,14 @@ export async function runTrain(
 					renameSync(`${journal}.tmp`, journal);
 				}
 				const started = performance.now();
+				// The hold limits when a candidate can start. Once started, give
+				// its gates their normal per-push budget.
 				const push = git(
 					integration,
 					["push", ...(dryRun ? ["--dry-run"] : []), "origin", "HEAD:main"],
 					ranges,
 					peers,
-					Math.min(pushLoadBudget(CANDIDATE_TIMEOUT_MS, load1), remaining()),
+					pushLoadBudget(CANDIDATE_TIMEOUT_MS, load1),
 				);
 				const pushMs = Math.round(performance.now() - started);
 				const gates = gateTimings(push.err);
@@ -851,12 +849,8 @@ export async function runTrain(
 					};
 				if (
 					verdict?.kind === "infrastructure" ||
-					fetchPushMain(
-						integration,
-						detachedGitEnv(),
-						Math.min(deadline, Date.now() + GIT_TIMEOUT_MS),
-					).status !== 0 ||
-					trainGit(integration, ["rev-parse", "origin/main"]).out === base
+					fetchPushMain(integration, detachedGitEnv()).status !== 0 ||
+					git(integration, ["rev-parse", "origin/main"]).out === base
 				)
 					break;
 			}

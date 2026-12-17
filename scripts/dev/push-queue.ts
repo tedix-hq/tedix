@@ -94,7 +94,6 @@ import {
 	finishLane,
 	gateTimedOut,
 	gateTimings,
-	HOLD_EXPIRED,
 	laneUnchanged,
 	readLane,
 	readResult,
@@ -404,26 +403,32 @@ export function sharesHistoryWithMain(cwd = process.cwd()): boolean {
 	return git(["merge-base", "HEAD", "origin/main"], false, cwd).ok;
 }
 
-function fetchAndRebase(deadline: number, expectedMain?: string): boolean {
+function fetchAndRebase(
+	deadline: number,
+	expectedMain?: string,
+): "ready" | "expired" | "failed" {
+	if (Date.now() >= deadline) return "expired";
 	const fetch = fetchPushMain(
 		process.cwd(),
 		process.env,
 		Math.min(deadline, Date.now() + GIT_TIMEOUT_MS),
 	);
 	if (fetch.stderr) process.stderr.write(fetch.stderr);
+	if (fetch.status === TIMED_OUT && Date.now() >= deadline) return "expired";
 	if (fetch.status !== 0) {
 		if (fetch.error) console.error(fetch.error.message);
 		console.error(refusalSentence({ reason: "fetch" }));
-		return false;
+		return "failed";
 	}
 	if (!sharesHistoryWithMain()) {
 		console.error(refusalSentence({ reason: "replaced-history" }));
-		return false;
+		return "failed";
 	}
 	if (expectedMain && git(["rev-parse", "origin/main"]).out !== expectedMain) {
 		console.error(refusalSentence({ reason: "expected-main" }));
-		return false;
+		return "failed";
 	}
+	if (Date.now() >= deadline) return "expired";
 	const rebase = runBounded(
 		["git", "rebase", "origin/main"],
 		Math.min(GIT_TIMEOUT_MS, deadline - Date.now()),
@@ -432,8 +437,9 @@ function fetchAndRebase(deadline: number, expectedMain?: string): boolean {
 			stdio: "inherit",
 		},
 	);
-	if (rebase.status === 0) return true;
+	if (rebase.status === 0) return "ready";
 	git(["rebase", "--abort"]);
+	if (rebase.status === TIMED_OUT && Date.now() >= deadline) return "expired";
 	console.error(
 		rebase.status === TIMED_OUT
 			? refusalSentence({
@@ -442,13 +448,12 @@ function fetchAndRebase(deadline: number, expectedMain?: string): boolean {
 				})
 			: refusalSentence({ reason: "conflict" }),
 	);
-	return false;
+	return "failed";
 }
 
 function pushOnce(
 	head: string,
 	dryRun: boolean,
-	deadline: number,
 	onCandidate: (timing: CandidateTiming) => void,
 	lane: CandidateTiming["lanes"][number],
 ): {
@@ -466,10 +471,7 @@ function pushOnce(
 	const load1 = loadavg()[0] ?? 0;
 	const push = runBounded(
 		["git", ...args],
-		Math.min(
-			pushLoadBudget(CANDIDATE_TIMEOUT_MS, load1),
-			deadline - Date.now(),
-		),
+		pushLoadBudget(CANDIDATE_TIMEOUT_MS, load1),
 		{ encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
 	);
 	const { stdout = "", stderr = "" } = push;
@@ -503,11 +505,7 @@ function pushOnce(
 	const verdict = pushRejection(`${stdout}\n${stderr}`);
 	if (gateTimedOut(verdict, gates)) return { outcome: "retry", verdict };
 	// Gates or the remote said no. It was a race only if main moved past us.
-	fetchPushMain(
-		process.cwd(),
-		process.env,
-		Math.min(deadline, Date.now() + GIT_TIMEOUT_MS),
-	);
+	fetchPushMain();
 	return git(["merge-base", "--is-ancestor", "origin/main", head]).ok
 		? { outcome: "failed", verdict }
 		: { outcome: "main-moved" };
@@ -733,8 +731,16 @@ async function main() {
 			await Bun.sleep(POLL_MS);
 		}
 	};
+	const requeue = async (reason: string) => {
+		console.log(`push: ${reason}; keeping ticket ${ticketName} queued.`);
+		// A single push rebases its checkout. Its original lane snapshot
+		// cannot join a train, but its ticket still holds its place.
+		writeFileSync(ticket, "", { mode: 0o600 });
+		releaseLock();
+		await Bun.sleep(REQUEUE_PAUSE_MS);
+	};
 	let expectedHead = head.out;
-	for (;;) {
+	queue: for (;;) {
 		await waitForLock();
 		held = true;
 		heldAt = Date.now();
@@ -777,7 +783,6 @@ async function main() {
 				onFailure: (cwd: string, verdict: GateVerdict) =>
 					chargeRejection(retryFile, ticketKey(cwd), verdict),
 				onPass: (cwd: string) => {
-					if (Date.now() >= deadline) return;
 					recordRetry(retryFile, {
 						key: ticketKey(cwd),
 						gate: "pass",
@@ -831,6 +836,10 @@ async function main() {
 			if (result) finishTrain(result);
 			if (!existsSync(ticket))
 				throw new Error("train did not return this lane's result");
+			if (Date.now() >= deadline)
+				console.log(
+					`push: queue hold expired; keeping ticket ${ticketName} queued.`,
+				);
 			releaseLock();
 			await Bun.sleep(REQUEUE_PAUSE_MS);
 			continue;
@@ -841,20 +850,24 @@ async function main() {
 			`push: lock held; rebasing onto origin/main${dryRun ? " (dry run)" : ""}.`,
 		);
 
-		let requeued = false;
 		for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-			if (Date.now() >= deadline) {
-				console.error(HOLD_EXPIRED);
-				process.exit(1);
-			}
 			const integrationStarted = performance.now();
-			if (!fetchAndRebase(deadline, expectedMain)) process.exit(1);
+			const integration = fetchAndRebase(deadline, expectedMain);
+			if (integration === "failed") process.exit(1);
+			if (integration === "expired") {
+				await requeue("queue hold expired");
+				continue queue;
+			}
 			const rebased = git(["rev-parse", "HEAD"]);
 			if (!rebased.ok) throw new Error(rebased.err);
+			expectedHead = rebased.out;
+			if (Date.now() >= deadline) {
+				await requeue("queue hold expired");
+				continue queue;
+			}
 			const outcome = pushOnce(
 				rebased.out,
 				dryRun,
-				deadline,
 				(timing) => candidates.push(timing),
 				{
 					ticket: ticketName,
@@ -881,17 +894,8 @@ async function main() {
 				process.exit(0);
 			}
 			if (outcome.outcome === "retry") {
-				console.log(
-					`push: ${outcome.verdict?.gate} timed out; keeping ticket ${ticketName} queued.`,
-				);
-				expectedHead = rebased.out;
-				// A single push rebases its checkout. The original lane snapshot
-				// can no longer join a train, but its ticket still holds its place.
-				writeFileSync(ticket, "", { mode: 0o600 });
-				releaseLock();
-				await Bun.sleep(REQUEUE_PAUSE_MS);
-				requeued = true;
-				break;
+				await requeue(`${outcome.verdict?.gate} timed out`);
+				continue queue;
 			}
 			if (outcome.outcome === "failed") {
 				console.error(
@@ -906,7 +910,6 @@ async function main() {
 					`push: main moved elsewhere; rebasing and retrying (${attempt + 1}/${MAX_RETRIES}).`,
 				);
 		}
-		if (requeued) continue;
 		console.error(refusalSentence({ reason: "main-moving" }));
 		process.exit(1);
 	}

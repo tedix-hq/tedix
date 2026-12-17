@@ -21,7 +21,6 @@ import { join, resolve } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import {
 	admitTrainLanes,
-	HOLD_EXPIRED,
 	suspectLanes,
 	readResult,
 	recoverTrainResults,
@@ -422,7 +421,7 @@ fi
 		}
 	}, 50_000);
 
-	test("a train out of time refuses lanes before integrating", async () => {
+	test("an expired hold keeps its tickets and the next train can finish a gate past its hold", async () => {
 		const f = fixture(2);
 		expect(
 			await runTrain(
@@ -434,11 +433,34 @@ fi
 				Date.now(),
 			),
 		).toBe(false);
-		expect(
-			f.tickets.map((ticket) => readResult(ticket.result)?.message),
-		).toEqual([HOLD_EXPIRED, HOLD_EXPIRED]);
 		expect(git(f.remote, "rev-parse", "main")).toBe(f.tickets[0]!.lane.base);
-	}, 30_000);
+		for (const ticket of f.tickets) {
+			expect(readResult(ticket.result)).toBeNull();
+			expect(existsSync(ticket.file)).toBe(true);
+		}
+
+		const deadline = Date.now() + 60_000;
+		// Check the deadline the hook inherits without waiting out the hold.
+		writeFileSync(
+			join(f.common, "hooks/pre-push"),
+			`#!/bin/sh\ntest "$TEDIX_PUSH_DEADLINE_MS" -gt ${deadline + 30_000}\n`,
+			{ mode: 0o755 },
+		);
+		expect(
+			await runTrain(
+				f.repo,
+				f.common,
+				f.tickets,
+				undefined,
+				undefined,
+				deadline,
+			),
+		).toBe(true);
+		for (const [index, ticket] of f.tickets.entries()) {
+			expect(readResult(ticket.result)?.code).toBe(0);
+			expect(git(f.remote, "show", `main:file-${index}`)).toBe(String(index));
+		}
+	}, 45_000);
 
 	test("a lane whose credential ended is dropped before the gates, a late one keeps its place", async () => {
 		const f = fixture(4);
