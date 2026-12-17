@@ -2,7 +2,7 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import type { BaseContext } from "../../orpc";
-import { insertKernelRuntimeEvent } from "./run-store";
+import { insertKernelRuntimeEvent } from "./kernel-event-writes";
 import { homeRunProgress } from "./runtime-shared";
 import type { HomeToolWritePayload } from "./write-executor-owner-tool";
 

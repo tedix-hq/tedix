@@ -5,7 +5,7 @@ import { kernelRuntimeEvents } from "@tedix/db/schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { assembleHomeContext } from "./kernel/context-assembly";
-import { insertKernelRuntimeEvent } from "./kernel/run-store";
+import { insertKernelRuntimeEvent } from "./kernel/kernel-event-writes";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import {

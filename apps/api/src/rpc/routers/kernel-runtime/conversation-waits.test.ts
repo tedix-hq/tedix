@@ -8,8 +8,8 @@ const mocks = vi.hoisted(() => ({
 	listSubscriptions: vi.fn(),
 	disable: vi.fn(),
 }));
-vi.mock("../kernel/run-store", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../kernel/run-store")>()),
+vi.mock("../kernel/kernel-event-rows", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../kernel/kernel-event-rows")>()),
 	ensureHomeConversationAccess: mocks.access,
 }));
 vi.mock("@tedix/db/queries/provider-events", async (importOriginal) => ({

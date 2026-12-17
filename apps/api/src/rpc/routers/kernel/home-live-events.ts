@@ -9,7 +9,7 @@
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
-import { insertKernelRuntimeEvent } from "./run-store";
+import { insertKernelRuntimeEvent } from "./kernel-event-writes";
 import type { KernelTurnPhase } from "./turn-work-context";
 
 /**

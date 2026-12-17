@@ -21,7 +21,7 @@ import {
 	homeRunStatusFromChildStatus,
 	normalizeHomeRunRecord,
 } from "../kernel/run-store-normalization";
-import { insertKernelRuntimeEvent } from "../kernel/run-store";
+import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { reconcileHomeRunRowsFromChildStatus } from "../kernel/run-store-reconciliation";
 import { cancelPendingHomeRunApprovals } from "../kernel/write-approval-cancel";
 import { insertAuditEvent } from "@tedix/db/queries/audit";

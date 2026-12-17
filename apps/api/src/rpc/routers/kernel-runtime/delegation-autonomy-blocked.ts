@@ -2,10 +2,8 @@ import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import type { BaseContext } from "../../orpc";
-import {
-	asyncCompletionAssistantMessageId,
-	persistKernelTurnSettlement,
-} from "../kernel/run-store";
+import { asyncCompletionAssistantMessageId } from "../kernel/kernel-event-rows";
+import { persistKernelTurnSettlement } from "../kernel/kernel-event-writes";
 import { nonNullRecord } from "../kernel/runtime-shared";
 import { reviewDelegationAutonomy } from "./delegation-autonomy-review";
 

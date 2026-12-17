@@ -9,10 +9,8 @@ import {
 	nowIso,
 	resolveOrganizationId,
 } from "../kernel/runtime-shared";
-import {
-	ensureHomeConversationAccess,
-	insertKernelRuntimeEvent,
-} from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
+import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import {
 	observedLearningEventId,

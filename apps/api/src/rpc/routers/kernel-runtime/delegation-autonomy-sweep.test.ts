@@ -45,8 +45,8 @@ vi.mock("./delegation-recommendation-approval", () => ({
 vi.mock("./delegation-autonomy-workstation", () => ({
 	releaseWorkstationDelegationAutonomy: mocks.workstation,
 }));
-vi.mock("../kernel/run-store", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../kernel/run-store")>()),
+vi.mock("../kernel/kernel-event-writes", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../kernel/kernel-event-writes")>()),
 	persistKernelTurnSettlement: mocks.settle,
 }));
 

@@ -3,7 +3,7 @@ import {
 	readKernelToolResult,
 	utf8Page,
 } from "../../../services/kernel-tool-result-retention";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";

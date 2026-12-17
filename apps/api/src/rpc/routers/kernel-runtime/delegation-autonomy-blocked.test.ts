@@ -6,8 +6,10 @@ const mocks = vi.hoisted(() => ({ review: vi.fn(), settle: vi.fn() }));
 vi.mock("./delegation-autonomy-review", () => ({
 	reviewDelegationAutonomy: mocks.review,
 }));
-vi.mock("../kernel/run-store", () => ({
+vi.mock("../kernel/kernel-event-rows", () => ({
 	asyncCompletionAssistantMessageId: (id: string) => `${id}:completion`,
+}));
+vi.mock("../kernel/kernel-event-writes", () => ({
 	persistKernelTurnSettlement: mocks.settle,
 }));
 import { closePolicyBlockedDelegation } from "./delegation-autonomy-blocked";

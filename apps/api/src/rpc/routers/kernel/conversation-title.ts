@@ -61,7 +61,7 @@ import {
 	stripConversationTitleContext,
 } from "./conversation-index";
 import { configuredKernelRouteModel, type KernelEnv } from "./llm";
-import { insertKernelRuntimeEventWithStatus } from "./run-store";
+import { insertKernelRuntimeEventWithStatus } from "./kernel-event-writes";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 
 export const TITLE_SYSTEM_PROMPT =

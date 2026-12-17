@@ -26,7 +26,7 @@ import {
 	HOME_PLAN_ASSIGNMENT_SCOPE_INSTRUCTIONS,
 	previewPlanContent,
 } from "../kernel/plan-dispatch";
-import { normalizeRuntime } from "../kernel/run-store";
+import { normalizeRuntime } from "../kernel/kernel-event-rows";
 import {
 	childRunStatusKey,
 	errorMessage,

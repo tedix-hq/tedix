@@ -41,10 +41,8 @@ import {
 	homeDelegationVerdictMetadata,
 	HomeDelegationProofMetadata,
 } from "./run-store-content";
-import {
-	insertKernelRuntimeEvent,
-	asyncCompletionAssistantMessageId,
-} from "./run-store";
+import { insertKernelRuntimeEvent } from "./kernel-event-writes";
+import { asyncCompletionAssistantMessageId } from "./kernel-event-rows";
 
 /**
  * Read the caller-supplied output schema off a run row's opaque `metadata`

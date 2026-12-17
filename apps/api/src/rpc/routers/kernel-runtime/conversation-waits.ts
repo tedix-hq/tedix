@@ -5,7 +5,7 @@ import {
 import { wakeOnceCheckInAt } from "../../../services/provider-events/check-in";
 import { mcpEventSettings } from "../../../services/provider-events/types";
 import { disableSubscription } from "../../../services/provider-events/subscriptions";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";

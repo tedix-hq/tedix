@@ -46,10 +46,8 @@ import {
 	reconcileHomePlanRunRowFromChildStatus,
 	kernelUnblockEnqueue,
 } from "./run-store-plan";
-import {
-	asyncCompletionAssistantMessageId,
-	recordHomeDelegationDispatchFailure,
-} from "./run-store";
+import { asyncCompletionAssistantMessageId } from "./kernel-event-rows";
+import { recordHomeDelegationDispatchFailure } from "./run-store-dispatch-failure";
 import {
 	homeDelegationCompletionEventId,
 	recordHomeDelegationCompletionMessage,

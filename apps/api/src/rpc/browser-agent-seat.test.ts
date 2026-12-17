@@ -20,7 +20,7 @@ import {
 import { withAuth } from "./orpc-forwarded-identity";
 import { type BaseContext } from "./orpc";
 import { verifiedWorkItemCommentAuthor } from "./routers/work-items-principal";
-import { insertKernelRuntimeEvent } from "./routers/kernel/run-store";
+import { insertKernelRuntimeEvent } from "./routers/kernel/kernel-event-writes";
 import { defaultHomeConversationIdForCaller } from "./routers/kernel/conversation-origin";
 import { normalizeHomeMessage } from "./routers/kernel-runtime/policy-normalization";
 import { resolveCreator } from "./routers/workspace-request-context";

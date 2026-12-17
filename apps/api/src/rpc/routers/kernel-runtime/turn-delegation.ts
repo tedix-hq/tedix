@@ -33,12 +33,12 @@ import {
 import { deriveApprovalAuthority } from "../kernel/context-app-capabilities";
 import { ensureActiveKernelHarnessVersion } from "../../../services/harness-persistence";
 import { generateAndPersistHomeConversationTitle } from "../kernel/conversation-title";
+import { existingRunStartedCause } from "../kernel/kernel-event-rows";
 import {
-	existingRunStartedCause,
 	insertKernelRuntimeEvent,
-	insertKernelRuntimeRun,
 	persistKernelTurnSettlement,
-} from "../kernel/run-store";
+} from "../kernel/kernel-event-writes";
+import { insertKernelRuntimeRun } from "../kernel/kernel-run-rows";
 import {
 	readChildRunFinalAssistantMessage,
 	readChildRunFullResult,

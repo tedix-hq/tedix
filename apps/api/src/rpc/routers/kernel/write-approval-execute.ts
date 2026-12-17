@@ -9,7 +9,7 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
-import { persistKernelTurnSettlement } from "./run-store";
+import { persistKernelTurnSettlement } from "./kernel-event-writes";
 import {
 	errorMessage,
 	homeRunProgress,

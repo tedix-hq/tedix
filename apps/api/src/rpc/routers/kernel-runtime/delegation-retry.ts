@@ -20,10 +20,8 @@ import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
-import {
-	ensureHomeConversationAccess,
-	recordHomeDelegationDispatchFailure,
-} from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
+import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { insertWorkItemCommentIfAbsent } from "@tedix/db/queries/kernel-runtime-support";
 import {

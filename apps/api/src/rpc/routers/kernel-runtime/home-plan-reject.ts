@@ -9,7 +9,7 @@ import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { homeRunStatusFromPlanStatus } from "../kernel/home-plan";
-import { insertKernelRuntimeEvent } from "../kernel/run-store";
+import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import {
 	homeRunProgress,

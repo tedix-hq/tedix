@@ -48,8 +48,8 @@ const effects = vi.hoisted(() => ({
 		throw new Error("Unexpected external call");
 	}),
 }));
-vi.mock("../kernel/run-store", async (original) => ({
-	...(await original<typeof import("../kernel/run-store")>()),
+vi.mock("../kernel/kernel-event-writes", async (original) => ({
+	...(await original<typeof import("../kernel/kernel-event-writes")>()),
 	insertKernelRuntimeEvent: effects.event,
 }));
 vi.mock("../kernel/delegation-work-item", async (original) => ({

@@ -9,10 +9,16 @@ const existingCause = vi.fn();
 vi.mock("../../../kernel/runtime-submission-bridge", () => ({
 	claimKernelExecutionPolicy: (...args: unknown[]) => claim(...args),
 }));
-vi.mock("../kernel/run-store", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../kernel/run-store")>()),
+vi.mock("../kernel/kernel-event-rows", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../kernel/kernel-event-rows")>()),
 	existingRunStartedCause: (...args: unknown[]) => existingCause(...args),
+}));
+vi.mock("../kernel/kernel-event-writes", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../kernel/kernel-event-writes")>()),
 	insertKernelRuntimeEvent: (...args: unknown[]) => insertEvent(...args),
+}));
+vi.mock("../kernel/kernel-run-rows", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../kernel/kernel-run-rows")>()),
 	insertKernelRuntimeRun: (...args: unknown[]) => insertRun(...args),
 }));
 vi.mock("./governance-policy", async (importOriginal) => ({

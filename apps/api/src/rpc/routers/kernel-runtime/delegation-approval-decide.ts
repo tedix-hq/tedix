@@ -14,7 +14,7 @@ import {
 	offsetIso,
 	stringFromPayload,
 } from "../kernel/runtime-shared";
-import { insertKernelRuntimeEvent } from "../kernel/run-store";
+import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { approvedExecutionWorkOrder } from "./delegation-work-order";

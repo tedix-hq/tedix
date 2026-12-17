@@ -24,7 +24,7 @@ import {
 	stringFromPayload,
 	withTimeout,
 } from "../kernel/runtime-shared";
-import { recordHomeDelegationDispatchFailure } from "../kernel/run-store";
+import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { kernelDelegateRunner } from "./delegation-runners";

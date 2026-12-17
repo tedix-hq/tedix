@@ -5,7 +5,7 @@ import { captureHomeKernelRequest } from "../../../kernel/request-home-source";
 import { resolveHomeAttachments } from "./attachment-storage";
 import { userHoldsPermission } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { type VoiceSttEnv, resolveVoiceMessageContent } from "@tedix/voice/stt";
 import { defaultHomeConversationIdForCaller } from "../kernel/conversation-origin";
 import {

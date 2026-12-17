@@ -9,7 +9,7 @@ import {
 	readHomeDelegationAgentReview,
 } from "../kernel/delegation-approver";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import {
 	errorMessage,
 	nonNullRecord,

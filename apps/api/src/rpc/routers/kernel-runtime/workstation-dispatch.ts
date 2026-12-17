@@ -3,7 +3,7 @@ import {
 	type WorkstationDispatchTrigger,
 	dispatchWorkstationWorkOrder,
 } from "../kernel/workstation-dispatch";
-import { recordHomeDelegationDispatchFailure } from "../kernel/run-store";
+import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";
 import { kernelDelegateRunner } from "./delegation-runners";
 
 /** Dispatch an admitted work order through the certified workstation adapter. */

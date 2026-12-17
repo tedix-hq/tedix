@@ -13,7 +13,7 @@ import {
 	shouldFailSoftKernelRuntimeRead,
 	stringFromPayload,
 } from "../kernel/runtime-shared";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import {
 	type KernelConversationRow,
 	getKernelConversation,

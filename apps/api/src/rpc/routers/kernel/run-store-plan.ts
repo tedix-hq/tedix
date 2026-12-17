@@ -35,7 +35,7 @@ import {
 	nowIso,
 	shouldFailSoftHomeRunSetRead,
 } from "./runtime-shared";
-import { insertKernelRuntimeEvent } from "./run-store";
+import { insertKernelRuntimeEvent } from "./kernel-event-writes";
 
 /**
  * The unblock watcher's injected child-enqueue: the same cognitive-runtime

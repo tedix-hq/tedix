@@ -2,7 +2,7 @@ import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { auditActor } from "../../audit-helpers";
 import { nowIso, resolveOrganizationId } from "../kernel/runtime-shared";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { readWorkspaceConversationProjection } from "../../../services/workspace-conversation-projection";

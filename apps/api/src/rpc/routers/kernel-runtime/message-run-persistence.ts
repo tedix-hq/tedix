@@ -8,12 +8,10 @@ import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-
 import { recordDelegationFyi } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-work-item";
 import { directDelegationDispatchContent } from "../kernel/delegation-dispatch-staleness";
-import {
-	KERNEL_RUNTIME_BACKEND,
-	insertKernelRuntimeEvent,
-	persistKernelTurnStart,
-	recordHomeDelegationDispatchFailure,
-} from "../kernel/run-store";
+import { persistKernelTurnStart } from "../kernel/run-store";
+import { KERNEL_RUNTIME_BACKEND } from "../kernel/kernel-event-rows";
+import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
+import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { recordDetachedKernelFailure } from "../kernel/detached-turn-failure";
 import {

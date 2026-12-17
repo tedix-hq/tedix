@@ -1,6 +1,6 @@
 import type { BaseContext } from "../../orpc";
 import type { HarnessSubjectVersion } from "@tedix/api-contract/schemas/harness-version";
-import { KERNEL_RUNTIME_BACKEND } from "../kernel/run-store";
+import { KERNEL_RUNTIME_BACKEND } from "../kernel/kernel-event-rows";
 import {
 	listKernelRuntimeEvents,
 	updateKernelRuntimeEventMetadata,

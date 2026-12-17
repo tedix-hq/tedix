@@ -12,7 +12,7 @@ import {
 	listKernelRuntimeEvents,
 	listTediRuntimeEvents,
 } from "@tedix/db/queries/kernel-runtime-events";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import {
 	errorMessage,
 	resolveOrganizationId,

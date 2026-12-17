@@ -18,7 +18,7 @@ import {
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
-import { insertKernelRuntimeEvent } from "../kernel/run-store";
+import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { homeWorkstationAttachPayload } from "../kernel/workstation-attach";
 import {
 	readKernelUserMessageContent,

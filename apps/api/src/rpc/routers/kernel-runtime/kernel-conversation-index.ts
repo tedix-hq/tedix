@@ -8,7 +8,7 @@ import type {
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import { readPayloadText } from "./policy-normalization";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import {
 	type KernelRuntimeEvent,

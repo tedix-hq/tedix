@@ -33,7 +33,7 @@ import {
 	predictAgentRunId,
 } from "../kernel/runtime-shared";
 import { homePlanAssignmentDispatchContent } from "../kernel/plan-dispatch";
-import { insertKernelRuntimeEvent } from "../kernel/run-store";
+import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { resolveKernelFanOutCap } from "@tedix/api-contract/utils/kernel-write-approval";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";

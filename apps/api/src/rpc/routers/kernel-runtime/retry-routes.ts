@@ -4,7 +4,7 @@ import { isHomeRouteRetryable } from "@tedix/api-contract/utils/home-route-retry
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { nonNullRecord, resolveOrganizationId } from "../kernel/runtime-shared";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";

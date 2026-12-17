@@ -28,7 +28,7 @@ import {
 	shouldFailSoftHomeRunSetRead,
 	stringFromPayload,
 } from "../kernel/runtime-shared";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { reconcileHomeRunRowsFromChildStatus } from "../kernel/run-store-reconciliation";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { getOrganizationTedi } from "@tedix/db/queries/kernel-runtime-support";

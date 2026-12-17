@@ -1,12 +1,12 @@
 import { controlHomeRunSteering } from "./run-steering";
 import { steeringWithdrawalEventId } from "@tedix/db/queries/kernel-runtime-steering";
-import { insertKernelRuntimeEvent } from "../kernel/run-store";
+import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { deriveApprovalAuthority } from "../kernel/context-app-capabilities";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { ensureHomeConversationAccess } from "../kernel/run-store";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { nonNullRecord, resolveOrganizationId } from "../kernel/runtime-shared";
 import {
 	observedLearningEventId,

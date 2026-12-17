@@ -4,7 +4,7 @@ import {
 	insertKernelRuntimeEventWithStatus,
 	persistKernelTurnSettlement,
 	type KernelTurnSettlementInput,
-} from "./run-store";
+} from "./kernel-event-writes";
 
 const mocks = vi.hoisted(() => ({
 	settle: vi.fn(),

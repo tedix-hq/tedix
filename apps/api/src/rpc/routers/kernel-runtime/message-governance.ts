@@ -15,7 +15,7 @@ import {
 	ExecutionRequirementSchema,
 } from "@tedix/api-contract/schemas/execution-evidence";
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
-import { existingRunStartedCause } from "../kernel/run-store";
+import { existingRunStartedCause } from "../kernel/kernel-event-rows";
 import { classifyWorkstationDispatch } from "../kernel/dispatch-policy";
 import { stringFromPayload } from "../kernel/runtime-shared";
 import {

@@ -36,11 +36,11 @@ import { resolveConnectionAvailability } from "../../../services/connection-avai
 import { retainKernelToolResult } from "../../../services/kernel-tool-result-retention";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import {
-	ensureHomeConversationAccess,
 	insertKernelRuntimeEvent,
 	insertKernelRuntimeEventWithStatus,
-} from "../kernel/run-store";
+} from "../kernel/kernel-event-writes";
 import {
 	errorMessage,
 	nowIso,
