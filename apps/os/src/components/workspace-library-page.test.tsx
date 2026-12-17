@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
-import { act, useState } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	afterEach,
@@ -95,6 +95,8 @@ vi.mock("@/components/canvas-workspace-controls", () => ({
 	),
 }));
 
+import { SidebarProvider } from "./kumo/sidebar";
+import { OsSidebarWorkspaces } from "./os-sidebar-workspaces";
 import { WorkspaceLibraryPage } from "./workspace-library-page";
 
 (
@@ -157,7 +159,7 @@ function WorkspaceLibraryTestPage() {
 	return <WorkspaceLibraryPage view={view} onViewChange={setView} />;
 }
 
-async function renderPage() {
+async function renderPage(page: ReactNode = <WorkspaceLibraryTestPage />) {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 	});
@@ -166,9 +168,7 @@ async function renderPage() {
 	const root = createRoot(container);
 	act(() => {
 		root.render(
-			<QueryClientProvider client={queryClient}>
-				<WorkspaceLibraryTestPage />
-			</QueryClientProvider>,
+			<QueryClientProvider client={queryClient}>{page}</QueryClientProvider>,
 		);
 	});
 	await flush();
@@ -245,6 +245,53 @@ beforeEach(() => {
 
 afterEach(() => {
 	document.body.innerHTML = "";
+});
+
+describe("OsSidebarWorkspaces", () => {
+	it.each([
+		{ failedWorkspaces: true, failedPreferences: false },
+		{ failedWorkspaces: false, failedPreferences: true },
+		{ failedWorkspaces: true, failedPreferences: true },
+	])(
+		"retries only failed queries ($failedWorkspaces, $failedPreferences)",
+		async ({ failedWorkspaces, failedPreferences }) => {
+			const failure = new Error("Workspace request failed");
+			if (failedWorkspaces) api.workspaces.list.mockRejectedValueOnce(failure);
+			if (failedPreferences)
+				api.workspacePreferences.list.mockRejectedValueOnce(failure);
+
+			const { container, root } = await renderPage(
+				<SidebarProvider>
+					<OsSidebarWorkspaces />
+				</SidebarProvider>,
+			);
+			try {
+				const retry = container.querySelector(
+					'button[aria-label="Retry workspace shortcuts"]',
+				);
+				if (!retry) throw new Error("Workspace shortcuts Retry missing");
+				expect(container.textContent).toContain(
+					"Workspace shortcuts unavailable.",
+				);
+
+				click(retry);
+				await flush();
+
+				expect(api.workspaces.list).toHaveBeenCalledTimes(
+					failedWorkspaces ? 2 : 1,
+				);
+				expect(api.workspacePreferences.list).toHaveBeenCalledTimes(
+					failedPreferences ? 2 : 1,
+				);
+				expect(container.textContent).toContain("Revenue Ops");
+				expect(container.textContent).not.toContain(
+					"Workspace shortcuts unavailable.",
+				);
+			} finally {
+				act(() => root.unmount());
+			}
+		},
+	);
 });
 
 describe("WorkspaceLibraryPage", () => {

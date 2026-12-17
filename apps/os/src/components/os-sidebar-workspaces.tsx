@@ -6,6 +6,7 @@ import {
 import { WorkspaceMutedIcon } from "@/components/workspace-muted-icon";
 import { WorkspaceUnreadBadge } from "@/components/workspace-unread-badge";
 import {
+	ArrowClockwise,
 	ClockCounterClockwise,
 	PushPin,
 	SquaresFour,
@@ -225,9 +226,30 @@ export function OsSidebarWorkspaces() {
 	if (workspaces.isError || preferences.isError)
 		return (
 			<SidebarGroup>
-				<p className="m-0 px-3 text-kumo-danger text-tedix-label">
-					Workspace shortcuts unavailable.
-				</p>
+				{!collapsed && (
+					<p className="m-0 px-3 text-kumo-danger text-tedix-label">
+						Workspace shortcuts unavailable.
+					</p>
+				)}
+				<SidebarMenu>
+					<SidebarMenuItem>
+						<SidebarMenuButton
+							aria-label="Retry workspace shortcuts"
+							icon={ArrowClockwise}
+							tooltip="Retry workspace shortcuts"
+							disabled={
+								(workspaces.isError && workspaces.isFetching) ||
+								(preferences.isError && preferences.isFetching)
+							}
+							onClick={() => {
+								if (workspaces.isError) void workspaces.refetch();
+								if (preferences.isError) void preferences.refetch();
+							}}
+						>
+							Retry
+						</SidebarMenuButton>
+					</SidebarMenuItem>
+				</SidebarMenu>
 			</SidebarGroup>
 		);
 	if (!groups.favorites.length && !groups.recent.length) return null;
