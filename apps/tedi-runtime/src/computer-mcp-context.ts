@@ -1,3 +1,4 @@
+import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
 import type { ComputerWorkspaceScope } from "./computer-workspace-scope";
 import type { WorkstationTurnContext } from "./workstation-turn-context";
 import { skillWorkflowRunId } from "./mcp-authorization";
@@ -12,19 +13,18 @@ export async function computerMcpContext(
 }> {
 	const body =
 		request.method === "POST"
-			? await request
-					.clone()
-					.json()
-					.catch(() => null)
+			? await readBoundedJson(request).catch(() => null)
 			: null;
 	const meta =
 		body && typeof body === "object" && "params" in body
 			? (body as { params?: { _meta?: Record<string, unknown> } }).params?._meta
 			: undefined;
-	const field = (key: string) =>
-		typeof meta?.[key] === "string" && meta[key].trim()
-			? meta[key].slice(0, 512)
+	const field = (key: string) => {
+		const value = meta?.[key];
+		return typeof value === "string"
+			? value.trim().slice(0, 512) || undefined
 			: undefined;
+	};
 	// Home turns carry kernel correlation in metadata; skill workflows carry
 	// their run identity in gateway-authenticated headers.
 	const runId = field("io.tedix/kernelRunId") || skillWorkflowRunId(request);
