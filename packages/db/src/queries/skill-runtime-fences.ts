@@ -163,16 +163,19 @@ export function insertSkillRunEpochOutcomeFence(
 		db,
 		input,
 		"success",
-		notExists(
-			db
-				.select({ id: a.id })
-				.from(a)
-				.where(
-					and(
-						eq(a.runId, input.runId),
-						inArray(a.path, [input.outcomePaths[0], input.outcomePaths[1]]),
+		and(
+			notExists(operatorAbortedRestart(db, input.runId)),
+			notExists(
+				db
+					.select({ id: a.id })
+					.from(a)
+					.where(
+						and(
+							eq(a.runId, input.runId),
+							inArray(a.path, [input.outcomePaths[0], input.outcomePaths[1]]),
+						),
 					),
-				),
+			),
 		),
 	);
 }

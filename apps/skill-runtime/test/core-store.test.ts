@@ -242,16 +242,13 @@ for (const store of ["d1", "postgres"] as const) {
 		const rejects = (promise: Promise<unknown>, error: RegExp | string) =>
 			expect(promise).rejects.toThrow(error);
 		// A retired instance refuses later epoch starts, outcomes and restarts.
-		// The outcome fence only checks the run row, so an operator-abort
-		// receipt alone does not block it (checkOutcome=false).
-		const expectRetired = async (runId: string, checkOutcome = true) => {
+		const expectRetired = async (runId: string) => {
 			expect(await retired(runId)).toBe(true);
 			const refused = "WORKFLOW_INSTANCE_RETIRED";
 			const next = { db, runId, executionEpoch: 1 };
 			await rejects(recordWorkflowExecutionEpochStarted(next), refused);
 			const failed = { ...next, outcome: "failed" as const };
-			if (checkOutcome)
-				await rejects(recordWorkflowExecutionEpochOutcome(failed), refused);
+			await rejects(recordWorkflowExecutionEpochOutcome(failed), refused);
 			const late = { db, runId, restartId: "late" };
 			await rejects(claimWorkflowRestart(late), /permanently retired/);
 		};
@@ -638,7 +635,10 @@ for (const store of ["d1", "postgres"] as const) {
 				await abortAmbiguousWorkflowRestart({ ...abort, dedupeOnly: true }),
 			]).toEqual([{ deduplicated: false }, { deduplicated: true }]);
 			expect(await outcomeOf("abort-run", abortClaim.path)).toBe("failure");
-			await expectRetired("abort-run", false);
+			expect(
+				(await getSkillRun(db, "abort-run", "development"))?.workflowRetiredAt,
+			).toBeNull();
+			await expectRetired("abort-run");
 
 			// Epoch start evidence blocks an abort of the same reserved epoch.
 			await seedRun("started-run");
