@@ -7,7 +7,7 @@ import type { InteractionReplyDraft } from "@/components/work-interaction-draft"
 export const laneHandoffSchema = z.object({
 	nextClick: z.string().optional(),
 });
-export const offeredChoices = z.object({
+const offeredChoicesSchema = z.object({
 	laneNudge: z.object({ requestId: z.uuid() }).optional().catch(undefined),
 	laneHandoff: laneHandoffSchema.optional().catch(undefined),
 	followThrough: z
@@ -52,6 +52,7 @@ export const offeredChoices = z.object({
 		.optional()
 		.catch(undefined),
 });
+export const offeredChoices = offeredChoicesSchema.catch({});
 
 export function manualStep(metadata: unknown) {
 	const choices = offeredChoices.parse(metadata ?? {});

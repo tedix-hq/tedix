@@ -101,6 +101,47 @@ it("shows an accessible skeleton while reading the full request for a preview", 
 	expect(host.textContent).not.toContain("Loading request");
 });
 
+it.each([
+	{ kind: "string", metadata: "x" },
+	{ kind: "array", metadata: [] },
+])(
+	"shows the default actions when metadata is a non-object ($kind)",
+	async ({ metadata }) => {
+		client = new QueryClient({
+			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+		});
+		host = document.createElement("div");
+		document.body.append(host);
+		root = createRoot(host);
+		const request = { ...preview.request, metadata };
+		// Seed the raw payload to exercise metadata that violates the API type.
+		client.setQueryData<unknown>(
+			workInteractionDetailQueryOptions(request.id).queryKey,
+			{
+				request,
+				effectiveState: "open",
+				canRespond: true,
+				canCancel: false,
+				responses: { data: [], nextCursor: null, hasMore: false },
+			},
+		);
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkInteractionDecisionCard requestId={request.id} />
+				</QueryClientProvider>,
+			),
+		);
+
+		const labels = Array.from(
+			host.querySelectorAll("[data-decision-actions] button"),
+			(button) => button.textContent,
+		);
+		expect(labels).toContain("Answer");
+		expect(labels).toContain("Decline");
+	},
+);
+
 it("sends the original request to the person chosen on its card", async () => {
 	client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
