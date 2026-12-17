@@ -304,16 +304,6 @@ export const ResolveTenantPolicyCandidateInputSchema = z
 		args: z.record(z.string(), JsonValueSchema),
 	})
 	.strict();
-export const ResolveTenantPolicySourceCandidateInputSchema = z
-	.object({
-		organizationId: z.string().min(1),
-		rootAppId: z.string().min(1),
-		sourceAppId: z.string().min(1),
-		sourceToolRowId: z.string().min(1),
-		actorUserId: z.string().min(1),
-		args: z.record(z.string(), JsonValueSchema),
-	})
-	.strict();
 export const ResolveTenantPolicyCandidateResponseSchema = z.object({
 	candidate: z
 		.object({

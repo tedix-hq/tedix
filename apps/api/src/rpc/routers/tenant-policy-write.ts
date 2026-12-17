@@ -440,55 +440,6 @@ export const resolveTenantPolicyCandidate =
 		};
 	});
 
-export const resolveTenantPolicySourceCandidate =
-	serviceOs.resolveTenantPolicySourceCandidate.handler(
-		async ({ input, context }) => {
-			await assertGatewayOrganization(context, input.organizationId);
-			const subjectKeys = [JSON.stringify(["user", input.actorUserId])];
-			const rows = await findTenantToolPolicyCandidatesBySource(context.db, {
-				...input,
-				subjectKeys,
-			});
-			const row = uniqueSubjectMount(rows, subjectKeys);
-			if (!row || row.revokedAt || !row.mountDigest) return { candidate: null };
-			const parsed = TenantToolPolicyProfileDescriptorSchema.safeParse(
-				row.mountDescriptor,
-			);
-			if (
-				!parsed.success ||
-				parsed.data.actorUserId !== input.actorUserId ||
-				parsed.data.mount.rootAppId !== input.rootAppId ||
-				parsed.data.mount.sourceAppId !== input.sourceAppId ||
-				parsed.data.mount.sourceToolRowId !== input.sourceToolRowId
-			)
-				return { candidate: null };
-			const decision = await resolveTenantToolPolicyForGateway(context, {
-				organizationId: input.organizationId,
-				descriptor: parsed.data,
-				descriptorDigest: row.mountDigest,
-				args: input.args,
-			});
-			if (
-				!decision.matched ||
-				!decision.revisionId ||
-				!decision.ruleDigest ||
-				(!decision.effect && !decision.defaultAsk)
-			)
-				return { candidate: null };
-			return {
-				candidate: {
-					descriptor: parsed.data,
-					descriptorDigest: row.mountDigest,
-					revisionId: decision.revisionId,
-					ruleDigest: decision.ruleDigest,
-					...(decision.effect
-						? { effect: decision.effect }
-						: { defaultAsk: true as const }),
-				},
-			};
-		},
-	);
-
 export const resolveTenantPolicyOrganizationPresence =
 	serviceOs.resolveTenantPolicyOrganizationPresence.handler(
 		async ({ input, context }) => {

@@ -472,18 +472,6 @@ describe("profile-bound tenant policy", () => {
 		expect(await candidate("another")).toBeNull();
 		expect(await discovery("owner")).toEqual({ potential: true });
 		expect(await discovery("another")).toEqual({ potential: false });
-		const sourceInput = { ...source, actorUserId: "owner", args };
-		mocks.sourceCandidates.mockResolvedValue([row]);
-		expect(
-			(await service.resolveTenantPolicySourceCandidate(sourceInput)).candidate,
-		).toMatchObject({ revisionId: "rule" });
-		mocks.sourceCandidates.mockResolvedValue([
-			row,
-			{ ...row, id: "ambiguous", mountedToolId: "other" },
-		]);
-		expect(
-			(await service.resolveTenantPolicySourceCandidate(sourceInput)).candidate,
-		).toBeNull();
 		const replayArgs = {};
 		const binding = {
 			descriptor,

@@ -43,7 +43,6 @@ import {
 	ResolveTenantToolPolicyInputSchema,
 	ResolveTenantToolPolicyResponseSchema,
 	ResolveTenantPolicyCandidateInputSchema,
-	ResolveTenantPolicySourceCandidateInputSchema,
 	ResolveTenantPolicyDiscoveryInputSchema,
 	ResolveTenantPolicyDiscoveryResponseSchema,
 	ResolveMachinePolicyCandidateInputSchema,
@@ -338,16 +337,6 @@ export const mcpGovernanceContract = oc
 				mcp: { hidden: true },
 			})
 			.input(ResolveTenantPolicyCandidateInputSchema)
-			.output(ResolveTenantPolicyCandidateResponseSchema),
-		resolveTenantPolicySourceCandidate: oc
-			.route({
-				method: "POST",
-				path: "/resolve-tenant-policy-source-candidate",
-				summary:
-					"Find one unambiguous source policy candidate without authorizing execution",
-				mcp: { hidden: true },
-			})
-			.input(ResolveTenantPolicySourceCandidateInputSchema)
 			.output(ResolveTenantPolicyCandidateResponseSchema),
 		resolveTenantPolicyDiscovery: oc
 			.route({
