@@ -23,6 +23,12 @@ export const listProviderIdentityProfiles = authOs.listProviderIdentityProfiles
 export const probeProviderIdentityProfile = authOs.probeProviderIdentityProfile
 	.use(AUTHZ.settingsWrite)
 	.handler(async ({ input, context }) => {
+		const { userId } = context;
+		if (context.authType !== "user" || !userId)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"A signed-in user is required to probe a provider identity",
+			);
 		const organizationId = requireOrgId(context);
 		const result = await probeReviewedProviderIdentity(context, {
 			organizationId,
@@ -33,7 +39,7 @@ export const probeProviderIdentityProfile = authOs.probeProviderIdentityProfile
 		await createProviderProbeResult(context.db, {
 			id: resultReceiptId,
 			organizationId,
-			actorUserId: context.userId!,
+			actorUserId: userId,
 			profileId: result.profile.id,
 			profileDigest: result.profile.profileDigest,
 			argsDigest: await canonicalDigest(input.exampleArgs),

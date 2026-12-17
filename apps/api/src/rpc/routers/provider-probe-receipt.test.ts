@@ -2,7 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import type { BaseContext } from "../orpc";
-import { userContext } from "../test-context";
+import { apiKeyContext, userContext } from "../test-context";
 
 const mocks = vi.hoisted(() => ({
 	member: vi.fn(),
@@ -352,6 +352,24 @@ describe("provider identity probe receipts", () => {
 			}),
 		).rejects.toThrow(/connections.execute/);
 		expect(mocks.issue).not.toHaveBeenCalled();
+	});
+
+	it("forbids an API key from probing or writing a result", async () => {
+		const client = createRouterClient(procedures, {
+			context: apiKeyContext({ scopes: ["apps:write"] }),
+		});
+		await expect(
+			client.probeProviderIdentityProfile({
+				profileId: "profile",
+				exampleArgs: args,
+			}),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: "A signed-in user is required to probe a provider identity",
+		});
+		expect(mocks.profile).not.toHaveBeenCalled();
+		expect(mocks.issue).not.toHaveBeenCalled();
+		expect(mocks.result).not.toHaveBeenCalled();
 	});
 
 	it("stores an owner-bound result and returns only its opaque receipt id", async () => {
