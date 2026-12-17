@@ -101,6 +101,14 @@ test("Work help shows the requested verb's section when available", () => {
 	expect(help("trailers", "--help")).toBe(overview);
 });
 
+test("threads help lists all four verbs that support --json", () => {
+	const { command, options } = parseOptions(["threads", "--help"]);
+	expect(options.help).toBe(true);
+	expect(topLevelHelp(command)).toMatch(
+		/^  --json +Print machine-readable output \(list, show, rm, rename\)$/m,
+	);
+});
+
 describe("readMcpAuthHeaders", () => {
 	let savedBearer: string | undefined;
 	let savedMcpKey: string | undefined;

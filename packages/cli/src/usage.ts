@@ -203,7 +203,7 @@ Usage:
   tedix threads rename <old> <new> [--force]
 
 Options:
-  --json                        Print machine-readable output (list, show)
+  --json                        Print machine-readable output (list, show, rm, rename)
   --force                       Replace <new> when rename finds it already saved
   -h, --help                    Show this help
 
