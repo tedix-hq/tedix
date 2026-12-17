@@ -114,17 +114,35 @@ export async function sendOutboundGmail(
 	};
 	const created = await fetch(
 		"https://gmail.googleapis.com/gmail/v1/users/me/drafts",
-		{ method: "POST", headers, body: JSON.stringify({ message: { raw } }) },
+		{
+			method: "POST",
+			headers,
+			body: JSON.stringify({ message: { raw } }),
+			signal: AbortSignal.timeout(15_000),
+		},
 	);
 	if (!created.ok) throw new Error("Gmail draft creation failed");
 	const draft = (await created.json()) as { id?: string };
 	if (!draft.id) throw new Error("Gmail draft receipt missing");
-	const sent = await fetch(
-		"https://gmail.googleapis.com/gmail/v1/users/me/drafts/send",
-		{ method: "POST", headers, body: JSON.stringify({ id: draft.id }) },
-	);
-	if (!sent.ok) throw new Error("Gmail send result requires reconciliation");
-	const receipt = (await sent.json()) as { id?: string };
+	let receipt: { id?: string };
+	try {
+		const sent = await fetch(
+			"https://gmail.googleapis.com/gmail/v1/users/me/drafts/send",
+			{
+				method: "POST",
+				headers,
+				body: JSON.stringify({ id: draft.id }),
+				signal: AbortSignal.timeout(15_000),
+			},
+		);
+		if (!sent.ok) throw new Error("Gmail send status not OK");
+		receipt = (await sent.json()) as { id?: string };
+	} catch (error) {
+		// Gmail may have sent before the stall or error; the caller must reconcile, not retry.
+		throw new Error("Gmail send result requires reconciliation", {
+			cause: error,
+		});
+	}
 	if (!receipt.id) throw new Error("Gmail sent-message receipt missing");
 	return receipt.id;
 }

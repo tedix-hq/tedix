@@ -3,6 +3,7 @@ import {
 	outboundGmailCredential,
 	checkSentMailReadAccess,
 	outboundMime,
+	sendOutboundGmail,
 } from "./outbound-gmail";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -39,6 +40,23 @@ const draft = {
 	risks: [],
 };
 describe("outbound Gmail adapter", () => {
+	it("bounds draft and send calls and reports a stalled send for reconciliation", async () => {
+		const signals: AbortSignal[] = [];
+		const request = vi.fn((_url: string, init: RequestInit) => {
+			if (init.signal) signals.push(init.signal);
+			if (signals.length === 1)
+				return Promise.resolve(Response.json({ id: "draft/example" }));
+			return Promise.reject(
+				new DOMException("The operation timed out.", "TimeoutError"),
+			);
+		});
+		vi.stubGlobal("fetch", request);
+		await expect(sendOutboundGmail("fictional-token", "raw")).rejects.toThrow(
+			"Gmail send result requires reconciliation",
+		);
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(signals).toHaveLength(2);
+	});
 	it("rejects header injection", () => {
 		expect(() =>
 			outboundMime({
