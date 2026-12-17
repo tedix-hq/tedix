@@ -443,6 +443,46 @@ test.each([
 	},
 );
 
+test("the 51st reminder in a chat throws and leaves 50 stored reminders", async () => {
+	await privateTo(scope, "u1");
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	const { turnId, conversationId } = await runCode(
+		ws,
+		scope,
+		"Set 51 reminders.",
+		`export default async ({ chat }) => {
+			const first = { text: "Reminder 1", delayMinutes: 2 };
+			const original = await chat.remind(first);
+			for (let i = 2; i <= 50; i++) {
+				await chat.remind({ text: "Reminder " + i, delayMinutes: 2 });
+			}
+			const retry = await chat.remind(first).catch(() => {
+				throw new Error("An existing reminder should be reusable at capacity");
+			});
+			if (retry.id !== original.id) throw new Error("Retry created a new reminder");
+			await chat.remind({ text: "Reminder 51", delayMinutes: 2 });
+		}`,
+	);
+	expectMatch(await ws.readEvents(scope, { conversationId }), {
+		type: "step.finished",
+		turnId,
+		status: "error",
+		detail: expect.stringContaining("at most 50 active reminders and tasks"),
+	});
+	await runInDurableObject(ws, (_instance, state) => {
+		const rows = state.storage.sql
+			.exec<{ text: string }>(
+				"SELECT text FROM chat_schedules WHERE conversation_id = ? AND actor_id = ?",
+				conversationId,
+				"u1",
+			)
+			.toArray();
+		expect(rows).toHaveLength(50);
+		expect(rows).not.toContainEqual({ text: "Reminder 51" });
+	});
+});
+
 test("a repeating chat task runs as the workspace service and only its owner can cancel it from Schedules", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();
