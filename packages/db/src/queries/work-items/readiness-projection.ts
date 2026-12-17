@@ -30,6 +30,7 @@ import {
 import { unstartedOverdueCheckAttempt } from "./attempt-expiry";
 import { findSpentCreditBudget } from "./budgets";
 import {
+	buildWorkDeferralHistoryStatement,
 	evaluateWorkDeferralWait,
 	workDeferralChangedAt,
 	workDeferralWait,
@@ -312,7 +313,13 @@ export async function listWorkItemReadinessProjection(
 	}
 
 	const itemIds = items.map((item) => item.id);
-	const [attemptRows, blockerRows, requirementRows, budgetRows, approvalRows] =
+	// Explicit run blocks and lane retry waits take precedence over history.
+	const historyIds = items.flatMap((item, index) =>
+		(rows[index]?.runBlockWait ?? rows[index]?.laneRetryWait) == null
+			? [item.id]
+			: [],
+	);
+	const [attempts, dependencies, resources, envelopes, approvals, history] =
 		await readTogether([
 			db
 				.select({
@@ -444,16 +451,23 @@ export async function listWorkItemReadinessProjection(
 					),
 				)
 				.limit(5001),
+			historyIds.length
+				? buildWorkDeferralHistoryStatement(db, params.orgId, historyIds)
+				: Promise.resolve([]),
 		]);
-	const activeAttempts = new Map(
-		attemptRows.map((row) => [row.workItemId, row]),
-	);
+	const historyByItem = new Map<string, (typeof history)[number][]>();
+	for (const attempt of history) {
+		const itemHistory = historyByItem.get(attempt.workItemId);
+		if (itemHistory) itemHistory.push(attempt);
+		else historyByItem.set(attempt.workItemId, [attempt]);
+	}
+	const activeAttempts = new Map(attempts.map((row) => [row.workItemId, row]));
 	const blockers = new Map(
-		blockerRows.map((row) => [row.workItemId, row.blockingDependencyId]),
+		dependencies.map((row) => [row.workItemId, row.blockingDependencyId]),
 	);
-	const requirements = new Set(requirementRows.map((row) => row.workItemId));
-	const budgets = new Set(budgetRows.map((row) => row.workItemId));
-	const boundedApprovalRows = approvalRows.length > 5000 ? [] : approvalRows;
+	const requirements = new Set(resources.map((row) => row.workItemId));
+	const budgets = new Set(envelopes.map((row) => row.workItemId));
+	const boundedApprovalRows = approvals.length > 5000 ? [] : approvals;
 	const [approvalPolicy, spentCreditEnvelope] = await readTogether([
 		getOrganizationApprovalPolicy(db, params.orgId),
 		db
@@ -500,7 +514,12 @@ export async function listWorkItemReadinessProjection(
 			deferralWait:
 				rows[index]?.runBlockWait ??
 				rows[index]?.laneRetryWait ??
-				(await workDeferralWait(db, item, observedAt)),
+				(await workDeferralWait(
+					db,
+					item,
+					observedAt,
+					historyByItem.get(item.id) ?? [],
+				)),
 			item,
 			ownerDelegated: Boolean(rows[index]?.ownerDelegated),
 			attemptLimitAvailable: Boolean(rows[index]?.attemptLimitAvailable),

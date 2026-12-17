@@ -215,7 +215,7 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it.skipIf(store !== "postgres")(
-			"bounds simultaneous Postgres reads across readiness pages",
+			"batches Attempt history while bounding simultaneous readiness reads",
 			async () => {
 				const workItemIds = Array.from(
 					{ length: 51 },
@@ -225,9 +225,11 @@ for (const store of ["d1", "postgres"] as const)
 				const query = postgresEngine.query.bind(postgresEngine);
 				let inFlight = 0;
 				let peak = 0;
+				let historyQueries = 0;
 				const spy = vi
 					.spyOn(postgresEngine, "query")
 					.mockImplementation(async (...args) => {
+						if (args[0].includes("readiness_attempt_history")) historyQueries++;
 						inFlight++;
 						peak = Math.max(peak, inFlight);
 						try {
@@ -245,6 +247,7 @@ for (const store of ["d1", "postgres"] as const)
 					expect(result.size).toBe(52);
 					expect(result.get(workItemIds[50]!)?.row.ready).toBe(false);
 					expect(peak).toBe(2);
+					expect(historyQueries).toBe(2);
 				} finally {
 					spy.mockRestore();
 					const items = coreTable(db, workItems);

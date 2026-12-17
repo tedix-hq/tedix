@@ -295,10 +295,8 @@ export async function workDeferralWait(
 	db: DbQueryClient,
 	item: WorkItem,
 	now: string,
+	attempts: Awaited<ReturnType<typeof buildWorkDeferralHistoryStatement>>,
 ): Promise<string | undefined> {
-	const attempts = await buildWorkDeferralHistoryStatement(db, item.orgId, [
-		item.id,
-	]);
 	return evaluateWorkDeferralWait(item, now, attempts, async () => {
 		const [change] = await db
 			.select({
