@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/os-catalog-surface";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import type { ProjectedSheetRow } from "@tedix/api-contract/utils/catalog-surface";
+import type { ProjectedSheetRow } from "@tedix/api-contract/utils/catalog-sheet-rows";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
 

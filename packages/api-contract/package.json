@@ -646,6 +646,9 @@
 		"./schemas/work-onboarding": "./src/schemas/work-onboarding.ts",
 		"./schemas/os-catalog-surface": "./src/schemas/os-catalog-surface.ts",
 		"./utils/catalog-surface": "./src/utils/catalog-surface.ts",
+		"./utils/catalog-sheet-query": "./src/utils/catalog-sheet-query.ts",
+		"./utils/catalog-sheet-rows": "./src/utils/catalog-sheet-rows.ts",
+		"./utils/catalog-surface-export": "./src/utils/catalog-surface-export.ts",
 		"./utils/app-ts-transpile": "./src/utils/app-ts-transpile.ts",
 		"./utils/agent-harness-name": "./src/utils/agent-harness-name.ts",
 		"./test/agent-turn-defaults": "./src/test/agent-turn-defaults.ts"

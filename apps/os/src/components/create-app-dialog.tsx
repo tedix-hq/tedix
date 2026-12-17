@@ -25,7 +25,7 @@ import type {
 	OsGadget,
 	OsGadgetManifest,
 } from "@tedix/api-contract/schemas/os-gadgets";
-import { projectWorkbookSheetRows } from "@tedix/api-contract/utils/catalog-surface";
+import { projectWorkbookSheetRows } from "@tedix/api-contract/utils/catalog-sheet-rows";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	type OsAppStarterApp,

@@ -5,7 +5,7 @@ import {
 	DownloadSimpleIcon,
 } from "@phosphor-icons/react";
 import type { CatalogSurfaceConfig } from "@tedix/api-contract/schemas/os-catalog-surface";
-import { exportCatalogSurfaceToTsx } from "@tedix/api-contract/utils/catalog-surface";
+import { exportCatalogSurfaceToTsx } from "@tedix/api-contract/utils/catalog-surface-export";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { CodeBlock } from "@/components/kumo/code";

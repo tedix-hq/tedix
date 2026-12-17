@@ -4,11 +4,13 @@ import type {
 	CatalogAction,
 	CatalogSurfaceConfig,
 } from "@tedix/api-contract/schemas/os-catalog-surface";
+import { resolveCatalogValue } from "@tedix/api-contract/utils/catalog-sheet-query";
 import {
 	type ProjectedSheetRow,
 	projectWorkbookSheetRows,
+} from "@tedix/api-contract/utils/catalog-sheet-rows";
+import {
 	readStatePath,
-	resolveCatalogValue,
 	writeStatePath,
 } from "@tedix/api-contract/utils/catalog-surface";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
