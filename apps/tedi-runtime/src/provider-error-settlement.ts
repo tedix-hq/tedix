@@ -65,7 +65,7 @@ export function providerErrorWorkflowResult(
 	return {
 		text: "",
 		stopReason: PROVIDER_ERROR_STOP_REASON,
-		error: text.slice(0, MAX_ERROR_TEXT),
+		error: text.slice(0, MAX_ERROR_TEXT).replace(/[\uD800-\uDBFF]$/u, ""),
 		providerErrorFamily: verdict.family,
 	};
 }

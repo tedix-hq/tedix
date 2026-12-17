@@ -93,6 +93,18 @@ assert.equal(
 	),
 	true,
 );
+{
+	const prefix = "Incorrect API key provided: ".padEnd(511, "x");
+	assert.equal(
+		providerErrorWorkflowResult(new Error(`${prefix}😀`))?.error,
+		prefix,
+	);
+	const exactFit = `${prefix.slice(0, -1)}😀`;
+	assert.equal(
+		providerErrorWorkflowResult(new Error(`${exactFit}x`))?.error,
+		exactFit,
+	);
+}
 assert.equal(
 	isTerminalFailureWorkflowResult({
 		text: "partial",
