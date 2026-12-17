@@ -1,5 +1,6 @@
 import { releaseOnExit } from "./rpc-lifetime";
 import { RuntimeRunSteeringInputSchema } from "@tedix/api-contract/schemas/kernel-run-control";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { sanitizeChatAttachments } from "./chat-attachments";
 import {
@@ -36,12 +37,11 @@ export async function streamChat(
 		return new Response("Method Not Allowed", { status: 405 });
 	}
 	await host.ensureIdentity(hints);
-	let payload: InternalChatStreamPayload;
-	try {
-		payload = (await request.json()) as typeof payload;
-	} catch {
+	const body: unknown = await request.json().catch(() => null);
+	if (!isRecord(body)) {
 		return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
 	}
+	const payload = body as InternalChatStreamPayload;
 	// Stable runId source: the caller (Tedix OS) MUST supply a client-generated
 	// id. No wall-clock fallback — a missing id is a contract error, not a
 	// reason to fabricate a runId that breaks redelivery dedup.
@@ -103,13 +103,12 @@ export async function resolvePageTool(
 	// a call that conversation's turn requested.
 	if (request.method !== "POST")
 		return new Response("Method Not Allowed", { status: 405 });
-	let body: { run_id?: unknown; call_id?: unknown; result?: unknown };
-	try {
-		body = (await request.json()) as typeof body;
-	} catch {
-		return Response.json({ accepted: false }, { status: 400 });
-	}
-	if (typeof body.run_id !== "string" || !isPageToolCallId(body.call_id))
+	const body: unknown = await request.json().catch(() => null);
+	if (
+		!isRecord(body) ||
+		typeof body.run_id !== "string" ||
+		!isPageToolCallId(body.call_id)
+	)
 		return Response.json({ accepted: false }, { status: 400 });
 	const accepted = host.pageToolBroker.resolve(
 		body.run_id,

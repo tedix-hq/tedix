@@ -148,3 +148,60 @@ const internal = (path: string, method = "POST", body?: string) =>
 		assert.equal(((await response.json()) as { error: string }).error, error);
 	}
 }
+
+{
+	const agent = tediDo({ async ensureIdentity() {} });
+	for (const path of [
+		"/__internal/chat/stream",
+		"/__internal/page-tool/result",
+		"/__internal/chat/warm",
+		"/__internal/inject",
+		"/__internal/mesh/inject",
+		"/__internal/messages/read",
+	]) {
+		for (const body of ["null", "[]", '"text"', "42", "true"]) {
+			const response = await agent.onRequest(internal(path, "POST", body));
+			assert.equal(response.status, 400, `${path} with ${body}`);
+		}
+	}
+}
+
+{
+	const sessionKey = "chat:example";
+	const turns = Array.from({ length: 205 }, (_, index) => ({
+		role: "user",
+		content: `message ${index}`,
+		sessionKey,
+		ts: index,
+	}));
+	const agent = tediDo({
+		async ensureIdentity() {},
+		sessionRepo: { listTurns: () => turns },
+	});
+
+	for (const [limit, expected] of [
+		[0, 1],
+		[-5, 1],
+		[10000, 200],
+		[2.9, 2],
+		[undefined, 50],
+		["20", 50],
+	] as const) {
+		const response = await agent.onRequest(
+			internal(
+				"/__internal/messages/read",
+				"POST",
+				JSON.stringify({ session_key: sessionKey, limit }),
+			),
+		);
+		assert.equal(response.status, 200);
+		const result = (await response.json()) as {
+			messages: { content: string }[];
+		};
+		assert.deepEqual(
+			result.messages.map((message) => message.content),
+			turns.slice(-expected).map((turn) => turn.content),
+			`limit ${limit}`,
+		);
+	}
+}

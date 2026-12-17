@@ -24,6 +24,7 @@
  */
 
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
 import { preparedTedixMcpAITools } from "./ai-sdk-adapter";
@@ -82,8 +83,7 @@ export async function warmEmbeddedToolSchemas(
 }
 
 /**
- * `POST /__internal/chat/warm`. Always 204 — the caller does not await this and
- * has nothing to do with a failure.
+ * `POST /__internal/chat/warm`. A valid request returns 204 even if warming fails.
  */
 export async function handleEmbeddedWarmRequest(
 	request: Request,
@@ -92,9 +92,11 @@ export async function handleEmbeddedWarmRequest(
 	if (request.method !== "POST") {
 		return new Response("Method Not Allowed", { status: 405 });
 	}
-	const payload = (await request
-		.json()
-		.catch(() => ({}))) as EmbeddedWarmPayload;
+	const body: unknown = await request.json().catch(() => null);
+	if (!isRecord(body)) {
+		return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
+	}
+	const payload = body as EmbeddedWarmPayload;
 	// Only a tenant-bound embedded session has schemas worth resolving.
 	if (payload.tool_argument_constraints) {
 		await warmEmbeddedToolSchemas(payload, deps);
@@ -107,14 +109,14 @@ export interface EmbeddedTranscriptDeps {
 	ensureIdentity: () => Promise<unknown>;
 	readMessagesForSession: (
 		sessionKey: string,
-		limit?: number,
+		limit: number,
 	) => Promise<unknown>;
 	defaultSessionKey: string;
 }
 
 /**
  * `POST /__internal/messages/read` — the transcript the widget restores into
- * its panel on open. Unparseable input is a 400 rather than a default read, so
+ * its panel on open. A body that is not a JSON object returns 400, so
  * a malformed client never silently receives someone's default session.
  */
 export async function handleEmbeddedTranscriptRequest(
@@ -125,19 +127,19 @@ export async function handleEmbeddedTranscriptRequest(
 		return new Response("Method Not Allowed", { status: 405 });
 	}
 	await deps.ensureIdentity();
-	let payload: { session_key?: string; limit?: number };
-	try {
-		payload = (await request.json()) as {
-			session_key?: string;
-			limit?: number;
-		};
-	} catch {
+	const body: unknown = await request.json().catch(() => null);
+	if (!isRecord(body)) {
 		return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
 	}
+	const payload = body as { session_key?: string; limit?: number };
+	const limit =
+		typeof payload.limit === "number" && Number.isFinite(payload.limit)
+			? Math.min(200, Math.max(1, Math.trunc(payload.limit)))
+			: 50;
 	return Response.json(
 		await deps.readMessagesForSession(
 			payload.session_key || deps.defaultSessionKey,
-			typeof payload.limit === "number" ? payload.limit : undefined,
+			limit,
 		),
 	);
 }

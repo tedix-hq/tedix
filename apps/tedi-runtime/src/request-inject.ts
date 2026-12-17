@@ -5,6 +5,7 @@ import {
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { ExecutionSurfaceSchema } from "@tedix/api-contract/schemas/execution-evidence";
 import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { stripMemberOnlyInjectFields } from "@tedix/mcp-shared/auth/caller-trust";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
@@ -81,7 +82,14 @@ export async function injectTurn(
 		return new Response("Method Not Allowed", { status: 405 });
 	}
 	await host.ensureIdentity(hints);
-	let payload: {
+	const body: unknown = await request.json().catch(() => null);
+	if (!isRecord(body)) {
+		return Response.json(
+			{ ok: false, success: false, error: "invalid_json" },
+			{ status: 400 },
+		);
+	}
+	let payload = body as {
 		session_key?: string;
 		text?: string;
 		message?: string;
@@ -106,14 +114,6 @@ export async function injectTurn(
 		 */
 		async?: boolean;
 	};
-	try {
-		payload = (await request.json()) as typeof payload;
-	} catch {
-		return Response.json(
-			{ ok: false, success: false, error: "invalid_json" },
-			{ status: 400 },
-		);
-	}
 	let executionRestriction:
 		| import("@tedix/api-contract/schemas/turn-execution-restriction").TurnExecutionRestriction
 		| undefined;
@@ -617,7 +617,14 @@ export async function injectMeshTurn(
 		);
 	}
 	await host.ensureIdentity(hints);
-	let payload: {
+	const body: unknown = await request.json().catch(() => null);
+	if (!isRecord(body)) {
+		return Response.json(
+			{ ok: false, success: false, error: "invalid_json" },
+			{ status: 400 },
+		);
+	}
+	const payload = body as {
 		target?: string;
 		target_slug?: string;
 		session_key?: string;
@@ -625,14 +632,6 @@ export async function injectMeshTurn(
 		message?: string;
 		client_request_id?: string;
 	};
-	try {
-		payload = (await request.json()) as typeof payload;
-	} catch {
-		return Response.json(
-			{ ok: false, success: false, error: "invalid_json" },
-			{ status: 400 },
-		);
-	}
 	const target = (payload.target ?? payload.target_slug ?? "").trim();
 	if (!target) {
 		return Response.json(
