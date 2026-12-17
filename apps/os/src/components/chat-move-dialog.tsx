@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -123,14 +123,12 @@ export function ChatMoveDialog({
 				{targets.isPending ? (
 					<LoadingArea label="Loading workspaces" />
 				) : targets.isError ? (
-					<Alert variant="destructive">
-						<AlertDescription>
-							{errorMessage(
-								targets.error,
-								"Could not load writable workspaces",
-							)}
-						</AlertDescription>
-					</Alert>
+					<LoadError
+						title="Could not load writable workspaces"
+						error={targets.error}
+						onRetry={() => void targets.refetch()}
+						retrying={targets.isFetching}
+					/>
 				) : targets.data.items.length ? (
 					<Radio.Group
 						legend="Destination workspace"
