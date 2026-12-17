@@ -32,7 +32,13 @@ export const personalAgentInboundContract = oc.errors(baseErrors).router({
 		)
 		.output(PersonalAgentEnrollmentSchema),
 	value: oc
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "list_personal_agent_value",
+				renameFrom: "value_personal_agent_inbound",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(z.strictObject({}))
 		.output(z.array(PersonalAgentValueSchema)),
 	enroll: oc

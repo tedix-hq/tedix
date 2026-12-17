@@ -320,6 +320,11 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "get_or_create_personal_workspace",
 		endpoint: "osWorkspaces/workspaces/personal",
 	},
+	// Retired personal-agent-inbound tool names.
+	value_personal_agent_inbound: {
+		current: "list_personal_agent_value",
+		endpoint: "personalAgentInbound/value",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",
