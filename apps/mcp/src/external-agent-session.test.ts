@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { MCP_REQUEST_BODY_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { validateAuth } from "./auth-helpers";
-import { handleExternalAgentSessionExchange } from "./external-agent-session";
+import {
+	handleExternalAgentCredentialAudience,
+	handleExternalAgentSessionExchange,
+} from "./external-agent-session";
 
 const { callRpc } = vi.hoisted(() => ({ callRpc: vi.fn() }));
 
@@ -144,5 +147,70 @@ describe("external-agent session exchange", () => {
 		);
 		expect(result).toBeInstanceOf(Response);
 		expect((result as Response).status).toBe(401);
+	});
+});
+
+describe("external-agent credential audience exchange", () => {
+	const connect = "https://connect.mcp.tedix.dev/mcp";
+	function bearer(claims: Record<string, unknown>) {
+		const part = (value: unknown) =>
+			btoa(JSON.stringify(value)).replace(/=+$/, "");
+		return `${part({ alg: "HS256" })}.${part(claims)}.signature`;
+	}
+	const session = bearer({
+		iss: "tedix:token-exchange",
+		sub: `external-agent-session:${SESSION}`,
+		act: { sub: `external-agent:${PRINCIPAL}` },
+		organizationId: ORG,
+		scope: "mcp:work.read mcp:observe.read",
+	});
+	const call = (token: string) =>
+		handleExternalAgentCredentialAudience(
+			new Request("https://connect.mcp.tedix.dev/external-agents/credential", {
+				method: "POST",
+				headers: { Authorization: `Bearer ${token}` },
+				body: JSON.stringify({ mcpServerUrl: connect }),
+			}),
+			{ API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher },
+		);
+
+	beforeEach(() => callRpc.mockReset());
+
+	it("forwards the presented session bearer for the API to verify and returns the new credential", async () => {
+		callRpc.mockResolvedValueOnce({
+			accessToken: "connect-bearer",
+			clientRecordId: "session:jti",
+			expiresIn: 120,
+			mcpServerUrl: connect,
+		});
+		const response = await call(session);
+		expect(response.status).toBe(201);
+		expect(await response.json()).toMatchObject({
+			accessToken: "connect-bearer",
+			mcpServerUrl: connect,
+		});
+		expect(callRpc).toHaveBeenCalledWith(
+			"externalAgentIdentity/issueMcpCredential",
+			{
+				organizationId: ORG,
+				principalId: PRINCIPAL,
+				sessionId: SESSION,
+				scopes: ["mcp:work.read", "mcp:observe.read"],
+				mcpServerUrl: connect,
+			},
+			expect.objectContaining({
+				headers: expect.objectContaining({
+					"X-Tedix-Caller-Type": "mcp-edge-external-agent-workload-exchange",
+					"X-Tedix-External-Agent-Session-Bearer": session,
+				}),
+			}),
+		);
+	});
+	it("refuses a bearer that is not an external-agent session credential", async () => {
+		const response = await call(
+			bearer({ iss: "tedix:token-exchange", sub: "user:someone" }),
+		);
+		expect(response.status).toBe(401);
+		expect(callRpc).not.toHaveBeenCalled();
 	});
 });

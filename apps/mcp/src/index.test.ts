@@ -1006,6 +1006,41 @@ describe("Connect compact protocol organization routing", () => {
 		);
 		expect(response.status).toBe(403);
 	});
+	it("routes an external agent only to its own organization's gateway", async () => {
+		const agentRequest = () => {
+			const original = request("tools/list");
+			const headers = new Headers(original.headers);
+			headers.set("x-tedix-auth-type", "external_agent");
+			headers.set("x-tedix-auth-org-id", organization.organizationId);
+			return new Request(original, { headers });
+		};
+		await expect(
+			handleMcpRequest(agentRequest(), connect, createEnv(), ctx, null),
+		).resolves.toMatchObject({ status: 403 });
+
+		resolveGateway.mockClear();
+		resolveGateway.mockResolvedValueOnce({
+			app: { id: "other", slug: "tedix-unified", organizationId: "other-org" },
+			metadata: { mcpConfig: { codeMode: true } },
+			tools: [],
+		});
+		const response = await handleMcpRequest(
+			agentRequest(),
+			connect,
+			createEnv(),
+			ctx,
+			{ organizations: [organization] },
+		);
+		expect(resolveGateway).toHaveBeenCalledWith(
+			{ type: "subdomain", appSlug: "tedix-unified" },
+			expect.anything(),
+			ctx,
+		);
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({
+			error: "organization_gateway_unavailable",
+		});
+	});
 });
 
 describe("credential-free local MCP resource boundary", () => {

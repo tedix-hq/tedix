@@ -274,6 +274,37 @@ describe("lane credential handoff", () => {
 		expect(auth.headers).toEqual({
 			Authorization: "Bearer lane-session-token",
 		});
+		// A lane reaches Connect by exchanging its own credential, not the owner's.
+		const connect = "https://connect.mcp.tedix.dev/mcp";
+		const requests: Array<{ url: string; init?: RequestInit }> = [];
+		const connectAuth = await resolveExternalAgentAuth({
+			workspace: "connect",
+			selector: "devin-local-ada",
+			targetUrl: connect,
+			fetch: async (input, init) => {
+				requests.push({ url: String(input), init });
+				return Response.json(
+					{
+						accessToken: "connect-session-token",
+						clientRecordId: "session:connect",
+						expiresIn: 60,
+						mcpServerUrl: connect,
+					},
+					{ status: 201 },
+				);
+			},
+		});
+		expect(connectAuth.mcpUrl).toBe(connect);
+		expect(connectAuth.headers).toEqual({
+			Authorization: "Bearer connect-session-token",
+		});
+		expect(requests).toHaveLength(1);
+		expect(requests[0]!.url).toBe(
+			"https://connect.mcp.tedix.dev/external-agents/credential",
+		);
+		expect(new Headers(requests[0]!.init?.headers).get("Authorization")).toBe(
+			"Bearer lane-session-token",
+		);
 		setSystemTime(new Date(now + 470_000));
 		await expect(auth.credentialProvider!()).rejects.toThrow(
 			"credential expired",

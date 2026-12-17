@@ -39,6 +39,8 @@ import {
 	findExternalAgentWorkloadTokenUse,
 } from "@tedix/db/queries/external-agent-identity/workload-tokens";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireAihEnv } from "./descope-aih-env";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -515,10 +517,21 @@ const resolveSessionAuth = authed.resolveSessionAuth.handler(
 				approved.has(scope),
 			);
 		}
+		const organizationId = resolved.principal.organizationId;
+		const connectGateway = input.connectGateway
+			? await Promise.all([
+					getOrganizationAggregatorGateways(context.db, [organizationId]),
+					getOrganizationDescopeTenantId(context.db, organizationId),
+				]).then(([gateways, descopeTenantId]) => {
+					const slug = gateways.get(organizationId)?.slug;
+					return slug && descopeTenantId ? { slug, descopeTenantId } : null;
+				})
+			: undefined;
 		return {
 			principal: resolved.principal,
 			session: resolved.session,
 			credentialScopes,
+			...(connectGateway !== undefined ? { connectGateway } : {}),
 		};
 	},
 );

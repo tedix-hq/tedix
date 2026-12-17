@@ -11,7 +11,10 @@ import {
 	verifyExternalAgentWorkloadGrant,
 	WorkloadIdentityError,
 } from "@tedix/auth/workload-identity";
-import { recordExternalAgentMcpCredential } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import {
+	recordExternalAgentMcpCredential,
+	resolveAuthorizedExternalAgentMcpSession,
+} from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import {
 	consumeExternalAgentExchangeBudget,
 	resolveActiveExternalAgentSession,
@@ -19,7 +22,12 @@ import {
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireAihEnv } from "./descope-aih-env";
 import { resolveExternalAgentIssuancePath } from "../../services/external-agent-token-exchange-canary";
-import { exchangeToken } from "@tedix/auth/token-exchange";
+import {
+	exchangeToken,
+	verifyExchangedToken,
+} from "@tedix/auth/token-exchange";
+import { parseTedixMcpAudience } from "@tedix/auth/aih-audiences";
+import { EXTERNAL_AGENT_SESSION_BEARER_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { MachineConnectionDO } from "../../services/machine-connection-do";
 import {
@@ -65,12 +73,73 @@ export const issueMcpCredential = authed.issueMcpCredential.handler(
 				rethrowWorkloadIdentityError(error);
 			}
 		}
+		const sessionBearer = context.headers.get(
+			EXTERNAL_AGENT_SESSION_BEARER_HEADER,
+		);
+		if (context.authType === "service-binding" && sessionBearer)
+			return issueMcpCredentialFromSessionBearer(input, context, sessionBearer);
 		throw createError(
 			ErrorCodes.UNAUTHORIZED,
 			"A workload grant from the session exchange is required",
 		);
 	},
 );
+
+/**
+ * Exchange a valid session bearer for one bound to another Tedix MCP
+ * resource. The presented bearer must still verify for its own audience and
+ * its credential row must be live; the new bearer keeps the same subject and
+ * actor, narrows scopes and never outlives the presented one.
+ */
+async function issueMcpCredentialFromSessionBearer(
+	input: Parameters<typeof issueMcpCredentialForOrganization>[0],
+	context: BaseContext,
+	bearer: string,
+) {
+	const audience = decodeTokenUnsafe(bearer)?.aud;
+	let claims: Awaited<ReturnType<typeof verifyExchangedToken>>;
+	try {
+		if (typeof audience !== "string" || !parseTedixMcpAudience(audience))
+			throw new Error("Invalid audience");
+		claims = await verifyExchangedToken(bearer, {
+			secret: context.env.PLATFORM_SERVICE_TOKEN,
+			audience,
+		});
+	} catch {
+		throw createError(ErrorCodes.UNAUTHORIZED, "Invalid session bearer");
+	}
+	if (
+		claims.sub !== `external-agent-session:${input.sessionId}` ||
+		claims.act.sub !== `external-agent:${input.principalId}` ||
+		claims.act.act ||
+		(input.organizationId && input.organizationId !== claims.organizationId)
+	)
+		throw createError(
+			ErrorCodes.UNAUTHORIZED,
+			"Session bearer is for another session",
+		);
+	if (!input.scopes.every((scope) => claims.scopes.includes(scope)))
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Requested scopes exceed the session bearer",
+		);
+	const live = await resolveAuthorizedExternalAgentMcpSession(context.db, {
+		organizationId: claims.organizationId,
+		principalId: input.principalId,
+		sessionId: input.sessionId,
+		clientRecordId: `session:${claims.jti}`,
+		now: new Date().toISOString(),
+	});
+	if (!live)
+		throw createError(ErrorCodes.UNAUTHORIZED, "Session bearer is revoked");
+	return issueMcpCredentialForOrganization(
+		input,
+		context,
+		claims.organizationId,
+		undefined,
+		{ notAfter: claims.expiresAt },
+	);
+}
 
 export async function issueMcpCredentialForOrganization(
 	input: {
@@ -84,6 +153,8 @@ export async function issueMcpCredentialForOrganization(
 	context: BaseContext,
 	organizationId: string,
 	federation?: FederatedWorkloadToken,
+	/** An audience change: the new bearer must expire by this Unix time. */
+	retarget?: { notAfter: number },
 ) {
 	const active = await measureMcpIssuancePhase(
 		"resolveActiveExternalAgentSession",
@@ -243,7 +314,7 @@ export async function issueMcpCredentialForOrganization(
 		sessionId: input.sessionId,
 		mcpServerId,
 	});
-	if (path === "leased")
+	if (path === "leased" && !retarget)
 		return issueLeasedProviderMcpCredential(context, aihEnv, active, {
 			organizationId,
 			principalId: input.principalId,
@@ -261,7 +332,10 @@ export async function issueMcpCredentialForOrganization(
 			sub: `external-agent-session:${input.sessionId}`,
 			organizationId,
 			scopes,
-			expiresAt: Math.floor(Date.parse(lifetime.expiresAt) / 1000),
+			expiresAt: Math.min(
+				Math.floor(Date.parse(lifetime.expiresAt) / 1000),
+				retarget?.notAfter ?? Number.POSITIVE_INFINITY,
+			),
 		},
 		actor: `external-agent:${input.principalId}`,
 		audience: mcpServerUrl,

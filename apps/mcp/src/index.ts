@@ -68,7 +68,10 @@ import {
 } from "./log";
 import { safeOperationId } from "./mcp/security-decision";
 import { scrubSensitiveLogText } from "./mcp/handler-log-redaction";
-import { handleExternalAgentSessionExchange } from "./external-agent-session";
+import {
+	handleExternalAgentCredentialAudience,
+	handleExternalAgentSessionExchange,
+} from "./external-agent-session";
 import { type PoppyDoorTraffic } from "./poppy-door-traffic";
 import {
 	preToolDeadlineResponse,
@@ -147,6 +150,9 @@ const worker = {
 
 		if (url.pathname === "/external-agents/session") {
 			return handleExternalAgentSessionExchange(request, env);
+		}
+		if (url.pathname === "/external-agents/credential") {
+			return handleExternalAgentCredentialAudience(request, env);
 		}
 
 		const internalResponse = await handleInternalRoutes(request, url, env, ctx);

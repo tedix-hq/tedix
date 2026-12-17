@@ -696,6 +696,9 @@ export async function authenticateRequest(
 											externalAgentIdentity,
 											aihM2mClient.clientRecordId,
 											aihM2mClient.scopes,
+											false,
+											earlyResolvedApp?.metadata?.mcpConfig?.multiOrgConsent ===
+												true,
 										),
 										undefined,
 										"warn",
@@ -751,6 +754,32 @@ export async function authenticateRequest(
 							`${externalAgent.session.modelProvider}:${externalAgent.session.modelId}:${externalAgent.session.modelVersion}`,
 						);
 						headers.set("x-tedix-auth-scopes", externalAgent.scopes.join(" "));
+						// Connect serves an external agent only in its own organization:
+						// the session is the authority, so the selection is that one
+						// organization's gateway, never a human consent selection.
+						if (
+							earlyResolvedApp?.metadata?.mcpConfig?.multiOrgConsent === true
+						) {
+							const gateway = externalAgent.connectGateway;
+							if (!gateway)
+								return new Response(
+									JSON.stringify({ error: "organization_gateway_unavailable" }),
+									{
+										status: 503,
+										headers: { "Content-Type": "application/json" },
+									},
+								);
+							multiOrgSelection = {
+								effectiveScopes: externalAgent.scopes,
+								organizations: [
+									{
+										organizationId: externalAgent.principal.organizationId,
+										descopeTenantId: gateway.descopeTenantId,
+										gatewaySlug: gateway.slug,
+									},
+								],
+							};
+						}
 					} else {
 						headers.set("x-tedix-auth-type", "tedi");
 						headers.set("x-tedix-auth-user-id", aihM2mClient.clientRecordId);

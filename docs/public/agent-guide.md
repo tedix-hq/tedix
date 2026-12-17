@@ -876,6 +876,28 @@ gateway's request log. Record the turn ID, model and gateway log ID on Work,
 then remove the disposable chats. The test needs permission to read that
 gateway's logs and request payloads.
 
+### Call Connect as a runner
+
+A runner or Check can call `https://connect.mcp.tedix.dev/mcp` with its own
+external-agent session instead of the owner's sign-in. Point the CLI at
+Connect for that one command:
+
+```bash
+TEDIX_MCP_URL=https://connect.mcp.tedix.dev/mcp \
+  tedix --organization <org> --workspace <workspace> code \
+  'async () => await billing.list_usage_resets({})' --json
+```
+
+The CLI exchanges the session's current credential at
+`POST /external-agents/credential` for one bound to Connect. The new
+credential keeps the same Agent-Session and principal, carries no scope the
+original lacks and expires no later than it. Revoking the original also
+refuses the exchange. On Connect the session reaches only its own
+organization's gateway, with the same scope checks and attribution as a
+direct gateway call; a different organization target is refused. A lane store
+works too, because the exchange needs only the session credential the
+dispatcher already renews.
+
 ### Check Inbox and Decisions with a test account
 
 Use this path when the check permits a separate test account. An organization

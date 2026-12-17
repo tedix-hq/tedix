@@ -4,10 +4,13 @@ import {
 	serviceBindingFetch,
 } from "@tedix/api-client/internal";
 import {
+	EXTERNAL_AGENT_SESSION_BEARER_HEADER,
 	EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
+	ExternalAgentCredentialAudienceInputSchema,
 	ExternalAgentSessionExchangeInputSchema,
 	ExternalAgentSessionExchangeOutputSchema,
 } from "@tedix/api-contract/contracts/external-agent-identity";
+import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-protocol";
 
 const RESPONSE_HEADERS = {
@@ -218,6 +221,104 @@ export async function handleExternalAgentSessionExchange(
 						? "Session exchange failed"
 						: "Session exchange rejected"),
 				...(code ? { code } : {}),
+			},
+			status,
+		);
+	}
+}
+
+/**
+ * Exchange a session bearer for one bound to another Tedix MCP resource, such
+ * as Connect. The API verifies the presented bearer, its live credential and
+ * the narrowed scopes; the new bearer never outlives the presented one.
+ */
+export async function handleExternalAgentCredentialAudience(
+	request: Request,
+	env: Pick<CloudflareEnv, "API_SERVICE">,
+): Promise<Response> {
+	if (request.method !== "POST") {
+		return jsonResponse({ error: "Method not allowed" }, 405);
+	}
+	const authorization = request.headers.get("Authorization")?.trim();
+	const bearer = authorization?.startsWith("Bearer ")
+		? authorization.slice("Bearer ".length).trim()
+		: undefined;
+	const claims = bearer ? decodeTokenUnsafe(bearer) : null;
+	const sessionId =
+		typeof claims?.sub === "string"
+			? claims.sub.match(/^external-agent-session:([0-9a-f-]{36})$/i)?.[1]
+			: undefined;
+	const act = claims?.act as { sub?: unknown } | undefined;
+	const principalId =
+		typeof act?.sub === "string"
+			? act.sub.match(/^external-agent:([0-9a-f-]{36})$/i)?.[1]
+			: undefined;
+	if (
+		!bearer ||
+		claims?.iss !== "tedix:token-exchange" ||
+		!sessionId ||
+		!principalId ||
+		typeof claims.organizationId !== "string"
+	) {
+		return jsonResponse(
+			{ error: "An external-agent session bearer is required" },
+			401,
+		);
+	}
+	const body = await readBoundedRequestBody(request);
+	if (body.tooLarge) {
+		return jsonResponse({ error: "Request body too large" }, 413);
+	}
+	let input: unknown;
+	try {
+		input = JSON.parse(body.text);
+	} catch {
+		return jsonResponse({ error: "Invalid JSON body" }, 400);
+	}
+	const parsed = ExternalAgentCredentialAudienceInputSchema.safeParse(input);
+	if (!parsed.success) {
+		return jsonResponse({ error: "Invalid credential request" }, 400);
+	}
+	const scopes =
+		parsed.data.scopes ??
+		(typeof claims.scope === "string" ? claims.scope.split(" ") : []);
+	try {
+		const credential = await callRpc(
+			"externalAgentIdentity/issueMcpCredential",
+			{
+				organizationId: claims.organizationId,
+				principalId,
+				sessionId,
+				scopes,
+				mcpServerUrl: parsed.data.mcpServerUrl,
+			},
+			{
+				apiUrl: "https://api",
+				fetch: serviceBindingFetch(env.API_SERVICE),
+				headers: {
+					"X-Service-Binding": "true",
+					"X-Tedix-Caller-Type": EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
+					[EXTERNAL_AGENT_SESSION_BEARER_HEADER]: bearer,
+				},
+			},
+		);
+		return jsonResponse(
+			ExternalAgentSessionExchangeOutputSchema.shape.credential.parse(
+				credential,
+			),
+			201,
+		);
+	} catch (error) {
+		const status = error instanceof RpcCallError ? error.status : 502;
+		return jsonResponse(
+			{
+				error:
+					status === 429
+						? REJECTION_MESSAGES.exchange_rate_limited
+						: status >= 500
+							? "Credential exchange failed"
+							: "Credential exchange rejected",
+				...(status === 429 ? { code: "exchange_rate_limited" } : {}),
 			},
 			status,
 		);

@@ -69,6 +69,8 @@ export function intersectScopes(
 
 export interface ResolvedExternalAgentSessionAuth {
 	credentialScopes?: string[] | null;
+	/** The organization's own gateway; returned only when Connect asks. */
+	connectGateway?: { slug: string; descopeTenantId: string } | null;
 	principal: {
 		id: string;
 		organizationId: string;
@@ -210,10 +212,16 @@ export async function resolveExternalAgentSessionAuth(
 	clientRecordId: string,
 	registeredScopes?: string[],
 	fresh = false,
+	connectGateway = false,
 ): Promise<ResolvedExternalAgentSessionAuth & { scopes: string[] }> {
 	const resolved = await callRpc<ResolvedExternalAgentSessionAuth | null>(
 		RESOLVE_SESSION_AUTH_RPC,
-		{ ...identity, clientRecordId, ...(fresh ? { fresh: true } : {}) },
+		{
+			...identity,
+			clientRecordId,
+			...(fresh ? { fresh: true } : {}),
+			...(connectGateway ? { connectGateway: true } : {}),
+		},
 		{
 			apiUrl: "https://api",
 			fetch: serviceBindingFetch(env.API_SERVICE),

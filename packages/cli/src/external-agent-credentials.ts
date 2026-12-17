@@ -35,7 +35,11 @@ import {
 	writeExternalAgentCredential,
 	writeExternalAgentProfile,
 } from "./external-agent-profile-slots";
-import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	isMultiOrganizationMcpUrl,
+	isTedixHostedMcpUrl,
+} from "./oauth-scope-selection";
 import {
 	cliTargetError,
 	selectedCliOrganizations,
@@ -149,6 +153,11 @@ export async function resolveExternalAgentAuth(options: {
 	/** Resume the parked approval without requesting a replacement. */
 	resumeEnrollmentOnly?: boolean;
 	createClient?: GatewayClientFactory;
+	/**
+	 * An explicit Tedix MCP resource other than the profile's, such as Connect.
+	 * Each credential is exchanged for one bound to this audience.
+	 */
+	targetUrl?: string;
 }): Promise<AuthResolution> {
 	let pending: Promise<Record<string, string>> | undefined;
 	const credentialProvider = () =>
@@ -162,8 +171,19 @@ export async function resolveExternalAgentAuth(options: {
 		session,
 		options,
 	);
+	const target = credentialAudienceTarget(profile, options.targetUrl);
 	return {
-		headers: { Authorization: `Bearer ${credential.accessToken}` },
+		headers: {
+			Authorization: `Bearer ${
+				target
+					? await exchangeCredentialAudience(
+							credential.accessToken,
+							target,
+							options.fetch,
+						)
+					: credential.accessToken
+			}`,
+		},
 		credentialProvider,
 		discardCredential: () =>
 			discardExternalAgentCredential(
@@ -171,7 +191,7 @@ export async function resolveExternalAgentAuth(options: {
 				undefined,
 				session.externalSessionKey,
 			),
-		mcpUrl: profile.mcpUrl,
+		mcpUrl: target ?? profile.mcpUrl,
 		organization: externalAgentContextOrganization(
 			profile,
 			readWorkspaceCredentials(options.workspace),
@@ -234,7 +254,73 @@ async function resolveExternalAgentCredential(
 		stored,
 		options,
 	);
-	return { Authorization: `Bearer ${credential.accessToken}` };
+	const target = credentialAudienceTarget(profile, options.targetUrl);
+	return {
+		Authorization: `Bearer ${
+			target
+				? await exchangeCredentialAudience(
+						credential.accessToken,
+						target,
+						options.fetch,
+					)
+				: credential.accessToken
+		}`,
+	};
+}
+
+/** The explicit Tedix MCP resource to bind credentials to, if not the profile's. */
+function credentialAudienceTarget(
+	profile: StoredExternalAgentProfile,
+	targetUrl: string | undefined,
+): string | undefined {
+	if (
+		!targetUrl ||
+		targetUrl === profile.mcpUrl ||
+		!isTedixHostedMcpUrl(targetUrl) ||
+		new URL(targetUrl).pathname !== "/mcp"
+	)
+		return undefined;
+	return targetUrl;
+}
+
+/**
+ * Exchange a session credential for one bound to another Tedix MCP resource.
+ * The new credential keeps this session's identity, never widens its scopes
+ * and expires no later than the credential it came from.
+ */
+async function exchangeCredentialAudience(
+	accessToken: string,
+	mcpServerUrl: string,
+	fetcher: FetchLike = fetch,
+): Promise<string> {
+	const response = await fetcher(
+		new URL("/external-agents/credential", mcpServerUrl),
+		{
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${accessToken}`,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({ mcpServerUrl }),
+			signal: AbortSignal.timeout(30_000),
+		},
+	);
+	const payload: unknown = await response.json().catch(() => undefined);
+	if (
+		!response.ok ||
+		!isRecord(payload) ||
+		typeof payload.accessToken !== "string" ||
+		payload.mcpServerUrl !== mcpServerUrl
+	) {
+		const reason =
+			isRecord(payload) && typeof payload.error === "string"
+				? `: ${payload.error}`
+				: "";
+		throw new Error(
+			`Could not get an external-agent credential for ${mcpServerUrl} (${response.status})${reason}.`,
+		);
+	}
+	return payload.accessToken;
 }
 
 /** Reuse the cached session credential when it outlives `minimumMs`, else exchange. */

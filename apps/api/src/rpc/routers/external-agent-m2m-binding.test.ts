@@ -924,4 +924,64 @@ describe("session token exchange canary", () => {
 		expect(survivor.session.id).toBe(b.sessionId);
 		expect(survivor.credentialScopes).toEqual(["mcp:work.read"]);
 	});
+
+	it("rebinds a live session bearer to Connect without widening, outliving or switching it", async () => {
+		const created = await bootstrapM2m();
+		const env = {
+			...ENV,
+			EXTERNAL_AGENT_TOKEN_EXCHANGE: `${ORG}/${created.id}`,
+		} as CloudflareEnv;
+		const a = await openSession(created.id, "codex:rebind-a", env);
+		const b = await openSession(created.id, "codex:rebind-b", env);
+		const source = await a.issue();
+		const connect = "https://connect.mcp.tedix.dev/mcp";
+		const rebind = (
+			sessionId: string,
+			scopes = ["mcp:work.read"],
+			bearer = source.accessToken,
+		) => {
+			const ctx = context(
+				{ type: "service-binding", path: "issueMcpCredential" },
+				env,
+			);
+			ctx.headers.set("X-Tedix-External-Agent-Session-Bearer", bearer);
+			return client(ctx).issueMcpCredential({
+				organizationId: ORG,
+				principalId: created.id,
+				sessionId,
+				scopes,
+				mcpServerUrl: connect,
+			});
+		};
+		const rebound = await rebind(a.sessionId);
+		const [from, to] = await Promise.all([
+			verifyExchangedToken(source.accessToken, {
+				secret: ENV.PLATFORM_SERVICE_TOKEN,
+				audience: RESOURCE,
+			}),
+			verifyExchangedToken(rebound.accessToken, {
+				secret: ENV.PLATFORM_SERVICE_TOKEN,
+				audience: connect,
+			}),
+		]);
+		expect(to).toMatchObject({ sub: from.sub, act: from.act });
+		expect(to.expiresAt).toBeLessThanOrEqual(from.expiresAt);
+		expect(rebound.mcpServerUrl).toBe(connect);
+
+		await expect(
+			rebind(a.sessionId, ["mcp:work.read", "mcp:work.write"]),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(rebind(b.sessionId)).rejects.toMatchObject({
+			code: "UNAUTHORIZED",
+		});
+		await a.gateway(source.clientRecordId).revokeMcpCredential({
+			organizationId: ORG,
+			principalId: created.id,
+			sessionId: a.sessionId,
+			clientRecordId: source.clientRecordId,
+		});
+		await expect(rebind(a.sessionId)).rejects.toMatchObject({
+			code: "UNAUTHORIZED",
+		});
+	});
 });

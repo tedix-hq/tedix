@@ -2,7 +2,7 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { parseTedixMcpAudience } from "@tedix/auth/aih-audiences";
 import { deleteDescopeMcpServerClient } from "@tedix/auth/aih-client";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
-import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
+import { getAppBySlug, getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { markExternalAgentMcpCredentialsReaped } from "@tedix/db/queries/external-agent-identity/mcp-credential-reaping";
 import { isLocalExternalAgentCredential } from "@tedix/auth/external-agent-credential";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -89,11 +89,19 @@ export async function resolveMcpCredentialTarget(
 			"MCP server must be an HTTPS Tedix app URL ending in /mcp",
 		);
 	}
-	const app = await getAppBySlugForOrg(
-		context.db,
-		parsedAudience.slug,
-		organizationId,
-	);
+	// Connect serves every organization; other apps belong to the caller's.
+	const app =
+		(await getAppBySlugForOrg(
+			context.db,
+			parsedAudience.slug,
+			organizationId,
+		)) ??
+		(await getAppBySlug(context.db, parsedAudience.slug).then((candidate) =>
+			candidate &&
+			getAppMetadataJson(candidate)?.mcpConfig?.multiOrgConsent === true
+				? candidate
+				: undefined,
+		));
 	if (!app) throw createError(ErrorCodes.NOT_FOUND, "MCP app not found");
 	const metadata = getAppMetadataJson(app);
 	const mcpServerId =

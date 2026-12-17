@@ -60,6 +60,22 @@ export const ExternalAgentSessionExchangeOutputSchema = z.object({
 	}),
 });
 
+/** Trusted MCP-edge header carrying a session bearer for an audience change. */
+export const EXTERNAL_AGENT_SESSION_BEARER_HEADER =
+	"X-Tedix-External-Agent-Session-Bearer";
+
+/**
+ * Body of `POST /external-agents/credential`: exchange a valid session bearer
+ * for one bound to another Tedix MCP resource. Scopes default to the bearer's
+ * own and may only narrow; the new bearer never outlives the presented one.
+ */
+export const ExternalAgentCredentialAudienceInputSchema = z
+	.object({
+		mcpServerUrl: z.url(),
+		scopes: ExternalAgentScopesSchema.optional(),
+	})
+	.strict();
+
 /** Trusted MCP-edge header carrying a per-call owner-host Agent-Session id. */
 export const OWNER_HOST_SESSION_HEADER = "X-Tedix-Auth-Owner-Host-Session-Id";
 
@@ -501,6 +517,8 @@ export const externalAgentIdentityContract = oc
 					sessionId: z.uuid(),
 					clientRecordId: z.string().min(1).max(300),
 					fresh: z.boolean().optional(),
+					/** Also return the organization's gateway, for Connect routing. */
+					connectGateway: z.boolean().optional(),
 				}),
 			)
 			.output(
@@ -508,6 +526,10 @@ export const externalAgentIdentityContract = oc
 					principal: ExternalAgentPrincipalSchema,
 					session: ExternalAgentSessionSchema,
 					credentialScopes: z.array(z.string()).nullable().optional(),
+					connectGateway: z
+						.object({ slug: z.string(), descopeTenantId: z.string() })
+						.nullable()
+						.optional(),
 				}),
 			),
 

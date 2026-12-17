@@ -24,9 +24,15 @@ export async function resolveMcpRequestCaller(
 	const multiOrgResource =
 		resolvedApp.app.slug === "connect" &&
 		resolvedApp.metadata?.mcpConfig?.multiOrgConsent === true;
+	// An external agent's session selects exactly its own organization.
+	const externalAgentConnect =
+		multiOrgResource &&
+		callerIdentity?.authType === "external_agent" &&
+		multiOrgSelection?.organizations.length === 1;
 	if (
 		multiOrgResource &&
-		(!multiOrgSelection || callerIdentity?.authType !== "oauth")
+		(!multiOrgSelection ||
+			(callerIdentity?.authType !== "oauth" && !externalAgentConnect))
 	) {
 		return new Response(JSON.stringify({ error: "multi_org_grant_required" }), {
 			status: 403,
@@ -34,12 +40,21 @@ export async function resolveMcpRequestCaller(
 		});
 	}
 	const requestedToolName = await extractMcpToolCallName(request);
-	const organizationTarget = request.headers.get("X-Tedix-Organization");
+	const organizationTarget =
+		request.headers.get("X-Tedix-Organization") ??
+		(externalAgentConnect
+			? (multiOrgSelection?.organizations[0]?.organizationId ?? null)
+			: null);
 	const taskBody = multiOrgResource ? await readBody() : null;
 	const connectTaskRequest =
 		typeof taskBody?.method === "string" &&
 		["tasks/get", "tasks/update", "tasks/cancel"].includes(taskBody.method);
-	if (multiOrgResource && callerIdentity && multiOrgSelection) {
+	if (
+		multiOrgResource &&
+		!externalAgentConnect &&
+		callerIdentity &&
+		multiOrgSelection
+	) {
 		const requestedDefault =
 			requestedToolName === "code"
 				? (await extractDirectToolCallArguments(request)).organization

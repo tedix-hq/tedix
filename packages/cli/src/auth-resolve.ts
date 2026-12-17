@@ -331,6 +331,7 @@ export async function resolveAuth(
 			workspace,
 			selector: externalAgentSelector,
 			organization,
+			...(options.urlExplicit ? { targetUrl: options.url } : {}),
 		});
 	}
 
