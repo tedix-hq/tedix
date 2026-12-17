@@ -235,6 +235,19 @@ export function TriageDialog({
 									{errorMessage(matches.error, "The search failed.")}
 								</Text>
 							) : null}
+							{/* A retry without cached results returns the query to pending. */}
+							{matches.isError ||
+							(matches.isPending && matches.errorUpdatedAt > 0) ? (
+								<Button
+									type="button"
+									variant="secondary"
+									size="sm"
+									disabled={matches.isFetching}
+									onClick={() => void matches.refetch()}
+								>
+									Retry
+								</Button>
+							) : null}
 							{originals.length ? (
 								<Collection appearance="inline" aria-label="Matching work">
 									{originals.map((match) => (
