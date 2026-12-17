@@ -16,7 +16,10 @@ import {
 	type NewKernelRuntimeEvent,
 } from "@tedix/db/queries/kernel-runtime-events";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
-import { requireWorkspaceCollaboratorAccess } from "../../../services/workspace-collaborator-access";
+import {
+	requireWorkspaceCollaboratorAccess,
+	type WorkspaceCollaboratorContext,
+} from "../../../services/workspace-collaborator-access";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	type KernelConversationAccessLevel,
@@ -64,7 +67,7 @@ export function normalizeHomeEvent(
 }
 
 export async function ensureHomeConversationAccess(
-	context: BaseContext,
+	context: WorkspaceCollaboratorContext & Pick<BaseContext, "descopeUserId">,
 	input: {
 		conversationId: string;
 		organizationId: string;

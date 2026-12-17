@@ -22,6 +22,10 @@
 import type { KernelVoiceDO } from "./kernel-voice-do";
 import { pickEchoableSubprotocol } from "@tedix/worker-kit/request-auth";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import { ORPCError } from "@orpc/server";
+import { coreDb } from "@tedix/db/core-store/scope";
+import { ErrorCodes } from "../rpc/orpc";
+import { ensureHomeConversationAccess } from "../rpc/routers/kernel/kernel-event-rows";
 import { authenticateKernelEdge, jsonError } from "./edge-auth";
 
 export async function handleKernelVoiceCall(
@@ -56,6 +60,35 @@ export async function handleKernelVoiceCall(
 
 	const url = new URL(request.url);
 	const conversation = url.searchParams.get("conversation") ?? "home:main";
+
+	try {
+		await ensureHomeConversationAccess(
+			{
+				db: coreDb(env),
+				authType: "user",
+				user: { sub: identity.descopeUserId },
+				organizationId: identity.organizationId,
+			},
+			{
+				organizationId: identity.organizationId,
+				conversationId: conversation,
+				required: "edit",
+			},
+		);
+	} catch (error) {
+		if (error instanceof ORPCError) {
+			if (
+				error.code === ErrorCodes.FORBIDDEN ||
+				error.code === ErrorCodes.NOT_FOUND
+			) {
+				return jsonError(403, "Forbidden", "Conversation access denied");
+			}
+			if (error.code === ErrorCodes.SERVICE_UNAVAILABLE) {
+				return jsonError(503, "Service Unavailable", error.message);
+			}
+		}
+		throw error;
+	}
 
 	// Stamp the validated identity on the DO upgrade request (KernelVoiceDO reads
 	// these in onConnect via connection.request?.headers).

@@ -25,8 +25,17 @@ export function db(context: BaseContext): DbQueryClient {
 	return coreQueryDb(context.env);
 }
 
+export type WorkspaceCollaboratorContext = Pick<
+	BaseContext,
+	"db" | "authType" | "organizationId" | "tediId"
+> & {
+	user?: { sub?: string };
+};
+
 /** People and authenticated tedis act under their own principal id. */
-export function requireCollaboratorIdentity(context: BaseContext): string {
+export function requireCollaboratorIdentity(
+	context: Omit<WorkspaceCollaboratorContext, "db">,
+): string {
 	if (context.authType === "user" && context.user?.sub) return context.user.sub;
 	if (
 		(context.authType === "tedi" || context.authType === "service-binding") &&
@@ -97,7 +106,7 @@ export async function listWorkspaceAccessHolders(
  * operation gets FORBIDDEN for the operation only.
  */
 export async function requireWorkspaceCollaboratorAccess(
-	context: BaseContext,
+	context: WorkspaceCollaboratorContext,
 	workspaceId: string,
 	operation: OsWorkspaceOperation,
 	options?: { collaborators?: boolean },
