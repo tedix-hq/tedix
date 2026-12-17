@@ -124,7 +124,9 @@ export function runnersLastFailure(): string | undefined {
 }
 
 async function serviceLoaded(): Promise<boolean> {
-	return (await run("/bin/launchctl", ["print", serviceName()])).ok;
+	return (
+		await run("/bin/launchctl", ["print", serviceName()], { timeoutMs: 15_000 })
+	).ok;
 }
 
 /**
@@ -143,7 +145,9 @@ export async function removeLoginService(): Promise<boolean> {
 	if (!loaded && !existsSync(servicePlist())) return false;
 	log("runners: removing the dev.tedix.supervisor login service");
 	if (loaded) {
-		await run("/bin/launchctl", ["bootout", serviceName()]);
+		await run("/bin/launchctl", ["bootout", serviceName()], {
+			timeoutMs: 15_000,
+		});
 		// launchd gives the service up to 20 seconds to stop.
 		for (let waited = 0; waited < 60 && (await serviceLoaded()); waited++)
 			await pause(500);
@@ -173,7 +177,10 @@ function otherSupervisor(): number | undefined {
 async function stopLeftBehind(): Promise<void> {
 	const pid = otherSupervisor();
 	if (!pid) return;
-	const ps = await run("/bin/ps", ["-o", "ppid=,command=", "-p", String(pid)]);
+	const ps = await run("/bin/ps", ["-o", "ppid=,command=", "-p", String(pid)], {
+		timeoutMs: 15_000,
+	});
+	if (!ps.ok) return;
 	const [ppid, ...command] = ps.output.trim().split(/\s+/);
 	if (ppid !== "1" || !command.join(" ").includes("supervise")) return;
 	log(`runners: stopping a supervisor left behind (pid ${pid})`);

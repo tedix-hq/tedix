@@ -137,11 +137,12 @@ export function run(
 	return new Promise((resolve) => {
 		let output = "";
 		let done = false;
+		let timedOut = false;
 		const finish = (ok: boolean, extra = "") => {
 			if (done) return;
 			done = true;
 			options.signal?.removeEventListener("abort", stop);
-			resolve({ ok, output: output || extra });
+			resolve({ ok: ok && !timedOut, output: output || extra });
 		};
 		options.signal?.throwIfAborted();
 		const child = spawn(command, args, {
@@ -153,6 +154,7 @@ export function run(
 		// end never comes: a timeout ends the wait whatever happens.
 		const timer = options.timeoutMs
 			? setTimeout(() => {
+					timedOut = true;
 					output += "\nStopped: it did not finish in time.";
 					child.kill();
 					setTimeout(() => {
