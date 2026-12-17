@@ -33,18 +33,25 @@
 				"STRIPE_TEST_WEBHOOK_SECRET",
 				"STRIPE_WEBHOOK_SECRET"
 			],
-			"optionalSecrets": ["CORE_DATABASE_CACHED_URL"]
+			"optionalSecrets": [
+				"CORE_DATABASE_CACHED_URL"
+			]
 		},
 		{
 			"id": "os",
 			"script": "tedix-os",
-			"requiredSecrets": ["TEDIX_PROVIDER_COHORT_API_KEY"],
+			"requiredSecrets": [
+				"TEDIX_PROVIDER_COHORT_API_KEY"
+			],
 			"optionalSecrets": []
 		},
 		{
 			"id": "workspace-do",
 			"script": "tedix-workspace-do",
-			"requiredSecrets": ["CF_AI_GATEWAY_TOKEN", "CORE_DATABASE_URL"],
+			"requiredSecrets": [
+				"CF_AI_GATEWAY_TOKEN",
+				"CORE_DATABASE_URL"
+			],
 			"optionalSecrets": []
 		},
 		{
@@ -56,7 +63,6 @@
 				"CORE_DATABASE_URL",
 				"DESCOPE_BASE_URL",
 				"DESCOPE_PROJECT_ID",
-				"EMAIL_SECRET",
 				"SECRETS_MASTER_KEY"
 			],
 			"optionalSecrets": []

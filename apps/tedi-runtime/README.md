@@ -153,7 +153,7 @@ trace tokens without pending writes schedule only their expiration cleanup.
   individual routes.
 - Required secrets: `SECRETS_MASTER_KEY`, `DESCOPE_PROJECT_ID`,
   `DESCOPE_BASE_URL`, `AZURE_OPENAI_RESOURCE`,
-  `EMAIL_SECRET`, `CF_WORKERS_AI_TOKEN`, `CF_AI_GATEWAY_TOKEN`.
+  `CF_WORKERS_AI_TOKEN`, `CF_AI_GATEWAY_TOKEN`.
 
 Deployed with `workers_dev: false` and `logpush: true`; Workers Trace Events
 ship to R2 as operational records. See
