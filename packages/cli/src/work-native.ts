@@ -15,6 +15,10 @@ import {
 	ListWorkEventCliProjectionResultSchema,
 } from "@tedix/api-contract/schemas/work-cli-projections";
 import {
+	ListWorkRecoveryProjectionInputSchema,
+	ListWorkRecoveryProjectionResultSchema,
+} from "@tedix/api-contract/schemas/work-factory-projections";
+import {
 	WorkItemVerificationInputSchema,
 	WorkItemVerificationResultSchema,
 } from "@tedix/api-contract/schemas/work-item-verification";
@@ -142,6 +146,10 @@ const CLI_PROJECTION_SCHEMAS: Record<
 	"workItems/listCliProjection": {
 		input: ListWorkCliProjectionInputSchema,
 		output: ListWorkCliProjectionResultSchema,
+	},
+	"workItems/listRecoveryProjection": {
+		input: ListWorkRecoveryProjectionInputSchema,
+		output: ListWorkRecoveryProjectionResultSchema,
 	},
 	"workItems/getCheckpointProjection": {
 		input: WorkCheckpointProjectionInputSchema,
@@ -274,6 +282,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_work_approvals: "workApprovals/listInbox",
 	list_work_attempt_cli_rows: "workItems/listAttemptCliProjection",
 	list_work_queue_readiness: "workItems/listReadinessProjection",
+	list_recovery_projection: "workItems/listRecoveryProjection",
 	list_work_budget_envelopes: "workItems/listBudgetEnvelopes",
 	list_work_cases: "workItems/listCases",
 	list_work_item_comments: "workItems/listComments",

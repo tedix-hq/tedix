@@ -27,7 +27,7 @@ import {
 /** Bounded cursor ledgers use the exact native CLI projections. */
 const LEDGER_DEFAULT_LIMIT = 25;
 
-function parseLedgerCursor(
+export function parseLedgerCursor(
 	command: string,
 	value: string | undefined,
 	schema: ZodType<{
@@ -59,7 +59,7 @@ function parseLedgerCursor(
 	return parsed.data;
 }
 
-function quoteArgument(value: string): string {
+export function quoteArgument(value: string): string {
 	return `'${value.replaceAll("'", "'\\''")}'`;
 }
 

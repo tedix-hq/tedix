@@ -106,6 +106,7 @@
 		"workItems/listComments",
 		"workItems/listEventCliProjection",
 		"workItems/listReadinessProjection",
+		"workItems/listRecoveryProjection",
 		"workItems/listEvents",
 		"workItems/wait",
 		"workItems/listEvidence",

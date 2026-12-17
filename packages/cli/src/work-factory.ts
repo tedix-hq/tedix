@@ -5,6 +5,7 @@ import { boardCall } from "./work-native";
 import { fail, ok, itemsFromList } from "./work-render";
 import { getWorkItem, renderWorkItemReadError } from "./work-queries";
 import { resolveWorkItemId, projectArg, workLimit } from "./work-list-queries";
+import { parseLedgerCursor, quoteArgument } from "./work-ledger-queries";
 import { parseObjectArgument } from "./option-values";
 import type { WorkContext } from "./work";
 import { agentTraits } from "./agent-traits";
@@ -75,6 +76,22 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		tool: "list_work_queue_readiness",
 		write: false,
 		defaultInput: (ctx) => ({ limit: Math.min(50, ctx.work.limit ?? 25) }),
+	},
+	recovery: {
+		tool: "list_recovery_projection",
+		write: false,
+		defaultInput: () => ({}),
+		transform: (input, ctx) => ({
+			...input,
+			...projectArg(ctx.work.project),
+			limit:
+				ctx.work.limit === undefined
+					? (input.limit ?? 50)
+					: workLimit(ctx, "recovery", 50),
+			...(ctx.work.cursor !== undefined
+				? { cursor: parseLedgerCursor("recovery", ctx.work.cursor) }
+				: {}),
+		}),
 	},
 	events: {
 		tool: "list_work_item_events",
@@ -388,9 +405,22 @@ export async function workStructuredFactory(
 			return renderWorkItemReadError(ctx, input.id, call.error, message);
 		return fail(ctx, call.error, message);
 	}
-	return ok(ctx, call.value, () =>
-		console.log(JSON.stringify(call.value, null, 2)),
-	);
+	return ok(ctx, call.value, () => {
+		console.log(JSON.stringify(call.value, null, 2));
+		if (
+			verb === "recovery" &&
+			isRecord(call.value) &&
+			call.value.hasMore === true &&
+			call.value.nextCursor
+		) {
+			const cursor = call.value.nextCursor;
+			const project = input.projectId ? ` --project ${input.projectId}` : "";
+			const next = ctx.work.input?.trim()
+				? ` --input ${quoteArgument(JSON.stringify({ ...input, cursor }))}`
+				: `${project} --limit ${input.limit} --cursor ${quoteArgument(JSON.stringify(cursor))}`;
+			console.log(`More: tedix work recovery${next}`);
+		}
+	});
 }
 
 export async function workClaimFiles(

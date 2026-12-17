@@ -392,6 +392,9 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
            · find <query> [--project <id>] [--disposition <value>] [--kind <kind>] [--limit <n>]
            · portfolio [--json] (health and open and ready Work counts by area)
            · health [--project <id>] [--json] (show Work graph findings)
+           · recovery [--project <id>] [--limit <n>] [--cursor <nextCursor>] [--json]
+             See the same recovery signals as in Tedix OS. Follow the printed More command
+             for the next page, or pass nextCursor from JSON. --limit takes 1–100 (default 50).
            · scorecard [--json] (tedi and runner activity over the last 24 hours)
            In a terminal, list and find shorten titles to fit the width; piped output keeps
            them whole.

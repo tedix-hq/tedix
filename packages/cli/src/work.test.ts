@@ -662,6 +662,81 @@ test("every typed CLI endpoint is on the native allowlist", () => {
 	).toEqual([]);
 });
 
+test("work recovery returns server rows and its next command keeps the page filters", async () => {
+	const projectId = "55555555-5555-4555-8555-555555555555";
+	const at = "2026-10-07T12:00:00.000Z";
+	const cursor = { at, id: ITEM };
+	const row = {
+		id: ITEM,
+		title: "Work with a blocked dependency",
+		disposition: "accepted",
+		workKind: "coding",
+		riskLevel: "low",
+		priority: "normal",
+		projectId,
+		accountableOwnerType: null,
+		accountableOwnerId: null,
+		sortAt: at,
+		signals: ["dependencies_blocked"],
+		blockingDependencyCount: 1,
+		latestAttemptId: null,
+		latestAttemptState: null,
+		latestAttemptOutcome: null,
+		latestAttemptFinishedAt: null,
+		latestAttemptExpiresAt: null,
+	};
+	const first = {
+		data: [row],
+		nextCursor: cursor,
+		hasMore: true,
+		observedAt: at,
+	};
+	const last = {
+		data: [{ ...row, id: ATTEMPT }],
+		nextCursor: null,
+		hasMore: false,
+		observedAt: at,
+	};
+	const command = ["work", "recovery", "--project", projectId, "--limit", "1"];
+	const cursorArg = JSON.stringify(cursor);
+	const run = async (
+		args: string[],
+		expectedInput: Record<string, unknown>,
+		page: unknown,
+	) => {
+		const { options } = parseOptions(args);
+		const fixture = makeContext(
+			{
+				project: options.workProject,
+				limit: options.limit,
+				cursor: options.cursor,
+			},
+			undefined,
+			() => page,
+			{ json: options.json },
+		);
+		const result = await capture("recovery", fixture.ctx);
+		expect(result.code).toBe(0);
+		expect(result.err).toEqual([]);
+		expect(fixture.sources).toEqual([
+			`work.list_recovery_projection(${JSON.stringify(expectedInput)})`,
+		]);
+		return result.out;
+	};
+	const base = { projectId, limit: 1 };
+	expect(await run(command, base, first)).toEqual([
+		JSON.stringify(first, null, 2),
+		`More: tedix work recovery --project ${projectId} --limit 1 --cursor '${cursorArg}'`,
+	]);
+	const next = [...command, "--cursor", cursorArg];
+	expect(await run(next, { ...base, cursor }, last)).toEqual([
+		JSON.stringify(last, null, 2),
+	]);
+	expect(await run([...command, "--json"], base, first)).toEqual([
+		JSON.stringify(first),
+	]);
+});
+
 test("work activity does not omit later pages or include events older than --since", async () => {
 	const project = "55555555-5555-4555-8555-555555555555";
 	const { options } = parseOptions([
