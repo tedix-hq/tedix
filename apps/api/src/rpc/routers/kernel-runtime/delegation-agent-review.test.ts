@@ -309,7 +309,8 @@ describe("Home delegation agent review over the Work approval plane", () => {
 	it("an approval that cannot be carried out falls back to the operator", async () => {
 		const f = currentFixture;
 		const review = await requestReview(f);
-		respondCore.mockRejectedValueOnce(new Error("Delegated tedi not found"));
+		const failureMessage = `Delegated tedi not found: ${"x".repeat(500)}`;
+		respondCore.mockRejectedValueOnce(new Error(failureMessage));
 
 		await f.clientForTedi("tedi-cto").decide({
 			proposalId: review.proposalId!,
@@ -333,5 +334,13 @@ describe("Home delegation agent review over the Work approval plane", () => {
 		});
 		const item = await getWorkItemById(f.context.db, review.workItemId!);
 		expect(item?.disposition).toBe("cancelled");
+		const cancellation = f.sqlite
+			.prepare(
+				"SELECT json_extract(payload, '$.reason') AS reason FROM work_events WHERE work_item_id=? AND event_type='work.cancelled'",
+			)
+			.get(review.workItemId!);
+		expect(cancellation?.reason).toBe(
+			`approval could not be carried out: ${failureMessage}`.slice(0, 500),
+		);
 	});
 });

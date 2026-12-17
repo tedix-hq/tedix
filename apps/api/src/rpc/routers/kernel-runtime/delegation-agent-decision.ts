@@ -115,9 +115,10 @@ export async function settleHomeDelegationAgentDecision(
 		orgId: input.organizationId,
 		workItemId: input.workItemId,
 		actor: { type: "tedi", id: input.deciderTediId },
-		reason:
+		reason: (
 			declineReason ??
-			`Approver declined the Home delegation: ${input.rationale}`.slice(0, 500),
+			`Approver declined the Home delegation: ${input.rationale}`
+		).slice(0, 500),
 		cancelledAt: input.decidedAt,
 	}).catch((error) =>
 		console.warn(
