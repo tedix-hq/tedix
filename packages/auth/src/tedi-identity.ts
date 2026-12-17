@@ -19,12 +19,10 @@ import { assertDescopeOk } from "./descope.ts";
  * - management.user.create(loginId, options)
  * - management.user.delete(loginId)
  * - management.user.activate(loginId)
- * - management.user.deactivate(loginId)
  * - management.user.loadByUserId(userId)
  * - management.user.updateCustomAttribute(loginId, key, value)
  * - management.accessKey.create(name, expireTime, roles, tenants, userId)
  * - management.accessKey.delete(id)
- * - auth.accessKey.exchange(accessKey)
  */
 
 import type { DescopeClient } from "@tedix/auth/descope";
@@ -48,13 +46,6 @@ export interface TediIdentity {
 	roles: string[];
 	/** Login ID used in Descope */
 	loginId: string;
-}
-
-export interface ExchangedTediToken {
-	/** JWT session token */
-	sessionJwt: string;
-	/** Decoded claims */
-	claims: Record<string, unknown>;
 }
 
 interface SearchedUser {
@@ -434,68 +425,6 @@ export async function createTediIdentity(
 }
 
 // =============================================================================
-// EXCHANGE
-// =============================================================================
-
-/**
- * Exchange a tedi's access key for a JWT.
- * The JWT will contain `descopeUserId` from the JWT template and `tediId`/`entityType` from access-key customClaims.
- *
- * @throws {Error} if the Descope access key exchange API call fails
- */
-export async function exchangeTediToken(
-	client: DescopeClient,
-	accessKey: string,
-): Promise<ExchangedTediToken> {
-	const resp = await client.accessKey.exchange(accessKey);
-
-	if (!resp.ok || !resp.data) {
-		throw new Error(
-			`Failed to exchange tedi access key: ${JSON.stringify(resp)}`,
-		);
-	}
-
-	return {
-		sessionJwt: resp.data.sessionJwt ?? "",
-		claims: (resp.data as Record<string, unknown>) ?? {},
-	};
-}
-
-// =============================================================================
-// LOAD
-// =============================================================================
-
-/**
- * Load a tedi's Descope user by user ID.
- *
- * @returns null if user not found OR if the Descope API call fails
- */
-export async function loadTediUser(
-	client: DescopeClient,
-	descopeUserId: string,
-) {
-	const resp = await client.management.user.loadByUserId(descopeUserId);
-	if (!resp.ok || !resp.data) {
-		return null;
-	}
-	return resp.data;
-}
-
-/**
- * Load a tedi's Descope user by login ID (slug).
- *
- * @returns null if user not found OR if the Descope API call fails
- */
-export async function loadTediBySlug(client: DescopeClient, slug: string) {
-	const loginId = buildTediLoginId(slug);
-	const resp = await client.management.user.load(loginId);
-	if (!resp.ok || !resp.data) {
-		return null;
-	}
-	return resp.data;
-}
-
-// =============================================================================
 // LIST
 // =============================================================================
 
@@ -552,20 +481,6 @@ export async function listTediIdentities(
 // =============================================================================
 // LIFECYCLE
 // =============================================================================
-
-/**
- * Deactivate a tedi's Descope user.
- * All access keys become unusable.
- */
-export async function deactivateTediIdentity(
-	client: DescopeClient,
-	loginId: string,
-): Promise<void> {
-	assertDescopeOk(
-		await client.management.user.deactivate(loginId),
-		"user.deactivate",
-	);
-}
 
 /**
  * Activate a previously deactivated tedi.
