@@ -302,7 +302,8 @@ class Collector {
 		if (!text || typeof at !== "string") return;
 		this.facts.askCount++;
 		this.asks.push({ text: clean(text, ASK_CHARS), at });
-		this.facts.hours.push(new Date(at).getHours());
+		const hour = new Date(at).getHours();
+		if (!Number.isNaN(hour)) this.facts.hours.push(hour);
 		this.ids(text);
 	}
 

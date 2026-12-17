@@ -42,6 +42,27 @@ it("folds distinct subject-only commits into the parent without duplicates", asy
 	]);
 });
 
+it("counts an ask with an unreadable timestamp without recording its hour", async () => {
+	const facts = await claudeFacts(
+		{
+			harness: "claude-code",
+			path: "session.jsonl",
+			subagent: false,
+			bytes: 0,
+			mtimeMs: 0,
+		},
+		[
+			{
+				type: "user",
+				sessionId: "profile-timestamp-test",
+				timestamp: "not-a-date",
+				message: { content: "hello" },
+			},
+		],
+	);
+	expect(facts).toMatchObject({ askCount: 1, hours: [] });
+});
+
 it("finishes the profile when reading the inbox rejects with a string", async () => {
 	const home = mkdtempSync(join(tmpdir(), "tedix-learn-profile-"));
 	try {
