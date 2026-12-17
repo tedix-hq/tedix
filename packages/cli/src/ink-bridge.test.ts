@@ -1,6 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { TedixHomeClient } from "./home-client";
+import { InFlightRegistry } from "./inflight";
 import { InkReplBridge } from "./ink-bridge";
 import type { ReplState } from "./ink-repl-types";
+import { backgroundSettleInk } from "./interactive-ink-settle";
+import { LiveActivityPanel } from "./live-panel";
+import { parseOptions } from "./options";
 
 test("a rejected Escape cancel reports the run and keeps it pending", async () => {
 	const homeRunId = "foreground-run-id";
@@ -78,4 +83,86 @@ test("a rejected answer leaves the question open for a retry", async () => {
 		{ speaker: "kernel", lines: ["Which date?"] },
 		{ speaker: "you", lines: ["Tuesday"] },
 	]);
+});
+
+test("a background question stays in the transcript if its prompt fails to open", async () => {
+	const homeRunId = "question-run";
+	const question = "Which date?";
+	const url = "https://example.com/mcp";
+	const client = new TedixHomeClient({ headers: {}, url });
+	const now = new Date().toISOString();
+	spyOn(client, "getTask").mockResolvedValue({
+		taskId: homeRunId,
+		status: "completed",
+		createdAt: now,
+		lastUpdatedAt: now,
+		ttlMs: null,
+	});
+	spyOn(client, "readHomeRun").mockResolvedValue({
+		run: {
+			id: homeRunId,
+			status: "completed",
+			metadata: {
+				kernelRoute: { routeKind: "ask_human", clarifyingQuestion: question },
+			},
+		},
+	});
+	spyOn(client, "readHomeRunEvents").mockResolvedValue({
+		events: [],
+		nextOffset: "0",
+		upToDate: true,
+		closed: true,
+	});
+	const { options } = parseOptions(["--url", url]);
+	const registry = new InFlightRegistry();
+	registry.add({
+		homeRunId,
+		label: "Pick a date",
+		conversationId: options.conversationId,
+	});
+	const panel = new LiveActivityPanel({ isTty: false });
+	const bridge = new InkReplBridge({
+		getRegistryCount: () => registry.count,
+		getRegistryList: () => registry.list(),
+		waitAll: () => registry.waitAll(),
+		dispatch: async () => "dispatched",
+		getPanelStates: () => [],
+		cancel: async () => {},
+	});
+	const states: ReplState[] = [];
+	bridge.onUpdate((state) => states.push(state));
+
+	try {
+		bridge.markDispatchInflight();
+		await backgroundSettleInk({
+			client,
+			homeRunId,
+			initialSummary: { homeRunId, assistantText: "", status: "running" },
+			options,
+			color: { enabled: false },
+			registry,
+			panel,
+			bridge,
+			signal: new AbortController().signal,
+			onPendingQuestion: async () => {
+				throw new Error("prompt unavailable");
+			},
+		});
+
+		const transcript = states.flatMap((state) =>
+			state.pendingCommits.map(({ speaker, lines }) => ({ speaker, lines })),
+		);
+		expect(transcript).toEqual([
+			{ speaker: "kernel", lines: [question] },
+			{
+				speaker: "error",
+				lines: [
+					"[tedix] Could not open the question prompt: prompt unavailable",
+				],
+			},
+		]);
+		expect(states.at(-1)?.lifecycle).toBe("idle");
+	} finally {
+		bridge.stop();
+	}
 });

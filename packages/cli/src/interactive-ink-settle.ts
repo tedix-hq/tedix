@@ -216,9 +216,17 @@ export async function backgroundSettleInk(opts: {
 			}
 		}
 
-		if (askHumanQuestion(summary) && opts.onPendingQuestion) {
+		const question = askHumanQuestion(summary);
+		if (question && opts.onPendingQuestion) {
 			registry.remove(homeRunId);
-			await opts.onPendingQuestion(summary);
+			try {
+				await opts.onPendingQuestion(summary);
+			} catch (error) {
+				bridge.commitLines("kernel", [question]);
+				bridge.commitLines("error", [
+					`[tedix] Could not open the question prompt: ${errorText(error)}`,
+				]);
+			}
 			return;
 		}
 
