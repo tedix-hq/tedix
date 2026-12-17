@@ -7,6 +7,7 @@ import {
 	getPersonalConnectionConsumerGrants,
 	setPersonalConnectionConsumerGrants,
 } from "@tedix/db/queries/personal-connection-grants";
+import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import {
 	AUTHZ,
@@ -81,36 +82,51 @@ export const setConsumerGrants = authedOs.setConsumerGrants
 			);
 			if (!row)
 				throw createError(ErrorCodes.NOT_FOUND, "Connection owner not found");
-			return { success: true as const };
-		}
-		if (
-			context.authType === "user" &&
-			!userHoldsPermission(context, "integrations:manage")
-		)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Insufficient permissions. Required: integrations:manage",
-			);
-		if (
-			input.connectionInstanceId &&
-			!(await getConnectionInstance(
+		} else {
+			if (
+				context.authType === "user" &&
+				!userHoldsPermission(context, "integrations:manage")
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Insufficient permissions. Required: integrations:manage",
+				);
+			if (
+				input.connectionInstanceId &&
+				!(await getConnectionInstance(
+					context.db,
+					{ organizationId },
+					input.connectionInstanceId,
+					input.providerId,
+				))
+			)
+				throw createError(
+					ErrorCodes.NOT_FOUND,
+					"Organization connection account not found",
+				);
+			const row = await setConnectionConsumerGrants(
 				context.db,
-				{ organizationId },
-				input.connectionInstanceId,
+				organizationId,
 				input.providerId,
-			))
-		)
-			throw createError(
-				ErrorCodes.NOT_FOUND,
-				"Organization connection account not found",
+				input.policy,
+				input.connectionInstanceId,
 			);
-		const row = await setConnectionConsumerGrants(
-			context.db,
+			if (!row)
+				throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
+		}
+		const { actorId, actorType, actorMetadata } = auditActor(context);
+		await emitAuditEvent(context.db, {
 			organizationId,
-			input.providerId,
-			input.policy,
-			input.connectionInstanceId,
-		);
-		if (!row) throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
+			actorId,
+			actorType,
+			action: "connection.consumer_grants_updated",
+			resourceType: "connection",
+			resourceId: input.connectionInstanceId,
+			metadata: {
+				...actorMetadata,
+				providerId: input.providerId,
+				scope: input.scope ?? "tenant",
+			},
+		});
 		return { success: true as const };
 	});

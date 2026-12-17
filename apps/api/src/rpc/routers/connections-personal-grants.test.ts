@@ -683,6 +683,59 @@ it("lets a member choose only their own personal grants and refuses machine edit
 });
 
 it.each(["user", "tenant"] as const)(
+	"records one audit row when setting %s connection grants",
+	async (scope) => {
+		const { createRouterClient } = await import("@orpc/server");
+		const { userContext } = await import("../test-context");
+		const { setConsumerGrants } = await import("./connections/consumer-grants");
+		const f = fixture(scope);
+		f.sqlite
+			.prepare(
+				"INSERT INTO connection_instances(id,owner_user_id,organization_id,provider_id,label,token_ids,created_at,updated_at) VALUES(?,'owner-sub',?,'example','Sources','[]','2026-01-01','2026-01-01')",
+			)
+			.run(instanceId, scope === "user" ? null : "org-1");
+		const client = createRouterClient(
+			{ setConsumerGrants },
+			{
+				context: userContext({
+					db: f.db,
+					userId: "owner",
+					sub: "owner-sub",
+					permissions: ["integrations:manage"],
+				}),
+			},
+		);
+
+		await client.setConsumerGrants({
+			providerId: "example",
+			scope: scope === "user" ? "user" : undefined,
+			connectionInstanceId: instanceId,
+			policy: denied,
+		});
+		expect(await f.read(instanceId)).toEqual(denied);
+		expect(
+			f.sqlite
+				.prepare(
+					`SELECT organization_id, actor_id, actor_type, resource_id,
+						json_extract(metadata, '$.providerId') AS provider_id,
+						json_extract(metadata, '$.scope') AS scope
+					FROM audit_events WHERE action = 'connection.consumer_grants_updated'`,
+				)
+				.all(),
+		).toEqual([
+			{
+				organization_id: "org-1",
+				actor_id: "owner",
+				actor_type: "user",
+				resource_id: instanceId,
+				provider_id: "example",
+				scope,
+			},
+		]);
+	},
+);
+
+it.each(["user", "tenant"] as const)(
 	"rejects an approval after the %s account changes owner",
 	async (scope) => {
 		const f = fixture(scope);

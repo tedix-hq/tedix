@@ -1,6 +1,7 @@
 import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import * as providerEvents from "@tedix/db/queries/provider-events";
 import * as appRecords from "@tedix/db/queries/app-records";
+import * as audit from "@tedix/db/queries/audit";
 import * as organizations from "@tedix/db/queries/organizations";
 import * as tedis from "@tedix/db/queries/tedi-reads";
 import * as connectionProviders from "@tedix/db/queries/connection-providers";
@@ -71,6 +72,9 @@ describe("connections authorization-plane composition", () => {
 		const write = vi
 			.spyOn(organizations, "setConnectionConsumerGrants")
 			.mockResolvedValue({ id: "org-1" });
+		const auditWrite = vi
+			.spyOn(audit, "insertAuditEvent")
+			.mockResolvedValue("audit-1");
 		try {
 			const client = createRouterClient(connectionsContractRouter, {
 				context: makeContext(),
@@ -90,6 +94,7 @@ describe("connections authorization-plane composition", () => {
 			);
 		} finally {
 			write.mockRestore();
+			auditWrite.mockRestore();
 		}
 	});
 	it("rejects a foreign named connection before writing consumer grants", async () => {
