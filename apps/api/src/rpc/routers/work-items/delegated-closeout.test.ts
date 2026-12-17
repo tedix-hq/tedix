@@ -500,6 +500,54 @@ describe("native steward metadata closeout", () => {
 		);
 		expect(mocks.complete).not.toHaveBeenCalled();
 	});
+	it("rejects a non-JSON live manifest", async () => {
+		nativeFixture();
+		mocks.manifest.mockResolvedValueOnce(
+			new Response("<html>Unavailable</html>"),
+		);
+
+		await expect(
+			prepareNativeStewardCloseout(context, nativeInput),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: "The configured live manifest identity is invalid",
+		});
+		expect(mocks.delivery).not.toHaveBeenCalled();
+	});
+	it("rejects an oversized live manifest and cancels the remaining body", async () => {
+		nativeFixture();
+		const encoder = new TextEncoder();
+		const manifest = JSON.stringify({
+			repository: "fictional/platform",
+			surface: "os",
+			commitSha: liveSha,
+		});
+		const padding = " ".repeat(600_000);
+		const chunks = [
+			encoder.encode(manifest + padding),
+			encoder.encode(padding),
+		];
+		const pull = vi.fn(
+			(controller: ReadableStreamDefaultController<Uint8Array>) => {
+				const chunk = chunks.shift();
+				if (chunk) controller.enqueue(chunk);
+				else controller.close();
+			},
+		);
+		const cancel = vi.fn();
+		const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+		mocks.manifest.mockResolvedValueOnce(new Response(body));
+
+		await expect(
+			prepareNativeStewardCloseout(context, nativeInput),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: "The configured live manifest identity is invalid",
+		});
+		expect(pull).toHaveBeenCalledTimes(2);
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(mocks.delivery).not.toHaveBeenCalled();
+	});
 	it("requires a canonical source commit receipt", async () => {
 		const f = nativeFixture();
 		Reflect.deleteProperty(f.latest.metadata, "settlement");

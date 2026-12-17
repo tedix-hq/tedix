@@ -18,6 +18,7 @@ import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/at
 import type { NativeStewardCloseoutFence } from "@tedix/db/queries/work-items/work-item-complete";
 import { findRepositoryPushObservations } from "@tedix/db/queries/repository-push-observations";
 import { readConfiguredRepositoryDelivery } from "../../../kernel/request-target-readers";
+import { boundedText } from "../../../lib/bounded-text";
 import { guardedFetch } from "@tedix/ssrf-guard";
 import { createRouterClient } from "@orpc/server";
 import { DelegationCapabilityPlanSchema } from "@tedix/api-contract/schemas/kernel-delegation";
@@ -464,7 +465,12 @@ export async function prepareNativeStewardCloseout(
 		{ allowTedixHosts: true, maxRedirects: 0 },
 	);
 	if (!response.ok) forbidden("The configured live manifest is unavailable");
-	const manifest = record(await response.json());
+	let manifest: Record<string, unknown>;
+	try {
+		manifest = record(JSON.parse(await boundedText(response)));
+	} catch {
+		return forbidden("The configured live manifest identity is invalid");
+	}
 	if (
 		manifest.repository !== configured.repository ||
 		manifest.surface !== configured.surface ||

@@ -16,6 +16,7 @@ import {
 	isOsWorkspaceVisibleTo,
 } from "@tedix/db/queries/os-workspaces/workspaces";
 import { guardedFetch, validateUrl } from "@tedix/ssrf-guard";
+import { boundedText } from "../lib/bounded-text";
 import type { BaseContext } from "../rpc/orpc";
 import { resolveKernelConversationAccess } from "./conversation-access";
 import type { KernelAcceptanceReader } from "./request-coordinator";
@@ -446,24 +447,4 @@ export async function repositoryTargetGithubToken(
 	)
 		throw new Error("GitHub connection identity changed");
 	return token.accessToken;
-}
-
-async function boundedText(response: Response) {
-	if (!response.body) throw new Error("Empty deployment log");
-	const reader = response.body.getReader();
-	const decoder = new TextDecoder();
-	let text = "",
-		size = 0;
-	try {
-		for (;;) {
-			const chunk = await reader.read();
-			if (chunk.done) return text + decoder.decode();
-			size += chunk.value.byteLength;
-			if (size > 1_000_000)
-				throw new Error("Deployment log exceeds probe budget");
-			text += decoder.decode(chunk.value, { stream: true });
-		}
-	} finally {
-		await reader.cancel();
-	}
 }
