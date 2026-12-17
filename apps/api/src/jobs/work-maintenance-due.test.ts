@@ -77,3 +77,45 @@ it("keeps canonical maintenance lookups scoped to each claimed organization and 
 		}
 	}
 });
+
+it("reports a failed organization alongside counts from the next organization", async () => {
+	const kind = "lane-stale";
+	const error = new Error("private sweep failure");
+	calls.lane.mockClear().mockRejectedValueOnce(error).mockResolvedValueOnce(3);
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		await expect(
+			dispatchMaintenanceDue(
+				{} as CloudflareEnv,
+				kind,
+				Date.now(),
+				["orchard", "river"].map((orgId) => ({
+					orgId,
+					objectId: orgId,
+					kind,
+					dueAt: "",
+					status: "pending",
+					leaseUntil: "",
+				})),
+			),
+		).rejects.toMatchObject({
+			message: "Work maintenance (lane-stale) failed for 1 organizations",
+			errors: [error],
+			counts: { lanesStale: 3 },
+		});
+		expect(calls.lane).toHaveBeenNthCalledWith(2, "db", expect.any(String), {
+			orgId: "river",
+			ids: ["river"],
+		});
+		expect(warn).toHaveBeenCalledWith(
+			JSON.stringify({
+				event: "work_maintenance_due.failed",
+				kind,
+				orgId: "orchard",
+				exception: { type: "Error" },
+			}),
+		);
+	} finally {
+		warn.mockRestore();
+	}
+});
