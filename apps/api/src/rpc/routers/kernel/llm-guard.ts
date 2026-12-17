@@ -53,7 +53,7 @@ export interface IdleAbort {
 	readonly signal: AbortSignal;
 	/** Re-arm the idle deadline — call on each stream chunk (progress). */
 	reset(): void;
-	/** Cancel the idle timer — call once the pass finishes (always, in `finally`). */
+	/** Cancel the idle timer permanently — call in `finally` when the pass ends. */
 	clear(): void;
 	/**
 	 * True once the idle timer tripped. Distinguishes an idle-abort (the stall
@@ -73,15 +73,17 @@ export function withIdleAbort(idleMs: number, label: string): IdleAbort {
 	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let timedOut = false;
+	let cleared = false;
 	const clear = (): void => {
-		if (timer !== undefined) {
-			clearTimeout(timer);
-			timer = undefined;
-		}
+		cleared = true;
+		clearTimeout(timer);
+		timer = undefined;
 	};
 	const reset = (): void => {
-		clear();
+		if (cleared || controller.signal.aborted) return;
+		clearTimeout(timer);
 		timer = setTimeout(() => {
+			timer = undefined;
 			timedOut = true;
 			controller.abort(
 				new Error(`${label} stalled — no stream progress within ${idleMs}ms`),
