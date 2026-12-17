@@ -37,6 +37,9 @@ export function normalizeUiHealthSweepInput(
 	const record = recordFrom(input);
 	if (!record)
 		throw new Error("ui.create_health_sweep expects an object input.");
+	if (Array.isArray(record.checks) && record.checks.length > 500) {
+		throw new Error("ui.create_health_sweep accepts at most 500 check rows.");
+	}
 	const checks = recordArrayFrom(record.checks);
 	if (!checks || checks.length === 0) {
 		throw new Error("ui.create_health_sweep requires at least one check row.");
