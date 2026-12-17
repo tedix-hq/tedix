@@ -18,6 +18,7 @@ import {
 import {
 	executionTitle,
 	HomeExecutionFrame,
+	UNNAMED_TEDI,
 } from "@/components/home-execution-frame";
 import { HomeToolResult } from "@/components/home-tool-result";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -59,8 +60,6 @@ import {
 } from "@/lib/time";
 import { useCreditShare } from "@/lib/use-credit-share";
 import { useNow } from "@/lib/use-now";
-
-const UNNAMED_TEDI = "Tedi";
 
 function statusVariant(status: string) {
 	if (["completed", "healthy", "verified", "passed"].includes(status))
@@ -512,7 +511,7 @@ export function HomeExecutionDetailView({
 	return (
 		<HomeExecutionFrame
 			run={run}
-			title={selectedTedi ? `Run by ${selectedTedi}` : executionTitle(branchId)}
+			title={executionTitle(branchId, selectedTedi)}
 			tabs={
 				<KumoTabs
 					aria-label="Run sections"

@@ -15,7 +15,13 @@ import { formatUsd, useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import { useCreditShare } from "@/lib/use-credit-share";
 
-export function executionTitle(branchId?: string): string {
+export const UNNAMED_TEDI = "Tedi";
+
+export function executionTitle(
+	branchId?: string,
+	tediName?: string | null,
+): string {
+	if (tediName) return `Run by ${tediName}`;
 	return branchId ? "Agent run" : "Home run";
 }
 

@@ -54,7 +54,9 @@ vi.mock("@/lib/os-query-options", () => ({
 		},
 	},
 }));
-vi.mock("@/lib/use-tedi-names", () => ({ useTediNames: () => ({}) }));
+vi.mock("@/lib/use-tedi-names", () => ({
+	useTediNames: () => ({ cfo: "Finance agent" }),
+}));
 // A settled charge shows as a share of a fictional 1,000 monthly credits.
 vi.mock("@/lib/use-credit-share", async () => {
 	const { usagePercent, formatUsagePercent } =
@@ -192,6 +194,32 @@ it.each(["run", "trace"] as const)(
 		expect(host.textContent).not.toContain("is unavailable");
 	},
 );
+
+it("keeps the delegated run title while its activity loads", async () => {
+	const { run, trace } = detailProps();
+	const activity = Promise.withResolvers<{ trace: typeof trace }>();
+	reads.run.mockResolvedValue({ run });
+	reads.trace.mockReturnValue(activity.promise);
+	act(() =>
+		root.render(
+			<QueryClientProvider client={new QueryClient()}>
+				<HomeExecutionDetailPage runId={RUN_ID} />
+			</QueryClientProvider>,
+		),
+	);
+	await flush();
+	expect(
+		host.querySelector('[aria-label="Loading activity record"]'),
+	).not.toBeNull();
+	expect(host.querySelector("h1")?.textContent).toBe("Run by Finance agent");
+
+	activity.resolve({ trace });
+	await flush();
+	expect(
+		host.querySelector('[aria-label="Loading activity record"]'),
+	).toBeNull();
+	expect(host.querySelector("h1")?.textContent).toBe("Run by Finance agent");
+});
 
 it("names the last writer only after the push service accepts the notification", async () => {
 	const props = detailProps();

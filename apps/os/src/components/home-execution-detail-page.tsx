@@ -9,6 +9,7 @@ import { runBranch, safeText } from "@/components/home-execution-detail-data";
 import {
 	executionTitle,
 	HomeExecutionFrame,
+	UNNAMED_TEDI,
 } from "@/components/home-execution-frame";
 import { Link } from "@/components/kumo/link";
 import { Page, PageBack, PageSection } from "@/components/kumo/page";
@@ -103,6 +104,11 @@ export function HomeExecutionDetailPage({
 				: false,
 	});
 
+	const title = executionTitle(
+		shownBranchId,
+		branch ? (names[branch.delegatedTediId] ?? UNNAMED_TEDI) : undefined,
+	);
+
 	if (!embedded) {
 		const run = runQuery.data?.run;
 		if (!run) {
@@ -124,7 +130,7 @@ export function HomeExecutionDetailPage({
 		}
 		if (!traceQuery.data) {
 			return (
-				<HomeExecutionFrame run={run} title={executionTitle(branchId)}>
+				<HomeExecutionFrame run={run} title={title}>
 					<PageSection aria-label="Saved run">
 						<ChatMarkdown
 							content={
@@ -165,7 +171,7 @@ export function HomeExecutionDetailPage({
 				{runQuery.data ? (
 					<PageSection aria-label="Saved run">
 						<Text as="h2" weight="medium">
-							{executionTitle(branchId)}
+							{title}
 						</Text>
 						<RunStatusChip status={runQuery.data.run.status} />
 						<ChatMarkdown
