@@ -302,7 +302,7 @@ export const capabilitiesContract = oc
 					.object({
 						organizationId: OrganizationIdInputSchema,
 						includeAppScopedSkills: z.boolean().optional(),
-						limit: z.number().min(1).max(500).optional(),
+						limit: z.coerce.number().int().min(1).max(500).optional(),
 					})
 					.optional(),
 			)

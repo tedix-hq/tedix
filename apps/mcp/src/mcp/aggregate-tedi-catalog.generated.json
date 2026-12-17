@@ -4383,7 +4383,7 @@
 						"type": "boolean"
 					},
 					"limit": {
-						"type": "number",
+						"type": "integer",
 						"minimum": 1,
 						"maximum": 500
 					}
