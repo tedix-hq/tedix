@@ -142,14 +142,6 @@ export function registerPreviewWidgetTool(agent: ServerContext): void {
 					.record(z.string(), z.unknown())
 					.optional()
 					.describe("Optional runtime data to merge into spec.state"),
-				width: z
-					.number()
-					.min(320)
-					.max(1920)
-					.optional()
-					.describe(
-						"Viewport width in pixels (reserved for future screenshot support)",
-					),
 			},
 			annotations: {
 				readOnlyHint: true,
@@ -227,9 +219,10 @@ export function registerPreviewWidgetTool(agent: ServerContext): void {
 			for (const byte of new TextEncoder().encode(specJson)) {
 				specBinary += String.fromCharCode(byte);
 			}
+			const encodedSpec = encodeURIComponent(btoa(specBinary));
 			const previewUrl =
-				specJson.length <= 8000
-					? `${agent.getWidgetDomain()}/${agent.appSlug}/r/preview?spec=${encodeURIComponent(btoa(specBinary))}`
+				encodedSpec.length <= 8000
+					? `${agent.getWidgetDomain()}/${agent.appSlug}/r/preview?spec=${encodedSpec}`
 					: `${agent.getWidgetDomain()}/${agent.appSlug}/r/preview (spec too large for URL embedding)`;
 
 			// 8. Build markdown analysis
