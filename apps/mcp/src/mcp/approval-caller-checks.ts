@@ -1,4 +1,5 @@
 import { getApiClient } from "../lib/api-client";
+import { isRetryableUpstreamError } from "../upstream";
 import { resolveMultiOrgToolTarget } from "./multi-org-tool-target";
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
@@ -46,7 +47,15 @@ export async function retryOnceOnTransientFailure<T>(
 ): Promise<T> {
 	try {
 		return await call();
-	} catch {
+	} catch (error) {
+		const transportFailure =
+			error instanceof DOMException &&
+			(error.name === "TimeoutError" || error.name === "NetworkError");
+		if (
+			!transportFailure &&
+			!isRetryableUpstreamError(error, { retryRateLimit: true })
+		)
+			throw error;
 		await new Promise((resolve) => setTimeout(resolve, delayMs));
 		return call();
 	}

@@ -9,6 +9,7 @@ import { resolveWireAnnotations } from "./tool-registration-policy";
 import type { AppTool } from "./server-context";
 import type { ServerContext } from "./server-context";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
+import { retryOnceOnTransientFailure } from "./approval-caller-checks";
 
 function approvalContext(
 	elicitInput: (params: unknown) => Promise<unknown>,
@@ -457,6 +458,32 @@ describe("destructive tool approval — autonomous agent auto-confirm (Code Mode
 		expect(callToolResultText(result!)).toContain(
 			"destructive approval is unavailable",
 		);
+	});
+});
+
+describe("approval lookup retry", () => {
+	it.each([
+		{ status: 403, retryable: true },
+		{ status: 422 },
+		new TypeError("Invalid lookup input"),
+	])("rethrows %s after one lookup", async (error) => {
+		const lookup = vi.fn().mockRejectedValue(error);
+
+		await expect(retryOnceOnTransientFailure(lookup, 0)).rejects.toBe(error);
+		expect(lookup).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		{ status: 503 },
+		{ status: 429 },
+		{ name: "MalformedResponseError", response: { status: 429 } },
+		new Error("Network connection lost."),
+		new DOMException("Lookup timed out", "TimeoutError"),
+	])("retries %s once and propagates the second failure", async (error) => {
+		const lookup = vi.fn().mockRejectedValue(error);
+
+		await expect(retryOnceOnTransientFailure(lookup, 0)).rejects.toBe(error);
+		expect(lookup).toHaveBeenCalledTimes(2);
 	});
 });
 

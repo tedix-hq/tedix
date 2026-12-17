@@ -83,14 +83,16 @@ function withUpstreamAttemptTimeout<T>(
 
 /**
  * True only for transient apps/api unavailability — a 5xx oRPC error or a
- * dropped remote service-binding RPC. Returns false for every genuine client
- * outcome (4xx ORPCError, `App not found` Error, validation errors), so callers
- * can safely use it to gate both retries and 503 mapping.
+ * dropped remote service-binding RPC. Rate limits remain a client outcome
+ * for 503 mapping, but callers that only use this for retries can opt in.
  *
  * Duck-typed (no `instanceof ORPCError`) so it is robust across module-instance
  * boundaries and does not couple to the oRPC client's value export.
  */
-export function isRetryableUpstreamError(error: unknown): boolean {
+export function isRetryableUpstreamError(
+	error: unknown,
+	{ retryRateLimit = false }: { retryRateLimit?: boolean } = {},
+): boolean {
 	if (!error || typeof error !== "object") return false;
 	const e = error as {
 		code?: unknown;
@@ -102,13 +104,12 @@ export function isRetryableUpstreamError(error: unknown): boolean {
 	};
 
 	// Shape A: ORPCError-like (carries numeric `status` and/or string `code`).
-	// Gate on 5xx only. A 4xx (400/401/403/404/409/422/429) is a genuine
-	// outcome — stop immediately so it is never retried or 503'd.
+	// Respect the explicit HTTP outcome before inspecting transport markers.
 	if (typeof e.status === "number") {
-		if (e.status >= 500) return true;
+		if (e.status >= 500 || (retryRateLimit && e.status === 429)) return true;
 		if (e.status >= 400) return false;
 	}
-	// A proxy/edge 5xx may not carry an oRPC envelope. RPCLink throws it as a
+	// A proxy/edge error may not carry an oRPC envelope. RPCLink throws it as a
 	// MalformedResponseError carrying the raw response and its HTTP status.
 	if (e.name === "MalformedResponseError") {
 		const response = e.response;
@@ -116,7 +117,10 @@ export function isRetryableUpstreamError(error: unknown): boolean {
 			response && typeof response === "object"
 				? (response as { status?: unknown }).status
 				: null;
-		return typeof status === "number" && status >= 500;
+		return (
+			typeof status === "number" &&
+			(status >= 500 || (retryRateLimit && status === 429))
+		);
 	}
 	if (typeof e.code === "string") {
 		if (
