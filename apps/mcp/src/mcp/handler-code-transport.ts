@@ -10,7 +10,8 @@ export async function executeCodeTransport(
 	ctx: ToolExecutionContext<ToolConfig>,
 	config: ToolConfig,
 ): Promise<RpcToolResult> {
-	if (!config.codeModule) {
+	const { codeModule } = config;
+	if (!codeModule) {
 		return {
 			data: { error: "codeModule is required for code transport" },
 			status: 400,
@@ -59,7 +60,7 @@ export async function executeCodeTransport(
 	const wrappedCode = `
 const args = ${JSON.stringify(input)};
 const __mod = (() => {
-	${config.codeModule}
+	${codeModule}
 })();
 const __fn = typeof __mod === "function" ? __mod
 	: __mod && typeof __mod.default === "function" ? __mod.default
@@ -67,10 +68,7 @@ const __fn = typeof __mod === "function" ? __mod
 return __fn ? await __fn(args) : __mod;
 `;
 
-	try {
-		// Empty providers — code transport tools run standalone JS, not Code Mode with tool namespaces
-		const result = await executor.execute(wrappedCode, []);
-
+	const logExecution = (error?: string) => {
 		// Emit structured log for Tail Worker
 		console.log(
 			JSON.stringify({
@@ -87,18 +85,26 @@ return __fn ? await __fn(args) : __mod;
 				toolCount: 0, // code transport doesn't use providers
 				namespaceCount: 0,
 				totalDurationMs: Date.now() - startTime,
-				codeLength: config.codeModule.length,
-				success: !result.error,
+				codeLength: codeModule.length,
+				success: error === undefined,
 				transport: "code",
 				toolId: ctx.toolId,
-				...(result.error && { error: String(result.error).slice(0, 200) }),
+				...(error !== undefined && { error: error.slice(0, 200) }),
 			}),
 		);
+	};
 
-		if (result.error) {
+	try {
+		// Empty providers — code transport tools run standalone JS, not Code Mode with tool namespaces
+		const result = await executor.execute(wrappedCode, []);
+
+		const message = result.error ? String(result.error) : undefined;
+		logExecution(message);
+
+		if (message !== undefined) {
 			return {
 				data: {
-					error: `Code execution failed: ${String(result.error).slice(0, 500)}`,
+					error: `Code execution failed: ${message.slice(0, 500)}`,
 				},
 				status: 500,
 			};
@@ -114,30 +120,9 @@ return __fn ? await __fn(args) : __mod;
 		return { data, status: 200 };
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		console.log(
-			JSON.stringify({
-				_cm: "exec",
-				appId: ctx.appId,
-				appSlug: ctx.app.slug,
-				orgId: ctx.app.organizationId ?? "",
-				organizationId: ctx.app.organizationId ?? "",
-				userId: ctx.callerIdentity?.userId ?? "",
-				tediId: ctx.callerIdentity?.tediId ?? "",
-				authType: ctx.callerIdentity?.authType ?? "anonymous",
-				executionId: ctx.executionId ?? ctx.requestId,
-				traceId: ctx.traceId ?? ctx.requestId,
-				toolCount: 0,
-				namespaceCount: 0,
-				totalDurationMs: Date.now() - startTime,
-				codeLength: config.codeModule.length,
-				success: false,
-				transport: "code",
-				toolId: ctx.toolId,
-				error: message.slice(0, 200),
-			}),
-		);
+		logExecution(message);
 		return {
-			data: { error: `Code transport failed: ${message}` },
+			data: { error: `Code transport failed: ${message.slice(0, 500)}` },
 			status: 500,
 		};
 	}
