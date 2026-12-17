@@ -126,7 +126,7 @@ export async function proposeCodemodeExecuteImpl(
 			existingPayload?.codeHash !== input.codeHash
 		) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Approval request id is already bound to another durable execution",
 			);
 		}
@@ -135,7 +135,7 @@ export async function proposeCodemodeExecuteImpl(
 			existingApproval.status !== "approved"
 		) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				`Durable execution approval is already "${existingApproval.status}"`,
 			);
 		}

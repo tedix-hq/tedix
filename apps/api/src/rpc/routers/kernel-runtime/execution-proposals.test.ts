@@ -299,8 +299,9 @@ describe("Code Mode proposal identity and replay", () => {
 			await expect(
 				f.client.code({ ...codeInput, [field]: "different" }),
 			).rejects.toMatchObject({
-				code: "BAD_REQUEST",
-				message: expect.stringContaining("bound to another"),
+				code: "CONFLICT",
+				message:
+					"Approval request id is already bound to another durable execution",
 			});
 			expect(approval(f)).toEqual(before);
 			noEffects(f);
@@ -316,8 +317,8 @@ describe("Code Mode proposal identity and replay", () => {
 				.run(status);
 			f.writes.length = 0;
 			await expect(f.client.code(codeInput)).rejects.toMatchObject({
-				code: "BAD_REQUEST",
-				message: expect.stringContaining(`already "${status}"`),
+				code: "CONFLICT",
+				message: `Durable execution approval is already "${status}"`,
 			});
 			noEffects(f);
 		},
