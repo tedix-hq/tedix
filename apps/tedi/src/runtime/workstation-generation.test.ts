@@ -1,5 +1,5 @@
 import { createDbQueryClient } from "@tedix/db/query-client";
-import { hashTediBodyGenerationToken } from "@tedix/auth/tedi-identity";
+import { hashTediBodyGenerationToken } from "@tedix/auth/tedi-body-generation";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("../workstation/computer-body", () => ({

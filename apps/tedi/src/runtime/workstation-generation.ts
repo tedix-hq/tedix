@@ -2,7 +2,7 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
 	hashTediBodyGenerationToken,
 	type TediBodyGenerationStatus,
-} from "@tedix/auth/tedi-identity";
+} from "@tedix/auth/tedi-body-generation";
 import {
 	RuntimeGeneration,
 	type RuntimeBodyGeneration,

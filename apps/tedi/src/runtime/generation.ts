@@ -5,7 +5,7 @@ import {
 	type TediBodyGenerationStatus,
 	type TediBodyKind,
 	verifyTediBodyGenerationToken,
-} from "@tedix/auth/tedi-identity";
+} from "@tedix/auth/tedi-body-generation";
 import {
 	armRuntimeBodyGeneration,
 	type RuntimeBodyGenerationRecord as DbRuntimeBodyGenerationRecord,

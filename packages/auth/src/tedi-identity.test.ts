@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	createTediBodyGenerationCredential,
+	verifyTediBodyGenerationToken,
+} from "./tedi-body-generation";
+import {
 	createTediIdentity,
 	rotateTediAccessKey,
 	TEDI_ACCESS_KEY_DEFAULT_TTL_SECONDS,
-	verifyTediBodyGenerationToken,
 } from "./tedi-identity";
 
 describe("tedi access key claims", () => {

@@ -10,7 +10,7 @@ Provides edge-compatible authentication utilities built on `@descope/node-sdk` f
 
 - **JWT validation** — Access token verification via Descope SDK's `validateSession()` (JWKS, signature, issuer/audience handled internally)
 - **Browser/session helpers** — cookie parsing, unverified JWT hints, and broker-side Descope refresh/select operations
-- **Tedi identity** — tedi Descope user + access-key lifecycle (`tedi-identity`), access-key→JWT exchange (`access-key-exchange`), first-class V2 claims (`principal`)
+- **Tedi identity** — tedi Descope user + access-key lifecycle (`tedi-identity`), body generation boot tokens (`tedi-body-generation`), access-key→JWT exchange (`access-key-exchange`), first-class V2 claims (`principal`)
 - **Canonical principal adapters** — normalized external issuer/subject tuples for users, tenants, services, tedis, and external agents (`principal-identity`)
 - **FGA / ReBAC** — relationship-based authorization: mutations, batch-checks, AuthZ queries (`fga`, `rbac`)
 - **AIH clients** — AIH MCP server/client CRUD and M2M exchange (`aih-client`); exact shared resource audiences and ownership tags (`aih-audiences`); scope-manifest generation for Descope sync (`scope-sync`)

@@ -38,6 +38,7 @@
 		"./descope-rbac-sync": "./src/descope-rbac-sync.ts",
 		"./descope-mcp": "./src/descope-mcp.ts",
 		"./tedi-identity": "./src/tedi-identity.ts",
+		"./tedi-body-generation": "./src/tedi-body-generation.ts",
 		"./fga": "./src/fga.ts",
 		"./gateway-browser-token": "./src/gateway-browser-token.ts",
 		"./delegated-mcp-token": "./src/delegated-mcp-token.ts",

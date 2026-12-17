@@ -2,7 +2,7 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { readRuntimeReplicaFirst } from "./runtime-core-store";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { releaseOnExit } from "./rpc-lifetime";
-import { verifyTediBodyGenerationToken } from "@tedix/auth/tedi-identity";
+import { verifyTediBodyGenerationToken } from "@tedix/auth/tedi-body-generation";
 import {
 	getTediRuntimeBodyGeneration,
 	getTediRuntimeRouteBySlug,
