@@ -172,11 +172,25 @@ export async function readBootstrapReadiness(
 			},
 		);
 		if (result.exitCode !== 0 || result.timedOut) {
+			const output =
+				result.stderr?.trim() ||
+				result.stdout?.trim() ||
+				"bootstrap readiness probe failed";
+			const maxBytes = 2048;
+			const marker = "...(truncated)\n";
+			const bytes = new TextEncoder().encode(output);
+			let lastBootstrapError = output;
+			if (bytes.length > maxBytes) {
+				let start = bytes.length - (maxBytes - marker.length);
+				// Skip UTF-8 continuation bytes so the tail starts at a character boundary.
+				while ((bytes[start]! & 0xc0) === 0x80) start++;
+				lastBootstrapError =
+					marker + new TextDecoder().decode(bytes.subarray(start));
+			}
 			return bootstrapReadiness(state, {
 				...base,
 				installStatus: "unknown",
-				lastBootstrapError:
-					result.stderr || result.stdout || "bootstrap readiness probe failed",
+				lastBootstrapError,
 				nextAction: "open_computer",
 			});
 		}

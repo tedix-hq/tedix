@@ -1574,6 +1574,38 @@ it.each([
 
 describe("bootstrap and native preview policy", () => {
 	const missing = `packageJson=1\nnodeModules=0\nlockfile=bun.lock\nlockfileHash=${"a".repeat(64)}\ndepsReady=0\n`;
+	it("keeps only the last 2 KiB of a failed bootstrap probe's stderr", async () => {
+		const f = createTestApp();
+		const tail = "probe failed here";
+		const stderr = `  ${"é".repeat(512 * 1024)}${tail}\n`;
+		const original = f.handle.output.getMockImplementation()!;
+		f.handle.output.mockImplementation(async () => {
+			const output = await original();
+			return output.stdout.startsWith("packageJson=")
+				? { ...output, exitCode: 1, stderr }
+				: output;
+		});
+
+		const result = await f.request("wake", {});
+		expect(result.body.bootstrap.installStatus).toBe("unknown");
+		const error = result.body.bootstrap.lastBootstrapError;
+		expect(bytes(error).byteLength).toBeLessThanOrEqual(2048);
+		expect(error).toMatch(/^\.\.\.\(truncated\)\né+probe failed here$/);
+		expect(dbMocks.upsertWorkstationLeaseBundle).toHaveBeenCalledWith(
+			fakeDb,
+			expect.objectContaining({
+				workstation: expect.objectContaining({
+					metadata: expect.objectContaining({
+						bootstrapReadiness: expect.objectContaining({
+							lastBootstrapError: error,
+						}),
+					}),
+				}),
+			}),
+			f.env.API_SERVICE,
+		);
+	});
+
 	it("backs off a failed automatic dependency dispatch without a hot loop", async () => {
 		const f = nativeFixture();
 		f.setReadiness(missing);
