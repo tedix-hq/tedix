@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { cyan, dim, green } from "./format-colors";
 import type { WorkContext } from "./work";
 import { boardCall } from "./work-native";
@@ -30,9 +31,11 @@ export interface WorkChange {
 function git(dir: string, args: string[]): string | undefined {
 	const result = spawnSync("git", ["-C", dir, ...args], {
 		encoding: "utf8",
+		env: detachedGitEnv(),
 		maxBuffer: 64 * 1024 * 1024,
+		timeout: 20_000,
 	});
-	return result.status === 0 ? result.stdout : undefined;
+	return !result.error && result.status === 0 ? result.stdout : undefined;
 }
 
 /** Added lines per file from `git show`/`git diff` output with `--unified=0`. */
