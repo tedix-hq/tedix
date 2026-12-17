@@ -153,7 +153,12 @@ export function WorkCasePage({
 	const [taskId, setTaskId] = useState("");
 	const [taskLabel, setTaskLabel] = useState("");
 	const [rationale, setRationale] = useState("");
-	const taskOptions = useTaskOptions(
+	const {
+		options: taskOptions,
+		isPending: tasksPending,
+		isError: tasksFailed,
+		refetch: refetchTasks,
+	} = useTaskOptions(
 		query.data?.workCase.projectId ?? null,
 		taskSearch,
 		new Set(attachedIds),
@@ -713,6 +718,10 @@ export function WorkCasePage({
 						<OperationPicker
 							label="Choose a Work Item"
 							options={taskOptions}
+							status={
+								tasksPending ? "loading" : tasksFailed ? "error" : "ready"
+							}
+							onRetry={() => void refetchTasks()}
 							value={taskId}
 							selectedLabel={taskLabel}
 							onSearch={setTaskSearch}

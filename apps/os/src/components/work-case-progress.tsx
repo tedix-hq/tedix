@@ -44,9 +44,14 @@ export function useTaskOptions(
 			...(!searching && projectId ? { projectId } : {}),
 		}),
 	);
-	return (tasks.data?.data ?? [])
-		.filter((item) => !attached.has(item.id))
-		.map((item) => ({ value: item.id, label: item.title }));
+	return {
+		options: (tasks.data?.data ?? [])
+			.filter((item) => !attached.has(item.id))
+			.map((item) => ({ value: item.id, label: item.title })),
+		isPending: tasks.isPending,
+		isError: tasks.isError,
+		refetch: tasks.refetch,
+	};
 }
 
 /** Titles of the attached tasks on this page, read one by one (the page is bounded). */
