@@ -22,11 +22,13 @@ import type {
 	BrandingProfile,
 	WidgetThemePayload,
 } from "@tedix/api-contract/schemas/widget-theme";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { contentFreeMcpException, createMcpLogger } from "../../log";
 import type { OpenAiWidgetCSP } from "../types";
 
 const log = createMcpLogger("mcp.widget.fetch");
 const WIDGET_FETCH_TIMEOUT_MS = 5_000;
+const MAX_WIDGET_HTML_BYTES = 2 * 1024 * 1024;
 
 /**
  * Default CSP domains for widgets.
@@ -220,6 +222,7 @@ export async function fetchWidgetHtml(
 			signal,
 		});
 		if (!response.ok) {
+			void response.body?.cancel().catch(() => {});
 			log.error("Widget fetch failed", {
 				event: "widget.fetch_failed",
 				status: response.status,
@@ -229,7 +232,17 @@ export async function fetchWidgetHtml(
 				`Widget fetch failed: ${response.status} ${response.statusText}`,
 			);
 		}
-		html = await response.text();
+		const bytes = await readBytesCapped(
+			response,
+			MAX_WIDGET_HTML_BYTES,
+			signal,
+		);
+		if (bytes === null) {
+			// Also cancel when the declared size was rejected before reading.
+			void response.body?.cancel().catch(() => {});
+			throw new Error("Widget HTML too large");
+		}
+		html = new TextDecoder().decode(bytes);
 	} catch (error) {
 		if (!signal.aborted) throw error;
 		const timedOut =

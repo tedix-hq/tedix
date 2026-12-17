@@ -80,4 +80,58 @@ describe("fetchWidgetHtml", () => {
 			}),
 		);
 	});
+
+	it("cancels a streaming response as soon as it exceeds 2 MiB", async () => {
+		const atLimit = new Uint8Array(2 * 1024 * 1024).fill(65);
+		const fetchResponse = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValueOnce(new Response(atLimit));
+		expect(await fetchWidgetHtml(baseUrl, "/widget")).toEqual(
+			"A".repeat(atLimit.length),
+		);
+
+		const cancel = vi.fn();
+		const pull = vi
+			.fn<(controller: ReadableStreamDefaultController<Uint8Array>) => void>()
+			.mockImplementationOnce((controller) => controller.enqueue(atLimit))
+			.mockImplementationOnce((controller) =>
+				controller.enqueue(new Uint8Array(1)),
+			);
+		fetchResponse.mockResolvedValueOnce(
+			new Response(new ReadableStream({ pull, cancel }, { highWaterMark: 0 })),
+		);
+
+		await expect(fetchWidgetHtml(baseUrl, "/widget")).rejects.toThrow(
+			"Widget HTML too large",
+		);
+		expect(pull).toHaveBeenCalledTimes(2);
+		expect(cancel).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		[{ headers: { "Content-Length": "2097153" } }, "Widget HTML too large"],
+		[
+			{ status: 503, statusText: "Unavailable" },
+			"Widget fetch failed: 503 Unavailable",
+		],
+	] as const)(
+		"cancels an unread response rejected by its headers or status",
+		async (init, message) => {
+			const pull = vi.fn();
+			const cancel = vi.fn();
+			vi.spyOn(console, "error").mockImplementation(() => {});
+			vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+				new Response(
+					new ReadableStream({ pull, cancel }, { highWaterMark: 0 }),
+					init,
+				),
+			);
+
+			await expect(fetchWidgetHtml(baseUrl, "/widget")).rejects.toThrow(
+				message,
+			);
+			expect(pull).not.toHaveBeenCalled();
+			expect(cancel).toHaveBeenCalledOnce();
+		},
+	);
 });
