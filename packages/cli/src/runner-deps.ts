@@ -61,12 +61,12 @@ import {
 	refreshRetainedLaneWorktree,
 	provisionLaneWorktree,
 } from "./lane-worktree";
+import { landedDeployments } from "./lane-deployments";
 import {
 	landedLaneCommits,
 	mainWorkCommits,
 	mainLaneCommits,
 	checkoutRepository,
-	landedDeployments,
 	existingLaneCommits,
 	installLaneDependencies,
 	canPushRetainedLane,

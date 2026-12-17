@@ -3,7 +3,8 @@ import type { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/wo
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type * as z from "zod";
 import { CliReadError } from "./hooks/hook-io";
-import { type DeploymentSchema, LaneCommitFetchError } from "./lane-landing";
+import type { DeploymentSchema } from "./lane-deployments";
+import { LaneCommitFetchError } from "./lane-landing";
 import { LaneLocalBranchProofReadError } from "./lane-local-branch-proof";
 import { runnerFailure } from "./lane-receipt-schema";
 import type { Receipt } from "./lane-receipts";

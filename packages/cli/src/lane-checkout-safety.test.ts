@@ -14,11 +14,8 @@ import { dirname, join } from "node:path";
 import { writeWorkspaceCredentials } from "./credential-store";
 import { gitCommonDir } from "./lane-git";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
-import {
-	canPushRetainedLane,
-	checkoutRepository,
-	landedDeployments,
-} from "./lane-landing";
+import { landedDeployments } from "./lane-deployments";
+import { canPushRetainedLane, checkoutRepository } from "./lane-landing";
 import {
 	provisionLaneWorktree,
 	refreshRetainedLaneWorktree,
