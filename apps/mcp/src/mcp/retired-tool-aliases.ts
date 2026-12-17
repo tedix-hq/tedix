@@ -108,6 +108,19 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "get_app_client_error_status",
 		endpoint: "osAppRuntime/clientErrorStatus",
 	},
+	// Retired os-collaborators tool names.
+	access_os_collaborators: {
+		current: "get_workspace_access",
+		endpoint: "osCollaborators/access",
+	},
+	events_os_collaborators: {
+		current: "wait_for_workspace_events",
+		endpoint: "osCollaborators/events",
+	},
+	presence_os_collaborators: {
+		current: "authorize_workspace_presence",
+		endpoint: "osCollaborators/presence",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",

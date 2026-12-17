@@ -50,7 +50,11 @@ export const osCollaboratorsContract = oc
 				summary: "Check your current workspace role",
 				description:
 					"Also says whether you can leave the workspace and, if not, why.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "get_workspace_access",
+					renameFrom: "access_os_collaborators",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(z.object({ workspaceId }).strict())
 			.output(
@@ -66,7 +70,11 @@ export const osCollaboratorsContract = oc
 				summary: "Wait for workspace changes",
 				description:
 					"Long poll for change hints in one workspace: access, proposals, runs and drafts. Without `after` it returns the current cursor at once. With `after` it holds up to `waitMs` and returns as soon as something newer exists. A hint names what changed, never its content; read the canonical API for that. Losing access returns FORBIDDEN, like every workspace read.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "wait_for_workspace_events",
+					renameFrom: "events_os_collaborators",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(
 				z
@@ -126,7 +134,11 @@ export const osCollaboratorsContract = oc
 				summary: "Authorize workspace presence",
 				description:
 					"Returns only the signed-in person's allowlisted roster identity and effective workspace role.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "authorize_workspace_presence",
+					renameFrom: "presence_os_collaborators",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(z.object({ workspaceId }).strict())
 			.output(
