@@ -20,8 +20,8 @@ import {
 	getRuntimeTools,
 } from "../../lib/app-gating";
 import { withOrg } from "../org-scope";
-import { AUTHZ, withAuthorization } from "../orpc-authorization";
-import { type BaseContext } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 
 const gatingOs = implement(appGatingContract).$context<BaseContext>();
@@ -88,17 +88,13 @@ const runtimeToolsProc = readOs.runtimeTools
 			input.tediId,
 			orgId,
 		);
-		if (!tedi) return [];
+		if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 		return getRuntimeTools(
 			context.db,
 			input.tediId,
 			orgId,
-			{
-				DESCOPE_PROJECT_ID: context.env.DESCOPE_PROJECT_ID,
-				DESCOPE_MANAGEMENT_KEY: context.env.DESCOPE_MANAGEMENT_KEY,
-				DESCOPE_BASE_URL: context.env.DESCOPE_BASE_URL,
-			},
-			tedi?.descopeUserId ?? undefined,
+			getDescopeGatingEnv(context),
+			tedi.descopeUserId ?? undefined,
 		);
 	});
 

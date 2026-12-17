@@ -1,9 +1,12 @@
 import { createRouterClient } from "@orpc/server";
-import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
+import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
-import { describe, expect, it } from "vite-plus/test";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it, vi } from "vite-plus/test";
+import * as appGating from "../../lib/app-gating";
 import { bindTestContexts } from "../test-context";
 import { appGatingContractRouter } from "./app-gating";
 
@@ -64,6 +67,61 @@ it.each(["d1", "postgres"] as const)(
 		}
 	},
 );
+
+it("returns runtime tools only for a tedi in the caller's organization", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	const tools = [
+		{
+			name: "read",
+			description: "Read a file",
+			inputSchema: {},
+			available: true,
+		},
+	];
+	const getRuntimeTools = vi
+		.spyOn(appGating, "getRuntimeTools")
+		.mockResolvedValue(tools);
+	try {
+		sqlite.exec("PRAGMA foreign_keys = OFF");
+		sqlite.exec(schemaDdl(tedis));
+		const insertTedi = sqlite.prepare(
+			"INSERT INTO tedis (id, organization_id, name, slug, descope_user_id) VALUES (?, ?, ?, ?, ?)",
+		);
+		insertTedi.run("local", ORGANIZATION_ID, "Local", "local", "descope-local");
+		insertTedi.run(
+			"foreign",
+			"other-org",
+			"Foreign",
+			"foreign",
+			"descope-foreign",
+		);
+
+		const db = createDbClient(createD1Facade(sqlite));
+		const client = createRouterClient(appGatingContractRouter, {
+			context: userContext({ permissions: ["apps:read"], db }),
+		});
+		for (const tediId of ["unknown", "foreign"]) {
+			await expect(client.runtimeTools({ tediId })).rejects.toMatchObject({
+				code: "NOT_FOUND",
+				message: "Tedi not found",
+			});
+		}
+		expect(getRuntimeTools).not.toHaveBeenCalled();
+		await expect(client.runtimeTools({ tediId: "local" })).resolves.toEqual(
+			tools,
+		);
+		expect(getRuntimeTools).toHaveBeenCalledWith(
+			db,
+			"local",
+			ORGANIZATION_ID,
+			expect.any(Object),
+			"descope-local",
+		);
+	} finally {
+		getRuntimeTools.mockRestore();
+		sqlite.close();
+	}
+});
 
 describe("app-gating authorization-plane composition", () => {
 	it("requires apps:read permission for human reads", async () => {
