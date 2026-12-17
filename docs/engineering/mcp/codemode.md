@@ -332,7 +332,7 @@ the host replay log, not a live VM.
 `tedix code` has no elicitation round trip, so every destructive tool,
 including proxied third-party ones, needs `confirmDestructive: true` and a
 non-empty `reason` when called statelessly (`requireDestructiveToolApproval`,
-`apps/mcp/src/mcp/governance.ts`). The gateway strips both unless the tool's
+`apps/mcp/src/mcp/destructive-approval.ts`). The gateway strips both unless the tool's
 schema declares them.
 
 Payment is enforced at the host before `executeTool()`: without proof the

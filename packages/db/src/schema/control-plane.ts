@@ -130,7 +130,7 @@ export interface PolicyPackDefinition {
 	/**
 	 * Org-level default scope patterns for the MCP tool-approval grant layer
 	 * (`packages/db/src/schema/mcp-governance.ts`,
-	 * `apps/mcp/src/mcp/governance.ts`'s `requireDestructiveToolApproval`).
+	 * `apps/mcp/src/mcp/destructive-approval.ts`'s `requireDestructiveToolApproval`).
 	 * Shape mirrors `decideKernelWriteApproval`'s `writeTier.trustedTools`
 	 * allowlist for a consistent mental model — `"{appSlug}:{toolId}"` exact,
 	 * `"{appSlug}:*"` app-wide, or `"*:*"` global — but this is a DIFFERENT

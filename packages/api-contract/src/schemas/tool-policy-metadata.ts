@@ -156,7 +156,7 @@ export function resolveToolAnnotations(tool: {
 /**
  * Derive MCP tool annotations from a platform-operator `kind`.
  *
- * The destructive gate in `apps/mcp/src/mcp/governance.ts` keys off
+ * The destructive gate in `apps/mcp/src/mcp/destructive-approval.ts` keys off
  * `annotations.destructiveHint`. Without this mapping, the `kind` field on
  * `PLATFORM_OPERATOR_TOOL_DEFINITIONS` is in-memory only and the gate never
  * fires for first-party operator tools (e.g. `delete_app`, `delete_tedi`).

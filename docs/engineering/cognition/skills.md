@@ -33,7 +33,7 @@ through its MCP path and records which procedure it followed.
   bodies arrive only as explicit tool results (`read_skill`, `read_resource`),
   and no path folds a loaded body into a later system prompt.
 - Tool annotations are enforced at one choke point,
-  `requireDestructiveToolApproval` in `apps/mcp/src/mcp/governance.ts`, for
+  `requireDestructiveToolApproval` in `apps/mcp/src/mcp/destructive-approval.ts`, for
   direct `tools/call`, Code Mode inner calls, and skill-workflow calls carrying
   `_meta["com.tedix/expectedAnnotations"]`. Destructive tools return MCP
   `input_required`; stateless clients pass `confirmDestructive: true` plus a

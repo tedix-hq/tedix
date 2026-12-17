@@ -1,7 +1,7 @@
 /**
  * MCP tool-approval grant query helpers.
  *
- * Isolated MCP-gateway grant layer for `apps/mcp/src/mcp/governance.ts`'s
+ * Isolated MCP-gateway grant layer for `apps/mcp/src/mcp/destructive-approval.ts`'s
  * `requireDestructiveToolApproval`. See `../schema/mcp-governance.ts` for the
  * scope model and the explicit "do not converge with the kernel write-proposal
  * approval system" note.

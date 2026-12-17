@@ -601,7 +601,7 @@ export interface ToolConfig {
 
 	/**
 	 * Declarative override for the MCP gateway's destructive-tool approval gate
-	 * (`requireDestructiveToolApproval` in `apps/mcp/src/mcp/governance.ts`).
+	 * (`requireDestructiveToolApproval` in `apps/mcp/src/mcp/destructive-approval.ts`).
 	 * Only consulted for tools whose `annotations.destructiveHint` is `true` —
 	 * it has no effect on a non-destructive tool.
 	 *

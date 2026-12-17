@@ -2,7 +2,7 @@
  * MCP tool-approval grants.
  *
  * A NEW, ISOLATED grant layer for the raw `tools/call` trust boundary enforced
- * by `apps/mcp/src/mcp/governance.ts`'s `requireDestructiveToolApproval`. This
+ * by `apps/mcp/src/mcp/destructive-approval.ts`'s `requireDestructiveToolApproval`. This
  * is deliberately NOT the kernel write-proposal approval system
  * (`kernel_runtime_runs.metadata.sessionWriteAllowlist`,
  * `packages/api-contract/src/utils/approval-policy.ts`'s
