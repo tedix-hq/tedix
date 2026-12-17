@@ -15,6 +15,7 @@ import {
 	setModelContextResolverForTests,
 	setWebMcpInvocationObserver,
 } from "@tedix/webmcp-core/registry";
+import { toast } from "@/components/kumo/toast";
 
 type Cell = string | number | boolean | null;
 type Sheet = {
@@ -61,6 +62,10 @@ vi.mock("@/lib/api", () => ({
 			correct: vi.fn().mockResolvedValue({}),
 		},
 	},
+}));
+
+vi.mock("@/components/kumo/toast", () => ({
+	toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
 
 import { CardReviewApp } from "./card-review-app";
@@ -291,7 +296,11 @@ async function mount(appConfig: CardReviewConfig = config) {
 async function call(
 	name: string,
 	args: Record<string, unknown> = {},
-): Promise<{ data: Record<string, unknown>; isError?: true }> {
+): Promise<{
+	data: Record<string, unknown>;
+	isError?: true;
+	message?: string;
+}> {
 	const tool = tools.find((t) => t.name === name);
 	if (!tool) throw new Error(`tool not registered: ${name}`);
 	let result:
@@ -366,6 +375,27 @@ describe("Card review WebMCP tools", () => {
 			expect((await call("card_review_set_verdict", args)).isError).toBe(true);
 		}
 		expect(api.outputs.setSheetRange).not.toHaveBeenCalled();
+	});
+
+	it("uses a plain reason in both the toast and the tool error when a verdict save fails", async () => {
+		await mount();
+		const card = await nextCard();
+		api.outputs.setSheetRange.mockRejectedValueOnce(
+			new TypeError("Failed to fetch"),
+		);
+
+		const result = await call("card_review_set_verdict", {
+			cardKey: card.cardKey,
+			verdict: "useful",
+		});
+
+		expect(result).toMatchObject({
+			isError: true,
+			message: "The verdict was not saved: Try again in a moment.",
+		});
+		expect(toast.error).toHaveBeenCalledWith("The verdict was not saved", {
+			description: "Try again in a moment.",
+		});
 	});
 });
 

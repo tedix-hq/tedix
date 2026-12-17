@@ -18,6 +18,7 @@ import {
 } from "@/components/card-review-webmcp-tools";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { cardActionKind } from "@tedix/api-contract/utils/card-review-run";
 import {
 	doItLabel,
@@ -281,8 +282,7 @@ export function CardReviewApp({
 				setSkipped((keys) => keys.filter((key) => key !== card.key));
 				return { ok: true };
 			} catch (error) {
-				const message =
-					error instanceof Error ? error.message : "Try again in a moment.";
+				const message = errorMessage(error, "Try again in a moment.");
 				toast.error("The verdict was not saved", { description: message });
 				return { ok: false, error: `The verdict was not saved: ${message}` };
 			} finally {
