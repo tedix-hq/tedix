@@ -2,10 +2,19 @@ import { getColumns } from "drizzle-orm";
 import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import {
+	billingProviderCostEvidenceVersions as pgEvidence,
+	skillRuns as pgSkillRuns,
+	tediCallCosts as pgCallCosts,
+} from "../../schema-pg/core";
 import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
 import { tediCallCosts } from "../../schema/tedis";
+import { skillRuns } from "../../schema/cognitive";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { pgTableDdl } from "../../test/pg-schema-ddl";
+import { createPGliteFacade } from "../../test/pglite-facade";
 import { workItems, workAttempts } from "../../schema/work-items";
 import {
 	workAdmissions,
@@ -26,6 +35,7 @@ import {
 } from "../../schema/billing-usage";
 import { getCallCosts } from "../tedi-usage";
 import { getDailySpendRate } from "../tedi-usage-spend";
+import { listScheduledWorkflowUsageBySkill } from "../skill-runs/reports";
 import { getD1RetentionTableSpec } from "../d1-retention";
 import { readD1RetentionPage } from "../d1-retention-rows";
 import {
@@ -118,6 +128,63 @@ function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
 }
+
+it("counts retired provider receipts in scheduled workflow spend on Postgres", async () => {
+	const { db, engine, close } = await createPGliteFacade();
+	try {
+		await engine.exec(`
+			CREATE TABLE organizations (id text PRIMARY KEY);
+			CREATE TABLE skill_entries (id text PRIMARY KEY);
+			CREATE TABLE tedis (id text PRIMARY KEY);
+			INSERT INTO organizations VALUES ('org');
+			INSERT INTO skill_entries VALUES ('skill');
+			INSERT INTO tedis VALUES ('tedi');
+		`);
+		for (const table of [pgSkillRuns, pgCallCosts, pgEvidence])
+			await engine.exec(pgTableDdl(table).join(";\n"));
+		await db.insert(coreTable(db, skillRuns)).values({
+			id: "scheduled-run",
+			organizationId: "org",
+			skillId: "skill",
+			tediId: "tedi",
+			workflowInstanceId: "workflow",
+			runtimeEnvironment: "production",
+			status: "completed",
+			createdBy: "schedule",
+			startedAt: "2026-10-07 00:00:00",
+		});
+		const receipt = row();
+		await db.insert(coreTable(db, evidence)).values({
+			...receipt,
+			originalSourceSnapshot: {
+				...receipt.originalSourceSnapshot,
+				runId: "scheduled-run",
+			},
+		});
+		expect(
+			await listScheduledWorkflowUsageBySkill(db, {
+				organizationId: "org",
+				runtimeEnvironment: "production",
+				from: "2026-10-07T00:00:00.000Z",
+				to: "2026-10-08T00:00:00.000Z",
+				limit: 10,
+			}),
+		).toEqual([
+			{
+				skillId: "skill",
+				runs: 1,
+				pricedRuns: 1,
+				unpricedRuns: 0,
+				runsWithoutReceipts: 0,
+				tokens: 105,
+				knownSubtotalUsd: 0.002197,
+			},
+		]);
+	} finally {
+		await close();
+	}
+});
+
 describe("generated immutable evidence constraints", () => {
 	it("requires exclusive report/rate facts, known usage and safe inclusive counters", async () => {
 		const { db } = fixture();

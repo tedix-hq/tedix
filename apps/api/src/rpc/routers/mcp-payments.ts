@@ -24,6 +24,7 @@ import {
 	upsertMcpPaymentAccount,
 	upsertMcpPaymentPolicy,
 } from "@tedix/db/queries/mcp-payments";
+import { listScheduledWorkflowUsageBySkill } from "@tedix/db/queries/skill-runs/reports";
 import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import { readRunnerUsage } from "@tedix/db/queries/work-items/work-cost-queries";
 import { usageTotals } from "../../lib/agent-usage-summary";
@@ -507,7 +508,7 @@ const spendSummaryProcedure = authedOs.spendSummary
 		const from = new Date(now - input.lastHours * 60 * 60 * 1000);
 		const since = toSqlTimestamp(from);
 		const narrowed = Boolean(input.tediId || input.appSlug || input.toolId);
-		const [summary, agentRuns] = await Promise.all([
+		const [summary, agentRuns, scheduledWorkflowUsage] = await Promise.all([
 			getMcpPaymentSpendSummary(context.db, {
 				organizationId,
 				tediId: input.tediId,
@@ -528,6 +529,16 @@ const spendSummaryProcedure = authedOs.spendSummary
 								attemptPricing,
 							}),
 					),
+			input.groupBy === "skillId"
+				? listScheduledWorkflowUsageBySkill(context.db, {
+						organizationId,
+						runtimeEnvironment: context.env.ENVIRONMENT,
+						tediId: input.tediId,
+						from: from.toISOString(),
+						to: new Date(now).toISOString(),
+						limit: input.limit,
+					})
+				: undefined,
 		]);
 
 		return {
@@ -536,6 +547,7 @@ const spendSummaryProcedure = authedOs.spendSummary
 			summary,
 			totals: buildSpendTotals(summary),
 			agentUsage: agentRuns ? usageTotals(agentRuns.groups) : undefined,
+			...(scheduledWorkflowUsage ? { scheduledWorkflowUsage } : {}),
 		};
 	});
 

@@ -33,6 +33,7 @@ import {
 	boundedRunLimit,
 	skillRunEnvironmentCondition,
 	type SkillRunRuntimeEnvironment,
+	skillRunTimestamp,
 } from "./shared";
 
 export interface ListSkillRunsForTediOptions extends SkillRunListFilters {
@@ -192,12 +193,6 @@ interface SkillRunListFilters {
 	skillRevision?: number;
 	/** ISO time; only runs started at or after it. */
 	startedAfter?: string;
-}
-
-function skillRunTimestamp(db: DbClient, value: SQL) {
-	return coreStore(db) === "postgres"
-		? sql`CASE WHEN pg_input_is_valid(${value}, 'timestamp with time zone') THEN date_trunc('second', CASE WHEN ${value} ~ '(Z|z|[+-][0-9]{2}:?[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END) END`
-		: sql`datetime(${value})`;
 }
 
 function skillRunFilterConditions(

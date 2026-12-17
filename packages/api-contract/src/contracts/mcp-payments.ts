@@ -80,7 +80,7 @@ export const mcpPaymentsContract = oc
 				path: "/spend-summary",
 				summary: "Get settled MCP payment spend summary",
 				description:
-					"Groups settled MCP payment spend by app, tool, currency, asset, and network for the caller's organization, optionally narrowed to a tedi and recent time window. agentUsage totals agent runs, tokens and estimated model cost over the same window as get_agent_usage does; it is omitted when the read is narrowed to a tedi, app or tool.",
+					"Groups settled MCP payment spend by app, tool, currency, asset, and network for the caller's organization, optionally narrowed to a tedi and recent time window. agentUsage totals agent runs, tokens and estimated model cost over the same window as get_agent_usage does; it is omitted when the read is narrowed to a tedi, app or tool. Set groupBy to skillId to also see provider spend and pricing coverage for scheduled workflow runs by skill.",
 			})
 			.input(McpPaymentSpendSummaryInputSchema)
 			.output(McpPaymentSpendSummaryOutputSchema),

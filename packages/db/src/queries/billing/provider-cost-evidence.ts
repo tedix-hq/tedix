@@ -1,4 +1,12 @@
-import { and, eq, getColumns, getTableName, sql, Subquery } from "drizzle-orm";
+import {
+	and,
+	eq,
+	getColumns,
+	getTableName,
+	type SQL,
+	sql,
+	Subquery,
+} from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/sqlite-core";
 import {
 	ProviderCostEvidenceProjectionSchema,
@@ -143,6 +151,7 @@ export function normalizeEffectiveCallCost<
 export function effectiveCallCostsRelation(
 	archivedRows: readonly (typeof tediCallCosts.$inferSelect)[] | undefined,
 	db: object,
+	runScope?: { organizationId: string; runIds: SQL },
 ) {
 	const postgres = coreStore(db) === "postgres";
 	// The store's own columns: Postgres adds `sequence`, which callers that
@@ -196,18 +205,30 @@ export function effectiveCallCostsRelation(
 			: sql`(${archiveSource.getSQL()})`;
 	const snapshotField = (key: string) =>
 		snapshotValue(db, document, undefined, key, true);
+	// Apply run scope inside the union: a left join can materialize both arms.
+	const liveScope = runScope
+		? sql`WHERE original.org_id = ${runScope.organizationId} AND original.run_id IN (${runScope.runIds})`
+		: sql.empty();
+	const reviewedScope = runScope
+		? sql`AND version.original_org_id = ${runScope.organizationId}`
+		: sql.empty();
+	const retiredScope = runScope
+		? sql`AND ${snapshotValue(db, document, tediCallCosts, "runId")} IN (${runScope.runIds})`
+		: sql.empty();
 	const evidenceJson = postgres
 		? sql`(jsonb_build_object('versionId',leaf.id,'pricingBasis',leaf.pricing_basis,'providerEstimatedCostMicros',leaf.provider_estimated_cost_micros,'basisFactsDigest',leaf.basis_facts_digest,'sourceSnapshotDigest',leaf.original_source_digest,'effectiveCostBasis','reviewed_provider_estimate','originalCostBasis',${snapshotField("costBasis")},'originalCostReason',${snapshotField("costReason")},'originalDataQuality',${snapshotField("dataQuality")},'originalEstimatedCostUsd',${snapshotField("estimatedCostUsd")}))::text`
 		: sql`json_object('versionId',leaf.id,'pricingBasis',leaf.pricing_basis,'providerEstimatedCostMicros',leaf.provider_estimated_cost_micros,'basisFactsDigest',leaf.basis_facts_digest,'sourceSnapshotDigest',leaf.original_source_digest,'effectiveCostBasis','reviewed_provider_estimate','originalCostBasis',${snapshotField("costBasis")},'originalCostReason',${snapshotField("costReason")},'originalDataQuality',${snapshotField("dataQuality")},'originalEstimatedCostUsd',${snapshotField("estimatedCostUsd")})`;
 	const query = sql`WITH leaf AS (SELECT version.* FROM billing_provider_cost_evidence_versions version WHERE NOT EXISTS
-	(SELECT 1 FROM billing_provider_cost_evidence_versions child WHERE child.supersedes_evidence_version_id = version.id))
+	(SELECT 1 FROM billing_provider_cost_evidence_versions child WHERE child.supersedes_evidence_version_id = version.id) ${reviewedScope})
 	SELECT ${original}, leaf.provider_estimated_cost_micros AS reviewed_cost_micros,
 	CASE WHEN leaf.id IS NULL THEN NULL ELSE ${evidenceJson} END AS provider_cost_evidence, 0 AS source_retired
 	FROM ${source} original LEFT JOIN leaf ON leaf.original_org_id = original.org_id AND leaf.source_call_id = original.id
 	AND leaf.source_gateway_id = original.gateway_id AND leaf.gateway_log_id = original.gateway_log_id
+	${liveScope}
 	UNION ALL SELECT ${retired}, leaf.provider_estimated_cost_micros AS reviewed_cost_micros,
 	${evidenceJson} AS provider_cost_evidence, 1 AS source_retired
 	FROM leaf WHERE ${Number(archivedRows === undefined)} = 1
+	${retiredScope}
 	AND NOT EXISTS (SELECT 1 FROM tedi_call_costs original WHERE original.id = leaf.source_call_id)`;
 	return new Subquery(query, fields, "tedi_call_costs", false);
 }

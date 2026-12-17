@@ -2,7 +2,10 @@ import { DatabaseSync } from "node:sqlite";
 import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
+import { billingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
+import { type NewTediCallCost, tediCallCosts } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
+import { schemaDdl } from "../test/schema-ddl";
 import {
 	createPinnedSkillRun,
 	createPinnedSkillRunWithinCap,
@@ -12,6 +15,7 @@ import {
 	getLatestReportedSkillRun,
 	getSkillRun,
 	listSkillRunSnapshotsForSkill,
+	listScheduledWorkflowUsageBySkill,
 } from "./skill-runs/reports";
 import {
 	listLatestSkillRunsForSkills,
@@ -156,6 +160,73 @@ function fixture() {
 }
 
 const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
+
+it("groups scheduled receipt coverage and spend by skill without cross-tenant or non-scheduled usage", async () => {
+	const { db, insert, sqlite } = fixture();
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	sqlite.exec(schemaDdl(tediCallCosts, billingProviderCostEvidenceVersions));
+	const scheduled = { createdBy: "schedule", status: "completed" };
+	insert(
+		{ ...scheduled, id: "paid" },
+		{ ...scheduled, id: "partial", status: "failed", executionEpoch: 2 },
+		{ ...scheduled, id: "no-receipt" },
+		{ ...scheduled, id: "other-skill", skillId: "skill-2" },
+		{ ...scheduled, id: "other-org", organizationId: "org-2" },
+		{ ...scheduled, id: "other-env", runtimeEnvironment: "production" },
+		{ ...scheduled, id: "queued", status: "queued" },
+		{ ...scheduled, id: "manual", createdBy: "user:1" },
+		{ ...scheduled, id: "test", certification: 1 },
+		{ ...scheduled, id: "old", startedAt: "2026-07-10 12:00:00" },
+	);
+	await db.insert(tediCallCosts).values(
+		[
+			{ runId: "paid", estimatedCostUsd: 0 },
+			{ runId: "partial", estimatedCostUsd: 0.25 },
+			{ runId: "partial", estimatedCostUsd: null },
+			{ runId: "paid", estimatedCostUsd: 99, orgId: "org-2" },
+			{ runId: "manual", estimatedCostUsd: 99 },
+		].map<NewTediCallCost>((call, index) => ({
+			id: `call-${index}`,
+			orgId: "org-1",
+			gatewayLogId: `log-${index}`,
+			gatewayId: "gateway",
+			snapshotAt: "2026-07-12T00:01:00.000Z",
+			model: "model",
+			totalTokens: 10,
+			costBasis:
+				call.estimatedCostUsd === null ? "unknown" : "gateway_reported",
+			...call,
+		})),
+	);
+	expect(
+		await listScheduledWorkflowUsageBySkill(db, {
+			organizationId: "org-1",
+			runtimeEnvironment: "development",
+			from: "2026-07-11T00:00:00.000Z",
+			to: "2026-07-13T00:00:00.000Z",
+			limit: 10,
+		}),
+	).toEqual([
+		{
+			skillId: "skill-1",
+			runs: 3,
+			pricedRuns: 1,
+			unpricedRuns: 1,
+			runsWithoutReceipts: 1,
+			tokens: 30,
+			knownSubtotalUsd: 0.25,
+		},
+		{
+			skillId: "skill-2",
+			runs: 1,
+			pricedRuns: 0,
+			unpricedRuns: 0,
+			runsWithoutReceipts: 1,
+			tokens: 0,
+			knownSubtotalUsd: null,
+		},
+	]);
+});
 
 describe("skill run environment fencing", () => {
 	it("pages read-only capture inventory without selecting private run inputs", async () => {

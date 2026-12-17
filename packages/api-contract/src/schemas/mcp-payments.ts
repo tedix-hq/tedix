@@ -106,6 +106,12 @@ export const McpPaymentSpendSummaryInputSchema = z.object({
 	tediId: z.uuid().optional(),
 	appSlug: z.string().min(1).max(100).optional(),
 	toolId: z.string().min(1).max(200).optional(),
+	groupBy: z
+		.literal("skillId")
+		.optional()
+		.describe(
+			"Also group finished scheduled workflow runs by skill ID. App and tool filters apply only to MCP payments.",
+		),
 	lastHours: z.coerce
 		.number()
 		.int()
@@ -152,6 +158,44 @@ export const McpPaymentSpendSummaryOutputSchema = z.object({
 	 * narrowed to a tedi, app or tool.
 	 */
 	agentUsage: AgentUsageTotalsSchema.optional(),
+	scheduledWorkflowUsage: z
+		.array(
+			z.object({
+				skillId: z.string(),
+				runs: z.number().int().nonnegative(),
+				pricedRuns: z.number().int().nonnegative(),
+				unpricedRuns: z
+					.number()
+					.int()
+					.nonnegative()
+					.describe(
+						"Runs with at least one provider receipt whose cost is unknown",
+					),
+				runsWithoutReceipts: z
+					.number()
+					.int()
+					.nonnegative()
+					.describe(
+						"Runs with no recorded provider receipts. No receipt does not establish zero spend.",
+					),
+				tokens: z
+					.number()
+					.int()
+					.nonnegative()
+					.describe("Tokens on recorded receipts"),
+				knownSubtotalUsd: z
+					.number()
+					.nonnegative()
+					.nullable()
+					.describe(
+						"Estimated provider spend on priced receipts, including the priced portion of partially priced runs; null if no receipt is priced",
+					),
+			}),
+		)
+		.optional()
+		.describe(
+			"Finished scheduled runs started in the window, grouped by skill, ordered by run count then skill ID, up to limit. Provider costs are separate from MCP payments and agentUsage. Receipts include all execution epochs of each run.",
+		),
 });
 export type McpPaymentSpendSummaryOutput = z.infer<
 	typeof McpPaymentSpendSummaryOutputSchema
