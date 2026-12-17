@@ -266,7 +266,7 @@ export type CatalogChange = z.infer<typeof CatalogChangeSchema>;
 
 export const GetAppChangelogInputSchema = z.object({
 	id: z.string(),
-	limit: z.coerce.number().min(1).max(200).default(50),
+	limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 export type GetAppChangelogInput = z.infer<typeof GetAppChangelogInputSchema>;
 
@@ -277,7 +277,7 @@ export const GetAppChangelogOutputSchema = z.object({
 export type GetAppChangelogOutput = z.infer<typeof GetAppChangelogOutputSchema>;
 
 export const GetRecentChangesInputSchema = z.object({
-	limit: z.coerce.number().min(1).max(200).default(100),
+	limit: z.coerce.number().int().min(1).max(200).default(100),
 	changeType: z
 		.enum(["added", "removed", "updated", "version_bump"])
 		.optional(),
