@@ -47,6 +47,7 @@ import {
 	workEvidence,
 	workAttempts,
 	workScorecard,
+	workLeadTime,
 	workEvents,
 	workComments,
 } from "./work-ledger-queries";
@@ -402,6 +403,8 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
            · outcomes [--project <id>] [--kind <kind>] [--since <duration|iso>]
                 [--until <duration|iso>] [--limit <n>] [--json] (finished Attempts by task
                 kind, tool and model: success, landed and rework rates, cost and time per success)
+           · lead-time [--project <id> [--epic <id>] | --objective <id>] [--json]
+             (median Work lead time, last 7 days against the 7 before; the organization by default)
            In a terminal, list and find shorten titles to fit the width; piped output keeps
            them whole.
            Each accepted row shows its readiness, the same check runners use: ready, or why it
@@ -580,6 +583,7 @@ const VERBS: Record<string, VerbHandler> = {
 	verification: workVerification,
 	scorecard: (ctx) => workScorecard(ctx),
 	outcomes: (ctx, id) => workOutcomes(ctx, id),
+	"lead-time": (ctx, id) => workLeadTime(ctx, id),
 	find: (ctx, id, text) => workFind(ctx, text ? `${id} ${text}` : id),
 	create: (ctx, id, text) => workCreate(ctx, text ? `${id} ${text}` : id),
 	accept: (ctx, id) => workAccept(ctx, id),
@@ -754,8 +758,15 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 		throw new Error("--since is only valid with work activity and outcomes");
 	if (ctx.work.until !== undefined && verb !== "outcomes")
 		throw new Error("--until is only valid with work outcomes");
-	if (ctx.work.epic !== undefined && verb !== "create" && verb !== "list")
-		throw new Error("--epic is only valid with work create and work list");
+	if (
+		ctx.work.epic !== undefined &&
+		verb !== "create" &&
+		verb !== "list" &&
+		verb !== "lead-time"
+	)
+		throw new Error(
+			"--epic is only valid with work create, work list and work lead-time",
+		);
 	if (
 		ctx.work.paths !== undefined &&
 		verb !== "claim-files" &&

@@ -737,6 +737,40 @@ test("work recovery returns server rows and its next command keeps the page filt
 	]);
 });
 
+test("work lead-time maps flags to a scope and prints no data for null", async () => {
+	const project = "55555555-5555-4555-8555-555555555555";
+	const epic = "66666666-6666-4666-8666-666666666666";
+	const objective = "77777777-7777-4777-8777-777777777777";
+	const read = async (work: WorkOptions, json = false) => {
+		const { ctx, sources } = makeContext(
+			work,
+			undefined,
+			() => ({ thisWeekMs: 93_600_000, lastWeekMs: null }),
+			{ json },
+		);
+		return { ...(await capture("lead-time", ctx)), sources };
+	};
+	const org = await read({});
+	expect(org.sources).toEqual([
+		`work.get_lead_time(${JSON.stringify({ kind: "organization" })})`,
+	]);
+	expect(org.out).toEqual([
+		"This week (last 7 days): 1d 2h",
+		"Last week (previous 7 days): no data",
+	]);
+	expect((await read({ project, epic })).sources).toEqual([
+		`work.get_lead_time(${JSON.stringify({ kind: "epic", projectId: project, epicId: epic })})`,
+	]);
+	expect((await read({ objective })).sources).toEqual([
+		`work.get_lead_time(${JSON.stringify({ kind: "goal", objectiveId: objective })})`,
+	]);
+	expect(JSON.parse((await read({ project }, true)).out.join("\n"))).toEqual({
+		thisWeekMs: 93_600_000,
+		lastWeekMs: null,
+	});
+	await expect(read({ epic })).rejects.toThrow("--epic requires --project");
+});
+
 test("work activity does not omit later pages or include events older than --since", async () => {
 	const project = "55555555-5555-4555-8555-555555555555";
 	const { options } = parseOptions([

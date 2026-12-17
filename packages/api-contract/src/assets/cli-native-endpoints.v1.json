@@ -92,6 +92,7 @@
 		"workItems/getCheckpointProjection",
 		"workItems/getWorkGraphHealth",
 		"workItems/getItemVerificationOutcomes",
+		"workItems/getLeadTime",
 		"workItems/getReadiness",
 		"workItems/matchRules",
 		"workItems/grantLaneAttempt",

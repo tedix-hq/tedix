@@ -237,6 +237,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_work_item_cli_rows: "workItems/listCliProjection",
 	get_agent_scorecard: "workItems/getAgentScorecard",
 	get_attempt_outcome_summary: "workItems/getAttemptOutcomeSummary",
+	get_lead_time: "workItems/getLeadTime",
 	accept_work_item: "workItems/accept",
 	add_work_item_comment: "workItems/addComment",
 	edit_comment: "workItems/editComment",

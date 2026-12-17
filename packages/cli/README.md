@@ -815,6 +815,13 @@ time per success. Narrow it with `--project <id>`, `--kind <kind>`,
 `--since <duration|iso>` and `--until <duration|iso>` (for example `--since 7d`).
 `--limit` takes 1–1000 rows. `--json` returns `observedAt` and the rows.
 
+`tedix -w connect work lead-time` shows the median Work lead time, from
+acceptance to completion, for the last 7 days and the 7 days before. It reads
+the whole organization by default. `--project <id>` (with optional
+`--epic <id>`) or `--objective <id>` narrows it. A week with no completed Work
+prints `no data`; `--json` returns `thisWeekMs` and `lastWeekMs`, each `null`
+when there is no data.
+
 ### Local Work runner
 
 `tedix runner serve --executor codex --rules <skill-uuid> --project <project-uuid> --repo <checkout>`
