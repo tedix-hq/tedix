@@ -34,6 +34,11 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "increase_member_credit_cap",
 		endpoint: "billing/topUpMember",
 	},
+	// Retired connections tool names.
+	adaptive_connect: {
+		current: "get_adaptive_connection_url",
+		endpoint: "connections/adaptiveConnect",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",

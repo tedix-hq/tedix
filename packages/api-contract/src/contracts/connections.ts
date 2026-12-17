@@ -1020,7 +1020,11 @@ export const connectionsContract = oc
 				summary: "Get OAuth connection URL (Adaptive Connect)",
 				description:
 					"Request an OAuth authorization URL for a connection. Redirect the user to the returned URL to grant access. Scopes are defined in the connection configuration.",
-				mcp: { scope: "mcp:settings.write" },
+				mcp: {
+					tool: "get_adaptive_connection_url",
+					renameFrom: "adaptive_connect",
+					scope: "mcp:settings.write",
+				},
 			})
 			.input(
 				z.object({
