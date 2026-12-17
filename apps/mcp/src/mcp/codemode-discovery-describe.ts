@@ -30,6 +30,8 @@ import { recordFrom } from "./codemode-ui-normalize";
 import { withDestructiveApprovalSchema } from "./destructive-approval-schema";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 
+const MAX_CALLABLE_LENGTH = 256;
+
 export type DiscoveryAnnotations = ReturnType<typeof buildDiscoveryAnnotations>;
 
 export function buildDiscoveryAnnotations(
@@ -98,7 +100,7 @@ export function buildDiscoveryAnnotations(
 		);
 		return result;
 	};
-	return { annotateDiscovery, annotateConditionalAccess };
+	return { annotateDiscovery };
 }
 
 /**
@@ -120,7 +122,7 @@ function resultEnvelopeKeys(meta: CatalogToolEntry): string[] | undefined {
 export function buildDiscoveryDescribe(
 	serverCtx: ServerContext,
 	{ catalog, platformMounts, policyHidden, entryFor }: MountedCatalog,
-	{ annotateDiscovery, annotateConditionalAccess }: DiscoveryAnnotations,
+	{ annotateDiscovery }: DiscoveryAnnotations,
 	executionRefs?: CodeModeExecutionRefs,
 ) {
 	return {
@@ -138,6 +140,10 @@ export function buildDiscoveryDescribe(
 					: typeof record?.callable === "string"
 						? record.callable
 						: "";
+			if (callable.length > MAX_CALLABLE_LENGTH)
+				throw new Error(
+					`discover.describe requires an exact namespace.tool callable, received ${callable.length} characters (maximum ${MAX_CALLABLE_LENGTH})`,
+				);
 			const dot = callable.indexOf(".");
 			if (dot <= 0)
 				throw new Error(
@@ -158,6 +164,7 @@ export function buildDiscoveryDescribe(
 						`Callable ${JSON.stringify(callable)} exists but is hidden by this connection's no-funds payment policy (${serverCtx.connectionAppSlug ?? serverCtx.appSlug}). Use a payment-enabled connection for ${policyHidden.get(callable)} with the required tool scopes. Additional OAuth grants on Connect cannot lift this connection policy.`,
 					);
 				}
+				const terms = normalizeSearchTerms(tool);
 				const candidates = Object.entries(
 					catalog[ns] ? { [ns]: catalog[ns] } : catalog,
 				)
@@ -165,12 +172,7 @@ export function buildDiscoveryDescribe(
 						Object.entries(tools).map(([name, entry]) => ({
 							callable: entry.callable,
 							score:
-								scoreCatalogSearch(
-									normalizeSearchTerms(tool),
-									namespace,
-									name,
-									entry,
-								)?.score ?? 0,
+								scoreCatalogSearch(terms, namespace, name, entry)?.score ?? 0,
 							distance: editDistance(tool, name),
 						})),
 					)
@@ -215,7 +217,6 @@ export function buildDiscoveryDescribe(
 				true,
 				includeOutputSchema || !!gatewayIndexTool,
 			);
-			await annotateConditionalAccess(described);
 			if (!isRecord(described)) return described;
 			if (format === "ts") {
 				const outputSchema = described.outputSchema ?? meta.outputSchema;

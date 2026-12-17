@@ -26,10 +26,12 @@ import { buildCatalogProvider } from "./codemode-catalog-provider";
 import { createExecutionRefs } from "./codemode-credit-admission";
 import { resolveLazyCatalogProvider } from "./codemode-register-discovery";
 import { MAX_QUERY_TERMS, searchQueryTerms } from "./codemode-catalog-search";
+import * as catalogSearch from "./codemode-catalog-search";
 import { withRetiredToolAliases } from "./retired-tool-aliases";
 import { addPlatformAliasGroups } from "./codemode-namespace-groups";
 import { platformCallableOwners } from "./codemode-connect-platform";
 import type { AppTool, ServerContext } from "./server-context";
+import * as tenantProfile from "./tenant-profile-candidate";
 
 it("caps long catalog queries to the first meaningful search terms", () => {
 	const words = Array.from({ length: 500 }, (_, index) => `word${index}`);
@@ -110,6 +112,61 @@ type CatalogSearchResult = {
 function resultMeta(results: CatalogSearchResult): Record<string, unknown> {
 	return results.meta ?? {};
 }
+
+describe("discover.describe", () => {
+	const row = tool({
+		toolId: "work__list_items",
+		config: { endpoint: "work/list_items" },
+	});
+	const context = {
+		app: { organizationId: "org-1" },
+		appMetadata: {
+			mcpConfig: { toolScopes: { [row.toolId]: ["mcp:observe.read"] } },
+		},
+		callerIdentity: { authType: "oauth", scopes: ["mcp:catalog.read"] },
+		loadedTools: new Map([[row.toolId, row]]),
+	} as unknown as ServerContext;
+	const { describe: describeTool } = buildCatalogProvider(context, undefined)
+		.tools as {
+		describe: { execute: (input: unknown) => Promise<unknown> };
+	};
+
+	it("rejects a 100,000-character callable before scoring suggestions", async () => {
+		const distance = vi.spyOn(catalogSearch, "editDistance").mockReturnValue(1);
+		try {
+			await expect(
+				describeTool.execute({ callable: `work.${"x".repeat(99_995)}` }),
+			).rejects.toThrow(
+				"discover.describe requires an exact namespace.tool callable",
+			);
+			expect(distance).not.toHaveBeenCalled();
+
+			await expect(
+				describeTool.execute(`work.${"x".repeat(251)}`),
+			).rejects.toThrow("Closest tool callables: work.list_items");
+			expect(distance).toHaveBeenCalled();
+		} finally {
+			distance.mockRestore();
+		}
+	});
+
+	it("checks conditional access once when a callable remains unauthorized", async () => {
+		const potential = vi
+			.spyOn(tenantProfile, "tenantProfileDiscoveryPotential")
+			.mockResolvedValue(false);
+		try {
+			await expect(
+				describeTool.execute("work.list_items"),
+			).resolves.toMatchObject({
+				authorized: false,
+				missingScopes: ["mcp:observe.read"],
+			});
+			expect(potential).toHaveBeenCalledExactlyOnceWith(context, row);
+		} finally {
+			potential.mockRestore();
+		}
+	});
+});
 
 describe("Jev-backed Code Mode discovery", () => {
 	it("calls the governed API only with caller-authorized candidate descriptions", async () => {
