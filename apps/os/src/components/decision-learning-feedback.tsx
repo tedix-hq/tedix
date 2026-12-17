@@ -20,6 +20,7 @@ export function DecisionLearningFeedback({
 	const client = useQueryClient();
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState("");
+	const [undoneEventIds, setUndoneEventIds] = useState(() => new Set<string>());
 	const model = query.data;
 	const [expiredId, setExpiredId] = useState<string | null>(null);
 	useEffect(() => {
@@ -37,6 +38,7 @@ export function DecisionLearningFeedback({
 	useEffect(() => setMessage(""), [last?.eventId]);
 	if (!last) return null;
 	const copy = OS_COPY.learning;
+	const undone = undoneEventIds.has(last.eventId);
 	const subject = last.classId.replaceAll(/[-_:.]/g, " ");
 	const preference = model?.preferences.find((p) => p.classId === last.classId);
 	const learned = last.shortened
@@ -54,11 +56,11 @@ export function DecisionLearningFeedback({
 			role="status"
 			aria-live="polite"
 		>
-			<Text>{message || learned}</Text>
+			<Text>{undone ? copy.undone : message || learned}</Text>
 			<Button
 				variant="ghost"
 				size="sm"
-				disabled={busy}
+				disabled={busy || undone}
 				onClick={async () => {
 					setBusy(true);
 					try {
@@ -66,7 +68,7 @@ export function DecisionLearningFeedback({
 							eventId: last.eventId,
 							clientEventId: crypto.randomUUID(),
 						});
-						setMessage(copy.undone);
+						setUndoneEventIds((ids) => new Set(ids).add(last.eventId));
 						toast.success(copy.undone);
 						await client.invalidateQueries({
 							queryKey: osQuery.learningFeedback.key(),

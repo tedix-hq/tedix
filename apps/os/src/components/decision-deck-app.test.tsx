@@ -14,9 +14,11 @@ import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decisio
 import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { DECISION_DECK_EXAMPLES } from "../../dev/decision-deck-fixture";
 import { DecisionDeckApp } from "./decision-deck-app";
+import { DecisionLearningFeedback } from "./decision-learning-feedback";
 import { DeckAttentionMetrics } from "./deck-attention-metrics";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { osQuery } from "@/lib/os-query-options";
+import { OS_COPY } from "@/shared/os-copy";
 import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
 import {
@@ -81,7 +83,7 @@ vi.mock("@/lib/api", async (original) => {
 										getInstrumentation:
 											actual.osApi.learningFeedback.getInstrumentation,
 										model: vi.fn(async () => writes.learning.model),
-										correct: vi.fn(),
+										correct: writes.correct,
 									}
 								: Reflect.get(target, key),
 		}),
@@ -98,6 +100,7 @@ const writes = vi.hoisted(() => {
 		dismissReminders: vi.fn(),
 		listInbox: vi.fn(),
 		record: vi.fn(async (_input: { surface?: string }) => ({})),
+		correct: vi.fn(),
 		routings: vi.fn(async (_input: { routes: { id: string }[] }) => ({})),
 		listInteractions: vi.fn(async () => ({ events: learning.events })),
 		learning,
@@ -165,6 +168,7 @@ afterEach(async () => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 	writes.dismissReminders.mockReset();
+	writes.correct.mockReset();
 	writes.listInbox.mockReset();
 	writes.listInteractions.mockReset();
 });
@@ -322,6 +326,61 @@ async function key(key: string) {
 			.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })),
 	);
 }
+
+it("disables Undo after correcting a receipt and leaves other receipts undoable", async () => {
+	writes.correct.mockResolvedValue({ id: "fictional-correction" });
+	const config = DecisionLearningConfigSchema.parse({ enabled: true });
+	const model = learnDecisions({
+		organizationId: "fictional-acme",
+		personId: "fictional-acme-user",
+		events: [],
+		config,
+		now: new Date(),
+	});
+	writes.learning.model = {
+		...model,
+		receipts: ["first", "second"].map((eventId) => ({
+			eventId,
+			classId: "supplier",
+			eventKind: "accepted",
+			choice: "yes",
+			shortened: false,
+		})),
+	};
+	client = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+	});
+	client.setQueryData(
+		osQuery.learningFeedback.model.queryOptions({ input: {} }).queryKey,
+		writes.learning.model,
+	);
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	const renderReceipt = (eventId: string) =>
+		act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<DecisionLearningFeedback eventId={eventId} />
+				</QueryClientProvider>,
+			),
+		);
+
+	await renderReceipt("first");
+	await click(OS_COPY.learning.undo, host);
+	expect(host.textContent).toContain(OS_COPY.learning.undone);
+	expect(host.querySelector("button")?.disabled).toBe(true);
+	await click(OS_COPY.learning.undo, host);
+	expect(writes.correct).toHaveBeenCalledExactlyOnceWith({
+		eventId: "first",
+		clientEventId: expect.any(String),
+	});
+
+	await renderReceipt("second");
+	expect(host.querySelector("button")?.disabled).toBe(false);
+	await renderReceipt("first");
+	expect(host.querySelector("button")?.disabled).toBe(true);
+});
 
 it.each([
 	[1_500_000, "25m"],
