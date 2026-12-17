@@ -170,6 +170,23 @@ describe("extractWidgetResource", () => {
 });
 
 describe("WidgetFrame", () => {
+	it("shows a plain message and refetches the same widget when retried", async () => {
+		fetchMock
+			.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+			.mockResolvedValueOnce(jsonResponse(resourcePayload()));
+		await renderFrame();
+
+		expect(container.textContent).toContain("The widget could not be loaded.");
+		expect(container.textContent).not.toContain("Failed to fetch");
+		const retry = container.querySelector("button");
+		expect(retry?.textContent).toBe("Retry");
+		await act(async () => retry?.click());
+
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(fetchMock.mock.calls[1]?.[0]).toBe(fetchMock.mock.calls[0]?.[0]);
+		expect(container.querySelector("[data-app-renderer]")).not.toBeNull();
+	});
+
 	it("handles advertised external links and rejects unsafe destinations", async () => {
 		fetchMock.mockResolvedValueOnce(jsonResponse(resourcePayload()));
 		const open = vi.spyOn(window, "open").mockReturnValue(null);

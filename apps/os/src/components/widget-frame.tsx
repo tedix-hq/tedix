@@ -18,10 +18,12 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
 import { LoadingArea } from "@/components/loading-area";
 import { Text } from "@/components/kumo/text";
 import { reportOsIssue } from "@/lib/error-reporting/install";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	readAppRuntimeTheme,
 	watchAppRuntimeTheme,
@@ -62,6 +64,7 @@ const MCP_APP_PERMISSION_KEYS = new Set([
  * the trusted OS origin; the inner guest receives this exact, smaller grant.
  */
 const WIDGET_SANDBOX_PERMISSIONS = "allow-scripts allow-forms";
+const WIDGET_LOAD_ERROR = "The widget could not be loaded.";
 
 export interface WidgetFrameProps {
 	appSlug: string;
@@ -240,31 +243,37 @@ export function embedWidgetToolData(html: string, toolResult: unknown): string {
 
 function WidgetFallback({
 	reason,
-	resourceUri,
 	title,
+	unavailable,
+	onRetry,
 }: {
 	reason: string;
-	resourceUri: string;
 	title?: string;
+	unavailable?: ReactNode;
+	onRetry: () => void;
 }) {
+	if (unavailable != null) {
+		return (
+			<div className="flex flex-wrap items-center gap-2">
+				{unavailable}
+				<Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+					Retry
+				</Button>
+			</div>
+		);
+	}
 	return (
-		<Alert variant="warning" className="min-w-0 max-w-full overflow-hidden">
-			<AlertTitle>
-				{title ? `${title} is unavailable` : "Widget unavailable"}
-			</AlertTitle>
-			<AlertDescription>
-				<p>{reason}</p>
-				<Text as="p" role="label" tone="mono" className="break-all">
-					{resourceUri}
-				</Text>
-			</AlertDescription>
-		</Alert>
+		<LoadError
+			title={title ? `${title} is unavailable` : "Widget unavailable"}
+			help={reason}
+			onRetry={onRetry}
+		/>
 	);
 }
 
 interface BoundaryProps {
 	children: ReactNode;
-	fallback: ReactNode;
+	fallback: (onRetry: () => void) => ReactNode;
 }
 
 /**
@@ -290,7 +299,9 @@ class WidgetErrorBoundary extends Component<
 	}
 
 	render(): ReactNode {
-		return this.state.failed ? this.props.fallback : this.props.children;
+		return this.state.failed
+			? this.props.fallback(() => this.setState({ failed: false }))
+			: this.props.children;
 	}
 }
 
@@ -307,6 +318,7 @@ function WidgetFrameInner({
 	unavailable,
 }: WidgetFrameProps) {
 	const [mount, setMount] = useState<MountState>({ status: "loading" });
+	const [retryKey, setRetryKey] = useState(0);
 
 	// Keep result identity stable when only host context changes.
 	const sdkToolResult = useMemo(() => {
@@ -432,7 +444,7 @@ function WidgetFrameInner({
 				if (!alive || controller.signal.aborted) return;
 				setMount({
 					status: "unavailable",
-					reason: error instanceof Error ? error.message : String(error),
+					reason: errorMessage(error, WIDGET_LOAD_ERROR),
 				});
 			}
 		})();
@@ -440,7 +452,7 @@ function WidgetFrameInner({
 			alive = false;
 			controller.abort();
 		};
-	}, [appSlug, resourceUri]);
+	}, [appSlug, resourceUri, retryKey]);
 
 	// Re-created only when the extracted CSP changes; AppFrame keys its
 	// sandbox iframe on this object, so it must stay referentially stable.
@@ -458,7 +470,10 @@ function WidgetFrameInner({
 	const handleRendererError = useCallback((error: Error) => {
 		setMount((current) =>
 			current.status === "ready"
-				? { status: "unavailable", reason: error.message }
+				? {
+						status: "unavailable",
+						reason: errorMessage(error, WIDGET_LOAD_ERROR),
+					}
 				: current,
 		);
 	}, []);
@@ -468,12 +483,12 @@ function WidgetFrameInner({
 	}
 
 	if (mount.status === "unavailable") {
-		if (unavailable !== undefined) return unavailable;
 		return (
 			<WidgetFallback
 				reason={mount.reason}
-				resourceUri={resourceUri}
 				title={title}
+				unavailable={unavailable}
+				onRetry={() => setRetryKey((current) => current + 1)}
 			/>
 		);
 	}
@@ -511,20 +526,17 @@ function WidgetFrameInner({
 export function WidgetFrame(props: WidgetFrameProps) {
 	return (
 		<WidgetErrorBoundary
-			fallback={
-				props.unavailable ?? (
-					<WidgetFallback
-						reason="The widget renderer failed."
-						resourceUri={props.resourceUri}
-						title={props.title}
-					/>
-				)
-			}
+			key={`${props.appSlug}:${props.resourceUri}`}
+			fallback={(onRetry) => (
+				<WidgetFallback
+					reason={WIDGET_LOAD_ERROR}
+					title={props.title}
+					unavailable={props.unavailable}
+					onRetry={onRetry}
+				/>
+			)}
 		>
-			<WidgetFrameInner
-				key={`${props.appSlug}:${props.resourceUri}`}
-				{...props}
-			/>
+			<WidgetFrameInner {...props} />
 		</WidgetErrorBoundary>
 	);
 }
