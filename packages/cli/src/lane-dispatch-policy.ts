@@ -88,6 +88,7 @@ export class RunnerPlacement {
 				this.organizationPolicy = current;
 				this.policy = this.mergeOrganizationRouting(this.policy);
 				this.writeRoutingCache();
+				this.addDiscoveredRoutes();
 				recordDispatcherRoutingRevision(this.directory, current.revision);
 				const source = inherits
 					? "inherited platform default"
@@ -216,6 +217,7 @@ export class RunnerPlacement {
 					delete this.availability[id as LocalExecutor];
 			}
 			this.policy = next;
+			this.addDiscoveredRoutes();
 			this.policyRaw = raw;
 			this.lastPolicyError = undefined;
 			this.availability.tedi = this.tediStatus();
