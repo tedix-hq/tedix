@@ -159,6 +159,10 @@ function durableCodeCaller(
 	);
 }
 
+const DURABLE_CODE_LIFECYCLE_TIMEOUT_MS = 15_000;
+// A run executes tenant code before it answers, so it gets a longer budget.
+const DURABLE_CODE_RUN_TIMEOUT_MS = 120_000;
+
 export async function dispatchTediDurableCode(
 	context: BaseContext,
 	tediId: string,
@@ -216,6 +220,16 @@ export async function dispatchTediDurableCode(
 		now: Date.now(),
 		caller,
 	});
+	const timeoutMs =
+		operation === "run_durable_code"
+			? DURABLE_CODE_RUN_TIMEOUT_MS
+			: DURABLE_CODE_LIFECYCLE_TIMEOUT_MS;
+	const signal = AbortSignal.timeout(timeoutMs);
+	const timedOut = () =>
+		createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			`Tedi runtime did not answer within ${timeoutMs / 1000}s`,
+		);
 	let response: Response;
 	const request = bindModernMcpRequest(
 		"tools/call",
@@ -239,14 +253,17 @@ export async function dispatchTediDurableCode(
 				method: "tools/call",
 				params: request.params,
 			}),
+			signal,
 		});
 	} catch {
+		if (signal.aborted) throw timedOut();
 		throw createError(ErrorCodes.BAD_GATEWAY, "Tedi runtime request failed");
 	}
 	let payload: unknown;
 	try {
 		payload = await response.json();
 	} catch {
+		if (signal.aborted) throw timedOut();
 		throw createError(
 			ErrorCodes.BAD_GATEWAY,
 			"Tedi runtime returned an invalid response",

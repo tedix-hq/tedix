@@ -564,6 +564,26 @@ describe("organization-fenced durable code projection", () => {
 			client().listTediCodeExecutions({ tediId: TEDI }),
 		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
 	});
+	it("fails with 503 when the runtime never answers", async () => {
+		const timeout = AbortSignal.timeout.bind(AbortSignal);
+		const spy = vi
+			.spyOn(AbortSignal, "timeout")
+			.mockImplementation(() => timeout(5));
+		fetcher.mockImplementation(
+			(_url: string, { signal }: { signal: AbortSignal }) =>
+				new Promise((_resolve, reject) =>
+					signal.addEventListener("abort", () => reject(signal.reason)),
+				),
+		);
+		try {
+			await expect(
+				client().listTediCodeExecutions({ tediId: TEDI }),
+			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+			expect(spy).toHaveBeenCalledWith(15_000);
+		} finally {
+			spy.mockRestore();
+		}
+	});
 });
 
 describe("human recovery projection", () => {
