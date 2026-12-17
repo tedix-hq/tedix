@@ -153,8 +153,8 @@ export class RunnerAdmission {
 		return this.capacityRefusal(executor, load, now) === undefined;
 	}
 
-	diskHoldReason() {
-		const freeBytes = this.host.deps.freeDiskBytes(this.host.directory);
+	diskHoldReason(path = this.host.directory) {
+		const freeBytes = this.host.deps.freeDiskBytes(path);
 		if (freeBytes < MIN_FREE_DISK_BYTES)
 			return `At least ${MIN_FREE_DISK_BYTES / 1e9} GB of free disk space is required (${(freeBytes / 1e9).toFixed(1)} GB available); new runs are held`;
 	}

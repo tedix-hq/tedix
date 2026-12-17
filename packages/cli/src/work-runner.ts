@@ -291,6 +291,21 @@ export class WorkRunner {
 				stopping: () => this.stopping,
 				scanReceipts: () => this.scanReceipts(),
 				forgetReceipt: (name) => this.receipts.delete(name),
+				completedAndLanded: async (source, itemId, fetch) => {
+					const commits = await this.deps.workCommits(
+						source,
+						itemId,
+						undefined,
+						{ fetch },
+					);
+					if (!commits.length) return false;
+					const { workItem } = await this.call<{
+						workItem?: { id: string; disposition: string };
+					}>(["work", "get", itemId, "--input", "{}"]);
+					return (
+						workItem?.id === itemId && workItem.disposition === "completed"
+					);
+				},
 			},
 		);
 		this.rules = new DispatcherRules(

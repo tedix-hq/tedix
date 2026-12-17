@@ -256,16 +256,16 @@ export async function landedLaneCommits(
 export async function mainWorkCommits(
 	repo: string,
 	workItemId: string,
-	base: string,
+	base: string | undefined,
+	{ fetch = true } = {},
 ): Promise<string[]> {
 	try {
-		await fetchOriginMain(repo, ["--no-tags"]);
+		if (fetch) await fetchOriginMain(repo, ["--no-tags"]);
 		const candidates = (
 			await gitOutput(repo, [
 				"log",
 				"refs/remotes/origin/main",
-				"--not",
-				base,
+				...(base ? [`^${base}`] : []),
 				"--format=%H",
 				"--fixed-strings",
 				`--grep=Work-Item: ${workItemId}`,

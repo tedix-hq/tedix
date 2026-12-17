@@ -60,8 +60,8 @@ export async function prepareRunCheckout(
 	// Retry eligibility is the server's call: admission refuses a revision a
 	// verifier rejected and one whose crash budget is spent.
 	const rules = await runner.rules.forRun();
-	const dir = join(runner.directory, "runs", `${item.id}-${item.version}`);
-	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const runs = join(runner.directory, "runs");
+	const dir = join(runs, `${item.id}-${item.version}`);
 	// A checkout evicted to free disk left its work under a Git ref.
 	const evicted: string[] = [];
 	const missing: Array<{
@@ -225,7 +225,9 @@ export async function prepareRunCheckout(
 		runner.log("checkout-prepared", item.id, detail);
 	const retainedRepo = separateCheckout ? undefined : previousLane?.repo;
 	if (!retainedRepo && !receipt.repoFree) {
-		const diskHold = runner.admission.diskHoldReason();
+		const diskHold = runner.admission.diskHoldReason(
+			existsSync(dir) ? dir : existsSync(runs) ? runs : runner.directory,
+		);
 		if (diskHold) {
 			laneState.preflightPaused = true;
 			runner.log("disk-low", item.id, diskHold);
@@ -242,6 +244,7 @@ export async function prepareRunCheckout(
 		(abandonedCheckout || (!unstartedCheckout && existsSync(defaultRepo)))
 			? join(dir, `repo-${Date.now()}`)
 			: defaultRepo;
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const repo =
 		retainedRepo ??
 		(receipt.repoFree

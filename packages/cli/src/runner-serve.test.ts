@@ -17,7 +17,7 @@ import { serveWork } from "./runner-serve";
 import { WorkRunner } from "./work-runner";
 import { followUpRefusal } from "./run-steering";
 import { defaultDeps } from "./runner-deps";
-import { checkoutRepository } from "./lane-landing";
+import { checkoutRepository, mainWorkCommits } from "./lane-landing";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import {
 	provisionLaneWorktree,
@@ -437,6 +437,101 @@ describe("dispatcher admission", () => {
 		},
 	);
 
+	it.each([
+		{ disposition: "completed", landed: true, removed: true },
+		{ disposition: "completed", landed: false, removed: false },
+		{ disposition: "accepted", landed: true, removed: false },
+	] as const)(
+		"sweeps retry checkouts only with completed and landed Work ($disposition, landed=$landed)",
+		async ({ disposition, landed, removed }) => {
+			const f = fixture();
+			const { repo, git } = gitFixture();
+			const work = f.items[0]!;
+			work.disposition = disposition;
+			const runName = `${work.id}-${work.version}`;
+			const run = join(f.dir, "runs", runName);
+			const checkout = join(run, "repo");
+			const sibling = join(run, "repo-2");
+			git(["worktree", "add", "--detach", checkout, "origin/main"]);
+			git(["worktree", "add", "--detach", sibling, "origin/main"]);
+			// An older revision's receipt can point at a later revision's
+			// checkout, leaving only a sibling in the older folder.
+			const older = { ...work, version: work.version - 1 };
+			const olderRun = join(f.dir, "runs", `${older.id}-${older.version}`);
+			const olderCheckout = join(olderRun, "repo");
+			git(["worktree", "add", "--detach", olderCheckout, "origin/main"]);
+			writeFileSync(join(run, "brief.md"), "Saved brief");
+			writeFileSync(join(run, "run.log"), "Saved log");
+			writeFileSync(join(checkout, "draft.txt"), "Keep uncommitted work");
+			writeFileSync(join(olderCheckout, "draft.txt"), "Keep earlier work");
+			const staleMain = git(["rev-parse", "origin/main"]);
+			git([
+				"-c",
+				"commit.gpgsign=false",
+				"commit",
+				"--allow-empty",
+				"-m",
+				"Finish the Work",
+				"-m",
+				`Work-Item: ${work.id}`,
+			]);
+			if (landed) {
+				git(["push", "origin", "main"]);
+				// Landing may happen in another mirror while this dispatcher is idle.
+				git(["update-ref", "refs/remotes/origin/main", staleMain]);
+			}
+			for (const item of [older, work])
+				saveReceipt(
+					f.dir,
+					{
+						phase: "deferred",
+						admissionState: "admitted",
+						attemptId: `failed-attempt-${item.version}`,
+						repo: checkout,
+						sourceRepo: repo,
+						outcome: "failed",
+						retentionSettledAt: Date.now(),
+					},
+					item,
+				);
+			const sizes = join(f.dir, "run-sizes.state");
+			writeFileSync(
+				sizes,
+				JSON.stringify({
+					[runName]: { bytes: 42, key: "old", at: Date.now() },
+				}),
+			);
+			f.deps.workCommits = mainWorkCommits;
+			f.deps.cleanup = (source, destination, evict, refused) =>
+				cleanupLaneWorktree(source, destination, () => false, evict, refused);
+			const measure = spyOn(f.deps, "directoryBytes");
+			const dispatcher = f.restart();
+			dispatcher.maintenance.afterPickup([], new Map());
+			await dispatcher.drain();
+
+			expect(existsSync(run)).toBe(!removed);
+			expect(existsSync(olderRun)).toBe(!removed);
+			if (!removed) {
+				expect(existsSync(checkout)).toBe(true);
+				expect(existsSync(sibling)).toBe(true);
+				return;
+			}
+			expect(git(["worktree", "list"])).not.toContain(run);
+			expect(git(["show", `refs/lane-evicted/${runName}/repo:draft.txt`])).toBe(
+				"Keep uncommitted work",
+			);
+			const archive = join(f.dir, "archive");
+			const saved = join(
+				archive,
+				readdirSync(archive).find((name) => name.startsWith(`${runName}-`))!,
+			);
+			expect(readFileSync(join(saved, "brief.md"), "utf8")).toBe("Saved brief");
+			expect(readFileSync(join(saved, "run.log"), "utf8")).toBe("Saved log");
+			expect(measure).not.toHaveBeenCalledWith(run, expect.anything());
+			expect(JSON.parse(readFileSync(sizes, "utf8"))).toEqual({});
+		},
+	);
+
 	it("holds a fresh checkout when disk drops below the floor during routing", async () => {
 		const f = fixture();
 		f.items.splice(1);
@@ -455,6 +550,11 @@ describe("dispatcher admission", () => {
 
 		expect(provision).not.toHaveBeenCalled();
 		expect(f.releases).toHaveLength(0);
+		expect(
+			existsSync(
+				join(f.dir, "runs", `${f.items[0]!.id}-${f.items[0]!.version}`),
+			),
+		).toBe(false);
 		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
 			"49.0 GB available",
 		);

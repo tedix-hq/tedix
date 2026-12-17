@@ -104,6 +104,11 @@ export class RunMaintenance {
 				blockers: ReadonlyMap<string, string>;
 			};
 			forgetReceipt: (name: string) => void;
+			completedAndLanded?: (
+				source: string,
+				itemId: string,
+				fetch: boolean,
+			) => Promise<boolean>;
 		},
 	) {
 		try {
@@ -309,7 +314,7 @@ export class RunMaintenance {
 		run: string,
 		itemId: string,
 		referenced: string[],
-		evict = false,
+		evict: boolean | "completed" = false,
 		refused?: (reason: string) => void,
 	) {
 		for (const name of readdirSync(run)) {
@@ -319,7 +324,13 @@ export class RunMaintenance {
 			if (
 				!RUN_CHECKOUT_NAME.test(name) ||
 				referenced.includes(resolve(repo)) ||
-				!this.cleanupDue(evict ? `evict:${repo}` : repo)
+				!this.cleanupDue(
+					evict === "completed"
+						? `completed:${repo}`
+						: evict
+							? `evict:${repo}`
+							: repo,
+				)
 			)
 				continue;
 			if (
@@ -333,6 +344,7 @@ export class RunMaintenance {
 			) {
 				this.cleanupAfter.delete(repo);
 				this.cleanupAfter.delete(`evict:${repo}`);
+				this.cleanupAfter.delete(`completed:${repo}`);
 				this.log("worktree-cleaned", itemId, repo);
 			}
 		}
@@ -343,7 +355,7 @@ export class RunMaintenance {
 	 * when the sibling goes later, nothing else returns to the folder, and the
 	 * cap pass kept asking Git to read a checkout that was already gone.
 	 */
-	private archiveEmptiedRun(run: string, itemId: string) {
+	private archiveEmptiedRun(run: string, itemId: string, completed = false) {
 		if (
 			!existsSync(run) ||
 			readdirSync(run).some(
@@ -351,14 +363,17 @@ export class RunMaintenance {
 			)
 		)
 			return;
-		this.archiveRun(run, itemId);
+		this.archiveRun(run, itemId, completed);
 	}
-	private archiveRun(run: string, itemId: string) {
-		if (!runFolderSettled(run)) return;
+	private archiveRun(run: string, itemId: string, completed = false) {
+		if (!runFolderSettled(run, completed)) return;
 		const archive = join(this.directory, "archive");
 		mkdirSync(archive, { recursive: true, mode: 0o700 });
 		renameSync(run, join(archive, `${basename(run)}-${Date.now()}`));
+		// Shared blocks may have been counted against the archived folder.
+		if (this.runSizes[basename(run)]) this.runSizes = {};
 		this.cleanupAfter.delete(run);
+		this.cleanupAfter.delete(`completed:${run}`);
 		this.log("run-archived", itemId, run);
 	}
 	/**
@@ -426,28 +441,71 @@ export class RunMaintenance {
 		// A sweep can outlast an entire run. Defer receipts changed since the snapshot.
 		const changed = (this.runsSweepChanged = new Set());
 		const runs = join(this.directory, "runs");
+		const completedRuns = new Set<string>();
+		const checkedSources = new Set<string>();
+		const completionResults = new Map<string, boolean>();
+		const completedAndLanded = async (run: string, row: Receipt) => {
+			if (
+				row.repoFree ||
+				changed.has(row.itemId) ||
+				!runFolderSettled(run, true)
+			)
+				return false;
+			const source = row.sourceRepo ?? this.options.repo;
+			const key = `${row.itemId}:${source}`;
+			let completed = completionResults.get(key);
+			if (completed === undefined) {
+				completed =
+					(await this.runs.completedAndLanded?.(
+						source,
+						row.itemId,
+						!checkedSources.has(source),
+					)) ?? false;
+				checkedSources.add(source);
+				completionResults.set(key, completed);
+			}
+			return completed && !changed.has(row.itemId);
+		};
 		for (const row of retained) {
 			if (this.runs.stopping()) return;
+			const repo = row.repo;
 			// A checkout that is gone still leaves its run folder to archive.
 			if (
-				!row.repo ||
-				!existsSync(dirname(row.repo)) ||
+				!repo ||
+				!existsSync(dirname(repo)) ||
 				this.runs.running.has(row.itemId) ||
 				this.runs.preparing.has(row.itemId) ||
 				this.tasks.has(row.itemId) ||
 				blockers.has(row.itemId) ||
 				changed.has(row.itemId) ||
-				!this.checkoutCleanupReady(row) ||
-				!this.cleanupDue(row.repo)
+				!this.checkoutCleanupReady(row, true)
 			)
 				continue;
 			try {
-				await this.trackCleanup(row.itemId, () => this.cleanupWorktree(row));
+				await this.trackCleanup(row.itemId, async () => {
+					if (this.checkoutCleanupReady(row) && this.cleanupDue(repo))
+						await this.cleanupWorktree(row);
+					// A later Attempt may have completed the Work while this
+					// receipt still holds a checkout for retry.
+					const run = dirname(repo);
+					if (
+						!existsSync(run) ||
+						!this.cleanupDue(`completed:${repo}`) ||
+						!(await completedAndLanded(run, row))
+					)
+						return;
+					completedRuns.add(resolve(run));
+					await this.cleanupWorktree(row, { completed: true });
+					if (!existsSync(repo)) this.cleanupAfter.delete(`completed:${repo}`);
+				});
 			} catch (error) {
 				this.log("cleanup-deferred", row.itemId, String(error));
 			}
 		}
 		const { referenced, receipted } = this.runReferences(retained);
+		const byRunName = new Map(
+			retained.map((row) => [`${row.itemId}-${row.version}`, row]),
+		);
 		for (const name of this.runDirectories(runs)) {
 			if (this.runs.stopping()) return;
 			const run = join(runs, name);
@@ -467,7 +525,19 @@ export class RunMaintenance {
 					if (orphan) {
 						if (this.cleanupDue(run)) await this.cleanupOrphanRun(run, itemId);
 					} else {
-						await this.cleanupUnreferencedCheckouts(run, itemId, referenced);
+						const row = byRunName.get(name);
+						const completed =
+							completedRuns.has(resolve(run)) ||
+							(!!row &&
+								this.cleanupDue(`completed:${run}`) &&
+								(await completedAndLanded(run, row)));
+						await this.cleanupUnreferencedCheckouts(
+							run,
+							itemId,
+							referenced,
+							completed ? "completed" : false,
+						);
+						this.archiveEmptiedRun(run, itemId, completed);
 					}
 				});
 			} catch (error) {
@@ -475,6 +545,7 @@ export class RunMaintenance {
 			}
 		}
 		await this.enforceCheckoutCap(retained, blockers, changed);
+		this.saveRunSizes(this.runDirectories(runs));
 		await this.trimArchive();
 		this.pruneOldReceipts(
 			retained.filter(
@@ -558,6 +629,7 @@ export class RunMaintenance {
 			this.runSizes[name] = { key, bytes, at: Date.now() };
 			return bytes;
 		} catch (error) {
+			if (!existsSync(run)) return 0;
 			// A directory too large to measure in time would otherwise cost a
 			// full timed-out scan on every sweep. Its last known size stands in
 			// until the next hourly try.
@@ -636,7 +708,8 @@ export class RunMaintenance {
 				at = statSync(run).mtimeMs;
 				size = await this.runBytes(name, run, at, row, seen);
 			} catch (error) {
-				this.log("run-size-deferred", name.slice(0, 36), String(error));
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+					this.log("run-size-deferred", name.slice(0, 36), String(error));
 				continue;
 			}
 			// A terminal cleanup can archive this folder during measurement.
@@ -738,7 +811,6 @@ export class RunMaintenance {
 				});
 			}
 		}
-		this.saveRunSizes(names);
 		if (total <= cap) return;
 		const retries = candidates.filter((candidate) => candidate.retry).length;
 		this.log(
@@ -984,14 +1056,16 @@ export class RunMaintenance {
 		{
 			retained = false,
 			ownRun = false,
+			completed = false,
 			refused,
 		}: {
 			retained?: boolean;
 			ownRun?: boolean;
+			completed?: boolean;
 			refused?: (reason: string) => void;
 		} = {},
 	) {
-		if (!this.checkoutCleanupReady(receipt, retained)) return;
+		if (!this.checkoutCleanupReady(receipt, retained || completed)) return;
 		// A settle-time call finishes the running slot it holds; every other
 		// call rechecks that no live or preparing run uses this checkout. An
 		// earlier version can share the checkout a newer run is reusing.
@@ -1014,7 +1088,11 @@ export class RunMaintenance {
 			await this.deps.cleanup(
 				receipt.sourceRepo ?? this.options.repo,
 				receipt.repo!,
-				isSettlementOutcome(receipt.outcome) ? "terminal" : retained,
+				completed
+					? "completed"
+					: isSettlementOutcome(receipt.outcome)
+						? "terminal"
+						: retained,
 				this.noteRefusal(receipt.repo!, refused),
 				this.noteStopped(receipt.itemId),
 			)
@@ -1032,7 +1110,7 @@ export class RunMaintenance {
 					`${receipt.repo}; freed ${freedBytes} bytes`,
 				);
 			}
-			this.archiveEmptiedRun(dirname(receipt.repo!), receipt.itemId);
+			this.archiveEmptiedRun(dirname(receipt.repo!), receipt.itemId, completed);
 		}
 	}
 }

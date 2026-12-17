@@ -191,7 +191,7 @@ export interface RunnerDeps {
 	cleanup: (
 		source: string,
 		destination: string,
-		evict?: boolean | "terminal",
+		evict?: boolean | "terminal" | "completed",
 		refused?: (reason: string) => void,
 		stopped?: (summary: string) => void,
 	) => boolean | Promise<boolean>;

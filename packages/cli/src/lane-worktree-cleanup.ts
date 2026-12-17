@@ -154,6 +154,7 @@ async function saveLostCheckout(
  * deleted after its files are saved the same way. `"terminal"` skips the age
  * delay after an Attempt ends; process and foreign-lock protection still apply.
  * `"pressure"` evicts like `true` but also takes a checkout kept for a retry.
+ * `"completed"` skips both waits after Work completion and landing are proven.
  *
  * A checkout whose folder is already gone counts as removed: only its
  * registration is released, so the path is free for the next run.
@@ -164,15 +165,22 @@ export async function cleanupLaneWorktree(
 	inUse: (
 		destination: string,
 	) => boolean | Promise<boolean> = laneWorktreeInUse,
-	evict: boolean | "terminal" | "pressure" = false,
+	evict: boolean | "terminal" | "pressure" | "completed" = false,
 	refused: (reason: string) => void = () => {},
 	preserve?: () => Promise<unknown>,
 	stopped?: (summary: string) => void,
 	endedTime?: Parameters<typeof runFolderSettled>[2],
 ): Promise<boolean> {
 	let failure = "";
+	const terminal = evict === "terminal" || evict === "completed";
 	const canRemove = () => {
-		if (runFolderSettled(dirname(destination), evict === "pressure", endedTime))
+		if (
+			runFolderSettled(
+				dirname(destination),
+				evict === "pressure" || evict === "completed",
+				endedTime,
+			)
+		)
 			return true;
 		refused("run settlement is not confirmed");
 		return false;
@@ -266,7 +274,7 @@ export async function cleanupLaneWorktree(
 	if (!status || !head) {
 		if (
 			!evict ||
-			(evict !== "terminal" && !staleFolder(destination)) ||
+			(!terminal && !staleFolder(destination)) ||
 			!lostGitDir(destination)
 		) {
 			refused(`git cannot read the checkout: ${failure}`);
@@ -306,7 +314,7 @@ export async function cleanupLaneWorktree(
 	// still save; such checkouts are left behind by interrupted removals.
 	const emptied = changes.every((line) => /^(?: D|D )/.test(line));
 	// A terminal Attempt cannot resume; preserve its work without an age delay.
-	const evictable = evict && (evict === "terminal" || staleFolder(destination));
+	const evictable = evict && (terminal || staleFolder(destination));
 	if (!emptied && !evictable) {
 		refused(
 			evict
