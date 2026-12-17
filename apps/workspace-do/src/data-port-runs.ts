@@ -9,9 +9,11 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	listLiveWorkRuns,
 	listWorkAttemptSteps,
+} from "@tedix/db/queries/work-items/attempt-step-reads";
+import {
 	queueWorkItemFollowUp,
 	sendWorkAttemptMessage,
-} from "@tedix/db/queries/work-items/attempt-steps";
+} from "@tedix/db/queries/work-items/attempt-messages";
 import {
 	getProjectByIdForOrganization,
 	listActiveProjectsForOrganization,

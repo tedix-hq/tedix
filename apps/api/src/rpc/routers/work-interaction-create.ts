@@ -13,7 +13,7 @@ import {
 	createWorkInteraction,
 	getWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
-import { isWorkAttemptCurrentAndLive } from "@tedix/db/queries/work-items/attempt-steps";
+import { isWorkAttemptCurrentAndLive } from "@tedix/db/queries/work-items/attempt-liveness";
 import { NativeProviderApprovalMetadataSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import {
 	LANE_DELEGATION_SOURCE,

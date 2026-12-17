@@ -7,11 +7,9 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getLogStores } from "@tedix/db/client";
 import { copySettledWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-archive";
-import {
-	appendWorkAttemptSteps,
-	listWorkAttemptSteps,
-	sendWorkAttemptMessage,
-} from "@tedix/db/queries/work-items/attempt-steps";
+import { appendWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-writes";
+import { listWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-reads";
+import { sendWorkAttemptMessage } from "@tedix/db/queries/work-items/attempt-messages";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import { AGENT_RUN_SCREENSHOT_CLAIM } from "@tedix/api-contract/schemas/work-agent-runs";

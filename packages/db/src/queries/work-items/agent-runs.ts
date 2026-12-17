@@ -29,7 +29,7 @@ import {
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { isWorkAttemptHistorySettled } from "./attempt-step-archive";
-import { isWorkAttemptLive } from "./attempt-steps";
+import { isWorkAttemptLive } from "./attempt-liveness";
 
 /** `metadata.source` of a Work Item that `start_agent_run` created. */
 export const AGENT_RUN_SOURCE = "tedi.start_agent_run";

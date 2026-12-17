@@ -16,7 +16,7 @@ import {
 import { chunkForBoundParams } from "../../utils/batch";
 import { WorkControlError, requireWorkItem } from "./factory-validation";
 import { WorkAdmissionSpecificationError } from "./admissions";
-import { isWorkAttemptLive } from "./attempt-steps";
+import { isWorkAttemptLive } from "./attempt-liveness";
 
 /** Recheck the lease and its exact approved Work specification on every read. */
 export async function hasWorkAttemptReadGrant(

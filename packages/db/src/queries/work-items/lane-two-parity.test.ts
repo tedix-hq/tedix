@@ -29,11 +29,9 @@ import { readWorkListReadiness } from "./list-readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { listReadyWork } from "./scheduler";
 import { listWorkItemsPage } from "./work-item-reads";
-import {
-	appendWorkAttemptSteps,
-	listWorkAttemptSteps,
-	sendWorkAttemptMessage,
-} from "./attempt-steps";
+import { appendWorkAttemptSteps } from "./attempt-step-writes";
+import { listWorkAttemptSteps } from "./attempt-step-reads";
+import { sendWorkAttemptMessage } from "./attempt-messages";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";

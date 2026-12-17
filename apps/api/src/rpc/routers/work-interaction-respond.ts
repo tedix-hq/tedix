@@ -29,7 +29,7 @@ import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { expireWorkInteraction } from "@tedix/db/queries/work-items/interaction-expiry";
-import { isWorkAttemptCurrentAndLive } from "@tedix/db/queries/work-items/attempt-steps";
+import { isWorkAttemptCurrentAndLive } from "@tedix/db/queries/work-items/attempt-liveness";
 import { NativeProviderApprovalMetadataSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
 import { requireOrgId } from "../org-scope";

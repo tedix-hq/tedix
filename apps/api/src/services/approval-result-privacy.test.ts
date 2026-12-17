@@ -11,7 +11,7 @@ import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import type { BaseContext } from "../rpc/orpc";
 
 const liveHolder = vi.hoisted(() => ({ sessionId: "live-session" }));
-vi.mock("@tedix/db/queries/work-items/attempt-steps", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-liveness", () => ({
 	externalSessionHoldsCurrentWorkAttempt: async (
 		_db: unknown,
 		p: { workItemId: string; principalId: string; sessionId: string },

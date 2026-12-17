@@ -1,7 +1,7 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
-import { externalSessionHoldsCurrentWorkAttempt } from "@tedix/db/queries/work-items/attempt-steps";
+import { externalSessionHoldsCurrentWorkAttempt } from "@tedix/db/queries/work-items/attempt-liveness";
 import type { BaseContext } from "../rpc/orpc";
 import { parseOwnerToolCallPayload } from "../rpc/routers/kernel/owner-tool-continuations";
 import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor-owner-tool";

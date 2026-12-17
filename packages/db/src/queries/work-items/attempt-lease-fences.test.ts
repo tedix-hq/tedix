@@ -61,11 +61,9 @@ import {
 } from "./hand-in";
 import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
 import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-close";
-import {
-	appendWorkAttemptSteps,
-	listWorkAttemptSteps,
-	sendWorkAttemptMessage,
-} from "./attempt-steps";
+import { appendWorkAttemptSteps } from "./attempt-step-writes";
+import { listWorkAttemptSteps } from "./attempt-step-reads";
+import { sendWorkAttemptMessage } from "./attempt-messages";
 
 const start = "2026-10-01T00:00:00.000Z";
 const expiry = "2026-10-01T00:05:00.000Z";

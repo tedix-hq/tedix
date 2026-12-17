@@ -55,7 +55,7 @@ vi.mock(
 	}),
 );
 vi.mock(
-	"@tedix/db/queries/work-items/attempt-steps",
+	"@tedix/db/queries/work-items/attempt-step-writes",
 	partial({ appendWorkAttemptSteps: mocks.appendSteps }),
 );
 vi.mock(
