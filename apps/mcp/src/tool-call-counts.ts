@@ -46,6 +46,11 @@ export async function handleToolCallCounts(
 ): Promise<Response> {
 	const path = new URL(request.url).pathname;
 	if (path === "/tool-counts/increment") {
+		if (request.method !== "POST")
+			return new Response("Method Not Allowed", {
+				status: 405,
+				headers: { Allow: "POST" },
+			});
 		const body = (await request.json().catch(() => null)) as {
 			toolName?: unknown;
 		} | null;
@@ -59,6 +64,11 @@ export async function handleToolCallCounts(
 		return Response.json({ ok: true });
 	}
 	if (path === "/tool-counts/report") {
+		if (request.method !== "GET")
+			return new Response("Method Not Allowed", {
+				status: 405,
+				headers: { Allow: "GET" },
+			});
 		const rows = [...storage.kv.list<number>({ prefix: COUNTER_PREFIX })].map(
 			([key, calls]) => ({ toolName: key.slice(COUNTER_PREFIX.length), calls }),
 		);

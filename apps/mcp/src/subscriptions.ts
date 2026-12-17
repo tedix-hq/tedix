@@ -101,13 +101,12 @@ export class McpSubscriptionDurableObject {
 	}
 
 	private async fetchInner(request: Request): Promise<Response> {
-		if (request.method !== "POST") {
-			return new Response("Method Not Allowed", { status: 405 });
-		}
-
 		const url = new URL(request.url);
 		if (url.pathname.startsWith("/tool-counts/")) {
 			return handleToolCallCounts(request, this.state.storage);
+		}
+		if (request.method !== "POST") {
+			return new Response("Method Not Allowed", { status: 405 });
 		}
 		if (url.pathname.startsWith("/wallet/")) {
 			return this.#billingWallet().handle(request);

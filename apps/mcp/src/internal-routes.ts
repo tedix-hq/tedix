@@ -191,7 +191,7 @@ export async function handleInternalRoutes(
 			return Response.json({ error: "Invalid UTC day" }, { status: 400 });
 		const report = await toolCallCountStub(env, day).fetch(
 			"https://tool-counts.internal/tool-counts/report",
-			{ method: "POST" },
+			{ method: "GET" },
 		);
 		if (!report.ok)
 			return Response.json(
