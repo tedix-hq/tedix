@@ -437,6 +437,31 @@ describe("kernel runtime router: core", () => {
 		expect(db.runs).toHaveLength(1);
 	});
 
+	it("returns CONFLICT when cancelling or steering a terminal Home run", async () => {
+		const runId = "home-terminal";
+		const db = createKernelRuntimeDb();
+		db.runs.push(
+			normalizeKernelRuntimeRunInsert({
+				id: runId,
+				organizationId: ORG_ID,
+				conversationId: "home:terminal",
+				status: "completed",
+			}),
+		);
+		const client = createKernelRuntimeClient(createContext(db));
+		const expectedError = {
+			code: "CONFLICT",
+			message: "That reply has already ended. Send a new message to continue.",
+		};
+
+		await Promise.all([
+			expect(client.cancelRun({ runId })).rejects.toMatchObject(expectedError),
+			expect(
+				client.steerRun({ runId, instruction: "Change direction" }),
+			).rejects.toMatchObject(expectedError),
+		]);
+	});
+
 	it("routes a plain Home turn through the Kernel when it returns a decision", async () => {
 		const db = createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));

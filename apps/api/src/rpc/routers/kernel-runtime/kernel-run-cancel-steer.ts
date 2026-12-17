@@ -63,7 +63,7 @@ async function cancelKernelRunCore(
 	}
 	if (isTerminalHomeRunStatus(existingRun.status as TediRunStatus)) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			"That reply has already ended. Send a new message to continue.",
 		);
 	}
@@ -418,7 +418,7 @@ export async function steerKernelRunCore(
 				return { run: normalizeHomeRunRecord(existingRun) };
 		}
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			"That reply has already ended. Send a new message to continue.",
 		);
 	}
