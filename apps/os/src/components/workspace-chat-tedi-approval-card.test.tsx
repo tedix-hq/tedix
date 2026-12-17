@@ -27,12 +27,12 @@ it("links only to a web or in-app address, otherwise to the approvals list", () 
 it.each([
 	{
 		endpoint: "getById",
-		loading: "Loading approval",
+		loading: "Loading approval…",
 		error: "Could not load approval.",
 	},
 	{
 		endpoint: "getProvenance",
-		loading: "Loading Gmail draft link",
+		loading: "Loading Gmail draft link…",
 		error: "Could not load the Gmail draft link.",
 	},
 ] as const)(
@@ -81,7 +81,13 @@ it.each([
 			const status = host.querySelector(
 				'[data-testid="workspace-chat-tedi-approval"] [role="status"]',
 			);
-			await vi.waitFor(() => expect(status?.textContent).toContain(loading));
+			const skeletonSelector = '[data-slot="skeleton"][role="status"]';
+			await vi.waitFor(() =>
+				expect(
+					host.querySelector(skeletonSelector)?.getAttribute("aria-label"),
+				).toBe(loading),
+			);
+			expect(host.textContent).not.toContain(loading);
 			await act(async () =>
 				initialRead.reject(new Error("Service unavailable")),
 			);

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { osQuery } from "@/lib/os-query-options";
@@ -158,14 +159,19 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 							Retry
 						</Button>
 					</>
-				) : loading ? (
-					<Text role="caption" tone="secondary">
-						{approval.isLoading
-							? "Loading approval…"
-							: "Loading Gmail draft link…"}
-					</Text>
 				) : null}
 			</div>
+			{!failedRead && loading ? (
+				<Skeleton
+					className="h-4 w-28 max-w-full"
+					role="status"
+					aria-label={
+						approval.isLoading
+							? "Loading approval…"
+							: "Loading Gmail draft link…"
+					}
+				/>
+			) : null}
 		</ChatCard>
 	);
 }
