@@ -52,6 +52,16 @@ describe("stalledChildRunStatus", () => {
 		);
 	});
 
+	it("shows at least one minute for a 20-second deadline", () => {
+		const deadlineMs = 20_000;
+		const stalled = stalledChildRunStatus(
+			row({ delegationWorkOrder: { budget: { deadlineMs } } }),
+			running,
+			Date.parse(STARTED_AT) + deadlineMs + DELEGATED_CHILD_STALL_GRACE_MS,
+		);
+		expect(stalled?.childRunPreview).toContain("within its 1-minute limit");
+	});
+
 	it("never rewrites a child that already settled", () => {
 		for (const childRunStatus of ["completed", "partial", "failed", "canceled"])
 			expect(

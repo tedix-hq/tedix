@@ -35,7 +35,7 @@ export function stalledChildRunStatus(
 	if (now < startedMs + deadlineMs + DELEGATED_CHILD_STALL_GRACE_MS)
 		return null;
 	const at = new Date(now).toISOString();
-	const minutes = Math.round(deadlineMs / 60_000);
+	const minutes = Math.max(1, Math.round(deadlineMs / 60_000));
 	const lastSeen =
 		typeof childRunStatus.childRunLatestEventAt === "string"
 			? ` Its last activity was at ${childRunStatus.childRunLatestEventAt}.`
