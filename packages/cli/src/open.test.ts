@@ -5,17 +5,18 @@ import { openBrowser } from "./oauth-provider";
 
 const workId = "12345678-1234-4234-8234-123456789abc";
 
-function printWorkUrl(organization: string) {
+function printWorkUrl(organization?: string, osUrl?: string) {
 	const env = { ...process.env };
-	delete env.TEDIX_OS_URL;
+	delete env.TEDIX_ORGANIZATION;
+	if (osUrl === undefined) delete env.TEDIX_OS_URL;
+	else env.TEDIX_OS_URL = osUrl;
 	return spawnSync(
 		process.execPath,
 		[
 			join(import.meta.dir, "index.ts"),
 			"open",
 			workId,
-			"--organization",
-			organization,
+			...(organization === undefined ? [] : ["--organization", organization]),
 			"--print",
 		],
 		{ encoding: "utf8", env },
@@ -41,6 +42,14 @@ test.each(["acme-corp", "org_acme-corp"])(
 		);
 	},
 );
+
+test("open prints the default Work URL when TEDIX_OS_URL is blank", () => {
+	const result = printWorkUrl(undefined, " ");
+	expect(result.status).toBe(0);
+	expect(result.stdout.trim()).toBe(
+		`https://os.tedix.dev/work/items/${workId}`,
+	);
+});
 
 test("login hands Windows the whole URL and prints it when the launcher fails", () => {
 	const url =

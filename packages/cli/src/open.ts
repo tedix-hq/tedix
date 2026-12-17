@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { DEFAULT_OS_ORIGIN } from "./os-config";
 import { looksLikeUuid } from "./shared";
 
 export function openUsage(): string {
@@ -58,8 +59,9 @@ export function osOrigin(
 	env: NodeJS.ProcessEnv,
 ): string {
 	const slug = organizationSlug(organization);
-	if (slug && !env.TEDIX_OS_URL?.trim()) return `https://${slug}.os.tedix.dev`;
-	const url = URL.parse((env.TEDIX_OS_URL || "https://os.tedix.dev").trim());
+	const override = env.TEDIX_OS_URL?.trim();
+	if (slug && !override) return `https://${slug}.os.tedix.dev`;
+	const url = URL.parse(override || DEFAULT_OS_ORIGIN);
 	const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(
 		url?.hostname ?? "",
 	);
