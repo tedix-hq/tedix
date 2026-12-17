@@ -1,0 +1,590 @@
+import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
+import {
+	mergeOutputContent,
+	type OutputMergePreference,
+} from "@tedix/api-contract/utils/output-merge";
+import { savedByAgent } from "../lib/landed-changes";
+import { createOutputSync } from "../lib/output-sync";
+import { lastingSaveFailure } from "../lib/save-failure";
+import { sameAppearance } from "./doc-appearance";
+import { blockSelectionPlugin } from "./doc-blocks";
+import type { DocClientBridge, DocumentContent } from "./doc-client-types";
+import {
+	blocksFromRichText,
+	createDocEngine,
+	retryLinkedImages,
+} from "./doc-engine";
+import type { createDocSessionCommands } from "./doc-session-commands";
+import type { createDocSessionContent } from "./doc-session-content";
+import {
+	revisionId,
+	type createDocSessionPresence,
+} from "./doc-session-presence";
+import type { DocSessionState, Draft, Saved } from "./doc-session";
+import { showEditorSaveStatus } from "./editor-save-status";
+
+/**
+ * A save sends only the changed blocks, so it follows a short pause in typing
+ * and never waits long while someone keeps typing. A failed save that may
+ * pass is tried again quickly at first, then less and less often, and is
+ * mentioned only once it has kept failing for a while.
+ */
+const SAVE_IDLE_MS = 220,
+	SAVE_MAX_MS = 1200,
+	SAVE_RETRY_MS = 40,
+	SAVE_RETRY_MAX_MS = 10_000,
+	SAVE_QUIET_RETRIES = 8;
+
+export function createDocSessionSync({
+	session,
+	content: { snapshot, check, show, normalized },
+	commands,
+	presence,
+	bridge,
+	slot,
+	workspaceId,
+	editable,
+	page,
+	toolbar,
+	saveStatus,
+	reason,
+	controls,
+	paint,
+	showAppearance,
+	scheduleOutline,
+	slashSync,
+	removeSkeleton,
+}: {
+	session: DocSessionState;
+	content: ReturnType<typeof createDocSessionContent>;
+	commands: ReturnType<typeof createDocSessionCommands>;
+	presence: ReturnType<typeof createDocSessionPresence>;
+	bridge: DocClientBridge;
+	slot: string;
+	workspaceId: string;
+	editable: boolean;
+	page: HTMLElement;
+	toolbar: HTMLElement;
+	saveStatus: HTMLElement;
+	reason: (error: unknown, fallback: string) => string;
+	controls: () => void;
+	paint: () => void;
+	showAppearance: () => void;
+	scheduleOutline: () => void;
+	slashSync: () => void;
+	removeSkeleton: () => void;
+}) {
+	const { say, changed, land } = commands;
+	let waiting: Promise<void> | undefined,
+		tail: Promise<unknown> = Promise.resolve();
+	let basis = 0,
+		busy = false,
+		tries = 0,
+		failedWhy = "",
+		since = 0;
+	let saveTimer: ReturnType<typeof setTimeout> | undefined,
+		draftTimer: typeof saveTimer;
+
+	/** The steady save state: there is no Save button, so this always answers "is it saved?". */
+	function mark() {
+		showEditorSaveStatus(saveStatus, {
+			active: !!session.loaded && editable && session.available,
+			dirty: session.dirty,
+			saving: busy,
+			error: failedWhy,
+		});
+	}
+	const call = <T>(method: string, input: unknown = {}) =>
+		bridge.call<T>("app.call", { method, args: [input] });
+	// The host reads the bound Output directly; the app server is the fallback
+	// for hosts that cannot (share links, older hosts).
+	const read = () =>
+		bridge
+			.call<Saved>("outputs.readRevision", { slot })
+			.catch(() => call<Saved>("readDocument"));
+	// Saves send only what changed and catching up fetches only what changed.
+	const outputSync = createOutputSync<DocumentContent, Saved>(bridge, slot, {
+		documentBlocks: blocksFromRichText,
+	});
+	const draftArgs = () => ({ slot, outputId: session.loaded!.output.id });
+	const clearDraft = () => {
+		clearTimeout(draftTimer);
+		if (session.loaded && editable)
+			void bridge.call("app.draft.clear", draftArgs()).catch(() => undefined);
+	};
+	/** One save or refresh at a time, in the order they were asked for. */
+	const queue = <T>(work: () => Promise<T>): Promise<T> => {
+		const next = tail.then(work, work);
+		tail = next.catch(() => undefined);
+		return next;
+	};
+	function parse(value: Saved): Saved {
+		if (
+			value?.output?.workspaceId !== workspaceId ||
+			value.output.kind !== "document" ||
+			!value.output.id ||
+			!Number.isInteger(value.revision?.revision) ||
+			value.revision.content?.kind !== "document" ||
+			!Array.isArray(value.revision.content.blocks) ||
+			(session.loaded && session.loaded.output.id !== value.output.id)
+		)
+			throw new Error("The app returned an invalid document");
+		return value;
+	}
+
+	function retain() {
+		clearTimeout(draftTimer);
+		if (
+			!session.loaded ||
+			!session.editor ||
+			!session.dirty ||
+			!editable ||
+			session.destroyed
+		)
+			return;
+		// The plain-block copy is rebuilt on save; a kept draft only needs the text.
+		void bridge
+			.call("app.draft.write", {
+				...draftArgs(),
+				revision: basis,
+				content: {
+					...session.draft!,
+					richText: session.editor.getJSON() as OsRichTextDocument,
+				},
+			})
+			.catch(() => undefined);
+	}
+	function schedule() {
+		clearTimeout(saveTimer);
+		if (session.destroyed) return;
+		saveTimer = setTimeout(
+			() => void save(false),
+			Math.max(0, Math.min(SAVE_IDLE_MS, since + SAVE_MAX_MS - Date.now())),
+		);
+	}
+
+	function noteEdit() {
+		if (!session.dirty) since = Date.now();
+		session.dirty = true;
+		mark();
+		schedule();
+		clearTimeout(draftTimer);
+		draftTimer = setTimeout(retain, 1000);
+	}
+
+	function saveRemoteChanges() {
+		session.dirty = true;
+		since = Date.now();
+		schedule();
+		mark();
+	}
+
+	/**
+	 * Bring a saved revision into a live document: changes made outside the
+	 * room merge in and reach everyone through the room; what the room
+	 * already shows stays.
+	 */
+	function absorbLive(latest: Saved, base: DocumentContent | undefined) {
+		const saved = latest.revision.content;
+		const mine = snapshot();
+		const merged = base
+			? mergeOutputContent(normalized(base), mine, normalized(saved), {
+					prefer: "mine",
+					documentBlocks: blocksFromRichText,
+				})
+			: null;
+		const content = merged?.ok ? (merged.content as DocumentContent) : mine;
+		const id = revisionId(latest);
+		if (id) presence.live!.seedNewIds(id);
+		session.loaded = latest;
+		basis = latest.revision.revision;
+		session.draft = content;
+		show(check(content));
+		showAppearance();
+		presence.live!.changed();
+		if (id)
+			presence.live!.whenSettled(() =>
+				presence.stamp({
+					revision: latest.revision.revision,
+					revisionId: id,
+					seq: presence.live?.seq ?? 0,
+				}),
+			);
+		if (session.dirty) schedule();
+		mark();
+	}
+	/**
+	 * Bring a newer saved copy into the editor. Changes to different parts
+	 * are both kept, down to different words of one paragraph; a choice is
+	 * asked for only where the same words changed.
+	 * A draft restored from an older copy is compared with that copy
+	 * (`older`); only when it is no longer stored is the draft kept or
+	 * replaced as a whole.
+	 */
+	function absorb(
+		latest: Saved,
+		prefer?: OutputMergePreference,
+		older?: DocumentContent,
+	) {
+		const saved = latest.revision.content;
+		let content = saved;
+		if (session.dirty) {
+			const mine = snapshot();
+			const base =
+				basis === session.loaded!.revision.revision
+					? session.loaded!.revision.content
+					: older;
+			const merge = (side: OutputMergePreference | undefined) =>
+				mergeOutputContent(normalized(base!), mine, normalized(saved), {
+					prefer: side,
+					documentBlocks: blocksFromRichText,
+				});
+			// Where both changed the same words, the person's words stay, without
+			// a question; with nothing older to compare against, their whole
+			// unsaved version stays.
+			const result = !base
+				? { ok: true as const, content: prefer === "theirs" ? saved : mine }
+				: merge(prefer ?? "mine");
+			if (!result.ok) {
+				content = mine;
+			} else content = result.content as DocumentContent;
+		}
+		const next = check(content);
+		session.dirty &&= !next.eq(check(saved)) || !sameAppearance(content, saved);
+		const before = session.editor!.state.doc;
+		session.loaded = latest;
+		basis = latest.revision.revision;
+		session.draft = content;
+		show(next);
+		showAppearance();
+		scheduleOutline();
+		land(before, session.editor!.state.doc, savedByAgent(latest.revision));
+		if (session.dirty) {
+			since = Date.now();
+			schedule();
+			retain();
+		} else {
+			clearTimeout(saveTimer);
+			clearDraft();
+		}
+		mark();
+	}
+	/** Stop showing a document this person may no longer read. */
+	function close(error: unknown) {
+		session.available = false;
+		page.hidden = true;
+		session.editor?.setEditable(false, false);
+		clearTimeout(saveTimer);
+		say(reason(error, "Document access is unavailable"), true, [
+			["Try again", () => void queue(load)],
+		]);
+		clearDraft();
+		controls();
+	}
+	/** The saved copy at `revision`, or undefined when it is no longer stored. */
+	async function olderCopy(
+		revision: number,
+	): Promise<DocumentContent | undefined> {
+		try {
+			const value = await bridge.call<Saved>("outputs.readRevision", {
+				slot,
+				revision,
+			});
+			return value?.revision?.revision === revision &&
+				value.revision.content?.kind === "document"
+				? value.revision.content
+				: undefined;
+		} catch {
+			return undefined;
+		}
+	}
+	/** Fetch the latest saved copy in the background and fold it in. */
+	async function refresh(prefer?: OutputMergePreference): Promise<boolean> {
+		if (
+			!session.loaded ||
+			!session.editor ||
+			!session.available ||
+			session.destroyed ||
+			!navigator.onLine
+		)
+			return false;
+		try {
+			const latest = parse(await outputSync.latest(read));
+			if (session.destroyed) return false;
+			const live = presence.connected;
+			if (live) {
+				if (latest.revision.revision <= session.loaded.revision.revision)
+					return false;
+				// A save of what the room already shows: only the copy later saves
+				// compare against moves.
+				if (latest.revision.revision <= live.revision) {
+					session.loaded = latest;
+					basis = latest.revision.revision;
+					return true;
+				}
+				const base =
+					live.revision > session.loaded.revision.revision
+						? await olderCopy(live.revision)
+						: session.loaded.revision.content;
+				if (session.destroyed) return false;
+				absorbLive(latest, base);
+				return true;
+			}
+			// A draft restored from an older copy still has to be settled.
+			if (
+				latest.revision.revision <= session.loaded.revision.revision &&
+				(!session.dirty || basis === session.loaded.revision.revision)
+			)
+				return false;
+			const older =
+				session.dirty && basis !== session.loaded.revision.revision
+					? await olderCopy(basis)
+					: undefined;
+			if (session.destroyed) return false;
+			absorb(latest, prefer, older);
+		} catch (error) {
+			if (session.dirty) throw error;
+			close(error);
+		}
+		return true;
+	}
+	const sync = (prefer?: OutputMergePreference) =>
+		queue(() => refresh(prefer)).catch((error) =>
+			say(
+				`${reason(error, "The newer version could not be loaded")}. Your changes are kept here.`,
+				true,
+			),
+		);
+	async function load() {
+		try {
+			// Opening reads the whole document once; after that, changes only.
+			outputSync.forget();
+			const value = outputSync.remember(parse(await read()));
+			if (session.destroyed) return;
+			session.loaded = value;
+			const savedContent = value.revision.content;
+			if (savedContent.file && savedContent.blocks.length === 0) {
+				// The host renders the attached file outside the editor frame.
+				session.editor?.destroy();
+				session.editor = undefined;
+				toolbar.hidden = true;
+				page.hidden = true;
+				session.available = false;
+				session.dirty = false;
+				say();
+				return;
+			}
+			toolbar.hidden = false;
+			const retained = editable
+				? await bridge.call<Draft | null>("app.draft.read", draftArgs())
+				: null;
+			if (session.destroyed) return;
+			if (
+				retained &&
+				(retained.content.kind !== "document" ||
+					!Number.isInteger(retained.revision) ||
+					retained.revision < 1)
+			)
+				throw new Error("The retained draft is invalid");
+			if (!session.editor) {
+				session.editor = createDocEngine({
+					element: page,
+					editable,
+					onUpdate: changed,
+					readImage: async (url) =>
+						(
+							await bridge.call<{ dataUrl: string }>("outputs.image", {
+								slot,
+								url,
+							})
+						).dataUrl,
+				});
+				session.editor.registerPlugin(blockSelectionPlugin());
+				session.editor.on("transaction", () => {
+					controls();
+					slashSync();
+				});
+			}
+			const content = structuredClone(
+				retained?.content ?? value.revision.content,
+			);
+			show(check(content));
+			basis = retained?.revision ?? value.revision.revision;
+			session.draft = content;
+			showAppearance();
+			session.dirty = !!retained;
+			failedWhy = "";
+			session.available = true;
+			page.hidden = false;
+			scheduleOutline();
+			say(
+				session.dirty ? "Restored your unsaved changes" : "",
+				false,
+				[],
+				true,
+			);
+			if (session.dirty) {
+				since = Date.now();
+				schedule();
+			}
+			if (!presence.live) void presence.startLive(retained);
+		} catch (error) {
+			close(error);
+		} finally {
+			removeSkeleton();
+			paint();
+		}
+	}
+	async function write(asked: boolean, again = true): Promise<void> {
+		clearTimeout(saveTimer);
+		if (
+			!session.loaded ||
+			!session.editor ||
+			!session.dirty ||
+			!editable ||
+			!session.available ||
+			session.destroyed
+		)
+			return;
+		const sent = session.editor.state.doc,
+			sentDraft = session.draft,
+			content = snapshot();
+		const connected = presence.connected;
+		const liveSeq = connected?.settled ? connected.seq : null;
+		busy = true;
+		mark();
+		try {
+			const value = parse(await outputSync.save(content, basis, read, asked));
+			if (session.destroyed) return;
+			// Typing carried on while this was saving: the screen is not touched,
+			// only the copy that later saves and merges compare against.
+			const same =
+				check(value.revision.content).eq(sent) &&
+				sameAppearance(value.revision.content, content);
+			const draftChanged = session.draft !== sentDraft;
+			basis = value.revision.revision;
+			if (!draftChanged) session.draft = content;
+			session.loaded = same
+				? value
+				: { ...value, revision: { revision: basis, content } };
+			session.dirty = session.editor.state.doc !== sent || draftChanged;
+			const savedId = revisionId(value);
+			const live = presence.connected;
+			if (live) {
+				live.revision = Math.max(live.revision, basis);
+				if (same && savedId && liveSeq !== null)
+					presence.stamp({
+						revision: basis,
+						revisionId: savedId,
+						seq: liveSeq,
+					});
+			}
+			// The saved copy also holds someone else's changes: show them.
+			if (!same && presence.connected) absorbLive(value, content);
+			else if (!same) absorb(value);
+			else if (session.dirty) {
+				since = Date.now();
+				schedule();
+			} else clearDraft();
+			// An offer to undo an agent's change stays up through a quiet save.
+			if (!commands.offering) say();
+			failedWhy = "";
+			tries = 0;
+			// A link typed just now can only be fetched once it is saved.
+			retryLinkedImages();
+		} catch (error) {
+			if (session.destroyed) return;
+			since = Date.now();
+			// A save refused because someone else saved first: bring theirs in.
+			if (await refresh().catch(() => false)) {
+				if (again && session.dirty) await write(asked, false);
+				return;
+			}
+			// A refusal that would repeat has no "Try again"; the next change does.
+			const lasting = lastingSaveFailure(error);
+			// A passing failure is tried again quietly before anyone is told.
+			if (!lasting) {
+				saveTimer = setTimeout(
+					() => void save(false),
+					Math.min(SAVE_RETRY_MAX_MS, SAVE_RETRY_MS * 2 ** tries),
+				);
+				if (tries++ < SAVE_QUIET_RETRIES && !asked) return;
+			}
+			failedWhy = lasting || reason(error, "Saving failed");
+			say(
+				lasting ||
+					`${reason(error, "Saving failed")}. Your changes are kept here.`,
+				true,
+				lasting ? [] : [["Try again", () => void save()]],
+			);
+		} finally {
+			busy = false;
+			mark();
+		}
+	}
+	/** Save now. Edits made while a save is running are saved right after it. */
+	function save(asked = true): Promise<void> {
+		return (waiting ??= queue(() => {
+			waiting = undefined;
+			return write(asked);
+		}));
+	}
+
+	const beforeUnload = (event: BeforeUnloadEvent) => {
+		if (session.dirty) {
+			event.preventDefault();
+			event.returnValue = "";
+		}
+	};
+
+	const flush = (event: Event) => {
+		if (
+			session.dirty &&
+			(event.type === "pagehide" || document.visibilityState === "hidden")
+		) {
+			retain();
+			void save(false);
+		}
+	};
+
+	const onSavedMessage = (event: MessageEvent) => {
+		if (
+			event.source !== window.parent ||
+			event.data?.jsonrpc !== "2.0" ||
+			event.data.method !== "tedix/outputs-changed" ||
+			!Array.isArray(event.data.params?.outputs) ||
+			!session.loaded
+		)
+			return;
+		for (const output of event.data.params.outputs)
+			if (
+				output.slot === slot &&
+				output.outputId === session.loaded.output.id &&
+				Number.isInteger(output.revision) &&
+				output.revision > session.loaded.revision.revision
+			)
+				return void sync();
+	};
+	const onOnline = () => {
+		mark();
+		if (session.dirty && !busy) void save(false);
+	};
+
+	return {
+		mark,
+		noteEdit,
+		saveRemoteChanges,
+		olderCopy,
+		queue,
+		save,
+		beforeUnload,
+		flush,
+		onSavedMessage,
+		onOnline,
+		start: () => queue(load),
+		stop() {
+			clearTimeout(saveTimer);
+			clearTimeout(draftTimer);
+		},
+	};
+}
