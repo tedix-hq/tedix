@@ -345,9 +345,11 @@ function CancelStuckRun({ runId }: { runId: string }) {
 				</AlertDialogFooter>
 			</AlertDialogContent>
 			{cancel.isError ? (
-				<Text role="label" tone="error">
-					Could not stop the run. Open the run to try again.
-				</Text>
+				<div role="alert">
+					<Text role="label" tone="error">
+						{errorMessage(cancel.error, "Could not stop the run.")}
+					</Text>
+				</div>
 			) : null}
 		</AlertDialog>
 	);
