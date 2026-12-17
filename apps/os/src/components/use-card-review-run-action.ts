@@ -14,6 +14,7 @@ import {
 import type { CardReviewActionResult } from "@/components/card-review-webmcp-tools";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import type { NeedsAccess } from "./card-review-panels";
 import { waitForCardOutcome } from "./card-review-sheet-writes";
 import type { Tally, UndoEntry } from "./card-review-state";
@@ -94,8 +95,7 @@ export function useCardReviewRunAction(setters: {
 				toast.success(`${label}: ${parts.text}`);
 				return { ok: true, result };
 			} catch (error) {
-				const message =
-					error instanceof Error ? error.message : "Try again in a moment.";
+				const message = errorMessage(error, "Try again in a moment.");
 				toast.error(`${label} did not start`, { description: message });
 				return { ok: false, error: `${label} did not start: ${message}` };
 			} finally {
