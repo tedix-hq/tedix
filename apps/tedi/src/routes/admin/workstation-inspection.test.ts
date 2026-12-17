@@ -7,8 +7,8 @@ const mocks = vi.hoisted(() => ({
 	inspect: vi.fn(),
 }));
 
-vi.mock("@tedix/db/client", () => ({
-	createDbClient: () => mocks.fakeDb,
+vi.mock("@tedix/db/core-store/scope", () => ({
+	coreDb: () => mocks.fakeDb,
 }));
 vi.mock("@tedix/db/queries/workstation-lease-bundle", () => ({
 	getWorkstationInspectionAuthority: mocks.getAuthority,
@@ -87,6 +87,18 @@ describe("workstation repository inspection authority", () => {
 			path: "src/index.ts",
 			repositoryPath: "tedix/tedix",
 			baselineSha: "a".repeat(40),
+		});
+	});
+
+	it("returns a retryable 503 when repository inspection rejects", async () => {
+		mocks.inspect.mockRejectedValueOnce(new Error("sandbox unavailable"));
+
+		const response = await inspectRepositoryRoute(context(request()));
+
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({
+			error: "repository inspection unavailable",
+			retryable: true,
 		});
 	});
 

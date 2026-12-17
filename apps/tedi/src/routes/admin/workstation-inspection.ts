@@ -61,11 +61,20 @@ export async function inspectRepositoryRoute(c: Context<AppEnv>) {
 	} catch {
 		return c.json({ error: "Work Attempt is no longer authoritative" }, 409);
 	}
-	const result = await inspectWorkstationRepository(c.get("sandbox"), {
-		...request.data,
-		repositoryPath: before.workstationLease.repositoryPath,
-		baselineSha: before.workstationLease.preparedStartSha,
-	});
+	let result: Awaited<ReturnType<typeof inspectWorkstationRepository>>;
+	try {
+		result = await inspectWorkstationRepository(c.get("sandbox"), {
+			...request.data,
+			repositoryPath: before.workstationLease.repositoryPath,
+			baselineSha: before.workstationLease.preparedStartSha,
+		});
+	} catch (error) {
+		console.warn("[workstation] repository inspection failed", error);
+		return c.json(
+			{ error: "repository inspection unavailable", retryable: true },
+			503,
+		);
+	}
 	const after = await getWorkstationInspectionAuthority(db, {
 		orgId: tedi.organizationId,
 		workItemId,
