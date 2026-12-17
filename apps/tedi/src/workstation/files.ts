@@ -204,7 +204,14 @@ async function runJson(
 			});
 		if (output.timedOut || output.signal !== undefined || output.truncated)
 			throw Error("File operation returned incomplete output");
-		const result: unknown = JSON.parse(output.stdout);
+		let result: unknown;
+		try {
+			result = JSON.parse(output.stdout);
+		} catch {
+			throw Error(
+				`File operation produced no JSON output (exit ${output.exitCode}): ${output.stderr.slice(0, 500)}`,
+			);
+		}
 		if (!result || typeof result !== "object" || Array.isArray(result))
 			throw Error("Invalid file operation output");
 		const record = result as Record<string, unknown>;

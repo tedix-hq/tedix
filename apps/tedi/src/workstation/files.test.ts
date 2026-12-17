@@ -24,6 +24,7 @@ function setup(
 		failRename?: boolean;
 		truncated?: boolean;
 		timedOut?: boolean;
+		earlyExit?: { exitCode: number; stderr: string };
 	} = {},
 ) {
 	const root = mkdtempSync(join(tmpdir(), "native-files-"));
@@ -82,6 +83,13 @@ function setup(
 		}),
 		exec: async ([command, ...args]: readonly [string, ...string[]]) => ({
 			output: async () => {
+				if (options.earlyExit)
+					return {
+						stdout: "",
+						timedOut: false,
+						truncated: false,
+						...options.earlyExit,
+					};
 				const [flag, script, requestPath] = args;
 				if (command !== "node" || flag !== "-e" || !script || !requestPath)
 					throw new Error("Unexpected native file command");
@@ -422,6 +430,16 @@ describe("native Sandbox files", () => {
 		).toBe(true);
 		expect(lstatSync(link).isSymbolicLink()).toBe(true);
 		expect(readFileSync(target, "utf8")).toBe("after");
+	});
+	it("reports the exit code and bounded stderr when the process exits without JSON", async () => {
+		const diagnostic = "node failed before writing output\n".padEnd(500, "x");
+		const { call } = setup({
+			earlyExit: { exitCode: 23, stderr: `${diagnostic}omitted` },
+		});
+		expect(await call({ operation: "ls" })).toEqual({
+			ok: false,
+			error: `File operation produced no JSON output (exit 23): ${diagnostic}`,
+		});
 	});
 	it.each([{ truncated: true }, { timedOut: true }])(
 		"rejects incomplete authorization output even with exit zero",
