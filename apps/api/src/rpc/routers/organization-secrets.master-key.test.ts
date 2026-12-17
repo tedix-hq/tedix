@@ -1,11 +1,15 @@
 import { createRouterClient } from "@orpc/server";
-import { masterKeyFingerprints } from "@tedix/db/utils/secrets-encryption";
+import {
+	encryptSecret,
+	masterKeyFingerprints,
+} from "@tedix/db/utils/secrets-encryption";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { organizationSecretsContractRouter } from "./organization-secrets";
 
 const API_KEY = "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=";
 const OTHER_KEY = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=";
+const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
 
 function tediService(
 	respond: () => Promise<Response> | Response,
@@ -25,13 +29,14 @@ function relay(workers: unknown[]) {
 function client(
 	auth: "platform-user" | "tenant-user" | "platform-key",
 	env: Record<string, unknown>,
+	db: unknown = {},
 ) {
 	const context = {
 		authType: auth === "platform-key" ? "apikey" : "user",
-		db: {} as BaseContext["db"],
+		db,
 		env: { ENVIRONMENT: "test", ...env } as unknown as CloudflareEnv,
 		headers: new Headers(),
-		organizationId: "org-1",
+		organizationId: ORGANIZATION_ID,
 		url: new URL("https://api.tedix.test/rpc/secrets"),
 		...(auth === "platform-key"
 			? {
@@ -57,6 +62,35 @@ function client(
 	} as unknown as BaseContext;
 	return createRouterClient(organizationSecretsContractRouter, { context });
 }
+
+describe("secrets.get", () => {
+	it("returns a precondition error when the stored value cannot be decrypted", async () => {
+		const secretId = "00000000-0000-4000-8000-000000000002";
+		const encryptedValue = await encryptSecret(
+			OTHER_KEY,
+			ORGANIZATION_ID,
+			"test value",
+		);
+		const db = {
+			query: {
+				organizationSecrets: {
+					findFirst: async () => ({ id: secretId, encryptedValue }),
+				},
+			},
+		};
+
+		await expect(
+			client("platform-user", { SECRETS_MASTER_KEY: API_KEY }, db).get({
+				organizationId: ORGANIZATION_ID,
+				secretId,
+			}),
+		).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+			message:
+				"This secret cannot be decrypted with the current key; set it again",
+		});
+	});
+});
 
 describe("secrets.masterKeyFingerprints", () => {
 	it("reports every Worker and consistent when they agree", async () => {

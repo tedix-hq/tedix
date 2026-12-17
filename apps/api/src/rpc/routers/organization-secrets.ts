@@ -85,7 +85,7 @@ export const listOrgSecrets = authedOrganizationSecretsOs.list
 // the runtime; reading the plaintext is platform administration only.
 export const getOrgSecretProcedure = authedOrganizationSecretsOs.get
 	.use(AUTHZ.platformAdmin)
-	.handler(async ({ input, context }) => {
+	.handler(async ({ input, context, errors }) => {
 		const { db, env } = context;
 		const { organizationId, secretId } = input;
 
@@ -97,13 +97,18 @@ export const getOrgSecretProcedure = authedOrganizationSecretsOs.get
 			throw createError(ErrorCodes.NOT_FOUND, "Secret not found");
 		}
 
-		// Decrypt the value
 		const masterKey = getMasterKey(env);
-		const value = await decryptSecret(
-			masterKey,
-			organizationId,
-			secret.encryptedValue,
-		);
+		let value: string;
+		try {
+			value = await decryptSecret(
+				masterKey,
+				organizationId,
+				secret.encryptedValue,
+			);
+		} catch {
+			console.warn("organization_secret_decryption_failed", { secretId });
+			throw errors.PRECONDITION_FAILED();
+		}
 
 		return {
 			id: secret.id,

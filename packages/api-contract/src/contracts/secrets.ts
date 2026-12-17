@@ -147,7 +147,13 @@ export const organizationSecretsContract = {
 	 * GET /organizations/{organizationId}/secrets/{secretId} - Get a secret by ID (with decrypted value)
 	 */
 	get: oc
-		.errors(baseErrors)
+		.errors({
+			...baseErrors,
+			PRECONDITION_FAILED: {
+				message:
+					"This secret cannot be decrypted with the current key; set it again",
+			},
+		})
 		.route({
 			method: "GET",
 			path: "/organizations/{organizationId}/secrets/{secretId}",
