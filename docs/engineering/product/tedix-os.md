@@ -37,13 +37,16 @@ visual rules are in [the design system](design.md).
 
 ## Origins, sign-in, and sessions
 
-Each organization has exactly one origin, so one person can keep several
-organizations open in separate tabs without global tenant state. There are no
-alias origins or custom domains for OS.
+Each organization has a default origin at `https://{slug}.os.tedix.dev` and
+can also serve OS on a verified organization custom domain. A hostname is
+routing context, never authority.
 
 - **Provisioning.** The wildcard resolves every slug, so the Worker checks
   `organizations.features.os` through `API_SERVICE` and returns 404 before any
   HTML ships (`apps/api/src/rpc/routers/os-tenant.ts`).
+- **Custom domains.** The Worker looks up custom hostnames on each request
+  through `osTenant/resolveHostname` over `API_SERVICE`. The lookup requires an
+  active organization domain claim and an organization with OS enabled.
 - **Launcher.** `os.tedix.dev` stores no selected tenant and refuses `/api/*`.
   Launchers and switchers always go through broker-start URLs, so a stale
   cookie from another person cannot change identity during an app switch. The
@@ -60,8 +63,11 @@ alias origins or custom domains for OS.
   cookies exist only on the auth host. The Worker translates the cookie to a
   session header only on same-origin proxy requests, strips any browser tenant
   override, and asserts the hostname's tenant; a session for another tenant is
-  reissued through the broker before the SPA mounts. See
-  [platform auth](../platform/auth.md).
+  reissued through the broker before the SPA mounts. For custom-host handoffs,
+  the broker re-resolves the hostname when creating and authorizing the intent
+  and again when exchanging the code. It rejects the handoff if the lookup is
+  unavailable or the active claim no longer matches the bound organization and
+  Descope tenant. See [platform auth](../platform/auth.md).
 
 ## State ownership
 
