@@ -156,9 +156,9 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 	});
 	const signal = AbortSignal.timeout(TURN_DEADLINE_MS);
 	const namespace = slug.replaceAll("-", "_");
-	const code = (source: string) =>
-		client.callTool("code", { code: source }, { signal });
-	const run = async (method: string, source: string) => {
+	const run = async (method: string, source: string, callSignal = signal) => {
+		const code = (source: string) =>
+			client.callTool("code", { code: source }, { signal: callSignal });
 		try {
 			const result = await resolveCodeResult(code, await code(source));
 			if (result.failures?.length) throw new Error(result.failures[0]!.error);
@@ -175,16 +175,15 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 	};
 	const adapter = createTediAgentAdapter({
 		sessionKey,
-		wait: (ms, observationSignal) =>
-			sleep(ms, undefined, {
-				signal: AbortSignal.any([signal, observationSignal]),
-			}),
-		call: (method, input) =>
+		deadline: signal,
+		wait: (ms, signal) => sleep(ms, undefined, { signal }),
+		call: (method, input, callSignal) =>
 			run(
 				method,
 				method === "messages_read"
 					? `async () => { const r = await ${namespace}.read_messages(${codeModeLiteral(input)}); if (!r || r.__tedix_truncated || !Array.isArray(r.messages)) throw new Error("Tedi messages unavailable"); return { messages: r.messages.map(m => ({ role: m.role, runId: m.runId, status: m.status, error: m.error, text: m.role === "assistant" ? m.text : undefined })) }; }`
 					: `async () => await ${namespace}.run_tedi_turn(${codeModeLiteral(input)})`,
+				callSignal,
 			),
 	});
 	const runtime = new AgentRuntime(adapter);

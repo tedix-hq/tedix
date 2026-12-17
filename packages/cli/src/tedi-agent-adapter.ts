@@ -29,9 +29,11 @@ export function tediCapabilities(): AgentCapabilities {
 /** The caller owns authentication; snapshots contain no gateway credentials. */
 export function createTediAgentAdapter(provider: {
 	sessionKey: string;
+	deadline: AbortSignal;
 	call(
 		method: "run_tedi_turn" | "messages_read",
 		input: object,
+		signal?: AbortSignal,
 	): Promise<unknown>;
 	wait(ms: number, signal: AbortSignal): Promise<unknown>;
 }): AgentAdapter {
@@ -62,14 +64,19 @@ export function createTediAgentAdapter(provider: {
 			);
 			const events = new AgentEvents();
 			const controller = new AbortController();
+			const signal = AbortSignal.any([controller.signal, provider.deadline]);
 			let watching: string | undefined;
 			let busy = false;
 			let done: Promise<void> | undefined;
 			const read = () =>
-				provider.call("messages_read", {
-					session_key: snapshot.sessionId,
-					limit: 1,
-				});
+				provider.call(
+					"messages_read",
+					{
+						session_key: snapshot.sessionId,
+						limit: 20,
+					},
+					signal,
+				);
 			const messages = (value: unknown) => {
 				if (!isRecord(value) || !Array.isArray(value.messages))
 					throw new AgentUnavailable("Tedi messages are unavailable");
@@ -82,12 +89,15 @@ export function createTediAgentAdapter(provider: {
 				events.push({ type: "turn_started", turnId, marker });
 				done = (async () => {
 					let delay = 3_000;
-					while (!controller.signal.aborted) {
-						await provider.wait(delay, controller.signal);
+					for (;;) {
+						signal.throwIfAborted();
+						await provider.wait(delay, signal);
+						signal.throwIfAborted();
 						let replies: Record<string, unknown>[];
 						try {
 							replies = messages(await read());
 						} catch (error) {
+							signal.throwIfAborted();
 							const failure = agentFailure(error, "turn");
 							if (
 								!transientReadFailure(error) &&
@@ -100,7 +110,9 @@ export function createTediAgentAdapter(provider: {
 							delay = Math.min(delay * 2, 60_000);
 							continue;
 						}
+						signal.throwIfAborted();
 						delay = 3_000;
+						// The server returns the recent window oldest first.
 						const reply = replies
 							.reverse()
 							.find((m) => m.runId === turnId && m.role === "assistant");
@@ -131,7 +143,14 @@ export function createTediAgentAdapter(provider: {
 								type: "turn_terminal",
 								turnId,
 								status: "failed",
-								failure: agentFailure(error, "turn"),
+								failure: agentFailure(
+									provider.deadline.aborted
+										? new Error(
+												`Timed out waiting for Tedi turn ${turnId} reply`,
+											)
+										: error,
+									"turn",
+								),
 							});
 					})
 					.finally(() => {
@@ -139,7 +158,7 @@ export function createTediAgentAdapter(provider: {
 					});
 			};
 			const recover = async (marker: string) => {
-				controller.signal.throwIfAborted();
+				signal.throwIfAborted();
 				const turnId =
 					snapshot.pending?.marker === marker
 						? snapshot.pending.turnId
@@ -151,6 +170,7 @@ export function createTediAgentAdapter(provider: {
 							typeof m.runId === "string" &&
 							m.runId.endsWith(`:mcp:${tediRequestId(marker)}`),
 					)?.runId;
+				signal.throwIfAborted();
 				if (typeof recovered !== "string") return "unknown" as const;
 				snapshot.pending = { marker, turnId: recovered };
 				observe(recovered, marker);
@@ -160,7 +180,7 @@ export function createTediAgentAdapter(provider: {
 			return {
 				events,
 				async startTurn({ text, marker }) {
-					controller.signal.throwIfAborted();
+					signal.throwIfAborted();
 					if (!marker.trim()) throw new Error("Invalid tedi request marker");
 					if (busy)
 						throw new Error("Tedi does not support steering an active turn");
