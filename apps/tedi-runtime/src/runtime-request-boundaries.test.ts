@@ -205,3 +205,56 @@ const internal = (path: string, method = "POST", body?: string) =>
 		);
 	}
 }
+
+{
+	const agent = tediDo({ env: {}, async ensureIdentity() {} });
+	for (const path of [
+		"/__admin/durable-code/resolve",
+		"/__admin/workflow-restart",
+		"/__internal/cm-session/authorize",
+		"/__internal/cm-session/revoke",
+		"/__internal/repo-commit/drain",
+		"/__internal/cm-executions/resume",
+	]) {
+		for (const body of ["null", "[]"]) {
+			const response = await agent.onRequest(internal(path, "POST", body));
+			assert.equal(response.status, 400, `${path} with ${body}`);
+			assert.deepEqual(
+				await response.json(),
+				{
+					ok: false,
+					error: "invalid_json",
+				},
+				`${path} with ${body}`,
+			);
+		}
+	}
+
+	for (const [path, body, error] of [
+		[
+			"/__admin/durable-code/resolve",
+			'{"executionId":42,"decision":"reject"}',
+			"executionId and decision are required",
+		],
+		["/__admin/workflow-restart", '{"workflowId":42}', "workflowId required"],
+		[
+			"/__internal/cm-session/authorize",
+			'{"sessionKey":42}',
+			"sessionKey is required",
+		],
+		[
+			"/__internal/cm-session/authorize",
+			'{"sessionKey":"chat:example","authorized_by":42}',
+			"authorized_by must be a string",
+		],
+		[
+			"/__internal/cm-executions/resume",
+			'{"execution_id":42}',
+			"execution_id is required",
+		],
+	] as const) {
+		const response = await agent.onRequest(internal(path, "POST", body));
+		assert.equal(response.status, 400, path);
+		assert.deepEqual(await response.json(), { ok: false, error }, path);
+	}
+}

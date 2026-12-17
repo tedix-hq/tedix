@@ -2,6 +2,15 @@ import { CmSessionGate } from "./cm-execution-gate";
 import { CmExecutionStore } from "./cm-execution-store";
 import type { RuntimeRequestHost } from "./runtime-request-handler";
 
+async function readJsonObject(
+	request: Request,
+): Promise<Record<string, unknown> | null> {
+	const body: unknown = await request.json().catch(() => null);
+	return body !== null && typeof body === "object" && !Array.isArray(body)
+		? (body as Record<string, unknown>)
+		: null;
+}
+
 export async function authorizeCodeSession(
 	host: Pick<RuntimeRequestHost, "ctx">,
 	request: Request,
@@ -17,16 +26,12 @@ export async function authorizeCodeSession(
 			{ status: 403, headers: { "Content-Type": "application/json" } },
 		);
 	}
-	let body: { sessionKey?: string; authorized_by?: string };
-	try {
-		body = (await request.json()) as {
-			sessionKey?: string;
-			authorized_by?: string;
-		};
-	} catch {
+	const body = await readJsonObject(request);
+	if (!body) {
 		return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
 	}
-	const sessionKey = (body.sessionKey ?? "").trim();
+	const sessionKey =
+		typeof body.sessionKey === "string" ? body.sessionKey.trim() : "";
 	if (!sessionKey) {
 		return Response.json(
 			{ ok: false, error: "sessionKey is required" },
@@ -45,7 +50,14 @@ export async function authorizeCodeSession(
 		);
 		return Response.json({ ok: true, action: "revoked", sessionKey });
 	}
-	const authorizedBy = (body.authorized_by ?? "operator").trim();
+	const authorizer = body.authorized_by ?? "operator";
+	if (typeof authorizer !== "string") {
+		return Response.json(
+			{ ok: false, error: "authorized_by must be a string" },
+			{ status: 400 },
+		);
+	}
+	const authorizedBy = authorizer.trim();
 	await gate.authorizeSession(sessionKey, authorizedBy);
 	console.log(
 		JSON.stringify({
@@ -77,13 +89,8 @@ export async function drainRepoCommit(
 			{ status: 403, headers: { "Content-Type": "application/json" } },
 		);
 	}
-	let body: {
-		approvalRequestId?: unknown;
-		executionLedgerId?: unknown;
-	};
-	try {
-		body = (await request.json()) as typeof body;
-	} catch {
+	const body = await readJsonObject(request);
+	if (!body) {
 		return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
 	}
 	const approvalRequestId =
@@ -127,13 +134,12 @@ export async function resumeCodeExecution(
 			{ status: 403, headers: { "Content-Type": "application/json" } },
 		);
 	}
-	let body: { execution_id?: string };
-	try {
-		body = (await request.json()) as { execution_id?: string };
-	} catch {
+	const body = await readJsonObject(request);
+	if (!body) {
 		return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
 	}
-	const executionId = (body.execution_id ?? "").trim();
+	const executionId =
+		typeof body.execution_id === "string" ? body.execution_id.trim() : "";
 	if (!executionId) {
 		return Response.json(
 			{ ok: false, error: "execution_id is required" },

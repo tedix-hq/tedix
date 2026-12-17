@@ -28,6 +28,15 @@ import {
 import { utcDateSlug } from "./workspace";
 import type { RuntimeRequestHost } from "./runtime-request-handler";
 
+async function readJsonObject(
+	request: Request,
+): Promise<Record<string, unknown> | null> {
+	const body: unknown = await request.json().catch(() => null);
+	return body !== null && typeof body === "object" && !Array.isArray(body)
+		? (body as Record<string, unknown>)
+		: null;
+}
+
 export async function readDailyLog(
 	host: Pick<RuntimeRequestHost, "ensureIdentity" | "state" | "env">,
 	url: URL,
@@ -211,17 +220,12 @@ export async function resolveDurableCode(
 		return new Response("Method Not Allowed", { status: 405 });
 	}
 	await host.ensureIdentity(hints);
-	let body: {
-		decision?: "approve" | "reject";
-		executionId?: string;
-		seq?: number;
-	};
-	try {
-		body = (await request.json()) as typeof body;
-	} catch {
+	const body = await readJsonObject(request);
+	if (!body) {
 		return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
 	}
-	const executionId = body.executionId?.trim();
+	const executionId =
+		typeof body.executionId === "string" ? body.executionId.trim() : "";
 	if (!executionId || !body.decision) {
 		return Response.json(
 			{ ok: false, error: "executionId and decision are required" },
@@ -229,16 +233,14 @@ export async function resolveDurableCode(
 		);
 	}
 	if (body.decision === "reject") {
-		if (!Number.isInteger(body.seq) || (body.seq ?? -1) < 0) {
+		const seq = body.seq;
+		if (typeof seq !== "number" || !Number.isInteger(seq) || seq < 0) {
 			return Response.json(
 				{ ok: false, error: "seq is required for rejection" },
 				{ status: 400 },
 			);
 		}
-		const result = await host.rejectDurableCodeExecution(
-			executionId,
-			body.seq!,
-		);
+		const result = await host.rejectDurableCodeExecution(executionId, seq);
 		return Response.json({ ok: result.ok, result });
 	}
 
@@ -299,16 +301,12 @@ export async function manageWorkflows(
 	if (request.method !== "POST") {
 		return new Response("Method Not Allowed", { status: 405 });
 	}
-	let body: { workflowId?: string; resetTracking?: boolean };
-	try {
-		body = (await request.json()) as {
-			workflowId?: string;
-			resetTracking?: boolean;
-		};
-	} catch {
+	const body = await readJsonObject(request);
+	if (!body) {
 		return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
 	}
-	const workflowId = body.workflowId?.trim();
+	const workflowId =
+		typeof body.workflowId === "string" ? body.workflowId.trim() : "";
 	if (!workflowId) {
 		return Response.json(
 			{ ok: false, error: "workflowId required" },
@@ -324,7 +322,7 @@ export async function manageWorkflows(
 				) => Promise<void>;
 			}
 		).restartWorkflow(workflowId, {
-			resetTracking: body.resetTracking ?? false,
+			resetTracking: body.resetTracking === true,
 		});
 		return Response.json({ ok: true, workflowId });
 	} catch (err) {
