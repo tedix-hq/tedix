@@ -1616,6 +1616,15 @@ function modernContext(
 }
 
 describe("native Work transport", () => {
+	test("lane heartbeat requires both scope selectors", () => {
+		expect(() => createLaneHeartbeat(["--organization", "x"])).toThrow(
+			"Missing --workspace",
+		);
+		expect(() => createLaneHeartbeat(["--workspace", "x"])).toThrow(
+			"Missing --organization",
+		);
+	});
+
 	test("a late heartbeat reply cannot exhaust the confirmed lease or delay the next renewal", async () => {
 		const start = Date.now();
 		let now = start;

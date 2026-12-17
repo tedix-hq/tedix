@@ -55,6 +55,13 @@ type LaneGatewayDeps = {
 	fetch?: TedixHomeClientOptions["fetch"];
 };
 
+function selector(scope: string[], name: string): string {
+	const index = scope.indexOf(name);
+	const value = scope[index + 1];
+	if (index < 0 || !value) throw new Error(`Missing ${name}`);
+	return value;
+}
+
 /** One in-process gateway connection per admitted run, under its own identity. */
 function laneGateway(
 	scope: string[],
@@ -62,8 +69,8 @@ function laneGateway(
 	trafficComponent: "runner-heartbeat" | "runner-steps",
 	resolutionTtlMs?: number,
 ) {
-	const workspace = scope[scope.indexOf("--workspace") + 1]!;
-	const organization = scope[scope.indexOf("--organization") + 1]!;
+	const workspace = selector(scope, "--workspace");
+	const organization = selector(scope, "--organization");
 	const discoveryCache = fileDiscoveryCache();
 	const connections = new WeakMap<
 		LeaseReceipt,
