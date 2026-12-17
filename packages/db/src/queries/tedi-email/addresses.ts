@@ -4,7 +4,7 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { SQL } from "drizzle-orm";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	type TediEmailAddress,
@@ -48,7 +48,7 @@ export async function listTediEmailAddressRequests(
 		kind?: TediEmailAddressKind;
 		limit?: number;
 	},
-): Promise<TediEmailAddress[]> {
+): Promise<{ addresses: TediEmailAddress[]; total: number }> {
 	const conditions: SQL[] = [];
 	if (input.organizationId) {
 		conditions.push(
@@ -68,18 +68,22 @@ export async function listTediEmailAddressRequests(
 		conditions.push(eq(tediEmailAddresses.kind, input.kind));
 	}
 
-	const query = db
-		.select()
-		.from(tediEmailAddresses)
-		.where(conditions.length > 0 ? and(...conditions) : undefined)
-		.orderBy(
-			desc(tediEmailAddresses.updatedAt),
-			tediEmailAddresses.domain,
-			tediEmailAddresses.localPart,
-		)
-		.limit(clampLimit(input.limit));
+	const where = conditions.length > 0 ? and(...conditions) : undefined;
+	const [addresses, [counted]] = await db.batch([
+		db
+			.select()
+			.from(tediEmailAddresses)
+			.where(where)
+			.orderBy(
+				desc(tediEmailAddresses.updatedAt),
+				tediEmailAddresses.domain,
+				tediEmailAddresses.localPart,
+			)
+			.limit(clampLimit(input.limit)),
+		db.select({ total: count() }).from(tediEmailAddresses).where(where),
+	]);
 
-	return query;
+	return { addresses, total: counted?.total ?? 0 };
 }
 
 export async function getActiveTediEmailAddressByAddress(

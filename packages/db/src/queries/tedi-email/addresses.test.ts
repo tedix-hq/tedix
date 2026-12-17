@@ -6,6 +6,7 @@ import {
 	createTediEmailAddress,
 	deleteTediEmailAddress,
 	getTediEmailAddressById,
+	listTediEmailAddressRequests,
 	TediEmailAddressConflictError,
 	TediEmailAddressInvalidError,
 	updateTediEmailAddressStatus,
@@ -24,7 +25,7 @@ function fixture() {
 		INSERT INTO tedi_email_addresses (id, organization_id, tedi_id, address, local_part, domain, kind, status)
 		VALUES ('addr-1', 'org-1', 'tedi-1', 'worker@tedix.tech', 'worker', 'tedix.tech', 'primary', 'reserved');
 	`);
-	return { db: createDbClient(createD1Facade(sqlite)) };
+	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
 }
 
 describe("tedi email address tenant-scoped writes", () => {
@@ -59,6 +60,32 @@ describe("tedi email address tenant-scoped writes", () => {
 			}),
 		).resolves.toMatchObject({ id: "addr-1", address: "worker@tedix.tech" });
 		await expect(getTediEmailAddressById(db, "addr-1")).resolves.toBeNull();
+	});
+});
+
+describe("listTediEmailAddressRequests", () => {
+	it("returns the real match count when the page limit is smaller", async () => {
+		const { db, sqlite } = fixture();
+		const insert = sqlite.prepare(
+			`INSERT INTO tedi_email_addresses (id, organization_id, tedi_id, address, local_part, domain, kind, status)
+			VALUES (?, 'org-1', 'tedi-1', ?, ?, 'tedix.tech', 'alias', 'reserved')`,
+		);
+		for (let i = 0; i < 149; i++) {
+			insert.run(`bulk-${i}`, `bulk${i}@tedix.tech`, `bulk${i}`);
+		}
+		sqlite.exec(
+			`INSERT INTO tedi_email_addresses (id, organization_id, tedi_id, address, local_part, domain, status)
+			VALUES ('active-1', 'org-1', 'tedi-1', 'active@tedix.tech', 'active', 'tedix.tech', 'active')`,
+		);
+
+		const result = await listTediEmailAddressRequests(db, {
+			organizationId: "org-1",
+			status: "reserved",
+			limit: 50,
+		});
+
+		expect(result.addresses).toHaveLength(50);
+		expect(result.total).toBe(150);
 	});
 });
 

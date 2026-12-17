@@ -133,7 +133,7 @@ export const listAddressRequests = authed.listAddressRequests
 	.use(AUTHZ.platformAdmin)
 	.handler(async ({ input, context }) => {
 		requireEmailProvisioningAuthority(context);
-		const addresses = await listTediEmailAddressRequests(context.db, {
+		return await listTediEmailAddressRequests(context.db, {
 			organizationId: input.organizationId,
 			tediId: input.tediId,
 			status: input.status ?? "reserved",
@@ -141,7 +141,6 @@ export const listAddressRequests = authed.listAddressRequests
 			kind: input.kind,
 			limit: input.limit,
 		});
-		return { addresses, total: addresses.length };
 	});
 
 export const createAddress = authed.createAddress
