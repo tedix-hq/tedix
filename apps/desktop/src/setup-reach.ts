@@ -30,7 +30,10 @@ export function resetReach(): void {
 let checking: Promise<void> | undefined;
 export function checkReach(): Promise<void> {
 	if (!signedIn) {
-		reach = "unchecked";
+		if (reach !== "unchecked") {
+			reach = "unchecked";
+			changed();
+		}
 		return Promise.resolve();
 	}
 	if (working()) {
