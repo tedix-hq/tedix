@@ -72,7 +72,10 @@ export const learningFeedbackContract = oc
 			)
 			.output(z.object({ saved: z.literal(true) })),
 		model: oc
-			.route({ mcp: { tool: "get_decision_learning", kind: "read" } })
+			.route({
+				description: "Read the decision-learning model and its current state.",
+				mcp: { tool: "get_decision_learning", kind: "read" },
+			})
 			.input(z.object({}))
 			.output(DecisionLearningModelSchema),
 		recordExposure: oc
@@ -104,11 +107,18 @@ export const learningFeedbackContract = oc
 			)
 			.output(DecisionInstrumentationProofSchema),
 		configure: oc
-			.route({ mcp: { tool: "configure_decision_learning", kind: "write" } })
+			.route({
+				description:
+					"Set how feedback from decision outcomes is used for learning.",
+				mcp: { tool: "configure_decision_learning", kind: "write" },
+			})
 			.input(DecisionLearningConfigSchema)
 			.output(DecisionLearningConfigSchema),
 		correct: oc
-			.route({ mcp: { tool: "correct_decision_learning", kind: "write" } })
+			.route({
+				description: "Record a correction to decision-learning feedback.",
+				mcp: { tool: "correct_decision_learning", kind: "write" },
+			})
 			.input(LearningCorrectionInputSchema)
 			.output(RecordLearningInteractionOutputSchema),
 		recordDeckRoutings: oc

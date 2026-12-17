@@ -61,11 +61,18 @@ export const workInteractionsContract = oc
 	.router({
 		outbound: outboundContract,
 		listDecidedForYou: oc
-			.route({ mcp: { endpointScope: "mcp:messaging.read" } })
+			.route({
+				description:
+					"List interaction decisions delivered to the signed-in person.",
+				mcp: { endpointScope: "mcp:messaging.read" },
+			})
 			.input(ListDecidedForYouInputSchema)
 			.output(ListDecidedForYouResultSchema),
 		reopenDelegatedApproval: oc
-			.route({ mcp: { endpointScope: "mcp:messaging.write" } })
+			.route({
+				description: "Reopen a delegated approval for the interaction.",
+				mcp: { endpointScope: "mcp:messaging.write" },
+			})
 			.input(ReopenDelegatedApprovalInputSchema)
 			.output(WorkInteractionRequestSchema),
 		snooze: oc
@@ -89,15 +96,23 @@ export const workInteractionsContract = oc
 			.input(DismissCommitmentRemindersInputSchema)
 			.output(DismissCommitmentRemindersResultSchema),
 		rememberCardStyle: oc
-			.route({ mcp: { kind: "write", endpointScope: "mcp:messaging.write" } })
+			.route({
+				description:
+					"Save the selected style preference for future interaction cards.",
+				mcp: { kind: "write", endpointScope: "mcp:messaging.write" },
+			})
 			.input(RememberCardStyleInputSchema)
 			.output(CardStyleRuleSchema),
 		reviewCardStyleRule: oc
-			.route({ mcp: { kind: "write", endpointScope: "mcp:messaging.write" } })
+			.route({
+				description: "Review a proposed interaction card style rule.",
+				mcp: { kind: "write", endpointScope: "mcp:messaging.write" },
+			})
 			.input(ReviewCardStyleRuleInputSchema)
 			.output(CardStyleRuleSchema),
 		cardHistory: oc
 			.route({
+				description: "Read the revisions of a Work interaction card.",
 				mcp: {
 					tool: "get_card_revision_history",
 					endpointScope: "mcp:messaging.read",

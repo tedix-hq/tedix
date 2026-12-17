@@ -56,6 +56,8 @@ export function createSkillWorkflowEventProcedures() {
 	return {
 		runWorkflowSendEvent: oc
 			.route({
+				description:
+					"Send an event and its payload to a running skill workflow.",
 				method: "POST",
 				path: "/skills/run-workflow-send-event",
 				tags: ["cognitive"],

@@ -11,7 +11,11 @@ import {
 
 export const personalAgentInboundContract = oc.errors(baseErrors).router({
 	configureDelivery: oc
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			description:
+				"Choose the connected email sender used to deliver findings for a personal agent enrollment.",
+			mcp: { scope: "mcp:apps.write" },
+		})
 		.input(
 			z.strictObject({
 				id: z.uuid(),
@@ -23,7 +27,11 @@ export const personalAgentInboundContract = oc.errors(baseErrors).router({
 		.output(PersonalAgentEnrollmentSchema),
 	/** The represented person sets the logo shown beside their agent's findings. */
 	configureIdentity: oc
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			description:
+				"Set or clear the image shown with findings from an enrolled personal agent.",
+			mcp: { scope: "mcp:apps.write" },
+		})
 		.input(
 			z.strictObject({
 				id: z.uuid(),
@@ -33,6 +41,8 @@ export const personalAgentInboundContract = oc.errors(baseErrors).router({
 		.output(PersonalAgentEnrollmentSchema),
 	value: oc
 		.route({
+			description:
+				"List recorded value from findings submitted by enrolled personal agents.",
 			mcp: {
 				tool: "list_personal_agent_value",
 				renameFrom: "value_personal_agent_inbound",
@@ -42,7 +52,11 @@ export const personalAgentInboundContract = oc.errors(baseErrors).router({
 		.input(z.strictObject({}))
 		.output(z.array(PersonalAgentValueSchema)),
 	enroll: oc
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			description:
+				"Enroll a personal agent to submit findings to a project. Returns the enrollment and its token.",
+			mcp: { scope: "mcp:apps.write" },
+		})
 		.input(
 			z.strictObject({
 				sourceAgentName: z.string().trim().min(1).max(100),
@@ -57,11 +71,18 @@ export const personalAgentInboundContract = oc.errors(baseErrors).router({
 			}),
 		),
 	list: oc
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			description: "List personal agent enrollments.",
+			mcp: { scope: "mcp:apps.write" },
+		})
 		.input(z.strictObject({}))
 		.output(z.array(PersonalAgentEnrollmentSchema)),
 	revoke: oc
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			description:
+				"Revoke a personal agent enrollment and its access to submit findings.",
+			mcp: { scope: "mcp:apps.write" },
+		})
 		.input(z.strictObject({ id: z.uuid() }))
 		.output(z.strictObject({ revoked: z.literal(true) })),
 });

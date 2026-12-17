@@ -255,11 +255,25 @@ export function generateToolIdMap(
 }
 
 function descriptionForEndpoint(endpoint: ResolvedContractEndpoint): string {
-	return (
+	const description = (
+		endpoint.route?.mcp?.description ??
 		endpoint.route?.description ??
 		endpoint.route?.summary ??
 		`Tedix oRPC endpoint ${endpoint.router}/${endpoint.procPath}`
-	);
+	).trim();
+	const limit = 300;
+	if (description.length <= limit) return description;
+
+	// Keep the full route description in OpenAPI. The tool catalog has a
+	// smaller space budget, so end at a sentence when one fits near the limit.
+	const prefix = description.slice(0, limit);
+	const sentences = [...prefix.matchAll(/[.!?](?=\s)/g)];
+	const lastSentence = sentences.at(-1)?.index;
+	if (lastSentence !== undefined && lastSentence >= limit / 2)
+		return prefix.slice(0, lastSentence + 1);
+	const excerpt = description.slice(0, limit - 1);
+	const lastSpace = excerpt.search(/\s+\S*$/);
+	return `${lastSpace > limit / 2 ? excerpt.slice(0, lastSpace) : excerpt}…`;
 }
 
 export function annotationsForEndpoint(

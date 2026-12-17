@@ -8,7 +8,7 @@ export const CRON_STABILITY_TIMEOUT_MS = 30_000;
  * `tedi_cron_executions` ledger (via `HttpPlatformClient.recordCronExecution`)
  * before dispatching the turn workflow. The matching finish stamp is written
  * from `onWorkflowComplete` / the failure mirror when the workflow settles.
- * This ledger is what `flywheel.crons_flywheel_health` reports — mechanical
+ * This ledger is what `flywheel.get_flywheel_cron_status` reports — mechanical
  * evidence a loop ran, independent of anything the LLM chose to write.
  */
 export interface CronExecutionStartStamp {

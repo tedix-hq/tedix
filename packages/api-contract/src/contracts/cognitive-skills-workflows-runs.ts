@@ -26,6 +26,7 @@ export function createSkillWorkflowRunProcedures() {
 	return {
 		runWorkflowStatus: oc
 			.route({
+				description: "Read a skill workflow run’s current status and result.",
 				method: "GET",
 				path: "/skills/run-workflow-status",
 				tags: ["cognitive"],
@@ -41,6 +42,7 @@ export function createSkillWorkflowRunProcedures() {
 		/** Human observation of an effect after a canonical terminal workflow run. */
 		recordRunEffectObservation: oc
 			.route({
+				description: "Record an observed effect of a specific skill run.",
 				method: "POST",
 				path: "/skills/run-effect-observation",
 				tags: ["cognitive"],
@@ -68,6 +70,7 @@ export function createSkillWorkflowRunProcedures() {
 		/** Advisory semantic alignment, never proof of task success or promotion. */
 		getRunUsefulness: oc
 			.route({
+				description: "Read the recorded usefulness assessment for a skill run.",
 				method: "GET",
 				path: "/skills/run-usefulness",
 				tags: ["cognitive"],
@@ -100,6 +103,7 @@ export function createSkillWorkflowRunProcedures() {
 
 		runWorkflowCancel: oc
 			.route({
+				description: "Cancel a running skill workflow.",
 				method: "POST",
 				path: "/skills/run-workflow-cancel",
 				tags: ["cognitive"],
@@ -146,6 +150,8 @@ export function createSkillWorkflowRunProcedures() {
 
 		startWorkItemWatch: oc
 			.route({
+				description:
+					"Start watching a Work Item for changes on behalf of a skill workflow.",
 				method: "POST",
 				path: "/skills/start-work-item-watch",
 				tags: ["cognitive"],

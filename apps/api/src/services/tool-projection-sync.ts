@@ -46,7 +46,13 @@ export function failedWriteMessage(error: unknown): string {
 export const TEDIX_ADMIN_APP_SLUG = "tedix";
 
 export function pruneRetiredToolProjections(db: DbClient, appId: string) {
-	return deleteRpcToolsByEndpoints(db, appId, RETIRED_PROJECTION_ENDPOINTS);
+	return deleteRpcToolsByEndpoints(db, appId, [
+		...RETIRED_PROJECTION_ENDPOINTS,
+		// The plugins API was removed, but these event rows still advertise
+		// calls to the deleted routes.
+		"plugins/events/emit",
+		"plugins/events/list",
+	]);
 }
 
 /**

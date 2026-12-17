@@ -281,6 +281,8 @@ export const attentionContract = oc
 			),
 		listFeedForYou: oc
 			.route({
+				description:
+					"List the active items waiting for the signed-in person’s attention.",
 				mcp: {
 					tool: "list_feed_for_you",
 					kind: "read",

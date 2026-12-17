@@ -463,13 +463,17 @@ describe("oRPC tool projection sync", () => {
 				endpoint: "analytics/trackWidgetLifecycle",
 			}),
 			makeRpcTool({
+				toolId: "events_emit",
+				endpoint: "plugins/events/emit",
+			}),
+			makeRpcTool({
 				toolId: "external_exchange",
 				endpoint: "tokenExchange/exchange",
 				config: { transport: "external" },
 			}),
 		]);
-		expect(await pruneRetiredToolProjections(db, TEST_ADMIN_APP_ID)).toBe(1);
-		expect(deletes).toEqual(["tool-old_exchange_name"]);
+		expect(await pruneRetiredToolProjections(db, TEST_ADMIN_APP_ID)).toBe(2);
+		expect(deletes).toEqual(["tool-old_exchange_name", "tool-events_emit"]);
 		expect(await pruneRetiredToolProjections(db, TEST_ADMIN_APP_ID)).toBe(0);
 	});
 

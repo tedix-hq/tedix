@@ -210,6 +210,7 @@ export const CATALOG_ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	improve_skills: "write",
 	move_skills: "write",
 	usage_skills: "read",
+	track_skill_usage: "read",
 	propose_workshop: "write",
 	revise_workshop: "write",
 	reject_workshop: "write",

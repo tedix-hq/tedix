@@ -117,7 +117,7 @@ interface ReflectionResult {
  * Consolidation state-transition quota: every brain-reflection run must
  * report the fact state transitions it performed. A run that only appends
  * facts is a failed consolidation — zero transitions logs a visible warning
- * (never fatal) so `producer_quality`/operators can see a consolidation tier
+ * (never fatal) so `get_flywheel_producer_quality`/operators can see a consolidation tier
  * that churns without disposing.
  */
 export interface ConsolidationTransitions {

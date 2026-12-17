@@ -466,7 +466,7 @@ function workspaceReads(
 		[
 			"/api/rpc/osWorkspaces/work/listProjects",
 			read(
-				"os.work_list_projects",
+				"os.list_workspace_work_projects",
 				osWorkspacesContract.work.listProjects["~orpc"],
 			),
 		],

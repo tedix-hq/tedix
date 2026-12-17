@@ -16,6 +16,8 @@ export const personalResourceDelegationsContract = oc
 	.router({
 		create: oc
 			.route({
+				description:
+					"Grant a specific worker access to declared tools for a personal resource.",
 				method: "POST",
 				mcp: {
 					tool: "create_personal_resource_delegation",
@@ -27,6 +29,8 @@ export const personalResourceDelegationsContract = oc
 			.output(PersonalResourceDelegationSchema),
 		list: oc
 			.route({
+				description:
+					"List personal resource delegations visible to the caller.",
 				mcp: {
 					tool: "list_personal_resource_delegations",
 					kind: "read",
@@ -41,6 +45,7 @@ export const personalResourceDelegationsContract = oc
 			.output(z.array(PersonalResourceDelegationSchema)),
 		revoke: oc
 			.route({
+				description: "Revoke a personal resource delegation by ID.",
 				method: "POST",
 				mcp: {
 					tool: "revoke_personal_resource_delegation",

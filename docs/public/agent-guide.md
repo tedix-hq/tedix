@@ -732,7 +732,7 @@ printed result and the screenshots to the Work Item. See
 A runner can open a Workspace's **Work** panel on the **Timeline**, the same
 page people see, read-only under its own agent session and with the same
 environment. Its unified gateway must grant `os.get_os_workspace`,
-`os.list_os_workspaces`, `os.work_list_projects`, `projects.list_projects`,
+`os.list_os_workspaces`, `os.list_workspace_work_projects`, `projects.list_projects`,
 `projects.get_project`, `work.list_work_items`, `work.list_work_cases` and
 `work.list_attempt_projection`.
 

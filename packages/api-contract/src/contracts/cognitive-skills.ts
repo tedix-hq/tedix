@@ -38,7 +38,13 @@ export const skillsContract = cognitiveRouter("skills").router({
 	proposeWorkspaceRevision: skillWorkshopProcedures.proposeWorkspaceRevision,
 
 	record: oc
-		.route({ method: "POST", path: "/skills/record", tags: ["cognitive"] })
+		.route({
+			description:
+				"Record a reusable skill with its instructions and metadata.",
+			method: "POST",
+			path: "/skills/record",
+			tags: ["cognitive"],
+		})
 		.input(SkillRecordInputSchema)
 		.output(
 			z.object({
@@ -96,7 +102,12 @@ export const skillsContract = cognitiveRouter("skills").router({
 		.output(z.object({ entries: z.array(SkillEntrySchema) })),
 
 	improve: oc
-		.route({ method: "POST", path: "/skills/improve", tags: ["cognitive"] })
+		.route({
+			description: "Propose improvements to an existing skill.",
+			method: "POST",
+			path: "/skills/improve",
+			tags: ["cognitive"],
+		})
 		.input(SkillImproveInputSchema)
 		.output(
 			z.object({
@@ -143,7 +154,12 @@ export const skillsContract = cognitiveRouter("skills").router({
 	quarantineWorkshop: skillWorkshopProcedures.quarantineWorkshop,
 
 	delete: oc
-		.route({ method: "POST", path: "/skills/delete", tags: ["cognitive"] })
+		.route({
+			description: "Delete a skill by ID.",
+			method: "POST",
+			path: "/skills/delete",
+			tags: ["cognitive"],
+		})
 		.input(z.object({ id: z.string() }))
 		.output(z.object({ success: z.boolean() })),
 
@@ -166,6 +182,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 
 	listByOrg: oc
 		.route({
+			description: "List skills belonging to an organization.",
 			method: "GET",
 			path: "/skills/list-by-org",
 			tags: ["cognitive"],
@@ -245,6 +262,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 
 	listByApp: oc
 		.route({
+			description: "List the skills attached to one app.",
 			method: "GET",
 			path: "/skills/list-by-app",
 			tags: ["cognitive"],
@@ -291,6 +309,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 	 */
 	listSummariesByApps: oc
 		.route({
+			description: "List compact skill summaries for the requested apps.",
 			method: "POST",
 			path: "/skills/list-summaries-by-apps",
 			tags: ["cognitive"],
@@ -440,6 +459,8 @@ export const skillsContract = cognitiveRouter("skills").router({
 
 	getForMcp: oc
 		.route({
+			description:
+				"Read a skill and the metadata needed to expose it through MCP.",
 			method: "GET",
 			path: "/skills/get-for-mcp",
 			tags: ["cognitive"],
@@ -466,7 +487,12 @@ export const skillsContract = cognitiveRouter("skills").router({
 		),
 
 	find: oc
-		.route({ method: "POST", path: "/skills/find", tags: ["cognitive"] })
+		.route({
+			description: "Search for skills that match a task or query.",
+			method: "POST",
+			path: "/skills/find",
+			tags: ["cognitive"],
+		})
 		.input(
 			z
 				.object({
@@ -499,6 +525,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 
 	usage: oc
 		.route({
+			description: "Record the outcome of using a skill.",
 			mcp: { tool: "track_skill_usage", renameFrom: "usage_skills" },
 			method: "POST",
 			path: "/skills/usage",
@@ -545,7 +572,12 @@ export const skillsContract = cognitiveRouter("skills").router({
 		),
 
 	preview: oc
-		.route({ method: "POST", path: "/skills/preview", tags: ["cognitive"] })
+		.route({
+			description: "Preview how a skill would run with the supplied inputs.",
+			method: "POST",
+			path: "/skills/preview",
+			tags: ["cognitive"],
+		})
 		.input(
 			z.object({
 				// Either preview an update to an existing skill (id) or a fresh draft.
@@ -736,7 +768,12 @@ export const skillsContract = cognitiveRouter("skills").router({
 	...createSkillWorkflowProcedures(),
 
 	validate: oc
-		.route({ method: "POST", path: "/skills/validate", tags: ["cognitive"] })
+		.route({
+			description: "Validate a skill definition and return any problems.",
+			method: "POST",
+			path: "/skills/validate",
+			tags: ["cognitive"],
+		})
 		.input(
 			z.strictObject({
 				title: z.string().optional(),

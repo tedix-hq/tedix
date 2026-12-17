@@ -394,6 +394,7 @@ export const osWorkspacesContract = oc
 						"Read one chat turn's status, model and reply by its id, read-only",
 					mcp: {
 						tool: "read_workspace_chat_turn",
+						nameScopes: { read_workspace_chat_turn: "mcp:messaging" },
 						renameFrom: "conversations_read_chat_turn",
 						scope: "mcp:apps.read",
 					},
@@ -408,6 +409,7 @@ export const osWorkspacesContract = oc
 						"Read a verified agent session's test Chat workspace or reply",
 					mcp: {
 						tool: "read_agent_browser_chat",
+						nameScopes: { read_agent_browser_chat: "mcp:messaging" },
 						renameFrom: "conversations_read_agent_browser_chat",
 						scope: "mcp:apps.read",
 					},
@@ -421,6 +423,7 @@ export const osWorkspacesContract = oc
 					summary: "Start a test chat with one message as a verified agent",
 					mcp: {
 						tool: "send_agent_browser_message",
+						nameScopes: { send_agent_browser_message: "mcp:messaging" },
 						renameFrom: "conversations_send_agent_browser_message",
 						scope: "mcp:apps.write",
 					},
@@ -433,7 +436,8 @@ export const osWorkspacesContract = oc
 					path: "/conversations/agent-browser-chat/delete",
 					summary: "Delete the verified session's own disposable test chat",
 					mcp: {
-						tool: "delete_agent_browser_chat",
+						tool: "delete_verified_agent_test_chat",
+						nameScopes: { delete_verified_agent_test_chat: "mcp:messaging" },
 						renameFrom: "conversations_delete_agent_browser_chat",
 						toolScope: "mcp:apps.write",
 						scopeTool: "delete_agent_browser_chat",
@@ -463,6 +467,7 @@ export const osWorkspacesContract = oc
 						"Saves the declined proposal as the person's placement memory so later proposals improve. Moves nothing.",
 					mcp: {
 						tool: "decline_chat_move",
+						nameScopes: { decline_chat_move: "mcp:messaging" },
 						renameFrom: "conversations_decline_move",
 						scope: "mcp:apps.write",
 					},
@@ -476,6 +481,7 @@ export const osWorkspacesContract = oc
 					summary: "List writable chat destinations",
 					mcp: {
 						tool: "list_chat_move_targets",
+						nameScopes: { list_chat_move_targets: "mcp:messaging" },
 						renameFrom: "conversations_move_targets",
 						scope: "mcp:apps.read",
 					},
@@ -489,6 +495,7 @@ export const osWorkspacesContract = oc
 					summary: "Find where a workspace chat moved",
 					mcp: {
 						tool: "get_workspace_chat_redirect",
+						nameScopes: { get_workspace_chat_redirect: "mcp:messaging" },
 						renameFrom: "conversations_redirect",
 						scope: "mcp:apps.read",
 					},

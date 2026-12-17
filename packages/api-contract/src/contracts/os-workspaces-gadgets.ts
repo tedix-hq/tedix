@@ -101,6 +101,7 @@ export const gadgetsContract = oc.router({
 	workApps: oc
 		.route({ method: "GET" })
 		.route({
+			description: "List workspace apps available for Work.",
 			mcp: { tool: "list_work_apps", kind: "read", scope: "mcp:apps.read" },
 		})
 		.input(
@@ -275,7 +276,13 @@ export const gadgetsContract = oc.router({
 			description:
 				"Returns the files recorded with the current revision (or the named one) of an app whose entry is tedix:runtime/v1; null when that revision carries no code.",
 		})
-		.route({ mcp: { tool: "get_os_gadget_code", scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "get_os_gadget_code",
+				renameFrom: "gadgets_get_code",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(
 			gadgetIdInput.extend({
 				revisionId: z

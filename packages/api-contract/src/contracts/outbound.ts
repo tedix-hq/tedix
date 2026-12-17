@@ -37,6 +37,7 @@ export const outboundContract = oc.errors(baseErrors).router({
 		),
 	get: oc
 		.route({
+			description: "Read an outbound draft and its review status.",
 			mcp: {
 				tool: "get_outbound_draft",
 				kind: "read",
@@ -56,6 +57,7 @@ export const outboundContract = oc.errors(baseErrors).router({
 		),
 	list: oc
 		.route({
+			description: "List outbound drafts visible to the caller.",
 			mcp: {
 				tool: "list_outbound_drafts",
 				kind: "read",
@@ -71,6 +73,7 @@ export const outboundContract = oc.errors(baseErrors).router({
 		.output(z.array(OutboundRecordSchema)),
 	policy: oc
 		.route({
+			description: "Read the organization’s outbound draft review policy.",
 			mcp: {
 				tool: "get_outbound_review_policy",
 				kind: "read",
@@ -81,6 +84,7 @@ export const outboundContract = oc.errors(baseErrors).router({
 		.output(OutboundPolicySchema),
 	configure: oc
 		.route({
+			description: "Configure the organization’s outbound draft review policy.",
 			mcp: {
 				tool: "configure_outbound_review",
 				kind: "write",
@@ -91,6 +95,8 @@ export const outboundContract = oc.errors(baseErrors).router({
 		.output(OutboundPolicySchema),
 	submit: oc
 		.route({
+			description:
+				"Create an outbound draft for the configured review process.",
 			mcp: {
 				tool: "submit_outbound_draft",
 				kind: "write",
@@ -107,6 +113,8 @@ export const outboundContract = oc.errors(baseErrors).router({
 		.output(OutboundRecordSchema),
 	review: oc
 		.route({
+			description:
+				"Record a review decision and feedback for an outbound draft.",
 			mcp: {
 				tool: "review_outbound_draft",
 				kind: "write",
@@ -117,6 +125,7 @@ export const outboundContract = oc.errors(baseErrors).router({
 		.output(OutboundRecordSchema),
 	requestReview: oc
 		.route({
+			description: "Request a review of an outbound draft.",
 			mcp: {
 				tool: "request_outbound_review",
 				kind: "write",

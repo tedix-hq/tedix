@@ -13,6 +13,7 @@ import { SkillPremortemGateShape } from "@tedix/api-contract/schemas/cognitive-s
 export const muscleContract = cognitiveRouter("muscle").router({
 	list: oc
 		.route({
+			description: "List the available muscle memories.",
 			mcp: { tool: "list_muscle_memories", kind: "read" },
 			method: "GET",
 			path: "/muscle/list",
@@ -36,6 +37,8 @@ export const muscleContract = cognitiveRouter("muscle").router({
 
 	register: oc
 		.route({
+			description:
+				"Register a reusable muscle memory for an execution pattern.",
 			mcp: { tool: "register_muscle_memory", kind: "write" },
 			method: "POST",
 			path: "/muscle/register",
@@ -63,6 +66,8 @@ export const muscleContract = cognitiveRouter("muscle").router({
 
 	crystallize: oc
 		.route({
+			description:
+				"Save a repeated execution pattern as a reusable muscle memory.",
 			mcp: { tool: "crystallize_muscle_memory", kind: "write" },
 			method: "POST",
 			path: "/muscle/crystallize",
@@ -95,6 +100,7 @@ export const muscleContract = cognitiveRouter("muscle").router({
 
 	usage: oc
 		.route({
+			description: "Record a use of a muscle memory and its outcome.",
 			mcp: { tool: "track_muscle_usage", kind: "write" },
 			method: "POST",
 			path: "/muscle/usage",

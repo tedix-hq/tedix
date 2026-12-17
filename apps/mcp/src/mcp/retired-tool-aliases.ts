@@ -156,6 +156,10 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		endpoint: "osShares/shares/update",
 	},
 	// Retired os-workspaces tool names.
+	gadgets_get_code: {
+		current: "get_os_gadget_code",
+		endpoint: "osWorkspaces/gadgets/getCode",
+	},
 	blueprints_save_workspace: {
 		current: "save_workspace_blueprint",
 		endpoint: "osWorkspaces/blueprints/saveWorkspace",
@@ -173,7 +177,7 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		endpoint: "osWorkspaces/conversations/declineMove",
 	},
 	conversations_delete_agent_browser_chat: {
-		current: "delete_agent_browser_chat",
+		current: "delete_verified_agent_test_chat",
 		endpoint: "osWorkspaces/conversations/deleteAgentBrowserChat",
 	},
 	conversations_move_targets: {
@@ -518,6 +522,10 @@ const RETIRED_TOOL_ALIASES: Readonly<
 };
 
 const RETIRED_ALIAS_OF = "_retiredAliasOf";
+const ALIASES_BY_ENDPOINT = Map.groupBy(
+	Object.entries(RETIRED_TOOL_ALIASES),
+	([, { endpoint }]) => endpoint,
+);
 
 /** The current tool id a hidden alias row stands for. */
 export function retiredAliasOf(tool: {
@@ -537,11 +545,11 @@ export function withRetiredToolAliases(tools: AppTool[]): AppTool[] {
 	const aliases: AppTool[] = [];
 	for (const tool of tools) {
 		if (tool.config?._aggregateTediSlug !== undefined) continue;
-		for (const [retired, { current, endpoint }] of Object.entries(
-			RETIRED_TOOL_ALIASES,
-		)) {
-			if (tool.config?.endpoint !== endpoint || !tool.toolId.endsWith(current))
-				continue;
+		const endpoint = tool.config?.endpoint;
+		if (typeof endpoint !== "string") continue;
+		for (const [retired, { current }] of ALIASES_BY_ENDPOINT.get(endpoint) ??
+			[]) {
+			if (!tool.toolId.endsWith(current)) continue;
 			const prefix = tool.toolId.slice(0, -current.length);
 			if (prefix && !prefix.endsWith("__")) continue;
 			const toolId = `${prefix}${retired}`;

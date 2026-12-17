@@ -29,7 +29,11 @@ export const mcpHealthContract = oc
 		 * Connects via Streamable HTTP, verifies tools, schemas, and connectivity.
 		 */
 		run: oc
-			.route({ mcp: { endpointScope: "mcp:observe.write" } })
+			.route({
+				description:
+					"Run protocol health checks against an MCP endpoint and return a report.",
+				mcp: { endpointScope: "mcp:observe.write" },
+			})
 			.input(
 				z.object({
 					appSlug: z

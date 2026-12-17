@@ -47,7 +47,12 @@ import * as z from "zod";
 export const workItemAdmissionProcedures = {
 	updateSpecification: oc
 		.route({
-			mcp: { tool: "update_work_item_specification", kind: "write" },
+			mcp: {
+				tool: "update_work_item_specification",
+				kind: "write",
+				description:
+					"Update Work by UUID with changed fields at the top level. Use description for the brief and doneLooksLike for the done-when (owner/admin only on accepted Work). On CONFLICT, re-read the Work once and retry with its current version if fixable. Never resend the same stale request or loop.",
+			},
 			method: "PATCH",
 			path: "/{id}",
 			summary: "Update Work Item specification",

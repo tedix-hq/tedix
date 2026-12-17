@@ -12,6 +12,7 @@ import {
 export const knowledgeContract = cognitiveRouter("knowledge").router({
 	synthesize: oc
 		.route({
+			description: "Summarize knowledge for the requested topic or domain.",
 			method: "POST",
 			path: "/knowledge/synthesize",
 			tags: ["cognitive"],
@@ -34,6 +35,8 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 
 	opine: oc
 		.route({
+			description:
+				"Form an opinion on a question using the available knowledge and its supporting evidence.",
 			method: "POST",
 			path: "/knowledge/opine",
 			tags: ["cognitive"],
@@ -54,6 +57,7 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 
 	list: oc
 		.route({
+			description: "List knowledge entries visible to the caller.",
 			method: "POST",
 			path: "/knowledge/list",
 			tags: ["cognitive"],
@@ -72,6 +76,7 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 
 	get: oc
 		.route({
+			description: "Read one knowledge entry.",
 			method: "GET",
 			path: "/knowledge/get",
 			tags: ["cognitive"],

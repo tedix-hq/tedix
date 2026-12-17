@@ -75,7 +75,7 @@ async function findTedis(client: GatewayProjectionClient, topic: string) {
 					_fields: ["data.id", "data.name", "pagination.hasMore"],
 				})});
 				const profiles = await Promise.all(page.data.map(async ({id, name}) => {
-					const { expertise } = await memory.expertise_memory_graph({
+					const { expertise } = await memory.get_memory_expertise({
 						tediId: id,
 						_fields: ["expertise.domainName", "expertise.expertiseLevel", "expertise.factCount"],
 					});

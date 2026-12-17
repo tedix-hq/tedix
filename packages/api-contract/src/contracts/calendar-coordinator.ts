@@ -19,6 +19,8 @@ export const calendarCoordinatorContract = oc
 	.router({
 		supportedAccounts: oc
 			.route({
+				description:
+					"List connected accounts supported by calendar coordination.",
 				method: "GET",
 				path: "/accounts",
 				mcp: {
@@ -38,6 +40,8 @@ export const calendarCoordinatorContract = oc
 			),
 		listCalendars: oc
 			.route({
+				description:
+					"List calendars available through the selected connected account.",
 				method: "GET",
 				path: "/calendars",
 				mcp: {
@@ -58,6 +62,7 @@ export const calendarCoordinatorContract = oc
 			),
 		list: oc
 			.route({
+				description: "List the calendar coordinators visible to the caller.",
 				method: "GET",
 				path: "/configurations",
 				mcp: {
@@ -70,6 +75,8 @@ export const calendarCoordinatorContract = oc
 			.output(z.array(CalendarConfigurationSchema)),
 		configure: oc
 			.route({
+				description:
+					"Save which calendars the coordinator reconciles and how it should handle changes.",
 				method: "POST",
 				path: "/configurations",
 				mcp: {
@@ -82,6 +89,7 @@ export const calendarCoordinatorContract = oc
 			.output(CalendarConfigurationSchema),
 		activate: oc
 			.route({
+				description: "Activate a saved calendar coordinator.",
 				method: "POST",
 				path: "/{id}/activate",
 				mcp: {
@@ -98,6 +106,8 @@ export const calendarCoordinatorContract = oc
 			.output(CalendarConfigurationSchema),
 		deactivate: oc
 			.route({
+				description:
+					"Deactivate a calendar coordinator and stop its automatic reconciliation.",
 				method: "POST",
 				path: "/{id}/deactivate",
 				mcp: {
@@ -110,6 +120,7 @@ export const calendarCoordinatorContract = oc
 			.output(CalendarConfigurationSchema),
 		preview: oc
 			.route({
+				description: "Preview the calendar changes reconciliation would make.",
 				method: "POST",
 				path: "/{id}/preview",
 				mcp: {
@@ -122,6 +133,8 @@ export const calendarCoordinatorContract = oc
 			.output(CalendarPlanSchema),
 		apply: oc
 			.route({
+				description:
+					"Apply the calendar changes in a reviewed reconciliation plan.",
 				method: "POST",
 				path: "/{id}/apply",
 				mcp: {
@@ -134,6 +147,8 @@ export const calendarCoordinatorContract = oc
 			.output(CalendarReceiptSchema),
 		previewCompensation: oc
 			.route({
+				description:
+					"Preview the corrections available for a previous calendar reconciliation.",
 				method: "POST",
 				path: "/{id}/compensation-preview",
 				mcp: {
@@ -151,6 +166,8 @@ export const calendarCoordinatorContract = oc
 			.output(CalendarPlanSchema),
 		compensate: oc
 			.route({
+				description:
+					"Apply the reviewed corrections for a previous calendar reconciliation.",
 				method: "POST",
 				path: "/{id}/compensate",
 				mcp: {
@@ -163,6 +180,8 @@ export const calendarCoordinatorContract = oc
 			.output(CalendarReceiptSchema),
 		recover: oc
 			.route({
+				description:
+					"Recover a calendar coordinator reconciliation after an interrupted run.",
 				method: "POST",
 				path: "/{id}/recover",
 				mcp: {
@@ -175,6 +194,8 @@ export const calendarCoordinatorContract = oc
 			.output(CalendarReceiptSchema),
 		reconcileSubscription: oc
 			.route({
+				description:
+					"Reconcile calendar changes reported by a provider subscription.",
 				method: "POST",
 				path: "/subscriptions/{subscriptionId}/reconcile",
 				mcp: {
@@ -192,6 +213,8 @@ export const calendarCoordinatorContract = oc
 			.output(CalendarReceiptSchema),
 		status: oc
 			.route({
+				description:
+					"Read a calendar coordinator’s configuration and latest reconciliation status.",
 				method: "GET",
 				path: "/{id}",
 				mcp: {

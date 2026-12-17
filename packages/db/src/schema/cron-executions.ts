@@ -5,7 +5,7 @@
  * scheduled cognitive cron (brain-reflection, objective-review, …) writes a
  * `running` row at dispatch and a terminal `success`/`failure` row when its
  * turn workflow settles — regardless of what the LLM inside the turn did.
- * This table is THE source `flywheel.crons_flywheel_health` reads; the old
+ * This table is THE source `flywheel.get_flywheel_cron_status` reads; the old
  * behavior (keyword-matching rationale-record prose) depended on the model
  * voluntarily writing a "cycle completed" rationale and was not evidence.
  *

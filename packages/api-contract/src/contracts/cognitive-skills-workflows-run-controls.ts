@@ -20,6 +20,7 @@ export function createSkillWorkflowRunPauseResumeProcedures() {
 	return {
 		pauseWorkflow: oc
 			.route({
+				description: "Pause a skill workflow.",
 				mcp: {
 					tool: "pause_skill_workflow",
 					kind: "write",
@@ -34,6 +35,7 @@ export function createSkillWorkflowRunPauseResumeProcedures() {
 
 		resumeWorkflow: oc
 			.route({
+				description: "Resume a paused skill workflow.",
 				mcp: {
 					tool: "resume_skill_workflow",
 					kind: "write",
@@ -119,6 +121,7 @@ export function createSkillWorkflowRunControlProcedures() {
 
 		approveWorkflow: oc
 			.route({
+				description: "Approve a proposed skill workflow for use.",
 				mcp: {
 					tool: "approve_skill_workflow",
 					kind: "destructive",
@@ -144,6 +147,7 @@ export function createSkillWorkflowRunControlProcedures() {
 
 		rejectWorkflow: oc
 			.route({
+				description: "Reject a proposed skill workflow and record the reason.",
 				mcp: {
 					tool: "reject_skill_workflow",
 					kind: "destructive",

@@ -2,6 +2,20 @@ import { describe, expect, it } from "vite-plus/test";
 import { resolveMcpToolRequiredScopes } from "./tool-scopes";
 
 describe("required-scope parity between the API field and the edge", () => {
+	it("keeps a mount's per-tool scope when an RPC projection is renamed", () => {
+		const tool = {
+			toolId: "tedix__traverse_memory_graph",
+			toolTypeId: "rpc",
+			config: { endpoint: "memoryGraph/graph/traverse", transport: "rpc" },
+			annotations: { readOnlyHint: true },
+		};
+		expect(
+			resolveMcpToolRequiredScopes(tool, "tedix", {
+				toolScopes: { tedix__graph_traverse: ["mcp:memory.admin"] },
+			}),
+		).toEqual(["mcp:memory.admin"]);
+	});
+
 	it("does not grant organization aliases a broad RPC or spoofed endpoint fallback", () => {
 		for (const [endpoint, toolTypeId] of [
 			["kernelRuntime/unreviewedOperation", "rpc"],

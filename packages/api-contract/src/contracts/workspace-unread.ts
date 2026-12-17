@@ -19,6 +19,8 @@ export const workspaceUnreadContract = oc
 		/** Counts per workspace and the total, for badges and the app icon. */
 		summary: oc
 			.route({
+				description:
+					"Return unread counts by workspace and a total for badges.",
 				mcp: {
 					tool: "get_workspace_unread_summary",
 					renameFrom: "summary_workspace_unread",
@@ -30,6 +32,8 @@ export const workspaceUnreadContract = oc
 		/** One workspace: unread chat count and the files with unread changes. */
 		workspace: oc
 			.route({
+				description:
+					"Return the unread chat count and files with unread changes in one workspace.",
 				mcp: {
 					tool: "get_workspace_unread_state",
 					renameFrom: "workspace_workspace_unread",
@@ -40,11 +44,18 @@ export const workspaceUnreadContract = oc
 			.output(WorkspaceUnreadStateSchema),
 		/** Everything unread, newest first, grouped by workspace. */
 		list: oc
-			.route({ mcp: { scope: "mcp:apps.read" } })
+			.route({
+				description: "List unread items grouped by workspace, newest first.",
+				mcp: { scope: "mcp:apps.read" },
+			})
 			.input(z.strictObject({}))
 			.output(WorkspaceUnreadListSchema),
 		markRead: oc
-			.route({ mcp: { scope: "mcp:apps.write" } })
+			.route({
+				description:
+					"Mark selected workspace items as read and return the updated unread state.",
+				mcp: { scope: "mcp:apps.write" },
+			})
 			.input(WorkspaceMarkReadInputSchema)
 			.output(WorkspaceUnreadStateSchema),
 		/**
@@ -54,7 +65,11 @@ export const workspaceUnreadContract = oc
 		 * has not arrived in the activity feed yet and the call can be repeated.
 		 */
 		notifyChat: oc
-			.route({ mcp: { scope: "mcp:apps.write" } })
+			.route({
+				description:
+					"Notify people mentioned in a workspace chat or who took part and have it closed. A pending result means the post has not reached the activity feed yet.",
+				mcp: { scope: "mcp:apps.write" },
+			})
 			.input(
 				z.object({
 					workspaceId: z.string().uuid(),
@@ -74,7 +89,11 @@ export const workspaceUnreadContract = oc
 		 * either way.
 		 */
 		setChatNotifications: oc
-			.route({ mcp: { scope: "mcp:apps.write" } })
+			.route({
+				description:
+					"Change notifications for one workspace conversation. Requests for a decision still notify.",
+				mcp: { scope: "mcp:apps.write" },
+			})
 			.input(WorkspaceChatNotificationsInputSchema)
 			.output(WorkspaceUnreadStateSchema),
 		/**
@@ -83,6 +102,8 @@ export const workspaceUnreadContract = oc
 		 */
 		recentChats: oc
 			.route({
+				description:
+					"List the signed-in person’s recent chats across the workspaces they can still open.",
 				mcp: {
 					tool: "list_recent_workspace_chats",
 					renameFrom: "recent_chats",
@@ -94,7 +115,11 @@ export const workspaceUnreadContract = oc
 			)
 			.output(WorkspaceRecentChatsSchema),
 		markAllRead: oc
-			.route({ mcp: { scope: "mcp:apps.write" } })
+			.route({
+				description:
+					"Mark all workspace items as read for the signed-in person.",
+				mcp: { scope: "mcp:apps.write" },
+			})
 			.input(z.object({}))
 			.output(z.object({ ok: z.literal(true) })),
 	});

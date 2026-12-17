@@ -102,7 +102,7 @@ export function gatewayPortableTediDestination(
 		async begin(manifest, destinationSlug) {
 			const value = portableGatewayValue(
 				await client.runCode(
-					`async () => await tedis.portable_import_begin(${JSON.stringify({ manifest, destinationSlug })})`,
+					`async () => await tedis.begin_portable_tedi_import(${JSON.stringify({ manifest, destinationSlug })})`,
 				),
 			);
 			if (!isRecord(value))
@@ -217,7 +217,7 @@ export function gatewayPortableTediSource(
 		async gitAccess(tediId) {
 			const value = portableGatewayValue(
 				await runGatewayCode(
-					`async () => await tedis.portable_git_read_access({tediId:${JSON.stringify(tediId)}})`,
+					`async () => await tedis.issue_portable_git_read_access({tediId:${JSON.stringify(tediId)}})`,
 				),
 			);
 			if (!isRecord(value))

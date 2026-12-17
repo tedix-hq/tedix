@@ -101,7 +101,7 @@ export async function runGrowthCommand(ctx: GrowthContext): Promise<number> {
 		if (verb === "latest") {
 			const value = (await readGatewayProjection(
 				ctx.client,
-				"memory.latest_growth_snapshots",
+				"memory.get_latest_growth_snapshot",
 				{ tediId: requireTedi(rest[0]) },
 			)) as (Snapshot & { tediId?: string }) | null;
 			if (ctx.json) console.log(JSON.stringify(value, null, 2));

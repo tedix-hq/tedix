@@ -477,7 +477,7 @@ const mkTpl = (
 
 // COGNITIVE CRONS RECONCILE: reflection cron templates schedule like any other
 // (the prior agentRuntime opt-in gate left the six cognitive loops scheduled
-// nowhere — see planCronReconcile docs and flywheel.crons_flywheel_health).
+// nowhere — see planCronReconcile docs and flywheel.get_flywheel_cron_status).
 {
 	const a = planCronReconcile(
 		[{ name: "brain-reflection", schedule: "0 */8 * * *", message: "reflect" }],

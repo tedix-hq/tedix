@@ -219,6 +219,7 @@ export const memoryGraphMaintenance = {
 			mcp: {
 				tool: "sync_memory_graph",
 				renameFrom: "graph_sync",
+				endpointScope: true,
 				kind: "destructive",
 				scope: "mcp:memory.admin",
 			},

@@ -77,6 +77,7 @@ export const kernelRuntimeContract = oc
 	.router({
 		readOperatorRecords: oc
 			.route({
+				description: "Read the operator records associated with a kernel run.",
 				method: "POST",
 				path: "/operator-records/read",
 				mcp: { scope: "mcp:tedis.read" },
@@ -574,7 +575,11 @@ export const kernelRuntimeContract = oc
 			.output(z.object({ run: HomeRunSchema })),
 
 		controlRunSteering: oc
-			.route({ mcp: { scope: "mcp:tedis.write" } })
+			.route({
+				description:
+					"Control steering for a kernel run using its run ID and the requested action.",
+				mcp: { scope: "mcp:tedis.write" },
+			})
 			.input(ControlRunSteeringInputSchema)
 			.output(z.object({ messages: z.array(RunSteeringMessageSchema) })),
 

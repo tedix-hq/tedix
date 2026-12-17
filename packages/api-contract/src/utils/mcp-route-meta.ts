@@ -20,6 +20,8 @@ export interface McpRouteMeta {
 	scope?: string;
 	/** Stable override for the projected tool id. */
 	tool?: string;
+	/** Short tool description when the OpenAPI route needs more detail. */
+	description?: string;
 	/** Operator kind for projection and destructive confirmation. */
 	kind?: "read" | "write" | "destructive";
 	/** Exact previously stored id to rename in place to `tool`. */

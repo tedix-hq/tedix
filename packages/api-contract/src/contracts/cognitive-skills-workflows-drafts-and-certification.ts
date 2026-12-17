@@ -88,6 +88,8 @@ export function createSkillWorkflowDispatchProcedures() {
 	return {
 		runWorkflow: oc
 			.route({
+				description:
+					"Start a skill workflow with the supplied inputs and return the run reference.",
 				method: "POST",
 				path: "/skills/run-workflow",
 				tags: ["cognitive"],

@@ -77,7 +77,7 @@ export const runtimeMethods = {
 	 * Durable execution stamp for a cognitive cron fire. `phase: "started"`
 	 * marks the fire running at dispatch; `phase: "finished"` seals it
 	 * success/failure with a JSON transitions summary. Writes the
-	 * `tedi_cron_executions` ledger `flywheel.crons_flywheel_health` reads.
+	 * `tedi_cron_executions` ledger `flywheel.get_flywheel_cron_status` reads.
 	 */
 	async recordCronExecution(
 		this: PlatformClientRequest,

@@ -12,7 +12,7 @@ test("memory expertise groups named people and tedis with evidence in text and J
 		}),
 	};
 	const memory = {
-		expertise_memory_graph: (input: { tediId: string }) => {
+		get_memory_expertise: (input: { tediId: string }) => {
 			expect(input).not.toHaveProperty("domain");
 			return {
 				expertise: [

@@ -600,7 +600,16 @@ export function resolveMcpToolRequiredScopes(
 		| Record<string, string[]>
 		| undefined;
 	const safeName = sanitizeToolName(rawName);
-	for (const key of [tool.toolId, rawName, safeName, namespace, "*"]) {
+	const knownToolKeys = [tool.toolId, rawName, safeName];
+	if (isRpc && mcp?.renameFrom && rawName === mcp.tool) {
+		const prefix = tool.toolId.slice(0, -rawName.length);
+		knownToolKeys.push(
+			`${prefix}${mcp.renameFrom}`,
+			mcp.renameFrom,
+			sanitizeToolName(mcp.renameFrom),
+		);
+	}
+	for (const key of [...knownToolKeys, namespace, "*"]) {
 		if (!toolScopes || !Object.hasOwn(toolScopes, key)) continue;
 		const configuredScopes = toolScopes[key] ?? [];
 		if (

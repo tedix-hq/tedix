@@ -101,19 +101,35 @@ export const organizationsContract = oc
 			.input(D1RetentionArchiveReadInputSchema)
 			.output(D1RetentionArchiveReadResultSchema),
 		getCustomDomain: oc
-			.route({ method: "GET", mcp: { scope: "mcp:apps.read" } })
+			.route({
+				description:
+					"Read an organization’s custom domain and verification status.",
+				method: "GET",
+				mcp: { scope: "mcp:apps.read" },
+			})
 			.input(z.object({}))
 			.output(OrganizationDomainSchema.nullable()),
 		beginCustomDomain: oc
-			.route({ method: "POST", mcp: { scope: "mcp:apps.write" } })
+			.route({
+				description:
+					"Start attaching a custom domain to an organization and return its verification requirements.",
+				method: "POST",
+				mcp: { scope: "mcp:apps.write" },
+			})
 			.input(OrganizationDomainBeginSchema)
 			.output(OrganizationDomainSchema),
 		verifyCustomDomain: oc
-			.route({ method: "POST", mcp: { scope: "mcp:apps.write" } })
+			.route({
+				description:
+					"Check the custom domain’s DNS records and update its verification status.",
+				method: "POST",
+				mcp: { scope: "mcp:apps.write" },
+			})
 			.input(OrganizationDomainKeySchema)
 			.output(OrganizationDomainSchema),
 		removeCustomDomain: oc
 			.route({
+				description: "Detach the custom domain from an organization.",
 				method: "DELETE",
 				mcp: {
 					tool: "remove_organizations_custom_domain",
@@ -259,7 +275,11 @@ export const organizationsContract = oc
 			.output(VerifyHumanMcpGrantResultSchema),
 
 		revokeMcpInstallation: oc
-			.route({ method: "POST", mcp: { audience: "platform" } })
+			.route({
+				description: "Revoke an organization’s MCP installation.",
+				method: "POST",
+				mcp: { audience: "platform" },
+			})
 			.input(RevokeMcpInstallationInputSchema)
 			.output(
 				z.object({ revoked: z.literal(true), consentRevision: z.uuid() }),
