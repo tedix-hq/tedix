@@ -11,8 +11,8 @@ import {
 import {
 	clearLastGrantSnapshots,
 	LAST_GRANT_SNAPSHOT_MAX_AGE_MS,
-	verifyHumanMcpGrant,
-} from "./human-mcp-grant-verify";
+} from "./grant-snapshot-cache";
+import { verifyHumanMcpGrant } from "./human-mcp-grant-verify";
 import {
 	disableHumanMcpAuthorization,
 	listHumanMcpAuthorizations,
