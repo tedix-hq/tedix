@@ -286,7 +286,8 @@ export function Composer({
 			if (dictation.phase === "recording") dictation.stop();
 			return;
 		}
-		if (disabledReason || uploads.busy || !draft.trim()) return;
+		if (disabledReason || uploads.busy || (!draft.trim() && !selected.length))
+			return;
 		const mentioned = mentionedPeople(
 			draft,
 			recipients.map(({ id, name }) => [id, name]),

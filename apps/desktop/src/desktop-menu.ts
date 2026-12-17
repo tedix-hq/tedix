@@ -208,6 +208,14 @@ export function createDesktopMenu({
 							if (!reloadLocalTedix(focused)) navigate("reload");
 						},
 					},
+					{
+						label: "Reload Without Cache",
+						accelerator: "CmdOrCtrl+Shift+R",
+						click: (_item, focused) => {
+							if (!reloadLocalTedix(focused))
+								windowState.os?.webContents.reloadIgnoringCache();
+						},
+					},
 					{ type: "separator" },
 					...pageLinkItems(
 						currentPageUrl,

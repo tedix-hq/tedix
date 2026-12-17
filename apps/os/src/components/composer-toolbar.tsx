@@ -369,7 +369,9 @@ export function ComposerToolbar({
 								<Button
 									aria-label="Send"
 									disabled={
-										disabledReason !== null || uploadsBusy || !draft.trim()
+										disabledReason !== null ||
+										uploadsBusy ||
+										(!draft.trim() && !hasAttachments)
 									}
 									size="icon-sm"
 									type="submit"

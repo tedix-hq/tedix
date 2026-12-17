@@ -7,6 +7,7 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
+import { ATTACHMENT_ONLY_TEXT } from "@/lib/workspace-chat-caption";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
@@ -448,7 +449,8 @@ export function WorkspaceChat({
 			files?: PendingChatFile[],
 			focus?: WorkspaceChatFocus,
 		) => {
-			const trimmed = text.trim();
+			const trimmed =
+				text.trim() || (attachments?.length ? ATTACHMENT_ONLY_TEXT : "");
 			if (!trimmed || !client || viewOnly || chatOff) return;
 			notePost(trimmed);
 			return client.sendTurn({

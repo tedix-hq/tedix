@@ -13,6 +13,7 @@ import type {
 	WorkspaceChatState,
 } from "./workspace-chat-state";
 import { addReplyToUsage } from "./workspace-chat-usage";
+import { chatCaption } from "./workspace-chat-caption";
 
 /**
  * Pure fold of workspace-object events into the chat view model.
@@ -37,7 +38,7 @@ function newTurn(
 		...(event.handedFrom ? { handedFrom: event.handedFrom } : {}),
 		...(event.runReport ? { runReport: event.runReport } : {}),
 		retryOfTurnId: event.retryOfTurnId,
-		text: event.displayText ?? event.text,
+		text: chatCaption(event),
 		...(event.fromAppId ? { fromAppId: event.fromAppId } : {}),
 		focus: event.focus,
 		attachments: event.attachments,
@@ -121,7 +122,9 @@ export function applyWorkspaceChatEvent(
 			id: event.conversationId,
 			title:
 				previous?.title ??
-				(event.displayText ?? event.text).replace(/\s+/g, " ").slice(0, 80),
+				(chatCaption(event) || event.attachments?.[0]?.title || "")
+					.replace(/\s+/g, " ")
+					.slice(0, 80),
 			updatedAt:
 				previous && previous.updatedAt > event.at
 					? previous.updatedAt
@@ -263,7 +266,7 @@ export function applyWorkspaceChatEvent(
 					...turn,
 					startedAt: event.at,
 					retryOfTurnId: event.retryOfTurnId,
-					text: event.displayText ?? event.text,
+					text: chatCaption(event),
 					...(event.fromAppId ? { fromAppId: event.fromAppId } : {}),
 					focus: event.focus,
 					...(event.runReport ? { runReport: event.runReport } : {}),
@@ -728,7 +731,7 @@ function queuedMessage(
 	return {
 		messageId: event.messageId,
 		turnId: event.turnId,
-		text: event.displayText ?? event.text,
+		text: chatCaption(event),
 		at: event.type === "message.queue_updated" ? event.queuedAt : event.at,
 		authorId: event.authorId,
 		authorKind: event.authorKind,

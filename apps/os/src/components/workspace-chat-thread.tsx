@@ -4,6 +4,7 @@ import { ArrowDown } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { observeScrollResize } from "@tedix/chat-transport/composer-semantics";
 import { UserBubble } from "./workspace-chat-user-message";
+import { chatCaption } from "@/lib/workspace-chat-caption";
 import { Button } from "@/components/kumo/button";
 import { Empty, EmptyTitle } from "@/components/kumo/empty";
 import { PendingChatFiles } from "@/components/workspace-chat-message-files";
@@ -504,7 +505,13 @@ export function Thread({
 					<div className="workspace-chat-turn" data-pending="true">
 						{(!pendingSend.retryOfTurnId ||
 							pendingSend.retryOfTurnId !== visibleTurns.at(-1)?.turnId) && (
-							<UserBubble text={pendingSend.text} sentAt={pendingSend.sentAt}>
+							<UserBubble
+								text={chatCaption({
+									text: pendingSend.text,
+									attachments: pendingSend.files,
+								})}
+								sentAt={pendingSend.sentAt}
+							>
 								<WorkspaceChatFocusChip focus={pendingSend.focus} />
 								<PendingChatFiles
 									workspaceId={workspaceId}

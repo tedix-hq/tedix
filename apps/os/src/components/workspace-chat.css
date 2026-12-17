@@ -707,11 +707,38 @@
 	outline-offset: 2px;
 }
 
+.workspace-chat-composer-files > li[data-image] {
+	position: relative;
+	padding: 0;
+	border-radius: 8px;
+}
+
+.workspace-chat-composer-files > li[data-image] > button:last-child {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	background: var(--color-kumo-base);
+	border-radius: 50%;
+}
+
+.workspace-chat-composer-files .workspace-chat-image-open {
+	width: auto;
+	height: auto;
+	padding: 0;
+}
+
 .workspace-chat-image-preview[data-size="chip"] {
 	width: 20px;
 	height: 20px;
 	border-radius: 4px;
 	object-fit: cover;
+}
+
+.workspace-chat-composer-files > li[data-image] img {
+	width: 72px;
+	height: 72px;
+	border-radius: 8px;
+	object-fit: contain;
 }
 
 .workspace-chat-composer-row {

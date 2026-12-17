@@ -198,7 +198,10 @@ export function TurnView({
 		(turn.authorId === "" || turn.authorId === viewerId);
 	const thought = running ? null : thoughtMs(turn);
 	const sendAgain =
-		onRetry && turn.text && !turn.handedFrom && !turn.runReport
+		onRetry &&
+		(turn.text || turn.attachments?.length) &&
+		!turn.handedFrom &&
+		!turn.runReport
 			? () => onRetry(turn)
 			: null;
 	return (
@@ -222,7 +225,7 @@ export function TurnView({
 				<Text role="caption" tone="secondary">
 					{turn.text}
 				</Text>
-			) : showPrompt && turn.text ? (
+			) : showPrompt && (turn.text || turn.attachments?.length) ? (
 				<>
 					{turn.authorId && !own ? (
 						<WorkspaceChatAuthor
@@ -231,11 +234,13 @@ export function TurnView({
 							tediNames={tediNames}
 						/>
 					) : null}
-					<UserBubble
-						text={turn.text}
-						sentAt={own ? startedAt : undefined}
-						onEdit={own ? onEdit : null}
-					/>
+					{turn.text ? (
+						<UserBubble
+							text={turn.text}
+							sentAt={own ? startedAt : undefined}
+							onEdit={own ? onEdit : null}
+						/>
+					) : null}
 					{turn.fromAppId ? (
 						<AskedFromApp workspaceId={workspaceId} appId={turn.fromAppId} />
 					) : null}

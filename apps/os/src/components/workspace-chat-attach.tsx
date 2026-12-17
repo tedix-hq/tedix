@@ -395,7 +395,7 @@ function AttachedFile({
 			(mimeType !== undefined && IMAGE_MIME_TYPES.includes(mimeType)) ||
 			officeFileFormat(file.title, mimeType) !== null);
 	return (
-		<li>
+		<li data-image={localImage && localUrl ? true : undefined}>
 			{file.chatOnly ? (
 				localUrl && localImage ? (
 					<ChatImageOpen title={file.title} onOpen={onOpen}>
@@ -416,21 +416,25 @@ function AttachedFile({
 					onOpen={canPreview ? onOpen : undefined}
 				/>
 			)}
-			<FileText aria-hidden size={14} />
-			{canPreview ? (
-				<Button
-					type="button"
-					size="sm"
-					variant="ghost"
-					className="min-w-0 px-1"
-					aria-label={`Preview ${file.title}`}
-					title="Preview"
-					onClick={onOpen}
-				>
-					<span className="truncate">{file.title}</span>
-				</Button>
-			) : (
-				<span className="truncate">{file.title}</span>
+			{localImage && localUrl ? null : (
+				<>
+					<FileText aria-hidden size={14} />
+					{canPreview ? (
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							className="min-w-0 px-1"
+							aria-label={`Preview ${file.title}`}
+							title="Preview"
+							onClick={onOpen}
+						>
+							<span className="truncate">{file.title}</span>
+						</Button>
+					) : (
+						<span className="truncate">{file.title}</span>
+					)}
+				</>
 			)}
 			<WithTooltip label="Remove">
 				<Button

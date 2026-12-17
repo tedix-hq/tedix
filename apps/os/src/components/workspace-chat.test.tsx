@@ -1,12 +1,17 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	onlineManager,
+	QueryClient,
+	QueryClientProvider,
+} from "@tanstack/react-query";
 import {
 	afterEach,
 	beforeEach,
 	describe,
 	expect,
 	it,
+	onTestFinished,
 	vi,
 } from "vite-plus/test";
 import type {
@@ -21,6 +26,14 @@ const notifyChatPosted = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/workspace-chat-notify", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-chat-notify")>()),
 	notifyChatPosted,
+}));
+vi.mock("@/lib/workspace-file-upload", async (original) => ({
+	...(await original<typeof import("@/lib/workspace-file-upload")>()),
+	uploadWorkspaceChatFile: async (_workspace: string, file: File) => ({
+		resourceId: "photo",
+		filename: file.name,
+		mimeType: file.type,
+	}),
 }));
 vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 	...(await original<typeof import("@/lib/use-chat-model-preference")>()),
@@ -158,6 +171,102 @@ function mount(
 }
 
 describe("WorkspaceChat", () => {
+	it.each(["Send", "Enter"])(
+		"previews a dropped image and sends it without a caption via %s",
+		async (method) => {
+			const fake = fakeClient("c1");
+			mount(fake);
+			const input = host.querySelector("textarea")!;
+			const send = host.querySelector<HTMLButtonElement>(
+				'[aria-label="Send"]',
+			)!;
+			expect(send.disabled).toBe(true);
+			const file = new File(["image"], "photo.png", { type: "image/png" });
+			await act(async () => {
+				input.dispatchEvent(
+					Object.assign(
+						new Event("drop", { bubbles: true, cancelable: true }),
+						{
+							dataTransfer: { types: ["Files"], files: [file] },
+						},
+					),
+				);
+			});
+			expect(send.disabled).toBe(false);
+			const preview = host.querySelector<HTMLButtonElement>(
+				'[aria-label="Open photo.png"]',
+			)!;
+			expect(preview.querySelector("img")).not.toBeNull();
+			await act(async () => preview.click());
+			expect(document.querySelector('[role="dialog"] img')).not.toBeNull();
+			await act(async () =>
+				document
+					.querySelector<HTMLButtonElement>(
+						'[role="dialog"] [aria-label="Close"]',
+					)!
+					.click(),
+			);
+			await act(async () => {
+				if (method === "Send") send.click();
+				else
+					input.dispatchEvent(
+						new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+					);
+			});
+			const attachments = [{ outputId: "photo", chatOnly: true as const }];
+			expect(fake.calls).toContainEqual([
+				"sendTurn",
+				expect.objectContaining({
+					attachments,
+					text: expect.stringMatching(/\S/),
+				}),
+			]);
+			const [, { text }] = fake.calls.find(
+				(call) => Array.isArray(call) && call[0] === "sendTurn",
+			) as [string, { text: string }];
+			// Use the cached file metadata without renewing its URL over the network.
+			onlineManager.setOnline(false);
+			onTestFinished(() => onlineManager.setOnline(true));
+			queryClient.setQueryData<unknown>(
+				osQuery.osWorkspaces.resources.getFile.queryOptions({
+					input: {
+						workspaceId: "ws-1",
+						resourceId: "photo",
+						chat: { conversationId: "c1", seq: started.seq },
+					},
+				}).queryKey,
+				{
+					mimeType: file.type,
+					url: "https://example.com/photo.png",
+					filename: file.name,
+					size: file.size,
+				},
+			);
+			act(() =>
+				fake.feed([
+					{
+						...started,
+						text,
+						attachments: [
+							{
+								...attachments[0]!,
+								title: file.name,
+								revision: 1,
+								revisionId: "r1",
+							},
+						],
+					},
+				]),
+			);
+			expect(host.textContent).not.toContain(text);
+			const sent = host.querySelector<HTMLButtonElement>(
+				'[aria-label="Message files"] [aria-label="Open photo.png"]',
+			)!;
+			await act(async () => sent.click());
+			expect(document.querySelector('[role="dialog"] img')).not.toBeNull();
+		},
+	);
+
 	it("shows a skeleton while the Track as Work card loads projects", () => {
 		const { queryKey } = workspaceWorkOfferProjectsQueryOptions("ws-1");
 		void queryClient.fetchQuery({

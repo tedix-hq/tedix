@@ -330,6 +330,15 @@ export function createDesktopWindows({
 		});
 		windowState.os = view;
 		window.contentView.addChildView(view);
+		if (process.platform === "darwin") {
+			window.on("swipe", (_event, direction) => {
+				if (view.webContents.isDestroyed()) return;
+				const history = view.webContents.navigationHistory;
+				if (direction === "left" && history.canGoBack()) history.goBack();
+				if (direction === "right" && history.canGoForward())
+					history.goForward();
+			});
+		}
 		// The update entry, above the account row of the page's sidebar.
 		const button = new WebContentsView({ webPreferences: localPage });
 		setUpdateButton(button);

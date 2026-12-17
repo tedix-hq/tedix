@@ -53,6 +53,7 @@ export function UserBubble({
 		observer.observe(node);
 		return () => observer.disconnect();
 	}, []);
+	if (!text && !children) return null;
 	return (
 		<div className="workspace-chat-user">
 			<div className="chat-user-bubble bg-kumo-fill">
@@ -82,7 +83,7 @@ export function UserBubble({
 				) : null}
 				{children}
 			</div>
-			{sentAt !== undefined ? (
+			{sentAt !== undefined && text ? (
 				<div className="workspace-chat-message-actions workspace-chat-user-actions">
 					{time ? (
 						<Tooltip>
