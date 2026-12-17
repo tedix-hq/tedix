@@ -9,9 +9,10 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { authorizePush } from "./push-authorization";
+import { authorizePush, checkQueuedLane } from "./push-authorization";
 import { detachedGitEnv } from "../oss/git-env";
 
 const roots: string[] = [];
@@ -123,6 +124,7 @@ describe.each(["ordinary", "stored-login"])(
 			"scripts/dev/push-gate-lock.py",
 			"scripts/dev/push-authorization.ts",
 			"scripts/dev/push-timeout.py",
+			"scripts/dev/push-timeout.ts",
 			"scripts/oss/git-env.ts",
 		]) {
 			mkdirSync(dirname(join(repo, file)), { recursive: true });
@@ -159,7 +161,13 @@ case "$5 $6" in
     reply=detail
     ;;
   code\ *) reply=work ;;
-  'work attempts') reply=attempts ;;
+  'work attempts')
+    if [ "$WORK_READ_RESET" = 1 ]; then
+      echo 'ECONNRESET: The socket connection was closed unexpectedly' >&2
+      exit 1
+    fi
+    reply=attempts
+    ;;
   *) exit 1 ;;
 esac
 IFS= read -r body < "$AUTH_FIXTURE/$reply.json"
@@ -196,7 +204,7 @@ printf '%s\n' "$body"
 				ref,
 			) || "absent";
 		const before = remoteRef();
-		test.each(["settled", "expired", "live"] as const)(
+		test.each(["settled", "expired", "live", "unavailable"] as const)(
 			"%s Attempt",
 			(state) => {
 				const attempt = {
@@ -218,7 +226,10 @@ printf '%s\n' "$body"
 					["push", "origin", `${f.head}:${ref}`],
 					{
 						cwd: repo,
-						env: runEnv,
+						env: {
+							...runEnv,
+							WORK_READ_RESET: state === "unavailable" ? "1" : "0",
+						},
 						encoding: "utf8",
 					},
 				);
@@ -229,9 +240,16 @@ printf '%s\n' "$body"
 				}
 				expect(result.status, result.stderr).toBe(state === "live" ? 0 : 1);
 				expect(after).toBe(state === "live" ? f.head : before);
-				expect(result.stderr).toContain(
-					state === "live" ? "authorized" : "live matching Work Attempt",
-				);
+				if (state === "unavailable") {
+					expect(result.stderr).toContain(
+						'pre-push-verdict: {"kind":"infrastructure","gate":"Work authorization"}',
+					);
+					expect(result.stderr).not.toContain("Work authorization refused");
+				} else {
+					expect(result.stderr).toContain(
+						state === "live" ? "authorized" : "live matching Work Attempt",
+					);
+				}
 				for (const line of readFileSync(calls, "utf8").trim().split("\n")) {
 					const [selectors, cwd] = line.split("\t");
 					expect(selectors).toBe(
@@ -257,7 +275,30 @@ printf '%s\n' "$body"
 	},
 );
 
-test("wrong Work, organization, holder or session cannot authorize a commit", () => {
+test("a dropped peer socket keeps the lane eligible for a later train", async () => {
+	const { root, repo, git, head, base } = fixture();
+	git("config", "tedix.pushOrganization", "fixture-org");
+	git("config", "tedix.pushWorkspace", "fixture-workspace");
+	const authSocket = join(root, "auth.sock");
+	const server = createServer((socket) => {
+		socket.once("data", () => socket.destroy());
+	});
+	try {
+		await new Promise<void>((ready, reject) => {
+			server.once("error", reject);
+			server.listen(authSocket, ready);
+		});
+		expect(
+			await checkQueuedLane(repo, "1-1", { head, base, authSocket }, 3000),
+		).toEqual({
+			late: true,
+		});
+	} finally {
+		server.close();
+	}
+});
+
+test("wrong Work, organization, holder or session cannot authorize a commit", async () => {
 	const f = fixture();
 	const update = [{ ref: "refs/heads/main", before: f.base, after: f.head }];
 	for (const [target, key, value] of [
@@ -273,47 +314,47 @@ test("wrong Work, organization, holder or session cannot authorize a commit", ()
 		const object = target as Record<string, unknown>;
 		const old = object[key];
 		object[key] = value;
-		expect(() => authorizePush(f.repo, update, f.read)).toThrow(
+		await expect(authorizePush(f.repo, update, f.read)).rejects.toThrow(
 			"live matching",
 		);
 		object[key] = old;
 	}
-	expect(() =>
+	await expect(
 		authorizePush(f.repo, update, () => {
 			throw new Error("unavailable");
 		}),
-	).toThrow("unavailable");
-	expect(() =>
+	).rejects.toThrow("unavailable");
+	await expect(
 		authorizePush(f.repo, update, (args) =>
 			args[1] === "attempts" ? { data: [] } : f.read(args),
 		),
-	).toThrow("no current Attempt");
+	).rejects.toThrow("no current Attempt");
 	f.auth.wouldUse = "stored-login:fixture";
-	expect(() => authorizePush(f.repo, update, f.read)).toThrow(
+	await expect(authorizePush(f.repo, update, f.read)).rejects.toThrow(
 		"external-agent credentials",
 	);
 });
 
-test("published refs cannot be deleted", () => {
+test("published refs cannot be deleted", async () => {
 	const f = fixture();
-	expect(() =>
+	await expect(
 		authorizePush(
 			f.repo,
 			[{ ref: "refs/heads/main", before: f.head, after: "0".repeat(40) }],
 			f.read,
 		),
-	).toThrow("deleting published refs");
+	).rejects.toThrow("deleting published refs");
 });
 
-test("stored-login fixes require attributable live Work and a known login", () => {
+test("stored-login fixes require attributable live Work and a known login", async () => {
 	const f = fixture();
 	f.auth.wouldUse = "stored-login";
 	const updates = [{ ref: "refs/heads/main", before: f.base, after: f.head }];
-	expect(authorizePush(f.repo, updates, f.read)[0]).toContain(
+	expect((await authorizePush(f.repo, updates, f.read))[0]).toContain(
 		"authorized push",
 	);
 	f.attempt.externalSessionKey = "codex:other";
-	expect(() => authorizePush(f.repo, updates, f.read)).toThrow(
+	await expect(authorizePush(f.repo, updates, f.read)).rejects.toThrow(
 		"live matching Work Attempt",
 	);
 	f.git(
@@ -328,26 +369,26 @@ Agent-Session: human:${workId}`,
 	updates[0]!.after = f.git("rev-parse", "HEAD");
 	f.attempt.executorType = "human";
 	f.attempt.executorId = f.auth.storedLogin.loginId;
-	expect(authorizePush(f.repo, updates, f.read)[0]).toContain(
+	expect((await authorizePush(f.repo, updates, f.read))[0]).toContain(
 		"authorized push",
 	);
 	f.auth.storedLogin.loginId = "another-user";
-	expect(() => authorizePush(f.repo, updates, f.read)).toThrow(
+	await expect(authorizePush(f.repo, updates, f.read)).rejects.toThrow(
 		"live matching Work Attempt",
 	);
 	f.auth.storedLogin.loginId = "";
-	expect(() => authorizePush(f.repo, updates, f.read)).toThrow(
+	await expect(authorizePush(f.repo, updates, f.read)).rejects.toThrow(
 		"authenticated stored login",
 	);
 });
 
-test("cli-v tags come from certified main, never from a push", () => {
+test("cli-v tags come from certified main, never from a push", async () => {
 	const f = fixture();
-	expect(() =>
+	await expect(
 		authorizePush(
 			f.repo,
 			[{ ref: "refs/tags/cli-v1.0.1", before: "0".repeat(40), after: f.head }],
 			f.read,
 		),
-	).toThrow("created automatically from certified main");
+	).rejects.toThrow("created automatically from certified main");
 });

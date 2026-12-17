@@ -203,8 +203,8 @@ if test "$workers" = 4; then sleep 90; fi
 		}
 	}, 45_000);
 
-	test("a checkout deadline refuses every lane and retains its commit", async () => {
-		const f = fixture(3);
+	test("a checkout deadline keeps every lane queued and removes the partial worktree", async () => {
+		const f = fixture(2);
 		const worktrees = git(f.repo, "worktree", "list", "--porcelain");
 		writeFileSync(
 			join(f.common, "hooks/post-checkout"),
@@ -224,15 +224,11 @@ if test "$workers" = 4; then sleep 90; fi
 		expect(existsSync(join(f.root, "pushes"))).toBe(false);
 		expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(worktrees);
 		for (const ticket of f.tickets) {
-			expect(readResult(ticket.result)).toEqual({
-				code: 1,
-				message:
-					"Push refused: integration worktree setup failed (checkout: Git exit status 124: Git timed out).",
-			});
+			expect(readResult(ticket.result)).toBeNull();
 			expect(git(ticket.lane.cwd, "rev-parse", "HEAD")).toBe(ticket.lane.head);
-			expect(existsSync(ticket.file)).toBe(false);
+			expect(existsSync(ticket.file)).toBe(true);
 		}
-	}, 15_000);
+	}, 30_000);
 
 	test("a worktree checkout lock gives a safe refusal and the next train can retry and land", async () => {
 		const f = fixture(2);
@@ -348,15 +344,16 @@ exit "$status"
 		).not.toContain("red");
 	}, 120_000);
 
-	test("a hanging gate is killed with its child, and only the stuck lane is refused", async () => {
+	test("a gate timeout kills the child and leaves the unchanged train queued to land", async () => {
 		const f = fixture(2);
-		amend(f.tickets[0]!, "stall.txt", "bad\n");
+		const stall = join(f.root, "stall");
+		writeFileSync(stall, "");
 		const marker = join(f.root, "orphan");
 		const wrapper = join(import.meta.dir, "push-timeout.py");
 		writeFileSync(
 			join(f.common, "hooks", "pre-push"),
 			`#!/bin/sh
-if test -f stall.txt; then
+if test -f '${stall}'; then
   python3 '${wrapper}' 150 'fixture hang' sh -c "sleep 0.5; touch '${marker}'"
   rc=$?
   if test "$rc" = 124; then
@@ -366,24 +363,64 @@ if test -f stall.txt; then
 fi
 `,
 		);
-		const timings: CandidateTiming[] = [];
-		expect(
-			await runTrain(f.repo, f.common, f.tickets, {
-				onCandidate: (timing) => timings.push(timing),
-				onFailure: (_cwd, verdict) => `${verdict.kind}: ${verdict.gate}`,
-				onPass: () => {},
-			}),
-		).toBe(true);
-		expect(readResult(f.tickets[0]!.result)?.message).toBe(
-			"infrastructure: fixture hang",
+		const [holder, peer] = f.tickets as [TrainTicket, TrainTicket];
+		const queue = join(f.common, "push-queue");
+		const results = join(f.common, "push-results");
+		const peerName = `2-${process.pid}`;
+		const peerTicket = join(queue, peerName);
+		const peerResult = join(results, peerName);
+		const session = "codex:train-test";
+		mkdirSync(queue);
+		writeFileSync(
+			peerTicket,
+			JSON.stringify({ ...peer.lane, agentSession: session }),
 		);
-		expect(readResult(f.tickets[1]!.result)?.code).toBe(0);
-		expect(timings[0]?.gates[0]).toMatchObject({
-			name: "fixture hang",
-			outcome: "timed out",
-		});
-		expect(existsSync(marker)).toBe(false);
-	}, 30_000);
+		const log = join(f.root, "worker.log");
+		const worker = Bun.spawn(
+			[process.execPath, resolve(import.meta.dirname, "push-queue.ts")],
+			{
+				cwd: holder.lane.cwd,
+				env: {
+					...env,
+					TEDIX_AGENT_SESSION: session,
+					TEDIX_PUSH_QUEUE_SNAPSHOT: "fixture",
+					TEDIX_PUSH_QUEUE_ARRIVAL: "1",
+				},
+				stdout: Bun.file(log),
+				stderr: Bun.file(log),
+				timeout: 45_000,
+			},
+		);
+		try {
+			const deadline = Date.now() + 30_000;
+			while (
+				Date.now() < deadline &&
+				worker.exitCode === null &&
+				!readFileSync(log, "utf8").includes(
+					"keeping 2 candidate lane(s) queued",
+				)
+			)
+				await Bun.sleep(50);
+			expect(readFileSync(log, "utf8")).toContain(
+				"keeping 2 candidate lane(s) queued",
+			);
+			expect(git(f.remote, "rev-parse", "main")).toBe(holder.lane.base);
+			expect(existsSync(join(queue, `1-${worker.pid}`))).toBe(true);
+			expect(existsSync(peerTicket)).toBe(true);
+			expect(readResult(peerResult)).toBeNull();
+
+			rmSync(stall);
+			expect(await worker.exited, readFileSync(log, "utf8")).toBe(0);
+			expect(readResult(peerResult)?.code).toBe(0);
+			for (const index of [0, 1])
+				expect(git(f.remote, "show", `main:file-${index}`)).toBe(String(index));
+			expect(existsSync(peerTicket)).toBe(false);
+			expect(existsSync(marker)).toBe(false);
+		} finally {
+			if (worker.exitCode === null) worker.kill();
+			await worker.exited;
+		}
+	}, 50_000);
 
 	test("a train out of time refuses lanes before integrating", async () => {
 		const f = fixture(2);

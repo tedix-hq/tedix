@@ -18,6 +18,7 @@ import {
 	CANDIDATE_TIMEOUT_MS,
 	GIT_TIMEOUT_MS,
 	PUSH_HOLD_MS,
+	pushLoadBudget,
 	runBounded,
 	TIMED_OUT,
 } from "./push-timeout";
@@ -78,6 +79,18 @@ export function gateTimings(stderr: string): CandidateTiming["gates"] {
 		}
 	}
 	return timings;
+}
+
+export function gateTimedOut(
+	verdict: GateVerdict | null | undefined,
+	gates: CandidateTiming["gates"],
+): boolean {
+	return (
+		verdict?.kind === "infrastructure" &&
+		gates.some(
+			({ name, outcome }) => name === verdict.gate && outcome === "timed out",
+		)
+	);
 }
 
 function git(
@@ -160,6 +173,7 @@ function worktreeFailure({ status, err }: ReturnType<typeof git>) {
 	else if (locked) cause = "a Git lock already exists";
 	else if (busy) cause = "a filesystem resource is temporarily busy";
 	return {
+		timedOut: status === TIMED_OUT,
 		transient: status === TIMED_OUT || locked || busy,
 		detail: `Git exit status ${status ?? "unavailable"}: ${cause}`,
 	};
@@ -370,7 +384,7 @@ type Attempt = {
 	accepted: { ticket: TrainTicket; sha: string }[];
 	skipped: Skip[];
 	denied?: TrainTicket;
-	stop?: string;
+	requeue?: string;
 	/** Null: preflight never loaded, so no gate judged the candidate. */
 	verdict?: GateVerdict | null;
 	/** What the failed push printed, with the full gate logs it points to. */
@@ -385,8 +399,7 @@ export const HOLD_EXPIRED =
 const SKIP_MESSAGES: Record<Skip["reason"], string> = {
 	conflict: refusalSentence({ reason: "conflict" }),
 	scan: refusalSentence({ reason: "secret-scan" }),
-	timeout:
-		"Push refused: integrating this lane or scanning its commits timed out; run bun run push again.",
+	timeout: "Push timed out integrating this lane or scanning its commits.",
 };
 /** One lane's refusal: charged through the queue's hook when there is one. */
 const rejectLane = (
@@ -558,6 +571,12 @@ export async function runTrain(
 			setup = createIntegration(setup.failure.checkoutTimedOut);
 	}
 	if (setup.failure) {
+		if (setup.failure.timedOut) {
+			console.log(
+				`push: integration worktree setup timed out (${setup.failure.detail}); keeping ${tickets.length} candidate lane(s) queued.`,
+			);
+			return false;
+		}
 		for (const ticket of tickets)
 			complete(ticket, {
 				code: 1,
@@ -662,10 +681,25 @@ export async function runTrain(
 					Math.min(deadline, Date.now() + GIT_TIMEOUT_MS),
 				);
 				if (fetch.stderr) process.stderr.write(fetch.stderr);
+				if (fetch.status === TIMED_OUT)
+					return {
+						pushed: false,
+						accepted: [],
+						skipped: [],
+						requeue: "git fetch",
+					};
 				if (fetch.status !== 0) break;
 				const base = trainGit(integration, ["rev-parse", "origin/main"]).out;
-				if (!base || !trainGit(integration, ["reset", "--hard", base]).ok)
-					break;
+				if (!base) break;
+				const reset = trainGit(integration, ["reset", "--hard", base]);
+				if (reset.status === TIMED_OUT)
+					return {
+						pushed: false,
+						accepted: [],
+						skipped: [],
+						requeue: "git reset",
+					};
+				if (!reset.ok) break;
 				accepted = [];
 				skipped = [...dropped.values()];
 				const ranges: string[] = [];
@@ -687,7 +721,7 @@ export async function runTrain(
 					});
 					if (reason) {
 						console.log(
-							`push: left ${basename(ticket.file)} out of this candidate (${reason}); ${reason === "conflict" ? "it is retried alone afterwards" : "it is refused without another run"}.`,
+							`push: left ${basename(ticket.file)} out of this candidate (${reason}); ${reason === "conflict" ? "it is retried alone afterwards" : reason === "timeout" ? "it keeps its queue place" : "it is refused without another run"}.`,
 						);
 						const skip = { ticket, reason };
 						skipped.push(skip);
@@ -721,7 +755,7 @@ export async function runTrain(
 						pushed: false,
 						accepted,
 						skipped,
-						stop: remaining() <= 0 ? HOLD_EXPIRED : undefined,
+						requeue: remaining() <= 0 ? "candidate integration" : undefined,
 					};
 				}
 				const dryRun = batch[0]!.lane.dryRun;
@@ -741,7 +775,7 @@ export async function runTrain(
 					["push", ...(dryRun ? ["--dry-run"] : []), "origin", "HEAD:main"],
 					ranges,
 					peers,
-					Math.min(CANDIDATE_TIMEOUT_MS, remaining()),
+					Math.min(pushLoadBudget(CANDIDATE_TIMEOUT_MS, load1), remaining()),
 				);
 				const pushMs = Math.round(performance.now() - started);
 				const gates = gateTimings(push.err);
@@ -790,12 +824,13 @@ export async function runTrain(
 						pushed: false,
 						accepted,
 						skipped,
-						stop: refusalSentence({
-							reason: "gate",
-							verdict: { kind: "infrastructure", gate: "git push" },
-						}),
+						requeue: "git push",
 					};
 				rmSync(journal, { force: true });
+				failure = `${push.out}\n${push.err}`;
+				verdict = pushRejection(failure);
+				if (verdict && gateTimedOut(verdict, gates))
+					return { pushed: false, accepted, skipped, requeue: verdict.gate };
 				// The hook already isolated this commit. Do not rediscover it
 				// by making the same failed authorization on each half.
 				const authorization = authorizationFailure(push.err);
@@ -814,8 +849,6 @@ export async function runTrain(
 							detail: authorization!.detail,
 						},
 					};
-				failure = `${push.out}\n${push.err}`;
-				verdict = pushRejection(failure);
 				if (
 					verdict?.kind === "infrastructure" ||
 					fetchPushMain(
@@ -836,18 +869,20 @@ export async function runTrain(
 			};
 		};
 		const deferred: Skip[] = [];
+		const requeue = (outcome: Attempt, batchSize: number) => {
+			if (!outcome.requeue) return false;
+			console.log(
+				`push: ${outcome.requeue} timed out; keeping ${batchSize - outcome.skipped.length} candidate lane(s) queued.`,
+			);
+			return true;
+		};
 		const run = async (batch: TrainTicket[], regate = false) => {
-			if (refuseExpired(batch)) return;
+			if (remaining() <= 0) return;
 			if (regate && readmit) batch = await readmit(batch);
-			if (!batch.length || refuseExpired(batch)) return;
+			if (!batch.length || remaining() <= 0) return;
 			const outcome = attempt(batch);
 			deferred.push(...outcome.skipped);
-			if (outcome.pushed) return;
-			if (outcome.stop) {
-				for (const { ticket } of outcome.accepted)
-					complete(ticket, { code: 1, message: outcome.stop });
-				return;
-			}
+			if (outcome.pushed || requeue(outcome, batch.length)) return;
 			if (!outcome.accepted.length && !outcome.skipped.length) {
 				// Fetch or reset failed before any lane was integrated.
 				for (const ticket of batch)
@@ -933,29 +968,34 @@ export async function runTrain(
 		// Conflict outcomes can change on the new main. A failed scan cannot, so
 		// do not run the same rejected commits and scan a second time.
 		for (const { ticket, reason } of deferred) {
+			if (reason === "timeout") continue;
 			if (reason !== "conflict") {
 				complete(ticket, { code: 1, message: SKIP_MESSAGES[reason] });
 				continue;
 			}
-			if (refuseExpired([ticket])) continue;
+			if (remaining() <= 0) continue;
 			if (readmit && !(await readmit([ticket])).length) continue;
-			if (refuseExpired([ticket])) continue;
+			if (remaining() <= 0) continue;
 			const solo = attempt([ticket]);
-			if (solo.pushed) continue;
+			if (
+				solo.pushed ||
+				requeue(solo, 1) ||
+				solo.skipped[0]?.reason === "timeout"
+			)
+				continue;
 			complete(ticket, {
 				code: 1,
 				message: solo.skipped.length
 					? SKIP_MESSAGES[solo.skipped[0]!.reason]
-					: (solo.stop ??
-						(!solo.accepted.length
-							? SKIP_MESSAGES[reason]
-							: solo.verdict === null
-								? refusalSentence({ reason: "dependencies" })
-								: rejectLane(
-										retryHooks,
-										ticket.lane.cwd,
-										solo.verdict ?? UNJUDGED,
-									))),
+					: !solo.accepted.length
+						? SKIP_MESSAGES[reason]
+						: solo.verdict === null
+							? refusalSentence({ reason: "dependencies" })
+							: rejectLane(
+									retryHooks,
+									ticket.lane.cwd,
+									solo.verdict ?? UNJUDGED,
+								),
 			});
 		}
 	} finally {

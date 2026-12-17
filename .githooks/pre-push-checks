@@ -38,7 +38,7 @@ done
 authorize() {
 	local authorization_status
 	if [[ "${2:-}" =~ github\.com[:/]tedix-hq/tedix(\.git)?/?$ ]] && ((${#authorization_updates[@]})); then
-		python3 "$root/scripts/dev/push-timeout.py" 45000 "Work authorization" \
+		python3 "$root/scripts/dev/push-timeout.py" 180000 "Work authorization" \
 			bun "$root/scripts/dev/push-authorization.ts" "${authorization_updates[@]}"
 		authorization_status=$?
 		if ((authorization_status == 124)); then

@@ -51,7 +51,12 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { GATE_TIMEOUT_MS, runBounded, TIMED_OUT } from "../dev/push-timeout.ts";
+import {
+	GATE_TIMEOUT_MS,
+	pushLoadBudget,
+	runBounded,
+	TIMED_OUT,
+} from "../dev/push-timeout.ts";
 import {
 	gateInProfile,
 	migrationOrderGate,
@@ -850,9 +855,7 @@ for (const [index, gate] of active.entries()) {
 		gate.name === "procedure parity API registries and MCP scope coverage";
 	const timeoutMs =
 		queuedPush || trainCandidate
-			? apiParity
-				? 150_000
-				: GATE_TIMEOUT_MS
+			? pushLoadBudget(apiParity ? 150_000 : GATE_TIMEOUT_MS)
 			: 6 * 60_000;
 	const run = () =>
 		runBounded(gate.cmd, timeoutMs - (Date.now() - started), {

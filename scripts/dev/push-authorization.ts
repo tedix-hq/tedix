@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
+import { pushLoadBudget, TIMED_OUT } from "./push-timeout";
 
 export type PushUpdate = { ref: string; before: string; after: string };
 type Row = Record<string, unknown>;
@@ -11,8 +12,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ZERO = "0".repeat(40);
 const LANE_CREDENTIAL_EXPIRED = /This lane's Tedix credential expired/;
 const LANE_RUN_ENDED = /This lane's run has ended/;
-// Outlasts the 15-minute exchange stalls seen on the runner Mac.
-const LANE_RENEWAL_WAIT_MS = 20 * 60_000;
+const TRANSIENT_READ =
+	/timed? out|timeout|temporarily unavailable|ECONNRESET|ETIMEDOUT|\b(?:429|502|503|504)\b/i;
+
+class AuthorizationUnavailable extends Error {}
+
+function authorizationUnavailable(error: unknown): boolean {
+	return (
+		error instanceof AuthorizationUnavailable ||
+		(error instanceof DOMException && error.name === "TimeoutError")
+	);
+}
 
 function row(value: unknown): Row {
 	if (!value || typeof value !== "object" || Array.isArray(value))
@@ -66,18 +76,17 @@ function actor(auth: Row) {
 	return { personal, loginId, identity, currentSession };
 }
 
-function currentWork(read: Read, workId: string) {
-	// "context" also reads readiness and a lossy copy of the same
-	// Attempt we must fetch in full below.
-	const detail = row(read(["work", "get", workId, "--json"]));
-	const work = row(detail.workItem ?? detail);
-	const ledger = row(
+async function currentWork(read: Read, workId: string) {
+	const [detail, attempts] = await Promise.all([
+		read(["work", "get", workId, "--json"]),
 		read(["work", "attempts", workId, "--limit", "1", "--json"]),
-	);
+	]);
+	const ledger = row(attempts);
+	const item = row(detail);
+	const work = row(item.workItem ?? item);
 	if (!Array.isArray(ledger.data) || ledger.data.length !== 1)
 		throw new Error(`${workId}: no current Attempt`);
-	const attempt = row(ledger.data[0]);
-	return { work, attempt };
+	return { work, attempt: row(ledger.data[0]) };
 }
 
 type PeerInputs = { auth: Row; work: Row; attempt: Row };
@@ -88,18 +97,14 @@ function deniedCommit(sha: string, error: unknown) {
 }
 
 /** No local Attempt cache, bot exemption, or offline fallback can authorize a push. */
-export function authorizePush(
+export async function authorizePush(
 	root: string,
 	updates: PushUpdate[],
 	read: Read,
 	now = Date.now,
-	peers = new Map<string, PeerInputs>(),
-): string[] {
-	// A train's peers answer for themselves; read this process's login only
-	// for a commit it authorizes.
-	let local: ReturnType<typeof actor> | undefined;
-	const receipts: string[] = [];
-	const expiries: number[] = [];
+	peers = new Map<string, PeerInputs | Promise<PeerInputs>>(),
+): Promise<string[]> {
+	const commitsToCheck: { ref: string; sha: string }[] = [];
 	for (const update of updates) {
 		if (
 			![update.before, update.after].every((sha) =>
@@ -139,17 +144,44 @@ export function authorizePush(
 				])
 					.split("\n")
 					.filter(Boolean);
-		for (const sha of commits) {
+		for (const sha of commits) commitsToCheck.push({ ref: update.ref, sha });
+	}
+	// Share reads within one hook pass. Each peer still answers under its own
+	// identity, and the post-gate pass starts a fresh batch.
+	let local: Promise<ReturnType<typeof actor>> | undefined;
+	const workReads = new Map<string, ReturnType<typeof currentWork>>();
+	const results = await Promise.all(
+		commitsToCheck.map(async ({ ref, sha }) => {
 			try {
 				const workId = trailer(root, sha, "Work-Item");
 				const session = trailer(root, sha, "Agent-Session");
 				if (!UUID.test(workId) || !/^[a-z][a-z0-9-]*:\S+$/.test(session))
 					throw new Error(`${sha}: invalid Work or session trailer`);
 				const peer = peers.get(sha);
-				const { personal, loginId, identity, currentSession } = peer
-					? actor(peer.auth)
-					: (local ??= actor(row(read(["auth", "status", "--json"]))));
-				const { work, attempt } = peer ?? currentWork(read, workId);
+				let inputs: [
+					ReturnType<typeof actor>,
+					Awaited<ReturnType<typeof currentWork>>,
+				];
+				if (peer) {
+					const answer = await peer;
+					inputs = [actor(answer.auth), answer];
+				} else {
+					let work = workReads.get(workId);
+					if (!work) {
+						work = currentWork(read, workId);
+						workReads.set(workId, work);
+					}
+					inputs = await Promise.all([
+						(local ??= Promise.resolve()
+							.then(() => read(["auth", "status", "--json"]))
+							.then((auth) => actor(row(auth)))),
+						work,
+					]);
+				}
+				const [
+					{ personal, loginId, identity, currentSession },
+					{ work, attempt },
+				] = inputs;
 				// Stored-login reads use the selected organization and its Work access rules.
 				const matchesExecutor = personal
 					? (attempt.executorType === "external_agent" &&
@@ -174,19 +206,20 @@ export function authorizePush(
 					throw new Error(
 						`${workId}: push requires a live matching Work Attempt for ${session}`,
 					);
-				expiries.push(Date.parse(String(attempt.expiresAt)));
-				receipts.push(
-					`${update.ref} ${sha}: authorized push by Attempt ${attempt.id}`,
-				);
+				return {
+					expiry: Date.parse(String(attempt.expiresAt)),
+					receipt: `${ref} ${sha}: authorized push by Attempt ${attempt.id}`,
+				};
 			} catch (error) {
-				if (peers.size) throw deniedCommit(sha, error);
+				if (peers.size && !authorizationUnavailable(error))
+					throw deniedCommit(sha, error);
 				throw error;
 			}
-		}
-	}
-	if (expiries.some((expiry) => expiry <= now()))
+		}),
+	);
+	if (results.some(({ expiry }) => expiry <= now()))
 		throw new Error("A matching Work Attempt expired during authorization");
-	return receipts;
+	return results.map(({ receipt }) => receipt);
 }
 
 function pushSelectors(root: string) {
@@ -249,28 +282,34 @@ export async function laneRunEnded(
 
 function liveReader(root: string) {
 	const { organization, workspace } = pushSelectors(root);
-	const read: Read = (command) => {
-		// A failed read is retried for up to three minutes, which outlasts
-		// the core database's stalls. Under those stalls the backend also
-		// answers "not found" or times out, so the read is only refused once
-		// the window ends; the last answer is printed with the refusal. A
-		// successful read that denies the push still refuses at once.
-		let giveUpAt = Date.now() + 180_000;
-		let renewalWaitEnds: number | undefined;
+	const read: Read = async (command) => {
 		let args = command;
-		for (let attempt = 1; ; attempt += 1) {
-			const result = spawnSync(
-				"tedix",
-				["--organization", organization, "--workspace", workspace, ...args],
+		for (;;) {
+			const child = Bun.spawn(
+				[
+					"tedix",
+					"--organization",
+					organization,
+					"--workspace",
+					workspace,
+					...args,
+				],
 				{
 					cwd: homedir(),
 					env: detachedGitEnv(),
-					encoding: "utf8",
-					timeout: 30_000,
+					stdout: "pipe",
+					stderr: "pipe",
+					timeout: authorizationAnswerMs(),
+					killSignal: "SIGKILL",
 				},
 			);
-			if (result.status === 0) return JSON.parse(result.stdout);
-			const failure = (result.stdout ?? "") + (result.stderr ?? "");
+			const [out, err, status] = await Promise.all([
+				new Response(child.stdout).text(),
+				new Response(child.stderr).text(),
+				child.exited,
+			]);
+			if (status === 0) return JSON.parse(out);
+			const failure = out + err;
 			if (
 				args === command &&
 				command[0] === "work" &&
@@ -304,31 +343,19 @@ function liveReader(root: string) {
 				];
 				continue;
 			}
-			// The CLI says "expired" only while the dispatcher still tries to
-			// renew this lane, which a slow exchange can delay for many minutes.
-			// Keep the lane's place instead of refusing a live run's push; once
-			// the dispatcher stops renewing, the CLI reports the run ended.
-			if (LANE_CREDENTIAL_EXPIRED.test(failure)) {
-				renewalWaitEnds ??= Date.now() + LANE_RENEWAL_WAIT_MS;
-				giveUpAt = Math.max(giveUpAt, renewalWaitEnds);
-			}
-			// A credential unrenewed for minutes belongs to a stopped run, whose
-			// command can outlive it in this queue; no wait revives it.
-			if (LANE_RUN_ENDED.test(failure)) giveUpAt = Date.now();
-			const pause = Math.min(3_000 * attempt, 15_000);
-			if (Date.now() + pause >= giveUpAt) {
-				const last =
-					result.status === null
-						? "no answer within 30 s"
-						: `${result.stdout ?? ""}${result.stderr ?? ""}`
-								.replace(/\s+/g, " ")
-								.trim()
-								.slice(0, 240);
-				throw new Error(
-					`Tedix ${command.slice(0, 2).join(" ")} unavailable after ${attempt} tries (last: ${last}); push refused`,
-				);
-			}
-			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
+			const detail = String(failure || child.signalCode || `exit ${status}`)
+				.replace(/\s+/g, " ")
+				.trim()
+				.slice(0, 240);
+			const message = `Tedix ${command.slice(0, 2).join(" ")} unavailable (${detail})`;
+			if (
+				!LANE_RUN_ENDED.test(failure) &&
+				(child.signalCode ||
+					LANE_CREDENTIAL_EXPIRED.test(failure) ||
+					TRANSIENT_READ.test(failure))
+			)
+				throw new AuthorizationUnavailable(message);
+			throw new Error(message);
 		}
 	};
 	return { read, workspace, organization };
@@ -347,7 +374,7 @@ function lockTickets(lockFile: string): string[] {
  * credential store. Only answer for its own single-commit cherry-pick while
  * selected. Never send credentials or accept a command from the holder.
  */
-export function serveLaneAuthorization(
+export async function serveLaneAuthorization(
 	lane: {
 		cwd: string;
 		head: string;
@@ -364,7 +391,7 @@ export function serveLaneAuthorization(
 		const { read, workspace, organization } = liveReader(cwd);
 		if (!lane.agentSession && process.env.TEDIX_EXTERNAL_AGENT) {
 			// A native harness can supply the session to the CLI implicitly.
-			const auth = row(read(["auth", "status", "--json"]));
+			const auth = row(await read(["auth", "status", "--json"]));
 			const key = row(
 				row(auth.externalAgent).currentSession,
 			).externalSessionKey;
@@ -380,7 +407,7 @@ export function serveLaneAuthorization(
 		const unix = join(dir, `auth-${process.pid}.sock`);
 		Bun.serve({
 			unix,
-			fetch(request, server) {
+			async fetch(request, server) {
 				server.timeout(request, 0); // The CLI bounds each live read.
 				try {
 					const after = new URL(request.url).pathname.slice(1);
@@ -408,9 +435,12 @@ export function serveLaneAuthorization(
 						throw new Error("Candidate does not match the queued commit");
 					const workId = trailer(cwd, head, "Work-Item");
 					if (!UUID.test(workId)) throw new Error("Invalid Work trailer");
-					const auth = row(read(["auth", "status", "--json"]));
+					const [authResult, { work, attempt }] = await Promise.all([
+						read(["auth", "status", "--json"]),
+						currentWork(read, workId),
+					]);
+					const auth = row(authResult);
 					const { loginId, identity, currentSession } = actor(auth);
-					const { work, attempt } = currentWork(read, workId);
 					// The hook applies the same checks to every commit. Return only
 					// the fields it checks, never a cached verdict or CLI profile.
 					return Response.json({
@@ -447,7 +477,9 @@ export function serveLaneAuthorization(
 						},
 					});
 				} catch (error) {
-					return new Response(String(error), { status: 403 });
+					return new Response(String(error), {
+						status: authorizationUnavailable(error) ? 503 : 403,
+					});
 				}
 			},
 		});
@@ -475,7 +507,19 @@ async function laneInputs(
 		},
 		redirect: "error",
 		signal,
+	}).catch((error: unknown) => {
+		const code = (error as NodeJS.ErrnoException | undefined)?.code;
+		if (
+			code &&
+			/^(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|ENOENT)$/.test(code)
+		)
+			throw new AuthorizationUnavailable(
+				`Lane authorization socket unavailable (${code})`,
+			);
+		throw error;
 	});
+	if (response.status === 503)
+		throw new AuthorizationUnavailable(await response.text());
 	if (!response.ok) throw new Error(await response.text());
 	const result = row(await response.json());
 	if (
@@ -491,7 +535,9 @@ async function laneInputs(
 	};
 }
 
-export const ADMISSION_ANSWER_MS = 30_000;
+export function authorizationAnswerMs(): number {
+	return pushLoadBudget(30_000);
+}
 
 /**
  * Before a train's gates: whether a queued lane's own process still
@@ -501,7 +547,7 @@ export async function checkQueuedLane(
 	root: string,
 	ticket: string,
 	lane: { head: string; base: string; authSocket?: string },
-	timeoutMs = ADMISSION_ANSWER_MS,
+	timeoutMs = authorizationAnswerMs(),
 ): Promise<{ denied?: string; late?: true }> {
 	try {
 		const reader = liveReader(root);
@@ -512,7 +558,7 @@ export async function checkQueuedLane(
 			reader,
 			AbortSignal.timeout(timeoutMs),
 		);
-		authorizePush(
+		await authorizePush(
 			root,
 			[{ ref: "refs/heads/main", before: lane.base, after: lane.head }],
 			reader.read,
@@ -521,8 +567,7 @@ export async function checkQueuedLane(
 		);
 		return {};
 	} catch (error) {
-		if (error instanceof DOMException && error.name === "TimeoutError")
-			return { late: true };
+		if (authorizationUnavailable(error)) return { late: true };
 		return { denied: error instanceof Error ? error.message : String(error) };
 	}
 }
@@ -549,16 +594,16 @@ async function authorizeTrain(
 	)
 		throw new Error("Invalid push train update");
 	const tickets = lockTickets(join(common, "push-queue.lock")).slice(1);
-	const inputs = new Map<string, PeerInputs>();
-	await Promise.all(
-		Object.entries(peers).map(async ([sha, ticket]) => {
-			if (
-				!/^[a-f0-9]{40}$/.test(sha) ||
-				typeof ticket !== "string" ||
-				!/^\d+-\d+$/.test(ticket) ||
-				!tickets.includes(ticket)
-			)
-				throw new Error("Unknown push train ticket");
+	const inputs = new Map<string, Promise<PeerInputs>>();
+	for (const [sha, ticket] of Object.entries(peers)) {
+		if (
+			!/^[a-f0-9]{40}$/.test(sha) ||
+			typeof ticket !== "string" ||
+			!/^\d+-\d+$/.test(ticket) ||
+			!tickets.includes(ticket)
+		)
+			throw new Error("Unknown push train ticket");
+		const answer = (async () => {
 			try {
 				const pid = Number(ticket.split("-")[1]);
 				process.kill(pid, 0);
@@ -572,22 +617,26 @@ async function authorizeTrain(
 					trailer(root, sha, "Agent-Session") !== lane.agentSession
 				)
 					throw new Error("Push train session mismatch");
-				inputs.set(
+				return await laneInputs(
+					lane,
+					ticket,
 					sha,
-					await laneInputs(
-						lane,
-						ticket,
-						sha,
-						reader,
-						AbortSignal.timeout(ADMISSION_ANSWER_MS),
-					),
+					reader,
+					AbortSignal.timeout(authorizationAnswerMs()),
 				);
 			} catch (error) {
+				if (authorizationUnavailable(error)) throw error;
 				throw deniedCommit(sha, error);
 			}
-		}),
-	);
-	return authorizePush(root, updates, reader.read, Date.now, inputs);
+		})();
+		void answer.catch(() => {});
+		inputs.set(sha, answer);
+	}
+	const [receipts] = await Promise.all([
+		authorizePush(root, updates, reader.read, Date.now, inputs),
+		Promise.all(inputs.values()),
+	]);
+	return receipts;
 }
 
 if (import.meta.main) {
@@ -607,10 +656,14 @@ if (import.meta.main) {
 		const peers = process.env.TEDIX_PUSH_TRAIN_PEERS;
 		const receipts = peers
 			? await authorizeTrain(root, updates, reader, row(JSON.parse(peers)))
-			: authorizePush(root, updates, reader.read);
+			: await authorizePush(root, updates, reader.read);
 		for (const receipt of receipts) console.error(`pre-push: ${receipt}`);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
+		if (authorizationUnavailable(error)) {
+			console.error(`pre-push: Work authorization unavailable: ${message}`);
+			process.exit(TIMED_OUT);
+		}
 		// The queue reads this line back into the push result and retry record.
 		console.error(
 			message.startsWith("authorization failed for ")
