@@ -72,10 +72,10 @@ export const graphSync = authed.graph.sync
 			5 * 60 * 1000,
 		);
 		if (!acquiredRepairLease) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"Graph projection repair is already active for this organization",
-			);
+			throw baseErrorConstructors.CONFLICT({
+				message:
+					"Graph projection repair is already active for this organization",
+			});
 		}
 		const baseline = await (async () => {
 			try {

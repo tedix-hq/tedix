@@ -1,11 +1,106 @@
-import type { GraphProjectionMaintenanceRun } from "@tedix/db/schema/graph-projection";
-import { describe, expect, it } from "vite-plus/test";
+import { DatabaseSync } from "node:sqlite";
+import { createRouterClient } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import {
+	graphProjectionConsumers,
+	type GraphProjectionMaintenanceRun,
+	graphProjectionOutbox,
+	graphProjectionReadiness,
+} from "@tedix/db/schema/graph-projection";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { repairGraphProjectionCore } from "../../services/graph-projection-repair";
+import type { BaseContext } from "../orpc";
 import {
 	graphGdsTaskFromRun,
 	graphGdsTaskId,
 	validateGraphGdsMaintenanceRequest,
 } from "./memory-graph/graph-gds-tasks";
+import { graphSync } from "./memory-graph/graph-sync";
 import { requireGraphMaintenanceAuthority } from "./memory-graph/policy-operations";
+
+vi.mock("../../integrations/graph-db/client", () => ({
+	createGraphWriter: () => ({}),
+	getGraphClient: () => ({ isHealthy: async () => true }),
+}));
+
+vi.mock(
+	import("../../services/graph-projection-schema"),
+	async (importOriginal) => ({
+		...(await importOriginal()),
+		ensureGraphProjectionSchema: async () => {},
+	}),
+);
+
+vi.mock(
+	import("../../services/graph-projection-repair"),
+	async (importOriginal) => ({
+		...(await importOriginal()),
+		repairGraphProjectionCore: vi.fn(),
+	}),
+);
+
+it("returns CONFLICT when a second repair runs for the same organization", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(
+		schemaDdl(
+			graphProjectionConsumers,
+			graphProjectionOutbox,
+			graphProjectionReadiness,
+		),
+	);
+	const repairStarted = Promise.withResolvers<void>();
+	const finishRepair = Promise.withResolvers<void>();
+	vi.mocked(repairGraphProjectionCore).mockImplementationOnce(async () => {
+		repairStarted.resolve();
+		await finishRepair.promise;
+		return {
+			checkpoint: { phase: "domains", cursor: null },
+			pagesProcessed: 1,
+			domainsProjected: 0,
+			factsProjected: 0,
+			edgesProjected: 0,
+			projectedByKind: {},
+			canonicalD1QueriesUsed: 1,
+			stoppedReason: "max_pages",
+		};
+	});
+
+	const client = createRouterClient(
+		{ graphSync },
+		{
+			context: {
+				db: createDbClient(createD1Facade(sqlite)),
+				organizationId: "00000000-0000-4000-8000-000000000501",
+				authType: "user",
+				userRole: "owner",
+				userId: "owner",
+				user: { sub: "owner", permissions: ["tedis:update"] },
+				headers: new Headers(),
+				env: { ENVIRONMENT: "test" } as CloudflareEnv,
+				url: new URL("https://api.tedix.test/memory/graph/sync"),
+			} as BaseContext,
+		},
+	);
+
+	const firstRepair = client.graphSync({ maxPages: 1 });
+	try {
+		await Promise.race([
+			repairStarted.promise,
+			firstRepair.then(() => {
+				throw new Error("The first repair finished before reaching the pause");
+			}),
+		]);
+		await expect(client.graphSync({ maxPages: 1 })).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+	} finally {
+		finishRepair.resolve();
+		await firstRepair;
+	}
+});
 
 function completedRun(
 	result: GraphProjectionMaintenanceRun["result"],
