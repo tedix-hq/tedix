@@ -318,8 +318,7 @@ export class WorkRunner {
 		this.renewLease = this.deps.createHeartbeat(options.scope);
 		this.latestAttempt = latestLeaseAttempt(
 			options.scope,
-			this.ownerEnv,
-			this.deps.cli,
+			deps.cli ? { env: this.ownerEnv, read: deps.cli } : undefined,
 		);
 		const worker = deps.createHeartbeat
 			? undefined

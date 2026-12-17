@@ -1,4 +1,9 @@
-import { CLI_ATTEMPT_BATCH_SIZE } from "@tedix/api-contract/schemas/work-cli-projections";
+import {
+	CLI_ATTEMPT_BATCH_SIZE,
+	ListWorkAttemptCliProjectionResultSchema,
+} from "@tedix/api-contract/schemas/work-cli-projections";
+import { createLaneReporter } from "./lane-reporter";
+import { connectionNativeBootstrapCache } from "./native-bootstrap-cache";
 import { DispatchReadTrace } from "./dispatch-read-trace";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setImmediate } from "node:timers/promises";
@@ -123,12 +128,27 @@ export async function cli<T>(
 
 export function latestLeaseAttempt(
 	scope: string[],
-	env: NodeJS.ProcessEnv,
-	read: typeof cli,
+	test?: { env: NodeJS.ProcessEnv; read: typeof cli },
 ) {
-	const attempts = recentLeaseAttempts(scope, env, read, 1);
+	// Reuse a scoped owner connection for lease reads. Starting a new CLI for
+	// each batch spends the read deadline on startup and gateway discovery.
+	const owner = createLaneReporter("work.list_work_attempt_cli_rows", {
+		timeoutMs: LEASE_READ_BUDGET_MS,
+		allowExplicitCredentials: true,
+		bootstrapCache: connectionNativeBootstrapCache(),
+	});
+	const attempts = test
+		? recentLeaseAttempts(scope, test.env, test.read, 1)
+		: batchLeaseAttempts(1, async (input) =>
+				ListWorkAttemptCliProjectionResultSchema.parse(
+					await owner.report(input, scope),
+				),
+			);
 	return async (id: string) => (await attempts(id))[0];
 }
+
+const LEASE_READ_BUDGET_MS = 10_000;
+type AttemptPage = { workItemId: string; data: WorkAttempt[] };
 
 export function recentLeaseAttempts(
 	scope: string[],
@@ -136,30 +156,40 @@ export function recentLeaseAttempts(
 	read: typeof cli,
 	limit: 1 | 2,
 ) {
-	// Expiry timers often fire together. Bound the number of CLI children
-	// checking ownership without queuing renewals behind those reads.
+	return batchLeaseAttempts(limit, (input) =>
+		read<{ pages?: AttemptPage[] }>(
+			[
+				...scope,
+				"work",
+				"attempts-projection",
+				"--input",
+				JSON.stringify(input),
+			],
+			env,
+			undefined,
+			undefined,
+			LEASE_READ_BUDGET_MS,
+		),
+	);
+}
+
+function batchLeaseAttempts(
+	limit: 1 | 2,
+	read: (input: { workItemIds: string[]; limit: number }) => Promise<{
+		pages?: AttemptPage[];
+	}>,
+) {
+	// Expiry timers often fire together. Reserve a bounded queue for lease
+	// reads, independent of ordinary dispatcher reads and renewals.
 	const queue = serialCalls(() => 2);
-	type Page = { workItemId: string; data: WorkAttempt[] };
-	let batch: { ids: Set<string>; pages: Promise<Page[]> } | undefined;
+	let batch: { ids: Set<string>; pages: Promise<AttemptPage[]> } | undefined;
 	return async (id: string) => {
 		if (!batch || batch.ids.size >= CLI_ATTEMPT_BATCH_SIZE) {
 			const ids = new Set<string>();
 			const pages = setImmediate().then(() =>
 				queue(async () => {
 					if (batch?.ids === ids) batch = undefined;
-					const result = await read<{ pages?: Page[] }>(
-						[
-							...scope,
-							"work",
-							"attempts-projection",
-							"--input",
-							JSON.stringify({ workItemIds: [...ids], limit }),
-						],
-						env,
-						undefined,
-						undefined,
-						10_000,
-					);
+					const result = await read({ workItemIds: [...ids], limit });
 					if (!result.pages) throw new Error("Missing batched Attempt pages");
 					return result.pages;
 				}),

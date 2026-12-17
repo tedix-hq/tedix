@@ -1,4 +1,5 @@
 import cliNativeEndpoints from "@tedix/api-contract/assets/cli-native-endpoints.v1.json";
+import { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,7 +7,9 @@ import { join } from "node:path";
 import { TedixHomeClient } from "./home-client";
 import type { TedixHomeClientOptions } from "./home-client-transport";
 import { createLaneHeartbeat, createLaneStepSender } from "./lane-heartbeat";
+import { latestLeaseAttempt } from "./lane-dispatch-calls";
 import { createLeaseWatch } from "./lane-leases";
+import { TEDIX_CONNECT_MCP_URL } from "./oauth-scope-selection";
 import { createRunStepLog } from "./lane-steps";
 import { parseOptions } from "./options";
 import type { WorkAttemptKey, WorkAttemptStore } from "./work-attempt-store";
@@ -219,6 +222,62 @@ function makeContext(
 	};
 	return { ctx, sources, attemptStore, nativeCalls };
 }
+
+test("batches lease reads over one scoped native connection and rejects a missing page", async () => {
+	const missing = "55555555-5555-4555-8555-555555555555";
+	const attempt = WorkAttemptSchema.parse({
+		...attemptRow({ externalSessionKey: SESSION }),
+		orgId: TEST_ORG,
+		workItemId: ITEM,
+		executorSessionId: null,
+		runId: null,
+		admissionId: null,
+		metadata: {},
+	});
+	const fixture = makeContext({}, undefined, () => ({
+		data: [],
+		nextCursor: null,
+		pages: [{ workItemId: ITEM, data: [attempt], nextCursor: null }],
+	}));
+	const connections = new Set<TedixHomeClient>();
+	const call = spyOn(TedixHomeClient.prototype, "callTool").mockImplementation(
+		function (this: TedixHomeClient, name, input) {
+			connections.add(this);
+			return fixture.ctx.client.callTool(name, input);
+		},
+	);
+	const previous = process.env.TEDIX_MCP_BEARER_TOKEN;
+	process.env.TEDIX_MCP_BEARER_TOKEN = "fixture-token";
+	try {
+		const latest = latestLeaseAttempt([
+			"--workspace",
+			"test",
+			"--organization",
+			TEST_ORG,
+			"--url",
+			TEDIX_CONNECT_MCP_URL,
+		]);
+		const [found, absent] = await Promise.allSettled([
+			latest(ITEM),
+			latest(missing),
+		]);
+		expect(found).toEqual({ status: "fulfilled", value: attempt });
+		expect(absent).toEqual({
+			status: "rejected",
+			reason: new Error(`Missing Attempt page for ${missing}`),
+		});
+		expect(await latest(ITEM)).toEqual(attempt);
+		expect(connections.size).toBe(1);
+		expect(fixture.sources).toEqual([
+			`work.list_work_attempt_cli_rows(${JSON.stringify({ workItemIds: [ITEM, missing], limit: 1 })})`,
+			`work.list_work_attempt_cli_rows(${JSON.stringify({ workItemIds: [ITEM], limit: 1 })})`,
+		]);
+	} finally {
+		call.mockRestore();
+		if (previous === undefined) delete process.env.TEDIX_MCP_BEARER_TOKEN;
+		else process.env.TEDIX_MCP_BEARER_TOKEN = previous;
+	}
+});
 
 async function capture(
 	args: string,
