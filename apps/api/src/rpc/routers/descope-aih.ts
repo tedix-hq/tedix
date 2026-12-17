@@ -280,7 +280,7 @@ export const createMcpClientProcedure = authedOs.createMcpClient
 			});
 		} catch (error) {
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
+				ErrorCodes.BAD_GATEWAY,
 				error instanceof Error
 					? `AIH client create failed: ${error.message}`
 					: "AIH client create failed",
@@ -543,7 +543,7 @@ export const issueCiMcpCredentialProcedure = authedOs.issueCiMcpCredential
 		} catch (error) {
 			if (error instanceof ORPCError) throw error;
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
+				ErrorCodes.BAD_GATEWAY,
 				error instanceof Error
 					? `CI MCP credential issuance failed: ${error.message}`
 					: "CI MCP credential issuance failed",
