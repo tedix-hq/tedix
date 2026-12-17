@@ -25,28 +25,37 @@ const assignmentsOs = implement(
 ).$context<BaseContext>();
 const authedOs = assignmentsOs.use(withAuth);
 
+async function resolveMcpAccessApp(
+	context: BaseContext,
+	orgId: string,
+	input: { appId?: string; appSlug?: string },
+) {
+	if (!input.appId && !input.appSlug) {
+		return null;
+	}
+
+	const app = input.appId
+		? await getAppById(context.db, input.appId)
+		: await getAppBySlug(context.db, input.appSlug!.trim());
+	if (!app || app.organizationId !== orgId) {
+		throw createError(ErrorCodes.NOT_FOUND, "App not found");
+	}
+	if (input.appSlug && app.slug !== input.appSlug.trim().toLowerCase()) {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"appId and appSlug refer to different apps",
+		);
+	}
+	return app;
+}
+
 async function loadMcpAccessBatchApps(
 	context: BaseContext,
 	orgId: string,
 	input: { appId?: string; appSlug?: string },
 ) {
-	if (input.appId || input.appSlug) {
-		const app = input.appId
-			? await getAppById(context.db, input.appId)
-			: await getAppBySlug(context.db, input.appSlug!.trim());
-		if (!app || app.organizationId !== orgId) {
-			throw createError(ErrorCodes.NOT_FOUND, "App not found");
-		}
-		if (input.appSlug && app.slug !== input.appSlug.trim().toLowerCase()) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"appId and appSlug refer to different apps",
-			);
-		}
-		return [app];
-	}
-
-	return getAppsByOrganization(context.db, orgId);
+	const app = await resolveMcpAccessApp(context, orgId, input);
+	return app ? [app] : getAppsByOrganization(context.db, orgId);
 }
 
 async function loadMcpAccessBatchTedis(
@@ -103,24 +112,11 @@ export const validateMcpAccessProcedure = authedOs.validateMcpAccess
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
 
-		if (!input.appId && !input.appSlug) {
+		const app = await resolveMcpAccessApp(context, orgId, input);
+		if (!app) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"Either appId or appSlug is required",
-			);
-		}
-
-		const app = input.appId
-			? await getAppById(context.db, input.appId)
-			: await getAppBySlug(context.db, input.appSlug!.trim());
-		if (!app || app.organizationId !== orgId) {
-			throw createError(ErrorCodes.NOT_FOUND, "App not found");
-		}
-
-		if (input.appSlug && app.slug !== input.appSlug.trim().toLowerCase()) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"appId and appSlug refer to different apps",
 			);
 		}
 

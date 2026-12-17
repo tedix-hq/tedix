@@ -96,7 +96,7 @@ function context(): BaseContext {
 			id: "key-1",
 			name: "test",
 			organizationId: ORG_ID,
-			scopes: ["platform:admin", "tedis:write"],
+			scopes: ["platform:admin", "tedis:read", "tedis:write"],
 		},
 		authType: "apikey",
 		db: {} as BaseContext["db"],
@@ -161,6 +161,26 @@ beforeEach(() => {
 	});
 	mocks.getAppsByOrganization.mockResolvedValue([]);
 });
+
+it.each(["validateMcpAccess", "validateMcpAccessBatch"] as const)(
+	"%s rejects conflicting app selectors",
+	async (procedure) => {
+		const client = createRouterClient(tediAppAssignmentsContractRouter, {
+			context: context(),
+		});
+
+		await expect(
+			client[procedure]({
+				appId: APP_ID,
+				appSlug: "another-app",
+				tediId: TEDI_ID,
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: "appId and appSlug refer to different apps",
+		});
+	},
+);
 
 describe("create surfaces the AIH client sync outcome", () => {
 	it("reports a skipped sync in the returned payload, not only in a log", async () => {
