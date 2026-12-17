@@ -182,9 +182,11 @@ export function OsSettingsFrame({
 		canReadBilling,
 		isDesktop: Boolean(desktopShell()),
 	});
-	const active = groups
+	const path = pathname.replace(/\/$/, "");
+	const [active] = groups
 		.flatMap((group) => group.items)
-		.find((item) => item.path === pathname.replace(/\/$/, ""));
+		.filter((item) => path === item.path || path.startsWith(`${item.path}/`))
+		.sort((a, b) => b.path.length - a.path.length);
 	return (
 		<SidebarProvider
 			contained
