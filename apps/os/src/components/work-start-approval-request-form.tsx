@@ -1,5 +1,5 @@
 import { useStore } from "@tanstack/react-form";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import * as z from "zod";
 import { FormInput } from "@/components/forms/form-input";
@@ -24,6 +24,7 @@ import {
 } from "@/components/work-form-pickers";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { workSchedulerQueryOptions } from "@/lib/query-options/work-operations";
 import { ApprovalRequestError } from "./work-operations-shared";
@@ -116,7 +117,16 @@ export function WorkStartApprovalRequestForm({
 		form.store,
 		(state) => state.values.approverType,
 	);
-	const approverOptions = usePrincipalOptions(approverType);
+	const choosingPerson = approverType === "user";
+	const requester = useQuery({
+		...userProfileQueryOptions(),
+		enabled: choosingPerson,
+	});
+	const approverOptions = usePrincipalOptions(
+		approverType,
+		choosingPerson ? requester.data?.id : undefined,
+	);
+	const requesterUnavailable = choosingPerson && !requester.data;
 	const chosenItemId = useStore(form.store, (state) => state.values.workItemId);
 	const chosenVersion = workItemPicker.versions.get(chosenItemId);
 	useEffect(() => {
@@ -176,7 +186,15 @@ export function WorkStartApprovalRequestForm({
 							label={
 								approverType === "user" ? "Choose a person" : "Choose a tedi"
 							}
-							options={approverOptions}
+							options={requesterUnavailable ? [] : approverOptions}
+							status={
+								requesterUnavailable
+									? requester.isError
+										? "error"
+										: "loading"
+									: undefined
+							}
+							onRetry={() => void requester.refetch()}
 						/>
 					)}
 				</FormField>

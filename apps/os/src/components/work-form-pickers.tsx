@@ -127,9 +127,15 @@ export function useEpicOptions(): PickerSource {
 }
 
 /** People, tedis or agents by name, for the given principal kind. */
-export function usePrincipalOptions(type: string): Option[] {
+export function usePrincipalOptions(
+	type: string,
+	excludedUserId?: string,
+): Option[] {
 	const context = useOsOperationalContext();
-	const names = useWorkPrincipalNames(context.data?.organization?.id);
+	const names = useWorkPrincipalNames(
+		context.data?.organization?.id,
+		excludedUserId,
+	);
 	return useMemo(() => {
 		const seen = new Set<string>();
 		const out: Option[] = [];
