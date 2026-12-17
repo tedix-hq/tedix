@@ -1,5 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { implement } from "@orpc/server";
+import { ZodError } from "zod";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { BlueprintApplyReceiptSchema } from "@tedix/api-contract/schemas/blueprint-provisioning";
 import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
@@ -25,6 +26,7 @@ import { resolveCreator } from "./workspace-request-context";
 import {
 	planBlueprintApply,
 	buildBlueprintApplyRows,
+	BlueprintPlanValidationError,
 	type BlueprintApplyPlan,
 } from "../../services/blueprint-provisioning";
 import { canonicalJson } from "../../lib/blueprint-digest";
@@ -133,41 +135,43 @@ async function prepare(
 	});
 	if (!revision)
 		throw createError(ErrorCodes.NOT_FOUND, "Blueprint revision not found");
+	const definition = parseStoredOsBlueprintDefinition(revision.definition);
+	let plan: BlueprintApplyPlan;
 	try {
-		const plan = await planBlueprintApply({
+		plan = await planBlueprintApply({
 			...input,
 			organizationId: blueprint.organizationId,
 			revisionId: revision.id,
-			definition: parseStoredOsBlueprintDefinition(revision.definition),
+			definition,
 		});
-		const bindings = await scheduleBindings(
-			context,
-			blueprint.organizationId,
-			plan,
-		);
-		const preflight = await resolveOsBlueprintPreflight({
-			db: context.db,
-			env: context.env,
-			organizationId: blueprint.organizationId,
-			blueprintId: blueprint.id,
-			revisionId: revision.id,
-			revision: revision.revision,
-			definition: plan.definition,
-			tediId: input.tediId ?? null,
-			stewardTediId: input.stewardTediId ?? null,
-			ownerUserId:
-				context.authType === "user" ? (context.user?.sub ?? null) : null,
-			resourceBindings: [],
-		});
-		return { blueprint, revision, plan, bindings, preflight };
 	} catch (error) {
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			error instanceof Error
-				? error.message
-				: "Invalid blueprint provisioning plan",
-		);
+		if (
+			error instanceof BlueprintPlanValidationError ||
+			error instanceof ZodError
+		)
+			throw createError(ErrorCodes.BAD_REQUEST, error.message);
+		throw error;
 	}
+	const bindings = await scheduleBindings(
+		context,
+		blueprint.organizationId,
+		plan,
+	);
+	const preflight = await resolveOsBlueprintPreflight({
+		db: context.db,
+		env: context.env,
+		organizationId: blueprint.organizationId,
+		blueprintId: blueprint.id,
+		revisionId: revision.id,
+		revision: revision.revision,
+		definition: plan.definition,
+		tediId: input.tediId ?? null,
+		stewardTediId: input.stewardTediId ?? null,
+		ownerUserId:
+			context.authType === "user" ? (context.user?.sub ?? null) : null,
+		resourceBindings: [],
+	});
+	return { blueprint, revision, plan, bindings, preflight };
 }
 
 const previewApply = authed

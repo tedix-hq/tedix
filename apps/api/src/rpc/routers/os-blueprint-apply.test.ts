@@ -141,6 +141,25 @@ const input = {
 	parameters: { eventName: "Example day" },
 };
 
+function boundSchedule(enabled: boolean) {
+	const d = definition();
+	d.provisioning!.schedules[0]!.skillId = "fictional-skill";
+	d.provisioning!.schedules[0]!.enabled = enabled;
+	const skill = {
+		id: "fictional-skill",
+		organizationId: "fictional-a",
+		lifecycleState: "active",
+		tediId: "fictional-worker",
+		files: {
+			"scripts/workflow.ts": "export default async () => ({status:'no_work'})",
+		},
+		content: `---\ncapabilities:\n  schedule:\n    cron: "7 9 * * *"\n    enabled: ${enabled}\n    params: {}\n---\nFictional scheduled work`,
+	};
+	mocks.skill.mockResolvedValue(skill);
+	mocks.tedi.mockResolvedValue({ id: "fictional-worker" });
+	return { definition: d, skill };
+}
+
 describe("generic blueprint apply", () => {
 	it("creates declared native outputs once and preserves edits on instance-key retry", async () => {
 		const declared = definition();
@@ -362,22 +381,7 @@ describe("generic blueprint apply", () => {
 	});
 	it("creates bound schedules only when the approved executable policy matches", async () => {
 		for (const enabled of [false, true]) {
-			const d = definition();
-			d.provisioning!.schedules[0]!.skillId = "fictional-skill";
-			d.provisioning!.schedules[0]!.enabled = enabled;
-			const skill = {
-				id: "fictional-skill",
-				organizationId: "fictional-a",
-				lifecycleState: "active",
-				tediId: "fictional-worker",
-				files: {
-					"scripts/workflow.ts":
-						"export default async () => ({status:'no_work'})",
-				},
-				content: `---\ncapabilities:\n  schedule:\n    cron: "7 9 * * *"\n    enabled: ${enabled}\n    params: {}\n---\nFictional scheduled work`,
-			};
-			mocks.skill.mockResolvedValue(skill);
-			mocks.tedi.mockResolvedValue({ id: "fictional-worker" });
+			const { definition: d, skill } = boundSchedule(enabled);
 			const f = fixture({ definition: d });
 			await f.client.apply(input);
 			expect(f.count("skill_schedules")).toBe(1);
@@ -404,6 +408,26 @@ describe("generic blueprint apply", () => {
 				code: "BAD_REQUEST",
 			});
 		}
+	});
+	it("returns CONFLICT from both procedures when the stored schedule differs", async () => {
+		const f = fixture({ definition: boundSchedule(false).definition });
+		await f.client.apply(input);
+		f.sqlite.exec("UPDATE skill_schedules SET cron = '8 9 * * *'");
+		for (const procedure of [f.client.previewApply, f.client.apply]) {
+			await expect(procedure(input)).rejects.toMatchObject({
+				code: "CONFLICT",
+				message: "Schedule digest conflicts with an existing schedule",
+			});
+		}
+	});
+	it("propagates unexpected schedule lookup failures from both procedures", async () => {
+		const f = fixture({ definition: boundSchedule(false).definition });
+		const failure = new Error("fictional skill query failure");
+		for (const procedure of [f.client.previewApply, f.client.apply]) {
+			mocks.skill.mockRejectedValueOnce(failure);
+			await expect(procedure(input)).rejects.toBe(failure);
+		}
+		expect(f.count("os_workspaces")).toBe(0);
 	});
 	it("resolves date offsets and rejects unresolved dates and template keys", async () => {
 		const d = definition();

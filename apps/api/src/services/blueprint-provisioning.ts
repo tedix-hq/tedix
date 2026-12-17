@@ -17,6 +17,8 @@ import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule
 import { canonicalDigest } from "../lib/blueprint-digest";
 import { buildBlueprintOutputRows } from "./blueprint-outputs";
 
+export class BlueprintPlanValidationError extends Error {}
+
 interface BlueprintPlanInput {
 	organizationId: string;
 	blueprintId: string;
@@ -42,7 +44,9 @@ function substitute(
 			/\{\{([A-Za-z][A-Za-z0-9_-]*)\}\}/g,
 			(_, name: string) => {
 				if (!Object.hasOwn(parameters, name))
-					throw new Error(`Missing blueprint parameter: ${name}`);
+					throw new BlueprintPlanValidationError(
+						`Missing blueprint parameter: ${name}`,
+					);
 				const replacement = parameters[name];
 				return typeof replacement === "string"
 					? replacement
@@ -64,12 +68,16 @@ function substitute(
 export async function planBlueprintApply(input: BlueprintPlanInput) {
 	const declared = input.definition.provisioning;
 	if (!declared)
-		throw new Error("Blueprint has no structured provisioning declaration");
+		throw new BlueprintPlanValidationError(
+			"Blueprint has no structured provisioning declaration",
+		);
 	for (const [name, spec] of Object.entries(declared.parameters)) {
 		const value = input.parameters[name];
 		if (value === undefined) {
 			if (spec.required)
-				throw new Error(`Missing blueprint parameter: ${name}`);
+				throw new BlueprintPlanValidationError(
+					`Missing blueprint parameter: ${name}`,
+				);
 			continue;
 		}
 		const type = Array.isArray(value)
@@ -78,13 +86,19 @@ export async function planBlueprintApply(input: BlueprintPlanInput) {
 				? "null"
 				: typeof value;
 		if (type !== spec.type)
-			throw new Error(`Blueprint parameter ${name} must be ${spec.type}`);
+			throw new BlueprintPlanValidationError(
+				`Blueprint parameter ${name} must be ${spec.type}`,
+			);
 		if (typeof value === "string" && !value.trim())
-			throw new Error(`Blueprint parameter ${name} must not be empty`);
+			throw new BlueprintPlanValidationError(
+				`Blueprint parameter ${name} must not be empty`,
+			);
 	}
 	for (const name of Object.keys(input.parameters))
 		if (!Object.hasOwn(declared.parameters, name))
-			throw new Error(`Unknown blueprint parameter: ${name}`);
+			throw new BlueprintPlanValidationError(
+				`Unknown blueprint parameter: ${name}`,
+			);
 	const prefix = [input.organizationId, input.blueprintId, input.instanceKey];
 	const workspaceId = await blueprintInstanceId([...prefix, "workspace"]);
 	const projectId = declared.project
@@ -109,10 +123,17 @@ export async function planBlueprintApply(input: BlueprintPlanInput) {
 			!/T.*(?:Z|[+-]\d\d:\d\d)$/.test(source) ||
 			!Number.isFinite(Date.parse(source))
 		)
-			throw new Error(`Invalid date parameter: ${row.targetAt.parameter}`);
-		row.targetAt = new Date(
+			throw new BlueprintPlanValidationError(
+				`Invalid date parameter: ${row.targetAt.parameter}`,
+			);
+		const target = new Date(
 			Date.parse(source) + row.targetAt.offsetMinutes * 60_000,
-		).toISOString();
+		);
+		if (!Number.isFinite(target.getTime()))
+			throw new BlueprintPlanValidationError(
+				`Invalid date parameter: ${row.targetAt.parameter}`,
+			);
+		row.targetAt = target.toISOString();
 	}
 	definition.provisioning = provisioning;
 	for (const date of [
@@ -124,20 +145,27 @@ export async function planBlueprintApply(input: BlueprintPlanInput) {
 			(!/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(date) ||
 				!Number.isFinite(Date.parse(date)))
 		)
-			throw new Error(
+			throw new BlueprintPlanValidationError(
 				`Blueprint target must be a timezone-aware date: ${date}`,
 			);
 	}
 	for (const schedule of provisioning.schedules) {
-		nextSkillScheduleFireAt(schedule.cron, Date.now());
+		try {
+			nextSkillScheduleFireAt(schedule.cron, Date.now());
+		} catch (error) {
+			if (!(error instanceof Error)) throw error;
+			throw new BlueprintPlanValidationError(error.message, { cause: error });
+		}
 		if (schedule.enabled && !schedule.skillId)
-			throw new Error(
+			throw new BlueprintPlanValidationError(
 				`Enabled schedule ${schedule.key} requires a governed executable skill binding`,
 			);
 	}
 	const names = definition.gadgets.map((app) => app.name);
 	if (new Set(names).size !== names.length)
-		throw new Error("Blueprint app names must be unique");
+		throw new BlueprintPlanValidationError(
+			"Blueprint app names must be unique",
+		);
 	const planSha256 = await canonicalDigest({
 		revisionId: input.revisionId,
 		workspaceName: input.workspaceName,
