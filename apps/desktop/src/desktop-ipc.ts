@@ -35,7 +35,7 @@ import {
 	saveAccount,
 } from "./plugin-account";
 import { setRunnerField } from "./runners-file";
-import { saveSettings } from "./setup-runtime";
+import { changed, saveSettings, steps } from "./setup-runtime";
 import { type SetupAction, setupAction } from "./setup-actions";
 import { setupState } from "./setup-state";
 import { configDir } from "./shell";
@@ -186,6 +186,12 @@ export function registerDesktopIpc({
 						". The choice was not saved.",
 				);
 			saveAccount(host, account);
+			if (host === "codex") {
+				steps["check:codex"] = {
+					done: `Tedix plugin passed the preferred account check · ${new Date().toLocaleString()}`,
+				};
+				changed();
+			}
 			await dialog.showMessageBox(window, {
 				message: name + " used " + actual.email,
 				detail:

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
 	agentConnectionProblem,
 	agentGrant,
+	chatGptPlugin,
 	checkedTedixAccount,
 	claudeAiConnection,
 	claudePluginConnection,
@@ -209,6 +210,25 @@ test("only an unambiguous agent grant is used and an unrelated connector is not 
 		approvedScopes: [],
 		updatedAt: "today",
 	};
+	const now = Date.now();
+	const chat = {
+		...grant,
+		clientName: "ChatGPT",
+		clientId: "https://chatgpt.com/oauth/example/client.json",
+		updatedAt: new Date(now - 1000).toISOString(),
+		lastSuccessfulCallAt: new Date(now).toISOString(),
+	};
+	const codex = {
+		...chat,
+		clientId: "https://chatgpt.com/oauth/codex/client.json",
+	};
+	assert.equal(chatGptPlugin([codex], "example", now).lastCall, undefined);
+	assert.equal(chatGptPlugin([chat, codex], "example", now).lastCall, now);
+	assert.equal(chatGptPlugin([chat], "another", now).lastCall, undefined);
+	assert.equal(
+		chatGptPlugin([{ ...chat, status: "revoked" }], "example", now).lastCall,
+		undefined,
+	);
 	assert.equal(agentGrant("claude", [grant]), grant);
 	assert.equal(
 		agentGrant("claude", [grant, { ...grant, clientId: "other" }]),

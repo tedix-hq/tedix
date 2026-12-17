@@ -114,7 +114,7 @@ function profile(result: {
 // Read the shared plugin itself. The standalone Tedix MCP server has a separate login.
 export async function codexPluginAccounts(
 	command: string,
-	selected?: PluginAccount,
+	selection?: PluginAccount | "preferred",
 ): Promise<PluginAccount[]> {
 	const child = spawn(command, ["app-server"], {
 		cwd: homedir(),
@@ -199,7 +199,17 @@ export async function codexPluginAccounts(
 							emailPattern.test(r.profile_email),
 					)
 					.map((r) => ({ email: r.profile_email, key: r.link_id }));
-				if (!selected) return accounts;
+				if (!selection) return accounts;
+				const preferred =
+					selection === "preferred" ? preferredAccount("codex") : undefined;
+				const selected =
+					selection === "preferred"
+						? accounts.find((a) => a.email === preferred)
+						: selection;
+				if (!selected)
+					throw new Error(
+						"Tedix plugin found. Choose a Tedix account to check it.",
+					);
 				if (
 					!accounts.some(
 						(a) => a.key === selected.key && a.email === selected.email,
@@ -219,7 +229,12 @@ export async function codexPluginAccounts(
 						arguments: { link_id: selected.key },
 					},
 				);
-				return [{ email: profile(result), key: selected.key }];
+				const email = profile(result);
+				if (email.toLowerCase() !== selected.email.toLowerCase())
+					throw new Error(
+						"The Tedix plugin returned a different account. Choose your account again.",
+					);
+				return [{ email, key: selected.key }];
 			}
 			cursor = page.nextCursor ?? null;
 		} while (cursor);

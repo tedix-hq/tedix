@@ -118,11 +118,14 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   Claude (Cowork), **Connect Claude** opens Claude's own add-connector
   dialog with the Tedix connector filled in, and the row shows Connected
   once the account's connector checks in. If custom connectors are
-  unavailable, save the bundled plugin ZIP for Claude's upload screen. For ChatGPT (Chat), the row gives steps to add
-  `https://connect.mcp.tedix.dev/mcp` as a custom MCP server on chatgpt.com
-  (Business or Enterprise workspaces). Both chat rows show Connected once
-  that app's own Tedix sign-in is active. Local tasks and session sharing are set up separately in
-  **Settings → Agents**.
+  unavailable, save the bundled plugin ZIP for Claude's upload screen.
+  In **Settings → Agents**, choose **Check plugin** under Codex to read your
+  Tedix profile through the workspace plugin using your preferred account.
+  The local plugin with hooks is listed separately. Under **ChatGPT (Chat)**,
+  **Check again** looks for a ChatGPT authorization for the selected organization
+  and a successful Tedix call in the past day. To test it, ask ChatGPT to
+  show your Tedix account, then check again. Use **Open Plugins** to set it up.
+  Local tasks and session sharing are configured separately.
 - **The command-line tool.** With no `tedix` installed, the app links its own
   copy and adds `~/.local/bin` to your shell profile if it is missing. A
   separate install is left alone until you choose **Let the app manage it**:

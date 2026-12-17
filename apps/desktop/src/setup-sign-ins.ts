@@ -26,6 +26,7 @@ import {
 	stops,
 	tedix,
 } from "./setup-runtime";
+import { chatGptPlugin } from "./tool-connection";
 import { findTedix, lastLine } from "./shell";
 
 export let signedIn = false;
@@ -336,14 +337,28 @@ export async function revokeReplacedSignIns(
 	return revoked;
 }
 
-/** Reads the person's grants through Connect; never starts an agent or a model. */
+export function chatGptStatus() {
+	const now = Date.now();
+	if (
+		!signedIn ||
+		!serverGrants ||
+		grantIdentity !== `${loginIdentity}:${organization()}` ||
+		now - grantsReadAt > GRANTS_KEPT_MS
+	)
+		return { status: "ChatGPT sign-in unverified" };
+	return {
+		...chatGptPlugin(serverGrants, organization(), now),
+		checkedAt: grantsReadAt,
+	};
+}
+
 /**
  * Reads the server's sign-ins for this organization. The last answer stays
  * while the read runs (it can take 30 seconds) and through a failed read for
  * up to five minutes, so one brief outage does not flag every agent; after
  * that a stale grant is never reported as current.
  */
-export async function readConnectionGrants(): Promise<void> {
+export async function readConnectionGrants(): Promise<true | undefined> {
 	let read = false;
 	const org = organization();
 	const identity = `${loginIdentity}:${org}`;
@@ -388,6 +403,7 @@ export async function readConnectionGrants(): Promise<void> {
 			localSignIns = local;
 			grantsReadAt = Date.now();
 			read = true;
+			return true;
 		}
 	} catch {
 		// Cleared below.

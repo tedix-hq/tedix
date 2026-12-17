@@ -1,6 +1,49 @@
 import type { McpAuthorization } from "@tedix/api-contract/schemas/mcp-grant";
 export type Connection = "signed-in" | "signed-out" | "unknown";
 
+// ChatGPT and Codex share a domain, but have distinct OAuth client documents.
+export function chatGptPlugin(
+	grants: McpAuthorization[],
+	org: string,
+	now: number,
+) {
+	const matches = grants.filter(
+		(g) =>
+			g.selectedTenantIds.includes(org) &&
+			/^https:\/\/chatgpt\.com\/oauth\/(?:(?!codex\/)[A-Za-z0-9_-]+\/)?client\.json$/.test(
+				g.clientId,
+			),
+	);
+	if (matches.length !== 1)
+		return {
+			status: matches.length
+				? "Multiple ChatGPT connections"
+				: "No ChatGPT connection found for this organization",
+		};
+	const grant = matches[0]!;
+	if (
+		grant.status === "revoked" ||
+		grant.providerStatus === "missing" ||
+		(grant.expiresAt && Date.parse(grant.expiresAt) <= now)
+	)
+		return { status: "Sign in to Tedix again in ChatGPT" };
+	if (
+		grant.providerStatus !== "present" ||
+		(grant.expiresAt && !Number.isFinite(Date.parse(grant.expiresAt)))
+	)
+		return { status: "Couldn’t verify ChatGPT sign-in" };
+	const call = Date.parse(grant.lastSuccessfulCallAt ?? "");
+	return {
+		status: "Tedix authorized",
+		lastCall:
+			call <= now &&
+			now - call < 86400000 &&
+			call >= Date.parse(grant.updatedAt)
+				? call
+				: undefined,
+	};
+}
+
 export function claudePluginConnection(output: string): Connection {
 	const plain = output.replace(/\x1b\[[0-9;]*m/g, "");
 	if (!/^\s*URL: https:\/\/connect\.mcp\.tedix\.dev\/mcp\s*$/m.test(plain))

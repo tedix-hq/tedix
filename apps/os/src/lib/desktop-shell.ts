@@ -135,6 +135,7 @@ export interface SetupState {
 	open: boolean;
 	desktopApps: Partial<Record<"t3", boolean>> &
 		Record<Exclude<DesktopApp, "t3">, boolean>;
+	chatGpt?: { status: string; lastCall?: number; checkedAt?: number };
 	/**
 	 * Tedix in Claude chat and Cowork: the Claude account's connector, as the
 	 * last `claude mcp list` reported it. `absent`: the account has no Tedix

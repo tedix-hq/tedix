@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vite-plus/test";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
+import { AgentsBody } from "./desktop-agents-body";
 import { SessionsPanel } from "./desktop-sessions-panel";
 import { ThisMacBody } from "./desktop-this-mac";
 
@@ -85,6 +86,52 @@ test("Sessions shows a skeleton while loading and reports rejected capture chang
 	} finally {
 		act(() => root.unmount());
 		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+test("a failed local inventory still allows separate Codex and ChatGPT checks", () => {
+	const state = {
+		status: { runners: [] },
+		setup: {
+			app: { state: "out" },
+			steps: {},
+			desktopApps: { chatgpt: true },
+			chatGpt: { status: "Tedix authorized", checkedAt: Date.now() },
+			tools: [
+				{
+					id: "codex",
+					executor: "codex",
+					found: "found",
+					desktop: true,
+					tedix: "unknown",
+				},
+			],
+		},
+	} as unknown as PanelState;
+	const setup = vi.fn<DesktopShellApi["setup"]>().mockResolvedValue(undefined);
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		act(() =>
+			root.render(
+				<AgentsBody
+					state={state}
+					api={{ setup } as unknown as DesktopShellApi}
+				/>,
+			),
+		);
+		const buttons = Array.from(host.querySelectorAll("button"));
+		for (const label of ["Check plugin", "Check again"])
+			buttons.find((b) => b.textContent === label)?.click();
+		expect(setup.mock.calls).toEqual([
+			["check", "codex"],
+			["check", "chatgpt"],
+		]);
+		expect(host.textContent).not.toContain("Last successful Tedix call");
+	} finally {
+		act(() => root.unmount());
 		vi.unstubAllGlobals();
 	}
 });

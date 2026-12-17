@@ -197,9 +197,53 @@ function agentRows(
 			state.setup.app.state === "in" ? state.setup.app.email : "",
 		);
 		const app = TOOL_APPS[named.id];
-		const action = view.action?.recheck ? undefined : view.action;
+		const codex =
+			named.id === "codex" && named.found === "found" && state.setup.chatGpt;
+		const probe = codex ? state.setup.steps["check:codex"] : undefined;
+		const action =
+			view.action?.recheck && named.id !== "codex" ? undefined : view.action;
+		const localPlugin =
+			named.tedix === "added"
+				? named.enabled
+					? "Local Tedix plugin installed"
+					: "Local Tedix plugin disabled"
+				: named.tedix === "missing"
+					? "Local Tedix plugin missing"
+					: named.tedix === "checking"
+						? "Checking local plugin…"
+						: "Local plugin inventory unavailable";
 		const lines: React.ReactNode[] = [
-			<div key="identity">{identity.text}</div>,
+			codex ? (
+				<div key="codex">
+					<div>
+						{named.desktop
+							? "Codex installed in ChatGPT"
+							: "Codex CLI installed"}{" "}
+						·{" "}
+						{named.account === "signed-in"
+							? "Signed in"
+							: named.account === "signed-out"
+								? "Signed out"
+								: "Sign-in unverified"}
+					</div>
+					<div
+						aria-live="polite"
+						className={probe?.done ? "font-medium" : undefined}
+					>
+						{probe?.working ??
+							probe?.error ??
+							probe?.done ??
+							"Tedix workspace plugin unverified"}
+					</div>
+					<div>
+						{localPlugin}
+						{named.version ? " · " + named.version : ""}
+					</div>
+					{named.tedixAccount && <div>{identity.text}</div>}
+				</div>
+			) : (
+				<div key="identity">{identity.text}</div>
+			),
 			!identity.mismatch && named.grant?.lastSuccessfulCallAt ? (
 				<div key="call">
 					Last successful call:{" "}
@@ -212,6 +256,8 @@ function agentRows(
 						<Loader size="sm" />
 						{view.working}
 					</span>
+				) : codex && named.tedix === "unknown" ? (
+					limit || usage?.text || null
 				) : limit ? (
 					limit
 				) : usage ? (
@@ -227,6 +273,17 @@ function agentRows(
 			</div>,
 		].filter(Boolean);
 		const controls: React.ReactNode[] = [
+			codex && (
+				<Button
+					key="probe"
+					size="sm"
+					variant="outline"
+					disabled={Boolean(probe?.working)}
+					onClick={() => void api.setup("check", "codex").catch(() => {})}
+				>
+					Check plugin
+				</Button>
+			),
 			(named.id === "codex" || named.id === "claude") && (
 				<Button
 					key="account"
@@ -256,7 +313,10 @@ function agentRows(
 					</Button>
 				),
 			view.ready ? (
-				<ReadyMark key="ready" label={limit ? "Connected" : "Ready"} />
+				<ReadyMark
+					key="ready"
+					label={codex ? "Local plugin ready" : limit ? "Connected" : "Ready"}
+				/>
 			) : action ? (
 				<PanelButton api={api} desc={action} key="action" />
 			) : null,
@@ -316,14 +376,54 @@ function agentRows(
 			),
 		});
 	}
-	if (state.setup.desktopApps.chatgpt)
+	const chat = state.setup.chatGpt;
+	const chatCheck = state.setup.steps["check:chatgpt"];
+	const checking = chatCheck?.working;
+	if (state.setup.desktopApps.chatgpt || groups.has("chatgpt"))
 		add("chatgpt", {
 			key: "chatgpt-chat",
 			icon: ChatCircle,
 			image: state.setup.appIcons?.chatgpt,
 			title: "ChatGPT (Chat)",
-			lines: [<div key="sub">{CHATGPT_CHAT_SUB}</div>],
+			lines: [
+				<div key="sub" aria-live="polite">
+					<div>
+						{state.setup.desktopApps.chatgpt
+							? "ChatGPT installed"
+							: "ChatGPT desktop app not found"}{" "}
+						·{" "}
+						{checking ??
+							chatCheck?.error ??
+							chat?.status ??
+							"Plugin unverified"}
+					</div>
+					{checking || chatCheck?.error ? null : chat?.lastCall ? (
+						<div>
+							Last successful Tedix call in ChatGPT ·{" "}
+							{formatDateTime(new Date(chat.lastCall))}
+						</div>
+					) : (
+						<div>
+							{chat?.checkedAt ? "No verified call in the last 24 hours. " : ""}
+							In a new ChatGPT chat, ask “Use Tedix to show my account.” Then
+							check again here.
+						</div>
+					)}
+					{chat?.checkedAt && (
+						<div>Checked {formatDateTime(new Date(chat.checkedAt))}</div>
+					)}
+				</div>,
+			],
 			controls: [
+				<Button
+					key="chatCheck"
+					disabled={Boolean(checking)}
+					onClick={() => void api.setup("check", "chatgpt").catch(() => {})}
+					size="sm"
+					variant="outline"
+				>
+					Check again
+				</Button>,
 				<Button
 					key="plugins"
 					onClick={() => void api.open("chatgpt-plugins")}
@@ -333,7 +433,13 @@ function agentRows(
 					Open Plugins
 				</Button>,
 			],
-			below: <ChatGptChatSteps api={api} />,
+			below: (
+				<details>
+					<summary className="cursor-pointer">Set up Tedix in ChatGPT</summary>
+					{CHATGPT_CHAT_SUB}
+					<ChatGptChatSteps api={api} />
+				</details>
+			),
 		});
 	if (state.setup.desktopApps.claude) {
 		const cowork = claudeCoworkView(state);

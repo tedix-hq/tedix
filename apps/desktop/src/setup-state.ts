@@ -35,6 +35,7 @@ import { changed, safe, steps, type StepRun } from "./setup-runtime";
 import { step } from "./setup-step";
 import {
 	activeProfile,
+	chatGptStatus,
 	organization,
 	profiles,
 	readSignIn,
@@ -101,6 +102,7 @@ export interface SetupState {
 	/** True while the command-line tool or the sign-in is still to do. */
 	open: boolean;
 	desktopApps: Record<DesktopApp, boolean>;
+	chatGpt: ReturnType<typeof chatGptStatus>;
 	/**
 	 * Tedix in Claude chat and Cowork: the Claude account's connector, as the
 	 * last `claude mcp list` reported it. `absent`: the account has no Tedix
@@ -255,6 +257,7 @@ export function setupState(): SetupState {
 			devin: Boolean(desktopAppPath("devin")),
 			opencode: Boolean(desktopAppPath("opencode")),
 		},
+		chatGpt: chatGptStatus(),
 		cowork: coworkState(),
 		appIcons,
 		looking: readingStatus !== undefined,

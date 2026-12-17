@@ -2,6 +2,7 @@ import { delimiter, dirname } from "node:path";
 import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
 import { manageCli, restoreCli } from "./cli";
 import { desktopAppPath, harnessPath, harnessTarget } from "./harness-target";
+import { codexPluginAccounts } from "./plugin-account";
 import { readRunners, setRunnerField } from "./runners-file";
 import { loginRecovery } from "./setup-login-recovery";
 import {
@@ -30,6 +31,7 @@ import {
 	activeProfile,
 	organization,
 	profiles,
+	readConnectionGrants,
 	readLocalSignIns,
 	revokeReplacedSignIns,
 	scopeArgs,
@@ -107,6 +109,24 @@ export async function setupAction(
 ): Promise<void> {
 	if (!ACTIONS.includes(action)) return;
 	const tool = TOOLS.find((item) => item.id === id);
+	if (action === "check" && id === "chatgpt")
+		return step("check:chatgpt", async (say) => {
+			say("Checking ChatGPT sign-in and recent calls…");
+			if (!(await readConnectionGrants()))
+				throw new Error(
+					"Couldn’t refresh ChatGPT. Check your Tedix sign-in and try again.",
+				);
+			return "Checked ChatGPT";
+		});
+	if (action === "check" && id === "codex")
+		return step("check:codex", async (say) => {
+			const { command } = harnessTarget("codex");
+			if (!command) throw new Error("Open ChatGPT and sign in to Codex first.");
+			say("Reading your Tedix profile through Codex…");
+			const [account] = await codexPluginAccounts(command, "preferred");
+			if (!account) throw new Error("Choose a Tedix account in Codex.");
+			return `Tedix plugin passed the preferred account check · ${new Date().toLocaleString()}`;
+		});
 	if (action === "check") return refreshSetup(true);
 	if (action === "app-sign-in")
 		return step(action, async (say) => {
