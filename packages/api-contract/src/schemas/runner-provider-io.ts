@@ -67,9 +67,16 @@ export const listProviderKeyModelsInputSchema = z.strictObject({
 export const listProviderKeyModelsResultSchema = z.strictObject({
 	models: z.array(z.string()),
 });
+export const providerKeySpendInputSchema = z.strictObject({
+	section: z.enum(["providers", "runner", "checks"]).optional(),
+	providerId: z.string().min(1).max(200).optional(),
+});
+
 /** Estimated spend this month of each own-key provider whose usage Tedix can attribute. */
 export const providerKeySpendResultSchema = z.strictObject({
 	since: z.iso.datetime(),
+	/** Repeat each input here to read a section that exhausted the budget. */
+	continuation: z.array(providerKeySpendInputSchema).optional(),
 	checks: z.array(
 		z.strictObject({
 			providerId: z.string(),
@@ -82,6 +89,8 @@ export const providerKeySpendResultSchema = z.strictObject({
 			providerId: z.string(),
 			costUsd: z.number().nonnegative(),
 			calls: z.number().int().nonnegative(),
+			/** Attributed ledger calls with no price, excluded from costUsd. */
+			unpricedCalls: z.int().nonnegative().optional(),
 			/** Newest recorded successful call; null when none is recorded. */
 			lastSuccessAt: z.string().nullable(),
 			/** Newest recorded failed call, with the model it asked for. */
@@ -113,28 +122,30 @@ export const providerKeySpendResultSchema = z.strictObject({
 	 * get_agent_usage totals, including calls made with credentials on the
 	 * runner's own host that the ledger never sees.
 	 */
-	runnerBedrock: z.strictObject({
-		costUsd: z.number().nonnegative(),
-		calls: z.int().nonnegative(),
-		/** Attempts with no price; their cost is not in costUsd. */
-		unpricedCalls: z.int().nonnegative(),
-		tokens: z.int().nonnegative(),
-		daily: z.array(
-			z.strictObject({
-				day: z.string(),
-				costUsd: z.number().nonnegative(),
-				calls: z.int().nonnegative(),
-			}),
-		),
-		models: z.array(
-			z.strictObject({
-				model: z.string(),
-				tokens: z.int().nonnegative(),
-				calls: z.int().nonnegative(),
-				costUsd: z.number().nonnegative(),
-			}),
-		),
-	}),
+	runnerBedrock: z
+		.strictObject({
+			costUsd: z.number().nonnegative(),
+			calls: z.int().nonnegative(),
+			/** Attempts with no price; their cost is not in costUsd. */
+			unpricedCalls: z.int().nonnegative(),
+			tokens: z.int().nonnegative(),
+			daily: z.array(
+				z.strictObject({
+					day: z.string(),
+					costUsd: z.number().nonnegative(),
+					calls: z.int().nonnegative(),
+				}),
+			),
+			models: z.array(
+				z.strictObject({
+					model: z.string(),
+					tokens: z.int().nonnegative(),
+					calls: z.int().nonnegative(),
+					costUsd: z.number().nonnegative(),
+				}),
+			),
+		})
+		.nullable(),
 });
 
 export const restoreRunnerProvidersInputSchema = z.strictObject({

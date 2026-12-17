@@ -30,6 +30,7 @@ type ProviderTestStatus = Parameters<typeof describeProviderTest>[0];
 export type ProviderSpend = {
 	costUsd: number;
 	calls: number;
+	unpricedCalls?: number;
 	lastSuccessAt: string | null;
 	lastErrorAt: string | null;
 	lastErrorModel: string | null;

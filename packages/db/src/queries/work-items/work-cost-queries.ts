@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
+import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkItemKind,
@@ -159,6 +160,8 @@ export async function readRunnerUsage(
 		from: string;
 		to: string;
 		hourly: boolean;
+		/** Spend only needs the same usage groups, without project or unpriced details. */
+		groupsDeadline?: number;
 		attemptPricing?: RoutingPolicy["attemptPricing"];
 		unpricedBefore?: { startedAt: string; attemptId: string };
 	},
@@ -313,7 +316,7 @@ export async function readRunnerUsage(
 	>`CASE WHEN ${cost} IS NULL THEN ${missingCostReason} END`;
 	const before = input.unpricedBefore;
 	const unpricedPageSize = 50;
-	const [groups, unpriced, subscriptionRuns, projectGroups] = await db.batch([
+	const [groupQuery, unpricedQuery, subscriptionQuery, projectQuery] = [
 		db
 			.with(receipts)
 			.select({
@@ -478,7 +481,39 @@ export async function readRunnerUsage(
 			.leftJoin(receipts, receiptOf)
 			.where(and(startedInReport, or(other, sql`${confirmedNoTurn}`)))
 			.groupBy(sql.raw("project_usage_id"), sql.raw("project_usage_name")),
-	]);
+	] as const;
+	const deadline = input.groupsDeadline;
+	const remainingBudget = (expiresAt: number) => {
+		const ms = expiresAt - Date.now();
+		if (ms <= 0)
+			throw new DOMException(
+				"Runner usage read exceeded its budget",
+				"TimeoutError",
+			);
+		return ms;
+	};
+	const [groups, unpriced, subscriptionRuns, projectGroups] =
+		deadline === undefined
+			? await db.batch([
+					groupQuery,
+					unpricedQuery,
+					subscriptionQuery,
+					projectQuery,
+				])
+			: ([
+					await withinStatementBudget(
+						db,
+						groupQuery,
+						remainingBudget(deadline),
+					),
+					[] as Awaited<typeof unpricedQuery>,
+					await withinStatementBudget(
+						db,
+						subscriptionQuery,
+						remainingBudget(deadline),
+					),
+					[],
+				] as const);
 	const { costs, planMovement } = allocateSubscriptionCosts(
 		subscriptionRuns,
 		input.from,
@@ -569,6 +604,7 @@ export async function readRunnerUsage(
 				cacheEligibleInput,
 			});
 		}
+		if (deadline !== undefined) continue;
 		const project = byProject.get(projectId);
 		if (project) {
 			project.runs++;

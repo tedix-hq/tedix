@@ -187,13 +187,30 @@ export async function runProvidersCommand(
 						provider.monthlySpendLimitUsd,
 					),
 					spendUsd: used ? used.costUsd : null,
+					...(used?.unpricedCalls && { unpricedCalls: used.unpricedCalls }),
 				};
 			});
 			if (ctx.json)
 				console.log(
-					JSON.stringify({ since: spend.since, providers: rows }, null, 2),
+					JSON.stringify(
+						{
+							since: spend.since,
+							providers: rows,
+							continuation: spend.continuation,
+						},
+						null,
+						2,
+					),
 				);
-			else console.log(providersTable(rows));
+			else {
+				console.log(providersTable(rows));
+				if (spend.continuation?.length)
+					console.log(
+						"Some provider spend information did not finish loading.",
+					);
+				if (rows.some((row) => row.unpricedCalls))
+					console.log("Spend excludes calls with no price.");
+			}
 			return 0;
 		}
 

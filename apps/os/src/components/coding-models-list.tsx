@@ -148,12 +148,23 @@ export function CodingModelsList({
 	// The details sheet uses the same controls and status as the corresponding row.
 	const rows = ordered.map(([id, provider], index) => {
 		const spend = spendFor(id);
+		const incomplete = spendQuery.data?.continuation?.some(
+			(part) =>
+				part.section === "providers" &&
+				(!part.providerId || part.providerId === id),
+		);
 		return {
 			id,
 			provider,
 			status: providerStatus(provider, summaries.get(id), spend, checkFor(id)),
 			spend,
-			spendState: spendQuery,
+			spendState: incomplete
+				? {
+						...spendQuery,
+						isError: true,
+						error: new Error("Provider spend did not finish in time."),
+					}
+				: spendQuery,
 			canEdit,
 			busy: save.isPending,
 			onToggle: (enabled: boolean) =>

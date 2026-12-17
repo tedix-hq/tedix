@@ -6,9 +6,10 @@ import {
 	azureKeyResource,
 	providerKeyId,
 } from "@tedix/api-contract/utils/runner-providers";
-import { and, desc, eq, gte, isNull, like, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, like, lt, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
+import { withinStatementBudget } from "../../core-store/statement-budget";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedis";
 import { BEDROCK_METER_GATEWAY_ID } from "./bedrock-usage";
@@ -203,42 +204,60 @@ export type ProviderKeyUsageRow = {
 	tokens: number;
 };
 
-/**
- * The same calls `sumProviderKeySpend` adds up, grouped by UTC day and model,
- * so a day chart and a per-model table sum to the monthly total.
- */
-export async function listProviderKeyUsage(
+/** Read totals, missing prices and call status using the same two attribution predicates. */
+export async function readProviderKeyLedger(
 	db: DbClient,
 	params: ProviderKeySpendParams,
-): Promise<ProviderKeyUsageRow[]> {
+	budgetMs?: number,
+) {
 	const cost = coreTable(db, schemaTediCallCosts);
 	const execution = coreTable(db, schemaProviderExecutionAttempts);
 	const day = sql<string>`substr(${cost.snapshotAt}, 1, 10)`;
-	const joined = await db
-		.select({
-			day,
-			model: cost.model,
-			costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
-			calls: sql<number | string>`COUNT(${cost.id})`,
-			tokens: sql<number | string | null>`SUM(${cost.totalTokens})`,
-		})
+	const projection = (count: ReturnType<typeof sql>) => ({
+		day: day.as("usage_day"),
+		model: cost.model,
+		costUsd: sql<number | null>`SUM(${cost.estimatedCostUsd})`
+			.mapWith(Number)
+			.as("usage_cost"),
+		calls: sql<number>`SUM(${count})`.mapWith(Number).as("usage_calls"),
+		tokens: sql<number>`SUM(${cost.totalTokens})`
+			.mapWith(Number)
+			.as("usage_tokens"),
+		unpricedCalls:
+			sql<number>`SUM(CASE WHEN (${cost.estimatedCostUsd} IS NULL OR ${cost.costReason} = 'tenant_paid') THEN ${count} ELSE 0 END)`
+				.mapWith(Number)
+				.as("usage_unpriced_calls"),
+		lastSuccessAt: sql<
+			string | null
+		>`MAX(CASE WHEN ${eq(cost.success, true)} THEN ${cost.snapshotAt} END)`.as(
+			"usage_success_at",
+		),
+		lastErrorAt: sql<
+			string | null
+		>`MAX(CASE WHEN ${eq(cost.success, false)} THEN ${cost.snapshotAt} END)`.as(
+			"usage_error_at",
+		),
+	});
+	const query = db
+		.select(projection(sql`1`))
 		.from(cost)
 		.innerJoin(execution, eq(execution.id, cost.executionId))
 		.where(keyCallsWhere(cost, execution, params, params.since))
-		.groupBy(day, cost.model);
-	const direct = await db
-		.select({
-			day,
-			model: cost.model,
-			costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
-			calls: sql<number | string | null>`SUM(${cost.sessionCount})`,
-			tokens: sql<number | string | null>`SUM(${cost.totalTokens})`,
-		})
-		.from(cost)
-		.where(directCallsWhere(cost, params))
-		.groupBy(day, cost.model);
+		.groupBy(day, cost.model)
+		.unionAll(
+			db
+				.select(projection(sql`${cost.sessionCount}`))
+				.from(cost)
+				.where(directCallsWhere(cost, params))
+				.groupBy(day, cost.model),
+		);
+	const rows = await withinStatementBudget(db, query, budgetMs);
 	const merged = new Map<string, ProviderKeyUsageRow>();
-	for (const r of [...joined, ...direct]) {
+	let lastSuccessAt: string | null = null;
+	let lastErrorAt: string | null = null;
+	let lastErrorModel: string | null = null;
+	let unpricedCalls = 0;
+	for (const r of rows) {
 		const key = `${r.day}\u0000${r.model}`;
 		const row = merged.get(key) ?? {
 			day: r.day,
@@ -247,12 +266,42 @@ export async function listProviderKeyUsage(
 			calls: 0,
 			tokens: 0,
 		};
-		row.costUsd += Number(r.costUsd ?? 0) || 0;
-		row.calls += Number(r.calls ?? 0) || 0;
-		row.tokens += Number(r.tokens ?? 0) || 0;
+		row.costUsd += r.costUsd ?? 0;
+		row.calls += r.calls;
+		row.tokens += r.tokens;
+		unpricedCalls += r.unpricedCalls;
+		if (
+			r.lastSuccessAt &&
+			(!lastSuccessAt || r.lastSuccessAt > lastSuccessAt)
+		) {
+			lastSuccessAt = r.lastSuccessAt;
+		}
+		if (
+			r.lastErrorAt &&
+			(!lastErrorAt ||
+				r.lastErrorAt > lastErrorAt ||
+				(r.lastErrorAt === lastErrorAt &&
+					(lastErrorModel === null || r.model < lastErrorModel)))
+		) {
+			lastErrorAt = r.lastErrorAt;
+			lastErrorModel = r.model;
+		}
 		merged.set(key, row);
 	}
-	return [...merged.values()];
+	return {
+		usage: [...merged.values()],
+		lastSuccessAt,
+		lastErrorAt,
+		lastErrorModel,
+		unpricedCalls,
+	};
+}
+
+export async function listProviderKeyUsage(
+	db: DbClient,
+	params: ProviderKeySpendParams,
+) {
+	return (await readProviderKeyLedger(db, params)).usage;
 }
 
 /**
@@ -327,61 +376,12 @@ export function providerKeySpendMonthStart(now = new Date()) {
 	).toISOString();
 }
 
-/**
- * When the provider key last had a call succeed and last had one fail since
- * the spend window starts, from the same calls `sumProviderKeySpend` counts.
- * The ledger keeps no error text, so a failure is its time and the model
- * asked for. Null when no call is recorded.
- */
+/** Latest recorded call status for the same attributed ledger window. */
 export async function lastProviderKeyCalls(
 	db: DbClient,
 	params: ProviderKeySpendParams,
-): Promise<{
-	lastSuccessAt: string | null;
-	lastErrorAt: string | null;
-	lastErrorModel: string | null;
-}> {
-	const cost = coreTable(db, schemaTediCallCosts);
-	const execution = coreTable(db, schemaProviderExecutionAttempts);
-	const joined = keyCallsWhere(cost, execution, params, params.since);
-	const direct = directCallsWhere(cost, params);
-	const latest = { at: sql<string | null>`MAX(${cost.snapshotAt})` };
-	const lastFailure = { at: cost.snapshotAt, model: cost.model };
-	const [[joinedSuccess], [directSuccess], [joinedFailure], [directFailure]] =
-		await Promise.all([
-			db
-				.select(latest)
-				.from(cost)
-				.innerJoin(execution, eq(execution.id, cost.executionId))
-				.where(and(joined, eq(cost.success, true))),
-			db
-				.select(latest)
-				.from(cost)
-				.where(and(direct, eq(cost.success, true))),
-			db
-				.select(lastFailure)
-				.from(cost)
-				.innerJoin(execution, eq(execution.id, cost.executionId))
-				.where(and(joined, eq(cost.success, false)))
-				.orderBy(desc(cost.snapshotAt))
-				.limit(1),
-			db
-				.select(lastFailure)
-				.from(cost)
-				.where(and(direct, eq(cost.success, false)))
-				.orderBy(desc(cost.snapshotAt))
-				.limit(1),
-		]);
-	const [success] = [joinedSuccess?.at, directSuccess?.at]
-		.filter((at): at is string => !!at)
-		.sort()
-		.reverse();
-	const [failure] = [joinedFailure, directFailure]
-		.filter((row) => !!row)
-		.sort((a, b) => b.at.localeCompare(a.at));
-	return {
-		lastSuccessAt: success ?? null,
-		lastErrorAt: failure?.at ?? null,
-		lastErrorModel: failure?.model ?? null,
-	};
+) {
+	const { lastSuccessAt, lastErrorAt, lastErrorModel } =
+		await readProviderKeyLedger(db, params);
+	return { lastSuccessAt, lastErrorAt, lastErrorModel };
 }

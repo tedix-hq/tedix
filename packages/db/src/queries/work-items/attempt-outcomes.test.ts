@@ -263,6 +263,8 @@ describe("attempt outcome records", () => {
 			});
 		}
 		const read = await usage(db);
+		const bounded = await usage(db, { groupsDeadline: Date.now() + 9_000 });
+		expect(bounded.groups).toEqual(read.groups);
 		const tokens = { bucket: "2026-10-01T12", input: 8, output: 2, cached: 3 };
 		expect(read.groups).toHaveLength(2);
 		expect(read.groups).toEqual(

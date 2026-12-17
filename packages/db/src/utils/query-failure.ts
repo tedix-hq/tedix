@@ -243,6 +243,10 @@ export function isOwnStatementTimeout(
 		!batchSql.some((text) => /set_config\(\s*'statement_timeout'/i.test(text))
 	)
 		return false;
+	return isStatementTimeout(error);
+}
+
+export function isStatementTimeout(error: unknown): boolean {
 	for (const cause of causes(error))
 		if (
 			cause.code === "57014" &&

@@ -4,7 +4,6 @@ import {
 	gatewayForModelRef,
 	gatewayProviderId,
 } from "@tedix/api-contract/utils/runner-providers";
-import { listProviderConnectionChecks } from "@tedix/db/queries/provider-connection-checks";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import {
 	encryptSecret,
@@ -23,21 +22,11 @@ import {
 import { providerTestGuard } from "../../services/provider-test-guard";
 import { listProviderKeyModels as listVendorModels } from "../../services/provider-key-models";
 import {
-	lastProviderKeyCalls,
-	listProviderKeyUsage,
-	providerKeySpendAttribution,
-	providerKeySpendMonthStart,
-} from "@tedix/db/queries/billing/provider-key-spend";
-import {
 	appendRunnerPolicyRevision,
 	getOrganizationProviders,
 	listRunnerPolicyRevisions,
 } from "@tedix/db/queries/runner-policy";
-import { readRunnerUsage } from "@tedix/db/queries/work-items/work-cost-queries";
-import {
-	RUNNER_BEDROCK_EXCLUDES,
-	summarizeRunnerBedrock,
-} from "../../lib/runner-bedrock-spend";
+import { readProviderKeySpendReport } from "../../services/provider-key-spend-report";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { GatewayVerificationGrantSchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
@@ -341,100 +330,6 @@ export const listProviderKeyModels = os.listProviderKeyModels
 
 export const getProviderKeySpend = os.getProviderKeySpend
 	.use(withAuthorization("tedis:read", "work:read"))
-	.handler(async ({ context }) => {
-		const organizationId = requireOrgId(context);
-		const since = providerKeySpendMonthStart();
-		const providers = await getOrganizationProviders(
-			context.db,
-			organizationId,
-		);
-		type Attribution = ReturnType<typeof providerKeySpendAttribution>;
-		const keyed = Object.entries(providers).flatMap<
-			Attribution & { providerId: string }
-		>(([providerId, provider]) => {
-			if (provider.kind === "api_key" && provider.apiKey) {
-				return [
-					{
-						providerId,
-						...providerKeySpendAttribution(
-							providers,
-							providerId,
-							provider.apiKey,
-						),
-					},
-				];
-			}
-			if (provider.kind === "gateway" && providerId.startsWith("gateway/"))
-				return [
-					{
-						providerId,
-						provider: "tenant" as const,
-						providerResource: null,
-						gatewayProviderId: providerId,
-					},
-				];
-			return [];
-		});
-		const [checks, spend] = await Promise.all([
-			listProviderConnectionChecks(context.db, organizationId),
-			Promise.all(
-				keyed.map(async ({ providerId, ...attribution }) => {
-					const usage = await listProviderKeyUsage(context.db, {
-						organizationId,
-						...attribution,
-						since,
-					});
-					// The totals are the sum of the same rows the chart and table show.
-					const byDay = new Map<string, { costUsd: number; calls: number }>();
-					const byModel = new Map<
-						string,
-						{ tokens: number; calls: number; costUsd: number }
-					>();
-					for (const r of usage) {
-						const d = byDay.get(r.day) ?? { costUsd: 0, calls: 0 };
-						d.costUsd += r.costUsd;
-						d.calls += r.calls;
-						byDay.set(r.day, d);
-						const m = byModel.get(r.model) ?? {
-							tokens: 0,
-							calls: 0,
-							costUsd: 0,
-						};
-						m.tokens += r.tokens;
-						m.calls += r.calls;
-						m.costUsd += r.costUsd;
-						byModel.set(r.model, m);
-					}
-					return {
-						providerId,
-						costUsd: usage.reduce((n, r) => n + r.costUsd, 0),
-						calls: usage.reduce((n, r) => n + r.calls, 0),
-						...(await lastProviderKeyCalls(context.db, {
-							organizationId,
-							...attribution,
-							since,
-						})),
-						daily: [...byDay]
-							.map(([day, v]) => ({ day, ...v }))
-							.sort((a, b) => a.day.localeCompare(b.day)),
-						models: [...byModel]
-							.map(([model, v]) => ({ model, ...v }))
-							.sort((a, b) => b.costUsd - a.costUsd),
-					};
-				}),
-			),
-		]);
-		const runner = await readRunnerUsage(context.db, {
-			orgId: organizationId,
-			from: since,
-			to: new Date().toISOString(),
-			hourly: false,
-		});
-		return {
-			since,
-			checks,
-			providers: spend,
-			excludes: [...RUNNER_BEDROCK_EXCLUDES],
-			runnerBedrock: summarizeRunnerBedrock(runner.groups),
-		};
-	});
+	.handler(({ context, input }) =>
+		readProviderKeySpendReport(context.db, requireOrgId(context), input),
+	);

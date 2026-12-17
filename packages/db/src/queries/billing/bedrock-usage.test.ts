@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
@@ -18,6 +19,7 @@ import {
 	listProviderKeyUsage,
 	providerKeySpendAttribution,
 	providerKeySpendMonthStart,
+	readProviderKeyLedger,
 	sumProviderKeySpend,
 } from "./provider-key-spend";
 
@@ -177,6 +179,41 @@ describe("Bedrock usage ledger reads", () => {
 		expect(await listProviderKeyUsage(db, europe)).toEqual([
 			expect.objectContaining({ model: "m", costUsd: 0.25, calls: 1 }),
 		]);
+	});
+
+	it("attributes a month of ledger calls without counting other tenants, regions or missing prices as spend", async () => {
+		const db = await fixture();
+		await db.run(sql`
+			WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM seq WHERE i<29999)
+			INSERT INTO tedi_call_costs
+				(id, org_id, gateway_log_id, gateway_id, snapshot_at, model, provider, source,
+				session_count, provider_execution_id, estimated_cost_usd, success)
+			SELECT 'scale-' || i, CASE WHEN i % 4 = 3 THEN 'other-org' ELSE 'org-customer' END,
+				'scale-' || i, CASE WHEN i % 4 = 1 THEN 'provider-key-attempt' ELSE 'llm' END,
+				strftime('%Y-%m-%dT%H:%M:%fZ', '2026-12-01', '+' || (i*37) || ' seconds'),
+				'model-' || (i % 60), 'aws-bedrock', 'key/aws-bedrock:runner', 1,
+				CASE WHEN i % 4 = 0 THEN 'converse' WHEN i % 4 = 2 THEN 'other-region' END,
+				CASE WHEN i % 4 = 0 THEN 0.125 ELSE NULL END, i % 4 = 0
+			FROM seq
+		`);
+		const report = await readProviderKeyLedger(db, {
+			organizationId: "org-customer",
+			since: providerKeySpendMonthStart(new Date(AT)),
+			...providerKeySpendAttribution({}, "key/aws-bedrock", {
+				vendor: "aws-bedrock",
+				accountId: ACCOUNT,
+				region: "us-east-1",
+				secretRef: "US",
+			}),
+		});
+		expect(report.usage.reduce((total, row) => total + row.calls, 0)).toBe(
+			15002,
+		);
+		expect(report.usage.reduce((total, row) => total + row.costUsd, 0)).toBe(
+			938,
+		);
+		expect(report.unpricedCalls).toBe(7500);
+		expect(report.lastErrorModel).toBe("model-57");
 	});
 
 	it("counts an admin test call toward only the key it tested", async () => {

@@ -139,6 +139,12 @@ export function UsageTab({
 						<Text role="metric">{formatCount(spend?.calls ?? 0)}</Text>
 					</Surface>
 				</div>
+				{spend?.unpricedCalls ? (
+					<Text role="caption" tone="secondary">
+						Calls without a price, excluded from spend (
+						{formatCount(spend.unpricedCalls)})
+					</Text>
+				) : null}
 				{limit !== undefined ? (
 					<SpendBar costUsd={spend?.costUsd ?? 0} limitUsd={limit} />
 				) : (
