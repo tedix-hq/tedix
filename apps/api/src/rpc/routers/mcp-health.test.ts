@@ -1,12 +1,32 @@
+import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
 	credentialLookupUnavailableResult,
+	mcpHealthContractRouter,
 	resolveAuthToken,
 	resolveHealthProbeApp,
 	resolveProbeAuth,
 	runHealthChecks,
 } from "./mcp-health";
+
+describe("mcpHealth.run", () => {
+	it("returns SERVICE_UNAVAILABLE when MCP_URL is unset", async () => {
+		const context = {
+			authType: "user",
+			env: { DB: {}, TEDIX_FLEET_AUTHORITY_MODE: "co-located" },
+			headers: new Headers(),
+			organizationId: "org-acme",
+			user: { sub: "operator", permissions: ["apps:read"] },
+		} as unknown as BaseContext;
+		const client = createRouterClient(mcpHealthContractRouter, { context });
+
+		await expect(client.run({ appSlug: "sample" })).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			message: "MCP health checks are not available in this environment",
+		});
+	});
+});
 
 describe("resolveHealthProbeApp", () => {
 	it("resolves user probes inside the caller organization", async () => {

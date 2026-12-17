@@ -785,8 +785,8 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 		const mcpBaseUrl = context.env.MCP_URL;
 		if (!mcpBaseUrl) {
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
-				"MCP_URL not configured",
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"MCP health checks are not available in this environment",
 			);
 		}
 
