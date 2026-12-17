@@ -29,7 +29,7 @@ import {
 	type AutomationEvent,
 	AutomationEventSchema,
 } from "@tedix/api-contract/schemas/automation-events";
-import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-drafts";
+import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import { createContext } from "../rpc/orpc";
 import { skillsContractRouter } from "../rpc/routers/cognitive";
 import { cognitiveRuntimeContractRouter } from "../rpc/routers/cognitive-runtime";

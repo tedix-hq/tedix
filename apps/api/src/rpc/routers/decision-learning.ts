@@ -1,4 +1,4 @@
-import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-drafts";
+import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { decisionCaptureLearningSignal } from "../../services/decision-learning-signal";
 import {

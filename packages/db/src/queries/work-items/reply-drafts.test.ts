@@ -8,11 +8,15 @@ import { respondToWorkInteraction } from "./interaction-responses";
 import {
 	countConsecutiveAutoReplies,
 	getLatestReplyDraft,
+} from "./reply-draft-reads";
+import {
 	getReplyDraftAcceptance,
 	getReplyDraftLeaderboard,
+} from "./reply-draft-outcomes";
+import {
 	insertReplyDraft,
 	recordAutoReplyDelivery,
-} from "./reply-drafts";
+} from "./reply-draft-writes";
 
 const CREATED = "2026-08-20T00:00:00.000Z";
 const NOW = "2026-08-20T01:00:00.000Z";

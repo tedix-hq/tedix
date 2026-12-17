@@ -11,7 +11,7 @@ import type {
 import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-defaults";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
-import { countConsecutiveAutoReplies } from "@tedix/db/queries/work-items/reply-drafts";
+import { countConsecutiveAutoReplies } from "@tedix/db/queries/work-items/reply-draft-reads";
 import { readDecisionLearning } from "../../services/decision-learning";
 import { evaluateReplyDraftGate } from "../../services/reply-draft-gate";
 import { organizationModelEnv } from "../../services/unrouted-model-egress";

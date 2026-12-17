@@ -35,7 +35,7 @@ import {
 	recordWorkInteractionDeliveries,
 } from "@tedix/db/queries/work-items/interaction-deliveries";
 import { CAPTURE_HEALTH_SCHEMA } from "@tedix/db/queries/work-items/capture-health";
-import { recordAutoReplyDelivery } from "@tedix/db/queries/work-items/reply-drafts";
+import { recordAutoReplyDelivery } from "@tedix/db/queries/work-items/reply-draft-writes";
 import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

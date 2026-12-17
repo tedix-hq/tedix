@@ -4,7 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { listDailyCreditUsage } from "../queries/billing/dashboard";
-import { getReplyDraftLeaderboard } from "../queries/work-items/reply-drafts";
+import { getReplyDraftLeaderboard } from "../queries/work-items/reply-draft-outcomes";
 import { listReadyWork } from "../queries/work-items/scheduler";
 import { workItemComments } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";

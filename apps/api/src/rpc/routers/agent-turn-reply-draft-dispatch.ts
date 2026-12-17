@@ -22,12 +22,12 @@ import { implement } from "@orpc/server";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
 import { AGENT_REPLY_STEER_TURN_TYPE } from "@tedix/api-contract/schemas/agent-turn-triage";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import {
-	getLatestReplyDraft,
 	getReplyDraftAcceptance,
 	getReplyDraftLeaderboard,
-	insertReplyDraft,
-} from "@tedix/db/queries/work-items/reply-drafts";
+} from "@tedix/db/queries/work-items/reply-draft-outcomes";
+import { insertReplyDraft } from "@tedix/db/queries/work-items/reply-draft-writes";
 import { readReplyDraftLevels } from "../../services/reply-draft-career";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
