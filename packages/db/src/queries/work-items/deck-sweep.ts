@@ -335,9 +335,15 @@ export async function getDeckSweepReceipt(db: DbQueryClient, orgId: string) {
 		.where(eq(organizations.id, orgId))
 		.limit(1);
 	if (!row?.receipt) return null;
-	const parsed = DeckSweepReceiptSchema.safeParse(
-		typeof row.receipt === "string" ? JSON.parse(row.receipt) : row.receipt,
-	);
+	let receipt = row.receipt;
+	if (typeof receipt === "string") {
+		try {
+			receipt = JSON.parse(receipt);
+		} catch {
+			return null;
+		}
+	}
+	const parsed = DeckSweepReceiptSchema.safeParse(receipt);
 	return parsed.success ? parsed.data : null;
 }
 

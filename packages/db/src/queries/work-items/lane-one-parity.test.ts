@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
+import { jsonWrite } from "../../core-store/dialect";
 import { createMigratedStore } from "../../test/migrated-stores";
 import { workDue } from "../../schema/work-due";
 import { organizations } from "../../schema/organizations";
@@ -668,6 +669,14 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			secretEgressMode: "warn",
 			decisionLearning: { deckPipeline: learned },
 		});
+		expect(await getDeckSweepReceipt(db, "river")).toBeNull();
+	});
+	it("treats a malformed deck sweep receipt as missing", async () => {
+		const table = coreTable(db, organizations);
+		await db
+			.update(table)
+			.set({ metadata: jsonWrite(db, table.metadata, ["deckSweep"], "{") })
+			.where(eq(table.id, "river"));
 		expect(await getDeckSweepReceipt(db, "river")).toBeNull();
 	});
 	it("writes only owned delivery rows and preserves the first channel and timestamp on acknowledgement", async () => {
