@@ -17,6 +17,7 @@ import {
 	type OpenCodeGatewayImport,
 	parseOpenCodeGateways,
 } from "@/lib/opencode-gateway-import";
+import { errorMessage } from "@/lib/orpc-error";
 
 export function ProviderOpenCodeImportDialog({
 	open,
@@ -89,9 +90,7 @@ export function ProviderOpenCodeImportDialog({
 							close();
 						} catch (failure) {
 							setError(
-								failure instanceof Error
-									? failure.message
-									: "The gateways could not be saved.",
+								errorMessage(failure, "The gateways could not be saved."),
 							);
 						} finally {
 							setBusy(false);
