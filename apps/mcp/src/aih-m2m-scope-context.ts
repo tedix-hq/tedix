@@ -273,7 +273,12 @@ async function searchAihMcpServerClientsViaApi(
 	return result.clients ?? [];
 }
 
-/** Recheck fresh authority. Return null for a mismatch and reject if a lookup fails. */
+/**
+ * Recheck authority against the provider. Return null for a mismatch and reject
+ * if a lookup fails. `fresh: false` lets the API answer from its short-lived
+ * registration memory (as the request's own session check does), for a lookup
+ * that is revalidated afresh before the tool runs.
+ */
 export async function resolveFreshExternalAgentAihAuthority(
 	env: CloudflareEnv,
 	identity: {
@@ -284,6 +289,7 @@ export async function resolveFreshExternalAgentAihAuthority(
 		clientId: string;
 		mcpServerId: string;
 	},
+	options: { fresh?: boolean } = {},
 ): Promise<{ scopes: string[] } | null> {
 	if (
 		![
@@ -305,7 +311,7 @@ export async function resolveFreshExternalAgentAihAuthority(
 				identity,
 				identity.clientRecordId,
 				undefined,
-				true,
+				options.fresh !== false,
 			);
 			return { scopes: session.scopes };
 		}

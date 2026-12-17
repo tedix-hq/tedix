@@ -210,9 +210,12 @@ gateway reads; execution-time authorization and audit writes remain separate.
 
 The native policy candidate (`src/mcp/tenant-native-candidate.ts`) reuses the
 resolved mount for ten seconds (100 entries, concurrent reads coalesced, nothing
-kept for a failed or empty resolution) on a call's first lookup only. The
-`revalidate` it returns before the tool runs resolves the mount afresh and
-refuses the call if it changed.
+kept for a failed or empty resolution) on a call's first lookup only. The first
+lookup also reads the caller's authority without forcing a provider read (the
+API's 30-second registration memory, as the request's own session check does);
+a forced provider read took up to 3 s on every call. The
+`revalidate` it returns before the tool runs resolves the mount and the
+authority afresh and refuses the call if either changed.
 
 The human grant check (`src/human-mcp-grant.ts`) keeps the last allowed decision
 per grant, 200 entries. Only a `provider_timeout` on a `tools/call` of a tool known

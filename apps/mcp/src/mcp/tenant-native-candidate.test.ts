@@ -95,6 +95,37 @@ describe("resolveNativePolicyCandidate mount reuse", () => {
 		expect(prepare).toHaveBeenCalledTimes(2);
 	});
 
+	it("asks the provider afresh only when revalidating", async () => {
+		prepare.mockImplementation(async () => ({
+			descriptor: {
+				sourceAppId: "src",
+				sourceToolRowId: "row-1",
+				effectiveToolDigest: "digest",
+			},
+			descriptorDigest: await tenantPolicyDescriptorDigest({ mount: "m" }),
+		}));
+		const candidate = await resolveNativePolicyCandidate(
+			agent("root-fresh"),
+			tool,
+			{},
+		);
+		expect(authority).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.anything(),
+			{
+				fresh: false,
+			},
+		);
+		await candidate!.revalidate();
+		expect(authority).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.anything(),
+			{
+				fresh: true,
+			},
+		);
+	});
+
 	it("does not keep a mount that failed to resolve", async () => {
 		const app = "root-failed";
 		prepare.mockResolvedValue(null);

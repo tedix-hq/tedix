@@ -264,7 +264,7 @@ export async function resolveNativePolicyCandidate(
 	const snapshot = async (fresh: boolean) => {
 		if ((await tenantPolicyDescriptorDigest(args)) !== argsDigest) return null;
 		const [authority, mount] = await Promise.all([
-			resolveFreshExternalAgentAihAuthority(agent.env, identity),
+			resolveFreshExternalAgentAihAuthority(agent.env, identity, { fresh }),
 			fresh
 				? prepareTenantNativePolicyMount(mountInput)
 				: prepareNativeMountCached(mountInput),
