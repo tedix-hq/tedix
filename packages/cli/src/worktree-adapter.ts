@@ -52,6 +52,7 @@ function git(cwd: string, args: string[]): string {
 		encoding: "utf8",
 		env: detachedGitEnv(),
 		stdio: ["ignore", "pipe", "pipe"],
+		timeout: 120_000,
 	}).trim();
 }
 
