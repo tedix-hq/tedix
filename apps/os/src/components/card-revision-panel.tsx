@@ -6,7 +6,10 @@ import {
 	CardRevisionStyle,
 } from "@/components/card-revision-actions";
 import { CardRevisionList } from "@/components/card-revision-list";
+import { Alert } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
 import { useCardRevisions } from "@/components/use-card-revisions";
+import { errorMessage } from "@/lib/orpc-error";
 
 export interface CardRevisionTarget {
 	requestId: string;
@@ -44,14 +47,29 @@ export function CardRevisionPanel({
 	});
 	const { changes, regenerate, restore, keep, remember, reviewRule, history } =
 		state;
-	const error =
-		changes.error ||
-		regenerate.error ||
-		restore.error ||
-		keep.error ||
-		remember.error ||
-		reviewRule.error ||
-		history.error;
+	const actions = [changes, regenerate, restore, keep, remember, reviewRule];
+	const failedAction = actions.find((action) => action.isError);
+	const failure = failedAction
+		? {
+				error: failedAction.error,
+				fallback: "Could not finish that card revision action.",
+				retry: failedAction.retry,
+				retryDisabled:
+					disabled ||
+					state.revising ||
+					actions.some((action) => action.isPending),
+			}
+		: history.isError
+			? {
+					error: history.error,
+					fallback: "Could not load the card's version history.",
+					retry: () =>
+						void (history.isFetchNextPageError
+							? history.fetchNextPage()
+							: history.refetch()),
+					retryDisabled: history.isFetching,
+				}
+			: undefined;
 	return (
 		<section
 			ref={state.panel}
@@ -72,7 +90,23 @@ export function CardRevisionPanel({
 				contentKind={contentKind}
 			/>
 			<CardRevisionList state={state} disabled={disabled} />
-			{error && <p role="alert">{error.message}</p>}
+			{failure && (
+				<Alert
+					variant="destructive"
+					description={errorMessage(failure.error, failure.fallback)}
+					action={
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={failure.retry}
+							disabled={failure.retryDisabled}
+						>
+							Try again
+						</Button>
+					}
+				/>
+			)}
 		</section>
 	);
 }

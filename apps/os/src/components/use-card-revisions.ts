@@ -4,6 +4,7 @@ import {
 	useMutation,
 	useInfiniteQuery,
 	useQueryClient,
+	type UseMutationResult,
 } from "@tanstack/react-query";
 import {
 	cardRevisionDiff,
@@ -17,7 +18,7 @@ import { OS_COPY } from "@/shared/os-copy";
 import type { CardFeedbackAnchor } from "@tedix/api-contract/schemas/card-revisions";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { osApi } from "@/lib/api";
-import { osQuery } from "@/lib/os-query-options";
+import { osQuery, type ClientInput } from "@/lib/os-query-options";
 import { workAttentionQueryOptions } from "@/lib/query-options/work-operations";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import {
@@ -27,6 +28,20 @@ import {
 import type { CardRevisionTarget } from "@/components/card-revision-panel";
 
 export type CardRevisionsState = ReturnType<typeof useCardRevisions>;
+
+// Replay the submitted payload, including its version checks, after a failure.
+function revisionAction<Data, Input, Args extends unknown[]>(
+	mutation: UseMutationResult<Data, Error, Input>,
+	prepare: (...args: Args) => Input,
+) {
+	return {
+		...mutation,
+		mutate: (...args: Args) => mutation.mutate(prepare(...args)),
+		retry: () => {
+			if (mutation.variables !== undefined) mutation.mutate(mutation.variables);
+		},
+	};
+}
 
 export function useCardRevisions({
 	target,
@@ -238,23 +253,28 @@ export function useCardRevisions({
 			client.invalidateQueries({ queryKey: osQuery.learningFeedback.key() }),
 			client.invalidateQueries(workAttentionQueryOptions()),
 		]);
+	const prepareChanges = (): ClientInput<
+		typeof osApi.workInteractions.requestCardChanges
+	> | null =>
+		containsCardSecret([instruction, anchors, chips])
+			? null
+			: {
+					requestId: target.requestId,
+					expectedRequestVersion: target.version,
+					instruction:
+						instruction.trim() ||
+						chips.join(", ") ||
+						"Revise the quoted passages using the attached comments.",
+					field,
+					chips,
+					anchors,
+				};
 	const changes = useMutation({
-		mutationFn: async () => {
-			if (containsCardSecret([instruction, anchors, chips]))
-				throw new Error(CARD_SECRET_MESSAGE);
+		mutationFn: async (input: ReturnType<typeof prepareChanges>) => {
+			if (!input) throw new Error(CARD_SECRET_MESSAGE);
 			setOptimistic(true);
 			const decidedAt = Date.now();
-			await osApi.workInteractions.requestCardChanges({
-				requestId: target.requestId,
-				expectedRequestVersion: target.version,
-				instruction:
-					instruction.trim() ||
-					chips.join(", ") ||
-					"Revise the quoted passages using the attached comments.",
-				field,
-				chips,
-				anchors,
-			});
+			await osApi.workInteractions.requestCardChanges(input);
 			attention?.({
 				action: "request_changes",
 				intent: "change",
@@ -276,29 +296,32 @@ export function useCardRevisions({
 	});
 	const rules = history.data?.pages[0]?.styleRules ?? [];
 	const [justThisRevision, setJustThisRevision] = useState<number>();
+	const prepareRemember = () => ({
+		requestId: target.requestId,
+		expectedRevision: current!.revision,
+		contentKind,
+	});
 	const remember = useMutation({
-		mutationFn: () =>
-			osApi.workInteractions.rememberCardStyle({
-				requestId: target.requestId,
-				expectedRevision: current!.revision,
-				contentKind,
-			}),
+		mutationFn: (input: ReturnType<typeof prepareRemember>) =>
+			osApi.workInteractions.rememberCardStyle(input),
 		onSuccess: refresh,
 	});
+	const prepareRuleReview = (input: {
+		ruleId: string;
+		decision: "keep" | "not_true";
+	}) => ({ requestId: target.requestId, ...input });
 	const reviewRule = useMutation({
-		mutationFn: (input: { ruleId: string; decision: "keep" | "not_true" }) =>
-			osApi.workInteractions.reviewCardStyleRule({
-				requestId: target.requestId,
-				...input,
-			}),
+		mutationFn: (input: ReturnType<typeof prepareRuleReview>) =>
+			osApi.workInteractions.reviewCardStyleRule(input),
 		onSuccess: refresh,
+	});
+	const prepareRegenerate = () => ({
+		requestId: target.requestId,
+		expectedRequestVersion: target.version,
 	});
 	const regenerate = useMutation({
-		mutationFn: () =>
-			osApi.workInteractions.regenerateCard({
-				requestId: target.requestId,
-				expectedRequestVersion: target.version,
-			}),
+		mutationFn: (input: ReturnType<typeof prepareRegenerate>) =>
+			osApi.workInteractions.regenerateCard(input),
 		onSuccess: refresh,
 	});
 	const regenerated = regenerate.data
@@ -306,49 +329,51 @@ export function useCardRevisions({
 				regenerate.data.metadata?.cardPresentation,
 			).data
 		: undefined;
+	const prepareRestore = (revision: number) => ({
+		...prepareRegenerate(),
+		expectedRevision: current?.revision ?? 0,
+		restoreRevision: revision,
+	});
 	const restore = useMutation({
-		mutationFn: (revision: number) =>
-			osApi.workInteractions.reviseCard({
-				requestId: target.requestId,
-				expectedRequestVersion: target.version,
-				expectedRevision: current?.revision ?? 0,
-				restoreRevision: revision,
-			}),
+		mutationFn: (input: ReturnType<typeof prepareRestore>) =>
+			osApi.workInteractions.reviseCard(input),
 		onSuccess: refresh,
 	});
+	const prepareKeep = (index: number) => {
+		const hunk = hunks.find((hunk) => hunk.index === index)!;
+		const kept = [
+			...keptHunks,
+			{
+				fromRevision: reviewed!.revision,
+				index,
+				original: hunk.original,
+				replacement: hunk.replacement,
+			},
+		];
+		const keptIndexes = kept.map((hunk) => hunk.index);
+		const proposal =
+			reviewed!.proposal && previous?.proposal
+				? keepOriginalProposalHunks(
+						previous.proposal,
+						reviewed!.proposal,
+						keptIndexes,
+					)
+				: undefined;
+		return {
+			requestId: target.requestId,
+			expectedRequestVersion: target.version,
+			expectedRevision: current!.revision,
+			body: proposal
+				? proposalRevisionBody(proposal)
+				: keepOriginalHunks(hunks, keptIndexes),
+			proposal,
+			keptHunks: kept,
+			summary: `Kept original wording in ${kept.length} ${kept.length === 1 ? "change" : "changes"}.`,
+		};
+	};
 	const keep = useMutation({
-		mutationFn: async (index: number) => {
-			const hunk = hunks.find((hunk) => hunk.index === index)!;
-			const kept = [
-				...keptHunks,
-				{
-					fromRevision: reviewed!.revision,
-					index,
-					original: hunk.original,
-					replacement: hunk.replacement,
-				},
-			];
-			const keptIndexes = kept.map((hunk) => hunk.index);
-			const proposal =
-				reviewed!.proposal && previous?.proposal
-					? keepOriginalProposalHunks(
-							previous.proposal,
-							reviewed!.proposal,
-							keptIndexes,
-						)
-					: undefined;
-			return osApi.workInteractions.reviseCard({
-				requestId: target.requestId,
-				expectedRequestVersion: target.version,
-				expectedRevision: current!.revision,
-				body: proposal
-					? proposalRevisionBody(proposal)
-					: keepOriginalHunks(hunks, keptIndexes),
-				proposal,
-				keptHunks: kept,
-				summary: `Kept original wording in ${kept.length} ${kept.length === 1 ? "change" : "changes"}.`,
-			});
-		},
+		mutationFn: (input: ReturnType<typeof prepareKeep>) =>
+			osApi.workInteractions.reviseCard(input),
 		onSuccess: refresh,
 	});
 	return {
@@ -387,15 +412,15 @@ export function useCardRevisions({
 		right,
 		comparison,
 		revising,
-		changes,
+		changes: revisionAction(changes, prepareChanges),
 		rules,
 		justThisRevision,
 		setJustThisRevision,
-		remember,
-		reviewRule,
-		regenerate,
+		remember: revisionAction(remember, prepareRemember),
+		reviewRule: revisionAction(reviewRule, prepareRuleReview),
+		regenerate: revisionAction(regenerate, prepareRegenerate),
 		regenerated,
-		restore,
-		keep,
+		restore: revisionAction(restore, prepareRestore),
+		keep: revisionAction(keep, prepareKeep),
 	};
 }
