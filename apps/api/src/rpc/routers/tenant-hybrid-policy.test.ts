@@ -690,13 +690,53 @@ describe("profile-bound tenant policy", () => {
 			potential: false,
 		});
 	});
+	const nativeMount = {
+		...baseMount,
+		transport: "rpc" as const,
+		endpoint: "work/example",
+		effectiveToolDigest: "a".repeat(64),
+	};
+
+	it.each([
+		["invalid JSON", () => new Response("{")],
+		["null envelope", () => Response.json(null)],
+		["invalid descriptor", () => Response.json({ descriptor: {} })],
+		[
+			"mismatched identity",
+			async () => {
+				const descriptor = { ...nativeMount, mountedToolId: "other" };
+				return Response.json({
+					descriptor,
+					descriptorDigest: await canonicalDigest(descriptor),
+				});
+			},
+		],
+		[
+			"mismatched digest",
+			() =>
+				Response.json({
+					descriptor: nativeMount,
+					descriptorDigest: "b".repeat(64),
+				}),
+		],
+	] as const)(
+		"returns SERVICE_UNAVAILABLE for prepare-native with %s",
+		async (_case, reply) => {
+			const owner = ownerClient({ fetch: async () => reply() });
+			await expect(
+				owner.prepareNativeRpcPolicy({
+					rootAppId: nativeMount.rootAppId,
+					mountedToolId: nativeMount.mountedToolId,
+					principalId: PRINCIPAL,
+					sessionId: SESSION,
+					clientRecordId: "client",
+					exampleArgs: args,
+				}),
+			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		},
+	);
+
 	it("binds native RPC rules to the reviewed mount and verified machine", async () => {
-		const nativeMount = {
-			...baseMount,
-			transport: "rpc" as const,
-			endpoint: "work/example",
-			effectiveToolDigest: "a".repeat(64),
-		};
 		let effectiveMount = nativeMount;
 		const owner = ownerClient({
 			fetch: async () =>

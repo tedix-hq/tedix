@@ -32,11 +32,11 @@ export async function nativeRpcMount(
 			ErrorCodes.SERVICE_UNAVAILABLE,
 			"Native tool could not be reviewed",
 		);
-	const result = (await response.json()) as {
+	const result = (await response.json().catch(() => null)) as {
 		descriptor?: unknown;
 		descriptorDigest?: unknown;
-	};
-	const parsed = TenantNativeRpcMountSchema.safeParse(result.descriptor);
+	} | null;
+	const parsed = TenantNativeRpcMountSchema.safeParse(result?.descriptor);
 	if (
 		!parsed.success ||
 		parsed.data.organizationId !== organizationId ||
@@ -44,9 +44,12 @@ export async function nativeRpcMount(
 		parsed.data.mountedToolId !== mountedToolId ||
 		parsed.data.mountAppIds[0] !== rootAppId ||
 		parsed.data.mountAppIds.at(-1) !== parsed.data.sourceAppId ||
-		(await canonicalDigest(parsed.data)) !== result.descriptorDigest
+		(await canonicalDigest(parsed.data)) !== result?.descriptorDigest
 	)
-		throw createError(ErrorCodes.FORBIDDEN, "Native tool identity is invalid");
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"Native tool identity could not be verified",
+		);
 	return parsed.data;
 }
 
