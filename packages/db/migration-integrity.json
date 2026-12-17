@@ -2516,6 +2516,10 @@
 		{
 			"name": "20261216224341_routing-outcome-snapshots/migration.sql",
 			"sha256": "599d16eb0b41100b655a616677ab35d006ab8c9b64f1d8f721db63ebcaffdfa6"
+		},
+		{
+			"name": "20261217164759_bedrock_direct_execution/migration.sql",
+			"sha256": "9fef81c08524348fb25c4e309935b0c9f195f2cf29d4dc9c088857ecc8e9e403"
 		}
 	]
 }

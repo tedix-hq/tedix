@@ -1109,6 +1109,85 @@ function bedrockResponse() {
 	});
 }
 
+test("workspace Bedrock streams on the tenant key without platform settings and records usage", async () => {
+	const modelId = "aws-bedrock/us.amazon.nova-micro-v1:0";
+	const providerOrigin = "https://bedrock-runtime.eu-west-1.amazonaws.com";
+	const admitted = admission(({ execution }) => {
+		expect(execution).toMatchObject({
+			provider: "aws-bedrock",
+			transportKind: "direct-https",
+			gatewayAccountId: null,
+			gatewayId: null,
+		});
+		return allowed({
+			reservationId: null,
+			tenantPaid: true,
+			providerKeyId: "key/bedrock",
+			providerExecution: {
+				...execution,
+				providerResource: "111122223333",
+				providerOrigin,
+			},
+			providerAwsCredentials: {
+				accessKeyId: "AKIAFIXTUREFIXTURE1",
+				secretAccessKey: "fixture-secret-access-key",
+			},
+		});
+	});
+	const usage = spyOn(admitted.port, "recordGatewayUsage");
+	const send = spyOn(globalThis, "fetch").mockImplementation(
+		async (input, init) => {
+			const request = new Request(input, init);
+			expect(request.url).toBe(
+				`${providerOrigin}/model/us.amazon.nova-micro-v1%3A0/converse`,
+			);
+			expect(request.redirect).toBe("manual");
+			expect(request.headers.get("authorization")).toMatch(
+				/Credential=AKIAFIXTUREFIXTURE1\/\d+\/eu-west-1\/bedrock\//,
+			);
+			expect(
+				[...request.headers.keys()].some((header) =>
+					header.startsWith("cf-aig-"),
+				),
+			).toBe(false);
+			const reply = await bedrockResponse().json();
+			return Response.json({
+				...reply,
+				usage: {
+					...reply.usage,
+					cacheReadInputTokens: 3,
+					cacheWriteInputTokens: 2,
+				},
+			});
+		},
+	);
+	const env = {};
+	expect(
+		catalogWorkspaceModels(env, [
+			modelCatalogEntry(modelId, { label: "Tenant Bedrock", payer: "tenant" }),
+			modelCatalogEntry("aws-bedrock/amazon.nova-pro-v1:0", { payer: "tedix" }),
+		]),
+	).toEqual([{ id: modelId, label: "Tenant Bedrock" }]);
+	const model = createWorkspaceModel(env, attribution, admitted.port, modelId);
+	const result = await model.stream(context).result();
+	expect(result.stopReason).toBe("stop");
+	expect(JSON.stringify(result.content)).toContain("42");
+	expect(send).toHaveBeenCalledTimes(1);
+	expect(usage).toHaveBeenCalledWith(
+		expect.objectContaining({
+			organizationId: "fixture-org",
+			executionId: EXECUTION_ID,
+			success: true,
+			usage: {
+				inputTokens: 14,
+				outputTokens: 2,
+				cacheReadTokens: 3,
+				cacheWriteTokens: 2,
+			},
+		}),
+	);
+});
+
 function geminiResponse() {
 	const chunk = {
 		candidates: [

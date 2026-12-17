@@ -24,7 +24,8 @@ import {
 } from "@tedix/api-contract/test/model-catalog";
 import { selectChatModelForTurn } from "../../../tedi-runtime/src/turn-model-selection";
 import { privateInferenceOriginGuard } from "../../../tedi-runtime/src/runtime-inference-origin";
-import { generateText } from "ai";
+import { generateText, streamText } from "ai";
+import { recordGatewayUsage } from "./gateway-usage";
 import {
 	afterEach,
 	beforeEach,
@@ -38,6 +39,7 @@ const mocks = vi.hoisted(() => ({
 	find: vi.fn(),
 	insert: vi.fn(),
 	rate: vi.fn(),
+	priceUsage: vi.fn(),
 	providers: vi.fn(),
 	residencyPolicy: vi.fn(),
 	residencyPool: vi.fn(),
@@ -78,6 +80,7 @@ vi.mock("./runtime-budget-admission", () => ({
 }));
 vi.mock("./provider-model-pricing", () => ({
 	resolveProviderModelRate: mocks.rate,
+	priceProviderUsage: mocks.priceUsage,
 }));
 vi.mock("@tedix/db/queries/provider-executions", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/provider-executions")>()),
@@ -157,7 +160,10 @@ beforeEach(() => {
 		return Promise.resolve();
 	});
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
 describe("provider execution admission", () => {
 	it("checks residency on the selected store and again during budget admission", async () => {
 		const selected = {} as DbClient;
@@ -896,12 +902,17 @@ describe("native admission owning D1 guard", () => {
 		);
 	});
 
-	it("runs a Bedrock turn on its Providers key and persists the tenant-paid execution without platform AWS settings", async () => {
+	it.each(["gateway", "direct"] as const)(
+		"runs a %s Bedrock turn on its Providers key without platform AWS settings",
+		exerciseBedrockTurn,
+	);
+	async function exerciseBedrockTurn(transport: "gateway" | "direct") {
+		const direct = transport === "direct";
 		const f = await nativeFixture("managed");
 		using sqlite = f.sqlite;
 		const providerId = "key/aws-bedrock";
 		const modelRef = "aws-bedrock/anthropic.claude-opus-5-5";
-		mocks.providers.mockResolvedValue({
+		const providers = {
 			[providerId]: {
 				name: "Test Bedrock",
 				kind: "api_key",
@@ -917,7 +928,8 @@ describe("native admission owning D1 guard", () => {
 				efforts: [],
 				models: {},
 			},
-		});
+		};
+		mocks.providers.mockResolvedValue(providers);
 		vi.spyOn(encryption, "decryptSecret").mockResolvedValue(
 			"TESTKEYID0000000001:secretsecretsecretsecret",
 		);
@@ -932,25 +944,81 @@ describe("native admission owning D1 guard", () => {
 				return platformRegion();
 			},
 		};
+		const message = {
+			id: "msg",
+			type: "message",
+			role: "assistant",
+			model: "anthropic.claude-opus-5-5",
+			content: [{ type: "text", text: "ok" }],
+			stop_reason: "end_turn",
+			stop_sequence: null,
+			usage: { input_tokens: 5, output_tokens: 1 },
+		};
+		const frames = [
+			{
+				type: "message_start",
+				message: {
+					...message,
+					content: [],
+					stop_reason: null,
+					usage: {
+						input_tokens: 5,
+						output_tokens: 0,
+						cache_read_input_tokens: 3,
+						cache_creation_input_tokens: 2,
+					},
+				},
+			},
+			{
+				type: "content_block_start",
+				index: 0,
+				content_block: { type: "text", text: "" },
+			},
+			{
+				type: "content_block_delta",
+				index: 0,
+				delta: { type: "text_delta", text: "ok" },
+			},
+			{ type: "content_block_stop", index: 0 },
+			{
+				type: "message_delta",
+				delta: { stop_reason: "end_turn", stop_sequence: null },
+				usage: { output_tokens: 1 },
+			},
+			{ type: "message_stop" },
+		];
 		const sent = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
-			Response.json({
-				id: "msg",
-				type: "message",
-				role: "assistant",
-				model: "anthropic.claude-opus-5-5",
-				content: [{ type: "text", text: "ok" }],
-				stop_reason: "end_turn",
-				stop_sequence: null,
-				usage: { input_tokens: 5, output_tokens: 1 },
-			}),
+			direct
+				? new Response(
+						frames
+							.map(
+								(frame) =>
+									`event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`,
+							)
+							.join(""),
+						{ headers: { "content-type": "text/event-stream" } },
+					)
+				: Response.json(message),
 		);
+		if (direct) {
+			vi.stubGlobal("fetch", sent);
+			mocks.priceUsage.mockResolvedValue({
+				costUsd: 0.001,
+				rateVersionId: "fixture-rate",
+				reason: null,
+			});
+		}
 		const env = {
 			AZURE_CHAT_DEPLOYMENT: "default",
 			AZURE_OPENAI_API_VERSION: "test",
-			AI_GATEWAY_ACCOUNT_ID: "gateway-account",
-			AI_GATEWAY_LLM_ID: "llm",
-			AI_GATEWAY_BINDING_PROVIDERS: "aws-bedrock",
-			AI: { fetch: sent } as unknown as Ai,
+			...(direct
+				? {}
+				: {
+						AI_GATEWAY_ACCOUNT_ID: "gateway-account",
+						AI_GATEWAY_LLM_ID: "llm",
+						AI_GATEWAY_BINDING_PROVIDERS: "aws-bedrock",
+						AI: { fetch: sent } as unknown as Ai,
+					}),
 			SECRETS_MASTER_KEY: "secret",
 			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 			get AWS_BEDROCK_ACCOUNT_ID() {
@@ -962,8 +1030,15 @@ describe("native admission owning D1 guard", () => {
 			API_SERVICE: {
 				fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
 					const request = new Request(url, init);
-					expect(request.url).toMatch(/\/authorizeInference$/);
 					const { json } = await request.json();
+					if (request.url.endsWith("/recordGatewayUsage"))
+						return Response.json({
+							json: await recordGatewayUsage(
+								{ DB: createD1Facade(sqlite) },
+								json,
+							),
+						});
+					expect(request.url).toMatch(/\/authorizeInference$/);
 					const decision = await authorizeRuntimeInference({
 						...f.input,
 						env: apiEnv,
@@ -986,22 +1061,36 @@ describe("native admission owning D1 guard", () => {
 		);
 		const invoke = () =>
 			generateText({ model, prompt: "Fixture", maxRetries: 0 });
-		expect((await invoke()).text).toBe("ok");
+		expect(
+			await (direct
+				? streamText({ model, prompt: "Fixture", maxRetries: 0 }).text
+				: invoke().then((result) => result.text)),
+		).toBe("ok");
 		expect(platformAccount).not.toHaveBeenCalled();
 		expect(platformRegion).not.toHaveBeenCalled();
 		expect(sent).toHaveBeenCalledOnce();
 		const [url, init] = sent.mock.calls[0]!;
-		expect(String(url)).toMatch(
-			/\/bedrock-mantle\/eu-west-1\/anthropic\/v1\/messages$/,
-		);
+		if (direct)
+			expect(String(url)).toBe(
+				"https://bedrock-mantle.eu-west-1.api.aws/anthropic/v1/messages",
+			);
+		else
+			expect(String(url)).toMatch(
+				/\/bedrock-mantle\/eu-west-1\/anthropic\/v1\/messages$/,
+			);
 		expect(new Headers(init?.headers).get("authorization")).toMatch(
 			/Credential=TESTKEYID0000000001\/\d+\/eu-west-1\/bedrock-mantle\//,
 		);
 		const metadata = JSON.parse(
-			new Headers(init?.headers).get("cf-aig-metadata")!,
+			new Headers(init?.headers).get("cf-aig-metadata") ?? "null",
 		);
+		const executionId = direct
+			? (sqlite
+					.prepare("SELECT provider_execution_id FROM tedi_call_costs")
+					.get()?.provider_execution_id as string)
+			: decodeAiGatewayAttribution(metadata.attribution)!.executionId!;
 		const [execution] = await f.owner.getProviderExecutionsByIds(f.db, [
-			decodeAiGatewayAttribution(metadata.attribution)!.executionId!,
+			executionId,
 		]);
 		expect(execution).toMatchObject({
 			providerKeyId: providerId,
@@ -1009,30 +1098,51 @@ describe("native admission owning D1 guard", () => {
 			settlementMode: "external",
 			billingReservationId: null,
 		});
-		// Gateway ingestion joins the outbound attribution to the admitted row.
-		const log = {
-			id: "bedrock-log",
-			created_at: new Date().toISOString(),
-			metadata,
-			provider: "aws-bedrock",
-			model: modelRef,
-			path: String(url).split("/aws-bedrock/")[1]!,
-			success: true,
-			cached: false,
-			tokens_in: 5,
-			tokens_out: 1,
-		};
-		expect(
-			matchesGatewayExecution(log, "llm", "gateway-account", execution!),
-		).toBe(true);
-		await insertCallCosts(f.db, [
-			mapRowToCallCost(log, "llm", {
-				execution: execution!,
-				costUsd: 0.001,
-				rateVersionId: "fixture-rate",
-				reason: null,
-			}),
-		]);
+		if (direct) {
+			expect(metadata).toBeNull();
+			expect(execution).toMatchObject({
+				transportKind: "direct-https",
+				gatewayId: null,
+				gatewayAccountId: null,
+			});
+			expect(
+				sqlite
+					.prepare(
+						"SELECT input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM tedi_call_costs",
+					)
+					.get(),
+			).toEqual({
+				input_tokens: 10,
+				output_tokens: 1,
+				cache_read_tokens: 3,
+				cache_write_tokens: 2,
+			});
+		} else {
+			// Gateway ingestion joins the outbound attribution to the admitted row.
+			const log = {
+				id: "bedrock-log",
+				created_at: new Date().toISOString(),
+				metadata,
+				provider: "aws-bedrock",
+				model: modelRef,
+				path: String(url).split("/aws-bedrock/")[1]!,
+				success: true,
+				cached: false,
+				tokens_in: 5,
+				tokens_out: 1,
+			};
+			expect(
+				matchesGatewayExecution(log, "llm", "gateway-account", execution!),
+			).toBe(true);
+			await insertCallCosts(f.db, [
+				mapRowToCallCost(log, "llm", {
+					execution: execution!,
+					costUsd: 0.001,
+					rateVersionId: "fixture-rate",
+					reason: null,
+				}),
+			]);
+		}
 		expect(
 			await sumProviderKeySpend(f.db, {
 				organizationId: "org",
@@ -1046,6 +1156,27 @@ describe("native admission owning D1 guard", () => {
 				},
 			}),
 		).toEqual({ calls: 1, costUsd: 0.001 });
+		if (direct) {
+			mocks.providers.mockResolvedValue({
+				[providerId]: {
+					...providers[providerId],
+					monthlySpendLimitUsd: 0.001,
+				},
+			});
+			await expect(invoke()).rejects.toThrow(/spend limit/i);
+			mocks.providers.mockResolvedValue(providers);
+			mocks.residencyPolicy.mockResolvedValue({ mode: "eu", revision: 1 });
+			await expect(invoke()).rejects.toThrow(/requires EU model processing/);
+			mocks.residencyPolicy.mockResolvedValue(null);
+			mocks.providers.mockResolvedValue(platformRunnerPolicy.providers);
+			platformAccount.mockReturnValue("111111111111");
+			platformRegion.mockReturnValue("us-west-2");
+			await expect(invoke()).rejects.toThrow(
+				/needs your organization's own Amazon Bedrock key/,
+			);
+			expect(sent).toHaveBeenCalledTimes(1);
+			return;
+		}
 		mocks.providers.mockResolvedValue(platformRunnerPolicy.providers);
 		await expect(invoke()).rejects.toThrow(
 			/Platform Bedrock needs a configured AWS account and region/,
@@ -1069,7 +1200,7 @@ describe("native admission owning D1 guard", () => {
 			provider_resource: "111111111111",
 			billing_reservation_id: expect.any(String),
 		});
-	});
+	}
 	it.each(["managed"] as const)(
 		"keeps immutable %s receipt and denies changed canonical custody",
 		async (mode) => {

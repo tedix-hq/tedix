@@ -1,9 +1,8 @@
 import {
-	bedrockExecutionIdentity,
-	bedrockExecutionRegion,
-} from "@tedix/api-contract/schemas/provider-execution";
-import { signBedrockOwnKey } from "@tedix/workers-ai/bedrock";
-import { resolveAiGatewayTransport } from "@tedix/workers-ai/gateway-transport";
+	bedrockAdmissionRoute,
+	bedrockConverseUsage,
+	signBedrockOwnKey,
+} from "@tedix/workers-ai/bedrock";
 import type { InferenceAdmissionPort, WorkspaceModelCall } from "./admission";
 import {
 	chatStreamFromConverse,
@@ -11,59 +10,20 @@ import {
 } from "./bedrock-chat";
 import type { ModelPort } from "./model";
 import { createCompletionsModel } from "./model-completions";
-import { configured, type WorkspaceModelEnv } from "./model-support";
+import type { WorkspaceModelEnv } from "./model-support";
 
-/** Tedix's AI Gateway route to Bedrock; the organization's key brings its own account and region. */
-export function bedrockKeyTransport(env: WorkspaceModelEnv) {
-	const gateway = configured(env.AI_GATEWAY_LLM_ID);
-	const account = configured(env.AI_GATEWAY_ACCOUNT_ID);
-	const transport =
-		gateway && account
-			? resolveAiGatewayTransport(
-					{
-						...env,
-						AI_GATEWAY_ACCOUNT_ID: account,
-						CF_AI_GATEWAY_TOKEN: configured(env.CF_AI_GATEWAY_TOKEN),
-					},
-					gateway,
-					"aws-bedrock",
-				)
-			: null;
-	return transport && { transport, gateway: gateway!, account: account! };
-}
-
-/**
- * An Amazon Bedrock model on the organization's own AWS key (Settings >
- * Providers). Admission hands the key out per call and refuses the call when
- * the organization has none; the call goes through Tedix's AI Gateway, whose
- * log prices it, and no credits move. The reply is read whole and rebuilt as
- * the one chunk the chat expects.
- */
+/** Run Converse on the organization's admitted AWS key. */
 export function createBedrockKeyModel(
 	env: WorkspaceModelEnv,
 	call: WorkspaceModelCall,
 	admission: InferenceAdmissionPort,
 	modelId: string,
 ): ModelPort {
-	const route = bedrockKeyTransport(env);
-	if (!route)
-		throw new Error(
-			"Bedrock chat requires Tedix's AI Gateway to be configured",
-		);
 	if (modelId.startsWith("anthropic."))
 		throw new Error(
 			"Anthropic models on Bedrock are not available in chat yet",
 		);
-	const { transport } = route;
-	// Admission swaps in the key's own AWS account and region.
-	const execution = bedrockExecutionIdentity({
-		account: configured(env.AWS_BEDROCK_ACCOUNT_ID) ?? "000000000000",
-		region: configured(env.AWS_BEDROCK_REGION) ?? "us-east-1",
-		model: modelId,
-		gatewayAccountId: route.account,
-		gatewayId: route.gateway,
-		transportKind: transport.kind,
-	});
+	const { execution, transport } = bedrockAdmissionRoute(env, modelId);
 	return createCompletionsModel({
 		call,
 		admission,
@@ -72,14 +32,20 @@ export function createBedrockKeyModel(
 		noRetries: true,
 		send: async (request, admitted) => {
 			const aws = admitted.aws;
-			if (!aws || bedrockExecutionRegion(aws.execution) === "")
+			if (
+				!aws ||
+				aws.execution.requestModel !== modelId ||
+				aws.execution.transportKind !== execution.transportKind ||
+				aws.execution.gatewayAccountId !== execution.gatewayAccountId ||
+				aws.execution.gatewayId !== execution.gatewayId
+			)
 				throw new Error("Bedrock key does not match its admitted execution");
 			const payload = (await request.json()) as Parameters<
 				typeof converseRequestFromChat
 			>[0];
 			const body = JSON.stringify(converseRequestFromChat(payload));
 			const signed = await signBedrockOwnKey({
-				providerRoot: transport.providerRoot,
+				providerRoot: transport?.providerRoot,
 				suffix: `/model/${encodeURIComponent(modelId)}/converse`,
 				messages: false,
 				body,
@@ -87,21 +53,48 @@ export function createBedrockKeyModel(
 				key: { ...aws.credentials, execution: aws.execution },
 			});
 			const headers = new Headers(signed.headers);
-			headers.set("cf-aig-authorization", `Bearer ${transport.authorization}`);
-			headers.set(
-				"cf-aig-metadata",
-				request.headers.get("cf-aig-metadata") ?? "",
-			);
-			headers.set("cf-aig-collect-log", "true");
-			const response = await transport.fetch(signed.url, {
+			if (transport) {
+				headers.set(
+					"cf-aig-authorization",
+					`Bearer ${transport.authorization}`,
+				);
+				headers.set(
+					"cf-aig-metadata",
+					request.headers.get("cf-aig-metadata") ?? "",
+				);
+				headers.set("cf-aig-collect-log", "true");
+			}
+			const startedAt = Date.now();
+			const response = await (transport?.fetch ?? fetch)(signed.url, {
 				method: "POST",
 				headers,
 				body,
 				signal: request.signal,
 				redirect: "manual",
 			});
-			if (!response.ok) return response;
-			return chatStreamFromConverse(await response.json(), modelId).response;
+			const reply = response.ok
+				? ((await response.json()) as Parameters<
+						typeof chatStreamFromConverse
+					>[0])
+				: null;
+			if (!transport) {
+				await admission
+					.recordGatewayUsage({
+						organizationId: call.organizationId,
+						executionId: admitted.executionId,
+						usage: reply ? bedrockConverseUsage(reply) : null,
+						success: response.ok,
+						occurredAt: new Date(startedAt).toISOString(),
+						callDurationMs: Date.now() - startedAt,
+					})
+					.catch((error) => {
+						console.error("[workspace-chat] Bedrock usage not recorded", {
+							executionId: admitted.executionId,
+							error: error instanceof Error ? error.name : "unknown",
+						});
+					});
+			}
+			return reply ? chatStreamFromConverse(reply, modelId).response : response;
 		},
 		model: {
 			id: modelId,

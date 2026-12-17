@@ -146,7 +146,12 @@ export async function admitProviderKey(input: {
 		vendor: keyVendor,
 		model: input.identity.requestModel,
 		pin: input.pin,
-		tedixAccount: !keyOnlyName,
+		tedixAccount:
+			!keyOnlyName &&
+			!(
+				vendor === "aws-bedrock" &&
+				input.identity.transportKind === "direct-https"
+			),
 	});
 	if (plan.pinProblem)
 		return deny(
@@ -238,12 +243,16 @@ async function admitOneKey(
 				account: resource!,
 				region: key.region!,
 				model: input.identity.requestModel,
-				gatewayAccountId: input.identity.gatewayAccountId ?? "",
-				gatewayId: input.identity.gatewayId ?? "",
-				transportKind:
-					input.identity.transportKind === "gateway-binding"
-						? "binding"
-						: "https",
+				...(input.identity.transportKind === "direct-https"
+					? { transportKind: "direct" }
+					: {
+							gatewayAccountId: input.identity.gatewayAccountId!,
+							gatewayId: input.identity.gatewayId!,
+							transportKind:
+								input.identity.transportKind === "gateway-binding"
+									? "binding"
+									: "https",
+						}),
 			}),
 		};
 	}

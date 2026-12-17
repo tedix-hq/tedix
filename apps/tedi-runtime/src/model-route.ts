@@ -8,7 +8,7 @@ import { gatewayExecutionIdentity } from "@tedix/api-contract/schemas/provider-e
 import { customerGatewayModel } from "@tedix/workers-ai/customer-gateway";
 import {
 	bedrockGatewayModel,
-	bedrockGatewayRoute,
+	bedrockAdmissionRoute,
 } from "@tedix/workers-ai/bedrock";
 import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport";
 import {
@@ -49,7 +49,7 @@ import type { ModelRequestTelemetry } from "./model-request-telemetry";
 export type ResolvedModelRoute = (
 	| {
 			apiType: "aws-bedrock";
-			gateway: NonNullable<ReturnType<typeof bedrockGatewayRoute>>;
+			bedrock: ReturnType<typeof bedrockAdmissionRoute>;
 	  }
 	| {
 			apiType:
@@ -87,16 +87,12 @@ export function resolveModelRoute(
 	const parsed = parseModelRef(modelRef);
 	if (!parsed) throw new Error("Invalid model route");
 	if (parsed.provider === "aws-bedrock") {
-		// Capture the gateway, not the platform AWS settings: admission selects
-		// the account, region and credential for each request.
-		const gateway = bedrockGatewayRoute(env, parsed.modelId, "admission");
-		if (!gateway)
-			throw new Error("AWS Bedrock requires authenticated AI Gateway BYOK");
+		const bedrock = bedrockAdmissionRoute(env, parsed.modelId);
 		return {
 			apiType: "aws-bedrock",
-			gateway,
-			baseUrl: gateway.transport.providerRoot,
-			auth: "gateway-byok",
+			bedrock,
+			baseUrl: bedrock.transport?.providerRoot ?? bedrock.baseURL,
+			auth: bedrock.transport ? "gateway-byok" : "organization-key",
 			credentialRef: "admission:aws-bedrock",
 			modelRef,
 			modelId: parsed.modelId,
@@ -201,7 +197,7 @@ export function modelForRoute(
 		).responses(route.modelId);
 	if (route.apiType === "aws-bedrock") {
 		const env = route.environment;
-		return bedrockGatewayModel(route.gateway, async (request) => {
+		return bedrockGatewayModel(route.bedrock, async (request) => {
 			assertAiRequestSize(request.body, env.TEDI_MAX_AI_REQUEST_BYTES);
 			const signal = aiGatewayRequestSignal(
 				[request.signal],
@@ -224,6 +220,17 @@ export function modelForRoute(
 				platformExecution: admitted.awsCredentials
 					? undefined
 					: admitted.receipt.providerExecution,
+				record: route.bedrock.transport
+					? undefined
+					: (usage, success, startedAt) =>
+							recordGatewayUsage(env, {
+								organizationId: metadata?.orgId ?? "",
+								executionId: admitted.receipt.executionId,
+								usage,
+								success,
+								occurredAt: new Date(startedAt).toISOString(),
+								callDurationMs: Date.now() - startedAt,
+							}),
 				ownKey: admitted.awsCredentials && {
 					...admitted.awsCredentials,
 					execution: admitted.execution,

@@ -157,7 +157,12 @@ interface ConverseResponse {
 		};
 	};
 	stopReason?: string;
-	usage?: { inputTokens?: number; outputTokens?: number };
+	usage?: {
+		inputTokens?: number;
+		outputTokens?: number;
+		cacheReadInputTokens?: number;
+		cacheWriteInputTokens?: number;
+	};
 }
 
 /** The reply as the single Chat Completions chunk the loop reads. */

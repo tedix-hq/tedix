@@ -18,7 +18,7 @@ import {
 	azureGatewayConfigured,
 	azureGatewayRouteConfigured,
 } from "./model-azure";
-import { bedrockKeyTransport } from "./model-bedrock";
+import { bedrockGatewayRoute } from "@tedix/workers-ai/bedrock";
 import { configured, type WorkspaceModelEnv } from "./model-support";
 import { ownKeyWorkersAiEntry, workersAiModels } from "./model-workers-ai";
 
@@ -120,7 +120,8 @@ function runnableWorkspaceModelId(
 			: vendor
 				? true
 				: entry.provider === "aws-bedrock"
-					? Boolean(bedrockKeyTransport(env))
+					? entry.payer === "tenant" ||
+						Boolean(bedrockGatewayRoute(env, entry.modelId, "admission"))
 					: entry.provider === "gateway"
 						? Boolean(entry.gatewayBaseUrl)
 						: runnable.has(id) || ownKeyWorkersAiEntry(entry);

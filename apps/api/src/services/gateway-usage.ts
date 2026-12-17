@@ -1,11 +1,13 @@
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
 import {
+	bedrockDeploymentScope,
+	bedrockExecutionRegion,
 	gatewayProviderOfRef,
 	VENDOR_KEY_ORIGINS,
 } from "@tedix/api-contract/schemas/provider-execution";
 import type { RecordGatewayUsageInput } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { RunnerProviderModel } from "@tedix/api-contract/schemas/runner-policy";
-import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
@@ -17,6 +19,7 @@ import {
 } from "@tedix/db/utils/model-pricing";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import { estimateModelsDevCost } from "./models-dev-catalog";
+import { priceProviderUsage } from "./provider-model-pricing";
 import { buildTenantPaidCallRow } from "./tenant-paid-usage";
 
 /**
@@ -78,14 +81,63 @@ export async function estimateGatewayCost(
 			};
 }
 
-/**
- * Record one direct call on an organization's own gateway or native vendor key.
- * Only an admitted execution of that organization
- * records, and only once. The estimate uses models.dev prices when available
- * and the gateway model's saved prices otherwise.
- */
+type UsageEnv = FleetAuthorityEnv & {
+	D1_REQUESTS?: AnalyticsEngineDataset;
+	AWS_BEDROCK_ACCOUNT_ID?: string;
+};
+
+async function estimateBedrockCost(
+	env: UsageEnv,
+	execution: NonNullable<
+		Awaited<ReturnType<typeof getProviderExecutionsByIds>>[number]
+	>,
+	input: RecordGatewayUsageInput & { usage: ProviderTokenUsage },
+) {
+	const identity = {
+		provider: execution.provider,
+		modelId: execution.requestModel,
+		deploymentScope: execution.deploymentScope,
+		occurredAt: input.occurredAt,
+	};
+	const price = await priceProviderUsage(env, identity, input.usage);
+	const referenceAccount = env.AWS_BEDROCK_ACCOUNT_ID?.trim();
+	const governed =
+		price.reason === "missing_rate" &&
+		referenceAccount &&
+		referenceAccount !== execution.providerResource
+			? await priceProviderUsage(
+					env,
+					{
+						...identity,
+						deploymentScope: bedrockDeploymentScope(
+							referenceAccount,
+							bedrockExecutionRegion(execution),
+							identity.modelId,
+						),
+					},
+					input.usage,
+				)
+			: price;
+	if (governed.costUsd !== null)
+		return {
+			costUsd: governed.costUsd,
+			rateVersionId: governed.rateVersionId,
+			costReason: "tenant_paid",
+		};
+	const estimate = await estimateModelsDevCost(
+		coreQueryDb(env),
+		{
+			providerOrigin: execution.providerOrigin!,
+			modelId: execution.requestModel,
+		},
+		input.usage,
+	);
+	return estimate && { ...estimate, costReason: "models_dev_estimate" };
+}
+
+/** Record usage for an admitted tenant call that bypassed Tedix's AI Gateway. */
 export async function recordGatewayUsage(
-	env: CoreStoreEnv & { D1_REQUESTS?: AnalyticsEngineDataset },
+	env: UsageEnv,
 	input: RecordGatewayUsageInput,
 	options?: { cmsModality: "text" | "image" },
 ): Promise<{ recorded: boolean }> {
@@ -109,25 +161,37 @@ export async function recordGatewayUsage(
 			execution.provider === "google-ai-studio") &&
 		execution.transportKind === "direct-https" &&
 		Boolean(execution.providerKeyId);
-	if (!providerId && !directVendorKey) return { recorded: false };
+	const directBedrock =
+		execution.provider === "aws-bedrock" &&
+		execution.transportKind === "direct-https" &&
+		Boolean(execution.providerKeyId);
+
+	if (!providerId && !directVendorKey && (!directBedrock || options))
+		return { recorded: false };
 
 	const modelId = execution.deployment;
-	const estimate = input.usage
-		? await estimateGatewayCost(
-				db,
-				execution.providerOrigin,
-				modelId,
-				input.usage,
-				async () => {
-					if (!providerId) return undefined;
-					const providers = await getOrganizationProviders(
-						db,
-						execution.organizationId,
-					);
-					return providers[providerId]?.models[modelId];
-				},
-			).catch(() => null)
-		: null;
+	let estimate = null;
+	if (input.usage) {
+		estimate = directBedrock
+			? await estimateBedrockCost(env, execution, {
+					...input,
+					usage: input.usage,
+				}).catch(() => null)
+			: await estimateGatewayCost(
+					db,
+					execution.providerOrigin,
+					modelId,
+					input.usage,
+					async () => {
+						if (!providerId) return undefined;
+						const providers = await getOrganizationProviders(
+							db,
+							execution.organizationId,
+						);
+						return providers[providerId]?.models[modelId];
+					},
+				).catch(() => null);
+	}
 	const row = buildTenantPaidCallRow({
 		organizationId: execution.organizationId,
 		tediId: execution.tediId,
@@ -145,6 +209,15 @@ export async function recordGatewayUsage(
 		callDurationMs: input.callDurationMs,
 	});
 	if (directVendorKey) row.provider = execution.provider;
+	if (directBedrock) {
+		row.provider = "aws-bedrock";
+		row.gatewayId = "direct:aws-bedrock";
+		if (!estimate) {
+			row.estimatedCostUsd = null;
+			row.costBasis = "unknown";
+			row.costReason = input.usage ? "missing_rate" : "missing_usage";
+		}
+	}
 	if (options) {
 		row.usageKind =
 			options.cmsModality === "image" ? "image_generation" : "text_generation";

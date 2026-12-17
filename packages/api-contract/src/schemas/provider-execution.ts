@@ -15,22 +15,32 @@ export function bedrockDeploymentScope(
 	return JSON.stringify(["aws-bedrock", account, region, model]);
 }
 
-export function bedrockExecutionIdentity(input: {
-	account: string;
-	region: string;
-	model: string;
-	gatewayAccountId: string;
-	gatewayId: string;
-	transportKind: "binding" | "https";
-}): ProviderExecutionIdentity {
+export function bedrockExecutionIdentity(
+	input: {
+		account: string;
+		region: string;
+		model: string;
+	} & (
+		| { transportKind: "direct" }
+		| {
+				transportKind: "binding" | "https";
+				gatewayAccountId: string;
+				gatewayId: string;
+		  }
+	),
+): ProviderExecutionIdentity {
 	const mantle = input.model.startsWith("anthropic.");
 	return ProviderExecutionIdentitySchema.parse({
 		provider: "aws-bedrock",
 		requestModel: input.model,
-		gatewayAccountId: input.gatewayAccountId,
-		gatewayId: input.gatewayId,
-		transportKind:
-			input.transportKind === "binding" ? "gateway-binding" : "gateway-https",
+		gatewayAccountId:
+			input.transportKind === "direct" ? null : input.gatewayAccountId,
+		gatewayId: input.transportKind === "direct" ? null : input.gatewayId,
+		transportKind: {
+			binding: "gateway-binding",
+			https: "gateway-https",
+			direct: "direct-https",
+		}[input.transportKind],
 		apiKind: mantle ? "bedrock-messages" : "bedrock-converse",
 		providerResource: input.account,
 		providerOrigin: mantle
@@ -204,7 +214,9 @@ export const ProviderExecutionIdentitySchema = z
 				!bedrockModel.test(value.requestModel) ||
 				value.deployment !== value.requestModel ||
 				value.apiKind !== (mantle ? "bedrock-messages" : "bedrock-converse") ||
-				!["gateway-https", "gateway-binding"].includes(value.transportKind)
+				(value.transportKind === "direct-https"
+					? value.gatewayAccountId !== null || value.gatewayId !== null
+					: !["gateway-https", "gateway-binding"].includes(value.transportKind))
 			)
 				ctx.addIssue({
 					code: "custom",

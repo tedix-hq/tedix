@@ -295,8 +295,14 @@ export async function authorizeRuntimeInference(
 			(identity.provider === "anthropic" ||
 				identity.provider === "openai" ||
 				identity.provider === "google-ai-studio");
+		const directBedrock =
+			identity.provider === "aws-bedrock" &&
+			identity.transportKind === "direct-https";
 		let residency =
-			identity.provider === "tenant" || pinnedKey || directVendorKey
+			identity.provider === "tenant" ||
+			pinnedKey ||
+			directVendorKey ||
+			directBedrock
 				? null
 				: await authorizeDataResidency({
 						db: residencyDb,
@@ -373,6 +379,17 @@ export async function authorizeRuntimeInference(
 				code: "provider_key_unavailable",
 				message:
 					"This Workers AI model runs here only on your organization's own Cloudflare Workers AI key. An organization owner can add one on Settings > Providers.",
+				entitlement: null,
+			};
+		if (
+			directBedrock &&
+			(!ownKey || !("awsCredentials" in ownKey) || !ownKey.awsCredentials)
+		)
+			return {
+				allowed: false,
+				code: "provider_key_unavailable",
+				message:
+					"Amazon Bedrock needs your organization's own Amazon Bedrock key when Tedix's AI Gateway is unavailable.",
 				entitlement: null,
 			};
 		const resolvePlatformBedrock =

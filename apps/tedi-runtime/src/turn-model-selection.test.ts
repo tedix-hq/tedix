@@ -75,13 +75,12 @@ assert.deepEqual(bedrockChat.identity, {
 	provider: "aws-bedrock",
 	model: "anthropic.claude-opus-5-5",
 });
-assert.throws(
-	() =>
-		selectChatModelForTurn(
-			{ ...azureEnv, AI_GATEWAY_LLM_ID: undefined },
-			{ modelRef: bedrockRef },
-		),
-	/Bedrock requires authenticated/,
+assert.deepEqual(
+	selectChatModelForTurn(
+		{ AZURE_CHAT_DEPLOYMENT: "default-chat", AZURE_OPENAI_API_VERSION: "test" },
+		{ modelRef: bedrockRef },
+	).identity,
+	bedrockChat.identity,
 );
 
 const quickChat = selectChatModelForTurn(
