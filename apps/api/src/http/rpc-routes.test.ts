@@ -9,7 +9,6 @@ const { handleRpc } = vi.hoisted(() => ({
 	})),
 }));
 
-vi.mock("../rpc/routers/index", () => ({ apiRouter: {} }));
 vi.mock("../rpc/openapi-filter", () => ({ isPublicProcedure: () => true }));
 vi.mock("../rpc/orpc", () => ({
 	createContext: (_request: Request, env: CloudflareEnv) => ({
@@ -39,7 +38,7 @@ it.each(
 	async (environment, procedure) => {
 		const log = vi.spyOn(console, "log").mockImplementation(() => {});
 		const app = new Hono<{ Bindings: CloudflareEnv }>();
-		registerRpcRoutes(app);
+		registerRpcRoutes(app, {});
 		const response = await app.request(
 			`https://api.example/rpc/osTenant/${procedure}`,
 			{

@@ -243,13 +243,10 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 	}
 }
 
-/**
- * Why the gateway answered 5xx: an explicit header, else the `error` code of
- * its JSON body. Codes are fixed words; a missing one is still named.
- */
+/** Bound time spent enriching error logs independently of the response. */
+const FAILURE_LOG_BODY_BUDGET_MS = 100;
+
 async function readFailureReason(response: Response): Promise<string> {
-	const header = logOperationId(response.headers.get("X-Tedix-Failure-Reason"));
-	if (header) return header;
 	try {
 		if (
 			!(response.headers.get("Content-Type") ?? "")
@@ -257,9 +254,11 @@ async function readFailureReason(response: Response): Promise<string> {
 				.includes("json")
 		)
 			return "unspecified";
-		const body: unknown = JSON.parse(await response.text());
+		const body = await readBoundedRequestBody(response.clone());
+		const envelope: unknown = body.tooLarge ? null : JSON.parse(body.text);
 		return (
-			(isRecord(body) ? logOperationId(body.error) : undefined) ?? "unspecified"
+			(isRecord(envelope) ? logOperationId(envelope.error) : undefined) ??
+			"unspecified"
 		);
 	} catch {
 		return "unspecified";
@@ -398,7 +397,7 @@ async function fetchWithCorrelation(
 		});
 		void mcpRequest?.body?.cancel().catch(() => {});
 	} else if (response.status >= 400 && !anonymousAuthChallenge) {
-		const failure = response.status >= 500 ? response.clone() : undefined;
+		const serverError = response.status >= 500;
 		const fields = {
 			event: "tedix.mcp.error",
 			traceId: response.headers.get("X-Tedix-Trace-Id") ?? undefined,
@@ -406,33 +405,43 @@ async function fetchWithCorrelation(
 			method,
 			route: routeLabel,
 			grantReason: logOperationId(response.headers.get("X-Tedix-Grant-Reason")),
-			serverHost: failure ? new URL(request.url).hostname : undefined,
+			serverHost: serverError ? new URL(request.url).hostname : undefined,
 		};
-		const reason = failure ? readFailureReason(failure) : undefined;
-		if (mcpRequest) {
-			// A rejected upload may still be arriving. Return the response promptly.
-			ctx.waitUntil(
-				Promise.all([readMcpFailureFields(mcpRequest), reason]).then(
-					([mcpFields, failureReason]) => {
-						log.warn("[MCP] request failed", {
-							...fields,
-							...mcpFields,
-							reason: failureReason,
-						});
-					},
-				),
+		const headerReason = logOperationId(
+			response.headers.get("X-Tedix-Failure-Reason"),
+		);
+		if (mcpRequest || (serverError && !headerReason)) {
+			// A rejected upload or upstream response may still be streaming.
+			// Keep any fields we have and log even if the body never arrives.
+			const { promise: deadline, resolve } = Promise.withResolvers<undefined>();
+			const timer = setTimeout(
+				() => resolve(undefined),
+				FAILURE_LOG_BODY_BUDGET_MS,
 			);
-		} else if (reason) {
 			ctx.waitUntil(
-				reason.then((failureReason) => {
+				Promise.all([
+					Promise.race([
+						mcpRequest ? readMcpFailureFields(mcpRequest) : undefined,
+						deadline,
+					]),
+					Promise.race([
+						serverError
+							? (headerReason ?? readFailureReason(response))
+							: undefined,
+						deadline,
+					]),
+				]).then(([mcpFields, reason]) => {
+					clearTimeout(timer);
 					log.warn("[MCP] request failed", {
 						...fields,
-						reason: failureReason,
+						...mcpFields,
+						reason:
+							reason ?? (serverError ? "failure_body_unavailable" : undefined),
 					});
 				}),
 			);
 		} else {
-			log.warn("[MCP] request failed", fields);
+			log.warn("[MCP] request failed", { ...fields, reason: headerReason });
 		}
 	} else {
 		void mcpRequest?.body?.cancel().catch(() => {});

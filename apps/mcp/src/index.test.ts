@@ -129,6 +129,41 @@ it("names why a 503 was returned and the host that returned it", async () => {
 	}
 });
 
+it("logs a 503 with its reason while a rejected upload is still open", async () => {
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
+	let upload!: ReadableStreamDefaultController<Uint8Array>;
+	try {
+		const init = {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			duplex: "half",
+			body: new ReadableStream<Uint8Array>({
+				start(controller) {
+					upload = controller;
+				},
+			}),
+		};
+		const response = await worker.fetch(
+			new Request("https://mcp.example.test/mcp", init),
+			createEnv({ CORE_STORE: "postgres" }),
+			{ waitUntil } as unknown as ExecutionContext,
+		);
+		expect(response.status).toBe(503);
+		await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				httpStatus: 503,
+				reason: "gateway_unexpected_error",
+			}),
+		);
+	} finally {
+		upload.close();
+		vi.restoreAllMocks();
+	}
+});
+
 it("logs a bounded route label, never an ID from the path", async () => {
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	const debug = vi.spyOn(console, "debug").mockImplementation(() => {});

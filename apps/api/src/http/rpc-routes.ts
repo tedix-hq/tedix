@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/client";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
+import type { Router } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import {
 	RequestLimitHandlerPlugin,
@@ -11,7 +12,6 @@ import { enrichInputValidationError } from "../rpc/input-validation-error";
 import { withD1ReadRouting } from "../rpc/d1-read-routing";
 import { isPublicProcedure } from "../rpc/openapi-filter";
 import { type BaseContext, createContext, logProcedureCall } from "../rpc/orpc";
-import { apiRouter } from "../rpc/routers/index";
 
 const handlerPlugins = [
 	new RequestLimitHandlerPlugin({ maxBodySize: 10 * 1024 * 1024 }),
@@ -40,23 +40,6 @@ const clientInterceptors = [
 	},
 ];
 
-const rpcHandler = new RPCHandler(apiRouter, {
-	plugins: handlerPlugins,
-	clientInterceptors,
-});
-
-// Building the REST route table walks the full lazy router tree. Defer it
-// until /v1/* is requested so RPC traffic never pays that per-isolate cost.
-let openApiHandlerInstance: OpenAPIHandler<BaseContext> | undefined;
-function getOpenApiHandler(): OpenAPIHandler<BaseContext> {
-	openApiHandlerInstance ??= new OpenAPIHandler(apiRouter, {
-		plugins: handlerPlugins,
-		clientInterceptors,
-		filter: isPublicProcedure,
-	});
-	return openApiHandlerInstance;
-}
-
 function withResponseMetadata(
 	response: Response,
 	context: BaseContext,
@@ -82,7 +65,14 @@ function withResponseMetadata(
 	});
 }
 
-export function registerRpcRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
+export function registerRpcRoutes(
+	app: Hono<{ Bindings: CloudflareEnv }>,
+	router: Router<BaseContext>,
+) {
+	const rpcHandler = new RPCHandler(router, {
+		plugins: handlerPlugins,
+		clientInterceptors,
+	});
 	/**
 	 * oRPC handler - serves type-safe procedures through the oRPC RPC protocol
 	 *
@@ -118,10 +108,21 @@ export function registerRpcRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		);
 		return withResponseMetadata(response, context);
 	});
+}
 
-	// =============================================================================
-	// REST API ROUTES (External - /v1/*)
-	// =============================================================================
+export function registerPublicRestRoutes(
+	app: Hono<{ Bindings: CloudflareEnv }>,
+	router: Router<BaseContext>,
+) {
+	// Building the REST route table walks the full lazy router tree. Defer it
+	// until /v1/* is requested so RPC traffic never pays that per-isolate cost.
+	let openApiHandler: OpenAPIHandler<BaseContext> | undefined;
+	const getOpenApiHandler = () =>
+		(openApiHandler ??= new OpenAPIHandler(router, {
+			plugins: handlerPlugins,
+			clientInterceptors,
+			filter: isPublicProcedure,
+		}));
 
 	/**
 	 * External REST API handler - serves OpenAPI-compliant endpoints

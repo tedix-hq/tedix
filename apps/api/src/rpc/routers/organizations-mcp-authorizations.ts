@@ -34,7 +34,6 @@ import {
 	stageHumanMcpConsent,
 	getHumanMcpConsentOptions,
 } from "../../lib/human-mcp-consent";
-import { verifyHumanMcpGrant } from "../../lib/human-mcp-grant-verify";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { CLIENT_ERROR_CODES, createError, ErrorCodes } from "../orpc";
 import { withServiceAuth } from "../orpc-forwarded-identity";
@@ -415,29 +414,6 @@ export const revokeMcpInstallationContract =
 					"Could not end this agent's sign-in. Its local connection was kept; try Remove again.",
 				);
 			}
-		});
-
-/** Internal authorization read used only after the MCP edge validates OAuth. */
-export const verifyHumanMcpGrantContract =
-	organizationsOs.verifyMultiOrgMcpGrant
-		.use(withServiceAuth)
-		.handler(async ({ input, context }) => {
-			// A replica may still allow an installation just removed on the
-			// primary, so the primary answers first. The request's own session
-			// (replica-first for this path) is the fallback while the primary
-			// cannot answer. Inventory rows for clients the allowlist does not
-			// admit are written after the response; the decision never waits.
-			const d1 = isD1CoreStore(context.env);
-			const options = {
-				defer: context.waitUntil,
-				...(d1 ? { replicaDb: () => context.db } : {}),
-			};
-			const primary = {
-				db: d1
-					? createDbSession(context.env.DB, null, "first-primary").db
-					: coreDb(context.env),
-			};
-			return verifyHumanMcpGrant(primary.db, context.env, input, options);
 		});
 
 /**

@@ -196,6 +196,7 @@ export function upstreamUnavailableResponse(): Response {
 	return retryableResponse(
 		"Upstream unavailable",
 		"The API is temporarily unavailable. Please retry shortly.",
+		"upstream_unavailable",
 	);
 }
 
@@ -222,7 +223,11 @@ export function unexpectedGatewayErrorResponse(): Response {
 	);
 }
 
-function retryableResponse(error: string, message: string): Response {
+function retryableResponse(
+	error: string,
+	message: string,
+	reason = error,
+): Response {
 	return new Response(
 		JSON.stringify({
 			error,
@@ -234,6 +239,7 @@ function retryableResponse(error: string, message: string): Response {
 			headers: {
 				"Content-Type": "application/json",
 				"Retry-After": String(UPSTREAM_RETRY_AFTER_SECONDS),
+				"X-Tedix-Failure-Reason": reason,
 				// Never cacheable: a transient outage must not freeze a 503 behind
 				// the Workers Cache tier (wrangler.jsonc `cache.enabled`) past the
 				// moment apps/api recovers.

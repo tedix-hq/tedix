@@ -42,9 +42,9 @@ import {
 	getMcpConsentOptionsContract,
 	revokeHumanMcpConsentContract,
 	revokeMcpInstallationContract,
-	verifyHumanMcpGrantContract,
 	resolveCliWorkspaceContract,
 } from "./organizations-mcp-authorizations";
+import { verifyHumanMcpGrantContract } from "./verify-human-mcp-grant";
 import {
 	listApiKeysContract,
 	createApiKeyContract,

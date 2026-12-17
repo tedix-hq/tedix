@@ -67,15 +67,18 @@ const SETTINGS_ORGANIZATION_FILES = [
 	"organizations-mcp-authorizations",
 	"organizations-sso",
 ];
+// Lean entry points with no audit middleware; every verb must be excused.
+const UNAUDITED_ORGANIZATION_FILES = ["verify-human-mcp-grant"];
 const settingsOrganizationLeaves = Object.fromEntries(
-	SETTINGS_ORGANIZATION_FILES.flatMap((file) => {
+	[...SETTINGS_ORGANIZATION_FILES, ...UNAUDITED_ORGANIZATION_FILES].flatMap(
+		(file) => {
 		const source = readFileSync(
 			new URL(`./routers/${file}.ts`, import.meta.url),
 			"utf8",
 		);
 		return [
 			...source.matchAll(
-				/(?:authedOrganizationsOs|organizationsOs|authed|os)\.(\w+)/g,
+				/(?:authedOrganizationsOs|organizationsOs|organizationsContract|authed|os)\.(\w+)/g,
 			),
 		]
 			.filter((match) => match[1] !== "use")
@@ -83,7 +86,8 @@ const settingsOrganizationLeaves = Object.fromEntries(
 				match[1]!,
 				organizationsContract[match[1]! as keyof typeof organizationsContract],
 			]);
-	}),
+		},
+	),
 );
 const NON_EMITTING = {
 	...OS_AUDIT_NON_EMITTING,

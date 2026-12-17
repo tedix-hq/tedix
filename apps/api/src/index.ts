@@ -16,7 +16,10 @@
  * Do not add static imports of the router graph (./rpc/**, ./workflows/**)
  * here — that silently re-eagers the whole bundle and re-breaks deploys.
  */
-import { bindMcpServicePrincipal } from "./service-principal";
+import {
+	bindMcpServicePrincipal,
+	getServiceBindingPrincipal,
+} from "./service-principal";
 import type { WorkstationLeasePayloadStore } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import {
 	latestRequiredCoreMigration,
@@ -86,6 +89,8 @@ function isWorkAttemptHeartbeat(method: string, pathname: string) {
 	return method === "POST" && pathname === "/rpc/workItems/heartbeatAttempt";
 }
 
+const VERIFY_HUMAN_MCP_GRANT_PATH = "/rpc/organizations/verifyMultiOrgMcpGrant";
+
 /**
  * Gateway reads whose handlers await every query and schedule background work
  * only through the tracked context. Their Postgres client closes once tracked
@@ -95,7 +100,7 @@ function isWorkAttemptHeartbeat(method: string, pathname: string) {
  * Connect request; its only deferred write goes through the tracked `waitUntil`.
  */
 const NO_CLOSE_GRACE_RPC_PATHS: ReadonlySet<string> = new Set([
-	"/rpc/organizations/verifyMultiOrgMcpGrant",
+	VERIFY_HUMAN_MCP_GRANT_PATH,
 	"/rpc/skills/listByApp",
 	"/rpc/skills/listSummariesByApps",
 	"/rpc/externalAgentIdentity/resolveSessionAuth",
@@ -151,7 +156,13 @@ async function serveFetch(
 		);
 	}
 	// Start evaluating the app while the schema check waits on Postgres.
-	const appReady = loadApp();
+	// A cold grant check needs one procedure, not the general API and its jobs.
+	const appReady =
+		request.method === "POST" &&
+		pathname === VERIFY_HUMAN_MCP_GRANT_PATH &&
+		getServiceBindingPrincipal(request) === "mcp-edge"
+			? import("./http/mcp-grant-app")
+			: loadApp();
 	appReady.catch(() => {});
 	const [
 		{ withD1Ledger },

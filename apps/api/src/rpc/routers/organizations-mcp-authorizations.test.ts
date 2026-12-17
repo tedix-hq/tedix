@@ -30,12 +30,11 @@ import {
 	onTestFinished,
 	vi,
 } from "vite-plus/test";
+import mcpGrantApp from "../../http/mcp-grant-app";
 import { forgetHumanMcpProviderFacts } from "../../lib/mcp-grant";
 import { createContext } from "../context";
-import {
-	revokeMcpInstallationContract,
-	verifyHumanMcpGrantContract,
-} from "./organizations-mcp-authorizations";
+import { revokeMcpInstallationContract } from "./organizations-mcp-authorizations";
+import { verifyHumanMcpGrantContract } from "./verify-human-mcp-grant";
 
 const mocks = vi.hoisted(() => ({
 	loadServer: vi.fn(),
@@ -222,6 +221,7 @@ function fixture({ primaryDown = false } = {}) {
 	);
 	return {
 		client,
+		env: context.env,
 		withSession,
 		primary: createDbClient(primary!),
 		replica: createDbClient(replica!),
@@ -230,7 +230,7 @@ function fixture({ primaryDown = false } = {}) {
 
 describe("grant verification across D1 replica lag", () => {
 	it("accepts both the step-up union and the earlier revision of a shared client", async () => {
-		const { client, primary } = fixture();
+		const { client, env, primary } = fixture();
 		await replaceMcpConsentSelection(primary, selection);
 		const scopes = ["mcp:apps.read", "mcp:work.read"];
 		mocks.loadServer.mockResolvedValue({
@@ -259,14 +259,32 @@ describe("grant verification across D1 replica lag", () => {
 			approvedScopes: ["mcp:work.read"],
 			expiresAt: "2099-01-01T00:00:00.000Z",
 		});
-		await expect(
-			client.verify({
-				...input,
-				consentRevision: staged.revision,
-				tokenScopes: scopes,
-				supportsConsentScopeCeiling: true,
-			}),
-		).resolves.toMatchObject({ allowed: true, effectiveScopes: scopes });
+		const response = await mcpGrantApp.fetch(
+			new Request(
+				"https://api.internal/rpc/organizations/verifyMultiOrgMcpGrant",
+				{
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Service-Binding": "true",
+					},
+					body: JSON.stringify({
+						json: {
+							...input,
+							consentRevision: staged.revision,
+							tokenScopes: scopes,
+							supportsConsentScopeCeiling: true,
+						},
+					}),
+				},
+			),
+			{ ...env, API_URL: "https://api.example.test" },
+			{ waitUntil() {}, passThroughOnException() {}, props: {} },
+		);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			json: { allowed: true, effectiveScopes: scopes },
+		});
 		await expect(
 			client.verify({
 				...input,
