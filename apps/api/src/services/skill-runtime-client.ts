@@ -5,6 +5,38 @@ import {
 	skillRuntimeErrorCode,
 } from "./skill-runtime-error";
 
+const SKILL_RUNTIME_TIMEOUT_MS = 30_000;
+const MAX_ERROR_BODY_BYTES = 4 * 1024;
+
+async function readErrorBody(
+	response: Response,
+	signal: AbortSignal,
+): Promise<string> {
+	const reader = response.body?.getReader();
+	if (!reader) return "";
+
+	const decoder = new TextDecoder();
+	let remaining = MAX_ERROR_BODY_BYTES;
+	let text = "";
+	const cancel = () => void reader.cancel().catch(() => {});
+	signal.addEventListener("abort", cancel, { once: true });
+	try {
+		signal.throwIfAborted();
+		while (remaining > 0) {
+			const { value, done } = await reader.read();
+			if (done) return text + decoder.decode();
+			const prefix = value.subarray(0, remaining);
+			text += decoder.decode(prefix, { stream: true });
+			remaining -= prefix.byteLength;
+		}
+		return text;
+	} finally {
+		signal.removeEventListener("abort", cancel);
+		cancel();
+		reader.releaseLock();
+	}
+}
+
 /** Shared service-binding client for canonical skill workflow operations. */
 export async function callSkillRuntime<T>(
 	context: Pick<BaseContext, "env">,
@@ -28,30 +60,50 @@ export async function callSkillRuntime<T>(
 	if (env.PLATFORM_SERVICE_TOKEN) {
 		headers.Authorization = `Bearer ${env.PLATFORM_SERVICE_TOKEN}`;
 	}
-	const response = await env.SKILL_RUNTIME.fetch(
-		`https://skill-runtime${path}`,
-		{
-			method: "POST",
-			headers,
-			body: JSON.stringify(body),
-		},
-	);
-	if (!response.ok) {
-		const text = await response.text().catch(() => "");
-		const runtimeError = parseSkillRuntimeErrorBody(text);
-		const runtimeLabel = runtimeError.code
-			? `${runtimeError.code}: `
-			: `skill-runtime ${path} failed (${response.status}): `;
-		throw createError(
-			skillRuntimeErrorCode(response.status),
-			`${runtimeLabel}${runtimeError.message ?? (text || response.statusText)}`,
-			{
-				service: "skill-runtime",
-				path,
-				status: response.status,
-				runtimeCode: runtimeError.code,
-			},
+	const signal = AbortSignal.timeout(SKILL_RUNTIME_TIMEOUT_MS);
+	// Bound the caller even when the binding does not honor the fetch signal.
+	const { promise: deadline, reject } = Promise.withResolvers<never>();
+	const onTimeout = () =>
+		reject(
+			createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				`skill-runtime ${path} timed out`,
+			),
 		);
+	signal.addEventListener("abort", onTimeout, { once: true });
+
+	try {
+		const response = await Promise.race([
+			deadline,
+			env.SKILL_RUNTIME.fetch(`https://skill-runtime${path}`, {
+				method: "POST",
+				headers,
+				body: JSON.stringify(body),
+				signal,
+			}),
+		]);
+		if (!response.ok) {
+			const text = await Promise.race([
+				deadline,
+				readErrorBody(response, signal).catch(() => ""),
+			]);
+			const runtimeError = parseSkillRuntimeErrorBody(text);
+			const runtimeLabel = runtimeError.code
+				? `${runtimeError.code}: `
+				: `skill-runtime ${path} failed (${response.status}): `;
+			throw createError(
+				skillRuntimeErrorCode(response.status),
+				`${runtimeLabel}${runtimeError.message ?? (text || response.statusText)}`,
+				{
+					service: "skill-runtime",
+					path,
+					status: response.status,
+					runtimeCode: runtimeError.code,
+				},
+			);
+		}
+		return await Promise.race([deadline, response.json<T>()]);
+	} finally {
+		signal.removeEventListener("abort", onTimeout);
 	}
-	return response.json() as Promise<T>;
 }
