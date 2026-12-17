@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { workToolCall } from "./decision-capture-calls";
 import type { JsonObject } from "./hook-io";
 import { runPromptContext } from "./prompt-context";
-import { branchTopics, repoSlug } from "./prompt-context-boundary";
+import { repoSlug } from "./prompt-context-boundary";
 
 /** Checks for fresh context, tenant fences and prompt privacy. */
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
@@ -153,7 +153,7 @@ async function run(
 }
 
 describe("tedix hooks prompt-context", () => {
-	test("repo slugs drop credentials and branch topics drop ids", () => {
+	test("repo slugs drop credentials and reject invalid origins", () => {
 		expect(repoSlug("git@github.com:tedix-hq/tedix.git")).toBe(
 			"github.com/tedix-hq/tedix",
 		);
@@ -162,10 +162,6 @@ describe("tedix hooks prompt-context", () => {
 		);
 		expect(repoSlug("not a url")).toBeUndefined();
 		expect(repoSlug(undefined)).toBeUndefined();
-		expect(branchTopics("codex/work-42229a0e-7e54f207-deploy-gate")).toEqual([
-			"deploy",
-			"gate",
-		]);
 	});
 
 	test("a wrong workspace, org, output or revision hides all body", async () => {

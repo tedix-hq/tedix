@@ -34,19 +34,6 @@ const TARGET_KEYS = [
 	"preferencesOutputId",
 ] as const;
 const REPO = /^[a-z0-9.-]+(?:\/[a-z0-9._-]+)+$/;
-const TOPIC_STOP = new Set([
-	"codex",
-	"claude",
-	"agent",
-	"main",
-	"work",
-	"worktree",
-	"feat",
-	"fix",
-	"chore",
-	"the",
-	"and",
-]);
 
 /** Git origin → `host/owner/repo`, without credentials, or undefined. */
 export function repoSlug(origin: unknown): string | undefined {
@@ -67,26 +54,6 @@ export function repoSlug(origin: unknown): string | undefined {
 		.replace(/\.git$/, "")
 		.replace(/\/+$/, "");
 	return REPO.test(slug) ? slug : undefined;
-}
-
-/** Task hints from the branch name only (never prompt text). */
-export function branchTopics(branch: unknown): string[] {
-	if (typeof branch !== "string") return [];
-	return [
-		...new Set(
-			branch
-				.toLowerCase()
-				.split(/[^a-z0-9]+/)
-				.filter(
-					(word) =>
-						word.length >= 3 &&
-						word.length <= 30 &&
-						!TOPIC_STOP.has(word) &&
-						!/^[0-9a-f]{6,}$/.test(word) &&
-						!/^[0-9]+$/.test(word),
-				),
-		),
-	].slice(0, 8);
 }
 
 /** One boundary-only read of a selected Work Item and its existing purpose path. */
