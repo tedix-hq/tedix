@@ -991,6 +991,94 @@ it("shows the author and time of a pending suggestion and copies its ID", async 
 	}
 });
 
+it("blocks conflicting suggestion actions and only shows the latest error", async () => {
+	mockLists();
+	const revision = gadgetRevisionFixture();
+	mockCollab({
+		initial: docJson(revision.manifest),
+		canonicalRevision: revision.revision,
+	});
+	osWorkspacesApi.gadgets.get.mockResolvedValue({
+		gadget: gadgetFixture(),
+		currentRevision: revision,
+	});
+	const proposal = {
+		baseRevisionId: revision.id,
+		baseRevision: revision.revision,
+		sourceKind: "agent_session",
+		sourceId: "codex:editor",
+		content: revision.manifest,
+		sequence: 0,
+		createdAt: new Date().toISOString(),
+		createdByKind: "external_agent",
+		createdByName: "Editorial Assistant",
+		resultRevision: null,
+	};
+	const { list, merge, reject } = osWorkspacesApi.collaboration;
+	list.mockResolvedValue({
+		items: [
+			{
+				...proposal,
+				id: "8eb7995a-af92-4a56-8020-802af988d20a",
+				status: "accepted",
+			},
+			{
+				...proposal,
+				id: "8eb7995a-af92-4a56-8020-802af988d20b",
+				status: "open",
+			},
+		],
+		truncated: false,
+	});
+	reject.mockRejectedValueOnce(new Error("Rejection failed"));
+	const applyRequest = Promise.withResolvers<never>();
+	merge.mockReturnValueOnce(applyRequest.promise);
+	const container = await openDoc("Report gadget");
+	const setValue = Object.getOwnPropertyDescriptor(
+		HTMLInputElement.prototype,
+		"value",
+	)?.set;
+	for (const input of container.querySelectorAll(
+		'input[aria-label^="Reason for change"]',
+	)) {
+		act(() => {
+			setValue?.call(input, "Reviewed");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	}
+	const apply = findButton(container, "Apply change");
+	const approve = findButton(container, "Approve change");
+	const rejectChange = findButton(container, "Reject");
+	click(rejectChange);
+	await flush();
+	expect(container.textContent).toContain("Rejection failed");
+
+	act(() => {
+		apply.click();
+		rejectChange.click();
+	});
+	await flush();
+	expect(apply.getAttribute("aria-busy")).toBe("true");
+	expect(approve.disabled).toBe(true);
+	expect(rejectChange.disabled).toBe(true);
+	expect(rejectChange.hasAttribute("aria-busy")).toBe(false);
+	expect(reject).toHaveBeenCalledTimes(1);
+	expect(container.textContent).not.toContain("Rejection failed");
+
+	applyRequest.reject(new Error("Apply failed"));
+	await flush();
+	expect(container.textContent).toContain("Apply failed");
+	expect(approve.disabled).toBe(false);
+	expect(rejectChange.disabled).toBe(false);
+
+	merge.mockResolvedValueOnce({ revision });
+	click(apply);
+	await flush();
+	expect(container.textContent).not.toContain(
+		"Could not complete your decision",
+	);
+});
+
 describe("gadget commit", () => {
 	it("pins a gadget commit to the room's revision when a newer one landed out of band", async () => {
 		mockLists();

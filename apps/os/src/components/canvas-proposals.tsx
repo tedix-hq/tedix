@@ -8,7 +8,7 @@ import type {
 	OsCollaborationProposal,
 } from "@tedix/api-contract/schemas/os-collaboration";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
 	LoadError,
 	Alert,
@@ -266,6 +266,7 @@ export function CanvasProposals({
 	const queryClient = useQueryClient();
 	const streamOpen = useWorkspaceEventStreamOpen();
 	const [rationales, setRationales] = useState<Record<string, string>>({});
+	const actionInFlight = useRef(false);
 	const proposalsInput = {
 		workspaceId,
 		documentType,
@@ -311,6 +312,9 @@ export function CanvasProposals({
 		queryClient.invalidateQueries({
 			queryKey: collaborationProposalsQueryOptions(proposalsInput).queryKey,
 		});
+	const finishAction = () => {
+		actionInFlight.current = false;
+	};
 
 	const decide = useMutation({
 		mutationFn: async ({
@@ -333,6 +337,7 @@ export function CanvasProposals({
 				: osApi.osWorkspaces.collaboration.reject(input);
 		},
 		onSuccess: refresh,
+		onSettled: finishAction,
 	});
 
 	const merge = useMutation({
@@ -352,7 +357,24 @@ export function CanvasProposals({
 			onMerged(revision.revision, revision.id);
 			void refresh();
 		},
+		onSettled: finishAction,
 	});
+
+	const actionPending = decide.isPending || merge.isPending;
+	const runAction = (
+		proposal: OsCollaborationProposal,
+		action: "accept" | "reject" | "merge",
+	) => {
+		if (actionInFlight.current || actionPending) return;
+		actionInFlight.current = true;
+		if (action === "merge") {
+			decide.reset();
+			merge.mutate(proposal);
+		} else {
+			merge.reset();
+			decide.mutate({ proposal, decision: action });
+		}
+	};
 
 	if (proposals.isError) {
 		return (
@@ -522,11 +544,14 @@ export function CanvasProposals({
 										<Button
 											size="sm"
 											disabled={
-												decide.isPending || !rationales[proposal.id]?.trim()
+												actionPending || !rationales[proposal.id]?.trim()
 											}
-											onClick={() =>
-												decide.mutate({ proposal, decision: "accept" })
+											loading={
+												decide.isPending &&
+												decide.variables.proposal.id === proposal.id &&
+												decide.variables.decision === "accept"
 											}
+											onClick={() => runAction(proposal, "accept")}
 										>
 											Approve change
 										</Button>
@@ -534,12 +559,13 @@ export function CanvasProposals({
 									<Button
 										variant="ghost"
 										size="sm"
-										disabled={
-											decide.isPending || !rationales[proposal.id]?.trim()
+										disabled={actionPending || !rationales[proposal.id]?.trim()}
+										loading={
+											decide.isPending &&
+											decide.variables.proposal.id === proposal.id &&
+											decide.variables.decision === "reject"
 										}
-										onClick={() =>
-											decide.mutate({ proposal, decision: "reject" })
-										}
+										onClick={() => runAction(proposal, "reject")}
 									>
 										Reject
 									</Button>
@@ -547,11 +573,14 @@ export function CanvasProposals({
 										<Button
 											size="sm"
 											disabled={
-												merge.isPending ||
+												actionPending ||
 												!!mergeBlockedReason ||
 												!rationales[proposal.id]?.trim()
 											}
-											onClick={() => merge.mutate(proposal)}
+											loading={
+												merge.isPending && merge.variables.id === proposal.id
+											}
+											onClick={() => runAction(proposal, "merge")}
 										>
 											Apply change
 										</Button>
