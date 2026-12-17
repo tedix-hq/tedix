@@ -11,7 +11,7 @@ import {
 } from "@/components/work-decision-card";
 import {
 	Collapsible,
-	CollapsibleDefaultContent,
+	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
@@ -104,7 +104,7 @@ export function DecisionEnvelopeCard({
 							{excerpt.trim()}
 						</blockquote>
 					)}
-					<Collapsible className="grid gap-3">
+					<Collapsible className="fd-summary-group grid gap-3">
 						<dl className="fd-summary" data-risk>
 							{delegation && (
 								<div>
@@ -134,7 +134,7 @@ export function DecisionEnvelopeCard({
 							)}
 						</dl>
 						{delegation && (
-							<CollapsibleDefaultContent keepMounted>
+							<CollapsibleContent keepMounted>
 								<Textarea
 									aria-label={decisionText("Edit permission")}
 									rows={4}
@@ -143,7 +143,7 @@ export function DecisionEnvelopeCard({
 									disabled={disabled}
 									onChange={(event) => setScope(event.target.value)}
 								/>
-							</CollapsibleDefaultContent>
+							</CollapsibleContent>
 						)}
 					</Collapsible>
 				</>

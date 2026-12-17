@@ -139,6 +139,10 @@
 .fd-card-body > [data-why-target]:not(:has([data-open])) {
 	display: none;
 }
+/* Outside a card face grid, the summary keeps the face's gap below it. */
+[data-card-feedback-content] > .fd-summary-group {
+	margin-bottom: 0.75rem;
+}
 .fd-summary-edit {
 	margin-inline-start: 0.25rem;
 	text-decoration: underline;
