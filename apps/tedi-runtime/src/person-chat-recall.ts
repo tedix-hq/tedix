@@ -94,12 +94,12 @@ export async function personChatMemoryAddendum(
 			factCount: 0,
 			factIds: previous.factIds ?? [],
 		});
-		// Tasks the new message names are still read live.
+		// Read newly named tasks live when possible, keeping the previous state on failure.
 		state =
 			named.length > 0
 				? await readTurnMemory(named, refresh).then(
 						(live) => mergeTurnMemory([previous.state, live]),
-						() => null,
+						() => previous.state,
 					)
 				: previous.state;
 	} else {

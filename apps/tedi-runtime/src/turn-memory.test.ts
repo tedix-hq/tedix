@@ -229,10 +229,19 @@ assert.equal(
 			},
 			getTurnMemory: async (batch: string[]) => {
 				calls.taskState.push(batch);
+				if (calls.taskState.length > 1) throw new Error("task read offline");
 				return {
 					checkedAt: "2026-10-17T10:00:00Z",
 					preferences: [],
-					tasks: [],
+					tasks: [
+						{
+							id: workId,
+							kind: "work",
+							title: "Review the sample report",
+							state: "completed",
+							deadline: null,
+						},
+					],
 					unresolvedReferences: [],
 					truncated: false,
 				};
@@ -246,7 +255,17 @@ assert.equal(
 		});
 	const first = await turn("What is the status of the sample report?");
 	assert.ok(first.includes("Remembered fact"));
+	assert.ok(first.includes('"title":"Review the sample report"'));
 	assert.equal(calls.taskState[0]?.length, PERSON_CHAT_REFERENCE_CAP);
 	assert.equal(await turn("And who owns it?"), first);
 	assert.deepEqual([calls.search, calls.taskState.length], [1, 1]);
+
+	const followUp = await turn(`And what about Work ${workId}?`);
+	assert.deepEqual(calls.taskState.slice(1), [[workId]]);
+	assert.equal(calls.search, 1);
+	assert.equal(
+		followUp,
+		first,
+		"a failed live read preserves rendered task state",
+	);
 }
