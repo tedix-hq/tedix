@@ -36,6 +36,7 @@ import {
 import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
 import { osDirectReadApi } from "@/lib/api";
 import { useCanManageApps } from "@/lib/app-permissions";
+import { errorMessage } from "@/lib/orpc-error";
 
 export function appConnectionRows(
 	app: Pick<App, "id" | "slug" | "metadata">,
@@ -181,10 +182,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 		} catch (error) {
 			setServiceCheck({
 				status: "error",
-				detail:
-					error instanceof Error
-						? error.message
-						: "The MCP check could not run.",
+				detail: errorMessage(error, "The MCP check could not run. Try again."),
 				toolCount: null,
 			});
 		}
