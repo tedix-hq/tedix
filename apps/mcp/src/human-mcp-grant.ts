@@ -34,8 +34,9 @@ type HumanMcpSelectionConfig = {
 	targetOrganization?: string;
 	/**
 	 * Resolves true only for a call to a tool known to be read-only. It lets a
-	 * provider timeout fall back to a recent allow for the same grant; a write
-	 * keeps failing closed.
+	 * check that gets no decision in time (provider timeout, slow or failed API
+	 * call) fall back to a recent allow for the same grant; a write keeps
+	 * failing closed.
 	 */
 	isReadOnlyCall?: () => Promise<boolean>;
 	/**
@@ -45,8 +46,15 @@ type HumanMcpSelectionConfig = {
 	maxBudgetMs?: number;
 };
 
-/** How long an earlier allow may stand in for a timed-out check of a read. */
+/** How long an earlier allow may stand in for an unanswered check of a read. */
 const GRANT_FALLBACK_MAX_AGE_MS = 5 * 60_000;
+/**
+ * A read with a recent allow waits this long for the API, not the whole budget.
+ * A warm API answers in well under a second (p99 1 s); a cold API isolate needs
+ * two to three seconds to load, which left the read no time for the rest of
+ * its pre-tool stages.
+ */
+const GRANT_READ_FALLBACK_AFTER_MS = 1_500;
 const GRANT_FALLBACK_MAX_ENTRIES = 200;
 const lastAllowedSelections = new Map<
 	string,
@@ -264,6 +272,28 @@ export async function resolveHumanMcpSelection(
 	const deadline =
 		started +
 		Math.min(HUMAN_MCP_GRANT_BUDGET_MS, config.maxBudgetMs ?? Infinity);
+	const recent = lastAllowedSelections.get(grantKey);
+	const standIn =
+		recent &&
+		Date.now() - recent.at <= GRANT_FALLBACK_MAX_AGE_MS &&
+		config.isReadOnlyCall &&
+		(await config.isReadOnlyCall().catch(() => false))
+			? recent.selection
+			: undefined;
+	const standInResult = (
+		attempts: number,
+		failureKind: string,
+	): HumanMcpSelectionResult | undefined => {
+		if (!standIn) return undefined;
+		recordHumanMcpGrantCheck(env, {
+			clientId: input.clientId,
+			durationMs: Date.now() - started,
+			attempts,
+			outcome: "allowed",
+			failureKind,
+		});
+		return { ok: true, selection: standIn };
+	};
 	let attempts = 0;
 	let failureKind: string | undefined;
 	let decision: HumanMcpGrantDecision | null = null;
@@ -275,7 +305,13 @@ export async function resolveHumanMcpSelection(
 		attempts += 1;
 		({ decision, failureKind } = await withStepBudget(
 			"human_mcp_grant",
-			Math.max(1, deadline - Date.now()),
+			Math.max(
+				1,
+				Math.min(
+					deadline - Date.now(),
+					standIn ? GRANT_READ_FALLBACK_AFTER_MS : Infinity,
+				),
+			),
 			Promise.resolve().then(() =>
 				getApiClient({
 					serviceFetch: env.API_SERVICE,
@@ -291,6 +327,7 @@ export async function resolveHumanMcpSelection(
 		const transient = !decision && failureKind === "fetch_error";
 		if (
 			!transient ||
+			standIn ||
 			attempts >= HUMAN_MCP_GRANT_ATTEMPTS ||
 			deadline - Date.now() < GRANT_RETRY_MIN_REMAINING_MS
 		)
@@ -312,7 +349,17 @@ export async function resolveHumanMcpSelection(
 	});
 	// The API was unreachable, failed or outlived this request's budget: the
 	// grant was not judged.
-	if (!decision)
+	if (!decision) {
+		// A 4xx answer means the call itself was refused, not that the API was
+		// slow or down.
+		const apiUnanswered =
+			failureKind === "timeout" ||
+			failureKind === "fetch_error" ||
+			failureKind?.startsWith("http_5");
+		const stoodIn = apiUnanswered
+			? standInResult(attempts, `${failureKind}_cached_allow`)
+			: undefined;
+		if (stoodIn) return stoodIn;
 		return {
 			ok: false,
 			unavailable: true,
@@ -321,24 +368,12 @@ export async function resolveHumanMcpSelection(
 					? "grant_check_timeout"
 					: "grant_check_failed",
 		};
+	}
 	if (!decision.allowed) {
 		const { reason } = decision;
-		if (reason === "provider_timeout" && config.isReadOnlyCall) {
-			const recent = lastAllowedSelections.get(grantKey);
-			if (
-				recent &&
-				Date.now() - recent.at <= GRANT_FALLBACK_MAX_AGE_MS &&
-				(await config.isReadOnlyCall())
-			) {
-				recordHumanMcpGrantCheck(env, {
-					clientId: input.clientId,
-					durationMs: Date.now() - started,
-					attempts,
-					outcome: "allowed",
-					failureKind: "provider_timeout_cached_allow",
-				});
-				return { ok: true, selection: recent.selection };
-			}
+		if (reason === "provider_timeout") {
+			const stoodIn = standInResult(attempts, "provider_timeout_cached_allow");
+			if (stoodIn) return stoodIn;
 		}
 		if (
 			reason === "provider_unavailable" ||

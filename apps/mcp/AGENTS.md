@@ -218,9 +218,13 @@ a forced provider read took up to 3 s on every call. The
 authority afresh and refuses the call if either changed.
 
 The human grant check (`src/human-mcp-grant.ts`) keeps the last allowed decision
-per grant, 200 entries. Only a `provider_timeout` on a `tools/call` of a tool known
-to be read-only (`src/read-only-tool-call.ts`) may use it, and only for five
-minutes; writes and every other failure still return 503/403.
+per grant, 200 entries. Only a `tools/call` of a tool known to be read-only
+(`src/read-only-tool-call.ts`) may use it, only for five minutes, and only when
+the check got no decision: a `provider_timeout`, or an API call that timed out,
+failed to connect or returned 5xx. Such a read waits 1.5 s for the API, not the
+whole budget (a cold API isolate took 2 to 3 s of CPU to load on 17 Dec, and the
+read then had no time left for its other pre-tool stages). Writes, 4xx answers and
+every denial still return 503/403 after the full budget.
 
 ## Slow tool calls
 

@@ -663,6 +663,83 @@ it("answers a timed-out grant check for a read from a recent allow, never for a 
 	}
 });
 
+it("answers a read from a recent allow when the API is slow, and still waits for a write", async () => {
+	const grant =
+		await vi.importActual<typeof import("./human-mcp-grant")>(
+			"./human-mcp-grant",
+		);
+	const audience = "https://connect.mcp.tedix.dev/mcp";
+	const payload = {
+		sub: "fixture-slow-user",
+		iss: "https://auth.example.test",
+		exp: 2000000000,
+		aud: audience,
+		token_type: "access_token",
+		azp: "fixture-client",
+		dci: "fixture-consent",
+		scope: "mcp:apps.read",
+	};
+	const organizations = [
+		{
+			organizationId: "fixture-org",
+			descopeTenantId: "fixture-tenant",
+			gatewaySlug: "fixture",
+		},
+	];
+	let slow = false;
+	const fetch = vi.fn(() =>
+		slow
+			? new Promise<Response>(() => {})
+			: Promise.resolve(
+					Response.json({
+						json: {
+							allowed: true,
+							consentRevision: "fixture-revision",
+							organizations,
+							effectiveScopes: ["mcp:apps.read"],
+						},
+					}),
+				),
+	);
+	const env = createEnv({ API_SERVICE: { fetch } });
+	const resolve = (readOnly: boolean) =>
+		grant.resolveHumanMcpSelection(payload, env, {
+			audience,
+			mcpServerId: "fixture-resource",
+			multiOrganization: true,
+			isReadOnlyCall: async () => readOnly,
+			maxBudgetMs: 3_300,
+		});
+	expect((await resolve(true)).ok).toBe(true);
+
+	vi.useFakeTimers();
+	try {
+		slow = true;
+		const read = resolve(true);
+		await vi.advanceTimersByTimeAsync(1_500);
+		await expect(read).resolves.toMatchObject({
+			ok: true,
+			selection: { consentRevision: "fixture-revision", organizations },
+		});
+
+		const write = resolve(false);
+		await vi.advanceTimersByTimeAsync(1_500);
+		let settled = false;
+		void write.then(() => {
+			settled = true;
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		expect(settled).toBe(false);
+		await vi.advanceTimersByTimeAsync(1_800);
+		await expect(write).resolves.toMatchObject({
+			ok: false,
+			reason: "grant_check_timeout",
+		});
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 describe("human MCP consent scope ceiling", () => {
 	it("denies an admin tool when the refreshed token exceeds the stored consent", async () => {
 		resolveGateway.mockResolvedValue({
