@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { isNull } from "drizzle-orm";
+import { asc, isNotNull, isNull } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import {
@@ -12,6 +12,7 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	getReadableKernelToolResultBySource,
 	insertKernelToolResultWithRetention,
+	KERNEL_TOOL_RESULT_MAX_BYTES,
 } from "./kernel-tool-results";
 
 function fixture() {
@@ -78,6 +79,72 @@ describe("kernel tool-result retention", () => {
 			.where(isNull(kernelToolResults.evictedAt));
 		expect(active).toHaveLength(20);
 		expect(active.some((item) => item.id === "r00")).toBe(false);
+		expect(
+			await db
+				.select({ reason: kernelToolResults.evictionReason })
+				.from(kernelToolResults)
+				.where(isNotNull(kernelToolResults.evictedAt)),
+		).toEqual([{ reason: "count" }]);
+	});
+
+	it("records byte-budget eviction when three results exceed 2 MiB", async () => {
+		const { db } = fixture();
+		await db.insert(kernelConversations).values({
+			id: "org:home:one",
+			organizationId: "org",
+			conversationId: "home:one",
+			lastMessageAt: "2026-09-22T00:00:00.000Z",
+		});
+		for (const id of ["r01", "r02", "r03"]) {
+			await insertKernelToolResultWithRetention(db, {
+				...row(id),
+				byteSize: KERNEL_TOOL_RESULT_MAX_BYTES,
+			});
+		}
+		expect(
+			await db
+				.select({
+					id: kernelToolResults.id,
+					reason: kernelToolResults.evictionReason,
+				})
+				.from(kernelToolResults)
+				.where(isNotNull(kernelToolResults.evictedAt)),
+		).toEqual([{ id: "r01", reason: "bytes" }]);
+	});
+
+	it("excludes expired results from the byte budget", async () => {
+		const { db } = fixture();
+		await db.insert(kernelConversations).values({
+			id: "org:home:one",
+			organizationId: "org",
+			conversationId: "home:one",
+			lastMessageAt: "2026-09-22T00:00:00.000Z",
+		});
+		const now = "2026-09-22T01:00:00.000Z";
+		await insertKernelToolResultWithRetention(db, {
+			...row("r01"),
+			byteSize: KERNEL_TOOL_RESULT_MAX_BYTES,
+		});
+		await insertKernelToolResultWithRetention(db, {
+			...row("r02"),
+			byteSize: KERNEL_TOOL_RESULT_MAX_BYTES,
+			expiresAt: now,
+		});
+		await insertKernelToolResultWithRetention(db, {
+			...row("r03"),
+			byteSize: KERNEL_TOOL_RESULT_MAX_BYTES,
+			now,
+		});
+		expect(
+			await db
+				.select({
+					id: kernelToolResults.id,
+					reason: kernelToolResults.evictionReason,
+				})
+				.from(kernelToolResults)
+				.where(isNotNull(kernelToolResults.evictedAt))
+				.orderBy(asc(kernelToolResults.id)),
+		).toEqual([{ id: "r02", reason: "expired" }]);
 	});
 
 	it("resolves a source only inside its exact organization and conversation", async () => {

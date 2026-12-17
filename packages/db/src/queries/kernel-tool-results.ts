@@ -1,15 +1,4 @@
-import {
-	and,
-	asc,
-	eq,
-	gt,
-	inArray,
-	isNull,
-	lte,
-	or,
-	sql,
-	type SQL,
-} from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import {
@@ -28,58 +17,40 @@ export type EvictedKernelToolResult = Pick<
 	"id" | "objectKey" | "sha256" | "evictedAt"
 >;
 
-function retentionVictims(
+function rankedRetentionRows(
 	db: DbQueryClient,
 	input: {
 		organizationId: string;
 		conversationId: string;
 		now: string;
 	},
-): SQL {
+) {
 	const table = coreTable(db, kernelToolResults);
-	const conversation = and(
-		eq(table.organizationId, input.organizationId),
-		eq(table.conversationId, input.conversationId),
-		isNull(table.evictedAt),
-	);
-	const ranked = db
+	// Expired rows are evicted independently of the count and byte budgets.
+	const retentionOrder = sql`
+		PARTITION BY ${lte(table.expiresAt, input.now)}
+		ORDER BY ${table.createdAt} DESC, ${table.id} DESC
+	`;
+	return db
 		.select({
-			id: table.id,
-			keepRank:
-				sql<number>`ROW_NUMBER() OVER (ORDER BY ${table.createdAt} DESC, ${table.id} DESC)`.as(
-					"keep_rank",
-				),
+			resultId: sql<string>`${table.id}`.as("result_id"),
+			keepRank: sql<number>`ROW_NUMBER() OVER (${retentionOrder})`.as(
+				"keep_rank",
+			),
 			runningBytes: sql<number>`SUM(${table.byteSize}) OVER (
-				ORDER BY ${table.createdAt} DESC, ${table.id} DESC
+				${retentionOrder}
 				ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
 			)`.as("running_bytes"),
 		})
 		.from(table)
-		.where(and(conversation, gt(table.expiresAt, input.now)))
+		.where(
+			and(
+				eq(table.organizationId, input.organizationId),
+				eq(table.conversationId, input.conversationId),
+				isNull(table.evictedAt),
+			),
+		)
 		.as("ranked");
-	return or(
-		// bound-params: IN() over a subquery, so no caller-supplied list is bound.
-		inArray(
-			table.id,
-			db
-				.select({ id: table.id })
-				.from(table)
-				.where(and(conversation, lte(table.expiresAt, input.now))),
-		),
-		// bound-params: IN() over a subquery, so no caller-supplied list is bound.
-		inArray(
-			table.id,
-			db
-				.select({ id: ranked.id })
-				.from(ranked)
-				.where(
-					or(
-						gt(ranked.keepRank, KERNEL_TOOL_RESULT_MAX_COUNT),
-						gt(ranked.runningBytes, KERNEL_TOOL_RESULT_MAX_CONVERSATION_BYTES),
-					),
-				),
-		),
-	) as SQL;
 }
 
 /** One D1 transaction: the insert must succeed before retention can commit. */
@@ -132,18 +103,29 @@ export async function insertKernelToolResultWithRetention(
 				.limit(1),
 		)
 		.returning();
+	const ranked = rankedRetentionRows(db, input);
+	const expired = lte(table.expiresAt, now);
+	const overCount = gt(ranked.keepRank, KERNEL_TOOL_RESULT_MAX_COUNT);
+	const overBytes = gt(
+		ranked.runningBytes,
+		KERNEL_TOOL_RESULT_MAX_CONVERSATION_BYTES,
+	);
 	const evict = db
 		.update(table)
 		.set({
 			evictedAt: now,
-			evictionReason: sql`CASE WHEN ${table.expiresAt} <= ${now} THEN 'expired' ELSE 'count' END`,
+			evictionReason: sql`CASE
+				WHEN ${expired} THEN 'expired'
+				WHEN ${overCount} THEN 'count'
+				ELSE 'bytes'
+			END`,
 		})
+		.from(ranked)
 		.where(
 			and(
-				eq(table.organizationId, input.organizationId),
-				eq(table.conversationId, input.conversationId),
+				eq(table.id, ranked.resultId),
 				isNull(table.evictedAt),
-				retentionVictims(db, input),
+				or(expired, overCount, overBytes),
 			),
 		)
 		.returning({
