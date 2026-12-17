@@ -669,6 +669,9 @@ export function runFolderTasks(
 		const { data } = await call<{ data: WorkItem[] }>("workItems/list", {
 			projectId: target.projectId,
 			disposition: "accepted",
+			executorType: "external_agent",
+			executor: sources.map(({ executor }) => executor),
+			dispatchReadyOnly: true,
 			limit: 50,
 			offset: 0,
 		});
