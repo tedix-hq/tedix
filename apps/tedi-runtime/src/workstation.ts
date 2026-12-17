@@ -379,6 +379,11 @@ async function callWorkstation(
 					error: `workstation_files_denied:${workstationFilesDenial(payload)} (HTTP 403)`,
 				};
 			}
+			if (path === "files" && [400, 502].includes(response.status)) {
+				const failure = asRecord(payload);
+				if (failure.ok === false && typeof failure.error === "string")
+					return { ...failure, status: response.status, body: payload };
+			}
 			return {
 				ok: false,
 				status: response.status,

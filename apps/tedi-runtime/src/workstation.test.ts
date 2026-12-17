@@ -1175,10 +1175,13 @@ for (const [name, payload] of Object.entries(malformedProvisionResponses)) {
 		error: "Forbidden",
 		body: otherPathPayload,
 	});
-	for (const status of [200, 400, 404, 503]) {
+	for (const status of [200, 400, 404, 502, 503]) {
 		const payload = {
 			ok: status === 200,
 			error: "preserved upstream response",
+			...(status === 502
+				? { executionId: "checkout-1", observation: "unavailable" }
+				: {}),
 		};
 		const env = {
 			TEDI_SERVICE: {
@@ -1190,14 +1193,16 @@ for (const [name, payload] of Object.entries(malformedProvisionResponses)) {
 			result,
 			status === 200
 				? payload
-				: {
-						ok: false,
-						status,
-						error:
-							new Response(null, { status }).statusText ||
-							"workstation request failed",
-						body: payload,
-					},
+				: status === 400 || status === 502
+					? { ...payload, status, body: payload }
+					: {
+							ok: false,
+							status,
+							error:
+								new Response(null, { status }).statusText ||
+								"workstation request failed",
+							body: payload,
+						},
 		);
 	}
 }

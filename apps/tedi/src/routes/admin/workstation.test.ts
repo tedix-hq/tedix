@@ -834,6 +834,42 @@ function createTestApp(
 	return f;
 }
 
+describe("workstation files route", () => {
+	it("returns 400 for an unsupported operation without launching it", async () => {
+		const f = createTestApp();
+		const bundle = createCodingLeaseBundleFixture();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
+		expect(
+			await f.request("files", {
+				leaseId: bundle.workstationLease.id,
+				operation: "unsupported",
+			}),
+		).toEqual({
+			status: 400,
+			body: { ok: false, error: "Invalid file operation" },
+		});
+		expect(f.raw.launchExecution).not.toHaveBeenCalled();
+	});
+
+	it("returns 502 with the dispatch receipt when sandbox exec fails", async () => {
+		const f = createTestApp();
+		const bundle = createCodingLeaseBundleFixture();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
+		f.raw.exec.mockRejectedValueOnce(new Error("sandbox offline"));
+		const response = await f.request("files", {
+			leaseId: bundle.workstationLease.id,
+			operation: "read_file",
+		});
+		expect(response.status).toBe(502);
+		expect(response.body).toEqual({
+			ok: false,
+			error: expect.any(String),
+			executionId: expect.stringMatching(/^checkout-/),
+			observation: "unavailable",
+		});
+	});
+});
+
 describe("shell Computer theme publication", () => {
 	it("passes the admitted Artifacts remote to the native process push guard", async () => {
 		const host = `${"a".repeat(32)}.artifacts.cloudflare.net`;

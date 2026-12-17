@@ -144,24 +144,22 @@ export async function writeWorkstationFiles(c: Context<AppEnv>) {
 			{ ok: false, error: selected.error },
 			workstationErrorStatus(selected.status),
 		);
-	try {
-		const result = await withWorkstationSessionQueue(
-			c.get("tediConfig"),
-			selected.session,
-			() =>
-				workstationFiles(body, c.get("sandbox"), (argv) =>
-					startCheckoutOperation(c.get("sandbox"), {
-						command: argv.map(shellSingleQuote).join(" "),
-						mode: "shared",
-						timeout: 60_000,
-						authorize: () => assertCheckoutAuthority(c),
-					}),
-				),
-		);
-		return c.json(result);
-	} catch (error) {
-		return c.json({ ok: false, error: errorMessage(error) }, 400);
-	}
+	const result = await withWorkstationSessionQueue(
+		c.get("tediConfig"),
+		selected.session,
+		() =>
+			workstationFiles(body, c.get("sandbox"), (argv) =>
+				startCheckoutOperation(c.get("sandbox"), {
+					command: argv.map(shellSingleQuote).join(" "),
+					mode: "shared",
+					timeout: 60_000,
+					authorize: () => assertCheckoutAuthority(c),
+				}),
+			),
+	);
+	if (result.ok) return c.json(result);
+	const { failureStatus, ...failure } = result;
+	return c.json(failure, failureStatus);
 }
 
 export async function execWorkstationCommand(c: Context<AppEnv>) {

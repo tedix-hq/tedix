@@ -389,27 +389,23 @@ describe("native Sandbox files", () => {
 		});
 		expect((await call({ operation: "read_file", path: root })).ok).toBe(false);
 		expect(
-			(
-				await call({
-					operation: "read_file",
-					path: join(root, "..", "outside.txt"),
-				})
-			).ok,
-		).toBe(false);
+			await call({
+				operation: "read_file",
+				path: join(root, "..", "outside.txt"),
+			}),
+		).toMatchObject({ ok: false, failureStatus: 400 });
 	});
 	it("leaves original bytes untouched when atomic replacement fails", async () => {
 		const { root, call } = setup({ failRename: true });
 		const path = join(root, "file.txt");
 		writeFileSync(path, "original");
 		expect(
-			(
-				await call({
-					operation: "edit",
-					path,
-					edits: [{ oldText: "original", newText: "changed" }],
-				})
-			).ok,
-		).toBe(false);
+			await call({
+				operation: "edit",
+				path,
+				edits: [{ oldText: "original", newText: "changed" }],
+			}),
+		).toMatchObject({ ok: false, failureStatus: 502, error: "rename failed" });
 		expect(readFileSync(path, "utf8")).toBe("original");
 		expect(readdirSync(root)).toEqual(["file.txt"]);
 	});
