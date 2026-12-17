@@ -96,6 +96,24 @@ export async function waitForPostgres(
 	);
 }
 
+/** Runs SQL on a local server: one statement with parameters, or several without. */
+export async function runLocalPostgresSql(
+	url: string,
+	text: string,
+	params: (string | number | null)[] = [],
+): Promise<Record<string, unknown>[]> {
+	const sql = postgres(url, { max: 1, onnotice: () => {} });
+	try {
+		// Without parameters postgres.js uses the simple protocol, which runs several statements.
+		const rows = params.length
+			? await sql.unsafe(text, params)
+			: await sql.unsafe(text);
+		return [...rows];
+	} finally {
+		await sql.end();
+	}
+}
+
 /**
  * Starts (or reuses) one disposable Postgres server in Docker, published on a
  * loopback port only. Trust authentication keeps credentials out of local

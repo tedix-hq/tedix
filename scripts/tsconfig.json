@@ -74,6 +74,7 @@
 		"import-cycle-policy.ts",
 		"lib/machine-load.ts",
 		"lib/local-workers-ai-model.ts",
+		"lib/local-core-postgres.ts",
 		"lib/remote-d1.ts",
 		"lib/remote-d1.test.ts",
 		"local-demo-pack-seed.ts",

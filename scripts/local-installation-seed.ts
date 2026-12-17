@@ -16,6 +16,11 @@ import {
 import { WorkOnboardingSchema } from "@tedix/api-contract/schemas/work-onboarding";
 import blueprint from "../apps/os/dev/demo-pack/work-blueprint.json";
 import { LOCAL_WORKERS_AI_MODEL } from "./lib/local-workers-ai-model";
+import {
+	LOCAL_CORE_DATABASE_URL_ENV,
+	localCoreDatabaseUrl,
+} from "./lib/local-core-postgres";
+import { runLocalPostgresSql } from "@tedix/db/test/local-postgres";
 
 export const LOCAL_WORKERS_AI_MODEL_REF = `workers-ai/${LOCAL_WORKERS_AI_MODEL}`;
 
@@ -144,25 +149,37 @@ export function localInstallationSeedSql(
 }
 
 if (import.meta.main) {
+	const seedOptions = {
+		workersAi: process.env.TEDIX_LOCAL_INFERENCE_BACKEND === "workers-ai",
+		localModelIds:
+			process.env.TEDIX_LOCAL_INFERENCE_BACKEND === "local"
+				? localModelConfig({
+						ENVIRONMENT: "development",
+						TEDIX_LOCAL_DEMO_ENABLED: "true",
+						TEDIX_LOCAL_INFERENCE_BACKEND: "local",
+						TEDIX_LOCAL_MODEL_BASE_URL: process.env.TEDIX_LOCAL_MODEL_BASE_URL,
+						TEDIX_LOCAL_MODEL_IDS: process.env.TEDIX_LOCAL_MODEL_IDS,
+					})?.ids
+				: undefined,
+	};
+	if (process.argv.includes("--core-postgres")) {
+		// After the D1 seed rows are copied: the policy packs are core tables,
+		// and the model catalog update must reach the store the Workers read.
+		const coreDatabaseUrl = localCoreDatabaseUrl();
+		if (!coreDatabaseUrl)
+			throw new Error(`--core-postgres needs ${LOCAL_CORE_DATABASE_URL_ENV}`);
+		await runLocalPostgresSql(
+			coreDatabaseUrl,
+			localInstallationSeedSql(seedOptions),
+		);
+		process.exit(0);
+	}
 	const directory = mkdtempSync(join(tmpdir(), "tedix-local-installation-"));
 	const file = join(directory, "seed.sql");
 	try {
 		writeFileSync(
 			file,
-			localInstallationSeedSql({
-				workersAi: process.env.TEDIX_LOCAL_INFERENCE_BACKEND === "workers-ai",
-				localModelIds:
-					process.env.TEDIX_LOCAL_INFERENCE_BACKEND === "local"
-						? localModelConfig({
-								ENVIRONMENT: "development",
-								TEDIX_LOCAL_DEMO_ENABLED: "true",
-								TEDIX_LOCAL_INFERENCE_BACKEND: "local",
-								TEDIX_LOCAL_MODEL_BASE_URL:
-									process.env.TEDIX_LOCAL_MODEL_BASE_URL,
-								TEDIX_LOCAL_MODEL_IDS: process.env.TEDIX_LOCAL_MODEL_IDS,
-							})?.ids
-						: undefined,
-			}) +
+			localInstallationSeedSql(seedOptions) +
 				readFileSync(
 					new URL("./local-app-catalog.generated.sql", import.meta.url),
 					"utf8",

@@ -23,6 +23,7 @@ import {
 	LOCAL_WORKERS_AI_MODEL,
 	LOCAL_WORKSPACE_WORKERS_AI_MODELS,
 } from "./lib/local-workers-ai-model";
+import { localCoreDatabaseUrl } from "./lib/local-core-postgres";
 
 type JsonObject = Record<string, unknown>;
 
@@ -381,6 +382,11 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 		throw new Error(`Cannot parse Wrangler config: ${configPath}`);
 	}
 	const config = sanitize(parsed) as JsonObject;
+	const coreDatabaseUrl = localCoreDatabaseUrl();
+	if (coreDatabaseUrl && isObject(config.vars) && "CORE_STORE" in config.vars) {
+		config.vars.CORE_STORE = "postgres";
+		config.vars.CORE_DATABASE_URL = coreDatabaseUrl;
+	}
 	alignLocalServiceIdentities(config);
 	// Service identities have been normalized to the local Worker names.
 	const isApi = config.name === LOCAL_API_WORKER_NAME;

@@ -7,6 +7,7 @@ import { mkdtempSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeLocalCorePostgres } from "./lib/local-core-postgres";
 import { LOCAL_API_URL, LOCAL_OS_URL } from "./run-local";
 
 type RestartPhase = "write" | "read";
@@ -89,8 +90,11 @@ const marker = `TEDIX_LOCAL_RESTART_${crypto.randomUUID()}`;
 const statePath = mkdtempSync(join(tmpdir(), "tedix-local-restart-"));
 const startedAt = Date.now();
 
+// Both boots share the state directory, so they share its Postgres volume.
+process.once("exit", () => removeLocalCorePostgres(statePath));
+
 console.log(
-	"→ First boot: write a unique marker through Tedix OS into local D1",
+	"→ First boot: write a unique marker through Tedix OS into the local core store",
 );
 const firstStartedAt = Date.now();
 await runBoot("write", marker, statePath);
@@ -99,7 +103,7 @@ await waitForLauncherPortsToClose();
 
 console.log("→ Second boot: read the same marker without rewriting it");
 const secondStartedAt = Date.now();
-await runBoot("read", marker, statePath);
+const secondBoot = await runBoot("read", marker, statePath);
 const secondBootMs = Date.now() - secondStartedAt;
 await waitForLauncherPortsToClose();
 
@@ -109,6 +113,7 @@ console.log(
 			status: "passed",
 			marker,
 			boots: 2,
+			coreStore: secondBoot.includes("API/Postgres") ? "postgres" : "d1",
 			firstBootMs,
 			secondBootMs,
 			totalMs: Date.now() - startedAt,

@@ -30,7 +30,10 @@ your browser. The default setup needs no account and makes no model calls.
 
 You need Git, [Bun](https://bun.sh), and Node.js 22.23.4+, 24.22+, or 26.12+ within
 those majors on `PATH` (real Node, not a Bun shim; cf, Wrangler, Astro, and Vite+
-need it). No account or cloud credentials are needed.
+need it). You also need Docker running (Docker Desktop, OrbStack or Colima):
+Tedix keeps its main data in PostgreSQL, as it does in the cloud, and the
+launcher starts a local PostgreSQL 17 server for you. No account or cloud
+credentials are needed.
 
 ```bash
 git clone https://github.com/tedix-hq/tedix.git && cd tedix
@@ -52,12 +55,23 @@ The launcher installs dependencies, starts the API and saves data in
 default data folder is more than a week old, the next demo launch
 deletes and rebuilds it. The regular local workspace is separate.
 
+Each data folder gets its own PostgreSQL container and Docker volume,
+published on a loopback port. Ctrl+C stops the servers and shuts PostgreSQL
+down cleanly; the next `bun run-local` starts it again with the same data.
+`--smoke` uses a temporary server and removes it when it exits. To use a
+PostgreSQL server you already run on this computer, set
+`TEDIX_LOCAL_CORE_DATABASE_URL` to its loopback address, for example
+`postgres://postgres@127.0.0.1:5432/tedix`. To delete a data folder's
+PostgreSQL data, remove its container and volume: both are named
+`tedix-local-core-…` (`docker ps -a --filter label=dev.tedix.local-postgres`).
+
 Every server answers on this machine only (loopback), so other devices on your
 network cannot reach the local stack.
 
 | Option                                | What it does                                                                                  |
 | ------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `--smoke`                             | Onboards into a temporary database, checks the result persists, exits.                        |
+| `--restart-smoke`                     | Boots twice on the same temporary data and checks a change survives the restart.              |
 | `--demo`                              | Loads a fictional sample company with sending off, kept in `.wrangler/run-local-demo`.        |
 | `--inference=local`                   | Enables chat through an OpenAI-compatible model server on this computer.                      |
 | `--inference --workers-ai-account=ID` | Turns on model calls through Workers AI on your own Cloudflare account.                       |
