@@ -1,7 +1,9 @@
 import { CanvasCodeEditor } from "@/components/canvas-editor";
 import { ChatMarkdown } from "@/components/chat-markdown";
+import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
 import { Surface } from "@/components/kumo/surface";
+import { LoadingArea } from "@/components/loading-area";
 import { COLLAB_DOC_PATH } from "@/collab/protocol";
 import { AppCodeEditor } from "@/components/app-code-editor-lazy";
 import { AppCodeDraftEditor } from "@/components/app-draft-editor";
@@ -85,12 +87,17 @@ export function CanvasCodeWorkbench({
 								onAppDraftSaved?.();
 							}}
 						/>
+					) : runtimeCode.isError ? (
+						<LoadError
+							title="Could not load app code"
+							error={runtimeCode.error}
+							onRetry={() => {
+								void runtimeCode.refetch();
+							}}
+							retrying={runtimeCode.isFetching}
+						/>
 					) : (
-						<Text as="p" role="label">
-							{runtimeCode.error
-								? "Could not load app code."
-								: "Loading app code…"}
-						</Text>
+						<LoadingArea label="Loading app code" />
 					)}
 				</div>
 			) : codeFile !== "manifest.json" ? (
