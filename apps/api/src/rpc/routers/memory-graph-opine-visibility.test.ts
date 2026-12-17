@@ -11,13 +11,19 @@
  * return MORE than the caller may see, proving the gate holds on its own.
  */
 
+import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import { tedis } from "@tedix/db/schema/tedis";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	beforeAll,
 	beforeEach,
 	describe,
 	expect,
 	it,
+	onTestFinished,
 	vi,
 } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -111,10 +117,10 @@ function makeContext(tediId?: string): BaseContext {
 	} as BaseContext;
 }
 
-async function callOpine(context: BaseContext) {
+async function callOpine(context: BaseContext, tediId?: string) {
 	const { memoryGraphContractRouter } = await import("./memory-graph");
 	const client = createRouterClient(memoryGraphContractRouter, { context });
-	return client.opine({ question: "Is the platform stable?" });
+	return client.opine({ question: "Is the platform stable?", tediId });
 }
 
 // Warm the expensive router fixture ONCE outside any assertion body — same
@@ -140,7 +146,30 @@ beforeEach(() => {
 	);
 });
 
-describe("memoryGraph.opine hydration eligibility", () => {
+describe("memoryGraph.opine visibility", () => {
+	it("rejects a foreign or missing explicit tedi before searching or writing", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		onTestFinished(() => sqlite.close());
+		sqlite.exec("PRAGMA foreign_keys = OFF");
+		sqlite.exec(schemaDdl(tedis));
+		const db = createDbClient(createD1Facade(sqlite));
+		await db.insert(tedis).values({
+			id: "foreign-tedi",
+			organizationId: "other-org",
+			name: "Foreign tedi",
+			slug: "foreign-tedi",
+		});
+		const context = { ...makeContext(), db };
+
+		for (const tediId of ["foreign-tedi", "missing-tedi"]) {
+			await expect(callOpine(context, tediId)).rejects.toMatchObject({
+				code: "NOT_FOUND",
+			});
+		}
+		expect(mocks.searchFactsWithVisibility).not.toHaveBeenCalled();
+		expect(mocks.createFact).not.toHaveBeenCalled();
+	});
+
 	it("a caller with no tedi identity never receives any tedi's private facts", async () => {
 		const result = await callOpine(makeContext());
 

@@ -15,6 +15,7 @@ import {
 	searchFactsWithVisibility,
 } from "@tedix/db/queries/memory-graph/fact-search";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
 import { withOrg } from "../../org-scope";
 import { authed } from "./policy-operations";
@@ -229,6 +230,15 @@ const opine = authed.opine
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
+		if (input.tediId !== undefined) {
+			const tedi = await getTediByIdForOrganization(
+				context.db,
+				input.tediId,
+				orgId,
+			);
+			if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+		}
+
 		// An authenticated tedi principal is its own visibility scope: when the
 		// caller omits tediId, derive it from the tedi JWT so the tedi still
 		// sees its own private facts. Everyone else gets the least-privileged
