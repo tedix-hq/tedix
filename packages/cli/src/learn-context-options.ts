@@ -183,11 +183,19 @@ export function caller(read: ReadJson, target: OrganizationTarget) {
 export async function askedProposals(
 	call: (source: string) => Promise<Json>,
 	openOnly: boolean,
-): Promise<{ me: { id: string; name: string } | null; rows: AskedProposal[] }> {
+): Promise<{
+	me: { id: string; name: string } | null;
+	rows: AskedProposal[];
+	truncated: boolean;
+}> {
 	const result = await call(listProposalsSource(openOnly));
 	if (!Array.isArray(result.rows))
 		throw new Error("reading your inbox returned no rows");
-	return { me: result.me ?? null, rows: result.rows };
+	return {
+		me: result.me ?? null,
+		rows: result.rows,
+		truncated: result.truncated === true,
+	};
 }
 
 function where(p: Proposal): string {

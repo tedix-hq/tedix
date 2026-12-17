@@ -216,10 +216,10 @@ export function listProposalsSource(openOnly: boolean): string {
 			if (m.schema !== SCHEMA || !m.proposal || !row.canRespond && row.effectiveState === "open") continue;
 			rows.push({ id: q.id, version: q.version, state: row.effectiveState, key: String(m.proposal.key || ""), hasStart: Boolean(m.proposal.start), workstreamId: m.profile?.workstreamId, startKind: m.proposal.start?.kind, title: String(m.proposal.item?.title || q.subject || ""), subject: String(q.subject || ""), prompt: String(q.prompt || "").slice(0, 1500) });
 		}
-		if (!r.hasMore || !r.nextCursor) break;
+		if (!r.hasMore || !r.nextCursor) return { me, rows, truncated: false };
 		cursor = r.nextCursor;
 	}
-	return { me, rows };
+	return { me, rows, truncated: true };
 }`;
 }
 

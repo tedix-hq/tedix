@@ -89,8 +89,9 @@ export async function runReview(
 	for (const [key, target] of targets) {
 		const call = caller(read, target);
 		let rows: AskedProposal[];
+		let truncated: boolean;
 		try {
-			rows = (await askedProposals(call, true)).rows;
+			({ rows, truncated } = await askedProposals(call, true));
 		} catch (error) {
 			failed = true;
 			results[key] = {
@@ -101,6 +102,14 @@ export async function runReview(
 			};
 			if (!options.json) write(`${key}: ${results[key].error}`);
 			continue;
+		}
+		if (truncated) {
+			any = true;
+			results[key] = { truncated };
+			if (!options.json)
+				write(
+					`${key}: Your inbox has more pages after the 30-page limit. Review the rest in Tedix (Work > Interactions).`,
+				);
 		}
 		if (!rows.length) continue;
 		any = true;
@@ -203,11 +212,15 @@ export async function runReview(
 		}
 		if (outcome.errors.length) failed = true;
 		const stillPending = rows.length - outcome.accepted - outcome.rejected;
-		results[key] = { ...outcome, stillPending };
+		results[key] = {
+			...outcome,
+			stillPending,
+			...(truncated ? { truncated } : {}),
+		};
 		if (!options.json)
 			write(
 				[
-					`${key}: accepted ${outcome.accepted} (${outcome.created} Work Items created), declined ${outcome.rejected}, ${stillPending} still in your inbox${outcome.errors.length ? `; errors: ${outcome.errors.join("; ")}` : ""}`,
+					`${key}: accepted ${outcome.accepted} (${outcome.created} Work Items created), declined ${outcome.rejected}, ${stillPending} still pending ${truncated ? "in the pages checked" : "in your inbox"}${outcome.errors.length ? `; errors: ${outcome.errors.join("; ")}` : ""}`,
 					...outcome.started.map(
 						(s) => `  ${s.summary}${s.link ? ` ${s.link}` : ""}`,
 					),

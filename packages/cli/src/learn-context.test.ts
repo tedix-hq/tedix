@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type OrganizationTarget } from "./agent-context-targets";
@@ -92,21 +92,25 @@ class Board {
 				this.interactions.push(request);
 				return request;
 			},
-			list_work_interactions: async (input: any) => ({
-				data: this.interactions
-					.filter(
-						(r) =>
-							r.requestedFrom.id === this.me.id &&
-							(!input.states || input.states.includes(r.status)),
-					)
-					.map((request) => ({
+			list_work_interactions: async (input: any) => {
+				const rows = this.interactions.filter(
+					(r) =>
+						r.requestedFrom.id === this.me.id &&
+						(!input.states || input.states.includes(r.status)),
+				);
+				const offset = Number(input.cursor ?? 0);
+				const next = offset + input.limit;
+				const hasMore = next < rows.length;
+				return {
+					data: rows.slice(offset, next).map((request) => ({
 						request,
 						effectiveState: request.status,
 						canRespond: true,
 					})),
-				hasMore: false,
-				nextCursor: null,
-			}),
+					hasMore,
+					nextCursor: hasMore ? String(next) : null,
+				};
+			},
 			respond_work_interaction: async (input: any) => {
 				const request = this.interactions.find((r) => r.id === input.requestId);
 				if (!request || request.status !== "open")
@@ -230,6 +234,35 @@ describe("context and review", () => {
 			},
 		};
 	}
+
+	it("reports an incomplete inbox only when there are more pages after page 30", async () => {
+		const board = new Board(PROJECTS);
+		const stateDir = mkdtempSync(join(tmpdir(), "learn-state-"));
+		const out: string[] = [];
+		const adapters = deps(board, stateDir, out);
+		const unrelated = { requestedFrom: board.me, status: "open" };
+		try {
+			// Other handoffs can fill every page before the first learn proposal.
+			board.interactions = Array.from({ length: 3000 }, () => unrelated);
+			await runReview(["--json"], adapters);
+			expect(out.pop()).toBe("{}");
+
+			board.interactions.push(unrelated);
+			await runReview(["--json"], adapters);
+			expect(Object.values(JSON.parse(out.pop()!))).toEqual([
+				{ truncated: true },
+			]);
+
+			await runReview([], adapters);
+			expect(out.join("\n")).toContain("more pages after the 30-page limit");
+			expect(out.join("\n")).not.toContain("No proposals to review");
+
+			expect(await runContext(["--no-model"], adapters)).toBe(2);
+			expect(board.interactions).toHaveLength(3001);
+		} finally {
+			rmSync(stateDir, { recursive: true, force: true });
+		}
+	});
 
 	it("keeps a new member's proposals and decisions in their own inbox on a shared machine", async () => {
 		const board = new Board(PROJECTS);

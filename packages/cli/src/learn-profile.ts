@@ -29,6 +29,7 @@ import {
 	caller,
 	codexGoals,
 	askedFor,
+	askedProposals,
 } from "./learn-context-options";
 import {
 	withoutNames,
@@ -50,7 +51,6 @@ import {
 import { cliRead } from "./hooks/hook-io";
 import {
 	type AskedProposal,
-	listProposalsSource,
 	withdrawSource,
 	proposalRequest,
 	publishSource,
@@ -279,11 +279,13 @@ export async function runProfile(
 	let inboxRead = false;
 	if (call && upload)
 		try {
-			const r = await call(listProposalsSource(false));
-			if (r.ok === false || !Array.isArray(r.rows))
-				throw new Error(r.error ?? "No inbox data");
-			asked = r.rows;
-			inboxRead = true;
+			const inbox = await askedProposals(call, false);
+			asked = inbox.rows;
+			inboxRead = !inbox.truncated;
+			if (inbox.truncated)
+				write(
+					"  Your inbox has more pages after the 30-page limit. Skipping proposal updates.",
+				);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			write(`  reading your inbox failed: ${message.slice(0, 160)}`);

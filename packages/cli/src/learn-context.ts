@@ -173,11 +173,15 @@ export async function runContext(
 					? prior.decided
 					: {};
 			// What the member was already asked, in any state, on any machine.
-			const asked = candidates.length
-				? (await askedProposals(call, false)).rows
-				: [];
+			const inbox = candidates.length
+				? await askedProposals(call, false)
+				: null;
+			if (inbox?.truncated)
+				throw new Error(
+					"Your inbox has more pages after the 30-page limit. Skipping proposal updates.",
+				);
 			const fresh = (p: Proposal) =>
-				!decidedFor(p, decided) && !askedFor(p, asked);
+				!decidedFor(p, decided) && !askedFor(p, inbox?.rows ?? []);
 			const open = proposals.filter((p) => p.action === "create");
 			const pending = open
 				.filter(fresh)
