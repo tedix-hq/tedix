@@ -59,7 +59,16 @@ export const uploadImageContract = authedImagesOs.upload.handler(
 			entityId,
 		);
 
-		const bytes = Uint8Array.from(atob(fileData), (c) => c.charCodeAt(0));
+		let decoded: string;
+		try {
+			decoded = atob(fileData);
+		} catch {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"fileData must be valid base64",
+			);
+		}
+		const bytes = Uint8Array.from(decoded, (c) => c.charCodeAt(0));
 		const { id } = await uploadImageBytes(env, bytes.buffer as ArrayBuffer, {
 			filename,
 			contentType,

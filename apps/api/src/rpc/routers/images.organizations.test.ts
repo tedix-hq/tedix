@@ -90,6 +90,15 @@ describe("organization image target membership", () => {
 			);
 		},
 	);
+	it("rejects invalid base64 before uploading image bytes", async () => {
+		await expect(
+			client().upload({ ...upload, fileData: "%%%not-base64" }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: "fileData must be valid base64",
+		});
+		expect(mocks.upload).not.toHaveBeenCalled();
+	});
 	it("supports an account session with no current organization", async () => {
 		await client(userContext({ organizationId: null })).upload(upload);
 		expect(mocks.updateUrl).toHaveBeenCalled();
