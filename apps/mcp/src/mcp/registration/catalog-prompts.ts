@@ -4,10 +4,13 @@ import {
 	type GetPromptResult,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { guardedFetch, SsrfBlockedError } from "@tedix/ssrf-guard";
+import { SsrfBlockedError } from "@tedix/ssrf-guard";
 import type { CatalogMcpPrompt, ServerContext } from "../server-context";
 import { isTedixManagedMcpUrl } from "../managed-mcp-auth";
-import { buildCatalogResourceHeaders } from "./catalog-resource-reads";
+import {
+	buildCatalogResourceHeaders,
+	postUpstreamCatalogJson,
+} from "./catalog-resource-reads";
 
 function promptArgumentSchema(
 	args: CatalogMcpPrompt["arguments"],
@@ -24,6 +27,7 @@ async function getUpstreamCatalogPrompt(
 	agent: ServerContext,
 	prompt: CatalogMcpPrompt,
 	args: Record<string, string>,
+	signal?: AbortSignal,
 ) {
 	const endpoint =
 		prompt.catalogMcp?.mcpEndpointNormalized ?? prompt.catalogMcp?.baseUrl;
@@ -34,9 +38,18 @@ async function getUpstreamCatalogPrompt(
 		);
 	}
 	const isDev = agent.env.ENVIRONMENT === "development";
+	type PromptJson = {
+		result?: {
+			description?: string;
+			messages?: unknown[];
+			_meta?: Record<string, unknown>;
+		};
+		error?: { message?: string; code?: number };
+	};
 	let response: Response;
+	let json: PromptJson | null;
 	try {
-		response = await guardedFetch(
+		({ response, json } = await postUpstreamCatalogJson<PromptJson>(
 			endpoint,
 			{
 				method: "POST",
@@ -55,7 +68,13 @@ async function getUpstreamCatalogPrompt(
 				allowHttp: isDev,
 				allowInternalHosts: isDev || isTedixManagedMcpUrl(endpoint),
 			},
-		);
+			signal,
+			(reason) =>
+				new ProtocolError(ProtocolErrorCode.InternalError, reason, {
+					reason: "upstream_prompt_get_failed",
+					promptName: prompt.promptName,
+				}),
+		));
 	} catch (error) {
 		if (error instanceof SsrfBlockedError) {
 			throw new ProtocolError(
@@ -66,14 +85,6 @@ async function getUpstreamCatalogPrompt(
 		}
 		throw error;
 	}
-	const json = (await response.json().catch(() => null)) as {
-		result?: {
-			description?: string;
-			messages?: unknown[];
-			_meta?: Record<string, unknown>;
-		};
-		error?: { message?: string; code?: number };
-	} | null;
 	if (!response.ok || json?.error || !Array.isArray(json?.result?.messages)) {
 		throw new ProtocolError(
 			ProtocolErrorCode.InternalError,
@@ -102,11 +113,12 @@ export function registerCatalogMcpPrompts(agent: ServerContext): void {
 				icons: prompt.icons ?? undefined,
 				_meta: prompt.meta ?? undefined,
 			},
-			(args) =>
+			(args, ctx) =>
 				getUpstreamCatalogPrompt(
 					agent,
 					prompt,
 					(args ?? {}) as Record<string, string>,
+					ctx?.mcpReq?.signal,
 				),
 		);
 		agent.registeredPrompts.set(prompt.promptName, registered);

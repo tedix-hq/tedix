@@ -1,5 +1,9 @@
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
+import {
+	boundMcpResponse,
+	ResponseTooLargeError,
+} from "@tedix/mcp-shared/bounded-mcp-response";
 import { guardedFetch, SsrfBlockedError } from "@tedix/ssrf-guard";
 import type {
 	CatalogMcpPrompt,
@@ -56,6 +60,67 @@ async function fetchCatalogConnectionToken(
 	}
 }
 
+const UPSTREAM_CATALOG_TIMEOUT_MS = 10_000;
+
+/**
+ * POST one upstream MCP request and parse its JSON body, bounded in time and
+ * size. A timeout, caller cancellation or oversize body throws `failure(reason)`.
+ * A body that is not JSON yields `json: null`.
+ */
+export async function postUpstreamCatalogJson<T>(
+	endpoint: string,
+	init: RequestInit,
+	options: { allowHttp: boolean; allowInternalHosts: boolean },
+	callerSignal: AbortSignal | undefined,
+	failure: (reason: string) => Error,
+): Promise<{ response: Response; json: T | null }> {
+	const timeout = AbortSignal.timeout(UPSTREAM_CATALOG_TIMEOUT_MS);
+	const signal = callerSignal
+		? AbortSignal.any([timeout, callerSignal])
+		: timeout;
+	const abortReason = () =>
+		failure(
+			timeout.aborted
+				? `Upstream MCP server did not answer within ${UPSTREAM_CATALOG_TIMEOUT_MS}ms`
+				: "Request was cancelled",
+		);
+	const tooLarge = (error: ResponseTooLargeError) => failure(error.message);
+
+	let response: Response;
+	try {
+		response = await boundMcpResponse(
+			await guardedFetch(endpoint, { ...init, signal }, options),
+		);
+	} catch (error) {
+		if (error instanceof ResponseTooLargeError) throw tooLarge(error);
+		if (signal.aborted) throw abortReason();
+		throw error;
+	}
+
+	const aborted = new Promise<never>((_, reject) => {
+		if (signal.aborted) return reject(signal.reason);
+		signal.addEventListener("abort", () => reject(signal.reason), {
+			once: true,
+		});
+	});
+	aborted.catch(() => {});
+	try {
+		const json = await Promise.race([
+			response.json().catch((error: unknown) => {
+				if (error instanceof ResponseTooLargeError) throw error;
+				return null;
+			}),
+			aborted,
+		]);
+		return { response, json: json as T | null };
+	} catch (error) {
+		void response.body?.cancel(error).catch(() => {});
+		if (error instanceof ResponseTooLargeError) throw tooLarge(error);
+		if (signal.aborted) throw abortReason();
+		throw error;
+	}
+}
+
 export async function buildCatalogResourceHeaders(
 	agent: ServerContext,
 	resource: CatalogMcpResource | CatalogMcpResourceTemplate | CatalogMcpPrompt,
@@ -97,6 +162,7 @@ export async function readUpstreamCatalogResource(
 	agent: ServerContext,
 	resource: CatalogMcpResource | CatalogMcpResourceTemplate,
 	uri: URL,
+	signal?: AbortSignal,
 ): Promise<ResourceReadResult> {
 	const endpoint =
 		resource.catalogMcp?.mcpEndpointNormalized ?? resource.catalogMcp?.baseUrl;
@@ -118,9 +184,14 @@ export async function readUpstreamCatalogResource(
 	// same-org config, so they keep working (allowInternalHosts), but private
 	// IPs, localhost, and http downgrades stay blocked outside local dev.
 	const isDev = agent.env.ENVIRONMENT === "development";
+	type ReadJson = {
+		result?: { contents?: unknown[]; _meta?: Record<string, unknown> };
+		error?: { message?: string; code?: number };
+	};
 	let response: Response;
+	let json: ReadJson | null;
 	try {
-		response = await guardedFetch(
+		({ response, json } = await postUpstreamCatalogJson<ReadJson>(
 			endpoint,
 			{
 				method: "POST",
@@ -136,7 +207,14 @@ export async function readUpstreamCatalogResource(
 				allowHttp: isDev,
 				allowInternalHosts: isDev || isTedixManagedMcpUrl(endpoint),
 			},
-		);
+			signal,
+			(reason) =>
+				new ProtocolError(ProtocolErrorCode.InternalError, reason, {
+					reason: "upstream_resource_read_failed",
+					resourceUri: uri.toString(),
+					sourceAppSlug: resource.sourceAppSlug,
+				}),
+		));
 	} catch (error) {
 		if (error instanceof SsrfBlockedError) {
 			throw new ProtocolError(
@@ -151,10 +229,6 @@ export async function readUpstreamCatalogResource(
 		}
 		throw error;
 	}
-	const json = (await response.json().catch(() => null)) as {
-		result?: { contents?: unknown[]; _meta?: Record<string, unknown> };
-		error?: { message?: string; code?: number };
-	} | null;
 	if (!response.ok || json?.error || !json?.result?.contents) {
 		throw new ProtocolError(
 			response.status === 404

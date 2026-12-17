@@ -51,7 +51,8 @@ export function registerCatalogMcpResources(agent: ServerContext): void {
 				annotations: protocolSafeResourceAnnotations(resource.annotations),
 				_meta: resource.meta ?? undefined,
 			},
-			async (uri: URL) => readUpstreamCatalogResource(agent, resource, uri),
+			async (uri: URL, ctx) =>
+				readUpstreamCatalogResource(agent, resource, uri, ctx?.mcpReq?.signal),
 		);
 		agent.appResourceIds.add(id);
 	}
@@ -82,7 +83,8 @@ export function registerCatalogMcpResources(agent: ServerContext): void {
 				annotations: protocolSafeResourceAnnotations(template.annotations),
 				_meta: template.meta ?? undefined,
 			},
-			async (uri: URL) => readUpstreamCatalogResource(agent, template, uri),
+			async (uri: URL, _variables, ctx) =>
+				readUpstreamCatalogResource(agent, template, uri, ctx?.mcpReq?.signal),
 		);
 		agent.appResourceIds.add(id);
 	}
