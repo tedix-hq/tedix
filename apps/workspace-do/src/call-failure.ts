@@ -63,6 +63,8 @@ function inputIssues(error: unknown): InputIssue[] | null {
 		: null;
 }
 
+const MAX_CALL_FAILURE_LENGTH = 2_000;
+
 /**
  * A thrown value as one readable line. Arguments a schema refuses name the
  * field and what it expected; a value that is not an Error is shown as it is
@@ -77,14 +79,19 @@ export function callFailureText(error: unknown): string {
 					? `${issue.path.map(String).join(".")}: ${issue.message}`
 					: issue.message,
 			)
-			.join("; ")}`.slice(0, 2_000);
-	if (error instanceof Error) return error.message || error.name;
-	if (typeof error === "string" && error) return error;
+			.join("; ")}`.slice(0, MAX_CALL_FAILURE_LENGTH);
+	if (error instanceof Error)
+		return (error.message || error.name).slice(0, MAX_CALL_FAILURE_LENGTH);
+	if (typeof error === "string" && error)
+		return error.slice(0, MAX_CALL_FAILURE_LENGTH);
 	let shown: string | undefined;
 	try {
 		shown = JSON.stringify(error);
 	} catch {
 		// Shown by String below.
 	}
-	return `The call threw ${(shown ?? String(error)).slice(0, 2_000)} instead of an Error`;
+	return `The call threw ${shown ?? String(error)} instead of an Error`.slice(
+		0,
+		MAX_CALL_FAILURE_LENGTH,
+	);
 }

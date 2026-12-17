@@ -81,6 +81,13 @@ test("a thrown value that is not an Error is shown as it is", () => {
 	expect(callFailureText(10n)).toBe("The call threw 10 instead of an Error");
 });
 
+test("long Error messages and thrown strings are capped at 2,000 characters", () => {
+	const message = "x".repeat(10_000);
+	const expected = "x".repeat(2_000);
+	expect(callFailureText(new Error(message))).toBe(expected);
+	expect(callFailureText(message)).toBe(expected);
+});
+
 test.each([
 	[
 		'410: {"message":"AiError: Model has been deprecated"}',
