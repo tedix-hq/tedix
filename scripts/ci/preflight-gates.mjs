@@ -51,6 +51,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { GATE_TIMEOUT_MS, runBounded, TIMED_OUT } from "../dev/push-timeout.ts";
 import {
 	gateInProfile,
 	migrationOrderGate,
@@ -211,6 +212,7 @@ if (
 	throw new Error("invalid push train ranges");
 }
 const trainCandidate = trainRangeArgs.length > 0;
+const queuedPush = Boolean(process.env.TEDIX_PUSH_DEADLINE_MS);
 const pushRanges = [
 	...parsePushRanges(process.argv.slice(2)),
 	...parsePushRanges(trainRangeArgs),
@@ -767,7 +769,7 @@ const finishProgress = (name, outcome, started) => {
 			2,
 			`pre-push: ${name}: ${outcome}${started === undefined ? "" : ` in ${formatDuration(ms)}`}\n`,
 		);
-	if (trainCandidate)
+	if (trainCandidate || queuedPush)
 		writeSync(2, `pre-push-timing: ${JSON.stringify({ name, outcome, ms })}\n`);
 };
 
@@ -844,8 +846,16 @@ for (const [index, gate] of active.entries()) {
 		if (trainCandidate) break;
 		continue;
 	}
+	const apiParity =
+		gate.name === "procedure parity API registries and MCP scope coverage";
+	const timeoutMs =
+		queuedPush || trainCandidate
+			? apiParity
+				? 150_000
+				: GATE_TIMEOUT_MS
+			: 6 * 60_000;
 	const run = () =>
-		spawnSync(gate.cmd[0], gate.cmd.slice(1), {
+		runBounded(gate.cmd, timeoutMs - (Date.now() - started), {
 			cwd: gate.cwd ?? repoRoot,
 			stdio: "pipe",
 			encoding: "utf8",
@@ -861,11 +871,15 @@ for (const [index, gate] of active.entries()) {
 	).trimEnd();
 	if (
 		result.status !== 0 &&
-		gate.name === "procedure parity API registries and MCP scope coverage" &&
+		result.status !== TIMED_OUT &&
+		apiParity &&
 		gateFailureKind({
 			output,
 			signal: result.signal,
-			spawnFailed: result.error !== undefined,
+			spawnFailed:
+				result.error !== undefined ||
+				result.status === 125 ||
+				(result.status ?? 0) >= 128,
 		}) === "infrastructure"
 	) {
 		// Loading API-router module graphs in the parity test's beforeAll is its
@@ -880,11 +894,20 @@ for (const [index, gate] of active.entries()) {
 		).trimEnd();
 	}
 	// A missing script is not a failure for the per-workspace type-check sweep.
-	if (gate.optional && /Script not found|Missing script/i.test(output)) {
+	if (
+		result.status !== TIMED_OUT &&
+		gate.optional &&
+		/Script not found|Missing script/i.test(output)
+	) {
 		finishProgress(gate.name, "skipped (script missing)", started);
 		continue;
 	}
-	finishProgress(gate.name, result.status === 0 ? "passed" : "failed", started);
+	const timedOut = result.status === TIMED_OUT;
+	finishProgress(
+		gate.name,
+		timedOut ? "timed out" : result.status === 0 ? "passed" : "failed",
+		started,
+	);
 	ran += 1;
 	if (
 		result.status === 0 &&
@@ -903,7 +926,11 @@ for (const [index, gate] of active.entries()) {
 			kind: gateFailureKind({
 				output,
 				signal: result.signal,
-				spawnFailed: result.error !== undefined,
+				spawnFailed:
+					result.error !== undefined ||
+					timedOut ||
+					result.status === 125 ||
+					(result.status ?? 0) >= 128,
 			}),
 		});
 		if (gate.fatal) {
@@ -914,7 +941,7 @@ for (const [index, gate] of active.entries()) {
 		}
 		// A rejected candidate will be rebuilt and fully gated before it can
 		// push. Running more checks on this tree only delays that recovery.
-		if (trainCandidate) break;
+		if (trainCandidate || timedOut) break;
 	}
 }
 progress("");
@@ -935,7 +962,7 @@ if (
 		files,
 		checkout: baseCheckout({ repoRoot, base: pushBase }),
 	});
-	if (trainCandidate)
+	if (trainCandidate || queuedPush)
 		finishProgress("push base comparison", "checked", started);
 	progress("");
 }

@@ -15,6 +15,7 @@ import { detachedGitEnv } from "../oss/git-env";
 import { pushRejection } from "./push-gate-failure";
 import {
 	chargeRejection,
+	readHistory,
 	readRetryHistory,
 	selectTrain,
 	sharesHistoryWithMain,
@@ -79,6 +80,8 @@ test.each([
 				"dev/push-gate-failure.ts",
 				"dev/push-queue.ts",
 				"dev/push-ticket.ts",
+				"dev/push-timeout.py",
+				"dev/push-timeout.ts",
 				"dev/push-train.ts",
 				"ci/push-range-selection.mjs",
 				"oss/git-env.ts",
@@ -112,7 +115,7 @@ test.each([
 			const original = git("rev-parse", "HEAD");
 			writeFileSync(
 				join(cwd, ".git", "hooks", "pre-push"),
-				`#!/bin/sh\ntouch .git/gate-ran\nexit ${refused ? 1 : 0}\n`,
+				`#!/bin/sh\ntouch .git/gate-ran\nprintf '%s\\n' 'pre-push-timing: {"name":"fixture gate","outcome":"checked","ms":1}' >&2\nexit ${refused ? 1 : 0}\n`,
 				{ mode: 0o755 },
 			);
 
@@ -161,6 +164,10 @@ test.each([
 				result = status(id);
 			}
 			expect(existsSync(join(cwd, ".git", "gate-ran"))).toBe(true);
+			expect(
+				readHistory(join(cwd, ".git", "push-queue-history.jsonl"))[0]
+					?.candidates?.[0]?.gates,
+			).toEqual([{ name: "fixture gate", outcome: "checked", ms: 1 }]);
 			rmSync(log);
 			if (refused) {
 				expect(result.status).toBe(1);

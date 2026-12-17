@@ -11,8 +11,8 @@ Clean, detached runner worktrees with one commit can share a train across
 sessions. Each waiting process checks its own cherry-pick and authorizes it
 through its own CLI before and after the shared gates. When the train forms,
 every joining lane is first asked at once to authorize its own commit; a lane
-refused then fails before any gate, and one that does not answer within four
-minutes keeps its queue place for a later train. The same check runs again
+refused then fails before any gate, and one that does not answer within 30
+seconds keeps its queue place for a later train. The same check runs again
 before every re-gated candidate (after a split, a refused lane or a conflict
 retry), so a lane whose run ended mid-train does not cost the others another
 gate run. While it waits, a runner lane also asks its own CLI every two
@@ -28,10 +28,11 @@ once. Its preflight combines the actual pushed range with every original lane
 range, so a later lane reverting a file cannot hide an earlier lane's selected
 checks. Formatter selection conservatively uses a full check for multiple trees.
 
-A train takes at most 12 lanes (`MAX_TRAIN_LANES`). A lane whose commits
-conflict or fail the per-commit secret scan is left out of the candidate. The
-others are gated together; conflicting lanes retry alone on the new main, while
-scan-rejected lanes fail without repeating the same scan. If authorization
+A train takes at most 12 lanes (`MAX_TRAIN_LANES`). Each lane has 20 seconds
+to integrate and scan its commits. A conflict, failed scan, or integration
+timeout leaves that lane out. The others are gated together; conflicting lanes
+retry alone on the new main, while failed scans and timeouts are refused.
+If authorization
 rejects one specific commit, its lane fails and the remaining lanes form a
 fresh candidate that runs all applicable checks. Other change failures
 split the candidate into arrival-ordered halves, each rebuilt from fresh main
@@ -95,9 +96,18 @@ is active and checks landing on `origin/main` before settling it.
 Without a ticket ID, `bun run push --status` fetches main and checks whether the
 current checkout's commit is on `origin/main`.
 
-The lock records the running train's tickets, and every lock hold appends its
-duration to `<git-common-dir>/push-queue-history.jsonl` (last 200 kept).
-Train entries list each candidate that reached `git push`, including retries:
+The lock records the running train's tickets. The queue stops starting work
+after nine minutes, reserving the rest of the ten-minute target for cleanup
+and checking publication if Git timed out. Each `git push` has at most four
+minutes within that budget. A queue gate normally has up to 90 seconds; API
+parity has up to 150, authorization up to 45 per pass, and waiting for the gate
+lock up to 30. A shared gate timeout still requires full checks for any lane
+that pushes: fallback isolates a timed-out lane within the remaining train
+budget. If no time remains, unsettled lanes are refused so the queue can move.
+
+Every lock hold appends its duration to
+`<git-common-dir>/push-queue-history.jsonl` (at least the last 200 or 48 hours).
+Entries list each candidate, including single-lane pushes and retries:
 its starting one-minute load, each lane's integration time (including its
 secret scan), push wall time, and the outcome and elapsed time of each gate.
 Gate times are for the combined candidate and are not counted once per lane. A

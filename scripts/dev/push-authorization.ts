@@ -491,8 +491,7 @@ async function laneInputs(
 	};
 }
 
-/** Long enough for a live lane's reads through a database stall. */
-const ADMISSION_ANSWER_MS = 4 * 60_000;
+export const ADMISSION_ANSWER_MS = 30_000;
 
 /**
  * Before a train's gates: whether a queued lane's own process still
@@ -573,7 +572,16 @@ async function authorizeTrain(
 					trailer(root, sha, "Agent-Session") !== lane.agentSession
 				)
 					throw new Error("Push train session mismatch");
-				inputs.set(sha, await laneInputs(lane, ticket, sha, reader));
+				inputs.set(
+					sha,
+					await laneInputs(
+						lane,
+						ticket,
+						sha,
+						reader,
+						AbortSignal.timeout(ADMISSION_ANSWER_MS),
+					),
+				);
 			} catch (error) {
 				throw deniedCommit(sha, error);
 			}

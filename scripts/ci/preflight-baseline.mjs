@@ -15,10 +15,10 @@
  * stays the change's failure even when main is red in the same gate.
  */
 
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { gateFailureKind } from "../dev/push-gate-failure.ts";
+import { GIT_TIMEOUT_MS, runBounded, TIMED_OUT } from "../dev/push-timeout.ts";
 import { detachedGitEnv } from "../oss/git-env.ts";
 
 /** At most this many failed gates are re-run on the base; the push lock is held meanwhile. */
@@ -50,8 +50,8 @@ export function failureNamesChangedFile(output, files) {
 	});
 }
 
-function run(command, cwd) {
-	const result = spawnSync(command[0], command.slice(1), {
+function run(command, cwd, timeoutMs) {
+	const result = runBounded(command, timeoutMs, {
 		cwd,
 		stdio: "pipe",
 		encoding: "utf8",
@@ -62,7 +62,11 @@ function run(command, cwd) {
 		ok: result.status === 0,
 		output: `${result.stdout ?? ""}${result.stderr ?? ""}`,
 		signal: result.signal,
-		spawnFailed: result.error !== undefined,
+		spawnFailed:
+			result.error !== undefined ||
+			result.status === TIMED_OUT ||
+			result.status === 125 ||
+			(result.status ?? 0) >= 128,
 	};
 }
 
@@ -78,10 +82,12 @@ export function baseCheckout({
 }) {
 	/** undefined: not tried yet; null: could not be prepared. */
 	let dir;
+	const deadline = Date.now() + 45_000;
+	const compare = (command, cwd) => run(command, cwd, deadline - Date.now());
 	const prepare = () => {
 		if (dir !== undefined) return dir;
 		dir = null;
-		const common = run(["git", "rev-parse", "--git-common-dir"], repoRoot);
+		const common = compare(["git", "rev-parse", "--git-common-dir"], repoRoot);
 		if (!common.ok) return null;
 		const home = join(
 			dirname(resolve(repoRoot, common.output.trim())),
@@ -90,15 +96,20 @@ export function baseCheckout({
 		mkdirSync(home, { recursive: true });
 		const created = mkdtempSync(join(home, "push-base-"));
 		if (
-			run(["git", "worktree", "add", "--detach", created, base], repoRoot).ok &&
-			(install === null || run(install, created).ok)
+			compare(["git", "worktree", "add", "--detach", created, base], repoRoot)
+				.ok &&
+			(install === null || compare(install, created).ok)
 		)
 			dir = created;
 		else discard(created);
 		return dir;
 	};
 	const discard = (path) => {
-		run(["git", "worktree", "remove", "--force", path], repoRoot);
+		run(
+			["git", "worktree", "remove", "--force", path],
+			repoRoot,
+			GIT_TIMEOUT_MS,
+		);
 		rmSync(path, { recursive: true, force: true });
 	};
 	return {
@@ -109,7 +120,7 @@ export function baseCheckout({
 				path === repoRoot || path.startsWith(`${repoRoot}/`)
 					? `${checkout}${path.slice(repoRoot.length)}`
 					: path;
-			const result = run(gate.cmd.map(move), move(gate.cwd ?? repoRoot));
+			const result = compare(gate.cmd.map(move), move(gate.cwd ?? repoRoot));
 			return (
 				!result.ok &&
 				!/Script not found|Missing script/i.test(result.output) &&

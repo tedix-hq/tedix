@@ -36,8 +36,15 @@ done
 
 ((status == 0)) || exit "$status"
 authorize() {
+	local authorization_status
 	if [[ "${2:-}" =~ github\.com[:/]tedix-hq/tedix(\.git)?/?$ ]] && ((${#authorization_updates[@]})); then
-		bun "$root/scripts/dev/push-authorization.ts" "${authorization_updates[@]}"
+		python3 "$root/scripts/dev/push-timeout.py" 45000 "Work authorization" \
+			bun "$root/scripts/dev/push-authorization.ts" "${authorization_updates[@]}"
+		authorization_status=$?
+		if ((authorization_status == 124)); then
+			echo 'pre-push-verdict: {"kind":"infrastructure","gate":"Work authorization"}' >&2
+		fi
+		return "$authorization_status"
 	fi
 }
 authorize "$@" || exit 1

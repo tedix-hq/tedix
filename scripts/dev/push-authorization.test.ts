@@ -122,6 +122,7 @@ describe.each(["ordinary", "stored-login"])(
 			".githooks/pre-push-checks",
 			"scripts/dev/push-gate-lock.py",
 			"scripts/dev/push-authorization.ts",
+			"scripts/dev/push-timeout.py",
 			"scripts/oss/git-env.ts",
 		]) {
 			mkdirSync(dirname(join(repo, file)), { recursive: true });

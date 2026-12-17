@@ -54,14 +54,23 @@ import {
 	closeSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { loadavg } from "node:os";
 import { runCurrentQueue } from "./push-bootstrap";
 import {
+	ADMISSION_ANSWER_MS,
 	checkQueuedLane,
 	laneRunEnded,
 	serveLaneAuthorization,
 } from "./push-authorization";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { fetchPushMain } from "./push-fetch";
+import {
+	CANDIDATE_TIMEOUT_MS,
+	GIT_TIMEOUT_MS,
+	PUSH_HOLD_MS,
+	runBounded,
+	TIMED_OUT,
+} from "./push-timeout";
 import {
 	atomicWrite,
 	isAlive,
@@ -82,6 +91,8 @@ import {
 import {
 	admitTrainLanes,
 	finishLane,
+	gateTimings,
+	HOLD_EXPIRED,
 	laneUnchanged,
 	readLane,
 	readResult,
@@ -111,6 +122,7 @@ export type Holder = {
 /** Lanes per candidate. A rejected candidate splits in halves, so a bad lane costs O(log n) gates. */
 export const MAX_TRAIN_LANES = 12;
 const HISTORY_KEEP = 200;
+const HISTORY_WINDOW_MS = 48 * 60 * 60_000;
 
 export type TrainRecord = {
 	startedAt: number;
@@ -185,7 +197,12 @@ export function readHistory(file: string): TrainRecord[] {
 }
 
 export function recordTrain(file: string, record: TrainRecord) {
-	const kept = readHistory(file).slice(-(HISTORY_KEEP - 1));
+	const history = readHistory(file);
+	const kept = history.filter(
+		(entry, index) =>
+			index >= history.length - (HISTORY_KEEP - 1) ||
+			entry.finishedAt >= record.finishedAt - HISTORY_WINDOW_MS,
+	);
 	writeFileSync(
 		`${file}.tmp`,
 		[...kept, record].map((entry) => JSON.stringify(entry)).join("\n") + "\n",
@@ -365,6 +382,8 @@ function git(args: string[], inherit = false, cwd = process.cwd()) {
 		cwd,
 		encoding: "utf8",
 		stdio: inherit ? "inherit" : "pipe",
+		timeout: 5000,
+		killSignal: "SIGKILL",
 	});
 	return {
 		ok: result.status === 0,
@@ -382,8 +401,12 @@ export function sharesHistoryWithMain(cwd = process.cwd()): boolean {
 	return git(["merge-base", "HEAD", "origin/main"], false, cwd).ok;
 }
 
-function fetchAndRebase(expectedMain?: string): boolean {
-	const fetch = fetchPushMain();
+function fetchAndRebase(deadline: number, expectedMain?: string): boolean {
+	const fetch = fetchPushMain(
+		process.cwd(),
+		process.env,
+		Math.min(deadline, Date.now() + GIT_TIMEOUT_MS),
+	);
 	if (fetch.stderr) process.stderr.write(fetch.stderr);
 	if (fetch.status !== 0) {
 		if (fetch.error) console.error(fetch.error.message);
@@ -398,16 +421,33 @@ function fetchAndRebase(expectedMain?: string): boolean {
 		console.error(refusalSentence({ reason: "expected-main" }));
 		return false;
 	}
-	const rebase = git(["rebase", "origin/main"], true);
-	if (rebase.ok) return true;
+	const rebase = runBounded(
+		["git", "rebase", "origin/main"],
+		Math.min(GIT_TIMEOUT_MS, deadline - Date.now()),
+		{
+			encoding: "utf8",
+			stdio: "inherit",
+		},
+	);
+	if (rebase.status === 0) return true;
 	git(["rebase", "--abort"]);
-	console.error(refusalSentence({ reason: "conflict" }));
+	console.error(
+		rebase.status === TIMED_OUT
+			? refusalSentence({
+					reason: "gate",
+					verdict: { kind: "infrastructure", gate: "rebase" },
+				})
+			: refusalSentence({ reason: "conflict" }),
+	);
 	return false;
 }
 
 function pushOnce(
 	head: string,
 	dryRun: boolean,
+	deadline: number,
+	onCandidate: (timing: CandidateTiming) => void,
+	lane: CandidateTiming["lanes"][number],
 ): {
 	outcome: "pushed" | "main-moved" | "failed";
 	/** Null: preflight never loaded, so no gate judged the change. */
@@ -419,14 +459,49 @@ function pushOnce(
 		"origin",
 		`${head}:main`,
 	];
-	const push = git(args);
-	if (push.out) console.log(push.out);
-	if (push.err) console.error(push.err);
-	if (push.ok) return { outcome: "pushed" };
+	const started = performance.now();
+	const load1 = loadavg()[0] ?? 0;
+	const push = runBounded(
+		["git", ...args],
+		Math.min(CANDIDATE_TIMEOUT_MS, deadline - Date.now()),
+		{ encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+	);
+	const { stdout = "", stderr = "" } = push;
+	const gates = gateTimings(stderr);
+	const pushMs = Math.round(performance.now() - started);
+	const timedOut = push.status === TIMED_OUT;
+	if (timedOut)
+		gates.push({ name: "git push", outcome: "timed out", ms: pushMs });
+	onCandidate({
+		lanes: [lane],
+		load1,
+		pushMs,
+		passed: push.status === 0,
+		gates,
+	});
+	if (stdout) console.log(stdout.trim());
+	if (stderr) console.error(stderr.trim());
+	if (push.status === 0) return { outcome: "pushed" };
+	if (timedOut) {
+		const landed =
+			!dryRun &&
+			fetchPushMain().status === 0 &&
+			git(["merge-base", "--is-ancestor", head, "origin/main"]).ok;
+		return landed
+			? { outcome: "pushed" }
+			: {
+					outcome: "failed",
+					verdict: { kind: "infrastructure", gate: "git push" },
+				};
+	}
 	// Gates or the remote said no. It was a race only if main moved past us.
-	git(["fetch", "--quiet", "origin", "main"]);
+	fetchPushMain(
+		process.cwd(),
+		process.env,
+		Math.min(deadline, Date.now() + GIT_TIMEOUT_MS),
+	);
 	return git(["merge-base", "--is-ancestor", "origin/main", head]).ok
-		? { outcome: "failed", verdict: pushRejection(`${push.out}\n${push.err}`) }
+		? { outcome: "failed", verdict: pushRejection(`${stdout}\n${stderr}`) }
 		: { outcome: "main-moved" };
 }
 
@@ -519,6 +594,8 @@ async function main() {
 	const finishTrain = (result: TrainResult): never => {
 		if (result.code === 0 && !dryRun) landedSha = result.sha;
 		rmSync(resultFile(resultTicket), { force: true });
+		// Updating this lane's checkout is local bookkeeping after publication.
+		release();
 		process.exit(finishLane(lane, result, dryRun));
 	};
 	const release = () => {
@@ -531,7 +608,7 @@ async function main() {
 						finishedAt: Date.now(),
 						lanes: heldLanes,
 						dryRun,
-						...(heldLanes > 1 ? { candidates } : {}),
+						candidates,
 					});
 				} catch {
 					// The estimate is advisory; never fail a push over it.
@@ -635,7 +712,8 @@ async function main() {
 	}
 	held = true;
 	heldAt = Date.now();
-	if (lane) recoverTrainResults(process.cwd(), commonDir);
+	const deadline = heldAt + PUSH_HOLD_MS;
+	if (lane) recoverTrainResults(process.cwd(), commonDir, deadline);
 	const recovered = readResult(resultTicket);
 	if (recovered) finishTrain(recovered);
 	if (
@@ -652,7 +730,7 @@ async function main() {
 			return { file, lane: readLane(file) };
 		}),
 		dryRun,
-		laneUnchanged,
+		(entry) => Date.now() < deadline && laneUnchanged(entry),
 	);
 	if (lane && train.length > 1 && train[0]?.file === ticket) {
 		heldLanes = train.length;
@@ -662,7 +740,7 @@ async function main() {
 			lockFile,
 			JSON.stringify({
 				pid: process.pid,
-				startedAt: Date.now(),
+				startedAt: heldAt,
 				train: true,
 				lanes: train.map((entry) => entry.file.slice(queueDir.length + 1)),
 			} satisfies Holder),
@@ -672,13 +750,15 @@ async function main() {
 			onCandidate: (timing: CandidateTiming) => candidates.push(timing),
 			onFailure: (cwd: string, verdict: GateVerdict) =>
 				chargeRejection(retryFile, ticketKey(cwd), verdict),
-			onPass: (cwd: string) =>
+			onPass: (cwd: string) => {
+				if (Date.now() >= deadline) return;
 				recordRetry(retryFile, {
 					key: ticketKey(cwd),
 					gate: "pass",
 					result: "passed",
 					at: Date.now(),
-				}),
+				});
+			},
 		};
 		let tickets = train.map((entry) => ({
 			...entry,
@@ -688,14 +768,23 @@ async function main() {
 		const admit = pushesToCanonicalRepo(
 			git(["remote", "get-url", "--push", "origin"]).out,
 		)
-			? (batch: typeof tickets) =>
-					admitTrainLanes(
+			? (batch: typeof tickets) => {
+					const timeLeft = Math.min(ADMISSION_ANSWER_MS, deadline - Date.now());
+					return admitTrainLanes(
 						batch,
 						(entry) =>
-							checkQueuedLane(process.cwd(), basename(entry.file), entry.lane),
+							timeLeft > 0
+								? checkQueuedLane(
+										process.cwd(),
+										basename(entry.file),
+										entry.lane,
+										timeLeft,
+									)
+								: Promise.resolve({ late: true }),
 						hooks,
 						tickets[0],
-					)
+					);
+				}
 			: undefined;
 		if (admit) tickets = await admit(tickets);
 		const published = await runTrain(
@@ -704,6 +793,7 @@ async function main() {
 			tickets,
 			hooks,
 			admit,
+			deadline,
 		);
 		if (published) {
 			startDailyWorktreeGc(commonDir);
@@ -719,10 +809,25 @@ async function main() {
 	);
 
 	for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-		if (!fetchAndRebase(expectedMain)) process.exit(1);
+		if (Date.now() >= deadline) {
+			console.error(HOLD_EXPIRED);
+			process.exit(1);
+		}
+		const integrationStarted = performance.now();
+		if (!fetchAndRebase(deadline, expectedMain)) process.exit(1);
 		const rebased = git(["rev-parse", "HEAD"]);
 		if (!rebased.ok) throw new Error(rebased.err);
-		const outcome = pushOnce(rebased.out, dryRun);
+		const outcome = pushOnce(
+			rebased.out,
+			dryRun,
+			deadline,
+			(timing) => candidates.push(timing),
+			{
+				ticket: ticketName,
+				integrationMs: Math.round(performance.now() - integrationStarted),
+				result: "included",
+			},
+		);
 		if (outcome.outcome === "pushed") {
 			if (!dryRun) landedSha = rebased.out;
 			recordRetry(retryFile, {

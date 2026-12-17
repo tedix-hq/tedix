@@ -21,6 +21,7 @@ import { join, resolve } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import {
 	admitTrainLanes,
+	HOLD_EXPIRED,
 	suspectLanes,
 	readResult,
 	recoverTrainResults,
@@ -142,7 +143,7 @@ function trainTest(
 	count: number,
 	setup: (fixture: TrainFixture) => void,
 	run: (fixture: TrainFixture) => void | Promise<void>,
-	timeout = 5_000,
+	timeout = 30_000,
 ) {
 	describe(name, () => {
 		let f: TrainFixture | undefined;
@@ -235,6 +236,61 @@ describe("push train with real repositories and hooks", () => {
 		).not.toContain("red");
 	}, 120_000);
 
+	test("a hanging gate is killed with its child, and only the stuck lane is refused", async () => {
+		const f = fixture(2);
+		amend(f.tickets[0]!, "stall.txt", "bad\n");
+		const marker = join(f.root, "orphan");
+		const wrapper = join(import.meta.dir, "push-timeout.py");
+		writeFileSync(
+			join(f.common, "hooks", "pre-push"),
+			`#!/bin/sh
+if test -f stall.txt; then
+  python3 '${wrapper}' 150 'fixture hang' sh -c "sleep 0.5; touch '${marker}'"
+  rc=$?
+  if test "$rc" = 124; then
+    echo 'pre-push-verdict: {"kind":"infrastructure","gate":"fixture hang"}' >&2
+  fi
+  exit "$rc"
+fi
+`,
+		);
+		const timings: CandidateTiming[] = [];
+		expect(
+			await runTrain(f.repo, f.common, f.tickets, {
+				onCandidate: (timing) => timings.push(timing),
+				onFailure: (_cwd, verdict) => `${verdict.kind}: ${verdict.gate}`,
+				onPass: () => {},
+			}),
+		).toBe(true);
+		expect(readResult(f.tickets[0]!.result)?.message).toBe(
+			"infrastructure: fixture hang",
+		);
+		expect(readResult(f.tickets[1]!.result)?.code).toBe(0);
+		expect(timings[0]?.gates[0]).toMatchObject({
+			name: "fixture hang",
+			outcome: "timed out",
+		});
+		expect(existsSync(marker)).toBe(false);
+	}, 30_000);
+
+	test("a train out of time refuses lanes before integrating", async () => {
+		const f = fixture(2);
+		expect(
+			await runTrain(
+				f.repo,
+				f.common,
+				f.tickets,
+				undefined,
+				undefined,
+				Date.now(),
+			),
+		).toBe(false);
+		expect(
+			f.tickets.map((ticket) => readResult(ticket.result)?.message),
+		).toEqual([HOLD_EXPIRED, HOLD_EXPIRED]);
+		expect(git(f.remote, "rev-parse", "main")).toBe(f.tickets[0]!.lane.base);
+	}, 30_000);
+
 	test("a lane whose credential ended is dropped before the gates, a late one keeps its place", async () => {
 		const f = fixture(4);
 		for (const ticket of f.tickets.slice(1))
@@ -268,7 +324,7 @@ describe("push train with real repositories and hooks", () => {
 		expect(existsSync(late!.file)).toBe(true);
 		expect(await runTrain(f.repo, f.common, admitted)).toBe(true);
 		expect(f.gates()).toBe(1);
-	}, 20_000);
+	}, 30_000);
 
 	test("a lane whose run ends during a rejected candidate is dropped before the re-gate", async () => {
 		const f = fixture(3);
@@ -291,7 +347,7 @@ describe("push train with real repositories and hooks", () => {
 		expect(readResult(ended.result)!.message).toContain("run has ended");
 		// The full candidate, then the holder and the red lane alone; never the ended lane.
 		expect(f.gates()).toBe(3);
-	}, 20_000);
+	}, 60_000);
 
 	trainTest(
 		"ranges retain selectors for a file reverted by another lane",
