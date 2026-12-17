@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
+import { apps } from "@tedix/db/schema/apps";
 import {
 	policyPacks,
 	runtimeProfiles,
@@ -12,6 +13,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { issuePortableGitReadAccess } from "./portable-export-access";
 
+const fgaCheck = vi.hoisted(() => vi.fn());
+vi.mock("@tedix/auth/client", () => ({
+	getManagementClient: () => ({ management: { fga: { check: fgaCheck } } }),
+}));
+
 const tediId = "a4d6765f-786b-446b-b9d1-3573b4330b9a";
 const organizationId = "11111111-1111-4111-8111-111111111111";
 const accountId = "a".repeat(32);
@@ -21,7 +27,7 @@ function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	sqlite.exec(
-		schemaDdl(tedis, runtimeProfiles, policyPacks, workspaceTemplateSets),
+		schemaDdl(tedis, apps, runtimeProfiles, policyPacks, workspaceTemplateSets),
 	);
 	sqlite
 		.prepare("INSERT INTO tedis(id,organization_id,name,slug) VALUES (?,?,?,?)")
@@ -92,6 +98,30 @@ describe("portable Git read access", () => {
 			});
 			expect(JSON.stringify(access)).not.toContain("profile-a");
 			expect(JSON.stringify(access.bindings)).not.toContain(organizationId);
+		} finally {
+			sqlite.close();
+		}
+	});
+
+	it("reports an unavailable app permission check instead of a 500", async () => {
+		const { sqlite, context, get } = fixture();
+		sqlite
+			.prepare("UPDATE tedis SET descope_user_id=? WHERE id=?")
+			.run("descope-tedi-a", tediId);
+		sqlite
+			.prepare(
+				"INSERT INTO apps(id,organization_id,name,slug) VALUES (?,?,?,?)",
+			)
+			.run("app-a", organizationId, "App A", "app-a");
+		fgaCheck.mockRejectedValueOnce(new Error("fga down"));
+		try {
+			await expect(
+				issuePortableGitReadAccess(context, tediId),
+			).rejects.toMatchObject({
+				code: "SERVICE_UNAVAILABLE",
+				message: "App bindings could not be verified for export",
+			});
+			expect(get).not.toHaveBeenCalled();
 		} finally {
 			sqlite.close();
 		}

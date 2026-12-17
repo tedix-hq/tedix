@@ -5,6 +5,7 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { issuePortableSnapshotTicket } from "../../../lib/portable-snapshot-ticket";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	AUTHZ,
 	authedTedisOs,
@@ -62,15 +63,29 @@ async function assignedAppSlugs(
 			targetType: "user",
 		})),
 	);
-	const response = await getManagementClient(context.env).management.fga.check(
-		relations,
-	);
-	if (!response.ok || !response.data) {
-		throw createError(
+	const unavailable = () =>
+		createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,
 			"App bindings could not be verified for export",
 		);
+	let response: Awaited<
+		ReturnType<
+			ReturnType<typeof getManagementClient>["management"]["fga"]["check"]
+		>
+	>;
+	try {
+		response = await getManagementClient(context.env).management.fga.check(
+			relations,
+		);
+	} catch (error) {
+		console.error({
+			component: "api.portable-export-access",
+			event: "portable_export_app_check_failed",
+			exception: safeExceptionTopology(error),
+		});
+		throw unavailable();
 	}
+	if (!response.ok || !response.data) throw unavailable();
 	const allowedIds = new Set(
 		response.data
 			.filter((item) => item.allowed)
