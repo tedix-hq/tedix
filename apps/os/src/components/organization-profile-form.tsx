@@ -35,6 +35,7 @@ import { Loader } from "@/components/kumo/loader";
 import { Separator } from "@/components/kumo/separator";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 const HEALTH_FIELDS = [
@@ -109,10 +110,6 @@ const emptyToUndefined = (value?: string | null) =>
 	value?.trim() ? value.trim() : undefined;
 
 const normalizeSlug = (value: string) => value.trim().toLowerCase();
-
-function mutationErrorMessage(error: unknown, fallback: string): string {
-	return error instanceof Error && error.message ? error.message : fallback;
-}
 
 export function OrganizationProfileForm({
 	organizationId,
@@ -347,7 +344,7 @@ export function OrganizationProfileForm({
 						<Alert variant="destructive">
 							<AlertTitle>The profile was not saved</AlertTitle>
 							<AlertDescription>
-								{mutationErrorMessage(
+								{errorMessage(
 									updateOrganization.error,
 									"Failed to update organization",
 								)}
@@ -447,8 +444,7 @@ export function OrganizationLogoUpload({
 			setFailure(null);
 			onChanged();
 		},
-		onError: (error) =>
-			setFailure(mutationErrorMessage(error, "Upload failed")),
+		onError: (error) => setFailure(errorMessage(error, "Upload failed")),
 	});
 
 	const deleteMutation = useMutation({
