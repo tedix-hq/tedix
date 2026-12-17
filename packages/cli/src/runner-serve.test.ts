@@ -809,15 +809,30 @@ describe("dispatcher admission", () => {
 		});
 		expect(JSON.parse(readFileSync(path, "utf8")).holdRecorded).toBe(true);
 	});
-	it("does not infer completion from a successful process exit", async () => {
-		const f = fixture();
-		f.control.declareCompleted = false;
-		f.control.finalMessage = "Recovery remains unverified.";
-		await runTurn(f);
-		const settle = f.events.find((event) => event.verb === "settle")!;
-		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("failed");
-		expect(f.events.some(requestsCompletion)).toBe(false);
-	});
+	it.each(["codex", "claude-code"] as const)(
+		"fails a successful %s process exit if one correction leaves no declaration",
+		async (executor) => {
+			const f = fixture({ executor });
+			f.control.declareCompleted = false;
+			f.control.finalMessage =
+				executor === "codex" ? "No result yet." : "TEDIX_LANE_RESULT {";
+			await f.dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			f.releases[0]!();
+			await until(() => f.releases.length === 2);
+			f.control.finalMessage = "Recovery remains unverified.";
+			f.control.releaseTurnsImmediately = true;
+			f.releases[1]!();
+			await f.dispatcher.drain();
+			expect(f.briefs).toHaveLength(2);
+			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+				'"event":"session-result-unreadable"',
+			);
+			const settle = f.events.find((event) => event.verb === "settle")!;
+			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("failed");
+			expect(f.events.some(requestsCompletion)).toBe(false);
+		},
+	);
 	it("rejects a completion declaration for another Work Item", async () => {
 		const f = fixture();
 		f.items.splice(1);
@@ -1215,32 +1230,41 @@ describe("dispatcher admission", () => {
 		expect(JSON.parse(readFileSync(path, "utf8")).attemptId).toBe(attemptId);
 	});
 
-	it("continues a turn that ended on a pending background task", async () => {
-		const f = fixture({ executor: "claude-code" });
-		f.items.splice(1);
-		f.control.declareCompleted = false;
-		f.control.finalMessage =
-			"The type-check is still running; I'll continue when it reports back.";
-		const sessions: string[] = [];
-		f.control.duringTurn = (sessionKey) => {
-			sessions.push(sessionKey);
-		};
-		await f.dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await until(() => f.releases.length === 2);
-		expect(f.briefs[1]).toContain("wait for it in the foreground");
-		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-		f.control.declareCompleted = true;
-		f.control.finalMessage = "Type-check passed.";
-		f.releases[1]!();
-		await f.dispatcher.drain();
-		expect(new Set(sessions).size).toBe(1);
-		const settle = f.events.find((event) => event.verb === "settle")!;
-		expect(settle.args[settle.args.indexOf("--outcome") + 1]).not.toBe(
-			"failed",
-		);
-	});
+	it.each(["claude-code", "codex"] as const)(
+		"continues a %s turn that ended on a pending background task",
+		async (executor) => {
+			const f = fixture({ executor });
+			f.items.splice(1);
+			f.control.declareCompleted = false;
+			f.control.finalMessage =
+				"The type-check is still running; I'll continue when it reports back.";
+			const sessions: string[] = [];
+			f.control.duringTurn = (sessionKey) => {
+				sessions.push(sessionKey);
+			};
+			await f.dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			f.releases[0]!();
+			await until(() => f.releases.length === 2);
+			expect(f.briefs[1]).toContain("wait for it in the foreground");
+			expect(f.briefs[1]).toContain(
+				executor === "codex" ? "--output-schema" : "TEDIX_LANE_RESULT <json>",
+			);
+			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+			f.control.declareCompleted = true;
+			f.control.finalMessage = "Type-check passed.";
+			f.releases[1]!();
+			await f.dispatcher.drain();
+			expect(new Set(sessions).size).toBe(1);
+			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+				'"event":"session-result-corrected"',
+			);
+			const settle = f.events.find((event) => event.verb === "settle")!;
+			expect(settle.args[settle.args.indexOf("--outcome") + 1]).not.toBe(
+				"failed",
+			);
+		},
+	);
 
 	it("hands a killed agent's checkout to a fresh Attempt when the old lease is too short to resume", async () => {
 		const f = fixture();
