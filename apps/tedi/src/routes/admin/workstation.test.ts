@@ -1,5 +1,6 @@
 import {
 	createWorkstationLease,
+	WORKSTATION_PREVIEW_MAX_BODY_BYTES,
 	type WorkstationLease,
 } from "@tedix/api-contract/schemas/workstation";
 import { createHash } from "node:crypto";
@@ -26,6 +27,7 @@ import type {
 import type { NativeProcessStatus as ProcessStatus } from "@tedix/container-runtime/sandbox";
 import { CheckoutAdmissionPendingError } from "../../workstation/checkout-lock";
 import { WorkstationDispatchUnknownError } from "../../workstation/computer-body";
+import { WORKSTATION_PREVIEW_FETCH_TIMEOUT_MS } from "./workstation/preview";
 const processMocks = vi.hoisted(() => ({
 	ensureCleanRepoTreeForTurn: vi.fn(),
 	readRepoSyncStatus: vi.fn(),
@@ -1903,6 +1905,73 @@ describe("workstation preview", () => {
 			expect(f.raw.containerFetch).not.toHaveBeenCalled();
 		},
 	);
+
+	it("truncates an oversized preview after MAX+1 bytes and cancels the stream", async () => {
+		const f = createTestApp();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
+			createPreviewLeaseBundleFixture(),
+		);
+		const chunkSize = 64 * 1024;
+		let pulled = 0;
+		let cancelled = false;
+		const body = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				if (pulled >= 50 * 1024 * 1024) return controller.close();
+				pulled += chunkSize;
+				controller.enqueue(new Uint8Array(chunkSize).fill(97));
+			},
+			cancel() {
+				cancelled = true;
+			},
+		});
+		f.raw.containerFetch.mockResolvedValueOnce(new Response(body));
+		const response = await f.request("preview/open", {
+			leaseId: "test-lease",
+			previewId: "preview-1",
+		});
+		expect(response.status).toBe(200);
+		expect(response.body.truncated).toBe(true);
+		expect(atob(response.body.bodyBase64)).toHaveLength(
+			WORKSTATION_PREVIEW_MAX_BODY_BYTES,
+		);
+		expect(cancelled).toBe(true);
+		expect(pulled).toBeLessThan(
+			WORKSTATION_PREVIEW_MAX_BODY_BYTES + 2 * chunkSize,
+		);
+	});
+
+	it("ends a never-finishing preview response within the timeout", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			const f = createTestApp();
+			dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
+				createPreviewLeaseBundleFixture(),
+			);
+			let cancelled = false;
+			const body = new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(new TextEncoder().encode("partial"));
+				},
+				pull: () => new Promise<void>(() => undefined),
+				cancel() {
+					cancelled = true;
+				},
+			});
+			f.raw.containerFetch.mockResolvedValueOnce(new Response(body));
+			const pending = f.request("preview/open", {
+				leaseId: "test-lease",
+				previewId: "preview-1",
+			});
+			await vi.advanceTimersByTimeAsync(
+				WORKSTATION_PREVIEW_FETCH_TIMEOUT_MS + 1,
+			);
+			const response = await pending;
+			expect(response.status).toBe(504);
+			expect(cancelled).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 
 	it("revokes a declared preview durably on the session", async () => {
 		const f = createTestApp();

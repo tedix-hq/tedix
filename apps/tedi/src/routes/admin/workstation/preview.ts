@@ -20,6 +20,8 @@ import {
 import { stringBodyValue, workstationErrorStatus } from "./shared";
 import type { WorkstationSessionSelection } from "./types";
 
+export const WORKSTATION_PREVIEW_FETCH_TIMEOUT_MS = 15_000;
+
 const TERMINAL_LEASE_STATUSES = new Set(["releasing", "released", "expired"]);
 
 type DeclaredPreview = {
@@ -135,6 +137,52 @@ function previewLeaseAccess(
 			status: 403,
 		};
 	return { ok: true, lease, now };
+}
+
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+	if (signal.aborted) return Promise.reject(signal.reason);
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = () => reject(signal.reason);
+		signal.addEventListener("abort", onAbort, { once: true });
+		promise.then(resolve, reject).finally(() => {
+			signal.removeEventListener("abort", onAbort);
+		});
+	});
+}
+
+/**
+ * Read at most `max + 1` bytes of the body, then cancel the stream. The extra
+ * byte is only evidence that the body was longer than `max`.
+ */
+async function readCappedBody(
+	response: Response,
+	max: number,
+	signal: AbortSignal,
+): Promise<{ bytes: Uint8Array; truncated: boolean }> {
+	const reader = response.body?.getReader();
+	if (!reader) return { bytes: new Uint8Array(0), truncated: false };
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	try {
+		while (total <= max) {
+			const { done, value } = await abortable(reader.read(), signal);
+			if (done) break;
+			const take = value.subarray(0, max + 1 - total);
+			chunks.push(take);
+			total += take.byteLength;
+		}
+	} finally {
+		reader.cancel().catch(() => undefined);
+	}
+	const bytes = new Uint8Array(Math.min(total, max));
+	let offset = 0;
+	for (const chunk of chunks) {
+		const part = chunk.subarray(0, bytes.byteLength - offset);
+		bytes.set(part, offset);
+		offset += part.byteLength;
+		if (offset >= bytes.byteLength) break;
+	}
+	return { bytes, truncated: total > max };
 }
 
 function base64Encode(bytes: Uint8Array): string {
@@ -270,16 +318,39 @@ export async function openWorkstationPreview(c: Context<AppEnv>) {
 	const path = stringBodyValue(body, "path") ?? preview.path;
 	if (!path.startsWith("/"))
 		return c.json({ ok: false, error: "preview path must start with /" }, 400);
+	const controller = new AbortController();
+	const timer = setTimeout(
+		() => controller.abort(),
+		WORKSTATION_PREVIEW_FETCH_TIMEOUT_MS,
+	);
 	let response: Response;
+	let bytes: Uint8Array;
+	let truncated: boolean;
 	try {
-		response = await c
-			.get("sandbox")
-			.containerFetch(
-				`http://localhost:${preview.port}${path}`,
-				undefined,
-				preview.port,
-			);
+		response = await abortable(
+			c
+				.get("sandbox")
+				.containerFetch(
+					`http://localhost:${preview.port}${path}`,
+					{ signal: controller.signal },
+					preview.port,
+				),
+			controller.signal,
+		);
+		({ bytes, truncated } = await readCappedBody(
+			response,
+			WORKSTATION_PREVIEW_MAX_BODY_BYTES,
+			controller.signal,
+		));
 	} catch (error) {
+		if (controller.signal.aborted)
+			return c.json(
+				{
+					ok: false,
+					error: `workstation preview timed out after ${WORKSTATION_PREVIEW_FETCH_TIMEOUT_MS}ms`,
+				},
+				504,
+			);
 		return c.json(
 			{
 				ok: false,
@@ -287,17 +358,15 @@ export async function openWorkstationPreview(c: Context<AppEnv>) {
 			},
 			502,
 		);
+	} finally {
+		clearTimeout(timer);
 	}
-	const bytes = new Uint8Array(await response.arrayBuffer());
-	const truncated = bytes.byteLength > WORKSTATION_PREVIEW_MAX_BODY_BYTES;
 	return c.json({
 		ok: true,
 		preview,
 		status: response.status,
 		contentType: response.headers.get("content-type"),
-		bodyBase64: base64Encode(
-			truncated ? bytes.subarray(0, WORKSTATION_PREVIEW_MAX_BODY_BYTES) : bytes,
-		),
+		bodyBase64: base64Encode(bytes),
 		truncated,
 		fetchedAt: new Date().toISOString(),
 	});
