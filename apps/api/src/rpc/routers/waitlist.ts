@@ -162,7 +162,7 @@ export const listWaitlistContract = authedWaitlistOs.list
 		});
 		if (!resp.ok || !resp.data) {
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
+				ErrorCodes.BAD_GATEWAY,
 				resp.error?.errorMessage ?? "Failed to search Descope users",
 			);
 		}
@@ -219,7 +219,7 @@ export const updateWaitlistStatusContract =
 			);
 			if (!update.ok) {
 				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
+					ErrorCodes.BAD_GATEWAY,
 					update.error?.errorMessage ??
 						`Failed to set ${WAITLIST_ATTR} on ${loginId}`,
 				);
