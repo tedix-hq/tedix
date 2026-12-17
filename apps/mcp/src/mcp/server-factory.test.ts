@@ -48,7 +48,13 @@ vi.mock("./code-run-admission", () => ({
 vi.mock("../lib/api-client", () => ({ getApiClient }));
 
 import { mountMcp } from "@tedix/mcp-shared/transport";
+import {
+	GetSkillResultSchema,
+	ListSkillsResultSchema,
+} from "@tedix/mcp-shared/skills";
 import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post";
+import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-manifest";
+import { sha256Digest } from "./skill-document";
 import {
 	buildMcpServer,
 	buildServerContext,
@@ -268,6 +274,55 @@ async function buildServerWithSkill(rows: unknown[] = [SKILL_ROW]) {
 }
 
 describe("Skills-over-MCP v1 methods", () => {
+	it.each([
+		{ toolIds: ["list_widgets"], expectedTools: ["list_widgets"] },
+		{ toolIds: [], expectedTools: ["read_widget", "find_widget"] },
+	])(
+		"matches the emitted YAML and bytes with tool IDs $toolIds",
+		async ({ toolIds, expectedTools }) => {
+			const { request } = await buildServerWithSkill([
+				{
+					...SKILL_ROW,
+					toolIds,
+					content: `---
+name: deploy-widget
+metadata:
+  io.modelcontextprotocol/tools: [read_widget]
+  author: équipe
+  version: 2
+io.modelcontextprotocol/tools: find_widget
+---
+# Déploiement
+`,
+				},
+			]);
+			const uri = "skill://tedix/deploy-widget/SKILL.md";
+			const listed = ListSkillsResultSchema.parse(
+				(await request("skills/list")).result,
+			);
+			const { skill } = GetSkillResultSchema.parse(
+				(await request("skills/get", { uri })).result,
+			);
+			const resource = await request("resources/read", { uri });
+			const [{ text }] = resource.result?.contents as [{ text: string }];
+			expect(listed.skills).toEqual([skill]);
+			expect(parseSkillFrontmatter(text)).toEqual(skill.frontmatter);
+			expect(skill.frontmatter.tools).toEqual(expectedTools);
+			expect(skill.frontmatter.metadata).toEqual({
+				author: "équipe",
+				version: "2",
+			});
+			expect(skill.frontmatter).not.toHaveProperty(
+				"io.modelcontextprotocol/tools",
+			);
+			expect(skill.resources).toContainEqual({
+				uri,
+				size: new TextEncoder().encode(text).byteLength,
+				digest: await sha256Digest(text),
+			});
+		},
+	);
+
 	it("rejects an unrecognized skills/list cursor with -32602", async () => {
 		const { request } = await buildServerWithSkill();
 		const response = await request("skills/list", {

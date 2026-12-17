@@ -55,6 +55,11 @@ so a re-driven attempt must never re-fire a recorded approval:
 
 - **Skills bind to materialized tool rows.** `toolIds` are `app_tools.id`
   UUIDs, not names; on a pure aggregator app they will not resolve.
+- Served `SKILL.md`, `skills/list`, and `skills/get` expose tool references
+  in Tedix's top-level `tools` field. Stored rows can still use the legacy
+  `metadata.io.modelcontextprotocol/tools` key as input. Tedix does not emit
+  that key, and published Agent Skills `metadata` values are strings.
+  Tool references describe associations and do not grant permission.
 - The final segment of `skill://<path>/SKILL.md` must equal frontmatter `name`.
   `folderPath` only organizes the OS catalog; `skills.move` never changes the
   immutable `slug`, URI, or revision.

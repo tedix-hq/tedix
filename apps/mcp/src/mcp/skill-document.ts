@@ -25,7 +25,7 @@ export interface SkillDocumentEntry {
 	appSlugOverride?: string | null;
 }
 
-const MCP_SKILL_TOOL_METADATA_KEY = "io.modelcontextprotocol/tools";
+const LEGACY_TOOL_METADATA_KEY = "io.modelcontextprotocol/tools";
 export const MCP_SKILL_MAX_RESOURCES = 512;
 export const MCP_SKILL_MAX_TOTAL_BYTES = 16 * 1024 * 1024;
 
@@ -76,15 +76,15 @@ export function renderSkillMarkdown(
 	const toolNames = skillToolNames(skill, uuidToToolId);
 	const authored = parseSkillFrontmatter(skill.content) ?? {};
 	const authoredMetadata = isRecord(authored.metadata) ? authored.metadata : {};
-	const {
-		[MCP_SKILL_TOOL_METADATA_KEY]: _authoredToolMetadata,
-		...otherMetadata
-	} = authoredMetadata;
+	const { [LEGACY_TOOL_METADATA_KEY]: legacyMetadataTools, ...otherMetadata } =
+		authoredMetadata;
+	const { [LEGACY_TOOL_METADATA_KEY]: legacyTopLevelTools, ...authoredFields } =
+		authored;
 	// Keep author-defined fields (license, compatibility, custom metadata, etc.)
 	// while replacing the projection-owned keys with the canonical Tedix values.
 	// JSON scalar/collection syntax is valid YAML and avoids lossy hand-rendering.
 	const projected: Record<string, unknown> = {
-		...authored,
+		...authoredFields,
 		name: slug,
 		description: skillDescription,
 		version: skill.revision,
@@ -98,13 +98,24 @@ export function renderSkillMarkdown(
 	} else delete projected.summary;
 	if (skill.tags?.length) projected.tags = skill.tags;
 	else delete projected.tags;
-	// Resolved app tools replace an authored list; otherwise the authored
-	// frontmatter `tools` (Code Mode namespaces or callables) is kept.
-	if (toolNames.length) projected.tools = toolNames;
-	const projectedMetadata = {
-		...otherMetadata,
-		...(toolNames.length ? { [MCP_SKILL_TOOL_METADATA_KEY]: toolNames } : {}),
-	};
+	// Keep the existing Tedix `tools` field. Older rows may declare tools only
+	// under the reserved key; read those declarations without re-emitting the key.
+	if (toolNames.length) {
+		projected.tools = toolNames;
+	} else if (projected.tools == null) {
+		const legacyTools = [legacyMetadataTools, legacyTopLevelTools]
+			.flat()
+			.flatMap((value) =>
+				typeof value === "string" ? (value.match(/[^\s,[\]"']+/g) ?? []) : [],
+			);
+		if (legacyTools.length) projected.tools = [...new Set(legacyTools)];
+	}
+	const projectedMetadata = Object.fromEntries(
+		Object.entries(otherMetadata).map(([key, value]) => [
+			key,
+			typeof value === "string" ? value : JSON.stringify(value),
+		]),
+	);
 	if (Object.keys(projectedMetadata).length > 0) {
 		projected.metadata = projectedMetadata;
 	} else {
@@ -147,8 +158,9 @@ export async function renderSkillIndexEntry(
 	const uri = `skill://${path}/SKILL.md`;
 	const files = Object.entries(skill.files ?? {});
 	const encoder = new TextEncoder();
+	const markdownSize = encoder.encode(markdown).byteLength;
 	const totalBytes =
-		encoder.encode(markdown).byteLength +
+		markdownSize +
 		files.reduce(
 			(sum, [, content]) => sum + encoder.encode(content).byteLength,
 			0,
@@ -170,7 +182,7 @@ export async function renderSkillIndexEntry(
 		{
 			uri,
 			digest: await sha256Digest(markdown),
-			size: encoder.encode(markdown).byteLength,
+			size: markdownSize,
 		},
 	];
 	for (const [filePath, content] of files) {

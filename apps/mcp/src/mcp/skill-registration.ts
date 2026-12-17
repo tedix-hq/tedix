@@ -194,9 +194,8 @@ export async function registerAppSkills(agent: ServerContext): Promise<void> {
 		return rendered.filter((entry): entry is McpSkillEntry => entry !== null);
 	};
 	const renderKey = renderedSkillsCacheKey({
-		// Bump when the manifest wire shape or rendering rules change; older
-		// cached entries may lack the final SEP-2640 `size` property.
-		fingerprint: `skills-manifest-v2:${skillSnapshotFingerprint(agent.env)}`,
+		// Bump when the manifest wire shape or emitted SKILL.md bytes change.
+		fingerprint: `skills-manifest-v3:${skillSnapshotFingerprint(agent.env)}`,
 		appSlug: agent.appSlug ?? "",
 		skillRevisions: [...skillIndex.values()].map(
 			(skill) => [skill.id, skill.revision ?? null] as const,
