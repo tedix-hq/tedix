@@ -23,6 +23,7 @@ import {
 	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
+import { historicalTaskFeatures } from "./realized-task-features";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import { observedCostMicros } from "./work-cost-queries";
 
@@ -148,32 +149,15 @@ export async function summarizeRoutingWindowOutcomes(
 	}));
 }
 
-/**
- * Attempts whose recorded Clef decision read the same task features. A value
- * Clef could not read is no filter at all.
- */
-function taskFeatureMatch(
-	db: DbQueryClient,
-	outcomes: typeof d1WorkAttemptOutcomes,
-	features: TaskFeatures,
-): SQL | undefined {
-	const matches = (["difficulty", "area", "size"] as const).flatMap((key) => {
-		const value = features[key];
-		return value
-			? [
-					eq(
-						jsonRead(db, outcomes.metadata, [
-							"routing",
-							"clef",
-							"features",
-							key,
-						]),
-						value,
-					),
-				]
-			: [];
-	});
-	return matches.length ? and(...matches) : undefined;
+/** Match current predictions against observed historical labels. */
+function taskFeatureMatch(db: DbQueryClient, features: TaskFeatures) {
+	const realized = historicalTaskFeatures(db);
+	return and(
+		...(["difficulty", "area", "size"] as const).map((key) => {
+			const value = features[key];
+			return value ? eq(realized(key), value) : undefined;
+		}),
+	);
 }
 
 /**
@@ -199,7 +183,7 @@ export async function summarizeRoutingOutcomes(
 		viewerUserId?: string;
 		workKind?: WorkItemKind;
 		checks?: "only" | "exclude";
-		/** Only Attempts whose Work was routed with these Clef task features. */
+		/** Only settled Attempts with these observed task features. */
 		features?: TaskFeatures;
 		since: string;
 		until: string;
@@ -305,9 +289,7 @@ export async function summarizeRoutingOutcomes(
 			notExists(infrastructureFailure),
 		),
 		params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
-		params.features
-			? taskFeatureMatch(db, outcomes, params.features)
-			: undefined,
+		params.features ? taskFeatureMatch(db, params.features) : undefined,
 		checks === "only" ? sql`${reviewStep} = 'check'` : undefined,
 		checks === "exclude" ? sql`${reviewStep} <> 'check'` : undefined,
 		viewerUserId

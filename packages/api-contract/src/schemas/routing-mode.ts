@@ -121,7 +121,9 @@ export const RoutingKindOutcomeSchema = z.object({
 });
 export type RoutingKindOutcome = z.infer<typeof RoutingKindOutcomeSchema>;
 
-export const GetRoutingModeInputSchema = z.strictObject({}).default({});
+export const GetRoutingModeInputSchema = z
+	.strictObject({ includeTaskLabels: z.boolean().optional() })
+	.default({});
 
 export const GetRoutingModeResultSchema = z.object({
 	organization: ResolvedRoutingModeSchema,
@@ -135,6 +137,30 @@ export const GetRoutingModeResultSchema = z.object({
 		agents: z.array(RoutingAgentOutcomeSchema),
 		/** This week against the week before, per kind of Work and setting. */
 		byKind: z.array(RoutingKindOutcomeSchema).max(40),
+		/** A 30-day comparison. For effort, the prediction is Clef's size label. */
+		taskLabels: z
+			.object({
+				since: z.string(),
+				until: z.string(),
+				groups: z.array(
+					z.object({
+						workKind: z.string(),
+						workClass: z.string().nullable(),
+						dimension: z.enum(["difficulty", "area", "size", "effort"]),
+						compared: z.number().int().nonnegative(),
+						matched: z.number().int().nonnegative(),
+						agreementRate: z.number().min(0).max(1).nullable(),
+						comparisons: z.array(
+							z.object({
+								predicted: z.string(),
+								realized: z.string().nullable(),
+								attempts: z.number().int().positive(),
+							}),
+						),
+					}),
+				),
+			})
+			.optional(),
 	}),
 });
 export type GetRoutingModeResult = z.infer<typeof GetRoutingModeResultSchema>;

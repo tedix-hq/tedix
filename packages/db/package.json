@@ -673,6 +673,7 @@
 		"./queries/work-items/attempt-settlement": "./src/queries/work-items/attempt-settlement.ts",
 		"./queries/work-items/attempt-outcomes": "./src/queries/work-items/attempt-outcomes.ts",
 		"./queries/work-items/routing-outcome-summaries": "./src/queries/work-items/routing-outcome-summaries.ts",
+		"./queries/work-items/task-label-report": "./src/queries/work-items/task-label-report.ts",
 		"./queries/work-items/work-cost-queries": "./src/queries/work-items/work-cost-queries.ts",
 		"./queries/work-items/agent-runs": "./src/queries/work-items/agent-runs.ts",
 		"./queries/work-items/attempt-step-archive": "./src/queries/work-items/attempt-step-archive.ts",

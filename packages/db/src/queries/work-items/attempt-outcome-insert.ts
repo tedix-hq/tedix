@@ -2,6 +2,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, unixTime } from "../../core-store/dialect";
+import { realizedTaskFeatures } from "./realized-task-features";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttemptOutcome,
@@ -51,6 +52,19 @@ export function buildAttemptOutcomeInsert(
 		params.costMicros === undefined || params.costMicros === null
 			? sql`NULL`
 			: sql`${Math.max(0, Math.trunc(params.costMicros))}`;
+	const jsonObject = (fields: ReturnType<typeof sql>) =>
+		coreStore(db) === "postgres"
+			? sql`jsonb_build_object(${fields})`
+			: sql`json_object(${fields})`;
+	const realized = realizedTaskFeatures(
+		db,
+		attempts.metadata,
+		jsonRead(db, attempts.metadata, ["runnerMetrics", "tokensOut"], "number"),
+		attempts.outcome,
+	);
+	const labels =
+		jsonObject(sql`'difficulty', ${realized.difficulty}, 'area', ${realized.area},
+		'size', ${realized.size}, 'effort', ${realized.effort}`);
 	const fields = sql`'routing', ${jsonRead(db, attempts.metadata, ["routing"], "json")},
 		'rateVersionIds', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "rateVersionIds"], "json")},
 		'costBasis', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "costBasis"])},
@@ -64,6 +78,8 @@ export function buildAttemptOutcomeInsert(
 		'expectedCostSource', ${jsonRead(db, attempts.metadata, ["expectedCostSource"])},
 		'actualCostMicros', ${jsonRead(db, attempts.metadata, ["actualCostMicros"], "number")},
 		'costVariance', ${jsonRead(db, attempts.metadata, ["costVariance"], "number")},
+		'workClass', ${items.workClass},
+		'realizedTaskFeatures', ${labels},
 		'workLabels', ${jsonRead(db, attempts.metadata, ["workLabels"], "json")}`;
 	return db
 		.insert(outcomes)
@@ -139,11 +155,9 @@ export function buildAttemptOutcomeInsert(
 					outcome: sql<WorkAttemptOutcome>`${attempts.outcome}`.as(
 						"wao_outcome",
 					),
-					metadata: sql<Record<string, JsonValue>>`${
-						coreStore(db) === "postgres"
-							? sql`jsonb_build_object(${fields})`
-							: sql`json_object(${fields})`
-					}`.as("wao_metadata"),
+					metadata: sql<Record<string, JsonValue>>`${jsonObject(fields)}`.as(
+						"wao_metadata",
+					),
 				})
 				.from(attempts)
 				.innerJoin(

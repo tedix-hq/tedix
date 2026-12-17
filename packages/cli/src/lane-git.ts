@@ -13,7 +13,7 @@ export async function gitOutput(repo: string, args: string[]): Promise<string> {
 		timeout: 30_000,
 		maxBuffer: 16 * 1024 * 1024,
 	});
-	return result.stdout.trim();
+	return args.includes("-z") ? result.stdout : result.stdout.trim();
 }
 
 /**
@@ -49,6 +49,21 @@ export async function checkoutProgress(
 	}
 }
 
+// More specific paths precede their owning package.
+const taskAreas = [
+	[
+		/^apps\/api\/src\/(?:rpc\/routers\/(?:work-items|tool-choice|routing-mode)|services\/work-task-features)/,
+		"work-runners",
+	],
+	[/^packages\/cli\/src\/(?:lane-|runner-)/, "work-runners"],
+	[/^apps\/(?:os|hub)\//, "tedix-os"],
+	[/^(?:apps\/api|packages\/api-contract)\//, "api"],
+	[/^packages\/db\//, "database"],
+	[/^apps\/tedi-runtime\//, "tedi-runtime"],
+	[/^apps\/(?:mcp|gateway)\//, "mcp-gateway"],
+	[/^(?:packages\/cli|plugins)\//, "cli-plugins"],
+] as const;
+
 export async function laneCommitChanges(repo: string, commits: string[]) {
 	if (!commits.length) return null;
 	try {
@@ -64,11 +79,12 @@ export async function laneCommitChanges(repo: string, commits: string[]) {
 				"-m",
 				"--no-commit-id",
 				"--numstat",
+				"-z",
 				"-r",
 				"--no-renames",
 				sha,
 			]);
-			for (const line of stats.split("\n").filter(Boolean)) {
+			for (const line of stats.split("\0").filter(Boolean)) {
 				const [added, deleted, ...name] = line.split("\t");
 				files.add(name.join("\t"));
 				if (added === "-" || deleted === "-") binary = true;
@@ -78,7 +94,20 @@ export async function laneCommitChanges(repo: string, commits: string[]) {
 				}
 			}
 		}
+		const areas = new Set(
+			[...files].flatMap((path) => {
+				const area = taskAreas.find(([pattern]) => pattern.test(path))?.[1];
+				return area ? [area] : [];
+			}),
+		);
 		return {
+			area:
+				areas.size === 0 && files.size
+					? "other"
+					: areas.size === 1
+						? [...areas][0]
+						: null,
+			areaCount: areas.size,
 			commitShas: [...new Set(commits)],
 			filesChanged: files.size,
 			linesAdded: binary ? null : linesAdded,

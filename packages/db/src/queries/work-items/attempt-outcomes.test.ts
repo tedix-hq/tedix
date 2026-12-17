@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
+import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workAttemptOutcomes } from "../../schema/work-items";
 import { listWorkItemAttempts } from "./attempt-reads";
@@ -12,6 +12,7 @@ import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-e
 import { recordExpiredAttemptCost } from "./expired-attempt-cost";
 import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
 import { readRunnerUsage, sumWorkItemRunCosts } from "./work-cost-queries";
+import { summarizeTaskLabels } from "./task-label-report";
 import { summarizeRoutingOutcomes } from "./routing-outcome-summaries";
 
 type Db = ReturnType<typeof createDbQueryClient>;
@@ -23,12 +24,12 @@ const LATER = "2026-10-01T13:00:00.000Z";
 const FOREVER = "2099-01-01T00:00:00.000Z";
 const CONTRACT = '{"version":1,"doneLooksLike":"Done when it is delivered"}';
 
-function fixture() {
+function fixture(options?: D1FacadeOptions) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture'),('other','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('other-worker','other','Other worker','other-worker'); INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('alpha','org','ALPHA','Alpha','2026-10-01T00:00:00.000Z')",
 	);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite, options)) };
 }
 
 function seed(
@@ -831,28 +832,111 @@ describe("attempt outcome records", () => {
 		);
 	});
 
-	it("matches routing results on the task features Clef recorded, and only those", async () => {
-		const { sqlite, db } = fixture();
-		const hard = { difficulty: "hard", area: "api", size: "large" } as const;
-		for (const [id, features] of [
-			["hard", hard],
-			["small", { difficulty: "mechanical", area: "other", size: "small" }],
-			["unrecorded", undefined],
+	it("reports repeated labeling errors by Work class and matches settled observations", async () => {
+		const plans = new Map<string, string>();
+		const { sqlite, db } = fixture({
+			onPrepare(query, source) {
+				const kind = query.includes('"label_attempts"')
+					? "report"
+					: query.includes('"g_weighted_attempts"') &&
+						  query.includes("realizedTaskFeatures")
+						? "match"
+						: null;
+				if (!kind || plans.has(kind)) return;
+				const params = Array.from(
+					{ length: query.match(/\?/g)?.length ?? 0 },
+					() => "fixture",
+				);
+				const steps = source
+					.prepare(`EXPLAIN QUERY PLAN ${query}`)
+					.all(...params) as { detail: string }[];
+				plans.set(kind, steps.map((step) => step.detail).join("\n"));
+			},
+		});
+		const prediction = {
+			difficulty: "mechanical",
+			area: "other",
+			size: "small",
+		} as const;
+		const actual = { difficulty: "hard", area: "api", size: "large" } as const;
+		for (const [id, workClass, files, tokens, outcome] of [
+			["one", "objective", 12, 45_000, "succeeded"],
+			["two", "objective", 12, 45_000, "failed"],
+			["infra", "objective", 12, 45_000, "failed"],
+			["small", "maintenance", 1, 200, "succeeded"],
+			["old", "objective", 12, 45_000, "succeeded"],
 		] as const) {
 			seed(sqlite, id);
+			sqlite
+				.prepare("UPDATE work_items SET work_class = ? WHERE id = ?")
+				.run(workClass, id);
 			await run(db, id, {
-				metadata: features ? { routing: { clef: { features } } } : {},
+				outcome,
+				...(id === "old" && {
+					startedAt: "2026-08-01T12:00:00.000Z",
+					settledAt: "2026-08-01T13:00:00.000Z",
+				}),
+				metadata: {
+					routing: { clef: { features: prediction } },
+					runnerChanges: {
+						filesChanged: files,
+						area: id === "small" ? "other" : "api",
+						areaCount: 1,
+					},
+					runnerMetrics: { tokensOut: tokens, tokensIn: 100_000 },
+					...(id === "infra" && { failureSource: "runner" }),
+				},
 			});
 		}
-		const hardOnly = [{ attempts: 1, successes: 1 }];
-		expect(await routing(db, { features: hard })).toMatchObject(hardOnly);
-		const loose = { difficulty: "hard", area: null, size: null } as const;
-		expect(await routing(db, { features: loose })).toMatchObject(hardOnly);
-		expect(
-			await routing(db, {
-				features: { difficulty: "mechanical", area: "api", size: "small" },
-			}),
-		).toEqual([]);
+		seed(sqlite, "running");
+		await start(db, "running");
+		// Exercise older outcome rows that still have their original Attempt.
+		sqlite.exec(
+			"UPDATE work_attempt_outcomes SET metadata = json_remove(metadata, '$.realizedTaskFeatures') WHERE work_item_id = 'two'",
+		);
+		expect(await routing(db, { features: actual })).toMatchObject([
+			{ attempts: 2, successes: 1 },
+		]);
+		expect(await routing(db, { features: prediction })).toMatchObject([
+			{ attempts: 1, successes: 1 },
+		]);
+		const report = await summarizeTaskLabels(db, {
+			orgId: "org",
+			now: Date.parse(LATER),
+		});
+		const group = (workClass: string, dimension: string) =>
+			report.groups.find(
+				(row) => row.workClass === workClass && row.dimension === dimension,
+			);
+		for (const [dimension, predicted, realized] of [
+			["difficulty", "mechanical", "hard"],
+			["area", "other", "api"],
+			["size", "small", "large"],
+			["effort", "small", "large"],
+		] as const) {
+			expect(group("objective", dimension)).toMatchObject({
+				compared: 2,
+				matched: 0,
+				agreementRate: 0,
+				comparisons: [
+					{ predicted, realized, attempts: 2 },
+					{ predicted, realized: null, attempts: 1 },
+				],
+			});
+			expect(group("maintenance", dimension)).toMatchObject({
+				compared: 1,
+				matched: 1,
+				agreementRate: 1,
+			});
+		}
+		for (const kind of ["report", "match"]) {
+			expect(plans.get(kind)).toMatch(
+				/SEARCH work_attempt_outcomes USING INDEX idx_work_attempt_outcome_org_finished/,
+			);
+			expect(plans.get(kind)).toMatch(
+				/SEARCH work_attempts USING INDEX sqlite_autoindex_work_attempts_1/,
+			);
+		}
 	});
 
 	it("a later admitted Attempt stamps reworked on the item's earlier rows", async () => {

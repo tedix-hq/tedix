@@ -53,6 +53,7 @@ import {
 	summarizeRoutingWindowOutcomes,
 	type RoutingWindowCounts,
 } from "@tedix/db/queries/work-items/routing-outcome-summaries";
+import { summarizeTaskLabels } from "@tedix/db/queries/work-items/task-label-report";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -225,15 +226,25 @@ async function outcomesByKind(
 async function outcomes(
 	context: BaseContext,
 	organizationId: string,
+	includeTaskLabels: boolean,
 ): Promise<GetRoutingModeResult["outcomes"]> {
 	const now = Date.now();
-	const [groups, byKind] = await Promise.all([
+	const viewerUserId =
+		context.authType === "user" ? context.user?.sub : undefined;
+	const [groups, byKind, taskLabels] = await Promise.all([
 		summarizeRoutingWindowOutcomes(context.db, {
 			orgId: organizationId,
-			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
+			viewerUserId,
 			now,
 		}),
 		outcomesByKind(context, organizationId, now),
+		includeTaskLabels
+			? summarizeTaskLabels(context.db, {
+					orgId: organizationId,
+					viewerUserId,
+					now,
+				})
+			: undefined,
 	]);
 	// Spend per landed item, averaged over the groups whose spend is known.
 	const costPerLanded = (rows: RoutingWindowCounts[]) => {
@@ -299,17 +310,19 @@ async function outcomes(
 				costPerSuccessUsd: costPerLanded([group.days30]),
 			})),
 		byKind,
+		...(taskLabels && { taskLabels }),
 	};
 }
 
 async function readState(
 	context: BaseContext,
 	organizationId: string,
+	includeTaskLabels = false,
 ): Promise<GetRoutingModeResult> {
 	const [settings, decisions, measured, canEdit] = await Promise.all([
 		listRoutingModeSettings(context.db, organizationId),
 		listRecentRoutingDecisions(context.db, { organizationId, limit: 20 }),
-		outcomes(context, organizationId),
+		outcomes(context, organizationId, includeTaskLabels),
 		isOwner(context, organizationId),
 	]);
 	const organization = settings.find(
@@ -406,7 +419,9 @@ const history = authed.history
 
 const get = authed.get
 	.use(AUTHZ.settingsRead)
-	.handler(async ({ context }) => readState(context, requireOrgId(context)));
+	.handler(async ({ context, input }) =>
+		readState(context, requireOrgId(context), input.includeTaskLabels),
+	);
 
 const resolve = authed.resolve
 	.use(AUTHZ.settingsRead)
