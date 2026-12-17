@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import * as connectionTokens from "@tedix/auth/connections";
 import { createDbClient } from "@tedix/db/client";
 import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -100,6 +101,17 @@ describe("organization connection consumer grants", () => {
 		const { context } = await setup();
 		await expect(resolveCredentialChain(context, args)).resolves.toMatchObject({
 			accessToken: "opaque",
+		});
+	});
+	it("requires reconnection when the selected access token is empty", async () => {
+		const { context } = await setup();
+		vi.spyOn(connectionTokens, "fetchTenantConnectionToken").mockResolvedValue({
+			accessToken: "",
+		});
+		await expect(resolveCredentialChain(context, args)).rejects.toMatchObject({
+			code: "UNPROCESSABLE_CONTENT",
+			data: { reason: "reconnect_needed" },
+			message: "Reconnect example in Admin > Connections (/admin/connections)",
 		});
 	});
 	it.each([{}, { label: "project" }, { connectionInstanceId: instanceId }])(

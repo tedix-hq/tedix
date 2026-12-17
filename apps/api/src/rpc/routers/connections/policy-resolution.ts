@@ -169,18 +169,12 @@ export async function resolveCredentialChain(
 		);
 	}
 	const { token, selectedCredential } = selected;
-	if (token.reconnectNeeded)
+	if (token.reconnectNeeded || !token.accessToken)
 		throw createReasonedError(
 			ErrorCodes.UNPROCESSABLE_CONTENT,
 			"reconnect_needed",
 			`Reconnect ${args.providerId} in ${selectedCredential.scope === "user" ? "My accounts (/account/connections)" : "Admin > Connections (/admin/connections)"}`,
 		);
-	if (!token.accessToken) {
-		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
-			"Token retrieval succeeded but access token is empty. The connection may need to be re-established.",
-		);
-	}
 	const expiresAt =
 		typeof token.expiresAt === "number" && token.expiresAt > 0
 			? token.expiresAt
