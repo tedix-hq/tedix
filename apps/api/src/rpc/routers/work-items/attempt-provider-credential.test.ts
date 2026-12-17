@@ -43,6 +43,7 @@ const secret = "FICTIONALKEYID0001:example-secret-access-key-value";
 const databases: DatabaseSync[] = [];
 afterEach(() => {
 	for (const db of databases.splice(0)) db.close();
+	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	vi.resetAllMocks();
 });
@@ -433,6 +434,77 @@ describe("own-key credentials for an Attempt", () => {
 			expect(upstream).toHaveBeenCalledTimes(1);
 		},
 	);
+
+	it("times out missing upstream headers and lets a longer stream finish", async () => {
+		const as = fixture(gatewayRoute);
+		mocks.providers.mockResolvedValue(gatewayAt("https://llm.example.com/v1"));
+		const context = as("runner");
+		const credential = await relayCredential(
+			context,
+			gatewayRoute.modelProvider,
+		);
+		const relay = relayer(context, credential, "/chat/completions", {
+			authorization: `Bearer ${credential.apiKey}`,
+		});
+		const body = { model: gatewayRoute.model, stream: true };
+		const started = Promise.withResolvers<AbortSignal>();
+		const upstream = vi.fn();
+		upstream.mockImplementationOnce(
+			(_url: string, { signal }: { signal: AbortSignal }) => {
+				started.resolve(signal);
+				return new Promise<Response>((_resolve, reject) => {
+					signal.addEventListener("abort", () => reject(signal.reason), {
+						once: true,
+					});
+				});
+			},
+		);
+		vi.stubGlobal("fetch", upstream);
+		vi.useFakeTimers();
+
+		const pending = relay(body);
+		const stalledSignal = await started.promise;
+		await vi.advanceTimersByTimeAsync(59_999);
+		expect(stalledSignal.aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(stalledSignal.aborted).toBe(true);
+		const timedOut = await pending;
+		expect(timedOut.status).toBe(504);
+		expect(await timedOut.text()).toContain(
+			"Acme gateway did not answer in time",
+		);
+
+		const first = sse([{ choices: [] }]);
+		const last = "data: [DONE]\n\n";
+		upstream.mockImplementationOnce(
+			async (_url: string, { signal }: { signal: AbortSignal }) =>
+				new Response(
+					new ReadableStream({
+						start(controller) {
+							const encoder = new TextEncoder();
+							controller.enqueue(encoder.encode(first));
+							const finish = setTimeout(() => {
+								controller.enqueue(encoder.encode(last));
+								controller.close();
+							}, 60_001);
+							signal.addEventListener(
+								"abort",
+								() => {
+									clearTimeout(finish);
+									controller.error(signal.reason);
+								},
+								{ once: true },
+							);
+						},
+					}),
+					{ headers: { "content-type": "text/event-stream" } },
+				),
+		);
+		const streaming = await relay(body);
+		expect(streaming.status).toBe(200);
+		await vi.advanceTimersByTimeAsync(60_001);
+		expect(await streaming.text()).toBe(first + last);
+	});
 
 	it("runs a pinned runner's Attempt for an EU-only organization only on a verified EU route", async () => {
 		const as = fixture(gatewayRoute);

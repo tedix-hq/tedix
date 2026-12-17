@@ -48,6 +48,7 @@ import { estimateModelsDevCost } from "./models-dev-catalog";
 /** How long an Attempt's gateway key lasts; every call also needs the Attempt live. */
 export const ATTEMPT_GATEWAY_KEY_SECONDS = 4 * 60 * 60;
 const KEY_SCOPE = "work-attempt:gateway";
+const UPSTREAM_HEADER_TIMEOUT_MS = 60_000;
 /** Where the relay answers, under the API origin. */
 export const ATTEMPT_GATEWAY_PATH = "/work-attempts/gateway/v1";
 
@@ -499,15 +500,34 @@ export async function handleAttemptGatewayRequest(
 	} else {
 		headers.set("authorization", `Bearer ${apiKey}`);
 	}
-	const upstream = await fetch(target, {
-		method: "POST",
-		headers,
-		body: payload,
-		signal: request.signal,
-		// Workers rejects `redirect: "error"`; a redirect comes back as non-ok.
-		redirect: "manual",
-	}).catch(() => null);
-	if (!upstream) return error(502, `${route.provider.name} did not answer`);
+	const headerDeadline = new AbortController();
+	const timeoutReason = new DOMException(
+		"Upstream headers timed out",
+		"TimeoutError",
+	);
+	const signal = AbortSignal.any([request.signal, headerDeadline.signal]);
+	const timer = setTimeout(
+		() => headerDeadline.abort(timeoutReason),
+		UPSTREAM_HEADER_TIMEOUT_MS,
+	);
+	let upstream: Response;
+	try {
+		upstream = await fetch(target, {
+			method: "POST",
+			headers,
+			body: payload,
+			signal,
+			// Workers rejects `redirect: "error"`; a redirect comes back as non-ok.
+			redirect: "manual",
+		});
+	} catch {
+		if (signal.reason === timeoutReason)
+			return error(504, `${route.provider.name} did not answer in time`);
+		return error(502, `${route.provider.name} did not answer`);
+	} finally {
+		// Stop the deadline at headers so it cannot abort the response body.
+		clearTimeout(timer);
+	}
 	if (vendor !== "gateway" && !upstream.ok)
 		return error(
 			upstream.status >= 400 ? upstream.status : 502,
