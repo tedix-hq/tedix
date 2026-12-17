@@ -39,6 +39,35 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "get_adaptive_connection_url",
 		endpoint: "connections/adaptiveConnect",
 	},
+	// Retired flywheel-health tool names.
+	crons_flywheel_health: {
+		current: "get_flywheel_cron_status",
+		endpoint: "flywheelHealth/crons",
+	},
+	decision_episodes: {
+		current: "list_flywheel_decision_episodes",
+		endpoint: "flywheelHealth/decisionEpisodes",
+	},
+	fact_lifecycle: {
+		current: "get_flywheel_fact_lifecycle",
+		endpoint: "flywheelHealth/factLifecycle",
+	},
+	learning_curves: {
+		current: "get_flywheel_learning_curves",
+		endpoint: "flywheelHealth/learningCurves",
+	},
+	learning_validation: {
+		current: "validate_flywheel_learning_replay",
+		endpoint: "flywheelHealth/learningValidation",
+	},
+	producer_quality: {
+		current: "get_flywheel_producer_quality",
+		endpoint: "flywheelHealth/producerQuality",
+	},
+	pulse_flywheel_health: {
+		current: "get_flywheel_pulse",
+		endpoint: "flywheelHealth/pulse",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",

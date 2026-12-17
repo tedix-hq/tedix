@@ -578,7 +578,11 @@ export const flywheelHealthContract = oc
 				summary: "Get flywheel pulse",
 				description:
 					"Returns the most recent activity across all flywheel layers: rationale, memory, skills, muscle memory, and tool execution. Powers the 'is it spinning?' heartbeat widget.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: {
+					tool: "get_flywheel_pulse",
+					renameFrom: "pulse_flywheel_health",
+					scope: "mcp:tedis.read",
+				},
 			})
 			.input(z.object({ tediId: z.uuid() }))
 			.output(FlywheelPulseSchema),
@@ -594,7 +598,11 @@ export const flywheelHealthContract = oc
 				summary: "Get fact lifecycle distribution",
 				description:
 					"Returns the distribution of facts across lifecycle tiers (probation, active, gold) with confidence histogram. Powers the fact lifecycle chart.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: {
+					tool: "get_flywheel_fact_lifecycle",
+					renameFrom: "fact_lifecycle",
+					scope: "mcp:tedis.read",
+				},
 			})
 			.input(
 				z.object({
@@ -614,7 +622,11 @@ export const flywheelHealthContract = oc
 				summary: "Get cron execution status",
 				description:
 					"Returns execution and canonical schedule state for the nine platform dogfood jobs. Budget-suppressed occurrences are state=budget_blocked with reason/reset evidence, not runtime failures. After cron-to-skill-workflow migration it prefers scheduled skill-run terminals and falls back to the legacy cron ledger for pre-cutover tenants.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: {
+					tool: "get_flywheel_cron_status",
+					renameFrom: "crons_flywheel_health",
+					scope: "mcp:tedis.read",
+				},
 			})
 			.input(z.object({ tediId: z.uuid() }))
 			.output(
@@ -669,7 +681,11 @@ export const flywheelHealthContract = oc
 				summary: "Get brain producer quality",
 				description:
 					"Scores automated and manual brain-write producers by provenance, lifecycle retention, retrieval, feedback, citation, and archive pressure.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: {
+					tool: "get_flywheel_producer_quality",
+					renameFrom: "producer_quality",
+					scope: "mcp:tedis.read",
+				},
 			})
 			.input(FlywheelWindowInputSchema)
 			.output(BrainProducerQualitySchema),
@@ -685,7 +701,11 @@ export const flywheelHealthContract = oc
 				summary: "Get decision episode projections",
 				description:
 					"Returns recent rationale records as graph-shaped decision episodes: cited facts, outcomes, work items, tool calls, and payment artifacts.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: {
+					tool: "list_flywheel_decision_episodes",
+					renameFrom: "decision_episodes",
+					scope: "mcp:tedis.read",
+				},
 			})
 			.input(
 				z.object({
@@ -711,7 +731,11 @@ export const flywheelHealthContract = oc
 				summary: "Validate learning replay signal",
 				description:
 					"Checks whether the tedi has enough completed, evidence-backed, attributed, contrastive decisions to prove that feedback can improve future behavior.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: {
+					tool: "validate_flywheel_learning_replay",
+					renameFrom: "learning_validation",
+					scope: "mcp:tedis.read",
+				},
 			})
 			.input(
 				FlywheelWindowInputSchema.extend({
@@ -731,7 +755,11 @@ export const flywheelHealthContract = oc
 				summary: "Get task-type learning curves",
 				description:
 					"Aggregates every completed episode in the selected window into bounded learning-curve points and reports mechanical regressions in success, steps, duration, and token cost.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: {
+					tool: "get_flywheel_learning_curves",
+					renameFrom: "learning_curves",
+					scope: "mcp:tedis.read",
+				},
 			})
 			.input(
 				z.object({
