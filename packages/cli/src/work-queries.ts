@@ -204,6 +204,8 @@ export function relativeTimeToIso(
 	return new Date(parsed).toISOString();
 }
 
+const MAX_ACTIVITY_PAGES = 50;
+
 export async function workActivity(
 	ctx: WorkContext,
 	positional: string,
@@ -220,7 +222,7 @@ export async function workActivity(
 	const events: WorkActivityEvent[] = [];
 	let cursor: ListWorkActivityInput["cursor"];
 
-	for (;;) {
+	for (let pageNumber = 1; ; pageNumber++) {
 		const call = await boardCall(ctx, "work.list_activity", {
 			...scope,
 			limit: 100,
@@ -241,19 +243,29 @@ export async function workActivity(
 		events.push(...matching);
 
 		// History pages are newest first, so older pages cannot reenter the window.
-		const truncated = page.truncated && since === undefined;
+		const truncated = page.truncated && matching.length === page.events.length;
 		if (
 			since === undefined ||
-			!page.truncated ||
-			matching.length < page.events.length
+			!truncated ||
+			pageNumber === MAX_ACTIVITY_PAGES
 		) {
+			const hint =
+				truncated && since !== undefined
+					? `Only the first ${MAX_ACTIVITY_PAGES} pages were read. Use a narrower --since window.`
+					: undefined;
 			return ok(
 				ctx,
-				{ events, truncated, nextCursor: truncated ? page.nextCursor : null },
+				{
+					events,
+					truncated,
+					nextCursor: truncated ? page.nextCursor : null,
+					...(hint ? { hint } : {}),
+				},
 				() => {
 					console.log(renderWorkActivity(events, ctx.color));
-					if (truncated)
-						console.log("Use --since to list all changes in a time window.");
+					if (hint) console.log(hint);
+					else if (truncated)
+						console.log("Use --since to list changes in a time window.");
 				},
 			);
 		}

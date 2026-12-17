@@ -925,6 +925,58 @@ test("work activity does not omit later pages or include events older than --sin
 	]);
 });
 
+test("work activity caps in-window history at 50 pages", async () => {
+	const createdAt = new Date().toISOString();
+	for (const json of [true, false]) {
+		let pagesRead = 0;
+		const { ctx, sources } = makeContext(
+			{ since: "1h" },
+			undefined,
+			() => {
+				pagesRead++;
+				if (pagesRead > 50) throw new Error("Read past the page cap");
+				const id = `event-${pagesRead}`;
+				return {
+					events: [
+						{
+							id,
+							workItemId: ITEM,
+							workItemTitle: "Check board history",
+							workItemDisposition: "accepted",
+							eventType: "comment",
+							authorType: "user",
+							authorId: null,
+							agentSession: null,
+							agentHarness: null,
+							settlement: null,
+							body: "Work changed",
+							createdAt,
+						},
+					],
+					truncated: true,
+					nextCursor: { at: createdAt, id },
+				};
+			},
+			{ json },
+		);
+
+		const result = await capture("activity", ctx);
+		expect(result.code).toBe(0);
+		expect(sources).toHaveLength(50);
+		if (json) {
+			const output = JSON.parse(result.out[0]!);
+			expect(output.events.map((event: { id: string }) => event.id)).toEqual(
+				Array.from({ length: 50 }, (_, index) => `event-${index + 1}`),
+			);
+			expect(output.truncated).toBe(true);
+			expect(output.nextCursor).toEqual({ at: createdAt, id: "event-50" });
+			expect(output.hint).toContain("narrower --since");
+		} else {
+			expect(result.out.at(-1)).toContain("narrower --since");
+		}
+	}
+});
+
 test("work portfolio does not undercount ready items beyond the first 500 accepted items", async () => {
 	const { ctx, sources } = makeContext({}, undefined, (source) => {
 		if (source.startsWith("projects.get_project_portfolio("))
