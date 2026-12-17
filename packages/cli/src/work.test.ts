@@ -13,7 +13,8 @@ import type { WorkAttemptKey, WorkAttemptStore } from "./work-attempt-store";
 import { WORK_EXIT_FAIL } from "./work-identity";
 import { WORK_NATIVE_ENDPOINTS } from "./work-native";
 import { runWork, type WorkContext, type WorkOptions } from "./work";
-import { contextBriefJson } from "./work-render";
+import * as workError from "./work-error";
+import { contextBriefJson, fail } from "./work-render";
 import { printCliError } from "./index";
 
 const previousConfigDir = process.env.TEDIX_CONFIG_DIR;
@@ -1463,6 +1464,48 @@ describe("canonical work lifecycle", () => {
 });
 
 describe("canonical board errors and credentials", () => {
+	test("strips terminal control characters from Work failure stderr", () => {
+		const { ctx } = makeContext({}, undefined, undefined, { json: false });
+		const details = spyOn(workError, "workErrorDetails").mockReturnValue({
+			reason: "\u001b[31mCONFLICT\u001b[0m",
+			message: "Work changed",
+			nextCommands: ["\u001b[1mtedix work get item\u001b[0m"],
+			hint: "\u001b[1mRe-read the Work item\u001b[0m",
+		});
+		const stderr = spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const code = fail(
+				ctx,
+				{
+					code: "CONFLICT",
+					message: "Work changed",
+					data: {
+						currentWorkItemVersion: 9,
+						changes: [
+							{
+								eventType: "\u001b[31mwork.specification_updated\u001b[0m",
+								changedFields: ["\u0007description"],
+							},
+						],
+					},
+				},
+				"\u001b[2JWork changed",
+			);
+			expect(code).toBe(WORK_EXIT_FAIL);
+			expect(stderr.mock.calls).toEqual([
+				["[CONFLICT] Work changed"],
+				[
+					"Current Work version: 9; changes: work.specification_updated (description)",
+				],
+				["Next: tedix work get item"],
+				["Hint: Re-read the Work item"],
+			]);
+		} finally {
+			stderr.mockRestore();
+			details.mockRestore();
+		}
+	});
+
 	test("--json prints one failure shape on stdout for a bad flag and a server rejection", async () => {
 		const argv = ["work", "find", "foo", "--limit", "500", "--json"];
 		const local = makeContext({ limit: 500 });

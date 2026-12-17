@@ -22,19 +22,21 @@ export function fail(
 	if (ctx.json) {
 		console.log(JSON.stringify(workErrorPayload(error, ctx.errorWorkItemId)));
 	} else {
-		console.error(`[${details.reason}] ${humanLine}`);
+		console.error(
+			`[${stripControlChars(details.reason)}] ${stripControlChars(humanLine)}`,
+		);
 		const currentVersion = error.data?.currentWorkItemVersion;
 		if (error.code === "CONFLICT" && typeof currentVersion === "number") {
 			const changes = Array.isArray(error.data?.changes)
 				? error.data.changes.filter(isRecord).map((change) => {
 						const fields = Array.isArray(change.changedFields)
-							? change.changedFields.filter(
-									(field): field is string => typeof field === "string",
-								)
+							? change.changedFields
+									.filter((field): field is string => typeof field === "string")
+									.map(stripControlChars)
 							: [];
 						const eventType =
 							typeof change.eventType === "string"
-								? change.eventType
+								? stripControlChars(change.eventType)
 								: "Work changed";
 						return fields.length
 							? `${eventType} (${fields.join(", ")})`
@@ -52,8 +54,8 @@ export function fail(
 			!humanLine.includes(" tedix work start ")
 		)
 			for (const command of details.nextCommands)
-				console.error(`Next: ${command}`);
-		if (details.hint) console.error(`Hint: ${details.hint}`);
+				console.error(`Next: ${stripControlChars(command)}`);
+		if (details.hint) console.error(`Hint: ${stripControlChars(details.hint)}`);
 	}
 	return WORK_EXIT_FAIL;
 }
