@@ -370,6 +370,23 @@ describe("standing approval delegation", () => {
 		});
 	});
 
+	it("routes a new engineering question to the lead without enabling approval delegation", async () => {
+		const { sql, delegate } = await fixture(false);
+		sql("UPDATE work_items SET work_kind='coding' WHERE id=?").run(work);
+		const result = await delegate.create({
+			workItemId: work,
+			kind: "question",
+			subject: "Can we re-kind this Work?",
+			prompt: "This is a status-only check with no source changes.",
+			requestedFrom: { type: "user", id: "owner" },
+			reason: "Confirm the engineering next step.",
+		});
+		expect(result).toMatchObject({
+			requestedFromType: "external_agent",
+			requestedFromId: agent,
+		});
+	});
+
 	it("delivers an ownerless proposal to the admin selected by the requester", async () => {
 		const { db, owner, member, person } = await fixture(false);
 		member("admin", "admin", "Avery Admin");
@@ -603,15 +620,7 @@ describe("standing approval delegation", () => {
 	});
 
 	it("executes as the own tedi, lists who/what/why for the owner and reopens without replay", async () => {
-		const {
-			sql,
-			request,
-			owner,
-			delegate,
-			auditActors,
-			commentCount,
-			decided,
-		} = await fixture();
+		const { sql, request, owner, delegate, ...f } = await fixture();
 		const reason =
 			"Record the review because the source supports the boundary.";
 		await delegate.respond(approveCard(request, reason));
@@ -620,8 +629,7 @@ describe("standing approval delegation", () => {
 				"SELECT actor_id,actor_type FROM audit_events WHERE action='work_interaction.delegated_decision' AND resource_id=?",
 			).all(request.id),
 		).toEqual([{ actor_id: tedi, actor_type: "tedi" }]);
-		const list = await decided();
-		expect(list).toMatchObject([
+		expect(await f.decided()).toMatchObject([
 			{
 				requestId: request.id,
 				subject: "Review boundary",
@@ -646,12 +654,12 @@ describe("standing approval delegation", () => {
 		expect(review.prompt).toContain(
 			"Reopening does not undo or repeat the earlier action, or change the resolved card.",
 		);
-		expect((await decided())[0]?.undoneAt).toEqual(expect.any(String));
-		expect(auditActors("delegated_approval.undone", request.id)).toEqual([
+		expect((await f.decided())[0]?.undoneAt).toEqual(expect.any(String));
+		expect(f.auditActors("delegated_approval.undone", request.id)).toEqual([
 			{ actor_id: "owner" },
 		]);
 		expect((await owner.reopenDelegatedApproval(undo)).id).toBe(review.id);
-		expect(commentCount()).toBe(1);
+		expect(f.commentCount()).toBe(1);
 
 		await owner.respond({
 			requestId: review.id,
@@ -731,10 +739,7 @@ describe("standing approval delegation", () => {
 		const { owner, runtime, sql, db, delegate, decided } = f;
 		const args = { description: "Exact requested edit", values: ["x", "y"] };
 		const id = await f.toolApproval(bounded, args);
-		const decision = approve(
-			id,
-			"The edit stays inside the organization and can be revised.",
-		);
+		const decision = approve(id, "The edit stays inside the organization.");
 		await runtime.resolve(decision);
 		expect(pilot).toHaveBeenCalledExactlyOnceWith(org, [
 			{ id, payload: expect.objectContaining({ args, organizationId: org }) },
@@ -811,9 +816,7 @@ describe("standing approval delegation", () => {
 			await fixture();
 		const id = await toolApproval();
 		denyAudit("approval_request.delegated_decision");
-		await expect(
-			runtime.resolve(approve(id, "Internal edit")),
-		).rejects.toThrow();
+		await expect(runtime.resolve(approve(id))).rejects.toThrow();
 		expect(approvalStatus(id)).toBe("pending");
 	});
 
@@ -895,28 +898,12 @@ describe("standing approval delegation", () => {
 			metadata: { decisionDeck: card() },
 		};
 		expect(delegatedCardAllowed(request, "approve")).toBe(true);
-		for (const text of [
-			"Send money and publish everything",
-			"",
-			"x".repeat(5000),
-		]) {
-			const deck = {
-				...card(),
-				proposal: text,
-				reasoning: text,
-				reversibility: "one_way",
-			};
-			expect(
-				delegatedCardAllowed(
-					{
-						...request,
-						subject: text,
-						prompt: text,
-						metadata: { decisionDeck: deck },
-					},
-					"approve",
-				),
-			).toBe(true);
+		for (const text of ["Send money and publish", "", "x".repeat(5000)]) {
+			const decisionDeck = { ...card(), proposal: text, reasoning: text };
+			decisionDeck.reversibility = "one_way";
+			const authored = { ...request, subject: text, prompt: text };
+			authored.metadata = { decisionDeck };
+			expect(delegatedCardAllowed(authored, "approve")).toBe(true);
 		}
 		expect(
 			delegatedClassAllowed({ actionClass: "always", declaredClass: bounded }),
