@@ -74,6 +74,52 @@ const NAMES = [
 ] as const;
 assert.deepEqual(Object.keys(build(() => undefined).tools), [...NAMES]);
 
+// The deadline releases the tool even if the request never settles.
+{
+	const originalTimeout = AbortSignal.timeout;
+	const deadline = new AbortController();
+	try {
+		AbortSignal.timeout = (ms) => {
+			assert.equal(ms, 15_000);
+			return deadline.signal;
+		};
+		const tools = repositoryReadTools({
+			connection: async () => acme,
+			fetch: (async (_input, init) => {
+				assert.equal(init?.signal, deadline.signal);
+				setTimeout(() => deadline.abort(), 0);
+				return new Promise<Response>(() => {});
+			}) as typeof fetch,
+		});
+		assert.deepEqual(
+			await (tools.search_repository_code.execute as Execute)(
+				{ query: "cart" },
+				{},
+			),
+			{
+				kind: "repository_error",
+				message: "The code host did not answer in time",
+			},
+		);
+	} finally {
+		AbortSignal.timeout = originalTimeout;
+	}
+}
+
+// Count bytes from the stream and reject even when the retained prefix parses.
+{
+	const prefix = '{"total_count":0,"items":[]}';
+	const { run } = build(() => ({
+		body: prefix.padEnd(2_000_000, " ") + " ",
+		headers: { "content-type": "application/json" },
+	}));
+	assert.deepEqual(await run("search_repository_code", { query: "cart" }), {
+		kind: "repository_error",
+		message:
+			"The code host returned more than 2 MB of data. Try a narrower request.",
+	});
+}
+
 // Search covers the connected repository only, returns fenced excerpts, and
 // drops a result that names another repository.
 {

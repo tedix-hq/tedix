@@ -9,6 +9,8 @@ const CODE_HOST_API = "https://api.github.com";
 const API_VERSION = "2022-11-28";
 const USER_AGENT = "tedix-repo-api/1";
 const FENCE = "repository";
+const REQUEST_TIMEOUT_MS = 15_000;
+const JSON_BYTES = 2_000_000;
 
 const SEARCH_FILES = 20;
 const SEARCH_FRAGMENTS_PER_FILE = 3;
@@ -41,6 +43,27 @@ export type RepositoryConnection =
 /** A refusal whose message is safe to show the model. Never carries a token. */
 class RepositoryReadError extends Error {
 	readonly name = "RepositoryReadError";
+}
+
+class RepositoryReadLimitError extends RepositoryReadError {}
+
+const timeoutError = () =>
+	new RepositoryReadLimitError("The code host did not answer in time");
+
+async function awaitResponse(
+	response: Promise<Response>,
+	signal: AbortSignal,
+): Promise<Response> {
+	const onAbort = Promise.withResolvers<never>();
+	const abort = () => onAbort.reject(signal.reason);
+	signal.addEventListener("abort", abort, { once: true });
+	if (signal.aborted) abort();
+	try {
+		// Stop waiting even if the fetch implementation never settles on abort.
+		return await Promise.race([response, onAbort.promise]);
+	} finally {
+		signal.removeEventListener("abort", abort);
+	}
 }
 
 const NOT_CONNECTED: Record<string, string> = {
@@ -116,25 +139,37 @@ function workItemTrailer(message: string): string | null {
 async function boundedText(
 	response: Response,
 	maxBytes: number,
+	signal: AbortSignal,
 ): Promise<{ text: string; truncated: boolean }> {
+	if (signal.aborted) throw timeoutError();
 	const reader = response.body?.getReader();
 	if (!reader) return { text: "", truncated: false };
+	const cancel = () => void reader.cancel().catch(() => undefined);
+	signal.addEventListener("abort", cancel, { once: true });
 	const chunks: Uint8Array[] = [];
 	let size = 0;
 	let truncated = false;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		if (size + value.byteLength > maxBytes) {
-			chunks.push(value.subarray(0, maxBytes - size));
-			size = maxBytes;
-			truncated = true;
-			await reader.cancel().catch(() => undefined);
-			break;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (size + value.byteLength > maxBytes) {
+				chunks.push(value.slice(0, maxBytes - size));
+				size = maxBytes;
+				truncated = true;
+				cancel();
+				break;
+			}
+			chunks.push(value);
+			size += value.byteLength;
 		}
-		chunks.push(value);
-		size += value.byteLength;
+	} catch (error) {
+		throw signal.aborted ? timeoutError() : error;
+	} finally {
+		signal.removeEventListener("abort", cancel);
+		reader.releaseLock();
 	}
+	if (signal.aborted) throw timeoutError();
 	const bytes = new Uint8Array(size);
 	let offset = 0;
 	for (const chunk of chunks) {
@@ -142,6 +177,18 @@ async function boundedText(
 		offset += chunk.byteLength;
 	}
 	return { text: new TextDecoder().decode(bytes), truncated };
+}
+
+async function boundedJson(
+	response: Response,
+	signal: AbortSignal,
+): Promise<unknown> {
+	const { text, truncated } = await boundedText(response, JSON_BYTES, signal);
+	if (truncated)
+		throw new RepositoryReadLimitError(
+			"The code host returned more than 2 MB of data. Try a narrower request.",
+		);
+	return JSON.parse(text);
 }
 
 interface CommitJson {
@@ -201,30 +248,42 @@ export function repositoryReadTools(input: {
 		auth: Connected,
 		path: string,
 		options: { accept?: string; query?: Record<string, string> } = {},
-	): Promise<Response> {
+	) {
 		const url = new URL(`${CODE_HOST_API}${path}`);
 		for (const [key, value] of Object.entries(options.query ?? {}))
 			url.searchParams.set(key, value);
+		const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 		let response: Response;
 		try {
-			response = await send(url.toString(), {
-				method: "GET",
-				// A redirect could carry the token to another host.
-				redirect: "manual",
-				headers: {
-					Authorization: `Bearer ${auth.token}`,
-					Accept: options.accept ?? "application/vnd.github+json",
-					"X-GitHub-Api-Version": API_VERSION,
-					"User-Agent": USER_AGENT,
-				},
-			});
+			response = await awaitResponse(
+				send(url.toString(), {
+					signal,
+					method: "GET",
+					// A redirect could carry the token to another host.
+					redirect: "manual",
+					headers: {
+						Authorization: `Bearer ${auth.token}`,
+						Accept: options.accept ?? "application/vnd.github+json",
+						"X-GitHub-Api-Version": API_VERSION,
+						"User-Agent": USER_AGENT,
+					},
+				}),
+				signal,
+			);
 		} catch {
+			if (signal.aborted) throw timeoutError();
 			throw new RepositoryReadError(
 				"The code host could not be reached. Try again later.",
 			);
 		}
-		if (response.ok) return response;
-		await response.body?.cancel().catch(() => undefined);
+		if (response.ok) {
+			return {
+				headers: response.headers,
+				readText: (maxBytes: number) => boundedText(response, maxBytes, signal),
+				readJson: () => boundedJson(response, signal),
+			};
+		}
+		void response.body?.cancel().catch(() => undefined);
 		const status = response.status;
 		if (status >= 300 && status < 400)
 			throw new RepositoryReadError(
@@ -269,7 +328,7 @@ export function repositoryReadTools(input: {
 			`${repoPath(auth)}/commits/${encodePath(cleanRef(ref))}`,
 			{ accept: "application/vnd.github.sha" },
 		);
-		const sha = (await boundedText(response, 100)).text.trim();
+		const sha = (await response.readText(100)).text.trim();
 		if (!/^[0-9a-f]{40}$/.test(sha))
 			throw new RepositoryReadError("The commit could not be resolved.");
 		return sha;
@@ -311,7 +370,7 @@ export function repositoryReadTools(input: {
 							per_page: String(SEARCH_FILES),
 						},
 					});
-					const body = (await response.json()) as {
+					const body = (await response.readJson()) as {
 						total_count?: number;
 						incomplete_results?: boolean;
 						items?: {
@@ -383,7 +442,7 @@ export function repositoryReadTools(input: {
 							"application/json",
 						)
 					) {
-						const entries = (await response.json()) as unknown;
+						const entries = await response.readJson();
 						if (!Array.isArray(entries))
 							throw new RepositoryReadError(
 								"That path is not a text file or a folder.",
@@ -400,7 +459,7 @@ export function repositoryReadTools(input: {
 								})),
 						};
 					}
-					const body = await boundedText(response, FILE_BYTES);
+					const body = await response.readText(FILE_BYTES);
 					if (body.text.slice(0, 8_000).includes("\u0000"))
 						throw new RepositoryReadError(
 							"That file is not text, so it is not shown.",
@@ -466,7 +525,7 @@ export function repositoryReadTools(input: {
 							...(path ? { path: cleanPath(path) } : {}),
 						},
 					});
-					const commits = ((await response.json()) as CommitJson[])
+					const commits = ((await response.readJson()) as CommitJson[])
 						.slice(0, count)
 						.map((commit) => ({
 							sha: commit.sha,
@@ -501,7 +560,7 @@ export function repositoryReadTools(input: {
 						auth,
 						`${repoPath(auth)}/commits/${sha.toLowerCase()}`,
 					);
-					const commit = (await response.json()) as CommitJson;
+					const commit = (await response.readJson()) as CommitJson;
 					const all = commit.files ?? [];
 					let diff = "";
 					let diffTruncated = false;
@@ -572,7 +631,7 @@ export function repositoryReadTools(input: {
 					);
 					const runs =
 						(
-							(await runsResponse.json()) as {
+							(await runsResponse.readJson()) as {
 								workflow_runs?: {
 									id: number;
 									name?: string | null;
@@ -629,7 +688,7 @@ export function repositoryReadTools(input: {
 							);
 							const jobs = (
 								(
-									(await jobsResponse.json()) as {
+									(await jobsResponse.readJson()) as {
 										jobs?: {
 											id: number;
 											name?: string;
@@ -704,7 +763,7 @@ export function repositoryReadTools(input: {
 		);
 		const runs =
 			(
-				(await response.json()) as {
+				(await response.readJson()) as {
 					workflow_runs?: {
 						name?: string | null;
 						head_sha?: string;
@@ -739,7 +798,7 @@ export function repositoryReadTools(input: {
 
 	async function defaultBranch(auth: Connected): Promise<string> {
 		const response = await get(auth, repoPath(auth));
-		const branch = ((await response.json()) as { default_branch?: string })
+		const branch = ((await response.readJson()) as { default_branch?: string })
 			.default_branch;
 		if (!branch)
 			throw new RepositoryReadError(
@@ -765,8 +824,9 @@ export function repositoryReadTools(input: {
 				`${repoPath(auth)}/check-runs/${jobId}/annotations`,
 				{ query: { per_page: "30" } },
 			);
-			annotations = (await response.json()) as typeof annotations;
-		} catch {
+			annotations = (await response.readJson()) as typeof annotations;
+		} catch (error) {
+			if (error instanceof RepositoryReadLimitError) throw error;
 			// The job names are still worth returning without their errors.
 			return null;
 		}
