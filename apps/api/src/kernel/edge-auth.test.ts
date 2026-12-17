@@ -108,11 +108,16 @@ describe("session organization authorization", () => {
 		).toMatchObject({ ok: true, identity: { organizationId: "other-org" } });
 		expect(mocks.member).toHaveBeenLastCalledWith({}, "other-org", "user");
 	});
-	it("denies claim lookup failure", async () => {
-		mocks.org.mockRejectedValue(new Error("unavailable"));
-		expect(
-			await status(await authenticateKernelSessionJwt("session", null, env)),
-		).toBe(403);
+	it("returns a retryable 503 when claim lookup fails without an organization query", async () => {
+		mocks.org.mockRejectedValueOnce(new Error("unavailable"));
+		const result = await authenticateKernelEdge(request("session"), env);
+		expect(result.ok).toBe(false);
+		if (result.ok) return;
+		expect(result.response.status).toBe(503);
+		expect(await result.response.json()).toEqual({
+			error: "Service Unavailable",
+			message: "Organization lookup unavailable; retry.",
+		});
 	});
 	it("rejects invalid, non-user, subjectless and MCP OAuth JWTs", async () => {
 		mocks.validate.mockRejectedValueOnce(new Error("invalid"));

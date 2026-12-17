@@ -116,11 +116,13 @@ export async function authenticateKernelSessionJwt(
 	const db = coreDb(env);
 	const tenantId = getTenantId(payload);
 	let claimOrganizationId: string | null = null;
+	let claimOrganizationLookupFailed = false;
 	if (tenantId) {
 		try {
 			claimOrganizationId =
 				(await getOrganizationByDescopeId(db, tenantId))?.id ?? null;
 		} catch (error) {
+			claimOrganizationLookupFailed = true;
 			console.warn("[kernel.edge] claim org resolution failed", {
 				exception: safeExceptionTopology(error),
 			});
@@ -134,6 +136,16 @@ export async function authenticateKernelSessionJwt(
 			: requestedOrganizationId;
 	const organizationId =
 		normalizedRequestedOrganizationId ?? claimOrganizationId;
+	if (!organizationId && claimOrganizationLookupFailed) {
+		return {
+			ok: false,
+			response: jsonError(
+				503,
+				"Service Unavailable",
+				"Organization lookup unavailable; retry.",
+			),
+		};
+	}
 	if (!organizationId) {
 		return {
 			ok: false,
