@@ -180,11 +180,12 @@ R2 snapshot. A copy past its one-minute TTL but under ten minutes old, on the
 current epoch, is served while one shared live lookup replaces it; that
 background lookup makes one 25-second attempt instead of two 12-second ones. A purge rolls
 the epoch and ends use of the old copy at once. Only a host with no usable copy
-resolves live. A live refresh updates the isolate copy but leaves an unchanged
-R2 snapshot and its timestamp alone. When content or epoch changes, a conditional
-write lets one isolate replace the observed R2 version. On R2's same-key rate
-limit, retry once only if the version and epoch are still current. Other write
-failures and exhausted retries log `resolution.cache_write_failed`.
+resolves live. A live refresh updates the isolate copy. It also renews the R2
+snapshot once it reaches half of its ten-minute lifetime, even if the content
+is unchanged. A conditional write lets one isolate replace the observed R2
+version. On R2's same-key rate limit, retry once only if the version and epoch
+are still current. Other write failures and exhausted retries log
+`resolution.cache_write_failed`.
 
 Org-visible skill discovery uses `src/mcp/skill-discovery-cache.ts`: one minute,
 300 organizations, concurrent reads coalesced, each load limited to 2.5 s,
@@ -251,12 +252,13 @@ A `tools/call` to `/mcp` also has a deadline over every gateway stage before its
 tool starts, `PRE_TOOL_DEADLINE_MS` (4 s from request start,
 `withPreToolDeadline`). Past it the caller gets a retryable 503
 `gateway_pre_tool_deadline` and logs `tool_call.pre_tool_deadline` with flat
-fields the Workers log view keeps: `beforeToolMs`, `markAt<Mark>Ms` per mark
-(`markAtAuthGrantMs`), and `slowestStep`/`slowestStepMs`, the longest gap
-between marks named by the mark that ended it, or `after_<last mark>` when the
-stage still running at the deadline took longest. The stages finish in
-`waitUntil` to warm caches. The stages end the
-deadline with `reachTool()` (mount, just before dispatch), and
+fields the Workers log view keeps: `beforeToolMs`, `markAt<Mark>Ms` per mark,
+and `slowestStep`/`slowestStepMs`, the longest gap between marks. The gap is
+named by the mark that ended it, or `after_<last mark>` if the stage was still
+running at the deadline. The first mark measures setup after fetch entry.
+The next marks bracket the body read and the app lookup during authentication.
+Stages already running finish in `waitUntil` to warm caches. Reaching the
+tool mount just before dispatch ends the deadline with `reachTool()`.
 A call that must wait for a cold load of source-app tool definitions (no cached
 copy to serve, as after an activation purge or deploy) extends that deadline to
 `PRE_TOOL_COLD_CATALOG_DEADLINE_MS` (12 s); the apps/api read took 4 to 9 s on

@@ -57,6 +57,33 @@ describe("gateway step timings", () => {
 describe("pre-tool deadline", () => {
 	const context = () => ({ waitUntil: vi.fn() }) as unknown as ExecutionContext;
 
+	it("refuses before authentication if the body read already spent the deadline", async () => {
+		vi.useFakeTimers();
+		const startedAt = performance.now();
+		vi.advanceTimersByTime(20);
+		const ctx = context();
+		const timings = requestPhaseTimings(ctx, startedAt);
+		timings.mark("worker_setup_done");
+		timings.mark("body_read_start");
+		vi.advanceTimersByTime(100);
+		timings.mark("body_read_done");
+		const stages = vi.fn(async () => new Response("tool ran"));
+		const refusal = vi.fn(() => new Response("refused", { status: 503 }));
+
+		expect((await withPreToolDeadline(ctx, stages, refusal, 100)).status).toBe(
+			503,
+		);
+		expect(stages).not.toHaveBeenCalled();
+		expect(refusal).toHaveBeenCalledWith({
+			beforeToolMs: 120,
+			slowestStep: "body_read_done",
+			slowestStepMs: 100,
+			markAtWorkerSetupDoneMs: 20,
+			markAtBodyReadStartMs: 20,
+			markAtBodyReadDoneMs: 120,
+		});
+	});
+
 	it("refuses a call still preparing at the deadline and keeps the call from starting its tool", async () => {
 		vi.useFakeTimers();
 		const ctx = context();

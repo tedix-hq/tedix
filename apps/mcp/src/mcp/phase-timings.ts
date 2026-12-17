@@ -32,7 +32,7 @@ const requests = new WeakMap<object, PhaseTimings>();
 /** Handler time includes upstream storage. Persistence measures gateway payment
  * settlement; detached waitUntil work is excluded. Unobserved phases are null. */
 class PhaseTimings {
-	readonly startedAt = performance.now();
+	constructor(readonly startedAt = performance.now()) {}
 	private readonly api: Record<string, number> = {};
 	/** Named gateway steps inside the phases; each name is a fixed label. */
 	private readonly steps = new Map<string, number>();
@@ -217,10 +217,13 @@ class PhaseTimings {
 	}
 }
 
-export function requestPhaseTimings(context: object): PhaseTimings {
+export function requestPhaseTimings(
+	context: object,
+	startedAt?: number,
+): PhaseTimings {
 	let timings = requests.get(context);
 	if (!timings) {
-		timings = new PhaseTimings();
+		timings = new PhaseTimings(startedAt);
 		requests.set(context, timings);
 	}
 	return timings;
@@ -294,6 +297,12 @@ export async function withPreToolDeadline(
 ): Promise<Response> {
 	const timings = requestPhaseTimings(ctx);
 	timings.armPreToolDeadline(deadlineMs);
+	// A cold catalog load may extend the deadline after it was armed.
+	const remaining = () =>
+		timings.deadlineFor(deadlineMs) - (performance.now() - timings.startedAt);
+	if (remaining() <= 0 && timings.refuseBeforeTool())
+		return refusal(timings.deadlineReport());
+
 	const pending = stages();
 	const settled = pending.then(
 		() => undefined,
@@ -302,9 +311,6 @@ export async function withPreToolDeadline(
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let refused = false;
 	const expired = new Promise<Response>((resolve) => {
-		// A cold catalog load may extend the deadline after it was armed.
-		const remaining = () =>
-			timings.deadlineFor(deadlineMs) - (performance.now() - timings.startedAt);
 		const arm = () => {
 			timer = setTimeout(
 				() => {

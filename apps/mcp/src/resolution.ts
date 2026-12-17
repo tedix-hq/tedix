@@ -406,10 +406,14 @@ async function writeAppResolutionR2(
 			async () => {
 				const existing = await bucket.head(key);
 				const metadata = existing?.customMetadata;
+				const storedAt = Number(metadata?.cachedAt);
+				// Renew unchanged snapshots after a successful refresh halfway to
+				// expiry, even if only warm isolates have been serving the app.
 				if (
 					metadata?.epoch === epochMetadata &&
-					(metadata.contentHash === contentHash ||
-						Number(metadata.cachedAt) > cachedAt)
+					(storedAt > cachedAt ||
+						(metadata.contentHash === contentHash &&
+							cachedAt - storedAt < APP_RESOLUTION_R2_HARD_TTL_MS / 2))
 				)
 					return;
 

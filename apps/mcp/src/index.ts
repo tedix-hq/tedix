@@ -109,8 +109,10 @@ const worker = {
 		env: CloudflareEnv,
 		ctx: ExecutionContext,
 		traffic: { door?: PoppyDoorTraffic },
+		requestStartedAt: number,
 	): Promise<Response> {
-		const phaseTimings = requestPhaseTimings(ctx);
+		const phaseTimings = requestPhaseTimings(ctx, requestStartedAt);
+		phaseTimings.mark("worker_setup_done");
 		const authPhaseStartedAt = performance.now();
 		const url = new URL(request.url);
 		if (url.pathname !== "/external-agents/session")
@@ -167,10 +169,12 @@ const worker = {
 		);
 		if (publicResponse) return publicResponse;
 
-		const toolCallName =
-			url.pathname === "/mcp"
-				? await extractMcpToolCallName(request)
-				: undefined;
+		let toolCallName: string | undefined;
+		if (url.pathname === "/mcp") {
+			phaseTimings.mark("body_read_start");
+			toolCallName = await extractMcpToolCallName(request);
+			phaseTimings.mark("body_read_done");
+		}
 		const serve = async () => {
 			const auth = await authenticateRequest(
 				request,
@@ -291,6 +295,7 @@ async function fetchWithCorrelation(
 	env: CloudflareEnv,
 	ctx: ExecutionContext,
 ): Promise<Response> {
+	const requestStartedAt = performance.now();
 	const traceId = requestTraceId(request.headers);
 	const traffic: { door?: PoppyDoorTraffic } = {};
 	const method = request.method;
@@ -326,7 +331,13 @@ async function fetchWithCorrelation(
 				return withCoreStore(
 					env,
 					() =>
-						worker.fetch(request, env, trackedExecutionContext(ctx), traffic),
+						worker.fetch(
+							request,
+							env,
+							trackedExecutionContext(ctx),
+							traffic,
+							requestStartedAt,
+						),
 					(promise) => ctx.waitUntil(promise),
 					TRACKED_CLOSE_DELAY_MS,
 					route,

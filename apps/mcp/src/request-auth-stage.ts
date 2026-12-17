@@ -231,6 +231,7 @@ export async function authenticateRequest(
 		hasAnyAuth &&
 		(hostnameInfo.type === "subdomain" || hostnameInfo.type === "custom")
 	) {
+		phaseTimings.mark("auth_resolve_start");
 		try {
 			earlyResolvedApp = await phaseTimings.measure("catalogResolution", () =>
 				resolveAppFromHostname(hostnameInfo, env, ctx),

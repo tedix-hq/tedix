@@ -77,7 +77,7 @@ function memoryBucket() {
 	return { bucket, objects };
 }
 
-it("serves an expired app while one refresh runs and only stores changed content", async () => {
+it("serves a stale app during refresh and renews unchanged snapshots before they expire", async () => {
 	vi.useFakeTimers();
 	const host = { type: "subdomain", appSlug: "swr" } as const;
 	const { bucket } = memoryBucket();
@@ -111,6 +111,13 @@ it("serves an expired app while one refresh runs and only stores changed content
 	await ctx.drain();
 	expect(getBySlugWithTools).toHaveBeenCalledTimes(3);
 	expect(bucket.put).toHaveBeenCalledTimes(2);
+
+	getBySlugWithTools.mockResolvedValueOnce({ app: { id: "v2" } });
+	await vi.advanceTimersByTimeAsync(239_000);
+	await resolve();
+	await ctx.drain();
+	expect(bucket.put).toHaveBeenCalledTimes(3);
+	expect(JSON.parse(bucket.put.mock.lastCall![1]).cachedAt).toBe(Date.now());
 });
 
 it("serves a stale snapshot to a cold isolate and stops using it once a purge rolls the epoch", async () => {
