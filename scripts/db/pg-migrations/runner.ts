@@ -15,8 +15,9 @@
  *   `commitPerChunk`, run step by step. Every other step
  *   commits atomically with its step row; an index step is checked against the
  *   catalog before it runs and read back after. A rerun skips recorded steps,
- *   keeps a healthy index the interrupted run built, and refuses an invalid
- *   one (an interrupted CONCURRENTLY build) instead of dropping it.
+ *   keeps a healthy index the interrupted run built only when its definition
+ *   matches what the statement builds (rendered on an empty temporary copy of
+ *   the table), and refuses an invalid or different one instead of dropping it.
  *
  * The `fault` option is a test seam that throws at a named point so tests can
  * prove resumption; production callers leave it unset.
@@ -266,6 +267,47 @@ async function indexTable(query: PgQuery, table: string) {
 	return { schema: String(row.schema), name: String(row.name) };
 }
 
+const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
+const PROBE_TABLE = "core_copy_index_probe";
+const PROBE_INDEX = "core_copy_index_probe_idx";
+
+/** pg_get_indexdef from USING on; the index and table names come before it. */
+function indexBody(def: string): string {
+	const at = def.indexOf(" USING ");
+	return at === -1 ? def : def.slice(at);
+}
+
+/**
+ * The definition the step's statement produces, as PostgreSQL renders it:
+ * the statement is built on an empty temporary copy of the table's columns in
+ * a rolled-back transaction, so the real table is never scanned or changed.
+ */
+async function expectedIndexBody(
+	query: PgQuery,
+	migration: string,
+	step: Extract<StepwiseStep, { kind: "create-index-concurrently" }>,
+	table: { schema: string; name: string },
+): Promise<string> {
+	const statement = `CREATE ${step.unique ? "UNIQUE " : ""}INDEX ${PROBE_INDEX} ON pg_temp.${PROBE_TABLE}${step.tail}`;
+	await query("BEGIN", []);
+	try {
+		await query(
+			`CREATE TEMP TABLE ${PROBE_TABLE} (LIKE ${quoteIdent(table.schema)}.${quoteIdent(table.name)})`,
+			[],
+		);
+		await query(statement, []);
+		const result = await query(
+			`SELECT pg_get_indexdef(to_regclass($1)) AS def`,
+			[`pg_temp.${PROBE_INDEX}`],
+		);
+		return indexBody(String(result.rows[0]?.def));
+	} catch (error) {
+		throw migrationError(migration, error, statement);
+	} finally {
+		await query("ROLLBACK", []).catch(() => undefined);
+	}
+}
+
 async function runIndexStep(
 	query: PgQuery,
 	migration: string,
@@ -278,9 +320,12 @@ async function runIndexStep(
 	const table = await indexTable(query, step.table);
 	const { schema } = table;
 	await assertNoActiveBuild(query, step.name, schema);
+	const expected = await expectedIndexBody(query, migration, step, table);
 	const existing = await indexState(query, step.name, schema);
 	const healthy = (state: typeof existing) =>
 		state !== undefined && state.ready && state.valid && state.live;
+	const matches = (state: NonNullable<typeof existing>) =>
+		state.unique === step.unique && indexBody(state.def) === expected;
 	if (existing && !healthy(existing))
 		throw new RolloutError(
 			`Migration ${migration} index ${schema}.${step.name} exists but is not ` +
@@ -298,6 +343,13 @@ async function runIndexStep(
 			`Migration ${migration} index ${schema}.${step.name} already exists without a matching build to resume`,
 			409,
 		);
+	if (existing && !matches(existing))
+		throw new RolloutError(
+			`Migration ${migration} index ${schema}.${step.name} exists with a different ` +
+				`definition (actual: ${existing.def}; the migration builds: ...${expected}). ` +
+				`It is left in place; drop it with DROP INDEX CONCURRENTLY after review, then retry`,
+			409,
+		);
 	// This row ties any interrupted build to the exact file and step.
 	if (!resuming)
 		await insertStepRow(query, migration, stepIndex, sha256, step.kind, false);
@@ -312,6 +364,7 @@ async function runIndexStep(
 	if (
 		!after ||
 		!healthy(after) ||
+		!matches(after) ||
 		after.table !== table.name ||
 		after.tableSchema !== schema
 	)

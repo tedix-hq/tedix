@@ -184,6 +184,9 @@ export type StepwiseStep =
 			/** The table as the statement names it, for to_regclass(). */
 			table: string;
 			ifNotExists: boolean;
+			unique: boolean;
+			/** The statement after its table name: method, keys, INCLUDE, WITH, WHERE. */
+			tail: string;
 	  }
 	| {
 			kind: "drop-index-concurrently";
@@ -216,18 +219,58 @@ export function unquoteIdentifier(name: string): string {
 	return name.startsWith('"') ? name.slice(1, -1).replaceAll('""', '"') : name;
 }
 
+const HEAD_TOKEN = /^\s*([A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")+")/;
+
+/**
+ * Reads the original text of a CREATE INDEX CONCURRENTLY statement up to its
+ * table name and returns what follows, or undefined when the head holds
+ * anything else (a comment, say).
+ */
+function createIndexTail(
+	text: string,
+): { unique: boolean; tail: string } | undefined {
+	let rest = text;
+	const take = () => {
+		const token = HEAD_TOKEN.exec(rest);
+		if (!token) return undefined;
+		rest = rest.slice(token[0].length);
+		return token[1]!;
+	};
+	const keyword = (word: string) => {
+		const saved = rest;
+		if (take()?.toLowerCase() === word) return true;
+		rest = saved;
+		return false;
+	};
+	if (!keyword("create")) return undefined;
+	const unique = keyword("unique");
+	if (!keyword("index") || !keyword("concurrently")) return undefined;
+	if (keyword("if") && !(keyword("not") && keyword("exists"))) return undefined;
+	if (take() === undefined || !keyword("on")) return undefined;
+	keyword("only");
+	if (take() === undefined) return undefined;
+	const dot = /^\s*\.\s*/.exec(rest);
+	if (dot) {
+		rest = rest.slice(dot[0].length);
+		if (take() === undefined) return undefined;
+	}
+	return /^[\s(]/.test(rest) ? { unique, tail: rest } : undefined;
+}
+
 function concurrentStep(
 	migration: string,
 	statement: ScriptStatement,
 ): StepwiseStep {
 	const create = CREATE_CONCURRENTLY.exec(statement.code);
-	if (create)
+	const head = create ? createIndexTail(statement.text) : undefined;
+	if (create && head)
 		return {
 			kind: "create-index-concurrently",
 			statement: statement.text,
 			name: unquoteIdentifier(create[2]!),
 			table: create[3]!.replaceAll(" ", ""),
 			ifNotExists: create[1] !== undefined,
+			...head,
 		};
 	const drop = DROP_CONCURRENTLY.exec(statement.code);
 	if (drop)

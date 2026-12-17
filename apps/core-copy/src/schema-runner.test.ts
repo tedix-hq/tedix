@@ -293,4 +293,53 @@ describe("Postgres migration runner", () => {
 			});
 		});
 	});
+
+	test("a retry refuses a same-name index with another definition and builds the right one after it is dropped", async () => {
+		await withPg(async (engine) => {
+			const base = pgliteQuery(engine);
+			let failBuild = true;
+			const query: PgQuery = async (sql, params) => {
+				if (failBuild && sql.startsWith("CREATE UNIQUE INDEX CONCURRENTLY")) {
+					failBuild = false;
+					throw new Error("connection lost");
+				}
+				return base(sql, params);
+			};
+			await expect(applyMigrations(query, options())).rejects.toThrow(
+				"connection lost",
+			);
+			// Someone builds a non-unique index on another column under that name.
+			await engine.exec(`CREATE INDEX idx_items_kind_id ON items (id)`);
+			await expect(applyMigrations(query, options())).rejects.toMatchObject({
+				status: 409,
+				message: expect.stringContaining("exists with a different definition"),
+			});
+			const ledgered = async () =>
+				(
+					await engine.query<{ name: string }>(
+						`SELECT name FROM core_copy_migrations ORDER BY name`,
+					)
+				).rows.map(({ name }) => name);
+			expect(await ledgered()).toEqual([
+				"0001_transactional",
+				"0002_owns_transaction",
+			]);
+
+			await engine.exec(`DROP INDEX idx_items_kind_id`);
+			const resumed = await applyMigrations(query, options());
+			expect(resumed.applied).toEqual(["0003_concurrent"]);
+			expect(await ledgered()).toHaveLength(3);
+			expect(
+				(
+					await engine.query(
+						`SELECT pg_get_indexdef('idx_items_kind_id'::regclass) AS def`,
+					)
+				).rows,
+			).toEqual([
+				{
+					def: "CREATE UNIQUE INDEX idx_items_kind_id ON public.items USING btree (kind, id)",
+				},
+			]);
+		});
+	});
 });
