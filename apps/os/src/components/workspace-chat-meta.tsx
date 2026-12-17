@@ -1,0 +1,109 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { ChatModelPicker } from "@/components/chat-model-picker";
+import { osQuery } from "@/lib/os-query-options";
+import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
+import { refForWorkspaceModelId } from "@/lib/use-chat-model-preference";
+import type {
+	WorkspaceChatClient,
+	WorkspaceChatConnection,
+} from "@/lib/workspace-chat-client";
+
+/** Load details when chat settings open. Only the workspace decides which ids it can run. */
+export function WorkspaceModelPicker({
+	offered,
+	selectedId,
+	onSelect,
+	disabled,
+}: {
+	offered: readonly { id: string; label: string }[];
+	selectedId: string | undefined;
+	onSelect: (id: string) => void;
+	disabled: boolean;
+}) {
+	const catalog = useQuery({
+		...modelCatalogQueryOptions(),
+		staleTime: 60_000,
+	});
+	const details = useQuery(
+		osQuery.modelCatalog.listProviderModels.queryOptions({
+			input: {},
+			staleTime: 5 * 60_000,
+		}),
+	);
+	const byRef = new Map(
+		catalog.data?.models.map((model) => [model.ref, model]),
+	);
+	const choices = offered.map(({ id, label }) => {
+		const entry = byRef.get(refForWorkspaceModelId(id));
+		// Workers AI sends the bare @cf/ id. Keep that value even when its catalog ref is namespaced.
+		return { ...entry, ref: id, label, modelId: entry?.modelId ?? id };
+	});
+	return (
+		<ChatModelPicker
+			models={choices}
+			choices={choices}
+			catalog={details.data?.models}
+			selectedRef={selectedId ?? null}
+			onSelect={onSelect}
+			disabled={disabled}
+			className="workspace-chat-meta-button"
+			formatLabel={shortModelName}
+		/>
+	);
+}
+
+/**
+ * A model's name without its provider or path, so the line under the message
+ * box stays short: "Workers AI: @cf/meta/llama-4" reads "llama-4".
+ */
+function shortModelName(label: string): string {
+	const name = label.slice(label.lastIndexOf(": ") + 1).trim();
+	return name.slice(name.lastIndexOf("/") + 1) || label;
+}
+
+/** How long a dropped connection stays silent, so a blip shows nothing. */
+const RECONNECTING_NOTICE_DELAY_MS = 1_500;
+
+/**
+ * The one sign of the connection, and only after it was lost: nothing while
+ * the chat first connects or moves to another conversation. An inline chip,
+ * never a banner, so the layout does not jump.
+ */
+export function ConnectionChip({
+	client,
+	connection,
+}: {
+	client: WorkspaceChatClient | null;
+	connection: WorkspaceChatConnection;
+}) {
+	const opened = useRef<WorkspaceChatClient | null>(null);
+	if (connection.phase === "open") opened.current = client;
+	const dropped =
+		client !== null &&
+		opened.current === client &&
+		(connection.phase === "reconnecting" || connection.phase === "connecting");
+	const [shown, setShown] = useState(false);
+	useEffect(() => {
+		if (!dropped) {
+			setShown(false);
+			return;
+		}
+		const timer = setTimeout(
+			() => setShown(true),
+			RECONNECTING_NOTICE_DELAY_MS,
+		);
+		return () => clearTimeout(timer);
+	}, [dropped]);
+	if (!dropped || !shown) return null;
+	return (
+		<span
+			className="workspace-chat-connection"
+			data-testid="workspace-chat-connection"
+			role="status"
+		>
+			<span className="workspace-chat-connection-dot" aria-hidden />
+			Reconnecting…
+		</span>
+	);
+}
