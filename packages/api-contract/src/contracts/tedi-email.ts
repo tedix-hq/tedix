@@ -10,7 +10,7 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import * as z from "zod";
-import { JsonValueSchema } from "../schemas/common";
+import { JsonValueSchema, QueryBooleanSchema } from "../schemas/common";
 import {
 	AddEmailTrustedRecipientInputSchema,
 	EmailAuthResultsSchema,
@@ -243,10 +243,10 @@ export const tediEmailContract = oc
 				z.object({
 					tediId: z.string().uuid(),
 					status: EmailThreadStatusSchema.optional(),
-					unread: z.boolean().optional(),
+					unread: QueryBooleanSchema.optional(),
 					query: z.string().min(1).max(200).optional(),
 					cursor: z.string().optional(),
-					limit: z.number().int().min(1).max(100).optional(),
+					limit: z.coerce.number().int().min(1).max(100).optional(),
 				}),
 			)
 			.output(
@@ -268,7 +268,7 @@ export const tediEmailContract = oc
 				z.object({
 					tediId: z.string().uuid(),
 					threadId: z.string().uuid(),
-					markRead: z.boolean().optional(),
+					markRead: QueryBooleanSchema.optional(),
 				}),
 			)
 			.output(
@@ -291,7 +291,7 @@ export const tediEmailContract = oc
 				z.object({
 					tediId: z.string().uuid(),
 					query: z.string().min(1).max(500),
-					limit: z.number().int().min(1).max(100).optional(),
+					limit: z.coerce.number().int().min(1).max(100).optional(),
 				}),
 			)
 			.output(
@@ -349,7 +349,7 @@ export const tediEmailContract = oc
 				z.object({
 					tediId: z.string().uuid(),
 					attachmentId: z.string().uuid(),
-					maxBytes: z.number().int().min(1).max(2_000_000).optional(),
+					maxBytes: z.coerce.number().int().min(1).max(2_000_000).optional(),
 				}),
 			)
 			.output(
@@ -377,7 +377,7 @@ export const tediEmailContract = oc
 					tediId: z.string().uuid(),
 					messageId: z.string().uuid(),
 					part: z.enum(["raw", "html"]),
-					maxBytes: z.number().int().min(1).max(500_000).optional(),
+					maxBytes: z.coerce.number().int().min(1).max(500_000).optional(),
 				}),
 			)
 			.output(
@@ -424,7 +424,7 @@ export const tediEmailContract = oc
 					status: z.enum(["active", "paused", "reserved", "all"]).optional(),
 					domain: z.string().min(1).max(255).optional(),
 					kind: EmailAddressKindSchema.optional(),
-					limit: z.number().int().min(1).max(100).optional(),
+					limit: z.coerce.number().int().min(1).max(100).optional(),
 				}),
 			)
 			.output(
