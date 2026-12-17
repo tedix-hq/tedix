@@ -213,7 +213,6 @@ export function isUntrustedContentPath(pathname: string): boolean {
  * `/os-exports/:outputId/:file` is deliberately absent: its filename regex
  * in worker-app.ts constrains the content types; text, HTML, CSV, ZIP and
  * Office files are served as attachments with a sandbox CSP and nosniff.
- * `/os-shared/:token` returns JSON. Neither carries an agent-chosen content type.
  */
 export function isAgentAuthoredBytePath(pathname: string): boolean {
 	return (

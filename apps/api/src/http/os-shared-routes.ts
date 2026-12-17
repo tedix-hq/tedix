@@ -20,30 +20,6 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		);
 	});
 
-	// The public viewer keeps the link secret in the URL fragment, which
-	// never reaches an HTTP request, proxy log, or referrer. Its same-origin POST
-	// exchanges that in-memory token for the current read-only output. The legacy
-	// path-token redemption remains for already-minted links.
-	// authz: public — inert viewer shell; the capability remains in the URL fragment.
-	app.get("/os-shared", async (_c) => {
-		const { handleOsShareViewer } = await import("../lib/os-share-viewer");
-		return handleOsShareViewer();
-	});
-
-	// authz: public — static share-viewer asset with no embedded capability or tenant data.
-	app.get("/os-shared/viewer.js", async (_c) => {
-		const { handleOsShareViewerScript } =
-			await import("../lib/os-share-viewer");
-		return handleOsShareViewerScript();
-	});
-
-	// authz: public — static share-viewer asset with no embedded capability or tenant data.
-	app.get("/os-shared/viewer.css", async (_c) => {
-		const { handleOsShareViewerStyles } =
-			await import("../lib/os-share-viewer");
-		return handleOsShareViewerStyles();
-	});
-
 	// authz: public — link secret redemption; a session credential, when
 	// the host proxy forwards one, only identifies the recipient of an
 	// organization or invited link and grants nothing by itself.
@@ -304,23 +280,6 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		return handleGuestAppImage(
 			coreQueryDb(c.env),
 			await c.req.json().catch(() => null),
-		);
-	});
-
-	// Unknown, revoked, and expired tokens are indistinguishable 404s.
-	app.get("/os-shared/:token", async (c) => {
-		const [{ handleOsShareRedemption }, { coreQueryDb }, recipient] =
-			await Promise.all([
-				import("../lib/os-share-redemption"),
-				import("@tedix/db/core-store/scope"),
-				shareRecipient(c.req.raw, c.env),
-			]);
-		return handleOsShareRedemption(
-			coreQueryDb(c.env),
-			c.req.param("token"),
-			recipient.authorize,
-			recipient.identify,
-			recipient.mayManage,
 		);
 	});
 }

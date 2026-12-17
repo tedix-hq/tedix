@@ -138,7 +138,8 @@ describe("OS share recipient authorization", () => {
 		DESCOPE_PROJECT_ID: "local-development-disabled",
 		TEDIX_LOCAL_DEMO_ENABLED: "true",
 	} as CloudflareEnv;
-	const request = new Request("http://localhost/os-shared/token", {
+	const request = new Request("http://localhost/os-shared/open", {
+		method: "POST",
 		headers: { Authorization: "Bearer tedix-local-demo" },
 	});
 	const member = {
