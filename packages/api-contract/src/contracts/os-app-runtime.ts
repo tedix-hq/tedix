@@ -60,7 +60,11 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/client",
 				summary: "Read the opened app's browser client",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "read_app_browser_client",
+					renameFrom: "client_os_app_runtime",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(AppRuntimeScopeSchema.strict())
 			.output(
@@ -109,7 +113,11 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/client-error-status",
 				summary: "Whether the app's current revision has browser errors",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "get_app_client_error_status",
+					renameFrom: "client_error_status",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(AppRuntimeScopeSchema.strict())
 			.output(
@@ -414,7 +422,11 @@ export const osAppRuntimeContract = oc
 				path: "/capability",
 
 				summary: "Invoke a signed app resource capability",
-				mcp: { audience: "platform" },
+				mcp: {
+					tool: "invoke_app_resource_capability",
+					renameFrom: "capability_os_app_runtime",
+					audience: "platform",
+				},
 			})
 			.input(
 				z

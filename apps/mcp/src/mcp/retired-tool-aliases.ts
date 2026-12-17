@@ -95,6 +95,19 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "check_organization_slug_availability",
 		endpoint: "organizations/isSlugAvailable",
 	},
+	// Retired os-app-runtime tool names.
+	capability_os_app_runtime: {
+		current: "invoke_app_resource_capability",
+		endpoint: "osAppRuntime/capability",
+	},
+	client_os_app_runtime: {
+		current: "read_app_browser_client",
+		endpoint: "osAppRuntime/client",
+	},
+	client_error_status: {
+		current: "get_app_client_error_status",
+		endpoint: "osAppRuntime/clientErrorStatus",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",
