@@ -1,3 +1,4 @@
+import { sessionStatementFailure } from "./agent-failure";
 import { admittedLaneFence } from "./lane-result-proof";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
@@ -290,25 +291,38 @@ export function createLaneRecovery(
 		if (evidence.kind === "terminal_error") {
 			receipt.phase = "settling";
 			receipt.outcome = "failed";
-			const providerFailure = openCodeProviderFailureNote(evidence.message);
-			const executor = LocalExecutorSchema.safeParse(
-				receipt.session?.split(":")[0],
-			).data;
-			const cause = evidence.staleReceipt
-				? "stale_receipt"
-				: executor &&
-					host.recordTurnRefusal(executor, evidence.message, providerFailure);
-			if (cause) {
+			const statementFailure = evidence.staleReceipt
+				? undefined
+				: sessionStatementFailure(evidence.message, "OpenCode");
+			if (statementFailure) {
 				receipt.failure = {
-					category: cause,
+					category: "session_store_unavailable",
 					source: "runner",
 					step: "execution_recovery",
+					detail: statementFailure,
 				};
-				receipt.note = evidence.staleReceipt
-					? evidence.message
-					: `${providerFailure ?? "Provider limit reached"}. Work can retry after backoff.`;
+				receipt.note = statementFailure;
 			} else {
-				receipt.note = activityOutcomeText(evidence.message).slice(0, 1800);
+				const providerFailure = openCodeProviderFailureNote(evidence.message);
+				const executor = LocalExecutorSchema.safeParse(
+					receipt.session?.split(":")[0],
+				).data;
+				const cause = evidence.staleReceipt
+					? "stale_receipt"
+					: executor &&
+						host.recordTurnRefusal(executor, evidence.message, providerFailure);
+				if (cause) {
+					receipt.failure = {
+						category: cause,
+						source: "runner",
+						step: "execution_recovery",
+					};
+					receipt.note = evidence.staleReceipt
+						? evidence.message
+						: `${providerFailure ?? "Provider limit reached"}. Work can retry after backoff.`;
+				} else {
+					receipt.note = activityOutcomeText(evidence.message).slice(0, 1800);
+				}
 			}
 			await host.recordUnpushedCommits(receipt);
 			host.save(path, receipt);

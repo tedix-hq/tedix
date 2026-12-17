@@ -1,3 +1,4 @@
+import { sessionStatementFailure } from "../../agent-failure";
 import { answerDeadline } from "../../answer-deadline";
 import { AgentUnavailable } from "../../agent-unavailable";
 import { z } from "zod";
@@ -64,11 +65,12 @@ function refusal(exit: unknown) {
 	} catch {
 		// An unprintable answer has no cause to show.
 	}
-	cause = cause.slice(0, 400);
-	if (/Failed to execute statement/i.test(cause)) {
-		console.error(`[t3] request failed in T3's store: ${cause}`);
-		return new T3Unavailable(`T3 server could not store the request: ${cause}`);
+	const statementFailure = sessionStatementFailure(cause, "T3 server");
+	if (statementFailure) {
+		console.error(`[t3] ${statementFailure}`);
+		return new T3Unavailable(statementFailure);
 	}
+	cause = cause.slice(0, 400);
 	return new Error(
 		cause
 			? `T3 server refused the request: ${cause}`

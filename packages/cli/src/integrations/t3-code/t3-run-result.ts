@@ -1,6 +1,6 @@
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { AgentFailure, AgentTurnTelemetry } from "../../agent-adapter";
-import { agentFailure } from "../../agent-failure";
+import { agentFailure, sessionStatementFailure } from "../../agent-failure";
 import type { T3TurnReceipt } from "../../t3";
 import { T3Unavailable } from "./t3-connection";
 import { connection } from "./t3-endpoint";
@@ -207,6 +207,47 @@ function t3AppServerExited(state: T3ThreadState, runId: string) {
 	);
 }
 
+function failedRun(
+	state: T3ThreadState,
+	runId: string,
+): {
+	exit: number;
+	message: string;
+	failure?: AgentFailure;
+} {
+	const message =
+		(state.thread.latestRunId === runId ? state.error : null) ??
+		(state.thread.latestRunId === runId &&
+		failedRunStatuses.includes(state.thread.status)
+			? `T3 run ${state.thread.status}`
+			: "T3 run did not complete");
+	// Provider errors belong to a run. Thread status only describes the latest run.
+	const providerError = state.turnItems
+		?.filter(
+			(item) => item.runId === runId && item.type === "error" && item.failure,
+		)
+		.at(-1)?.failure;
+	const detail =
+		(providerError &&
+			sessionStatementFailure(
+				`${providerError.message} ${providerError.code ?? ""}`,
+				"T3 provider turn",
+			)) ||
+		sessionStatementFailure(message, "T3 thread status");
+	return detail
+		? {
+				exit: 1,
+				message: detail,
+				failure: {
+					kind: "session_store_unavailable",
+					message: detail,
+					phase: "turn",
+					retryable: true,
+				},
+			}
+		: { exit: 1, message };
+}
+
 function runResult(state: T3ThreadState, runId: string) {
 	if (
 		state.attempts?.some(
@@ -215,7 +256,7 @@ function runResult(state: T3ThreadState, runId: string) {
 				failedRunStatuses.includes(attempt.status ?? ""),
 		)
 	)
-		return { exit: 1, message: state.error ?? "T3 run did not complete" };
+		return failedRun(state, runId);
 	// A later run continues this one after a background task ends. Its answer
 	// settles the turn, unless only an earlier answer declares a result (a
 	// note after a heartbeat ended does not replace the declaration).
@@ -296,8 +337,7 @@ export function t3TurnResult(
 	}
 	if (thread.status === "completed" && thread.activeRunId === null)
 		return runResult(state, runId);
-	if (failedRunStatuses.includes(thread.status))
-		return { exit: 1, message: state.error ?? `T3 run ${thread.status}` };
+	if (failedRunStatuses.includes(thread.status)) return failedRun(state, runId);
 	if (thread.status === "waiting" && thread.pendingRequestCount > 0)
 		return {
 			exit: 2,

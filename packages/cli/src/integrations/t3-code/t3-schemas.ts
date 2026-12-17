@@ -110,6 +110,10 @@ const t3TurnItemSchema = z.object({
 	type: z.string().max(120),
 	toolName: z.string().max(200).nullish(),
 	status: z.string().optional(),
+	failure: z
+		.object({ message: z.string(), code: z.string().nullish() })
+		.nullish()
+		.catch(undefined),
 });
 
 export const threadSchema = z.object({

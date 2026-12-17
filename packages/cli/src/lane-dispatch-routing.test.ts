@@ -556,7 +556,9 @@ it("logs a route backoff at two infrastructure failures and retries the Work on 
 	f.control.onLaunch = async (_id, args) => {
 		if (args[args.indexOf("--executor") + 1] !== "opencode") return;
 		if (f.control.launches.length === 2) f.control.clefPick = undefined;
-		throw new Error("Failed to execute statement");
+		throw new Error(
+			"Failed to execute statement: SQLITE_BUSY_RECOVERY, SQL: SELECT private_value",
+		);
 	};
 	await pass(f.create());
 	expect(f.retry().failure).toMatchObject({
@@ -590,6 +592,10 @@ it("logs a route backoff at two infrastructure failures and retries the Work on 
 			event === "run-failed" && reason.includes("Failed to execute statement"),
 	);
 	expect(failures).toHaveLength(2);
+	for (const { reason } of failures) {
+		expect(reason).toContain("The SQLite database was busy.");
+		expect(reason).not.toContain("private_value");
+	}
 	const skips = log.filter(({ event }) => event === "route-backoff");
 	expect(skips[0]?.reason).toContain(
 		"Skipped opencode / example/general: infrastructure backoff",

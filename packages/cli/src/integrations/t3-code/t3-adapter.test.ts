@@ -131,10 +131,52 @@ it("only accepts a terminal response from the run sent by the admitted Attempt",
 		],
 	};
 	expect(() => t3TurnResult(state, "run-1")).toThrow("different latest run");
-	expect(t3TurnResult(state, "run-2")).toEqual({
+	// A stale error or assistant text cannot classify a completed run as failed.
+	expect(
+		t3TurnResult({ ...state, error: "Failed to execute statement" }, "run-2"),
+	).toEqual({
 		exit: 0,
 		message: "Current reply",
 	});
+
+	const failed = {
+		...state,
+		thread: { ...state.thread, status: "failed" as const },
+	};
+	for (const [code, detail] of [
+		[
+			"unknown",
+			"The database cause was not reported. Check the host and provider logs for this run.",
+		],
+		["SQLITE_BUSY_RECOVERY", "The SQLite database was busy."],
+	] as const) {
+		const message = `T3 provider turn reported: Failed to execute statement. ${detail}`;
+		const observation = {
+			...failed,
+			error: "Failed to execute statement",
+			turnItems: [
+				{
+					id: "error",
+					runId: "run-2",
+					type: "error",
+					failure: {
+						message: "Failed to execute statement; SQL: SELECT private_value",
+						code,
+					},
+				},
+			],
+		};
+		expect(t3TurnResult(observation, "run-2")).toEqual({
+			exit: 1,
+			message,
+			failure: {
+				kind: "session_store_unavailable",
+				phase: "turn",
+				retryable: true,
+				message,
+			},
+		});
+	}
 	expect(
 		t3TurnResult({ ...state, messages: state.messages.slice(0, 1) }, "run-2"),
 	).toMatchObject({ exit: 0 });
@@ -345,7 +387,7 @@ it("treats T3's store failure as retryable and keeps the logged cause", () => {
 	expect(error).toBeInstanceOf(T3Unavailable);
 	expect(isT3StatementFailure(error)).toBe(true);
 	expect(error.message).toContain("Failed to execute statement");
-	expect(error.message).toContain("disk is full");
+	expect(error.message).toContain("disk was full");
 	expect(
 		t3CliFailure(["thread", "send"], "Thread not found"),
 	).not.toBeInstanceOf(T3Unavailable);

@@ -12,7 +12,7 @@ import type {
 	AgentTurnTelemetry,
 } from "./agent-adapter";
 import type { AgentRuntime } from "./agent-runtime";
-import { sessionStoreFailure } from "./agent-failure";
+import { sessionStatementFailure } from "./agent-failure";
 import { laneLimitReason, type LaneLimitState } from "./lane-limits";
 
 export class AgentTurnUnconfirmedError extends Error {}
@@ -275,17 +275,22 @@ export async function runSessionTurn(
 				if (event.status === "interrupted") return finishInterrupted();
 				const terminalFailure =
 					event.status === "failed" ? event.failure : undefined;
-				const storeFailed =
+				const storeFailure =
 					terminalFailure &&
-					(terminalFailure.kind === "session_store_unavailable" ||
-						sessionStoreFailure.test(terminalFailure.message));
-				const failure: AgentFailure | undefined = storeFailed
-					? {
-							...terminalFailure,
-							kind: "session_store_unavailable",
-							retryable: !retried,
-						}
-					: terminalFailure;
+					sessionStatementFailure(
+						terminalFailure.message,
+						undefined,
+						terminalFailure.kind === "session_store_unavailable",
+					);
+				const failure: AgentFailure | undefined =
+					terminalFailure && storeFailure
+						? {
+								...terminalFailure,
+								kind: "session_store_unavailable",
+								retryable: !retried,
+								message: storeFailure,
+							}
+						: terminalFailure;
 				// The host can report a startup failure as a final assistant message.
 				const startupFailed = providerStartFailure.test(
 					(failure?.message ?? finalMessage ?? "").trim(),
@@ -295,7 +300,7 @@ export async function runSessionTurn(
 					? providerStartRetry
 					: failure?.kind === "provider_process_exited"
 						? providerExitRetry
-						: storeFailed
+						: storeFailure
 							? storeFailureRetry
 							: undefined;
 				const finish = () =>

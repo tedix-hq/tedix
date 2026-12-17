@@ -1,7 +1,62 @@
 import type { AgentFailure, AgentFailureKind } from "./agent-adapter";
 import { AgentUnavailable } from "./agent-unavailable";
 
-export const sessionStoreFailure = /Failed to execute statement/i;
+const statementFailure = /Failed to execute statement/i;
+const statementSources = [
+	"T3 provider turn",
+	"T3 thread status",
+	"T3 server",
+	"Agent command",
+	"OpenCode",
+	"Agent host",
+] as const;
+type StatementSource = (typeof statementSources)[number];
+
+const statementCauses = [
+	[
+		/\bSQLITE_BUSY(?:_RECOVERY|_SNAPSHOT|_TIMEOUT)?\b|database (?:is )?busy/i,
+		"The SQLite database was busy.",
+	],
+	[
+		/\bSQLITE_LOCKED(?:_SHAREDCACHE|_VTAB)?\b|database (?:table )?is locked/i,
+		"The SQLite database was locked.",
+	],
+	[
+		/\bSQLITE_FULL\b|database or disk is full/i,
+		"The SQLite database or disk was full.",
+	],
+	[
+		/\bSQLITE_READONLY(?:_[A-Z]+)?\b|attempt to write a readonly database/i,
+		"The SQLite database rejected a write to read-only storage.",
+	],
+	[
+		/\bSQLITE_IOERR(?:_[A-Z]+)?\b|disk I\/O error/i,
+		"SQLite reported a storage I/O error.",
+	],
+	[
+		/\bSQLITE_CONSTRAINT(?:_[A-Z]+)?\b|constraint failed/i,
+		"SQLite rejected the statement because a constraint failed.",
+	],
+] as const;
+
+/** Use only at a host error boundary. Never relay raw SQL, arguments or stderr. */
+export function sessionStatementFailure(
+	message: string,
+	source?: StatementSource,
+	reported = false,
+): string | undefined {
+	if (!reported && !statementFailure.test(message)) return;
+	const emitter =
+		source ??
+		statementSources.find((name) =>
+			message.startsWith(`${name} reported: Failed to execute statement.`),
+		) ??
+		"Agent host";
+	const cause = statementCauses.find(
+		([pattern, detail]) => pattern.test(message) || message.endsWith(detail),
+	)?.[1];
+	return `${emitter} reported: Failed to execute statement. ${cause ?? "The database cause was not reported. Check the host and provider logs for this run."}`;
+}
 
 const kinds = new Set<AgentFailureKind>([
 	"auth",

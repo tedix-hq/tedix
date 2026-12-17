@@ -331,7 +331,8 @@ test.each([
 				: second === "session-store error"
 					? {
 							exit: 1,
-							message: "Failed to execute statement",
+							message:
+								"Agent host reported: Failed to execute statement. The database cause was not reported. Check the host and provider logs for this run.",
 							failure: {
 								kind: "session_store_unavailable",
 								retryable: false,

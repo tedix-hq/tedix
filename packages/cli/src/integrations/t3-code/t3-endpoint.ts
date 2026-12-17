@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { laneChildEnv } from "../../lane-child-env";
+import { sessionStatementFailure } from "../../agent-failure";
 import { agentProcess } from "../../agent-process";
 import { answerDeadline } from "../../answer-deadline";
 import { T3Connection, T3Slow, T3Unavailable } from "./t3-connection";
@@ -70,32 +71,17 @@ export async function t3Cli(
 const transientT3Failure =
 	/database (?:is )?(?:locked|busy)|SQLITE_BUSY|ECONNREFUSED|ECONNRESET|timed? ?out/i;
 
-/**
- * T3's local SQLite store fails a statement under load (JSON-RPC -32603,
- * "Failed to execute statement") without saying why. The same call usually
- * works moments later.
- */
-const statementFailure = /Failed to execute statement/i;
-
 export function isT3StatementFailure(error: unknown) {
-	return error instanceof Error && statementFailure.test(error.message);
+	return error instanceof Error && !!sessionStatementFailure(error.message);
 }
 
-/** Keep the cause T3 logged: its stderr names the SQLite error behind the headline. */
 export function t3CliFailure(args: string[], stderr: string) {
 	const lines = stderr.split("\n");
 	const label = args.slice(0, 2).join(" ");
-	if (statementFailure.test(stderr)) {
-		const rows = lines.map((line) => line.trim()).filter(Boolean);
-		const headline = rows.find((line) => statementFailure.test(line));
-		const detail = [
-			headline,
-			...rows.filter((line) => line !== headline).slice(-4),
-		]
-			.join(" | ")
-			.slice(0, 600);
-		console.error(`[t3] ${label} failed in T3's store: ${detail}`);
-		return new T3Unavailable(`T3 ${label} failed: ${detail}`);
+	const statementFailure = sessionStatementFailure(stderr, "Agent command");
+	if (statementFailure) {
+		console.error(`[t3] ${label}: ${statementFailure}`);
+		return new T3Unavailable(statementFailure);
 	}
 	// Under load T3's SQLite database is busy; its log lines may carry the only reason.
 	const busy = lines.find((line) => transientT3Failure.test(line));

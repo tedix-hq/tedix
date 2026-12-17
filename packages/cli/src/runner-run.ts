@@ -365,8 +365,6 @@ export async function prepareAndRun(
 				? receipt.routing.configuredModel
 				: undefined,
 		);
-		if (receipt.failure.detail)
-			receipt.note = `${receipt.failure.detail} ${receipt.note ?? ""}`.trim();
 		receipt.outcome = receipt.interrupted
 			? "expired"
 			: error instanceof WorkRevisedDuringPreparationError ||
@@ -388,7 +386,10 @@ export async function prepareAndRun(
 				].includes(error.code ?? ""))
 		)
 			receipt.admissionState = "rejected";
-		receipt.note = String(error).slice(0, 1800);
+		receipt.note =
+			(receipt.failure.category === "session_store_unavailable" &&
+				receipt.failure.detail) ||
+			String(error).slice(0, 1800);
 		const unavailableWait =
 			!laneState.admitted &&
 			!laneState.admissionSent &&
