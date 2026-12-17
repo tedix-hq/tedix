@@ -75,22 +75,33 @@ export async function listExistingKernelEvalResultIds(
 		organizationId: string;
 		subjectId: string;
 		harnessVersionId: string;
-		limit: number;
+		resultIds: string[];
 	},
 ) {
 	const table = coreTable(db, harnessSubjectEvalResults);
-	return db
-		.select({ id: table.id })
-		.from(table)
-		.where(
-			and(
-				eq(table.orgId, input.organizationId),
-				eq(table.subjectKind, "kernel"),
-				eq(table.subjectId, input.subjectId),
-				eq(table.harnessVersionId, input.harnessVersionId),
-			),
-		)
-		.limit(input.limit);
+	// SQLite can scan a harness version's history instead of seeking by id.
+	const source =
+		coreStore(db) === "postgres"
+			? table
+			: sql`${table} INDEXED BY sqlite_autoindex_harness_subject_eval_results_1`;
+	const rows: Array<{ id: string }> = [];
+	// 80 IDs plus four scope parameters stay under D1's 100-parameter cap.
+	for (const chunk of chunkForBoundParams([...new Set(input.resultIds)], 80)) {
+		const matches = await db
+			.select({ id: sql<string>`${table.id}`.as("id") })
+			.from(source)
+			.where(
+				and(
+					eq(table.orgId, input.organizationId),
+					eq(table.subjectKind, "kernel"),
+					eq(table.subjectId, input.subjectId),
+					eq(table.harnessVersionId, input.harnessVersionId),
+					inArray(table.id, chunk),
+				),
+			);
+		rows.push(...matches);
+	}
+	return rows;
 }
 
 /** A late base grade must not revive a run already corrected on a newer run.

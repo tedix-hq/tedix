@@ -141,6 +141,7 @@ export async function gradeRecentKernelRoutes(
 		},
 	);
 	const harnessVersionId = harnessVersion.id;
+	const resultIdForRun = (runId: string) => `kser:${harnessVersionId}:${runId}`;
 
 	// 3. Collect run ids that already have eval results (idempotency skip).
 	const runIds = settledRuns.map((r) => r.id);
@@ -155,7 +156,7 @@ export async function gradeRecentKernelRoutes(
 		organizationId: orgId,
 		subjectId,
 		harnessVersionId,
-		limit: MAX_RUNS_PER_CYCLE + 10,
+		resultIds: runIds.map(resultIdForRun),
 	});
 
 	const existingResultIds = new Set(existingRows.map((r) => r.id));
@@ -225,7 +226,7 @@ export async function gradeRecentKernelRoutes(
 	const createdAt = new Date().toISOString();
 
 	for (const run of settledRuns) {
-		const resultId = `kser:${harnessVersionId}:${run.id}`;
+		const resultId = resultIdForRun(run.id);
 		if (correctedRunIds.has(run.id)) {
 			// A prior correction is already authoritative. Avoid a newer positive
 			// base row that could outlive the correction in bounded readers.
