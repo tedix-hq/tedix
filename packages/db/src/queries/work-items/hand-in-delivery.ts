@@ -39,11 +39,17 @@ export function originalEvidence(attempt: WorkAttempt): string {
 	const lane = isRecord(meta?.laneResult) ? meta.laneResult : {};
 	if (commits.size)
 		lines.push(`Commits: ${[...commits].slice(0, 10).join(", ")}`);
-	if (isRecord(lane.repositoryProof)) {
-		const p = lane.repositoryProof;
-		lines.push(
-			`CI run: ${String(p.repository)} run ${String(p.runId)} (${String(p.workflowName)}) at ${String(p.commitSha)}`,
-		);
+	const proof = lane.repositoryProof;
+	if (
+		isRecord(proof) &&
+		typeof proof.repository === "string" &&
+		typeof proof.runId === "string"
+	) {
+		let ciRun = `CI run: ${proof.repository} run ${proof.runId}`;
+		if (typeof proof.workflowName === "string")
+			ciRun += ` (${proof.workflowName})`;
+		if (typeof proof.commitSha === "string") ciRun += ` at ${proof.commitSha}`;
+		lines.push(ciRun);
 	}
 	const deployment = isRecord(meta?.repositoryLifecycle)
 		? meta.repositoryLifecycle.deployment
@@ -52,13 +58,11 @@ export function originalEvidence(attempt: WorkAttempt): string {
 		lines.push(
 			`Deploy: ${String(deployment.surface)} at ${String(deployment.revision)} (${String(deployment.evidenceRef)})`,
 		);
-	if (Array.isArray(lane.evidenceRefs) && lane.evidenceRefs.length)
-		lines.push(
-			`Evidence refs: ${lane.evidenceRefs
-				.filter((r) => typeof r === "string")
-				.slice(0, 30)
-				.join(", ")}`,
-		);
+	const evidenceRefs = Array.isArray(lane.evidenceRefs)
+		? lane.evidenceRefs.filter((ref) => typeof ref === "string").slice(0, 30)
+		: [];
+	if (evidenceRefs.length)
+		lines.push(`Evidence refs: ${evidenceRefs.join(", ")}`);
 	const unverified = textOf(lane.unverified, 1000);
 	if (unverified)
 		lines.push(`Not confirmed by the original run: ${unverified}`);
