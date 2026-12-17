@@ -2,13 +2,15 @@ import type { Env } from "./env";
 import {
 	applyEdgeResponseHeaders,
 	canonicalizeSitemapUrls,
+	sitemapUsesTrailingSlash,
+	type OrgInfo,
+} from "./public-proxy";
+import {
 	dropRetiredHotThemeLink,
 	patchReverseProxyHtml,
 	patchReverseProxyLocation,
-	sitemapUsesTrailingSlash,
 	withLeadAttribution,
-	type OrgInfo,
-} from "./public-proxy";
+} from "./public-proxy-rewrite";
 import {
 	applyContentSignal,
 	applyEdgeCacheHeaders,

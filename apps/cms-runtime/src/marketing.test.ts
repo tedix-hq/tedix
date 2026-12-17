@@ -22,7 +22,7 @@ import {
 	marketingResponse,
 	type MarketingEnv,
 } from "./marketing";
-import { patchReverseProxyHtml } from "./public-proxy";
+import { patchReverseProxyHtml } from "./public-proxy-rewrite";
 import { tenantMediaKeyFromHref } from "./tenant-media";
 const env = {
 	MARKETING_DOMAINS: "landing.tedix.dev",
