@@ -179,6 +179,7 @@ export async function runServeLifecycle(
 	deps?: Partial<RunnerDeps>,
 ): Promise<number> {
 	const options = parseServeOptions(args);
+	const routingPolicy = readRoutingPolicy(options.routingConfig);
 	if (options.install) return installLaneService(options);
 	if (options.machineToolsOnly)
 		return serveMachineTools(options, installedVersion);
@@ -249,15 +250,13 @@ export async function runServeLifecycle(
 			});
 		// Acquire in the same order so overlapping any-local runners cannot deadlock.
 		for (const lockKey of options.executor === "any-local" && !scoped
-			? [
-					...policyExecutors(readRoutingPolicy(options.routingConfig)),
-					"any-local" as const,
-				].map((executor) =>
-					enrolledRunnerKey(process.env, {
-						organization: org,
-						workspace,
-						executor,
-					}),
+			? [...policyExecutors(routingPolicy), "any-local" as const].map(
+					(executor) =>
+						enrolledRunnerKey(process.env, {
+							organization: org,
+							workspace,
+							executor,
+						}),
 				)
 			: [key]) {
 			const lock = beginFileLock(join(directory, "..", lockKey, "lock"));

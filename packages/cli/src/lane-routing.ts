@@ -60,9 +60,29 @@ export const defaultRoutingPolicy: RoutingPolicy = {
 export function parseRoutingPolicy(raw: string): RoutingPolicy {
 	return routingPolicySchema.parse(JSON.parse(raw));
 }
+export function loadRoutingPolicy(path: string): {
+	raw: string;
+	policy: RoutingPolicy;
+} {
+	try {
+		const raw = readFileSync(path, "utf8");
+		return { raw, policy: parseRoutingPolicy(raw) };
+	} catch (error) {
+		const issue = error instanceof z.ZodError ? error.issues[0] : undefined;
+		const location = issue?.path.length ? `${issue.path.join(".")}: ` : "";
+		const detail =
+			issue?.message ??
+			(error instanceof Error ? error.message : String(error));
+		const message = `Routing file ${path} is not valid: ${location}${detail}`;
+		throw new Error(message.replace(/[\r\n\u2028\u2029]+/g, " "), {
+			cause: error,
+		});
+	}
+}
+
 export function readRoutingPolicy(path?: string): RoutingPolicy {
 	return path
-		? parseRoutingPolicy(readFileSync(path, "utf8"))
+		? loadRoutingPolicy(path).policy
 		: structuredClone(defaultRoutingPolicy);
 }
 /** A kind of task in plain words, from what a routing rule matches. */

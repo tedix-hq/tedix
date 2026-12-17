@@ -4,6 +4,7 @@ import { configuredExecutor } from "@tedix/api-contract/schemas/runner-routing";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+	loadRoutingPolicy,
 	parseRoutingPolicy,
 	readRoutingPolicy,
 	type LocalExecutor,
@@ -40,8 +41,8 @@ export class RunnerPlacement {
 		private readonly tediStatus: () => ExecutorAvailability,
 	) {
 		if (options.routingConfig) {
-			const raw = readFileSync(options.routingConfig, "utf8");
-			this.policy = parseRoutingPolicy(raw);
+			const { raw, policy } = loadRoutingPolicy(options.routingConfig);
+			this.policy = policy;
 			this.policyRaw = raw;
 			this.log(
 				"placement-config-override",

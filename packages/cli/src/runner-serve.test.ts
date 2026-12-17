@@ -59,6 +59,49 @@ function requestsCompletion(event: {
 	);
 }
 
+it.each([
+	{
+		executor: "codex",
+		contents: '{"version":2,"rules":null}',
+		issue: "version:",
+	},
+	{ executor: "any-local", contents: "{\ninvalid JSON", issue: /JSON/ },
+	{ executor: "local-example", contents: undefined, issue: "ENOENT" },
+])(
+	"names the invalid routing file in a single line for $executor",
+	({ executor, contents, issue }) => {
+		const directory = mkdtempSync(join(tmpdir(), "lane-bad-routing-"));
+		dirs.push(directory);
+		const path = join(directory, "bad routing.json");
+		if (contents !== undefined) writeFileSync(path, contents);
+		const result = Bun.spawnSync(
+			[
+				process.execPath,
+				join(import.meta.dir, "index.ts"),
+				"--organization",
+				"org_example",
+				"--workspace",
+				"connect",
+				"lane",
+				"serve",
+				"--executor",
+				executor,
+				"--routing-config",
+				path,
+				"--once",
+			],
+			{ env: { ...process.env, TEDIX_CONFIG_DIR: directory }, timeout: 25_000 },
+		);
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout.toString()).toBe("");
+		const lines = result.stderr.toString().trimEnd().split(/\r?\n/);
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toStartWith(`Routing file ${path} is not valid: `);
+		expect(lines[0]).toMatch(issue);
+	},
+	30_000,
+);
+
 it("waits for the predecessor to drain before taking over the dispatcher lock", async () => {
 	const directory = mkdtempSync(join(tmpdir(), "lane-handoff-"));
 	dirs.push(directory);
