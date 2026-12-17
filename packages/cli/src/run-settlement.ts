@@ -420,6 +420,12 @@ export async function settleRun(
 							runner.captureIdentityLater(path, receipt, pid, repo);
 						}
 						receipt.phase = "running";
+						// Urgent Work may pause this run: its agent process can be
+						// stopped and its session continued in this checkout.
+						receipt.pausable =
+							!laneState.acp.session &&
+							!thread.openSession &&
+							!executorTraits.skipsInterruptedWorkResume;
 						laneState.lease?.update({ spawned: true });
 						run.turnRunning = true;
 						runner.save(path, receipt);

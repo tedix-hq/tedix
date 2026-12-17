@@ -46,6 +46,7 @@ import { inDarkWake } from "./stored-session-renewal";
 import { runSessionProcess } from "./session-run";
 import { reportLaneObservation } from "./lane-run-observations";
 import {
+	createLaneAttemptControl,
 	createLaneHeartbeat,
 	createLaneInspectionReporter,
 	createLaneStepSender,
@@ -91,6 +92,7 @@ export interface RunnerDeps {
 	health: typeof collectDispatcherHealth;
 	cli: typeof cli;
 	createHeartbeat: typeof createLaneHeartbeat;
+	createAttemptControl: typeof createLaneAttemptControl;
 	createStepSender: typeof createLaneStepSender;
 	createInspectionReporter: typeof createLaneInspectionReporter;
 	turnEndRetryMs?: (retry: number) => number;
@@ -213,6 +215,11 @@ export const defaultDeps: RunnerDeps = {
 		status: (receipt) => machineAdmission().status(receipt),
 		reserve: (receipt, continuing) =>
 			machineAdmission().reserve(receipt, continuing),
+		requestPreemption: (urgent) => machineAdmission().requestPreemption(urgent),
+		preemptionFor: (receipt) => machineAdmission().preemptionFor(receipt),
+		answerPreemption: (receipt, paused) =>
+			machineAdmission().answerPreemption(receipt, paused),
+		canResume: (receipt) => machineAdmission().canResume(receipt),
 	},
 	hasRepository: (folder) =>
 		existsSync(join(folder, ".git")) || existsSync(join(folder, "HEAD")),
@@ -234,6 +241,7 @@ export const defaultDeps: RunnerDeps = {
 	health: collectDispatcherHealth,
 	cli,
 	createHeartbeat: createLaneHeartbeat,
+	createAttemptControl: createLaneAttemptControl,
 	createStepSender: createLaneStepSender,
 	createInspectionReporter: createLaneInspectionReporter,
 	observe: reportLaneObservation,

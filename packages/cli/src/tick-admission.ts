@@ -121,6 +121,10 @@ export async function admitListedWork(
 		diskHold ??
 		(preflightFailed ? "The executor preflight check failed" : null);
 	const admissionPause = laneHold ?? machine.holdReason;
+	// Urgent Work held only by the run cap can ask a lower-priority run to
+	// pause, so the list is read even when nothing else would be admitted.
+	const runCapHold = (reason: string | null | undefined) =>
+		!laneHold && !!reason?.startsWith("Machine run cap reached");
 	const healthSource = existsSync(join(host.directory, "health-source.json"));
 	if (!requested) recordDispatcherHold(host.directory, laneHold);
 	// Owner-answer reads and previously unready starts must wait until the
@@ -130,7 +134,10 @@ export async function admitListedWork(
 	const listed = new Set<string>();
 	let itemFailures = 0;
 	const acceptedProject = await host.acceptedProject();
-	while (!host.admissionClosed && (admissionPause ? healthSource : true)) {
+	while (
+		!host.admissionClosed &&
+		(admissionPause ? healthSource || runCapHold(admissionPause) : true)
+	) {
 		const page = recheckRound
 			? { data: rechecks.splice(0), pagination: { hasMore: false } }
 			: await host
@@ -209,7 +216,24 @@ export async function admitListedWork(
 				const pause =
 					admissionPause ?? host.deps.machineAdmission.status().holdReason;
 				if (pause) {
-					observeSkip(item, pause);
+					const paused =
+						item.priority === "urgent" && runCapHold(pause)
+							? host.deps.machineAdmission.requestPreemption({
+									itemId: item.id,
+									title: item.title,
+									receipt: host.path(item),
+								})
+							: null;
+					if (paused)
+						host.log(
+							"preemption-requested",
+							item.id,
+							`Asked ${paused.itemId}${paused.title ? ` (${paused.title})` : ""} to pause for this urgent Work`,
+						);
+					observeSkip(
+						item,
+						paused ? `${pause}; a lower-priority run is pausing for it` : pause,
+					);
 					continue;
 				}
 				let reason =

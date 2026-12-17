@@ -53,7 +53,17 @@ export interface Receipt {
 		| "running"
 		| "settling"
 		| "settled"
-		| "failed";
+		| "failed"
+		/** Gave its machine slot to urgent Work; the Attempt, checkout and session wait to resume. */
+		| "paused";
+	/** The Work's priority when this run started; urgent Work can pause low and normal runs. */
+	priority?: string;
+	/** When the run started, so the most recent pausable run is paused first. */
+	startedAt?: number;
+	/** The agent can continue its session in this checkout after a pause. */
+	pausable?: boolean;
+	/** Why this run is paused, and for which urgent Work. */
+	paused?: { at: number; reason: string; urgentItemId: string };
 	retentionSettledAt?: number;
 	/** When the runner first recorded this Attempt's outcome for route health. */
 	routeHealthAt?: number;

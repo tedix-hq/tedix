@@ -39,7 +39,13 @@ export function alive(pid: number): boolean {
 
 /* Run folder classification */
 
-const LIVE_PHASES = new Set(["preparing", "admitted", "running", "settling"]);
+const LIVE_PHASES = new Set([
+	"preparing",
+	"admitted",
+	"running",
+	"settling",
+	"paused",
+]);
 const TERMINAL_PHASES = new Set(["settled", "failed"]);
 export const EXPIRED_SUFFIX = /\.expired-\d+$/;
 export const RUN_CHECKOUT =

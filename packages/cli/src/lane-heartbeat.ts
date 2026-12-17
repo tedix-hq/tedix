@@ -260,6 +260,58 @@ export function createLaneHeartbeat(
 }
 
 /**
+ * Pauses and resumes a run's Attempt under the run's own identity, so the
+ * server keeps its holder, executor and session fence for the resume.
+ */
+export function createLaneAttemptControl(
+	scope: string[],
+	deps: LaneGatewayDeps = defaultGatewayDeps(),
+) {
+	const gateway = laneGateway(scope, deps, "runner-heartbeat");
+	const call = async (
+		tool: "work.pause_work_attempt" | "work.resume_work_attempt",
+		receipt: LeaseReceipt,
+		input: Record<string, unknown>,
+	) => {
+		const { attemptId, session, executorKey } = receipt;
+		if (!attemptId || !session || !executorKey)
+			throw new Error(
+				"Pause and resume require an admitted Attempt and executor",
+			);
+		const deadlineAt = Date.now() + RUN_CALL_TIMEOUT_MS;
+		const { connection, ctx } = await gateway.open(
+			receipt,
+			session,
+			executorKey,
+			deadlineAt,
+		);
+		const result = await boardCall(ctx, tool, {
+			id: receipt.itemId,
+			attemptId,
+			...input,
+		});
+		if (result.error) {
+			connection.protocolSequence = {};
+			throw new CliReadError(
+				result.error.message,
+				result.error.code,
+				result.error.status,
+			);
+		}
+		return result.value;
+	};
+	return {
+		pause: (receipt: LeaseReceipt, reason: string, workVersion: number) =>
+			call("work.pause_work_attempt", receipt, {
+				reason,
+				expectedWorkItemVersion: workVersion,
+			}),
+		resume: (receipt: LeaseReceipt) =>
+			call("work.resume_work_attempt", receipt, {}),
+	};
+}
+
+/**
  * Sends a run's steps under the Attempt the run holds and returns the server's
  * answer, which carries the messages people sent to the run. A server without
  * the step tool is reported as RunStepsUnavailableError; anything else is a

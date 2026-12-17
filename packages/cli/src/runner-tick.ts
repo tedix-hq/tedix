@@ -1,4 +1,5 @@
 import { agentTraits } from "./agent-traits";
+import { servePreemption } from "./lane-preemption";
 import { existsSync } from "node:fs";
 import { policyExecutors } from "./lane-routing";
 import { recordDispatcherSkips } from "./dispatcher-health-record";
@@ -281,6 +282,8 @@ async function runTick(
 	const { retained, blockers, diskHold } = await takeOverRetainedRuns(
 		tickTakeoverHost(runner),
 	);
+	// Paused runs take freed slots back before new Work is admitted.
+	await servePreemption(runner);
 	const { admissionPause, healthSource, preflightFailed } =
 		await admitListedWork(tickAdmissionHost(runner), {
 			skips,

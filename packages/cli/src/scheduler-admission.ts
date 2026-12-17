@@ -46,7 +46,38 @@ const State = z.object({
 			executor: z.string().optional(),
 		}),
 	),
+	/**
+	 * Urgent Work that asked a lower-priority run to pause, keyed by the paused
+	 * run's receipt. Once paused, the entry keeps one slot for the urgent run
+	 * until it starts, and one for the paused run until it resumes.
+	 */
+	preemptions: z
+		.record(
+			z.string(),
+			z.object({
+				urgentItemId: z.string(),
+				urgentTitle: z.string().optional(),
+				urgentReceipt: z.string(),
+				requestedAt: z.number(),
+				pausedAt: z.number().optional(),
+				urgentStarted: z.boolean().optional(),
+			}),
+		)
+		.default({}),
 });
+
+/** A pause request no run answered, or an urgent run that never started, stops holding slots. */
+const PREEMPTION_REQUEST_TTL_MS = 10 * 60_000;
+const PREEMPTION_URGENT_START_TTL_MS = 15 * 60_000;
+const PREEMPTION_STOP_GRACE_MS = 2 * 60_000;
+/** Paused runs give up their slot only to urgent Work. */
+const PAUSABLE_PRIORITIES = { low: 0, normal: 1 } as const;
+
+export interface PreemptionRequest {
+	urgentItemId: string;
+	urgentTitle?: string;
+	requestedAt: number;
+}
 
 export interface MachineMemory {
 	availableBytes: number;
@@ -124,6 +155,11 @@ function readReceipt(path: string) {
 		machineReservation?: string;
 		routing?: { executor?: string };
 		session?: string;
+		itemId?: string;
+		title?: string;
+		priority?: string;
+		startedAt?: number;
+		pausable?: boolean;
 	} | null;
 	const terminal = ["settled", "failed", "deferred"].includes(row?.phase ?? "");
 	const liveProcess = !terminal && !!row?.pid && alive(row.pid);
@@ -263,6 +299,40 @@ export function machineAdmission(
 	};
 	const readState = () =>
 		State.parse(readJson(statePath, { roots: [], reservations: {} }));
+	/** Slots kept for urgent runs that have not started and for paused runs. */
+	const preemptionHolds = (
+		state: z.infer<typeof State>,
+		active: Map<string, string | undefined>,
+		receipt?: string,
+	) => {
+		const now = Date.now();
+		let held = 0;
+		for (const [victim, entry] of Object.entries(state.preemptions)) {
+			if (!entry.pausedAt) {
+				if (now - entry.requestedAt > PREEMPTION_REQUEST_TTL_MS)
+					delete state.preemptions[victim];
+				continue;
+			}
+			if (active.has(entry.urgentReceipt)) entry.urgentStarted = true;
+			const stopped =
+				!active.has(victim) && readReceipt(victim).row?.phase === "paused";
+			// A run still stopping is counted as active. One that never stopped
+			// or has resumed holds nothing.
+			if (!stopped && now - entry.pausedAt > PREEMPTION_STOP_GRACE_MS) {
+				delete state.preemptions[victim];
+				continue;
+			}
+			// The paused run's slot is kept for the urgent run until it starts,
+			// then for the paused run until it resumes.
+			if (
+				!entry.urgentStarted &&
+				now - entry.pausedAt < PREEMPTION_URGENT_START_TTL_MS
+			) {
+				if (entry.urgentReceipt !== receipt) held++;
+			} else if (stopped && victim !== receipt) held++;
+		}
+		return held;
+	};
 	const configPath = resolve(configRoot);
 	const freeDiskBytes =
 		options.freeDiskBytes ??
@@ -294,6 +364,8 @@ export function machineAdmission(
 		availableDiskBytes: number,
 		discovery: ReturnType<typeof discover>,
 		reservedReceipt?: string,
+		/** The receipt being reserved; a slot kept for it does not hold it. */
+		holder = reservedReceipt,
 	) => {
 		const settings = Settings.parse(readJson(settingsPath, {}));
 		const state = readState();
@@ -337,6 +409,7 @@ export function machineAdmission(
 			else delete state.reservations[key];
 		}
 		state.receipts = [...active.keys()];
+		const held = preemptionHolds(state, active, holder);
 		const floorGiB = (settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1);
 		const freeGiB = (sample.availableBytes / 1024 ** 3).toFixed(1);
 		const diskFloorGB = settings.minAvailableDiskBytes / 1e9;
@@ -348,9 +421,9 @@ export function machineAdmission(
 					? `Free RAM ${freeGiB} GiB is below the ${floorGiB} GiB floor; new runs are held`
 					: sample.pressure === "critical"
 						? `macOS memory pressure is critical (free RAM ${freeGiB} GiB, floor ${floorGiB} GiB); new runs are held`
-						: active.size >=
+						: active.size + held >=
 							  settings.maxRuns + (active.has(reservedReceipt ?? "") ? 1 : 0)
-							? `Machine run cap reached (${active.size}/${settings.maxRuns}); new runs are held`
+							? `Machine run cap reached (${active.size}/${settings.maxRuns}${held ? `, ${held} kept for paused and urgent runs` : ""}); new runs are held`
 							: null;
 		return {
 			state,
@@ -370,13 +443,14 @@ export function machineAdmission(
 	const inspectLocked = <T>(
 		reservedReceipt: string | undefined,
 		operation: (result: ReturnType<typeof inspect>) => T,
+		holder = reservedReceipt,
 	) => {
 		const discovery = discover();
 		const sample = memory();
 		const availableDiskBytes = freeDiskBytes();
 		return lock(() =>
 			operation(
-				inspect(sample, availableDiskBytes, discovery, reservedReceipt),
+				inspect(sample, availableDiskBytes, discovery, reservedReceipt, holder),
 			),
 		);
 	};
@@ -410,87 +484,220 @@ export function machineAdmission(
 			  } {
 			checkStore();
 			checkPath(receipt);
+			receipt = resolve(receipt);
 			try {
-				return inspectLocked(undefined, ({ state, active, status }) => {
-					receipt = resolve(receipt);
-					if (status.holdReason && !(continuing && active.has(receipt))) {
-						save(state);
-						return { status };
-					}
-					const key = createHash("sha256").update(receipt).digest("hex");
-					if (state.reservations[key] && !continuing) {
+				return inspectLocked(
+					undefined,
+					({ state, active, status }) => {
+						if (status.holdReason && !(continuing && active.has(receipt))) {
+							save(state);
+							return { status };
+						}
+						const key = createHash("sha256").update(receipt).digest("hex");
+						if (state.reservations[key] && !continuing) {
+							save(state);
+							return {
+								status: {
+									...status,
+									holdReason: "This Work already has a machine reservation",
+								},
+							};
+						}
+						const token = randomUUID();
+						state.reservations[key] = {
+							receipt,
+							pid: process.pid,
+							token,
+							receiptSeen: false,
+						};
+						if (!state.receipts.includes(receipt)) state.receipts.push(receipt);
 						save(state);
 						return {
+							token,
 							status: {
 								...status,
-								holdReason: "This Work already has a machine reservation",
+								count: active.size + (active.has(receipt) ? 0 : 1),
+							},
+							claimExecutor: (executor, cap) => {
+								try {
+									checkStore();
+									return inspectLocked(receipt, ({ state, active, status }) => {
+										if (status.holdReason) return status.holdReason;
+										const reservation = state.reservations[key];
+										if (reservation?.token !== token)
+											throw new Error(
+												"Machine reservation was lost during routing",
+											);
+										active.delete(receipt);
+										const count = [...active.values()].filter(
+											(running) => running === executor,
+										).length;
+										if (count >= cap)
+											return `${executor} run cap reached (${count}/${cap}); new runs are held`;
+										reservation.executor = executor;
+										save(state);
+										return null;
+									});
+								} catch (error) {
+									return unavailable(error).holdReason;
+								}
+							},
+							release: () => {
+								letGo.add(token);
+								const remove = (tries: number) => {
+									checkStore();
+									try {
+										lock(() => {
+											const current = readState();
+											if (current.reservations[key]?.token === token) {
+												delete current.reservations[key];
+												save(current);
+											}
+										});
+										letGo.delete(token);
+									} catch {
+										// A busy lock must not fail the run that just ended; try again.
+										if (tries > 0)
+											setTimeout(() => remove(tries - 1), 5_000).unref?.();
+									}
+								};
+								remove(60);
 							},
 						};
-					}
-					const token = randomUUID();
-					state.reservations[key] = {
-						receipt,
-						pid: process.pid,
-						token,
-						receiptSeen: false,
-					};
-					if (!state.receipts.includes(receipt)) state.receipts.push(receipt);
-					save(state);
-					return {
-						token,
-						status: {
-							...status,
-							count: active.size + (active.has(receipt) ? 0 : 1),
-						},
-						claimExecutor: (executor, cap) => {
-							try {
-								checkStore();
-								return inspectLocked(receipt, ({ state, active, status }) => {
-									if (status.holdReason) return status.holdReason;
-									const reservation = state.reservations[key];
-									if (reservation?.token !== token)
-										throw new Error(
-											"Machine reservation was lost during routing",
-										);
-									active.delete(receipt);
-									const count = [...active.values()].filter(
-										(running) => running === executor,
-									).length;
-									if (count >= cap)
-										return `${executor} run cap reached (${count}/${cap}); new runs are held`;
-									reservation.executor = executor;
-									save(state);
-									return null;
-								});
-							} catch (error) {
-								return unavailable(error).holdReason;
-							}
-						},
-						release: () => {
-							letGo.add(token);
-							const remove = (tries: number) => {
-								checkStore();
-								try {
-									lock(() => {
-										const current = readState();
-										if (current.reservations[key]?.token === token) {
-											delete current.reservations[key];
-											save(current);
-										}
-									});
-									letGo.delete(token);
-								} catch {
-									// A busy lock must not fail the run that just ended; try again.
-									if (tries > 0)
-										setTimeout(() => remove(tries - 1), 5_000).unref?.();
-								}
-							};
-							remove(60);
-						},
-					};
-				});
+					},
+					receipt,
+				);
 			} catch (error) {
 				return { status: unavailable(error) };
+			}
+		},
+		/**
+		 * Asks the lowest-priority pausable run on this Mac to give its slot to
+		 * urgent Work held by the run cap. Returns the run asked, the run already
+		 * asked for this Work, or null when no run can pause.
+		 */
+		requestPreemption(urgent: {
+			itemId: string;
+			title?: string;
+			receipt: string;
+		}): { itemId: string; title?: string; receipt: string } | null {
+			checkStore();
+			try {
+				const urgentReceipt = resolve(urgent.receipt);
+				return inspectLocked(
+					undefined,
+					({ state, active, status }) => {
+						if (!status.holdReason?.startsWith("Machine run cap reached")) {
+							save(state);
+							return null;
+						}
+						const asked = Object.entries(state.preemptions).find(
+							([, entry]) => entry.urgentItemId === urgent.itemId,
+						);
+						if (asked) {
+							save(state);
+							const row = readReceipt(asked[0]).row;
+							return {
+								itemId: row?.itemId ?? "",
+								title: row?.title,
+								receipt: asked[0],
+							};
+						}
+						const victims = [...active.keys()]
+							.filter((path) => !state.preemptions[path])
+							.map((path) => ({ path, ...readReceipt(path) }))
+							.filter(
+								({ row, liveProcess }) =>
+									liveProcess &&
+									row?.phase === "running" &&
+									row.pausable === true &&
+									!!row.attemptId &&
+									!!row.itemId &&
+									row.itemId !== urgent.itemId &&
+									row.priority !== undefined &&
+									row.priority in PAUSABLE_PRIORITIES,
+							)
+							.sort(
+								(a, b) =>
+									PAUSABLE_PRIORITIES[
+										a.row!.priority as keyof typeof PAUSABLE_PRIORITIES
+									] -
+										PAUSABLE_PRIORITIES[
+											b.row!.priority as keyof typeof PAUSABLE_PRIORITIES
+										] ||
+									// The run that started last loses the least work.
+									(b.row!.startedAt ?? 0) - (a.row!.startedAt ?? 0),
+							);
+						const victim = victims[0];
+						if (!victim) {
+							save(state);
+							return null;
+						}
+						state.preemptions[victim.path] = {
+							urgentItemId: urgent.itemId,
+							...(urgent.title ? { urgentTitle: urgent.title } : {}),
+							urgentReceipt,
+							requestedAt: Date.now(),
+						};
+						save(state);
+						return {
+							itemId: victim.row!.itemId!,
+							title: victim.row!.title,
+							receipt: victim.path,
+						};
+					},
+					urgentReceipt,
+				);
+			} catch {
+				return null;
+			}
+		},
+		/** The open pause request for this run's receipt, if any. */
+		preemptionFor(receipt: string): PreemptionRequest | null {
+			try {
+				const entry = readState().preemptions[resolve(receipt)];
+				return entry && !entry.pausedAt
+					? {
+							urgentItemId: entry.urgentItemId,
+							...(entry.urgentTitle ? { urgentTitle: entry.urgentTitle } : {}),
+							requestedAt: entry.requestedAt,
+						}
+					: null;
+			} catch {
+				return null;
+			}
+		},
+		/**
+		 * Records the answer to a pause request: `paused` keeps the slots until
+		 * the urgent run starts and the paused run resumes; otherwise the
+		 * request is dropped so the urgent Work can ask another run.
+		 */
+		answerPreemption(receipt: string, paused: boolean) {
+			checkStore();
+			receipt = resolve(receipt);
+			lock(() => {
+				const state = readState();
+				const entry = state.preemptions[receipt];
+				if (!entry) return;
+				if (paused) entry.pausedAt = Date.now();
+				else delete state.preemptions[receipt];
+				save(state);
+			});
+		},
+		/** True when this paused run can take a slot back without displacing urgent Work. */
+		canResume(receipt: string): boolean {
+			checkStore();
+			try {
+				return inspectLocked(
+					undefined,
+					({ state, status }) => {
+						save(state);
+						return !status.holdReason;
+					},
+					resolve(receipt),
+				);
+			} catch {
+				return false;
 			}
 		},
 	};

@@ -126,6 +126,8 @@ export async function prepareAndRun(
 		version: candidate.version,
 		phase: "preparing",
 		machineReservation: reservation.token,
+		...(candidate.priority ? { priority: candidate.priority } : {}),
+		startedAt: Date.now(),
 		decisionResponseId:
 			isRecord(candidate.metadata?.decisionContinuation) &&
 			typeof candidate.metadata.decisionContinuation.responseId === "string"

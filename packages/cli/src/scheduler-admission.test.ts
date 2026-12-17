@@ -162,3 +162,97 @@ process.send("ready");
 	next.release!();
 	expect(guard.status().count).toBe(0);
 });
+
+it("pauses the lowest-priority run for urgent Work and keeps its slot until it resumes", () => {
+	const { directory, options, guard } = fixture(2);
+	const lane = join(options.configRoot, "dispatchers", "lane");
+	mkdirSync(lane, { recursive: true });
+	const run = (n: number, priority: string, extra = {}) => {
+		const path = join(lane, `${n}1111111-1111-4111-8111-111111111111-1.json`);
+		writeFileSync(
+			path,
+			JSON.stringify({
+				itemId: `item-${n}`,
+				phase: "running",
+				attemptId: `attempt-${n}`,
+				pid: process.pid,
+				pausable: true,
+				priority,
+				startedAt: n,
+				...extra,
+			}),
+		);
+		return path;
+	};
+	const urgent = {
+		itemId: "urgent",
+		title: "Fix",
+		receipt: join(directory, "urgent.json"),
+	};
+	const other = join(directory, "other.json");
+
+	// High-priority runs and runs that cannot pause are never chosen.
+	run(1, "high");
+	run(2, "low", { pausable: false });
+	expect(guard.requestPreemption(urgent)).toBeNull();
+	const normal = run(1, "normal");
+	const low = run(2, "low");
+
+	expect(guard.requestPreemption(urgent)).toMatchObject({
+		itemId: "item-2",
+		receipt: low,
+	});
+	// Asking again names the same run instead of pausing a second one.
+	expect(guard.requestPreemption(urgent)).toMatchObject({ itemId: "item-2" });
+	expect(guard.preemptionFor(low)).toMatchObject({
+		urgentItemId: "urgent",
+		urgentTitle: "Fix",
+	});
+	expect(guard.preemptionFor(normal)).toBeNull();
+
+	guard.answerPreemption(low, true);
+	writeFileSync(
+		low,
+		JSON.stringify({
+			itemId: "item-2",
+			phase: "paused",
+			attemptId: "attempt-2",
+		}),
+	);
+	// The freed slot goes to the urgent Work, not to other new runs.
+	expect(guard.reserve(other).release).toBeUndefined();
+	expect(guard.canResume(low)).toBe(false);
+	const started = guard.reserve(urgent.receipt);
+	expect(started.release).toBeDefined();
+
+	// Once urgent Work runs, a freed slot goes to the paused run first.
+	rmSync(normal);
+	expect(guard.reserve(other).release).toBeUndefined();
+	expect(guard.canResume(low)).toBe(true);
+	started.release?.();
+});
+
+it("drops a declined pause request so urgent Work can ask another run", () => {
+	const { directory, options, guard } = fixture(1);
+	const lane = join(options.configRoot, "dispatchers", "lane");
+	mkdirSync(lane, { recursive: true });
+	const path = join(lane, "11111111-1111-4111-8111-111111111111-1.json");
+	writeFileSync(
+		path,
+		JSON.stringify({
+			itemId: "item-1",
+			phase: "running",
+			attemptId: "a",
+			pid: process.pid,
+			pausable: true,
+			priority: "normal",
+		}),
+	);
+	const urgent = { itemId: "urgent", receipt: join(directory, "urgent.json") };
+	expect(guard.requestPreemption(urgent)).toMatchObject({ itemId: "item-1" });
+	guard.answerPreemption(path, false);
+	expect(guard.preemptionFor(path)).toBeNull();
+	expect(guard.status().holdReason).toBe(
+		"Machine run cap reached (1/1); new runs are held",
+	);
+});
