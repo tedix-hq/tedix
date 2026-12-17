@@ -195,9 +195,9 @@ export function TediPermissionToggles({
 				</Surface>
 			)}
 			{toggle.isError ? (
-				<Text as="span" role="label" tone="error">
+				<span className="type-tedix-label text-kumo-danger" role="alert">
 					The change was not saved: {errorMessage(toggle.error)}
-				</Text>
+				</span>
 			) : null}
 		</PageSection>
 	);
