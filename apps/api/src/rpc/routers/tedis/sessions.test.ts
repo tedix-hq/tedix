@@ -1,46 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-	deleteRuntimeSessionForTedi,
-	parseIdPatternLiterals,
-	selectBulkDeleteTargets,
-} from "./sessions";
-
-describe("deleteRuntimeSessionForTedi", () => {
-	it("treats isolate chat deletion as platform session state only", async () => {
-		const result = await deleteRuntimeSessionForTedi({
-			env: {} as CloudflareEnv,
-			sessionKey: "agent:main:chat:test",
-			tedi: {
-				id: "5eed0042-0000-4000-8000-000000000042",
-				runtimeKind: "agent",
-				slug: "cpo",
-			},
-		});
-
-		expect(result).toEqual({
-			deleted: false,
-			retainedTranscripts: [],
-		});
-	});
-
-	it("treats null runtimeKind as platform session state only", async () => {
-		const result = await deleteRuntimeSessionForTedi({
-			env: {} as CloudflareEnv,
-			sessionKey: "agent:main:chat:test",
-			tedi: {
-				id: "5eed0042-0000-4000-8000-000000000042",
-				runtimeKind: null,
-				slug: "echo",
-			},
-		});
-
-		expect(result).toEqual({
-			deleted: false,
-			retainedTranscripts: [],
-		});
-	});
-});
+import { parseIdPatternLiterals, selectBulkDeleteTargets } from "./sessions";
 
 describe("selectBulkDeleteTargets", () => {
 	const convos = [

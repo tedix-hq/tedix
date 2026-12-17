@@ -86,8 +86,6 @@ export type TediSendMessageResponse = z.infer<
 export const TediSessionDeleteResponseSchema = z.object({
 	success: z.boolean(),
 	sessionKey: TediSessionKeySchema,
-	runtimeDeleted: z.boolean().optional(),
-	retainedTranscripts: z.array(z.string()).optional(),
 });
 export type TediSessionDeleteResponse = z.infer<
 	typeof TediSessionDeleteResponseSchema

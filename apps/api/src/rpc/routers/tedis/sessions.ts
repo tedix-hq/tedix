@@ -28,13 +28,6 @@ function sessionActorId(context: BaseContext): string {
 	throw createError(ErrorCodes.UNAUTHORIZED, "Authenticated user required");
 }
 
-export async function deleteRuntimeSessionForTedi(_input: unknown): Promise<{
-	deleted?: boolean;
-	retainedTranscripts?: string[];
-}> {
-	return { deleted: false, retainedTranscripts: [] };
-}
-
 export const listSessionStatesProcedure = authedTedisOs.listSessionStates
 	.use(AUTHZ.tedisAppsRead)
 	.handler(async ({ input, context }) => {
@@ -83,11 +76,6 @@ export const deleteSessionProcedure = authedTedisOs.deleteSession
 		const tedi = await requireTediAccess(context, input.tediId);
 		const organizationId = requireOrgId(context);
 		const userId = sessionActorId(context);
-		const runtimeResult = await deleteRuntimeSessionForTedi({
-			env: context.env,
-			sessionKey: input.sessionKey,
-			tedi,
-		});
 
 		const state = await upsertTediSessionState(context.db, {
 			organizationId,
@@ -107,8 +95,6 @@ export const deleteSessionProcedure = authedTedisOs.deleteSession
 		return {
 			success: true,
 			sessionKey: input.sessionKey,
-			runtimeDeleted: runtimeResult.deleted,
-			retainedTranscripts: runtimeResult.retainedTranscripts,
 		};
 	});
 
