@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { listDecisionInstrumentation } from "./decision-learning";
+import { listDecisionInstrumentation } from "./decision-instrumentation";
 
 const INDEX = "idx_decision_exposure_org_actor_time";
 const NOW = "2026-11-18T12:00:00.000Z";

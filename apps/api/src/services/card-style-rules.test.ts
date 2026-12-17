@@ -31,7 +31,7 @@ vi.mock("@tedix/db/queries/learning-feedback", () => ({
 vi.mock("@tedix/db/queries/memory-graph/session-feedback", () => ({
 	insertSessionFeedbackLesson: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/decision-learning", () => ({
+vi.mock("@tedix/db/queries/decision-learning-config", () => ({
 	getDecisionLearningConfig: vi.fn(),
 }));
 vi.mock("./lesson-distiller", () => ({ runDistillModel: vi.fn() }));

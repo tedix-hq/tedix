@@ -29,7 +29,7 @@ vi.mock("./learning-interaction-recorder", () => ({
 vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	listLearningInteractions: mocks.history,
 }));
-vi.mock("@tedix/db/queries/decision-learning", () => ({
+vi.mock("@tedix/db/queries/decision-learning-config", () => ({
 	getDecisionLearningConfig: mocks.config,
 }));
 vi.mock("@tedix/db/queries/work-items/deck-sweep", () => ({

@@ -4,7 +4,7 @@ import { retireStaleLaneDelegationRequests } from "@tedix/db/queries/work-items/
 import type { DecisionContext } from "@tedix/api-contract/schemas/decision-graph";
 import { type DbClient } from "@tedix/db/client";
 import { listAgentDecisionsWithOutcome } from "@tedix/db/queries/agent-decisions";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-responses";
 import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";

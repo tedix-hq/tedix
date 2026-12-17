@@ -8,7 +8,7 @@ import {
 	readDecisionCalibration,
 } from "../../services/decision-instrumentation";
 import { readDecisionLearning } from "../../services/decision-learning";
-import { setDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { setDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { learningFeedbackContract } from "@tedix/api-contract/contracts/learning-feedback";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import type {

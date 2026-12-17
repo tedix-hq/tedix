@@ -1,4 +1,4 @@
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import {
 	readDecisionLearning,
 	readDraftPreferences,

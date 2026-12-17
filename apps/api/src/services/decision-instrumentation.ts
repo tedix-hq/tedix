@@ -1,25 +1,29 @@
 import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
+import {
+	insertDecisionExposure,
+	listDecisionInstrumentationSources,
+	listDecisionInstrumentation,
+} from "@tedix/db/queries/decision-instrumentation";
 import {
 	beginDecisionLabelSweep,
 	finishDecisionLabelSweep,
-	getDecisionLearningConfig,
-	getDecisionExposure,
-	insertDecisionExposure,
-	insertDecisionOutcomeLabel,
-	listDecisionInstrumentationSources,
-	listDecisionInstrumentation,
 	listUnlabelledDecisionResponses,
 	listUnlabelledDecisionApprovals,
+	getDecisionLabelScanCheckpoint,
+	advanceDecisionLabelScanCheckpoint,
+	type DecisionLabelScanSource,
+} from "@tedix/db/queries/decision-label-sweep";
+import {
+	getDecisionExposure,
+	insertDecisionOutcomeLabel,
 	listUnlabelledDecisionDeferrals,
 	listDueDecisionLabels,
 	getDecisionLabelEvidence,
 	pruneDecisionInstrumentation,
 	getDecisionDeferralTime,
-	getDecisionLabelScanCheckpoint,
-	advanceDecisionLabelScanCheckpoint,
-	type DecisionLabelScanSource,
 } from "@tedix/db/queries/decision-learning";
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";

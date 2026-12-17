@@ -1,5 +1,5 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import type { BaseContext } from "../rpc/orpc";
 
 export async function queueDeckCuration(

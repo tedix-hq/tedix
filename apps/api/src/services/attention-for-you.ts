@@ -168,7 +168,7 @@ export async function loadForYouProjection(
 			: Promise.resolve(null),
 		internalDecisionFeed(context, requireOrgId(context), input.projectId),
 		import("./deck-pipeline-status").then(({ loadDeckPipelineStatus }) =>
-			import("@tedix/db/queries/decision-learning")
+			import("@tedix/db/queries/decision-learning-config")
 				.then(({ getDecisionLearningConfig }) =>
 					getDecisionLearningConfig(context.db, requireOrgId(context)),
 				)

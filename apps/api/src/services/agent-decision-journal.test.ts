@@ -6,7 +6,7 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { workItems } from "@tedix/db/schema/work-items";
-import { setDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { setDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
 import {
 	RecordAgentDecisionInputSchema,

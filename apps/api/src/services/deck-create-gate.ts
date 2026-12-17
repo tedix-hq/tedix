@@ -10,7 +10,7 @@ import {
 	deckSourceKey,
 	evaluateDeckCreateGate,
 } from "@tedix/api-contract/utils/deck-pipeline";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import type { VerifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import { criticalDeckRequest } from "./deck-curation";

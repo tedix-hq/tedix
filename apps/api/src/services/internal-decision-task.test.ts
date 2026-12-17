@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { call } from "@orpc/server";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
@@ -15,7 +15,7 @@ vi.mock("@orpc/server", async (original) => ({
 	...(await original<typeof import("@orpc/server")>()),
 	call: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/decision-learning", () => ({
+vi.mock("@tedix/db/queries/decision-learning-config", () => ({
 	getDecisionLearningConfig: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({

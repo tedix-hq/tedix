@@ -13,7 +13,7 @@ import {
 	notUsefulRetirement,
 } from "@tedix/api-contract/utils/deck-pipeline";
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { setDeckPipelineLearned } from "@tedix/db/queries/work-items/deck-sweep";

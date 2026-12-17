@@ -6,7 +6,7 @@ import {
 	type CardAnchorResolution,
 } from "@tedix/api-contract/schemas/card-revisions";
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
 	appendCardRevision,

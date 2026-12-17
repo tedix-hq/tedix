@@ -1,4 +1,4 @@
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { runDistillModel } from "./lesson-distiller";
 import { CardStyleRuleSchema } from "@tedix/api-contract/schemas/card-revisions";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";

@@ -24,7 +24,7 @@ vi.mock("../rpc/routers/work-items-principal", () => ({
 vi.mock("./attention-projection", () => ({
 	loadDeckProjection: mocks.projection,
 }));
-vi.mock("@tedix/db/queries/decision-learning", () => ({
+vi.mock("@tedix/db/queries/decision-learning-config", () => ({
 	getDecisionLearningConfig: mocks.config,
 }));
 vi.mock("@tedix/db/queries/learning-interactions", () => ({

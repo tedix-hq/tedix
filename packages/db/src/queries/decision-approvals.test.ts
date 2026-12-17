@@ -2,10 +2,8 @@ import { expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createD1Facade } from "../test/d1-facade";
-import {
-	listUnlabelledDecisionApprovals,
-	insertDecisionOutcomeLabel,
-} from "./decision-learning";
+import { listUnlabelledDecisionApprovals } from "./decision-label-sweep";
+import { insertDecisionOutcomeLabel } from "./decision-learning";
 
 it("looks up exposures by tenant, actor and card for each resolved approval", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });

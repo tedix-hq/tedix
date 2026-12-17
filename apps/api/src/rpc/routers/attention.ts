@@ -749,7 +749,7 @@ export const attentionContractRouter = os.router({
 	getDeckPipelineStatus: read.getDeckPipelineStatus.handler(
 		async ({ context }) => {
 			const { getDecisionLearningConfig } =
-				await import("@tedix/db/queries/decision-learning");
+				await import("@tedix/db/queries/decision-learning-config");
 			const { readDeckPipelineStatus } =
 				await import("../../services/deck-pipeline-status");
 			return readDeckPipelineStatus(

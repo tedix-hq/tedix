@@ -7,7 +7,7 @@ import {
 	DEFAULT_DECISION_AUTONOMY,
 	decideDecisionAutonomy,
 } from "@tedix/api-contract/utils/decision-autonomy";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,

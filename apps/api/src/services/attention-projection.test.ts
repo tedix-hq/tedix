@@ -83,7 +83,7 @@ vi.mock("../rpc/routers/work-items", () => ({
 		listAttemptProjection: "attempts",
 	},
 }));
-vi.mock("@tedix/db/queries/decision-learning", () => ({
+vi.mock("@tedix/db/queries/decision-learning-config", () => ({
 	getDecisionLearningConfig: vi.fn(async () =>
 		DecisionLearningConfigSchema.parse({}),
 	),

@@ -12,7 +12,7 @@ import {
 	recordDecisionExposure,
 	labelDecisionOutcomes,
 } from "./decision-instrumentation";
-import { listDecisionInstrumentation } from "@tedix/db/queries/decision-learning";
+import { listDecisionInstrumentation } from "@tedix/db/queries/decision-instrumentation";
 
 const now = new Date("2030-01-01T12:00:00Z");
 function fixture() {

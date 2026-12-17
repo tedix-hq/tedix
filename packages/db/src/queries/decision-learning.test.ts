@@ -9,7 +9,7 @@ import { createD1Facade } from "../test/d1-facade";
 import {
 	getDecisionLearningConfig,
 	setDecisionLearningConfig,
-} from "./decision-learning";
+} from "./decision-learning-config";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
 import {
 	recordLearningInteraction,

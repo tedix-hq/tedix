@@ -7,7 +7,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	getDecisionLearningConfig,
 	listDecisionLearningInputs,
-} from "@tedix/db/queries/decision-learning";
+} from "@tedix/db/queries/decision-learning-config";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import type { DecisionLearningConfig } from "@tedix/api-contract/schemas/decision-learning";
 import {

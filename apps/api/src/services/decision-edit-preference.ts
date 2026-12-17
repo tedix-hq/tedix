@@ -1,7 +1,7 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
 import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";
 import { learningClass } from "@tedix/api-contract/utils/decision-learning";
 import { runClef } from "../lib/clef";

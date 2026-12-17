@@ -11,7 +11,7 @@ import {
 	orderCuratedDeck,
 	isCriticalDeckCard,
 } from "@tedix/api-contract/utils/deck-curator";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { reserveDeckRankingBudget } from "@tedix/db/queries/deck-curator-budget";
 import { requireOrgId } from "../rpc/org-scope";
