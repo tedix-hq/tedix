@@ -2,7 +2,7 @@
 summary: "Every shared Postgres table with its owner area, access, atomic write partners, retention and destination"
 read_when:
   - Deciding whether a shared table may move off core Postgres
-  - Planning a tenant, workspace, event, R2 or analytics move
+  - Planning a tenant, workspace, event or R2 move
 title: "Data planes: shared table inventory"
 ---
 
@@ -55,7 +55,7 @@ own tables before its pilot.
 | Workspace TenantStore: staged (857263d4)          |     18 | 857263d4              |
 | Event store: staged (34ac900d)                    |     11 | 34ac900d              |
 | R2 bodies with core index rows: staged (fe15f4fb) |      4 | fe15f4fb              |
-| Analytics store: staged (2eb94f7b)                |      7 | 2eb94f7b              |
+| Analytics candidates: stay in core (2eb94f7b)     |      7 | 2eb94f7b              |
 | Remove after owner approval (b38a97b2)            |      3 | b38a97b2              |
 
 ## Core Postgres: stay
@@ -473,19 +473,45 @@ Large bodies or bundles. Keep ids, hash and the R2 key in core; store the body i
 | `trace_bundles`                 | Tedi runtime | organization+tedi | W: —<br>R: catalog/maintenance.ts, harness-version/trace-bundles.ts                                                | —                                               | lifetime of organization (FK)    | Large body/bundle payload; keep a small core row (ids, hash, R2 key) and store the body in R2.                                                                                                                                               |
 | `os_gadget_code_blobs`          | Tedix OS     | organization      | W: os-workspaces/gadget-revisions.ts, os-workspaces/gadget-code.ts<br>R: os-workspaces/collaboration-app-rebase.ts | os_gadget_code, os_gadget_revisions, os_gadgets | lifetime of organization (FK)    | Large body/bundle payload; keep a small core row (ids, hash, R2 key) and store the body in R2. Atomic write partners in core: os_gadget_code, os_gadget_revisions, os_gadgets — move needs an outbox or must keep these writes in one store. |
 
-## Analytics store: staged (2eb94f7b)
+## Analytics candidates: stay in core (2eb94f7b)
 
-Derived, rebuildable benchmark, snapshot and throughput tables.
+The inventory marked these seven tables as derived, rebuildable and read by
+dashboards only. Work 2eb94f7b checked each one against its writers, readers
+and foreign keys on main, and that classification does not hold. It
+recommends that none of them moves to a separate store, so there is no route
+switch, parity report or restore drill to run, and nothing is retired. The
+Database owner's acceptance is recorded on that Work.
 
-| table                               | owner area       | scope             | access                                                                                                              | atomic partners | retention                     | reason                                                                                      |
-| ----------------------------------- | ---------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------- | --------------- | ----------------------------- | ------------------------------------------------------------------------------------------- |
-| `graph_retrieval_benchmark_cases`   | Tedi runtime     | organization      | W: benchmark-suites.ts<br>R: graph-retrieval-runtime.ts                                                             | —               | lifetime of organization (FK) | Derived rollup/benchmark/summary; rebuildable from source ledgers, read by dashboards only. |
-| `graph_retrieval_benchmark_results` | Tedi runtime     | organization      | W: benchmark-results.ts<br>R: —                                                                                     | —               | lifetime of organization (FK) | Derived rollup/benchmark/summary; rebuildable from source ledgers, read by dashboards only. |
-| `graph_retrieval_benchmark_runs`    | Tedi runtime     | organization      | W: benchmark-runs.ts, graph-retrieval-benchmarks.ts<br>R: graph-retrieval-runtime.ts, graph-retrieval-graduation.ts | —               | lifetime of organization (FK) | Derived rollup/benchmark/summary; rebuildable from source ledgers, read by dashboards only. |
-| `graph_retrieval_benchmark_suites`  | Tedi runtime     | organization      | W: benchmark-suites.ts<br>R: graph-retrieval-graduation.ts, graph-retrieval-benchmarks.ts                           | —               | lifetime of organization (FK) | Derived rollup/benchmark/summary; rebuildable from source ledgers, read by dashboards only. |
-| `tedi_growth_snapshots`             | Tedi runtime     | organization+tedi | W: growth-snapshots.ts<br>R: —                                                                                      | —               | lifetime of organization (FK) | Derived rollup/benchmark/summary; rebuildable from source ledgers, read by dashboards only. |
-| `routing_outcome_snapshots`         | Work and runners | organization      | W: —<br>R: work-items/routing-outcome-snapshots.ts                                                                  | —               | lifetime of organization (FK) | Derived rollup/benchmark/summary; rebuildable from source ledgers, read by dashboards only. |
-| `runner_throughput`                 | Work and runners | organization      | W: —<br>R: runner-throughput.ts                                                                                     | —               | lifetime of organization (FK) | Derived rollup/benchmark/summary; rebuildable from source ledgers, read by dashboards only. |
+- `routing_outcome_snapshots` is on the request path. Every routing choice
+  (`tool-choice-decide.ts` through `readRoutingOutcomes` in
+  `tool-choice-outcomes.ts`) reads it next to `work_attempt_outcomes`, and the
+  same request takes its refresh lease and saves the new summary. It is a
+  cache that can be rebuilt from `work_attempt_outcomes` (30-day window), so
+  losing a row costs one slow choice, not data. Moving it would put a second
+  store in front of every routing choice for one small row per filter.
+- `runner_throughput` is written by `reportRunnerThroughput` from runner
+  reports and read by the runner throughput view and dispatcher health. Its
+  source is the runner's own counters, which the server never stores
+  elsewhere, so it cannot be rebuilt. It has no retention policy yet; the
+  right fix is a keep window in core, not a move.
+- `tedi_growth_snapshots` holds one weekly point-in-time row per tedi. Only
+  the current week can be recomputed from memory; earlier weeks cannot. Tedi
+  and organization deletion remove its rows by cascade.
+- `graph_retrieval_benchmark_suites` and `_cases` are benchmark definitions
+  people write; `_runs` and `_results` are measurements of the graph at the
+  time of a run. Rerunning gives different numbers, so none is rebuildable.
+  `graph_retrieval_graduation_evaluations`, which stays in core, has foreign
+  keys to suites and runs, so the family cannot move without it.
+
+| table                               | owner area       | scope             | access                                                                                                              | atomic partners                             | retention                     | reason                                                                                                                |
+| ----------------------------------- | ---------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `graph_retrieval_benchmark_cases`   | Tedi runtime     | organization      | W: benchmark-suites.ts<br>R: graph-retrieval-runtime.ts                                                             | —                                           | lifetime of organization (FK) | Authored benchmark input, not derived; cascades from suites.                                                          |
+| `graph_retrieval_benchmark_results` | Tedi runtime     | organization      | W: benchmark-results.ts<br>R: —                                                                                     | —                                           | lifetime of organization (FK) | Recorded measurement of a run; not rebuildable.                                                                       |
+| `graph_retrieval_benchmark_runs`    | Tedi runtime     | organization      | W: benchmark-runs.ts, graph-retrieval-benchmarks.ts<br>R: graph-retrieval-runtime.ts, graph-retrieval-graduation.ts | graph_retrieval_graduation_evaluations (FK) | lifetime of organization (FK) | Recorded measurement; core graduation evaluations reference it by foreign key.                                        |
+| `graph_retrieval_benchmark_suites`  | Tedi runtime     | organization      | W: benchmark-suites.ts<br>R: graph-retrieval-graduation.ts, graph-retrieval-benchmarks.ts                           | graph_retrieval_graduation_evaluations (FK) | lifetime of organization (FK) | Authored benchmark definition; core graduation evaluations reference it by foreign key.                               |
+| `tedi_growth_snapshots`             | Tedi runtime     | organization+tedi | W: growth-snapshots.ts<br>R: growth-snapshots.ts                                                                    | tedis, organizations (FK cascade)           | lifetime of organization (FK) | Weekly point-in-time history; earlier weeks cannot be recomputed.                                                     |
+| `routing_outcome_snapshots`         | Work and runners | organization      | W: work-items/routing-outcome-snapshots.ts<br>R: work-items/routing-outcome-snapshots.ts                            | read with work_attempt_outcomes             | lifetime of organization (FK) | Request-path cache for every routing choice; rebuildable from work_attempt_outcomes, so it stays next to that ledger. |
+| `runner_throughput`                 | Work and runners | organization      | W: runner-throughput.ts<br>R: runner-throughput.ts                                                                  | —                                           | none yet (hourly rows)        | Runner-reported counters with no server-side source; not rebuildable. Needs a keep window in core.                    |
 
 ## Remove after owner approval (b38a97b2)
 
