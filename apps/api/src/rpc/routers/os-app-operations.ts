@@ -73,18 +73,16 @@ export const readOutput = read.readOutput.handler(
 		)
 			throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
 		const db = queryDb(context);
-		const resources = await listOsWorkspaceResources(db, {
+		const [resource] = await listOsWorkspaceResources(db, {
 			organizationId: scope.organizationId,
 			workspaceId: scope.workspaceId,
 			status: "active",
-			limit: 200,
+			slots: [input.slot],
+			limit: 1,
 		});
-		const resource = resources.find((row) => row.slot === input.slot);
-		if (
-			!resource ||
-			resource.providerId !== "tedix" ||
-			resource.resourceType !== "output"
-		)
+		if (!resource)
+			throw createError(ErrorCodes.NOT_FOUND, "App resource slot unavailable");
+		if (resource.providerId !== "tedix" || resource.resourceType !== "output")
 			throw createError(ErrorCodes.FORBIDDEN, "Slot is not an Output");
 		const output = await getOsOutput(db, {
 			organizationId: scope.organizationId,
@@ -338,7 +336,7 @@ export const capability = internal.capability.handler(
 				input.operation !== "work.read")
 		)
 			throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
-		// The member row, the caller's current access and the slot list are
+		// The member row, the caller's current access and the slot lookup are
 		// independent reads; one round of waiting instead of three.
 		const memberRead = actorUserId
 			? getRequestOrganizationMembership(
@@ -351,7 +349,8 @@ export const capability = internal.capability.handler(
 			organizationId: session.organizationId,
 			workspaceId: session.workspaceId,
 			status: "active",
-			limit: 200,
+			slots: [input.slot],
+			limit: 1,
 		});
 		// Settle both even when one fails, so neither rejects unobserved.
 		void memberRead?.catch(() => {});
@@ -449,8 +448,7 @@ export const capability = internal.capability.handler(
 				ErrorCodes.FORBIDDEN,
 				"Preview resources are read-only",
 			);
-		const resources = await resourcesRead;
-		const resource = resources.find((row) => row.slot === input.slot);
+		const [resource] = await resourcesRead;
 		if (!resource)
 			throw createError(ErrorCodes.NOT_FOUND, "App resource slot unavailable");
 		if (

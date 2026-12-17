@@ -1032,6 +1032,46 @@ describe("workspace app runtime API under attack", () => {
 		args: null,
 	});
 
+	it("reads a granted Output beyond 200 resources and returns NOT_FOUND for a missing slot", async () => {
+		const f = await fixture({
+			resourceGrants: ["sheet", "missing"].map((slot) => ({
+				slot,
+				operations: ["outputs.read"],
+			})),
+		});
+		await seedOutput(f.db);
+		for (let index = 0; index < 200; index++) {
+			const slot = `earlier-${index}`;
+			await f.db.insert(osWorkspaceResources).values({
+				...appOwner,
+				id: crypto.randomUUID(),
+				workspaceId,
+				slot,
+				providerId: "notion",
+				connectionScope: "tenant",
+				resourceType: "page",
+				providerResourceId: slot,
+				name: `Earlier resource ${index}`,
+			});
+		}
+		const { session } = await f.client.open(scope);
+		const internal = internalClient(f);
+		const browserRead = (slot: string) =>
+			f.client.readOutput({ ...scope, session, slot });
+		const capabilityRead = (slot: string) =>
+			internal.capability({ ...read(session), slot });
+
+		expect(await browserRead("sheet")).toEqual(
+			canonicalizeOutputContent(document),
+		);
+		expect(await capabilityRead("sheet")).toMatchObject({
+			output: { id: outputId },
+			revision: { content: canonicalizeOutputContent(document) },
+		});
+		await expectErrorCode(browserRead("missing"), "NOT_FOUND");
+		await expectErrorCode(capabilityRead("missing"), "NOT_FOUND");
+	});
+
 	it.each([
 		{
 			name: "membership deactivation",
