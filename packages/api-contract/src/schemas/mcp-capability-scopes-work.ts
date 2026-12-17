@@ -46,6 +46,7 @@ export const WORK_EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	report_runner_throughput: "mcp:work",
 	// The local agent session board names its own resource, outside WORK_TOOL_RE.
 	report_work_agent_session_status: "mcp:work",
+	reconcile_runner_usage: "mcp:work",
 	list_work_agent_sessions: "mcp:work",
 	read_work_attention: "mcp:work",
 	record_agent_session_events: "mcp:work",
@@ -193,6 +194,7 @@ export const WORK_ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	propose_work_approval: "write",
 	// `status` would otherwise classify this upsert as a read.
 	report_work_agent_session_status: "write",
+	reconcile_runner_usage: "write",
 	// "record" matches no verb regex; it stores session events.
 	record_agent_session_events: "write",
 	get_work_admission_specification: "read",

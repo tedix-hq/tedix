@@ -1,3 +1,4 @@
+import { rememberUsageTurn } from "./runner-usage-recovery";
 import { type OwnKeyCredential } from "./agent-traits";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
@@ -261,6 +262,7 @@ export async function settleRun(
 										marker: turn.marker,
 										runId: turn.turnId,
 									};
+									rememberUsageTurn(receipt, receipt.t3Turn);
 									receipt.phase = "running";
 									runner.save(path, receipt);
 								},
@@ -360,6 +362,10 @@ export async function settleRun(
 								terminal: resumeNativeTurn?.terminal,
 								checkpoint: (snapshot) => {
 									if (!snapshot.pending) return;
+									if (executorTraits.providerFromModelPrefix)
+										rememberUsageTurn(receipt, {
+											marker: snapshot.pending.marker,
+										});
 									receipt.nativeAgentTurn = {
 										...snapshot.pending,
 										outputPath: last,

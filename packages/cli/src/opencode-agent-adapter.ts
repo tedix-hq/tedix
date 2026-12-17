@@ -3,6 +3,9 @@ import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent
 import type { AgentAdapter, AgentTurnTelemetry } from "./agent-adapter";
 import { agentProcess } from "./agent-process";
 import { acpLaneAdapter, type AcpLaneAdapterOptions } from "./acp-lane-adapter";
+import { laneChildEnv } from "./lane-child-env";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 
 const MODEL = /^[^/\s]+\/[^\s]+$/;
@@ -121,7 +124,7 @@ async function exportSession(
 	for (const args of exportCommands(turn.sessionId, database)) {
 		const result = await agentProcess(executable, args, {
 			env: {
-				...openCodeLaneEnv(),
+				...laneChildEnv(),
 				...(database && { OPENCODE_DB: database }),
 				OPENCODE_DISABLE_AUTOUPDATE: "true",
 			},
@@ -136,6 +139,49 @@ async function exportSession(
 			continue;
 		}
 	}
+}
+
+export async function readRetainedOpenCodeUsage(
+	cwd: string,
+	sessionId: string,
+	markers: readonly string[],
+) {
+	if (!opencodeSessionId.test(sessionId)) return;
+	const path = join(dirname(cwd), "opencode", "opencode.db");
+	const value = await exportSession(
+		"opencode",
+		{ cwd, sessionId },
+		existsSync(path) ? path : undefined,
+	);
+	return openCodeRetainedUsage(value, sessionId, markers);
+}
+
+export function openCodeRetainedUsage(
+	value: unknown,
+	sessionId: string,
+	markers: readonly string[],
+) {
+	if (!isRecord(value) || !Array.isArray(value.messages)) return;
+	// Each explicit prompt ends its predecessor. Skip parts from unrelated turns.
+	const messages = value.messages;
+	const samples: NonNullable<AgentTurnTelemetry["usageSamples"]> = [];
+	const remaining = new Set(markers);
+	for (let end = messages.length, i = end - 1; i >= 0; i--) {
+		const message = messages[i];
+		if (!isRecord(message)) continue;
+		const role = isRecord(message.info) ? message.info.role : message.type;
+		if (role !== "user") continue;
+		const window = { ...value, messages: messages.slice(i, end) };
+		end = i;
+		for (const marker of remaining) {
+			const usage = openCodeExportUsage(window, sessionId, marker);
+			if (!usage?.length) continue;
+			samples.push(...usage);
+			remaining.delete(marker);
+			break;
+		}
+	}
+	return samples;
 }
 
 export function openCodeExportUsage(

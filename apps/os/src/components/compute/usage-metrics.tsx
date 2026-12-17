@@ -506,7 +506,11 @@ const UNPRICED_REASONS: Record<string, string> = {
 	expired_without_usage: "Run expired before usage was recorded",
 	missing_usage: "Token usage was not recorded",
 	missing_model_or_provider: "Model or provider was not recorded",
-	no_metered_cost: "No metered price was recorded",
+	missing_rate: "No governed rate matches the recorded usage",
+	rate_scope_unavailable: "No usable rate in the selected scope",
+	unpriced_mixed_model_samples: "Some model samples could not be priced",
+	rate_lookup_failed: "Rate lookup failed",
+	pricing_details_unavailable: "The run predates pricing diagnostics",
 	no_subscription_allocation: "No plan cost could be allocated",
 	missing_subscription_usage: "Subscription usage was not recorded",
 };

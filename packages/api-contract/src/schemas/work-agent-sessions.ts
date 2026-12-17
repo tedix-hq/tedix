@@ -128,6 +128,13 @@ export const LaneTelemetryInputSchema = z
 		{ message: "Token subsets exceed totals" },
 	);
 
+export const ReconcileRunnerUsageInputSchema = z.strictObject({
+	workItemId: z.uuid(),
+	attemptId: z.uuid(),
+	externalSessionKey: z.string().min(1).max(500),
+	usageSamples: LaneTelemetryInputSchema.shape.usageSamples.unwrap().min(1),
+});
+
 export const LaneTelemetrySchema = z.object({
 	...LaneTelemetryInputSchema.shape,
 	// Stored Work briefs can exceed the host-report input limit.

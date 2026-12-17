@@ -190,7 +190,7 @@ export async function selectProviderRoute(
 				"the original Attempt is no longer current",
 			);
 		if (attemptEnded(latest)) {
-			runner.archiveEndedRun(receipt, latest, true);
+			await runner.archiveEndedRun(receipt, latest, true);
 			runner.releasedAttempts.set(latest.id, receipt);
 			return;
 		}

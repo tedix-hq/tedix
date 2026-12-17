@@ -151,6 +151,7 @@ export async function prepareAndRun(
 					executorKey: adopted.executorKey,
 					model: adopted.model,
 					nativeAgentTurn: adopted.nativeAgentTurn,
+					usageTurns: adopted.usageTurns,
 					pendingTurnEnd,
 					pushConflictFollowUps: adopted.pushConflictFollowUps,
 					resultCorrectionRequested: adopted.resultCorrectionRequested,
@@ -516,7 +517,7 @@ export async function prepareAndRun(
 			stop?.();
 		}
 		if (receipt.leaseRejected) {
-			runner.leases.releaseExpired(receipt, true);
+			await runner.leases.releaseExpired(receipt, true);
 			return;
 		}
 		if (laneState.admitted && receipt.sessionRecovery === "pending") {

@@ -89,6 +89,23 @@ const adapter: T3Adapter = {
 	}),
 	openSession: openT3Session,
 	stopRetainedTurn: stopRetainedT3Turn,
+	async readRetainedUsage(threadId, turns) {
+		const state = await showT3Thread(threadId, 40);
+		const runIds = new Set<string>();
+		for (const { marker, runId } of turns) {
+			const matching = state.messages.filter(
+				(row) => row.role === "user" && row.text.endsWith(marker),
+			);
+			const id = runId ?? (matching.length === 1 ? matching[0]?.runId : null);
+			if (!id) return;
+			runIds.add(id);
+		}
+		if (state.thread.activeRunId && runIds.has(state.thread.activeRunId))
+			return;
+		return [...runIds].flatMap(
+			(id) => extractT3RunTelemetry(state, id).usageSamples ?? [],
+		);
+	},
 	async probe() {
 		let config: T3Config;
 		try {

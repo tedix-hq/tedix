@@ -87,6 +87,7 @@ export async function attemptRunnerMetrics(
 	const subscription =
 		costBasisHint === "subscription_share" ? subscriptionCandidate : undefined;
 	let estimatedCostUsd: number | null = null;
+	let costReason: string | null = usage ? "missing_model_or_provider" : null;
 	let costTypeSegments: Awaited<
 		ReturnType<typeof priceLaneTelemetryUsage>
 	>["costTypeSegments"] = null;
@@ -121,6 +122,7 @@ export async function attemptRunnerMetrics(
 			costBasisHint,
 		});
 		estimatedCostUsd = priced.costUsd;
+		costReason = priced.costReason;
 		costTypeSegments = priced.costTypeSegments;
 		rateVersionIds = priced.rateVersionIds;
 		if (estimatedCostUsd !== null) costBasis = "metered_rate";
@@ -149,6 +151,7 @@ export async function attemptRunnerMetrics(
 		cacheWriteTokens,
 		tools,
 		costBasis,
+		costReason,
 		estimatedCostUsd,
 		costTypeSegments,
 		rateVersionIds,

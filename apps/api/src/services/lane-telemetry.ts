@@ -256,13 +256,15 @@ export async function priceLaneTelemetryUsage(
 ) {
 	const unknown = {
 		costUsd: null as number | null,
+		costReason: "missing_rate" as string | null,
 		costTypeSegments: null as LaneCostSegments | null,
 		rateVersionId: null as string | null,
 		rateVersionIds: [] as string[],
 		costBasis: "unknown" as "metered_rate" | "subscription_share" | "unknown",
 	};
 	const { telemetry } = params;
-	if (!telemetry.usage || !telemetry.provider) return unknown;
+	if (!telemetry.usage || !telemetry.provider)
+		return { ...unknown, costReason: "missing_model_or_provider" };
 	const orgPricing = await resolveOrganizationAttemptPricing(
 		context,
 		params.organizationId,
@@ -285,13 +287,15 @@ export async function priceLaneTelemetryUsage(
 			isMeteredT3Provider(executor, telemetry.provider),
 		)
 	)
-		return unknown;
+		return { ...unknown, costReason: "rate_scope_unavailable" };
 	try {
 		const db = rateAuthorityDb(context);
 		const providers = await readOrganizationProviders(
 			context,
 			params.organizationId,
 		);
+		let scopeExcludedRates = false;
+		let foundScopedRates = false;
 		for (const providerCandidate of priceListCandidates(
 			providers,
 			telemetry.provider,
@@ -317,12 +321,15 @@ export async function priceLaneTelemetryUsage(
 								: (context.env?.AI_GATEWAY_ACCOUNT_ID ??
 									context.env?.CF_ACCOUNT_ID)),
 					});
+			scopeExcludedRates ||= rates.length === 0;
+			foundScopedRates ||= rates.length > 0;
 			const priced = estimateLaneUsage(telemetry, rates, {
 				allowBaseTierFallback: params.allowBaseTierFallback,
 			});
 			if (priced.costUsd !== null) {
 				return {
 					costUsd: priced.costUsd,
+					costReason: null,
 					costTypeSegments: priced.costTypeSegments,
 					rateVersionId: priced.rateVersionId,
 					rateVersionIds: priced.rateVersionIds,
@@ -330,9 +337,13 @@ export async function priceLaneTelemetryUsage(
 				};
 			}
 		}
+		if (!foundScopedRates && (scopeExcludedRates || explicitScope))
+			return { ...unknown, costReason: "rate_scope_unavailable" };
+		if (new Set(telemetry.usageSamples?.map((sample) => sample.model)).size > 1)
+			return { ...unknown, costReason: "unpriced_mixed_model_samples" };
 		return unknown;
 	} catch {
-		return unknown;
+		return { ...unknown, costReason: "rate_lookup_failed" };
 	}
 }
 

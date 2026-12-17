@@ -9,7 +9,10 @@ import { listWorkItemAttempts } from "./attempt-reads";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
-import { recordExpiredAttemptCost } from "./expired-attempt-cost";
+import {
+	recordExpiredAttemptCost,
+	recordRecoveredRunnerUsage,
+} from "./expired-attempt-cost";
 import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
 import {
 	readRunnerUsage,
@@ -326,7 +329,7 @@ describe("attempt outcome records", () => {
 			}),
 		);
 		const report = await usage(reportDb);
-		expect(plans).toHaveLength(3);
+		expect(plans).toHaveLength(4);
 		const indexed =
 			/SEARCH tedi_call_costs USING INDEX idx_call_costs_(run|work_item)/;
 		for (const plan of plans) expect(plan.join("\n")).toMatch(indexed);
@@ -398,6 +401,65 @@ describe("attempt outcome records", () => {
 				harness: "codex",
 				model: "gpt-6.2-sol",
 			}),
+		]);
+	});
+
+	it("reconciles an expired runner once and uses an exact late gateway receipt", async () => {
+		const { sqlite, db } = fixture();
+		seed(sqlite, "recovered", { admissions: [] });
+		sqlite.exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('runner','org','runner','Runner','api_key','binding','user','owner');
+			INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('session','org','runner','t3:thread','t3','1','opencode','test-model','1','verified','${NOW}','${NOW}');
+			INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) VALUES('admission-recovered-a1','org','recovered',1,'test-revision','external_agent','runner','session','t3:thread','admitted','${NOW}','2026-10-01T12:05:00.000Z','${NOW}');
+			INSERT INTO work_attempts
+			(id,admission_id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
+			VALUES ('attempt-recovered','admission-recovered-a1','recovered','org','external_agent','runner','session','t3:thread','running',1,'${NOW}','${NOW}','2026-10-01T12:05:00.000Z',
+				'{"routing":{"executor":"t3","modelProvider":"opencode","model":"test-model"}}')`);
+		await sweepElapsedWorkAttempts(db, { now: "2026-10-01T12:06:00.000Z" });
+		expect((await usage(db)).groups[0]?.unpricedReason).toBe(
+			"expired_without_usage",
+		);
+		const recovered = {
+			orgId: "org",
+			workItemId: "recovered",
+			attemptId: "attempt-recovered",
+			metrics: {
+				tokensIn: 100,
+				tokensOut: 20,
+				usage: { input: 100, output: 20, cached: 10 },
+				costBasis: "metered_rate",
+				estimatedCostUsd: 0.5,
+			},
+		};
+		expect(
+			await recordRecoveredRunnerUsage(db, { ...recovered, orgId: "other" }),
+		).toBe(false);
+		expect(await recordRecoveredRunnerUsage(db, recovered)).toBe(true);
+		expect(await recordRecoveredRunnerUsage(db, recovered)).toBe(false);
+		expect((await usage(db)).groups).toMatchObject([
+			{
+				runs: 1,
+				costUsd: 0.5,
+				input: 100,
+				output: 20,
+				cached: 10,
+				basis: "metered_rate",
+			},
+		]);
+		const insert = sqlite.prepare(`INSERT INTO tedi_call_costs
+			(id, gateway_log_id, gateway_id, org_id, work_item_id, snapshot_at, model, input_tokens, output_tokens, cache_read_tokens, estimated_cost_usd, cost_basis)
+			VALUES (?1, 'provider-key-attempt:' || ?2 || ':' || ?1, 'provider-key-attempt', ?3, 'recovered', '${NOW}', 'test-model', 8, 2, 1, ?4, 'governed_estimate')`);
+		insert.run("other-work-attempt", "attempt-recovered-later", "org", 5);
+		insert.run("foreign-org", "attempt-recovered", "other", 5);
+		insert.run("exact-attempt", "attempt-recovered", "org", 0.25);
+		expect((await usage(db)).groups).toMatchObject([
+			{
+				runs: 1,
+				costUsd: 0.25,
+				input: 8,
+				output: 2,
+				cached: 1,
+				basis: "provider_receipt",
+			},
 		]);
 	});
 

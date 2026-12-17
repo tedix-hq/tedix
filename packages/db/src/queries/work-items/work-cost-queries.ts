@@ -7,7 +7,6 @@ import {
 	gte,
 	inArray,
 	isNull,
-	isNotNull,
 	lt,
 	lte,
 	or,
@@ -31,6 +30,7 @@ import {
 } from "../../schema/work-factory";
 import { projects as d1Projects } from "../../schema/projects";
 import { tediCallCosts as d1TediCallCosts } from "../../schema/tedis";
+import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "../billing/provider-key-spend";
 import { allocateSubscriptionCosts } from "./subscription-costs";
 
 /** Post once when this settlement takes cumulative Work spend over the limit. */
@@ -171,16 +171,19 @@ export async function readRunnerUsage(
 	const projects = coreTable(db, d1Projects);
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
 	const calls = coreTable(db, d1TediCallCosts);
+	const recoveredPath = ["recoveredRunnerMetrics"];
+	const recovered = sql`${jsonType(db, outcomes.metadata, recoveredPath)} = 'object'`;
 	const metric = (key: string) =>
-		jsonRead(db, attempts.metadata, ["runnerMetrics", key]);
+		sql`coalesce(${jsonRead(db, outcomes.metadata, [...recoveredPath, key])},
+			${jsonRead(db, attempts.metadata, ["runnerMetrics", key])})`;
 	const numeric = (...path: string[]) =>
-		jsonRead(db, attempts.metadata, ["runnerMetrics", ...path], "number");
+		sql`coalesce(${jsonRead(db, outcomes.metadata, [...recoveredPath, ...path], "number")},
+			${jsonRead(db, attempts.metadata, ["runnerMetrics", ...path], "number")})`;
 	const basis = metric("costBasis");
-	// An expired Attempt row is immutable, so the expiry pricing job stores the
-	// price of its last usage sample on the outcome row instead.
-	const expiryCost = sql`CASE WHEN ${jsonRead(db, outcomes.metadata, ["costBasis"])} = 'metered_rate'
+	const expiryCost = sql`CASE WHEN NOT coalesce(${recovered}, false)
+		AND ${jsonRead(db, outcomes.metadata, ["costBasis"])} = 'metered_rate'
 		AND ${outcomes.estimatedCostUsd} >= 0 THEN ${outcomes.estimatedCostUsd} END`;
-	const runnerCost = sql`coalesce(CASE WHEN ${basis} = 'metered_rate'
+	const runnerEstimate = sql`coalesce(CASE WHEN ${basis} = 'metered_rate'
 		AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END,
 		${expiryCost})`;
 	const noTurnField = ["agentTurnStarted"];
@@ -250,6 +253,11 @@ export async function readRunnerUsage(
 		${calls.costBasis} IN ('gateway_reported', 'governed_estimate', 'legacy_estimate')
 		AND coalesce(${calls.costReason}, '') <> 'tenant_paid'
 		AND ${calls.estimatedCostUsd} >= 0`;
+	// The provider relay uses an exact Attempt prefix in its unique log id.
+	const relayBase = sql`${OWN_KEY_ATTEMPT_GATEWAY_ID} || ':' || ${attempts.id}`;
+	const runnerRelay = sql`${attempts.executorType} = 'external_agent'
+		AND ${calls.gatewayLogId} >= (${relayBase} || ':')
+		AND ${calls.gatewayLogId} < (${relayBase} || ';')`;
 	const receipts = db.$with("native_runner_receipts").as(
 		db
 			.select({
@@ -272,28 +280,32 @@ export async function readRunnerUsage(
 			.innerJoin(
 				calls,
 				and(
-					eq(calls.runId, attempts.runId),
 					eq(calls.orgId, attempts.orgId),
-					eq(calls.tediId, attempts.executorId),
 					eq(calls.workItemId, attempts.workItemId),
+					or(
+						and(
+							nativeRun,
+							eq(calls.runId, attempts.runId),
+							eq(calls.tediId, attempts.executorId),
+						),
+						runnerRelay,
+					),
 				),
 			)
-			.where(
-				and(
-					startedInReport,
-					eq(attempts.executorType, "tedi"),
-					isNotNull(attempts.runId),
-				),
-			)
+			.where(startedInReport)
 			.groupBy(attempts.id),
 	);
 	const receiptOf = eq(receipts.attemptId, attempts.id);
+	const useRelay = sql`${attempts.executorType} = 'external_agent' AND ${receipts.attemptId} IS NOT NULL`;
+	const reportedCached = sql`CASE WHEN ${useRelay} THEN ${receipts.cached}
+		ELSE coalesce(${cachedTokens}, ${receipts.cached}) END`;
+	const runnerCost = sql`CASE WHEN NOT (${useRelay}) THEN ${runnerEstimate} END`;
 	const confirmedNoTurn = sql`${noTurn} AND ${receipts.attemptId} IS NULL
 		AND ${runnerInput} IS NULL AND ${runnerOutput} IS NULL`;
 	const cost = sql`coalesce(${runnerCost}, ${receipts.costUsd},
 		CASE WHEN ${confirmedNoTurn} THEN 0 END)`;
-	const inputTokens = sql`coalesce(${runnerInput}, ${receipts.input})`;
-	const outputTokens = sql`coalesce(${runnerOutput}, ${receipts.output})`;
+	const inputTokens = sql`CASE WHEN ${useRelay} THEN ${receipts.input} ELSE coalesce(${runnerInput}, ${receipts.input}) END`;
+	const outputTokens = sql`CASE WHEN ${useRelay} THEN ${receipts.output} ELSE coalesce(${runnerOutput}, ${receipts.output}) END`;
 	const recordedModel = sql<
 		string | null
 	>`coalesce(${metric("modelId")}, ${outcomes.model},
@@ -309,7 +321,7 @@ export async function readRunnerUsage(
 		WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL AND ${attempts.outcome} = 'expired' THEN 'expired_without_usage'
 		WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL THEN 'missing_usage'
 		WHEN ${model} IS NULL OR ${provider} IS NULL THEN 'missing_model_or_provider'
-		ELSE 'no_metered_cost'
+		ELSE coalesce(${metric("costReason")}, ${jsonRead(db, outcomes.metadata, ["costReason"])}, 'pricing_details_unavailable')
 	END`;
 	const unpricedReason = sql<
 		string | null
@@ -345,21 +357,19 @@ export async function readRunnerUsage(
 				output: sql<number | null>`sum(${outputTokens})`
 					.mapWith(Number)
 					.as("usage_output"),
-				cached: sql<
-					number | null
-				>`sum(coalesce(${cachedTokens}, ${receipts.cached}))`
+				cached: sql<number | null>`sum(${reportedCached})`
 					.mapWith(Number)
 					.as("usage_cached"),
 				cacheEligibleInput: sql<
 					number | null
-				>`sum(CASE WHEN coalesce(${cachedTokens}, ${receipts.cached}) IS NOT NULL THEN ${inputTokens} END)`
+				>`sum(CASE WHEN ${reportedCached} IS NOT NULL THEN ${inputTokens} END)`
 					.mapWith(Number)
 					.as("usage_cache_eligible_input"),
 			})
 			.from(attempts)
 			.leftJoin(outcomes, outcomeOf)
 			.leftJoin(receipts, receiptOf)
-			.where(and(startedInReport, or(other, sql`${confirmedNoTurn}`)))
+			.where(and(startedInReport, or(other, sql`${confirmedNoTurn}`, useRelay)))
 			.groupBy(
 				sql.raw("usage_bucket"),
 				sql.raw("usage_harness"),
@@ -383,7 +393,7 @@ export async function readRunnerUsage(
 			.where(
 				and(
 					startedInReport,
-					other,
+					or(other, useRelay),
 					sql`${cost} IS NULL`,
 					before
 						? or(
@@ -399,6 +409,7 @@ export async function readRunnerUsage(
 			.orderBy(desc(attempts.startedAt), desc(attempts.id))
 			.limit(unpricedPageSize + 1),
 		db
+			.with(receipts)
 			.select({
 				attemptId: attempts.id,
 				workItemId: attempts.workItemId,
@@ -449,10 +460,12 @@ export async function readRunnerUsage(
 			.leftJoin(items, workOf)
 			.leftJoin(projects, projectOf)
 			.leftJoin(outcomes, outcomeOf)
+			.leftJoin(receipts, receiptOf)
 			.where(
 				and(
 					settledScope,
 					subscription,
+					sql`NOT (${useRelay})`,
 					sql`NOT coalesce(${noTurn} AND ${runnerInput} IS NULL AND ${runnerOutput} IS NULL, false)`,
 					gte(attempts.finishedAt, quotaHistoryStart),
 				),
@@ -479,7 +492,7 @@ export async function readRunnerUsage(
 			.leftJoin(projects, projectOf)
 			.leftJoin(outcomes, outcomeOf)
 			.leftJoin(receipts, receiptOf)
-			.where(and(startedInReport, or(other, sql`${confirmedNoTurn}`)))
+			.where(and(startedInReport, or(other, sql`${confirmedNoTurn}`, useRelay)))
 			.groupBy(sql.raw("project_usage_id"), sql.raw("project_usage_name")),
 	] as const;
 	const deadline = input.groupsDeadline;

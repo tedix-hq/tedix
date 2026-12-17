@@ -76,7 +76,7 @@ export class RunnerLeases {
 				this.stopBridge(attemptId);
 				this.host.refusedBridges.add(attemptId);
 				if (!row.t3Turn && (!row.pid || !alive(row.pid)))
-					this.host.archiveEndedRun(row, attempt);
+					await this.host.archiveEndedRun(row, attempt);
 				return;
 			}
 			if (!(Date.parse(attempt.expiresAt ?? "") > Date.now()))
@@ -173,7 +173,7 @@ export class RunnerLeases {
 	}
 
 	/** Only after the child has stopped. A rejected Attempt cannot settle remotely. */
-	releaseExpired(receipt: Receipt, ownRun = false) {
+	async releaseExpired(receipt: Receipt, ownRun = false) {
 		receipt.phase = "deferred";
 		receipt.outcome = "expired";
 		receipt.interrupted = true;
@@ -186,6 +186,7 @@ export class RunnerLeases {
 			receipt,
 		);
 		this.withdrawPush(receipt);
+		await this.host.reconcileUsage(receipt);
 		this.host.maintenance.scheduleCleanup(receipt, ownRun);
 	}
 

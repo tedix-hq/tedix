@@ -605,6 +605,7 @@ export class WorkRunner {
 			archiveEndedRun: (
 				...args: Parameters<WorkRunner["recovery"]["archiveEndedRun"]>
 			) => this.recovery.archiveEndedRun(...args),
+			reconcileUsage: (row: Receipt) => this.recovery.reconcileUsage(row),
 			renewLease: this.renewLease,
 			log: this.log,
 			save: this.save.bind(this),

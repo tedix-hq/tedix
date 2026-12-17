@@ -52,6 +52,7 @@
 		"rules/list",
 		"skills/getForMcp",
 		"workAgentSessions/evaluateLedgerModel",
+		"workAgentSessions/reconcileRunnerUsage",
 		"workAgentSessions/report",
 		"workApprovals/decide",
 		"workApprovals/listAudit",

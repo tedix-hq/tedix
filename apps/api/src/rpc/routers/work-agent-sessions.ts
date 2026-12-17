@@ -38,6 +38,7 @@ import {
 	reportProcedure,
 	sessionInactivityMs,
 } from "./work-agent-session-report";
+import { reconcileRunnerUsageProcedure } from "./work-agent-session-runner-usage";
 import {
 	contributorsProcedure,
 	listProcedure,
@@ -472,6 +473,7 @@ export const workAgentSessionsContractRouter = sessionsOs.router({
 		return { request: requestOutput(row) };
 	}),
 	report: reportProcedure,
+	reconcileRunnerUsage: reconcileRunnerUsageProcedure,
 	copyCompletedSessionEvents: copyCompletedSessionEventsProcedure,
 	evaluateLedgerModel: evaluateLedgerModelProcedure,
 	list: listProcedure,

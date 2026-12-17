@@ -199,7 +199,7 @@ export class RunnerSettlement {
 			await this.settleRun(receipt, lease);
 		} finally {
 			lease.stop();
-			if (receipt.leaseRejected) this.host.leases.releaseExpired(receipt);
+			if (receipt.leaseRejected) await this.host.leases.releaseExpired(receipt);
 		}
 	}
 

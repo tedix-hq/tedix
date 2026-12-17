@@ -116,7 +116,7 @@ export async function takeOverRetainedRuns(
 				holdOrphan(row, "Cannot confirm the expired run stopped");
 				continue;
 			}
-			host.leases.releaseExpired(row);
+			await host.leases.releaseExpired(row);
 			continue;
 		}
 		if (
@@ -187,7 +187,7 @@ export async function takeOverRetainedRuns(
 									String(error).slice(0, 300),
 								),
 							);
-					if (row.leaseRejected) host.leases.releaseExpired(row);
+					if (row.leaseRejected) await host.leases.releaseExpired(row);
 					continue;
 				}
 				if (!host.stopping) {

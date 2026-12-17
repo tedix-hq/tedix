@@ -36,6 +36,7 @@ export async function listUnpricedExpiredAttempts(
 				sql`${outcomes.estimatedCostUsd} IS NULL`,
 				sql`${jsonType(db, outcomes.metadata, ["usage"])} = 'object'`,
 				sql`${jsonRead(db, outcomes.metadata, ["costBasis"])} IS NULL`,
+				sql`${jsonRead(db, outcomes.metadata, ["recoveredRunnerMetrics"], "json")} IS NULL`,
 			),
 		)
 		.orderBy(asc(attempts.expiresAt), asc(attempts.id))
@@ -52,6 +53,7 @@ export async function recordExpiredAttemptCost(
 		attemptId: string;
 		orgId: string;
 		costBasis: string;
+		costReason?: JsonValue;
 		estimatedCostUsd: number | null;
 		rateVersionIds: string[];
 		costTypeSegments: JsonValue;
@@ -61,6 +63,7 @@ export async function recordExpiredAttemptCost(
 	let metadata = sql`${outcomes.metadata}`;
 	for (const [key, value] of [
 		["costBasis", params.costBasis],
+		["costReason", params.costReason ?? null],
 		["rateVersionIds", params.rateVersionIds],
 		["costTypeSegments", params.costTypeSegments],
 	] as const)
@@ -74,6 +77,49 @@ export async function recordExpiredAttemptCost(
 				eq(outcomes.orgId, params.orgId),
 				sql`${outcomes.estimatedCostUsd} IS NULL`,
 				sql`${jsonRead(db, outcomes.metadata, ["costBasis"])} IS NULL`,
+				sql`${jsonType(db, outcomes.metadata, ["recoveredRunnerMetrics"])} IS NULL`,
 			),
 		);
+}
+
+/** One harness receipt replaces a partial heartbeat sample on the outcome. */
+export async function recordRecoveredRunnerUsage(
+	db: DbQueryClient,
+	input: {
+		orgId: string;
+		workItemId: string;
+		attemptId: string;
+		metrics: Record<string, JsonValue>;
+	},
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const { metrics } = input;
+	const [row] = await db
+		.update(outcomes)
+		.set({
+			metadata: jsonWrite(
+				db,
+				outcomes.metadata,
+				["recoveredRunnerMetrics"],
+				metrics,
+			),
+			tokensIn: Number(metrics.tokensIn),
+			tokensOut: Number(metrics.tokensOut),
+			estimatedCostUsd:
+				typeof metrics.estimatedCostUsd === "number"
+					? metrics.estimatedCostUsd
+					: null,
+		})
+		.where(
+			and(
+				eq(outcomes.orgId, input.orgId),
+				eq(outcomes.workItemId, input.workItemId),
+				eq(outcomes.attemptId, input.attemptId),
+				sql`${outcomes.outcome} IN ('expired', 'failed')`,
+				eq(outcomes.executorType, "external_agent"),
+				sql`${jsonType(db, outcomes.metadata, ["recoveredRunnerMetrics"])} IS NULL`,
+			),
+		)
+		.returning({ id: outcomes.id });
+	return !!row;
 }

@@ -10,7 +10,11 @@ import { AgentRuntime } from "./agent-runtime";
 import type { AgentSessionSnapshot } from "./agent-adapter";
 import { prepareLaneAgent } from "./lane-agent";
 import { openCodeLaneEnv } from "./opencode-lane-env";
-import { openCodeAdapter, openCodeExportUsage } from "./opencode-agent-adapter";
+import {
+	openCodeAdapter,
+	openCodeExportUsage,
+	openCodeRetainedUsage,
+} from "./opencode-agent-adapter";
 const dirs: string[] = [];
 const originalGatewayToken = process.env.CF_AI_GATEWAY_TOKEN;
 beforeAll(() => {
@@ -77,6 +81,18 @@ it("reads OpenCode 2 usage for every assistant step in the marked turn", () => {
 		},
 	]);
 	expect(openCodeExportUsage(exported, id, "previous-turn")).toBeUndefined();
+	// The same native session later continued under a different Attempt.
+	const later = {
+		...exported,
+		messages: [
+			...exported.messages,
+			{ type: "user", text: "Later Attempt" },
+			toolStep,
+		],
+	};
+	expect(openCodeRetainedUsage(later, id, [marker])).toEqual(
+		openCodeExportUsage(exported, id, marker),
+	);
 });
 
 it("keeps valid assistant steps when an aborted or streaming step lacks tokens", () => {

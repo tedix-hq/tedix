@@ -45,6 +45,10 @@ import {
 import { type DispatchItem, leaseMayBeLive } from "./lane-dispatch-skips";
 import { requestedRun } from "./lane-dispatch-calls";
 import { alive } from "./lane-processes";
+import {
+	canRecoverRunnerUsage,
+	recoverRunnerUsage,
+} from "./runner-usage-recovery";
 import type { WorkRunner } from "./work-runner";
 
 export function createLaneRecovery(
@@ -196,7 +200,36 @@ export function createLaneRecovery(
 		host.running.set(row.itemId, task);
 	}
 
-	function archiveEndedRun(
+	async function reconcileUsage(row: Receipt) {
+		const previous = row.usageRecovery;
+		if (
+			previous?.done ||
+			(previous?.retryAt ?? 0) > Date.now() ||
+			(previous?.tries ?? 0) >= 5 ||
+			!canRecoverRunnerUsage(row)
+		)
+			return false;
+		row.usageRecovery = {
+			tries: (previous?.tries ?? 0) + 1,
+			retryAt: Date.now() + 60_000,
+		};
+		try {
+			row.usageRecovery.done = await recoverRunnerUsage(
+				row,
+				host.options.scope,
+			);
+		} catch (error) {
+			host.log(
+				"runner-usage-recovery-deferred",
+				row.itemId,
+				String(error).slice(0, 300),
+			);
+		}
+		host.save(host.path({ id: row.itemId, version: row.version }), row);
+		return true;
+	}
+
+	async function archiveEndedRun(
 		receipt: Receipt,
 		attempt: WorkAttempt,
 		ownRun = false,
@@ -211,11 +244,12 @@ export function createLaneRecovery(
 			(attempt.outcome === "failed" && receipt.outcome === "expired")
 		) {
 			receipt.leaseRejected = true;
-			host.leases.releaseExpired(receipt, ownRun);
+			await host.leases.releaseExpired(receipt, ownRun);
 			return;
 		}
 		// The canonical Attempt's outcome wins over the local claim, so a
 		// contradicting receipt stops retrying settlement instead of looping.
+		if (attempt.outcome === "failed") await reconcileUsage(receipt);
 		const mismatched = attempt.outcome !== receipt.outcome;
 		if (mismatched) receipt.outcome = attempt.outcome;
 
@@ -555,9 +589,10 @@ export function createLaneRecovery(
 			};
 			await host.recordUnpushedCommits(receipt);
 			await host.settlement.settle(receipt);
+			await reconcileUsage(receipt);
 			return;
 		}
-		archiveEndedRun(receipt, attempt);
+		await archiveEndedRun(receipt, attempt);
 		await host.settlement.complete(receipt, true);
 	}
 
@@ -568,7 +603,7 @@ export function createLaneRecovery(
 			await recoverSettlement(receipt);
 		} catch (error) {
 			if (receipt.leaseRejected) {
-				host.leases.releaseExpired(receipt);
+				await host.leases.releaseExpired(receipt);
 				return;
 			}
 			if (receipt.sessionRecovery === "pending") return;
@@ -673,7 +708,7 @@ export function createLaneRecovery(
 				"Retained settlement fence is unavailable; no write attempted",
 			);
 		if (attemptEnded(attempt)) {
-			archiveEndedRun(receipt, attempt);
+			await archiveEndedRun(receipt, attempt);
 			await host.settlement.complete(receipt, true);
 		} else if (
 			attempt.expiresAt &&
@@ -764,12 +799,17 @@ export function createLaneRecovery(
 		row: Receipt,
 		essentialOnly = false,
 	): Promise<boolean> {
-		if (
-			row.leaseRejected ||
-			host.running.has(row.itemId) ||
-			host.maintenance.has(row.itemId)
-		)
+		if (host.running.has(row.itemId) || host.maintenance.has(row.itemId))
 			return false;
+		if (
+			!essentialOnly &&
+			(row.phase === "deferred" || row.phase === "settled") &&
+			(row.outcome === "expired" ||
+				(row.outcome === "failed" && !row.telemetry?.usage)) &&
+			(await reconcileUsage(row))
+		)
+			return true;
+		if (row.leaseRejected) return false;
 		if (
 			row.admissionState === "unknown" &&
 			!row.attemptId &&
@@ -924,6 +964,7 @@ export function createLaneRecovery(
 		turnEndRetryDelayMs,
 		recoverPendingTurnEnd,
 		archiveEndedRun,
+		reconcileUsage,
 		reconcileOpenCodeTerminalEvidence,
 		resolveUnknownAdmission,
 		recoverOrphan,

@@ -54,6 +54,7 @@ async function priceRunnerSample(
 	return {
 		...sample,
 		costBasis: String(metrics.costBasis ?? "unknown"),
+		costReason: metrics.costReason ?? null,
 		estimatedCostUsd:
 			typeof metrics.estimatedCostUsd === "number"
 				? metrics.estimatedCostUsd
@@ -133,6 +134,7 @@ export async function priceExpiredAttempts(
 			attemptId: row.id,
 			orgId: row.orgId,
 			costBasis: String(metrics.costBasis),
+			costReason: metrics.costReason ?? null,
 			estimatedCostUsd:
 				typeof metrics.estimatedCostUsd === "number"
 					? metrics.estimatedCostUsd

@@ -43,6 +43,7 @@ import {
 	ListWorkAgentSessionsResultSchema,
 	ListWorkProjectContributorsInputSchema,
 	ListWorkProjectContributorsResultSchema,
+	ReconcileRunnerUsageInputSchema,
 	ReportWorkAgentSessionStatusInputSchema,
 	ReportWorkAgentSessionStatusResultSchema,
 } from "../schemas/work-agent-sessions";
@@ -167,6 +168,19 @@ export const workAgentSessionsContract = oc
 			})
 			.input(ReportWorkAgentSessionStatusInputSchema)
 			.output(ReportWorkAgentSessionStatusResultSchema),
+		reconcileRunnerUsage: oc
+			.route({
+				mcp: {
+					tool: "reconcile_runner_usage",
+					kind: "write",
+					endpointScope: "mcp:work.write",
+				},
+				method: "POST",
+				path: "/runner-usage",
+				summary: "Recover usage for a stopped runner Attempt",
+			})
+			.input(ReconcileRunnerUsageInputSchema)
+			.output(z.object({ recorded: z.boolean() })),
 		list: oc
 			.route({
 				mcp: {
