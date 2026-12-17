@@ -14,14 +14,14 @@ Operating rules for changes in this directory: [`AGENTS.md`](./AGENTS.md).
 
 ## Responsibility and test map
 
-| Responsibility                                               | Owner                         | Coverage                                                                                                            |
-| ------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Host routing, request access and protocol handling           | `src/index.ts`                | `index.test.ts`, `base-domain-routing.test.ts`, `connect-organization.test.ts`, `subscriptions.test.ts`             |
-| Aggregate resolution, caches and connection defaults         | `src/aggregate-surface.ts`    | `aggregate-batch-resolution.test.ts`, `aggregate-cache-purge.test.ts`, `aggregate-host-connection-defaults.test.ts` |
-| Namespace targeting and aggregate filtering                  | `src/codemode-targeting.ts`   | `scope-extraction.test.ts`                                                                                          |
-| Tool-list projection, pagination and task/approval envelopes | `src/mcp-result-transform.ts` | `mcp/tools-list-pagination.test.ts`, `mcp-result-transform.test.ts`                                                 |
-| Provider wiring, discovery and flow composition              | `src/mcp/codemode.ts`         | `mcp/codemode-catalog.test.ts`, `mcp/codemode-flow.test.ts`                                                         |
-| Code execution, authorization, payments and read receipts    | `src/mcp/codemode.ts`         | `mcp/codemode-telemetry.test.ts`, `mcp/codemode-auth.test.ts`, `mcp/codemode-isolation.workerd.test.ts`             |
+| Responsibility                                               | Owner                                                                                                                                  | Coverage                                                                                                            |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Host routing, request access and protocol handling           | `src/index.ts`                                                                                                                         | `index.test.ts`, `base-domain-routing.test.ts`, `connect-organization.test.ts`, `subscriptions.test.ts`             |
+| Aggregate resolution, caches and connection defaults         | `src/aggregate-tools-cached.ts`, `src/aggregate-tools-uncached.ts`, `src/aggregate-surface-cache.ts`, `src/aggregate-host-defaults.ts` | `aggregate-batch-resolution.test.ts`, `aggregate-cache-purge.test.ts`, `aggregate-host-connection-defaults.test.ts` |
+| Namespace targeting and aggregate filtering                  | `src/codemode-targeting.ts`                                                                                                            | `scope-extraction.test.ts`                                                                                          |
+| Tool-list projection, pagination and task/approval envelopes | `src/mcp-result-transform.ts`                                                                                                          | `mcp/tools-list-pagination.test.ts`, `mcp-result-transform.test.ts`                                                 |
+| Provider wiring, discovery and flow composition              | `src/mcp/codemode-register-execute.ts`, `src/mcp/codemode-register-discovery.ts`, `src/mcp/codemode-flow.ts`                           | `mcp/codemode-catalog.test.ts`, `mcp/codemode-flow.test.ts`                                                         |
+| Code execution, authorization, payments and read receipts    | `src/mcp/codemode-register-execute.ts`                                                                                                 | `mcp/codemode-telemetry.test.ts`, `mcp/codemode-auth.test.ts`, `mcp/codemode-isolation.workerd.test.ts`             |
 
 `bun run test:memory` checks cold Code Mode construction in an isolated Worker
 with a 128 MB V8 old-space budget, 5,791 retained fictional schemas and 20,422
