@@ -10,6 +10,7 @@ import { Banner, BannerAction } from "@/components/kumo/banner";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	orgGraphHealthQueryOptions,
 	workGraphHealthQueryOptions,
@@ -199,7 +200,13 @@ export function WorkGraphHealth() {
 
 	const issues = health.data ? workGraphIssues(health.data) : [];
 	const topBlockers = blockers.data?.rootBlockers ?? [];
-	if (!issues.length && !topBlockers.length && !steward.data) return null;
+	if (
+		!issues.length &&
+		!topBlockers.length &&
+		!steward.data &&
+		!steward.isError
+	)
+		return null;
 	const total = issues.reduce((sum, issue) => sum + issue.count, 0);
 
 	return (
@@ -226,8 +233,8 @@ export function WorkGraphHealth() {
 				</>
 			)}
 			{steward.isError && (
-				<Text role="body" tone="error">
-					The steward could not run. Try again.
+				<Text role="body" tone="error" aria-live="polite">
+					{errorMessage(steward.error, "The steward could not run. Try again.")}
 				</Text>
 			)}
 			{steward.data && (
