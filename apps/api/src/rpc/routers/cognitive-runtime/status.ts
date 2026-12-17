@@ -160,7 +160,7 @@ export const getStabilityRoute = authed.getStability
 		const provConfig = getProvisioningConfig(tedi, context.env);
 		if (!provConfig) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Tedi runtime route is not configured",
 			);
 		}
@@ -171,7 +171,7 @@ export const getStabilityRoute = authed.getStability
 		} catch (error) {
 			if (error instanceof ProvisioningHttpError) {
 				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
+					ErrorCodes.BAD_GATEWAY,
 					`Runtime stability probe failed: ${error.message}`,
 				);
 			}

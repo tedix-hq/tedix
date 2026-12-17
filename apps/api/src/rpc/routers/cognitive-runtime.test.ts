@@ -436,6 +436,33 @@ describe("cognitive runtime router invariants", () => {
 		);
 	});
 
+	it("returns CONFLICT when the runtime stability route is unconfigured", async () => {
+		mockTedi({ slug: null });
+		const client = createRuntimeClient(createContext(createRuntimeDb()));
+
+		await expect(
+			client.getStability({ tediId: TEDI_ID }),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "Tedi runtime route is not configured",
+		});
+		expect(mocks.getAgentDiagnostics).not.toHaveBeenCalled();
+	});
+
+	it("returns BAD_GATEWAY when the runtime stability probe fails", async () => {
+		mocks.getAgentDiagnostics.mockRejectedValueOnce(
+			new ProvisioningHttpError("Diagnostics unavailable", 503),
+		);
+		const client = createRuntimeClient(createContext(createRuntimeDb()));
+
+		await expect(
+			client.getStability({ tediId: TEDI_ID }),
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "Runtime stability probe failed: Diagnostics unavailable",
+		});
+	});
+
 	it("records runtime events idempotently and lists normalized ledger rows", async () => {
 		const db = createRuntimeDb();
 		const client = createRuntimeClient(createContext(db));
