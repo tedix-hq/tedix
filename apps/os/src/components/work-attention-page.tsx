@@ -24,7 +24,7 @@ import {
 	getSharedCapnSessionHub,
 	type CapnSessionLeaseHandle,
 } from "@/lib/capn-session-hub";
-import { connectCapnSocket } from "@/lib/capn-chat-machine";
+import { connectCapnSocket } from "@/lib/capn-socket";
 import type { AttentionLayout } from "@tedix/api-contract/schemas/attention-layout";
 
 export function AttentionApp({ workspaceId }: { workspaceId?: string }) {

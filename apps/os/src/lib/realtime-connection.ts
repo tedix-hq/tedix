@@ -38,9 +38,9 @@
 import { CAPN_MAX_LIVE_SUBSCRIPTIONS } from "@/capnweb/contract";
 import {
 	type CapnChatActions,
-	connectCapnSocket,
 	createCapnChatMachine,
 } from "@/lib/capn-chat-machine";
+import { connectCapnSocket } from "@/lib/capn-socket";
 import {
 	type CapnSessionHub,
 	getSharedCapnSessionHub,

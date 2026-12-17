@@ -52,7 +52,7 @@
  * survives separately in localStorage.
  */
 
-import { isOutcomeUnknown } from "@/lib/capn-chat-machine";
+import { isOutcomeUnknown } from "@/lib/capn-socket";
 import { orpcErrorCode } from "@/lib/orpc-error";
 
 export type ProvisionalSendState = "sending" | "outcome_unknown" | "rejected";

@@ -11,9 +11,9 @@ import type {
 import { osApi } from "@/lib/api";
 import {
 	type CapnOutcomeUnknownError,
-	createCapnChatMachine,
 	isOutcomeUnknown,
-} from "./capn-chat-machine";
+} from "@/lib/capn-socket";
+import { createCapnChatMachine } from "./capn-chat-machine";
 import { resetConversationResumeWatermarks } from "./conversation-stream";
 import { armNativeTurn } from "./native-turn-milestones";
 import { resetRealtimeConnections } from "./realtime-connection";

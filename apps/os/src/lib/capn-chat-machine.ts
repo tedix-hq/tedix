@@ -3,14 +3,11 @@
  *
  * Split out of `use-capn-chat.ts` so the client half can
  * be driven from a `@cloudflare/vitest-plugin` isolate against a REAL
- * `/capn` socket. The React hooks that wrap it live in `use-capn-chat.ts` and
- * re-export everything here.
+ * `/capn` socket. The React hooks that wrap it live in `use-capn-chat.ts`.
  *
  * The wire types come from `@/capnweb/contract` — the same declaration the
  * Worker's `session-root.ts` implements. There is no local mirror of the
- * server's shapes and no `as unknown` cast at the socket: `connectCapnSocket`
- * types capnweb's stub as `CapnSessionStub`, which is DERIVED from the server
- * interface, so any divergence is a compile error.
+ * server's shapes. The dialer in `capn-socket.ts` uses the same contract.
  *
  * Resume design (see `contract.ts` for the cursor semantics): the machine
  * holds the last `CapnStreamCursor` the SERVER sent — never one it computed —
@@ -42,7 +39,6 @@ import type { EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kerne
 import {
 	CAPN_CONVERSATION_STREAM_ID,
 	CAPN_MAX_CURSOR_RUNS,
-	CAPN_ROUTE_PATH,
 	type CapnConnectFn,
 	type CapnConversationSnapshot,
 	type CapnConversationStub,
@@ -57,6 +53,10 @@ import {
 } from "@/capnweb/contract";
 import type { CapnSessionLeaseHandle } from "@/lib/capn-session-hub";
 import {
+	CapnNotConnectedError,
+	CapnOutcomeUnknownError,
+} from "@/lib/capn-socket";
+import {
 	type ConversationResumeWatermarks,
 	type ConversationStreamFrame,
 	type ConversationStreamStatus,
@@ -64,71 +64,6 @@ import {
 	nextBackoffDelayMs,
 	recordStreamFrame,
 } from "@/lib/conversation-stream";
-
-/** `https://x.os.tedix.dev` → `wss://x.os.tedix.dev/capn` (same-origin, cookies flow). */
-function capnSocketUrl(origin: string): string {
-	return `${origin.replace(/\/+$/, "").replace(/^http/, "ws")}${CAPN_ROUTE_PATH}`;
-}
-
-/**
- * Production connect: dial the same-origin socket. capnweb's `RpcStub<T>` is a
- * Proxy typed structurally from `T`; naming `T` as the contract-derived
- * `CapnSessionStub` is the whole binding, and it replaces the pilot's
- * `as unknown as` cast to a hand-written mirror.
- */
-export async function connectCapnSocket(): Promise<CapnSessionStub> {
-	// Lazy import: capnweb enters the bundle only when the flag is on.
-	const { newWebSocketRpcSession } = await import("capnweb");
-	return newWebSocketRpcSession<CapnSessionStub>(
-		capnSocketUrl(window.location.origin),
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Outcome-unknown enqueue
-// ---------------------------------------------------------------------------
-
-/**
- * The connection died with an enqueue in flight: the kernel may or may not
- * have accepted it. This is an explicit UNKNOWN — never silently retried.
- * The only safe recovery is a SAME-KEY re-enqueue (the idempotency key IS the
- * run id server-side, so a same-key resend is exactly-once), which is what
- * the chat surface's Retry does because it holds the key across failures.
- */
-export class CapnOutcomeUnknownError extends Error {
-	readonly outcome = "unknown" as const;
-	readonly idempotencyKey: string;
-
-	constructor(idempotencyKey: string, cause: unknown) {
-		super(
-			"The send outcome is unknown: the connection dropped mid-send. " +
-				"Retry re-sends with the same idempotency key, which is safe.",
-			{ cause },
-		);
-		this.name = "CapnOutcomeUnknownError";
-		this.idempotencyKey = idempotencyKey;
-	}
-}
-
-export function isOutcomeUnknown(
-	error: unknown,
-): error is CapnOutcomeUnknownError {
-	return error instanceof CapnOutcomeUnknownError;
-}
-
-/**
- * The capability session is not open, so the call never left this client —
- * a KNOWN not-sent, the opposite of `CapnOutcomeUnknownError`. The transport
- * seam surfaces it without retrying through a second mutation transport.
- */
-export class CapnNotConnectedError extends Error {
-	readonly notSent = true as const;
-
-	constructor() {
-		super("The Cap'n Web transport is not connected; the call was not sent.");
-		this.name = "CapnNotConnectedError";
-	}
-}
 
 // ---------------------------------------------------------------------------
 // Liveness watchdog
