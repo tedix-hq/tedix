@@ -1,7 +1,7 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { McpTaskState } from "@tedix/mcp-shared/tasks";
 import { contentFreeMcpException, createMcpLogger } from "./log";
-import type { McpSubscriptionPublishEvent } from "./subscriptions";
+import type { McpSubscriptionPublishEvent } from "./subscription-matching";
 
 const log = createMcpLogger("mcp.subscription.publisher");
 

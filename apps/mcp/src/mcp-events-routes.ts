@@ -29,7 +29,7 @@ import {
 	pollableEventDefinitions,
 } from "./work-event-definitions";
 import { pollEvent } from "./work-events";
-import type { EventStreamSubscription } from "./subscriptions";
+import type { EventStreamSubscription } from "./subscription-matching";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ResolvedApp } from "./resolution";
 import {
