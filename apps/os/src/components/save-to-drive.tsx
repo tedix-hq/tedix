@@ -7,6 +7,7 @@ import { Link } from "@/components/kumo/link";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
 
 /** One of the person's own connected drives an export can be saved to. */
 export type DriveSaveTarget = {
@@ -101,7 +102,10 @@ export async function saveExportToDrive(
 		});
 	} catch (error) {
 		toast.error(`Could not save to ${driveName}`, {
-			description: error instanceof Error ? error.message : undefined,
+			description: errorMessage(
+				error,
+				"Try again, or reconnect the drive in Connections.",
+			),
 		});
 	}
 }
