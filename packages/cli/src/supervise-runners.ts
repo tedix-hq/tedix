@@ -81,6 +81,8 @@ export const RUNNER_UPDATE_EXIT_CODE = 75;
  * How long a stopping runner waits for its Work in progress before it exits.
  * Short: the next runner continues running tasks in the same session and
  * checkout, and no runner takes new Work while this one drains.
+ * The replacement runner waits on the executor's lock meanwhile, so an
+ * unbounded drain once froze the lane for a whole model turn (61 minutes).
  */
 export const RUNNER_STOP_DRAIN_MS = 10_000;
 /** A stopping runner still alive this long after its drain time is hung. */
