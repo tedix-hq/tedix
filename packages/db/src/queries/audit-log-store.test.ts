@@ -759,93 +759,105 @@ it("delivers older expiry receipts before newer events with smaller IDs", async 
 	}
 });
 
-it("caps a persistently failing organization's share of the drain page", async () => {
-	const main = store();
-	const logs = store();
-	const delivered = new Map<string, OrganizationAuditEvent[]>();
-	let unavailable = true;
-	const append = vi.fn(
-		async (org: string, events: OrganizationAuditEvent[]) => {
-			if (org === "org-bad" && unavailable)
-				throw new Error("Store unavailable");
-			const rows = delivered.get(org) ?? [];
-			rows.push(...events.map((row) => structuredClone(row)));
-			delivered.set(org, rows);
-			return { status: "live" as const, value: events };
-		},
-	);
-	const bindings = {
-		DB: main.binding,
-		LOGS_DB: logs.binding,
-		WORKSPACE_RUNTIME: { organizationAuditAppend: append },
-	};
-	try {
-		await withCoreStore(bindings, async () => {
-			// A wedged tenant older than the page used to fill all 500 slots.
-			await insertAuditEventsBatch(
-				main.db,
-				Array.from({ length: 600 }, (_, i) => ({
-					...event,
-					id: `stuck-${String(i).padStart(4, "0")}`,
-					organizationId: "org-bad",
-				})),
-			);
-			await insertAuditEventsBatch(
-				main.db,
-				Array.from({ length: 60 }, (_, i) => ({
-					...event,
-					id: `healthy-${String(i).padStart(4, "0")}`,
-					organizationId: "org-good",
-				})),
-			);
-			await expect(drainAuditDeliveryOutbox(main.db, bindings)).rejects.toThrow(
+it.each([
+	{ dialect: "D1", backlog: 600 },
+	{ dialect: "Postgres", backlog: 150 },
+])(
+	"caps a failing organization's share of the $dialect drain page",
+	async ({ dialect, backlog }) => {
+		const main = dialect === "Postgres" ? await createPGliteFacade() : store();
+		const logs = store();
+		const delivered = new Map<string, OrganizationAuditEvent[]>();
+		let unavailable = true;
+		const append = vi.fn(
+			async (org: string, events: OrganizationAuditEvent[]) => {
+				if (org === "org-bad" && unavailable)
+					throw new Error("Store unavailable");
+				const rows = delivered.get(org) ?? [];
+				rows.push(...events.map((row) => structuredClone(row)));
+				delivered.set(org, rows);
+				return { status: "live" as const, value: events };
+			},
+		);
+		const bindings = {
+			LOGS_DB: logs.binding,
+			WORKSPACE_RUNTIME: { organizationAuditAppend: append },
+		};
+		const stuckIds = Array.from(
+			{ length: backlog },
+			(_, i) => `stuck-${String(i).padStart(4, "0")}`,
+		);
+		const healthyIds = Array.from(
+			{ length: 60 },
+			(_, i) => `healthy-${String(i).padStart(4, "0")}`,
+		);
+		const pending = [
+			...stuckIds.map((id) => ({ ...event, id, organizationId: "org-bad" })),
+			...healthyIds.map((id) => ({ ...event, id, organizationId: "org-good" })),
+		];
+
+		try {
+			const { db } = main;
+			configureAuditDelivery(db, bindings);
+			if ("engine" in main) {
+				for (const ddl of [
+					...pgTableDdl(pgAuditEvents),
+					...pgTableDdl(pgAuditDeliveryOutbox),
+				])
+					await main.engine.exec(ddl);
+				configureLogStore(db, bindings, [], postgresClientView(db));
+				for (const row of pending)
+					await insertAuditEvent(db, {
+						...row,
+						action: "organization.updated",
+					});
+			} else {
+				await insertAuditEventsBatch(db, pending);
+			}
+
+			await expect(drainAuditDeliveryOutbox(db, bindings)).rejects.toThrow(
 				"pending",
 			);
-			const calls = Object.fromEntries(
-				append.mock.calls.map(([org, events]) => [org, events]),
+			const failedAttempt = append.mock.calls.find(
+				([org]) => org === "org-bad",
 			);
-			// The wedged tenant keeps only its share, attempted oldest-first.
-			expect(calls["org-bad"]!.map((row) => row.id)).toEqual(
-				Array.from(
-					{ length: 100 },
-					(_, i) => `stuck-${String(i).padStart(4, "0")}`,
-				),
+			expect(failedAttempt?.[1].map((row) => row.id)).toEqual(
+				stuckIds.slice(0, 100),
 			);
-			expect(calls["org-good"]!.map((row) => row.id).sort()).toEqual(
-				Array.from(
-					{ length: 60 },
-					(_, i) => `healthy-${String(i).padStart(4, "0")}`,
-				).sort(),
-			);
-			// Healthy rows were acknowledged, verified in LOGS_DB and deleted;
-			// the failing tenant's rows stay pending.
+			expect(
+				delivered
+					.get("org-good")
+					?.map((row) => row.id)
+					.sort(),
+			).toEqual(healthyIds);
+			expect(delivered.has("org-bad")).toBe(false);
 			expect(
 				logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
 			).toEqual({ n: 60 });
-			expect(
-				main.sqlite
-					.prepare(
-						"SELECT organization_id, count(*) n FROM audit_delivery_outbox GROUP BY organization_id",
-					)
-					.all(),
-			).toEqual([{ organization_id: "org-bad", n: 600 }]);
-			// Recovery drains the backlog in order over several ticks.
+			const pendingByOrganization =
+				"SELECT organization_id, CAST(count(*) AS integer) n FROM audit_delivery_outbox GROUP BY organization_id";
+			const remainingRows =
+				"engine" in main
+					? (await main.engine.query(pendingByOrganization)).rows
+					: main.sqlite.prepare(pendingByOrganization).all();
+			expect(remainingRows).toEqual([
+				{ organization_id: "org-bad", n: backlog },
+			]);
+
 			unavailable = false;
-			for (let tick = 0; tick < 6; tick++)
-				expect(await drainAuditDeliveryOutbox(main.db, bindings)).toBe(100);
-			expect(await drainAuditDeliveryOutbox(main.db, bindings)).toBe(0);
-			expect(delivered.get("org-bad")!.map((row) => row.id)).toEqual(
-				Array.from(
-					{ length: 600 },
-					(_, i) => `stuck-${String(i).padStart(4, "0")}`,
-				),
-			);
-		});
-	} finally {
-		main.sqlite.close();
-		logs.sqlite.close();
-	}
-});
+			for (let remaining = backlog; remaining > 0; remaining -= 100)
+				expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(
+					Math.min(100, remaining),
+				);
+			expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(0);
+			expect(delivered.get("org-bad")?.map((row) => row.id)).toEqual(stuckIds);
+		} finally {
+			logs.sqlite.close();
+			if ("engine" in main) await main.close();
+			else main.sqlite.close();
+		}
+	},
+);
 
 it("reaches healthy tenants queued behind a capped head page", async () => {
 	const main = store();
@@ -914,79 +926,6 @@ it("reaches healthy tenants queued behind a capped head page", async () => {
 	} finally {
 		main.sqlite.close();
 		logs.sqlite.close();
-	}
-});
-
-it("caps a persistently failing organization's share of the Postgres drain page", async () => {
-	const pg = await createPGliteFacade();
-	const logs = store();
-	try {
-		for (const ddl of [
-			...pgTableDdl(pgAuditEvents),
-			...pgTableDdl(pgAuditDeliveryOutbox),
-		])
-			await pg.engine.exec(ddl);
-		const delivered = new Map<string, OrganizationAuditEvent[]>();
-		let unavailable = true;
-		const bindings = {
-			LOGS_DB: logs.binding,
-			WORKSPACE_RUNTIME: {
-				async organizationAuditAppend(
-					org: string,
-					events: OrganizationAuditEvent[],
-				) {
-					if (org === "org-bad" && unavailable)
-						throw new Error("Store unavailable");
-					const rows = delivered.get(org) ?? [];
-					rows.push(...events.map((row) => structuredClone(row)));
-					delivered.set(org, rows);
-					return { status: "live" as const, value: events };
-				},
-			},
-		};
-		configureLogStore(pg.db, bindings, [], postgresClientView(pg.db));
-		configureAuditDelivery(pg.db, bindings);
-		const change = { ...event, action: "organization.updated" };
-		for (let index = 0; index < 150; index++)
-			await insertAuditEvent(pg.db, {
-				...change,
-				id: `stuck-${String(index).padStart(4, "0")}`,
-				organizationId: "org-bad",
-			});
-		for (let index = 0; index < 60; index++)
-			await insertAuditEvent(pg.db, {
-				...change,
-				id: `healthy-${String(index).padStart(4, "0")}`,
-				organizationId: "org-good",
-			});
-		await expect(drainAuditDeliveryOutbox(pg.db, bindings)).rejects.toThrow(
-			"pending",
-		);
-		expect(delivered.get("org-good") ?? []).toHaveLength(60);
-		expect(delivered.has("org-bad")).toBe(false);
-		expect(
-			logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
-		).toEqual({ n: 60 });
-		expect(
-			(
-				await pg.engine.query(
-					"SELECT count(*)::int AS n FROM audit_delivery_outbox",
-				)
-			).rows,
-		).toEqual([{ n: 150 }]);
-		unavailable = false;
-		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(100);
-		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(50);
-		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(0);
-		expect(delivered.get("org-bad")!.map((row) => row.id)).toEqual(
-			Array.from(
-				{ length: 150 },
-				(_, i) => `stuck-${String(i).padStart(4, "0")}`,
-			),
-		);
-	} finally {
-		logs.sqlite.close();
-		await pg.close();
 	}
 });
 
