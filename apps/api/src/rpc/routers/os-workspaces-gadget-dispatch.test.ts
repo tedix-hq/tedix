@@ -369,8 +369,18 @@ describe("governed gadget dispatch", () => {
 		)
 			.bind(execution.id)
 			.run();
+		const exportInput = {
+			...seeded,
+			executionId: execution.id,
+			exportId: "calendar",
+		};
+		await expect(client.executions.export(exportInput)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+
+		const db = createDbClient(env.DB);
 		await recordRunArtifact(
-			createDbClient(env.DB),
+			db,
 			{ organizationId: "org-1" },
 			{
 				runId: execution.id,
@@ -383,11 +393,7 @@ describe("governed gadget dispatch", () => {
 			},
 		);
 
-		const exported = await client.executions.export({
-			...seeded,
-			executionId: execution.id,
-			exportId: "calendar",
-		});
+		const exported = await client.executions.export(exportInput);
 		expect(exported).toMatchObject({
 			descriptor: { id: "calendar", version: 1 },
 			fileName: expect.stringMatching(/\.ics$/),
@@ -399,6 +405,34 @@ describe("governed gadget dispatch", () => {
 		);
 		expect(url.searchParams.get("download")).toBe(exported.fileName);
 		expect(url.searchParams.get("sig")).toBeTruthy();
+
+		const r2Key = `${execution.id}/bodies/calendar`;
+		await recordRunArtifact(
+			db,
+			{ organizationId: "org-1" },
+			{
+				runId: execution.id,
+				path: "outputs/calendar.json",
+				value: null,
+				r2Key,
+				sizeBytes: 128,
+				outcome: "success",
+			},
+		);
+		const get = vi.fn().mockResolvedValue(null);
+		(env as Record<string, unknown>).SKILL_ARTIFACTS = { get };
+		await expect(client.executions.export(exportInput)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(get).toHaveBeenCalledWith(r2Key);
+
+		const readBody = vi.fn();
+		get.mockResolvedValueOnce({ size: 35 * 1024 * 1024 + 1, text: readBody });
+		await expect(client.executions.export(exportInput)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("exceeds the supported download size"),
+		});
+		expect(readBody).not.toHaveBeenCalled();
 
 		await expect(
 			client.executions.export({

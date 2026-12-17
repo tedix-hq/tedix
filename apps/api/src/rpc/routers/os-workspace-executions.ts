@@ -597,7 +597,7 @@ export const executionsExport = readOs.executions.export.handler(
 		);
 		if (!artifact || artifact.outcome !== "success") {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.NOT_FOUND,
 				"The declared export artifact is not available from this run",
 			);
 		}
@@ -612,7 +612,19 @@ export const executionsExport = readOs.executions.export.handler(
 			const stored = await context.env.SKILL_ARTIFACTS?.get(
 				artifact.contentR2Key,
 			);
+			if (stored && stored.size > MAX_GADGET_EXPORT_ARTIFACT_BYTES) {
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"The declared export artifact exceeds the supported download size",
+				);
+			}
 			content = stored ? await stored.text() : null;
+		}
+		if (content === null) {
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				"The declared export artifact body is unavailable",
+			);
 		}
 		const media = content ? extractMediaBytes(content) : null;
 		if (
