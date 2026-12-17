@@ -29,7 +29,7 @@ export const muscleContract = cognitiveRouter("muscle").router({
 					.describe(
 						"Include unproven auto-crystallized entries. Defaults to false so recall surfaces curated/proven muscle memory instead of raw observation candidates.",
 					),
-				limit: z.number().optional(),
+				limit: z.number().int().min(1).max(200).optional(),
 			}),
 		)
 		.output(z.object({ entries: z.array(MuscleMemorySchema) })),
