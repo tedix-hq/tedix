@@ -291,13 +291,22 @@ current policy when saving a revision. The standard OpenCode entries are
 - To pace spending, set `budget.usd` and `budget.period` to `day` or `week`.
   Include the provider's spend so far in that window as
   `balance.windowSpentUsd`. Windows start at midnight UTC, on Monday for weeks.
+- On a Bedrock pool, set `awsAccountId` to the AWS account the credits pay
+  for. Clef then also counts coding chats, such as OpenCode sessions, that call
+  Bedrock directly.
 
 Clef adds recorded metered Work costs since the balance reading to estimate
-how much is left and how fast the pool is being used. Vendor charges outside
-those Work runs are reflected when you refresh the balance. Clef holds a
-configured route when the pool runs ahead of its budget, runs out, expires,
-or lacks a current balance. Open **Usage → Limits** to see each pool's
-estimated spend against its budget and when its balance was read.
+how much is left and how fast the pool is being used. With `awsAccountId`, it
+instead counts every call the Bedrock usage meter recorded for that account,
+Work and chats alike, and adds Work costs only after the meter's latest
+reading, so each call counts once. The meter usually records a call within
+40 minutes; it then shows under **Usage → Providers → Amazon Bedrock**. If the meter has not
+read the account in the last two hours, Clef treats the pool's spend as
+unavailable. Other vendor charges are reflected when you refresh the balance.
+Clef holds a configured route when the pool runs ahead of its budget, runs
+out, expires, lacks a current balance, or its spend is unavailable. Open
+**Usage → Limits** to see each pool's estimated spend against its budget and
+when its balance was read.
 
 ## Choose the background model
 

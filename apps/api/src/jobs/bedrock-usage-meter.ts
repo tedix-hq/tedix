@@ -21,6 +21,9 @@
  *  - Usage is per model, not per Work or Attempt: CloudWatch has no caller.
  *  - Once written, a bucket is final. CloudWatch normally publishes within a
  *    few minutes; the meter waits ten minutes after a bucket ends.
+ *  - After every region of an account succeeds, the meter saves the horizon
+ *    it covered. Provider credit pools read the ledger up to that time and
+ *    runner Attempts after it, so each call counts once.
  */
 
 import type { BedrockUsageMeterPolicy } from "@tedix/api-contract/schemas/bedrock-usage-meter";
@@ -28,11 +31,15 @@ import { bedrockDeploymentScope } from "@tedix/api-contract/schemas/provider-exe
 import type { DbClient } from "@tedix/db/client";
 import {
 	BEDROCK_METER_GATEWAY_ID,
+	bedrockMeterCoverageId,
 	listGatewayBedrockConverseUsage,
 	sumBedrockAccountLedgerCost,
 } from "@tedix/db/queries/billing/bedrock-usage";
 import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
-import { getGatewayLogIngestionCursor } from "@tedix/db/queries/platform-job-storage";
+import {
+	advanceGatewayLogIngestionCursor,
+	getGatewayLogIngestionCursor,
+} from "@tedix/db/queries/platform-job-storage";
 import {
 	getExistingGatewayLogIds,
 	insertCallCosts,
@@ -111,6 +118,30 @@ function hasTokens(usage: BedrockBucketUsage) {
 	);
 }
 
+/** Record that every bucket of the account before the horizon is written. */
+async function recordMeterCoverage(
+	db: DbClient,
+	account: { organizationId: string; accountId: string },
+	horizonMs: number,
+	nowMs: number,
+) {
+	const gatewayId = bedrockMeterCoverageId(
+		account.organizationId,
+		account.accountId,
+	);
+	const previous = await getGatewayLogIngestionCursor(db, gatewayId);
+	await advanceGatewayLogIngestionCursor(db, {
+		gatewayId,
+		lastLogCreatedAt: new Date(horizonMs).toISOString(),
+		lastLogId: BEDROCK_METER_SOURCE,
+		updatedAt: new Date(nowMs).toISOString(),
+		expected: previous && {
+			lastLogCreatedAt: previous.lastLogCreatedAt,
+			lastLogId: previous.lastLogId,
+		},
+	});
+}
+
 export interface BedrockUsageMeterResult {
 	status: "not_configured" | "missing_credentials" | "metered";
 	horizon?: string;
@@ -169,6 +200,7 @@ export async function runBedrockUsageMeter(
 	const failures: string[] = [];
 
 	for (const account of policy.accounts) {
+		let covered = true;
 		for (const region of account.regions) {
 			try {
 				const modelIds = await reader.listModelIds(region);
@@ -348,8 +380,18 @@ export async function runBedrockUsageMeter(
 				}
 				written += (await insertCallCosts(db, rows)).length;
 			} catch (error) {
+				covered = false;
 				failures.push(
 					`${account.accountId}/${region}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
+		}
+		if (covered) {
+			try {
+				await recordMeterCoverage(db, account, horizonMs, nowMs);
+			} catch (error) {
+				failures.push(
+					`${account.accountId} coverage: ${error instanceof Error ? error.message : String(error)}`,
 				);
 			}
 		}

@@ -3,11 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { createDbQueryClient } from "../../query-client";
 import { providerExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts } from "../../schema/tedis";
+import { gatewayLogIngestionCursors, tediCallCosts } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
+	bedrockMeterCoverageId,
 	listGatewayBedrockConverseUsage,
+	readBedrockMeterSpend,
 	sumBedrockAccountLedgerCost,
 } from "./bedrock-usage";
 
@@ -25,7 +27,11 @@ const AT = "2026-12-09T11:20:00.000Z";
 async function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
-	for (const table of [providerExecutionAttempts, tediCallCosts])
+	for (const table of [
+		providerExecutionAttempts,
+		tediCallCosts,
+		gatewayLogIngestionCursors,
+	])
 		sqlite.exec(schemaDdl(table));
 	const db = createDbQueryClient(createD1Facade(sqlite)) as unknown as DbClient;
 	const executions = [
@@ -106,6 +112,29 @@ const window = {
 };
 
 describe("Bedrock usage ledger reads", () => {
+	it("reads account spend only through the meter's saved coverage", async () => {
+		const db = await fixture();
+		const params = {
+			organizationId: "org-runner",
+			accountId: ACCOUNT,
+			since: window.from,
+			windowStart: "2026-12-09T11:25:00.000Z",
+		};
+		expect(await readBedrockMeterSpend(db, params)).toBeNull();
+		await db.insert(gatewayLogIngestionCursors).values({
+			gatewayId: bedrockMeterCoverageId("org-runner", ACCOUNT),
+			lastLogCreatedAt: window.to,
+			lastLogId: "meter",
+		});
+		// Metered $2 plus the account's three gateway calls; the other account's is excluded.
+		expect(await readBedrockMeterSpend(db, params)).toEqual({
+			coveredThrough: window.to,
+			sinceUsd: 2.75,
+			inWindowUsd: 0,
+			unpricedRows: 1,
+		});
+	});
+
 	it("subtracts only gateway Converse calls from the same account and region", async () => {
 		const db = await fixture();
 		const rows = await listGatewayBedrockConverseUsage(db, {

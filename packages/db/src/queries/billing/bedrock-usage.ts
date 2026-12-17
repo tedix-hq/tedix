@@ -3,9 +3,21 @@ import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedis";
+import { getGatewayLogIngestionCursor } from "../platform-job-storage";
 
 /** Sentinel gateway of call-cost rows metered from CloudWatch, not AI Gateway logs. */
 export const BEDROCK_METER_GATEWAY_ID = "aws-cloudwatch";
+
+/**
+ * Ingestion cursor key holding the time through which the meter has written
+ * every bucket of one organization's AWS account.
+ */
+export function bedrockMeterCoverageId(
+	organizationId: string,
+	accountId: string,
+) {
+	return `${BEDROCK_METER_GATEWAY_ID}:${organizationId}:${accountId}`;
+}
 
 /**
  * An execution is authorized shortly before its call is sent. Reading this
@@ -133,5 +145,48 @@ export async function sumBedrockAccountLedgerCost(
 			Number(metered?.unpricedRows ?? 0) + Number(gateway?.unpricedRows ?? 0),
 		meteredCostMicros,
 		gatewayCostMicros,
+	};
+}
+
+/**
+ * Bedrock spend in one AWS account since `since`, as far as the meter has
+ * covered it: CloudWatch rows plus AI Gateway calls, so runner Attempts and
+ * interactive chats are each counted once. Null until the meter has covered
+ * the account for this organization.
+ */
+export async function readBedrockMeterSpend(
+	db: DbClient,
+	params: {
+		organizationId: string;
+		accountId: string;
+		since: string;
+		windowStart: string;
+	},
+) {
+	const cursor = await getGatewayLogIngestionCursor(
+		db,
+		bedrockMeterCoverageId(params.organizationId, params.accountId),
+	);
+	if (!cursor) return null;
+	const coveredThrough = cursor.lastLogCreatedAt;
+	const sum = (from: string) =>
+		from < coveredThrough
+			? sumBedrockAccountLedgerCost(db, {
+					accountId: params.accountId,
+					meteredOrganizationId: params.organizationId,
+					from,
+					to: coveredThrough,
+				})
+			: null;
+	const windowFrom =
+		params.windowStart > params.since ? params.windowStart : params.since;
+	const sinceCost = await sum(params.since);
+	const windowCost =
+		windowFrom === params.since ? sinceCost : await sum(windowFrom);
+	return {
+		coveredThrough,
+		sinceUsd: (sinceCost?.costMicros ?? 0) / 1_000_000,
+		inWindowUsd: (windowCost?.costMicros ?? 0) / 1_000_000,
+		unpricedRows: sinceCost?.unpricedRows ?? 0,
 	};
 }

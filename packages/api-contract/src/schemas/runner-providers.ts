@@ -294,6 +294,14 @@ export const providerCreditPoolSchema = z
 	.strictObject({
 		originalUsd: poolUsd.positive(),
 		expiresAt: z.iso.datetime(),
+		/**
+		 * The AWS account the credits pay for. Clef then counts every Bedrock
+		 * call the usage meter records for it, chats outside Work included.
+		 */
+		awsAccountId: z
+			.string()
+			.regex(/^\d{12}$/)
+			.optional(),
 		budget: z
 			.strictObject({
 				period: z.enum(["day", "week"]),
@@ -372,7 +380,7 @@ export const runnerProviderSchema = z
 		creditPool: providerCreditPoolSchema
 			.optional()
 			.describe(
-				"Optional vendor credits for this route provider. Refresh the USD balance and its observation time at least daily. Include provider spend so far in the UTC day or Monday-based week when setting a budget.",
+				"Optional vendor credits for this route provider. Refresh the USD balance and its observation time at least daily. Include provider spend so far in the UTC day or Monday-based week when setting a budget. Set awsAccountId on a Bedrock pool to count every call in that account, chats included, from the Bedrock usage meter.",
 			),
 		/**
 		 * The owner's standing decision for an own key or gateway: a runner

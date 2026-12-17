@@ -9,6 +9,7 @@ import { bedrockMeterLogId, runBedrockUsageMeter } from "./bedrock-usage-meter";
 
 const mocks = vi.hoisted(() => ({
 	cursor: vi.fn(),
+	advance: vi.fn(),
 	existing: vi.fn(),
 	insert: vi.fn(),
 	gatewayUsage: vi.fn(),
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@tedix/db/queries/platform-job-storage", () => ({
 	getGatewayLogIngestionCursor: mocks.cursor,
+	advanceGatewayLogIngestionCursor: mocks.advance,
 }));
 vi.mock("@tedix/db/queries/tedi-usage", () => ({
 	getExistingGatewayLogIds: mocks.existing,
@@ -23,6 +25,8 @@ vi.mock("@tedix/db/queries/tedi-usage", () => ({
 }));
 vi.mock("@tedix/db/queries/billing/bedrock-usage", () => ({
 	BEDROCK_METER_GATEWAY_ID: "aws-cloudwatch",
+	bedrockMeterCoverageId: (org: string, account: string) =>
+		`aws-cloudwatch:${org}:${account}`,
 	listGatewayBedrockConverseUsage: mocks.gatewayUsage,
 	sumBedrockAccountLedgerCost: vi.fn(),
 }));
@@ -151,5 +155,32 @@ describe("runBedrockUsageMeter", () => {
 		// Cost evidence only: nothing settles it against Tedix credits.
 		expect(rows[0]!.executionId).toBeUndefined();
 		expect(rows[0]!.billingReservationId).toBeUndefined();
+		expect(mocks.advance).toHaveBeenCalledWith(
+			db,
+			expect.objectContaining({
+				gatewayId: `aws-cloudwatch:${ORG}:${ACCOUNT}`,
+				lastLogCreatedAt: "2026-12-09T11:45:00.000Z",
+			}),
+		);
+	});
+
+	it("keeps the account's coverage when a region fails, so pools do not miss its calls", async () => {
+		const reader = fakeReader({});
+		reader.readUsage = async ({ region }) => {
+			if (region === "eu-west-1") throw new Error("throttled");
+			return new Map();
+		};
+		const result = await runBedrockUsageMeter(db, env, {
+			now,
+			policy: {
+				...policy,
+				accounts: [
+					{ ...policy.accounts[0]!, regions: ["us-east-1", "eu-west-1"] },
+				],
+			},
+			reader,
+		});
+		expect(result.failures).toEqual(["111122223333/eu-west-1: throttled"]);
+		expect(mocks.advance).not.toHaveBeenCalled();
 	});
 });

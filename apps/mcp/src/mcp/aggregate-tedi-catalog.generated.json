@@ -9736,7 +9736,7 @@
 											"maximum": 10000000
 										},
 										"creditPool": {
-											"description": "Optional vendor credits for this route provider. Refresh the USD balance and its observation time at least daily. Include provider spend so far in the UTC day or Monday-based week when setting a budget.",
+											"description": "Optional vendor credits for this route provider. Refresh the USD balance and its observation time at least daily. Include provider spend so far in the UTC day or Monday-based week when setting a budget. Set awsAccountId on a Bedrock pool to count every call in that account, chats included, from the Bedrock usage meter.",
 											"type": "object",
 											"properties": {
 												"originalUsd": {
@@ -9748,6 +9748,10 @@
 													"type": "string",
 													"format": "date-time",
 													"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+												},
+												"awsAccountId": {
+													"type": "string",
+													"pattern": "^\\d{12}$"
 												},
 												"budget": {
 													"type": "object",
