@@ -395,10 +395,14 @@ export function SkillsPage({
 								{linkageDefinitions.isError &&
 									skills.data &&
 									skillEntries.length > 0 && (
-										<Text role="body" tone="secondary" className="m-0">
-											Automation details are unavailable right now — skills are
+										<EnrichmentErrorNote
+											label="automation details"
+											retry={linkageDefinitions.refetch}
+											retrying={linkageDefinitions.isFetching}
+										>
+											Automation details are unavailable right now. Skills are
 											listed without their kind.
-										</Text>
+										</EnrichmentErrorNote>
 									)}
 							</>
 						)}
@@ -455,10 +459,25 @@ export function SkillsPage({
 						{health.isError &&
 							definitions.data &&
 							workflowDefinitions.length > 0 && (
-								<Text role="body" tone="secondary" className="m-0">
-									Health evaluation is unavailable right now — definitions are
+								<EnrichmentErrorNote
+									label="workflow health"
+									retry={health.refetch}
+									retrying={health.isFetching}
+								>
+									Health evaluation is unavailable right now. Definitions are
 									listed without health and drift chips.
-								</Text>
+								</EnrichmentErrorNote>
+							)}
+						{schedules.isError &&
+							definitions.data &&
+							workflowDefinitions.length > 0 && (
+								<EnrichmentErrorNote
+									label="schedules"
+									retry={schedules.refetch}
+									retrying={schedules.isFetching}
+								>
+									Schedules are unavailable right now.
+								</EnrichmentErrorNote>
 							)}
 					</PageSection>
 				) : null}
@@ -481,6 +500,36 @@ export function SkillsPage({
 				/>
 			) : null}
 		</PageShell>
+	);
+}
+
+function EnrichmentErrorNote({
+	label,
+	retry,
+	retrying,
+	children,
+}: {
+	label: string;
+	retry: () => Promise<unknown>;
+	retrying: boolean;
+	children: string;
+}) {
+	return (
+		<div className="flex flex-wrap items-center gap-x-2">
+			<Text role="body" tone="secondary" className="m-0">
+				{children}
+			</Text>
+			<Button
+				type="button"
+				size="xs"
+				variant="outline"
+				aria-label={`Retry loading ${label}`}
+				loading={retrying}
+				onClick={() => void retry()}
+			>
+				Retry
+			</Button>
+		</div>
 	);
 }
 
