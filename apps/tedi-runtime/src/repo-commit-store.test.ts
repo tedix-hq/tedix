@@ -10,6 +10,8 @@ import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import type { DoSqlRunner } from "./brain-bridge-do";
 import { RepoCommitStore } from "./repo-commit-store";
+import type { RuntimeRepositoryHost } from "./runtime-repository";
+import { runtimeRepositoryCommits } from "./runtime-repository-commits";
 
 // ── Minimal in-memory SQL runner (mirrors cm-execution-approval.test.ts) ─────
 
@@ -509,5 +511,48 @@ function makeParkInput(id: string) {
 		failedAgain.length,
 		0,
 		"second failStuckParked call returns empty",
+	);
+}
+
+// A failed D1 approval lookup warns and leaves the commit parked.
+{
+	const runner = makeSqlRunner();
+	const store = new RepoCommitStore(runner);
+	const id = crypto.randomUUID();
+	const approvalRequestId = crypto.randomUUID();
+	const parked = store.park({ ...makeParkInput(id), approvalRequestId });
+	const warnings: unknown[][] = [];
+	const host = {
+		state: { tediId: "tedi-1" },
+		getSqlRunner: () => runner,
+		env: {
+			DB: {
+				prepare() {
+					throw new Error("D1 approval lookup failed");
+				},
+			},
+		},
+	} as unknown as RuntimeRepositoryHost;
+
+	const warn = console.warn;
+	try {
+		console.warn = (...args) => warnings.push(args);
+		await runtimeRepositoryCommits.drainPendingRepoCommits.call(host);
+	} finally {
+		console.warn = warn;
+	}
+
+	assert.deepEqual(store.get(id), parked);
+	assert.deepEqual(
+		warnings.find(
+			([message]) => message === "[repo_commit_drain] approval read failed",
+		),
+		[
+			"[repo_commit_drain] approval read failed",
+			{
+				approvalRequestId,
+				exception: { type: "UnknownThrown", cause: { type: "Error" } },
+			},
+		],
 	);
 }

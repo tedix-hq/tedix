@@ -99,15 +99,14 @@ export const runtimeRepositoryCommits = {
 				try {
 					const r = await getTediRuntimeApproval(db, approvalRequestId);
 					if (!r || r.tediId !== tid) return { status: "pending" };
-					let kind: unknown;
-					try {
-						kind = (JSON.parse(r.payload) as { kind?: unknown })?.kind;
-					} catch {
-						return { status: "pending" };
-					}
+					const kind = (JSON.parse(r.payload) as { kind?: unknown })?.kind;
 					if (kind !== REPO_COMMIT_WRITE_KIND) return { status: "pending" };
 					return { status: r.status, resolution: r.resolution };
-				} catch {
+				} catch (err) {
+					console.warn("[repo_commit_drain] approval read failed", {
+						approvalRequestId,
+						exception: exceptionTopology(err),
+					});
 					return { status: "pending" };
 				}
 			},
@@ -131,7 +130,11 @@ export const runtimeRepositoryCommits = {
 							approvalRow && approvalRow.tediId === tediId
 								? approvalRow.payload
 								: null;
-					} catch {
+					} catch (err) {
+						console.warn("[repo_commit_drain] approval read failed", {
+							approvalRequestId: row.approvalRequestId,
+							exception: exceptionTopology(err),
+						});
 						approvalPayloadJson = null;
 					}
 				}
