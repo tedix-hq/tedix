@@ -579,8 +579,10 @@ export class InkReplBridge implements ReplController {
 		try {
 			await this.#cancel(foreground.homeRunId, "canceled via Esc");
 		} catch {
-			// Best-effort: a failed cancel RPC leaves the run in flight; the
-			// operator can retry with Esc or `/cancel <homeRunId>`.
+			// A failed cancel leaves settlement to the active run.
+			this.#appendTranscript("error", [
+				`Couldn't interrupt run ${foreground.homeRunId}. To retry, use /cancel ${foreground.homeRunId}.`,
+			]);
 		}
 	}
 
@@ -602,6 +604,10 @@ export class InkReplBridge implements ReplController {
 			this.#lastActivityAt = 0;
 			this.#lifecycle = "idle";
 		}
+		this.#appendTranscript(speaker, lines);
+	}
+
+	#appendTranscript(speaker: string, lines: string[]): void {
 		const item: TranscriptItem = {
 			id: `b${(this.#seq++).toString()}`,
 			speaker,
