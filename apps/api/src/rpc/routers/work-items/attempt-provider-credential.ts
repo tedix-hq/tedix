@@ -12,6 +12,7 @@ import {
 	unreadableKeyMessage,
 } from "../../../services/provider-key-admission";
 import { awsSessionCredentials } from "../../../services/provider-key-session";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { resolveAttemptIdentity } from "./attempt-start";
@@ -141,9 +142,14 @@ export const issueAttemptProviderCredentialProcedure =
 					provider: route.providerId,
 					model: route.model,
 				}).catch((error: unknown) => {
+					console.error({
+						component: "api.attempt-provider-credential",
+						event: "attempt_relay_key_mint_failed",
+						exception: safeExceptionTopology(error),
+					});
 					throw createError(
 						ErrorCodes.SERVICE_UNAVAILABLE,
-						String(error instanceof Error ? error.message : error),
+						"Tedix could not issue a relay key for this Attempt; retry shortly",
 					);
 				});
 				return {

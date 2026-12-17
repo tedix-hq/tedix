@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 	policy: vi.fn(),
 	secret: vi.fn(),
 	session: vi.fn(),
+	mintFailure: undefined as Error | undefined,
 }));
 vi.mock("@tedix/db/queries/control-plane/system-policy", async (original) => ({
 	...(await original<Record<string, unknown>>()),
@@ -32,6 +33,19 @@ vi.mock("@tedix/db/utils/secrets-encryption", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	decryptSecret: async () => secret,
 }));
+vi.mock("../../../services/attempt-gateway-relay", async (original) => {
+	const actual =
+		await original<typeof import("../../../services/attempt-gateway-relay")>();
+	return {
+		...actual,
+		mintAttemptGatewayKey: (
+			...args: Parameters<typeof actual.mintAttemptGatewayKey>
+		) =>
+			mocks.mintFailure
+				? Promise.reject(mocks.mintFailure)
+				: actual.mintAttemptGatewayKey(...args),
+	};
+});
 vi.mock("../../../services/provider-key-session", () => ({
 	awsSessionCredentials: mocks.session,
 }));
@@ -46,6 +60,8 @@ afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	vi.resetAllMocks();
+	vi.restoreAllMocks();
+	mocks.mintFailure = undefined;
 });
 
 const key = {
@@ -615,6 +631,26 @@ describe("own-key credentials for an Attempt", () => {
 			stubUpstream(() => new Response(null, { status }));
 			expect((await relay(body)).status).toBe(status);
 		}
+	});
+
+	it("returns a fixed message when the relay key cannot be minted and logs no error text", async () => {
+		const as = fixture(gatewayRoute);
+		mocks.providers.mockResolvedValue(gatewayAt("https://llm.example.com/v1"));
+		const leaked = "signing failed with platform-token near secret-material";
+		mocks.mintFailure = new Error(leaked);
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const failure = await call(as("runner"), "gateway/acme").catch(
+			(error: unknown) => error,
+		);
+		expect(failure).toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			message:
+				"Tedix could not issue a relay key for this Attempt; retry shortly",
+		});
+		expect(logged).toHaveBeenCalledWith(
+			expect.objectContaining({ event: "attempt_relay_key_mint_failed" }),
+		);
+		expect(JSON.stringify(logged.mock.calls)).not.toContain("secret-material");
 	});
 
 	it("holds one Bedrock key's chat, relayed and direct coding calls to its monthly limit", async () => {
