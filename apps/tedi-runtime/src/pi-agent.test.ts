@@ -184,6 +184,24 @@ function test(name: string, fn: () => Promise<void>) {
 	tests.push([name, fn]);
 }
 
+test("Telegram keeps an emoji intact at the reply chunk limit", async () => {
+	const f = fixture();
+	const prefix = "a".repeat(3499);
+	const suffix = "😀more";
+	f.host.runTurn = async () => prefix + suffix;
+	const chunks: string[] = [];
+	const post = f.thread.post;
+	f.thread.post = async (body) => {
+		chunks.push(body.markdown);
+		return post(body);
+	};
+
+	f.create();
+	await FakeChat.latest.direct(f.thread, message, undefined, undefined);
+
+	assert.deepEqual(chunks, [prefix, suffix]);
+});
+
 test("eviction after persisted ingress before fiber admission resumes once with immutable identity", async () => {
 	const f = fixture();
 	f.host.startFiber = async () => {

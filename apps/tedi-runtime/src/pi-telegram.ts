@@ -84,7 +84,11 @@ function split(text: string): string[] {
 	while (remaining.length > 3500) {
 		let boundary = remaining.lastIndexOf("\n", 3500);
 		if (boundary < 1750) boundary = remaining.lastIndexOf(" ", 3500);
-		if (boundary < 1750) boundary = 3500;
+		if (boundary < 1750) {
+			boundary = 3500;
+			const lastUnit = remaining.charCodeAt(boundary - 1);
+			if (lastUnit >= 0xd800 && lastUnit <= 0xdbff) boundary--;
+		}
 		chunks.push(remaining.slice(0, boundary));
 		remaining = remaining.slice(boundary);
 	}
