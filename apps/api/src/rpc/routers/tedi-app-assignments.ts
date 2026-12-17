@@ -324,7 +324,7 @@ const updateRoleProcedure = authedOs.updateRole
 					console.error("[FGA] Role change recovery audit unavailable");
 				}
 				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
+					ErrorCodes.BAD_GATEWAY,
 					recovered
 						? "Role change failed; original access was restored"
 						: "Role change failed; access requires reconciliation",

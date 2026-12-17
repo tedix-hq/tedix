@@ -359,7 +359,10 @@ describe("updateRole surfaces the AIH client sync outcome", () => {
 
 		await expect(
 			client.updateRole({ assignmentId: ASSIGNMENT_ID, role: "observer" }),
-		).rejects.toThrow();
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "Role change failed; original access was restored",
+		});
 		expect(mocks.revokeAppAccess).not.toHaveBeenCalled();
 		expect(mocks.deleteAppRelation).toHaveBeenCalledWith(
 			{},
@@ -389,7 +392,10 @@ describe("updateRole surfaces the AIH client sync outcome", () => {
 
 		await expect(
 			client.updateRole({ assignmentId: ASSIGNMENT_ID, role: "observer" }),
-		).rejects.toThrow();
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "Role change failed; access requires reconciliation",
+		});
 		expect(mocks.grantAppOperator).toHaveBeenCalledTimes(1);
 		expect(mocks.emitAuditEvent.mock.calls[1]?.[1].action).toBe(
 			"tedi_app_assignment.role_change_recovery_failed",
@@ -434,7 +440,10 @@ describe("updateRole surfaces the AIH client sync outcome", () => {
 
 		await expect(
 			client.updateRole({ assignmentId: ASSIGNMENT_ID, role: "observer" }),
-		).rejects.toThrow();
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "Role change failed; original access was restored",
+		});
 		expect(mocks.grantAppOperator).toHaveBeenCalledTimes(1);
 		expect(mocks.deleteAppRelation).toHaveBeenCalledTimes(2);
 		expect(mocks.emitAuditEvent.mock.calls[1]?.[1].action).toBe(
