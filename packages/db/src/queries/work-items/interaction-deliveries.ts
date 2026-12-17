@@ -120,7 +120,7 @@ export async function listUndeliveredWorkInteractionResponses(
 			),
 		)
 		.orderBy(workInteractionResponses.respondedAt, workInteractionResponses.id)
-		.limit(Math.min(p.limit ?? 50, 100));
+		.limit(Math.min(Math.max(p.limit ?? 50, 1), 100));
 }
 
 export interface RecordWorkInteractionDeliveriesParams {

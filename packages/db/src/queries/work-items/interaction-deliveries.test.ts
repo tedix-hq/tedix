@@ -13,7 +13,7 @@ const USER = { type: "user" as const, id: "user-a" };
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const OTHER_SESSION = "22222222-2222-4222-8222-222222222222";
 
-function fixture() {
+function fixture(extraAnswers = 0) {
 	const sqlite = createMigratedSqlite();
 	sqlite
 		.prepare(
@@ -172,6 +172,20 @@ function fixture() {
 		VALUES ('r-fix','org','q-auto',3,'fence','user',?,'Hold it','answer',0,?,'2026-10-09T10:25:00.000Z')`,
 		)
 		.run(USER.id, JSON.stringify({ source: "tedix-os", corrects: "r-auto" }));
+	for (let index = 0; index < extraAnswers; index++) {
+		const questionId = `q-extra-${index}`;
+		question.run(questionId, "Extra question", USER.id, USER.id, meta(SESSION));
+		answer.run(
+			`r-extra-${index}`,
+			questionId,
+			"user",
+			USER.id,
+			"Extra answer",
+			1,
+			"{}",
+			"2026-10-09T10:30:00.000Z",
+		);
+	}
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
 
@@ -206,6 +220,21 @@ describe("Work interaction delivery ledger", () => {
 			host: "codex",
 		});
 		expect(forSession.map((row) => row.responseId)).toEqual(["r-codex"]);
+	});
+
+	it("clamps the undelivered answer limit to 1–100", async () => {
+		const { db } = fixture(101);
+		const params = { orgId: "org", actor: USER, respondedAfter: AFTER };
+		const smallest = await listUndeliveredWorkInteractionResponses(db, {
+			...params,
+			limit: -1,
+		});
+		expect(smallest.map((row) => row.responseId)).toEqual(["r-older"]);
+		const largest = await listUndeliveredWorkInteractionResponses(db, {
+			...params,
+			limit: 1000,
+		});
+		expect(largest).toHaveLength(100);
 	});
 
 	it("never lists a closure that asked for no delivery, ledgered or not", async () => {
