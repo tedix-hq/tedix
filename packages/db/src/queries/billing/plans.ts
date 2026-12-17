@@ -391,6 +391,32 @@ export async function correctBillingAccountPeriod(
 	return updated;
 }
 
+function lastUtcDay(year: number, month: number): number {
+	return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+}
+
+/**
+ * The end of the monthly period after `periodStart`→`periodEnd`, clamped to
+ * the target month's last day. A period clamped to a month end (31 Jan →
+ * 28 Feb) keeps its anchor through the start date, so the next one ends on
+ * 31 Mar rather than drifting to 28 Mar.
+ */
+function nextBillingPeriodEnd(periodStart: string, periodEnd: string): string {
+	const end = new Date(periodEnd);
+	const year = end.getUTCFullYear();
+	const month = end.getUTCMonth();
+	let anchorDay = end.getUTCDate();
+	if (anchorDay === lastUtcDay(year, month))
+		anchorDay = Math.max(anchorDay, new Date(periodStart).getUTCDate());
+	const next = new Date(end);
+	next.setUTCDate(1);
+	next.setUTCMonth(month + 1);
+	next.setUTCDate(
+		Math.min(anchorDay, lastUtcDay(next.getUTCFullYear(), next.getUTCMonth())),
+	);
+	return next.toISOString();
+}
+
 export async function rollBillingPeriods(
 	db: DbClient,
 	now: string,
@@ -406,9 +432,8 @@ export async function rollBillingPeriods(
 			),
 		)
 		.limit(500);
-	let renewed = 0;
-	let suspendedTrials = 0;
 	const statements: BatchItem<"sqlite">[] = [];
+	const kinds: ("renewed" | "suspendedTrial")[] = [];
 	for (const account of expired) {
 		if (account.status === "trial") {
 			statements.push(
@@ -427,14 +452,13 @@ export async function rollBillingPeriods(
 								account.entitlementVersion,
 							),
 						),
-					),
+					)
+					.returning({ organizationId: billingAccounts.organizationId }),
 			);
-			suspendedTrials++;
+			kinds.push("suspendedTrial");
 			continue;
 		}
 		const nextStart = account.periodEnd;
-		const nextEndDate = new Date(nextStart);
-		nextEndDate.setUTCMonth(nextEndDate.getUTCMonth() + 1);
 		// Included credits belong to their period: advancing the window starts
 		// a fresh allowance. Top-up credits keep their own expiry.
 		statements.push(
@@ -442,7 +466,7 @@ export async function rollBillingPeriods(
 				.update(billingAccounts)
 				.set({
 					periodStart: nextStart,
-					periodEnd: nextEndDate.toISOString(),
+					periodEnd: nextBillingPeriodEnd(account.periodStart, nextStart),
 					entitlementVersion: account.entitlementVersion + 1,
 					updatedAt: now,
 				})
@@ -451,12 +475,22 @@ export async function rollBillingPeriods(
 						eq(billingAccounts.organizationId, account.organizationId),
 						eq(billingAccounts.entitlementVersion, account.entitlementVersion),
 					),
-				),
+				)
+				.returning({ organizationId: billingAccounts.organizationId }),
 		);
-
-		renewed++;
+		kinds.push("renewed");
 	}
-	if (statements.length > 0) await db.batch(batchNonEmpty(statements));
+	let renewed = 0;
+	let suspendedTrials = 0;
+	if (statements.length === 0) return { renewed, suspendedTrials };
+	// A row whose entitlementVersion moved since the select is not written;
+	// count only the rows each update actually returned.
+	const results = (await db.batch(batchNonEmpty(statements))) as unknown[][];
+	results.forEach((rows, index) => {
+		if (rows.length === 0) return;
+		if (kinds[index] === "renewed") renewed++;
+		else suspendedTrials++;
+	});
 	return { renewed, suspendedTrials };
 }
 

@@ -9,7 +9,7 @@ import {
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
-import { correctBillingAccountPeriod } from "./plans";
+import { correctBillingAccountPeriod, rollBillingPeriods } from "./plans";
 
 const NOW = "2026-09-15T12:00:00.000Z";
 
@@ -162,5 +162,22 @@ describe("correctBillingAccountPeriod", () => {
 				reason: "   ",
 			}),
 		).rejects.toThrow(/must record a reason/);
+	});
+});
+
+describe("rollBillingPeriods", () => {
+	it("clamps a month-end period to the next month's last day without drifting", async () => {
+		const db = setup("2026-12-31T00:00:00.000Z", "2027-01-31T00:00:00.000Z");
+		const periodEnd = async () =>
+			(await db.query.billingAccounts.findFirst())?.periodEnd;
+
+		expect(await rollBillingPeriods(db, "2027-01-31T00:00:01.000Z")).toEqual({
+			renewed: 1,
+			suspendedTrials: 0,
+		});
+		expect(await periodEnd()).toBe("2027-02-28T00:00:00.000Z");
+
+		await rollBillingPeriods(db, "2027-02-28T00:00:01.000Z");
+		expect(await periodEnd()).toBe("2027-03-31T00:00:00.000Z");
 	});
 });
