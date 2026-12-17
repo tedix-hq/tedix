@@ -1112,6 +1112,16 @@ async function publishHiddenActions(
 	}
 }
 
+it("rejects malformed activity cursors", async () => {
+	const owner = member(createEnv(), OWNER);
+	await expectEachRejects(
+		{ code: "BAD_REQUEST", message: "Invalid activity cursor" },
+		["x", "", "{}"].map(
+			(before) => () => owner.workspaces.activity({ before }),
+		),
+	);
+});
+
 it("continues beyond an empty filtered page without skipping recorded activity", async () => {
 	const env = createEnv();
 	const owner = member(env, OWNER);

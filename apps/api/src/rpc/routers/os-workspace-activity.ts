@@ -20,7 +20,7 @@ import {
 import type { WorkspaceActivityRow } from "@tedix/db/schema/workspace-feed";
 import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
-import { type BaseContext } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
@@ -160,6 +160,10 @@ async function visibleWorkspaceActivity(
 const activity = readOs.workspaces.activity
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
+		let cursor = decodeCursor(input.before);
+		if (input.before !== undefined && !cursor) {
+			throw createError(ErrorCodes.BAD_REQUEST, "Invalid activity cursor");
+		}
 		const organizationId = context.organizationId;
 		const viewer = await resolveOsWorkspaceViewer(context);
 		// Bound database scans and downstream source authorization independently.
@@ -168,7 +172,6 @@ const activity = readOs.workspaces.activity
 		const batchSize = Math.min(input.limit, ACTIVITY_SCAN_BATCH);
 		const items: WorkspaceActivityItem[] = [];
 		const budget = { sources: 50, exhausted: false };
-		let cursor = decodeCursor(input.before);
 		let last: WorkspaceActivityRow | undefined;
 		let examined = 0;
 		let more = false;
