@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { briefRepository } from "@tedix/context-core/situational-recall";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { repoSlug } from "./hooks/prompt-context-boundary";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
 	mkdirSync,
 	readdirSync,
@@ -405,7 +405,7 @@ export async function runWorkCommandGroup(
 	return 0;
 }
 
-/** Only a lane explicitly registered by this host session is heartbeated. */
+/** Heartbeat this host's registered lanes without holding up the Stop hook. */
 export function heartbeatLaneSession(
 	session: string,
 	env: NodeJS.ProcessEnv,
@@ -417,14 +417,25 @@ export function heartbeatLaneSession(
 	} catch {
 		return;
 	}
+	const [executable, prefix] = selfCommand();
 	for (const file of files) {
 		if (!file.endsWith(".json")) continue;
 		try {
 			const lane = JSON.parse(readFileSync(join(dir, file), "utf8")) as Lane;
-			if (lane.session === session && lane.id)
-				work(["heartbeat", lane.id], lane);
+			if (lane.session !== session || !lane.id) continue;
+			const child = spawn(
+				executable,
+				[...prefix, ...lane.scope, "work", "heartbeat", lane.id, "--json"],
+				{
+					env: { ...process.env, TEDIX_AGENT_SESSION: lane.session },
+					detached: process.platform !== "win32",
+					stdio: "ignore",
+				},
+			);
+			child.on("error", () => {});
+			child.unref();
 		} catch {
-			/* A hook cannot revive an expired or replaced Attempt. */
+			/* An unreadable lane must not stop the hook or the other lanes. */
 		}
 	}
 }
