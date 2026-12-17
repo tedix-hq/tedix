@@ -46,6 +46,7 @@ export interface CaptureCheckReport {
 	since: string;
 	through: string;
 	chats: CaptureCheckRow[];
+	note?: string;
 }
 
 function text(
@@ -456,8 +457,11 @@ export function renderCaptureCheck(report: CaptureCheckReport, json: boolean) {
 	const lines = [
 		`Capture check ${report.since.slice(0, 10)} through ${report.through.slice(0, 10)}`,
 	];
+	if (report.note) lines.push(report.note);
 	if (!report.chats.length)
-		return `${lines[0]}\nNo recent local Claude Code, Codex, OpenCode or Devin chats found.`;
+		lines.push(
+			"No recent local Claude Code, Codex, OpenCode or Devin chats found.",
+		);
 	for (const chat of report.chats) {
 		lines.push(
 			`${chat.status.padEnd(8)} ${chat.harness.padEnd(11)} ${chat.sessionKey} transcript ${chat.transcript.prompts} prompts/${chat.transcript.turns} turns; stored ${chat.stored.prompts}/${chat.stored.turns}; pending ${chat.pending.prompts}/${chat.pending.turns}${chat.reason ? `; ${chat.reason}` : ""}`,

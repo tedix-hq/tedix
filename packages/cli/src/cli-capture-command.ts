@@ -14,8 +14,10 @@ import { topLevelHelp } from "./command-help";
 import type { TedixHomeClient } from "./home-client";
 import { type CliOptions } from "./shared";
 
+const MAX_CAPTURE_EVENT_PAGES = 50;
+
 export async function runCaptureCommand(
-	client: TedixHomeClient,
+	client: Pick<TedixHomeClient, "runCode">,
 	options: CliOptions,
 	workspaceName: string,
 ) {
@@ -32,8 +34,11 @@ export async function runCaptureCommand(
 	const since = new Date(through.getTime() - days * 86_400_000);
 	const local = discoverLocalChats(process.env, since, limit);
 	const stored = [];
-	let cursor: unknown;
-	do {
+	const seenCursors = new Set<string>();
+	let cursor: ReturnType<
+		typeof ListAgentSessionEventsResultSchema.parse
+	>["nextCursor"] = null;
+	for (let pageIndex = 0; pageIndex < MAX_CAPTURE_EVENT_PAGES; pageIndex++) {
 		const input = {
 			since: since.toISOString(),
 			until: through.toISOString(),
@@ -52,8 +57,15 @@ export async function runCaptureCommand(
 			codeOutputValue(normalized, false),
 		);
 		stored.push(...page.data);
-		cursor = page.nextCursor ?? undefined;
-	} while (cursor);
+		cursor = page.nextCursor;
+		if (!cursor) break;
+		const key = JSON.stringify([cursor.sourceAt, cursor.id, cursor.snapshotId]);
+		if (seenCursors.has(key))
+			throw new Error(
+				"Capture check stopped: the server returned a repeated cursor for stored events.",
+			);
+		seenCursors.add(key);
+	}
 	const pending = readPendingEvents(process.env, {
 		workspace: workspaceName,
 		...(options.organization ? { organization: options.organization } : {}),
@@ -64,6 +76,11 @@ export async function runCaptureCommand(
 				since: since.toISOString(),
 				through: through.toISOString(),
 				chats: reconcileCapture(local, stored, pending),
+				...(cursor
+					? {
+							note: `Stored event results truncated after ${MAX_CAPTURE_EVENT_PAGES} pages; chat statuses may be incomplete.`,
+						}
+					: {}),
 			},
 			options.json,
 		),
