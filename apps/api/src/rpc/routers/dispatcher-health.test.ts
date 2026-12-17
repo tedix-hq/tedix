@@ -3,6 +3,7 @@ import { EMPTY_RUNNER_AWAKE_MASK } from "@tedix/api-contract/schemas/runner-thro
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
 import * as workEvents from "@tedix/db/queries/work-items/events";
 import { saveRunnerThroughput } from "@tedix/db/queries/runner-throughput";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -928,6 +929,50 @@ describe("dispatcher health router", () => {
 			NOW,
 		);
 		deployments.mockRestore();
+	});
+
+	it("finds Work Item routing decisions in the requested window even after 30 newer decisions", async () => {
+		const db = createDbClient(
+			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+		);
+		const decision = {
+			organizationId: "org-1",
+			mode: "adaptive",
+			modeSource: "default",
+			status: "ok",
+			offered: ["codex"],
+			model: "test-model",
+			latencyMs: 1,
+		} satisfies Omit<
+			Parameters<typeof insertRoutingDecision>[1],
+			"id" | "createdAt"
+		>;
+		for (let index = 0; index < 30; index++) {
+			await insertRoutingDecision(db, {
+				...decision,
+				id: `unlinked-${index}`,
+				createdAt: NOW,
+			});
+		}
+		const since = "2026-10-30T09:00:00.000Z";
+		const workItemId = "11111111-1111-4111-8111-111111111111";
+		await insertRoutingDecision(db, {
+			...decision,
+			id: "in-window",
+			workItemId,
+			createdAt: since,
+		});
+		await insertRoutingDecision(db, {
+			...decision,
+			id: "before-window",
+			workItemId,
+			createdAt: "2026-10-30T08:59:59.999Z",
+		});
+
+		const { routing } = await client("org-1", { db }).getSupervisorActivity({
+			since: "2026-10-30T09:00:00Z",
+		});
+		expect(routing).toMatchObject([{ id: "in-window", workItemId, at: since }]);
 	});
 
 	it("rejects an authenticated caller without an organization", async () => {

@@ -80,7 +80,7 @@ export const dispatcherHealthContract = oc
 				path: "/supervisor/activity",
 				summary: "Read live deployments and recent routing decisions",
 				description:
-					"List deployments since the requested time and show the latest routing decisions. The deployment window starts at midnight UTC today when since is omitted.",
+					"List deployments and the latest Work Item routing decisions since the requested time. Both start at midnight UTC today when since is omitted.",
 			})
 			.input(
 				z.object({

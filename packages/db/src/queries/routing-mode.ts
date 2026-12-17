@@ -8,6 +8,7 @@ import {
 	eq,
 	getColumns,
 	gte,
+	isNotNull,
 	isNull,
 	lt,
 	lte,
@@ -142,13 +143,28 @@ export async function insertRoutingDecision(
 
 export async function listRecentRoutingDecisions(
 	db: DbQueryClient,
-	params: { organizationId: string; limit: number },
+	params: {
+		organizationId: string;
+		limit: number;
+		workItemsOnly?: boolean;
+		since?: string;
+	},
 ): Promise<RoutingDecisionRow[]> {
 	const routingDecisions = coreTable(db, d1RoutingDecisions);
 	return db
 		.select()
 		.from(routingDecisions)
-		.where(eq(routingDecisions.organizationId, params.organizationId))
+		.where(
+			and(
+				eq(routingDecisions.organizationId, params.organizationId),
+				params.workItemsOnly
+					? isNotNull(routingDecisions.workItemId)
+					: undefined,
+				params.since
+					? gte(routingDecisions.createdAt, params.since)
+					: undefined,
+			),
+		)
 		.orderBy(desc(routingDecisions.createdAt))
 		.limit(Math.min(Math.max(params.limit, 1), 100));
 }

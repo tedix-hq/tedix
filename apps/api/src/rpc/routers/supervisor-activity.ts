@@ -40,17 +40,24 @@ export const getSupervisorActivity = os.getSupervisorActivity
 	.handler(async ({ context, input }) => {
 		const now = new Date();
 		const until = now.toISOString();
-		const since = input.since ?? `${until.slice(0, 10)}T00:00:00.000Z`;
-		const sinceMs = Date.parse(since);
+		const sinceMs = Date.parse(
+			input.since ?? `${until.slice(0, 10)}T00:00:00.000Z`,
+		);
 		const nowMs = now.getTime();
 		if (sinceMs < nowMs - 48 * 60 * 60_000 || sinceMs > nowMs)
 			throw baseErrorConstructors.BAD_REQUEST({
 				message: "Choose a start within the last 48 hours",
 			});
+		const since = new Date(sinceMs).toISOString();
 		const organizationId = requireOrgId(context);
 		const [deployments, decisions] = await Promise.all([
 			listLiveWorkDeployments(context.db, organizationId, since, until),
-			listRecentRoutingDecisions(context.db, { organizationId, limit: 30 }),
+			listRecentRoutingDecisions(context.db, {
+				organizationId,
+				limit: 30,
+				workItemsOnly: true,
+				since,
+			}),
 		]);
 		return {
 			...deployments,
