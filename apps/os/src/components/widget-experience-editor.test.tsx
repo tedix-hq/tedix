@@ -23,10 +23,8 @@ vi.mock("@/lib/query-options/admin", () => ({
 		queryKey: ["organization", id],
 	}),
 }));
-import {
-	ExperienceEditor,
-	mergeExperienceDraft,
-} from "./widget-experience-editor";
+import { ExperienceEditor } from "./widget-experience-editor";
+import { mergeExperienceDraft } from "./widget-experience-draft";
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
