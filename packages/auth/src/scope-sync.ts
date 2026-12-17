@@ -10,7 +10,7 @@
  * This utility ensures the scope definitions stay in sync with tool changes.
  */
 
-import { hasScope, PLATFORM_SCOPES } from "@tedix/mcp-shared/auth/scopes";
+import { PLATFORM_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import {
 	resolveMcpToolRequiredScopes,
 	resolveMcpToolNamespace,
@@ -143,27 +143,4 @@ export function generateScopeManifest(params: {
 		platformScopes: params.platformScopes ?? [...PLATFORM_SCOPES],
 		generatedAt: new Date().toISOString(),
 	};
-}
-
-// =============================================================================
-// POLICY SCOPE VALIDATION
-// =============================================================================
-
-/**
- * Validate that JWT scopes satisfy a tool's required scope.
- * Descope policies filter scopes at token issuance — this runtime check
- * verifies the JWT contains the required scope.
- *
- * @param jwtScopes - Space-separated or array of scopes from the JWT
- * @param requiredScope - The scope required for the tool
- * @returns Whether the JWT has the required scope
- */
-export function validatePolicyScope(
-	jwtScopes: string | string[],
-	requiredScope: string,
-): boolean {
-	const scopes = Array.isArray(jwtScopes)
-		? jwtScopes
-		: jwtScopes.split(" ").filter(Boolean);
-	return hasScope(scopes, requiredScope);
 }
