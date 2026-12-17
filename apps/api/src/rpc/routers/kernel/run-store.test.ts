@@ -299,6 +299,61 @@ describe("normalizeHomeRunRecord", () => {
 		}
 	});
 
+	it.each([
+		{
+			name: "terminal output-message stamp",
+			overrides: { status: "completed", completedAt: NOW },
+			patch: { outputMessageId: asyncCompletionAssistantMessageId("run-1") },
+		},
+		{
+			name: "stale dispatch failure write",
+			overrides: {
+				startedAt: "2000-01-01T00:00:00.000Z",
+				metadata: { staleDispatchObservedAt: "2000-01-01T00:02:00.000Z" },
+			},
+			patch: { status: "failed" },
+		},
+	])(
+		"keeps the run set readable when the $name rejects",
+		async ({ overrides, patch }) => {
+			const row = makeRunRow({
+				delegatedTediId: "worker",
+				childRunId: "child",
+				...overrides,
+			});
+			const otherRow = makeRunRow({ id: "run-2" });
+			const update = vi
+				.spyOn(runUpdates, "updateKernelRuntimeRunForOrg")
+				.mockRejectedValue(new Error("D1 write unavailable"));
+			const ledger = vi
+				.spyOn(runReads, "hasUnacceptedChatDispatch")
+				.mockResolvedValue(false);
+			try {
+				const result = await reconcileHomeRunRowsFromChildStatus(
+					{ db: {} } as BaseContext,
+					{
+						rows: [row, otherRow],
+						childRunStatuses: new Map(),
+						repairTerminal: true,
+					},
+				);
+				expect(update).toHaveBeenCalledWith(
+					{},
+					expect.objectContaining({
+						id: row.id,
+						patch: expect.objectContaining(patch),
+					}),
+				);
+				expect(result[0]).toBe(row);
+				expect(result[0]?.outputMessageId).toBeNull();
+				expect(result[1]).toBe(otherRow);
+			} finally {
+				update.mockRestore();
+				ledger.mockRestore();
+			}
+		},
+	);
+
 	it("reads a persisted marker-only 'partial' as failed with the runtime's stop reason", () => {
 		// Older rows persisted `partial` for a stop that left only the runtime's
 		// early-stop notice behind. Nothing was produced: that is a failed run.

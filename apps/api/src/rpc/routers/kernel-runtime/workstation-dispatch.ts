@@ -34,8 +34,9 @@ export function runWorkstationWorkOrderDispatch(
 					delegateToTediId: args.delegateToTediId,
 					metadata: args.metadata,
 				}),
-			recordDispatchFailure: (args) =>
-				recordHomeDelegationDispatchFailure(context, args),
+			recordDispatchFailure: async (args) => {
+				await recordHomeDelegationDispatchFailure(context, args);
+			},
 		},
 		{
 			content: input.content,

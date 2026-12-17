@@ -39,7 +39,7 @@ export async function recordHomeDelegationDispatchFailure(
 		reason?: "dispatch_failed" | "runtime_unavailable";
 		runId: string;
 	},
-): Promise<void> {
+): Promise<boolean> {
 	const failedAt = input.failedAt ?? nowIso();
 	const reason = input.reason ?? "dispatch_failed";
 	// A transport failure does not revoke a dispatch already accepted by the child.
@@ -146,11 +146,13 @@ export async function recordHomeDelegationDispatchFailure(
 			},
 			createdAt: failedAt,
 		});
+		return true;
 	} catch (error) {
 		console.warn("[kernelRuntime] delegated dispatch failure write failed", {
 			childRunId: input.childRunId,
 			error: errorMessage(error),
 			runId: input.runId,
 		});
+		return false;
 	}
 }

@@ -252,12 +252,20 @@ export async function reconcileHomeRunRowsFromChildStatus(
 				if (isTerminalHomeRunStatus(row.status as TediRunStatus)) {
 					const outputMessageId = asyncCompletionAssistantMessageId(row.id);
 					if (row.outputMessageId !== outputMessageId) {
-						await updateKernelRuntimeRunForOrg(context.db, {
-							organizationId: row.organizationId,
-							id: row.id,
-							patch: { outputMessageId },
-						});
-						row.outputMessageId = outputMessageId;
+						try {
+							await updateKernelRuntimeRunForOrg(context.db, {
+								organizationId: row.organizationId,
+								id: row.id,
+								patch: { outputMessageId },
+							});
+							row.outputMessageId = outputMessageId;
+						} catch (error) {
+							console.warn("[kernelRuntime] output-message stamp failed", {
+								runId: row.id,
+								error: errorMessage(error),
+							});
+							return canceledStopRow ?? row;
+						}
 					}
 					const run = normalizeHomeRunRecord(row, input.childRunStatuses);
 					const runMetadata = nonNullRecord(run.metadata) ?? {};
@@ -403,17 +411,26 @@ export async function reconcileHomeRunRowsFromChildStatus(
 					progress,
 					source: "kernelRuntime.delegateDispatch",
 				};
-				await recordHomeDelegationDispatchFailure(context, {
-					childConversationId: row.childConversationId,
-					childRunId: row.childRunId,
-					conversationId: row.conversationId,
-					delegatedTediId: row.delegatedTediId,
-					error,
-					existingMetadata: nonNullRecord(row.metadata),
-					failedAt,
-					organizationId: row.organizationId,
-					runId: row.id,
-				});
+				try {
+					const recorded = await recordHomeDelegationDispatchFailure(context, {
+						childConversationId: row.childConversationId,
+						childRunId: row.childRunId,
+						conversationId: row.conversationId,
+						delegatedTediId: row.delegatedTediId,
+						error,
+						existingMetadata: nonNullRecord(row.metadata),
+						failedAt,
+						organizationId: row.organizationId,
+						runId: row.id,
+					});
+					if (!recorded) return row;
+				} catch (error) {
+					console.warn("[kernelRuntime] stale dispatch failure repair failed", {
+						runId: row.id,
+						error: errorMessage(error),
+					});
+					return row;
+				}
 				return {
 					...row,
 					status: "failed",
