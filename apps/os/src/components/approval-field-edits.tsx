@@ -28,6 +28,7 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
@@ -137,9 +138,7 @@ export function ApprovalFieldEdits({
 				]);
 		} catch (cause) {
 			setError(
-				cause instanceof Error
-					? cause.message
-					: "Your changes could not be saved. Try again.",
+				errorMessage(cause, "Your changes could not be saved. Try again."),
 			);
 		} finally {
 			setSaving(false);
