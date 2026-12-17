@@ -333,6 +333,34 @@ describe("structured lane results", () => {
 			),
 		).toThrow(LaneResultWorkMismatchError);
 	});
+	it("settles a structured Check verdict without an echoed contract version", () => {
+		const { contractVersion, ...echo } = {
+			workItemId: wait.workItemId,
+			workVersion: wait.workVersion,
+			outcomeText: wait.outcomeText,
+			contractVersion: 7,
+		};
+		const verdict = {
+			...echo,
+			outcome: "review_verdict",
+			verdict: "pass",
+			evidence: "Checked the owner controls",
+		} as const;
+		const admitted = { ...echo, contractVersion };
+		const warnings: string[] = [];
+		const result = validateCheckResult(
+			parseLaneResult(`TEDIX_LANE_RESULT ${JSON.stringify(verdict)}`),
+			undefined,
+		);
+		expect(
+			reconcileLaneResultFence(result, admitted, (message) =>
+				warnings.push(message),
+			),
+		).toEqual({ ...verdict, contractVersion });
+		expect(warnings).toEqual([
+			expect.stringContaining("contractVersion expected 7, got undefined"),
+		]);
+	});
 	it("releases only a complete resolving response from the exact human", () => {
 		expect(laneWaitResponse(wait, interaction())).toBe(responseId);
 		// A runner on an older CLI still sees the answer when the server adds fields.
