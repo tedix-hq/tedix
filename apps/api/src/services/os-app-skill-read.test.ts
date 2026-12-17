@@ -148,15 +148,25 @@ describe("workspace app skill reads", () => {
 			{ context },
 		);
 	});
-	it("refuses oversized bodies before fetching them", async () => {
-		mocks.artifact.mockResolvedValue({ sizeBytes: 262145 });
-		await expect(
-			readWorkspaceAppSkill(context, resource, {
-				view: "artifact",
-				runId: run.id,
-				path: "outputs/read.json",
-			}),
-		).rejects.toThrow("256 KiB");
-		expect(mocks.call).not.toHaveBeenCalled();
-	});
+	it.each([
+		{ artifact: null, code: "NOT_FOUND", message: "Run output not found" },
+		{
+			artifact: { sizeBytes: 262145 },
+			code: "BAD_REQUEST",
+			message: "Run output exceeds 256 KiB",
+		},
+	])(
+		"returns $code before fetching the body",
+		async ({ artifact, code, message }) => {
+			mocks.artifact.mockResolvedValue(artifact);
+			await expect(
+				readWorkspaceAppSkill(context, resource, {
+					view: "artifact",
+					runId: run.id,
+					path: "outputs/read.json",
+				}),
+			).rejects.toMatchObject({ code, message });
+			expect(mocks.call).not.toHaveBeenCalled();
+		},
+	);
 });

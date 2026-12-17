@@ -77,11 +77,10 @@ export async function readWorkspaceAppSkill(
 			run.id,
 			args.path,
 		);
-		if (!artifact || artifact.sizeBytes > 262144)
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"Run output is unavailable or exceeds 256 KiB",
-			);
+		if (!artifact)
+			throw createError(ErrorCodes.NOT_FOUND, "Run output not found");
+		if (artifact.sizeBytes > 262144)
+			throw createError(ErrorCodes.BAD_REQUEST, "Run output exceeds 256 KiB");
 		const { skillsGetRunArtifact } =
 			await import("../rpc/routers/cognitive-skill-runs/artifacts");
 		return JsonValueSchema.parse(
