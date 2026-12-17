@@ -1,4 +1,5 @@
 import { gatewayReadBinding } from "./lib/gateway-read-cache";
+import { readExternalAgentSessionAuth } from "./external-agent-session-cache";
 import { poppyAccessError, poppyAccessToken } from "./personal-agent-session";
 import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { extractTediJwtClaims } from "@tedix/auth/types";
@@ -676,6 +677,8 @@ export async function authenticateRequest(
 					if (aihM2mClient.externalAgent) {
 						const validationStartedAt = performance.now();
 						const externalAgentIdentity = aihM2mClient.externalAgent;
+						const connectGateway =
+							earlyResolvedApp?.metadata?.mcpConfig?.multiOrgConsent === true;
 						let externalAgent: Awaited<
 							ReturnType<typeof resolveExternalAgentSessionAuth>
 						>;
@@ -686,22 +689,33 @@ export async function authenticateRequest(
 									withStepBudget(
 										"external_agent_session_auth",
 										EXTERNAL_AGENT_SESSION_BUDGET_MS,
-										resolveExternalAgentSessionAuth(
-											{
-												...env,
-												API_SERVICE: aihM2mClient.clientRecordId.startsWith(
-													"session:",
-												)
-													? env.API_SERVICE
-													: (gatewayReadBinding(env.API_SERVICE) as Fetcher),
-											},
-											externalAgentIdentity,
-											aihM2mClient.clientRecordId,
-											aihM2mClient.scopes,
-											false,
-											earlyResolvedApp?.metadata?.mcpConfig?.multiOrgConsent ===
-												true,
-											includeTenantPolicyPresence,
+										readExternalAgentSessionAuth(
+											JSON.stringify([
+												externalAgentIdentity.organizationId,
+												externalAgentIdentity.principalId,
+												externalAgentIdentity.sessionId,
+												aihM2mClient.clientRecordId,
+												[...aihM2mClient.scopes].sort(),
+												connectGateway,
+												includeTenantPolicyPresence,
+											]),
+											() =>
+												resolveExternalAgentSessionAuth(
+													{
+														...env,
+														API_SERVICE:
+															aihM2mClient.clientRecordId.startsWith("session:")
+																? env.API_SERVICE
+																: (gatewayReadBinding(env.API_SERVICE) as Fetcher),
+													},
+													externalAgentIdentity,
+													aihM2mClient.clientRecordId,
+													aihM2mClient.scopes,
+													false,
+													connectGateway,
+													includeTenantPolicyPresence,
+												),
+											(promise) => ctx.waitUntil(promise),
 										),
 										undefined,
 										"warn",

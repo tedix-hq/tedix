@@ -210,6 +210,17 @@ Explicit fresh-authority checks and federated workload validation bypass this
 cache. Policy or membership changes can take up to ten seconds to reach ordinary
 gateway reads; execution-time authorization and audit writes remain separate.
 
+Above that, `src/external-agent-session-cache.ts` keeps the last successful
+external-agent session check per isolate (500 entries, keyed by identity,
+client record, scopes and requested extras), including `session:` bearers.
+A request answers from it at once; an answer over five seconds old is checked
+again after the response (`ctx.waitUntil`). A 4xx or mismatch from that check
+drops it, so a revoked session or bearer is refused from the next request on
+(up to five seconds plus one request later than before). A 5xx keeps it for up
+to five minutes since the last success. A check that outlives the 3 s budget
+still finishes and fills the cache, so the agent's retry succeeds; on 17 Dec
+the API took 2 to 4 s for this check from a cold isolate.
+
 The native policy candidate (`src/mcp/tenant-native-candidate.ts`) reuses the
 resolved mount for ten seconds (100 entries, concurrent reads coalesced, nothing
 kept for a failed or empty resolution) on a call's first lookup only. The first
