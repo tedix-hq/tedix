@@ -4,6 +4,7 @@ import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy"
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import * as workEvents from "@tedix/db/queries/work-items/events";
+import { saveRunnerThroughput } from "@tedix/db/queries/runner-throughput";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	afterEach,
@@ -516,6 +517,57 @@ describe("dispatcher health router", () => {
 		expect(windowed.hours.map((row) => row.hourStartedAt)).toEqual([
 			"2026-10-30T10:00:00.000Z",
 		]);
+	});
+
+	it("keeps both hours and their counters when a stored awake mask is empty", async () => {
+		const db = createDbClient(
+			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+		);
+		const machineName = "Example Mac";
+		const snapshot = {
+			revision: 1,
+			outcomes: {},
+			workTypes: {},
+			skipReasons: {},
+			deferralReasons: {},
+			routes: {},
+		};
+		// Seed storage directly because reportRunnerThroughput rejects empty masks.
+		await saveRunnerThroughput(db, "org-1", {
+			machineName,
+			sourceId: "00000000-0000-4000-8000-000000000001",
+			hours: [
+				{
+					...snapshot,
+					hour: Date.parse("2026-10-30T10:00:00Z"),
+					awakeMask: "",
+					events: { admitted: 2 },
+				},
+				{
+					...snapshot,
+					hour: Date.parse("2026-10-30T09:00:00Z"),
+					awakeMask: "3".padStart(EMPTY_RUNNER_AWAKE_MASK.length, "0"),
+					events: { admitted: 1 },
+				},
+			],
+		});
+
+		await expect(
+			client("org-1", { db }).listRunnerThroughput({ machineName, hours: 2 }),
+		).resolves.toMatchObject({
+			hours: [
+				{
+					hourStartedAt: "2026-10-30T10:00:00.000Z",
+					awakeSeconds: 0,
+					events: { admitted: 2 },
+				},
+				{
+					hourStartedAt: "2026-10-30T09:00:00.000Z",
+					awakeSeconds: 20,
+					events: { admitted: 1 },
+				},
+			],
+		});
 	});
 
 	it("inherits the platform policy until the authenticated owner saves revision one", async () => {

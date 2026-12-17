@@ -145,7 +145,9 @@ export const listRunnerThroughput = os.listRunnerThroughput
 				};
 				byHour.set(time, bucket);
 			}
-			bucket.mask |= BigInt(`0x${snapshot.awakeMask}`);
+			if (/^[0-9a-f]+$/i.test(snapshot.awakeMask)) {
+				bucket.mask |= BigInt(`0x${snapshot.awakeMask}`);
+			}
 			for (const key of counterKeys) {
 				const target: Record<string, number> = bucket.result[key];
 				for (const [label, count] of Object.entries(snapshot[key]))
