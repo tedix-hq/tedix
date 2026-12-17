@@ -465,13 +465,46 @@ describe("skill MCP bindings follow the organization gateway", () => {
 	});
 });
 
-describe("validateSkillInput after an app rename", () => {
+describe("validateSkillInput with app bindings", () => {
 	function lintDb() {
 		const sqlite = new DatabaseSync(":memory:");
 		sqlite.exec("PRAGMA foreign_keys = OFF");
 		sqlite.exec(schemaDdl(apps, appTools));
 		return { db: createDbClient(createD1Facade(sqlite)), sqlite };
 	}
+
+	it("warns about an upstream app until it has a tool row", async () => {
+		const { db } = lintDb();
+		const appId = "app-mailer";
+		await db.insert(apps).values({
+			id: appId,
+			organizationId: ACME_ORG,
+			name: "Mailer",
+			slug: "mailer",
+			metadata: { mcpConfig: { upstreamMcpUrl: "https://mailer.example/mcp" } },
+		});
+		const skill = { title: "Mail digest", content: "Send the digest." };
+		const warningCode = "APP_STALE_UPSTREAM_NO_TOOLS";
+
+		const before = await validateSkillInput(db, skill, appId);
+		expect(before.warnings.map((warning) => warning.code)).toContain(
+			warningCode,
+		);
+
+		await db.insert(appTools).values({
+			id: "tool-list-emails",
+			appId,
+			toolTypeId: "rpc",
+			toolId: "list_emails",
+			title: "List emails",
+		});
+
+		const after = await validateSkillInput(db, skill, appId);
+		expect(after.warnings.map((warning) => warning.code)).not.toContain(
+			warningCode,
+		);
+	});
+
 	const unknownNamespace = (warnings: { code: string }[]) =>
 		warnings.filter((w) => w.code === "SKILL_CAPABILITY_UNKNOWN_NAMESPACE");
 	const input = {

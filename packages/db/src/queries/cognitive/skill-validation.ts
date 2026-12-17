@@ -349,11 +349,12 @@ export async function validateSkillInput(
 				| Record<string, unknown>
 				| undefined;
 			if (mcpConfig?.upstreamMcpUrl) {
-				const toolCountRows = await db
+				const toolRows = await db
 					.select({ id: appTools.id })
 					.from(appTools)
-					.where(eq(appTools.appId, appId));
-				if (toolCountRows.length === 0) {
+					.where(eq(appTools.appId, appId))
+					.limit(1);
+				if (toolRows.length === 0) {
 					warnings.push({
 						code: "APP_STALE_UPSTREAM_NO_TOOLS",
 						message: `App ${appId} has stale upstreamMcpUrl config with 0 D1 tools — materialize upstream tools before binding skills`,
