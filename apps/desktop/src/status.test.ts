@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { readRunnerFile } from "./runners-file";
 import * as shell from "./shell";
 import {
+	currentRunnerHealth,
 	type DispatcherHealthReport,
 	loadStatus,
 	localReporterId,
@@ -238,6 +239,28 @@ test("readRunnerHealth reads version, activity timestamps, and rules or admissio
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("a replacement runner ignores the replaced process's start time and problem", () => {
+	const old = {
+		pid: 1,
+		startedAt: Date.parse("2026-11-28T10:00:00.000Z"),
+		problem: "Codex is not signed in.",
+		version: "0.38.2",
+	};
+	const spawned = Date.parse("2026-11-28T10:05:00.000Z");
+	assert.deepEqual(
+		currentRunnerHealth(old, 2, { pid: 2, startedAt: spawned }),
+		{ ...old, startedAt: spawned, problem: undefined },
+	);
+	assert.deepEqual(
+		currentRunnerHealth(old, 2, { pid: 1, startedAt: spawned }),
+		{ ...old, startedAt: undefined, problem: undefined },
+	);
+	assert.deepEqual(
+		currentRunnerHealth(old, 1, { pid: 1, startedAt: spawned }),
+		old,
+	);
 });
 
 test("localReporterId matches CLI dispatcherReporterId and separates hosts and config roots", () => {

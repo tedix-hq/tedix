@@ -193,6 +193,26 @@ export async function readRunnerHealth(
 }
 
 /**
+ * The runner health that describes process `pid`. A health file left by the
+ * process it replaced gives no start time or problem: the start time comes
+ * from the supervisor's record of the child it spawned, so the replacement
+ * keeps its startup grace and never shows the old process's failure.
+ */
+export function currentRunnerHealth(
+	health: RunnerHealthSnapshot,
+	pid: number | undefined,
+	child: { pid?: unknown; startedAt?: unknown },
+): RunnerHealthSnapshot {
+	const childStartedAt =
+		pid !== undefined && child.pid === pid
+			? parseTimestamp(child.startedAt)
+			: undefined;
+	if (pid === undefined || health.pid === pid)
+		return { ...health, startedAt: health.startedAt ?? childStartedAt };
+	return { ...health, startedAt: childStartedAt, problem: undefined };
+}
+
+/**
  * Run records in a runner's folder, counted while their agent process is
  * alive and their phase is one of a run in progress. T3 runs are observed by
  * the dispatcher, which does not own the T3 server process.
@@ -496,13 +516,20 @@ export async function loadStatus(localOnly: boolean): Promise<Status> {
 		const folder = join(configDir(), "dispatchers", String(item.runner));
 		row.running = item.running === true;
 		row.key = String(item.runner);
-		const health = await readRunnerHealth(folder);
+		const pid = Number.isSafeInteger(item.pid) ? Number(item.pid) : undefined;
+		const health = currentRunnerHealth(
+			await readRunnerHealth(folder),
+			pid,
+			(await json(
+				join(configDir(), "supervisor", "runners", `${row.key}.json`),
+			)) ?? {},
+		);
 		if (health.version) row.version = health.version;
 		if (health.lastAdmissionAt !== undefined)
 			row.lastAdmissionAt = health.lastAdmissionAt;
 		row.lastSuccessfulAdmissionPassAt = health.lastSuccessfulAdmissionPassAt;
 		if (health.startedAt !== undefined) row.startedAt = health.startedAt;
-		if (Number.isSafeInteger(item.pid)) row.pid = Number(item.pid);
+		row.pid = pid;
 		row.healthPid = health.pid;
 		if (!row.enabled) continue;
 		const dutyProblem = duties.find(
