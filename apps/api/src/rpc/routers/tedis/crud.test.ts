@@ -7,11 +7,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { call } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it } from "vite-plus/test";
-import { apiKeyContext } from "../../test-context";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { apiKeyContext, userContext } from "../../test-context";
 import { agentUnreachableCapabilityFieldsTouched } from "./update";
 import {
 	resolveNewTediCapabilityProfile,
@@ -23,6 +24,33 @@ import { deleteTediProcedure } from "./delete";
 import updateSource from "./update.ts?raw";
 import deleteSource from "./delete.ts?raw";
 import decommissionSource from "./decommission.ts?raw";
+
+vi.mock("@tedix/auth/client", async (original) => ({
+	...(await original<typeof import("@tedix/auth/client")>()),
+	getManagementClient: () => ({}),
+}));
+vi.mock("@tedix/auth/fga", async (original) => ({
+	...(await original<typeof import("@tedix/auth/fga")>()),
+	getAssignedAppRoles: async () => ({}),
+}));
+vi.mock("@tedix/auth/tedi-identity", async (original) => ({
+	...(await original<typeof import("@tedix/auth/tedi-identity")>()),
+	deleteTediIdentity: async () => {
+		throw new Error("Descope unavailable");
+	},
+}));
+vi.mock("@tedix/db/queries/apps", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/apps")>()),
+	getAppsByOrganization: async () => [],
+}));
+vi.mock("@tedix/db/queries/audit", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/audit")>()),
+	insertAuditEvent: vi.fn(async () => undefined),
+}));
+vi.mock("../../row-dependents", async (original) => ({
+	...(await original<typeof import("../../row-dependents")>()),
+	assertRowDependentsClear: async () => {},
+}));
 
 describe("agentUnreachableCapabilityFieldsTouched", () => {
 	const profile = { mcpCapabilityProfile: "platform_admin" };
@@ -284,10 +312,42 @@ describe("deleteTediProcedure does not destroy the tedi's memory", () => {
 		expect(handler).not.toContain("deleteTedi(");
 	});
 
-	it("still purges the external identity so the worker stops authenticating", () => {
-		// Descope user, FGA relations and the AIH MCP server are re-creatable;
-		// the memory is not. Retirement keeps the memory and drops the identity.
-		expect(handler).toContain("purgeTediExternalIdentity(context, tedi)");
+	it("reports a failed Descope identity delete in the retirement audit and response", async () => {
+		const tediId = "11111111-1111-4111-8111-111111111111";
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			sqlite.exec("PRAGMA foreign_keys=OFF");
+			sqlite.exec(schemaDdl(tedis));
+			sqlite
+				.prepare(
+					"INSERT INTO tedis (id, organization_id, name, slug, descope_user_id) VALUES (?, ?, ?, ?, ?)",
+				)
+				.run(tediId, "org-1", "Test tedi", "test-tedi", "test-user");
+			const db = createDbClient(createD1Facade(sqlite));
+			const context = userContext({
+				db,
+				env: { DESCOPE_MANAGEMENT_KEY: "test-key" } as CloudflareEnv,
+				permissions: ["tedis:delete"],
+			});
+			const result = await call(deleteTediProcedure, { tediId }, { context });
+
+			expect(insertAuditEvent).toHaveBeenCalledWith(
+				db,
+				expect.objectContaining({
+					action: "tedi.retire",
+					resourceId: tediId,
+					metadata: expect.objectContaining({
+						cleanupFailures: ["descope_identity_delete"],
+					}),
+				}),
+			);
+			expect(result).toMatchObject({
+				success: true,
+				message: expect.stringContaining("descope_identity_delete"),
+			});
+		} finally {
+			sqlite.close();
+		}
 	});
 
 	it("keeps the irreversible cascade reachable only through decommission", () => {

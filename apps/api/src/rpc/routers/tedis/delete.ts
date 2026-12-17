@@ -187,9 +187,9 @@ export async function requireTediDeleteAccess(
  * memory_facts, tedi_rationale_records, tedi_artifacts, tedi_runtime_events,
  * skill_entries/skill_runs, tedi_expertise, tedi_growth_snapshots and
  * tedi_entrustment_grants — the customer-owned cognitive state
- * that must survive the worker. Retiring stops the worker
- * (external identity purged, runtime archived, slug freed for a replacement)
- * while leaving that memory in D1, queryable by the retired tedi's id.
+ * that must survive the worker. Retiring archives the runtime and frees the
+ * slug while leaving that memory in D1, queryable by the retired tedi's id.
+ * External identity cleanup is best-effort; failed steps are reported.
  *
  * The irreversible cascade still exists as `tedis.decommission` with
  * `hardPurge` + a matching `confirmSlug`, which is platform-admin-only.
@@ -225,12 +225,10 @@ export const deleteTediProcedure = authedTedisOs.delete
 			input.acknowledgeDependents,
 		);
 
-		// Clean up Descope identity + FGA relations + AIH MCP server. The worker
-		// must stop being able to authenticate immediately; all three are
-		// re-creatable, unlike its memory. Keyed on `tedi.organizationId` inside —
-		// the tedi's own org, which is not necessarily the caller's on a
-		// platform-admin cross-org retire.
-		await purgeTediExternalIdentity(context, tedi);
+		const cleanupResults = await purgeTediExternalIdentity(context, tedi);
+		const cleanupFailures = cleanupResults
+			.filter(({ ok }) => !ok)
+			.map(({ step }) => step);
 
 		// The TEDI's org — NOT the caller's. On a cross-org retire the caller's org
 		// is a different tenant, and stamping it here would file the offboarding
@@ -271,6 +269,7 @@ export const deleteTediProcedure = authedTedisOs.delete
 				retiredAt: retired.retiredAt,
 				retiredSlug: retired.retiredSlug,
 				memoryRetained: true,
+				cleanupFailures,
 			},
 		}).catch((err) => {
 			console.error("[Tedis] Failed to emit audit event for tedi.retire", {
@@ -278,8 +277,9 @@ export const deleteTediProcedure = authedTedisOs.delete
 			});
 		});
 
-		return {
-			success: true as const,
-			message: `Tedi "${tedi.name}" has been retired. Its memory, rationale, skills and artifacts are retained; a platform-admin hard purge is required to destroy them.`,
-		};
+		let message = `Tedi "${tedi.name}" has been retired. Its memory, rationale, skills and artifacts are retained; a platform-admin hard purge is required to destroy them.`;
+		if (cleanupFailures.length > 0) {
+			message += ` External cleanup failed for: ${cleanupFailures.join(", ")}.`;
+		}
+		return { success: true as const, message };
 	});
