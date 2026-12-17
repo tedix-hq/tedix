@@ -209,11 +209,6 @@ async function settleDelegation(
 	ctx: WorkContext,
 	leadSession: string,
 ): Promise<number> {
-	const note = ctx.work.note?.trim();
-	if (!note)
-		throw new Error(
-			'work delegate --done <id> requires --note "<outcome and evidence>"',
-		);
 	const id = await resolveWorkItemId(ctx, ctx.work.done!.trim());
 	const detail = await getWorkItem(ctx, id);
 	if (detail.error)
@@ -235,6 +230,17 @@ async function settleDelegation(
 	if (!isRecord(item) || item.id !== id || meta?.leadSession !== leadSession)
 		throw new Error(
 			"Only the originating lead session can settle this delegation",
+		);
+	if (item.disposition === "completed" || item.disposition === "cancelled") {
+		forgetDelegations(process.env, leadSession, [id]);
+		return ok(ctx, detail.value, () =>
+			console.log(`Delegation ${id} is already ${item.disposition}.`),
+		);
+	}
+	const note = ctx.work.note?.trim();
+	if (!note)
+		throw new Error(
+			'work delegate --done <id> requires --note "<outcome and evidence>"',
 		);
 	const commits = resolveSettlementCommits(ctx.work.commit);
 	const comment = await postComment(ctx, id, `Delegation settled: ${note}`, {

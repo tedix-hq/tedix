@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readDelegations, recordDelegation } from "./delegation-ledger";
 import { TedixHomeClient } from "./home-client";
 import type { TedixHomeClientOptions } from "./home-client-transport";
 import { createLaneHeartbeat, createLaneStepSender } from "./lane-heartbeat";
@@ -546,6 +547,45 @@ test("work delegate --done avoids losing the originating lead to a partial looku
 		"work.complete_work_item",
 	]);
 });
+
+test.each(["completed", "cancelled"])(
+	"work delegate --done clears an already-%s delegation without writing to the board",
+	async (disposition) => {
+		const detail = {
+			workItem: {
+				id: ITEM,
+				disposition,
+				metadata: { delegation: { leadSession: SESSION } },
+			},
+		};
+		const { ctx, sources } = makeContext(
+			{ done: ITEM },
+			undefined,
+			(source) => {
+				if (source.startsWith("work.get_work_items_by_id(")) return detail;
+				throw new Error(`Unexpected call ${source}`);
+			},
+		);
+		const delegation = {
+			id: ITEM,
+			title: "Delegated work",
+			via: "session" as const,
+			workspace: ctx.workspace,
+			createdAt: "2026-10-07T12:00:00Z",
+		};
+		const other = { ...delegation, id: ATTEMPT };
+		recordDelegation(process.env, SESSION, other);
+		recordDelegation(process.env, SESSION, delegation);
+
+		const result = await capture("delegate", ctx);
+
+		expect(result.code).toBe(0);
+		expect(sources.map((source) => source.split("(")[0])).toEqual([
+			"work.get_work_items_by_id",
+		]);
+		expect(readDelegations(process.env, SESSION)).toEqual([other]);
+	},
+);
 
 test.each([
 	[["not-before", ITEM, "5"], "work not-before requires"],
