@@ -699,11 +699,13 @@ describe("home approved-write layer (v1)", () => {
 			const approval = db.approvals[0]!;
 			expect(approval).toMatchObject({
 				status: "approved",
-				resolvedBy: "apikey",
+				resolvedBy: "api-key-1",
 				resolution: "ship it",
 			});
 			expect(executor).toHaveBeenCalledWith(
 				expect.objectContaining({
+					approvedByUserId: undefined,
+					approvedWorkResponderUserId: undefined,
 					payload: expect.objectContaining({
 						kind: "home_tool_write",
 						appSlug: PROPOSAL.appSlug,
@@ -717,6 +719,8 @@ describe("home approved-write layer (v1)", () => {
 				expect.objectContaining({
 					action: "approval.approved",
 					resourceId: approval.id,
+					actorId: "api-key-1",
+					actorType: "api_key",
 				}),
 			);
 			expect(run).toMatchObject({
@@ -740,7 +744,18 @@ describe("home approved-write layer (v1)", () => {
 		it("rejects a write and prevents late approval from executing it", async () => {
 			const db = createKernelRuntimeDb();
 			const runId = "home-write-respond-2";
-			const { client, context } = await enqueueWriteProposalTurn(db, runId);
+			const operator = {
+				...createContext(db, { userSub: "operator-1" }),
+				authType: "user" as const,
+				apiKey: undefined,
+				userRole: "admin" as const,
+			};
+			const { client, context } = await enqueueWriteProposalTurn(
+				db,
+				runId,
+				PROPOSAL,
+				operator,
+			);
 			const executor = vi.fn();
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 			const pending = db.approvals[0]!;
@@ -753,8 +768,17 @@ describe("home approved-write layer (v1)", () => {
 
 			expect(db.approvals[0]).toMatchObject({
 				status: "rejected",
+				resolvedBy: "operator-1",
 				resolution: "not now",
 			});
+			expect(db.auditRows).toContainEqual(
+				expect.objectContaining({
+					action: "approval.rejected",
+					resourceId: pending.id,
+					actorId: "operator-1",
+					actorType: "user",
+				}),
+			);
 			expect(run.status).toBe("canceled");
 			expect(db.events).toContainEqual(
 				expect.objectContaining({ kind: "run.canceled", runId }),

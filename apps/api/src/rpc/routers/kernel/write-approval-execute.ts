@@ -74,11 +74,12 @@ export async function executeAndSettleHomeWrite(
 			env: context.env as unknown as WriteExecutorEnv,
 			payload,
 			approvalRequestId: input.approval.id,
-			approvedWorkResponderUserId: delegated
-				? undefined
-				: input.approval.resolvedBy === "policy"
+			approvedWorkResponderUserId:
+				input.approval.resolvedBy === "policy" && !delegated
 					? (payload.initiatedByUserId ?? undefined)
-					: (input.approval.resolvedBy ?? undefined),
+					: approvedByUserId
+						? (input.approval.resolvedBy ?? undefined)
+						: undefined,
 			approvedByUserId,
 			delegatedApproval: Boolean(delegated),
 			timings: executorTimings,

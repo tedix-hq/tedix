@@ -17,6 +17,10 @@ import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { assertOsApprovalAuthorization } from "../../orpc-authorization";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { settleHomeToolWriteApproval } from "../kernel/write-approval-settlement";
+import {
+	approvalAuditActorType,
+	resolveApprovalPrincipal,
+} from "../tedi-approval-resolve";
 import { assertKernelApprovalStillPending } from "./run-reads-streams";
 import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
 import { homeWorkstationAttachPayload } from "../kernel/workstation-attach";
@@ -77,7 +81,7 @@ export async function respondKernelToolWriteApprovalCore(
 			)[0]!
 		: approval;
 	const status = input.decision === "approve" ? "approved" : "rejected";
-	const resolvedBy = context.user?.sub ?? context.authType ?? "unknown";
+	const resolvedBy = resolveApprovalPrincipal(context, approval);
 	const edited = approverEditedPayload(
 		context,
 		proposal,
@@ -114,7 +118,7 @@ export async function respondKernelToolWriteApprovalCore(
 	await insertAuditEvent(context.db, {
 		organizationId,
 		actorId: resolvedBy,
-		actorType: context.authType === "service-binding" ? "service" : "user",
+		actorType: approvalAuditActorType(context.authType),
 		action: `approval.${status}`,
 		resourceType: "approval_request",
 		resourceId: approval.id,
@@ -186,7 +190,7 @@ export async function respondKernelWorkstationAttachApprovalCore(
 	}
 	assertKernelApprovalStillPending(approval);
 	const status = input.decision === "approve" ? "approved" : "rejected";
-	const resolvedBy = context.user?.sub ?? context.authType ?? "unknown";
+	const resolvedBy = resolveApprovalPrincipal(context, approval);
 	const resolved = await resolveApprovalRequest(context.db, approval.id, {
 		status,
 		resolvedBy,
@@ -201,7 +205,7 @@ export async function respondKernelWorkstationAttachApprovalCore(
 	await insertAuditEvent(context.db, {
 		organizationId,
 		actorId: resolvedBy,
-		actorType: context.authType === "service-binding" ? "service" : "user",
+		actorType: approvalAuditActorType(context.authType),
 		action: `approval.${status}`,
 		resourceType: "approval_request",
 		resourceId: approval.id,

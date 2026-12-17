@@ -233,9 +233,16 @@ export async function settleHomeToolWriteApproval(
 				content: "The delegated approval no longer has authority. Nothing ran.",
 				approvalStatus: "approver_revoked",
 			});
-		const approvedByUserId = delegated
-			? undefined
-			: approvingUserId(input.approval.resolvedBy);
+		// A key resolving in this request has passed the scope check. Its id
+		// belongs in the approval record, but it cannot stand in for a user.
+		const approvedByCurrentKey =
+			context.authType === "apikey" &&
+			context.apiKey !== undefined &&
+			context.apiKey.id === input.approval.resolvedBy;
+		const approvedByUserId =
+			delegated || approvedByCurrentKey
+				? undefined
+				: approvingUserId(input.approval.resolvedBy);
 		const approverActsNow =
 			approvedByUserId !== undefined &&
 			approvedByUserId ===

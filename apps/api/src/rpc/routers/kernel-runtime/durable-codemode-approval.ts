@@ -16,6 +16,10 @@ import {
 	nowIso,
 	stringFromPayload,
 } from "../kernel/runtime-shared";
+import {
+	approvalAuditActorType,
+	resolveApprovalPrincipal,
+} from "../tedi-approval-resolve";
 import { getProvisioningConfig } from "../tedis/helpers";
 import { assertKernelApprovalStillPending } from "./run-reads-streams";
 
@@ -108,13 +112,13 @@ export async function respondDurableCodemodeApprovalCore(
 		);
 	}
 	assertKernelApprovalStillPending(input.approval);
+	const resolvedBy = resolveApprovalPrincipal(context, input.approval);
 
 	// The runtime owns exactly-once replay. Resolve there first; concurrent calls
 	// are safe because CodemodeRuntime.approve/reject are explicit-id no-ops once
 	// the execution has moved on. Only then close the canonical approval latch.
 	const runtimeResult = await resolveDurableCodemodeAtRuntime(context, input);
 	const status = input.decision === "approve" ? "approved" : "rejected";
-	const resolvedBy = context.user?.sub ?? context.authType ?? "unknown";
 	const resolved = await resolveApprovalRequest(context.db, input.approval.id, {
 		status,
 		resolvedBy,
@@ -129,7 +133,7 @@ export async function respondDurableCodemodeApprovalCore(
 	await insertAuditEvent(context.db, {
 		organizationId: input.organizationId,
 		actorId: resolvedBy,
-		actorType: context.authType === "service-binding" ? "service" : "user",
+		actorType: approvalAuditActorType(context.authType),
 		action: `approval.${status}`,
 		resourceType: "approval_request",
 		resourceId: resolved.id,

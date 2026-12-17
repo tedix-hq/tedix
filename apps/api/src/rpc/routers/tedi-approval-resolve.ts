@@ -386,7 +386,7 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 		};
 	});
 
-function approvalAuditActorType(
+export function approvalAuditActorType(
 	authType: BaseContext["authType"],
 ): AuditActorType {
 	if (authType === "service-binding") return "service";
