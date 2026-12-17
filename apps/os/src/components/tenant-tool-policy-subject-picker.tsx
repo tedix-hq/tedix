@@ -3,6 +3,7 @@ import {
 	accountCheckChoices,
 	AccountCheckDetails,
 } from "@/components/account-check-display";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Label } from "@/components/kumo/label";
@@ -84,9 +85,12 @@ export function TenantToolPolicySubjectPicker({
 				<>
 					<Label>Account check</Label>
 					{profiles.isError ? (
-						<Text as="p" role="label" tone="error">
-							Could not load account checks. Try again before choosing one.
-						</Text>
+						<LoadError
+							title="Could not load account checks"
+							error={profiles.error}
+							onRetry={() => void profiles.refetch()}
+							retrying={profiles.isFetching}
+						/>
 					) : null}
 					<Select
 						value={profileId || "none"}
@@ -135,9 +139,12 @@ export function TenantToolPolicySubjectPicker({
 						</Text>
 					) : null}
 					{machineProofs.isError ? (
-						<Text as="p" role="label" tone="error">
-							Could not load machine verifications.
-						</Text>
+						<LoadError
+							title="Could not load machine verifications"
+							error={machineProofs.error}
+							onRetry={() => void machineProofs.refetch()}
+							retrying={machineProofs.isFetching}
+						/>
 					) : null}
 				</>
 			) : null}
