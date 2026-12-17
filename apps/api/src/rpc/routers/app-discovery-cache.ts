@@ -19,9 +19,10 @@ export async function purgeMcpDiscoveryCache(
 ) {
 	if (!env.MCP_SERVICE) return;
 	try {
-		await env.MCP_SERVICE.fetch(
+		const response = await env.MCP_SERVICE.fetch(
 			new Request("https://internal/__internal/purge-discovery-cache", {
 				method: "POST",
+				signal: AbortSignal.timeout(5000),
 				headers: {
 					"Content-Type": "application/json",
 					"X-Service-Binding": "true",
@@ -32,8 +33,15 @@ export async function purgeMcpDiscoveryCache(
 				}),
 			}),
 		);
+		if (!response.ok) {
+			console.error("[purgeMcpDiscoveryCache] purge failed (non-fatal)", {
+				appId,
+				status: response.status,
+			});
+		}
 	} catch (err) {
 		console.error("[purgeMcpDiscoveryCache] purge failed (non-fatal)", {
+			appId,
 			exception: safeExceptionTopology(err),
 		});
 	}
