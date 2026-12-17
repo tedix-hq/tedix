@@ -78,7 +78,7 @@ async function getUpstreamCatalogPrompt(
 	} catch (error) {
 		if (error instanceof SsrfBlockedError) {
 			throw new ProtocolError(
-				ProtocolErrorCode.InvalidParams,
+				ProtocolErrorCode.InternalError,
 				`Upstream MCP endpoint blocked by SSRF protection: ${error.reason}`,
 				{ reason: "upstream_endpoint_blocked", promptName: prompt.promptName },
 			);

@@ -1,4 +1,4 @@
-import { ProtocolError } from "@modelcontextprotocol/server";
+import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ServerContext } from "../server-context";
 import { registerCatalogMcpPrompts } from "./catalog-prompts";
@@ -7,12 +7,6 @@ import { readUpstreamCatalogResource } from "./catalog-resource-reads";
 const agent = {
 	env: { ENVIRONMENT: "production" },
 	app: {},
-	catalogPrompts: [
-		{
-			promptName: "summarize",
-			catalogMcp: { baseUrl: "https://upstream.example/mcp" },
-		},
-	],
 	registeredPrompts: new Map(),
 	server: { registerPrompt: (_name: string, _c: unknown, h: unknown) => h },
 } as unknown as ServerContext;
@@ -24,10 +18,11 @@ const resource = {
 	catalogMcp: { baseUrl: "https://upstream.example/mcp" },
 } as never;
 
-function getPrompt() {
+function getPrompt(baseUrl = "https://upstream.example/mcp") {
 	let handler!: (args: unknown, ctx: unknown) => Promise<unknown>;
 	registerCatalogMcpPrompts({
 		...agent,
+		catalogPrompts: [{ promptName: "summarize", catalogMcp: { baseUrl } }],
 		server: {
 			registerPrompt: (_n: string, _c: unknown, h: typeof handler) => {
 				handler = h;
@@ -118,6 +113,18 @@ describe("upstream catalog reads are time- and size-bounded", () => {
 		const data = await reason(getPrompt()() as Promise<unknown>);
 		expect(data.reason).toBe("upstream_prompt_get_failed");
 		expect(Date.now() - started).toBeLessThan(2000);
+	});
+
+	it("prompts/get reports a blocked stored endpoint as an internal error", async () => {
+		const fetch = vi.fn();
+		vi.stubGlobal("fetch", fetch);
+		const getBlockedPrompt = getPrompt("http://upstream.example/mcp");
+
+		await expect(getBlockedPrompt()).rejects.toMatchObject({
+			code: ProtocolErrorCode.InternalError,
+			data: { reason: "upstream_endpoint_blocked" },
+		});
+		expect(fetch).not.toHaveBeenCalled();
 	});
 
 	it("passes the caller's cancellation to the upstream fetch", async () => {
