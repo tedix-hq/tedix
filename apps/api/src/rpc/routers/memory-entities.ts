@@ -155,11 +155,10 @@ function rethrowMemoryEntityError(error: unknown): never {
 		case "mention_not_found":
 		case "proposal_not_found":
 		case "source_fact_not_found":
-			throw createError(ErrorCodes.NOT_FOUND, error.message, error);
+		case "wrong_org":
+			throw createError(ErrorCodes.NOT_FOUND, "Not found", error);
 		case "invalid_operation":
 			throw createError(ErrorCodes.BAD_REQUEST, error.message, error);
-		case "wrong_org":
-			throw createError(ErrorCodes.FORBIDDEN, error.message, error);
 		case "entity_inactive":
 		case "immutable_mention_conflict":
 		case "no_state_change":

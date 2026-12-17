@@ -1,12 +1,15 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { createMemoryEntity } from "@tedix/db/queries/memory-entities";
-import { proposeMemoryEntityResolution } from "@tedix/db/queries/memory-entity-resolution";
+import {
+	createMemoryEntity,
+	MemoryEntityGovernanceError,
+} from "@tedix/db/queries/memory-entities";
+import * as resolution from "@tedix/db/queries/memory-entity-resolution";
 import { recordMemoryEntityMention } from "@tedix/db/queries/memory-entity-mentions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { sql } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
 	hasMemoryEntityGovernanceAuthority,
@@ -132,7 +135,7 @@ describe("memory entity review queue", () => {
 			confidence: 1,
 			createdAt: now,
 		});
-		await proposeMemoryEntityResolution(db, {
+		await resolution.proposeMemoryEntityResolution(db, {
 			id: DECISION,
 			organizationId: ORG_1,
 			clientProposalKey: "acme",
@@ -162,6 +165,32 @@ describe("memory entity review queue", () => {
 				url: new URL("https://api.tedix.test/rpc/memoryEntities"),
 			} as BaseContext,
 		});
+
+	it("returns a generic not-found error when governance rejects the organization", async () => {
+		const db = await seed();
+		const propose = vi
+			.spyOn(resolution, "proposeMemoryEntityResolution")
+			.mockRejectedValueOnce(
+				new MemoryEntityGovernanceError(
+					"wrong_org",
+					"Target entity belongs to a different organization",
+				),
+			);
+		try {
+			await expect(
+				client(db, ORG_2, ["mcp:memory.write"]).proposeResolution({
+					decisionId: DECISION,
+					clientProposalKey: DECISION,
+					mentionId: MENTION,
+					targetEntityId: ENTITY,
+					confidence: 1,
+					rationale: "Exact name",
+				}),
+			).rejects.toMatchObject({ code: "NOT_FOUND", message: "Not found" });
+		} finally {
+			propose.mockRestore();
+		}
+	});
 
 	it("lets a governor list its tenant's proposals and review the returned id", async () => {
 		const db = (await seed()) as BaseContext["db"];
