@@ -1,6 +1,5 @@
+import { normalizeResource, RESOURCE_NOUN } from "./share-link-labels";
 import {
-	normalizeResource,
-	RESOURCE_NOUN,
 	ShareLinksPanel,
 	type ShareLinksPanelProps,
 } from "./share-links-panel";

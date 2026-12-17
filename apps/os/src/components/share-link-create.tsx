@@ -1,0 +1,230 @@
+import {
+	accessLabel,
+	guestRefusalText,
+	workspaceGuestLimitsText,
+} from "./share-link-labels";
+import { LinkForm, type LinkSettings } from "./share-link-form";
+import { Button } from "@/components/kumo/button";
+import { Radio } from "@/components/kumo/radio";
+import { Surface } from "@/components/kumo/surface";
+import { osApi } from "@/lib/api";
+import { Buildings, Globe, LinkSimple, Lock } from "@phosphor-icons/react";
+import { useMutation } from "@tanstack/react-query";
+import {
+	type OsShareAccess,
+	OsShareAccessSchema,
+	type OsShareGuestRefusal,
+	type OsShareLink,
+	type OsShareResourceType,
+	type OsShareRole,
+} from "@tedix/api-contract/contracts/os-shares";
+
+const ACCESS_ICON: Record<OsShareAccess, typeof Globe> = {
+	anyone_with_link: Globe,
+	organization: Buildings,
+	invited: Lock,
+};
+
+export function useCreateShareLink({
+	resourceType,
+	resourceId,
+	currentRevisionId,
+	access,
+	onCreated,
+	invalidate,
+}: {
+	resourceType: OsShareResourceType;
+	resourceId: string;
+	currentRevisionId: string | null;
+	access: OsShareAccess;
+	onCreated: () => void;
+	invalidate: () => void;
+}) {
+	return useMutation({
+		mutationFn: (settings: LinkSettings) => {
+			const pinnedRevisionId =
+				settings.revisionMode === "pinned" && resourceType !== "workspace"
+					? currentRevisionId
+					: null;
+			return osApi.osShares.shares.create({
+				resourceType,
+				resourceId,
+				role: settings.role,
+				access,
+				revisionMode: settings.revisionMode,
+				...(pinnedRevisionId ? { pinnedRevisionId } : {}),
+				...(settings.note.trim() ? { note: settings.note.trim() } : {}),
+				...(settings.expiresAt
+					? { expiresAt: settings.expiresAt.toISOString() }
+					: {}),
+			});
+		},
+		onSuccess: onCreated,
+		onSettled: () => void invalidate(),
+	});
+}
+
+export function ShareLinkAudience({
+	access,
+	organization,
+	chooseAccess,
+	disabled,
+	guestRefusal,
+	appRefusal,
+	guestLimits,
+}: {
+	access: OsShareAccess;
+	organization: string;
+	chooseAccess: (option: OsShareAccess) => void;
+	disabled: boolean;
+	guestRefusal: OsShareGuestRefusal | null | undefined;
+	appRefusal: OsShareGuestRefusal | null | undefined;
+	guestLimits:
+		| Parameters<typeof workspaceGuestLimitsText>[0]
+		| null
+		| undefined;
+}) {
+	return (
+		<section className="grid gap-2" aria-label="Access" data-share-access>
+			<Radio.Group<OsShareAccess>
+				legend="Who can open it"
+				appearance="card"
+				value={access}
+				onValueChange={chooseAccess}
+				disabled={disabled}
+			>
+				{OsShareAccessSchema.options.map((option) => {
+					const Icon = ACCESS_ICON[option];
+					return (
+						<Radio.Item
+							key={option}
+							value={option}
+							label={
+								<span className="flex items-center gap-2">
+									<Icon size={16} aria-hidden className="shrink-0" />
+									{accessLabel(option, organization)}
+								</span>
+							}
+						/>
+					);
+				})}
+			</Radio.Group>
+			{access === "anyone_with_link" && guestRefusal && !appRefusal ? (
+				<Surface
+					className="m-0 grid gap-2 px-3 py-2 text-kumo-subtle type-tedix-caption"
+					data-guest-refusal={guestRefusal.reason}
+				>
+					<p className="m-0">{guestRefusalText(guestRefusal, organization)}</p>
+					{guestRefusal.reason === "not_runtime_app" ? (
+						<div>
+							<Button
+								size="sm"
+								variant="secondary"
+								disabled={disabled}
+								onClick={() => chooseAccess("organization")}
+								data-guest-refusal-switch
+							>
+								<Buildings size={14} aria-hidden /> Use People in {organization}
+							</Button>
+						</div>
+					) : null}
+				</Surface>
+			) : null}
+			{access === "anyone_with_link" &&
+			guestLimits &&
+			workspaceGuestLimitsText(guestLimits) ? (
+				<Surface
+					className="m-0 px-3 py-2 text-kumo-subtle type-tedix-caption"
+					render={<p />}
+					data-guest-limits
+				>
+					{workspaceGuestLimitsText(guestLimits)}
+				</Surface>
+			) : null}
+		</section>
+	);
+}
+
+export function ShareLinkCreateActions({
+	busy,
+	pending,
+	defaultRole,
+	onCreate,
+	onMoreOptions,
+}: {
+	busy: boolean;
+	pending: boolean;
+	defaultRole: OsShareRole;
+	onCreate: (settings: LinkSettings) => void;
+	onMoreOptions: () => void;
+}) {
+	return (
+		<div className="flex flex-wrap gap-2">
+			<Button
+				size="sm"
+				loading={pending}
+				disabled={busy}
+				onClick={() =>
+					onCreate({
+						role: defaultRole,
+						revisionMode: "living",
+						note: "",
+						expiresAt: null,
+					})
+				}
+			>
+				<LinkSimple size={14} /> Create link
+			</Button>
+			<Button size="sm" variant="ghost" disabled={busy} onClick={onMoreOptions}>
+				More options
+			</Button>
+		</div>
+	);
+}
+
+export function ShareLinkOptionsForm({
+	resourceType,
+	noun,
+	cannotPinRevision,
+	editing,
+	pending,
+	defaultRole,
+	onSubmit,
+	onCancel,
+}: {
+	resourceType: OsShareResourceType;
+	noun: string;
+	cannotPinRevision: boolean;
+	editing: OsShareLink | null;
+	pending: boolean;
+	defaultRole: OsShareRole;
+	onSubmit: (settings: LinkSettings) => void;
+	onCancel: () => void;
+}) {
+	return (
+		<LinkForm
+			resourceType={resourceType}
+			noun={noun}
+			cannotPinRevision={cannotPinRevision}
+			editing={editing}
+			pending={pending}
+			initial={
+				editing
+					? {
+							role: editing.role,
+							revisionMode: editing.revisionMode,
+							note: editing.note ?? "",
+							expiresAt: editing.expiresAt ? new Date(editing.expiresAt) : null,
+						}
+					: {
+							role: defaultRole,
+							revisionMode: "living",
+							note: "",
+							expiresAt: null,
+						}
+			}
+			onSubmit={onSubmit}
+			onCancel={onCancel}
+		/>
+	);
+}

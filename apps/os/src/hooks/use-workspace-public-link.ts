@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { shareStatus } from "@/components/share-status";
-import { workspaceGuestLimitsText } from "@/components/share-links-panel";
+import { workspaceGuestLimitsText } from "@/components/share-link-labels";
 import { osApi } from "@/lib/api";
 import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
 

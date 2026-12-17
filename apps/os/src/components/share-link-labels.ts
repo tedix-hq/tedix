@@ -1,0 +1,104 @@
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import type {
+	OsShareAccess,
+	OsShareGuestRefusal,
+	OsShareResourceType,
+} from "@tedix/api-contract/contracts/os-shares";
+
+export const RESOURCE_NOUN: Record<OsShareResourceType, string> = {
+	output: "file",
+	gadget: "app",
+	workspace: "workspace",
+};
+
+export type ShareResource =
+	| { outputId: string; currentRevisionId?: string | null }
+	| {
+			resourceType: "gadget" | "workspace";
+			resourceId: string;
+			currentRevisionId?: string | null;
+	  };
+
+export function normalizeResource(props: ShareResource): {
+	resourceType: OsShareResourceType;
+	resourceId: string;
+	currentRevisionId: string | null;
+} {
+	if ("outputId" in props) {
+		return {
+			resourceType: "output",
+			resourceId: props.outputId,
+			currentRevisionId: props.currentRevisionId ?? null,
+		};
+	}
+	return {
+		resourceType: props.resourceType,
+		resourceId: props.resourceId,
+		currentRevisionId: props.currentRevisionId ?? null,
+	};
+}
+
+/** Why "Anyone with the link" will not open this app for people without a Tedix account. */
+export function guestRefusalText(
+	refusal: OsShareGuestRefusal,
+	organization: string,
+): string {
+	if (refusal.reason === "not_runtime_app")
+		return `People without a Tedix account can't open this app: it works through Tedix skills and connected accounts, so it needs a sign-in. Choose "People in ${organization}" to share it with your team.`;
+	const slot = `"${refusal.slot ?? "a resource"}"`;
+	const why =
+		refusal.reason === "connection_grant"
+			? `it can reach a connected account through ${slot}`
+			: `${slot} is not a Tedix Output, or its Output holds data from connected accounts`;
+	return `People without a Tedix account can't open this app through a link: ${why}, and Tedix can't check what they may see there. Invite them to the workspace instead, or remove that access from the app.`;
+}
+
+/**
+ * What an "Anyone with the link" workspace link leaves out, in plain words,
+ * or null when it shows everything.
+ */
+export function workspaceGuestLimitsText(limits: {
+	hiddenFiles: number;
+	appsNeedingSignIn: number;
+}): string | null {
+	const parts = [
+		limits.hiddenFiles > 0
+			? `${limits.hiddenFiles === 1 ? "1 file holds" : `${limits.hiddenFiles} files hold`} data from connected accounts, so it stays hidden`
+			: null,
+		limits.appsNeedingSignIn > 0
+			? `${limits.appsNeedingSignIn === 1 ? "1 app needs" : `${limits.appsNeedingSignIn} apps need`} a sign-in, so people see its name but can't open it`
+			: null,
+	].filter(Boolean);
+	if (parts.length === 0) return null;
+	return `People without a Tedix account see this workspace's documents, sheets, slides and apps, read-only. Not everything: ${parts.join("; ")}.`;
+}
+
+/** Changing a live link in place is for organization owners and admins. */
+export function useCanEditLinkSettings(): boolean {
+	const permissions: readonly string[] =
+		useOsOperationalContext().data?.authority.permissions ?? [];
+	return (
+		permissions.includes("os:admin") || permissions.includes("settings:manage")
+	);
+}
+
+export function accessLabel(
+	access: OsShareAccess,
+	organization: string,
+): string {
+	if (access === "anyone_with_link") return "Anyone with the link";
+	if (access === "organization") return `People in ${organization}`;
+	return "Only people you invite";
+}
+
+/** The one line under the dialog: what the chosen audience means. */
+export function accessHint(
+	access: OsShareAccess,
+	organization: string,
+): string {
+	if (access === "anyone_with_link")
+		return "Anyone who has the address can open it, without signing in.";
+	if (access === "organization")
+		return `People in ${organization} open it after signing in with their ${organization} account.`;
+	return "Only the people you add can open it, after signing in with that email address.";
+}
