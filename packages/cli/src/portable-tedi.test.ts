@@ -7,6 +7,7 @@ import {
 	gatewayPortableTediDestination,
 	gatewayPortableTediSource,
 	type PortableTediSource,
+	runGit,
 } from "./portable-tedi";
 
 const tediId = "a4d6765f-786b-446b-b9d1-3573b4330b9a";
@@ -111,6 +112,27 @@ function mockSource(remote: string | null, factContent = "A remembered fact") {
 }
 
 describe("portable tedi Git bundle", () => {
+	test("runGit kills a stalled Git command and reports its deadline without the token", async () => {
+		const base = await mkdtemp(join(tmpdir(), "tedix-portable-test-"));
+		try {
+			const token = "test-git-token";
+			await writeFile(
+				join(base, "git"),
+				'#!/bin/sh\nprintf "%s\\n" "$TEST_GIT_TOKEN" >&2\nexec /bin/sleep 30\n',
+				{ mode: 0o700 },
+			);
+			await expect(
+				runGit(["-C", base, "push", "destination"], {
+					env: { ...process.env, PATH: base, TEST_GIT_TOKEN: token },
+					token,
+					timeoutMs: 100,
+				}),
+			).rejects.toThrow(/^Git push timed out after 100ms$/);
+		} finally {
+			await rm(base, { recursive: true, force: true });
+		}
+	}, 2_000);
+
 	test("rejects a credential removed from the current tree but retained in history", async () => {
 		const base = await mkdtemp(join(tmpdir(), "tedix-portable-test-"));
 		try {

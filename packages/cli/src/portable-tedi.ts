@@ -279,32 +279,64 @@ const SECTIONS: ReadonlyArray<{ section: Section; path: string }> = [
 	{ section: "rationale", path: "snapshot/rationale.ndjson" },
 ];
 
-async function runGit(
+const LOCAL_GIT_TIMEOUT_MS = 30_000;
+const REMOTE_GIT_LOOKUP_TIMEOUT_MS = 60_000;
+const REMOTE_GIT_TRANSFER_TIMEOUT_MS = 600_000;
+
+export async function runGit(
 	args: string[],
 	options: {
 		env?: Record<string, string | undefined>;
 		token?: string;
 		stdin?: Blob;
+		timeoutMs?: number;
+		allowEmptyRefs?: boolean;
 	} = {},
 ): Promise<string> {
+	const timeoutMs = options.timeoutMs ?? LOCAL_GIT_TIMEOUT_MS;
+	let commandIndex = 0;
+	while (args[commandIndex] === "-C" || args[commandIndex] === "-c") {
+		commandIndex += 2;
+	}
+	const command = args[commandIndex];
 	const child = Bun.spawn(["git", ...args], {
+		detached: true,
 		env: options.env ?? process.env,
 		stdin: options.stdin,
 		stdout: "pipe",
 		stderr: "pipe",
 	});
-	const [stdout, stderr, exit] = await Promise.all([
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-		child.exited,
-	]);
-	if (exit !== 0) {
-		const safeError = options.token
-			? stderr.replaceAll(options.token, "[redacted]")
-			: stderr;
-		throw new Error(`Git ${args[0]} failed: ${safeError.slice(0, 1200)}`);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const deadline = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => {
+				reject(new Error(`Git ${command} timed out after ${timeoutMs}ms`));
+				// Git transport helpers can keep the output pipes open.
+				try {
+					process.kill(-child.pid, "SIGKILL");
+				} catch {
+					child.kill("SIGKILL");
+				}
+			}, timeoutMs);
+		});
+		const [stdout, stderr, exit] = await Promise.race([
+			Promise.all([
+				new Response(child.stdout).text(),
+				new Response(child.stderr).text(),
+				child.exited,
+			]),
+			deadline,
+		]);
+		if (exit !== 0 && !(options.allowEmptyRefs && exit === 1)) {
+			const safeError = options.token
+				? stderr.replaceAll(options.token, "[redacted]")
+				: stderr;
+			throw new Error(`Git ${command} failed: ${safeError.slice(0, 1200)}`);
+		}
+		return stdout.trim();
+	} finally {
+		clearTimeout(timer);
 	}
-	return stdout.trim();
 }
 
 function gitBearerEnv(token: string): Record<string, string | undefined> {
@@ -517,13 +549,12 @@ export async function exportPortableTedi(options: {
 			await runGit(["clone", "--no-single-branch", access.remote, repoDir], {
 				token: access.token,
 				env: gitBearerEnv(access.token),
+				timeoutMs: REMOTE_GIT_TRANSFER_TIMEOUT_MS,
 			});
-			let refs = "";
-			try {
-				refs = await runGit(["-C", repoDir, "show-ref"]);
-			} catch {
-				// A newly created Artifacts repo can have no commits yet.
-			}
+			// A newly created Artifacts repo can have no commits yet.
+			const refs = await runGit(["-C", repoDir, "show-ref"], {
+				allowEmptyRefs: true,
+			});
 			if (refs) {
 				sourceHead = await runGit([
 					"-C",
@@ -763,11 +794,19 @@ export async function importPortableTedi(options: {
 			]);
 			await runGit(
 				["-C", repoDir, "push", "destination", `${sourceHead}:refs/heads/main`],
-				{ token: access.git.token, env: gitBearerEnv(access.git.token) },
+				{
+					token: access.git.token,
+					env: gitBearerEnv(access.git.token),
+					timeoutMs: REMOTE_GIT_TRANSFER_TIMEOUT_MS,
+				},
 			);
 			const observed = await runGit(
 				["-C", repoDir, "ls-remote", "destination", "refs/heads/main"],
-				{ token: access.git.token, env: gitBearerEnv(access.git.token) },
+				{
+					token: access.git.token,
+					env: gitBearerEnv(access.git.token),
+					timeoutMs: REMOTE_GIT_LOOKUP_TIMEOUT_MS,
+				},
 			);
 			if (!observed.startsWith(`${sourceHead}\trefs/heads/main`)) {
 				throw new Error("Portable destination Git head mismatch");
