@@ -3,6 +3,7 @@ import { normalizeConnectionScopes } from "@tedix/api-contract/utils/mcp-scope-c
 import { normalizeIssuerForComparison } from "./oauth-iss.ts";
 import { TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID } from "./oauth-client-registration.ts";
 import { trimTrailingSlashes } from "./utils.ts";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { sleep } from "@tedix/worker-kit/sleep";
 import {
 	asStringArray,
@@ -63,6 +64,9 @@ export type FetchLike = (
 ) => Promise<Response>;
 
 const METADATA_FETCH_RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
+const METADATA_FETCH_TIMEOUT_MS = 5_000;
+const METADATA_MAX_BYTES = 256 * 1024;
+
 function unique<T>(items: T[]): T[] {
 	return Array.from(new Set(items));
 }
@@ -82,6 +86,12 @@ async function tryFetchJsonFromCandidates(
 	const errors: string[] = [];
 	for (const url of unique(candidates)) {
 		for (let attempt = 0; attempt < 2; attempt += 1) {
+			if (attempt > 0) await sleep(250);
+			const controller = new AbortController();
+			const timeout = setTimeout(
+				() => controller.abort(),
+				METADATA_FETCH_TIMEOUT_MS,
+			);
 			try {
 				// SSRF guard: metadata candidates derive from remote-supplied values
 				// (the operator's MCP URL on hop 1, the fetched document's
@@ -90,6 +100,7 @@ async function tryFetchJsonFromCandidates(
 				const response = await guardedFetch(
 					url,
 					{
+						signal: controller.signal,
 						headers: {
 							Accept: "application/json",
 							"User-Agent": "Tedix MCP Catalog/1.0 (+https://tedix.dev)",
@@ -98,17 +109,28 @@ async function tryFetchJsonFromCandidates(
 					{ fetchFn },
 				);
 				if (!response.ok) {
+					void response.body?.cancel().catch(() => undefined);
 					if (
 						attempt === 0 &&
 						METADATA_FETCH_RETRY_STATUSES.has(response.status)
 					) {
-						await sleep(250);
 						continue;
 					}
 					errors.push(`${url} -> ${response.status}`);
 					break;
 				}
-				const json = (await response.json()) as unknown;
+				const bytes = await readBytesCapped(
+					response,
+					METADATA_MAX_BYTES,
+					controller.signal,
+				);
+				if (bytes === null) {
+					// Cancel here too if Content-Length let us skip the read.
+					void response.body?.cancel().catch(() => undefined);
+					errors.push(`${url} -> metadata response is too large`);
+					break;
+				}
+				const json: unknown = JSON.parse(new TextDecoder().decode(bytes));
 				if (!json || typeof json !== "object" || Array.isArray(json)) {
 					errors.push(`${url} -> non-object JSON`);
 					break;
@@ -118,18 +140,21 @@ async function tryFetchJsonFromCandidates(
 					errors,
 				};
 			} catch (error) {
+				if (controller.signal.aborted) {
+					errors.push(`${url} -> metadata request timed out`);
+					break;
+				}
 				if (error instanceof SsrfBlockedError) {
 					// Deterministic refusal — retrying cannot change the verdict.
 					errors.push(`${url} -> ${error.message}`);
 					break;
 				}
-				if (attempt === 0) {
-					await sleep(250);
-					continue;
-				}
+				if (attempt === 0) continue;
 				errors.push(
 					`${url} -> ${error instanceof Error ? error.message : String(error)}`,
 				);
+			} finally {
+				clearTimeout(timeout);
 			}
 		}
 	}
