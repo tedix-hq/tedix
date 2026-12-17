@@ -53,7 +53,7 @@ export function assertKernelApprovalStillPending(input: {
 	const timeout = resolveRuntimeApprovalTimeout(input);
 	if (!timeout.expired) return;
 	throw createError(
-		ErrorCodes.BAD_REQUEST,
+		ErrorCodes.CONFLICT,
 		`This approval request has expired; timeout policy defaulted to deny (${timeout.reason})`,
 	);
 }

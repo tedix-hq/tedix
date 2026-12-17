@@ -745,7 +745,6 @@ async function pendingWrite(
 		status: "pending",
 		createdAt: AT,
 		expiresAt: FAR,
-		...row,
 		payload: {
 			kind: "home_tool_write",
 			appSlug: "example",
@@ -756,6 +755,7 @@ async function pendingWrite(
 			args: { title: "Example" },
 			...payload,
 		},
+		...row,
 	});
 	f.sqlite
 		.prepare("UPDATE kernel_runtime_runs SET metadata = ?")
@@ -810,28 +810,124 @@ describe("write approval guards reached through respondApproval", () => {
 		},
 	);
 
-	it.each([
-		{
-			status: "pending",
-			expiresAt: "2000-01-01T00:00:00.000Z",
-			orgId: ORG,
-			code: "BAD_REQUEST",
-		},
-		{ status: "approved", expiresAt: FAR, orgId: ORG, code: "BAD_REQUEST" },
-		{ status: "pending", expiresAt: FAR, orgId: OTHER_ORG, code: "FORBIDDEN" },
-	] as const)(
-		"refuses a $status request expiring $expiresAt in $orgId before the approval latch",
-		async ({ code, ...row }) => {
+	it("refuses another organization's approval before the latch", async () => {
+		const f = await fixture();
+		await pendingWrite(f, { orgId: OTHER_ORG });
+		await expect(
+			f.client.respond({ runId: f.run.id, decision: "approve" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		noEffects(f.writes);
+		expect(approvalStatus(f)).toEqual({ status: "pending" });
+	});
+});
+
+describe.each(["write", "workstation attach", "durable Code Mode"] as const)(
+	"%s approval conflicts through respondApproval",
+	(target) => {
+		async function park(
+			f: Fixture,
+			row: Partial<typeof tediApprovalRequests.$inferInsert> = {},
+		) {
+			const { id: homeRunId, conversationId } = f.run;
+			if (target === "write") {
+				await pendingWrite(f, row);
+			} else if (target === "workstation attach") {
+				await pendingWrite(f, {
+					actionType: "workstation.attach",
+					payload: {
+						source: "home.workstation_attach",
+						homeRunId,
+						homeConversationId: conversationId,
+						delegateToTediId: "tedi-research",
+					},
+					...row,
+				});
+			} else {
+				f.sqlite.exec("UPDATE kernel_runtime_runs SET child_run_id = 'child'");
+				await pendingWrite(f, {
+					actionType: "codemode_execute_write",
+					payload: {
+						kind: "codemode_execute_write",
+						executionMode: "durable_call",
+						organizationId: ORG,
+						tediId: "tedi-research",
+						conversationId,
+						sessionKey: "session",
+						executionId: "execution",
+						codeHash: "hash",
+						riskTier: "high",
+						homeRunId,
+						childRunId: "child",
+						pendingSeq: 1,
+						connector: "example",
+						method: "update",
+					},
+					...row,
+				});
+			}
+		}
+
+		it.each([
+			{ status: "approved", expiresAt: FAR, message: /already "approved"/ },
+			{
+				status: "pending",
+				expiresAt: "2000-01-01T00:00:00.000Z",
+				message: /has expired/,
+			},
+		] as const)(
+			"reports a conflict for a $status approval expiring $expiresAt",
+			async ({ status, expiresAt, message }) => {
+				const f = await fixture();
+				await park(f, { status, expiresAt });
+				await expect(
+					f.client.respond({ runId: f.run.id, decision: "approve" }),
+				).rejects.toMatchObject({
+					code: "CONFLICT",
+					message: expect.stringMatching(message),
+				});
+				noEffects(f.writes);
+				expect(approvalStatus(f)).toEqual({ status });
+			},
+		);
+
+		it("reports a conflict when the conditional update loses to another decision", async () => {
 			const f = await fixture();
-			await pendingWrite(f, row);
+			await park(f);
+			const runtime = vi.fn(async () => Response.json({ ok: true }));
+			if (target === "durable Code Mode") {
+				f.sqlite
+					.prepare(
+						"INSERT INTO tedis(id, organization_id, name, slug) VALUES (?, ?, ?, ?)",
+					)
+					.run("tedi-research", ORG, "Research", "research");
+				f.context.env.SECRETS_MASTER_KEY = "test-key";
+				f.context.env.TEDI_SERVICE = { fetch: runtime } as Fetcher;
+			}
+			// Simulate the other decision winning after the handler reads pending.
+			f.sqlite.exec(`
+				CREATE TRIGGER concurrent_approval BEFORE UPDATE OF status ON tedi_approval_requests
+				WHEN OLD.status = 'pending' AND NEW.status = 'approved'
+				BEGIN
+					UPDATE tedi_approval_requests SET status = 'rejected' WHERE id = OLD.id;
+					SELECT RAISE(IGNORE);
+				END;
+			`);
 			await expect(
 				f.client.respond({ runId: f.run.id, decision: "approve" }),
-			).rejects.toMatchObject({ code });
-			noEffects(f.writes);
-			expect(approvalStatus(f)).toEqual({ status: row.status });
-		},
-	);
-});
+			).rejects.toMatchObject({
+				code: "CONFLICT",
+				message: expect.stringContaining("Failed to resolve request"),
+			});
+			expect(approvalStatus(f)).toEqual({ status: "rejected" });
+			expect(runtime).toHaveBeenCalledTimes(
+				target === "durable Code Mode" ? 1 : 0,
+			);
+			expect(effects.settle).not.toHaveBeenCalled();
+			expect(effects.workstation).not.toHaveBeenCalled();
+			expect(effects.learning).not.toHaveBeenCalled();
+		});
+	},
+);
 
 describe("Home approve with changes", () => {
 	const editable = (f: Fixture) =>
@@ -893,7 +989,7 @@ describe("Home approve with changes", () => {
 				decision: "approve",
 				edits: { title: "Again" },
 			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(effects.settle).toHaveBeenCalledTimes(1);
 	});
 
@@ -1271,10 +1367,10 @@ describe("workstation attach approvals of a canceled Home run", () => {
 		// Nothing can action the stale card on either surface.
 		await expect(
 			kernel.respondApproval({ runId: staleRunId, decision: "approve" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		await expect(
 			approvals.resolve({ id: staleId, status: "approved" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(effects.workstation).not.toHaveBeenCalled();
 
 		// The replacement keeps its approval: the typed surface opens it through

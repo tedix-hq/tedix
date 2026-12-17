@@ -61,7 +61,7 @@ export async function respondKernelToolWriteApprovalCore(
 	}
 	if (approval.status !== "pending") {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			`Home run ${input.run.id} write-action approval is already "${approval.status}" — nothing is pending to ${input.decision}.`,
 		);
 	}
@@ -106,7 +106,7 @@ export async function respondKernelToolWriteApprovalCore(
 	});
 	if (!resolved) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			"Failed to resolve request. It may have already been resolved.",
 		);
 	}
@@ -180,7 +180,7 @@ export async function respondKernelWorkstationAttachApprovalCore(
 	}
 	if (approval.status !== "pending") {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			`Home run ${input.run.id} workstation attachment approval is already "${approval.status}" — nothing is pending to ${input.decision}.`,
 		);
 	}
@@ -194,7 +194,7 @@ export async function respondKernelWorkstationAttachApprovalCore(
 	});
 	if (!resolved) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			"Failed to resolve request. It may have already been resolved.",
 		);
 	}

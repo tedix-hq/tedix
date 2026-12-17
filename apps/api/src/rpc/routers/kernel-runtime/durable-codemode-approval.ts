@@ -103,7 +103,7 @@ export async function respondDurableCodemodeApprovalCore(
 	}
 	if (input.approval.status !== "pending") {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			`Durable execution approval is already "${input.approval.status}"`,
 		);
 	}
@@ -122,7 +122,7 @@ export async function respondDurableCodemodeApprovalCore(
 	});
 	if (!resolved) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			"Failed to resolve request. It may have already been resolved.",
 		);
 	}
