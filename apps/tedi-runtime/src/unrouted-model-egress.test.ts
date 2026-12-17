@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mock } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import {
 	requireUnrestrictedModelEgress,
 	unrestrictedModelAi,
@@ -76,4 +78,30 @@ await requireUnrestrictedModelEgress(
 	allowed = false;
 	await assert.rejects(scoped.run(), /EU_PROVIDER_ROUTE_REQUIRED/);
 	assert.equal(sent, 1);
+}
+
+mock.timers.enable({ apis: ["Date", "setTimeout"] });
+try {
+	const fetch = mock.fn(() => new Promise<Response>(() => {}));
+	const run = mock.fn(async () => "model response");
+	const ai = unrestrictedModelAi(
+		{ API_SERVICE: { fetch } as unknown as Fetcher },
+		{ run },
+		() => "org-1",
+	);
+
+	const result = ai.run().catch((error: unknown) => error);
+	await setImmediate();
+	assert.equal(fetch.mock.callCount(), 1);
+
+	mock.timers.tick(5_000);
+	const error = await Promise.race([result, setImmediate()]);
+	assert.ok(error instanceof Error, "the hung policy check must reject");
+	assert.equal(
+		error.message,
+		"RPC runtimeEntitlements/checkModelEgress timed out after 5000ms",
+	);
+	assert.equal(run.mock.callCount(), 0);
+} finally {
+	mock.timers.reset();
 }

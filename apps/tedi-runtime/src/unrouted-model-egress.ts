@@ -15,6 +15,7 @@ export async function requireUnrestrictedModelEgress(
 		{
 			apiUrl: "https://api",
 			fetch: serviceBindingFetch(env.API_SERVICE),
+			timeoutMs: 5_000,
 			headers: { "X-Service-Binding": "true", "X-Tedix-Org-Id": "system" },
 		},
 	);
