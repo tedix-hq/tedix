@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { ChoiceAllowance } from "./routing-allowance";
 import {
-	type ChoiceAllowance,
 	pickRoute,
 	type ScoringChoice,
 	type ScoringOutcome,

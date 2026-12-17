@@ -156,6 +156,7 @@
 		"./utils/routing-route": "./src/utils/routing-route.ts",
 		"./utils/routing-calibration": "./src/utils/routing-calibration.ts",
 		"./utils/credit-pool-pacing": "./src/utils/credit-pool-pacing.ts",
+		"./utils/routing-allowance": "./src/utils/routing-allowance.ts",
 		"./utils/routing-score": "./src/utils/routing-score.ts",
 		"./utils/route-picks": "./src/utils/route-picks.ts",
 		"./utils/runner-task-difficulty": "./src/utils/runner-task-difficulty.ts",

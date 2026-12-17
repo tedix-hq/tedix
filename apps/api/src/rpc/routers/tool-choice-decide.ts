@@ -15,9 +15,11 @@ import {
 } from "@tedix/api-contract/schemas/lane-execution";
 import {
 	type ChoiceAllowance,
+	routeLabel,
+} from "@tedix/api-contract/utils/routing-allowance";
+import {
 	describeRouteResults,
 	pickRoute,
-	routeLabel,
 } from "@tedix/api-contract/utils/routing-score";
 import {
 	describeOfferedRoute,
