@@ -49,6 +49,7 @@ const githubCredentialMocks = vi.hoisted(() => ({
 const destroySandboxWithTimeout = vi.hoisted(() => vi.fn());
 
 const dbMocks = vi.hoisted(() => ({
+	getOrganizationProfile: vi.fn(),
 	getWorkstationLeaseBundle: vi.fn(),
 	upsertWorkstationLeaseBundle: vi.fn(
 		async (_db: unknown, bundle: unknown) => bundle,
@@ -90,6 +91,16 @@ vi.mock("@tedix/db/queries/git-commit-aliases", () => ({
 	createCommitResolver: () => ({ canonicalCommit: async (sha: string) => sha }),
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => fakeDb }));
+vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+	getOrganizationProfile: dbMocks.getOrganizationProfile,
+}));
+vi.mock("@tedix/db/queries/organization-domains", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organization-domains")
+	>()),
+	getOrganizationDomain: async () => null,
+}));
 vi.mock("@tedix/db/queries/work-items/attempt-authority", () => authorityMocks);
 vi.mock("@tedix/db/queries/workstation-lease-bundle", () => ({
 	...authorityMocks,
@@ -1560,6 +1571,38 @@ describe("bootstrap and native preview policy", () => {
 				([r]) => r.metadata?.command === "start-server",
 			),
 		).toHaveLength(1);
+	});
+
+	it("keeps a successful dev-server start when the organization profile lookup fails", async () => {
+		const f = createTestApp();
+		const bundle = createCodingLeaseBundleFixture();
+		bundle.workstationLease.bodyGenerationId = "generation-1";
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
+		dbMocks.getOrganizationProfile.mockRejectedValueOnce(
+			new Error("organization profile unavailable"),
+		);
+
+		const response = await f.requestRaw("dev-server", {
+			command: "start-server",
+			leaseId: bundle.workstationLease.id,
+		});
+
+		expect(f.raw.containerFetch).toHaveBeenCalledWith(
+			expect.objectContaining({ method: "HEAD" }),
+			3000,
+		);
+		expect(dbMocks.getOrganizationProfile).toHaveBeenCalledWith(
+			fakeDb,
+			tediConfig.organizationId,
+		);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			ok: true,
+			portReady: true,
+			preview: { browserUrl: null },
+			processId: "dev-3000",
+			job: { processId: "dev-3000", running: true },
+		});
 	});
 });
 

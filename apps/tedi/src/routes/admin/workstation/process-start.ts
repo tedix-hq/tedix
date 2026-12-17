@@ -668,27 +668,40 @@ export async function startWorkstationDevServer(c: Context<AppEnv>) {
 		previewDeclaration?.bodyGenerationId &&
 		envelope.workstationPersistence.status === "persisted"
 	) {
-		const db = coreDb(c.env);
-		const [organization, domain] = await Promise.all([
-			getOrganizationProfile(db, orgId),
-			getOrganizationDomain(db, orgId),
-		]);
-		const os = URL.parse(c.env.OS_URL ?? "");
-		if (os && organization && /^[a-z0-9][a-z0-9-]*$/.test(organization.slug)) {
-			os.hostname = `${organization.slug}.${os.hostname}`;
-			const origin =
-				domain?.status === "active" && domain.providerHostnameId
-					? `https://${domain.hostname}`
-					: os.origin;
-			const target = [
-				orgId,
-				session.participantTediId,
-				session.leaseId,
-				previewDeclaration.id,
-			]
-				.map(encodeURIComponent)
-				.join("/");
-			browserUrl = new URL(`/api/computer-preview/open/${target}`, origin).href;
+		try {
+			const db = coreDb(c.env);
+			const [organization, domain] = await Promise.all([
+				getOrganizationProfile(db, orgId),
+				getOrganizationDomain(db, orgId),
+			]);
+			const os = URL.parse(c.env.OS_URL ?? "");
+			if (
+				os &&
+				organization &&
+				/^[a-z0-9][a-z0-9-]*$/.test(organization.slug)
+			) {
+				os.hostname = `${organization.slug}.${os.hostname}`;
+				const origin =
+					domain?.status === "active" && domain.providerHostnameId
+						? `https://${domain.hostname}`
+						: os.origin;
+				const target = [
+					orgId,
+					session.participantTediId,
+					session.leaseId,
+					previewDeclaration.id,
+				]
+					.map(encodeURIComponent)
+					.join("/");
+				browserUrl = new URL(`/api/computer-preview/open/${target}`, origin)
+					.href;
+			}
+		} catch (error) {
+			console.warn("[workstation] dev-server preview URL unavailable", {
+				processId,
+				leaseId: session.leaseId,
+				error: errorMessage(error),
+			});
 		}
 	}
 	return c.json({
