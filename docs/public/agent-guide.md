@@ -898,23 +898,32 @@ direct gateway call; a different organization target is refused. A lane store
 works too, because the exchange needs only the session credential the
 dispatcher already renews.
 
-### Check Inbox and Decisions with a test account
+### Check Inbox, Decisions and request pages with the test account
 
-Use this path when the check permits a separate test account. An organization
-admin can invite a dedicated account and designate it as a **Browser agent
-seat** in Team. The seat has its own member or viewer access. A person signs
-in and completes any consent or MFA in an isolated browser profile reserved
-for that account, then hands that tab back to the checking agent. Keep the
-session in that browser; do not export cookies or sign-in state, use a
-personal profile, or use the CLI or desktop sign-in bridge.
+A checking agent signs in as the designated test account itself, the same way
+as in [Check Work as the signed-in test account](#check-work-as-the-signed-in-test-account).
+It does not wait for a person to hand over a tab. With a browser tool, open a
+private or otherwise isolated browser profile on the normal `/login` page and
+enter the address from `TEDIX_TEST_SIGNIN_EMAIL`. Read the sign-in email from
+the tedi mailbox that receives the test account's mail with
+`tedis.list_tedi_email_inbox`, and open its link in the same profile within
+seconds. Never write the address, the link or a code into a comment, file,
+commit or chat. Use only the test account, never a person's own account. If
+the sign-in asks for consent or MFA, that step stays with a person.
 
-In that tab, open `/inbox` and confirm the notice list or its empty state
-loads. Then open `/work?tab=needs-you&type=decisions` and confirm the Decisions list or its
+Then open `/inbox` and confirm the notice list or its empty state loads, and
+open `/work?tab=needs-you&type=decisions` and confirm the Decisions list or its
 empty state loads. Leave notices and decisions unchanged. Record the
-organization, OS deployment SHA from `/health`, and what rendered on each
-page on the Work Item. If the browser cannot use the authorized test tab,
-record that limitation. A test-account check does not establish access
-under a runner's external-agent session.
+organization, the OS SHA from `/version.json`, and what rendered on each page
+on the Work Item.
+
+A request page shows its answer buttons only to the person it is addressed
+to; another account sees the card without them. To check a card as its
+recipient sees it, create a request addressed to the test account with
+`work interaction-create` and open `/work/interactions/<request-id>`. A Check
+that needs a signed-in page uses this path instead of waiting for owner
+evidence. A test-account check does not establish access under a runner's
+external-agent session.
 
 ### Request budgets
 
