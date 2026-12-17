@@ -18,6 +18,7 @@ import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { APPROVAL_MODE_TEXT } from "@tedix/api-contract/utils/approval-holds";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 /**
@@ -48,11 +49,7 @@ export function WorkspaceAgentAccessField({
 			});
 		},
 		onError: (error) =>
-			setFailure(
-				error instanceof Error && error.message
-					? error.message
-					: "The setting could not be saved.",
-			),
+			setFailure(errorMessage(error, "The setting could not be saved.")),
 	});
 	const shared = workspace.visibility !== "private";
 	const highest = workspaceHighestApprovalMode(workspace);

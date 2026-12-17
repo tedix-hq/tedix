@@ -10,6 +10,7 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { usePickableTedis, useTediNames } from "@/lib/use-tedi-names";
 
@@ -41,11 +42,7 @@ export function WorkspaceDefaultTediField({
 			});
 		},
 		onError: (error) =>
-			setFailure(
-				error instanceof Error && error.message
-					? error.message
-					: "The default could not be saved.",
-			),
+			setFailure(errorMessage(error, "The default could not be saved.")),
 	});
 	const options =
 		current && !pickable.some((tedi) => tedi.id === current)

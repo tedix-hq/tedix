@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 const PERSONAL_INPUT = { input: { create: false, defaultChats: true } };
@@ -37,9 +38,7 @@ export function WorkspaceChatsField({ workspace }: { workspace: OsWorkspace }) {
 		},
 		onError: (error) =>
 			setFailure(
-				error instanceof Error && error.message
-					? error.message
-					: "The chat workspace could not be changed.",
+				errorMessage(error, "The chat workspace could not be changed."),
 			),
 	});
 
