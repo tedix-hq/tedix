@@ -6,8 +6,12 @@ import {
 	logDeletedSkillRuns,
 } from "../schema/logs-db";
 import { skillRunArtifacts } from "../schema/cognitive";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
+import {
+	invalidateD1InvocationRead,
+	memoizeD1InvocationRead,
+} from "../slow-query";
 
 export async function fenceOrganizationLogPartition(
 	db: DbQueryClient,
@@ -65,19 +69,24 @@ export async function deleteOrganizationLogPartition(
 
 const partitionCache = new WeakMap<
 	object,
-	{ expiresAt: number; row: Promise<typeof logPartition.$inferSelect | null> }
+	{ expiresAt: number; row: typeof logPartition.$inferSelect | null }
 >();
+const partitionReadKey = "log_partition";
 
-/** Coalesce concurrent reads across request clients, refreshing after 30 seconds. */
-export function readLogPartition(db: DbClient) {
+/** Share validated data across requests, but keep pending D1 I/O invocation-local. */
+export async function readLogPartition(db: DbClient) {
 	const binding = db.$client;
 	const cached = partitionCache.get(binding);
-	if (cached && cached.expiresAt > Date.now()) return cached.row;
-	const row = db
-		.select()
-		.from(logPartition)
-		.limit(2)
-		.then((rows) => {
+	const now = Date.now();
+	if (cached && cached.expiresAt > now) return cached.row;
+	return memoizeD1InvocationRead(partitionReadKey, binding, async () => {
+		try {
+			const rows = await db
+				.select()
+				.from(logPartition)
+				.where(isNotNull(logPartition.id))
+				.orderBy(logPartition.id)
+				.limit(2);
 			if (rows.length > 1) throw new Error("Multiple log_partition rows");
 			const partition = rows[0] ?? null;
 			if (
@@ -91,12 +100,13 @@ export function readLogPartition(db: DbClient) {
 							Date.parse(partition.toTs) < Date.parse(partition.fromTs)))
 			)
 				throw new Error("Invalid log_partition range or state");
+			const expiresAt = now + 30_000;
+			if (expiresAt > Date.now() && partitionCache.get(binding) === cached)
+				partitionCache.set(binding, { expiresAt, row: partition });
 			return partition;
-		});
-	const entry = { expiresAt: Date.now() + 30_000, row };
-	partitionCache.set(binding, entry);
-	void row.catch(() => {
-		if (partitionCache.get(binding) === entry) partitionCache.delete(binding);
+		} catch (error) {
+			invalidateD1InvocationRead(partitionReadKey, binding);
+			throw error;
+		}
 	});
-	return row;
 }

@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { configureLogStore, createDbClient, getLogStores } from "../client";
 import { logPartition } from "../schema/logs-db";
+import { withD1Ledger } from "../slow-query";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
@@ -121,7 +122,7 @@ describe("log partition directory", () => {
 		]);
 	});
 
-	it("caches directory reads across request clients and refreshes after 30 seconds", async () => {
+	it("shares completed directory reads across invocations and refreshes after 30 seconds", async () => {
 		vi.useFakeTimers();
 		const main = store();
 		const logs = store({ from: "2026-01-01", to: "2026-02-01" });
@@ -129,14 +130,19 @@ describe("log partition directory", () => {
 		const otherRequest = createDbClient(main.binding);
 		configureLogStore(main.db, { LOGS_DB_1: logs.binding });
 		configureLogStore(otherRequest, { LOGS_DB_1: logs.binding });
-		await Promise.all([
-			readLogStores(main.db, async () => [], { from: "2026-01-01" }),
-			readLogStores(otherRequest, async () => [], { from: "2026-01-01" }),
-		]);
+		const read = (db: typeof main.db) =>
+			readLogStores(db, async () => [], { from: "2026-01-01" });
+		await withD1Ledger("first", async () => {
+			await Promise.all([read(main.db), read(otherRequest)]);
+		});
+		await withD1Ledger("second", () => read(otherRequest));
 		expect(prepare).toHaveBeenCalledTimes(1);
 		await vi.advanceTimersByTimeAsync(30_001);
-		await readLogStores(main.db, async () => [], { from: "2026-01-01" });
-		expect(prepare).toHaveBeenCalledTimes(2);
+		await Promise.all([
+			withD1Ledger("third", () => read(main.db)),
+			withD1Ledger("fourth", () => read(otherRequest)),
+		]);
+		expect(prepare).toHaveBeenCalledTimes(3);
 	});
 
 	it("surfaces partition query failures instead of returning a partial timeline", async () => {
