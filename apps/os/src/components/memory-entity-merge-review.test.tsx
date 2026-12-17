@@ -27,6 +27,7 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 
+import { osQuery } from "@/lib/os-query-options";
 import { MemoryEntityMergeReview } from "./memory-entity-merge-review";
 
 (
@@ -43,10 +44,10 @@ function entity(id: string, displayName: string) {
 	return {
 		id,
 		organizationId: "44444444-4444-4444-8444-444444444444",
-		entityType: "person",
+		entityType: "person" as const,
 		displayName,
 		normalizedName: displayName.toLowerCase(),
-		status: "active",
+		status: "active" as const,
 		mergedIntoEntityId: null,
 		version: 1,
 		createdAt: "2026-01-01T00:00:00Z",
@@ -109,6 +110,94 @@ it("shows skeleton rows in both pending sections without exposing the entity ID"
 		expect(host.textContent).not.toMatch(
 			/Checking for possible duplicates|Loading merge history/,
 		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+	}
+});
+
+it("waits for the final history page before showing eligible duplicates", async () => {
+	const source = entity(ids.source, "Ada");
+	const target = entity(ids.target, "Ada L.");
+	const available = entity(ids.entity, "Ada Lovelace");
+	const firstPage = Promise.withResolvers<{
+		proposals: [];
+		nextCursor: string;
+	}>();
+	const finalPage = Promise.withResolvers<{
+		proposals: ReturnType<typeof proposal>[];
+		nextCursor: null;
+	}>();
+	listEntityMergeHistory
+		.mockReturnValueOnce(firstPage.promise)
+		.mockReturnValueOnce(finalPage.promise);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	client.setQueryData(
+		osQuery.memoryEntities.listCandidates.queryOptions({
+			input: {
+				surface: source.normalizedName,
+				entityType: source.entityType,
+				limit: 25,
+			},
+		}).queryKey,
+		{
+			candidates: [
+				{ entity: target, matchedBy: "canonical", aliasId: null },
+				{ entity: available, matchedBy: "canonical", aliasId: null },
+			],
+		},
+	);
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<MemoryEntityMergeReview
+						entity={source}
+						dismissed={new Set()}
+						onDismiss={() => {}}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		const duplicates = host.querySelector(
+			'section[aria-label="Possible duplicates"]',
+		);
+		const proposeButton = (name: string) =>
+			duplicates?.querySelector(
+				`button[aria-label="Propose merge into ${name}"]`,
+			);
+		const expectLoading = () => {
+			expect(duplicates?.querySelector('[role="status"]')).toBeTruthy();
+			expect(proposeButton(target.displayName)).toBeNull();
+			expect(proposeButton(available.displayName)).toBeNull();
+		};
+		expectLoading();
+
+		await act(async () =>
+			firstPage.resolve({ proposals: [], nextCursor: "next" }),
+		);
+		await vi.waitFor(() =>
+			expect(listEntityMergeHistory).toHaveBeenLastCalledWith(
+				expect.objectContaining({ cursor: "next" }),
+				expect.anything(),
+			),
+		);
+		expectLoading();
+
+		await act(async () =>
+			finalPage.resolve({
+				proposals: [proposal(1, "proposed", source, target)],
+				nextCursor: null,
+			}),
+		);
+		await vi.waitFor(() =>
+			expect(proposeButton(available.displayName)).toBeTruthy(),
+		);
+		expect(proposeButton(target.displayName)).toBeNull();
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

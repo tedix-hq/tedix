@@ -4,7 +4,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
 	MemoryEntityResolutionDecisionSchema,
 	MemoryEntitySchema,
@@ -125,6 +125,14 @@ export function MemoryEntityMergeReview({
 			getNextPageParam: (page) => page.nextCursor ?? undefined,
 		}),
 	);
+	const isActive = entity.status === "active";
+	const { fetchNextPage, hasNextPage, isFetching, isSuccess } = history;
+	const historyComplete = isSuccess && !hasNextPage;
+	useEffect(() => {
+		if (isActive && isSuccess && hasNextPage && !isFetching) {
+			void fetchNextPage({ cancelRefetch: false });
+		}
+	}, [fetchNextPage, hasNextPage, isActive, isFetching, isSuccess]);
 	const candidates = useQuery(
 		osQuery.memoryEntities.listCandidates.queryOptions({
 			input: {
@@ -132,7 +140,7 @@ export function MemoryEntityMergeReview({
 				entityType: entity.entityType,
 				limit: 25,
 			},
-			enabled: entity.status === "active",
+			enabled: isActive,
 		}),
 	);
 	const decisions = history.data?.pages.flatMap((page) => page.proposals) ?? [];
@@ -143,7 +151,8 @@ export function MemoryEntityMergeReview({
 				: [],
 		),
 	);
-	const matches = (candidates.data?.candidates ?? [])
+	const candidatesReady = candidates.isSuccess && historyComplete;
+	const matches = (candidatesReady ? candidates.data.candidates : [])
 		.map((match) => ({
 			...match,
 			pair: [entity.id, match.entity.id].sort().join(":"),
@@ -156,10 +165,10 @@ export function MemoryEntityMergeReview({
 		);
 	return (
 		<div className="grid gap-4">
-			{entity.status === "active" && (
+			{isActive && (
 				<section aria-label="Possible duplicates" className="grid gap-2">
 					<Text weight="medium">Possible duplicates</Text>
-					{candidates.isPending && (
+					{!candidatesReady && !candidates.isError && !history.isError && (
 						<div role="status" aria-label="Loading possible duplicates">
 							<ListSkeleton rows={2} rowClassName="h-20" />
 						</div>
@@ -172,7 +181,7 @@ export function MemoryEntityMergeReview({
 							retrying={candidates.isFetching}
 						/>
 					)}
-					{candidates.isSuccess && matches.length === 0 && (
+					{candidatesReady && matches.length === 0 && (
 						<Text tone="secondary">No more candidates to review.</Text>
 					)}
 					<ul className="m-0 grid list-none gap-3 p-0">
@@ -222,7 +231,7 @@ export function MemoryEntityMergeReview({
 						</li>
 					))}
 				</ul>
-				{history.hasNextPage && (
+				{!isActive && hasNextPage && (
 					<div>
 						<Button
 							size="sm"
