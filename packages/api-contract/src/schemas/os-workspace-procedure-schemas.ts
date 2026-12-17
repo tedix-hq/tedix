@@ -22,7 +22,12 @@ export const revisionConflictErrors = {
 	},
 } as const;
 
-export const listLimitSchema = z.number().int().min(1).max(200).default(50);
+export const listLimitSchema = z.coerce
+	.number()
+	.int()
+	.min(1)
+	.max(200)
+	.default(50);
 
 export const workspaceIdInput = z.object({ workspaceId: z.string().uuid() });
 export const gadgetIdInput = workspaceIdInput.extend({

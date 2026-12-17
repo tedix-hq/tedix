@@ -85,7 +85,7 @@ export const outputsContract = oc.router({
 					"Omit for all statuses",
 				),
 				limit: listLimitSchema,
-				offset: z
+				offset: z.coerce
 					.number()
 					.int()
 					.nonnegative()
@@ -200,8 +200,8 @@ export const outputsContract = oc.router({
 		.input(
 			z.strictObject({
 				outputId: z.uuid(),
-				beforeRevision: z.number().int().positive().optional(),
-				revision: z.number().int().positive().optional(),
+				beforeRevision: z.coerce.number().int().positive().optional(),
+				revision: z.coerce.number().int().positive().optional(),
 				revisionId: z
 					.uuid()
 					.optional()

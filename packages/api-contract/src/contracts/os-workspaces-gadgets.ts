@@ -160,7 +160,7 @@ export const gadgetsContract = oc.router({
 					"Filter by lifecycle status; omitted returns all statuses",
 				),
 				limit: listLimitSchema,
-				offset: z.number().int().nonnegative().optional(),
+				offset: z.coerce.number().int().nonnegative().optional(),
 			}),
 		)
 		.output(
@@ -445,7 +445,7 @@ export const executionsContract = oc.router({
 					.describe("Return runtime traces for this app call"),
 				includeTraces: z.boolean().optional(),
 				limit: listLimitSchema,
-				offset: z
+				offset: z.coerce
 					.number()
 					.int()
 					.nonnegative()

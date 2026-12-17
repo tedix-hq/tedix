@@ -197,7 +197,7 @@ export const resourcesContract = oc.router({
 				),
 				slots: z.array(OsWorkspaceResourceSlotSchema).min(1).max(50).optional(),
 				limit: listLimitSchema,
-				offset: z
+				offset: z.coerce
 					.number()
 					.int()
 					.nonnegative()
@@ -287,9 +287,9 @@ export const resourcesContract = oc.router({
 		.input(
 			workspaceIdInput.extend({
 				resourceId: z.string().uuid(),
-				pageStart: z.number().int().min(1).max(1000).default(1),
-				pageLimit: z.number().int().min(1).max(2).default(1),
-				charOffset: z.number().int().min(0).max(200000).default(0),
+				pageStart: z.coerce.number().int().min(1).max(1000).default(1),
+				pageLimit: z.coerce.number().int().min(1).max(2).default(1),
+				charOffset: z.coerce.number().int().min(0).max(200000).default(0),
 			}),
 		)
 		.output(z.object({ pdf: OsWorkspacePdfReadSchema })),

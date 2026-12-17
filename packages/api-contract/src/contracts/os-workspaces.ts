@@ -483,7 +483,7 @@ export const osWorkspacesContract = oc
 								"Optional lifecycle filter; omitted includes every status",
 							),
 						limit: listLimitSchema,
-						offset: z
+						offset: z.coerce
 							.number()
 							.int()
 							.nonnegative()

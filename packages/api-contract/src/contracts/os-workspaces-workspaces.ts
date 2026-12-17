@@ -180,7 +180,7 @@ export const workspacesContract = oc.router({
 						"Case-insensitive name or description substring, before pagination",
 					),
 				limit: listLimitSchema,
-				offset: z.number().int().min(0).default(0),
+				offset: z.coerce.number().int().min(0).default(0),
 			}),
 		)
 		.output(
