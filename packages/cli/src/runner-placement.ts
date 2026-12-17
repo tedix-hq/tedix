@@ -221,16 +221,23 @@ export class RunnerToolChoice {
 		if (!this.canChooseSettings(item, policy)) return {};
 		const reassignment = item.metadata?.idleReassignment;
 		const key = toolChoiceKey(item, failedAttemptId);
-		const saved = this.toolChoices?.has(key)
-			? this.toolChoices.get(key)
-			: !failedAttemptId &&
-				  isRecord(reassignment) &&
-				  reassignment.version === item.version &&
-				  reassignment.reason === "chosen" &&
-				  typeof reassignment.to === "string" &&
-				  reassignment.to === assignedExecutor(item)
-				? reassignment.routingPick
-				: undefined;
+		let saved = this.toolChoices?.get(key);
+		// A runner can still remember sending this revision away. Honor a
+		// handoff back to it only if the choice postdates the failed Attempt.
+		if (
+			(!isRecord(saved) || saved.executor !== assignedExecutor(item)) &&
+			isRecord(reassignment) &&
+			reassignment.version === item.version &&
+			reassignment.reason === "chosen" &&
+			typeof reassignment.to === "string" &&
+			reassignment.to === assignedExecutor(item) &&
+			(!failedAttemptId ||
+				(previous?.attemptId === failedAttemptId &&
+					previous.retentionSettledAt !== undefined &&
+					typeof reassignment.at === "string" &&
+					Date.parse(reassignment.at) > previous.retentionSettledAt))
+		)
+			saved = reassignment.routingPick;
 		const parsed = runnerRoutingPickSchema.safeParse(saved);
 		if (!parsed.success || parsed.data.executor !== assignedExecutor(item))
 			return {};

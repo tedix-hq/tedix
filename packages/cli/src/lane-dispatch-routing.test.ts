@@ -844,6 +844,53 @@ it("checks purpose once per Auto revision, including after a restart", async () 
 	await pass(f.create());
 	expect(f.control.toolChoices.length).toBeGreaterThan(0);
 });
+it("keeps a newer handoff instead of sending expired Work back to the other runner", async () => {
+	const f = fixture();
+	const { id, version } = f.item;
+	const attemptId = "44444444-4444-4444-8444-444444444444";
+	const pick = {
+		executor: "codex",
+		model: "general-example",
+		effort: null,
+		decider: "Clef",
+		reason: "Available",
+	};
+	const handoff = {
+		version,
+		to: "codex",
+		reason: "chosen",
+		at: new Date().toISOString(),
+		routingPick: pick,
+	};
+	f.item.executorId = "codex";
+	f.item.metadata = { idleReassignment: handoff };
+	writeFileSync(
+		join(f.dir, "tool-choices.state"),
+		JSON.stringify([
+			[
+				id + ":" + version + ":" + attemptId,
+				{ ...pick, executor: "claude-code" },
+			],
+		]),
+	);
+	f.control.clefPick = "claude-code";
+	const runner = f.create();
+	await readGatewayState(tickGatewayHost(runner));
+	const previous = {
+		itemId: id,
+		version,
+		phase: "deferred" as const,
+		attemptId,
+		outcome: "expired" as const,
+		retentionSettledAt: Date.parse(handoff.at) - 1000,
+	};
+	expect(await runner.placement.chooseTool(f.item, previous)).toBe(false);
+	expect(f.control.toolChoices).toHaveLength(0);
+	previous.retentionSettledAt = Date.parse(handoff.at) + 1000;
+	expect(
+		runner.placement.routeWithPick(f.item, runner.policy, previous).route,
+	).toBeUndefined();
+});
 it("re-reads a changed executor without sending a second reassignment", async () => {
 	const refusal = new Error(
 		"MCP tool error: CONFLICT: NOT_READY: Work executor changed before reassignment",
