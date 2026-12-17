@@ -2,6 +2,7 @@
 
 import { BillingSettlementModeSchema } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { CODE_RUN_CREDITS } from "@tedix/api-contract/utils/credit-pricing";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 import { coreDb } from "@tedix/db/core-store/scope";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
@@ -10,7 +11,6 @@ import { admitCodeRun } from "@tedix/db/queries/billing/credit-consumption";
 import type { ModelAuthoredLoaderCall } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import {
 	type WalletChargeInput,
-	type WalletChargeResult,
 	type WalletSettleInput,
 	walletStub,
 } from "../billing-wallet";
@@ -20,11 +20,15 @@ export type CodeRunAdmission =
 	| { allowed: true }
 	| { allowed: false; code: string; message: string };
 
+const WALLET_TIMEOUT_MS = 3_000;
+
 const REFUSAL_MESSAGES: Record<string, string> = {
 	billing_settlement_mode_missing:
 		"Tool runs are unavailable: this installation has no billing settlement mode configured.",
 	billing_not_configured:
 		"Tool runs are unavailable: billing is not configured for this organization.",
+	billing_wallet_unavailable:
+		"Tool runs are temporarily unavailable because the billing wallet could not confirm the charge.",
 	subscription_inactive:
 		"Tool runs are paused: the organization's subscription needs attention.",
 	billing_period_inactive:
@@ -104,16 +108,33 @@ export async function executeMeteredCodeMode<T>(input: {
 		throw new Error(codeRunRefusalMessage("billing_not_configured"));
 	const wallet = walletStub(input.env, organizationId);
 	const eventId = `dynamic-worker:${input.executionId}`;
-	const call = async <R>(route: string, body: unknown): Promise<R> => {
-		const response = await wallet.fetch(
-			`https://wallet.internal/wallet/${route}`,
-			{
-				method: "POST",
-				body: JSON.stringify(body),
-			},
-		);
-		if (!response.ok) throw new Error(`Wallet status ${response.status}`);
-		return (await response.json()) as R;
+	const call = async (
+		route: "charge" | "settle",
+		body: unknown,
+	): Promise<unknown> => {
+		const signal = AbortSignal.timeout(WALLET_TIMEOUT_MS);
+		const { promise: deadline, reject } = Promise.withResolvers<never>();
+		const onAbort = () => reject(signal.reason);
+		signal.addEventListener("abort", onAbort, { once: true });
+		const request = async () => {
+			const response = await wallet.fetch(
+				`https://wallet.internal/wallet/${route}`,
+				{
+					method: "POST",
+					body: JSON.stringify(body),
+					signal,
+				},
+			);
+			signal.throwIfAborted();
+			if (!response.ok) throw new Error(`Wallet status ${response.status}`);
+			return response.json();
+		};
+		// Stop waiting even if the stub or its response body ignores the signal.
+		try {
+			return await Promise.race([request(), deadline]);
+		} finally {
+			signal.removeEventListener("abort", onAbort);
+		}
 	};
 	const charge: WalletChargeInput = {
 		organizationId,
@@ -126,8 +147,18 @@ export async function executeMeteredCodeMode<T>(input: {
 		agentSessionId:
 			input.agentSessionId ?? input.caller?.externalAgentSessionId ?? null,
 	};
-	const decision = await call<WalletChargeResult>("charge", charge);
-	if (!decision.allowed) throw new Error(codeRunRefusalMessage(decision.code));
+	const unavailable = codeRunRefusalMessage("billing_wallet_unavailable");
+	const decision = await call("charge", charge).catch((cause: unknown) => {
+		throw new Error(unavailable, { cause });
+	});
+	if (!isRecord(decision) || typeof decision.allowed !== "boolean")
+		throw new Error(unavailable);
+	if (!decision.allowed)
+		throw new Error(
+			typeof decision.code === "string"
+				? codeRunRefusalMessage(decision.code)
+				: unavailable,
+		);
 	const calls: ModelAuthoredLoaderCall[] = [];
 	try {
 		return await input.execute((loaded) => calls.push(loaded));

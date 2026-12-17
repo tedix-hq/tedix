@@ -1,24 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const admitCodeRun = vi.fn();
-const walletCalls: { route: string; body: Record<string, unknown> }[] = [];
-let walletCharge: Record<string, unknown> = {
-	allowed: true,
-	replayed: false,
-	credits: 1,
-};
+const walletFetch =
+	vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 vi.mock("@tedix/db/queries/billing/credit-consumption", () => ({
 	admitCodeRun,
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("../billing-wallet", () => ({
-	walletStub: () => ({
-		fetch: async (url: string, init: { body: string }) => {
-			const route = url.split("/").pop()!;
-			walletCalls.push({ route, body: JSON.parse(init.body) });
-			return Response.json(route === "charge" ? walletCharge : { ok: true });
-		},
-	}),
+	walletStub: () => ({ fetch: walletFetch }),
 }));
 
 const { admitCodeModeRun, codeRunRefusalMessage, executeMeteredCodeMode } =
@@ -96,10 +86,7 @@ describe("code run admission", () => {
 });
 
 describe("Code Mode load billing", () => {
-	beforeEach(() => {
-		walletCalls.length = 0;
-		walletCharge = { allowed: true, replayed: false, credits: 1 };
-	});
+	beforeEach(() => walletFetch.mockReset());
 	const input = {
 		env,
 		organizationId: "org-1",
@@ -111,11 +98,43 @@ describe("Code Mode load billing", () => {
 		},
 	};
 	it("refuses before executing when the wallet refuses", async () => {
-		walletCharge = { allowed: false, code: "monthly_credit_limit_reached" };
+		walletFetch.mockResolvedValueOnce(
+			Response.json({ allowed: false, code: "monthly_credit_limit_reached" }),
+		);
 		const execute = vi.fn();
 		await expect(executeMeteredCodeMode({ ...input, execute })).rejects.toThrow(
 			"monthly_credit_limit_reached",
 		);
 		expect(execute).not.toHaveBeenCalled();
+	});
+
+	it("refuses a null wallet charge reply before executing", async () => {
+		walletFetch.mockResolvedValueOnce(Response.json(null));
+		const execute = vi.fn();
+		await expect(executeMeteredCodeMode({ ...input, execute })).rejects.toThrow(
+			"(billing_wallet_unavailable)",
+		);
+		expect(execute).not.toHaveBeenCalled();
+	});
+
+	it("times out a wallet charge that never responds", async () => {
+		walletFetch.mockImplementationOnce(() => new Promise(() => {}));
+		const execute = vi.fn();
+		await expect(executeMeteredCodeMode({ ...input, execute })).rejects.toThrow(
+			"(billing_wallet_unavailable)",
+		);
+		expect(walletFetch.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+		expect(execute).not.toHaveBeenCalled();
+	});
+
+	it("returns the run result when wallet settlement never responds", async () => {
+		walletFetch
+			.mockResolvedValueOnce(Response.json({ allowed: true }))
+			.mockImplementationOnce(() => new Promise(() => {}));
+		const execute = vi.fn().mockResolvedValue("run result");
+		await expect(executeMeteredCodeMode({ ...input, execute })).resolves.toBe(
+			"run result",
+		);
+		expect(walletFetch.mock.calls[1]?.[1].signal?.aborted).toBe(true);
 	});
 });
