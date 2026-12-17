@@ -32,6 +32,26 @@ describe("gateway step timings", () => {
 			boundedStep({ ctx: {} }, "transport_policy", async () => 7),
 		).resolves.toBe(7);
 	});
+
+	it("names the slow phase, not a zero-time step, when the handler took the time", async () => {
+		vi.useFakeTimers();
+		const ctx = {};
+		const timings = requestPhaseTimings(ctx);
+		await timings.step("secret_egress", async () => undefined);
+		const handler = timings.measure(
+			"handler",
+			() => new Promise((resolve) => setTimeout(resolve, 4306)),
+		);
+		await vi.advanceTimersByTimeAsync(4306);
+		await handler;
+		const report = timings.slowReport();
+		expect(report).not.toHaveProperty("slowestStep");
+		expect(report).toMatchObject({
+			slowestPhase: "handler",
+			stepMs: { secret_egress: 0 },
+			phaseMs: { handler: 4306 },
+		});
+	});
 });
 
 describe("pre-tool deadline", () => {

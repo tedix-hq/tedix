@@ -223,7 +223,8 @@ minutes; writes and every other failure still return 503/403.
 
 A `tools/call` that runs past three seconds logs `tool_call.slow` with its
 trace id, `beforeToolMs` (gateway time before the callback began), `phaseMs`,
-`stepMs` with `slowestStep`, and `markMs` (request start to each gateway point:
+`stepMs` with `slowestStep` (omitted when no step took a whole millisecond),
+`slowestPhase` (the longest of `phaseMs`), and `markMs` (request start to each gateway point:
 `auth_*` stages, `auth_done`, `rate_limit_done`, `access_done`, `caller_ready`,
 `catalog_prepared`, `catalog_hydrated`, `catalog_ready`; the largest gap between
 two marks names the stage that waited). `phaseMs.identity` is the auth phase

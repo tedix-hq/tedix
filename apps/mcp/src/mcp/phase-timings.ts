@@ -106,22 +106,37 @@ class PhaseTimings {
 			.slice(0, limit)
 			.map(([name, ms]) => [name, Math.round(ms)]);
 	}
-	/** Whole-millisecond phases and longest steps, for the log line of a slow call. */
+	/**
+	 * Whole-millisecond phases and longest steps, for the log line of a slow call.
+	 * `slowestStep` is omitted when no step took a whole millisecond, so a
+	 * zero-time step is never named; `slowestPhase` names the longest phase.
+	 */
 	slowReport() {
 		const slowest = this.slowestSteps();
+		// Not `auth`: the log pipeline masks any field of that name.
+		const phaseMs = Object.fromEntries(
+			Object.entries(this.phases).map(([name, ms]) => [
+				name === "auth" ? "identity" : name,
+				ms === null ? null : Math.round(ms),
+			]),
+		);
+		const slowestPhase = Object.entries(phaseMs).reduce<
+			[string, number] | null
+		>(
+			(longest, [name, ms]) =>
+				ms && ms > (longest?.[1] ?? 0) ? [name, ms] : longest,
+			null,
+		);
 		return {
-			// Not `auth`: the log pipeline masks any field of that name.
-			phaseMs: Object.fromEntries(
-				Object.entries(this.phases).map(([name, ms]) => [
-					name === "auth" ? "identity" : name,
-					ms === null ? null : Math.round(ms),
-				]),
-			),
+			phaseMs,
 			stepMs: Object.fromEntries(slowest),
 			markMs: Object.fromEntries(
 				Object.entries(this.marks).map(([name, ms]) => [name, Math.round(ms)]),
 			),
-			...(slowest[0] ? { slowestStep: slowest[0][0] } : {}),
+			...(slowest[0] && slowest[0][1] > 0
+				? { slowestStep: slowest[0][0] }
+				: {}),
+			...(slowestPhase ? { slowestPhase: slowestPhase[0] } : {}),
 		};
 	}
 	/**

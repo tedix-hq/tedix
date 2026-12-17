@@ -106,6 +106,8 @@ export type McpLogFields = {
 	phaseMs: Record<string, number | null>;
 	stepMs: Record<string, number>;
 	slowestStep: string;
+	/** The longest phase of a slow tools/call (`handler`, `identity`, ...). */
+	slowestPhase: string;
 	/** Milliseconds from request start to named gateway points. */
 	markMs: Record<string, number>;
 	/** The pre-tool deadline a refused tools/call waited for. */
