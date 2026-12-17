@@ -18,12 +18,24 @@ export const workspaceUnreadContract = oc
 	.router({
 		/** Counts per workspace and the total, for badges and the app icon. */
 		summary: oc
-			.route({ mcp: { scope: "mcp:apps.read" } })
+			.route({
+				mcp: {
+					tool: "get_workspace_unread_summary",
+					renameFrom: "summary_workspace_unread",
+					scope: "mcp:apps.read",
+				},
+			})
 			.input(z.object({}))
 			.output(WorkspaceUnreadSummarySchema),
 		/** One workspace: unread chat count and the files with unread changes. */
 		workspace: oc
-			.route({ mcp: { scope: "mcp:apps.read" } })
+			.route({
+				mcp: {
+					tool: "get_workspace_unread_state",
+					renameFrom: "workspace_workspace_unread",
+					scope: "mcp:apps.read",
+				},
+			})
 			.input(z.object({ workspaceId: z.string().uuid() }))
 			.output(WorkspaceUnreadStateSchema),
 		/** Everything unread, newest first, grouped by workspace. */
@@ -70,7 +82,13 @@ export const workspaceUnreadContract = oc
 		 * workspace they can still open. Home lists them next to its own.
 		 */
 		recentChats: oc
-			.route({ mcp: { scope: "mcp:apps.read" } })
+			.route({
+				mcp: {
+					tool: "list_recent_workspace_chats",
+					renameFrom: "recent_chats",
+					scope: "mcp:apps.read",
+				},
+			})
 			.input(
 				z.strictObject({ limit: z.number().int().min(1).max(100).optional() }),
 			)

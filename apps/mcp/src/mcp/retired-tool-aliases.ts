@@ -364,6 +364,19 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "get_portable_tedi_snapshot_page",
 		endpoint: "tedis/portableSnapshotPage",
 	},
+	// Retired workspace-unread tool names.
+	recent_chats: {
+		current: "list_recent_workspace_chats",
+		endpoint: "workspaceUnread/recentChats",
+	},
+	summary_workspace_unread: {
+		current: "get_workspace_unread_summary",
+		endpoint: "workspaceUnread/summary",
+	},
+	workspace_workspace_unread: {
+		current: "get_workspace_unread_state",
+		endpoint: "workspaceUnread/workspace",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",
