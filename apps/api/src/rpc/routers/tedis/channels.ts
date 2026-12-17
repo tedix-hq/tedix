@@ -3,11 +3,13 @@
  */
 
 import { updateTedi } from "@tedix/db/queries/tedis";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { AUTHZ, authedTedisOs, requireTediAccess } from "./helpers";
 
 type ChannelType = "telegram" | "signal" | "voice";
 
 const TELEGRAM_TEST_TIMEOUT_MS = 10_000;
+const TELEGRAM_TEST_MAX_RESPONSE_BYTES = 64 * 1024;
 
 export async function validateChannelToken(
 	channel: ChannelType,
@@ -16,11 +18,29 @@ export async function validateChannelToken(
 	try {
 		if (channel === "telegram") {
 			const [botId, secret = ""] = token.split(":", 2);
+			const signal = AbortSignal.timeout(TELEGRAM_TEST_TIMEOUT_MS);
 			const res = await fetch(
 				`https://api.telegram.org/bot${encodeURIComponent(botId ?? "")}:${encodeURIComponent(secret)}/getMe`,
-				{ signal: AbortSignal.timeout(TELEGRAM_TEST_TIMEOUT_MS) },
+				{ signal },
 			);
-			const json = (await res.json()) as {
+			if (!res.ok) {
+				void res.body?.cancel().catch(() => undefined);
+				const invalidToken = res.status === 401 || res.status === 404;
+				return {
+					valid: false,
+					error: invalidToken ? "Invalid token" : "Connection failed",
+				};
+			}
+			const bytes = await readBytesCapped(
+				res,
+				TELEGRAM_TEST_MAX_RESPONSE_BYTES,
+				signal,
+			);
+			if (bytes === null) {
+				void res.body?.cancel().catch(() => undefined);
+				return { valid: false, error: "Connection failed" };
+			}
+			const json = JSON.parse(new TextDecoder().decode(bytes)) as {
 				ok: boolean;
 				result?: { username?: string; id?: number };
 			};
