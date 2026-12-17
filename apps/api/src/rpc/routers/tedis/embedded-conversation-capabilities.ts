@@ -152,7 +152,7 @@ export const attachEmbeddedConversationCapabilityProcedure =
 				});
 			} catch (error) {
 				if (error instanceof ConversationCapabilityConflictError) {
-					throw createError(ErrorCodes.BAD_REQUEST, error.message);
+					throw createError(ErrorCodes.CONFLICT, error.message);
 				}
 				throw error;
 			}
@@ -249,7 +249,7 @@ export const attachEmbeddedConversationArtifactPinProcedure =
 				});
 			} catch (error) {
 				if (error instanceof ConversationArtifactPinConflictError) {
-					throw createError(ErrorCodes.BAD_REQUEST, error.message);
+					throw createError(ErrorCodes.CONFLICT, error.message);
 				}
 				throw error;
 			}
