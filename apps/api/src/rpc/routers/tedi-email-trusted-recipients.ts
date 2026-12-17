@@ -14,6 +14,7 @@ import {
 	revokeTediEmailTrustedRecipient,
 } from "@tedix/db/queries/tedi-email/trusted-recipients";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
@@ -178,12 +179,23 @@ export const addTrustedRecipient = authed.addTrustedRecipient
 				"Use one exact email address; wildcards and domains are not allowed",
 			);
 		}
-		return addTediEmailTrustedRecipient(context.db, {
+		const result = await addTediEmailTrustedRecipient(context.db, {
 			organizationId: tedi.organizationId,
 			tediId: tedi.id,
 			address,
 			createdBy: actorLabel(context),
 		});
+		if (result.created) {
+			await emitAuditEvent(context.db, {
+				...auditActor(context),
+				organizationId: tedi.organizationId,
+				action: "tedi.email_trusted_recipient.added",
+				resourceType: "tedi_email_trusted_recipient",
+				resourceId: result.recipient.id,
+				metadata: { tediId: tedi.id },
+			});
+		}
+		return result;
 	});
 
 export const revokeTrustedRecipient = authed.revokeTrustedRecipient
@@ -200,6 +212,14 @@ export const revokeTrustedRecipient = authed.revokeTrustedRecipient
 		if (!recipient) {
 			throw createError(ErrorCodes.NOT_FOUND, "Trusted recipient not found");
 		}
+		await emitAuditEvent(context.db, {
+			...auditActor(context),
+			organizationId: tedi.organizationId,
+			action: "tedi.email_trusted_recipient.revoked",
+			resourceType: "tedi_email_trusted_recipient",
+			resourceId: recipient.id,
+			metadata: { tediId: tedi.id },
+		});
 		return { recipient };
 	});
 

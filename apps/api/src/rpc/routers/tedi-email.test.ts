@@ -1,10 +1,13 @@
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
+import { createDbClient } from "@tedix/db/client";
 import {
 	TediEmailAddressConflictError,
 	TediEmailAddressInvalidError,
 } from "@tedix/db/queries/tedi-email/addresses";
 import { TediEmailTargetNotFoundError } from "@tedix/db/queries/tedi-email/threads";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { tediEmailContractRouter } from "./tedi-email";
@@ -671,35 +674,81 @@ describe("trusted email recipients", () => {
 		});
 	});
 
-	it("lets an owner or admin add, list and revoke an exact address", async () => {
-		const admin = user(["settings:manage"]);
-		await expect(
-			admin.addTrustedRecipient({
+	it("stores one audit row per successful trusted recipient change", async () => {
+		const storage = await vi.importActual<
+			typeof import("@tedix/db/queries/tedi-email/trusted-recipients")
+		>("@tedix/db/queries/tedi-email/trusted-recipients");
+		queries.addTrusted.mockImplementation(storage.addTediEmailTrustedRecipient);
+		queries.listTrusted.mockImplementation(
+			storage.listTediEmailTrustedRecipients,
+		);
+		queries.revokeTrusted.mockImplementation(
+			storage.revokeTediEmailTrustedRecipient,
+		);
+
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		try {
+			const admin = clientFor({
+				...userContext(["settings:manage"]),
+				db: createDbClient(createD1Facade(sqlite)),
+			});
+			const auditRows = () =>
+				(
+					sqlite
+						.prepare(
+							"SELECT organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata FROM audit_events ORDER BY rowid",
+						)
+						.all() as { metadata: string }[]
+				).map((event) => ({
+					...event,
+					metadata: JSON.parse(event.metadata),
+				}));
+
+			const { created, recipient } = await admin.addTrustedRecipient({
 				tediId: TEDI,
 				address: " Partner-Agent@Mail.Example.com",
-			}),
-		).resolves.toMatchObject({
-			created: true,
-			recipient: { address: PARTNER },
-		});
-		expect(queries.addTrusted).toHaveBeenCalledWith(expect.anything(), {
-			organizationId: ORG,
-			tediId: TEDI,
-			address: PARTNER,
-			createdBy: "user:user-1",
-		});
-		await expect(
-			admin.listTrustedRecipients({ tediId: TEDI }),
-		).resolves.toEqual({ recipients: [row] });
-		await expect(
-			admin.revokeTrustedRecipient({ tediId: TEDI, recipientId: RECIPIENT_ID }),
-		).resolves.toMatchObject({ recipient: { revokedBy: "user:user-1" } });
-		expect(queries.revokeTrusted).toHaveBeenCalledWith(expect.anything(), {
-			organizationId: ORG,
-			tediId: TEDI,
-			id: RECIPIENT_ID,
-			revokedBy: "user:user-1",
-		});
+			});
+			expect(created).toBe(true);
+			expect(recipient).toMatchObject({
+				address: PARTNER,
+				createdBy: "user:user-1",
+			});
+			const added = {
+				organization_id: ORG,
+				actor_id: "user-1",
+				actor_type: "user",
+				action: "tedi.email_trusted_recipient.added",
+				resource_type: "tedi_email_trusted_recipient",
+				resource_id: recipient.id,
+				metadata: { tediId: TEDI },
+			};
+			expect(auditRows()).toEqual([added]);
+			await expect(
+				admin.addTrustedRecipient({ tediId: TEDI, address: PARTNER }),
+			).resolves.toEqual({ created: false, recipient });
+			await expect(
+				admin.listTrustedRecipients({ tediId: TEDI }),
+			).resolves.toEqual({
+				recipients: [recipient],
+			});
+			expect(auditRows()).toEqual([added]);
+
+			const revoke = { tediId: TEDI, recipientId: recipient.id };
+			await expect(admin.revokeTrustedRecipient(revoke)).resolves.toMatchObject(
+				{
+					recipient: { revokedBy: "user:user-1" },
+				},
+			);
+			const revoked = {
+				...added,
+				action: "tedi.email_trusted_recipient.revoked",
+			};
+			expect(auditRows()).toEqual([added, revoked]);
+			await rejectsWith(admin.revokeTrustedRecipient(revoke), "NOT_FOUND");
+			expect(auditRows()).toEqual([added, revoked]);
+		} finally {
+			sqlite.close();
+		}
 	});
 
 	it("refuses members without settings:manage", async () => {
