@@ -295,18 +295,6 @@ export function hasTedisCreateAuthorization(context: BaseContext): boolean {
 	}
 }
 
-/** Optional document context uses the same authority as AUTHZ.osRead. */
-export function hasOsReadAuthorization(context: BaseContext): boolean {
-	try {
-		if (context.authType === "user")
-			assertUserAnyPermission(context, ["os:read", "settings:manage"]);
-		else assertMachineScope(context, "apps:read");
-		return true;
-	} catch {
-		return false;
-	}
-}
-
 /** Handler-level parity with AUTHZ.osApprove for conversational approval entry points. */
 export function assertOsApprovalAuthorization(context: BaseContext): void {
 	if (context.authType === "user") {
