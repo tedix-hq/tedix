@@ -2,6 +2,7 @@ import {
 	ListMcpAuthorizationsResultSchema,
 	ListMcpSignInsResultSchema,
 	type McpAuthorization,
+	type McpSignIn,
 } from "@tedix/api-contract/schemas/mcp-grant";
 import {
 	type CliAuthStatus,
@@ -304,12 +305,19 @@ export async function revokeReplacedSignIns(
 		connectCallable("revoke_mcp_sign_in", "organizations/revokeMcpSignIn"),
 	]);
 	if (!listCallable || !revokeCallable) return 0;
-	const listed = ListMcpSignInsResultSchema.parse(
-		await callConnect(listCallable, { limit: 100, offset: 0 }),
-	);
+	const items: McpSignIn[] = [];
+	const limit = 100;
+	// Read before revoking so removals don't shift rows past the next offset.
+	for (let offset = 0; offset <= 10_000; offset += limit) {
+		const page = ListMcpSignInsResultSchema.parse(
+			await callConnect(listCallable, { limit, offset }),
+		);
+		items.push(...page.items);
+		if (!page.hasMore) break;
+	}
 	let revoked = 0;
 	for (const claim of claims) {
-		const item = listed.items.find(
+		const item = items.find(
 			(row) =>
 				row.clientId === claim.clientId && row.revision === claim.revision,
 		);

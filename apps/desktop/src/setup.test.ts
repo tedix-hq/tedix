@@ -17,6 +17,7 @@ import { CONNECT_URL } from "./cli-profiles";
 const folder = mkdtempSync(join(tmpdir(), "tedix-task-setup-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 const calls: string[][] = [];
+const codeResults = new Map<string, unknown>();
 const saved = new Map<string, string>();
 let current = "";
 const gateway = (name: string) => `https://${name}-unified.mcp.tedix.dev/mcp`;
@@ -127,6 +128,9 @@ mock.module("./shell", () => ({
 		}
 		if (args.includes("app-sign-in"))
 			return { ok: true, output: fixtureSignInCode };
+		const source = args[args.indexOf("code") + 1];
+		if (args.includes("code") && source && codeResults.has(source))
+			return { ok: true, output: JSON.stringify(codeResults.get(source)) };
 		return { ok: true, output: "installed" };
 	},
 }));
@@ -158,7 +162,8 @@ mock.module("./harness-target", () => ({
 				: { command: undefined },
 	desktopAppPath: () => undefined,
 }));
-const { appSignInCode } = await import("./setup-sign-ins");
+const { appSignInCode, readSignIn, revokeReplacedSignIns } =
+	await import("./setup-sign-ins");
 const { saveSettings, settings } = await import("./setup-runtime");
 const { setupAction } = await import("./setup-actions");
 const { refreshSetup, setupState } = await import("./setup-state");
@@ -504,4 +509,77 @@ test("reconnects the fenced Connect profile used by a runner without restarting 
 	expect(setupState().loginRecovery).toBeUndefined();
 	expect(setupState().loginRecovered?.workspace).toBe("connect");
 	expect(starts).toBe(startsBefore);
+});
+
+test("revokes a replaced sign-in found on the second page", async () => {
+	sharedLoginExpiresAt = undefined;
+	sharedLoginInvalidated = false;
+	sharedLoginFenced = false;
+	await readSignIn("connect");
+
+	const claim = { clientId: "client", revision: "old", consentId: "consent" };
+	const signIn = {
+		mcpServerId: "server",
+		serverSlug: null,
+		clientId: claim.clientId,
+		appId: "app",
+		revision: claim.revision,
+		clientName: null,
+		device: null,
+		selectedTenantIds: ["org_example"],
+		approvedScopes: [],
+		createdAt: "2026-12-01T00:00:00Z",
+		lastUsedAt: null,
+	};
+	for (const [query, endpoint] of [
+		["list_mcp_sign_ins", "listMcpSignIns"],
+		["revoke_mcp_sign_in", "revokeMcpSignIn"],
+	]) {
+		codeResults.set(
+			`async () => await discover.search({query: "${query}", limit: 5, includeMetadata: true})`,
+			{
+				results: [
+					{
+						authorized: true,
+						callable: `organizations.${endpoint}`,
+						schemaFreshness: { sourceRef: `organizations/${endpoint}` },
+					},
+				],
+			},
+		);
+	}
+	const firstPage =
+		'async () => await organizations.listMcpSignIns({"limit":100,"offset":0})';
+	const secondPage =
+		'async () => await organizations.listMcpSignIns({"limit":100,"offset":100})';
+	const revoke =
+		'async () => await organizations.revokeMcpSignIn({"mcpServerId":"server","clientId":"client","revision":"old"})';
+	codeResults.set(firstPage, {
+		items: Array.from({ length: 100 }, (_, index) => ({
+			...signIn,
+			revision: `other-${index}`,
+		})),
+		hasMore: true,
+		capWarning: false,
+	});
+	codeResults.set(secondPage, {
+		items: [signIn],
+		hasMore: false,
+		capWarning: false,
+	});
+	codeResults.set(revoke, { revoked: true });
+
+	const before = calls.length;
+	try {
+		expect(await revokeReplacedSignIns([claim])).toBe(1);
+		expect(
+			calls
+				.slice(before)
+				.filter((args) => args.includes("code"))
+				.map((args) => args[args.indexOf("code") + 1])
+				.filter((source) => source?.includes("organizations.")),
+		).toEqual([firstPage, secondPage, revoke]);
+	} finally {
+		codeResults.clear();
+	}
 });
