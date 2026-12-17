@@ -69,7 +69,7 @@ describe("logs database migrations", () => {
 	});
 
 	it("changes the default for new call costs while preserving historical rows and rowids", () => {
-		const migration = "0036_call_cost_basis_default.sql";
+		const migration = "0037_call_cost_basis_default.sql";
 		const db = new DatabaseSync(":memory:");
 		for (const file of readdirSync(MIGRATIONS_DIR).sort()) {
 			if (file === migration) break;
