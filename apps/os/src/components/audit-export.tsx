@@ -25,8 +25,10 @@ function saveFile(file: File) {
 	const anchor = document.createElement("a");
 	anchor.href = url;
 	anchor.download = file.name;
+	document.body.append(anchor);
 	anchor.click();
-	URL.revokeObjectURL(url);
+	anchor.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
 /** Downloads the events matching the applied filters, CSV first. */
