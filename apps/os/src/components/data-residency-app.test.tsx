@@ -8,8 +8,20 @@ it.each([
 	{
 		mode: "unrestricted" as const,
 		label: "Unrestricted",
-		providers: "Azure OpenAI, openai",
-		allowedProviders: ["azure-openai", "openai"],
+		providers:
+			"Anthropic, Amazon Bedrock, Azure OpenAI, Google AI Studio, Local OpenAI-compatible provider, OpenAI, Organization gateway, TypeSafe, Cloudflare Workers AI, Future provider",
+		allowedProviders: [
+			"anthropic",
+			"aws-bedrock",
+			"azure-openai",
+			"google-ai-studio",
+			"local-openai",
+			"openai",
+			"tenant",
+			"typesafe",
+			"workers-ai",
+			"future-provider",
+		],
 	},
 	{
 		mode: "eu" as const,

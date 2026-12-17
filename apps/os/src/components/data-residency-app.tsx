@@ -10,7 +10,20 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { LoadingArea } from "@/components/loading-area";
+import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
+
+const PROVIDER_LABELS = new Map([
+	["anthropic", "Anthropic"],
+	["aws-bedrock", "Amazon Bedrock"],
+	["azure-openai", "Azure OpenAI"],
+	["google-ai-studio", "Google AI Studio"],
+	["local-openai", "Local OpenAI-compatible provider"],
+	["openai", "OpenAI"],
+	["tenant", "Organization gateway"],
+	["typesafe", "TypeSafe"],
+	["workers-ai", "Cloudflare Workers AI"],
+]);
 
 function allowedProvidersText({
 	mode,
@@ -22,8 +35,10 @@ function allowedProvidersText({
 			? "No verified EU providers are currently available."
 			: "No active providers in the residency catalog.";
 	return allowedProviders
-		.map((provider) =>
-			provider === "azure-openai" ? "Azure OpenAI" : provider,
+		.map(
+			(provider) =>
+				PROVIDER_LABELS.get(provider) ??
+				sentenceCase(provider.replaceAll("-", " ")),
 		)
 		.join(", ");
 }
