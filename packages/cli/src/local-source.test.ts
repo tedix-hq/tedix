@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, vi } from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
@@ -44,6 +44,35 @@ describe("local onboarding", () => {
 			}),
 		).rejects.toThrow("already exists");
 		expect(readFileSync(join(destination, "keep"), "utf8")).toBe("mine");
+	});
+	test("times out a stalled clone and removes its temporary checkout", async () => {
+		const parent = directory();
+		const destination = join(parent, "installation");
+		vi.useFakeTimers();
+		try {
+			let signal: AbortSignal | undefined;
+			const started = Promise.withResolvers<string>();
+			const acquisition = acquireLocalSource({
+				version,
+				destination,
+				fetchManifest: async () => manifest,
+				runGit: (_args, cwd, cloneSignal) => {
+					signal = cloneSignal;
+					mkdirSync(join(cwd, "source"));
+					started.resolve(cwd);
+					return new Promise<string>(() => {});
+				},
+			});
+			const cloneDirectory = await started.promise;
+			expect(existsSync(join(cloneDirectory, "source"))).toBe(true);
+			vi.advanceTimersByTime(3 * 60_000);
+			await expect(acquisition).rejects.toThrow("timed out after 3 minutes");
+			expect(signal?.aborted).toBe(true);
+			expect(existsSync(cloneDirectory)).toBe(false);
+			expect(existsSync(destination)).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 	test("rejects a mismatched checkout before activation", async () => {
 		const destination = join(directory(), "installation");

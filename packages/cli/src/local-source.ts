@@ -101,7 +101,11 @@ export interface SourceAcquisition {
 	version: string;
 	destination: string;
 	fetchManifest?: (version: string) => Promise<unknown>;
-	runGit?: (args: string[], cwd: string) => Promise<string>;
+	runGit?: (
+		args: string[],
+		cwd: string,
+		signal?: AbortSignal,
+	) => Promise<string>;
 }
 
 async function fetchManifest(version: string): Promise<unknown> {
@@ -116,13 +120,21 @@ async function fetchManifest(version: string): Promise<unknown> {
 	return response.json();
 }
 
-async function runGit(args: string[], cwd: string): Promise<string> {
+const CLONE_TIMEOUT_MS = 3 * 60_000;
+
+async function runGit(
+	args: string[],
+	cwd: string,
+	signal?: AbortSignal,
+): Promise<string> {
 	const result = Bun.spawn(["git", ...args], {
 		cwd,
 		env: detachedGitEnv(),
 		stdin: "inherit",
 		stdout: "pipe",
 		stderr: "inherit",
+		signal,
+		killSignal: "SIGKILL",
 	});
 	const [output, code] = await Promise.all([
 		new Response(result.stdout).text(),
@@ -164,20 +176,40 @@ export async function acquireLocalSource(
 	const git = input.runGit ?? runGit;
 	try {
 		console.log(`Downloading Tedix ${input.version} to ${destination}…`);
-		await git(
-			[
-				"clone",
-				"--progress",
-				"--depth",
-				"1",
-				"--branch",
-				`cli-v${input.version}`,
-				"--",
-				"https://github.com/tedix-hq/tedix.git",
-				checkout,
-			],
-			temporary,
-		);
+		const controller = new AbortController();
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const deadline = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => {
+				reject(
+					new Error(
+						"Cloning the Tedix source release timed out after 3 minutes. Check your connection and retry.",
+					),
+				);
+				controller.abort();
+			}, CLONE_TIMEOUT_MS);
+		});
+		try {
+			await Promise.race([
+				git(
+					[
+						"clone",
+						"--progress",
+						"--depth",
+						"1",
+						"--branch",
+						`cli-v${input.version}`,
+						"--",
+						"https://github.com/tedix-hq/tedix.git",
+						checkout,
+					],
+					temporary,
+					controller.signal,
+				),
+				deadline,
+			]);
+		} finally {
+			clearTimeout(timer);
+		}
 		const head = await git(["rev-parse", "HEAD"], checkout);
 		if (head !== manifest.sourceSha || findSourceRoot(checkout) !== checkout)
 			throw new Error(
