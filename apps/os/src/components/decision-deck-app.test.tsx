@@ -564,11 +564,13 @@ it("shows the next card while a save is pending and restores the failed card wit
 	expect(writes.save).toHaveBeenCalledWith("Keep my supplier changes");
 	expect(host.textContent).toContain(`Live request ${second.request.id}`);
 	expect(host.textContent).not.toContain(`Live request ${first.request.id}`);
-	await act(async () => reject(new Error("Temporary save failure")));
+	await act(async () => reject(new Error("Failed to fetch")));
 	expect(host.textContent).toContain(`Live request ${first.request.id}`);
 	expect(
 		host.querySelector<HTMLTextAreaElement>('[aria-label="Fictional draft"]')
 			?.value,
 	).toBe("Keep my supplier changes");
-	expect(toast.error).toHaveBeenCalledWith("Temporary save failure");
+	expect(toast.error).toHaveBeenCalledWith(
+		"Your decision could not be saved. Try again.",
+	);
 });

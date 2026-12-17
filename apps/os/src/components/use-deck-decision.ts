@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { matchQuery, useQueryClient } from "@tanstack/react-query";
 import { removeOptimisticDeckCard } from "@/lib/optimistic-deck-decision";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
 import { toast } from "./kumo/toast";
@@ -72,9 +73,10 @@ export function useDeckDecision() {
 						// A removed card can no longer show its own error.
 						if (optimistic || !options?.errorShownInline)
 							toast.error(
-								error instanceof Error
-									? error.message
-									: "Your decision could not be saved. Try again.",
+								errorMessage(
+									error,
+									"Your decision could not be saved. Try again.",
+								),
 							);
 						throw error;
 					} finally {
