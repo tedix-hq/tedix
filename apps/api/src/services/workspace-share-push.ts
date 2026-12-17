@@ -46,14 +46,13 @@ export async function notifyWorkspaceShared(
 			workspaceMuteState(preferences.data, workspace.id, Date.now()).muted
 		)
 			continue;
-		await sendPushToDevices(context, scope, keys, {
+		notified += await sendPushToDevices(context, scope, keys, {
 			title: `${input.sharerName ?? "Someone"} shared ${workspace.name} with you`,
 			body: "Open it in Tedix under Workspaces, Shared with you.",
 			url: `/shared/workspace/${workspace.id}`,
 			conversationId: workspacePushVisibilityKey(workspace.id),
 			tag: `share:${workspace.id}`,
 		});
-		notified += 1;
 	}
 	return { notified };
 }
