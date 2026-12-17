@@ -342,6 +342,11 @@ const RETIRED_TOOL_ALIASES: Readonly<
 	},
 	// Retired skills tool names.
 	usage_skills: { current: "track_skill_usage", endpoint: "skills/usage" },
+	// Retired tedi-app-assignments tool names.
+	mcp_access_health: {
+		current: "get_tedi_mcp_access_health",
+		endpoint: "tediAppAssignments/mcpAccessHealth",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",

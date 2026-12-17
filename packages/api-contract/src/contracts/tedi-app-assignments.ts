@@ -199,7 +199,11 @@ export const tediAppAssignmentsContract = oc
 				summary: "Get compact tedi MCP access health",
 				description:
 					"Return a compact health summary of tedi MCP app access for the organization. Read-only: nothing is repaired.",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: {
+					tool: "get_tedi_mcp_access_health",
+					renameFrom: "mcp_access_health",
+					scope: "mcp:tedis.write",
+				},
 			})
 			.input(ValidateTediMcpAccessBatchInputSchema)
 			.output(TediMcpAccessHealthSchema),
