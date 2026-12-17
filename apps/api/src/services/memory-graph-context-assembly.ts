@@ -10,6 +10,7 @@ import {
 	type RecallEnvironment,
 	type RecallProvenance,
 } from "./memory-hybrid-recall";
+import { InfluenceCache } from "./memory-graph-influence-cache";
 import { recallContextMemoryFacts } from "./memory-context-recall";
 export interface AssembleParams {
 	query: string;
@@ -30,24 +31,9 @@ export interface AssembleResult {
 		provenance: RecallProvenance;
 	}>;
 }
-const influenceCache = new Map<
-	string,
-	{ scores: Map<string, number>; fetchedAt: number }
->();
+const influenceCache = new InfluenceCache();
 export function invalidateInfluenceCache(orgId?: string): void {
-	if (orgId) influenceCache.delete(orgId);
-	else influenceCache.clear();
-}
-async function influences(
-	graph: GraphClient,
-	orgId: string,
-): Promise<Map<string, number>> {
-	const cached = influenceCache.get(orgId);
-	if (cached && Date.now() - cached.fetchedAt < 7_200_000) return cached.scores;
-	const rows = await graph.getInfluenceScores(orgId);
-	const scores = new Map(rows.map((row) => [row.factId, row.pageRank]));
-	influenceCache.set(orgId, { scores, fetchedAt: Date.now() });
-	return scores;
+	influenceCache.invalidate(orgId);
 }
 function section(fact: MemoryFact, tediId: string): string {
 	if (fact.visibility === "org") return "Org Knowledge";
@@ -88,7 +74,7 @@ export async function assembleContext(
 	});
 	if (graphClient && ranked.some((item) => item.provenance.fallback)) {
 		const map = await boundRecall(
-			() => influences(graphClient, params.orgId),
+			() => influenceCache.get(graphClient, params.orgId),
 			Math.min(50, end - performance.now()),
 			new Map<string, number>(),
 		);
