@@ -15,6 +15,7 @@ import {
 	createUnavailableError,
 	createReasonedError,
 } from "../../orpc";
+import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
 import { deleteConnectionTokens } from "@tedix/auth/connection-token-uploads";
 import {
 	fetchConnectionToken,
@@ -246,17 +247,23 @@ export const fetchToken = authedOs.fetchToken.use(AUTHZ.platformAdmin).handler(
 		const userId = requireUserId(context);
 		const client = getDescopeManagement(context.env, true);
 		let token: Awaited<ReturnType<typeof fetchConnectionToken>> | null;
-		if (input.scopes && input.scopes.length > 0) {
-			// Use scope-filtered token retrieval
-			token = await fetchConnectionTokenByScopes(
-				client,
-				input.providerId,
-				userId,
-				input.scopes,
+		try {
+			token =
+				input.scopes && input.scopes.length > 0
+					? await fetchConnectionTokenByScopes(
+							client,
+							input.providerId,
+							userId,
+							input.scopes,
+						)
+					: await fetchConnectionToken(client, input.providerId, userId);
+		} catch (error) {
+			if (!(error instanceof ConnectionTokenLookupError)) throw error;
+			throw createUnavailableError(
+				"token_vault_lookup_failed",
+				error.message,
+				error.lookupKind,
 			);
-		} else {
-			// Use standard token retrieval
-			token = await fetchConnectionToken(client, input.providerId, userId);
 		}
 		if (!token) {
 			throw createError(
