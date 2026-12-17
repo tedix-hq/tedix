@@ -634,7 +634,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 					.string()
 					.optional()
 					.describe("Optional tedi scope for skill filtering"),
-				limit: z.number().min(1).max(500).optional(),
+				limit: z.number().int().min(1).max(500).optional(),
 				summary: z
 					.boolean()
 					.optional()

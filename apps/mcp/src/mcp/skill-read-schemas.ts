@@ -314,7 +314,7 @@ export const AUDIT_SKILL_TOOL_COVERAGE_SCHEMA: ToolInputJsonSchema = {
 	properties: {
 		appId: { type: "string" },
 		appSlug: { type: "string" },
-		limit: { type: "number", minimum: 1, maximum: 500 },
+		limit: { type: "integer", minimum: 1, maximum: 500 },
 		summary: { type: "boolean" },
 	},
 	additionalProperties: false,
