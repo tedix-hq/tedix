@@ -4,6 +4,7 @@ import {
 } from "@tedix/db/schema/cognitive-runtime";
 import { unzipSync } from "fflate";
 import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -1843,6 +1844,7 @@ describe("output export", () => {
 		pdfBytes?: Uint8Array;
 		pngBytes?: Uint8Array;
 		withBrowser?: boolean;
+		browserStatus?: number;
 	}) {
 		const env = createEnv();
 		const calls: Array<{ action: string; payload: Record<string, unknown> }> =
@@ -1865,6 +1867,7 @@ describe("output export", () => {
 						? (overrides.pdfBytes ?? new Uint8Array([1, 2, 3]))
 						: (overrides.pngBytes ?? new Uint8Array([...PNG_MAGIC, 0, 0]));
 					return new Response(bytes, {
+						status: overrides.browserStatus ?? 200,
 						headers: { "content-type": pdf ? "application/pdf" : "image/png" },
 					});
 				},
@@ -1964,9 +1967,8 @@ describe("output export", () => {
 			},
 		]);
 	});
-	it("keeps speaker notes out of renders and refuses invalid screenshot bytes", async () => {
-		const rendering: { pngBytes?: Uint8Array } = {};
-		const { env, calls, puts } = exportEnv(rendering);
+	it("keeps speaker notes out of renders", async () => {
+		const { env, calls, puts } = exportEnv({});
 		const client = createRouterClient(osWorkspacesContractRouter, {
 			context: userContext({ env, organizationId: "org-1" }),
 		});
@@ -1990,13 +1992,44 @@ describe("output export", () => {
 			expect(payload.html).not.toContain("Private cue");
 		}
 		expect(puts[1]).toMatchObject({ key: png.key, contentType: "image/png" });
-
-		rendering.pngBytes = new Uint8Array([1, 2, 3]);
-		await expect(
-			client.outputs.export({ outputId: output.id, format: "png" }),
-		).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
-		expect(puts).toHaveLength(2);
 	});
+
+	it.each([
+		["pdf without Browser Rendering", "pdf", { withBrowser: false }, 503],
+		["png without Browser Rendering", "png", { withBrowser: false }, 503],
+		["pdf with an upstream error", "pdf", { browserStatus: 429 }, 502],
+		["png with an upstream error", "png", { browserStatus: 500 }, 502],
+		["empty PDF", "pdf", { pdfBytes: new Uint8Array() }, 502],
+		["unusable PNG", "png", { pngBytes: new Uint8Array([1, 2, 3]) }, 502],
+	] as const)(
+		"returns the expected status for %s",
+		async (_, format, rendering, status) => {
+			const { env, puts } = exportEnv(rendering);
+			const context = userContext({ env, organizationId: "org-1" });
+			const client = createRouterClient(osWorkspacesContractRouter, {
+				context,
+			});
+			const { output } = await client.outputs.create({
+				workspaceId: await homeWorkspaceId(env),
+				kind: "document",
+				title: "Export failure",
+				content: "Saved revision",
+			});
+
+			const handler = new RPCHandler(osWorkspacesContractRouter);
+			const { response } = await handler.handle(
+				new Request("https://api.tedix.test/rpc/outputs/export", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ json: { outputId: output.id, format } }),
+				}),
+				{ prefix: "/rpc", context },
+			);
+
+			expect(response?.status).toBe(status);
+			expect(puts).toHaveLength(0);
+		},
+	);
 
 	it("exports stored richText as Markdown and HTML without Browser Rendering", async () => {
 		const { env, bodies, puts } = exportEnv({ withBrowser: false });
@@ -2024,10 +2057,6 @@ describe("output export", () => {
 				},
 			},
 		});
-		await expect(
-			client.outputs.export({ outputId: output.id, format: "pdf" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(puts).toHaveLength(0);
 		for (const format of ["markdown", "html"] as const) {
 			const result = await client.outputs.export({
 				outputId: output.id,

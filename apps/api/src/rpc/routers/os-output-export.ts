@@ -69,7 +69,7 @@ async function renderExportBytes(
 ): Promise<Uint8Array> {
 	if (!context.env.BROWSER) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.SERVICE_UNAVAILABLE,
 			"Output export requires Browser Rendering; the BROWSER binding is not configured",
 		);
 	}
@@ -83,36 +83,46 @@ async function renderExportBytes(
 		organization,
 		{ loadBodyFont: true, revisionHeader },
 	);
-	const response = await runBrowserQuickAction(
-		context.env.BROWSER,
-		format === "pdf" ? "pdf" : "screenshot",
-		{
-			html,
-			...OS_EXPORT_RESOURCE_WAIT,
-			...(format === "png" && content.kind === "presentation"
-				? {
-						viewport: { width: 1200, height: 675 },
-						screenshotOptions: { fullPage: true },
-					}
-				: {}),
-			...(format === "pdf"
-				? { pdfOptions: { preferCSSPageSize: true, printBackground: true } }
-				: {}),
-		},
-	);
-	const bytes = new Uint8Array(await response.arrayBuffer());
+	let response: Response;
+	let bytes: Uint8Array;
+	try {
+		response = await runBrowserQuickAction(
+			context.env.BROWSER,
+			format === "pdf" ? "pdf" : "screenshot",
+			{
+				html,
+				...OS_EXPORT_RESOURCE_WAIT,
+				...(format === "png" && content.kind === "presentation"
+					? {
+							viewport: { width: 1200, height: 675 },
+							screenshotOptions: { fullPage: true },
+						}
+					: {}),
+				...(format === "pdf"
+					? { pdfOptions: { preferCSSPageSize: true, printBackground: true } }
+					: {}),
+			},
+		);
+		bytes = new Uint8Array(await response.arrayBuffer());
+	} catch (error) {
+		throw createError(
+			ErrorCodes.BAD_GATEWAY,
+			"Browser Rendering failed to export the output",
+			error,
+		);
+	}
 	if (format === "png") {
 		const responseType =
 			response.headers.get("content-type") ?? EXPORT_CONTENT_TYPES.png;
 		if (!isUsableScreenshot(bytes, responseType)) {
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
+				ErrorCodes.BAD_GATEWAY,
 				`Browser Rendering returned an unusable image (${responseType}, ${bytes.byteLength} bytes)`,
 			);
 		}
 	} else if (bytes.byteLength === 0) {
 		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
+			ErrorCodes.BAD_GATEWAY,
 			"Browser Rendering returned an empty PDF",
 		);
 	}
