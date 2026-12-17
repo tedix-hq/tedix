@@ -173,6 +173,36 @@ test("suspect lanes are those whose files the failure names exactly", () => {
 });
 
 describe("push train with real repositories and hooks", () => {
+	test("a timed-out integration checkout retries with one worker and lands the lanes", async () => {
+		const f = fixture(2);
+		const worktrees = git(f.repo, "worktree", "list", "--porcelain");
+		const checkouts = join(f.root, "checkout-attempts");
+		writeFileSync(
+			join(f.common, "hooks/post-checkout"),
+			`#!/bin/sh
+workers=$(git config --get checkout.workers)
+printf '%s\\n' "$workers" >> '${checkouts}'
+if test "$workers" = 4; then sleep 90; fi
+`,
+			{ mode: 0o755 },
+		);
+		const readmissions: TrainTicket[][] = [];
+		expect(
+			await runTrain(f.repo, f.common, f.tickets, undefined, async (batch) => {
+				readmissions.push(batch);
+				return batch;
+			}),
+		).toBe(true);
+		expect(readFileSync(checkouts, "utf8")).toBe("4\n1\n");
+		expect(readmissions).toEqual([f.tickets]);
+		expect(f.gates()).toBe(1);
+		expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(worktrees);
+		for (const [index, ticket] of f.tickets.entries()) {
+			expect(readResult(ticket.result)?.code).toBe(0);
+			expect(git(f.remote, "show", `main:file-${index}`)).toBe(String(index));
+		}
+	}, 45_000);
+
 	test("a checkout deadline refuses every lane and retains its commit", async () => {
 		const f = fixture(3);
 		const worktrees = git(f.repo, "worktree", "list", "--porcelain");

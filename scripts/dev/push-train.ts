@@ -100,23 +100,22 @@ function git(
 	};
 	if (timeoutMs !== undefined && timeoutMs <= 0)
 		return { ok: false, status: TIMED_OUT, out: "", err: "" };
+	const command = args[0] === "-c" ? args[2] : args[0];
 	const handlesChildren = [
 		"worktree",
 		"checkout",
 		"cherry-pick",
 		"reset",
 		"push",
-	].includes(args[0]!);
-	const gitArgs =
-		args[0] === "checkout" ? ["-c", "checkout.workers=4", ...args] : args;
+	].includes(command!);
 	const result =
 		timeoutMs === undefined || !handlesChildren
-			? spawnSync("git", gitArgs, {
+			? spawnSync("git", args, {
 					...options,
 					timeout: Math.min(5000, timeoutMs ?? 5000),
 					killSignal: "SIGKILL",
 				})
-			: runBounded(["git", ...gitArgs], timeoutMs, options);
+			: runBounded(["git", ...args], timeoutMs, options);
 	return {
 		ok: result.status === 0,
 		status: result.signal === "SIGKILL" ? TIMED_OUT : result.status,
@@ -380,6 +379,7 @@ type Attempt = {
 
 const UNJUDGED: GateVerdict = { kind: "change", gate: "pre-push gates" };
 const UNREACHABLE = refusalSentence({ reason: "fetch" });
+const CHECKOUT_RECOVERY_MS = 60_000;
 export const HOLD_EXPIRED =
 	"Push refused: the push queue reached its time limit before this lane could pass all gates; run bun run push again.";
 const SKIP_MESSAGES: Record<Skip["reason"], string> = {
@@ -492,9 +492,10 @@ export async function runTrain(
 		);
 		rmSync(path, { recursive: true, force: true });
 	};
-	const createIntegration = () => {
+	const createIntegration = (recoverCheckout = false) => {
 		const path = mkdtempSync(join(worktreeRoot, "push-train-"));
-		const setupDeadline = Date.now() + GIT_TIMEOUT_MS;
+		const setupDeadline =
+			Date.now() + (recoverCheckout ? CHECKOUT_RECOVERY_MS : GIT_TIMEOUT_MS);
 		const load1 = loadavg()[0] ?? 0;
 		const phase = (name: string, dir: string, args: string[]) => {
 			const start = performance.now();
@@ -515,7 +516,14 @@ export async function runTrain(
 			"refs/remotes/origin/main",
 		]);
 		const result = registration.ok
-			? phase("checkout", path, ["checkout", "--force", "--detach", "HEAD"])
+			? phase("checkout", path, [
+					"-c",
+					`checkout.workers=${recoverCheckout ? 1 : 4}`,
+					"checkout",
+					"--force",
+					"--detach",
+					"HEAD",
+				])
 			: registration;
 		if (result.ok) return { path };
 		removeIntegration(path);
@@ -523,6 +531,7 @@ export async function runTrain(
 		return {
 			failure: {
 				...failure,
+				checkoutTimedOut: registration.ok && result.status === TIMED_OUT,
 				detail: `${registration.ok ? "checkout" : "registration"}: ${failure.detail}`,
 			},
 		};
@@ -543,7 +552,10 @@ export async function runTrain(
 		});
 		if (readmit && tickets.length) tickets = await readmit(tickets);
 		if (!tickets.length) return false;
-		if (remaining() > 0) setup = createIntegration();
+		// Under load, repeating the same parallel checkout with the same budget
+		// can time out again. Give the recovery checkout more time and fewer workers.
+		if (remaining() > 0)
+			setup = createIntegration(setup.failure.checkoutTimedOut);
 	}
 	if (setup.failure) {
 		for (const ticket of tickets)
