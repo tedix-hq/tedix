@@ -18,7 +18,6 @@
  * GET    /projects/factory-health - One verdict per factory (project-factories.ts)
  */
 
-import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import { implement } from "@orpc/server";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { projectMetadataForUpdate } from "../../lib/project-metadata";
@@ -326,20 +325,15 @@ const listProcedure = authOs.list
 		const limit = input?.limit ?? 50;
 		const offset = input?.offset ?? 0;
 		const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
-		const { data, total } = await withCachedCoreRead(
-			context.env,
-			context.db,
-			"projects.list",
-			(db) =>
-				listProjects(db, {
-					orgId,
-					...(excludeProjectId ? { excludeProjectId } : {}),
-					status: input?.status,
-					search: input?.search,
-					limit,
-					offset,
-				}),
-		);
+		// The primary: the OS refetches this list right after a project write.
+		const { data, total } = await listProjects(context.db, {
+			orgId,
+			...(excludeProjectId ? { excludeProjectId } : {}),
+			status: input?.status,
+			search: input?.search,
+			limit,
+			offset,
+		});
 		return {
 			data,
 			pagination: { limit, offset, total, hasMore: offset + limit < total },

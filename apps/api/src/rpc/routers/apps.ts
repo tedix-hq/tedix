@@ -6,7 +6,6 @@
  * Shared schemas are imported from @tedix/api-contract package.
  */
 
-import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import { implement } from "@orpc/server";
 import { appsContract } from "@tedix/api-contract/contracts/apps";
 import type { AppMetadata as ContractAppMetadata } from "@tedix/api-contract/schemas/app";
@@ -125,24 +124,23 @@ export const listApps = authedAppsOs.list
 				? targetOrgId
 				: requireOrgId(context);
 
-		return withCachedCoreRead(context.env, db, "apps.list", async (db) => {
-			const apps = await getAppsByOrganization(db, orgId);
-			const total = apps.length;
-			const pagedApps = apps.slice(offset, offset + limit);
-			const inheritedLogos = await getInheritedAppLogos(db, pagedApps);
+		// The primary: the OS refetches this list right after an app write.
+		const apps = await getAppsByOrganization(db, orgId);
+		const total = apps.length;
+		const pagedApps = apps.slice(offset, offset + limit);
+		const inheritedLogos = await getInheritedAppLogos(db, pagedApps);
 
-			return {
-				data: pagedApps.map((app) =>
-					toAppListItem(app, inheritedLogos.get(app.id) ?? null),
-				),
-				pagination: {
-					limit,
-					offset,
-					total,
-					hasMore: offset + limit < total,
-				},
-			};
-		});
+		return {
+			data: pagedApps.map((app) =>
+				toAppListItem(app, inheritedLogos.get(app.id) ?? null),
+			),
+			pagination: {
+				limit,
+				offset,
+				total,
+				hasMore: offset + limit < total,
+			},
+		};
 	});
 
 /**

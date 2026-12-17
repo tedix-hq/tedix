@@ -6,9 +6,13 @@ import {
 } from "./client";
 
 /**
- * Explicitly stale-tolerant display reads only. Keep authorization and writes
- * on the caller's primary client; never replace the ambient core-store scope.
- * Installations without a cached binding or replica URL retain their primary read behavior.
+ * Explicitly stale-tolerant display reads only. A Hyperdrive cache is not
+ * cleared by writes (60 s by default) and a replica lags its primary, so a
+ * read here can miss a write that has already committed. Keep authorization,
+ * leases, budgets, policy, writes and any list a client refetches after its
+ * own write on the caller's primary client; never replace the ambient
+ * core-store scope. Installations without a cached binding or replica URL
+ * retain their primary read behavior.
  */
 export async function withCachedCoreRead<T>(
 	env: CoreStoreEnv,

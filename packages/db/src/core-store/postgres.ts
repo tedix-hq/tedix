@@ -3,8 +3,9 @@ import { pgRawTextOids, PgTable, type PgDialect } from "drizzle-orm/pg-core";
 import { QueryPromise } from "drizzle-orm/query-promise";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
+// @ts-expect-error pg ships no types for the serializer its own queries use.
+import pgUtils from "pg/lib/utils.js";
 import { getPostgresRelations } from "../schema-pg/relations";
-import postgres from "postgres";
 import type { DbClient } from "../client";
 import * as schema from "../schema-pg/core";
 import {
@@ -98,7 +99,7 @@ class PostgresRaw<T> extends QueryPromise<T> {
 	}
 }
 /**
- * Connections one scope may open for each driver. A query waits for a free
+ * Connections one scope may open. A query or batch waits for a free
  * one (CONNECT_TIMEOUT_MS, then once more) and then fails. With one
  * connection, a single slow or abandoned
  * statement made every other query of its request wait behind it (14 Dec 2026:
@@ -144,13 +145,14 @@ function isConnectionLevel(error: unknown): boolean {
 /**
  * Run a query, retrying it once when it never reached Postgres (on a fresh
  * connection), or when a SELECT failed at the connection level. Logs the
- * failure only after the retry also fails.
+ * failure only after the retry also fails, unless the caller logs it.
  */
 export async function queryWithConnectRetry<T>(
 	attempt: () => Promise<T>,
 	text: string | undefined,
 	/** False once the pool closed: a resend would only fail on the ended pool. */
 	canRetry: () => boolean = () => true,
+	logFailure = true,
 ): Promise<T> {
 	try {
 		return await attempt();
@@ -161,7 +163,7 @@ export async function queryWithConnectRetry<T>(
 			(NEVER_SENT.has(error.message) ||
 				(READ_ONLY.test(text ?? "") && isConnectionLevel(error)));
 		if (!retry) {
-			logQueryFailure(error, "postgres.query", { text });
+			if (logFailure) logQueryFailure(error, "postgres.query", { text });
 			throw error;
 		}
 		logConnectRetry(error, text);
@@ -169,8 +171,142 @@ export async function queryWithConnectRetry<T>(
 	try {
 		return await attempt();
 	} catch (error) {
-		logQueryFailure(error, "postgres.query", { text, attempt: 2 });
+		if (logFailure)
+			logQueryFailure(error, "postgres.query", { text, attempt: 2 });
 		throw error;
+	}
+}
+
+/** The parts of pg.Result that decode rows; @types/pg omits them. */
+interface RowDecoder extends pg.QueryResult<unknown[]> {
+	addFields(fields: unknown[]): void;
+	parseRow(fields: unknown[]): unknown[];
+	addRow(row: unknown[]): void;
+	addCommandComplete(message: unknown): void;
+}
+
+/**
+ * An atomic batch on a node-postgres connection. Every statement is sent as
+ * Parse, Bind, Describe and Execute, then one Sync ends them all: Postgres
+ * runs them as one implicit transaction, so a failure rolls back the earlier
+ * statements and skips the later ones, and the batch costs one round trip.
+ * Parameters are serialized and results decoded as for a single query.
+ * (postgres.js, used before 17 Dec 2026, waited for a Describe of each
+ * statement first: a 3-statement batch took 4 round trips.)
+ */
+export class AtomicBatch implements pg.Submittable {
+	callback?: (error: Error | null, results?: BatchResult[]) => void;
+	readonly #results: RowDecoder[] = [];
+	#index = 0;
+	#rowError: unknown;
+	#done = false;
+
+	constructor(
+		readonly statements: readonly { sql: string; params: unknown[] }[],
+	) {}
+
+	/** Where the slowest-statement stat points for this batch. */
+	get shape() {
+		return `batch(${this.statements.length}) ${statementShape(this.statements.at(-1)?.sql) ?? ""}`;
+	}
+
+	submit(connection: pg.Connection): Error | undefined {
+		let values: unknown[][];
+		try {
+			// Serialize every value before sending anything, so a bad value
+			// cannot leave earlier statements to commit on their own.
+			values = this.statements.map((statement) =>
+				statement.params.map((value) => pgUtils.prepareValue(value)),
+			);
+		} catch (error) {
+			return error as Error;
+		}
+		const send = connection as unknown as {
+			parse(query: { text: string; name: string; types: string[] }): void;
+			bind(config: { values: unknown[] }): void;
+			describe(message: { type: "P"; name: string }): void;
+			execute(config: { rows: number }): void;
+			sync(): void;
+		};
+		connection.stream.cork?.();
+		try {
+			this.statements.forEach((statement, index) => {
+				send.parse({ text: statement.sql, name: "", types: [] });
+				send.bind({ values: values[index]! });
+				send.describe({ type: "P", name: "" });
+				send.execute({ rows: 0 });
+			});
+			send.sync();
+		} finally {
+			connection.stream.uncork?.();
+		}
+		return undefined;
+	}
+
+	#current() {
+		return (this.#results[this.#index] ??= new pg.Result(
+			"array",
+			RAW_TYPES as typeof pg.types,
+		) as unknown as RowDecoder);
+	}
+
+	handleRowDescription(message: { fields: unknown[] }) {
+		this.#current().addFields(message.fields);
+	}
+
+	handleDataRow(message: { fields: unknown[] }) {
+		if (this.#rowError) return;
+		const result = this.#current();
+		try {
+			result.addRow(result.parseRow(message.fields));
+		} catch (error) {
+			this.#rowError = error;
+		}
+	}
+
+	handleCommandComplete(message: unknown) {
+		this.#current().addCommandComplete(message);
+		this.#index++;
+	}
+
+	handleEmptyQuery() {
+		this.#current();
+		this.#index++;
+	}
+
+	handleError(error: Error) {
+		// The failure log names the statement that failed.
+		if (typeof error === "object" && error && !("index" in error))
+			Object.assign(error, { index: this.#index });
+		this.#finish(error);
+	}
+
+	handleReadyForQuery() {
+		if (this.#rowError) return this.#finish(this.#rowError as Error);
+		if (this.#index !== this.statements.length)
+			return this.#finish(new Error("Postgres batch result count mismatch"));
+		this.#finish(
+			null,
+			this.#results.map((result) => ({
+				rows: result.rows,
+				count: result.rowCount ?? 0,
+				columns: (result.fields ?? []).map((field: pg.FieldDef) => field.name),
+			})),
+		);
+	}
+
+	handlePortalSuspended() {}
+
+	handleCopyInResponse(connection: { sendCopyFail(message: string): void }) {
+		connection.sendCopyFail("No source stream defined");
+	}
+
+	handleCopyData() {}
+
+	#finish(error: Error | null, results?: BatchResult[]) {
+		if (this.#done) return;
+		this.#done = true;
+		this.callback?.(error, results);
 	}
 }
 
@@ -294,12 +430,12 @@ export function createPostgresStore(
 	connectionString: string,
 	firstQueryTimingStart?: number,
 ) {
-	// Per request: Hyperdrive owns pooling. Ordinary queries use node-postgres,
-	// Cloudflare's recommended Hyperdrive driver, which sends a parameterized
-	// query in one round trip; postgres.js 4 waited for a Describe first, two
-	// round trips per query. The pool connects on first use and
-	// discards a client whose connection died: pg.Client marks it non-queryable
-	// forever, while the pool checks out a fresh client for the next query.
+	// Per request: Hyperdrive owns pooling. Queries and atomic batches use
+	// node-postgres, Cloudflare's recommended Hyperdrive driver, which sends a
+	// parameterized query or an AtomicBatch in one round trip; postgres.js 4
+	// waited for a Describe of each statement first. The pool connects on first
+	// use and discards a client whose connection died: pg.Client marks it
+	// non-queryable forever, while the pool checks out a fresh client next.
 	const stats: CoreStoreStats = { queries: 0 };
 	class CountingPgClient extends pg.Client {
 		constructor(config?: pg.ClientConfig) {
@@ -312,8 +448,9 @@ export function createPostgresStore(
 			// pg.Pool calls this only after acquiring a connected client.
 			if (firstQueryTimingStart !== undefined && stats.queries === 0)
 				stats.firstStatementDispatchedMs = Date.now() - firstQueryTimingStart;
-			stats.queries++;
 			const config = args[0];
+			stats.queries +=
+				config instanceof AtomicBatch ? config.statements.length : 1;
 			const sentAt = Date.now();
 			const queuedAt =
 				typeof config === "object" && config
@@ -328,11 +465,14 @@ export function createPostgresStore(
 				const ms = Date.now() - sentAt;
 				if (ms <= (stats.slowestStatementMs ?? -1)) return;
 				stats.slowestStatementMs = ms;
-				stats.slowestStatement = statementShape(
-					typeof config === "string"
-						? config
-						: (config as pg.QueryConfig | undefined)?.text,
-				);
+				stats.slowestStatement =
+					config instanceof AtomicBatch
+						? config.shape
+						: statementShape(
+								typeof config === "string"
+									? config
+									: (config as pg.QueryConfig | undefined)?.text,
+							);
 			};
 			const callback = args.at(-1);
 			if (typeof callback === "function")
@@ -374,10 +514,15 @@ export function createPostgresStore(
 				};
 				return run.apply(this, args) as never;
 			}
-			const result = queryWithConnectRetry(
-				() => run.apply(this, args),
-				text,
-				() => !this.ending,
+			// A batch is retried and logged by its caller, with a fresh AtomicBatch.
+			const result = (
+				config instanceof AtomicBatch
+					? (run.apply(this, args) as Promise<unknown>)
+					: queryWithConnectRetry(
+							() => run.apply(this, args),
+							text,
+							() => !this.ending,
+						)
 			).catch((error: unknown) => {
 				if (timingStart !== undefined)
 					stats.firstQuerySettledMs = Date.now() - timingStart;
@@ -407,41 +552,6 @@ export function createPostgresStore(
 		stats.connectHedges = (stats.connectHedges ?? 0) + 1;
 	};
 	const native = drizzle({ client, relations: getPostgresRelations() });
-	// Atomic batches need several statements in one transaction. node-postgres
-	// cannot pipeline them, so a multi-statement batch uses postgres.js, which
-	// sends them as one extended-protocol batch with one Sync (one implicit
-	// transaction), opened only when a request runs such a batch.
-	let batchSql: ReturnType<typeof postgres> | undefined;
-	let pendingBatches = 0;
-	const batchClient = () => {
-		if (batchSql) return batchSql;
-		batchSql = postgres(connectionString, {
-			prepare: false,
-			fetch_types: false,
-			max: SCOPE_CONNECTIONS,
-			connect_timeout: 10,
-			idle_timeout: 5,
-			types: {
-				// Statements are compiled by Drizzle's node-postgres adapter, which
-				// already JSON-encodes jsonb arrays and scalars to text. Encoding
-				// that text again would store a JSON string instead of the value.
-				json: {
-					to: 3802,
-					from: [114, 3802],
-					serialize: (value: unknown) =>
-						typeof value === "string" ? value : JSON.stringify(value),
-					parse: (value: string) => JSON.parse(value),
-				},
-			},
-		});
-		// A parser, not a custom type: a custom serializer makes postgres.js
-		// describe every statement first.
-		batchSql.options.parsers[20] = Number;
-		// Give Drizzle the same raw text as the single-statement pg path.
-		for (const oid of RAW_TEXT_TYPES)
-			batchSql.options.parsers[oid] = (value: string) => value;
-		return batchSql;
-	};
 	const run: RunAtomicBatch = async (statements) => {
 		if (statements.length === 1) {
 			const [statement] = statements;
@@ -459,70 +569,43 @@ export function createPostgresStore(
 				},
 			];
 		}
-		stats.queries += statements.length;
-		const sql = batchClient();
-		const queries = statements.map((statement) => {
-			const query = sql.unsafe(
-				statement.sql,
-				statement.params as postgres.ParameterOrJSON<never>[],
-				{ prepare: false },
+		try {
+			// Only a batch that never reached Postgres is resent.
+			return await queryWithConnectRetry(
+				() =>
+					client.query(
+						new AtomicBatch(statements) as unknown as pg.QueryConfig,
+					) as unknown as Promise<BatchResult[]>,
+				undefined,
+				() => !client.ending,
+				false,
 			);
-			query.values();
-			return query;
-		});
-		pendingBatches++;
-		const batchStartedAt = Date.now();
-		const results = await sql
-			.batch(queries)
-			.finally(() => {
-				pendingBatches--;
-				// Includes the batch connection's own connect, if it opened one.
-				const ms = Date.now() - batchStartedAt;
-				if (ms > (stats.slowestStatementMs ?? -1)) {
-					stats.slowestStatementMs = ms;
-					stats.slowestStatement = `batch(${statements.length}) ${statementShape(statements[statements.length - 1]?.sql) ?? ""}`;
-				}
-			})
-			.catch((error: unknown) => {
-				// postgres.js identifies the failed member of a pipelined batch.
-				const index = (error as { index?: number } | null)?.index;
-				const text = index === undefined ? undefined : statements[index]?.sql;
-				if (
-					isOwnStatementTimeout(
-						error,
-						statements.map((statement) => statement.sql),
-					)
+		} catch (error) {
+			const index = (error as { index?: number } | null)?.index;
+			const text = index === undefined ? undefined : statements[index]?.sql;
+			if (
+				isOwnStatementTimeout(
+					error,
+					statements.map((statement) => statement.sql),
 				)
-					logQueryBudgetExceeded(
-						error,
-						"postgres.batch",
-						text,
-						d1InvocationLabel(),
-					);
-				else
-					logQueryFailure(error, "postgres.batch", {
-						text,
-						procedure: d1InvocationLabel(),
-					});
-				throw error;
-			});
-		return results.map((result) => ({
-			rows: result as unknown as unknown[][],
-			count: result.count,
-			columns: result.columns.map((column) => column.name),
-		}));
+			)
+				logQueryBudgetExceeded(
+					error,
+					"postgres.batch",
+					text,
+					d1InvocationLabel(),
+				);
+			else
+				logQueryFailure(error, "postgres.batch", {
+					text,
+					procedure: d1InvocationLabel(),
+				});
+			throw error;
+		}
 	};
 	return {
 		db: adaptPostgresClient(native, run),
-		close: async () => {
-			// A completed batch has consumed ReadyForQuery. Closing its idle
-			// socket need not wait for the remote peer to acknowledge shutdown.
-			// Keep graceful draining if the scope closes during an active batch.
-			await Promise.all([
-				client.end(),
-				batchSql?.end(pendingBatches === 0 ? { timeout: 0 } : undefined),
-			]);
-		},
+		close: () => client.end(),
 		stats,
 	};
 }

@@ -1,4 +1,3 @@
-import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import {
 	createPolicyPack,
 	getPolicyPackById,
@@ -124,17 +123,12 @@ export const listPolicyPacksProcedure = authedOs.listPolicyPacks
 	.use(AUTHZ.settingsRead)
 	.handler(async ({ input, context }) => {
 		const organizationId = listOrganizationId(context, input.organizationId);
-		const packs = await withCachedCoreRead(
-			context.env,
-			context.db,
-			"controlPlane.listPolicyPacks",
-			(db) =>
-				listPolicyPacks(db, {
-					organizationId,
-					includeSystem: input.includeSystem,
-					target: input.target,
-				}),
-		);
+		// Policy reads stay on the primary; the OS refetches after each change.
+		const packs = await listPolicyPacks(context.db, {
+			organizationId,
+			includeSystem: input.includeSystem,
+			target: input.target,
+		});
 		return { data: packs };
 	});
 

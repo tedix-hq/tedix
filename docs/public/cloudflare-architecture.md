@@ -45,7 +45,9 @@ these services: simple Home answers need no delegation or MCP tool call.
   governance. Workers reach it through **Hyperdrive**.
 - **Hyperdrive** gives Workers a pooled connection to Postgres. `apps/api`
   binds `CORE_HYPERDRIVE` for core reads and writes and
-  `CORE_HYPERDRIVE_CACHED` for stale-tolerant reads.
+  `CORE_HYPERDRIVE_CACHED` for stale-tolerant reads, such as catalog category
+  counts. Hyperdrive does not clear its cache when data changes, so reads that
+  must reflect a recent change use `CORE_HYPERDRIVE`.
 - **D1** still holds the stores that have not moved, described below.
 - **R2** stores larger immutable artifacts and published assets.
 - **Workflows** run durable multi-step operations with retries.

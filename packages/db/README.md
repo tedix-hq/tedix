@@ -82,11 +82,16 @@ keep their behavior. The Postgres branch requires `CORE_HYPERDRIVE`, or on a sel
 installation without Hyperdrive the secret `CORE_DATABASE_URL`, read only
 when `CORE_HYPERDRIVE` is absent (`CORE_DATABASE_CACHED_URL` optionally names a
 replica for stale-tolerant reads; unset reads use the primary), and creates
-one postgres.js client per request; call `close()` after the request's queries.
+one node-postgres pool per request (at most 3 connections, one round trip per
+query or atomic batch); call `close()` after the request's queries.
 Provision that core Hyperdrive with query caching disabled
 (`caching.disabled: true`). Its connection string comes only from the binding.
-The factory enables prepared statements and follows Cloudflare's per-request
-connection limit. This package does not provision bindings or deploy live config.
+`withCachedCoreRead` sends a read to the cached binding or replica. Cache
+retention, revalidation and replica lag can all delay visibility of a write.
+Use it only for display reads that can tolerate stale results. Keep
+authorization, leases, budgets, policy and reads that must see a write on
+the primary.
+This package does not provision bindings or deploy live config.
 
 ```typescript
 import { createCoreStore } from "@tedix/db/core-store/client";
