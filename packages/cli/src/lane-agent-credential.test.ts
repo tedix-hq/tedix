@@ -11,10 +11,13 @@ import {
 	existsSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
+	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { credentialDirectory } from "./credential-store";
 import {
 	resolveExternalAgentAuth,
 	writeLaneExternalAgentCredential,
@@ -111,6 +114,47 @@ describe("lane credential handoff", () => {
 				Date.now() + 3_500,
 			),
 		).toBe("sent");
+	});
+
+	test("an exchange retry timestamp cannot queue the next caller beyond 15 minutes", async () => {
+		process.env.TEDIX_CONFIG_DIR = temp();
+		const now = Date.now();
+		setSystemTime(new Date(now));
+		const signal = new AbortController().signal;
+		await pacedExternalAgentExchange(profile, signal, async () => ({
+			result: "rate limited",
+			retryAt: now + 1e12,
+		}));
+		const send = async () => ({ result: "sent" });
+		const capMs = 15 * 60_000;
+		await expect(
+			pacedExternalAgentExchange(profile, signal, send, now),
+		).rejects.toMatchObject({ queuedMs: capMs });
+
+		setSystemTime(new Date(now + capMs));
+		expect(
+			await pacedExternalAgentExchange(profile, signal, send, now + capMs),
+		).toBe("sent");
+	});
+
+	test("exchange pacing ignores stored timestamps beyond 15 minutes", async () => {
+		process.env.TEDIX_CONFIG_DIR = temp();
+		const now = Date.now();
+		setSystemTime(new Date(now));
+		const signal = new AbortController().signal;
+		const send = async () => ({ result: "sent" });
+		await pacedExternalAgentExchange(profile, signal, send);
+		const locks = join(credentialDirectory(), "locks");
+		const [exchangeDirectory] = readdirSync(locks);
+		for (const name of ["next-at", "cooldown-until", "sent-at"]) {
+			writeFileSync(
+				join(locks, exchangeDirectory!, name),
+				String(now + 15 * 60_000 + 1),
+			);
+		}
+		expect(await pacedExternalAgentExchange(profile, signal, send, now)).toBe(
+			"sent",
+		);
 	});
 
 	test("waiters that wake together after a stall still send one slot apart", async () => {

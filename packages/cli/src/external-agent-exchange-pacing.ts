@@ -9,6 +9,7 @@ import { beginFileLock } from "./local-file-lock";
 // The API allows 30 exchanges per principal per UTC minute. At most 28 slots
 // fit in a minute, which leaves room for callers outside this CLI.
 const exchangeSpacingMs = 2_200;
+const maxExchangeWaitMs = 15 * 60_000;
 
 /** The principal's next free slot is past this caller's deadline. */
 export class ExchangeSlotUnavailableError extends Error {
@@ -33,9 +34,10 @@ export async function pacedExternalAgentExchange<T>(
 	const nextPath = join(directory, "next-at");
 	const cooldownPath = join(directory, "cooldown-until");
 	const sentPath = join(directory, "sent-at");
-	const read = (path: string) => {
+	const read = (path: string, latest: number) => {
 		try {
-			return Number(readFileSync(path, "utf8")) || 0;
+			const value = Number(readFileSync(path, "utf8"));
+			return value >= 0 && value <= latest ? value : 0;
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 			return 0;
@@ -61,15 +63,18 @@ export async function pacedExternalAgentExchange<T>(
 		try {
 			while (!lock.ready()) await sleep(100, undefined, { signal });
 			signal.throwIfAborted();
-			const nextAt = read(nextPath);
+			const now = Date.now();
+			const latest = now + maxExchangeWaitMs;
+			const nextAt = read(nextPath, latest);
+			const cooldownUntil = read(cooldownPath, latest);
 			if (retryAt !== undefined) {
 				// A 429 holds back queued callers as well as later ones.
-				write(cooldownPath, Math.max(read(cooldownPath), retryAt));
-				write(nextPath, Math.max(nextAt, retryAt));
-				return retryAt;
+				const boundedRetryAt = Math.min(retryAt, latest);
+				write(cooldownPath, Math.max(cooldownUntil, boundedRetryAt));
+				write(nextPath, Math.max(nextAt, boundedRetryAt));
+				return boundedRetryAt;
 			}
-			const now = Date.now();
-			const slot = Math.max(now, nextAt, read(cooldownPath));
+			const slot = Math.max(now, nextAt, cooldownUntil);
 			if (slot > deadline) throw new ExchangeSlotUnavailableError(slot - now);
 			write(nextPath, slot + exchangeSpacingMs);
 			return slot;
@@ -87,9 +92,10 @@ export async function pacedExternalAgentExchange<T>(
 			while (!lock.ready()) await sleep(100, undefined, { signal });
 			signal.throwIfAborted();
 			const now = Date.now();
+			const latest = now + maxExchangeWaitMs;
 			const readyAt = Math.max(
-				read(cooldownPath),
-				read(sentPath) + exchangeSpacingMs,
+				read(cooldownPath, latest),
+				read(sentPath, latest) + exchangeSpacingMs,
 			);
 			if (readyAt > now) return readyAt;
 			write(sentPath, now);
