@@ -1,6 +1,7 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { OsRouteNotFound } from "@/components/os-route-boundaries";
 import { SidebarApp, sidebarPageAt } from "@/components/sidebar-app";
+import { memorySearchSchema } from "@/lib/memory-browser";
 import { prefetchSidebarAppRoute } from "@/lib/os-route-loaders";
 import { sidebarAppSearch } from "@/lib/work-route-search";
 import { ListPending } from "@/routes/-pending";
@@ -11,8 +12,16 @@ import { ListPending } from "@/routes/-pending";
  * any other address is not found.
  */
 export const Route = createFileRoute("/_session/_tenant/$page/{-$section}")({
-	beforeLoad: ({ params }) => {
-		if (!sidebarPageAt(params.page, params.section)) throw notFound();
+	beforeLoad: ({ params, location }) => {
+		if (sidebarPageAt(params.page, params.section)) return;
+		if (params.page === "memory" && !params.section) {
+			throw redirect({
+				to: "/brain",
+				search: memorySearchSchema.parse(location.search),
+				replace: true,
+			});
+		}
+		throw notFound();
 	},
 	validateSearch: sidebarAppSearch,
 	loaderDeps: ({ search }) => search,

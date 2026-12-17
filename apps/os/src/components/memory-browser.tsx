@@ -501,7 +501,7 @@ export function MemoryBrowser({
 	const listed =
 		rows.find((row) => row.id === search.detail) ??
 		(factView ? walkedRow : null);
-	const openLinkedFact = search.tab === "observations" && !!search.detail;
+	const openLinkedFact = factView && !!search.detail;
 	const openLinkedDecision = search.tab === "decisions" && !!search.detail;
 	const linkedFact = useQuery({
 		...osQuery.memoryGraph.browse.queryOptions({
