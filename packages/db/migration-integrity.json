@@ -2528,6 +2528,10 @@
 		{
 			"name": "20261217210353_harness-subject-trace-bundle-archive-index/migration.sql",
 			"sha256": "3bb3ebceef97f3003b8fa6d1a717fe9eb8664dc356d78d65ab12afe20baa3638"
+		},
+		{
+			"name": "20261217213748_granular-tool-scopes/migration.sql",
+			"sha256": "a6e6dd11a7a46c531bda76ab11e086e822548d819cda70dfe3a9afb840202c31"
 		}
 	]
 }

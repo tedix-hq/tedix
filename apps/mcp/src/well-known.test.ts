@@ -173,7 +173,7 @@ describe("OAuth metadata scope advertisement", () => {
 						toolScopes: {
 							get_docs_file: ["mcp:content.read"],
 							commit_docs_change: ["mcp:content.admin"],
-							list_apps: ["mcp:apps"],
+							list_apps: ["mcp:apps.write"],
 						},
 					},
 				},
@@ -187,6 +187,7 @@ describe("OAuth metadata scope advertisement", () => {
 		const body = (await res?.json()) as { scopes_supported: string[] };
 
 		expect(body.scopes_supported).toEqual([
+			"mcp:apps.write",
 			"mcp:content.admin",
 			"mcp:content.read",
 		]);

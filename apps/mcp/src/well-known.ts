@@ -591,17 +591,6 @@ async function loadDescopeSupportedScopes(params: {
 }
 
 const CAPABILITY_SCOPE_SET: ReadonlySet<string> = new Set(CAPABILITY_SCOPES);
-const LEGACY_CAPABILITY_SCOPE_SET = new Set([
-	"mcp:tedis",
-	"mcp:apps",
-	"mcp:memory",
-	"mcp:skills",
-	"mcp:content",
-	"mcp:catalog",
-	"mcp:observe",
-	"mcp:messaging",
-	"mcp:settings",
-]);
 
 /**
  * Keep exact scope names that the authorization server registers.
@@ -625,7 +614,6 @@ export function normalizeAdvertisedScopeNames(
 ): string[] {
 	const normalized = new Set<string>();
 	for (const name of names) {
-		if (LEGACY_CAPABILITY_SCOPE_SET.has(name)) continue;
 		const separator = name.indexOf(".");
 		const parent = separator > 0 ? name.slice(0, separator) : null;
 		normalized.add(parent && CAPABILITY_SCOPE_SET.has(parent) ? parent : name);

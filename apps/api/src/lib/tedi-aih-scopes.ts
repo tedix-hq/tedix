@@ -13,8 +13,6 @@ const OBSERVER_SCOPES = [
 	"mcp:observe.read",
 	"connections.read",
 ] as const;
-const LEGACY_CAPABILITY_SCOPE_RE =
-	/^mcp:(tedis|apps|memory|skills|content|catalog|observe|messaging|settings)$/;
 const TEDI_OPERATOR_SCOPES = ["tedi:admin"] as const;
 const TEDI_OBSERVER_SCOPES = TEDI_MCP_SCOPES.filter((scope) =>
 	scope.endsWith(".read"),
@@ -78,13 +76,7 @@ function getConfiguredAppMcpScopes(app: {
 		if (!Array.isArray(value)) continue;
 		for (const scope of value) {
 			if (typeof scope === "string" && scope.startsWith("mcp:")) {
-				if (LEGACY_CAPABILITY_SCOPE_RE.test(scope)) {
-					scopes.add(`${scope}.read`);
-					scopes.add(`${scope}.write`);
-					scopes.add(`${scope}.admin`);
-				} else {
-					scopes.add(scope);
-				}
+				scopes.add(scope);
 			}
 		}
 	}
