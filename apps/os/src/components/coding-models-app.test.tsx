@@ -764,6 +764,7 @@ it("shows thousands separators for call counts on the Usage tab", () => {
 			spendState={{
 				isPending: false,
 				isError: false,
+				error: null,
 				isFetching: false,
 				refetch: vi.fn(),
 			}}
@@ -802,6 +803,7 @@ it("shows a skeleton while the Usage tab spend is pending", () => {
 			spendState={{
 				isPending: true,
 				isError: false,
+				error: null,
 				isFetching: true,
 				refetch: vi.fn(),
 			}}
@@ -915,6 +917,7 @@ it("shows skeletons instead of Loading text on the Overview tab", () => {
 		renderOverview({
 			isPending: true,
 			isError: false,
+			error: null,
 			isFetching: true,
 			refetch: vi.fn(),
 		}),
@@ -936,6 +939,7 @@ it("offers Retry on the Overview tab when the spend read fails", async () => {
 				renderOverview({
 					isPending: false,
 					isError: true,
+					error: new Error("Spend service is temporarily unavailable."),
 					isFetching: false,
 					refetch,
 				}),
@@ -955,7 +959,7 @@ it("offers Retry on the Overview tab when the spend read fails", async () => {
 	}
 });
 
-it("retries the Usage tab when the spend read fails", async () => {
+it("shows the spend error in the Usage tab and allows retrying", async () => {
 	const providerId = "gateway/example";
 	const previousUrl = location.href;
 	history.replaceState(
@@ -1021,6 +1025,16 @@ it("retries the Usage tab when the spend read fails", async () => {
 			expect(document.body.textContent).toContain("Usage could not be loaded");
 			expect(retry()).toBeDefined();
 		});
+		const loadError = document.querySelector(
+			'[role="dialog"] [data-slot="load-error"]',
+		);
+		const details = [...(loadError?.querySelectorAll("button") ?? [])].find(
+			(button) => button.textContent?.trim() === "Details",
+		);
+		expect(details).toBeDefined();
+		await act(async () => details!.click());
+		expect(details?.getAttribute("aria-expanded")).toBe("true");
+		expect(loadError?.textContent).toContain("spend unavailable");
 		expect(spend).toHaveBeenCalledTimes(1);
 		await act(async () => {
 			retry()!.click();

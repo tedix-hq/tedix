@@ -88,6 +88,7 @@ export function offersCodingWork(provider: RunnerProvider) {
 export type QueryState = {
 	isPending: boolean;
 	isError: boolean;
+	error: unknown;
 	isFetching: boolean;
 	refetch: () => unknown;
 };

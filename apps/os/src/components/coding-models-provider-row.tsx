@@ -156,7 +156,7 @@ export function ProviderRow({
 	provider: RunnerProvider;
 	status: ProviderStatus;
 	spend: ProviderSpend | undefined;
-	spendState: QueryState & { error: unknown };
+	spendState: QueryState;
 	testing: boolean;
 	canEdit: boolean;
 	busy: boolean;

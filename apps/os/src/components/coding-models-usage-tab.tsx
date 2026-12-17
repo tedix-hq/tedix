@@ -118,6 +118,7 @@ export function UsageTab({
 			return (
 				<LoadError
 					title="Usage could not be loaded"
+					error={spendState.error}
 					onRetry={() => spendState.refetch()}
 					retrying={spendState.isFetching}
 				/>
