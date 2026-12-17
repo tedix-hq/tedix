@@ -87,7 +87,7 @@ export const createAppProcedure = authedAppsOs.create
 		const existingBySlug = await getAppBySlug(db, appSlug);
 		if (existingBySlug) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				`App with slug "${appSlug}" already exists`,
 			);
 		}
@@ -97,7 +97,7 @@ export const createAppProcedure = authedAppsOs.create
 			const existingByDomain = await getAppByDomain(db, cleanDomain);
 			if (existingByDomain) {
 				throw createError(
-					ErrorCodes.BAD_REQUEST,
+					ErrorCodes.CONFLICT,
 					`App with domain "${cleanDomain}" already exists`,
 				);
 			}
@@ -437,7 +437,7 @@ export const provisionAppProcedure = authedAppsOs.provision
 		const existing = await getAppBySlug(db, slug);
 		if (existing) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				`App with slug "${slug}" already exists`,
 			);
 		}

@@ -89,7 +89,7 @@ export const updateAppProcedure = authedAppsOs.update
 				const existingBySlug = await getAppBySlug(db, slug);
 				if (existingBySlug) {
 					throw createError(
-						ErrorCodes.BAD_REQUEST,
+						ErrorCodes.CONFLICT,
 						`App with slug "${slug}" already exists`,
 					);
 				}
@@ -272,7 +272,7 @@ export const updateByIdOrSlugProcedure = authedAppsOs.updateByIdOrSlug
 				const existingBySlug = await getAppBySlug(db, slug);
 				if (existingBySlug) {
 					throw createError(
-						ErrorCodes.BAD_REQUEST,
+						ErrorCodes.CONFLICT,
 						`App with slug "${slug}" already exists`,
 					);
 				}

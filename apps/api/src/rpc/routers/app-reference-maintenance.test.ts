@@ -31,6 +31,8 @@ import {
 	relinkConnectionProviderProcedure,
 	renameAppSlugProcedure,
 } from "./app-reference-maintenance";
+import { createAppProcedure, provisionAppProcedure } from "./apps-create";
+import { updateAppProcedure, updateByIdOrSlugProcedure } from "./apps-update";
 
 const router = {
 	renameSlug: renameAppSlugProcedure,
@@ -160,6 +162,52 @@ beforeEach(() => {
 	purge.mockClear();
 });
 
+describe("app address conflicts", () => {
+	it("rejects taken slugs and domains through the app write procedures", async () => {
+		const f = fixture();
+		f.sqlite
+			.prepare("UPDATE apps SET primary_domain = ? WHERE id = ?")
+			.run("mailer.example", BASE);
+		const appsClient = createRouterClient(
+			{
+				create: createAppProcedure,
+				provision: provisionAppProcedure,
+				update: updateAppProcedure,
+				updateByIdOrSlug: updateByIdOrSlugProcedure,
+			},
+			{ context: context(f.db, ["apps:write"]) },
+		);
+		const name = "New Mailer";
+		const slug = "mailer";
+		const slugConflict = {
+			code: "CONFLICT",
+			message: 'App with slug "mailer" already exists',
+		};
+		await expect(appsClient.create({ name, slug })).rejects.toMatchObject(
+			slugConflict,
+		);
+		await expect(
+			appsClient.create({
+				name,
+				slug: "new-mailer",
+				primaryDomain: "mailer.example",
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: 'App with domain "mailer.example" already exists',
+		});
+		await expect(appsClient.provision({ name, slug })).rejects.toMatchObject(
+			slugConflict,
+		);
+		await expect(
+			appsClient.update({ appId: PROXY, slug }),
+		).rejects.toMatchObject(slugConflict);
+		await expect(
+			appsClient.updateByIdOrSlug({ appIdOrSlug: PROXY, slug }),
+		).rejects.toMatchObject(slugConflict);
+	});
+});
+
 describe("rename_app_slug", () => {
 	it("renames across organizations and rewrites every link in one batch", async () => {
 		const f = fixture();
@@ -252,7 +300,10 @@ describe("rename_app_slug", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		await expect(
 			client(f.db).renameSlug({ appId: PROXY, newSlug: "sample-unified" }),
-		).rejects.toThrow(/already exists/);
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: 'App with slug "sample-unified" already exists',
+		});
 		await expect(
 			client(f.db).renameSlug({ appId: PROXY, newSlug: "tedix-unified" }),
 		).rejects.toThrow(/reserved/);

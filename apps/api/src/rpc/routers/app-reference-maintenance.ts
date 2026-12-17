@@ -152,7 +152,7 @@ export const renameAppSlugProcedure = maintenanceOs.renameSlug
 			);
 			if (taken?.length) {
 				throw createError(
-					ErrorCodes.BAD_REQUEST,
+					ErrorCodes.CONFLICT,
 					`App with slug "${newSlug}" already exists`,
 				);
 			}
