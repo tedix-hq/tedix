@@ -13,10 +13,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	GatewayAccountabilityAdapter,
 	LEDGER_BACKGROUND_WRITE_TIMEOUT_MS,
+} from "./gateway-accountability-adapter";
+import {
 	admitGatewayCall,
 	guardGatewayCall,
 	recordGatewayRefusal,
-} from "./gateway-adapters";
+} from "./gateway-guard";
 import type { ServerContext } from "./server-context";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import * as toolExecution from "./tool-execution";

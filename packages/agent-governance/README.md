@@ -139,7 +139,8 @@ export as an empty string. No storage migration is needed.
 
 ## Consumers in this repository
 
-- `apps/mcp/src/mcp/gateway-adapters.ts`: the MCP gateway implements
+- `apps/mcp/src/mcp/gateway-guard.ts` (with `gateway-compliance-adapter.ts` and
+  `gateway-accountability-adapter.ts`): the MCP gateway implements
   `ComplianceAdapter` over its existing gates (annotation assertion, tier
   rate limiter, destructive approval) and `AccountabilityAdapter` over its
   audit stream. `guardGatewayCall` wraps native and widget tool calls;

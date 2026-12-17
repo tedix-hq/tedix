@@ -138,7 +138,7 @@ export async function recordMcpAccessDenial(input: {
 		!UNRECORDED_EDGE_REFUSALS.has(reason)
 	) {
 		try {
-			const { recordGatewayRefusal } = await import("./gateway-adapters");
+			const { recordGatewayRefusal } = await import("./gateway-guard");
 			const tool = resolvedApp.tools.find(
 				(tool) => tool.toolId === operation.toolName,
 			) ?? {

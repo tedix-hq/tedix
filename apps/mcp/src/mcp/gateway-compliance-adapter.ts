@@ -1,0 +1,191 @@
+import type { CallToolResult } from "@modelcontextprotocol/server";
+import {
+	evaluateCall,
+	type ApprovalState,
+} from "@tedix/agent-governance/compliance";
+import type {
+	Actor,
+	ApprovalEvidence,
+	CallDescription,
+	CallOutcome,
+	ComplianceAdapter,
+	ComplianceDecision,
+} from "@tedix/agent-governance/types";
+import { verifiedPersonalAgent } from "@tedix/api-contract/utils/personal-agent-attribution";
+import { enforceExpectedAnnotations } from "./annotation-enforcement";
+import { requireDestructiveToolApproval } from "./destructive-approval";
+import { readRetryAfter } from "./gateway-call-utils";
+import type { GatewayCallGates, GatewayRefusedCall } from "./gateway-adapters";
+import { INPUT_REQUIRED_META_KEY } from "./mrtr";
+import { requestPhaseTimings, timedStep } from "./phase-timings";
+import type { AppTool, ServerContext } from "./server-context";
+import {
+	enforceToolRiskRateLimit,
+	resolveToolRiskPolicy,
+} from "./tool-risk-policy";
+
+export function describeGatewayCall(
+	gates: GatewayCallGates | GatewayRefusedCall,
+): CallDescription {
+	const policy = resolveToolRiskPolicy({ meta: gates.tool.meta ?? null });
+	const identity = gates.agent.callerIdentity;
+	const personalAgent = verifiedPersonalAgent(gates.agent.personalAgentSession);
+	const actor: Actor = {
+		id:
+			personalAgent?.agentId ??
+			personalAgent?.clientId ??
+			identity?.userId ??
+			identity?.tediId ??
+			identity?.clientId ??
+			"anonymous",
+		kind: personalAgent
+			? "agent"
+			: identity?.authType === "tedi"
+				? "tedi"
+				: identity?.authType === "service"
+					? "service"
+					: identity?.authType === "external_agent"
+						? "agent"
+						: identity?.authType === "user" || identity?.authType === "oauth"
+							? "user"
+							: "system",
+		...(gates.agent.app?.organizationId
+			? { organizationId: gates.agent.app.organizationId }
+			: {}),
+	};
+	const approvalRequestId =
+		gates.approval?.extra?._meta?.["com.tedix/approvalRequestId"];
+	return {
+		resource: `tool:${gates.tool.toolId}`,
+		operation: gates.toolName ?? gates.tool.toolId,
+		args: gates.args,
+		actor,
+		source: {
+			surface: gates.surface ?? "mcp_gateway",
+			...(personalAgent ? { personalAgentSession: personalAgent } : {}),
+			...(gates.agent.traceId ? { traceId: gates.agent.traceId } : {}),
+		},
+		...(policy
+			? { riskTier: policy.riskTier, blastRadius: policy.blastRadius }
+			: {}),
+		...(gates.annotations?.destructiveHint === true ||
+		gates.tool.writeCapability === "destructive"
+			? { destructive: true }
+			: {}),
+		...(typeof approvalRequestId === "string" ? { approvalRequestId } : {}),
+		...(gates.tool.title ? { title: gates.tool.title } : {}),
+	};
+}
+
+export class GatewayComplianceAdapter implements ComplianceAdapter {
+	verifiedHomeAgentPrincipalId?: string;
+	verifiedOwnerToolUserId?: string;
+	/**
+	 * Evidence from the approval path that let the call through. A path that
+	 * consumes its approval during execution sets it then, so read it when the
+	 * record is written, and only for an allowed call.
+	 */
+	approvalEvidence?: ApprovalEvidence;
+	/** The gate response for the last refusal, in the shape clients expect. */
+	failure: CallToolResult | null = null;
+	constructor(private readonly gates: GatewayCallGates) {}
+
+	async check(call: CallDescription): Promise<ComplianceDecision> {
+		const context = this.gates.agent.ctx;
+		return context
+			? requestPhaseTimings(context).measure("policy", () =>
+					this.checkCurrent(call),
+				)
+			: this.checkCurrent(call);
+	}
+	private async checkCurrent(
+		call: CallDescription,
+	): Promise<ComplianceDecision> {
+		const { agent, tool, annotations, approval } = this.gates;
+		this.failure = null;
+		this.verifiedHomeAgentPrincipalId = undefined;
+		this.verifiedOwnerToolUserId = undefined;
+		this.approvalEvidence = undefined;
+		const base = {
+			riskTier: call.riskTier,
+			blastRadius: call.blastRadius,
+			destructive: call.destructive,
+			disposition: approval?.tenantPolicyCandidate?.effect.disposition,
+		};
+		const annotationFailure = enforceExpectedAnnotations(
+			agent,
+			tool,
+			annotations,
+			approval?.extra,
+		);
+		if (annotationFailure) {
+			this.failure = annotationFailure;
+			return evaluateCall({
+				...base,
+				annotationViolation: true,
+				approval: "not_required",
+			});
+		}
+		const rateFailure = await timedStep(agent, "rate_limit", () =>
+			enforceToolRiskRateLimit(agent as ServerContext, tool as AppTool),
+		);
+		if (rateFailure) {
+			this.failure = rateFailure;
+			return evaluateCall({
+				...base,
+				rate: {
+					limited: true,
+					scope: "organization_caller_app_tool",
+					retryAfterSeconds: readRetryAfter(rateFailure),
+				},
+				approval: "not_required",
+			});
+		}
+		const approvalFailure = await timedStep(agent, "approval", () =>
+			requireDestructiveToolApproval(agent, tool, annotations, {
+				...approval,
+				onOwnerToolVerified: (userId) => {
+					this.verifiedOwnerToolUserId = userId;
+				},
+				onHomeAgentVerified: (principalId) => {
+					this.verifiedHomeAgentPrincipalId = principalId;
+				},
+				onApprovalEvidence: (evidence) => {
+					this.approvalEvidence = evidence;
+				},
+			}),
+		);
+		// Evidence from a path that was later refused is not evidence.
+		if (approvalFailure) this.approvalEvidence = undefined;
+		let approvalState: ApprovalState;
+		if (!approvalFailure) {
+			approvalState =
+				base.destructive || base.disposition === "ask"
+					? "granted"
+					: "not_required";
+		} else {
+			this.failure = approvalFailure;
+			approvalState = approvalFailure._meta?.[INPUT_REQUIRED_META_KEY]
+				? "pending"
+				: "denied";
+		}
+		return evaluateCall({
+			...base,
+			rate:
+				base.riskTier && base.riskTier !== "read"
+					? { limited: false, scope: "organization_caller_app_tool" }
+					: undefined,
+			approval: approvalState,
+			approvalRoute:
+				agent.callerIdentity?.authType === "tedi" ? "agent" : "human",
+		});
+	}
+
+	async record(
+		_call: CallDescription,
+		_decision: ComplianceDecision,
+		_outcome: CallOutcome,
+	): Promise<void> {
+		// The accountability adapter owns the durable ChangeRecord; telemetry is separate.
+	}
+}

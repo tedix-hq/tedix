@@ -14,7 +14,7 @@ import {
 	textToolRequestBinding,
 	withDestructiveApprovalSchema,
 } from "./destructive-approval-schema";
-import { guardGatewayCall } from "./gateway-adapters";
+import { guardGatewayCall } from "./gateway-guard";
 import { isApprovedReplayCall } from "./owner-tool-approval";
 import type { AppTool, ServerContext } from "./server-context";
 import { executeTool } from "./tool-execution";

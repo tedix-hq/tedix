@@ -8,7 +8,7 @@ import type { ServerContext } from "./server-context";
 import { registerTextOnlyTool } from "./text-tool-registration";
 import type { ToolCallback } from "./middleware/telemetry";
 import * as toolExecution from "./tool-execution";
-import { admitGatewayCall } from "./gateway-adapters";
+import { admitGatewayCall } from "./gateway-guard";
 
 const args = {
 	kind: "sheet",

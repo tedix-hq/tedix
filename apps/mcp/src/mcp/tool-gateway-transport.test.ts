@@ -30,7 +30,7 @@ vi.mock("./upstream-mcp-client", () => ({
 	callUpstreamMcpTool: upstreamCall,
 }));
 import { executeMcpTransport } from "./handler-mcp-transport";
-import { gatewayChangeContext } from "./gateway-adapters";
+import { gatewayChangeContext } from "./gateway-call-utils";
 
 type SecretReply = { body: unknown; status?: number } | "throw" | "hang";
 

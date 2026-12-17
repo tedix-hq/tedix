@@ -1,7 +1,7 @@
 import type { ChangeRecordInput as LedgerInput } from "@tedix/agent-governance/types";
 import { expect, it, vi } from "vite-plus/test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
-import { admitGatewayCall } from "./gateway-adapters";
+import { admitGatewayCall } from "./gateway-guard";
 import { toolApprovalMetadata } from "./tool-risk-policy";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { AppTool, ServerContext } from "./server-context";

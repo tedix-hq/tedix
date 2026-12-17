@@ -34,7 +34,7 @@ import type { AppTool, ServerContext } from "./server-context";
 import { executeTool } from "./tool-execution";
 import { preflightSecretEgress } from "./tool-execution-preflight";
 import type { ToolGatewayRouteState } from "./tool-gateway";
-import { guardGatewayCall, recordGatewayRefusal } from "./gateway-adapters";
+import { guardGatewayCall, recordGatewayRefusal } from "./gateway-guard";
 import {
 	setWireToolClassDeclaration,
 	toolApprovalMetadata,

@@ -35,7 +35,7 @@ import { type ServerContext, type AppTool } from "./server-context";
 import { codeModeAnalyticsSessionId } from "./caller-identity";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getJsonSize } from "./utils/analytics";
-import { admitGatewayCall, recordGatewayRefusal } from "./gateway-adapters";
+import { admitGatewayCall, recordGatewayRefusal } from "./gateway-guard";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 import { type NamespaceGroup } from "@tedix/mcp-shared/compact-types";
 import {
