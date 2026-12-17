@@ -89,13 +89,6 @@ export interface ExchangeSessionBrokerCodeInput {
 	tenantId: string | null;
 }
 
-export interface SessionBrokerAuthorizationCode {
-	code: string;
-	expiresAt: number;
-	intentId: string;
-	issuedAt: number;
-}
-
 export interface CreateSessionBrokerIntentResult {
 	authorizeUrl: string;
 	expiresAt: number;
@@ -577,28 +570,6 @@ export function assertSessionBrokerIntent(
 		);
 	}
 	assertSessionBrokerRedirectPath(value.redirectPath, targetOrigin);
-	return value;
-}
-
-export function assertSessionBrokerAuthorizationCode(
-	value: SessionBrokerAuthorizationCode,
-	now = Math.floor(Date.now() / 1000),
-): SessionBrokerAuthorizationCode {
-	assertOpaqueReference(value.code, "INVALID_CODE");
-	assertOpaqueReference(value.intentId, "INVALID_INTENT_ID");
-	if (!Number.isInteger(value.issuedAt) || value.issuedAt > now + 5) {
-		fail("INVALID_ISSUED_AT", "Authorization code issue time is invalid");
-	}
-	if (
-		!Number.isInteger(value.expiresAt) ||
-		value.expiresAt <= now ||
-		value.expiresAt - value.issuedAt > SESSION_BROKER_CODE_TTL_SECONDS
-	) {
-		fail(
-			"INVALID_CODE_EXPIRY",
-			"Authorization code is expired or exceeds its maximum TTL",
-		);
-	}
 	return value;
 }
 
