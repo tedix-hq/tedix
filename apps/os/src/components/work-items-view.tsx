@@ -256,7 +256,12 @@ export function WorkItemsView({
 			}
 		>
 			<ListState
-				query={pages}
+				query={{
+					...pages,
+					refetch: pages.isFetchNextPageError
+						? pages.fetchNextPage
+						: pages.refetch,
+				}}
 				label="Work Items"
 				rows={8}
 				rowClassName="h-12"
@@ -308,7 +313,7 @@ export function WorkItemsView({
 							Clear goal filter
 						</Button>
 					) : null}
-					{pages.hasNextPage ? (
+					{pages.hasNextPage && !pages.isFetchNextPageError ? (
 						<Button
 							variant="outline"
 							onClick={() => void pages.fetchNextPage()}
