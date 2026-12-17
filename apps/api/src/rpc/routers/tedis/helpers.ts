@@ -197,7 +197,7 @@ export function getProvisioningConfig(
 	);
 }
 
-export function projectIsolateRuntimeStatus(
+function projectIsolateRuntimeStatus(
 	tedi: Pick<Tedi, "runtimeState" | "status">,
 ): "running" | "sleeping" | "starting" | "error" {
 	if (tedi.status === "error") return "error";
@@ -272,7 +272,7 @@ export function generateSlug(name: string): string {
  * configured MCP service principal for tedis.get identity resolution before
  * any tenant is known. Missing organization scope is FORBIDDEN.
  */
-export const TEDIS_TEDI_ACCESS: TediAccessPolicy = {
+const TEDIS_TEDI_ACCESS: TediAccessPolicy = {
 	scope: "organization",
 	missingOrganizationCode: "FORBIDDEN",
 	platformAuthority: "platform-principal",
