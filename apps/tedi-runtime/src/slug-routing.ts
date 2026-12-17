@@ -45,7 +45,8 @@ export function resolveSlugFromHost(
 	// Hostname yielded no slug. Only a trusted service-binding caller may fall
 	// back to the explicit `?slug=` query parameter.
 	if (allowQueryFallback) {
-		return url.searchParams.get("slug");
+		const slug = url.searchParams.get("slug")?.trim().toLowerCase();
+		return slug && /^[a-z0-9][a-z0-9-]{0,62}$/.test(slug) ? slug : null;
 	}
 	return null;
 }

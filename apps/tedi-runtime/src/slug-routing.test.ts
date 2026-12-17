@@ -84,6 +84,21 @@ function resolve(rawUrl: string, allowQueryFallback: boolean): string | null {
 		"trusted service binding may use ?slug= when hostname yields no slug",
 	);
 	assert.equal(
+		resolve("https://tedi-runtime/mcp?slug=%20Foo-Bar%20", true),
+		"foo-bar",
+		"normalizes a valid query slug",
+	);
+	assert.equal(
+		resolve("https://tedi-runtime/mcp?slug=", true),
+		null,
+		"rejects an empty slug",
+	);
+	assert.equal(
+		resolve("https://tedi-runtime/mcp?slug=Foo.Bar", true),
+		null,
+		"rejects a dotted slug",
+	);
+	assert.equal(
 		resolve("https://internal-host/mcp?slug=cto", false),
 		null,
 		"untrusted caller cannot use ?slug= as a slug source (fail closed)",
