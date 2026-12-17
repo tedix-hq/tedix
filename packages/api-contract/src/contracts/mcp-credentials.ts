@@ -22,15 +22,7 @@ export const mcpCredentialsContract = oc
 	.route({ tags: ["mcp-credentials"], prefix: "/mcpCredentials" })
 	.router({
 		/**
-		 * POST /mcpCredentials/resolve — Resolve auth headers for an MCP connection
-		 *
-		 * Given a tedi ID and target MCP server URL:
-		 * 1. Parses the URL to extract the app slug from the subdomain
-		 * 2. Checks if the tedi is the operator for that app
-		 * 3. Returns AIH M2M auth headers for the assigned MCP server
-		 */
-		/**
-		 * GET /mcpCredentials/listServers — List MCP servers assigned to a tedi
+		 * GET /mcpCredentials/servers — List MCP servers assigned to a tedi
 		 */
 		listServers: oc
 			.route({
@@ -42,6 +34,14 @@ export const mcpCredentialsContract = oc
 			.input(ListServersInputSchema)
 			.output(ListServersOutputSchema),
 
+		/**
+		 * POST /mcpCredentials/resolve — Resolve auth headers for an MCP connection
+		 *
+		 * Given a tedi ID and target MCP server URL:
+		 * 1. Parses the URL to extract the app slug from the subdomain
+		 * 2. Checks if the tedi is the operator for that app
+		 * 3. Returns AIH M2M auth headers for the assigned MCP server
+		 */
 		resolve: oc
 			.route({
 				method: "POST",
