@@ -61,11 +61,9 @@ export function MachineInventoryPicker({
 				onValueChange={(next) => onChange(next ?? "")}
 				disabled={loading || error}
 				description={
-					loading
-						? "Loading active machines…"
-						: items.length === 0
-							? "No active machine sessions found among the 100 most recent registrations."
-							: undefined
+					!loading && items.length === 0
+						? "No active machine sessions found among the 100 most recent registrations."
+						: undefined
 				}
 				error={
 					error
@@ -73,7 +71,13 @@ export function MachineInventoryPicker({
 						: undefined
 				}
 			/>
-			<Button variant="ghost" size="sm" onClick={onRefresh}>
+			<Button
+				variant="ghost"
+				size="sm"
+				disabled={loading}
+				loading={loading}
+				onClick={onRefresh}
+			>
 				Refresh machine sessions
 			</Button>
 		</>

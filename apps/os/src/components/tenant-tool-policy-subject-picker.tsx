@@ -163,7 +163,7 @@ export function TenantToolPolicySubjectPicker({
 							</Text>
 							<MachineInventoryPicker
 								items={machineInventory.data?.items ?? []}
-								loading={machineInventory.isLoading}
+								loading={machineInventory.isFetching}
 								error={machineInventory.isError}
 								value={nativeSelection}
 								onChange={(next) => {
