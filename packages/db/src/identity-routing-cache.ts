@@ -18,7 +18,12 @@ export interface IdentityRoutingKv {
 	): Promise<unknown>;
 }
 
-type FillState = { active: Set<string>; cooldowns: Map<string, number> };
+type FillState = {
+	active: Set<string>;
+	cooldowns: Map<string, number>;
+	// Directory rows this isolate wrote, by owner and key. Rows only ever extend.
+	directory: Map<string, number>;
+};
 
 const bindings = new WeakMap<
 	DbQueryClient,
@@ -38,6 +43,9 @@ const TTL_SECONDS = 300;
 // KV reads and storage writes share one isolate fence check that expires within it.
 const MAX_FILL_ENTRIES = 1_024;
 const MAX_ACTIVE_FILLS = 4;
+// Register directory rows well past one KV TTL so most fills skip the D1 write.
+const DIRECTORY_LEASE_MS = 3_600_000;
+const MAX_DIRECTORY_ENTRIES = 4_096;
 const snapshots = new AsyncLocalStorage<{
 	db: DbQueryClient;
 	version?: Promise<string | undefined>;
@@ -68,7 +76,7 @@ export function configureIdentityRoutingCache(
 	shareOrganizationStorageFenceChecks(ledger, kv);
 	let filling = cacheFills.get(kv);
 	if (!filling) {
-		filling = { active: new Set(), cooldowns: new Map() };
+		filling = { active: new Set(), cooldowns: new Map(), directory: new Map() };
 		cacheFills.set(kv, filling);
 	}
 	bindings.set(db, {
@@ -152,7 +160,7 @@ export async function readIdentityRoutingValue<T>(
 	const value = await load();
 	// KV can still miss after a successful put. Return the fresh source value
 	// without repeating the directory writes for this exact generation.
-	const { active, cooldowns } = filling;
+	const { active, cooldowns, directory } = filling;
 	const canFill = () =>
 		active.size < MAX_ACTIVE_FILLS &&
 		!active.has(key) &&
@@ -167,12 +175,16 @@ export async function readIdentityRoutingValue<T>(
 		canFill()
 	) {
 		const expiration = Math.ceil(Date.now() / 1000) + TTL_SECONDS;
-		// Eventual KV visibility can cause repeated fills for the same key.
-		// Reuse the directory expiry within a minute to avoid rewriting its row.
-		const directoryExpiresAt = new Date(
-			Math.ceil(expiration / 60) * 60_000,
-		).toISOString();
+		// Skip the directory write while this isolate's registration outlives the
+		// KV entry by a minute; renew with a long lease once it gets close.
+		const directoryExpiresAtMs =
+			Math.ceil((Date.now() + DIRECTORY_LEASE_MS) / 60_000) * 60_000;
+		const directoryExpiresAt = new Date(directoryExpiresAtMs).toISOString();
 		const owners = cacheOwners(scope, value);
+		const unregistered = owners.filter(
+			(owner) =>
+				(directory.get(`${owner}\n${key}`) ?? 0) < expiration * 1000 + 60_000,
+		);
 		const body = JSON.stringify({
 			version,
 			expiresAt: expiration * 1000,
@@ -188,12 +200,21 @@ export async function readIdentityRoutingValue<T>(
 			const put = async (index: number): Promise<void> => {
 				const owner = owners[index];
 				if (!owner) {
-					await registerIdentityRoutingCacheKeys(
-						ledger,
-						owners,
-						key,
-						directoryExpiresAt,
-					);
+					if (unregistered.length) {
+						await registerIdentityRoutingCacheKeys(
+							ledger,
+							unregistered,
+							key,
+							directoryExpiresAt,
+						);
+						for (const registered of unregistered) {
+							const entry = `${registered}\n${key}`;
+							directory.delete(entry);
+							directory.set(entry, directoryExpiresAtMs);
+							if (directory.size > MAX_DIRECTORY_ENTRIES)
+								directory.delete(directory.keys().next().value!);
+						}
+					}
 					await kv.put(key, body, { expiration });
 					return;
 				}

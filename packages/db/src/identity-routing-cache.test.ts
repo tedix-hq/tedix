@@ -387,6 +387,17 @@ it("returns source results while one guarded fill runs through cleanup", async (
 	expect(await read("overflow")).toEqual(value);
 	expect(background).toHaveLength(5);
 	await Promise.all(background);
+	const inserts = () =>
+		ledgerPrepare.mock.calls.filter(([sql]) =>
+			sql.startsWith('insert into "identity_routing_cache_keys"'),
+		).length;
+	const written = inserts();
+	// A refill after the cooldown publishes to KV without rewriting the live directory row.
+	vi.setSystemTime(Date.now() + 61_000);
+	expect(await read()).toEqual(value);
+	expect(background).toHaveLength(6);
+	await Promise.all(background);
+	expect(inserts()).toBe(written);
 });
 
 for (const store of ["d1", "postgres"] as const)
