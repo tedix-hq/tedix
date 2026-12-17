@@ -1,5 +1,6 @@
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
-import type { AgentTurnTelemetry } from "../../agent-adapter";
+import type { AgentFailure, AgentTurnTelemetry } from "../../agent-adapter";
+import { agentFailure } from "../../agent-failure";
 import type { T3TurnReceipt } from "../../t3";
 import { T3Unavailable } from "./t3-connection";
 import { connection } from "./t3-endpoint";
@@ -15,8 +16,8 @@ const t3SilenceLimit = 10 * 60_000;
 const fullReadInterval = 60_000;
 /** How long a sent run may take to show up as the thread's latest run. */
 const runRecordGrace = 60_000;
-/** Messages read to find a run's answer once later runs follow it. */
-const laterRunMessages = 40;
+/** A turn's answer can be outside the short window used for polling. */
+const resultMessages = 40;
 const activeStatuses = new Set(["preparing", "queued", "starting", "running"]);
 /**
  * How long a finished run waits for the background tasks it left running. A
@@ -188,6 +189,16 @@ const declaresResult = (text: string) => /^TEDIX_LANE_RESULT/m.test(text);
 
 const failedRunStatuses = ["failed", "interrupted", "cancelled", "rolled_back"];
 
+function t3ReconnectFailure(state: T3ThreadState, runId: string) {
+	return (
+		state.thread.latestRunId === runId &&
+		["failed", "interrupted"].includes(state.thread.status) &&
+		/^OpenCode ended the turn with an error while T3 Code was reconnecting\.?$/i.test(
+			state.error?.trim() ?? "",
+		)
+	);
+}
+
 function runResult(state: T3ThreadState, runId: string) {
 	if (
 		state.attempts?.some(
@@ -223,7 +234,7 @@ export function t3TurnResult(
 	state: T3ThreadState,
 	runId: string,
 	awaitBackground = true,
-) {
+): { exit: number; message: string; failure?: AgentFailure } | undefined {
 	const { thread } = state;
 	if (t3RunNotRecorded(thread, runId)) return undefined;
 	if (awaitBackground && t3AwaitsBackground(thread)) return undefined;
@@ -243,6 +254,28 @@ export function t3TurnResult(
 		throw new Error(
 			"T3 thread has a different latest run; its result cannot settle this Attempt",
 		);
+	if (t3ReconnectFailure(state, runId)) {
+		if (thread.activeRunId !== null) return undefined;
+		// The reconnect error can hide an answer already persisted for this run.
+		// Partial text and other runs' answers cannot replace a failed result.
+		const declaration = state.messages
+			.filter(
+				(row) =>
+					row.runId === runId &&
+					row.role === "assistant" &&
+					/^TEDIX_LANE_RESULT +\{[^\r\n]*\}[ \t\r]*$/m.test(row.text),
+			)
+			.at(-1);
+		if (declaration) return { exit: 0, message: declaration.text };
+		const failure = agentFailure(
+			{
+				kind: "transport_interrupted",
+				message: `${state.error} No saved result was found for this run; the turn was not replayed.`,
+			},
+			"turn",
+		);
+		return { exit: 1, message: failure.message, failure };
+	}
 	if (thread.status === "completed" && thread.activeRunId === null)
 		return runResult(state, runId);
 	if (failedRunStatuses.includes(thread.status))
@@ -319,11 +352,9 @@ export function watchT3Turn(
 				}
 				reading = true;
 				void showT3Thread(threadId)
-					// A later run's messages can push this run's answer out of the
-					// default window.
 					.then((state) =>
-						t3LaterRun(state.thread, runId)
-							? showT3Thread(threadId, laterRunMessages)
+						t3LaterRun(state.thread, runId) || t3ReconnectFailure(state, runId)
+							? showT3Thread(threadId, resultMessages)
 							: state,
 					)
 					.then((state) => {

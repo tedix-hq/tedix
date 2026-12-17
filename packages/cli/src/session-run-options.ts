@@ -1,6 +1,6 @@
 import type { LaneLimits } from "@tedix/api-contract/schemas/runner-routing";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
-import type { AgentSessionSnapshot } from "./agent-adapter";
+import type { AgentFailure, AgentSessionSnapshot } from "./agent-adapter";
 import type { CodexProviderRequest } from "./codex-lane-thread";
 import type { LaneAgent, LaneAgentTurnResult } from "./lane-agent";
 import type { DevinWorkBridge } from "./devin-work-bridge";
@@ -74,7 +74,7 @@ export interface SessionRunDeps {
 	onAgentEvent?: (observedAt: number) => void;
 	/** A bounded summary of what the agent just did, for the run's log. */
 	onAgentStep?: (step: LaneStep) => void;
-	onTelemetry?: (value: LaneObservation) => void;
+	onTelemetry?: (value: LaneObservation, failure?: AgentFailure) => void;
 	onRunnerSample?: (value: Pick<LaneObservation, "model" | "usage">) => void;
 	onFailure?: (error: unknown, step: string) => void;
 	onNativeActivity?: (value: NativeProviderActivity) => void;

@@ -139,7 +139,7 @@ export async function runHostedLane(
 		...(result.usageSamples?.length && { usageSamples: result.usageSamples }),
 		finalMessage: result.message.slice(-24000),
 	};
-	deps.onTelemetry?.(telemetry);
+	deps.onTelemetry?.(telemetry, result.failure);
 	await observation;
 	await report(result.exit === 0 ? "done" : "error", telemetry);
 	return result.exit;

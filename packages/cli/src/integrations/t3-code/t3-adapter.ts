@@ -332,9 +332,7 @@ function t3Session(
 		)
 			.then((result) => {
 				if (controller.signal.aborted) return;
-				if (terminal === "interrupted" || terminal === "cancelled")
-					events.push({ type: "turn_terminal", turnId, status: "interrupted" });
-				else if (result.exit === 0) {
+				if (result.exit === 0) {
 					events.push({
 						type: "message",
 						turnId,
@@ -343,12 +341,18 @@ function t3Session(
 						phase: "final",
 					});
 					events.push({ type: "turn_terminal", turnId, status: "completed" });
-				} else
+				} else if (
+					!result.failure &&
+					(terminal === "interrupted" || terminal === "cancelled")
+				)
+					events.push({ type: "turn_terminal", turnId, status: "interrupted" });
+				else
 					events.push({
 						type: "turn_terminal",
 						turnId,
 						status: "failed",
-						failure: agentFailure(new Error(result.message), "turn"),
+						failure:
+							result.failure ?? agentFailure(new Error(result.message), "turn"),
 					});
 			})
 			.catch((error) => {

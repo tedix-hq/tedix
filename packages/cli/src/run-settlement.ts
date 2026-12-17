@@ -444,9 +444,11 @@ export async function settleRun(
 						runner.save(path, receipt);
 					},
 					onRunnerSample: sampleRunner,
-					onTelemetry: (telemetry) => {
+					onTelemetry: (telemetry, failure) => {
 						sampleRunner(telemetry);
 						receipt.telemetry = telemetry;
+						receipt.transportInterrupted =
+							failure?.kind === "transport_interrupted";
 						runner.save(path, receipt);
 					},
 					onNativeActivity: (activity) => {
@@ -883,10 +885,11 @@ export async function settleRun(
 	const finalMessage = turnMessage();
 	receipt.transportInterrupted =
 		exit !== 0 &&
-		!executorTraits.ignoresTransportDisconnectText &&
-		/\b(?:stream disconnected before completion|broken pipe|connection reset by peer|socket hang up|ECONNRESET|EPIPE)\b/i.test(
-			finalMessage,
-		);
+		(receipt.transportInterrupted === true ||
+			(!executorTraits.ignoresTransportDisconnectText &&
+				/\b(?:stream disconnected before completion|broken pipe|connection reset by peer|socket hang up|ECONNRESET|EPIPE)\b/i.test(
+					finalMessage,
+				)));
 	receipt.note =
 		receipt.answerBeforeResultCorrection ??
 		activityOutcomeText(finalMessage).slice(0, 1800);

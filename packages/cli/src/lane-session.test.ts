@@ -177,6 +177,69 @@ test.each(["answered", "interrupted", "unconfirmed"] as const)(
 	},
 );
 
+test.each([true, false])(
+	"observes a saved turn without sending again (result recovered: %s)",
+	async (recovered) => {
+		const events = new AgentEvents();
+		const pending = { marker: "[saved marker]", turnId: "saved-run" };
+		const declaration = 'TEDIX_LANE_RESULT {"outcome":"completed"}';
+		const failure = {
+			kind: "transport_interrupted",
+			retryable: true,
+			phase: "turn",
+			message: "The agent host disconnected before the turn result was saved.",
+		} as const;
+		const managed = await manage({
+			events,
+			async startTurn() {
+				throw new Error("A recovered turn must not be sent again");
+			},
+			async recover(marker, turnId) {
+				expect({ marker, turnId }).toEqual(pending);
+				if (recovered) {
+					events.push({
+						type: "message",
+						turnId: pending.turnId,
+						role: "assistant",
+						phase: "final",
+						text: declaration,
+					});
+					events.push({
+						type: "turn_terminal",
+						turnId: pending.turnId,
+						status: "completed",
+					});
+				} else {
+					events.push({
+						type: "turn_terminal",
+						turnId: pending.turnId,
+						status: "failed",
+						failure,
+					});
+				}
+				return "delivered";
+			},
+			async interrupt() {},
+			snapshot: () => ({
+				version: 1,
+				sessionId: "test",
+				cwd: "/test",
+				settings: {},
+				pending,
+			}),
+			async close() {
+				events.end();
+			},
+		});
+		const result = await runSessionTurn(managed, "original brief", { pending });
+		expect(result).toEqual(
+			recovered
+				? { exit: 0, message: declaration }
+				: { exit: 1, message: failure.message, failure },
+		);
+	},
+);
+
 test("retries a turn once when the host's session store fails a statement", async () => {
 	const events = new AgentEvents();
 	let pending: AgentSessionSnapshot["pending"];

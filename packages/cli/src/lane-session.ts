@@ -6,6 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/runner-routing";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
 import type {
+	AgentFailure,
 	AgentSession,
 	AgentSessionSnapshot,
 	AgentTurnTelemetry,
@@ -49,7 +50,13 @@ export async function runSessionTurn(
 		providerStallMs?: number;
 		stopAfterMs?: number;
 	} = {},
-): Promise<Partial<AgentTurnTelemetry> & { exit: number; message: string }> {
+): Promise<
+	Partial<AgentTurnTelemetry> & {
+		exit: number;
+		message: string;
+		failure?: AgentFailure;
+	}
+> {
 	const limits = laneLimitsSchema.parse(options.limits ?? {});
 	const stopAt =
 		options.stopAfterMs === undefined
@@ -196,13 +203,18 @@ export async function runSessionTurn(
 		checkTimer = setInterval(checkStop, 1000);
 		if (stopAt !== undefined)
 			turnTimer = setTimeout(stop, Math.max(0, stopAt - Date.now()));
-		const finishTurn = (succeeded: boolean, resultMessage: string) => {
+		const finishTurn = (
+			succeeded: boolean,
+			resultMessage: string,
+			failure?: AgentFailure,
+		) => {
 			state.turns =
 				baseTurns + Math.max(succeeded ? 1 : 0, telemetry?.turns ?? 0);
 			const reason = checkLimits(false);
 			if (!reason && succeeded) options.onLimitState?.({ ...state });
 			return {
 				...telemetry,
+				...(!reason && !waiting && !stopped && failure && { failure }),
 				exit: reason ? 1 : waiting ? 2 : succeeded ? 0 : 1,
 				message:
 					reason ??
@@ -291,7 +303,7 @@ export async function runSessionTurn(
 						if (!turnId) throw new Error("Agent did not confirm the turn ID");
 						continue;
 					}
-					return finishTurn(false, event.failure.message);
+					return finishTurn(false, event.failure.message, event.failure);
 				}
 				return finishTurn(true, message);
 			}

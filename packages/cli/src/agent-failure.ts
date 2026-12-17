@@ -6,6 +6,7 @@ const kinds = new Set<AgentFailureKind>([
 	"quota",
 	"rate_limit",
 	"unavailable",
+	"transport_interrupted",
 	"transient",
 	"invalid",
 	"fatal",
@@ -71,9 +72,13 @@ export function agentFailure(
 			: undefined;
 	return {
 		kind,
-		retryable: ["quota", "rate_limit", "unavailable", "transient"].includes(
-			kind,
-		),
+		retryable: [
+			"quota",
+			"rate_limit",
+			"unavailable",
+			"transport_interrupted",
+			"transient",
+		].includes(kind),
 		...(retryAt !== undefined && { retryAt }),
 		phase,
 		message: redactAgentMessage(
