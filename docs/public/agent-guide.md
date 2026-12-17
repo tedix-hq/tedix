@@ -706,6 +706,27 @@ Each change writes an `external_agent.verification_fixture.status_changed`
 audit event naming the agent principal and session. Attach the screenshots,
 the gateway execution IDs and the fixture's principal ID to the Work Item.
 
+### Check sign-in confirmation dialogs with the test account
+
+A runner can check the confirmations for ending agent sign-ins and turning off
+an application on `/account/authorizations` and in **Member sign-ins** on
+`/admin/organization`, signed in as the designated test account, an admin of
+the organization. The test account's owner allows agents to use it for checks.
+The check creates its own disposable fixtures, an OpenCode sign-in and a
+Devin application authorization, and ends only those:
+
+```bash
+TEDIX_TEST_SIGNIN_EMAIL=<test account address> \
+  bun scripts/mcp-sign-in-confirm-check.ts --screenshot-dir <dir>
+```
+
+It reads each button's accessible name, each dialog's title and consequence,
+shows that **Cancel** sends no request and leaves the fixture working, and that
+confirming ends only the selected fixture. A request guard refuses any write
+that does not name a fixture, so other sign-ins are only read. Attach the
+printed result and the screenshots to the Work Item. See
+`docs/engineering/platform/connect-signin-check.md` for setup and limits.
+
 ### Check a Workspace Timeline in headless Playwright
 
 A runner can open a Workspace's **Work** panel on the **Timeline**, the same

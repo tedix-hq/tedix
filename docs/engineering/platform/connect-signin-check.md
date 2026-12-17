@@ -61,6 +61,42 @@ sign-ins of that client, so the Tedix CLI and Claude Code sign-ins that people
 and agents use are untouched. A failure prints the text of the
 screen it stopped on, and `--screenshot-dir` keeps a screenshot per step.
 
+## Sign-in confirmation dialogs
+
+`scripts/mcp-sign-in-confirm-check.ts` uses the same sign-in to check the
+confirmation dialogs on `/account/authorizations` and in **Member sign-ins**
+on the organization's `/admin/organization`. The test account must be an admin
+of the organization; the script checks that first.
+
+```sh
+TEDIX_ORGANIZATION=org_tedix TEDIX_WORKSPACE=connect \
+  bun scripts/mcp-sign-in-confirm-check.ts --screenshot-dir <dir>
+```
+
+Flags: `--email`, `--connect-url`, `--account-url` (default
+`https://os.tedix.dev`), `--organization-url` (the organization's OS host),
+`--organization-name`, `--debug`, `--screenshot-dir`.
+
+It signs in once with an email code and keeps that browser session, so Tedix
+OS opens as the test account. In the same session it creates two disposable
+fixtures: an OpenCode sign-in and a Devin application authorization. Then:
+
+1. On `/account/authorizations` it finds **End this OpenCode sign-in**, opens
+   the dialog, checks its title and consequence, cancels, and shows nothing was
+   sent and the token still works. It confirms and shows only that sign-in
+   ended.
+2. It signs OpenCode in again and, on `/admin/organization`, does the same for
+   **End <test account>'s sign-in** in **Member sign-ins**, checking every
+   other member's sign-in is unchanged.
+3. On `/account/authorizations` it does the same for **Disable Tedix access
+   for Devin**, and checks the other applications are unchanged.
+
+A request guard aborts any end or disable request that does not name a
+fixture. The test account is left with no fixture.
+
+If Devin's sign-in is refused with `grant_missing` right after a run, the
+provider still remembers its earlier consent; wait 15 minutes and run again.
+
 ## Check 41284a23 (Work 8d1372da)
 
 Run it after the API deploy that contains `5836478c58`. A pass is the check's

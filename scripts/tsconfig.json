@@ -10,6 +10,9 @@
 		"types": ["node", "bun-types"]
 	},
 	"include": [
+		"connect-signin-check.ts",
+		"mcp-sign-in-confirm-check.ts",
+		"lib/test-account-sign-in.ts",
 		"mcp/publish-migrated-tool-metadata.ts",
 		"mcp/publish-migrated-tool-metadata.test.ts",
 		"../packages/db/scripts/apply-production-migrations.ts",
