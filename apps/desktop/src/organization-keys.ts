@@ -31,7 +31,7 @@ import { saveSettings, settings } from "./setup-runtime";
  * again. The calls go through the signed-in Tedix OS page's own session, as
  * the person, so the organization's access rules decide.
  */
-class OsCallError extends Error {
+export class OsCallError extends Error {
 	constructor(
 		readonly code: string,
 		message: string,
@@ -55,15 +55,27 @@ async function osCall<T>(
 		redirect: "error",
 		signal: AbortSignal.timeout(60_000),
 	});
-	const body = (await response.json().catch(() => ({}))) as {
-		json?: { code?: string; message?: string };
-	};
-	if (!response.ok)
+	const body = (await response.json().catch(() => null)) as {
+		json?: unknown;
+	} | null;
+	const payload = body?.json;
+	const isObject =
+		payload !== null && typeof payload === "object" && !Array.isArray(payload);
+	if (!response.ok) {
+		const error = isObject ? (payload as Record<string, unknown>) : {};
 		throw new OsCallError(
-			body.json?.code ?? String(response.status),
-			body.json?.message ?? `Tedix answered ${response.status}`,
+			typeof error.code === "string" ? error.code : String(response.status),
+			typeof error.message === "string"
+				? error.message
+				: `Tedix answered ${response.status}`,
 		);
-	return body.json as T;
+	}
+	if (!isObject)
+		throw new OsCallError(
+			"BAD_RESPONSE",
+			`Tedix sent an invalid ${path} reply`,
+		);
+	return payload as T;
 }
 
 const VENDOR_NAMES: Record<ApiKeyProvider, string> = {
@@ -74,7 +86,7 @@ const VENDOR_NAMES: Record<ApiKeyProvider, string> = {
 type Moved = { provider: ApiKeyProvider; hint: string };
 
 /** Moves one key; returns why it stayed on this Mac, or undefined. */
-async function moveKey(
+export async function moveKey(
 	session: Session,
 	origin: string,
 	organizationId: string,
@@ -86,15 +98,22 @@ async function moveKey(
 		vendor: provider,
 		secretRef: providerKeyInstanceSecretName(instance),
 	};
-	const secret = await osCall<{ id: string }>(session, origin, "secrets/set", {
-		organizationId,
-		name: apiKey.secretRef,
-		value: key,
-	});
+	const { id: secretId } = await osCall<{ id?: unknown }>(
+		session,
+		origin,
+		"secrets/set",
+		{
+			organizationId,
+			name: apiKey.secretRef,
+			value: key,
+		},
+	);
+	if (typeof secretId !== "string")
+		throw new OsCallError("BAD_RESPONSE", "Tedix did not return a secret ID");
 	const dropSecret = () =>
 		osCall(session, origin, "secrets/delete", {
 			organizationId,
-			secretId: secret.id,
+			secretId,
 		}).catch(() => {
 			log(`keys: could not remove the unused ${provider} secret`);
 		});
@@ -135,7 +154,8 @@ async function moveKey(
 				});
 				return undefined;
 			} catch (error) {
-				if (!(error instanceof OsCallError)) throw error;
+				if (!(error instanceof OsCallError) || error.code === "BAD_RESPONSE")
+					throw error;
 				saving = false;
 				if (attempt > 0 || error.code !== "CONFLICT") throw error;
 			}
