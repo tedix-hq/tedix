@@ -10,7 +10,11 @@ import {
 	refreshWorkspaceItems,
 	reportWorkspaceArchive,
 } from "@/lib/workspace-item-archive";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+	useIsMutating,
+	useMutation,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import { useState } from "react";
 
@@ -85,8 +89,14 @@ export function useOutputLibraryMutations(
 			void invalidate();
 		},
 	});
+	const restoreOptions = osQuery.osWorkspaces.outputs.restore.mutationOptions();
+	const restoreFilter = {
+		mutationKey: restoreOptions.mutationKey,
+		exact: true,
+	};
+	const isRestoring = useIsMutating(restoreFilter) > 0;
 	const restore = useMutation({
-		...osQuery.osWorkspaces.outputs.restore.mutationOptions(),
+		...restoreOptions,
 		onError: (error) =>
 			toast.error("Could not restore file", {
 				description: fileActionRefusal(error, "restore this file"),
@@ -108,6 +118,11 @@ export function useOutputLibraryMutations(
 			void invalidate();
 		},
 	});
+	const restoreOutput = (outputId: string) => {
+		// The mutation cache updates before React renders the disabled menu item.
+		if (queryClient.isMutating(restoreFilter) === 0)
+			restore.mutate({ outputId });
+	};
 	const remove = useMutation({
 		...osQuery.osWorkspaces.outputs.delete.mutationOptions(),
 		onError: (error) => {
@@ -142,7 +157,8 @@ export function useOutputLibraryMutations(
 	return {
 		rename,
 		archive,
-		restore,
+		restoreOutput,
+		isRestoring,
 		remove,
 		renameTarget,
 		setRenameTarget,

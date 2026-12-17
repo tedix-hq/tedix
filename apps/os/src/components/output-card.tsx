@@ -61,6 +61,7 @@ type OutputActions = {
 	onShare: () => void;
 	onArchive: () => void;
 	onRestore: () => void;
+	restoreDisabled: boolean;
 	/** Set only where the person may permanently delete (os:admin). */
 	onDelete?: () => void;
 };
@@ -147,7 +148,10 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 					) : null}
 					{archived ? (
 						<>
-							<DropdownMenuItem onClick={props.onRestore}>
+							<DropdownMenuItem
+								onClick={props.onRestore}
+								disabled={props.restoreDisabled}
+							>
 								<ArrowCounterClockwise size={14} /> Restore
 							</DropdownMenuItem>
 							{props.onDelete ? (

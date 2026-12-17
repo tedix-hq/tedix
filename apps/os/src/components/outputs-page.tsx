@@ -85,7 +85,8 @@ export function OutputsPage() {
 	const {
 		rename,
 		archive,
-		restore,
+		restoreOutput,
+		isRestoring,
 		remove,
 		renameTarget,
 		setRenameTarget,
@@ -409,7 +410,8 @@ export function OutputsPage() {
 										if (!archive.isPending)
 											archive.mutate({ outputId: item.output.id });
 									}}
-									onRestore={() => restore.mutate({ outputId: item.output.id })}
+									onRestore={() => restoreOutput(item.output.id)}
+									restoreDisabled={isRestoring}
 									onDelete={
 										canDelete
 											? () => {
