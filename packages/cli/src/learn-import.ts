@@ -322,6 +322,7 @@ read-only. Work already on the board is reported, never filed again; a task
 that fits a project becomes a proposal in your Tedix inbox, and a body of work
 no project or epic fits becomes one epic proposal with its tasks. review asks
 about each open proposal; accepting creates the Work, declining is remembered.
+Proposal numbers run across all organizations shown by review.
 Re-running either command asks and creates nothing twice.`;
 
 export interface LearnDeps {

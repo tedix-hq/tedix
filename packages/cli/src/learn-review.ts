@@ -45,6 +45,7 @@ function stateFiles(directory: string): string[] {
 	try {
 		return readdirSync(directory)
 			.filter((f) => f.startsWith("context-") && f.endsWith(".json"))
+			.sort()
 			.map((f) => join(directory, f));
 	} catch {
 		return [];
@@ -84,6 +85,13 @@ export async function runReview(
 		"defaultTarget" in deps ? deps.defaultTarget : defaultOrganizationTarget();
 	if (fallback && !targets.size) targets.set(targetKey(fallback), fallback);
 	const results: Json = {};
+	const interactive = !options.accept && !options.reject;
+	const inboxes: Array<{
+		key: string;
+		call: ReturnType<typeof caller>;
+		rows: AskedProposal[];
+		truncated: boolean;
+	}> = [];
 	let failed = false;
 	let any = false;
 	for (const [key, target] of targets) {
@@ -113,19 +121,34 @@ export async function runReview(
 		}
 		if (!rows.length) continue;
 		any = true;
-		const accept = pick(options.accept, rows.length);
-		const reject = pick(options.reject, rows.length);
-		for (const i of accept)
-			if (reject.has(i))
-				throw new Error(`Proposal ${i + 1} is both accepted and rejected`);
-		const interactive = !options.accept && !options.reject;
-		const listing = rows.map((r, i) => `    ${i + 1}. ${r.subject}`);
+		inboxes.push({ key, call, rows, truncated });
+	}
+	const incomplete = failed || Object.values(results).some((r) => r.truncated);
+	if (!interactive && incomplete)
+		throw new Error(
+			"Could not read every proposal. Review them in Tedix (Work > Interactions).",
+		);
+
+	const count = inboxes.reduce((total, { rows }) => total + rows.length, 0);
+	const accept = pick(options.accept, count);
+	const reject = pick(options.reject, count);
+	for (const i of accept)
+		if (reject.has(i))
+			throw new Error(`Proposal ${i + 1} is both accepted and rejected`);
+
+	let offset = 0;
+	for (const { key, call, rows, truncated } of inboxes) {
+		const start = offset;
+		offset += rows.length;
+		const listing = rows.map((r, i) => `    ${start + i + 1}. ${r.subject}`);
 		if (interactive && !ask) {
 			write(
 				[
 					`${key}: ${rows.length} proposal(s) in your Tedix inbox`,
 					...listing,
-					"Choose with --accept <numbers|all> and --reject <numbers|all>, or answer them in Tedix (Work > Interactions).",
+					incomplete
+						? "Answer proposals in Tedix (Work > Interactions) while the inbox listing is incomplete."
+						: "Use the displayed numbers with --accept or --reject, or answer in Tedix (Work > Interactions).",
 				].join("\n"),
 			);
 			continue;
@@ -143,13 +166,17 @@ export async function runReview(
 					.trim()
 					.toLowerCase();
 				if (answer === "q") break;
-				if (answer === "y") accept.add(i);
-				else if (answer === "n") reject.add(i);
+				if (answer === "y") accept.add(start + i);
+				else if (answer === "n") reject.add(start + i);
 			}
 		}
 		const answers = [
-			...[...accept].map((i) => ({ row: rows[i]!, accept: true })),
-			...[...reject].map((i) => ({ row: rows[i]!, accept: false })),
+			...[...accept]
+				.filter((i) => i >= start && i < offset)
+				.map((i) => ({ row: rows[i - start]!, accept: true })),
+			...[...reject]
+				.filter((i) => i >= start && i < offset)
+				.map((i) => ({ row: rows[i - start]!, accept: false })),
 		];
 		const outcome = {
 			accepted: 0,

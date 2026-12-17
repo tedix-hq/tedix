@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type OrganizationTarget } from "./agent-context-targets";
 import { runContext } from "./learn-context";
+import { statePath, writeState } from "./learn-context-notes";
 import { runReview } from "./learn-review";
 const TARGET: OrganizationTarget = {
 	status: "bound",
@@ -234,6 +235,74 @@ describe("context and review", () => {
 			},
 		};
 	}
+
+	it("uses one set of proposal numbers and validates it before answering", async () => {
+		const stateDir = mkdtempSync(join(tmpdir(), "learn-state-"));
+		const second = {
+			...TARGET,
+			workspace: "other",
+			org: "org_other",
+			organization: "org_other",
+		};
+		const out: string[] = [];
+		const responses: Array<[string, string, string]> = [];
+		const adapters = {
+			stateDir,
+			defaultTarget: undefined,
+			write: (line: string) => out.push(line),
+			read: async (args: string[], _timeout: number, source?: string) => {
+				const workspace = args[1]!;
+				const count = workspace === "acme" ? 3 : 2;
+				if (source!.includes("list_work_interactions")) {
+					return {
+						rows: Array.from({ length: count }, (_, i) => ({
+							id: String(i + 1),
+							version: 1,
+							key: String(i + 1),
+							subject: `${workspace} proposal ${i + 1}`,
+						})),
+					};
+				}
+				return new Function("work", `return (${source})();`)({
+					respond_work_interaction: async (input: {
+						requestId: string;
+						responseKind: string;
+					}) => {
+						responses.push([workspace, input.requestId, input.responseKind]);
+						return { response: { metadata: { workItemIds: [] } } };
+					},
+				});
+			},
+		};
+		try {
+			for (const target of [TARGET, second]) {
+				writeState(statePath(target, stateDir), {
+					version: 1,
+					target,
+					userId: null,
+					userName: null,
+					generatedAt: T(20),
+					proposals: [],
+					unplaced: [],
+					tracked: [],
+					decided: {},
+				});
+			}
+			await runReview(["--json"], adapters);
+			expect(out.join("\n")).toContain("4. other proposal 1");
+			await expect(
+				runReview(["--accept", "3", "--reject", "6"], adapters),
+			).rejects.toThrow("No proposal 6");
+			await expect(
+				runReview(["--accept", "3,4", "--reject", "4"], adapters),
+			).rejects.toThrow("Proposal 4 is both accepted and rejected");
+			expect(responses).toEqual([]);
+			expect(await runReview(["--accept", "3", "--json"], adapters)).toBe(0);
+			expect(responses).toEqual([["acme", "3", "handoff_accepted"]]);
+		} finally {
+			rmSync(stateDir, { recursive: true, force: true });
+		}
+	});
 
 	it("reports an incomplete inbox only when there are more pages after page 30", async () => {
 		const board = new Board(PROJECTS);
