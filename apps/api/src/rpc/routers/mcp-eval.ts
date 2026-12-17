@@ -30,8 +30,8 @@ export const mcpEvalContractRouter = mcpEvalOs.router({
 			const { db, env } = context;
 			if (!env.MCP_EVAL_WORKFLOW) {
 				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
-					"MCP_EVAL_WORKFLOW not configured",
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"MCP evals are not available in this environment",
 				);
 			}
 

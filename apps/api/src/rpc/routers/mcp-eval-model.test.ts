@@ -36,6 +36,24 @@ beforeEach(() => {
 	});
 	mocks.workflow.mockImplementation(async ({ id }: { id: string }) => ({ id }));
 });
+
+it("reports MCP evals as unavailable without the workflow binding", async () => {
+	const clientWithoutWorkflow = createRouterClient(mcpEvalContractRouter, {
+		context: {
+			...context,
+			env: { ...context.env, MCP_EVAL_WORKFLOW: undefined },
+		},
+	});
+
+	await expect(
+		clientWithoutWorkflow.run({ appSlug: "sample" }),
+	).rejects.toMatchObject({
+		code: "SERVICE_UNAVAILABLE",
+		message: "MCP evals are not available in this environment",
+	});
+	expect(mocks.app).not.toHaveBeenCalled();
+});
+
 describe("evaluation model boundary", () => {
 	it("rejects a model the app owner's Providers do not admit before dispatch", async () => {
 		await expect(
