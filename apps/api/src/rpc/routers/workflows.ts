@@ -565,14 +565,25 @@ function dynamicRunEvidence(
 	};
 }
 
-async function probeSkillRuntimeSurface(env: CloudflareEnv): Promise<boolean> {
-	const binding = (env as { SKILL_RUNTIME?: Fetcher }).SKILL_RUNTIME;
+export async function probeSkillRuntimeSurface(
+	binding?: Pick<Fetcher, "fetch">,
+): Promise<boolean> {
 	if (!binding) return false;
+	const signal = AbortSignal.timeout(3_000);
 	try {
-		const response = await binding.fetch("https://skill-runtime/health");
-		if (!response.ok) return false;
-		const payload = (await response.json()) as { ok?: unknown };
-		return payload.ok === true;
+		return await Promise.race([
+			binding
+				.fetch("https://skill-runtime/health", { signal })
+				.then(async (response) => {
+					if (!response.ok) return false;
+					const payload = (await response.json()) as { ok?: unknown };
+					return payload.ok === true;
+				}),
+			// A stalled binding must not hold up the caller even if it ignores abort.
+			new Promise<false>((resolve) => {
+				signal.addEventListener("abort", () => resolve(false), { once: true });
+			}),
+		]);
 	} catch {
 		return false;
 	}
@@ -623,7 +634,7 @@ async function handleListDefinitionHealth(
 			context.env.ENVIRONMENT,
 		),
 		dynamicDefinitions.length > 0
-			? probeSkillRuntimeSurface(context.env)
+			? probeSkillRuntimeSurface(context.env.SKILL_RUNTIME)
 			: Promise.resolve(false),
 	]);
 	const staticRunsByType = new Map(
