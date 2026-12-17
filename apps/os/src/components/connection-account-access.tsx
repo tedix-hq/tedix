@@ -68,15 +68,13 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 	const tedis = useQuery(tediRosterQueryOptions(DIRECTORY_LIMIT));
 	const skills = useQuery(skillCatalogQueryOptions(DIRECTORY_LIMIT));
 	// Wait for both directories before showing which names are missing.
-	const reads = [access, tedis, skills];
-	const combined = {
-		isPending: reads.some((read) => read.isPending),
-		isError: reads.some((read) => read.isError),
-		isFetching: reads.some((read) => read.isFetching),
-		error: reads.find((read) => read.isError)?.error ?? null,
+	const listQuery = {
+		isPending: access.isPending || tedis.isPending || skills.isPending,
+		isError: access.isError,
+		isFetching: access.isFetching,
+		error: access.error,
 		data: access.data,
-		refetch: () =>
-			Promise.all(reads.filter((read) => read.isError).map((r) => r.refetch())),
+		refetch: access.refetch,
 	};
 	const [staleOnly, setStaleOnly] = useState(false);
 
@@ -105,7 +103,7 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 				</span>
 			</div>
 			<ListState
-				query={combined}
+				query={listQuery}
 				label="account access"
 				rows={4}
 				isEmpty={rows.length === 0}
@@ -122,6 +120,12 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 					/>
 				}
 			>
+				{tedis.isError || skills.isError ? (
+					<p className="text-kumo-subtle type-tedix-caption">
+						Some agent or skill names could not be loaded. Missing names are
+						shown with their IDs.
+					</p>
+				) : null}
 				<table className="w-full text-left" aria-label="Account access">
 					<thead>
 						<tr className="text-kumo-subtle type-tedix-label">
