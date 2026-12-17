@@ -59,9 +59,9 @@ Those are covered in [Skills](./skills-page.md).
 
 Open a workspace, then use either entry point:
 
-- In the **Resources** column, find **Connected sources** and choose **Add
-  source**. This opens **Add a connected source**, which contains the panel.
-  On a phone, open the **Resources** view first.
+- In the workspace's **Files** panel, choose **Overview**. On a phone, tap
+  **Files** to open that panel first. Under **Connected sources**, choose
+  **Add source** to open the **Add a connected source** dialog.
 - With a file or app open, open **Workspace actions** and choose
   **Connections**. The panel is under **Attached resources**.
 
