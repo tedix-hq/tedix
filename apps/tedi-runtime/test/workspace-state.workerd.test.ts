@@ -199,6 +199,11 @@ it("preserves links, glob paths, directory entries, and missing-file stat behavi
 	expect(await call("realpath", { path: "/dir/link.txt" })).toBe(
 		"/dir/file.txt",
 	);
+	await expect(
+		call("realpath", { path: "/dir/missing.txt" }),
+	).rejects.toMatchObject({
+		code: "ENOENT",
+	});
 	expect(await call("glob", { pattern: "dir/*.txt" })).toEqual([
 		"dir/file.txt",
 		"dir/link.txt",

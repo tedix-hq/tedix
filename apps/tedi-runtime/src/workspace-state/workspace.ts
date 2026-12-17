@@ -135,7 +135,7 @@ class WorkspaceFileSystem implements FileSystem {
 
 		const stat = await this.ws.lstat(path);
 		if (!stat) {
-			throw new Error(`ENOENT: no such file or directory: ${path}`);
+			throw enoent(path);
 		}
 
 		if (stat.type !== "symlink") {
