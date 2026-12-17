@@ -1,8 +1,8 @@
+export { WorkspaceAppHostDO } from "../../src/workspace-app-host-do";
 export {
-	WorkspaceAppHostDO,
 	WorkspaceAppCapability,
 	WorkspaceAppTail,
-} from "../../src/workspace-app-host-do";
+} from "../../src/workspace-app-capability";
 import { handleWorkspaceAppCall } from "../../src/workspace-app-route";
 import type { WorkspaceAppHostDO } from "../../src/workspace-app-host-do";
 export default {

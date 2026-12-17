@@ -106,11 +106,11 @@ export { InertRuntimeDO } from "./inert-runtime-do";
 export { TedixCodemodeRuntime as CodemodeRuntime } from "./durable-codemode-runtime";
 export { WorkspaceServiceProxy } from "@cloudflare/computer";
 export { TediComputerWorkspaceDO } from "./computer-workspace-do";
+export { WorkspaceAppHostDO } from "./workspace-app-host-do";
 export {
-	WorkspaceAppHostDO,
 	WorkspaceAppCapability,
 	WorkspaceAppTail,
-} from "./workspace-app-host-do";
+} from "./workspace-app-capability";
 // Native Pi conversation and review facets used by this Agent runtime.
 // Resolved through `ctx.exports` by class name, like CodemodeRuntime above;
 // facet-only classes need no dedicated wrangler DO binding.
