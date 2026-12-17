@@ -79,6 +79,9 @@ export const RELEASE_DEPLOY_SURFACES = [
 	"cli",
 ] as const;
 
+export const CORE_COPY_DEPLOY_SURFACE = "core-copy";
+export const SHIP_WORKFLOW_DEPLOY_SURFACE = "ship-workflow";
+
 export const WorkRunBlockSchema = z.union([
 	z.strictObject({ kind: z.literal("person"), question: reason }),
 	z.strictObject({ kind: z.literal("approval"), proposalId: z.uuid() }),

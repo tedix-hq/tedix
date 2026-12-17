@@ -296,6 +296,7 @@ describe("authenticated observer HTTP error boundary", () => {
 			expect.objectContaining({ organizationId: "org-example" }),
 			"org-example",
 			event,
+			{ verifiedGithubWorkflow: true },
 		);
 	});
 	it.each([

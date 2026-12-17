@@ -1,5 +1,9 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-block";
+import {
+	CORE_COPY_DEPLOY_SURFACE,
+	RELEASE_DEPLOY_SURFACES,
+	SHIP_WORKFLOW_DEPLOY_SURFACE,
+} from "@tedix/api-contract/schemas/work-run-block";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { coreTable } from "../../core-store/client";
 import { anyIds, jsonRead, jsonWrite } from "../../core-store/dialect";
@@ -7,7 +11,12 @@ import type { DbQueryClient } from "../../query-client";
 import { workItems } from "../../schema/work-items";
 import { recordObservedWorkDeployments } from "./events";
 
-const independentSurfaces = [...RELEASE_DEPLOY_SURFACES, "archive-lake"];
+const independentSurfaces = [
+	...RELEASE_DEPLOY_SURFACES,
+	"archive-lake",
+	CORE_COPY_DEPLOY_SURFACE,
+	SHIP_WORKFLOW_DEPLOY_SURFACE,
+];
 const releaseSurfaceList = sql.join(
 	independentSurfaces.map((surface) => sql`${surface}`),
 	sql`, `,
@@ -24,6 +33,10 @@ function deployWaitMatches(blockSurface: SQL, surface: string): SQL {
 		return sql`${blockSurface} IN ('desktop', 'desktop-nightly')`;
 	if (surface.endsWith(" cms theme"))
 		return sql`lower(${blockSurface}) = ${surface}`;
+	// An ops workflow revision can satisfy an unqualified Ship wait. It
+	// does not identify the product revision of any named Worker.
+	if (surface === SHIP_WORKFLOW_DEPLOY_SURFACE)
+		return sql`(${blockSurface} IS NULL OR ${blockSurface} = ${surface})`;
 	return independentSurfaces.includes(surface)
 		? sql`${blockSurface} = ${surface}`
 		: sql`(${blockSurface} IS NULL OR ${blockSurface} = ${surface}

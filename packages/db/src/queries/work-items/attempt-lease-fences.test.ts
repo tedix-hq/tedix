@@ -772,6 +772,14 @@ describe("Work review on hand-in", () => {
 			(await commentBodies(db)).filter((b) => b.startsWith("Review overdue")),
 		).toHaveLength(1);
 		expect((await original()).reviewDueAt).toBe(reviewDueAt);
+		const event = { orgId: "org", liveCommits: [commitSha], now: due };
+		await releaseWorkDeployBlocks(db, { ...event, surface: "core-copy" });
+		expect(await getWorkRunBlockWait(db, "org", check!.id, due)).toContain(
+			commitSha,
+		);
+		await releaseWorkDeployBlocks(db, { ...event, surface: "ship-workflow" });
+		expect(await getWorkRunBlockWait(db, "org", check!.id, due)).toBeNull();
+		expect((await original()).reviewDueAt).toBe(reviewDueAt);
 	});
 
 	it("logs a failed overdue Check read and retries the notice on the next sweep", async () => {
@@ -815,42 +823,55 @@ describe("Work review on hand-in", () => {
 		);
 	});
 
-	it("keeps a Check waiting for an independent release until that surface is published", async () => {
-		// Check a29f534c re-ran on every API/MCP/OS deploy while it waited for Tedix for Mac.
-		const { settleCheck, children, db } = await handedInCheck();
-		const commitSha = "d".repeat(40);
-		await settleCheck(
-			"succeeded",
-			verdictMetadata({
-				verdict: "cannot_judge",
-				missing: "The requested surface has not released the fix",
-				blocked: { kind: "deploy", commitSha, surface: "Desktop" },
-			}),
-		);
-		const [check] = await children();
-		expect(check!.metadata?.runBlock).toMatchObject({ surface: "desktop" });
-		for (const surface of ["all", "api", "cli", "desktop-nightly"]) {
+	it.each([
+		["Desktop", "desktop"],
+		["core-copy", "core-copy"],
+		["ship-workflow", "ship-workflow"],
+	])(
+		"keeps a Check waiting for its own %s release",
+		async (requested, surface) => {
+			const { settleCheck, children, db } = await handedInCheck();
+			const commitSha = "d".repeat(40);
+			await settleCheck(
+				"succeeded",
+				verdictMetadata({
+					verdict: "cannot_judge",
+					missing: "The requested surface has not released the fix",
+					blocked: { kind: "deploy", commitSha, surface: requested },
+				}),
+			);
+			const [check] = await children();
+			expect(check!.metadata?.runBlock).toMatchObject({ surface });
+			for (const otherSurface of [
+				"all",
+				"api",
+				"cli",
+				"desktop-nightly",
+				"core-copy",
+				"ship-workflow",
+			].filter((other) => other !== surface)) {
+				await releaseWorkDeployBlocks(db, {
+					orgId: "org",
+					liveCommits: [commitSha],
+					surface: otherSurface,
+					now: at,
+				});
+				expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toContain(
+					commitSha,
+				);
+			}
+			expect(await listOpenWorkDeployBlockCommits(db, "org", surface)).toEqual([
+				commitSha,
+			]);
 			await releaseWorkDeployBlocks(db, {
 				orgId: "org",
 				liveCommits: [commitSha],
 				surface,
 				now: at,
 			});
-			expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toContain(
-				commitSha,
-			);
-		}
-		expect(await listOpenWorkDeployBlockCommits(db, "org", "desktop")).toEqual([
-			commitSha,
-		]);
-		await releaseWorkDeployBlocks(db, {
-			orgId: "org",
-			liveCommits: [commitSha],
-			surface: "desktop",
-			now: at,
-		});
-		expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toBeNull();
-	});
+			expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toBeNull();
+		},
+	);
 
 	it("offers a Check to another executor once its queued attempt misses the due time", async () => {
 		const { db, checkId, original } = await handedInCheck({

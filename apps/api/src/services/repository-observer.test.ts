@@ -53,6 +53,7 @@ const recoveryDeps = vi.hoisted(() => ({
 	pushPage: vi.fn(async (): Promise<unknown[]> => []),
 	policy: vi.fn(async (): Promise<unknown> => null),
 }));
+const coreCopyHealthUrl = "https://copy.example.workers.dev/healthz";
 vi.mock("@tedix/db/queries/projects", () => ({
 	getProjectByIdForOrganization: async () => ({
 		id: "project-example",
@@ -61,6 +62,8 @@ vi.mock("@tedix/db/queries/projects", () => ({
 			repositoryObserver: {
 				repository: "example/repo",
 				branch: "main",
+				coreCopyHealthUrl,
+				shipRepository: "example/ops",
 				ownerTediId: "00000000-0000-4000-8000-000000000001",
 				escalationUserId: "user-example",
 				instructions:
@@ -136,6 +139,7 @@ it("releases every deploy blocker the green deploy contains, past any page or co
 				summary: "Deployed",
 				evidenceUrl: "https://example.com/run",
 			},
+			{ verifiedGithubWorkflow: true },
 		);
 	} finally {
 		vi.unstubAllGlobals();
@@ -181,6 +185,7 @@ it("ends a Mac release wait from the published release, never from the Ship depl
 				summary: "Deployed",
 				evidenceUrl: "https://example.com/run",
 			},
+			{ verifiedGithubWorkflow: true },
 		);
 	} finally {
 		vi.unstubAllGlobals();
@@ -267,6 +272,7 @@ async function shipGreenWithRefusedCompare(
 				summary: "Deployed",
 				evidenceUrl: "https://example.com/run",
 			},
+			{ verifiedGithubWorkflow: true },
 		);
 	} finally {
 		vi.unstubAllGlobals();
@@ -308,5 +314,140 @@ it.each([
 			headers: { Authorization: "Bearer token-example" },
 		});
 		expect(released).toEqual(releasedN.map(sha));
+	},
+);
+
+const observerContext = { db: {} } as Parameters<
+	typeof observeRepositoryEvent
+>[0];
+const observerEvent = {
+	projectId: "project-example",
+	repository: "example/repo",
+	branch: "main",
+	sha: "f".repeat(40),
+	surface: "all",
+	paths: [],
+	commands: "",
+	summary: "Check releases",
+	evidenceUrl: "https://github.com/example/repo/actions/runs/111",
+};
+
+it.each([
+	["prior", "behind", "ahead", false],
+	["descendant", "ahead", "ahead", true],
+	["wrong repository", "ahead", "diverged", false],
+] as const)(
+	"checks core-copy's serving revision: %s",
+	async (_case, comparison, branchComparison, releases) => {
+		const blocker = "1".repeat(40);
+		const served = "2".repeat(40);
+		recoveryDeps.releaseBlocks.mockClear();
+		recoveryDeps.deployBlocks.mockImplementation(async (...args) =>
+			args[2] === "core-copy" ? [blocker] : [],
+		);
+		const fetch = vi.fn(async (url: string) => {
+			if (url === coreCopyHealthUrl)
+				return Response.json({
+					ok: true,
+					service: "core-copy",
+					deployedSha: served,
+				});
+			if (url.includes(`/example/repo/compare/${served}...main?`))
+				return Response.json({
+					status: branchComparison,
+					merge_base_commit: { sha: served },
+				});
+			if (url.includes(`/example/repo/compare/${blocker}...${served}?`))
+				return Response.json({
+					status: comparison,
+					merge_base_commit: { sha: blocker },
+				});
+			return new Response(null, { status: 404 });
+		});
+		vi.stubGlobal("fetch", fetch);
+		try {
+			const checked = observeRepositoryEvent(observerContext, "org-example", {
+				...observerEvent,
+				kind: "release_check",
+			});
+			if (branchComparison === "diverged")
+				await expect(checked).rejects.toThrow("outside the configured branch");
+			else await expect(checked).resolves.toMatchObject({ status: "checked" });
+			if (releases)
+				expect(recoveryDeps.releaseBlocks).toHaveBeenCalledWith(
+					{},
+					expect.objectContaining({
+						surface: "core-copy",
+						liveCommits: [blocker],
+					}),
+				);
+			else expect(recoveryDeps.releaseBlocks).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+			recoveryDeps.deployBlocks.mockReset().mockResolvedValue([]);
+		}
+	},
+);
+
+it.each([
+	["trusted receipt", true, "example/ops", "example/ops", true],
+	["direct tool call", false, "example/ops", "example/ops", false],
+	["wrong revision repository", true, "example/repo", "example/ops", false],
+	["wrong run repository", true, "example/ops", "example/repo", false],
+] as const)(
+	"matches the Ship workflow against ops history: %s",
+	async (_case, verifiedGithubWorkflow, revisionRepo, runRepo, releases) => {
+		const opsAncestor = "1".repeat(40);
+		const opsRevision = "2".repeat(40);
+		const productOnly = "3".repeat(40);
+		recoveryDeps.releaseBlocks.mockClear();
+		recoveryDeps.deployBlocks.mockImplementation(async (...args) =>
+			args[2] === "ship-workflow"
+				? [opsAncestor, opsRevision, productOnly]
+				: [],
+		);
+		const fetch = vi.fn(async (url: string) =>
+			url.includes(`/example/ops/compare/${opsAncestor}...${opsRevision}?`)
+				? Response.json({
+						status: "ahead",
+						merge_base_commit: { sha: opsAncestor },
+					})
+				: new Response(null, { status: 404 }),
+		);
+		vi.stubGlobal("fetch", fetch);
+		try {
+			const observation = observeRepositoryEvent(
+				observerContext,
+				"org-example",
+				{
+					...observerEvent,
+					kind: "ship_green",
+					evidenceUrl: `https://github.com/${runRepo}/actions/runs/123`,
+					summary: JSON.stringify({
+						runId: 123,
+						status: "completed",
+						conclusion: "success",
+						deployCompletedAt: "2026-12-17T12:00:00Z",
+						shipRevision: { repository: revisionRepo, sha: opsRevision },
+					}),
+				},
+				{ verifiedGithubWorkflow },
+			);
+			if (verifiedGithubWorkflow) await observation;
+			else
+				await expect(observation).rejects.toMatchObject({ code: "FORBIDDEN" });
+			if (releases)
+				expect(recoveryDeps.releaseBlocks).toHaveBeenCalledWith(
+					{},
+					expect.objectContaining({
+						surface: "ship-workflow",
+						liveCommits: [opsRevision, opsAncestor],
+					}),
+				);
+			else expect(recoveryDeps.releaseBlocks).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+			recoveryDeps.deployBlocks.mockReset().mockResolvedValue([]);
+		}
 	},
 );

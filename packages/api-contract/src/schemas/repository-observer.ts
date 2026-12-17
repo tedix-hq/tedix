@@ -22,6 +22,10 @@ export const RepositoryObserverConfigSchema = z.strictObject({
 		.string()
 		.regex(/^\.github\/workflows\/[\w.-]+\.ya?ml$/)
 		.default(".github/workflows/tedix-observer.yml"),
+	coreCopyHealthUrl: z
+		.string()
+		.regex(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/healthz$/)
+		.optional(),
 	ownerTediId: z.uuid(),
 	escalationUserId: z.string().min(1),
 	instructions: z.string().min(20).max(12000),

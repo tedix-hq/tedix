@@ -3,6 +3,7 @@ import {
 	RepositoryObserverConfigSchema,
 	RepositoryEventSchema,
 	type RepositoryEvent,
+	type RepositoryObserverConfig,
 } from "@tedix/api-contract/schemas/repository-observer";
 import { AGENT_LESSON_TOPIC_PREFIX } from "@tedix/api-contract/schemas/agent-session-lessons";
 import {
@@ -17,7 +18,11 @@ import {
 	listOpenWorkDeployBlockCommits,
 	releaseWorkDeployBlocks,
 } from "@tedix/db/queries/work-items/deploy-blocks";
-import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-block";
+import {
+	CORE_COPY_DEPLOY_SURFACE,
+	RELEASE_DEPLOY_SURFACES,
+	SHIP_WORKFLOW_DEPLOY_SURFACE,
+} from "@tedix/api-contract/schemas/work-run-block";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
@@ -249,6 +254,118 @@ async function releaseJson(
 	return response.json();
 }
 
+async function releaseCoreCopyWaits(
+	context: BaseContext,
+	orgId: string,
+	config: RepositoryObserverConfig,
+	now: string,
+) {
+	if (!config.coreCopyHealthUrl) return;
+	const surface = CORE_COPY_DEPLOY_SURFACE;
+	const waiting = await listOpenWorkDeployBlockCommits(
+		context.db,
+		orgId,
+		surface,
+	);
+	if (!waiting.length) return;
+
+	const health = await releaseJson(config.coreCopyHealthUrl, {
+		"Cache-Control": "no-cache",
+	});
+	const sha = isRecord(health) && health.deployedSha;
+	if (
+		!isRecord(health) ||
+		health.ok !== true ||
+		health.service !== surface ||
+		typeof sha !== "string" ||
+		!/^[a-f0-9]{40}$/.test(sha)
+	)
+		throw new Error("Missing healthy core-copy serving revision");
+
+	// Check that the health SHA belongs to the configured branch even when
+	// it is identical to a waiting SHA.
+	const headers = await githubCompareHeaders(context, orgId, config.repository);
+	const branch = await releaseJson(
+		`https://api.github.com/repos/${config.repository}/compare/${sha}...${encodeURIComponent(config.branch)}?per_page=1`,
+		headers,
+	);
+	if (
+		!isRecord(branch) ||
+		(branch.status !== "ahead" && branch.status !== "identical") ||
+		!isRecord(branch.merge_base_commit) ||
+		branch.merge_base_commit.sha !== sha
+	)
+		throw new Error(
+			"Core-copy serving revision is outside the configured branch",
+		);
+
+	const liveCommits = await containedBlockerCommits(
+		context,
+		orgId,
+		config,
+		sha,
+		waiting,
+	);
+	if (liveCommits.length)
+		await releaseWorkDeployBlocks(context.db, {
+			orgId,
+			surface,
+			now,
+			liveCommits,
+		});
+}
+
+async function releaseShipWorkflowWaits(
+	context: BaseContext,
+	orgId: string,
+	event: RepositoryEvent,
+	repository: string | undefined,
+	summary: unknown,
+	now: string,
+) {
+	// This summary comes from the verified Ship reporting workflow, not from
+	// the notifier's own checkout or the certified product candidate.
+	if (
+		!repository ||
+		repository === event.repository ||
+		!isRecord(summary) ||
+		summary.status !== "completed" ||
+		summary.conclusion !== "success" ||
+		typeof summary.runId !== "number" ||
+		!Number.isSafeInteger(summary.runId) ||
+		summary.runId <= 0 ||
+		event.evidenceUrl !==
+			`https://github.com/${repository}/actions/runs/${summary.runId}` ||
+		typeof summary.deployCompletedAt !== "string" ||
+		!Number.isFinite(Date.parse(summary.deployCompletedAt)) ||
+		!isRecord(summary.shipRevision) ||
+		summary.shipRevision.repository !== repository ||
+		typeof summary.shipRevision.sha !== "string" ||
+		!/^[a-f0-9]{40}$/.test(summary.shipRevision.sha)
+	)
+		return;
+	const surface = SHIP_WORKFLOW_DEPLOY_SURFACE;
+	const waiting = await listOpenWorkDeployBlockCommits(
+		context.db,
+		orgId,
+		surface,
+	);
+	const liveCommits = await containedBlockerCommits(
+		context,
+		orgId,
+		{ repository },
+		summary.shipRevision.sha,
+		waiting,
+	);
+	if (liveCommits.length)
+		await releaseWorkDeployBlocks(context.db, {
+			orgId,
+			surface,
+			now,
+			liveCommits,
+		});
+}
+
 async function publishedSourceCommit(
 	context: BaseContext,
 	orgId: string,
@@ -341,7 +458,7 @@ async function releasePublishedAppWaits(
 async function containedBlockerCommits(
 	context: BaseContext,
 	orgId: string,
-	event: { repository: string; projectId: string },
+	event: { repository: string; projectId?: string },
 	deployed: string,
 	blockerCommits: readonly string[],
 ) {
@@ -418,7 +535,7 @@ async function containedBlockerCommits(
 				contained.push(commit);
 	}
 	for (const commit of contained) unanswered.delete(commit);
-	if (unanswered.size)
+	if (unanswered.size && event.projectId)
 		try {
 			contained.push(
 				...(await pushRecordedAncestors(
@@ -443,6 +560,7 @@ export async function observeRepositoryEvent(
 	context: BaseContext,
 	orgId: string,
 	event: RepositoryEvent,
+	{ verifiedGithubWorkflow = false } = {},
 ) {
 	const { project, config } = await observerConfig(
 		context,
@@ -462,23 +580,31 @@ export async function observeRepositoryEvent(
 		throw new ORPCError("BAD_REQUEST", {
 			message: "Event does not match the configured repository and branch",
 		});
-	if (
-		event.kind === "ship_green" &&
-		(RELEASE_DEPLOY_SURFACES as readonly string[]).includes(event.surface)
-	)
-		throw new ORPCError("BAD_REQUEST", {
-			message: "Ship cannot report an app release",
-		});
+	if (event.kind === "ship_green") {
+		if (!verifiedGithubWorkflow)
+			throw new ORPCError("FORBIDDEN", {
+				message: "A green Ship receipt requires the signed reporting workflow",
+			});
+		if (
+			[
+				...RELEASE_DEPLOY_SURFACES,
+				CORE_COPY_DEPLOY_SURFACE,
+				SHIP_WORKFLOW_DEPLOY_SURFACE,
+			].includes(event.surface)
+		)
+			throw new ORPCError("BAD_REQUEST", {
+				message: "This surface has its own release evidence",
+			});
+	}
 	const scope = { project, config };
 	if (event.kind === "release_check") {
 		// The scheduler supplies a wake-up only. Its current main SHA is not proof
 		// of publication, even if it equals a waiting commit.
-		await releasePublishedAppWaits(
-			context,
-			orgId,
-			event,
-			new Date().toISOString(),
-		);
+		const now = new Date().toISOString();
+		await Promise.all([
+			releasePublishedAppWaits(context, orgId, event, now),
+			releaseCoreCopyWaits(context, orgId, config, now),
+		]);
 		const id = await observerId(`${orgId}:${project.id}:release_check`);
 		return { observationId: id, workItemId: id, status: "checked" };
 	}
@@ -561,9 +687,11 @@ async function recordRepositoryEvent(
 		wakeKernelRequestsForRepository(context, orgId, event);
 	if (event.kind === "ship_red" || event.kind === "ship_green") {
 		let recoveredSteps: string[] = [];
+		let receiptSummary: unknown;
 		try {
 			const summary: { jobs?: { name?: string; conclusion?: string }[] } =
 				JSON.parse(event.summary);
+			receiptSummary = summary;
 			recoveredSteps =
 				summary.jobs
 					?.filter(
@@ -574,6 +702,7 @@ async function recordRepositoryEvent(
 		} catch {
 			// Older producers send plain text, which provides no per-step recovery proof.
 		}
+		const now = new Date().toISOString();
 		await settleRecoveredRepositoryShipObservations(context.db, {
 			...event,
 			orgId,
@@ -589,8 +718,17 @@ async function recordRepositoryEvent(
 						`${orgId}:${event.projectId}:${event.repository}:${event.sha}:push:all`,
 					)
 				: undefined,
-			now: new Date().toISOString(),
+			now,
 		});
+		if (event.kind === "ship_green")
+			await releaseShipWorkflowWaits(
+				context,
+				orgId,
+				event,
+				config.shipRepository,
+				receiptSummary,
+				now,
+			);
 		// Advisory: an unreadable release must not fail the Ship bookkeeping.
 		if (event.kind === "ship_green")
 			await releasePublishedAppWaits(

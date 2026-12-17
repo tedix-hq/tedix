@@ -128,7 +128,9 @@ export async function handleRepositoryObserverWebhook(
 		}
 		const context = buildInternalServiceBindingContext(base, orgId);
 		try {
-			const receipt = await observeRepositoryEvent(context, orgId, event);
+			const receipt = await observeRepositoryEvent(context, orgId, event, {
+				verifiedGithubWorkflow: true,
+			});
 			const retry =
 				event.kind === "ship_red"
 					? await claimRepositoryRetryDelivery(

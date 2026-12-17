@@ -579,6 +579,14 @@ readable by anyone. GitHub's
 short-lived OIDC identity must match the configured repository, workflow,
 branch and pushed SHA. No stored API key is needed. A private release repository
 can be separately configured to report Ship outcomes from its own workflow.
+A signed Ship receipt can also name the private workflow revision. Tedix checks
+that revision against the private repository's history for unqualified Ship
+waits; it does not use it to prove which product Worker is live.
+For separately released core-copy Workers, set `coreCopyHealthUrl` to the
+Worker's HTTPS `workers.dev/healthz` endpoint in the product repository's
+observer configuration. The scheduled release check reads that endpoint
+and verifies the serving commit in the configured product branch before
+ending a `core-copy` wait. A general Ship receipt does not end that wait.
 A push is recorded as delivery evidence for Work closeout and does not wake
 the owner. Red CI, red Ship and green Ship events wake the owner through the
 existing tedi dispatcher; each wake is a turn on the owner tedi, and repeated
