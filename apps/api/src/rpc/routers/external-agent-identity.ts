@@ -41,6 +41,7 @@ import {
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import { hasTenantToolPolicyFenceInOrganization } from "@tedix/db/queries/tenant-tool-policy";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireAihEnv } from "./descope-aih-env";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -526,19 +527,32 @@ const resolveSessionAuth = authed.resolveSessionAuth.handler(
 			);
 		}
 		const organizationId = resolved.principal.organizationId;
-		const connectGateway = input.connectGateway
-			? await Promise.all([
-					getOrganizationAggregatorGateways(context.db, [organizationId]),
-					getOrganizationDescopeTenantId(context.db, organizationId),
-				]).then(([gateways, descopeTenantId]) => {
-					const slug = gateways.get(organizationId)?.slug;
-					return slug && descopeTenantId ? { slug, descopeTenantId } : null;
-				})
-			: undefined;
+		// Replica lag must not let a newly recorded policy look absent. An
+		// unavailable read is omitted so the gateway still checks it at dispatch.
+		const [connectGateway, tenantPolicyFenced] = await Promise.all([
+			input.connectGateway
+				? Promise.all([
+						getOrganizationAggregatorGateways(context.db, [organizationId]),
+						getOrganizationDescopeTenantId(context.db, organizationId),
+					]).then(([gateways, descopeTenantId]) => {
+						const slug = gateways.get(organizationId)?.slug;
+						return slug && descopeTenantId ? { slug, descopeTenantId } : null;
+					})
+				: undefined,
+			input.includeTenantPolicyPresence
+				? hasTenantToolPolicyFenceInOrganization(
+						isD1CoreStore(context.env) && context.env.DB
+							? createDbSession(context.env.DB, null, "first-primary").db
+							: context.db,
+						organizationId,
+					).catch(() => undefined)
+				: undefined,
+		]);
 		return {
 			principal: resolved.principal,
 			session: resolved.session,
 			credentialScopes,
+			...(tenantPolicyFenced !== undefined ? { tenantPolicyFenced } : {}),
 			...(connectGateway !== undefined ? { connectGateway } : {}),
 		};
 	},

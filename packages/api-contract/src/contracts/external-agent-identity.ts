@@ -519,6 +519,7 @@ export const externalAgentIdentityContract = oc
 					fresh: z.boolean().optional(),
 					/** Also return the organization's gateway, for Connect routing. */
 					connectGateway: z.boolean().optional(),
+					includeTenantPolicyPresence: z.boolean().optional(),
 				}),
 			)
 			.output(
@@ -526,6 +527,7 @@ export const externalAgentIdentityContract = oc
 					principal: ExternalAgentPrincipalSchema,
 					session: ExternalAgentSessionSchema,
 					credentialScopes: z.array(z.string()).nullable().optional(),
+					tenantPolicyFenced: z.boolean().optional(),
 					connectGateway: z
 						.object({ slug: z.string(), descopeTenantId: z.string() })
 						.nullable()

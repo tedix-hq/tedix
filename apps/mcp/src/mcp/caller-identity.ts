@@ -41,6 +41,8 @@ export interface CallerIdentity {
 	externalAgentClientRecordId?: string;
 	/** Verified AIH resource from the authenticated ingress, absent for federation. */
 	externalAgentMcpServerId?: string;
+	/** Organization-wide fence presence returned by trusted session auth. */
+	tenantPolicyFenced?: boolean;
 	externalAgentHarness?: string;
 	externalAgentModel?: string;
 	/**
@@ -500,8 +502,15 @@ export function extractCallerIdentity(
 			return undefined;
 		}
 	};
+	const tenantPolicyFenced = request.headers.get(
+		"x-tedix-auth-tenant-policy-fenced",
+	);
 	return {
 		authType: authType as CallerAuthType,
+		tenantPolicyFenced:
+			tenantPolicyFenced === "true" || tenantPolicyFenced === "false"
+				? tenantPolicyFenced === "true"
+				: undefined,
 		clientComponent: tokenHeader("x-tedix-component"),
 		cliVersion: tokenHeader("x-tedix-cli-version"),
 		userId: request.headers.get("x-tedix-auth-user-id") ?? undefined,

@@ -167,6 +167,10 @@ const worker = {
 		);
 		if (publicResponse) return publicResponse;
 
+		const toolCallName =
+			url.pathname === "/mcp"
+				? await extractMcpToolCallName(request)
+				: undefined;
 		const serve = async () => {
 			const auth = await authenticateRequest(
 				request,
@@ -176,6 +180,7 @@ const worker = {
 				ctx,
 				phaseTimings,
 				authPhaseStartedAt,
+				toolCallName !== undefined && toolCallName !== "code",
 			);
 			if (auth instanceof Response) return auth;
 			phaseTimings.mark("auth_done");
@@ -194,10 +199,7 @@ const worker = {
 				}),
 			);
 		};
-		if (
-			url.pathname === "/mcp" &&
-			(await extractMcpToolCallName(request)) !== undefined
-		)
+		if (toolCallName !== undefined)
 			return withPreToolDeadline(ctx, serve, (report) => {
 				log.warn("Tool call refused before its tool started", {
 					event: "tool_call.pre_tool_deadline",

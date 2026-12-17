@@ -14,6 +14,23 @@ import {
 import type { AppTool, ServerContext } from "./server-context";
 import { shouldExposeHomeSurface } from "./home-surface";
 
+function resolveTenantPolicyOrganizationPresence(
+	agent: ServerContext,
+	organizationId: string,
+) {
+	const caller = agent.callerIdentity;
+	if (
+		caller?.authType === "external_agent" &&
+		caller.organizationId === organizationId &&
+		caller.tenantPolicyFenced !== undefined
+	)
+		return Promise.resolve({ fenced: caller.tenantPolicyFenced });
+	return getApiClient({
+		serviceFetch: agent.env.API_SERVICE,
+		orgId: organizationId,
+	}).mcpGovernance.resolveTenantPolicyOrganizationPresence({ organizationId });
+}
+
 /** Missing or invalid rules cannot fall through to older autonomy grants. */
 export async function tenantMachinePolicyFallbackBlocked(
 	agent: ServerContext,
@@ -56,10 +73,10 @@ export async function tenantMachinePolicyFallbackBlocked(
 		// needs no fresh (uncached) mount traversal. Generated tools still verify
 		// their canonical definitions below.
 		if (!generatedHomeId && !generatedAggregateTedi) {
-			const { fenced } =
-				await client.mcpGovernance.resolveTenantPolicyOrganizationPresence({
-					organizationId,
-				});
+			const { fenced } = await resolveTenantPolicyOrganizationPresence(
+				agent,
+				organizationId,
+			);
 			if (!fenced) return false;
 		}
 		const selectedGateway = selected
@@ -252,12 +269,10 @@ export async function resolveNativePolicyCandidate(
 	// tool reload from the database on every call) is skipped. A failed presence
 	// read throws to the caller, which treats it as no candidate; the legacy
 	// fallback gate then runs its own presence read and blocks on failure.
-	const { fenced } = await getApiClient({
-		serviceFetch: agent.env.API_SERVICE,
-		orgId: identity.organizationId,
-	}).mcpGovernance.resolveTenantPolicyOrganizationPresence({
-		organizationId: identity.organizationId,
-	});
+	const { fenced } = await resolveTenantPolicyOrganizationPresence(
+		agent,
+		identity.organizationId,
+	);
 	if (!fenced) return null;
 	const inputArgs = JSON.parse(JSON.stringify(args));
 	const argsDigest = await tenantPolicyDescriptorDigest(inputArgs);

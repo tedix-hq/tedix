@@ -219,13 +219,26 @@ describe("external-agent review API identity", () => {
 				["first-unconstrained"],
 				["first-primary"],
 			]);
+			sqlite
+				.prepare(
+					`INSERT INTO tenant_tool_policy_mount_revisions
+					 (organization_id, root_app_id, mounted_tool_id, policy_id)
+					 VALUES (?, 'root', 'tool', 'policy')`,
+				)
+				.run(ORG);
+			await expect(
+				client.resolveSessionAuth({
+					...params,
+					includeTenantPolicyPresence: true,
+				}),
+			).resolves.toMatchObject({ tenantPolicyFenced: true });
 			sqlite.exec(
 				"UPDATE external_agent_mcp_credentials SET status = 'revoked', revoked_at = '2026-07-20T00:02:00.000Z'",
 			);
 			await expect(client.resolveSessionAuth(params)).rejects.toMatchObject({
 				code: "NOT_FOUND",
 			});
-			expect(withSession).toHaveBeenCalledTimes(3);
+			expect(withSession).toHaveBeenCalledTimes(5);
 		} finally {
 			replicaSqlite.close();
 		}

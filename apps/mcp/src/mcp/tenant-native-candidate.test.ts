@@ -27,7 +27,10 @@ vi.mock("../aih-m2m-scope-context", () => ({
 vi.mock("./codemode-auth", () => ({
 	resolveCodeModeInnerToolScopes: () => [],
 }));
-import { resolveNativePolicyCandidate } from "./tenant-native-candidate";
+import {
+	resolveNativePolicyCandidate,
+	tenantMachinePolicyFallbackBlocked,
+} from "./tenant-native-candidate";
 import { tenantPolicyDescriptorDigest } from "./tenant-policy-mount";
 import type { AppTool, ServerContext } from "./server-context";
 
@@ -37,13 +40,14 @@ const tool = {
 	config: { transport: "rpc", endpoint: "/rpc/work/heartbeat" },
 } as unknown as AppTool;
 
-function agent(appId: string) {
+function agent(appId: string, tenantPolicyFenced?: boolean) {
 	return {
 		appId,
 		env: { API_SERVICE: {} },
 		callerIdentity: {
 			authType: "external_agent",
 			organizationId: "org",
+			tenantPolicyFenced,
 			externalAgentPrincipalId: "principal",
 			externalAgentSessionId: "session",
 			externalAgentClientRecordId: "session:record",
@@ -132,5 +136,17 @@ describe("resolveNativePolicyCandidate mount reuse", () => {
 		await resolveNativePolicyCandidate(agent(app), tool, {});
 		await resolveNativePolicyCandidate(agent(app), tool, {});
 		expect(prepare).toHaveBeenCalledTimes(2);
+	});
+
+	it("uses the session's negative fence result in both policy checks", async () => {
+		const caller = agent("root-unfenced", false);
+		await expect(
+			resolveNativePolicyCandidate(caller, tool, {}),
+		).resolves.toBeNull();
+		await expect(
+			tenantMachinePolicyFallbackBlocked(caller, tool),
+		).resolves.toBe(false);
+		expect(presence).not.toHaveBeenCalled();
+		expect(prepare).not.toHaveBeenCalled();
 	});
 });

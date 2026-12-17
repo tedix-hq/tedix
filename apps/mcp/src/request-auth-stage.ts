@@ -98,6 +98,7 @@ export async function authenticateRequest(
 	ctx: ExecutionContext,
 	phaseTimings: ReturnType<typeof requestPhaseTimings>,
 	authPhaseStartedAt: number,
+	includeTenantPolicyPresence = false,
 ): Promise<RequestAuthState | Response> {
 	// Step 2: Validate OAuth/auth for MCP routes
 	const hasAuthHeader = request.headers.get("Authorization");
@@ -699,6 +700,7 @@ export async function authenticateRequest(
 											false,
 											earlyResolvedApp?.metadata?.mcpConfig?.multiOrgConsent ===
 												true,
+											includeTenantPolicyPresence,
 										),
 										undefined,
 										"warn",
@@ -754,6 +756,12 @@ export async function authenticateRequest(
 							`${externalAgent.session.modelProvider}:${externalAgent.session.modelId}:${externalAgent.session.modelVersion}`,
 						);
 						headers.set("x-tedix-auth-scopes", externalAgent.scopes.join(" "));
+						if (externalAgent.tenantPolicyFenced !== undefined) {
+							headers.set(
+								"x-tedix-auth-tenant-policy-fenced",
+								String(externalAgent.tenantPolicyFenced),
+							);
+						}
 						// Connect serves an external agent only in its own organization:
 						// the session is the authority, so the selection is that one
 						// organization's gateway, never a human consent selection.

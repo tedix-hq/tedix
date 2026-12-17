@@ -217,6 +217,10 @@ API's 30-second registration memory, as the request's own session check does);
 a forced provider read took up to 3 s on every call. The
 `revalidate` it returns before the tool runs resolves the mount and the
 authority afresh and refuses the call if either changed.
+For direct external-agent tool calls, the session-auth response carries the
+organization's policy fence presence from the primary. The candidate and
+fallback checks reuse that result for the same organization, avoiding a
+separate API invocation. A missing result still requires the standalone check.
 
 The human grant check (`src/human-mcp-grant.ts`) keeps the last allowed decision
 per grant, 200 entries. Only a `tools/call` of a tool known to be read-only
