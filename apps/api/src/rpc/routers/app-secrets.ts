@@ -35,6 +35,8 @@ import {
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, base, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
+import { osAudit } from "../os-audit";
+import { APP_SECRETS_AUDIT } from "../settings-audit";
 
 /**
  * Create the contract implementer with base context
@@ -45,7 +47,9 @@ const appSecretsOs = implement(appSecretsContract).$context<BaseContext>();
  * Create authenticated implementer - ALL procedures inherit auth
  * This ensures all app secrets endpoints require authentication
  */
-const authedAppSecretsOs = appSecretsOs.use(withAuth);
+const authedAppSecretsOs = appSecretsOs
+	.use(withAuth)
+	.use(osAudit(APP_SECRETS_AUDIT));
 
 // =============================================================================
 // CONTRACT-BASED PROCEDURE IMPLEMENTATIONS
@@ -220,7 +224,7 @@ export const deleteAppSecretProcedure = authedAppSecretsOs.delete
 /**
  * Contract-based router using os.router() pattern
  */
-export const appSecretsContractRouter = authedAppSecretsOs.router({
+export const appSecretsContractRouter = appSecretsOs.router({
 	list: listAppSecrets,
 	get: getAppSecretProcedure,
 	set: setAppSecretProcedure,

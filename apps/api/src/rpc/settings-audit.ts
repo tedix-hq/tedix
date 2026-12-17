@@ -52,6 +52,27 @@ export const ORGANIZATION_SECRETS_AUDIT: OsAuditRegistry = {
 		inputId("secretId"),
 	),
 };
+function appSecretEntry(
+	action: SettingsAuditAction,
+	resourceId: OsAuditSpec["resourceId"],
+): OsAuditSpec {
+	return {
+		...entry(action, "app_secret", resourceId),
+		metadata: ({ input }) => ({ appId: text(input.appId) }),
+	};
+}
+
+export const APP_SECRETS_AUDIT: OsAuditRegistry = {
+	set: appSecretEntry(actions.appSecretSet, outputId),
+	delete: appSecretEntry(actions.appSecretDeleted, (frame) =>
+		frame.output.success === true ? inputId("secretId")(frame) : [],
+	),
+	get: {
+		...appSecretEntry(actions.appSecretRevealed, outputId),
+		auditOnGet: true,
+	},
+};
+
 export const ROLE_TEMPLATES_AUDIT: OsAuditRegistry = {
 	create: entry(actions.roleCreated, "role_template", outputId),
 	copyPlatform: entry(actions.roleCopied, "role_template", outputId),

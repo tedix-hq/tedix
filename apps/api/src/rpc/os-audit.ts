@@ -16,15 +16,9 @@
  * registry (`os-audit-*.ts`), `os-audit.coverage.test.ts` fails, which is what makes
  * "silently ships without audit" impossible rather than merely discouraged.
  *
- * READS CANNOT BE WIRED (structural, not conventional)
- * ----------------------------------------------------
- * Two independent gates, neither of which relies on anyone remembering:
- *  1. Runtime — `isMutatingProcedure` reads the procedure's own declared
- *     OpenAPI method and only POST/PUT/PATCH/DELETE reaches the write path.
- *     A GET procedure wired into a registry by mistake emits nothing.
- *  2. Build — the coverage test asserts every registry key resolves to a
- *     contract leaf whose declared method is a mutating one, so wiring a read
- *     is a red test rather than a polluted audit table.
+ * The declared method limits emission to mutations and explicitly registered
+ * sensitive GETs, such as a secret reveal. The coverage test checks that each
+ * registration matches its contract method.
  *
  * FAILURE POLICY: FAIL-SOFT, NEVER SILENT
  * ---------------------------------------
@@ -55,6 +49,8 @@ export interface OsAuditFrame {
 export interface OsAuditSpec {
 	/** `os.{noun}.{verb_past}` — the repo's dominant audit action dialect. */
 	readonly action: string;
+	/** Opt in when a GET discloses sensitive data that requires an audit row. */
+	readonly auditOnGet?: true;
 	/** Target already authorized by the successful handler (platform callers may name another org). */
 	readonly organizationId?: (
 		frame: OsAuditFrame,
@@ -117,18 +113,13 @@ function webMcpAttribution(headers: Headers): Fields {
 // Middleware
 // ---------------------------------------------------------------------------
 
-/** Methods that may write an audit row. Anything else (GET, unknown) may not. */
+/** Methods that may write an audit row without the sensitive GET opt-in. */
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** The declared OpenAPI method of a contract or implemented procedure. */
 export function procedureMethod(procedure: unknown): string | undefined {
 	const definition = fields(fields(procedure)["~orpc"]);
 	return text(fields(fields(definition.meta)["~openapi"]).method);
-}
-
-function isMutatingProcedure(procedure: unknown): boolean {
-	const method = procedureMethod(procedure);
-	return method !== undefined && MUTATING_METHODS.has(method);
 }
 
 /** Longest-suffix match, so namespaced and bare procedure paths both resolve. */
@@ -220,7 +211,7 @@ async function recordOsAuditRows(
 }
 
 /**
- * Emit the registry's audit rows for every mutating procedure under a builder.
+ * Emit the registry's audit rows after a mutation or a sensitive GET succeeds.
  *
  * Apply on the router's authenticated/authorized builder alias; a guard that
  * throws propagates through `next()` and nothing is written, and a handler that
@@ -230,9 +221,12 @@ export function osAudit(registry: OsAuditRegistry) {
 	return orpc
 		.$context<BaseContext>()
 		.middleware(async (options, input: unknown) => {
-			const specs = isMutatingProcedure(options.procedure)
-				? lookupOsAuditSpecs(registry, options.path)
-				: [];
+			const method = procedureMethod(options.procedure);
+			const specs = lookupOsAuditSpecs(registry, options.path).filter((spec) =>
+				spec.auditOnGet
+					? method === "GET"
+					: method !== undefined && MUTATING_METHODS.has(method),
+			);
 			const result = await options.next({ context: options.context });
 			if (specs.length > 0) {
 				await recordOsAuditRows(options.context, specs, {

@@ -1,16 +1,22 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { apps } from "@tedix/db/schema/apps";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import { organizationSecrets } from "@tedix/db/schema/organization-secrets";
 import { organizations } from "@tedix/db/schema/organizations";
-import { mcpToolApprovalGrants, roleTemplates } from "@tedix/db/schema";
+import {
+	appSecrets,
+	mcpToolApprovalGrants,
+	roleTemplates,
+} from "@tedix/db/schema";
 import { userConfigs } from "@tedix/db/schema/user-configs";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userContext } from "../test-context";
+import { appSecretsContractRouter } from "./app-secrets";
 import {
 	setActionTypeOptIn,
 	setOrganizationAutoApproval,
@@ -67,6 +73,71 @@ vi.mock("../../lib/human-mcp-consent", () => ({
 const org = "00000000-0000-4000-8000-000000000001";
 
 describe("settings routers persist actor audit rows", () => {
+	it("audits app secret changes and plaintext reveals using only resource IDs", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			sqlite.exec("PRAGMA foreign_keys = OFF");
+			sqlite.exec(schemaDdl(auditEvents, apps, appSecrets));
+			const db = createDbClient(createD1Facade(sqlite));
+			const appId = "00000000-0000-4000-8000-000000000002";
+			await db.insert(apps).values({
+				id: appId,
+				organizationId: org,
+				name: "Example",
+				slug: "example",
+			});
+			const context = userContext({
+				db,
+				organizationId: org,
+				userId: "person-a",
+				userRole: "owner",
+				roles: ["owner", "platform-admin"],
+				permissions: ["secrets:manage"],
+				env: {
+					ENVIRONMENT: "test",
+					SECRETS_MASTER_KEY: "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",
+				} as unknown as CloudflareEnv,
+			});
+			const client = createRouterClient(appSecretsContractRouter, { context });
+			const name = "EXAMPLE_KEY";
+			const value = "synthetic-rotated-value";
+			const { id: secretId } = await client.set({
+				appId,
+				name,
+				value: "synthetic-initial-value",
+			});
+			await client.set({ appId, name, value });
+			await client.list({ appId });
+			expect((await client.get({ appId, secretId })).value).toBe(value);
+			expect(await client.delete({ appId, secretId })).toEqual({
+				success: true,
+			});
+			await expect(client.get({ appId, secretId })).rejects.toMatchObject({
+				code: "NOT_FOUND",
+			});
+
+			const rows = await db.select().from(auditEvents);
+			expect(rows.map(({ action }) => action).sort()).toEqual([
+				"os.app_secret.deleted",
+				"os.app_secret.revealed",
+				"os.app_secret.set",
+				"os.app_secret.set",
+			]);
+			for (const { metadata, ...row } of rows) {
+				expect(row).toMatchObject({
+					resourceType: "app_secret",
+					resourceId: secretId,
+					organizationId: org,
+					actorId: "person-a",
+					actorType: "user",
+				});
+				expect(metadata).toEqual({ appId, platformAdmin: true });
+			}
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("audits real secret, API key, role and push writes and human consent changes", async () => {
 		const sqlite = new DatabaseSync(":memory:");
 		try {

@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
 import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
-import { organizationSecretsContract } from "@tedix/api-contract/contracts/secrets";
+import {
+	appSecretsContract,
+	organizationSecretsContract,
+} from "@tedix/api-contract/contracts/secrets";
 import { roleTemplatesContract } from "@tedix/api-contract/contracts/role-templates";
 import { webPushContract } from "@tedix/api-contract/contracts/web-push";
 import {
+	APP_SECRETS_AUDIT,
 	ORGANIZATION_SECRETS_AUDIT,
 	ORGANIZATION_SETTINGS_AUDIT,
 	ROLE_TEMPLATES_AUDIT,
@@ -17,9 +21,8 @@ import {
  * optional, so five routers shipped with zero audit calls and every test still
  * passed. This walks the OS contracts themselves and forces a decision per
  * mutating verb: registered in an `os-audit-*.ts` registry, or named in
- * `OS_AUDIT_NON_EMITTING` with a reason. It also enforces the split in the
- * other direction — a READ cannot be wired to emit, because a registry key
- * whose contract method is GET fails here.
+ * `OS_AUDIT_NON_EMITTING` with a reason. A sensitive GET requires an
+ * explicit opt-in in its registry.
  */
 
 import { osApprovalRulesContract } from "@tedix/api-contract/contracts/os-approval-rules";
@@ -110,6 +113,11 @@ const DOMAINS: {
 		registry: ORGANIZATION_SECRETS_AUDIT,
 	},
 	{
+		name: "appSecrets",
+		contract: appSecretsContract,
+		registry: APP_SECRETS_AUDIT,
+	},
+	{
 		name: "roleTemplates",
 		contract: roleTemplatesContract,
 		registry: ROLE_TEMPLATES_AUDIT,
@@ -155,6 +163,7 @@ describe("Tedix OS audit coverage", () => {
 				"ORGANIZATION_SETTINGS_AUDIT",
 			]),
 			["organization-secrets", "ORGANIZATION_SECRETS_AUDIT"],
+			["app-secrets", "APP_SECRETS_AUDIT"],
 			["role-templates", "ROLE_TEMPLATES_AUDIT"],
 			["web-push", "WEB_PUSH_AUDIT"],
 			["os-tenant", "OS_TENANT_AUDIT"],
@@ -189,7 +198,7 @@ describe("Tedix OS audit coverage", () => {
 		expect(undecided).toEqual([]);
 	});
 
-	it("cannot wire a read: every registry key names a mutating contract leaf", () => {
+	it("requires an explicit opt-in for audited GETs and rejects other audited reads", () => {
 		for (const domain of DOMAINS) {
 			const leaves = contractLeaves(domain.contract);
 			for (const key of Object.keys(domain.registry)) {
@@ -198,10 +207,17 @@ describe("Tedix OS audit coverage", () => {
 					method,
 					`${domain.name}.${key} names no contract leaf`,
 				).toBeDefined();
-				expect(
-					READ_METHODS.has(method as string),
-					`${domain.name}.${key} is a read (${method}) and must not emit`,
-				).toBe(false);
+				for (const spec of lookupOsAuditSpecs(
+					domain.registry,
+					key.split("."),
+				)) {
+					expect(
+						spec.auditOnGet === true
+							? method === "GET"
+							: !READ_METHODS.has(method!),
+						`${domain.name}.${key} has an audit registration incompatible with ${method}`,
+					).toBe(true);
+				}
 			}
 		}
 	});
