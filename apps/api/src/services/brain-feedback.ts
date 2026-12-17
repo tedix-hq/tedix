@@ -84,7 +84,9 @@ export function feedbackSignalsFromEvidence(
 		);
 	}
 
-	return [{ factIds: allFactIds, signal: "used" }];
+	return outcomeStatus === "success"
+		? [{ factIds: allFactIds, signal: "used" }]
+		: [];
 }
 
 export async function emitFactFeedbackForOutcome(

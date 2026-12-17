@@ -15,9 +15,11 @@ describe("rationale record memory feedback", () => {
 		});
 
 		expect(hasFactEvidence(evidence)).toBe(true);
-		expect(
-			feedbackSignalsFromEvidence(parseEvidencePayload(evidence), "success"),
-		).toEqual([{ factIds: ["fact-from-json"], signal: "used" }]);
+		const payload = parseEvidencePayload(evidence);
+		expect(feedbackSignalsFromEvidence(payload, "unverified")).toEqual([]);
+		expect(feedbackSignalsFromEvidence(payload, "success")).toEqual([
+			{ factIds: ["fact-from-json"], signal: "used" },
+		]);
 	});
 
 	test("extracts historical facts arrays without treating metadata ids as facts", () => {
