@@ -224,11 +224,54 @@ it("routes CMS to the first source and writes its tenant-paid usage", async () =
 	]);
 });
 
+it("rejects a CMS proposal without selected text before calling a model", async () => {
+	await expect(
+		proposeCmsEditorDraft(env, "owner-org", {
+			...input,
+			draft: { ...input.draft, fields: {} },
+		}),
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	expect(gateway).not.toHaveBeenCalled();
+	expect(workers).not.toHaveBeenCalled();
+});
+
+it.each([
+	{ segments: [{ id: "0", text: 42 }] },
+	{
+		segments: [
+			{ id: "0", text: "Title" },
+			{ id: "2", text: "Body" },
+		],
+	},
+])(
+	"rejects malformed CMS model output with BAD_GATEWAY (%j)",
+	async (output) => {
+		gateway.mockResolvedValueOnce(
+			Response.json({
+				choices: [
+					{
+						message: { role: "assistant", content: JSON.stringify(output) },
+						finish_reason: "stop",
+					},
+				],
+				usage: { prompt_tokens: 20, completion_tokens: 10 },
+			}),
+		);
+		await expect(
+			proposeCmsEditorDraft(env, "owner-org", input),
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+		});
+	},
+);
+
 it("refuses a CMS proposal at the gateway spend limit when Tedix fallback is off", async () => {
 	mocks.spend.mockResolvedValue({ costUsd: 1 });
-	await expect(proposeCmsEditorDraft(env, "owner-org", input)).rejects.toThrow(
-		"CMS editing model is unavailable",
-	);
+	await expect(
+		proposeCmsEditorDraft(env, "owner-org", input),
+	).rejects.toMatchObject({
+		code: "SERVICE_UNAVAILABLE",
+	});
 	expect(gateway).not.toHaveBeenCalled();
 	expect(workers).not.toHaveBeenCalled();
 	expect(mocks.usage).not.toHaveBeenCalled();
