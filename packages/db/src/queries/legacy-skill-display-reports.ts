@@ -25,7 +25,6 @@ import {
 	skillRuns as schemaSkillRuns,
 } from "../schema/cognitive";
 import { tediCronExecutions as schemaTediCronExecutions } from "../schema/cron-executions";
-import { harnessVersions as schemaHarnessVersions } from "../schema/harness-versions";
 import { platformCronCheckpoints as schemaPlatformCronCheckpoints } from "../schema/platform-cron-executions";
 import { runtimeSubmissions as schemaRuntimeSubmissions } from "../schema/runtime-submissions";
 import { tediCallCosts as schemaTediCallCosts } from "../schema/tedis";
@@ -44,7 +43,6 @@ export async function readLegacySkillRunFallbacksReport(
 	const skills = coreTable(db, schemaSkillEntries);
 	const runs = coreTable(db, schemaSkillRuns);
 	const submissions = coreTable(db, schemaRuntimeSubmissions);
-	const harness = coreTable(db, schemaHarnessVersions);
 	const approvals = coreTable(db, schemaApprovalRequests);
 	const checkpoints = coreTable(db, schemaPlatformCronCheckpoints);
 	const cron = coreTable(db, schemaTediCronExecutions);
@@ -99,13 +97,6 @@ export async function readLegacySkillRunFallbacksReport(
 			).as("open_workflow_submissions_without_epoch"),
 		})
 		.from(submissions);
-	const [harnessCounts] = await db
-		.select({
-			harnessVersionsWithoutOrg: countWhere(sql`${harness.orgId} IS NULL`).as(
-				"harness_versions_without_org",
-			),
-		})
-		.from(harness);
 	const [approvalCounts] = await db
 		.select({
 			ownerToolApprovalsWithoutDispatchHash: countWhere(
@@ -145,7 +136,6 @@ export async function readLegacySkillRunFallbacksReport(
 			submissionCounts?.openSubmissionsWithoutPhase ?? 0,
 		openWorkflowSubmissionsWithoutEpoch:
 			submissionCounts?.openWorkflowSubmissionsWithoutEpoch ?? 0,
-		harnessVersionsWithoutOrg: harnessCounts?.harnessVersionsWithoutOrg ?? 0,
 		ownerToolApprovalsWithoutDispatchHash:
 			approvalCounts?.ownerToolApprovalsWithoutDispatchHash ?? 0,
 		repoCommitApprovalsWithoutFingerprint:

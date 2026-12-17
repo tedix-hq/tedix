@@ -1,7 +1,6 @@
 import type {
 	LearningFeedbackAttribution,
 	LearningFeedbackMeasurement,
-	LearningImprovementProposal,
 	LearningInteractionEvent,
 } from "@tedix/api-contract/schemas/learning-feedback";
 import {
@@ -27,7 +26,6 @@ import {
 import type {
 	LearningFeedbackAttributionRow,
 	LearningFeedbackMeasurementRow,
-	LearningImprovementProposalRow,
 	LearningInteractionEventRow,
 } from "@tedix/db/schema/learning-feedback";
 
@@ -47,13 +45,6 @@ function learningMeasurementRowToContract(
 	row: LearningFeedbackMeasurementRow,
 ): LearningFeedbackMeasurement {
 	return { ...row, metadata: row.metadata ?? null };
-}
-
-function learningProposalRowToContract(
-	row: LearningImprovementProposalRow,
-): LearningImprovementProposal {
-	const { certificationEvidenceRefs: _persistenceOnly, ...proposal } = row;
-	return proposal;
 }
 
 export async function recordLearningInteraction(
@@ -125,31 +116,23 @@ export async function recordLearningMeasurement(
 export async function proposeLearningImprovement(
 	...args: Parameters<typeof proposeLearningImprovementRow>
 ) {
-	const result = await proposeLearningImprovementRow(...args);
-	return {
-		...result,
-		proposal: learningProposalRowToContract(result.proposal),
-	};
+	return proposeLearningImprovementRow(...args);
 }
 
 export async function getLearningImprovementProposal(
 	...args: Parameters<typeof getLearningImprovementProposalRow>
 ) {
-	const row = await getLearningImprovementProposalRow(...args);
-	return row ? learningProposalRowToContract(row) : null;
+	return getLearningImprovementProposalRow(...args);
 }
 
 export async function updateLearningImprovementProposal(
 	...args: Parameters<typeof updateLearningImprovementProposalRow>
 ) {
-	const row = await updateLearningImprovementProposalRow(...args);
-	return row ? learningProposalRowToContract(row) : null;
+	return updateLearningImprovementProposalRow(...args);
 }
 
 export async function listLearningImprovementProposals(
 	...args: Parameters<typeof listLearningImprovementProposalRows>
 ) {
-	return (await listLearningImprovementProposalRows(...args)).map(
-		learningProposalRowToContract,
-	);
+	return listLearningImprovementProposalRows(...args);
 }

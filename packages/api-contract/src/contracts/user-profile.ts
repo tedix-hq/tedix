@@ -30,12 +30,7 @@ export const UserProfileSchema = z.object({
 		.optional()
 		.describe("True once the human hid the Get started list"),
 	revision: z.number().int().min(1),
-	updatedAt: z
-		.string()
-		.nullable()
-		.describe(
-			"Null only for legacy profile rows that predate update timestamps",
-		),
+	updatedAt: z.string(),
 });
 
 const profileConflictErrors = {

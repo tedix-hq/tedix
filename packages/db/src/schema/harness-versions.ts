@@ -61,9 +61,11 @@ export const harnessVersions = sqliteTable(
 		tediId: text("tedi_id")
 			.notNull()
 			.references(() => tedis.id, { onDelete: "cascade" }),
-		orgId: text("org_id").references(() => organizations.id, {
-			onDelete: "cascade",
-		}),
+		orgId: text("org_id")
+			.notNull()
+			.references(() => organizations.id, {
+				onDelete: "cascade",
+			}),
 		/** Monotonic int or semver, as a string — caller picks the scheme. */
 		version: text("version").notNull(),
 		/** Runtime body class this version targets, if pinned (isolate/container). */
@@ -174,9 +176,11 @@ export const traceBundles = sqliteTable(
 		tediId: text("tedi_id")
 			.notNull()
 			.references(() => tedis.id, { onDelete: "cascade" }),
-		orgId: text("org_id").references(() => organizations.id, {
-			onDelete: "cascade",
-		}),
+		orgId: text("org_id")
+			.notNull()
+			.references(() => organizations.id, {
+				onDelete: "cascade",
+			}),
 		conversationId: text("conversation_id"),
 		runId: text("run_id").notNull(),
 		/** Which harness produced this episode — the join key for eval/attribution. */
@@ -313,9 +317,11 @@ export const harnessEvalResults = sqliteTable(
 		tediId: text("tedi_id")
 			.notNull()
 			.references(() => tedis.id, { onDelete: "cascade" }),
-		orgId: text("org_id").references(() => organizations.id, {
-			onDelete: "cascade",
-		}),
+		orgId: text("org_id")
+			.notNull()
+			.references(() => organizations.id, {
+				onDelete: "cascade",
+			}),
 		/** Aggregate score (scheme-defined; higher is better unless gates say otherwise). */
 		score: real("score").notNull(),
 		/** Per-metric pass/fail map — protected metrics that gate promotion. */
@@ -368,9 +374,11 @@ export const harnessEvalRuns = sqliteTable(
 		tediId: text("tedi_id")
 			.notNull()
 			.references(() => tedis.id, { onDelete: "cascade" }),
-		orgId: text("org_id").references(() => organizations.id, {
-			onDelete: "cascade",
-		}),
+		orgId: text("org_id")
+			.notNull()
+			.references(() => organizations.id, {
+				onDelete: "cascade",
+			}),
 		/** Lane this run scored (search/validation/locked-test/canary). */
 		lane: text("lane").notNull(),
 		taskSetId: text("task_set_id").notNull(),

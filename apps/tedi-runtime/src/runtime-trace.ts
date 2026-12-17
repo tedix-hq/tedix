@@ -764,6 +764,8 @@ export const runtimeTrace = {
 		},
 	): Promise<string | null> {
 		try {
+			const orgId = opts.orgId;
+			if (!orgId) return null;
 			const harnessVersionId = await this.ensureActiveHarnessVersion(
 				opts.platform,
 				opts.tediId,
@@ -793,7 +795,7 @@ export const runtimeTrace = {
 				id: ids.resultId,
 				harnessVersionId,
 				tediId: opts.tediId,
-				orgId: opts.orgId,
+				orgId: orgId,
 				score,
 				gates,
 				passed,
@@ -810,7 +812,7 @@ export const runtimeTrace = {
 				id: ids.runId,
 				harnessVersionId,
 				tediId: opts.tediId,
-				orgId: opts.orgId,
+				orgId: orgId,
 				lane: LIVE_TURN_EVAL_LANE,
 				taskSetId: LIVE_TURN_TASK_SET_ID,
 				total: 1,

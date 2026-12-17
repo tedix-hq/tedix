@@ -61,7 +61,7 @@ export async function listVersions(
 	Array<{
 		version: number;
 		active: boolean;
-		deployedAt: string | null;
+		deployedAt: string;
 		promptSummary: string | null;
 		release: ThemeRelease | null;
 		sourceRevision:

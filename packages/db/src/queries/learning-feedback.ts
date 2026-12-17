@@ -205,7 +205,6 @@ export async function proposeLearningImprovement(
 		...input,
 		promotionRoute: promotionRouteForSubject(input.subjectKind),
 		status: "proposed" as const,
-		certificationEvidenceRefs: [],
 	};
 	const inserted = await db
 		.insert(learningImprovementProposals)

@@ -150,6 +150,7 @@ for (const store of ["d1", "postgres"] as const)
 						etag: "etag-v2",
 						modulesJson: ["entry.mjs"],
 						isActive: false,
+						deployedAt: now,
 					},
 				]);
 			});

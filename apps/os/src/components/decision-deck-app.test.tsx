@@ -188,7 +188,7 @@ async function mount(
 		preferences: { ...DEFAULT_OS_USER_PREFERENCES, timezone: "Europe/Berlin" },
 		source: "stored",
 		revision: 1,
-		updatedAt: null,
+		updatedAt: "2026-12-01T00:00:00.000Z",
 	});
 	writes.learning.events = [];
 	writes.learning.model = learnDecisions({
@@ -289,7 +289,7 @@ async function mount(
 		name: "Morgan",
 		avatarUrl: null,
 		revision: 0,
-		updatedAt: null,
+		updatedAt: "2026-12-01T00:00:00.000Z",
 	});
 	host = document.createElement("div");
 	document.body.append(host);

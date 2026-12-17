@@ -54,7 +54,7 @@ export const tenantBundles = sqliteTable(
 		createdAt: text("created_at")
 			.notNull()
 			.default(sql`(current_timestamp)`),
-		deployedAt: text("deployed_at"),
+		deployedAt: text("deployed_at").notNull(),
 		deployedBy: text("deployed_by"),
 		summary: text("summary"),
 	},

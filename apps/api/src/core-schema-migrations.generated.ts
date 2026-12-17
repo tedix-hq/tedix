@@ -135,4 +135,6 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261217210354_harness-subject-trace-bundle-archive-index",
 	"20261217213830_granular-tool-scopes",
 	"20261217221522_retire-unreserved-cursors",
+	"20261217224404_tighten-legacy-null-columns",
+	"20261217224414_backfill-organization-os-feature",
 ];

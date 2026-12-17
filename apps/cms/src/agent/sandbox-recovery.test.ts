@@ -41,7 +41,7 @@ function fixture() {
 				version: pins.expectedVersion,
 				etag: ETAG,
 				isActive: true,
-				deployedAt: null,
+				deployedAt: "2026-12-01T00:00:00.000Z",
 				summary: null,
 				sourceRevision: { kind: "artifacts_commit", value: ACTIVE_COMMIT },
 			},

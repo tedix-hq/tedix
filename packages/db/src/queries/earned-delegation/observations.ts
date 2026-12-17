@@ -88,10 +88,7 @@ export async function recordCompetencyObservation(
 				and(
 					eq(harnessEvalRuns.id, input.evaluationRunId),
 					eq(harnessEvalRuns.tediId, input.tediId),
-					or(
-						eq(harnessEvalRuns.orgId, input.organizationId),
-						isNull(harnessEvalRuns.orgId),
-					),
+					eq(harnessEvalRuns.orgId, input.organizationId),
 				),
 			)
 			.limit(1),

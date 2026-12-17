@@ -36,7 +36,7 @@ function fixture(slug = "acme") {
 		CREATE TABLE cms_deprovision_operations (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'queued');
 		CREATE TABLE tenant_bundles (
 			slug TEXT NOT NULL, version INTEGER NOT NULL, is_active INTEGER NOT NULL,
-			source_revision TEXT, etag TEXT
+			source_revision TEXT, etag TEXT, deployed_at TEXT NOT NULL
 		);
 	`);
 	const insertSite = (siteId: string) => {
@@ -140,7 +140,7 @@ describe("CMS deploy workflow admission", () => {
 		const { sqlite, db } = fixture();
 		try {
 			sqlite.exec(
-				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision) VALUES ('acme', 38, 1, 'artifacts-commit:abc')",
+				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision,deployed_at) VALUES ('acme', 38, 1, 'artifacts-commit:abc', '2026-12-01T00:00:00.000Z')",
 			);
 			const flow = workflow();
 			await expect(
@@ -197,7 +197,7 @@ describe("CMS deploy workflow admission", () => {
 		const { sqlite, db } = fixture();
 		try {
 			sqlite.exec(
-				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision) VALUES ('acme', 7, 1, 'artifacts-commit:abc')",
+				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision,deployed_at) VALUES ('acme', 7, 1, 'artifacts-commit:abc', '2026-12-01T00:00:00.000Z')",
 			);
 			const flow = workflow();
 			const sourceCommit = "a".repeat(40);
@@ -312,7 +312,7 @@ describe("CMS deploy workflow admission", () => {
 				sourceCommit,
 			});
 			sqlite.exec(
-				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision) VALUES ('acme', 1, 1, 'artifacts-commit:abc')",
+				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision,deployed_at) VALUES ('acme', 1, 1, 'artifacts-commit:abc', '2026-12-01T00:00:00.000Z')",
 			);
 			expect(
 				await startCmsDeployWorkflow({
@@ -348,7 +348,7 @@ describe("CMS deploy workflow admission", () => {
 				stageOnly: true,
 			});
 			sqlite.exec(
-				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision) VALUES ('acme', 2, 1, 'artifacts-commit:abc')",
+				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision,deployed_at) VALUES ('acme', 2, 1, 'artifacts-commit:abc', '2026-12-01T00:00:00.000Z')",
 			);
 			const second = await startCmsDeployWorkflow({
 				workflow: flow,
@@ -375,7 +375,7 @@ describe("CMS deploy workflow admission", () => {
 				orgSlug: "acme",
 			});
 			sqlite.exec(
-				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision) VALUES ('acme', 1, 1, NULL)",
+				"INSERT INTO tenant_bundles (slug,version,is_active,source_revision,deployed_at) VALUES ('acme', 1, 1, NULL, '2026-12-01T00:00:00.000Z')",
 			);
 			const second = await startCmsDeployWorkflow({
 				workflow: flow,

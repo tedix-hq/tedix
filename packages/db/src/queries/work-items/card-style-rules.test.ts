@@ -101,8 +101,8 @@ function proposal(
 			`INSERT INTO learning_improvement_proposals
 				(id, organization_id, client_proposal_id, scope_kind, scope_id, issue_key,
 				 subject_kind, subject_id, promotion_route, recommendation, evidence_event_ids,
-				 certification_evidence_refs, proposed_by_type, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, 'card-style:email', ?, ?, 'personal_memory', 'Prefer short sentences.', '[]', '[]', 'user',
+				 proposed_by_type, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, 'card-style:email', ?, ?, 'personal_memory', 'Prefer short sentences.', '[]', 'user',
 				'2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z')`,
 		)
 		.run(

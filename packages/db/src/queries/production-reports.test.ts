@@ -6,7 +6,6 @@ import { tediApprovalRequests } from "../schema/approvals";
 import { appCatalog, appCatalogSyncLogs } from "../schema/catalog";
 import { skillEntries, skillRuns } from "../schema/cognitive";
 import { tediCronExecutions } from "../schema/cron-executions";
-import { harnessVersions } from "../schema/harness-versions";
 import { organizations } from "../schema/organizations";
 import { platformCronCheckpoints } from "../schema/platform-cron-executions";
 import { runtimeSubmissions } from "../schema/runtime-submissions";
@@ -222,17 +221,6 @@ describe.each(["d1", "postgres"] as const)(
 				}),
 				submission("sub-current", "running"),
 			]);
-			const harness = (id: string, orgId: string | null) => ({
-				id,
-				tediId,
-				orgId,
-				version: id,
-				components: {},
-				createdAt: "2026-12-01T00:00:00Z",
-			});
-			await db
-				.insert(coreTable(db, harnessVersions))
-				.values([harness("hv-null", null), harness("hv-org", "org-1")]);
 			const approval = (
 				id: string,
 				status: "pending" | "approved" | "rejected",
@@ -315,7 +303,6 @@ describe.each(["d1", "postgres"] as const)(
 				submissionsWithoutPhase: 2,
 				openSubmissionsWithoutPhase: 1,
 				openWorkflowSubmissionsWithoutEpoch: 2,
-				harnessVersionsWithoutOrg: 1,
 				ownerToolApprovalsWithoutDispatchHash: 1,
 				repoCommitApprovalsWithoutFingerprint: 1,
 				commitmentWakeCheckpointRows: 1,

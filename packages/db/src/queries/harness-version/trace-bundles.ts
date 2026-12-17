@@ -64,7 +64,7 @@ export async function listTraceBundles(
 	const table = coreTable(db, traceBundles);
 	const conditions = [
 		eq(table.tediId, options.tediId),
-		or(eq(table.orgId, options.organizationId), isNull(table.orgId)),
+		eq(table.orgId, options.organizationId),
 	];
 	if (options.bundleId !== undefined) {
 		conditions.push(eq(table.id, options.bundleId));
@@ -580,9 +580,9 @@ export async function recordTraceBundle(
 	if (
 		!version ||
 		!tedi ||
-		tedi.organizationId !== (bundle.orgId ?? null) ||
+		tedi.organizationId !== bundle.orgId ||
 		version.tediId !== bundle.tediId ||
-		(version.orgId !== null && version.orgId !== (bundle.orgId ?? null))
+		version.orgId !== bundle.orgId
 	) {
 		return false;
 	}
@@ -597,7 +597,7 @@ export async function recordTraceBundle(
 	if (
 		existing &&
 		(existing.tediId !== bundle.tediId ||
-			existing.orgId !== (bundle.orgId ?? null) ||
+			existing.orgId !== bundle.orgId ||
 			existing.runId !== bundle.runId)
 	) {
 		return false;
@@ -609,7 +609,7 @@ export async function recordTraceBundle(
 			.values({
 				id: bundle.id,
 				tediId: bundle.tediId,
-				orgId: bundle.orgId ?? null,
+				orgId: bundle.orgId,
 				conversationId: bundle.conversationId ?? null,
 				runId: bundle.runId,
 				harnessVersionId: bundle.harnessVersionId,
@@ -640,7 +640,7 @@ export async function recordTraceBundle(
 		)[0];
 		return (
 			persisted?.tediId === bundle.tediId &&
-			persisted.orgId === (bundle.orgId ?? null) &&
+			persisted.orgId === bundle.orgId &&
 			persisted.runId === bundle.runId
 		);
 	}
@@ -680,7 +680,7 @@ export async function recordTraceBundle(
 			and(
 				eq(table.id, bundle.id),
 				eq(table.tediId, bundle.tediId),
-				bundle.orgId ? eq(table.orgId, bundle.orgId) : isNull(table.orgId),
+				eq(table.orgId, bundle.orgId),
 			),
 		);
 	return true;

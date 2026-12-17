@@ -133,7 +133,7 @@ export async function recordHarnessVersion(
 		.values({
 			id: version.id,
 			tediId: version.tediId,
-			orgId: version.orgId ?? null,
+			orgId: version.orgId,
 			version: version.version,
 			runtimeKind: version.runtimeKind ?? null,
 			components: version.components ?? {},

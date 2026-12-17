@@ -99,7 +99,7 @@ function ownershipFixture() {
 			('hv-1', 'tedi-1', 'org-1', '1', '2026-09-22T00:00:00.000Z'),
 			('hv-peer', 'tedi-peer', 'org-1', '1', '2026-09-22T00:00:00.000Z'),
 			('hv-2', 'tedi-2', 'org-2', '1', '2026-09-22T00:00:00.000Z'),
-			('hv-legacy', 'tedi-1', NULL, '0', '2026-09-22T00:00:00.000Z');
+			('hv-1b', 'tedi-1', 'org-1', '2', '2026-09-23T00:00:00.000Z');
 	`);
 	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
 }
@@ -196,7 +196,7 @@ function traceBundle(over: Partial<TraceBundle> = {}): TraceBundle {
 }
 
 describe("harness eval ownership boundary", () => {
-	it("accepts exact ownership and legacy null-org versions using canonical tedi org", async () => {
+	it("accepts exact ownership using the canonical tedi org", async () => {
 		const { db } = ownershipFixture();
 		expect(
 			await recordEvalResult(
@@ -209,7 +209,7 @@ describe("harness eval ownership boundary", () => {
 			),
 		).toBe(true);
 		expect(
-			await recordEvalRun(db, evalRun({ harnessVersionId: "hv-legacy" })),
+			await recordEvalRun(db, evalRun({ harnessVersionId: "hv-1b" })),
 		).toBe(true);
 	});
 
@@ -233,7 +233,7 @@ describe("harness eval ownership boundary", () => {
 		expect(
 			await recordEvalResult(
 				db,
-				evalResult({ ...ownedResult, harnessVersionId: "hv-legacy" }),
+				evalResult({ ...ownedResult, harnessVersionId: "hv-1b" }),
 			),
 		).toBe(false);
 		expect(
@@ -358,7 +358,7 @@ describe("harness eval ownership boundary", () => {
 		expect(
 			await recordTraceBundle(
 				db,
-				traceBundle({ harnessVersionId: "hv-legacy", artifactIds: ["a-1"] }),
+				traceBundle({ harnessVersionId: "hv-1b", artifactIds: ["a-1"] }),
 			),
 		).toBe(true);
 		expect(

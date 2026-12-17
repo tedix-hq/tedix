@@ -39,7 +39,9 @@ export const users = sqliteTable(
 
 		// Timestamps
 		createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`),
-		updatedAt: text("updated_at").default(sql`(CURRENT_TIMESTAMP)`),
+		updatedAt: text("updated_at")
+			.notNull()
+			.default(sql`(CURRENT_TIMESTAMP)`),
 	},
 	(table) => [
 		unique("uniq_users_email").on(table.email),

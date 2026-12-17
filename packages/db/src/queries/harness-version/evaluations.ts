@@ -90,9 +90,7 @@ export async function listEvalResults(
 	options: ListEvalResultsOptions,
 ): Promise<HarnessEvalResultRow[]> {
 	const table = coreTable(db, harnessEvalResults);
-	const conditions = [
-		or(eq(table.orgId, options.organizationId), isNull(table.orgId)),
-	];
+	const conditions = [eq(table.orgId, options.organizationId)];
 	if (options.resultId !== undefined) {
 		conditions.push(eq(table.id, options.resultId));
 	}
@@ -246,9 +244,9 @@ export async function recordEvalResult(
 	if (
 		!version ||
 		!tedi ||
-		tedi.organizationId !== (result.orgId ?? null) ||
+		tedi.organizationId !== result.orgId ||
 		version.tediId !== result.tediId ||
-		(version.orgId !== null && version.orgId !== (result.orgId ?? null))
+		version.orgId !== result.orgId
 	) {
 		return false;
 	}
@@ -258,7 +256,7 @@ export async function recordEvalResult(
 			id: result.id,
 			harnessVersionId: result.harnessVersionId,
 			tediId: result.tediId,
-			orgId: result.orgId ?? null,
+			orgId: result.orgId,
 			score: result.score,
 			gates: result.gates ?? {},
 			passed: result.passed,
@@ -279,7 +277,7 @@ export async function recordEvalResult(
 	return (
 		persisted?.harnessVersionId === result.harnessVersionId &&
 		persisted.tediId === result.tediId &&
-		persisted.orgId === (result.orgId ?? null) &&
+		persisted.orgId === result.orgId &&
 		persisted.score === result.score &&
 		sameJson(persisted.gates, result.gates ?? {}) &&
 		persisted.passed === result.passed &&
@@ -319,9 +317,9 @@ export async function recordEvalRun(
 	if (
 		!version ||
 		!tedi ||
-		tedi.organizationId !== (run.orgId ?? null) ||
+		tedi.organizationId !== run.orgId ||
 		version.tediId !== run.tediId ||
-		(version.orgId !== null && version.orgId !== (run.orgId ?? null))
+		version.orgId !== run.orgId
 	) {
 		return false;
 	}
@@ -331,7 +329,7 @@ export async function recordEvalRun(
 			id: run.id,
 			harnessVersionId: run.harnessVersionId,
 			tediId: run.tediId,
-			orgId: run.orgId ?? null,
+			orgId: run.orgId,
 			lane: run.lane,
 			taskSetId: run.taskSetId,
 			total: run.total,
@@ -357,7 +355,7 @@ export async function recordEvalRun(
 	return (
 		persisted?.harnessVersionId === run.harnessVersionId &&
 		persisted.tediId === run.tediId &&
-		persisted.orgId === (run.orgId ?? null) &&
+		persisted.orgId === run.orgId &&
 		persisted.lane === run.lane &&
 		persisted.taskSetId === run.taskSetId &&
 		persisted.total === run.total &&

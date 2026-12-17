@@ -664,7 +664,7 @@ export async function uploadTenantBundle(
 			r2Prefix,
 			mainModule,
 			modules,
-			deployedAt: reserved.deployedAt ?? deployedAt,
+			deployedAt: reserved.deployedAt,
 			sourceRevision: normalizedSourceRevision,
 			humanAuthority: "unchanged",
 		};
@@ -822,7 +822,7 @@ export async function listTenantBundleVersions(
 		version: number;
 		etag: string;
 		isActive: boolean;
-		deployedAt: string | null;
+		deployedAt: string;
 		summary: string | null;
 		sourceRevision: TenantBundleSourceRevision | null;
 	}>

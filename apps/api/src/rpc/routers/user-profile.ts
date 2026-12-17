@@ -61,7 +61,7 @@ async function profileOutput(
 		name: user.name ?? null,
 		avatarUrl,
 		revision: user.profileRevision,
-		updatedAt: user.updatedAt ?? null,
+		updatedAt: user.updatedAt,
 		welcomeCompleted: accountIsNewSince(user.createdAt, WELCOME_SINCE)
 			? welcome?.completed === true
 			: true,

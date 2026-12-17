@@ -43,7 +43,7 @@ it("offers the other person even when they share the requester's name", () => {
 		name: "Alex",
 		avatarUrl: null,
 		revision: 0,
-		updatedAt: null,
+		updatedAt: "2026-12-01T00:00:00.000Z",
 		welcomeCompleted: true,
 	});
 	client.setQueryData(
@@ -69,7 +69,7 @@ it("offers the other person even when they share the requester's name", () => {
 				inviteAcceptedAt: null,
 				lastActiveAt: null,
 				createdAt: null,
-				updatedAt: null,
+				updatedAt: "2026-12-01T00:00:00.000Z",
 			})),
 			pagination: { limit: 100, offset: 0, total: 2, hasMore: false },
 		},

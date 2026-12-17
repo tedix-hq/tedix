@@ -529,8 +529,10 @@ export async function createOrganization(
 	const id = crypto.randomUUID();
 	const now = new Date().toISOString();
 
-	const features =
-		data.features ?? DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.starter;
+	const features = {
+		...(data.features ?? DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.starter),
+		os: data.features?.os === true,
+	};
 	const usesManagedSettlement = options.settlementMode === "managed";
 	const periodStart = now;
 	// A non-trial period is ONE MONTH from its start, derived the same way
@@ -736,12 +738,12 @@ export function buildApplyOrganizationPlanFeaturesStatement(
 		.update(organizations)
 		.set({
 			// OS provisioning is an explicit lifecycle setting, not a plan
-			// entitlement. Preserve its boolean value atomically so a Stripe
-			// plan update cannot make an existing tenant hostname disappear.
+			// entitlement. Preserve it atomically so a Stripe plan update cannot
+			// make an existing tenant hostname disappear.
 			features:
 				coreStore(db) === "postgres"
-					? sql`${jsonParameter(db, DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier])} || CASE WHEN jsonb_typeof(${organizations.features} -> 'os') = 'boolean' THEN jsonb_build_object('os', ${organizations.features} -> 'os') ELSE '{}'::jsonb END`
-					: sql`json_patch(${JSON.stringify(DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier])}, CASE json_type(${organizations.features}, '$.os') WHEN 'true' THEN '{"os":true}' WHEN 'false' THEN '{"os":false}' ELSE '{}' END)`,
+					? sql`${jsonParameter(db, DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier])} || jsonb_build_object('os', ${organizations.features} -> 'os')`
+					: sql`json_patch(${JSON.stringify(DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier])}, json_object('os', json(${organizations.features} -> '$.os')))`,
 			updatedAt: now,
 		})
 		.where(and(eq(organizations.id, id), guard));

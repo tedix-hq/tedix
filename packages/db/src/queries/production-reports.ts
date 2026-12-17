@@ -68,7 +68,6 @@ export interface LegacySkillRunFallbacksReport {
 	openSubmissionsWithoutPhase: number;
 	/** Open skill_workflow submissions whose metadata has no workflowExecutionEpoch. */
 	openWorkflowSubmissionsWithoutEpoch: number;
-	harnessVersionsWithoutOrg: number;
 	/** Pending or approved, unconsumed owner tool approvals without target.dispatchHash. */
 	ownerToolApprovalsWithoutDispatchHash: number;
 	/** Pending or approved repo commit approvals without a changeFingerprint. */

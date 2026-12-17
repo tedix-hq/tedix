@@ -4629,7 +4629,7 @@ export const harnessEvalResults = pgTable(
 		id: text("id").primaryKey(),
 		harnessVersionId: text("harness_version_id").notNull(),
 		tediId: text("tedi_id").notNull(),
-		orgId: text("org_id"),
+		orgId: text("org_id").notNull(),
 		score: doublePrecision("score").notNull(),
 		gates: jsonb("gates").notNull().default({}),
 		passed: boolean("passed").notNull().default(false),
@@ -4676,7 +4676,7 @@ export const harnessEvalRuns = pgTable(
 		id: text("id").primaryKey(),
 		harnessVersionId: text("harness_version_id").notNull(),
 		tediId: text("tedi_id").notNull(),
-		orgId: text("org_id"),
+		orgId: text("org_id").notNull(),
 		lane: text("lane").notNull(),
 		taskSetId: text("task_set_id").notNull(),
 		total: bigint("total", { mode: "number" }).notNull().default(0),
@@ -4920,7 +4920,7 @@ export const harnessVersions = pgTable(
 	{
 		id: text("id").primaryKey(),
 		tediId: text("tedi_id").notNull(),
-		orgId: text("org_id"),
+		orgId: text("org_id").notNull(),
 		version: text("version").notNull(),
 		runtimeKind: text("runtime_kind"),
 		components: jsonb("components").notNull().default({}),
@@ -5698,7 +5698,6 @@ export const learningImprovementProposals = pgTable(
 		attributionId: text("attribution_id"),
 		baselineMeasurementId: text("baseline_measurement_id"),
 		followupMeasurementId: text("followup_measurement_id"),
-		certificationEvidenceRefs: jsonb("certification_evidence_refs").notNull(),
 		evaluationNote: text("evaluation_note"),
 		reviewReason: text("review_reason"),
 		proposedByType: text("proposed_by_type").notNull(),
@@ -12064,7 +12063,7 @@ export const tenantBundles = pgTable(
 					"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
 				),
 			),
-		deployedAt: text("deployed_at"),
+		deployedAt: text("deployed_at").notNull(),
 		deployedBy: text("deployed_by"),
 		summary: text("summary"),
 	},
@@ -12294,7 +12293,7 @@ export const traceBundles = pgTable(
 	{
 		id: text("id").primaryKey(),
 		tediId: text("tedi_id").notNull(),
-		orgId: text("org_id"),
+		orgId: text("org_id").notNull(),
 		conversationId: text("conversation_id"),
 		runId: text("run_id").notNull(),
 		harnessVersionId: text("harness_version_id").notNull(),
@@ -12417,11 +12416,13 @@ export const users = pgTable(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
 			),
 		),
-		updatedAt: text("updated_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+		updatedAt: text("updated_at")
+			.notNull()
+			.default(
+				sql.raw(
+					"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+				),
 			),
-		),
 	},
 	(t) => [
 		uniqueIndex("uniq_users_email").on(t["email"]),

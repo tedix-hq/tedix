@@ -67,7 +67,6 @@ export async function getTenantBundleSummary(
 		lastDeployedAt:
 			rows
 				.map((row) => row.deployedAt)
-				.filter((value): value is string => Boolean(value))
 				.sort()
 				.at(-1) ?? null,
 	};
@@ -76,9 +75,7 @@ export async function getTenantBundleSummary(
 export async function listTenantBundleRecoveryPoints(
 	db: DbClient,
 	slug: string,
-): Promise<
-	Array<{ version: number; deployedAt: string | null; active: boolean }>
-> {
+): Promise<Array<{ version: number; deployedAt: string; active: boolean }>> {
 	const tenantBundles = coreTable(db, schemaTenantBundles);
 	const rows = await db
 		.select({

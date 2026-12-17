@@ -16,12 +16,12 @@ test("retention protects active, future, newest compressed and captured generati
 		for (let version = 1; version <= 12; version++) {
 			sqlite
 				.prepare(
-					"INSERT INTO tenant_bundles (id,slug,version,modules_json,is_active) VALUES (?,?,?,?,?)",
+					"INSERT INTO tenant_bundles (id,slug,version,modules_json,is_active,deployed_at) VALUES (?,?,?,?,?,'2026-12-01T00:00:00.000Z')",
 				)
 				.run(`a${version}`, "acme", version, "[]", version === 11 ? 1 : 0);
 		}
 		sqlite.exec(
-			"INSERT INTO tenant_bundles (id,slug,version,modules_json,is_active) VALUES ('other','other',1,'[]',1)",
+			"INSERT INTO tenant_bundles (id,slug,version,modules_json,is_active,deployed_at) VALUES ('other','other',1,'[]',1,'2026-12-01T00:00:00.000Z')",
 		);
 		const db = createDbQueryClient(createD1Facade(sqlite));
 		const evidence = {

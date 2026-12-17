@@ -1,0 +1,138 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "630285e9-a8ca-4f26-ac97-e87f450667af",
+	"prevIds": ["0678d21d-eb5b-4e9f-a869-9e8a62d0a97d"],
+	"footprints": [
+		{
+			"statementType": "drop_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"learning_improvement_proposals",
+				"certification_evidence_refs"
+			],
+			"writes": [
+				"s|col|public.learning_improvement_proposals.certification_evidence_refs",
+				"n|col|public.learning_improvement_proposals.certification_evidence_refs",
+				"e|col|public.learning_improvement_proposals.certification_evidence_refs"
+			],
+			"reads": ["n|tbl|public.learning_improvement_proposals", "n|sch|public"]
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "harness_eval_results", "org_id"],
+			"writes": ["s|colprop|public.harness_eval_results.org_id.notNull"],
+			"reads": [
+				"n|tbl|public.harness_eval_results",
+				"n|sch|public",
+				"n|col|public.harness_eval_results.org_id"
+			],
+			"sqlHash": "8f47732af2a7881e"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "harness_eval_runs", "org_id"],
+			"writes": ["s|colprop|public.harness_eval_runs.org_id.notNull"],
+			"reads": [
+				"n|tbl|public.harness_eval_runs",
+				"n|sch|public",
+				"n|col|public.harness_eval_runs.org_id"
+			],
+			"sqlHash": "19e22f52e3593b4e"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "harness_versions", "org_id"],
+			"writes": ["s|colprop|public.harness_versions.org_id.notNull"],
+			"reads": [
+				"n|tbl|public.harness_versions",
+				"n|sch|public",
+				"n|col|public.harness_versions.org_id"
+			],
+			"sqlHash": "53a1b0474608c9b4"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "tenant_bundles", "deployed_at"],
+			"writes": ["s|colprop|public.tenant_bundles.deployed_at.notNull"],
+			"reads": [
+				"n|tbl|public.tenant_bundles",
+				"n|sch|public",
+				"n|col|public.tenant_bundles.deployed_at"
+			],
+			"sqlHash": "d46576d072b967c3"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "trace_bundles", "org_id"],
+			"writes": ["s|colprop|public.trace_bundles.org_id.notNull"],
+			"reads": [
+				"n|tbl|public.trace_bundles",
+				"n|sch|public",
+				"n|col|public.trace_bundles.org_id"
+			],
+			"sqlHash": "0b80d9a9f1eb6cb5"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "users", "updated_at"],
+			"writes": ["s|colprop|public.users.updated_at.notNull"],
+			"reads": [
+				"n|tbl|public.users",
+				"n|sch|public",
+				"n|col|public.users.updated_at"
+			],
+			"sqlHash": "ad0f5100c8c4e90e"
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"learning_improvement_proposals\",\"certification_evidence_refs\"]"
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"harness_eval_results\",\"org_id\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"harness_eval_runs\",\"org_id\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"harness_versions\",\"org_id\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"tenant_bundles\",\"deployed_at\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"trace_bundles\",\"org_id\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"users\",\"updated_at\"]",
+			"set": {
+				"notNull": true
+			}
+		}
+	]
+}

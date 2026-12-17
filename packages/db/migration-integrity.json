@@ -2536,6 +2536,14 @@
 		{
 			"name": "20261217220632_retire-unreserved-cursors/migration.sql",
 			"sha256": "f07630f57b385ca979bd1ac721e7b55d252f4689e6be934a83736fae99a1d374"
+		},
+		{
+			"name": "20261217224403_tighten-legacy-null-columns/migration.sql",
+			"sha256": "e15aef225dc7600696912c93ac7abd6581685af79664a1a24a46e0119a26c595"
+		},
+		{
+			"name": "20261217224412_backfill-organization-os-feature/migration.sql",
+			"sha256": "ab3e1fc60a7795b2e4e41ebd8bfe5ed4397ef56b1d045c870d36af6d7bd6f8b3"
 		}
 	]
 }

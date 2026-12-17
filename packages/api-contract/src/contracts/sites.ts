@@ -58,12 +58,7 @@ const SiteResourceSchema = z.object({
 const RecoveryPointSchema = z.object({
 	id: z.string(),
 	label: z.string(),
-	createdAt: z
-		.string()
-		.nullable()
-		.describe(
-			"Null only when a legacy recovery point predates deployment timestamps",
-		),
+	createdAt: z.string(),
 	active: z.boolean(),
 });
 

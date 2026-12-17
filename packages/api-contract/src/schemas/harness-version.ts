@@ -126,7 +126,7 @@ export const HarnessVersionSchema = z.object({
 	id: z.string(),
 	tediId: z.string(),
 	/** Org scope — trace/version rows are tenant-isolated. */
-	orgId: z.string().optional(),
+	orgId: z.string(),
 	/**
 	 * Monotonic int (`"7"`) or semver (`"1.4.0"`) — kept as a string so callers
 	 * may choose either scheme without a schema change. Ordering within a tedi
@@ -200,7 +200,7 @@ export type HarnessSubjectVersion = z.infer<typeof HarnessSubjectVersionSchema>;
 export const TraceBundleSchema = z.object({
 	id: z.string(),
 	tediId: z.string(),
-	orgId: z.string().optional(),
+	orgId: z.string(),
 	conversationId: z.string().optional(),
 	runId: z.string(),
 	/** Which harness produced this episode — the join key for eval/attribution. */
@@ -365,7 +365,7 @@ export const HarnessEvalResultSchema = z.object({
 	id: z.string(),
 	harnessVersionId: z.string(),
 	tediId: z.string(),
-	orgId: z.string().optional(),
+	orgId: z.string(),
 	/** Aggregate score (scheme-defined; higher is better unless gates say otherwise). */
 	score: z.number(),
 	/** Per-metric pass/fail map — protected metrics that gate promotion. */
@@ -573,7 +573,7 @@ export const HarnessEvalRunSchema = z.object({
 	id: z.string(),
 	harnessVersionId: z.string(),
 	tediId: z.string(),
-	orgId: z.string().optional(),
+	orgId: z.string(),
 	/** Which lane this run scored (search/validation/locked-test/canary). */
 	lane: z.string(),
 	taskSetId: z.string(),

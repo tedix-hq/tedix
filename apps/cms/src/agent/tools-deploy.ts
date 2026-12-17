@@ -719,7 +719,7 @@ export function registerDeployTools(
 							z.object({
 								version: z.number().int(),
 								active: z.boolean(),
-								deployedAt: z.string().nullable(),
+								deployedAt: z.string(),
 								promptSummary: z.string().nullable(),
 								release: themeReleaseSchema.nullable().optional(),
 								sourceRevision: z

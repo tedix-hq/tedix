@@ -6774,7 +6774,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"attribution_id": "value",
 			"baseline_measurement_id": "value",
 			"followup_measurement_id": "value",
-			"certification_evidence_refs": "json",
 			"evaluation_note": "value",
 			"review_reason": "value",
 			"proposed_by_type": "value",

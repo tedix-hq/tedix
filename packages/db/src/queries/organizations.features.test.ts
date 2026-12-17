@@ -57,7 +57,7 @@ const METADATA = {
 async function seedOrganization(
 	db: DbClient,
 	id: string,
-	provisioning: { os?: boolean } = { os: true },
+	provisioning: { os: boolean } = { os: true },
 ) {
 	await db.insert(organizations).values({
 		id,
@@ -123,10 +123,9 @@ describe("buildApplyOrganizationPlanFeaturesStatement", () => {
 		expect(updated.updatedAt).toBe(FUTURE);
 	});
 
-	it("preserves disabled and legacy absent OS provisioning through plan changes", async () => {
+	it("preserves disabled OS provisioning through plan changes", async () => {
 		const db = setup();
 		await seedOrganization(db, "org-disabled", { os: false });
-		await seedOrganization(db, "org-legacy", {});
 		for (const tier of ["business", "starter"] as const) {
 			await buildApplyOrganizationPlanFeaturesStatement(
 				db,
@@ -134,19 +133,11 @@ describe("buildApplyOrganizationPlanFeaturesStatement", () => {
 				tier,
 				NOW,
 			);
-			await buildApplyOrganizationPlanFeaturesStatement(
-				db,
-				"org-legacy",
-				tier,
-				NOW,
-			);
 			const disabled = (await getOrganizationById(db, "org-disabled"))!;
-			const legacy = (await getOrganizationById(db, "org-legacy"))!;
 			expect(disabled.features).toEqual({
 				...DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier],
 				os: false,
 			});
-			expect(legacy.features?.os).toBeUndefined();
 		}
 	});
 });

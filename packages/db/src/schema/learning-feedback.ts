@@ -331,13 +331,6 @@ export const learningImprovementProposals = sqliteTable(
 			() => learningFeedbackMeasurements.id,
 			{ onDelete: "set null" },
 		),
-		// Kept for additive D1 compatibility with the first operator schema. This
-		// field is no longer accepted from callers or treated as certification.
-		certificationEvidenceRefs: text("certification_evidence_refs", {
-			mode: "json",
-		})
-			.$type<string[]>()
-			.notNull(),
 		evaluationNote: text("evaluation_note"),
 		reviewReason: text("review_reason"),
 		proposedByType: text("proposed_by_type", {
