@@ -79,7 +79,7 @@ export const deleteWorkspace = adminOs.workspaces.delete.handler(
 		});
 		if (workspace.status !== "archived") {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Archive this workspace before you delete it permanently.",
 			);
 		}
@@ -89,7 +89,7 @@ export const deleteWorkspace = adminOs.workspaces.delete.handler(
 		};
 		const refuseInstallation = () =>
 			createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"A partner app installation uses this workspace. Move or remove the installation before deleting it. You can keep the workspace archived.",
 			);
 		if (await hasProviderInstallationForWorkspace(queryDb(context), scope)) {

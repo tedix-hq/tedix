@@ -373,7 +373,7 @@ describe("workspaces", () => {
 		await expect(
 			c.org1.workspaces.delete({ workspaceId: workspace.id }),
 		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
+			code: "CONFLICT",
 			message: "Archive this workspace before you delete it permanently.",
 		});
 		await c.org1.workspaces.archive({ workspaceId: workspace.id });
@@ -469,7 +469,7 @@ describe("workspaces", () => {
 			await expect(
 				c.org1.workspaces.delete({ workspaceId: workspace.id }),
 			).rejects.toMatchObject({
-				code: "BAD_REQUEST",
+				code: "CONFLICT",
 				message:
 					"A partner app installation uses this workspace. Move or remove the installation before deleting it. You can keep the workspace archived.",
 			});
