@@ -1,4 +1,4 @@
-import { errorMessage } from "../lib/orpc-error";
+import { errorMessage, isConflictError } from "../lib/orpc-error";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -46,6 +46,11 @@ export function ScheduleDialog({
 		},
 		onError: refresh,
 	});
+	const conflict = isConflictError(save.error);
+	const saveDisabled = save.isPending || conflict;
+	const clearRetryableError = () => {
+		if (save.isError && !conflict) save.reset();
+	};
 	return (
 		<Dialog
 			open
@@ -62,7 +67,7 @@ export function ScheduleDialog({
 					className="grid gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						save.mutate();
+						if (!saveDisabled) save.mutate();
 					}}
 				>
 					<div className="grid gap-1">
@@ -71,7 +76,10 @@ export function ScheduleDialog({
 							id="work-start-date"
 							aria-label="Start date"
 							value={start}
-							onChange={setStart}
+							onChange={(value) => {
+								setStart(value);
+								clearRetryableError();
+							}}
 						/>
 					</div>
 					<div className="grid gap-1">
@@ -83,7 +91,10 @@ export function ScheduleDialog({
 							max={3650}
 							step={1}
 							value={duration}
-							onChange={(event) => setDuration(event.target.value)}
+							onChange={(event) => {
+								setDuration(event.target.value);
+								clearRetryableError();
+							}}
 						/>
 					</div>
 					{save.isError ? (
@@ -94,23 +105,25 @@ export function ScheduleDialog({
 									"Your changes could not be saved. Try again.",
 								)}
 							</Text>
-							<Button
-								type="button"
-								variant="secondary"
-								onClick={async () => {
-									await refresh();
-									close();
-								}}
-							>
-								Reload latest
-							</Button>
+							{conflict ? (
+								<Button
+									type="button"
+									variant="secondary"
+									onClick={async () => {
+										await refresh();
+										close();
+									}}
+								>
+									Reload latest
+								</Button>
+							) : null}
 						</div>
 					) : null}
 					<DialogFooter>
 						<Button
 							loading={save.isPending}
 							type="submit"
-							disabled={save.isPending || save.isError}
+							disabled={saveDisabled}
 						>
 							Save dates
 						</Button>
