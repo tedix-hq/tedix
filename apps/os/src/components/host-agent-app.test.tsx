@@ -7,6 +7,7 @@ import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operation
 import { osQuery } from "@/lib/os-query-options";
 import { TooltipProvider } from "./kumo/tooltip";
 import { HostAgentApp } from "./host-agent-app";
+import { RunActivity, RunStatusBadge } from "./host-agent-sections";
 
 vi.mock("@/lib/api", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/api")>()),
@@ -14,6 +15,60 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 		yield "heartbeat";
 	},
 }));
+
+it("distinguishes a pending step read, a failed read, and a run with no steps", async () => {
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false, retry: false } },
+	});
+	const workItemId = "work";
+	const stepQuery = (attemptId: string) =>
+		osQuery.workItems.listAttemptSteps.queryOptions({
+			input: { id: workItemId, attemptId, mode: "snapshot", limit: 1 },
+		});
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	try {
+		client.setQueryData(stepQuery("empty").queryKey, {
+			attemptId: "empty",
+			live: true,
+			steps: [],
+			messages: [],
+		});
+		await expect(
+			client.fetchQuery({
+				queryKey: stepQuery("failed").queryKey,
+				queryFn: () => Promise.reject(new Error("Step read failed")),
+			}),
+		).rejects.toThrow("Step read failed");
+
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<RunActivity workItemId={workItemId} attemptId="pending" />
+					<div>
+						<RunStatusBadge workItemId={workItemId} attemptId="failed" />
+						<RunActivity workItemId={workItemId} attemptId="failed" />
+					</div>
+					<div>
+						<RunActivity workItemId={workItemId} attemptId="empty" />
+					</div>
+				</QueryClientProvider>,
+			),
+		);
+		const [pending, failed, empty] = container.children;
+		expect(pending?.matches('[data-slot="skeleton"]')).toBe(true);
+		expect(failed?.querySelector('[data-slot="badge"]')?.textContent).toBe(
+			"Unknown",
+		);
+		expect(failed?.querySelector('[data-slot="text"]')?.textContent).toBe(
+			"Activity unavailable",
+		);
+		expect(empty?.textContent).toBe("—");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+	}
+});
 
 it("offers setup links once the machine reports have loaded empty", async () => {
 	const client = new QueryClient({

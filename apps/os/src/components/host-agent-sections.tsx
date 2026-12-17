@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Badge } from "./kumo/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
+import { Skeleton } from "./kumo/skeleton";
 import { ListSkeleton } from "./list-skeleton";
 import {
 	Table,
@@ -88,7 +89,8 @@ export function RunStatusBadge({
 	workItemId: string;
 	attemptId: string;
 }) {
-	const step = useNewestStep(workItemId, attemptId).data;
+	const { data: step, isError } = useNewestStep(workItemId, attemptId);
+	if (isError) return <Badge variant="secondary">Unknown</Badge>;
 	if (step?.kind === "question") {
 		return <Badge variant="warning">Needs you</Badge>;
 	}
@@ -105,8 +107,20 @@ export function RunActivity({
 	workItemId: string;
 	attemptId: string;
 }) {
-	const { data: step, isPending } = useNewestStep(workItemId, attemptId);
-	if (!step) return <>{isPending ? "…" : "—"}</>;
+	const {
+		data: step,
+		isPending,
+		isError,
+	} = useNewestStep(workItemId, attemptId);
+	if (isPending) return <Skeleton className="h-4 w-40" />;
+	if (isError) {
+		return (
+			<Text as="span" role="caption" tone="secondary">
+				Activity unavailable
+			</Text>
+		);
+	}
+	if (!step) return <>—</>;
 	return (
 		<span className="block max-w-80 truncate" title={step.text}>
 			{step.text}
