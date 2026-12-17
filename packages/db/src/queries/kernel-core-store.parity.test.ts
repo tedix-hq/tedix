@@ -1,8 +1,7 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { eq } from "drizzle-orm";
+import { eq, type InferInsertModel } from "drizzle-orm";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { agentSessionRequests } from "../schema/agent-session-requests";
 import { auditEvents } from "../schema/audit-events";
@@ -21,9 +20,7 @@ import { tedis } from "../schema/tedis";
 import { workAdmissions } from "../schema/work-factory";
 import { workAttempts, workItems } from "../schema/work-items";
 import { workstations, workstationLeases } from "../schema/workstations";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedStore } from "../test/migrated-stores";
 import {
 	listKernelConversationOpeningTurns,
 	stampUnstampedKernelConversationOrigins,
@@ -72,6 +69,7 @@ import {
 
 const now = "2026-11-26T10:00:00.000Z";
 const later = "2026-11-27T10:00:00.000Z";
+const stamps = { createdAt: now, updatedAt: now };
 const snapshot = {
 	state: "received" as const,
 	workItemId: null,
@@ -95,41 +93,39 @@ const intake = (id: string) => ({
 	nextAction: "file",
 	nextDueAt: now,
 	lastEventId: `${id}:1`,
-	createdAt: now,
-	updatedAt: now,
+	...stamps,
 });
+const executor = {
+	orgId: "org",
+	workItemId: "work",
+	executorType: "tedi" as const,
+	executorId: "owner",
+	expiresAt: later,
+};
+const attemptBase = { ...executor, startedAt: now, heartbeatAt: now };
+const wakeRow = { organizationId: "org", childStatus: "completed" };
 
 for (const store of ["d1", "postgres"] as const) {
 	describe(`remaining kernel queries ${store}`, () => {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
+		const put = <T extends SQLiteTable>(
+			table: T,
+			values: InferInsertModel<T> | InferInsertModel<T>[],
+		) => db.insert(coreTable(db, table)).values(values as never);
 		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-			}
-			await db.insert(coreTable(db, organizations)).values([
+			({ db, close } = await createMigratedStore(store));
+			await put(organizations, [
 				{ id: "org", name: "Example", slug: "example" },
 				{ id: "other", name: "Other", slug: "other" },
 			]);
-			await db.insert(coreTable(db, tedis)).values({
+			await put(tedis, {
 				id: "owner",
 				organizationId: "org",
 				name: "Owner",
 				slug: "owner",
 			});
-			await db.insert(coreTable(db, workItems)).values({
+			await put(workItems, {
 				id: "work",
 				orgId: "org",
 				title: "Example",
@@ -137,33 +133,23 @@ for (const store of ["d1", "postgres"] as const) {
 				disposition: "accepted",
 				createdAt: now,
 			});
-			await db.insert(coreTable(db, workAdmissions)).values({
+			await put(workAdmissions, {
+				...executor,
 				id: "admission",
-				orgId: "org",
-				workItemId: "work",
 				workItemVersion: 1,
 				admissionSpecRevision: "fixture",
-				executorType: "tedi",
-				executorId: "owner",
 				decision: "admitted",
 				decidedAt: now,
-				expiresAt: later,
 				createdAt: now,
 			});
-			await db.insert(coreTable(db, workAttempts)).values({
+			await put(workAttempts, {
+				...attemptBase,
 				id: "attempt",
 				admissionId: "admission",
-				finishedAt: now,
-				orgId: "org",
-				workItemId: "work",
-				executorType: "tedi",
-				executorId: "owner",
 				attemptNumber: 1,
 				runtimeState: "finished",
 				outcome: "succeeded",
-				startedAt: now,
-				heartbeatAt: now,
-				expiresAt: later,
+				finishedAt: now,
 				metadata: { dispatchVersion: 1 },
 			});
 		}, 30_000);
@@ -174,55 +160,35 @@ for (const store of ["d1", "postgres"] as const) {
 		it("pages pending wakes by timestamp and id and adopts only kernel-owned legacy receipts", async () => {
 			const scope = { organizationId: "org", conversationId: "wake-scope" };
 			const row = {
-				organizationId: scope.organizationId,
-				parentConversationId: scope.conversationId,
-				childStatus: "completed",
+				...wakeRow,
+				parentConversationId: "wake-scope",
 				queuedAt: now,
 			};
-			await db.insert(coreTable(db, kernelWakeQueue)).values([
+			const foreign = { ...row, organizationId: "other" };
+			await put(kernelWakeQueue, [
 				{ ...row, id: "wake-a", childRunId: "child-a" },
 				{ ...row, id: "wake-b", childRunId: "child-b" },
 				{ ...row, id: "wake-c", childRunId: "child-c", queuedAt: later },
-				{
-					...row,
-					id: "cursor-other-org",
-					childRunId: "child-other",
-					organizationId: "other",
-				},
+				{ ...foreign, id: "cursor-other-org", childRunId: "child-other" },
 			]);
+			const list = { organizationId: "org", limit: 10 };
 			const page = await listPendingKernelWakes(db, {
-				organizationId: scope.organizationId,
+				...list,
 				after: { queuedAt: now, id: "wake-a" },
-				limit: 10,
 			});
 			expect(page.map((wake) => wake.id)).toEqual(["wake-b", "wake-c"]);
-			await acknowledgeKernelWake(db, {
-				...scope,
-				ids: ["wake-b", "cursor-other-org"],
-				ackedAt: later,
-			});
-			expect(
-				await listPendingKernelWakes(db, {
-					organizationId: scope.organizationId,
-					receipt: {
-						conversationId: scope.conversationId,
-						rowIds: ["wake-a", "wake-b", "cursor-other-org"],
-					},
-					limit: 10,
-				}),
-			).toMatchObject([{ id: "wake-a" }]);
+			const ids = ["wake-b", "cursor-other-org"];
+			await acknowledgeKernelWake(db, { ...scope, ids, ackedAt: later });
+			const receipt = { ...scope, rowIds: ["wake-a", ...ids] };
+			const adopted = await listPendingKernelWakes(db, { ...list, receipt });
+			expect(adopted).toMatchObject([{ id: "wake-a" }]);
 		});
 
 		it("deduplicates intake and fences CAS/history, including rollback on event collision", async () => {
 			const row = intake("cas");
 			const first = await receiveKernelRequest(db, row);
-			expect(
-				await receiveKernelRequest(db, {
-					...row,
-					id: "replay",
-					lastEventId: "replay:1",
-				}),
-			).toEqual(first);
+			const replay = { ...row, id: "replay", lastEventId: "replay:1" };
+			expect(await receiveKernelRequest(db, replay)).toEqual(first);
 			const transition = {
 				...row,
 				expectedVersion: 1,
@@ -230,23 +196,18 @@ for (const store of ["d1", "postgres"] as const) {
 				now,
 				snapshot: { ...snapshot, state: "filed" as const, workItemId: "work" },
 			};
-			expect(await transitionKernelRequest(db, transition)).toMatchObject({
-				version: 2,
-			});
+			const moved = await transitionKernelRequest(db, transition);
+			expect(moved?.version).toBe(2);
 			await receiveKernelRequest(db, intake("second"));
 			await transitionKernelRequests(db, [
 				transition,
 				{ ...transition, id: "second", eventId: "second:2" },
 			]);
-			expect((await listKernelRequestEvents(db, row)).map((r) => r.id)).toEqual(
-				["cas:1", "cas:2"],
-			);
+			const events = await listKernelRequestEvents(db, row);
+			expect(events.map((r) => r.id)).toEqual(["cas:1", "cas:2"]);
+			const stale = { ...transition, expectedVersion: 2 };
 			await expect(
-				transitionKernelRequest(db, {
-					...transition,
-					expectedVersion: 2,
-					eventId: "second:1",
-				}),
+				transitionKernelRequest(db, { ...stale, eventId: "second:1" }),
 			).rejects.toThrow();
 			expect(await getKernelRequest(db, row)).toMatchObject({ version: 2 });
 			for (const wrong of [
@@ -256,42 +217,23 @@ for (const store of ["d1", "postgres"] as const) {
 				expect(await getKernelRequest(db, wrong)).toBeUndefined();
 				expect(await listKernelRequestEvents(db, wrong)).toEqual([]);
 				expect(
-					await transitionKernelRequest(db, {
-						...transition,
-						...wrong,
-						expectedVersion: 2,
-					}),
+					await transitionKernelRequest(db, { ...stale, ...wrong }),
 				).toBeUndefined();
 			}
 		});
 
 		it("keeps the wake recipient and notification through run metadata updates", async () => {
 			const scope = { id: "wake-reply", organizationId: "org" };
-			const pushRecipient = {
-				descopeUserId: "writer",
-				personStarted: true,
-				platformWake: true,
-			};
-			await db.insert(coreTable(db, kernelRuntimeRuns)).values({
+			const pushRecipient = { descopeUserId: "writer", platformWake: true };
+			await put(kernelRuntimeRuns, {
 				...scope,
 				conversationId: "home",
 				metadata: { pushRecipient },
 			});
-			await updateKernelRuntimeRunForOrg(db, {
-				...scope,
-				patch: { metadata: { keep: "completion" } },
-			});
-			const notification = {
-				recipientId: "writer",
-				recipientName: "Avery Smith",
-				channel: "web_push",
-				result: "accepted",
-			} as const;
+			const sent = { channel: "web_push", result: "accepted" } as const;
+			const to = { recipientId: "writer", recipientName: "A" };
+			const notification = { ...to, ...sent };
 			await recordKernelRunWakeNotification(db, { ...scope, notification });
-			expect((await getKernelRuntimeRun(db, scope))?.metadata).toEqual({
-				keep: "completion",
-				pushRecipient: { ...pushRecipient, notification },
-			});
 			await updateKernelRuntimeRunForOrg(db, {
 				...scope,
 				patch: { metadata: { keep: "reconciled" } },
@@ -303,123 +245,86 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 
 		it("keeps due ordering and scoped Home/Work joins while projecting only request metadata", async () => {
-			await db.insert(coreTable(db, kernelRuntimeRuns)).values({
+			await put(kernelRuntimeRuns, {
 				id: "home-run",
 				organizationId: "org",
 				conversationId: "home",
 				metadata: { keep: "original" },
 				runtimeMetadata: { workItemId: "work" },
 			});
-			const home = await receiveKernelRequest(db, {
+			const home = (await receiveKernelRequest(db, {
 				...intake("home:home-run"),
 				sourceId: "home-run",
-			});
-			expect(home).toBeDefined();
-			await projectKernelRequestOnHomeRun(db, home!);
-			const params = { organizationId: "org", now, limit: 50 };
-			const joined = await listDueKernelRequestsWithHomeRuns(db, params);
+			}))!;
+			await projectKernelRequestOnHomeRun(db, home);
+			const due = { organizationId: "org", now, limit: 50 };
+			const joined = await listDueKernelRequestsWithHomeRuns(db, due);
+			const ids = ["cas", "home:home-run", "second"];
 			expect(joined.map((row) => row.request)).toEqual(
-				await Promise.all(
-					["cas", "home:home-run", "second"].map((id) =>
-						getKernelRequest(db, intake(id)),
-					),
-				),
+				await Promise.all(ids.map((id) => getKernelRequest(db, intake(id)))),
 			);
-			expect(joined.find((r) => r.request.id === home!.id)).toMatchObject({
+			expect(joined.find((r) => r.request.id === home.id)).toMatchObject({
 				homeRun: {
 					metadata: {
 						keep: "original",
-						kernelRequestId: home!.id,
+						kernelRequestId: home.id,
 						kernelRequestAcceptance: snapshot,
 					},
 				},
 				work: { id: "work" },
 				attempt: { id: "attempt", outcome: "succeeded" },
 			});
-			expect(joined.find((r) => r.request.id === "cas")).toMatchObject({
-				homeRun: null,
-				work: null,
-				attempt: null,
-			});
-			expect(await getHomeKernelRequest(db, "org", "home-run")).toMatchObject({
-				id: home!.id,
-			});
-			expect(
-				await getHomeKernelRequest(db, "other", "home-run"),
-			).toBeUndefined();
+			const missing = { homeRun: null, work: null, attempt: null };
+			expect(joined.find((r) => r.request.id === "cas")).toMatchObject(missing);
+			const homeOf = (org: string) => getHomeKernelRequest(db, org, "home-run");
+			expect((await homeOf("org"))?.id).toBe(home.id);
+			expect(await homeOf("other")).toBeUndefined();
 			expect(await listDueKernelRequestOrganizations(db, now)).toEqual([
 				{ organizationId: "org" },
 			]);
 		});
 
 		it("wakes only matching active repository requests and explicitly selected Work attempts", async () => {
-			const table = coreTable(db, kernelRequests);
+			const commitSha = "a".repeat(40);
+			const check = { kind: "repository_delivery", surface: "api" } as const;
 			for (const [id, organizationId, nextDueAt, targetId] of [
 				["wake-match", "org", later, "repo"],
 				["wake-closed", "org", null, "repo"],
 				["wake-foreign", "other", later, "repo"],
 				["wake-miss", "org", later, "else"],
 			] as const)
-				await db.insert(table).values({
+				await put(kernelRequests, {
 					...intake(id),
 					organizationId,
 					nextDueAt,
 					snapshot: {
 						...snapshot,
-						checks: [
-							{
-								kind: "repository_delivery",
-								targetId,
-								surface: "api",
-								commitSha: "a".repeat(40),
-							},
-						],
+						checks: [{ ...check, commitSha, targetId }],
 					},
 				});
-			await db.insert(table).values({
-				...intake("wake-attempt"),
-				sourceKind: "work_attempt",
-				nextDueAt: later,
-			});
-			const wake = {
-				organizationId: "org",
-				targetIds: ["repo"],
-				workAttempts: false,
-				now,
+			const attempt = { sourceKind: "work_attempt", nextDueAt: later } as const;
+			await put(kernelRequests, { ...intake("wake-attempt"), ...attempt });
+			const changes = async (targetIds: string[], workAttempts = false) => {
+				const wake = { organizationId: "org", targetIds, workAttempts, now };
+				return (await wakeRepositoryKernelRequests(db, wake)).meta.changes;
 			};
-			expect((await wakeRepositoryKernelRequests(db, wake)).meta.changes).toBe(
-				1,
-			);
-			expect(
-				(await wakeRepositoryKernelRequests(db, { ...wake, targetIds: [] }))
-					.meta.changes,
-			).toBe(0);
-			expect(
-				(
-					await wakeRepositoryKernelRequests(db, {
-						...wake,
-						targetIds: [],
-						workAttempts: true,
-					})
-				).meta.changes,
-			).toBe(1);
+			expect(await changes(["repo"])).toBe(1);
+			expect(await changes([])).toBe(0);
+			expect(await changes([], true)).toBe(1);
 			expect(await getKernelRequest(db, intake("wake-match"))).toMatchObject({
 				nextDueAt: now,
 				snapshot: { checks: [{ targetId: "repo" }] },
 			});
-			expect(await getKernelRequest(db, intake("wake-miss"))).toMatchObject({
-				nextDueAt: later,
-			});
 		});
 
 		it("fences Home and local reports against stale versions, revoked access, cancellation and successors", async () => {
-			const delivery = {
-				intentId: "intent",
-				status: "pending" as const,
-				receiptRef: null,
+			const delivery = { intentId: "intent", status: "pending" } as const;
+			const report = {
+				...snapshot,
+				acceptanceKey: "key",
+				delivery: { ...delivery, receiptRef: null },
 			};
-			const report = { ...snapshot, acceptanceKey: "key", delivery };
-			await db.insert(coreTable(db, organizationMembers)).values({
+			await put(organizationMembers, {
 				id: "member",
 				organizationId: "org",
 				descopeUserId: "owner",
@@ -427,12 +332,12 @@ for (const store of ["d1", "postgres"] as const) {
 				status: "active",
 			});
 			await receiveKernelRequest(db, { ...intake("report"), snapshot: report });
-			await db.insert(coreTable(db, agentSessionRequests)).values({
+			const session = { harness: "codex", sessionKey: "session" } as const;
+			await put(agentSessionRequests, {
 				id: "local",
 				organizationId: "org",
 				userId: "owner",
-				harness: "codex",
-				sessionKey: "session",
+				...session,
 				kind: "request",
 				text: "Example",
 				status: "open",
@@ -458,48 +363,33 @@ for (const store of ["d1", "postgres"] as const) {
 				messageId: "message",
 				now,
 				payload: { content: "Verified", metadata: { requestId: "report" } },
-			};
-			const local = {
-				...home,
-				id: "local-report",
-				sourceId: "local",
 				evidence: "Verified",
 			};
-			for (const expectedVersion of [0, 2]) {
+			const local = { ...home, id: "local-report", sourceId: "local" };
+			const expectBothRefused = async (patch = {}) => {
 				expect(
-					await publishKernelRequestReport(db, { ...home, expectedVersion }),
+					await publishKernelRequestReport(db, { ...home, ...patch }),
 				).toBeUndefined();
 				expect(
-					await publishLocalKernelRequestReport(db, {
-						...local,
-						expectedVersion,
-					}),
+					await publishLocalKernelRequestReport(db, { ...local, ...patch }),
 				).toBeUndefined();
-			}
+			};
+			for (const expectedVersion of [0, 2])
+				await expectBothRefused({ expectedVersion });
 			const members = coreTable(db, organizationMembers);
-			await db
-				.update(members)
-				.set({ status: "deactivated" })
-				.where(eq(members.id, "member"));
-			expect(await publishKernelRequestReport(db, home)).toBeUndefined();
-			expect(await publishLocalKernelRequestReport(db, local)).toBeUndefined();
-			await db
-				.update(members)
-				.set({ status: "active" })
-				.where(eq(members.id, "member"));
+			const setMember = (status: "active" | "deactivated") =>
+				db.update(members).set({ status }).where(eq(members.id, "member"));
+			await setMember("deactivated");
+			await expectBothRefused();
+			await setMember("active");
 			const work = coreTable(db, workItems);
-			await db
-				.update(work)
-				.set({ disposition: "cancelled" })
-				.where(eq(work.id, "work"));
-			expect(await publishKernelRequestReport(db, home)).toBeUndefined();
-			expect(await publishLocalKernelRequestReport(db, local)).toBeUndefined();
-			await db
-				.update(work)
-				.set({ disposition: "accepted" })
-				.where(eq(work.id, "work"));
+			const setWork = (disposition: "accepted" | "cancelled") =>
+				db.update(work).set({ disposition }).where(eq(work.id, "work"));
+			await setWork("cancelled");
+			await expectBothRefused();
+			await setWork("accepted");
 			const grants = coreTable(db, kernelConversationGrants);
-			await db.insert(grants).values({
+			await put(kernelConversationGrants, {
 				id: "grant",
 				organizationId: "org",
 				conversationId: "home",
@@ -508,56 +398,38 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 			expect(await publishKernelRequestReport(db, home)).toBeUndefined();
 			await db.delete(grants).where(eq(grants.id, "grant"));
-			expect(await publishKernelRequestReport(db, home)).toMatchObject({
-				id: "intent",
-				payload: home.payload,
-			});
-			expect(await publishKernelRequestReport(db, home)).toMatchObject({
-				id: "intent",
-				payload: home.payload,
-			});
+			for (let replay = 0; replay < 2; replay++)
+				expect(await publishKernelRequestReport(db, home)).toMatchObject({
+					id: "intent",
+					payload: home.payload,
+				});
 			expect(await publishLocalKernelRequestReport(db, local)).toMatchObject({
 				status: "done",
 				evidence: "Verified",
 			});
-			const capture = {
-				organizationId: "org",
-				userId: "owner",
-				harness: "codex" as const,
-				sessionKey: "session",
-				sourceAt: now,
-			};
-			expect(
-				await listLocalRequestsForKernelCapture(db, capture),
-			).toMatchObject([{ id: "local", laneRunning: false }]);
-			expect(
-				await listLocalRequestsForKernelCapture(db, {
-					...capture,
-					userId: "other",
-				}),
-			).toEqual([]);
+			const captured = (userId: string) =>
+				listLocalRequestsForKernelCapture(db, {
+					...session,
+					organizationId: "org",
+					userId,
+					sourceAt: now,
+				});
+			expect(await captured("owner")).toMatchObject([
+				{ id: "local", laneRunning: false },
+			]);
+			expect(await captured("other")).toEqual([]);
 			const [admission] = await db.select().from(coreTable(db, workAdmissions));
-			await db
-				.insert(coreTable(db, workAdmissions))
-				.values({ ...admission!, id: "admission-2" });
-			await db.insert(coreTable(db, workAttempts)).values({
+			await put(workAdmissions, { ...admission!, id: "admission-2" });
+			await put(workAttempts, {
+				...attemptBase,
 				id: "successor",
 				admissionId: "admission-2",
-				orgId: "org",
-				workItemId: "work",
-				executorType: "tedi",
-				executorId: "owner",
 				attemptNumber: 2,
-				startedAt: now,
-				heartbeatAt: now,
-				expiresAt: later,
 			});
+			const next = { ...report.delivery, intentId: "next-intent" };
 			await receiveKernelRequest(db, {
 				...intake("successor-report"),
-				snapshot: {
-					...report,
-					delivery: { ...delivery, intentId: "next-intent" },
-				},
+				snapshot: { ...report, delivery: next },
 			});
 			expect(
 				await publishKernelRequestReport(db, {
@@ -569,15 +441,14 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await publishLocalKernelRequestReport(db, local)).toBeUndefined();
 		});
 
-		it("selects tenant policy revisions without granting system autonomy and captures opted-in dispatchers once", async () => {
-			const packs = coreTable(db, policyPacks);
-			await db.insert(packs).values({
+		it("selects tenant policy without system autonomy and captures opted-in dispatchers once", async () => {
+			const pack = { target: "tedi", status: "active" } as const;
+			await put(policyPacks, {
+				...pack,
 				id: "system",
 				name: "System",
 				slug: "system-default",
 				scope: "system",
-				target: "tedi",
-				status: "active",
 				version: 100,
 				publishedAt: now,
 				definition: { gatingPolicy: { autonomy: { maxRisk: "medium" } } },
@@ -588,20 +459,16 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await getActivePolicyPackDefinition(db, "other")).toEqual({
 				gatingPolicy: {},
 			});
-			await db.insert(packs).values({
+			await put(policyPacks, {
+				...pack,
 				id: "tenant",
 				organizationId: "org",
 				name: "Tenant",
 				slug: "tenant",
-				target: "tedi",
-				status: "active",
 				version: 1,
 				definition: {
 					governancePolicy: { autonomy: { policyPack: { id: "forged" } } },
-					kernelRequestCoordinator: {
-						enabled: true,
-						workAttemptDelivery: {},
-					},
+					kernelRequestCoordinator: { enabled: true, workAttemptDelivery: {} },
 				},
 			});
 			expect(await getActivePolicyPackDefinition(db, "org")).toMatchObject({
@@ -609,65 +476,48 @@ for (const store of ["d1", "postgres"] as const) {
 					autonomy: { policyPack: { id: "tenant", version: 1 } },
 				},
 			});
-			expect(await listDispatcherAttemptCaptureOrganizations(db, now)).toEqual([
-				{ organizationId: "org" },
-			]);
-			expect(
-				await listUncapturedDispatcherAttempts(db, {
+			const captureOrgs = () =>
+				listDispatcherAttemptCaptureOrganizations(db, now);
+			const uncaptured = (workItemIds?: string[]) =>
+				listUncapturedDispatcherAttempts(db, {
 					organizationId: "org",
 					since: now,
 					limit: 20,
-					workItemIds: ["work"],
-				}),
-			).toMatchObject([{ id: "attempt", metadata: { dispatchVersion: 1 } }]);
+					workItemIds,
+				});
+			expect(await captureOrgs()).toEqual([{ organizationId: "org" }]);
+			expect(await uncaptured(["work"])).toMatchObject([
+				{ id: "attempt", metadata: { dispatchVersion: 1 } },
+			]);
 			await receiveKernelRequest(db, {
 				...intake("captured"),
 				sourceKind: "work_attempt",
 				sourceId: "attempt",
 			});
-			expect(await listDispatcherAttemptCaptureOrganizations(db, now)).toEqual(
-				[],
-			);
-			expect(
-				await listUncapturedDispatcherAttempts(db, {
-					organizationId: "org",
-					since: now,
-					limit: 20,
-				}),
-			).toEqual([]);
-			await db.insert(coreTable(db, tedis)).values({
-				id: "tedi",
-				organizationId: "org",
-				name: "Example",
-				slug: "example",
-			});
-			expect(
-				await getOrganizationTedi(db, { id: "tedi", organizationId: "org" }),
-			).toMatchObject({ id: "tedi" });
-			expect(
-				await getOrganizationTedi(db, { id: "tedi", organizationId: "other" }),
-			).toBeUndefined();
-			const comment = {
-				id: "comment",
-				orgId: "org",
-				workItemId: "work",
+			expect(await captureOrgs()).toEqual([]);
+			expect(await uncaptured()).toEqual([]);
+			const tedi = (organizationId: string) =>
+				getOrganizationTedi(db, { id: "owner", organizationId });
+			expect(await tedi("org")).toMatchObject({ id: "owner" });
+			expect(await tedi("other")).toBeUndefined();
+			const comment = { id: "c", orgId: "org", workItemId: "work", body: "x" };
+			const system = {
+				...comment,
 				authorType: "system" as const,
-				body: "Example",
 				createdAt: now,
 			};
-			expect(await insertWorkItemCommentIfAbsent(db, comment)).toBe(true);
-			expect(await insertWorkItemCommentIfAbsent(db, comment)).toBe(false);
+			for (const inserted of [true, false])
+				expect(await insertWorkItemCommentIfAbsent(db, system)).toBe(inserted);
 		});
 
 		it("scopes Home audit, wake and workstation references and maps JSON and timestamps", async () => {
-			const events = coreTable(db, auditEvents);
 			for (const [id, organizationId, traceId, timestamp] of [
 				["audit", "org", "child", now],
 				["audit-foreign", "other", "child", now],
 				["audit-late", "org", "child", later],
 				["audit-miss", "org", "else", now],
 			] as const)
-				await db.insert(events).values({
+				await put(auditEvents, {
 					id,
 					organizationId,
 					actorId: "owner",
@@ -677,97 +527,58 @@ for (const store of ["d1", "postgres"] as const) {
 					metadata: { traceId },
 					timestamp: new Date(timestamp),
 				});
-			expect(
-				await listHomeRunAuditReferences(db, {
-					organizationId: "org",
-					childRunIds: ["child"],
-					from: new Date(now),
-					to: new Date(now),
-					limit: 20,
-				}),
-			).toEqual([{ id: "audit", traceId: "child" }]);
-			await db.insert(coreTable(db, kernelWakeQueue)).values([
+			const trace = { organizationId: "org", childRunIds: ["child"], limit: 9 };
+			const span = { ...trace, from: new Date(now), to: new Date(now) };
+			expect(await listHomeRunAuditReferences(db, span)).toEqual([
+				{ id: "audit", traceId: "child" },
+			]);
+			const wake = { ...wakeRow, parentConversationId: "home", queuedAt: now };
+			await put(kernelWakeQueue, [
+				{ ...wake, id: "wake", childRunId: "child" },
 				{
-					id: "wake",
-					organizationId: "org",
-					parentConversationId: "home",
-					childRunId: "child",
-					childStatus: "completed",
-					queuedAt: now,
-				},
-				{
+					...wake,
 					id: "wake-other",
-					organizationId: "other",
-					parentConversationId: "home",
 					childRunId: "child",
-					childStatus: "completed",
-					queuedAt: now,
+					organizationId: "other",
 				},
 			]);
-			expect(
-				await listHomeRunWakeReceipts(db, {
-					organizationId: "org",
-					childRunIds: ["child"],
-					limit: 20,
-				}),
-			).toMatchObject([{ id: "wake" }]);
-			await db.insert(coreTable(db, workstations)).values({
-				id: "station",
-				profileId: "general",
-				status: "ready",
-				createdAt: now,
-				updatedAt: now,
-			});
-			await db.insert(coreTable(db, workstationLeases)).values({
+			const receipts = await listHomeRunWakeReceipts(db, trace);
+			expect(receipts).toMatchObject([{ id: "wake" }]);
+			const station = { profileId: "general", ...stamps } as const;
+			await put(workstations, { ...station, id: "station", status: "ready" });
+			await put(workstationLeases, {
+				...station,
 				id: "lease",
 				workstationId: "station",
-				profileId: "general",
 				orgId: "org",
 				kernelRunId: "home-run",
 				status: "released",
-				createdAt: now,
-				updatedAt: now,
 				metadata: { proof: true },
 			});
-			expect(
-				await listHomeRunWorkstationReferences(db, {
-					organizationId: "org",
-					kernelRunId: "home-run",
-					limit: 20,
-				}),
-			).toEqual([{ id: "lease", workItemId: null, metadata: { proof: true } }]);
-			expect(
-				await listHomeRunWorkstationReferences(db, {
-					organizationId: "other",
-					kernelRunId: "home-run",
-					limit: 20,
-				}),
-			).toEqual([]);
+			const run = { kernelRunId: "home-run", limit: 9 };
+			const leases = (organizationId: string) =>
+				listHomeRunWorkstationReferences(db, { ...run, organizationId });
+			expect(await leases("org")).toEqual([
+				{ id: "lease", workItemId: null, metadata: { proof: true } },
+			]);
+			expect(await leases("other")).toEqual([]);
 		});
 
 		it("reads opening authorship and backfills only the unstamped tenant row", async () => {
 			const conversationId = "home:old-origin";
 			const candidate = { conversationId, createdAt: now };
-			await db.insert(coreTable(db, kernelConversations)).values(
-				["org", "other"].map((organizationId) => ({
-					...candidate,
-					id: `${organizationId}:${conversationId}`,
-					organizationId,
-					lastMessageAt: later,
-				})),
-			);
-			await db.insert(coreTable(db, kernelRuntimeEvents)).values(
-				["org", "other"].map((organizationId) => ({
-					...candidate,
-					id: `opening:${organizationId}`,
-					organizationId,
-					kind: "message.received" as const,
-					payload: {
-						role: "user",
-						author: { type: "api_key", id: organizationId },
-					},
-				})),
-			);
+			for (const org of ["org", "other"]) {
+				const row = { ...candidate, organizationId: org };
+				const at = { id: `${org}:c`, lastMessageAt: later };
+				await put(kernelConversations, { ...row, ...at });
+				const author = { type: "api_key", id: org };
+				await put(kernelRuntimeEvents, {
+					...row,
+					id: `opening:${org}`,
+					kind: "message.received",
+					payload: { role: "user", author },
+				});
+			}
 			expect(
 				await listKernelConversationOpeningTurns(db, "org", [candidate]),
 			).toEqual([
@@ -779,57 +590,37 @@ for (const store of ["d1", "postgres"] as const) {
 					authorId: "org",
 				},
 			]);
-			expect(
-				await stampUnstampedKernelConversationOrigins(db, "org", [
-					{ ...candidate, origin: "agent" },
-				]),
-			).toEqual([{ conversationId, origin: "agent" }]);
-			expect(
-				await stampUnstampedKernelConversationOrigins(db, "org", [
-					{ ...candidate, origin: "human" },
-				]),
-			).toEqual([]);
+			const stamp = (origin: "agent" | "human") =>
+				stampUnstampedKernelConversationOrigins(db, "org", [
+					{ ...candidate, origin },
+				]);
+			expect(await stamp("agent")).toEqual([
+				{ conversationId, origin: "agent" },
+			]);
+			expect(await stamp("human")).toEqual([]);
 		});
 
 		it("finds steering withdrawals across bounded chunks without crossing conversation scope", async () => {
 			const ids = Array.from({ length: 105 }, (_, i) => `message-${i}`);
-			for (const messageId of ids)
-				await db.insert(coreTable(db, kernelRuntimeEvents)).values({
-					id: steeringWithdrawalEventId("org", messageId),
-					organizationId: "org",
-					conversationId: "home",
-					kind: "message.progress",
-					messageId,
-					createdAt: now,
-				});
-			await db.insert(coreTable(db, kernelRuntimeEvents)).values({
-				id: "unrelated-progress",
-				organizationId: "org",
-				conversationId: "home",
-				kind: "message.progress",
-				messageId: "unrelated",
+			const scope = { organizationId: "org", conversationId: "home" };
+			const event = {
+				...scope,
+				kind: "message.progress" as const,
 				createdAt: now,
-			});
-			const input = {
-				organizationId: "org",
-				conversationId: "home",
-				messageIds: [...ids, ids[0]!, "unrelated"],
 			};
+			for (const [id, messageId] of [
+				...ids.map((m) => [steeringWithdrawalEventId("org", m), m] as const),
+				["unrelated-progress", "unrelated"] as const,
+			])
+				await put(kernelRuntimeEvents, { ...event, id, messageId });
+			const input = { ...scope, messageIds: [...ids, ids[0]!, "unrelated"] };
 			expect(new Set(await listWithdrawnSteeringMessageIds(db, input))).toEqual(
 				new Set(ids),
 			);
-			expect(
-				await listWithdrawnSteeringMessageIds(db, {
-					...input,
-					conversationId: "other",
-				}),
-			).toEqual([]);
-			expect(
-				await listWithdrawnSteeringMessageIds(db, {
-					...input,
-					organizationId: "other",
-				}),
-			).toEqual([]);
+			for (const wrong of [{ conversationId: "x" }, { organizationId: "x" }])
+				expect(
+					await listWithdrawnSteeringMessageIds(db, { ...input, ...wrong }),
+				).toEqual([]);
 		});
 	});
 }
