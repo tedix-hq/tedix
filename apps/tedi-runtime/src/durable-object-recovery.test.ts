@@ -55,6 +55,13 @@ const recoveredTurn = await recoverDurableObjectTurnReset(async () => {
 assert.equal(recoveredTurn, "recovered turn");
 assert.equal(turnRecoveryCalls, 2);
 
+const inactive =
+	"Connection closed: this Durable Object instance is no longer active. Reconnect or retry the request.";
+for (const message of [inactive, `SQL query failed: ${inactive}`]) {
+	assert.equal(isDurableObjectTurnResetError(new Error(message)), true);
+	assert.equal(isTransientWorkflowRedriveError(message), true);
+}
+
 // (b) DEPLOY-WINDOW DO RESETS: terminal reconciliation also handles losses that
 // cannot be retried at the parent RPC boundary, including Workflow-engine and
 // gateway failures plus a registry wait that exhausted its deadline.
@@ -85,6 +92,7 @@ for (const message of [
 	"cron_tool_failure",
 	"empty_assistant_message",
 	"tool failed after an external write",
+	"Connection closed by the provider",
 ]) {
 	assert.equal(
 		isTransientWorkflowRedriveError(new Error(message)),

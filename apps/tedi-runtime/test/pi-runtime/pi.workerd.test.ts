@@ -863,7 +863,7 @@ describe("registered facet admission", () => {
 			Date.now() + 3_600_000,
 		);
 		await parent.makeNativeAlarmDue();
-		await runInDurableObject(parent, async (_actual, state) => {
+		const wakeId = await runInDurableObject(parent, async (_actual, state) => {
 			expect(await state.storage.getAlarm()).not.toBeNull();
 			const [wake] = state.storage.sql
 				.exec<{ id: string }>(
@@ -871,16 +871,41 @@ describe("registered facet admission", () => {
 				)
 				.toArray();
 			expect(wake).toBeDefined();
+			// Wake routing only needs the persisted identity. Fail any attempt to
+			// repeat the registration write that errored in production.
+			state.storage.sql.exec(`CREATE TRIGGER reject_facet_reregistration
+				BEFORE INSERT ON cf_agents_sub_agents
+				BEGIN SELECT RAISE(ABORT, 'unexpected facet registration'); END`);
+			return wake!.id;
 		});
 		await abortAllDurableObjects();
 		parent = await selected(name);
 		const wakeStartedAt = Date.now();
 		expect(await runDurableObjectAlarm(parent)).toBe(true);
 		await expect
-			.poll(() => parent.nativeFollowupTime())
+			.poll(async () => JSON.parse(await parent.nativeFollowup())?.time ?? 0)
 			.toBeGreaterThanOrEqual(wakeStartedAt + 60_000);
 		expect(JSON.parse(await parent.admittedInspect()).stats.requests).toBe(2);
+		await abortAllDurableObjects();
+		parent = await selected(name);
+		expect(await parent.alarmAddress()).toEqual(address);
+		const terminal = JSON.parse(await parent.nativeFollowup());
+		expect(terminal?.payload).toEqual({
+			runId: "native-wake",
+			text: expect.stringContaining("owned answer"),
+		});
+		const replay = await parent.admittedTurn("native-wake");
+		expect(terminal?.payload).toEqual({
+			runId: "native-wake",
+			text: replay.result.assistantText,
+		});
+		expect(JSON.parse(await parent.admittedInspect()).stats.requests).toBe(2);
 		await runInDurableObject(parent, async (actual, state) => {
+			expect(
+				state.storage.sql
+					.exec("SELECT id FROM cf_agents_jobs WHERE id = ?", wakeId)
+					.toArray(),
+			).toEqual([{ id: wakeId }]);
 			const unregistered = [
 				address.ownerPath[0],
 				{ className: "ConversationFacet", name: "unregistered" },

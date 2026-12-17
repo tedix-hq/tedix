@@ -132,26 +132,29 @@
  	}
  	/** Body of the single native-RPC aperture for routed Lifecycle capabilities. */
  	routeLifecycle(target, envelope) {
-@@ -641,13 +654,16 @@
+@@ -641,13 +654,19 @@
  			class: Cls,
  			id: facetId
  		}));
 -		this.registry.record(className, name, identity);
 +		let registered = false;
  		try {
-+			this.registry.record(className, name, identity);
-+			registered = true;
++			// Resolving a stored facet (including an alarm wake) must not re-register it.
++			if (!identity.existing) {
++				this.registry.record(className, name, identity);
++				registered = true;
++			}
  			await _classPrivateFieldGet2(_host, this)._runFacetInitInvocation(async () => {
  				await stub._cf_initAsFacet(name, childParentPath, identity.name, _assertClassBrand(_DynamicAgentsInternal_brand, this, _channelForChildren).call(this), _assertClassBrand(_DynamicAgentsInternal_brand, this, _jurisdictionForChildren).call(this));
  			});
  		} catch (error) {
 -			if (!identity.existing) this.registry.forget(className, name);
 +			releaseOwnedRpcHandle(stub);
-+			if (registered && !identity.existing) this.registry.forget(className, name);
++			if (registered) this.registry.forget(className, name);
  			throw error;
  		}
  		return stub;
-@@ -1298,10 +1314,15 @@
+@@ -1298,10 +1317,15 @@
  */
  function _holdRootChannel() {
  	if (!_classPrivateFieldGet2(_host, this)._isFacet || !_classPrivateFieldGet2(_rootChannel, this)) return;
@@ -170,7 +173,7 @@
 +	}, () => {});
 +	_classPrivateFieldGet2(_host, this).ctx.waitUntil(cleanup);
  }
-@@ -1310,10 +1331,8 @@
+@@ -1310,10 +1334,8 @@
  	if (!_classPrivateFieldGet2(_host, this)._isFacet) return;
  	const channel = _classPrivateFieldGet2(_rootChannel, this);
  	_classPrivateFieldSet2(_rootChannel, this, void 0);
@@ -183,7 +186,7 @@
  	try {
  		channel?.[Symbol.dispose]?.();
  	} catch {}
-@@ -2200,9 +2219,19 @@
+@@ -2200,9 +2222,19 @@
  	}
  	/** Read an instance's status from the service and update its record. */
  	async status(workflowName, workflowId) {
@@ -206,7 +209,7 @@
  	}
  	/**
  	* Apply the status change a workflow callback implies. Progress moves a
-@@ -3395,7 +3424,8 @@
+@@ -3395,7 +3427,8 @@
  	_routeLifecycleToRoot(envelope) {
  		return this._dynamicAgents.routeLifecycleToRoot(envelope);
  	}
@@ -216,7 +219,7 @@
  		return this._dynamicAgents.routeLifecycleToTarget(target, envelope);
  	}
  	/**
-@@ -3415,9 +3445,11 @@
+@@ -3415,9 +3448,11 @@
  	}
  	/** Single native-RPC aperture for routed Lifecycle capabilities. */
  	async _cf_routeLifecycle(target, envelope) {
@@ -228,7 +231,7 @@
  	/**
  	* Clean root-owned bookkeeping for a sub-tree of facets. This
  	* bulk-cancels schedules whose `owner_path` starts with the given
-@@ -4648,4 +4680,4 @@
+@@ -4648,4 +4683,4 @@
  //#endregion
  export { getCurrentAgent as n, Agent as t };
  

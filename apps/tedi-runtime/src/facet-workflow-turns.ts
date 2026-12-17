@@ -33,6 +33,7 @@ import {
 } from "./billing-reservation-client";
 import { cronFacetToolSurface } from "./cron-tool-surface";
 import { cronTurnMaxSteps, facetTurnFailureReason } from "./cron-turn-outcome";
+import { isDurableObjectTurnResetError } from "./durable-object-recovery";
 import {
 	type FacetWorkflowTurnInput,
 	type FacetWorkflowTurnResult,
@@ -685,6 +686,12 @@ export const facetWorkflowTurns = {
 			}
 		}
 
+		// Leave the original continuation unsettled so the Workflow can re-enter it.
+		if (
+			facetTurn.turnError &&
+			isDurableObjectTurnResetError(facetTurn.turnError)
+		)
+			throw new Error(facetTurn.turnError);
 		const assistantText = facetTurn.assistantText.trim();
 		// Maintenance delivers tool effects, so missing prose alone is success.
 		// Fail-soft tool errors never reach turnError; inspect the durable tool

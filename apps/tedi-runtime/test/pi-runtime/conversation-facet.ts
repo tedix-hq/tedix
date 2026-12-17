@@ -25,12 +25,13 @@ class FacetWakeProbe extends LifecycleCapability {
 			await this.facet.pendingToolApprovals();
 		}
 		if (job.fn === "wake-turn") {
-			await this.facet.turn((job.payload as { runId: string }).runId);
+			const { runId } = job.payload as { runId: string };
+			const { result } = await this.facet.turn(runId);
 			await this.jobs.push({
 				id: "wake-followup",
 				fn: "wake-witness",
 				time: Date.now() + 60000,
-				payload: {},
+				payload: { runId, text: result.assistantText },
 			});
 		}
 	}
@@ -180,8 +181,11 @@ export class ConversationFacet extends PiConversationFixture {
 			payload: { runId },
 		});
 	}
-	async nativeFollowupTime() {
-		return this.wakeProbe.jobs.get("wake-followup")?.time ?? null;
+	async nativeFollowup() {
+		const followup = this.wakeProbe.jobs.get("wake-followup");
+		return JSON.stringify(
+			followup ? { time: followup.time, payload: followup.payload } : null,
+		);
 	}
 	async scheduleNativeProbe(time: number) {
 		await this.wakeProbe.jobs.push({

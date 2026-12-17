@@ -54,8 +54,8 @@ export class PiAdmissionParentFixture extends Agent {
 	async nativeApprovals() {
 		return this.existingChild().pendingToolApprovals();
 	}
-	async nativeFollowupTime() {
-		return this.existingChild().nativeFollowupTime();
+	async nativeFollowup() {
+		return this.existingChild().nativeFollowup();
 	}
 	async approveNative(approvalId: string) {
 		return this.existingChild().resolveToolApproval({

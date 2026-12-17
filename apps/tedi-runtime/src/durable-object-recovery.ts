@@ -22,6 +22,7 @@ const DURABLE_OBJECT_TURN_RESET_PATTERNS = [
 	/out of memory/i,
 	/\bisolate\b.*\b(?:evicted|reset|exceeded)/i,
 	/durable object.*(?:reset|internal error)/i,
+	/^(?:SQL query failed: )?Connection closed: this Durable Object instance is no longer active\./i,
 	/storage.*(?:reset|reset because)/i,
 ];
 
