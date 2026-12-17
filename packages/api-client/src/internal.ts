@@ -27,12 +27,13 @@ export function serviceBindingFetch(serviceFetch: FetcherLike): FetchFunction {
 			input: string | Request,
 			init?: RequestInit,
 		) => Request;
-		return serviceFetch.fetch(
-			new RequestConstructor(
-				input instanceof URL ? input.toString() : input,
-				init,
-			),
+		const signal = init?.signal;
+		if (signal?.aborted) return Promise.reject(signal.reason);
+		const request = new RequestConstructor(
+			input instanceof URL ? input.toString() : input,
+			init,
 		);
+		return untilAborted(serviceFetch.fetch(request), signal);
 	};
 }
 

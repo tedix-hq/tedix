@@ -105,11 +105,14 @@ export async function verifyOwnerHostSession(input: {
 		});
 		try {
 			const resolved =
-				await client.externalAgentIdentity.resolveOwnerHostSession({
-					sessionId: input.sessionId,
-					candidateOrganizationIds:
-						organizations.length > 1 ? organizations : undefined,
-				});
+				await client.externalAgentIdentity.resolveOwnerHostSession(
+					{
+						sessionId: input.sessionId,
+						candidateOrganizationIds:
+							organizations.length > 1 ? organizations : undefined,
+					},
+					{ signal: AbortSignal.timeout(5_000) },
+				);
 			const { organizationId } = resolved.session;
 			if (
 				resolved.session.id === input.sessionId &&

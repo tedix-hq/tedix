@@ -4,6 +4,7 @@ import type { CallerIdentity } from "./caller-identity";
 import {
 	OwnerHostSessionError,
 	resolveCodeModeOwnerHostSession,
+	verifyOwnerHostSession,
 } from "./owner-host-session";
 
 const SESSION = "00000000-0000-4000-8000-000000000020";
@@ -105,4 +106,20 @@ describe("Code Mode agentSessionId", () => {
 			),
 		);
 	});
+
+	it("returns a retryable error when the API never responds", async () => {
+		const api = apiService(() => new Promise<Response>(() => {}));
+
+		const verification = verifyOwnerHostSession({
+			sessionId: SESSION,
+			caller: HUMAN,
+			bearerToken: "token",
+			env: api.env,
+			appOrganizationId: ORG,
+		});
+		await expect(verification).rejects.toBeInstanceOf(OwnerHostSessionError);
+		await expect(verification).rejects.toThrow("retry shortly");
+		expect(api.requests).toHaveLength(1);
+		expect(api.requests[0]?.signal.aborted).toBe(true);
+	}, 7_000);
 });
