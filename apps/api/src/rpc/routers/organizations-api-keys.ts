@@ -363,7 +363,7 @@ export const rotateApiKeyContract = authedOrganizationsOs.rotateApiKey
 
 		if (apiKey.status !== "active") {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				`Cannot rotate a ${apiKey.status} API key`,
 			);
 		}

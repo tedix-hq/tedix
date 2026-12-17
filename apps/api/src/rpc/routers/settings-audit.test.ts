@@ -20,6 +20,7 @@ import {
 	createApiKeyContract,
 	revokeApiKeyContract,
 	deleteApiKeyContract,
+	rotateApiKeyContract,
 } from "./organizations-api-keys";
 import { roleTemplatesContractRouter } from "./role-templates";
 import { webPushRouter } from "./web-push";
@@ -188,6 +189,48 @@ describe("settings routers persist actor audit rows", () => {
 		}
 	});
 });
+
+it.each(["revoked", "expired"] as const)(
+	"rejects API key rotation with CONFLICT when status is %s",
+	async (status) => {
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			sqlite.exec(schemaDdl(organizations, apiKeys));
+			const db = createDbClient(createD1Facade(sqlite));
+			await db
+				.insert(organizations)
+				.values({ id: org, name: "Example", slug: "example" });
+			const keyId = "00000000-0000-4000-8000-000000000002";
+			await db.insert(apiKeys).values({
+				id: keyId,
+				organizationId: org,
+				name: "Example",
+				keyHash: "fixture-hash",
+				keyPreview: "fixture",
+				status,
+			});
+			const rotate = createRouterClient(rotateApiKeyContract, {
+				context: userContext({
+					db,
+					organizationId: org,
+					userRole: "owner",
+					roles: ["owner"],
+					permissions: ["api_keys:manage"],
+					claims: { su: true },
+				}),
+			});
+
+			await expect(
+				rotate({ organizationId: org, keyId }),
+			).rejects.toMatchObject({
+				code: "CONFLICT",
+				message: `Cannot rotate a ${status} API key`,
+			});
+		} finally {
+			sqlite.close();
+		}
+	},
+);
 
 it("audits SSO configuration and setup link creation without storing the URL", async () => {
 	const sqlite = new DatabaseSync(":memory:");
