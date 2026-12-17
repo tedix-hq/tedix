@@ -12,6 +12,9 @@ const api = vi.hoisted(() => ({
 	reviews: vi.fn(),
 	listBindings: vi.fn(),
 	validateBindings: vi.fn(),
+	listAppSecrets: vi.fn(async () => ({ data: [] })),
+	listOrgSecrets: vi.fn(async () => ({ data: [] })),
+	getContext: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -22,9 +25,9 @@ vi.mock("@/lib/api", () => ({
 			listByAdapter: api.listBindings,
 			validate: api.validateBindings,
 		},
-		appSecrets: { list: async () => ({ data: [] }) },
-		secrets: { list: async () => ({ data: [] }) },
-		userSettings: { getContext: async () => ({}) },
+		appSecrets: { list: api.listAppSecrets },
+		secrets: { list: api.listOrgSecrets },
+		userSettings: { getContext: api.getContext },
 	},
 }));
 vi.mock("@tanstack/react-router", async (original) => ({
@@ -151,6 +154,90 @@ it("keeps required-secret validation visible until a binding read succeeds", asy
 		expect(api.listBindings).toHaveBeenCalledTimes(2);
 		expect(readError()).toBeNull();
 		expect(validation()).not.toBeNull();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("shows a validation skeleton and retries failed validation and secret lists", async () => {
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const failure = new Error("Failed to fetch");
+	const initialValidation = Promise.withResolvers<never>();
+	api.listBindings.mockResolvedValue({ bindings: [] });
+	api.validateBindings
+		.mockReturnValueOnce(initialValidation.promise)
+		.mockResolvedValueOnce({ missing: [], errors: [] });
+	api.getContext.mockResolvedValueOnce({
+		organization: { id: "org_test" },
+	});
+	api.listAppSecrets.mockRejectedValueOnce(failure);
+	api.listOrgSecrets.mockRejectedValueOnce(failure);
+
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<AdapterSecretsDialog
+						appId="11111111-1111-4111-8111-111111111111"
+						adapterId="22222222-2222-4222-8222-222222222222"
+						adapterType="shopify"
+						adapterLabel="Shopify"
+						canManage
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => host.querySelector("button")!.click());
+		const dialog = document.body.querySelector('[role="dialog"]')!;
+		const retryButton = (title: string) =>
+			[...dialog.querySelectorAll('[data-slot="load-error"]')]
+				.find((alert) => alert.textContent?.includes(title))
+				?.querySelector("button");
+
+		expect(
+			dialog.querySelector(
+				'[data-slot="skeleton"][role="status"][aria-label="Checking required secrets"]',
+			),
+		).not.toBeNull();
+
+		await act(async () => initialValidation.reject(failure));
+		const validationRetry = () =>
+			retryButton("Required secrets could not be checked");
+		const secretListRetry = () =>
+			retryButton("Some secrets could not be listed");
+		await vi.waitFor(() => {
+			expect(validationRetry()?.textContent).toBe("Retry");
+			expect(secretListRetry()?.textContent).toBe("Retry");
+			expect(api.listOrgSecrets).toHaveBeenCalledWith(
+				{ organizationId: "org_test" },
+				expect.anything(),
+			);
+		});
+		const appReads = api.listAppSecrets.mock.calls.length;
+		const orgReads = api.listOrgSecrets.mock.calls.length;
+
+		await act(async () => validationRetry()!.click());
+		await vi.waitFor(() =>
+			expect(dialog.textContent).toContain("All required secrets are bound."),
+		);
+		expect(api.listAppSecrets).toHaveBeenCalledTimes(appReads);
+		expect(api.listOrgSecrets).toHaveBeenCalledTimes(orgReads);
+
+		await act(async () => secretListRetry()!.click());
+		await vi.waitFor(() => {
+			expect(api.listAppSecrets).toHaveBeenCalledTimes(appReads + 1);
+			expect(api.listOrgSecrets).toHaveBeenCalledTimes(orgReads + 1);
+			expect(dialog.querySelector('[data-slot="load-error"]')).toBeNull();
+		});
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

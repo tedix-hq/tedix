@@ -43,6 +43,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -164,15 +165,24 @@ function AdapterSecretsPanel({
 		<div className="flex flex-col gap-4">
 			<ValidationSummary
 				pending={validation.isPending}
-				error={validation.isError}
+				error={validation.error}
+				onRetry={() => validation.refetch()}
+				retrying={validation.isFetching}
 				missing={validation.data?.missing ?? []}
 				problems={validation.data?.errors ?? []}
 				slots={slots}
 			/>
 			{(appSecrets.isError || orgSecrets.isError) && (
-				<Text as="p" role="label" tone="secondary" className="m-0">
-					Some secrets could not be listed, so the picker may be incomplete.
-				</Text>
+				<LoadError
+					title="Some secrets could not be listed"
+					help="The picker may be incomplete."
+					error={appSecrets.error ?? orgSecrets.error}
+					onRetry={() => {
+						if (appSecrets.isError) void appSecrets.refetch();
+						if (orgSecrets.isError) void orgSecrets.refetch();
+					}}
+					retrying={appSecrets.isFetching || orgSecrets.isFetching}
+				/>
 			)}
 			{bindings.isPending && <ListSkeleton rows={slots.length} />}
 			{bindings.isError && (
@@ -208,28 +218,37 @@ function AdapterSecretsPanel({
 function ValidationSummary({
 	pending,
 	error,
+	onRetry,
+	retrying,
 	missing,
 	problems,
 	slots,
 }: {
 	pending: boolean;
-	error: boolean;
+	error: unknown;
+	onRetry: () => unknown;
+	retrying: boolean;
 	missing: string[];
 	problems: Array<{ configKey: string; message: string }>;
 	slots: BindingSlot[];
 }) {
 	if (pending) {
 		return (
-			<Text as="p" role="label" tone="secondary" className="m-0">
-				Checking required secrets…
-			</Text>
+			<Skeleton
+				className="h-4 w-48"
+				role="status"
+				aria-label="Checking required secrets"
+			/>
 		);
 	}
 	if (error) {
 		return (
-			<Text as="p" role="label" tone="secondary" className="m-0">
-				Required secrets could not be checked.
-			</Text>
+			<LoadError
+				title="Required secrets could not be checked"
+				error={error}
+				onRetry={onRetry}
+				retrying={retrying}
+			/>
 		);
 	}
 	if (missing.length === 0 && problems.length === 0) {
