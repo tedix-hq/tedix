@@ -64,6 +64,7 @@ import { osQueryKeys } from "@/lib/os-query-options";
 import { runSensitiveDataLatchQueryOptions } from "@/lib/query-options/runs";
 import { skillRunsQueryOptions } from "@/lib/query-options/skills";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 
@@ -151,6 +152,9 @@ export function SkillRunsPage({
 	const { skillId } = useParams({ from: "/_session/_tenant/skills/$skillId" });
 	const page = search.page ?? 1;
 	const canCancel = useCanManageTedis();
+	// The server lets only a signed-in owner or admin clear the lock.
+	const role = useOsOperationalContext().data?.authority.role;
+	const canClearLock = role === "owner" || role === "admin";
 	const runAgain = useContext(RunAgainContext);
 	// The range start is fixed while the filters stand, so polling a running
 	// run re-reads one list instead of a new one every minute.
@@ -266,6 +270,7 @@ export function SkillRunsPage({
 					}
 					page={page}
 					canCancel={canCancel}
+					canClearLock={canClearLock}
 					onRunAgain={canCancel ? (runAgain ?? undefined) : undefined}
 				/>
 				{page > 1 || rows.length >= SKILL_RUN_PAGE_SIZE ? (
@@ -501,6 +506,7 @@ function SkillRunTable({
 	statusOnly = filtered,
 	page = 1,
 	canCancel = false,
+	canClearLock = false,
 	onRunAgain,
 }: {
 	runs: readonly SkillRunSummary[];
@@ -510,6 +516,8 @@ function SkillRunTable({
 	page?: number;
 	/** Offer "Stop run" on a stuck run and "Delete run data" on an ended one. */
 	canCancel?: boolean;
+	/** Offer "Clear lock" on a run that read sensitive data. */
+	canClearLock?: boolean;
 	/** Offer "Run again" on each run. */
 	onRunAgain?: (run: SkillRunSummary) => void;
 }) {
@@ -615,6 +623,7 @@ function SkillRunTable({
 										<SkillRunDiagnostics error={run.errorPreview} />
 									</div>
 								) : null}
+								<SensitiveDataLock runId={run.id} canClear={canClearLock} />
 								{stuck && canCancel ? (
 									<div className="mt-1">
 										<CancelStuckRun runId={run.id} />
