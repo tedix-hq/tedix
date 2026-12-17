@@ -203,6 +203,31 @@ describe("managed SEO credits", () => {
 		});
 	});
 
+	it("returns settled research when reading the credit balance throws", async () => {
+		mocks.getBillingServiceCreditSnapshot.mockRejectedValueOnce(
+			new Error("Credit balance unavailable"),
+		);
+		const client = createRouterClient(seoContractRouter, {
+			context: context(),
+		});
+
+		const result = await client.researchKeywords({
+			appId: APP_ID,
+			keyword: "managed seo",
+		});
+
+		expect(result).toMatchObject({
+			items: [{ keyword: "managed seo research" }],
+			receipt: {
+				providerTaskId: "provider-task-1",
+				billing: { creditsDebited: 4, creditsRemaining: null },
+			},
+		});
+		expect(mocks.settleBillingServiceCreditUsage).toHaveBeenCalledOnce();
+		expect(mocks.getBillingServiceCreditSnapshot).toHaveBeenCalledOnce();
+		expect(mocks.releaseBillingServiceCreditReservation).not.toHaveBeenCalled();
+	});
+
 	it("records a cost-only receipt and returns a defined error for a failed provider task", async () => {
 		vi.stubGlobal(
 			"fetch",

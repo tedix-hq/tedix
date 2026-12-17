@@ -265,32 +265,45 @@ export async function runSeoResearch<T>(
 		},
 	});
 
+	let result: SeoResearchResult<T>;
 	try {
-		const result = await execute(client);
+		result = await execute(client);
+	} catch (error) {
+		try {
+			await releaseBillingServiceCreditReservation(context.db, {
+				reservationId: reservation.id,
+				organizationId,
+				reason: "provider_call_failed",
+				now: new Date().toISOString(),
+			});
+		} catch {
+			// Preserve the original provider error if cleanup fails.
+		}
+		throw error;
+	}
+
+	let creditsRemaining: number | null = null;
+	try {
 		const snapshot = await getBillingServiceCreditSnapshot(
 			context.db,
 			organizationId,
 			"seo",
 			new Date().toISOString(),
 		);
-		return {
-			result,
-			billing: {
-				credentialMode: "managed",
-				rateCardId: reservation.rateCardId,
-				creditsDebited: reservation.creditsReserved,
-				creditsRemaining: snapshot?.availableCredits ?? null,
-			},
-		};
-	} catch (error) {
-		await releaseBillingServiceCreditReservation(context.db, {
-			reservationId: reservation.id,
-			organizationId,
-			reason: "provider_call_failed",
-			now: new Date().toISOString(),
-		});
-		throw error;
+		creditsRemaining = snapshot?.availableCredits ?? null;
+	} catch {
+		// The research is already paid for. Return it without a balance.
 	}
+
+	return {
+		result,
+		billing: {
+			credentialMode: "managed",
+			rateCardId: reservation.rateCardId,
+			creditsDebited: reservation.creditsReserved,
+			creditsRemaining,
+		},
+	};
 }
 
 export function providerReceipt(
