@@ -28,6 +28,7 @@ const DECISION = {
 } as const;
 
 type Member = typeof organizationMembers.$inferInsert;
+type MemberRow = readonly [string, string, Member["role"], Member["status"]?];
 type Db = ReturnType<typeof createDbClient>;
 
 /** A store entry; `extra` overrides any field. */
@@ -51,11 +52,7 @@ const entry = (
 		...extra,
 	}) as unknown as OrganizationLogAppendInput;
 
-async function membersDb(
-	members: ReadonlyArray<
-		readonly [string, string, Member["role"], Member["status"]?]
-	>,
-) {
+async function membersDb(members: readonly MemberRow[]) {
 	// The member table's organization reference is not under test here.
 	const sqlite = new DatabaseSync(":memory:", {
 		enableForeignKeyConstraints: false,
@@ -254,28 +251,26 @@ describe("owner and admin read of gateway change records", () => {
 			[ORG_A, "2026-11-18T10:00:00.000Z", "tool:send_example"],
 			[ORG_A, "2026-11-18T11:00:00.000Z", "tool:get_example", "user-2"],
 			[ORG_A, "2026-11-18T23:59:59.999Z", "tool:get_example"],
-			// One millisecond after the exclusive end.
 			[ORG_A, "2026-11-19T00:00:00.001Z", "tool:get_example"],
 			[ORG_A, "2026-11-19T00:00:00.000Z", "tool:get_example"],
 		] as const;
-		// Each organization's store numbers its own records from 1.
-		for (const [index, [organizationId, recordedAt, resource, actorId]] of [
-			...rows.entries(),
-		])
-			await store.runtime.organizationLogAppend(
-				organizationId,
-				entry(index, organizationId, recordedAt, resource, {
-					actor: { id: actorId ?? "user-1", kind: "user", organizationId },
-				}),
-			);
+		for (const [
+			index,
+			[org, recordedAt, resource, actorId],
+		] of rows.entries()) {
+			const actor = {
+				id: actorId ?? "user-1",
+				kind: "user",
+				organizationId: org,
+			};
+			const record = entry(index, org, recordedAt, resource, { actor });
+			await store.runtime.organizationLogAppend(org, record);
+		}
 		const call = (context: Partial<BaseContext>) =>
 			auditClient(db, { ENVIRONMENT: "test" }, context)
 				.listGatewayChangeRecords;
-		const member = (
-			organizationId: string,
-			sub: string,
-			permissions?: string[],
-		) => call(asUser(organizationId, sub, permissions));
+		const member = (...args: Parameters<typeof asUser>) =>
+			call(asUser(...args));
 		const machine = (scopes: string[], actingFor?: string) =>
 			call({
 				authType: "apikey",
@@ -307,8 +302,7 @@ describe("owner and admin read of gateway change records", () => {
 		expect((await member(ORG_A, "admin-a")(DAY)).count).toBe(4);
 		expect(sequences(await member(ORG_B, "owner-b")(DAY))).toEqual([1]);
 
-		// No input names an organization, and membership of one organization
-		// gives nothing in another.
+		// Reject both a forged organization input and cross-organization callers.
 		await expect(
 			member(ORG_A, "owner-a")({ ...DAY, organizationId: ORG_B } as typeof DAY),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -321,17 +315,25 @@ describe("owner and admin read of gateway change records", () => {
 			});
 	});
 
-	it("tells an owner where archived records are, and no other organization", async () => {
+	it("returns archive metadata only to the owning organization when no hot records remain", async () => {
 		const { member, store } = await ledger();
-		const archive = { archivedBefore: DAY.until, manifestKeys: ["day.json"] };
-		const value = { count: 0, records: [], ...archive };
-		vi.spyOn(store.runtime, "organizationLogRange").mockResolvedValueOnce({
-			status: "live",
-			value,
-		});
-		expect(await member(ORG_A, "owner-a")(DAY)).toMatchObject(value);
+		const archive = {
+			archivedBefore: "2026-11-19T00:00:00.000Z",
+			manifestKeys: ["change-record-evidence/v1/example/days/2026-11-18.json"],
+			count: 0,
+			records: [],
+		};
+		const range = store.runtime.organizationLogRange;
+		store.runtime.organizationLogRange = async (org, ...args) =>
+			org === ORG_A ? { status: "live", value: archive } : range(org, ...args);
 		const other = await member(ORG_B, "owner-b")(DAY);
-		expect(other).not.toHaveProperty("archivedBefore");
+		expect(other.count).toBe(1);
+		expect(other.archivedBefore).toBeUndefined();
+		expect(other.manifestKeys).toBeUndefined();
+		expect(await member(ORG_A, "owner-a")(DAY)).toMatchObject({
+			...archive,
+			nextAfterSequence: null,
+		});
 	});
 
 	it("refuses everyone but an active owner or admin", async () => {
