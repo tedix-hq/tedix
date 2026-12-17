@@ -12,11 +12,10 @@ import {
 	serializeAggregateSnapshot,
 	readAggregateL2,
 	writeAggregateL2,
-	readAggregateR2,
-	writeAggregateR2,
 	emitAggregateCacheMetric,
-	joinAggregateLoad,
 } from "./aggregate-surface-cache";
+import { joinAggregateLoad } from "./aggregate-join-deadline";
+import { readAggregateR2, writeAggregateR2 } from "./aggregate-surface-r2";
 import { aggregateAndPrefixToolsUncached } from "./aggregate-tools-uncached";
 import type {
 	AggregateAppEntry,

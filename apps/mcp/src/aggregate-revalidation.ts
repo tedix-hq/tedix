@@ -10,9 +10,9 @@ import {
 	serializeAggregateSnapshot,
 	aggregateSnapshotStream,
 	writeAggregateL2,
-	writeAggregateR2,
 	emitAggregateCacheMetric,
 } from "./aggregate-surface-cache";
+import { writeAggregateR2 } from "./aggregate-surface-r2";
 import { aggregateAndPrefixToolsUncached } from "./aggregate-tools-uncached";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 

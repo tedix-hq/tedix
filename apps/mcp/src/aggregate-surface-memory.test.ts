@@ -37,8 +37,8 @@ import {
 	aggregateSurfaceInFlight,
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
 	serializeAggregateSnapshot,
-	writeAggregateR2,
 } from "./aggregate-surface-cache";
+import { writeAggregateR2 } from "./aggregate-surface-r2";
 import {
 	discoveryShardCache,
 	discoveryShardLastR2Key,

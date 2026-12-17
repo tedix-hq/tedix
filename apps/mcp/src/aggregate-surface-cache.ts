@@ -13,7 +13,6 @@ import {
 	createAggregateCacheKeyHash,
 	hashAggregateCacheKey,
 } from "./lib/cache-key-hash";
-import { compressCacheJsonStream } from "./lib/cache-compression";
 import {
 	runCacheWrite,
 	StepBudgetExceededError,
@@ -279,7 +278,7 @@ const AGGREGATE_L2_HARD_TTL_MS = 600_000; // serve-stale ceiling (10 min)
 const AGGREGATE_L2_HARD_TTL_SECONDS = AGGREGATE_L2_HARD_TTL_MS / 1000;
 // Keys with a background revalidation running in this isolate (at most one).
 export const aggregateRevalidateInFlight = new Set<string>();
-type AggregateL2Read = {
+export type AggregateL2Read = {
 	surface: AggregatedMcpSurface;
 	stale: boolean;
 	generation?: string;
@@ -288,7 +287,7 @@ type AggregateL2Read = {
 	/** True when the in-memory `reuse` object was returned without parsing. */
 	reused: boolean;
 };
-type AggregateTierReadOptions = {
+export type AggregateTierReadOptions = {
 	allowExpired?: boolean;
 	/**
 	 * The isolate's last copy for this key, possibly expired. A tier holding the
@@ -315,7 +314,7 @@ function aggregateL2RequestFromHash(cacheKeyHash: string): Request {
 
 // Releasing an unread body is best effort and never awaited: cancelling one
 // branch of a teed stream settles only once every branch is cancelled.
-function cancelSnapshotBody(cancel: () => unknown): void {
+export function cancelSnapshotBody(cancel: () => unknown): void {
 	void Promise.resolve()
 		.then(cancel)
 		.catch(() => {});
@@ -339,7 +338,7 @@ type SnapshotBodyRead = {
  * Decode one tier's snapshot. Current snapshots carry their age and generation
  * as metadata, so a reader can decide to skip the body before reading it.
  */
-async function readSnapshotBody(
+export async function readSnapshotBody(
 	source: SnapshotBodySource,
 	reuse: AggregateSurfaceCacheEntry | undefined,
 	isAbandoned: () => boolean,
@@ -375,7 +374,7 @@ async function readSnapshotBody(
 }
 
 /** Drop an expired L1 entry unless a newer one already replaced it. */
-function releaseReusedSurface(
+export function releaseReusedSurface(
 	cacheKey: string,
 	reuse: AggregateSurfaceCacheEntry | undefined,
 ): (() => void) | undefined {
@@ -386,7 +385,7 @@ function releaseReusedSurface(
 	};
 }
 
-function toTierRead(
+export function toTierRead(
 	read: SnapshotBodyRead | null,
 	hardTtlMs: number,
 	allowExpired = false,
@@ -582,300 +581,6 @@ export async function claimAggregateRevalidationLease(
 	}
 }
 
-// ── L3: durable global aggregate cache (R2 bucket AGGREGATE_CACHE) ──
-// L2 (`caches.default`) is per-colo and capped at 10 min; a cold isolate in a
-// brand-new colo, or after the L2 hard TTL under sparse traffic, still pays the
-// ~6.4s live fan-out (confirmed via the `aggregate_cache`/cold_rebuild ae
-// metric). R2 is account-global and durable, so it serves the precomputed
-// surface to the first cold isolate in any colo — Cloudflare's spec.json-in-R2
-// pattern. SWR semantics like L2 but a longer 1h hard TTL (R2 is durable).
-// Fully fail-safe: any R2 error falls through to the next tier / live rebuild.
-const AGGREGATE_R2_HARD_TTL_MS = 3_600_000; // serve-stale ceiling (1 hour)
-/** Skip re-uploading an unchanged R2 snapshot written within this window. */
-export const AGGREGATE_R2_REFRESH_MS = 600_000;
-function aggregateR2Key(cacheKey: string): string {
-	return `aggregate-surface/v1/${hashAggregateCacheKey(cacheKey)}`;
-}
-export async function readAggregateR2(
-	env: CloudflareEnv,
-	cacheKey: string,
-	options: AggregateTierReadOptions = {},
-): Promise<AggregateL2Read | null> {
-	let abandoned = false;
-	let promotionBody: ReadableStream<Uint8Array> | undefined;
-	try {
-		const promoteToL2 =
-			options.promoteToL2 &&
-			typeof caches !== "undefined" &&
-			Boolean(caches.default);
-		if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return null;
-		const bucket = env.AGGREGATE_CACHE;
-		// Budgeted (get + body read together): this read also backs the
-		// join-deadline and degraded-rebuild stale fallbacks, where an unbudgeted
-		// R2 hang turned "serve stale instead of waiting" into a silent hang.
-		const read = await withCacheReadBudget(
-			"aggregate_r2_read",
-			async () => {
-				const obj = await bucket.get(aggregateR2Key(cacheKey));
-				if (!obj) return null;
-				const isGzip =
-					obj.customMetadata?.encoding === "gzip" ||
-					obj.httpMetadata?.contentEncoding === "gzip";
-				const canPromote =
-					promoteToL2 &&
-					obj.body &&
-					obj.customMetadata?.generation &&
-					Number.isFinite(Number(obj.customMetadata?.cachedAt));
-				const decodedBody = () =>
-					isGzip && obj.body
-						? obj.body.pipeThrough(new DecompressionStream("gzip"))
-						: obj.body;
-				if (
-					canPromote &&
-					options.reuse?.generation === obj.customMetadata?.generation
-				)
-					promotionBody = decodedBody();
-				return readSnapshotBody(
-					{
-						cachedAt: obj.customMetadata?.cachedAt,
-						generation: obj.customMetadata?.generation,
-						json: () => {
-							if (!canPromote) {
-								if (isGzip && obj.body) {
-									return new Response(decodedBody()).json();
-								}
-								return obj.json();
-							}
-							const [parseBody, cacheBody] = decodedBody().tee();
-							promotionBody = cacheBody;
-							return new Response(parseBody).json();
-						},
-						cancel: () =>
-							promotionBody && !abandoned ? undefined : obj.body?.cancel(),
-					},
-					options.reuse,
-					() => abandoned,
-					releaseReusedSurface(cacheKey, options.reuse),
-				);
-			},
-			cacheKey,
-			undefined,
-			options.ctx,
-		).catch((error: unknown) => {
-			abandoned = true;
-			throw error;
-		});
-		// allowExpired: stale-beats-degraded fallback — when a cold rebuild comes
-		// back degraded (e.g. the API service binding is mid-deploy), an old full
-		// surface is far better than a fresh 3-namespace toy surface.
-		const result = toTierRead(
-			read,
-			AGGREGATE_R2_HARD_TTL_MS,
-			options.allowExpired,
-		);
-		if (result && promoteToL2) {
-			// Keep the original bytes: stringifying each parsed org graph again
-			// overlaps another full snapshot with all the cold R2 reads.
-			const write = writeAggregateL2(
-				cacheKey,
-				promotionBody && result.generation
-					? {
-							body: promotionBody,
-							generation: result.generation,
-							cachedAt: Date.now(),
-						}
-					: serializeAggregateSnapshot(result.surface),
-				options.ctx,
-			);
-			options.ctx?.waitUntil(write);
-		} else if (promotionBody) cancelSnapshotBody(() => promotionBody?.cancel());
-		return result;
-	} catch (error) {
-		if (promotionBody) cancelSnapshotBody(() => promotionBody?.cancel());
-		// A budget trip already emitted its structured diagnosis line.
-		if (!(error instanceof StepBudgetExceededError)) {
-			log.warn("Aggregate cache read failed", {
-				event: "aggregate.cache_read_failed",
-				step: "r2",
-				outcome: "unavailable",
-				error: contentFreeMcpException(error),
-			});
-		}
-		return null;
-	}
-}
-export type AggregateR2WriteOptions = {
-	/**
-	 * Skip uploading when R2 already holds this exact generation written within
-	 * {@link AGGREGATE_R2_REFRESH_MS}, or when the freshness check times out.
-	 */
-	skipIfFresh?: boolean;
-	/** The request whose write lane runs the upload. */
-	ctx?: object;
-};
-export async function writeAggregateR2(
-	env: CloudflareEnv,
-	cacheKey: string,
-	snapshot: SerializedAggregateSnapshot,
-	rootSlug: string | undefined,
-	toolCount: number,
-	options?: AggregateR2WriteOptions,
-): Promise<void> {
-	try {
-		if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return;
-		const r2Key = aggregateR2Key(cacheKey);
-		const bucket = env.AGGREGATE_CACHE;
-		await runCacheWrite(
-			"aggregate_r2_write",
-			async () => {
-				// The freshness probe shares the upload's slot. Starting it before
-				// entering the lane competes with the uploads already in flight.
-				if (options?.skipIfFresh && typeof bucket.head === "function") {
-					const existing = await withCacheReadBudget(
-						"aggregate_r2_head",
-						() => bucket.head(r2Key),
-						cacheKey,
-						"warn",
-					).catch((error: unknown) =>
-						error instanceof StepBudgetExceededError ? undefined : null,
-					);
-					if (existing === undefined) return;
-					const existingCachedAt = Number(existing?.customMetadata?.cachedAt);
-					if (
-						existing?.customMetadata?.generation === snapshot.generation &&
-						Number.isFinite(existingCachedAt) &&
-						Date.now() - existingCachedAt < AGGREGATE_R2_REFRESH_MS
-					) {
-						return;
-					}
-				}
-				// Compress inside the lane so a queued write holds no gzip copy.
-				const compressed = await compressCacheJsonStream(
-					snapshot.body,
-					snapshot.length,
-				);
-				return bucket.put(
-					r2Key,
-					compressed ?? (await new Response(snapshot.body()).text()),
-					{
-						httpMetadata: {
-							contentType: "application/json",
-							...(compressed ? { contentEncoding: "gzip" } : {}),
-						},
-						customMetadata: {
-							cachedAt: String(snapshot.cachedAt),
-							generation: snapshot.generation,
-							...(compressed ? { encoding: "gzip" } : {}),
-						},
-					},
-				);
-			},
-			{ ctx: options?.ctx, resource: cacheKey },
-		);
-	} catch (error) {
-		log.warn("Aggregate cache write failed", {
-			event: "aggregate.cache_write_failed",
-			step: "r2",
-			outcome: "unavailable",
-			error: contentFreeMcpException(error),
-		});
-		// Surface silent cache-write failures (e.g. the >1024-byte R2 key bug) as a
-		// queryable metric — appSlug/appCount show which surface failed to cache.
-		emitAggregateCacheMetric(env, {
-			cacheEvent: "r2_write_failed",
-			appSlug: rootSlug,
-			toolCount,
-		});
-	}
-}
-/**
- * How long any caller will wait on an aggregate surface load before serving a
- * previously-cached (expired) snapshot instead.
- *
- * This does not make the rebuild faster — it stops the rebuild from being
- * something a request has to survive, because every caller joins the one
- * in-flight rebuild and a single cold key can otherwise stall every concurrent
- * request on the surface. The rebuild is never cancelled; it keeps running and
- * populates the caches for whoever comes next. See `docs/engineering/mcp/runtime.md`.
- */
-/** Sentinel so a deadline win is distinguishable from a legitimate surface. */
-const AGGREGATE_DEADLINE = Symbol("aggregate-join-deadline");
-
-const AGGREGATE_JOIN_DEADLINE_MS = 8_000;
-
-/**
- * Snapshot-backed roots try a fallback after {@link AGGREGATE_JOIN_DEADLINE_MS}.
- *
- * On deadline, fall back to the newest snapshot R2 has, however old. That is the
- * same "stale beats nothing" judgement the degraded-rebuild path below already
- * makes, applied to slowness instead of upstream failure. If R2 has nothing at
- * all — a genuinely first-ever build for this key — waiting is the only correct
- * option, because an empty surface would silently hide every tool.
- */
-export async function joinAggregateLoad(
-	load: Promise<AggregatedMcpSurface>,
-	cacheKey: string,
-	env: CloudflareEnv,
-	rootSlug: string | undefined,
-	kind: "cold" | "joined",
-	deadlineMs: number = AGGREGATE_JOIN_DEADLINE_MS,
-	cacheSnapshot = true,
-	nested = false,
-	ctx?: Pick<ExecutionContext, "waitUntil">,
-): Promise<AggregatedMcpSurface> {
-	// Nested deadline fallbacks parsed 9–25 MB snapshots alongside the live build
-	// in the same isolate. Let their budgeted load finish without a second graph.
-	// Transient roots have no safe serialized fallback either.
-	if (!cacheSnapshot || nested) return load;
-	// The load owns its own lifecycle; a deadline here must never turn into an
-	// unhandled rejection when we stop waiting on it.
-	load.catch(() => {});
-
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const deadline = new Promise<typeof AGGREGATE_DEADLINE>((resolve) => {
-		timer = setTimeout(() => resolve(AGGREGATE_DEADLINE), deadlineMs);
-	});
-	try {
-		const winner = await Promise.race([load, deadline]);
-		if (winner !== AGGREGATE_DEADLINE) return winner;
-	} finally {
-		if (timer) clearTimeout(timer);
-	}
-
-	const expired = await readAggregateR2(env, cacheKey, {
-		allowExpired: true,
-		ctx,
-	});
-	if (expired) {
-		console.warn(
-			JSON.stringify({
-				_cm: "aggregate",
-				event: "join_deadline_stale_fallback",
-				kind,
-				deadlineMs,
-				staleToolCount: expired.surface.tools.length,
-			}),
-		);
-		emitAggregateCacheMetric(env, {
-			cacheEvent: "join_deadline_stale_fallback",
-			appSlug: rootSlug,
-			toolCount: expired.surface.tools.length,
-		});
-		return expired.surface;
-	}
-
-	// Nothing cached has ever existed for this key. Serving an empty surface here
-	// would look like "all tools disappeared", which is worse than being slow.
-	console.warn(
-		JSON.stringify({
-			_cm: "aggregate",
-			event: "join_deadline_no_fallback",
-			kind,
-			deadlineMs,
-		}),
-	);
-	return load;
-}
 /** Compact discovery shards (`aggregate-discovery-shards.ts`), fenced by epoch. */
 export const DISCOVERY_SHARD_PREFIX = "aggregate-discovery/v1/";
 /**
