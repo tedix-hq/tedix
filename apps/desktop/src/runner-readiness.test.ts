@@ -35,19 +35,25 @@ test("a spawned runner is starting until its first task check, then ready", () =
 		"ready",
 	);
 	assert.equal(
-		runnerReadiness({ ...base, runners: [runner({ online: true })] }).state,
+		runnerReadiness({
+			...base,
+			runners: [runner({ online: true, healthObservedAt: now - 500 })],
+		}).state,
 		"ready",
 	);
 });
 
-test("a check from before the runner started does not count as ready", () => {
-	assert.equal(
-		runnerReadiness({
-			...base,
-			runners: [runner({ lastSuccessfulAdmissionPassAt: now - 5_000 })],
-		}).state,
-		"starting",
-	);
+test("only the current runner process's evidence counts as ready", () => {
+	for (const replaced of [
+		{ lastSuccessfulAdmissionPassAt: now - 5_000 },
+		{ online: true, healthObservedAt: now - 2_000 },
+		{ pid: 2, healthPid: 1, lastSuccessfulAdmissionPassAt: now - 500 },
+		{ startedAt: undefined, lastSuccessfulAdmissionPassAt: now - 500 },
+	])
+		assert.equal(
+			runnerReadiness({ ...base, runners: [runner(replaced)] }).state,
+			"starting",
+		);
 });
 
 test("a runner that stays unready past the grace period needs action", () => {

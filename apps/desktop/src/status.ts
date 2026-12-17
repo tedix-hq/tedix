@@ -42,6 +42,10 @@ export interface RunnerRow {
 	lastSuccessfulAdmissionPassAt?: number;
 	/** When this runner process started, in epoch ms. */
 	startedAt?: number;
+	/** The runner process the supervisor reports running now. */
+	pid?: number;
+	/** The runner process that wrote this runner's health file. */
+	healthPid?: number;
 	/** When the organization last recorded this runner's health report, in epoch ms. */
 	reportedAt?: number;
 	/** When the supervisor last observed this runner for that report, in epoch ms. */
@@ -151,6 +155,7 @@ export interface RunnerHealthSnapshot {
 	lastAdmissionAt?: number;
 	lastSuccessfulAdmissionPassAt?: number;
 	startedAt?: number;
+	pid?: number;
 	problem?: string;
 }
 
@@ -178,6 +183,7 @@ export async function readRunnerHealth(
 			health.lastSuccessfulAdmissionPassAt,
 		),
 		startedAt: parseTimestamp(health.startedAt),
+		...(Number.isSafeInteger(health.pid) && { pid: Number(health.pid) }),
 		problem:
 			rulesProblem ||
 			(typeof health.t3Problem === "string" ? health.t3Problem : "") ||
@@ -496,6 +502,8 @@ export async function loadStatus(localOnly: boolean): Promise<Status> {
 			row.lastAdmissionAt = health.lastAdmissionAt;
 		row.lastSuccessfulAdmissionPassAt = health.lastSuccessfulAdmissionPassAt;
 		if (health.startedAt !== undefined) row.startedAt = health.startedAt;
+		if (Number.isSafeInteger(item.pid)) row.pid = Number(item.pid);
+		row.healthPid = health.pid;
 		if (!row.enabled) continue;
 		const dutyProblem = duties.find(
 			(duty) => duty.id === item.runner,

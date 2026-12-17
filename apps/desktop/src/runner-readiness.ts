@@ -7,6 +7,24 @@ export type RunnerState = PanelState["app"]["runnerState"];
 export const RUNNER_STARTUP_GRACE_MS = 60_000;
 
 /**
+ * Whether this runner's current process has shown it works: the health file
+ * is its own, and its online report or a completed task check came after it
+ * started. Evidence from a process it replaced never counts.
+ */
+function currentRunnerReady(runner: Status["runners"][number]): boolean {
+	const { startedAt } = runner;
+	if (!runner.running || startedAt === undefined) return false;
+	if (runner.pid !== undefined && runner.healthPid !== runner.pid) return false;
+	return (
+		(runner.online === true &&
+			runner.healthObservedAt !== undefined &&
+			runner.healthObservedAt >= startedAt) ||
+		(runner.lastSuccessfulAdmissionPassAt !== undefined &&
+			runner.lastSuccessfulAdmissionPassAt >= startedAt)
+	);
+}
+
+/**
  * Whether This Mac's runners are ready, from the supervisor process and each
  * runner's own health: a spawned process is not ready until its runner is
  * online or has completed a task check since it started.
@@ -40,12 +58,7 @@ export function runnerReadiness({
 			problem: supervisorProblem ?? "Tedix is not running this Mac’s runners.",
 		};
 	const pending = runners.filter(
-		(runner) =>
-			runner.enabled &&
-			(!runner.running ||
-				(!runner.online &&
-					(runner.lastSuccessfulAdmissionPassAt === undefined ||
-						runner.lastSuccessfulAdmissionPassAt < (runner.startedAt ?? 0)))),
+		(runner) => runner.enabled && !currentRunnerReady(runner),
 	);
 	if (!pending.length) return { state: "ready" };
 	const failing = pending.find((runner) => runner.problem);
