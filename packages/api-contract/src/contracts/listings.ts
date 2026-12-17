@@ -195,7 +195,11 @@ export const listingsContract = base.route({ tags: ["listings"] }).router({
 			path: "/apps/{appId}/listings/adapters",
 			summary: "List listing adapters",
 			description: "List all configured adapters for an app",
-			mcp: { scope: "mcp:apps.read" },
+			mcp: {
+				tool: "list_listing_adapters",
+				renameFrom: "adapters_listings",
+				scope: "mcp:apps.read",
+			},
 		})
 		.input(AppIdParamSchema)
 		.output(
@@ -214,7 +218,11 @@ export const listingsContract = base.route({ tags: ["listings"] }).router({
 			path: "/listings/markets",
 			summary: "List supported markets",
 			description: "List all supported markets and sort options",
-			mcp: { scope: "mcp:apps.read" },
+			mcp: {
+				tool: "list_supported_listing_markets",
+				renameFrom: "markets_listings",
+				scope: "mcp:apps.read",
+			},
 		})
 		.output(
 			z.object({
