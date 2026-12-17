@@ -1,4 +1,5 @@
 import { CheckCircle, Clock, Warning } from "@phosphor-icons/react";
+import { useId } from "react";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import {
 	Collapsible,
@@ -7,12 +8,14 @@ import {
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 
-const ROW_ICONS = {
-	complete: (
-		<CheckCircle className="mt-0.5 shrink-0 text-kumo-success" size={17} />
-	),
-	pending: <Clock className="mt-0.5 shrink-0 text-kumo-subtle" size={17} />,
-	warning: <Warning className="mt-0.5 shrink-0 text-kumo-warning" size={17} />,
+const ROW_STATUS = {
+	complete: { Icon: CheckCircle, color: "text-kumo-success", label: "Done" },
+	pending: { Icon: Clock, color: "text-kumo-subtle", label: "Waiting" },
+	warning: {
+		Icon: Warning,
+		color: "text-kumo-warning",
+		label: "Needs attention",
+	},
 } as const;
 
 export function EvidenceRow({
@@ -23,20 +26,32 @@ export function EvidenceRow({
 }: {
 	title: string;
 	detail?: string | null;
-	tone?: keyof typeof ROW_ICONS;
+	tone?: keyof typeof ROW_STATUS;
 	children?: React.ReactNode;
 }) {
+	const titleId = useId();
+	const { Icon, color, label } = ROW_STATUS[tone];
+
 	return (
-		<li className="flex min-w-0 items-start gap-3 px-3 py-2">
-			{ROW_ICONS[tone]}
+		<li
+			aria-labelledby={titleId}
+			className="flex min-w-0 items-start gap-3 px-3 py-2"
+		>
+			<Icon
+				aria-hidden="true"
+				className={`mt-0.5 shrink-0 ${color}`}
+				size={17}
+			/>
 			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 				<Text
 					as="strong"
+					id={titleId}
 					role="body"
 					weight="medium"
 					className="[overflow-wrap:anywhere]"
 				>
 					{title}
+					<span className="sr-only">{` ${label}`}</span>
 				</Text>
 				{detail ? (
 					<Text
