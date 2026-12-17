@@ -26,6 +26,7 @@ import { WorkspaceDefaultTediField } from "@/components/workspace-default-tedi-f
 import { WorkspaceAgentAccessField } from "@/components/workspace-agent-access-field";
 import { useWorkspaceMuteState } from "@/components/workspace-muted-icon";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import {
 	WORKSPACE_MUTE_CHOICES,
@@ -40,11 +41,7 @@ import { OS_COPY } from "@/shared/os-copy";
  * them, so an action behaves the same wherever it is started.
  */
 
-function errorMessage(error: unknown): string {
-	return error instanceof Error
-		? error.message
-		: "The workspace could not be saved.";
-}
+const workspaceSaveFallback = "The workspace could not be saved.";
 
 const workspaceFormSchema = z.object({
 	name: z.string().trim().min(1, "Enter a workspace name.").max(120),
@@ -168,7 +165,7 @@ export function WorkspaceFormDialog({
 						<Alert variant="destructive">
 							<AlertTitle>Workspace not saved</AlertTitle>
 							<AlertDescription>
-								{errorMessage(mutation.error)}
+								{errorMessage(mutation.error, workspaceSaveFallback)}
 							</AlertDescription>
 						</Alert>
 					)}
@@ -337,7 +334,11 @@ export function WorkspaceArchiveDialog({
 			pendingLabel="Archiving…"
 			destructive
 			isPending={archive.isPending}
-			error={archive.error}
+			error={
+				archive.isError
+					? errorMessage(archive.error, workspaceSaveFallback)
+					: undefined
+			}
 			onConfirm={() => archive.mutate()}
 		>
 			<div className="grid gap-3">
