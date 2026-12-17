@@ -1,4 +1,4 @@
-import { lazy, Suspense, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
@@ -66,7 +66,7 @@ export function outputIdFromEditorSlot(
 /**
  * The editor cannot reach its file. When the file was archived, say so and
  * let someone who can build restore it; the workspace brings the file's
- * binding back shortly after, and the editor opens it.
+ * binding back shortly after, and the editor opens it when it becomes available.
  */
 export function EditorFileUnavailable({
 	workspaceId,
@@ -106,14 +106,23 @@ export function EditorFileUnavailable({
 		},
 	});
 	// The binding returns once the workspace index sees the restored file.
+	const [restoreTimedOut, setRestoreTimedOut] = useState(false);
+	useEffect(() => {
+		if (!restore.isSuccess) return;
+		const timeout = setTimeout(() => setRestoreTimedOut(true), 30_000);
+		return () => clearTimeout(timeout);
+	}, [restore.isSuccess]);
+	const waitingForBinding = restore.isSuccess && !restoreTimedOut;
 	useQuery({
 		...workspaceResourcesQueryOptions(workspaceId),
-		enabled: restore.isSuccess,
-		refetchInterval: restore.isSuccess ? 2_000 : false,
+		enabled: waitingForBinding,
+		refetchInterval: waitingForBinding ? 2_000 : false,
 	});
-	if (restore.isSuccess)
+	if (waitingForBinding)
 		return <AppLoading className="h-80" label="Opening the restored file" />;
-	if (file.data?.output.status === "archived")
+	if (!restore.isSuccess && outputId && file.isPending)
+		return <AppLoading className="h-80" label="Checking the file" />;
+	if (!restore.isSuccess && file.data?.output.status === "archived")
 		return (
 			<Alert variant="warning">
 				<AlertTitle>This file is archived</AlertTitle>
@@ -136,10 +145,13 @@ export function EditorFileUnavailable({
 		);
 	return (
 		<Alert variant="warning">
-			<AlertTitle>File unavailable</AlertTitle>
+			<AlertTitle>
+				{restore.isSuccess ? "File restored" : "File unavailable"}
+			</AlertTitle>
 			<AlertDescription>
-				This app could not open its file. The file may have been removed, or
-				your access to it may have changed.
+				{restore.isSuccess
+					? "The file was restored, but the editor couldn't open it yet."
+					: "This app could not open its file. The file may have been removed, or your access to it may have changed."}
 			</AlertDescription>
 			<Button size="sm" variant="secondary" onClick={onRetry}>
 				Try again
