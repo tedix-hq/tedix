@@ -783,6 +783,42 @@ describe("workspace collaborators", () => {
 		);
 	});
 
+	it("rejects a share key from a tedi in another organization without writing a grant", async () => {
+		const { env, sqlite, workspaceId } = await seed();
+		const tediId = "12345678-1234-4234-8234-123456789abc";
+		sqlite
+			.prepare(
+				"INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES (?, 'org-2', 'Other helper', 'other', 'active', 'organization')",
+			)
+			.run(tediId);
+		const { key } = await as(env, ROBIN).createLink({
+			workspaceId,
+			role: "use",
+		});
+		const tedi = createRouterClient(osCollaboratorsContractRouter, {
+			context: {
+				...context(env, ZOE),
+				user: undefined,
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Tedi-Id": tediId,
+					"X-Tedix-Tedi-Scopes": "apps:read",
+				}),
+			},
+		});
+
+		await expect(
+			tedi.open({ workspaceId, shareKey: key }),
+		).rejects.toMatchObject(DENIED);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT id FROM os_workspace_access_edges WHERE workspace_id = ? AND target_user_id = ?",
+				)
+				.all(workspaceId, tediId),
+		).toEqual([]);
+	});
+
 	it("gives each person one default link per role and re-uses it on every copy", async () => {
 		const { env, workspaceId } = await seed();
 		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");

@@ -89,6 +89,11 @@ export async function openWorkspaceAsCollaborator(
 	const callerId = requireCollaboratorIdentity(context);
 	const database = db(context);
 	const workspace = await findWorkspace(database, input.workspaceId);
+	if (
+		context.authType !== "user" &&
+		workspace.organizationId !== context.organizationId
+	)
+		throw createError(ErrorCodes.FORBIDDEN, ACCESS_DENIED);
 	const now = new Date().toISOString();
 	if (input.shareKey) {
 		const link = await getActiveOsWorkspaceShareLinkByKeyHash(database, {
@@ -128,11 +133,6 @@ export async function openWorkspaceAsCollaborator(
 		callerId,
 		context.authType === "user" ? "user" : "tedi",
 	);
-	if (
-		context.authType !== "user" &&
-		access.workspace.organizationId !== context.organizationId
-	)
-		throw createError(ErrorCodes.FORBIDDEN, ACCESS_DENIED);
 	if (!access.role) throw createError(ErrorCodes.FORBIDDEN, ACCESS_DENIED);
 	if (input.appId) {
 		const gadget = await getOsGadget(database, {
