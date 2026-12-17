@@ -75,16 +75,8 @@ interface MemberAccessSubject {
 	customPermissions: readonly Permission[] | null;
 }
 
-export function MemberAccessDialog({
-	member,
-	organizationId,
-	onClose,
-	canManage,
-	onSave,
-	isSaving,
-	error,
-}: {
-	member: MemberAccessSubject | null;
+interface MemberAccessDialogProps {
+	member: MemberAccessSubject;
 	organizationId: string;
 	onClose: () => void;
 	/** Whether the viewer may edit overrides (`team:manage`). */
@@ -92,43 +84,93 @@ export function MemberAccessDialog({
 	onSave: (memberId: string, permissions: Permission[]) => void;
 	isSaving: boolean;
 	error: unknown;
+}
+
+export function MemberAccessDialog({
+	member,
+	...props
+}: Omit<MemberAccessDialogProps, "member"> & {
+	member: MemberAccessSubject | null;
 }) {
 	if (!member) return null;
 	return (
-		<MemberAccessDialogBody
-			canManage={canManage}
-			error={error}
-			isSaving={isSaving}
-			key={member.id}
+		<MemberAccessDialogContent
+			{...props}
+			key={`${props.organizationId}:${member.id}`}
 			member={member}
-			onClose={onClose}
-			onSave={onSave}
-			organizationId={organizationId}
 		/>
 	);
 }
 
-function MemberAccessDialogBody({
+function MemberAccessDialogContent({
 	member: listedMember,
+	...props
+}: MemberAccessDialogProps) {
+	const memberQuery = useQuery({
+		...memberQueryOptions({
+			organizationId: props.organizationId,
+			memberId: listedMember.id,
+		}),
+		refetchOnMount: "always",
+	});
+	// Reopening the dialog must also refresh previously cached member details.
+	const member =
+		memberQuery.isSuccess && memberQuery.isFetchedAfterMount
+			? memberQuery.data.data
+			: null;
+	const subject = member ?? listedMember;
+
+	return (
+		<Dialog onOpenChange={(open) => !open && props.onClose()} open>
+			<DialogContent size="xl">
+				<DialogHeader>
+					<DialogTitle>Access for {subject.name || subject.email}</DialogTitle>
+					{member && (
+						<DialogDescription>
+							Everything the {ROLE_METADATA[member.role].label} role grants.
+							These are the exact permissions the API checks.
+						</DialogDescription>
+					)}
+				</DialogHeader>
+
+				{memberQuery.isError ? (
+					<LoadError
+						title="Member permissions could not be loaded."
+						error={memberQuery.error}
+						onRetry={() => memberQuery.refetch()}
+						retrying={memberQuery.isFetching}
+					/>
+				) : member ? (
+					<MemberAccessDialogBody
+						{...props}
+						key={JSON.stringify([
+							member.id,
+							member.role,
+							[...(member.customPermissions ?? [])].sort(),
+						])}
+						member={member}
+					/>
+				) : (
+					<Skeleton
+						aria-label="Loading member permissions"
+						className="h-48"
+						role="status"
+					/>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function MemberAccessDialogBody({
+	member,
 	organizationId,
 	onClose,
 	canManage,
 	onSave,
 	isSaving,
 	error,
-}: {
-	member: MemberAccessSubject;
-	organizationId: string;
-	onClose: () => void;
-	canManage: boolean;
-	onSave: (memberId: string, permissions: Permission[]) => void;
-	isSaving: boolean;
-	error: unknown;
-}) {
-	const memberQuery = useQuery(
-		memberQueryOptions({ organizationId, memberId: listedMember.id }),
-	);
-	const member: MemberAccessSubject = memberQuery.data?.data ?? listedMember;
+}: MemberAccessDialogProps) {
 	const role = ROLE_METADATA[member.role];
 	const permissions = describeRolePermissions(member.role);
 	const roleGrants = new Set<Permission>(
@@ -153,157 +195,141 @@ function MemberAccessDialogBody({
 		);
 
 	return (
-		<Dialog onOpenChange={(open) => !open && onClose()} open>
-			<DialogContent size="xl">
-				<DialogHeader>
-					<DialogTitle>Access for {member.name || member.email}</DialogTitle>
-					<DialogDescription>
-						Everything the {role.label} role grants. These are the exact
-						permissions the API checks.
-					</DialogDescription>
-				</DialogHeader>
+		<div className="space-y-4">
+			<div className="flex items-center gap-2">
+				<Badge variant="secondary">{role.label}</Badge>
+				<Text as="span" role="label" tone="secondary">
+					{role.responsibility} · {permissions.length} from role
+					{overrides.length > 0 ? ` · ${overrides.length} additional` : ""}
+				</Text>
+			</div>
 
-				<div className="space-y-4">
-					<div className="flex items-center gap-2">
-						<Badge variant="secondary">{role.label}</Badge>
-						<Text as="span" role="label" tone="secondary">
-							{role.responsibility} · {permissions.length} from role
-							{overrides.length > 0 ? ` · ${overrides.length} additional` : ""}
-						</Text>
-					</div>
-
-					<Surface className="grid max-h-80 grid-cols-1 gap-3 overflow-y-auto p-3 sm:grid-cols-2">
-						{permissions.length === 0 ? (
-							<Text role="body" tone="secondary">
-								This role grants no permissions.
-							</Text>
-						) : (
-							PERMISSION_GROUPS.map((group) => {
-								const inGroup = permissions.filter(
-									(entry) => entry.group === group,
-								);
-								if (inGroup.length === 0) return null;
-								return (
-									<section key={group}>
-										<Text
-											as="h3"
-											className="mb-1"
-											role="caption"
-											tone="secondary"
-											weight="medium"
-										>
-											{GROUP_LABELS[group]}
-										</Text>
-										<ul className="space-y-1.5">
-											{inGroup.map((entry) => (
-												<li key={entry.permission}>
-													<div className="flex flex-wrap items-baseline gap-2">
-														<Text as="span" weight="medium">
-															{entry.label}
-														</Text>
-														<Text as="code" role="label" tone="secondary">
-															{entry.permission}
-														</Text>
-														<Badge variant="outline">From role</Badge>
-													</div>
-													<Text role="label" tone="secondary">
-														{entry.description}
-													</Text>
-												</li>
-											))}
-										</ul>
-									</section>
-								);
-							})
-						)}
-					</Surface>
-
-					<section>
-						<Text as="h3" className="mb-1" weight="medium">
-							Additional permissions
-						</Text>
-						<Text className="mb-2" role="label" tone="secondary">
-							Granted on top of the role. Cannot exceed what Owner holds, so
-							platform authority can never be granted here.
-						</Text>
-						{overrides.length === 0 && !canManage ? (
-							<Text role="body" tone="secondary">
-								No additional permissions.
-							</Text>
-						) : (
-							<Surface className="grid max-h-80 grid-cols-1 gap-1.5 overflow-y-auto p-3 sm:grid-cols-2">
-								{grantable.map((permission) => {
-									const meta = PERMISSION_METADATA[permission];
-									const checked = overrides.includes(permission);
-									if (!canManage && !checked) return null;
-									return (
-										<Checkbox
-											checked={checked}
-											disabled={!canManage || isSaving}
-											key={permission}
-											label={
-												<span className="flex flex-col">
-													<Text as="span">
-														{meta.label}{" "}
-														<Text as="code" role="label" tone="secondary">
-															{permission}
-														</Text>
-													</Text>
-													<Text as="span" role="label" tone="secondary">
-														{meta.description}
-													</Text>
-												</span>
-											}
-											onCheckedChange={(next) =>
-												setOverrides((current) =>
-													next === true
-														? [...current, permission]
-														: current.filter((entry) => entry !== permission),
-												)
-											}
-										/>
-									);
-								})}
-							</Surface>
-						)}
-					</section>
-
-					{error != null ? (
-						<Alert
-							variant="destructive"
-							description={errorMessage(
-								error,
-								"Permissions could not be saved.",
-							)}
-						/>
-					) : null}
-					{canManage ? (
-						<div className="flex justify-end gap-2">
-							<Button onClick={onClose} variant="outline">
-								Cancel
-							</Button>
-							<Button
-								disabled={!dirty || isSaving}
-								onClick={() => onSave(member.id, overrides)}
-							>
-								{isSaving ? "Saving…" : "Save permissions"}
-							</Button>
-						</div>
-					) : null}
-
-					<CapabilityScopesSection
-						organizationId={organizationId}
-						permissions={[...roleGrants, ...(member.customPermissions ?? [])]}
-					/>
-
-					<Text className="leading-relaxed" role="label" tone="secondary">
-						Change the baseline by changing the role. Permissions granted
-						directly in the identity provider are honored by the API but are not
-						listed here.
+			<Surface className="grid max-h-80 grid-cols-1 gap-3 overflow-y-auto p-3 sm:grid-cols-2">
+				{permissions.length === 0 ? (
+					<Text role="body" tone="secondary">
+						This role grants no permissions.
 					</Text>
+				) : (
+					PERMISSION_GROUPS.map((group) => {
+						const inGroup = permissions.filter(
+							(entry) => entry.group === group,
+						);
+						if (inGroup.length === 0) return null;
+						return (
+							<section key={group}>
+								<Text
+									as="h3"
+									className="mb-1"
+									role="caption"
+									tone="secondary"
+									weight="medium"
+								>
+									{GROUP_LABELS[group]}
+								</Text>
+								<ul className="space-y-1.5">
+									{inGroup.map((entry) => (
+										<li key={entry.permission}>
+											<div className="flex flex-wrap items-baseline gap-2">
+												<Text as="span" weight="medium">
+													{entry.label}
+												</Text>
+												<Text as="code" role="label" tone="secondary">
+													{entry.permission}
+												</Text>
+												<Badge variant="outline">From role</Badge>
+											</div>
+											<Text role="label" tone="secondary">
+												{entry.description}
+											</Text>
+										</li>
+									))}
+								</ul>
+							</section>
+						);
+					})
+				)}
+			</Surface>
+
+			<section>
+				<Text as="h3" className="mb-1" weight="medium">
+					Additional permissions
+				</Text>
+				<Text className="mb-2" role="label" tone="secondary">
+					Granted on top of the role. Cannot exceed what Owner holds, so
+					platform authority can never be granted here.
+				</Text>
+				{overrides.length === 0 && !canManage ? (
+					<Text role="body" tone="secondary">
+						No additional permissions.
+					</Text>
+				) : (
+					<Surface className="grid max-h-80 grid-cols-1 gap-1.5 overflow-y-auto p-3 sm:grid-cols-2">
+						{grantable.map((permission) => {
+							const meta = PERMISSION_METADATA[permission];
+							const checked = overrides.includes(permission);
+							if (!canManage && !checked) return null;
+							return (
+								<Checkbox
+									checked={checked}
+									disabled={!canManage || isSaving}
+									key={permission}
+									label={
+										<span className="flex flex-col">
+											<Text as="span">
+												{meta.label}{" "}
+												<Text as="code" role="label" tone="secondary">
+													{permission}
+												</Text>
+											</Text>
+											<Text as="span" role="label" tone="secondary">
+												{meta.description}
+											</Text>
+										</span>
+									}
+									onCheckedChange={(next) =>
+										setOverrides((current) =>
+											next === true
+												? [...current, permission]
+												: current.filter((entry) => entry !== permission),
+										)
+									}
+								/>
+							);
+						})}
+					</Surface>
+				)}
+			</section>
+
+			{error != null ? (
+				<Alert
+					variant="destructive"
+					description={errorMessage(error, "Permissions could not be saved.")}
+				/>
+			) : null}
+			{canManage ? (
+				<div className="flex justify-end gap-2">
+					<Button onClick={onClose} variant="outline">
+						Cancel
+					</Button>
+					<Button
+						disabled={!dirty || isSaving}
+						onClick={() => onSave(member.id, overrides)}
+					>
+						{isSaving ? "Saving…" : "Save permissions"}
+					</Button>
 				</div>
-			</DialogContent>
-		</Dialog>
+			) : null}
+
+			<CapabilityScopesSection
+				organizationId={organizationId}
+				permissions={[...roleGrants, ...(member.customPermissions ?? [])]}
+			/>
+
+			<Text className="leading-relaxed" role="label" tone="secondary">
+				Change the baseline by changing the role. Permissions granted directly
+				in the identity provider are honored by the API but are not listed here.
+			</Text>
+		</div>
 	);
 }
 
