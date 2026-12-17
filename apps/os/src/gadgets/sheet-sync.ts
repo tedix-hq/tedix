@@ -1,4 +1,5 @@
 import type { AppRuntimeFormatters } from "@/lib/app-runtime-formatting";
+import { errorMessage } from "@/lib/orpc-error";
 import type { AppRuntimeFocus } from "../lib/app-runtime-protocol";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
@@ -351,8 +352,7 @@ export function createSheetSync(ctx: SyncContext) {
 		statsBox.textContent = "";
 		s.banner();
 		q(".command").hidden = true;
-		s.fatal =
-			error instanceof Error ? error.message : "This sheet can't be opened";
+		s.fatal = errorMessage(error, "This sheet can't be opened");
 		restStatus();
 		controls();
 		if (args && s.canEdit)
@@ -412,7 +412,7 @@ export function createSheetSync(ctx: SyncContext) {
 			fitToolbar();
 			if (state.available) measure();
 		} catch (error) {
-			s.fatal = text(error);
+			s.fatal = errorMessage(error, "This sheet can't be opened");
 			restStatus();
 			controls();
 		}

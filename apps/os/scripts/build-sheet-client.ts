@@ -16,6 +16,7 @@ const destination = resolve(
 );
 const result = await build({
 	absWorkingDir: osRoot,
+	alias: { "@": resolve(osRoot, "src") },
 	tsconfigRaw: {},
 	entryPoints: ["src/gadgets/sheet-client-entry.ts"],
 	bundle: true,

@@ -524,13 +524,27 @@ describe("Portable Sheet grid", () => {
 		expect(app.drafts.get("different-output")).toBeUndefined();
 	});
 
+	it("shows a fallback when the sheet context request fails", async () => {
+		const app = await editor();
+		const original = app.call.getMockImplementation()!;
+		app.call.mockImplementation(async (method, args) => {
+			if (method === "context") throw new Error("Failed to fetch");
+			return original(method, args);
+		});
+		await app.reopen();
+		expect(state()).toBe("error");
+		expect(q(".status").textContent).toBe("This sheet can't be opened");
+	});
+
 	it("clears stale content and locks writes, copies and exports after source access is denied", async () => {
 		const app = await editor();
 		app.offline(true);
 		edit("A1", "7");
 		await vi.waitFor(() => expect(app.drafts.has("output")).toBe(true));
 		app.outputsRead.mockRejectedValue(
-			new Error("Output source access unavailable"),
+			Object.assign(new Error("<html>Access denied</html>"), {
+				name: "MalformedResponseError",
+			}),
 		);
 		app.changeExternal(5);
 		await vi.waitFor(() => expect(q(".grid").hidden).toBe(true));
@@ -540,6 +554,7 @@ describe("Portable Sheet grid", () => {
 		expect(q<HTMLInputElement>("#formula").disabled).toBe(true);
 		expect(q<HTMLButtonElement>("#download").disabled).toBe(true);
 		expect(state()).toBe("error");
+		expect(q(".status").textContent).toBe("This sheet can't be opened");
 		key("9");
 		clipboard("paste", "secret");
 		expect(clipboard("copy")).toBe("");
