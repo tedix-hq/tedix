@@ -32,6 +32,7 @@ export async function pacedExternalAgentExchange<T>(
 	const directory = join(credentialDirectory(), "locks", `exchange-${key}`);
 	const nextPath = join(directory, "next-at");
 	const cooldownPath = join(directory, "cooldown-until");
+	const sentPath = join(directory, "sent-at");
 	const read = (path: string) => {
 		try {
 			return Number(readFileSync(path, "utf8")) || 0;
@@ -76,14 +77,40 @@ export async function pacedExternalAgentExchange<T>(
 			lock.release();
 		}
 	};
+	// Slots alone do not space sends: when the event loop stalls or the machine
+	// sleeps, every overdue waiter wakes together. On 16 Dec 2026 twenty
+	// renewals reached the API within one second and the rest of that minute
+	// was refused. The last send time is the actual guard.
+	const claimSend = async (): Promise<number | true> => {
+		const lock = beginFileLock(directory);
+		try {
+			while (!lock.ready()) await sleep(100, undefined, { signal });
+			signal.throwIfAborted();
+			const now = Date.now();
+			const readyAt = Math.max(
+				read(cooldownPath),
+				read(sentPath) + exchangeSpacingMs,
+			);
+			if (readyAt > now) return readyAt;
+			write(sentPath, now);
+			return true;
+		} finally {
+			lock.release();
+		}
+	};
+	let slot = await reserve();
 	for (;;) {
-		const slot = await reserve();
 		// Timers may fire a little early; never send before the slot.
 		while (Date.now() < slot)
 			await sleep(slot - Date.now(), undefined, { signal });
 		signal.throwIfAborted();
-		// A cooldown recorded after this caller queued moves it behind the cooldown.
-		if (read(cooldownPath) <= Date.now()) break;
+		const claimed = await claimSend();
+		if (claimed === true) break;
+		// A cooldown recorded after this caller queued, or a send another
+		// waiter just made, holds this caller back without losing its place.
+		if (claimed > deadline)
+			throw new ExchangeSlotUnavailableError(claimed - Date.now());
+		slot = claimed + Math.random() * 250;
 	}
 	const { result, retryAt } = await send();
 	if (retryAt !== undefined) await reserve(retryAt);

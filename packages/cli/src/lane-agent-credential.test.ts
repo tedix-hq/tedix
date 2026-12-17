@@ -113,6 +113,23 @@ describe("lane credential handoff", () => {
 		).toBe("sent");
 	});
 
+	test("waiters that wake together after a stall still send one slot apart", async () => {
+		process.env.TEDIX_CONFIG_DIR = temp();
+		const signal = new AbortController().signal;
+		const sentAt: number[] = [];
+		const send = async () => ({ result: sentAt.push(Date.now()) });
+		const callers = [1, 2, 3].map(() =>
+			pacedExternalAgentExchange(profile, signal, send),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		// Block the event loop past both remaining slots, as a busy runner does.
+		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5_000);
+		await Promise.all(callers);
+		sentAt.sort((a, b) => a - b);
+		expect(sentAt[1]! - sentAt[0]!).toBeGreaterThanOrEqual(2_200);
+		expect(sentAt[2]! - sentAt[1]!).toBeGreaterThanOrEqual(2_200);
+	}, 15_000);
+
 	test("ten peers renew while one exchange stalls, then the quiet run retries independently", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
 		const started = Promise.withResolvers<void>();
