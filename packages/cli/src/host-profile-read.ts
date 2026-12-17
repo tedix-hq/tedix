@@ -32,8 +32,10 @@ export function profileRead(value: unknown): boolean {
 /** The email or id a profile read returned. */
 export function profileAccount(value: unknown): string | undefined {
 	const record = asRecord(value);
-	if (record && typeof record.id === "string")
-		return typeof record.email === "string" ? record.email : record.id;
+	if (record && typeof record.id === "string" && record.id)
+		return typeof record.email === "string" && record.email
+			? record.email
+			: record.id;
 	if (Array.isArray(value))
 		for (const item of records(value))
 			if (item.type === "text") {
