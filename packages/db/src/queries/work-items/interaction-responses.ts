@@ -8,6 +8,7 @@ import {
 	booleanValue,
 	jsonParameter,
 	jsonRead,
+	jsonType,
 	jsonWrite,
 } from "../../core-store/dialect";
 import {
@@ -190,29 +191,43 @@ export async function respondToWorkInteraction(
 			: null;
 	// An effect may itself update a cited task. Its completion uses the source check
 	// made at the persisted claim, never a client-supplied completion receipt alone.
+	const effectKindPath = ["decisionEffect", "kind"];
 	const claimedEffect =
-		effectReceipt &&
-		["succeeded", "failed"].includes(String(effectReceipt.status))
-			? (
-					await listWorkInteractionResponses(db, {
-						orgId: p.orgId,
-						interactionId: request.id,
-						limit: 100,
-					})
-				).some((response) => {
-					const started = response.metadata.decisionEffect;
-					return (
-						response.resolvedRequestVersion === p.expectedVersion &&
-						response.responderType === p.responder.type &&
-						response.responderId === p.responder.id &&
-						started &&
-						typeof started === "object" &&
-						!Array.isArray(started) &&
-						started.status === "started" &&
-						started.kind === effectReceipt.kind
-					);
-				})
-			: false;
+		typeof effectReceipt?.kind === "string" &&
+		["succeeded", "failed"].includes(String(effectReceipt.status)) &&
+		(
+			await db
+				.select({ id: workInteractionResponses.id })
+				.from(workInteractionResponses)
+				.where(
+					and(
+						eq(workInteractionResponses.orgId, p.orgId),
+						eq(workInteractionResponses.interactionId, request.id),
+						eq(
+							workInteractionResponses.resolvedRequestVersion,
+							p.expectedVersion,
+						),
+						eq(workInteractionResponses.responderType, p.responder.type),
+						eq(workInteractionResponses.responderId, p.responder.id),
+						eq(
+							jsonRead(db, workInteractionResponses.metadata, [
+								"decisionEffect",
+								"status",
+							]),
+							"started",
+						),
+						eq(
+							jsonType(db, workInteractionResponses.metadata, effectKindPath),
+							"string",
+						),
+						eq(
+							jsonRead(db, workInteractionResponses.metadata, effectKindPath),
+							effectReceipt.kind,
+						),
+					),
+				)
+				.limit(1)
+		).length > 0;
 	if (
 		(resolvesRequest || effectReceipt?.status === "started") &&
 		!claimedEffect &&

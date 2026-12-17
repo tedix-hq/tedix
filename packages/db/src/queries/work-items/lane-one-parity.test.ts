@@ -740,6 +740,71 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 		expect(page.data[0]!.request).not.toHaveProperty("delegatedOwnerId");
 	});
 
+	it("accepts a decision effect receipt after more than 100 earlier responses", async () => {
+		const interactionId = "long-decision";
+		const citedWorkId = crypto.randomUUID();
+		const works = coreTable(db, workItems);
+		await db.insert(works).values(work(citedWorkId, {}));
+		await db.insert(coreTable(db, workInteractions)).values(
+			interaction(interactionId, {
+				metadata: {
+					decisionSources: [
+						{ kind: "work", id: citedWorkId, version: 1, commentCount: 0 },
+					],
+				},
+			}),
+		);
+		const responses = coreTable(db, workInteractionResponses);
+		for (let index = 0; index < 101; index++) {
+			await db.insert(responses).values({
+				...answer(`earlier-${index}`, interactionId, "reader", "More context"),
+				resolvedRequestVersion: index + 2,
+				resolvesRequest: false,
+			});
+		}
+		const response = {
+			orgId: "orchard",
+			interactionId,
+			responder: { type: "user" as const, id: "reader" },
+			responseKind: "answer" as const,
+			now: later,
+		};
+		const kind = "delegate_work";
+		const started = await respondToWorkInteraction(db, {
+			...response,
+			id: "long-decision-started",
+			expectedVersion: 102,
+			body: "Action started",
+			resolvesRequest: false,
+			metadata: { decisionEffect: { kind, status: "started" } },
+		});
+		await db.update(works).set({ version: 2 }).where(eq(works.id, citedWorkId));
+		const receipt = {
+			...response,
+			id: "long-decision-succeeded",
+			expectedVersion: started.resolvedRequestVersion,
+			body: "Action succeeded",
+			resolvesRequest: true,
+		};
+		await expect(
+			respondToWorkInteraction(db, {
+				...receipt,
+				metadata: {
+					decisionEffect: { kind: "cancel_work", status: "succeeded" },
+				},
+			}),
+		).rejects.toThrow("This card's sources changed");
+		expect(
+			await respondToWorkInteraction(db, {
+				...receipt,
+				metadata: { decisionEffect: { kind, status: "succeeded" } },
+			}),
+		).toMatchObject({ id: receipt.id, resolvesRequest: true });
+		expect(await getWorkInteraction(db, response)).toMatchObject({
+			status: "resolved",
+		});
+	});
+
 	it("guards responses, rolls back a later write failure and maintains related history and wake projections", async () => {
 		const requests = coreTable(db, workInteractions);
 		const responses = coreTable(db, workInteractionResponses);
