@@ -20,7 +20,11 @@ export type WorkspaceLookup = (
 	headers: Record<string, string>,
 ) => Promise<number>;
 
-export type WorkspaceRouteAccess = "allow" | "deny" | "unavailable";
+export type WorkspaceRouteAccess =
+	| "allow"
+	| "deny"
+	| "unauthenticated"
+	| "unavailable";
 
 /**
  * Whether this caller may reach the workspace, by the API's own visibility
@@ -58,6 +62,7 @@ export async function resolveWorkspaceRouteAccess(
 	try {
 		const status = await lookup(headers);
 		if (status === 200) return "allow";
+		if (status === 401) return "unauthenticated";
 		return status >= 500 || status === 429 ? "unavailable" : "deny";
 	} catch {
 		return "unavailable";

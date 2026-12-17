@@ -1,4 +1,5 @@
 import { setD1LedgerOrganization } from "@tedix/db/slow-query";
+import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-protocol";
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";
 import {
@@ -418,6 +419,19 @@ export async function routeByHostname({
 						.filter(Boolean),
 				},
 			);
+			if (access === "unauthenticated")
+				return Response.json(
+					{ error: "invalid_token" },
+					{
+						status: 401,
+						headers: {
+							"WWW-Authenticate": buildWwwAuthenticate(
+								hostname,
+								"invalid_token",
+							),
+						},
+					},
+				);
 			if (access !== "allow")
 				return Response.json(
 					access === "deny"

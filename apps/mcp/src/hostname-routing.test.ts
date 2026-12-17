@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
 	getByDomain: vi.fn(),
 	resolveAppBySlug: vi.fn(),
 	handleMcpRequest: vi.fn(),
+	workspaceLookupStatus: vi.fn<() => Promise<number>>(),
 }));
 
 vi.mock("./lib/api-client", () => ({
@@ -25,9 +26,9 @@ vi.mock("./mcp/security-decision", () => ({
 	recordProtocolDenialIfPresent: ({ response }: { response: Response }) =>
 		response,
 }));
-vi.mock("./workspace-route-access", () => ({
-	apiWorkspaceLookup: vi.fn(),
-	resolveWorkspaceRouteAccess: async () => "allow",
+vi.mock("./workspace-route-access", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./workspace-route-access")>()),
+	apiWorkspaceLookup: () => async () => mocks.workspaceLookupStatus(),
 }));
 vi.mock("./public-routes", () => ({
 	honoApp: { fetch: async () => new Response("hono", { status: 418 }) },
@@ -112,15 +113,21 @@ describe("base-domain custom domain routing", () => {
 	});
 });
 
-describe("workspace MCP route body cap", () => {
+describe("workspace MCP route", () => {
+	beforeEach(() => {
+		mocks.workspaceLookupStatus.mockReset().mockResolvedValue(200);
+	});
+
 	function routeWorkspace(body: string) {
 		const request = new Request(
 			"https://custom.mcp.example.com/mcp/workspaces/ws-1",
 			{
 				method: "POST",
 				headers: {
-					"x-tedix-auth-type": "tedi",
-					"x-tedix-auth-tedi-id": "tedi-1",
+					Authorization: "Bearer test-token",
+					"x-tedix-auth-type": "oauth",
+					"x-tedix-auth-user-id": "user-1",
+					"x-tedix-auth-scopes": "mcp:apps.read",
 				},
 				body,
 			},
@@ -133,7 +140,11 @@ describe("workspace MCP route body cap", () => {
 				request,
 				hostnameInfo: { type: "subdomain", appSlug: "custom" },
 				earlyResolvedApp: {
-					app: { id: "app-1", slug: "custom", organizationId: "org-1" },
+					app: {
+						...app,
+						organizationId: "org-1",
+						metadata: { mcpConfig: { bindHumanToTedi: false } },
+					},
 					metadata: {},
 					tools: [],
 				},
@@ -153,6 +164,18 @@ describe("workspace MCP route body cap", () => {
 		});
 		return { response, workspaceRuntime };
 	}
+
+	it("challenges the bearer when the workspace lookup returns 401", async () => {
+		mocks.workspaceLookupStatus.mockResolvedValue(401);
+		const { response, workspaceRuntime } = routeWorkspace('{"jsonrpc":"2.0"}');
+
+		const res = await response;
+		expect(res.status).toBe(401);
+		expect(res.headers.get("WWW-Authenticate")).toBe(
+			'Bearer resource_metadata="https://custom.mcp.example.com/.well-known/oauth-protected-resource", error="invalid_token"',
+		);
+		expect(workspaceRuntime.fetch).not.toHaveBeenCalled();
+	});
 
 	it("answers a body over 4 MiB with 413 and never calls the workspace runtime", async () => {
 		const { response, workspaceRuntime } = routeWorkspace(
