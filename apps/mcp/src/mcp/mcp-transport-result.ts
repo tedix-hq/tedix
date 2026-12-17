@@ -96,7 +96,7 @@ export async function shapeMcpTransportResult(
 			rpcResult.result._meta.credentialFailureBeforeDispatch === true
 				? { cmsCredentialFailureBeforeDispatch: true as const }
 				: {}),
-			status: 500,
+			status: 502,
 		};
 	}
 

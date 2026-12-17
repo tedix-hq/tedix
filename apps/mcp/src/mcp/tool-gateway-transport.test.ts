@@ -9,7 +9,7 @@ type UpstreamReply =
 	| {
 			ok: true;
 			era: string;
-			result: { content: { type: string; text: string }[] };
+			result: { content: { type: string; text: string }[]; isError?: boolean };
 	  }
 	| { ok: false; status: number; error: string };
 const { upstreamCall } = vi.hoisted(() => ({
@@ -160,5 +160,45 @@ describe("organization tool gateway routing", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+});
+
+it("returns 502 for an upstream MCP tool error and preserves the error text and credential receipt", async () => {
+	const { ctx } = gatewayContext(null, { body: {} });
+	const connectionInstanceId = "11111111-1111-4111-8111-111111111111";
+	upstreamCall.mockResolvedValueOnce({
+		ok: true,
+		era: "streamable_http_2026_07_28",
+		result: {
+			isError: true,
+			content: [
+				{ type: "text", text: "Edit rejected." },
+				{ type: "text", text: "The record is locked." },
+			],
+		},
+	});
+
+	const result = await executeMcpTransport({}, ctx, config, {
+		fetchConnectionToken: vi.fn(async () => ({
+			token: "test-token",
+			status: 200,
+			selectedCredential: {
+				providerId: "provider",
+				organizationId: "org-a",
+				scope: "tenant" as const,
+				connectionInstanceId,
+			},
+		})),
+	});
+
+	expect(result).toEqual({
+		status: 502,
+		data: { error: "Edit rejected.\nThe record is locked." },
+		credentialReceipt: {
+			scope: "organization",
+			providerId: "provider",
+			organizationId: "org-a",
+			connectionInstanceId,
+		},
 	});
 });
