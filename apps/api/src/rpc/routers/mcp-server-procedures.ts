@@ -147,17 +147,17 @@ export const registerProcedure = authedMcpServerOs.register
 			resourceId: descopeResourceId,
 		});
 
-		const { emitAuditEvent } = await import("../audit-helpers");
+		const { auditActor, emitAuditEvent } = await import("../audit-helpers");
+		const { actorId, actorType, actorMetadata, platformAdmin } =
+			auditActor(context);
 		await emitAuditEvent(db, {
 			organizationId: orgId,
-			actorId:
-				(context as BaseContext & { user?: { sub?: string } }).user?.sub ??
-				"unknown",
-			actorType: "user",
+			actorId,
+			actorType,
 			action: "mcp_server.registered",
 			resourceType: "app",
 			resourceId: appId,
-			metadata: { descopeResourceId },
+			metadata: { ...actorMetadata, platformAdmin, descopeResourceId },
 		});
 
 		return {
@@ -224,17 +224,19 @@ export const adoptResourceProcedure = authedMcpServerOs.adoptResource
 			}),
 		);
 
-		const { emitAuditEvent } = await import("../audit-helpers");
+		const { auditActor, emitAuditEvent } = await import("../audit-helpers");
+		const { actorId, actorType, actorMetadata, platformAdmin } =
+			auditActor(context);
 		await emitAuditEvent(db, {
 			organizationId: orgId,
-			actorId:
-				(context as BaseContext & { user?: { sub?: string } }).user?.sub ??
-				"unknown",
-			actorType: "user",
+			actorId,
+			actorType,
 			action: "mcp_server.resource_adopted",
 			resourceType: "app",
 			resourceId: app.id,
 			metadata: {
+				...actorMetadata,
+				platformAdmin,
 				previousDescopeResourceId,
 				descopeResourceId: input.descopeResourceId,
 			},
@@ -266,85 +268,58 @@ export const syncScopesProcedure = authedMcpServerOs.syncScopes
 		const syncConfig = resolveDescopeMcpScopeSyncConfig(mcpConfig);
 		const syncedAt = new Date().toISOString();
 
-		if (
-			!mcpConfig?.descopeResourceId &&
-			syncConfig.strategy === "descope-api"
-		) {
-			throw createError(
-				ErrorCodes.PRECONDITION_FAILED,
-				"MCP Server not registered in Descope. Call register first.",
-			);
-		}
+		const descopeResourceId = mcpConfig?.descopeResourceId as
+			| string
+			| undefined;
+		const syncsWithDescope = syncConfig.strategy === "descope-api";
 
-		if (syncConfig.strategy === "resource-metadata") {
-			await persistMcpConfig(
-				db,
-				appId,
-				metadata,
-				buildUpdatedMcpConfig({
-					mcpConfig,
-					changes: { lastScopesSyncedAt: syncedAt },
-					scopeSyncChanges: {
-						lastSyncedAt: syncedAt,
-						lastError: null,
-					},
-				}),
-			);
+		if (syncsWithDescope) {
+			if (!descopeResourceId) {
+				throw createError(
+					ErrorCodes.PRECONDITION_FAILED,
+					"MCP Server not registered in Descope. Call register first.",
+				);
+			}
 
-			console.log(
-				`[MCP Server] Refreshed ${scopes.length} scopes from protected resource metadata: app=${app.slug}`,
-			);
-
-			return {
-				synced: true,
-				scopeCount: scopes.length,
-				strategy: syncConfig.strategy,
-				message:
-					"Scopes are served from OAuth protected resource metadata; no Descope management API sync was needed.",
-			};
-		}
-
-		try {
-			const server = await loadDescopeMcpServer(
-				env,
-				mcpConfig!.descopeResourceId as string,
-			);
-			await updateMcpServerRegistration(
-				env,
-				hardenDescopeMcpServerRegistration(
-					{
-						...server,
-						audienceWhitelist: buildTedixMcpAuthorizationAudiences(app.slug),
-						tags: reconcileTedixMcpOwnershipTags(server.tags, {
-							app: app.slug,
-						}),
-						approvedScopes: {
-							...server.approvedScopes,
-							connectionsScopes: toDescopeConnectionScopes(scopes, mcpConfig),
-						},
-					},
+			try {
+				const server = await loadDescopeMcpServer(env, descopeResourceId);
+				await updateMcpServerRegistration(
 					env,
-				),
-			);
-		} catch (error) {
-			const message =
-				error instanceof Error ? error.message : "Descope scope sync failed";
-			console.error("[MCP Server] Descope scope sync failed", {
-				exception: safeExceptionTopology(error),
-			});
-			await persistMcpConfig(
-				db,
-				appId,
-				metadata,
-				buildUpdatedMcpConfig({
-					mcpConfig,
-					changes: {},
-					scopeSyncChanges: {
-						lastError: message,
-					},
-				}),
-			);
-			throw descopeGatewayError(error);
+					hardenDescopeMcpServerRegistration(
+						{
+							...server,
+							audienceWhitelist: buildTedixMcpAuthorizationAudiences(app.slug),
+							tags: reconcileTedixMcpOwnershipTags(server.tags, {
+								app: app.slug,
+							}),
+							approvedScopes: {
+								...server.approvedScopes,
+								connectionsScopes: toDescopeConnectionScopes(scopes, mcpConfig),
+							},
+						},
+						env,
+					),
+				);
+			} catch (error) {
+				const message =
+					error instanceof Error ? error.message : "Descope scope sync failed";
+				console.error("[MCP Server] Descope scope sync failed", {
+					exception: safeExceptionTopology(error),
+				});
+				await persistMcpConfig(
+					db,
+					appId,
+					metadata,
+					buildUpdatedMcpConfig({
+						mcpConfig,
+						changes: {},
+						scopeSyncChanges: {
+							lastError: message,
+						},
+					}),
+				);
+				throw descopeGatewayError(error);
+			}
 		}
 
 		await persistMcpConfig(
@@ -361,15 +336,38 @@ export const syncScopesProcedure = authedMcpServerOs.syncScopes
 			}),
 		);
 
+		const { auditActor, emitAuditEvent } = await import("../audit-helpers");
+		const { actorId, actorType, actorMetadata, platformAdmin } =
+			auditActor(context);
+		await emitAuditEvent(db, {
+			organizationId: orgId,
+			actorId,
+			actorType,
+			action: "mcp_server.scopes_synced",
+			resourceType: "app",
+			resourceId: appId,
+			metadata: {
+				...actorMetadata,
+				platformAdmin,
+				descopeResourceId,
+				strategy: syncConfig.strategy,
+				scopeCount: scopes.length,
+			},
+		});
+
 		console.log(
-			`[MCP Server] Synced ${scopes.length} scopes to Descope: app=${app.slug}`,
+			syncsWithDescope
+				? `[MCP Server] Synced ${scopes.length} scopes to Descope: app=${app.slug}`
+				: `[MCP Server] Refreshed ${scopes.length} scopes from protected resource metadata: app=${app.slug}`,
 		);
 
 		return {
 			synced: true,
 			scopeCount: scopes.length,
 			strategy: syncConfig.strategy,
-			message: "Scopes were synced to Descope management API.",
+			message: syncsWithDescope
+				? "Scopes were synced to Descope management API."
+				: "Scopes are served from OAuth protected resource metadata; no Descope management API sync was needed.",
 		};
 	});
 
