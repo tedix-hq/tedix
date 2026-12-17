@@ -12,6 +12,7 @@ import {
 	type GatewayProjectionClient,
 } from "./gateway-projection";
 import { parseServerResponse } from "./server-response";
+import { usageTable } from "./usage";
 
 export interface ConnectionsContext {
 	client: GatewayProjectionClient;
@@ -145,17 +146,7 @@ function renderConnections(entries: readonly ConnectionListEntry[]): string {
 				: "unknown",
 		entry.lastUsedAt ?? "—",
 	]);
-	const widths = headers.map((header, i) =>
-		Math.max(header.length, ...rows.map((row) => row[i]?.length ?? 0)),
-	);
-	return [headers, ...rows]
-		.map((row) =>
-			row
-				.map((cell, i) => cell.padEnd(widths[i] ?? 0))
-				.join("  ")
-				.trimEnd(),
-		)
-		.join("\n");
+	return usageTable(headers, rows);
 }
 
 const ROW_FIELDS = [

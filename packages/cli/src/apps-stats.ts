@@ -10,6 +10,7 @@ import {
 } from "./code-result";
 import { stripControlChars } from "./terminal";
 import type { GatewayProjectionClient } from "./gateway-projection";
+import { usageTable } from "./usage";
 
 export function appsUsage(): string {
 	return `tedix apps stats <app> [--period 24h|7d|30d] [--json]
@@ -38,20 +39,6 @@ export function appStatsRange(
 	const start = new Date(end);
 	start.setDate(end.getDate() - days);
 	return { from: start.toISOString(), to: end.toISOString() };
-}
-
-function table(headers: string[], rows: string[][]): string {
-	const widths = headers.map((header, i) =>
-		Math.max(header.length, ...rows.map((row) => row[i]?.length ?? 0)),
-	);
-	return [headers, ...rows]
-		.map((row) =>
-			row
-				.map((cell, i) => cell.padEnd(widths[i] ?? 0))
-				.join("  ")
-				.trimEnd(),
-		)
-		.join("\n");
 }
 
 export async function runAppsCommand(
@@ -107,7 +94,7 @@ export async function runAppsCommand(
 		`Events ${summary.totalEvents}  Tool calls ${summary.toolCalls}  Success rate ${Math.round(summary.successRate)}%  Tool errors ${errors}${capped}  Unique users ${summary.uniqueUsers}`,
 		"",
 		rows.length
-			? table(["Tool", "Calls", "Errors", "Success"], rows)
+			? usageTable(["Tool", "Calls", "Errors", "Success"], rows)
 			: "No tool calls in this period.",
 	].join("\n");
 }

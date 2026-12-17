@@ -12,6 +12,7 @@ import {
 	readGatewayProjection,
 	type GatewayProjectionClient,
 } from "./gateway-projection";
+import { usageTable } from "./usage";
 
 export interface AuditFilterOptions {
 	actorId?: string;
@@ -129,15 +130,7 @@ function renderRows(rows: AuditRow[]): string {
 			? `${row.resourceType}${row.resourceId ? `:${row.resourceId}` : ""}`
 			: "-",
 	]);
-	const widths = header.map((h, i) =>
-		Math.max(h.length, ...body.map((r) => r[i]?.length ?? 0)),
-	);
-	const line = (cols: string[]) =>
-		cols
-			.map((c, i) => c.padEnd(widths[i] ?? 0))
-			.join("  ")
-			.trimEnd();
-	return [line(header), ...body.map(line)].join("\n");
+	return usageTable(header, body);
 }
 
 type AuditEvent = Record<string, unknown> & { id?: string };
@@ -270,15 +263,7 @@ function renderChanges(rows: ChangeRecordRow[]): string {
 		row.operation ?? "-",
 		row.decision?.verdict ?? "-",
 	]);
-	const widths = header.map((h, i) =>
-		Math.max(h.length, ...body.map((r) => r[i]?.length ?? 0)),
-	);
-	const line = (cols: string[]) =>
-		cols
-			.map((c, i) => c.padEnd(widths[i] ?? 0))
-			.join("  ")
-			.trimEnd();
-	return [line(header), ...body.map(line)].join("\n");
+	return usageTable(header, body);
 }
 
 /** Say plainly that change records are owner/admin only; keep other errors as they are. */
