@@ -128,6 +128,7 @@ export async function listTediRuntimeEventsForRouter(
 		since?: string;
 		order?: "asc" | "desc";
 		limit?: number;
+		signal?: AbortSignal;
 	} & TenantScope,
 ): Promise<TediRuntimeEventRow[]> {
 	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
@@ -140,6 +141,7 @@ export async function listTediRuntimeEventsForRouter(
 		{
 			to: input.before?.createdAt,
 			from: input.since,
+			signal: input.signal,
 			readArchive: async (source) => {
 				const page = await source.readPage<TediRuntimeEventRow>({
 					table: "tedi_runtime_events",
@@ -171,6 +173,7 @@ export async function listTediRuntimeEventsForRouter(
 			compare: input.order ? compareCreatedAtId(input.order) : undefined,
 			limit: input.limit,
 		});
+	input.signal?.throwIfAborted();
 	// D1 can choose a broad tedi/kind or organization scan when ORDER BY and
 	// LIMIT dominate the estimate. Pin the selective prefix for scoped reads.
 	let source: typeof tediRuntimeEvents | SQL = tediRuntimeEvents;

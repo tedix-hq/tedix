@@ -19,6 +19,7 @@ import type { LogArchiveSource } from "./log-archive";
 export interface ReadLogStoresOptions {
 	from?: string;
 	to?: string;
+	signal?: AbortSignal;
 	/** Defaults to main-first so moved-row deduplication keeps the main copy. */
 	order?: "main-first" | "logs-first";
 }
@@ -32,6 +33,7 @@ export async function readLogStores<T>(
 	read: (store: LogStores["main"]) => Promise<T>,
 	options: ReadLogStoresOptions = {},
 ): Promise<T[] | null> {
+	options.signal?.throwIfAborted();
 	const stores = getLogStores(db);
 	if (!stores) return null;
 	const partitions = await Promise.all(
@@ -54,6 +56,8 @@ export async function readLogStores<T>(
 			return overlaps ? db : null;
 		}),
 	);
+	// Partition discovery can finish after the caller has closed its main store.
+	options.signal?.throwIfAborted();
 	const logs = partitions.filter((db) => db !== null);
 	return Promise.all(
 		(options.order === "logs-first"
@@ -92,6 +96,7 @@ export async function readLogStoresAndArchives<T>(
 	];
 	if (!stores && archives.length === 0) return null;
 	const pages = stores ? await readLogStores(db, read, options) : [];
+	options.signal?.throwIfAborted();
 	const archivePages = await Promise.all(
 		archives.map((source) => options.readArchive(source)),
 	);

@@ -364,6 +364,7 @@ export async function listTediRuntimeEvents(
 		order?: "asc" | "desc";
 		limit?: number;
 		offset?: number;
+		signal?: AbortSignal;
 	} & TenantScope,
 ): Promise<TediRuntimeEventRow[]> {
 	const tediRuntimeEvents = coreTable(db, d1TediRuntimeEvents);
@@ -381,7 +382,7 @@ export async function listTediRuntimeEvents(
 						: input.limit + (input.offset ?? 0),
 				offset: undefined,
 			}),
-		{ from: input.since },
+		{ from: input.since, signal: input.signal },
 	);
 	if (pages)
 		return mergeLogStoreRows(pages, {
@@ -389,6 +390,7 @@ export async function listTediRuntimeEvents(
 			limit: input.limit,
 			offset: input.offset,
 		});
+	input.signal?.throwIfAborted();
 	const order =
 		input.order === "asc" ? asc : input.order === "desc" ? desc : null;
 	const runScoped = Boolean(input.runId || input.runIds) && !input.runIdPrefix;

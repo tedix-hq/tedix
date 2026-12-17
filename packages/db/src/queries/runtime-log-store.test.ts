@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { configureLogStore, createDbClient } from "../client";
 import { postgresClientView } from "../core-store/client";
 import { skillRunArtifacts } from "../schema/cognitive";
@@ -119,6 +119,42 @@ function split() {
 }
 
 describe("merged runtime event reads", () => {
+	it.each([
+		["start", listTediRuntimeEventsForRouter],
+		["terminal", listTediRuntimeEvents],
+	] as const)(
+		"skips the %s query when partition discovery outlives its caller",
+		async (_kind, read) => {
+			const { main, logs } = split();
+			configureLogStore(main.db, { LOGS_DB_1: logs.binding });
+			const controller = new AbortController();
+			const timeout = new Error("Wake timed out");
+			const prepare = logs.binding.prepare.bind(logs.binding);
+			vi.spyOn(logs.binding, "prepare").mockImplementation((query) => {
+				const statement = prepare(query);
+				if (query.includes('from "log_partition"')) {
+					const raw = statement.raw.bind(statement);
+					vi.spyOn(statement, "raw").mockImplementation(async () => {
+						const rows = await raw();
+						controller.abort(timeout);
+						return rows;
+					});
+				}
+				return statement;
+			});
+			const mainPrepare = vi.spyOn(main.binding, "prepare");
+			await expect(
+				read(main.db, {
+					organizationId: ORG,
+					tediId: TEDI,
+					since: "2026-09-01T00:00:00.000Z",
+					signal: controller.signal,
+				}),
+			).rejects.toBe(timeout);
+			expect(mainPrepare).not.toHaveBeenCalled();
+		},
+	);
+
 	it("orders, offsets and limits across both stores without duplicates", async () => {
 		const { main } = split();
 		const all = await listTediRuntimeEvents(main.db, {

@@ -179,7 +179,7 @@ export async function processCommitmentWakePage(
 	): Promise<boolean> {
 		const latestStart = async (since?: string) =>
 			(
-				await bounded(() =>
+				await bounded((signal) =>
 					listTediRuntimeEventsForRouter(db, {
 						organizationId: first.orgId,
 						tediId: first.tediId,
@@ -191,6 +191,7 @@ export async function processCommitmentWakePage(
 						since,
 						order: "desc",
 						limit: 1,
+						signal,
 					}),
 				)
 			)[0];
@@ -223,7 +224,7 @@ export async function processCommitmentWakePage(
 				(options.minWakeIntervalMs ?? MIN_COMMITMENT_WAKE_INTERVAL_MS)
 		)
 			return true;
-		const terminal = await bounded(() =>
+		const terminal = await bounded((signal) =>
 			listTediRuntimeEvents(db, {
 				organizationId: first.orgId,
 				tediId: first.tediId,
@@ -232,6 +233,7 @@ export async function processCommitmentWakePage(
 				// A run ends after it starts.
 				since: eventsSinceDayBefore(started.createdAt),
 				limit: 1,
+				signal,
 			}),
 		);
 		return !terminal.length;
