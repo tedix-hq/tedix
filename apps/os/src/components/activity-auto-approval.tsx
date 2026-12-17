@@ -39,6 +39,7 @@ import { approvalRulesQueryOptions } from "@/lib/query-options/approvals";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 /** Every action class that always waits for a person, in plain words. */
 const PERSON_ONLY_LABELS: Record<string, string> = {
@@ -81,6 +82,18 @@ export function ruleExpired(
 	now: Date = new Date(),
 ): boolean {
 	return rule.expiresAt != null && Date.parse(rule.expiresAt) <= now.getTime();
+}
+
+/** Mirrors the API gate on deleting a rule: `os:admin` or `settings:manage`. */
+export function hasOsAdminAuthority(
+	authority: { permissions: readonly string[] } | undefined,
+): boolean {
+	return (
+		authority?.permissions.some(
+			(permission) =>
+				permission === "os:admin" || permission === "settings:manage",
+		) ?? false
+	);
 }
 
 function TimeAgo({ iso }: { iso: string }) {
@@ -155,6 +168,8 @@ function SavedRuleRow({
 	canChange: boolean;
 }) {
 	const queryClient = useQueryClient();
+	const context = useOsOperationalContext();
+	const canDelete = hasOsAdminAuthority(context.data?.authority);
 	const [confirmDelete, setConfirmDelete] = useState(false);
 	const refresh = () =>
 		queryClient.invalidateQueries({ queryKey: osQueryKeys.approvalRules() });
@@ -261,7 +276,7 @@ function SavedRuleRow({
 					</Button>
 				</div>
 			) : null}
-			{canChange && !rule.enabled ? (
+			{canChange && canDelete && !rule.enabled ? (
 				confirmDelete ? (
 					<div
 						className="flex flex-wrap items-center gap-2"
