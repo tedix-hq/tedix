@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { contentFreeMcpException } from "./log";
+import { contentFreeMcpException, mcpErrorCode, mcpFailureClass } from "./log";
 
 describe("contentFreeMcpException", () => {
 	it("keeps standard cause types without caught messages", () => {
@@ -11,5 +11,32 @@ describe("contentFreeMcpException", () => {
 			message: "Content omitted",
 			cause: { name: "TypeError", message: "Content omitted" },
 		});
+	});
+});
+
+describe("MCP failure classification", () => {
+	it("classifies a timeout from an aggregate member", () => {
+		expect(
+			mcpFailureClass(new AggregateError([new Error("x timed out")])),
+		).toEqual({ errorClass: "AggregateError", messageClass: "timed out" });
+	});
+
+	it("finds an R2 code in a later aggregate member's cause", () => {
+		const error = new AggregateError([
+			null,
+			new Error("R2 write failed", {
+				cause: new Error("Reduce your concurrent request rate. (10058)"),
+			}),
+		]);
+		expect(mcpErrorCode(error)).toBe("10058");
+	});
+
+	it("checks only the first four aggregate members", () => {
+		const error = new AggregateError([
+			...Array.from({ length: 4 }, () => new Error("failed")),
+			new Error("x timed out (10058)"),
+		]);
+		expect(mcpFailureClass(error).messageClass).toBe("unclassified");
+		expect(mcpErrorCode(error)).toBeUndefined();
 	});
 });

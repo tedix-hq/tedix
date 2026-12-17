@@ -263,18 +263,23 @@ const MCP_FAILURE_PHRASES = [
 	"is not a function",
 ] as const;
 
+function* mcpErrorMessages(error: unknown, depth = 0): Generator<string> {
+	if (depth >= 4 || !(error instanceof Error)) return;
+	yield String(error.message);
+	yield* mcpErrorMessages(error.cause, depth + 1);
+	if (error instanceof AggregateError && Array.isArray(error.errors)) {
+		for (const member of error.errors.slice(0, 4)) {
+			yield* mcpErrorMessages(member, depth + 1);
+		}
+	}
+}
+
 /** The thrown class and a fixed message class, for grouping failures in logs. */
 export function mcpFailureClass(error: unknown): {
 	errorClass: string;
 	messageClass: string;
 } {
-	const texts: string[] = [];
-	let current: unknown = error;
-	for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
-		texts.push(String(current.message));
-		current = current.cause;
-	}
-	const haystack = texts.join("\n").toLowerCase();
+	const haystack = [...mcpErrorMessages(error)].join("\n").toLowerCase();
 	return {
 		errorClass:
 			error instanceof Error
@@ -294,11 +299,9 @@ export function mcpFailureClass(error: unknown): {
  * Only the digits are returned, never the message around them.
  */
 export function mcpErrorCode(error: unknown): string | undefined {
-	for (let depth = 0, current = error; depth < 4; depth++) {
-		if (!(current instanceof Error)) return undefined;
-		const code = /\((\d{5})\)\s*$/.exec(String(current.message))?.[1];
+	for (const message of mcpErrorMessages(error)) {
+		const code = /\((\d{5})\)\s*$/.exec(message)?.[1];
 		if (code) return code;
-		current = current.cause;
 	}
 	return undefined;
 }
