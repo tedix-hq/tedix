@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { fork, type ChildProcess } from "node:child_process";
 import {
 	mkdirSync,
@@ -8,13 +8,14 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beginFileLock } from "./local-file-lock";
+import { beginFileLock, withFileLock } from "./local-file-lock";
 
 // Each child imports only the primitive, with no CLI setup or credential access.
 const childSource = `
-import { beginFileLock } from ${JSON.stringify(new URL("./local-file-lock.ts", import.meta.url).pathname)};
+import { beginFileLock, withFileLock } from ${JSON.stringify(new URL("./local-file-lock.ts", import.meta.url).pathname)};
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const directory = process.argv[2];
@@ -238,4 +239,27 @@ describe("local file-lock bakery protocol", () => {
 		await successor.call("release");
 		expect(readdirSync(f.locks)).toEqual([]);
 	}, 20_000);
+
+	test("the async lock recreates a folder removed between mkdir and its first claim", async () => {
+		const locks = join(mkdtempSync(join(tmpdir(), "tedix-lock-")), "locks");
+		const realMkdir = fsPromises.mkdir;
+		let removed = false;
+		const mkdirSpy = spyOn(fsPromises, "mkdir").mockImplementation((async (
+			...args: Parameters<typeof realMkdir>
+		) => {
+			const result = await realMkdir(...args);
+			if (!removed) {
+				removed = true;
+				rmSync(locks, { recursive: true });
+			}
+			return result;
+		}) as typeof realMkdir);
+		try {
+			expect(await withFileLock(locks, async () => "done")).toBe("done");
+		} finally {
+			mkdirSpy.mockRestore();
+			rmSync(join(locks, ".."), { recursive: true, force: true });
+		}
+		expect(removed).toBe(true);
+	});
 });

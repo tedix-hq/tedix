@@ -243,7 +243,17 @@ export async function withFileLock<T>(
 		}
 	};
 	try {
-		await publish(0);
+		for (let attempt = 0; ; attempt++) {
+			try {
+				await publish(0);
+				break;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT" || attempt >= 5)
+					throw error;
+				// An idle-lock cleanup removed the folder just after mkdir.
+				await mkdir(directory, { recursive: true, mode: 0o700 });
+			}
+		}
 		const ticket =
 			Math.max(
 				0,
