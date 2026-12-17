@@ -45,23 +45,18 @@ export async function cancelDelegatedTurn(
 	if (request.method !== "POST") {
 		return new Response("Method Not Allowed", { status: 405 });
 	}
-	let cancelPayload: {
-		client_request_id?: string;
-		run_id?: string;
-		orphaned_before?: string;
-	};
-	try {
-		cancelPayload = (await request.json()) as {
-			client_request_id?: string;
-			run_id?: string;
-			orphaned_before?: string;
-		};
-	} catch {
+	const body: unknown = await request.json().catch(() => null);
+	if (typeof body !== "object" || body === null || Array.isArray(body)) {
 		return Response.json(
 			{ ok: false, success: false, error: "invalid_json" },
 			{ status: 400 },
 		);
 	}
+	const cancelPayload = body as {
+		client_request_id?: string;
+		run_id?: string;
+		orphaned_before?: string;
+	};
 	const cancelClientRequestId = (cancelPayload.client_request_id ?? "").trim();
 	if (!cancelClientRequestId) {
 		return Response.json(
@@ -202,7 +197,7 @@ export async function cancelDelegatedTurn(
 }
 
 export async function manageFanoutSlots(
-	host: Pick<RuntimeRequestHost, "ctx">,
+	host: { ctx: Pick<RuntimeRequestHost["ctx"], "storage"> },
 	request: Request,
 	url: URL,
 	adminAuthorized: () => Promise<boolean>,
@@ -218,12 +213,12 @@ export async function manageFanoutSlots(
 	}
 	const parentRunId = url.searchParams.get("parent_run_id") ?? "";
 	const limitParam = Number(url.searchParams.get("limit") ?? "20");
-	const limit = Math.min(Number.isFinite(limitParam) ? limitParam : 20, 50);
+	const limit = Number.isFinite(limitParam)
+		? Math.min(Math.max(Math.trunc(limitParam), 1), 50)
+		: 20;
+	const pageSize = 100;
+	const parentSlotPrefix = `${parentRunId}:fanout:`;
 	try {
-		const stored = await host.ctx.storage.list<Record<string, unknown>>({
-			prefix: "fanoutslot:",
-			limit: 100,
-		});
 		const slots: Array<{
 			id: string;
 			childRunId: string;
@@ -234,28 +229,43 @@ export async function manageFanoutSlots(
 			status: string;
 			dispatchedAt: string | null;
 		}> = [];
-		for (const [_key, record] of stored) {
-			if (typeof record !== "object" || record === null) continue;
-			// Slot id is `${parentRunId}:fanout:${childRunId}` — filter by prefix.
-			if (parentRunId) {
-				const slotId = typeof record.id === "string" ? record.id : "";
-				if (!slotId.startsWith(`${parentRunId}:fanout:`)) continue;
-			}
-			if (slots.length >= limit) break;
-			slots.push({
-				id: String(record.id ?? ""),
-				childRunId: String(record.childRunId ?? ""),
-				ownerTediId: String(record.ownerTediId ?? ""),
-				ownerSlug:
-					typeof record.ownerSlug === "string" ? record.ownerSlug : null,
-				ownerLabel: String(record.ownerLabel ?? ""),
-				objective: String(record.objective ?? ""),
-				status: String(record.status ?? "queued"),
-				dispatchedAt:
-					typeof record.dispatchedAt === "string" ? record.dispatchedAt : null,
+		let startAfter: string | undefined;
+		for (;;) {
+			const page = await host.ctx.storage.list<Record<string, unknown>>({
+				prefix: "fanoutslot:",
+				startAfter,
+				limit: pageSize,
 			});
+			for (const [key, record] of page) {
+				if (slots.length === limit)
+					return Response.json({ ok: true, slots, truncated: true });
+				startAfter = key;
+				if (typeof record !== "object" || record === null) continue;
+				// Storage keys contain the child ID. The record ID carries the parent.
+				if (
+					parentRunId &&
+					(typeof record.id !== "string" ||
+						!record.id.startsWith(parentSlotPrefix))
+				)
+					continue;
+				slots.push({
+					id: String(record.id ?? ""),
+					childRunId: String(record.childRunId ?? ""),
+					ownerTediId: String(record.ownerTediId ?? ""),
+					ownerSlug:
+						typeof record.ownerSlug === "string" ? record.ownerSlug : null,
+					ownerLabel: String(record.ownerLabel ?? ""),
+					objective: String(record.objective ?? ""),
+					status: String(record.status ?? "queued"),
+					dispatchedAt:
+						typeof record.dispatchedAt === "string"
+							? record.dispatchedAt
+							: null,
+				});
+			}
+			if (page.size < pageSize)
+				return Response.json({ ok: true, slots, truncated: false });
 		}
-		return Response.json({ ok: true, slots });
 	} catch (e) {
 		console.warn("[isolate.fanout-slots] storage list failed", {
 			exception: exceptionTopology(e),
@@ -286,7 +296,11 @@ export async function dispatchFanoutBatch(
 			{ status: 403, headers: { "Content-Type": "application/json" } },
 		);
 	}
-	let batchPayload: {
+	const body: unknown = await request.json().catch(() => null);
+	if (typeof body !== "object" || body === null || Array.isArray(body)) {
+		return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
+	}
+	const batchPayload = body as {
 		parent_run_id?: string;
 		items?: Array<{
 			client_request_id?: string;
@@ -295,11 +309,6 @@ export async function dispatchFanoutBatch(
 			objective?: string;
 		}>;
 	};
-	try {
-		batchPayload = (await request.json()) as typeof batchPayload;
-	} catch {
-		return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
-	}
 	await host.ensureIdentity(hints);
 	const parentRunId = (batchPayload.parent_run_id ?? "").trim();
 	const parentConversationId = buildTediConversationId({
