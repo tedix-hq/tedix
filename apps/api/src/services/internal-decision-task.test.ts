@@ -163,14 +163,21 @@ describe("internal task decision adapter", () => {
 			).rejects.toMatchObject({ code: "CONFLICT" });
 		},
 	);
-	it("rejects human actors and organization mismatches before creation", async () => {
+	it("returns not found for a request from another organization", async () => {
 		await expect(
 			executeInternalDecisionTask(
 				context,
 				{ ...fixture(), orgId: "other-org" },
 				effect,
 			),
-		).rejects.toThrow();
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "Work interaction not found",
+		});
+		expect(verifiedActiveWorkActor).not.toHaveBeenCalled();
+		expect(call).not.toHaveBeenCalled();
+	});
+	it("rejects human actors before creation", async () => {
 		vi.mocked(verifiedActiveWorkActor).mockResolvedValueOnce({
 			type: "user",
 			id: "user-fictional",
@@ -239,7 +246,18 @@ describe("internal task decision adapter", () => {
 			expect(call).not.toHaveBeenCalled();
 		},
 	);
-	it("rejects modified effects, different parent, expired cards, and protected consent", async () => {
+	it("returns a conflict for an expired decision deck", async () => {
+		const expired = fixture();
+		expired.metadata.decisionDeck.expiresAt = "2020-01-01T00:00:00.000Z";
+		await expect(
+			executeInternalDecisionTask(context, expired, effect),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "This request has expired",
+		});
+		expect(call).not.toHaveBeenCalled();
+	});
+	it("rejects modified effects, different parent, and protected consent", async () => {
 		await expect(
 			executeInternalDecisionTask(context, fixture(), {
 				...effect,
@@ -252,11 +270,6 @@ describe("internal task decision adapter", () => {
 				{ ...fixture(), workItemId: "different" },
 				effect,
 			),
-		).rejects.toThrow("stored internal task");
-		const expired = fixture();
-		expired.metadata.decisionDeck.expiresAt = "2020-01-01T00:00:00.000Z";
-		await expect(
-			executeInternalDecisionTask(context, expired, effect),
 		).rejects.toThrow("stored internal task");
 		const consent = fixture();
 		consent.metadata.decisionDeck.protectedEffects = ["consent"];

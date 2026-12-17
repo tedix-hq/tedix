@@ -39,7 +39,9 @@ export async function executeInternalDecisionTask(
 	effect: TaskEffect,
 ) {
 	const orgId = requireOrgId(context);
-	if (request.orgId !== orgId || !request.targetId)
+	if (request.orgId !== orgId)
+		throw createError(ErrorCodes.NOT_FOUND, "Work interaction not found");
+	if (!request.targetId)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"Internal task scope is unavailable",
@@ -108,13 +110,14 @@ export async function executeInternalDecisionTask(
 		stored.workItemId !== effect.workItemId ||
 		stored.title !== effect.title ||
 		stored.description !== effect.description ||
-		request.workItemId !== effect.workItemId ||
-		(parsed.data.expiresAt && Date.parse(parsed.data.expiresAt) <= Date.now())
+		request.workItemId !== effect.workItemId
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"The stored internal task effect is unavailable",
 		);
+	if (parsed.data.expiresAt && Date.parse(parsed.data.expiresAt) <= Date.now())
+		throw createError(ErrorCodes.CONFLICT, "This request has expired");
 	const layer = await readOrgDispatchPolicyLayer(context.db, orgId);
 	const verdict = decideDecisionAutonomy({
 		policy: layer?.effect === "deny" ? null : layer?.autonomy,
