@@ -7,6 +7,7 @@ import {
 } from "@/components/provider-gateway-dialog";
 import { ProviderOpenCodeImportDialog } from "@/components/provider-opencode-import-dialog";
 import { AddProviderDialog } from "./coding-models-setup";
+import { errorText } from "./coding-models-shared";
 import type { CodingModels } from "./use-coding-models";
 import type { RunnerProviderApiKey } from "@tedix/api-contract/schemas/runner-policy";
 import {
@@ -233,9 +234,7 @@ export function ProviderKeyDialog({
 							setResult(test);
 							setValues(test.ok ? {} : { ...values, secret: "" });
 						} catch (failure) {
-							setError(
-								failure instanceof Error ? failure.message : String(failure),
-							);
+							setError(errorText(failure));
 						} finally {
 							setBusy(false);
 						}

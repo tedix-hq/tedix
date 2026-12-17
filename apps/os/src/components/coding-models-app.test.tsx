@@ -146,6 +146,37 @@ it("checks Cloudflare account and gateway ids before the dialogs save", async ()
 	}
 });
 
+it("shows a friendly message when saving and testing a provider key throws", async () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () =>
+			root.render(
+				<ProviderKeyDialog
+					open
+					onOpenChange={vi.fn()}
+					replacing={{ vendor: "openai" }}
+					initialName="OpenAI"
+					onSave={vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))}
+				/>,
+			),
+		);
+		await enter("API key", "example-key");
+		await submit();
+
+		expect(document.body.textContent).toContain(
+			"The request failed. Try again.",
+		);
+		expect(document.body.textContent).not.toContain("Failed to fetch");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("retries a failed provider key test in the same dialog", async () => {
 	const onSave = vi
 		.fn()
