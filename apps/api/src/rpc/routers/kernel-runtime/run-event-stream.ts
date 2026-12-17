@@ -2,6 +2,7 @@ import {
 	type JsonValue,
 	JsonValueSchema,
 } from "@tedix/api-contract/schemas/common";
+import { HOME_RUN_EVENTS_PAGE_MAX } from "@tedix/api-contract/schemas/kernel-run-trace";
 import type {
 	KernelRuntimeEvent,
 	TediRuntimeEventRow,
@@ -10,7 +11,7 @@ import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
 import { readOptionalHomePlanFromRun } from "../kernel/home-plan";
 
-export const RUN_EVENT_STREAM_PAGE = 200;
+export const RUN_EVENT_STREAM_PAGE = HOME_RUN_EVENTS_PAGE_MAX;
 
 /**
  * Wait before the next re-read of a long-poll: 1 s, then 1.5 s, 2.25 s, and

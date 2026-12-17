@@ -146,6 +146,8 @@ export const HomeRunTraceSchema = z.object({
 });
 export type HomeRunTrace = z.infer<typeof HomeRunTraceSchema>;
 
+export const HOME_RUN_EVENTS_PAGE_MAX = 200;
+
 export const ReadHomeRunEventsInputSchema = z.object({
 	organizationId: z.string().optional(),
 	runId: z.string().min(1),
@@ -159,6 +161,7 @@ export const ReadHomeRunEventsInputSchema = z.object({
 		.number()
 		.int()
 		.positive()
+		.max(HOME_RUN_EVENTS_PAGE_MAX)
 		.optional()
 		.describe(
 			"Optional for compatibility: existing readers (Tedix OS, the events SSE bridge) omit it and keep the full server page size. Absent means the server page size.",

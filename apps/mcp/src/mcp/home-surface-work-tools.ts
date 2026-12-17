@@ -1,5 +1,6 @@
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { RetryHomeRunInputSchema } from "@tedix/api-contract/schemas/kernel-run-control";
+import { HOME_RUN_EVENTS_PAGE_MAX } from "@tedix/api-contract/schemas/kernel-run-trace";
 import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
@@ -52,6 +53,7 @@ const READ_HOME_RUN_EVENTS_SCHEMA: ToolInputJsonSchema = {
 		limit: {
 			type: "integer",
 			minimum: 1,
+			maximum: HOME_RUN_EVENTS_PAGE_MAX,
 			description:
 				"Maximum events in one offset page (default: the server page size). A run's events carry full payloads and a whole stream routinely exceeds the Code Mode result cap — page with a small limit and resume from stream.nextOffset rather than reading the stream in one call.",
 		},

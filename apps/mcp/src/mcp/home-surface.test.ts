@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
+import { ReadHomeRunEventsInputSchema } from "@tedix/api-contract/schemas/kernel-run-trace";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import { isMcpToolVisibleToCaller } from "@tedix/mcp-shared/auth/tool-scopes";
+import { jsonSchemaToInputSchema } from "./utils/schema";
 
 describe("home surface tools", () => {
 	const tools = buildHomeSurfaceTools();
@@ -11,6 +13,30 @@ describe("home surface tools", () => {
 		const toolIds = tools.map((tool) => tool.toolId);
 		expect(toolIds).toContain("home__read_home_run_set");
 		expect(toolIds).not.toContain("home__run_async_task_canary");
+	});
+
+	it("rejects oversized Home run event pages at both tool and RPC validation", () => {
+		const tool = tools.find(
+			(entry) => entry.toolId === "home__read_home_run_events",
+		)!;
+		const validateToolInput = jsonSchemaToInputSchema(tool.inputSchema, {
+			toolId: tool.toolId,
+			lenient: false,
+		})["~standard"].validate;
+		const input = { runId: "home-run" };
+
+		for (const limit of [201, 100_000]) {
+			expect(validateToolInput({ ...input, limit })).toHaveProperty("issues");
+			expect(
+				ReadHomeRunEventsInputSchema.safeParse({ ...input, limit }).success,
+			).toBe(false);
+		}
+		for (const validInput of [input, { ...input, limit: 200 }]) {
+			expect(validateToolInput(validInput)).not.toHaveProperty("issues");
+			expect(ReadHomeRunEventsInputSchema.safeParse(validInput).success).toBe(
+				true,
+			);
+		}
 	});
 
 	it.each([
