@@ -21,9 +21,10 @@ each template's key, owner (org or platform), state (active or archived) and ID.
 copy makes an organization copy of a platform template, named by key or ID.
 apply sets an existing tedi's persona, tags and standing objectives from an
 active template, named by key or ID. It does not grant the tedi any authority.
-copy and apply ask for confirmation; --yes skips the question. copy needs an
-organization owner or admin; apply needs delegation governance access. When the
-gateway needs a person to approve apply, it prints the approval link instead.`;
+copy and apply ask for confirmation in a terminal. Pass --yes to skip the prompt
+or to run with non-terminal input. copy needs an organization owner or admin;
+apply needs delegation governance access. When the gateway needs a person to
+approve apply, it prints the approval link instead.`;
 }
 
 export interface RolesCommandContext extends NativeToolContext {
@@ -140,6 +141,8 @@ export async function runRolesCommand(
 		return 2;
 	}
 	try {
+		if (verb !== "list" && !ctx.yes && !ctx.confirm && !process.stdin.isTTY)
+			throw new Error("Run in a terminal to confirm, or pass --yes.");
 		const rows = await listAll(ctx);
 		if (verb === "list") {
 			console.log(

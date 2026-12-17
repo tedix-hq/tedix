@@ -172,6 +172,26 @@ describe("tedix roles", () => {
 			expect(writes).toEqual([]);
 		}
 	});
+	test("copy and apply require --yes when stdin is not a terminal", async () => {
+		const stdin = process.stdin;
+		const originalIsTTY = Object.getOwnPropertyDescriptor(stdin, "isTTY");
+		Object.defineProperty(stdin, "isTTY", { configurable: true, value: false });
+		try {
+			for (const verb of [
+				["copy", "cmo"],
+				["apply", "cmo", TEDI],
+			]) {
+				const { ctx, writes } = fixture(verb, [PLATFORM_CMO]);
+				const result = await capture(() => runRolesCommand(ctx));
+				expect(result.code).toBe(2);
+				expect(result.err).toBe("Run in a terminal to confirm, or pass --yes.");
+				expect(writes).toEqual([]);
+			}
+		} finally {
+			if (originalIsTTY) Object.defineProperty(stdin, "isTTY", originalIsTTY);
+			else Reflect.deleteProperty(stdin, "isTTY");
+		}
+	});
 	test("copy sends the platform template's ID, not an org row with the same key", async () => {
 		const { ctx, writes } = fixture(["copy", "cmo"], [ORG_CMO, PLATFORM_CMO], {
 			yes: true,
