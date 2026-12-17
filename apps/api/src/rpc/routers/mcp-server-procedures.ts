@@ -271,7 +271,7 @@ export const syncScopesProcedure = authedMcpServerOs.syncScopes
 			syncConfig.strategy === "descope-api"
 		) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.PRECONDITION_FAILED,
 				"MCP Server not registered in Descope. Call register first.",
 			);
 		}

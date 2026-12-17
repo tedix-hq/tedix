@@ -101,8 +101,7 @@ export function McpScopeSyncStatus({
 	});
 
 	const data = status.data;
-	// The Descope API strategy needs a registered server; protected resource
-	// metadata does not, so the server would answer 400 for the former only.
+	// Only the Descope API strategy requires a registered server.
 	const needsRegistration =
 		data !== undefined &&
 		data.scopeSyncStrategy === "descope-api" &&

@@ -98,6 +98,16 @@ beforeEach(() => {
 	mocks.updateApp.mockResolvedValue(undefined);
 });
 
+it("syncScopes requires Descope registration for the descope-api strategy", async () => {
+	stubApp({ scopeSync: { strategy: "descope-api" } });
+	await expect(
+		makeClient().syncScopes({ appId: APP_ID }),
+	).rejects.toMatchObject({
+		code: "PRECONDITION_FAILED",
+		message: "MCP Server not registered in Descope. Call register first.",
+	});
+});
+
 describe("Descope failures surface as gateway errors", () => {
 	it("register: rejected registration is a 502 without the upstream message", async () => {
 		stubApp();
