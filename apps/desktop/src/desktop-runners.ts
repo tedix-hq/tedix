@@ -169,7 +169,9 @@ export function createDesktopRunners({
 			log(`machine tools: ${paused ? "paused" : "resumed"}`);
 		} catch (error) {
 			notes.lastOutput = error instanceof Error ? error.message : String(error);
-			log(`machine tools: pause not saved: ${notes.lastOutput}`);
+			log(
+				`machine tools: could not finish ${paused ? "pausing" : "resuming"}: ${notes.lastOutput}`,
+			);
 		}
 		await refresh();
 	}

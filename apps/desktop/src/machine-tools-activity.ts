@@ -1,5 +1,11 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	mkdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -19,7 +25,7 @@ export interface MachineToolActivity {
 const SHOWN_CALLS = 20;
 const TAIL_BYTES = 64 * 1024;
 
-/** The CLI writes this file; see `machine-tools-audit.ts` in the CLI. */
+/** The CLI logs calls here, and Desktop logs pause and resume. */
 export function machineToolAuditFile(dir: string): string {
 	return join(dir, "machine-tools", "audit.jsonl");
 }
@@ -35,11 +41,21 @@ export function machineToolsPaused(dir: string): boolean {
 
 export function setMachineToolsPaused(dir: string, paused: boolean): void {
 	const file = machineToolsPauseFile(dir);
-	if (!paused) return rmSync(file, { force: true });
-	mkdirSync(join(dir, "machine-tools"), { recursive: true, mode: 0o700 });
-	writeFileSync(
-		file,
-		`${JSON.stringify({ pausedAt: new Date().toISOString(), by: "desktop" })}\n`,
+	if (existsSync(file) === paused) return;
+
+	const at = new Date().toISOString();
+	const by = "desktop";
+	if (paused) {
+		mkdirSync(join(dir, "machine-tools"), { recursive: true, mode: 0o700 });
+		writeFileSync(file, `${JSON.stringify({ pausedAt: at, by })}\n`, {
+			mode: 0o600,
+		});
+	} else {
+		rmSync(file, { force: true });
+	}
+	appendFileSync(
+		machineToolAuditFile(dir),
+		`${JSON.stringify({ kind: paused ? "pause" : "resume", at, by })}\n`,
 		{ mode: 0o600 },
 	);
 }
@@ -55,6 +71,7 @@ export function parseMachineToolActivity(text: string): MachineToolActivity[] {
 			// The first line of a tail read may be cut.
 			continue;
 		}
+		// Pause and resume records have no call fields and stay out of this list.
 		if (
 			!isRecord(record) ||
 			typeof record.callId !== "string" ||
