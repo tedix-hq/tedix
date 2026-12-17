@@ -46,7 +46,7 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { storeOutputBody } from "../src/data-port-outputs";
 import { TenantDataPort } from "../src/data-port-tenant";
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
-import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
+import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { validateWorkspaceAppSource } from "../src/sandbox";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";

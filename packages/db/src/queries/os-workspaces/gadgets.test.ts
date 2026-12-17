@@ -14,15 +14,14 @@ import {
 	osGadgetCode as pgOsGadgetCode,
 	osGadgetCodeBlobs as pgOsGadgetCodeBlobs,
 } from "../../schema-pg/core";
+import { createOsGadget, getOsGadget } from "./gadgets";
 import {
-	createOsGadget,
 	createOsGadgetRevision,
-	getOsGadget,
 	getOsGadgetCode,
 	getOsGadgetCodeHash,
 	listOsGadgetRevisions,
-	listOsWorkApps,
-} from "./gadgets";
+} from "./gadget-revisions";
+import { listOsWorkApps } from "./work-apps";
 import { osGadgetCodeSha256 } from "./gadget-code";
 import { OsGadgetManifestUnrenderableError } from "./gadget-manifest-guard";
 

@@ -4,9 +4,9 @@ import type { OsShareRole } from "@tedix/api-contract/contracts/os-shares";
 import type { OrganizationGuestProfileRow } from "@tedix/db/queries/organizations";
 import {
 	getOsGadget,
-	getOsGadgetRevision,
 	listOsGadgets,
 } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";

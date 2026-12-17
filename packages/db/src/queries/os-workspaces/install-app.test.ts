@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { createOsBlueprintRevision } from "./blueprints";
-import { createOsGadgetRevision } from "./gadgets";
+import { createOsGadgetRevision } from "./gadget-revisions";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";

@@ -4,10 +4,8 @@ import {
 } from "@tedix/db/queries/member-reads";
 import { getOsShareGrantApprover } from "@tedix/db/queries/os-shares";
 import { workspaceSkillCollaboration } from "./workspace-skill-collaboration";
-import {
-	getOsGadget,
-	getOsGadgetRevision,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";

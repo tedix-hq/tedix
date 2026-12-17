@@ -19,10 +19,8 @@ import {
 	recordOsWorkspaceBlueprintDecision,
 } from "@tedix/db/queries/os-workspaces/upgrade";
 import { getOrganizationDisplayName } from "@tedix/db/queries/organizations";
-import {
-	getOsGadgetRevision,
-	listOsGadgets,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import { listOsGadgets } from "@tedix/db/queries/os-workspaces/gadgets";
 import type {
 	OsBlueprintRevisionRow,
 	OsBlueprintRow,

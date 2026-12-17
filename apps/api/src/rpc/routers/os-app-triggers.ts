@@ -2,11 +2,11 @@ import {
 	appTriggerDefinition,
 	appTriggerEnabled,
 } from "@tedix/api-contract/schemas/os-app-runtime";
+import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import {
-	getOsGadget,
 	setOsAppTriggerEnabled,
 	lastOsAppTriggerRuns,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+} from "@tedix/db/queries/os-workspaces/app-triggers";
 import { createError, ErrorCodes } from "../orpc";
 import { queryDb } from "./workspace-request-context";
 import { requireBuilder } from "./os-app-drafts";

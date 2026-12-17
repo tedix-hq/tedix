@@ -17,8 +17,10 @@ import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { appRuntimeCodeLength } from "@tedix/api-contract/utils/app-runtime";
 import {
 	createOsGadgetRevision,
-	getOsGadget,
 	getOsGadgetRevision,
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import {
+	getOsGadget,
 	restoreOsGadget,
 	updateOsGadget,
 } from "@tedix/db/queries/os-workspaces/gadgets";

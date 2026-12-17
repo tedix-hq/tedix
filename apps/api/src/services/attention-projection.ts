@@ -48,8 +48,10 @@ import { listDeckSourceStates } from "@tedix/db/queries/work-items/deck-sweep";
 import { withDecisionLearningConfig } from "./decision-learning";
 import { agentDecisionReviewIds } from "@tedix/api-contract/utils/agent-decision-journal";
 import { deckCardStale } from "@tedix/api-contract/utils/deck-ask";
-import { listCardSourceApps } from "@tedix/db/queries/os-workspaces/gadgets";
-import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/gadgets";
+import {
+	listCardSourceApps,
+	listOsWorkApps,
+} from "@tedix/db/queries/os-workspaces/work-apps";
 import { mapGadgetRevision } from "../rpc/routers/workspace-mappers";
 
 export type ViewInput = z.infer<typeof AttentionViewInputSchema>;

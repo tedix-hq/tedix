@@ -9,7 +9,8 @@ import {
 } from "../../schema/os-workspaces";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
-import { createOsGadgetRevision, listTriggeredRuntimeApps } from "./gadgets";
+import { createOsGadgetRevision } from "./gadget-revisions";
+import { listTriggeredRuntimeApps } from "./app-triggers";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");

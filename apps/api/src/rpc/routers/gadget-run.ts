@@ -18,7 +18,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/executions";
 import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import type {
 	NewOsGadgetExecutionRow,

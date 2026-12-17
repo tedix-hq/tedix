@@ -16,10 +16,8 @@ import {
 	isOsShareLinkInvitee,
 	isOsShareEmailInvited,
 } from "@tedix/db/queries/os-share-guests";
-import {
-	getOsGadget,
-	getOsGadgetRevision,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
 	getOsOutput,
 	getOsOutputRevision as getOutputRevisionMetadata,

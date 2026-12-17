@@ -35,12 +35,12 @@ import { type DbQueryClient } from "@tedix/db/query-client";
 import { agentReviewProjectId } from "./agent-review-config";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { getOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
+import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
-	getOsGadget,
-	getOsGadgetRevision,
 	listTriggeredRuntimeApps,
 	setOsAppScheduleNextRun,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+} from "@tedix/db/queries/os-workspaces/app-triggers";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs/reports";

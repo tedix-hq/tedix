@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { verifyWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { createDbClient } from "@tedix/db/client";
-import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
+import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
 	createOsShareLink,
 	getScopedOsShareLink,

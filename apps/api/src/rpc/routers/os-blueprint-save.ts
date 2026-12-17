@@ -20,8 +20,8 @@ import {
 import {
 	getOsGadgetCode,
 	getOsGadgetRevision,
-	listOsGadgets,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import { listOsGadgets } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { captureWorkspacePortableAssets } from "../../services/os-blueprint-portable-assets";
 import { parseDerivedAccessEnvelope } from "../../services/os-derived-resource-access";

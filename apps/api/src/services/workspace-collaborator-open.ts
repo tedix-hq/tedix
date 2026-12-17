@@ -12,9 +12,9 @@ import { getOrganizationProfile } from "@tedix/db/queries/organizations";
 import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
 import {
 	getOsGadget,
-	listOsGadgetRevisionsByIds,
 	listOsGadgets,
 } from "@tedix/db/queries/os-workspaces/gadgets";
+import { listOsGadgetRevisionsByIds } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";

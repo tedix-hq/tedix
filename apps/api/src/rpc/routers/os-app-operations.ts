@@ -16,7 +16,7 @@ import {
 	verifyAppCallGrant,
 	mintAppCallGrant,
 } from "@tedix/auth/workspace-app-session";
-import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsOutput } from "../../services/workspace-output-storage";

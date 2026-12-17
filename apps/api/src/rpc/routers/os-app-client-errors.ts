@@ -1,7 +1,5 @@
-import {
-	getOsGadgetRevision,
-	getOsGadget,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import {
 	createOsGadgetExecution,
 	getOsGadgetExecution,

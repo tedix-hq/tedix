@@ -54,7 +54,7 @@ import {
 	listArchivedOsWorkspacePurgeCandidates,
 } from "./archived-purge";
 import { confirmOsWorkspaceFile } from "./files";
-import { listOsGadgetRevisionsByIds } from "./gadgets";
+import { listOsGadgetRevisionsByIds } from "./gadget-revisions";
 import {
 	buildOsGadgetRevisionCodeStatements,
 	osGadgetCodeSha256,

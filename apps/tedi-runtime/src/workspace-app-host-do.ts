@@ -255,7 +255,7 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 		const { coreDb, withCoreStore } =
 			await import("@tedix/db/core-store/scope");
 		const { getOsGadgetCode } =
-			await import("@tedix/db/queries/os-workspaces/gadgets");
+			await import("@tedix/db/queries/os-workspaces/gadget-revisions");
 		const row = await withCoreStore(this.env, () =>
 			getOsGadgetCode(coreDb(this.env), {
 				organizationId: session.organizationId,

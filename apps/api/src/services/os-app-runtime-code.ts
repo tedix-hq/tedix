@@ -27,7 +27,7 @@ import {
 import {
 	getOsGadgetCode,
 	getOsGadgetRevision,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import { createError, ErrorCodes, type ErrorCode } from "../rpc/orpc";

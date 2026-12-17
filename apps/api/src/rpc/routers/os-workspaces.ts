@@ -15,7 +15,7 @@ import { osBlueprintApplyProcedures } from "./os-blueprint-apply";
 import { installDefaultWorkApps } from "../../services/default-work-apps";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
-import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/gadgets";
+import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/work-apps";
 import * as collaborationProcedures from "./os-workspace-collaboration";
 import * as workspaceLibrary from "./os-workspace-library";
 import * as workspaceActivity from "./os-workspace-activity";

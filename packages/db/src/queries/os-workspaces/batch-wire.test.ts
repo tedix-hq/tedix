@@ -20,7 +20,8 @@ import {
 import { pgTableDdl } from "../../test/pg-schema-ddl";
 import { applyWorkspaceChangeEvents } from "../workspace-feed/projection";
 import { importOsBlueprint } from "./blueprints";
-import { createOsGadget, createOsGadgetRevision } from "./gadgets";
+import { createOsGadget } from "./gadgets";
+import { createOsGadgetRevision } from "./gadget-revisions";
 
 // Opt-in, local loopback PostgreSQL only. PGlite cannot prove protocol exchanges.
 const connectionString = process.env.TEST_POSTGRES_URL;

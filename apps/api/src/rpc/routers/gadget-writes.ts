@@ -1,10 +1,12 @@
 import { validateAppSource } from "../../services/os-app-validation";
 import { appDraftCatchUpHooks } from "../../services/os-app-draft-lifecycle";
 import {
-	createOsGadget,
 	createOsGadgetRevision,
-	getOsGadget,
 	listOsGadgetRevisions,
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import {
+	createOsGadget,
+	getOsGadget,
 	restoreOsGadget,
 	updateOsGadget,
 } from "@tedix/db/queries/os-workspaces/gadgets";

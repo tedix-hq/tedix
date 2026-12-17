@@ -16,8 +16,8 @@ import { instantiateOsBlueprint } from "./os-workspace-outputs";
 import {
 	createOsGadgetRevision,
 	getOsGadgetCode,
-	listOsWorkApps,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/work-apps";
 import {
 	getOsWorkspace,
 	getOsWorkspaceByName,

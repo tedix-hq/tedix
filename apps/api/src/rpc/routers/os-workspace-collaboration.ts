@@ -46,7 +46,7 @@ import {
 import {
 	getOsGadgetRevision,
 	listOsGadgetRevisions,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsOutputRevisions } from "../../services/workspace-output-storage";
 import type {
 	OsCollaborationProposalRow,

@@ -7,10 +7,8 @@ import {
 	createOsWorkspace,
 	getOsWorkspace,
 } from "@tedix/db/queries/os-workspaces/workspaces";
-import {
-	createOsGadgetRevision,
-	listOsWorkApps,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/work-apps";
 import {
 	osWorkspaces,
 	osGadgets,

@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vite-plus/test";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/gadgets";
+import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/work-apps";
 import { readWorkApps } from "./work-apps";
 
-vi.mock("@tedix/db/queries/os-workspaces/gadgets", () => ({
+vi.mock("@tedix/db/queries/os-workspaces/work-apps", () => ({
 	listOsWorkApps: vi.fn(),
 }));
 

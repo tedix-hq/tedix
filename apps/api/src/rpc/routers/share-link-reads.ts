@@ -6,7 +6,7 @@ import {
 	countActiveOsShareSessions,
 	listOsShareLinkInvitees,
 } from "@tedix/db/queries/os-share-guests";
-import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";

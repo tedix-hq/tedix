@@ -10,7 +10,7 @@ import {
 } from "@tedix/api-contract/schemas/os-collaboration";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOsGadgetExecutionByRunId } from "@tedix/db/queries/os-workspaces/executions";
-import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
 	hasLiveGadgetStateFence,
 	type GadgetStateScope,

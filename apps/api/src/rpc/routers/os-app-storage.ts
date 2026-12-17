@@ -1,6 +1,6 @@
 import { call as callProcedure } from "@orpc/server";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
-import { listOsGadgetRevisions } from "@tedix/db/queries/os-workspaces/gadgets";
+import { listOsGadgetRevisions } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import {
 	listAppServerStorage,

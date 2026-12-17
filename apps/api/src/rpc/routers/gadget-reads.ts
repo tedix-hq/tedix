@@ -1,9 +1,11 @@
 import { upgradeStaleOutputEditor } from "../../services/os-output-editor";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
-	getOsGadgetRevision,
 	getOsGadgetCode,
 	getOsGadgetCodeHash,
+	getOsGadgetRevision,
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import {
 	listOsGadgets,
 	searchOsWorkspaceApps,
 } from "@tedix/db/queries/os-workspaces/gadgets";

@@ -20,10 +20,8 @@ import {
 	getOsGadgetExecution,
 	settleOsAppCallExecution,
 } from "@tedix/db/queries/os-workspaces/executions";
-import {
-	getOsGadget,
-	getOsGadgetRevision,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";

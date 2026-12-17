@@ -12,7 +12,7 @@ import {
 	osGadgetCodeBlobs as d1OsGadgetCodeBlobs,
 } from "../../schema/os-workspaces";
 import { normalizeStoredJsonText } from "../../utils/json";
-import { getOsGadgetRevision } from "./gadgets";
+import { getOsGadgetRevision } from "./gadget-revisions";
 
 export type StaleProposalResult = { reason: "stale_base" };
 export type RebasedAppProposal = Pick<

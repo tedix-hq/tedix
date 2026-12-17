@@ -1,5 +1,5 @@
 import { APP_RUNTIME_ENTRY } from "@tedix/api-contract/schemas/os-app-runtime";
-import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type {
 	CardReviewSource,
@@ -25,10 +25,8 @@ import {
 	saveFactoryWeightProposals,
 } from "@tedix/db/queries/factory-weights";
 import { listFactoryVerdictEvents } from "@tedix/db/queries/learning-interactions";
-import {
-	createOsGadgetRevision,
-	listCardSourceApps,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import { listCardSourceApps } from "@tedix/db/queries/os-workspaces/work-apps";
 import {
 	createOsOutputRevision,
 	getActiveSheetByTitle,

@@ -16,7 +16,7 @@ vi.mock("@tedix/db/query-client", () => ({ createDbQueryClient: () => ({}) }));
 vi.mock("@tedix/db/queries/os-workspaces/executions", () => ({
 	getOsGadgetExecutionByRunId: mocks.execution,
 }));
-vi.mock("@tedix/db/queries/os-workspaces/gadgets", () => ({
+vi.mock("@tedix/db/queries/os-workspaces/gadget-revisions", () => ({
 	getOsGadgetRevision: mocks.revision,
 }));
 vi.mock("@tedix/db/queries/os-workspaces/gadget-state", () => ({

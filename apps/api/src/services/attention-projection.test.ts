@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 	states: vi.fn(),
 	sourceApps: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/os-workspaces/gadgets", () => ({
+vi.mock("@tedix/db/queries/os-workspaces/work-apps", () => ({
 	listCardSourceApps: mocks.sourceApps,
 }));
 vi.mock("./learning-interaction-recorder", async (original) => ({

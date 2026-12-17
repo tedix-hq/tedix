@@ -1,10 +1,8 @@
 /** What a workspace share link shows and leaves out, as the Share dialog summarizes it. */
 
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
-import {
-	getOsGadgetRevision,
-	listOsGadgets,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import { listOsGadgets } from "@tedix/db/queries/os-workspaces/gadgets";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { listOsOutputs } from "../services/workspace-output-storage";
 import {

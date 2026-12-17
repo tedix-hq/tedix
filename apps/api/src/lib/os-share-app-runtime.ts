@@ -37,10 +37,8 @@ import {
 	isOsShareEmailInvited,
 	touchOsShareSession,
 } from "@tedix/db/queries/os-share-guests";
-import {
-	getOsGadget,
-	getOsGadgetRevision,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";

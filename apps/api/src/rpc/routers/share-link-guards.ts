@@ -5,9 +5,9 @@ import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
 import {
 	getOsGadget,
-	getOsGadgetRevision,
 	listOsGadgets,
 } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getRunSensitiveDataLatch } from "@tedix/db/queries/sensitive-data-latch";

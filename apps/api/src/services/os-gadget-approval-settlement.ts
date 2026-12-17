@@ -26,10 +26,8 @@ import {
 	recordOsGadgetDispatch,
 	settleAwaitingApprovalOsGadgetExecution,
 } from "@tedix/db/queries/os-workspaces/executions";
-import {
-	getOsGadget,
-	getOsGadgetRevision,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediById } from "@tedix/db/queries/tedi-reads";

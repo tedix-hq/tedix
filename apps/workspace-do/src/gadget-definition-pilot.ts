@@ -1,11 +1,13 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	createOsGadget,
-	createOsGadgetRevision,
 	getOsGadget,
+} from "@tedix/db/queries/os-workspaces/gadgets";
+import {
+	createOsGadgetRevision,
 	getOsGadgetCode,
 	listOsGadgetRevisions,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import type {
 	OsGadgetCodeRow,
 	OsGadgetRevisionRow,

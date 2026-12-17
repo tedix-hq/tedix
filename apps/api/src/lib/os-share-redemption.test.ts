@@ -21,11 +21,11 @@ import {
 	countActiveOsShareSessions,
 	listOsShareEmailOpens,
 } from "@tedix/db/queries/os-share-guests";
+import { createOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import {
-	createOsGadget,
 	createOsGadgetRevision,
 	getOsGadgetRevision,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
 	createOsOutput,
 	createOsOutputRevision,

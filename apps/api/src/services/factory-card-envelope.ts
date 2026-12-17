@@ -5,7 +5,7 @@ import {
 	factoryCardDecisionEnvelope,
 	factorySourcesFromManifest,
 } from "@tedix/api-contract/utils/card-review";
-import { listCardSourceApps } from "@tedix/db/queries/os-workspaces/gadgets";
+import { listCardSourceApps } from "@tedix/db/queries/os-workspaces/work-apps";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 
 /**

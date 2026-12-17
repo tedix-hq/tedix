@@ -1,5 +1,5 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/gadgets";
+import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/work-apps";
 import type { OsWorkspaceViewer } from "@tedix/db/queries/os-workspaces/workspaces";
 
 type WorkApps = Awaited<ReturnType<typeof listOsWorkApps>>;

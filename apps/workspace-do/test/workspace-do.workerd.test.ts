@@ -89,7 +89,7 @@ import {
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import { decideOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration-decision";
 import { mergeOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
-import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
+import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
 	gadgetPilotBodyKeys,
 	gadgetPilotKey,

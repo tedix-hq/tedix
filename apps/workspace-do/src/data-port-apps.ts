@@ -10,15 +10,17 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-app-operation";
 import {
 	createOsGadget,
-	createOsGadgetRevision,
 	deleteOsGadget,
 	listOsGadgets,
 	getOsGadget,
+} from "@tedix/db/queries/os-workspaces/gadgets";
+import {
+	createOsGadgetRevision,
 	getOsGadgetRevision,
 	getOsGadgetCode,
 	listOsGadgetRevisions,
-	setOsAppTriggerEnabled,
-} from "@tedix/db/queries/os-workspaces/gadgets";
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import { setOsAppTriggerEnabled } from "@tedix/db/queries/os-workspaces/app-triggers";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprints";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
