@@ -261,7 +261,9 @@ export function DecisionRequestBody({ view }: { view: DecisionCardView }) {
 				</p>
 			) : null}
 			<DecisionAgentDetails view={view} />
-			{!rail && (why || learnedWhy) && <div ref={setWhyTarget} />}
+			{!rail && (why || learnedWhy) && (
+				<div data-why-target ref={setWhyTarget} />
+			)}
 		</div>
 	);
 }

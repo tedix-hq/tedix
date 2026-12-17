@@ -12,7 +12,7 @@ import {
 import {
 	Collapsible,
 	CollapsibleDefaultContent,
-	CollapsibleDefaultTrigger,
+	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
@@ -104,29 +104,36 @@ export function DecisionEnvelopeCard({
 							{excerpt.trim()}
 						</blockquote>
 					)}
-					<dl className="fd-summary" data-risk>
+					<Collapsible className="grid gap-3">
+						<dl className="fd-summary" data-risk>
+							{delegation && (
+								<div>
+									<dt>{decisionText("Allowed")}</dt>
+									<dd>
+										<span className="whitespace-pre-line">{permission}</span>{" "}
+										<CollapsibleTrigger
+											flush
+											className="fd-summary-edit inline min-h-0 align-baseline max-sm:min-h-0 coarse:min-h-0"
+											aria-label={decisionText("Edit permission")}
+											disabled={disabled}
+										>
+											{decisionText("Edit")}
+										</CollapsibleTrigger>
+									</dd>
+								</div>
+							)}
+							<div>
+								<dt>{decisionText("Undo")}</dt>
+								<dd>{reversibility}</dd>
+							</div>
+							{decision.blastRadius && (
+								<div>
+									<dt>{decisionText("If wrong")}</dt>
+									<dd>{renderCardDateText(decision.blastRadius)}</dd>
+								</div>
+							)}
+						</dl>
 						{delegation && (
-							<div>
-								<dt>{decisionText("Allowed")}</dt>
-								<dd className="whitespace-pre-line">{permission}</dd>
-							</div>
-						)}
-						<div>
-							<dt>{decisionText("Undo")}</dt>
-							<dd>{reversibility}</dd>
-						</div>
-						{decision.blastRadius && (
-							<div>
-								<dt>{decisionText("If wrong")}</dt>
-								<dd>{renderCardDateText(decision.blastRadius)}</dd>
-							</div>
-						)}
-					</dl>
-					{delegation && (
-						<Collapsible>
-							<CollapsibleDefaultTrigger>
-								{decisionText("Edit permission")}
-							</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent keepMounted>
 								<Textarea
 									aria-label={decisionText("Edit permission")}
@@ -137,8 +144,8 @@ export function DecisionEnvelopeCard({
 									onChange={(event) => setScope(event.target.value)}
 								/>
 							</CollapsibleDefaultContent>
-						</Collapsible>
-					)}
+						)}
+					</Collapsible>
 				</>
 			}
 			content={

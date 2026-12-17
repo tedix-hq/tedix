@@ -125,6 +125,25 @@
 .fd-card-body > [data-card-feedback-content] + .contents + .fd-disclosure {
 	margin-top: -0.25rem;
 }
+/* Disclosures that follow one another stack as one list, evenly spaced. */
+.fd-card-body
+	> [data-card-feedback-content]:has(> .fd-disclosure:last-child)
+	+ .fd-disclosure,
+.fd-card-body
+	> [data-card-feedback-content]:has(> .fd-disclosure:last-child)
+	+ .contents
+	+ .fd-disclosure {
+	margin-top: -1rem;
+}
+/* The closed "Why am I seeing this?" panel takes no row at the card's end. */
+.fd-card-body > [data-why-target]:not(:has([data-open])) {
+	display: none;
+}
+.fd-summary-edit {
+	margin-inline-start: 0.25rem;
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
 .fd-decision-stack {
 	position: relative;
 	isolation: isolate;
