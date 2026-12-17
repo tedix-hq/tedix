@@ -9,6 +9,7 @@ import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Surface } from "@/components/kumo/surface";
 import { Textarea } from "@/components/kumo/textarea";
+import { errorMessage } from "@/lib/orpc-error";
 const blank = (): OsReviewCard => ({
 	id: crypto.randomUUID(),
 	title: "",
@@ -119,9 +120,7 @@ export function CreateReviewBatch({
 			);
 		} catch (error) {
 			setStatus(
-				error instanceof Error
-					? error.message
-					: "Could not send the items for review.",
+				errorMessage(error, "Could not send the items for review. Try again."),
 			);
 		} finally {
 			setBusy(false);
