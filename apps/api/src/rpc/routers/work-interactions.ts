@@ -372,12 +372,20 @@ export const workInteractionsContractRouter = interactionsOs.router({
 					ErrorCodes.NOT_FOUND,
 					"Ownership delivery receipt not found",
 				);
-			return OwnershipDeliverySchema.parse({
+			const receipt = OwnershipDeliverySchema.safeParse({
 				...route,
 				requestId: row.id,
 				workItemId: row.workItemId,
 				version: row.version,
 			});
+			if (!receipt.success) {
+				console.warn("Invalid ownership delivery receipt");
+				throw createError(
+					ErrorCodes.NOT_FOUND,
+					"Ownership delivery receipt not found",
+				);
+			}
+			return receipt.data;
 		},
 	),
 	routeOwnershipRequest: writeOs.routeOwnershipRequest.handler(

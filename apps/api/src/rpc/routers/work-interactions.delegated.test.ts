@@ -355,6 +355,21 @@ describe("standing approval delegation", () => {
 		expect(await delegate.routeOwnershipRequest(args)).toEqual(result);
 	});
 
+	it("returns NOT_FOUND when the recipient matches an incomplete ownership receipt", async () => {
+		const { db, owner } = await fixture();
+		const request = await ask(db, {
+			kind: "coordination",
+			metadata: { ownershipRoute: { recipientId: "owner" } },
+		});
+
+		await expect(
+			owner.readOwnershipDelivery({ requestId: request.id }),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "Ownership delivery receipt not found",
+		});
+	});
+
 	it("delivers an ownerless proposal to the admin selected by the requester", async () => {
 		const { db, owner, member, person } = await fixture(false);
 		member("admin", "admin", "Avery Admin");
