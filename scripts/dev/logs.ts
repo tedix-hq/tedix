@@ -419,6 +419,14 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					sqlShape: source.sqlShape,
 				}
 			: {}),
+		...(source.event === "core_store_scope"
+			? {
+					label: source.label,
+					queries: source.queries,
+					connectHedges: source.connectHedges,
+					slowestStatement: source.slowestStatement,
+				}
+			: {}),
 		...(source.event === "db.query.failed" ||
 		source.event === "db.query.budget_exceeded"
 			? {

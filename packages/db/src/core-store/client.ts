@@ -71,6 +71,11 @@ export interface CoreStoreStats {
 	firstQuerySettledMs?: number;
 	/** Second connections raced against a slow first connect. */
 	connectHedges?: number;
+	/** Longest wait of one statement for a connected client (pool or connect). */
+	maxDispatchWaitMs?: number;
+	/** Longest single statement once sent, and where it read from. */
+	slowestStatementMs?: number;
+	slowestStatement?: string;
 }
 
 export async function createCoreStore(

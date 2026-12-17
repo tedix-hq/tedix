@@ -313,14 +313,48 @@ export function createPostgresStore(
 			if (firstQueryTimingStart !== undefined && stats.queries === 0)
 				stats.firstStatementDispatchedMs = Date.now() - firstQueryTimingStart;
 			stats.queries++;
-			return (super.query as (...a: unknown[]) => Promise<unknown>).apply(
-				this,
-				args,
+			const config = args[0];
+			const sentAt = Date.now();
+			const queuedAt =
+				typeof config === "object" && config
+					? queuedAtByQuery.get(config)
+					: undefined;
+			if (queuedAt !== undefined)
+				stats.maxDispatchWaitMs = Math.max(
+					stats.maxDispatchWaitMs ?? 0,
+					sentAt - queuedAt,
+				);
+			const settled = () => {
+				const ms = Date.now() - sentAt;
+				if (ms <= (stats.slowestStatementMs ?? -1)) return;
+				stats.slowestStatementMs = ms;
+				stats.slowestStatement = statementShape(
+					typeof config === "string"
+						? config
+						: (config as pg.QueryConfig | undefined)?.text,
+				);
+			};
+			const callback = args.at(-1);
+			if (typeof callback === "function")
+				args[args.length - 1] = (...result: unknown[]) => {
+					settled();
+					return callback(...result);
+				};
+			const result = (
+				super.query as (...a: unknown[]) => Promise<unknown> | undefined
+			).apply(this, args);
+			// A callback query returns nothing; a cursor returns its submittable.
+			return (
+				result instanceof Promise ? result.finally(settled) : result
 			) as never;
 		}
 	}
+	// pg.Pool hands the same query config to the client it acquires.
+	const queuedAtByQuery = new WeakMap<object, number>();
 	class ObservedPgPool extends ScopePool {
 		override query(...args: unknown[]): never {
+			if (typeof args[0] === "object" && args[0])
+				queuedAtByQuery.set(args[0], Date.now());
 			const timingStart =
 				stats.firstQueryQueuedMs === undefined
 					? firstQueryTimingStart
@@ -437,10 +471,17 @@ export function createPostgresStore(
 			return query;
 		});
 		pendingBatches++;
+		const batchStartedAt = Date.now();
 		const results = await sql
 			.batch(queries)
 			.finally(() => {
 				pendingBatches--;
+				// Includes the batch connection's own connect, if it opened one.
+				const ms = Date.now() - batchStartedAt;
+				if (ms > (stats.slowestStatementMs ?? -1)) {
+					stats.slowestStatementMs = ms;
+					stats.slowestStatement = `batch(${statements.length}) ${statementShape(statements[statements.length - 1]?.sql) ?? ""}`;
+				}
 			})
 			.catch((error: unknown) => {
 				// postgres.js identifies the failed member of a pipelined batch.
@@ -484,6 +525,15 @@ export function createPostgresStore(
 		},
 		stats,
 	};
+}
+
+/** The table a statement reads or writes, without its column list or values. */
+function statementShape(text: string | undefined): string | undefined {
+	if (!text) return undefined;
+	const from = /\b(?:from|into|update)\s/i.exec(text);
+	return (from ? text.slice(from.index) : text)
+		.replace(/\s+/g, " ")
+		.slice(0, 160);
 }
 
 // int8 as a JS number, as D1 returned it (pg defaults to a string). Global for

@@ -139,6 +139,10 @@ export async function withCoreStore<T>(
 				label: label ?? null,
 				queries,
 				wallMs,
+				// Tells a slow statement apart from a wait for a connection.
+				maxDispatchWaitMs: store.stats?.maxDispatchWaitMs,
+				slowestStatementMs: store.stats?.slowestStatementMs,
+				slowestStatement: store.stats?.slowestStatement,
 				...(requestWallMs !== undefined && {
 					requestWallMs,
 					firstQueryQueuedMs: store.stats?.firstQueryQueuedMs,
