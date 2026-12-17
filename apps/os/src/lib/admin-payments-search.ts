@@ -40,13 +40,16 @@ export type AdminPaymentsSearch = {
 	app?: string;
 	tool?: string;
 	tedi?: string;
+	network?: string;
 	/** The receipt sheet's open state; only settled events carry one. */
 	receipt?: string;
 };
 
-/** Free-text filters mirror the contract's own 200-char input bounds. */
-function textParam(value: unknown): string | undefined {
-	return typeof value === "string" && value.trim() !== "" && value.length <= 200
+/** Free-text params mirror the contract's input bounds. */
+function textParam(value: unknown, maxLength = 200): string | undefined {
+	return typeof value === "string" &&
+		value.trim() !== "" &&
+		value.length <= maxLength
 		? value
 		: undefined;
 }
@@ -61,6 +64,7 @@ export function validateAdminPaymentsSearch(
 	const app = textParam(raw.app);
 	const tool = textParam(raw.tool);
 	const tedi = textParam(raw.tedi);
+	const network = textParam(raw.network, 100);
 	const receipt = textParam(raw.receipt);
 	return {
 		hours,
@@ -68,6 +72,7 @@ export function validateAdminPaymentsSearch(
 		...(app !== undefined ? { app } : {}),
 		...(tool !== undefined ? { tool } : {}),
 		...(tedi !== undefined ? { tedi } : {}),
+		...(network !== undefined ? { network } : {}),
 		...(receipt !== undefined ? { receipt } : {}),
 	};
 }

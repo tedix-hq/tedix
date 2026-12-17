@@ -70,7 +70,7 @@ export function EffectiveBudgetLookup({
 		appSlug: search.app ?? "",
 		toolId: search.tool ?? "",
 		tediId: paymentsTediFilter(search) ?? "",
-		network: "solana-devnet",
+		network: search.network ?? "",
 	});
 	const draft = {
 		appSlug: form.appSlug.trim(),
@@ -116,7 +116,7 @@ export function EffectiveBudgetLookup({
 								id={`effective-budget-${name}`}
 								value={form[name]}
 								placeholder={placeholder}
-								maxLength={200}
+								maxLength={name === "network" ? 100 : 200}
 								onChange={(event) =>
 									setForm({ ...form, [name]: event.target.value })
 								}

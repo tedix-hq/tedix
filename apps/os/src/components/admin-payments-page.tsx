@@ -298,7 +298,12 @@ function AdminPaymentsBody({
 									}
 								/>
 								<EffectiveBudgetLookup
-									key={`${search.app ?? ""}:${search.tool ?? ""}:${search.tedi ?? ""}`}
+									key={JSON.stringify([
+										search.app,
+										search.tool,
+										search.tedi,
+										search.network,
+									])}
 									search={search}
 								/>
 							</div>
