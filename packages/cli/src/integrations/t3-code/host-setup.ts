@@ -30,9 +30,9 @@ export function t3RuntimeFile(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /** Prefer T3's own launcher under ~/.t3/bin/t3, then ~/.local/bin/t3 and PATH. */
-export function findT3Command(
-	env: NodeJS.ProcessEnv = process.env,
-): string | undefined {
+function findT3Command(
+	env: NodeJS.ProcessEnv,
+): { command: string; stdout: string } | undefined {
 	const home = homedir();
 	const candidates = [
 		env.T3CODE_CLI_PATH,
@@ -43,11 +43,12 @@ export function findT3Command(
 	].filter((item): item is string => Boolean(item));
 	for (const command of candidates) {
 		const probe = spawnSync(command, ["--version"], {
-			stdio: "ignore",
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
 			timeout: 5_000,
 			env,
 		});
-		if (probe.status === 0) return command;
+		if (probe.status === 0) return { command, stdout: probe.stdout };
 	}
 	return undefined;
 }
@@ -187,21 +188,11 @@ export interface T3SetupStatus {
 }
 
 export function t3Status(env: NodeJS.ProcessEnv = process.env): T3SetupStatus {
-	const command = findT3Command(env);
+	const probe = findT3Command(env);
 	const dataDir = t3DataDirectory(env);
-	const found = Boolean(command) || existsSync(dataDir);
+	const found = Boolean(probe) || existsSync(dataDir);
 	const { installed, enabled } = t3HasTedix(env);
-	let version: string | undefined;
-	if (command) {
-		const out = spawnSync(command, ["--version"], {
-			encoding: "utf8",
-			timeout: 10_000,
-			env,
-		});
-		const text = `${out.stdout ?? ""}`.trim();
-		const match = text.match(/(\d+\.\d+\.\d+(?:-[\w.]+)?)/);
-		if (match?.[1]) version = match[1];
-	}
+	let version = probe?.stdout.match(/(\d+\.\d+\.\d+(?:-[\w.]+)?)/)?.[1];
 	let serverRunning = false;
 	try {
 		const runtime = JSON.parse(readFileSync(t3RuntimeFile(env), "utf8")) as {
