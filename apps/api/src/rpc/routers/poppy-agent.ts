@@ -119,7 +119,7 @@ async function loadHumanConsent(
 		issuer && token && (await readPoppyConsent(context.env, issuer, token));
 	if (!issuer || !request)
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.NOT_FOUND,
 			"This sign-in request has expired or changed.",
 		);
 	return { issuer, request, subject };
@@ -159,6 +159,16 @@ const decideConsent = poppyAgentOs.decideConsent
 	)
 	.handler(async ({ input, context }) => {
 		const { issuer, request, subject } = await loadHumanConsent(context, input);
+		if (!request.sub)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Review the permissions before you approve or decline.",
+			);
+		if (request.sub !== subject)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"This sign-in request belongs to another account.",
+			);
 		const result = await decidePoppyConsent(
 			context.env,
 			issuer,
@@ -168,8 +178,8 @@ const decideConsent = poppyAgentOs.decideConsent
 		);
 		if (!result)
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"This sign-in request was already answered or belongs to another account.",
+				ErrorCodes.CONFLICT,
+				"This sign-in request was already answered.",
 			);
 		return result;
 	});

@@ -260,7 +260,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		};
 		await expect(
 			browser("other-member", "subject-2").decideConsent(decision),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
 			browser(
 				"fictional-member",
@@ -275,7 +275,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		expect(approved.searchParams.get("iss")).toBe(issuer);
 		expect(approved.searchParams.get("state")).toBe("agent-state");
 		await expect(browser().decideConsent(decision)).rejects.toMatchObject({
-			code: "BAD_REQUEST",
+			code: "CONFLICT",
 		});
 
 		const fresh = await openConsent();
@@ -544,9 +544,12 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		};
 		await expect(
 			browser("other-member", "subject-2").decideConsent(approveDevice),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(browser().decideConsent(approveDevice)).resolves.toEqual({
 			redirect: null,
+		});
+		await expect(browser().decideConsent(approveDevice)).rejects.toMatchObject({
+			code: "CONFLICT",
 		});
 		expect(
 			await (await poll("device-retarget", device.device_code, company)).json(),

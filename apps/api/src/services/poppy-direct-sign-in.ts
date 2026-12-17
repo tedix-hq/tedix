@@ -262,7 +262,6 @@ export async function decidePoppyConsent(
 	subject: string,
 	approved: boolean,
 ) {
-	if (request.sub !== subject) return null;
 	if ("deviceDigest" in request) {
 		const decided = await decidePersonalAgentDeviceGrant(context.db, {
 			organizationId: context.organizationId,
