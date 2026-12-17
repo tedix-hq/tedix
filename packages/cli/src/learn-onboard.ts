@@ -9,7 +9,8 @@ import {
 	closeSync,
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { sessionFiles, sessionLocator, runLearnCommand } from "./learn-import";
+import { sessionLocator, runLearnCommand } from "./learn-import";
+import { sessionFiles } from "./learn-sessions";
 import { memoryNotes, planNotes, planContext } from "./learn-context-notes";
 import { defaultOrganizationTarget } from "./agent-context-targets";
 import { repositoryTargetsByOrigin } from "./agent-context-git";

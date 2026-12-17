@@ -36,7 +36,7 @@ import {
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { isScheduledLedgerPrompt } from "@tedix/context-core/request-ledger";
-import { humanText, scrub, typedRemainder } from "../learn-import";
+import { humanText, scrub, typedRemainder } from "../learn-sessions";
 import { asciiJson } from "./agent-status-report";
 import { harnessOf } from "./agent-status-session";
 import { bindingFor, repositoryName } from "./decision-capture-calls";

@@ -42,14 +42,12 @@ import {
 	emptyUnrouted,
 	type LearnDeps,
 	parseLearningDate,
-	parseLines,
 	routedTarget,
-	type SessionFile,
-	sessionFiles,
 	sessionLocator,
 	targetKey,
 	type Unrouted,
 } from "./learn-import";
+import { parseLines, type SessionFile, sessionFiles } from "./learn-sessions";
 
 type Json = Record<string, any>;
 type Harness = SessionFile["harness"];

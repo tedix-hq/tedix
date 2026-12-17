@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { SessionFeedbackCandidateSchema } from "@tedix/api-contract/schemas/agent-session-feedback";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { humanText, scrub } from "../learn-import";
+import { humanText, scrub } from "../learn-sessions";
 import { localFeedbackModel } from "../learn-analyze-models";
 import { harnessOf } from "./agent-status-session";
 import { normalizeGitOrigin } from "../agent-context-git";

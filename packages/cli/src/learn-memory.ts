@@ -9,7 +9,8 @@ import { caller } from "./learn-context-options";
 import { localFeedbackModel } from "./learn-analyze-models";
 import { cliRead } from "./hooks/hook-io";
 import { redact } from "./hooks/decision-capture-redact";
-import { parseLearningDate, scrub, type LearnDeps } from "./learn-import";
+import { parseLearningDate, type LearnDeps } from "./learn-import";
+import { scrub } from "./learn-sessions";
 import type { SessionFeedbackCandidate } from "@tedix/api-contract/schemas/agent-session-feedback";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 

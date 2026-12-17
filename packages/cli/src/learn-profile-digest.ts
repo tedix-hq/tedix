@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { redact } from "./hooks/decision-capture-redact";
-import { scrub } from "./learn-import";
+import { scrub } from "./learn-sessions";
 import type { SessionFacts } from "./learn-facts";
 import type { RunModel } from "./learn-analyze-models";
 import { type Json, type Meter, pool, parseJson } from "./learn-profile-model";

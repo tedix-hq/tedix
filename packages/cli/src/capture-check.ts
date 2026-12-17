@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isObject, type JsonObject } from "./hooks/hook-io";
 import { outboxDir, type SessionEvent } from "./hooks/request-ledger";
-import { humanText } from "./learn-import";
+import { humanText } from "./learn-sessions";
 
 export const captureCheckUsage =
 	() => `tedix capture check [days] [--limit <chats>] [--json]

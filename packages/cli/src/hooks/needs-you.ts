@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DeckProjectionSchema } from "@tedix/api-contract/schemas/attention";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { unwrapToolResult } from "../home-payload";
-import { scrub } from "../learn-import";
+import { scrub } from "../learn-sessions";
 import { cacheDir } from "./context-cache";
 import { contextHash } from "./context-delivery";
 import { redact } from "./decision-capture-redact";

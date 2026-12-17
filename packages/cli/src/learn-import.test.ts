@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { planImport, scrub } from "./learn-import";
+import { planImport } from "./learn-import";
+import { scrub } from "./learn-sessions";
 
 const T = (minute: number) =>
 	`2026-03-02T10:${String(minute).padStart(2, "0")}:00.000Z`;

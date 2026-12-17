@@ -7,7 +7,7 @@ import {
 	scrub,
 	type SessionFile,
 	textParts,
-} from "./learn-import";
+} from "./learn-sessions";
 
 type Json = Record<string, any>;
 type Harness = SessionFile["harness"];

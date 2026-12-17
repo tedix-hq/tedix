@@ -7,7 +7,7 @@ import {
 	tokens,
 } from "./learn-analyze-rank";
 import { short } from "./learn-analyze-signals";
-import { humanReply } from "./learn-import";
+import { humanReply } from "./learn-sessions";
 
 const DECISION_CUE =
 	/\b(?:let'?s (?:go with|use|keep|stick|switch|drop|move|stay)|we(?:'ll| will| should| go)? (?:go with|use|keep|stick with|switch to|drop|stay with)|go with|decided|decision|instead of|rather than|prefer|stick with|from now on|always|never|don'?t use|stop using|no more)\b/i;
