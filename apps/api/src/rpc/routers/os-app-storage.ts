@@ -118,7 +118,7 @@ export const restoreRevision = author.restoreRevision.handler(
 			),
 			load(context, scope),
 		]);
-		const { gadgetsRevise } = await import("./os-workspace-gadgets");
+		const { gadgetsRevise } = await import("./gadget-writes");
 		const result = await callProcedure(
 			gadgetsRevise,
 			{

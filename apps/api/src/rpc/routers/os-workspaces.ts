@@ -45,15 +45,17 @@ import {
 import {
 	gadgetsSearch,
 	gadgetsList,
-	gadgetsCreate,
 	gadgetsGet,
-	gadgetsRevise,
 	gadgetsGetCode,
+} from "./gadget-reads";
+import {
+	gadgetsCreate,
+	gadgetsRevise,
 	gadgetsArchive,
 	gadgetsRestore,
 	gadgetsRename,
-	gadgetsRun,
-} from "./os-workspace-gadgets";
+} from "./gadget-writes";
+import { gadgetsRun } from "./gadget-run";
 import {
 	executionsList,
 	executionsCopyOutput,
