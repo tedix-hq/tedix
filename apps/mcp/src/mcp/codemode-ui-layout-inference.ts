@@ -224,7 +224,7 @@ export function normalizeJsonRenderLayoutSpec(input: unknown): {
 
 	return {
 		valid: false,
-		issues: readJsonRenderIssues(initial.issues ?? recheck.issues),
+		issues: readJsonRenderIssues(recheck.issues ?? initial.issues),
 	};
 }
 
@@ -288,7 +288,8 @@ function normalizeUiLayoutId(value: string): string {
 		.replace(/^\/?r\//, "")
 		.replace(/\.html$/, "")
 		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.slice(0, 72);
+		.replace(/^-+/, "")
+		.slice(0, 72)
+		.replace(/-+$/, "");
 	return normalized || "generated-view";
 }
