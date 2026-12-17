@@ -1,9 +1,9 @@
 import { ChatMoveDialog, chatIsMoving } from "./chat-move-dialog";
+import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuLinkItem,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { WithTooltip } from "@/components/kumo/tooltip";
@@ -49,7 +49,7 @@ import {
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import { mentionedPeople, notifyChatPosted } from "@/lib/workspace-chat-notify";
 import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
-import { launchedRuns } from "./workspace-chat-linked-work";
+import { WorkspaceChatBrief } from "./workspace-chat-brief";
 import { toast } from "@/components/kumo/toast";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
@@ -528,16 +528,6 @@ export function WorkspaceChat({
 		(conversation) => conversation.id === conversationId,
 	);
 	const title = currentConversation?.title ?? null;
-	const tasks = useMemo(() => {
-		const titles = new Map<string, string>();
-		for (const turn of state.turns) {
-			if (turn.conversationId !== conversationId) continue;
-			for (const [id, run] of launchedRuns(turn)) titles.set(id, run.title);
-			const report = turn.agentRunAsk ?? turn.runReport;
-			if (report) titles.set(report.workItemId, report.title);
-		}
-		return Array.from(titles).reverse();
-	}, [state.turns, conversationId]);
 	const changeConversation = useMemo(
 		() =>
 			client && connected && !viewOnly
@@ -674,27 +664,24 @@ export function WorkspaceChat({
 					title={title}
 				/>
 				<ConnectionChip client={client} connection={connection} />
-				{tasks.length > 0 ? (
-					<DropdownMenu>
-						<DropdownMenuTrigger
-							render={
-								<Button size="sm" variant="ghost">
-									Tasks · {tasks.length}
-								</Button>
-							}
-						/>
-						<DropdownMenuContent>
-							{tasks.map(([id, title]) => (
-								<DropdownMenuLinkItem
-									key={id}
-									href={`/work/items/${encodeURIComponent(id)}`}
-								>
-									<span className="max-w-64 truncate">{title}</span>
-								</DropdownMenuLinkItem>
-							))}
-						</DropdownMenuContent>
-					</DropdownMenu>
-				) : null}
+				<WorkspaceChatBrief
+					key={JSON.stringify([workspaceId, conversationId])}
+					state={state}
+					conversationId={conversationId}
+					select={onSelectConversation}
+					ask={
+						connected &&
+						!catchingUp &&
+						!viewOnly &&
+						!chatOff &&
+						!running &&
+						!state.pendingSend &&
+						!isLocalChatModelId(sentModelId ?? shownModelId)
+							? send
+							: undefined
+					}
+					canWrite={state.approvalMode?.mode !== "read_only"}
+				/>
 				{!embedded && conversationId && changeConversation ? (
 					<DropdownMenu>
 						<DropdownMenuTrigger

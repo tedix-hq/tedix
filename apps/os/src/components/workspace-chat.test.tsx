@@ -171,6 +171,45 @@ function mount(
 }
 
 describe("WorkspaceChat", () => {
+	it("keeps a run lesson out of memory until requested and sends only the selected note and source", async () => {
+		const fake = fakeClient("c1");
+		fake.feed([
+			{
+				...started,
+				type: "agent_run.ended",
+				workItemId: "task-7",
+				title: "Menu",
+				text: "Temporary diagnostic output\nSuggested lesson: Restore minimized windows.",
+			},
+		]);
+		mount(fake);
+		const click = async (label: string) =>
+			act(async () =>
+				Array.from(document.querySelectorAll("button"))
+					.find((button) => button.textContent === label)!
+					.click(),
+			);
+		await click("Brief");
+		await click("Review lesson");
+		expect(fake.calls).not.toContainEqual(["sendTurn", expect.anything()]);
+		await click("Ask to propose revision");
+		expect(fake.calls).toContainEqual([
+			"sendTurn",
+			expect.objectContaining({
+				text: expect.stringContaining("Source: Work task-7"),
+			}),
+		]);
+		expect(fake.calls).toContainEqual([
+			"sendTurn",
+			expect.objectContaining({
+				text: expect.stringContaining("Restore minimized windows."),
+			}),
+		]);
+		expect(JSON.stringify(fake.calls)).not.toContain(
+			"Temporary diagnostic output",
+		);
+	});
+
 	it("prepares a standalone research request without sending or copying the thread", async () => {
 		const fake = fakeClient("c1");
 		fake.feed([started]);

@@ -168,6 +168,7 @@ export interface ReferencedSkill {
 /** One skill body is bounded so a long procedure cannot crowd out the turn. */
 export const REFERENCED_SKILL_MAX_CHARS = 12_000;
 
+export const AREA_BRIEF_KEY = "area.brief";
 const WORKSPACE_MEMORY_VALUE_MAX_CHARS = 2_000;
 const WORKSPACE_MEMORY_RECALL_MAX_ENTRIES = 20;
 const WORKSPACE_MEMORY_RECALL_MAX_CHARS = 12_000;
@@ -231,6 +232,8 @@ function selectWorkspaceMemory(
 		}))
 		.sort(
 			(a, b) =>
+				Number(b.candidate.entry.key === AREA_BRIEF_KEY) -
+					Number(a.candidate.entry.key === AREA_BRIEF_KEY) ||
 				b.score - a.score ||
 				b.candidate.approved.writtenAt.localeCompare(
 					a.candidate.approved.writtenAt,

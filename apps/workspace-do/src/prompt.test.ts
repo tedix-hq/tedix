@@ -194,5 +194,31 @@ describe("prompt", () => {
 		expect(suffix).not.toContain("pending-only");
 		expect(suffix).not.toContain("rejected value");
 		expect(staticPromptPrefix()).toContain("earlier chat messages are not");
+
+		const brief = revision(
+			"area.brief",
+			1,
+			"Keep the Mac usable offline",
+			"approved",
+		);
+		const crowded = dynamicPromptSuffix({
+			workspaceName: "Desktop",
+			nowIso: "2026-11-26T10:02:00.000Z",
+			workspaceMemoryQuery: "release",
+			workspaceMemory: [
+				...Array.from({ length: 25 }, (_, i) => {
+					const item = revision(`release-${i}`, 1, "release", "approved");
+					return { key: item.key, current: item, approved: item };
+				}),
+				{
+					key: brief.key,
+					approved: brief,
+					current: revision(brief.key, 2, "unreviewed change", "pending"),
+				},
+			],
+		});
+		expect(crowded).toContain("Keep the Mac usable offline");
+		expect(crowded).not.toContain("unreviewed change");
+		expect(crowded.match(/"release-\d+":/g)).toHaveLength(19);
 	});
 });

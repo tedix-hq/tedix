@@ -32,6 +32,7 @@ const CHAT_STARTERS = [
 export function ChatTediThread({
 	workspaceId,
 	defaultWorkspace,
+	draftOrigin,
 	onChooseWorkspace,
 	conversationId,
 	onOpenList,
@@ -40,6 +41,7 @@ export function ChatTediThread({
 	onConversations,
 }: {
 	workspaceId: string;
+	draftOrigin: string;
 	defaultWorkspace: {
 		id: string;
 		name: string;
@@ -122,9 +124,7 @@ export function ChatTediThread({
 				// Outside a workspace: nothing here is "this workspace".
 				starters={CHAT_STARTERS}
 				composerLabel="Message Tedix"
-				newDraftScope={
-					defaultWorkspace ? `chat:${defaultWorkspace.id}` : undefined
-				}
+				newDraftScope={`chat:${draftOrigin}`}
 				composerSlot={(canChooseWorkspace) => (
 					<>
 						<ChatWorkspacePicker

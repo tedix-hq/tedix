@@ -207,7 +207,10 @@ function ChatConversations() {
 	useChatWebMcpTools();
 	const [mobileListOpen, setMobileListOpen] = useState(false);
 	const [newConversationKey, setNewConversationKey] = useState(0);
-	const [draftWorkspaceId, setDraftWorkspaceId] = useState<string | null>(null);
+	const [draftWorkspace, setDraftWorkspace] = useState<{
+		id: string;
+		origin: string;
+	} | null>(null);
 	const [detailsOpen, setDetailsOpen] = useState(false);
 	const tediChat = parseTediChatConversationId(activeConversationId);
 	const showTediChat = activeConversationId === null || tediChat !== null;
@@ -241,7 +244,10 @@ function ChatConversations() {
 		if (needsPersonal && ensureIdle) ensure();
 	}, [needsPersonal, ensureIdle, ensure]);
 	const tediWorkspaceId =
-		tediChat?.workspaceId ?? draftWorkspaceId ?? personalWorkspace?.id ?? null;
+		tediChat?.workspaceId ??
+		draftWorkspace?.id ??
+		personalWorkspace?.id ??
+		null;
 	const [tediConversations, setTediConversations] = useState<
 		readonly ConversationSummary[]
 	>([]);
@@ -294,7 +300,7 @@ function ChatConversations() {
 		// workspace switch subscriptions on the mounted thread's socket.
 		if (!parseTediChatConversationId(conversationId))
 			setNewConversationKey((key) => key + 1);
-		setDraftWorkspaceId(null);
+		setDraftWorkspace(null);
 		setSelection({ conversationId });
 		setMobileListOpen(false);
 		void navigate({
@@ -398,23 +404,34 @@ function ChatConversations() {
 								key={`${newConversationKey}:${tediWorkspaceId}`}
 								workspaceId={tediWorkspaceId}
 								defaultWorkspace={personalWorkspace}
-								onChooseWorkspace={setDraftWorkspaceId}
+								draftOrigin={draftWorkspace?.origin ?? tediWorkspaceId}
+								onChooseWorkspace={(id) =>
+									setDraftWorkspace({
+										id,
+										origin: draftWorkspace?.origin ?? tediWorkspaceId,
+									})
+								}
 								conversationId={tediChat?.conversationId ?? null}
 								onOpenList={() => setMobileListOpen(true)}
-								onSelectConversation={(conversationId) =>
+								onSelectConversation={(conversationId) => {
 									selectConversation(
 										conversationId
 											? tediChatConversationId(tediWorkspaceId, conversationId)
 											: null,
-									)
-								}
+									);
+									if (!conversationId)
+										setDraftWorkspace({
+											id: tediWorkspaceId,
+											origin: tediWorkspaceId,
+										});
+								}}
 								onConversationCreated={(conversationId) => {
 									const id = tediChatConversationId(
 										tediWorkspaceId,
 										conversationId,
 									);
 									setSelection({ conversationId: id });
-									setDraftWorkspaceId(null);
+									setDraftWorkspace(null);
 									void navigate({
 										to: "/chat",
 										search: { conversation: id },

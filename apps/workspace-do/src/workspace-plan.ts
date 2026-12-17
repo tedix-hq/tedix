@@ -40,6 +40,7 @@ import type {
 } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import {
+	AREA_BRIEF_KEY,
 	buildSystemPrompt,
 	markOtherReplies,
 	type PendingApproval,
@@ -70,6 +71,21 @@ export function appFocusPrompt(focus: WorkspaceChatFocus | undefined): string {
 const WAITING_APPROVALS_LIMIT = 200;
 
 const WORKSPACE_MEMORY_CANDIDATE_LIMIT = 200;
+
+async function recallCandidates(
+	memory: Pick<SqlMemoryAdapter, "list" | "read">,
+) {
+	const entries = await memory.list("", WORKSPACE_MEMORY_CANDIDATE_LIMIT);
+	// The storage limit applies in alphabetical order, before relevance ranking.
+	if (
+		entries.length === WORKSPACE_MEMORY_CANDIDATE_LIMIT &&
+		!entries.some((entry) => entry.key === AREA_BRIEF_KEY)
+	) {
+		const brief = await memory.read(AREA_BRIEF_KEY).catch(() => null);
+		if (brief?.approved) entries.push(brief);
+	}
+	return entries;
+}
 
 /** What one turn needs that does not change while it runs. */
 export interface TurnPlan {
@@ -130,7 +146,7 @@ interface WorkspacePlanHost {
 		scope: WorkspaceScope,
 		turnId: string,
 	) => Promise<string | null>;
-	readonly memory: Pick<SqlMemoryAdapter, "list">;
+	readonly memory: Pick<SqlMemoryAdapter, "list" | "read">;
 	readonly turnPolicy: (
 		scope: WorkspaceScope,
 		turnId: string,
@@ -422,11 +438,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			!local && input.tediId && input.actorKind === "user"
 				? host.guestCatalog(scope, turnId)
 				: null,
-			local
-				? []
-				: host.memory
-						.list("", WORKSPACE_MEMORY_CANDIDATE_LIMIT)
-						.catch(() => []),
+			local ? [] : recallCandidates(host.memory).catch(() => []),
 		]);
 		const { history, otherReplyAuthors } = await attributedHistory(
 			conversationId,
