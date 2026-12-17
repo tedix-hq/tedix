@@ -31,6 +31,7 @@ import { isProjectOverdue } from "@/lib/project-target-date";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { workNeedsYouInteractionsQueryOptions } from "@/lib/query-options/work-operations";
 import { useNow } from "@/lib/use-now";
@@ -428,9 +429,9 @@ export function WorkTable({
 			return refresh();
 		},
 		onError: (error) =>
-			toast.error(
-				error instanceof Error ? error.message : "Priority was not changed",
-			),
+			toast.error("Priority was not changed", {
+				description: errorMessage(error, "Refresh and try again."),
+			}),
 	});
 	const [cancelling, setCancelling] = useState<WorkItemRow | null>(null);
 	const [confirmOpen, setConfirmOpen] = useState(false);
