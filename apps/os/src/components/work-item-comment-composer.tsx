@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PaperPlaneTilt } from "@phosphor-icons/react";
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import { Textarea } from "@/components/kumo/textarea";
@@ -102,7 +102,14 @@ export function WorkItemCommentComposer({
 			});
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-		if (!open || event.nativeEvent.isComposing) return;
+		if (event.nativeEvent.isComposing) return;
+		if (!open) {
+			if (event.key === "Enter" && !event.shiftKey) {
+				event.preventDefault();
+				event.currentTarget.form?.requestSubmit();
+			}
+			return;
+		}
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 			event.preventDefault();
 			const step = event.key === "ArrowDown" ? 1 : -1;
@@ -146,6 +153,12 @@ export function WorkItemCommentComposer({
 			onPosted?.();
 		},
 	});
+	useEffect(() => {
+		if (!comment.isSuccess || onPosted) return;
+		const frame = requestAnimationFrame(() => textarea.current?.focus());
+		return () => cancelAnimationFrame(frame);
+	}, [comment.isSuccess, onPosted]);
+
 	return (
 		<form
 			className={

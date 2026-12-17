@@ -8,7 +8,7 @@ const { add } = vi.hoisted(() => ({ add: vi.fn() }));
 vi.mock("@/lib/api", async (original) => ({
 	...(await original<typeof import("@/lib/api")>()),
 	osApi: {
-		workItems: { addComment: add },
+		workItems: { addComment: add, getById: vi.fn() },
 		userSettings: {
 			getContext: vi.fn().mockResolvedValue({ organization: { id: "harbor" } }),
 		},
@@ -25,7 +25,7 @@ vi.mock("@/lib/api", async (original) => ({
 }));
 afterEach(() => add.mockReset());
 
-it("posts one comment, preserves a denied draft and clears it only after success", async () => {
+it("preserves a denied draft and focuses the empty composer after posting with Enter", async () => {
 	const client = new QueryClient({
 		defaultOptions: { mutations: { retry: false } },
 	});
@@ -68,15 +68,18 @@ it("posts one comment, preserves a denied draft and clears it only after success
 		);
 		add.mockResolvedValueOnce({ id: "comment" });
 		await act(async () => {
-			host
-				.querySelector("form")!
-				.dispatchEvent(
-					new Event("submit", { bubbles: true, cancelable: true }),
-				);
+			textarea.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
 			await new Promise((resolve) => setTimeout(resolve, 10));
 		});
 		expect(add).toHaveBeenCalledTimes(2);
 		expect(textarea.value).toBe("");
+		await vi.waitFor(() => expect(document.activeElement).toBe(textarea));
 	} finally {
 		act(() => root.unmount());
 		host.remove();
