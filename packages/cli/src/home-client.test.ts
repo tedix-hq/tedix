@@ -3,6 +3,51 @@ import { TedixHomeClient } from "./home-client";
 import { resolveCliDestructiveElicitation } from "./home-elicitation";
 
 describe("@tedix/cli home client helpers", () => {
+	test.each([
+		{ label: "a repeated cursor", pageLimit: 2, nextCursor: () => "same" },
+		{
+			label: "the 50-page cap",
+			pageLimit: 50,
+			nextCursor: (page: number) => `page-${page}`,
+		},
+	])(
+		"conversation title lookup stops at $label",
+		async ({ pageLimit, nextCursor }) => {
+			let pages = 0;
+			const client = new TedixHomeClient({
+				fetch: async (_url, init) => {
+					const body = JSON.parse(String(init?.body));
+					if (body.method === "server/discover")
+						return Response.json({
+							jsonrpc: "2.0",
+							id: body.id,
+							result: { supportedVersions: ["2026-07-28"] },
+						});
+					pages++;
+					if (pages > pageLimit)
+						throw new Error("Unexpected extra page request");
+					return Response.json({
+						jsonrpc: "2.0",
+						id: body.id,
+						result: {
+							structuredContent: {
+								found: false,
+								nextCursor: nextCursor(pages),
+							},
+						},
+					});
+				},
+				headers: {},
+				url: "https://example.com/mcp",
+			});
+
+			expect(
+				await client.readHomeConversationTitle("conversation"),
+			).toBeUndefined();
+			expect(pages).toBe(pageLimit);
+		},
+	);
+
 	test("destructive elicitation accepts only an explicit call-local reason form", () => {
 		expect(
 			resolveCliDestructiveElicitation("operator cleanup", {

@@ -245,8 +245,9 @@ export async function readHomeConversationTitle(
 	this: HomeToolClient,
 	conversationId: string,
 ): Promise<string | undefined> {
+	const seenCursors = new Set<string>();
 	let cursor: string | undefined;
-	do {
+	for (let pageIndex = 0; pageIndex < 50; pageIndex++) {
 		const args = {
 			limit: 100,
 			includeArchived: true,
@@ -265,7 +266,9 @@ export async function readHomeConversationTitle(
 		if (page.found)
 			return typeof page.title === "string" ? page.title : undefined;
 		cursor = typeof page.nextCursor === "string" ? page.nextCursor : undefined;
-	} while (cursor);
+		if (!cursor || seenCursors.has(cursor)) break;
+		seenCursors.add(cursor);
+	}
 	return undefined;
 }
 
