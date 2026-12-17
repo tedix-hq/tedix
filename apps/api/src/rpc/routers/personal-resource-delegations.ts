@@ -13,9 +13,15 @@ import {
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization } from "../orpc-authorization";
-const os = implement(personalResourceDelegationsContract)
-	.$context<BaseContext>()
-	.use(withAuth);
+import { osAudit } from "../os-audit";
+import { PERSONAL_RESOURCE_DELEGATIONS_AUDIT } from "../settings-audit";
+
+const os = implement(
+	personalResourceDelegationsContract,
+).$context<BaseContext>();
+const authed = os
+	.use(withAuth)
+	.use(osAudit(PERSONAL_RESOURCE_DELEGATIONS_AUDIT));
 function project(row: PersonalResourceDelegationRow) {
 	const {
 		accountSubject: _subject,
@@ -25,7 +31,7 @@ function project(row: PersonalResourceDelegationRow) {
 	return publicRow;
 }
 export const personalResourceDelegationsRouter = os.router({
-	create: os.create
+	create: authed.create
 		.use(
 			withAuthorization(
 				{
@@ -43,7 +49,7 @@ export const personalResourceDelegationsRouter = os.router({
 				),
 			),
 		),
-	list: os.list
+	list: authed.list
 		.use(
 			withAuthorization(
 				{
@@ -62,7 +68,7 @@ export const personalResourceDelegationsRouter = os.router({
 				})
 			).map(project);
 		}),
-	revoke: os.revoke
+	revoke: authed.revoke
 		.use(
 			withAuthorization(
 				{

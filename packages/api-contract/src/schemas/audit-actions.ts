@@ -29,6 +29,10 @@ export const SETTINGS_AUDIT_ACTIONS = {
 	pushUnsubscribed: "organization.web_push.unsubscribed",
 	pushPreferencesSet: "organization.web_push.preferences_set",
 	pushVisibilitySet: "organization.web_push.visibility_set",
+	personalResourceDelegationCreated:
+		"organization.personal_resource_delegation.created",
+	personalResourceDelegationRevoked:
+		"organization.personal_resource_delegation.revoked",
 	routingModeSet: "organization.routing_mode.set",
 	routingProfileSet: "organization.routing_profile.set",
 } as const;

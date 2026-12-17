@@ -16,6 +16,7 @@ export const personalResourceDelegationsContract = oc
 	.router({
 		create: oc
 			.route({
+				method: "POST",
 				mcp: {
 					tool: "create_personal_resource_delegation",
 					kind: "destructive",
@@ -40,6 +41,7 @@ export const personalResourceDelegationsContract = oc
 			.output(z.array(PersonalResourceDelegationSchema)),
 		revoke: oc
 			.route({
+				method: "POST",
 				mcp: {
 					tool: "revoke_personal_resource_delegation",
 					kind: "destructive",

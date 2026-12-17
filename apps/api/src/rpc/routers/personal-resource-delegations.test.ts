@@ -24,11 +24,25 @@ const input = {
 	toolIds: ["list_events"],
 	expiresAt: "2099-01-01T00:00:00Z",
 };
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
+function fixture(sqlite = new DatabaseSync(":memory:")) {
 	sqlite.exec(
 		"CREATE TABLE personal_resource_delegations (id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, tedi_id TEXT NOT NULL, skill_id TEXT NOT NULL, skill_revision INTEGER NOT NULL, workspace_id TEXT NOT NULL, resource_id TEXT NOT NULL, connection_instance_id TEXT NOT NULL, provider_id TEXT NOT NULL, resource_type TEXT NOT NULL, provider_resource_id TEXT NOT NULL, account_subject TEXT NOT NULL, grant_fingerprint TEXT NOT NULL, required_scopes TEXT NOT NULL, operations TEXT NOT NULL, tool_ids TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT)",
 	);
+	sqlite.exec(`
+		CREATE TABLE audit_events (
+			id TEXT PRIMARY KEY,
+			organization_id TEXT NOT NULL,
+			actor_id TEXT NOT NULL,
+			actor_type TEXT NOT NULL,
+			action TEXT NOT NULL,
+			resource_type TEXT NOT NULL,
+			resource_id TEXT,
+			metadata TEXT,
+			ip_address TEXT,
+			user_agent TEXT,
+			timestamp INTEGER NOT NULL
+		)
+	`);
 	return createDbQueryClient(createD1Facade(sqlite));
 }
 function context(
@@ -93,9 +107,10 @@ beforeEach(() => {
 	} as never);
 });
 describe("personal delegation owner lifecycle through real oRPC router and D1", () => {
-	it("creates, lists and idempotently revokes without leaking token metadata", async () => {
+	it("audits creation and revocation without leaking token metadata", async () => {
+		using sqlite = new DatabaseSync(":memory:");
 		const client = createRouterClient(personalResourceDelegationsRouter, {
-			context: context(fixture()),
+			context: context(fixture(sqlite)),
 		});
 		const row = await client.create(input);
 		expect(row.providerResourceId).toBe("calendar-a");
@@ -104,6 +119,23 @@ describe("personal delegation owner lifecycle through real oRPC router and D1", 
 		expect(await client.list({})).toEqual([row]);
 		const revoked = await client.revoke({ id: row.id });
 		expect(revoked.revokedAt).toBeTruthy();
+		const auditRows = sqlite
+			.prepare("SELECT * FROM audit_events ORDER BY rowid")
+			.all();
+		expect(auditRows).toMatchObject([
+			{ action: "organization.personal_resource_delegation.created" },
+			{ action: "organization.personal_resource_delegation.revoked" },
+		]);
+		for (const auditRow of auditRows) {
+			expect(auditRow).toMatchObject({
+				organization_id: id,
+				actor_id: "alice",
+				actor_type: "user",
+				resource_type: "personal_resource_delegation",
+				resource_id: row.id,
+				metadata: "{}",
+			});
+		}
 		expect(await client.revoke({ id: row.id })).toEqual(revoked);
 	});
 	it("does not let another member read, revoke or grant the owner's account", async () => {

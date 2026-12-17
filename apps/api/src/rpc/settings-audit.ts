@@ -176,6 +176,18 @@ export const SETTINGS_AUDIT_NON_EMITTING: Readonly<Record<string, string>> = {
 	"organizations.verifyMultiOrgMcpGrant":
 		"Internal grant verification and lazy activation; human consent changes are audited at stage and revoke.",
 };
+export const PERSONAL_RESOURCE_DELEGATIONS_AUDIT: OsAuditRegistry = {
+	create: entry(
+		actions.personalResourceDelegationCreated,
+		"personal_resource_delegation",
+		outputId,
+	),
+	revoke: entry(
+		actions.personalResourceDelegationRevoked,
+		"personal_resource_delegation",
+		outputId,
+	),
+};
 export const ROUTING_MODE_AUDIT: OsAuditRegistry = {
 	setProfile: entry(
 		actions.routingProfileSet,
