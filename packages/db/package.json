@@ -23,6 +23,8 @@
 		"./schema-pg/core": "./src/schema-pg/core.ts",
 		"./schema-pg/retention-partitions": "./src/schema-pg/retention-partitions.ts",
 		"./test/pglite-facade": "./src/test/pglite-facade.ts",
+		"./test/local-postgres": "./src/test/local-postgres.ts",
+		"./test/test-postgres": "./src/test/test-postgres.ts",
 		"./test/pg-schema-ddl": "./src/test/pg-schema-ddl.ts",
 		"./queries/commit-alias-rewrites": "./src/queries/commit-alias-rewrites.ts",
 		"./queries/commit-alias-counts": "./src/queries/commit-alias-counts.ts",

@@ -13,7 +13,10 @@ export default defineConfig({
 					name: "node",
 					include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
 					exclude: ["src/**/*.workerd.test.ts"],
-					globalSetup: "./src/test/migrated-sqlite-global-setup.ts",
+					globalSetup: [
+						"./src/test/migrated-sqlite-global-setup.ts",
+						"./src/test/postgres-global-setup.ts",
+					],
 				},
 			},
 			"./vitest.workerd.config.ts",

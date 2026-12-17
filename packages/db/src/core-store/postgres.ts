@@ -542,7 +542,7 @@ pg.types.setTypeParser(20, Number);
 
 // Keep time and timetz text for Tedix raw statements as well as RC6 codec inputs.
 const RAW_TEXT_TYPES = new Set([...pgRawTextOids, 1083, 1266]);
-const RAW_TYPES = {
+export const RAW_TYPES = {
 	getTypeParser: ((typeId: number, format?: "text" | "binary") =>
 		RAW_TEXT_TYPES.has(typeId)
 			? (value: string) => value

@@ -1,0 +1,223 @@
+import { createHash, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
+import pg from "pg";
+import postgres from "postgres";
+import type { DbClient } from "../client";
+import type { BatchResult, RunAtomicBatch } from "../core-store/batch";
+import { adaptPostgresClient, RAW_TYPES } from "../core-store/postgres";
+import { getPostgresRelations } from "../schema-pg/relations";
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The real Postgres server for this test run. The packages/db Vitest global
+ * setup starts a disposable one in Docker and sets TEST_POSTGRES_URL; set it
+ * yourself to use a server you already run. Loopback only.
+ */
+export function testPostgresUrl(): string {
+	const url = process.env.TEST_POSTGRES_URL;
+	if (!url)
+		throw new Error(
+			"Real Postgres tests need TEST_POSTGRES_URL. Run them through `bun run --cwd packages/db test:run`, whose global setup starts Postgres in Docker, or set TEST_POSTGRES_URL to a loopback server.",
+		);
+	if (!LOOPBACK.has(new URL(url).hostname))
+		throw new Error("TEST_POSTGRES_URL must be loopback");
+	return url;
+}
+
+export function withDatabase(url: string, database: string): string {
+	const target = new URL(url);
+	target.pathname = `/${database}`;
+	return target.href;
+}
+
+export function corePostgresMigrations(): MigrationMeta[] {
+	return readMigrationFiles({
+		migrationsFolder: fileURLToPath(
+			new URL("../../drizzle-pg", import.meta.url),
+		),
+	});
+}
+
+export async function applyMigrations(
+	url: string,
+	migrations: readonly MigrationMeta[],
+): Promise<void> {
+	const sql = postgres(url, { max: 1, onnotice: () => {} });
+	try {
+		for (const migration of migrations)
+			for (const statement of migration.sql)
+				if (statement.trim()) await sql.unsafe(statement);
+	} finally {
+		await sql.end();
+	}
+}
+
+const templates = new Map<string, Promise<string>>();
+
+/**
+ * A database with every core migration applied, built once per server and
+ * migration set. Fixtures copy it (CREATE DATABASE ... TEMPLATE), which takes
+ * milliseconds instead of replaying 140 migrations per test file.
+ */
+export function migratedTemplate(serverUrl = testPostgresUrl()) {
+	const migrations = corePostgresMigrations();
+	const name = `tedix_template_${createHash("sha256")
+		.update(migrations.map((migration) => migration.hash).join("\n"))
+		.digest("hex")
+		.slice(0, 16)}`;
+	const key = `${serverUrl}#${name}`;
+	let template = templates.get(key);
+	if (!template) {
+		template = buildTemplate(serverUrl, name, migrations);
+		templates.set(key, template);
+	}
+	return template;
+}
+
+async function buildTemplate(
+	serverUrl: string,
+	name: string,
+	migrations: MigrationMeta[],
+): Promise<string> {
+	const sql = postgres(serverUrl, { max: 1, onnotice: () => {} });
+	try {
+		// Parallel suites on one server build the template once.
+		await sql`select pg_advisory_lock(hashtext('tedix-test-template'))`;
+		const [present] =
+			await sql`select 1 from pg_database where datname = ${name}`;
+		if (!present) {
+			const building = `${name}_build`;
+			await sql.unsafe(`DROP DATABASE IF EXISTS "${building}" WITH (FORCE)`);
+			await sql.unsafe(`CREATE DATABASE "${building}" TEMPLATE template0`);
+			await applyMigrations(withDatabase(serverUrl, building), migrations);
+			await sql.unsafe(`ALTER DATABASE "${building}" RENAME TO "${name}"`);
+		}
+		return name;
+	} finally {
+		await sql.end();
+	}
+}
+
+/** A fresh database of its own, so parallel test files never share rows. */
+export async function createIsolatedDatabase(
+	serverUrl: string,
+	template = "template0",
+): Promise<{ url: string; name: string; drop: () => Promise<void> }> {
+	const name = `tedix_test_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+	const sql = postgres(serverUrl, { max: 1, onnotice: () => {} });
+	try {
+		for (let attempt = 0; ; attempt++) {
+			try {
+				await sql.unsafe(`CREATE DATABASE "${name}" TEMPLATE "${template}"`);
+				break;
+			} catch (error) {
+				// Another session may still be leaving the template.
+				if ((error as { code?: string }).code !== "55006" || attempt >= 20)
+					throw error;
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+		}
+	} finally {
+		await sql.end();
+	}
+	return {
+		url: withDatabase(serverUrl, name),
+		name,
+		drop: async () => {
+			const admin = postgres(serverUrl, { max: 1, onnotice: () => {} });
+			try {
+				await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+			} finally {
+				await admin.end();
+			}
+		},
+	};
+}
+
+/** The raw SQL surface tests use to seed and inspect rows. */
+export interface PostgresTestEngine {
+	exec(sql: string): Promise<void>;
+	query<T = Record<string, unknown>>(
+		sql: string,
+		params?: unknown[],
+	): Promise<{ rows: T[]; affectedRows: number }>;
+}
+
+/** Sends one query at a time, in call order, without node-postgres's deprecated queue. */
+class SerialClient extends pg.Client {
+	#tail: Promise<unknown> = Promise.resolve();
+	override query(...args: unknown[]): never {
+		const send = () =>
+			(super.query as (...a: unknown[]) => Promise<unknown>).apply(this, args);
+		if (typeof args.at(-1) === "function") return send() as never;
+		const result = this.#tail.then(send);
+		this.#tail = result.catch(() => undefined);
+		return result as never;
+	}
+}
+
+/**
+ * One Postgres session for both the query client and raw test SQL, so session
+ * settings such as `session_replication_role` apply to the queries under test.
+ * A batch is sent in one go between BEGIN and COMMIT: nothing else can join its
+ * transaction, and a failed statement rolls back the whole batch.
+ */
+export async function createPostgresSessionStore(url: string): Promise<{
+	db: DbClient;
+	engine: PostgresTestEngine;
+	close: () => Promise<void>;
+}> {
+	const client: pg.Client = new SerialClient({ connectionString: url });
+	client.on("error", () => undefined);
+	await client.connect();
+	const send = (statement: { sql: string; params: unknown[] }) =>
+		client
+			.query({
+				text: statement.sql,
+				values: statement.params,
+				rowMode: "array",
+				types: RAW_TYPES,
+			})
+			.then((result): BatchResult => ({
+				rows: result.rows as unknown[][],
+				count: result.rowCount ?? 0,
+				columns: result.fields.map((field) => field.name),
+			}));
+	const run: RunAtomicBatch = async (statements) => {
+		if (statements.length === 1) return [await send(statements[0]!)];
+		// Queued in one tick: node-postgres sends them in order on this session.
+		const begin = client.query("BEGIN");
+		const sent = statements.map(send);
+		// COMMIT of a failed transaction rolls it back.
+		const commit = client.query("COMMIT");
+		const settled = await Promise.allSettled([begin, ...sent, commit]);
+		const failure = settled.find((result) => result.status === "rejected");
+		if (failure) throw (failure as PromiseRejectedResult).reason;
+		return settled
+			.slice(1, -1)
+			.map((result) => (result as PromiseFulfilledResult<BatchResult>).value);
+	};
+	const db = adaptPostgresClient(
+		drizzle({ client, relations: getPostgresRelations() }),
+		run,
+	);
+	return {
+		db,
+		engine: {
+			exec: async (sql) => {
+				await client.query(sql);
+			},
+			query: async <T>(sql: string, params?: unknown[]) => {
+				const result = await client.query(sql, params);
+				return {
+					rows: result.rows as T[],
+					affectedRows: result.rowCount ?? 0,
+				};
+			},
+		},
+		close: () => client.end(),
+	};
+}

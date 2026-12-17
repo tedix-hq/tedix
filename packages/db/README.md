@@ -175,13 +175,25 @@ It does not translate the unported SQLite expressions in `review.json`.
 The parity fixture applies the entire generated Postgres migration before
 seeding parents, so foreign keys remain enabled.
 
-For the real-wire batch check, start an isolated local PostgreSQL database and
-set `TEST_POSTGRES_URL` to its loopback connection URL, then run
-`bun run --cwd packages/db test:run src/core-store/batch-wire.test.ts`.
-The test creates and removes its own schema. A TCP proxy decodes frontend Sync
-and backend ReadyForQuery messages to prove one protocol exchange for each
-batch, alongside ordered results, rollback and skipped later writes. Without
-the URL, this opt-in check is skipped; PGlite is not wire evidence.
+Postgres tests run against a real PostgreSQL 17 server. The `packages/db`
+Vitest global setup starts a disposable one in Docker on a loopback port,
+builds one template database with every `drizzle-pg/` migration, and removes
+the server when the run ends. `createMigratedStore("postgres")` copies that
+template into a database of its own for each fixture, so parallel files and
+parallel suites never share rows; its `engine` runs raw SQL on the same
+session as `db`. Docker (Docker Desktop, OrbStack or Colima, running) is the
+only prerequisite. To use a server you already run, set `TEST_POSTGRES_URL`
+to its loopback URL; the setup then starts nothing.
+
+The real-wire batch checks (`src/core-store/batch-wire.test.ts` and
+`src/queries/os-workspaces/batch-wire.test.ts`) use the same server and
+create and remove their own schema. A TCP proxy decodes frontend Sync and
+backend ReadyForQuery messages to prove one protocol exchange for each
+batch, alongside ordered results, rollback and skipped later writes.
+`apps/core-copy/src/schema-install.test.ts` installs the bundled schema into
+an empty database and upgrades a populated one from an older release through
+the production `applySchema` path. `createPGliteFacade()` remains for
+in-memory checks of hand-built DDL; it is not wire evidence.
 
 #### Porting a SQLite trigger
 
