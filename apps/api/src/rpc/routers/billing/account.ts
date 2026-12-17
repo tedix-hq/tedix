@@ -2,7 +2,7 @@
 
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { listPurchasedCreditPacks } from "@tedix/db/queries/billing/dashboard";
-import { getWorkstationCostCoverage } from "@tedix/db/queries/billing/provider-usage";
+import { getWorkstationCostCoverage } from "@tedix/db/queries/billing/workstation-cost-coverage";
 import {
 	BILLING_CATALOG_PLAN_KEYS,
 	type BillingCatalogPlan,

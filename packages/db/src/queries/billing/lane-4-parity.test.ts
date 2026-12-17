@@ -23,11 +23,11 @@ import { tediCallCosts } from "../../schema/tedis";
 import {
 	applyDynamicWorkerCostAllocation,
 	getDailyProviderUnitSpend,
-	getWorkstationCostCoverage,
 	recordBillingProviderUsage,
 	recordBillingUsageQuarantines,
 	sumDynamicWorkerAllocatedCost,
 } from "./provider-usage";
+import { getWorkstationCostCoverage } from "./workstation-cost-coverage";
 import {
 	foldCostRollupDays,
 	listCostRollups,

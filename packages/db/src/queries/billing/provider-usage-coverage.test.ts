@@ -4,7 +4,7 @@ import { createDbClient } from "../../client";
 import { billingProviderUsage } from "../../schema/billing-usage";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
-import { getWorkstationCostCoverage } from "./provider-usage";
+import { getWorkstationCostCoverage } from "./workstation-cost-coverage";
 
 const window = {
 	organizationId: "fictional-org",

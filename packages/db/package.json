@@ -610,6 +610,7 @@
 		"./queries/billing/meters": "./src/queries/billing/meters.ts",
 		"./queries/billing/plans": "./src/queries/billing/plans.ts",
 		"./queries/billing/provider-usage": "./src/queries/billing/provider-usage.ts",
+		"./queries/billing/workstation-cost-coverage": "./src/queries/billing/workstation-cost-coverage.ts",
 		"./queries/billing/reservations": "./src/queries/billing/reservations.ts",
 		"./queries/billing/settlement": "./src/queries/billing/settlement.ts",
 		"./queries/billing/wallet-flush": "./src/queries/billing/wallet-flush.ts",

@@ -18,12 +18,15 @@ vi.mock("@tedix/db/queries/billing/dashboard", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/billing/dashboard")>()),
 	listDailyCreditUsage: storage.daily,
 }));
-vi.mock("@tedix/db/queries/billing/provider-usage", async (original) => ({
-	...(await original<
-		typeof import("@tedix/db/queries/billing/provider-usage")
-	>()),
-	getWorkstationCostCoverage: storage.coverage,
-}));
+vi.mock(
+	"@tedix/db/queries/billing/workstation-cost-coverage",
+	async (original) => ({
+		...(await original<
+			typeof import("@tedix/db/queries/billing/workstation-cost-coverage")
+		>()),
+		getWorkstationCostCoverage: storage.coverage,
+	}),
+);
 vi.mock("@tedix/db/queries/billing/active-agents", async (original) => ({
 	...(await original<
 		typeof import("@tedix/db/queries/billing/active-agents")
