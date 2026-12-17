@@ -155,11 +155,17 @@ export async function ensureProviderWorkerReady(
 			const secret = persisted.find((s) => s.name === name);
 			if (
 				!secret ||
-				!(await decryptTediSecret(masterKey, tedi.id, secret.encryptedValue))
-			)
-				throw new ORPCError("CONFLICT", {
+				!(await decryptTediSecret(
+					masterKey,
+					tedi.id,
+					secret.encryptedValue,
+				).catch(() => null))
+			) {
+				console.error("customer_worker_credential_readback_failed", { name });
+				throw new ORPCError("SERVICE_UNAVAILABLE", {
 					message: "Customer worker credentials are not ready",
 				});
+			}
 		}
 		return { ...tedi, descopeUserId: identity.descopeUserId };
 	} finally {

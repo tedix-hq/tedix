@@ -98,10 +98,25 @@ describe("provider worker readiness", () => {
 	});
 	it("rejects unreadable saved credentials without silently overwriting them", async () => {
 		mocks.decrypt.mockRejectedValue(new Error("decryption failed"));
-		await expect(ensureProviderWorkerReady(context, input)).rejects.toThrow(
-			"decryption failed",
-		);
+		await expect(
+			ensureProviderWorkerReady(context, input),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+		});
 		expect(mocks.rotate).not.toHaveBeenCalled();
+	});
+	it("returns service unavailable when a freshly written credential reads back empty", async () => {
+		mocks.secrets.mockResolvedValueOnce([]);
+		mocks.decrypt.mockImplementation(async (_key, _id, value) =>
+			value === "enc:CDP_SECRET" ? "" : value.slice(4),
+		);
+
+		await expect(
+			ensureProviderWorkerReady(context, input),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+		});
+		expect(mocks.pair).toHaveBeenCalledOnce();
 	});
 	it("concurrent first requests have one credential writer and the loser retries", async () => {
 		const worker = { ...(await mocks.get()), descopeUserId: null };
