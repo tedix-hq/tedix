@@ -285,9 +285,8 @@ export async function runProfile(
 			asked = r.rows;
 			inboxRead = true;
 		} catch (error) {
-			write(
-				`  reading your inbox failed: ${(error as Error).message.slice(0, 160)}`,
-			);
+			const message = error instanceof Error ? error.message : String(error);
+			write(`  reading your inbox failed: ${message.slice(0, 160)}`);
 		}
 	let team: Array<{ slug: string; name: string }> = [];
 	if (call && upload)
@@ -368,8 +367,9 @@ export async function runProfile(
 					...superseded.filter((row) => r[row.id]?.ok).map((row) => row.id),
 				);
 			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
 				write(
-					`  withdrawing superseded proposals failed: ${(error as Error).message.slice(0, 160)}`,
+					`  withdrawing superseded proposals failed: ${message.slice(0, 160)}`,
 				);
 			}
 		}
@@ -529,9 +529,8 @@ export async function runProfile(
 			try {
 				Object.assign(proposalsMade, await call(publishSource(publish)));
 			} catch (error) {
-				write(
-					`  filing proposals failed: ${(error as Error).message.slice(0, 160)}`,
-				);
+				const message = error instanceof Error ? error.message : String(error);
+				write(`  filing proposals failed: ${message.slice(0, 160)}`);
 			}
 			for (const a of actions) {
 				if (a.state !== "proposed") continue;
@@ -619,7 +618,8 @@ export async function runProfile(
 			report.document = `${OS_URL}/outputs/${result.outputId}`;
 			report.workspaceId = result.workspaceId;
 		} catch (error) {
-			report.documentError = (error as Error).message.slice(0, 300);
+			const message = error instanceof Error ? error.message : String(error);
+			report.documentError = message.slice(0, 300);
 		}
 	}
 	report.seconds = Math.round((Date.now() - started) / 1000);

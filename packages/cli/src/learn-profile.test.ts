@@ -2,9 +2,65 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runProfile } from "./learn-profile";
 import { publicText } from "./learn-profile-digest";
 import { publishDocSource } from "./learn-profile-document";
 import { readAllFacts, readProfileState } from "./learn-profile-state";
+
+it("finishes the profile when reading the inbox rejects with a string", async () => {
+	const home = mkdtempSync(join(tmpdir(), "tedix-learn-profile-"));
+	try {
+		const path = join(home, "session.jsonl");
+		const transcript = ["Review the pricing FAQ", "Update the billing example"]
+			.map((content) =>
+				JSON.stringify({
+					type: "user",
+					sessionId: "profile-inbox-test",
+					timestamp: "2026-03-01T10:00:00.000Z",
+					message: { content },
+				}),
+			)
+			.join("\n");
+		writeFileSync(path, transcript);
+		const output: string[] = [];
+		const exitCode = await runProfile([], {
+			home,
+			stateDir: home,
+			transcripts: [
+				{
+					harness: "claude-code",
+					path,
+					subagent: false,
+					bytes: transcript.length,
+					mtimeMs: 0,
+				},
+			],
+			notes: [],
+			goals: new Map(),
+			runModel: async () => "{}",
+			defaultTarget: {
+				workspace: "test",
+				org: "test",
+				mcpUrl: "https://example.test/mcp",
+			},
+			write: (line) => output.push(line),
+			read: async (_args, _timeout, source) => {
+				if (source?.includes("work.list_work_interactions"))
+					return Promise.reject("inbox unavailable");
+				if (source?.includes("os.create_os_output"))
+					return { workspaceId: "ws-test", outputId: "out-test" };
+				return {};
+			},
+		});
+		expect(output).toContain("  reading your inbox failed: inbox unavailable");
+		expect(exitCode).toBe(0);
+		expect(output.at(-1)).toMatch(
+			/^What Tedix knows about you: .*\/outputs\/out-test$/,
+		);
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
 
 describe("readProfileState", () => {
 	it("resets malformed version 1 caches so facts can be read", async () => {
