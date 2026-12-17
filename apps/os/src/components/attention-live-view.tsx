@@ -402,6 +402,19 @@ export function AttentionBoard({
 		(sum, c) => sum + activityDuration(c, now),
 		0,
 	);
+	const activityShares = Object.entries(ATTENTION_SOURCES).map(
+		([key, source]) => {
+			const id = key as keyof typeof ATTENTION_SOURCES;
+			const time = data.cards
+				.filter((c) => attentionSource(c) === id)
+				.reduce((sum, c) => sum + activityDuration(c, now), 0);
+			const share = total ? time / total : 0;
+			return { id, source, share, percentage: formatPercent(share) };
+		},
+	);
+	const activityLabel = activityShares
+		.map(({ source, percentage }) => `${source.label}: ${percentage}`)
+		.join(", ");
 	const away = attentionUpdatesSince(data.cards, previousVisitAt);
 	const widgets = {
 		now: <NowStrip cards={cards} now={now} />,
@@ -416,60 +429,49 @@ export function AttentionBoard({
 				<CardContent className="space-y-3">
 					<div
 						className="flex h-2 overflow-hidden rounded-full bg-kumo-control"
-						aria-label={ATTENTION_COPY.activityBySource}
+						role="img"
+						aria-label={`${ATTENTION_COPY.activityBySource}: ${activityLabel}`}
 					>
-						{Object.entries(ATTENTION_SOURCES).map(([key, source]) => {
-							const time = data.cards
-								.filter((c) => attentionSource(c) === key)
-								.reduce((n, c) => n + activityDuration(c, now), 0);
-							return (
-								<span
-									key={key}
-									style={{
-										background: source.color,
-										width: `${total ? (time / total) * 100 : 0}%`,
-									}}
-								/>
-							);
-						})}
+						{activityShares.map(({ id, source, share }) => (
+							<span
+								key={id}
+								style={{
+									background: source.color,
+									width: `${share * 100}%`,
+								}}
+							/>
+						))}
 					</div>
 					<div className="flex flex-wrap gap-2">
-						{Object.entries(ATTENTION_SOURCES)
+						{activityShares
 							.filter(
-								([key]) =>
-									key !== "unknown" ||
+								({ id }) =>
+									id !== "unknown" ||
 									data.cards.some(
-										(c) => attentionSource(c) === key && c.source !== "backlog",
+										(c) => attentionSource(c) === id && c.source !== "backlog",
 									),
 							)
-							.map(([key, source]) => {
-								const id = key as keyof typeof ATTENTION_SOURCES;
-								const time = data.cards
-									.filter((c) => attentionSource(c) === id)
-									.reduce((n, c) => n + activityDuration(c, now), 0);
-								return (
-									<Switch
-										key={key}
-										size="sm"
-										disabled={!saveLayout || saving}
-										checked={layout.sourceFilters.includes(id)}
-										onCheckedChange={(checked) =>
-											change({
-												sourceFilters: checked
-													? [...layout.sourceFilters, id]
-													: layout.sourceFilters.filter((s) => s !== id),
-											})
-										}
-										label={
-											<span className="inline-flex items-center gap-1">
-												<SourceIcon source={id} />
-												{source.label} ·{" "}
-												{formatPercent(total ? time / total : 0)}
-											</span>
-										}
-									/>
-								);
-							})}
+							.map(({ id, source, percentage }) => (
+								<Switch
+									key={id}
+									size="sm"
+									disabled={!saveLayout || saving}
+									checked={layout.sourceFilters.includes(id)}
+									onCheckedChange={(checked) =>
+										change({
+											sourceFilters: checked
+												? [...layout.sourceFilters, id]
+												: layout.sourceFilters.filter((s) => s !== id),
+										})
+									}
+									label={
+										<span className="inline-flex items-center gap-1">
+											<SourceIcon source={id} />
+											{source.label} · {percentage}
+										</span>
+									}
+								/>
+							))}
 					</div>
 					<SegmentedControl
 						ariaLabel="Filter by contributor"
