@@ -6,7 +6,10 @@ import {
 	handleExternalAgentSessionExchange,
 } from "./external-agent-session";
 
-const { callRpc } = vi.hoisted(() => ({ callRpc: vi.fn() }));
+const { callRpc, serviceBindingFetch } = vi.hoisted(() => ({
+	callRpc: vi.fn(),
+	serviceBindingFetch: vi.fn((): unknown => vi.fn()),
+}));
 
 vi.mock("@tedix/api-client/internal", async (importOriginal) => {
 	const actual =
@@ -14,7 +17,7 @@ vi.mock("@tedix/api-client/internal", async (importOriginal) => {
 	return {
 		...actual,
 		callRpc,
-		serviceBindingFetch: vi.fn(() => vi.fn()),
+		serviceBindingFetch,
 	};
 });
 
@@ -86,6 +89,28 @@ describe("external-agent session exchange", () => {
 				expiresIn: 300,
 				mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 			});
+	});
+
+	it("answers 502 within the timeout when the API binding never responds", async () => {
+		const actual = await vi.importActual<
+			typeof import("@tedix/api-client/internal")
+		>("@tedix/api-client/internal");
+		callRpc.mockReset().mockImplementation(actual.callRpc);
+		serviceBindingFetch.mockReturnValueOnce(() => new Promise(() => {}));
+		vi.useFakeTimers();
+		try {
+			const pending = handleExternalAgentSessionExchange(request(), {
+				API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher,
+			});
+			await vi.advanceTimersByTimeAsync(10_000);
+			const response = await pending;
+			expect(response.status).toBe(502);
+			expect(await response.json()).toEqual({
+				error: "Session exchange failed",
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("refuses an X-API-Key, alone or beside a bearer, and an unvalidated body", async () => {

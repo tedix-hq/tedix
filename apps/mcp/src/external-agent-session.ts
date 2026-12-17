@@ -13,6 +13,9 @@ import {
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-protocol";
 
+/** A stalled API answers sign-in with 502 instead of hanging it. */
+const API_TIMEOUT_MS = 10_000;
+
 const RESPONSE_HEADERS = {
 	"Cache-Control": "no-store",
 	"Content-Type": "application/json",
@@ -178,6 +181,7 @@ export async function handleExternalAgentSessionExchange(
 					...baseHeaders,
 					"X-Tedix-Caller-Type": EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
 				},
+				timeoutMs: API_TIMEOUT_MS,
 			},
 		)) as { session: unknown; grantToken: string };
 		const session = authorizationResult.session;
@@ -200,6 +204,7 @@ export async function handleExternalAgentSessionExchange(
 				apiUrl: "https://api",
 				fetch: serviceBindingFetch(env.API_SERVICE),
 				headers: issueHeaders,
+				timeoutMs: API_TIMEOUT_MS,
 			},
 		);
 		const output = ExternalAgentSessionExchangeOutputSchema.parse({
@@ -300,6 +305,7 @@ export async function handleExternalAgentCredentialAudience(
 					"X-Tedix-Caller-Type": EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
 					[EXTERNAL_AGENT_SESSION_BEARER_HEADER]: bearer,
 				},
+				timeoutMs: API_TIMEOUT_MS,
 			},
 		);
 		return jsonResponse(

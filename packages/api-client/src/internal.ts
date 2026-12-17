@@ -160,6 +160,26 @@ export class RpcCallError extends Error {
 
 const STALL_GRACE_MS = 2_000;
 
+/**
+ * Stop waiting when the signal aborts, even if the fetch never settles: a
+ * service binding may ignore the request signal, so a timeout alone would not
+ * free the caller.
+ */
+function untilAborted<T>(
+	pending: Promise<T>,
+	signal: AbortSignal | null | undefined,
+): Promise<T> {
+	if (!signal) return pending;
+	if (signal.aborted) return Promise.reject(signal.reason);
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = () => reject(signal.reason);
+		signal.addEventListener("abort", onAbort, { once: true });
+		pending.then(resolve, reject).finally(() => {
+			signal.removeEventListener("abort", onAbort);
+		});
+	});
+}
+
 function callerHeaders(
 	headers: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
@@ -195,7 +215,7 @@ export async function callRpc<TOutput = unknown>(
 	const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
 	const transportFetch: FetchFunction = async (input, init) => {
 		failedResponse = undefined;
-		const response = await fetchImpl(input, init);
+		const response = await untilAborted(fetchImpl(input, init), init?.signal);
 		if (!response.ok) {
 			failedResponse = {
 				status: response.status,
