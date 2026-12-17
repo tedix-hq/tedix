@@ -40,6 +40,11 @@ import {
 } from "../../schema/memory-graph";
 import { prefixedColumns } from "../../utils/select";
 import { filterEvidenceBackedLessons } from "./agent-lessons";
+import {
+	selectLexicalTerms,
+	selectPostgresLexicalTerms,
+} from "./lexical-recall-terms";
+import { DAY_MS, recallWindow } from "./recall-window";
 
 export interface RecallScope extends TenantScope {
 	tediId?: string;
@@ -163,9 +168,6 @@ function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 	)!;
 }
 
-/** A search keeps at most this many of its least common terms. */
-const LEXICAL_RECALL_MAX_TERMS = 8;
-
 /**
  * Postgres recall bounds each candidate arm before the full-vector ranking.
  * A broad term can match tens of thousands of facts; ranking every one with
@@ -195,47 +197,6 @@ const LEXICAL_RECALL_DENSITY_SAMPLE = 64;
 
 /** Maximum input to the content scorer when matching terms are common. */
 const LEXICAL_RECALL_DENSE_POOL = 1024;
-
-/**
- * A search is an OR of its words, and one common word ("the", "check") makes
- * FTS5 score most of the shared index before the tenant filter applies:
- * about 20,000 rows per call on 21 Nov 2026, for long and short queries
- * alike. Keep the least common terms by index document count and drop terms
- * far more common than the rarest one; BM25 gives those little weight.
- * Terms the index does not hold match nothing and are dropped; terms the
- * tokenizer splits or folds (hyphens, accents) cannot be looked up and are
- * kept.
- */
-async function selectLexicalTerms(
-	db: DbQueryClient,
-	terms: string[],
-): Promise<string[]> {
-	if (terms.length <= 1) return terms;
-	let rows: { term: string; doc: number }[];
-	try {
-		rows = await db
-			.select({ term: sql<string>`term`, doc: sql<number>`doc` })
-			.from(sql`memory_fact_fts_recall_vocab`)
-			.where(
-				sql`term IN (SELECT value FROM json_each(${JSON.stringify(terms)}))`,
-			);
-	} catch {
-		return terms;
-	}
-	const docs = new Map(rows.map((row) => [row.term, Number(row.doc)]));
-	// Do not fill unused slots with corpus-wide words: even one broad OR arm
-	// makes BM25 read docsize for every match before the candidate LIMIT.
-	const maxDocs = Math.min(...docs.values()) * 16;
-	const plain = (term: string) =>
-		/^[\p{L}\p{N}]+$/u.test(term) && term === term.normalize("NFD");
-	return terms
-		.filter((term) => docs.has(term) || !plain(term))
-		.map((term, order) => ({ term, order, doc: docs.get(term) ?? 0 }))
-		.filter(({ doc }) => doc <= maxDocs)
-		.sort((a, b) => a.doc - b.doc || a.order - b.order)
-		.slice(0, LEXICAL_RECALL_MAX_TERMS)
-		.map(({ term }) => term);
-}
 
 /**
  * Run one recall statement within `budgetMs` on Postgres. Recall callers stop
@@ -329,24 +290,6 @@ async function samplePostgresLexicalMatches(
 	} catch {
 		return undefined;
 	}
-}
-
-function selectPostgresLexicalTerms(
-	terms: string[],
-	matches: number[],
-): string[] {
-	const counted = terms.map((term, order) => ({
-		term,
-		order,
-		hits: matches.filter((mask) => (mask & (1 << order)) !== 0).length,
-	}));
-	// +0.5 keeps terms with one or two sampled hits beside an unsampled one.
-	const rarest = Math.min(...counted.map(({ hits }) => hits)) + 0.5;
-	return counted
-		.filter(({ hits }) => hits + 0.5 <= rarest * 4)
-		.sort((a, b) => a.hits - b.hits || a.order - b.order)
-		.slice(0, LEXICAL_RECALL_MAX_TERMS)
-		.map(({ term }) => term);
 }
 
 export async function lexicalRecall(
@@ -760,127 +703,6 @@ export async function graphRecall(
 	);
 }
 
-export interface RecallWindow {
-	from: string;
-	to: string;
-}
-const DAY_MS = 86_400_000;
-const MONTHS = [
-	"jan",
-	"feb",
-	"mar",
-	"apr",
-	"may",
-	"jun",
-	"jul",
-	"aug",
-	"sep",
-	"oct",
-	"nov",
-	"dec",
-];
-// A month name counts only beside a day number or after a preposition
-// ("in September", "on 20 October", "October 20"), never on its own.
-const MONTH_NAME =
-	"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
-const MONTH_DAY = new RegExp(
-	`\\b${MONTH_NAME}\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?\\b|\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH_NAME}\\.?(?:,? (\\d{4}))?\\b`,
-	"i",
-);
-const IN_MONTH = new RegExp(
-	`\\b(?:in|during|since|from|of|for) ${MONTH_NAME}\\b(?:,? (\\d{4}))?`,
-	"i",
-);
-
-function monthIndex(name: string): number {
-	return MONTHS.indexOf(name.slice(0, 3).toLowerCase());
-}
-function day(window: Date, days = 1): RecallWindow {
-	return {
-		from: window.toISOString(),
-		to: new Date(window.getTime() + days * DAY_MS).toISOString(),
-	};
-}
-/** The named calendar day, defaulting to its latest occurrence on or before today. */
-function namedDay(
-	month: number,
-	date: number,
-	year: string | undefined,
-	today: Date,
-): RecallWindow | undefined {
-	let start = new Date(
-		Date.UTC(year ? Number(year) : today.getUTCFullYear(), month, date),
-	);
-	if (start.getUTCMonth() !== month || start.getUTCDate() !== date)
-		return undefined;
-	if (!year && start > today)
-		start = new Date(Date.UTC(start.getUTCFullYear() - 1, month, date));
-	return day(start);
-}
-
-/** UTC calendar cues; an explicit date wins over relative wording. */
-export function recallWindow(
-	query: string,
-	now = new Date(),
-): RecallWindow | undefined {
-	const date = query.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
-	const today = new Date(
-		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-	);
-	let end = new Date(today.getTime() + DAY_MS);
-	let days = 1;
-	if (date) {
-		const start = new Date(`${date}T00:00:00.000Z`);
-		if (
-			!Number.isFinite(start.getTime()) ||
-			start.toISOString().slice(0, 10) !== date
-		)
-			return undefined;
-		return day(start);
-	}
-	const named = query.match(MONTH_DAY);
-	const monthName = named?.[1] ?? named?.[5];
-	// Lower-case "may 3" reads as a verb; only the capitalized month counts.
-	if (named && monthName && monthName !== "may" && monthName !== "MAY")
-		return namedDay(
-			monthIndex(monthName),
-			Number(named[2] ?? named[4]),
-			named[3] ?? named[6],
-			today,
-		);
-	const ago = query.match(/\b(\d{1,3}|a|one|two|three) (day|week)s? ago\b/i);
-	if (ago) {
-		const count =
-			{ a: 1, one: 1, two: 2, three: 3 }[ago[1]!.toLowerCase()] ??
-			Number(ago[1]);
-		if (ago[2]!.toLowerCase() === "day")
-			return day(new Date(today.getTime() - count * DAY_MS));
-		return day(new Date(today.getTime() - (count * 7 + 3) * DAY_MS), 7);
-	}
-	const inMonth = query.match(IN_MONTH);
-	if (inMonth) {
-		const month = monthIndex(inMonth[1]!);
-		let year = inMonth[2] ? Number(inMonth[2]) : today.getUTCFullYear();
-		if (!inMonth[2] && month > today.getUTCMonth()) year--;
-		const start = new Date(Date.UTC(year, month, 1));
-		return {
-			from: start.toISOString(),
-			to: new Date(Date.UTC(year, month + 1, 1)).toISOString(),
-		};
-	}
-	if (/\byesterday\b/i.test(query)) end = today;
-	else if (/\bthis week\b/i.test(query))
-		// ISO weeks start on Monday.
-		days = ((today.getUTCDay() + 6) % 7) + 1;
-	else if (/\bthis month\b/i.test(query)) days = today.getUTCDate();
-	else if (/\b(last|past) week\b/i.test(query)) days = 7;
-	else if (/\b(last|past) month\b/i.test(query)) days = 30;
-	else if (!/\b(today|recent|recently|latest)\b/i.test(query)) return undefined;
-	return {
-		from: new Date(end.getTime() - days * DAY_MS).toISOString(),
-		to: end.toISOString(),
-	};
-}
 export async function temporalRecall(
 	db: DbQueryClient,
 	scope: RecallScope,
