@@ -1,4 +1,4 @@
-import type { FirstPartyRelease } from "@tedix/db/queries/catalog/sync-tools-to-app";
+import type { FirstPartyRelease } from "@tedix/db/queries/catalog/catalog-mcp-auth";
 import { verifyFirstPartyToolRelease } from "../../../services/first-party-tool-release";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";

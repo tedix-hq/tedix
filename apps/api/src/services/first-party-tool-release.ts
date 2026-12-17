@@ -1,7 +1,7 @@
 import {
 	firstPartyReleaseHost,
 	type FirstPartyRelease,
-} from "@tedix/db/queries/catalog/sync-tools-to-app";
+} from "@tedix/db/queries/catalog/catalog-mcp-auth";
 import { createCatalogScanFetch } from "../lib/catalog-internal-scan";
 
 type ReleaseEnv = Parameters<typeof createCatalogScanFetch>[1];

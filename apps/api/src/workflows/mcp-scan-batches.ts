@@ -15,10 +15,8 @@ import {
 } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { syncCatalogMcpSkills } from "@tedix/db/queries/catalog/mcp-skills";
-import {
-	syncCatalogToolsToApp,
-	type FirstPartyRelease,
-} from "@tedix/db/queries/catalog/sync-tools-to-app";
+import type { FirstPartyRelease } from "@tedix/db/queries/catalog/catalog-mcp-auth";
+import { syncCatalogToolsToApp } from "@tedix/db/queries/catalog/sync-tools-to-app";
 import {
 	isTedixHostedMcpEndpoint,
 	shouldProjectCatalogToolsFromBaseApp,

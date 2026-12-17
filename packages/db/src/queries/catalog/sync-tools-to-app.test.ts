@@ -9,11 +9,9 @@ import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { batchNonEmpty } from "../../utils/batch";
 import { getEnabledToolIdsForApp } from "../app-gating";
+import { buildCatalogMcpConnectionAuth } from "./catalog-mcp-auth";
 import { createBaseAppFromCatalog } from "./create-base-app";
-import {
-	buildCatalogMcpConnectionAuth,
-	syncCatalogToolsToApp,
-} from "./sync-tools-to-app";
+import { syncCatalogToolsToApp } from "./sync-tools-to-app";
 
 function setup() {
 	const sqlite = new DatabaseSync(":memory:");
