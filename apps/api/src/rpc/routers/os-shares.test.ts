@@ -425,7 +425,7 @@ describe("governed resource roles and revision modes", () => {
 			revokedSessionCount: 1,
 		});
 		expect(await sessionStatus(h, sessionToken, allow)).toBe(404);
-		await rejects(restrict("build", "Attempted widening"), "BAD_REQUEST");
+		await rejects(restrict("build", "Attempted widening"), "CONFLICT");
 		await rejects(restrict(null, "Attempted clear"), "BAD_REQUEST");
 		await rejects(
 			h.org1.shares.create({ ...app, role: "viewer", revisionMode: "living" }),
@@ -608,9 +608,6 @@ describe("shares.update", () => {
 		await expect(update({ expiresAt: null })).resolves.toMatchObject({
 			share: { expiresAt: null },
 		});
-
-		await h.org1.shares.revoke({ shareId: share.id });
-		await rejects(update({ note: "Back on" }), "BAD_REQUEST");
 	});
 
 	it("returns the permanent address, changes the audience in place, and tightening ends sessions", async () => {
@@ -655,6 +652,24 @@ describe("shares.update", () => {
 			},
 		);
 	});
+});
+
+it("returns conflicts when editing or adding an invitee to a revoked link", async () => {
+	const h = harness();
+	const input = await seedOutput(h);
+	const { share } = await h.org1.shares.create({ ...input, access: "invited" });
+	const shareId = share.id;
+	await h.org1.shares.revoke({ shareId });
+
+	await rejects(h.org1.shares.update({ shareId, note: "Updated" }), "CONFLICT");
+	await rejects(
+		h.org1.shares.setDisabled({ shareId, disabled: false }),
+		"CONFLICT",
+	);
+	await rejects(
+		h.org1.shares.invitees.add({ shareId, email: "kai@example.test" }),
+		"CONFLICT",
+	);
 });
 
 describe("shares.setDisabled", () => {

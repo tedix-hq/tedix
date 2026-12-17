@@ -149,7 +149,7 @@ export const sharesSetDisabled = authorOs.shares.setDisabled.handler(
 		);
 		if (current.revokedAt)
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"This link was deleted. Make a new link instead.",
 			);
 		const disabledAt = input.disabled
@@ -196,7 +196,7 @@ export const sharesUpdate = audienceOs.shares.update.handler(
 		const { link: current } = await requireAudienceLink(context, input.shareId);
 		if (current.revokedAt && input.guestSkillReadSlots === undefined)
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"This link was deleted. Make a new link instead.",
 			);
 		const role = input.role ?? current.role;
@@ -256,7 +256,7 @@ export const sharesUpdate = audienceOs.shares.update.handler(
 		});
 		if (!result)
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"This link was deleted. Make a new link instead.",
 			);
 		if (guestGrants !== undefined)
@@ -308,7 +308,7 @@ export const sharesRestrict = authorOs.shares.restrict.handler(
 			if (!latest)
 				throw createError(ErrorCodes.NOT_FOUND, "OS share link not found");
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Policy restriction cannot clear or widen the current ceiling",
 			);
 		}

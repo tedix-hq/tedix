@@ -24,12 +24,12 @@ function mapInvitee(row: OsShareLinkInviteeRow) {
 	};
 }
 
-/** An active link in the caller's organization, or NOT_FOUND. */
+/** Requires a link in the caller's organization that has not been revoked. */
 async function requireActiveShareLink(context: BaseContext, shareId: string) {
 	const { link: row } = await requireAudienceLink(context, shareId);
 	if (row.revokedAt)
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			"This link was deleted. Make a new link instead.",
 		);
 	return row;
