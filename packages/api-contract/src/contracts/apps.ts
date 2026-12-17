@@ -363,7 +363,11 @@ export const appsContract = oc
 				path: "/slug-check/{slug}",
 				summary: "Check slug availability",
 				description: "Check if an app slug is available for use",
-				mcp: { tool: "is_apps_slug_available", scope: "mcp:apps.read" },
+				mcp: {
+					tool: "check_app_slug_availability",
+					renameFrom: "is_apps_slug_available",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(SlugParamSchema)
 			.output(z.object({ available: z.boolean() })),

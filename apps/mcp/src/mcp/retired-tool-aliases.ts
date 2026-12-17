@@ -24,6 +24,11 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "list_eligible_runtime_tools",
 		endpoint: "appGating/runtimeTools",
 	},
+	// Retired apps tool names.
+	is_apps_slug_available: {
+		current: "check_app_slug_availability",
+		endpoint: "apps/isSlugAvailable",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",
