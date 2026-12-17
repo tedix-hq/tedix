@@ -284,7 +284,13 @@ are available, publish `{"version":"<version>"}` to
 
 | File                        | What it does                                          |
 | --------------------------- | ----------------------------------------------------- |
-| `src/main.ts`               | Windows, menu, sign-in, and the two windows' commands |
+| `src/main.ts`               | Starts the app and wires its modules together         |
+| `src/desktop-windows.ts`    | Creates and manages the main and setup windows        |
+| `src/desktop-menu.ts`       | Builds the app, menu bar and Dock menus               |
+| `src/desktop-sign-in.ts`    | Handles app sign-in, browser sign-in and callbacks    |
+| `src/desktop-ipc.ts`        | Registers handlers for commands from app pages        |
+| `src/desktop-updates.ts`    | Coordinates app and CLI updates and their prompts     |
+| `src/desktop-panel.ts`      | Publishes panel state and shows task notifications    |
 | `src/setup-*.ts`            | The setup steps: agents, sign-in, running tasks       |
 | `src/cli.ts`                | Copies, links and updates the app's command-line tool |
 | `setup.html`                | The Set up this Mac window (`src/onboarding.ts`)      |
@@ -300,5 +306,5 @@ are available, publish `{"version":"<version>"}` to
 | `src/runners.ts`            | Starts and stops `tedix supervise` as a child process |
 | `input.html`                | The menu bar's input bar (`src/input-bar.ts`)         |
 | `src/shell.ts`              | Finds and runs `tedix`                                |
-| `src/ui-parts.ts`           | Rows and the Sessions list shared with setup          |
+| `src/ui-parts.ts`           | Shared controls and coding tool rows for setup        |
 | `src/preload.ts`            | The few functions the app's own pages may call        |
