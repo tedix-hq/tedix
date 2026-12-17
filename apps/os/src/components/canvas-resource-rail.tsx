@@ -760,9 +760,12 @@ export function CanvasResourceRail({
 								your permission.
 							</Text>
 							{resources.isError && (
-								<Text as="p" role="label" tone="error" className="m-0">
-									Connected sources are unavailable.
-								</Text>
+								<LoadError
+									title="Connected sources are unavailable"
+									error={resources.error}
+									onRetry={() => void resources.refetch()}
+									retrying={resources.isFetching}
+								/>
 							)}
 							{resources.data && shownResources.length === 0 && (
 								<div

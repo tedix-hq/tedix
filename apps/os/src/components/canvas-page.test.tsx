@@ -422,6 +422,7 @@ vi.mock("@/components/os-command-palette", () => ({
 import "@/components/canvas-doc-panel";
 
 import { CanvasPage } from "./canvas-page";
+import { CanvasResourceRail } from "./canvas-resource-rail";
 import {
 	OsTopbarActionsTargetContext,
 	OsTopbarBreadcrumbsTargetContext,
@@ -938,6 +939,53 @@ it("renders the workspace trail and working pane controls in the shell", async (
 	).toBe(true);
 	leave();
 	expect(topbar.textContent).toBe("");
+});
+
+it("retries the connected sources read when Retry is clicked", () => {
+	mockLists();
+	const client = new QueryClient();
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	cleanups.push(() => {
+		act(() => root.unmount());
+		client.clear();
+		container.remove();
+	});
+	const refetch = vi.fn().mockResolvedValue(undefined);
+	const emptyList = {
+		data: { items: [] },
+		isError: false,
+		isFetching: false,
+		isPending: false,
+		error: null,
+		refetch: vi.fn(),
+	};
+	act(() => {
+		root.render(
+			<QueryClientProvider client={client}>
+				<CanvasResourceRail
+					workspaceId={WORKSPACE_ID}
+					workspaces={{ ...emptyList, data: { items: [{ id: WORKSPACE_ID }] } }}
+					gadgets={emptyList}
+					outputs={emptyList}
+					resources={{
+						...emptyList,
+						data: undefined,
+						isError: true,
+						error: new Error("Sources read failed"),
+						refetch,
+					}}
+					selectedDoc={null}
+					onSelectGadget={vi.fn()}
+					onSelectOutput={vi.fn()}
+				/>
+			</QueryClientProvider>,
+		);
+	});
+	const sources = container.querySelector('[aria-label="Connected sources"]')!;
+	click(findButton(sources, "Retry"));
+	expect(refetch).toHaveBeenCalledOnce();
 });
 
 it("shows the author and time of a pending suggestion and copies its ID", async () => {
