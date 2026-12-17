@@ -38,8 +38,8 @@ export class RuntimeConfigCache {
 					typeof value === "number" && Number.isFinite(value) && value >= 1
 						? Math.min(Math.floor(value), 8)
 						: fallback;
-				cacheable = true;
 			}
+			cacheable = true;
 		} catch {
 			/* Preserve the existing fallback when the current read fails. */
 		}

@@ -50,9 +50,6 @@ for (const [value, expected] of cases) {
 }
 
 for (const definition of [
-	undefined,
-	null,
-	"",
 	"{",
 	"null",
 	"{}",
@@ -63,9 +60,18 @@ for (const definition of [
 	const cache = new RuntimeConfigCache(async () => row(definition));
 	assert.equal(await cache.getMaxConcurrentWorkItems(db, "tedi-test"), 2);
 }
-{
-	const cache = new RuntimeConfigCache(async () => null);
+for (const absentPolicy of [null, row(undefined), row(null), row("")]) {
+	let reads = 0;
+	const cache = new RuntimeConfigCache(async () => {
+		if (++reads === 1) return absentPolicy;
+		return row({ workItemConcurrency: 3 });
+	});
 	assert.equal(await cache.getMaxConcurrentWorkItems(db, "tedi-test"), 2);
+	assert.equal(await cache.getMaxConcurrentWorkItems(db, "tedi-test"), 2);
+	assert.equal(reads, 1, "a missing policy or definition caches the default");
+	cache.invalidate();
+	assert.equal(await cache.getMaxConcurrentWorkItems(db, "tedi-test"), 3);
+	assert.equal(reads, 2, "invalidation forces a fresh policy read");
 }
 for (const tediId of [null, undefined, ""]) {
 	const cache = new RuntimeConfigCache(async () => {
@@ -74,12 +80,12 @@ for (const tediId of [null, undefined, ""]) {
 	assert.equal(await cache.getMaxConcurrentWorkItems(db, tediId), 2);
 }
 
-for (const initial of ["failure", "missing", "malformed"] as const) {
+for (const initial of ["failure", "malformed"] as const) {
 	let reads = 0;
 	const cache = new RuntimeConfigCache(async () => {
 		if (++reads === 1) {
 			if (initial === "failure") throw new Error("transient read failure");
-			return initial === "missing" ? null : row("{");
+			return row("{");
 		}
 		return row({ workItemConcurrency: 3.9 });
 	});
