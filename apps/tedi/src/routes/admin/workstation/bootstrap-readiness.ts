@@ -265,54 +265,40 @@ export async function readBootstrapReadiness(
 		if (depsReady && installStatus === "completed") {
 			installStatus = "ready";
 		}
-		// Self-bootstrap: when deps are missing and there is NO install job yet
-		// (status "missing", not running), launch the install ourselves in the
-		// background instead of merely telling a caller to. Scoped to "missing"
-		// only, so a failed/timed_out/stuck/canceled install keeps its explicit
-		// operator nextAction and is never auto-retried into a hot loop.
-		const autoStartedInstall =
-			!depsReady &&
-			packageJson() &&
-			!installRunning &&
-			installStatus === "missing";
-		if (autoStartedInstall) {
-			const hash = lockfileHash();
-			if (!hash) {
-				throw new Error(
-					"bootstrap dependency install requires a lockfile hash",
-				);
-			}
+		// The probe can hash package.json when there is no lockfile.
+		const installLockfileHash = lockfile() ? lockfileHash() : null;
+		// Only start new installs automatically; retained jobs need explicit action.
+		const autoInstallHash =
+			installStatus === "missing" ? installLockfileHash : null;
+		if (autoInstallHash) {
 			installProcessId = await ensureBootstrapInstallProcessId(
 				c,
 				fallbackInstallProcessId,
-				hash,
+				autoInstallHash,
 			);
 			scheduleBootstrapInstall(c, {
 				body,
 				installProcessId,
 				lockfile: lockfile(),
-				lockfileHash: hash,
+				lockfileHash: autoInstallHash,
 				session,
 				workdir: probeWorkdir,
 			});
 		}
-		const nextLockfileHash = lockfileHash();
 		const nextCommand = depsReady
 			? null
-			: nextLockfileHash
-				? verifiedInstallCommandForLockfile(lockfile(), nextLockfileHash)
+			: installLockfileHash
+				? verifiedInstallCommandForLockfile(lockfile(), installLockfileHash)
 				: installCommandForLockfile(lockfile());
 		const nextAction = depsReady
 			? null
-			: autoStartedInstall
+			: autoInstallHash || installStatus === "running"
 				? "wait_for_install_process"
-				: installStatus === "running"
-					? "wait_for_install_process"
-					: installStatus === "stuck"
-						? "cancel_and_restart_install_process"
-						: installStatus === "timed_out"
-							? "restart_install_process"
-							: "start_install_process";
+				: installStatus === "stuck"
+					? "cancel_and_restart_install_process"
+					: installStatus === "timed_out"
+						? "restart_install_process"
+						: "start_install_process";
 		const lastBootstrapError =
 			installStatus === "failed"
 				? (installExecution.error ??
@@ -323,7 +309,11 @@ export async function readBootstrapReadiness(
 						? `install process exceeded ${Math.round(WORKSTATION_BOOTSTRAP_INSTALL_STUCK_MS / 60_000)} minutes`
 						: installStatus === "timed_out"
 							? "install process timed out"
-							: null;
+							: installStatus === "missing" && !installLockfileHash
+								? lockfile()
+									? "Could not hash the lockfile; automatic install is unavailable"
+									: "No lockfile; commit one to enable automatic install"
+								: null;
 		return bootstrapReadiness(state, {
 			...base,
 			depsReady,

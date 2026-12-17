@@ -117,6 +117,7 @@ import {
 } from "./workstation/in-flight";
 import {
 	bootstrapProbeCommand,
+	installCommandForLockfile,
 	verifiedInstallCommandForLockfile,
 } from "./workstation/bootstrap-install";
 import {
@@ -1472,6 +1473,30 @@ const launchedInstall = (f: ReturnType<typeof nativeFixture>) =>
 		r.metadata?.command.includes("bun install"),
 	);
 describe("bootstrap install retention", () => {
+	it.each([
+		{ source: "no hash", hash: "" },
+		{ source: "a package.json hash", hash: "a".repeat(64) },
+	])(
+		"offers a manual install without a lockfile when the probe returns $source",
+		async ({ hash }) => {
+			const f = nativeFixture();
+			f.setReadiness(
+				`packageJson=1\nnodeModules=0\nlockfile=\nlockfileHash=${hash}\ndepsReady=0\n`,
+			);
+
+			const result = await f.request("wake", {});
+
+			expect(result.body.bootstrap).toMatchObject({
+				installStatus: "missing",
+				nextAction: "start_install_process",
+				nextCommand: installCommandForLockfile(null),
+				lastBootstrapError:
+					"No lockfile; commit one to enable automatic install",
+			});
+			expect(launchedInstall(f)).toBe(false);
+		},
+	);
+
 	it.each([
 		["running", false],
 		["timed_out", true],
