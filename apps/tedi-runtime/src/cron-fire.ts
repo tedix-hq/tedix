@@ -5,13 +5,16 @@ import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-ident
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { ConversationFacet } from "./conversation-facet";
 import {
-	buildCronExecutionStart,
-	buildCronPreDispatchFailure,
-	buildCronStabilityTimeoutFailure,
 	type CronFirePayload,
 	isCronFireExpired,
 	shouldRunTrajectoryMining,
 } from "./cron";
+import {
+	buildCronExecutionStart,
+	buildCronPreDispatchFailure,
+	buildCronStabilityTimeoutFailure,
+	CRON_STABILITY_TIMEOUT_MS,
+} from "./cron-execution-stamps";
 import {
 	deleteEditableCronRevision,
 	editableScheduleRow,
@@ -320,7 +323,9 @@ export async function onCronFire(
 				sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_"),
 			);
 			using _facet = releaseOnExit(facet);
-			stable = await facet.waitUntilStable({ timeout: 30_000 });
+			stable = await facet.waitUntilStable({
+				timeout: CRON_STABILITY_TIMEOUT_MS,
+			});
 		} catch (error) {
 			if (cronStamp) {
 				await host.stampCronExecution(

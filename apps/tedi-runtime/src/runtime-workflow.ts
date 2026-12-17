@@ -20,8 +20,8 @@ import {
 	type ComputerWorkspaceScope,
 	ScopedComputerWorkspace,
 } from "./computer-workspace-scope";
-import { summarizeCronTurnTransitions } from "./cron";
 import { cronSuppressionReason } from "./cron-budget-control";
+import { summarizeCronTurnTransitions } from "./cron-execution-stamps";
 import { finishCronTask } from "./cron-pacing";
 import { workflowDispatchDiagnostics } from "./durable-messages-send";
 import {

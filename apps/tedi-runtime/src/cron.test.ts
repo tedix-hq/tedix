@@ -17,9 +17,6 @@ import { ChatTurnWorkflow } from "./chat-turn-workflow";
 import {
 	applyCronReconcileActions,
 	applyTediCronPolicyOverrides,
-	buildCronExecutionStart,
-	buildCronPreDispatchFailure,
-	buildCronStabilityTimeoutFailure,
 	type CronTemplateLike,
 	cronScheduleCeilingError,
 	cronSchedulesSupersededByName,
@@ -40,9 +37,15 @@ import {
 	scheduleToAdminSchedule,
 	scheduleToCronJob,
 	shouldRunTrajectoryMining,
-	summarizeCronTurnTransitions,
 	writeConversationalSchedule,
 } from "./cron";
+import {
+	buildCronExecutionStart,
+	buildCronPreDispatchFailure,
+	buildCronStabilityTimeoutFailure,
+	CRON_STABILITY_TIMEOUT_MS,
+	summarizeCronTurnTransitions,
+} from "./cron-execution-stamps";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { guestReminderCron } from "./cron-tool";
 import { type RuntimeCronHost } from "./runtime-cron";
@@ -771,7 +774,10 @@ assert.equal(
 	);
 	assert.ok(start);
 	assert.deepEqual(
-		buildCronStabilityTimeoutFailure(start!, 1_900_000_030_000),
+		buildCronStabilityTimeoutFailure(
+			start!,
+			1_900_000_000_000 + CRON_STABILITY_TIMEOUT_MS,
+		),
 		{
 			phase: "finished",
 			fireKey: "cron:sched-2:1900000000",
@@ -781,7 +787,7 @@ assert.equal(
 			finishedAt: "2030-03-17T17:47:10.000Z",
 			status: "failure",
 			transitions: { dispatched: false, stability: "timeout" },
-			error: "conversation did not become stable within 30000ms",
+			error: `conversation did not become stable within ${CRON_STABILITY_TIMEOUT_MS}ms`,
 		},
 	);
 }
