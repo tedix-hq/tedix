@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { Toaster, toast } from "@/components/kumo/toast";
+import { AdapterPriorityControl } from "./app-adapter-actions";
 import { AdapterSecretsDialog } from "./app-adapter-secret-bindings";
 import { ToolCreateDialog } from "./app-tool-create-dialog";
 import { AppToolsPage } from "./app-tools-page";
@@ -9,6 +11,7 @@ import { AppToolsPage } from "./app-tools-page";
 const api = vi.hoisted(() => ({
 	tools: vi.fn(),
 	adapters: vi.fn(),
+	updateAdapter: vi.fn(),
 	gateway: vi.fn(),
 	reviews: vi.fn(),
 	preflight: vi.fn(),
@@ -28,7 +31,7 @@ vi.mock("@/lib/api", () => ({
 			create: api.create,
 		},
 		apps: { list: vi.fn() },
-		appAdapters: { list: api.adapters },
+		appAdapters: { list: api.adapters, update: api.updateAdapter },
 		mcpServer: { previewToolScopes: api.gateway },
 		adapterBindings: {
 			listByAdapter: api.listBindings,
@@ -46,6 +49,55 @@ vi.mock("@tanstack/react-router", async (original) => ({
 vi.mock("@/lib/app-permissions", () => ({
 	useCanManageApps: () => true,
 }));
+
+it("shows the server's reason when a priority save is refused", async () => {
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const reason = "Adapter not found";
+	api.updateAdapter.mockRejectedValueOnce(new Error(reason));
+	const client = new QueryClient();
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<AdapterPriorityControl
+						appId="11111111-1111-4111-8111-111111111111"
+						adapterId="22222222-2222-4222-8222-222222222222"
+						adapterLabel="Shopify"
+						canManage
+						priority={0}
+					/>
+					<Toaster />
+				</QueryClientProvider>,
+			),
+		);
+		const input = host.querySelector("input")!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input, "5");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () =>
+			host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
+		);
+
+		const outlet = document.querySelector("[data-os-toast-outlet]");
+		expect(
+			outlet?.querySelector("[data-kumo-part='content']")?.textContent,
+		).toBe(`Could not set adapter priority${reason}`);
+	} finally {
+		await act(async () => {
+			toast.dismiss();
+			root.unmount();
+		});
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
 
 it("locks both safety choices while checking or saving a new tool", async () => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

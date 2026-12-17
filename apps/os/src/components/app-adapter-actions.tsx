@@ -16,6 +16,7 @@ import { toast } from "@/components/kumo/toast";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { osApi } from "@/lib/api";
 import { APPS_MANAGE_DENIED_REASON } from "@/lib/app-permissions";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 const MAX_PRIORITY = 1000;
@@ -53,7 +54,10 @@ export function AdapterPriorityControl({
 			setDraft(null);
 			toast.success(`${adapterLabel} priority set to ${value}`);
 		},
-		onError: () => toast.error("Failed to set adapter priority"),
+		onError: (error) =>
+			toast.error("Could not set adapter priority", {
+				description: errorMessage(error, "Try again."),
+			}),
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.appAdapters() });
 		},
