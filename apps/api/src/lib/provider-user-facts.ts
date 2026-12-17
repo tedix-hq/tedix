@@ -72,7 +72,7 @@ export async function loadProviderUser(
 				DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY,
 				DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
 			},
-			{ deadline },
+			{ deadline, idempotent: true, ...PROVIDER_ATTEMPT },
 		).management.user.loadByUserId(descopeUserId);
 		if (!user.ok || !user.data) return { denied: "provider_unavailable" };
 		return { facts: providerUserFacts(user.data) };

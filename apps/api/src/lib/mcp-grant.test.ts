@@ -3,6 +3,7 @@ import {
 	VerifyHumanMcpGrantResultSchema,
 } from "@tedix/api-contract/schemas/mcp-grant";
 import { MCP_GRANULAR_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
+import { getManagementClient } from "@tedix/auth/client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	revokeHumanMcpConsent,
@@ -158,7 +159,7 @@ vi.mock("@tedix/db/queries/member-memberships", () => ({
 	getOrganizationAggregatorGateways: mocks.getOrganizationAggregatorGateways,
 }));
 vi.mock("@tedix/auth/client", () => ({
-	getManagementClient: () => ({
+	getManagementClient: vi.fn(() => ({
 		management: {
 			user: { loadByUserId: mocks.loadByUserId },
 			inboundApplication: {
@@ -166,7 +167,7 @@ vi.mock("@tedix/auth/client", () => ({
 				deleteConsents: mocks.deleteConsents,
 			},
 		},
-	}),
+	})),
 }));
 
 // Cases change provider answers between calls; each starts with no kept facts.
@@ -1561,6 +1562,13 @@ describe("explicit human platform administration", () => {
 		await expect(
 			verifyHumanMcpGrant({} as never, env, request),
 		).resolves.toMatchObject({ allowed: true });
+		// The live role read must be able to recover from a stalled first copy.
+		expect(getManagementClient).toHaveBeenLastCalledWith(expect.anything(), {
+			deadline: expect.any(Number),
+			idempotent: true,
+			timeoutMs: 700,
+			minAttemptMs: 500,
+		});
 		expect(mocks.loadByUserId).toHaveBeenCalledTimes(2);
 		expect(mocks.searchConsents).toHaveBeenCalledTimes(1);
 		expect(mocks.searchDescopeMcpServerClients).toHaveBeenCalledTimes(1);
