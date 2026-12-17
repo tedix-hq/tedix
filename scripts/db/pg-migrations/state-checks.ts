@@ -1,12 +1,12 @@
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
-import { RolloutError } from "./schema-rollout.ts";
+import type { PgQuery } from "../core-copy.ts";
+import { RolloutError } from "./errors.ts";
 import type {
 	ReviewedExtensionExpectation,
 	ReviewedForeignKeyExpectation,
 	ReviewedIndexExpectation,
 	ReviewedTableColumnExpectation,
 	ReviewedTableExpectation,
-} from "./schema-statements.ts";
+} from "./statements.ts";
 
 export interface ExtensionState {
 	name: string;

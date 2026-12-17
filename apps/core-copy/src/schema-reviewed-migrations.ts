@@ -2,7 +2,7 @@ import {
 	MEMORY_RECALL_VECTOR_DIGEST,
 	MEMORY_RECALL_VECTOR_MIGRATION,
 } from "./schema-rollout.ts";
-import type { ReviewedAdditiveMigration } from "./schema-statements.ts";
+import type { ReviewedAdditiveMigration } from "../../../scripts/db/pg-migrations/statements.ts";
 
 /**
  * Immutable allowlist of reviewed additive rollout operations pinned by exact

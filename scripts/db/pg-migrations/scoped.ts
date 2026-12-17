@@ -36,18 +36,20 @@
  *   not-ready, not-live or differently-defined index, a table that differs, or
  *   a different or unvalidated constraint fails closed and is never dropped or
  *   altered, and an in-progress index build blocks the call.
- * - The ledger records only migrations actually applied, so deferred bundled
- *   migrations are never executed or written.
+ * - The ledger records only migrations actually applied, with the SHA-256 of
+ *   each file, so deferred bundled migrations are never executed or written.
+ *   Like the ordinary runner, it refuses when a ledgered file changed.
  */
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
-import { isRetryableLockError } from "./capture.ts";
-import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
-import { REVIEWED_ADDITIVE_MIGRATIONS } from "./schema-reviewed-migrations.ts";
+import type { PgQuery } from "../core-copy.ts";
 import {
-	withSchemaRolloutLock,
-	type SchemaLockHandle,
-} from "./schema-rollout-lock.ts";
-import { RolloutError } from "./schema-rollout.ts";
+	checkHistory,
+	insertLedgerRow,
+	prepareLedger,
+	readLedger,
+	type LedgerHistory,
+} from "./ledger.ts";
+import { withSchemaRolloutLock, type SchemaLockHandle } from "./lock.ts";
+import { isRetryableLockError, RolloutError } from "./errors.ts";
 import {
 	assertExtensionMatches,
 	assertForeignKeyMatches,
@@ -60,7 +62,7 @@ import {
 	tableState,
 	type ForeignKeyState,
 	type TableState,
-} from "./schema-state-checks.ts";
+} from "./state-checks.ts";
 import {
 	applyReviewedAlter,
 	classifyStatement,
@@ -72,7 +74,7 @@ import {
 	type ReviewedStatementExpectation,
 	type ReviewedTableExpectation,
 	type StatementReceipt,
-} from "./schema-statements.ts";
+} from "./statements.ts";
 
 export interface RolloutOptions {
 	/** Per-statement lock_timeout in milliseconds (default 10_000). */
@@ -85,10 +87,13 @@ export interface RolloutOptions {
 	leaseTtlMs?: number;
 	/** Test hook: replaces the real timer. */
 	wait?: (ms: number) => Promise<unknown>;
-	/** Test seam: override the certified migration manifest. */
-	migrations?: { name: string; sql: string }[];
-	/** Test seam: override the reviewed additive migration registry. */
-	reviewedMigrations?: Readonly<Record<string, ReviewedAdditiveMigration>>;
+}
+
+export interface ScopedRolloutOptions extends RolloutOptions {
+	/** The certified migration manifest. */
+	migrations: readonly { name: string; sql: string }[];
+	/** Reviewed additive migrations, pinned by digest and catalog expectations. */
+	reviewedMigrations: Readonly<Record<string, ReviewedAdditiveMigration>>;
 }
 
 export interface MigrationReceipt {
@@ -102,6 +107,7 @@ export interface RolloutResult {
 	applied: string[];
 	alreadyApplied: number;
 	total: number;
+	history: LedgerHistory;
 	migrations: MigrationReceipt[];
 }
 
@@ -163,7 +169,7 @@ interface PlannedReviewedMigration {
 
 function planReviewedMigrations(
 	only: string[],
-	manifest: { name: string; sql: string }[],
+	manifest: readonly { name: string; sql: string }[],
 	reviewedRegistry: Readonly<Record<string, ReviewedAdditiveMigration>>,
 ): PlannedReviewedMigration[] {
 	if (!Array.isArray(only) || only.length === 0)
@@ -679,11 +685,7 @@ async function applyUnledgeredMigration(
 	}
 
 	await lock.renew();
-	await query(
-		`INSERT INTO core_copy_migrations (name) VALUES ($1)
-		ON CONFLICT (name) DO NOTHING`,
-		[migration.name],
-	);
+	await insertLedgerRow(query, migration.name, sha256);
 	return receipt;
 }
 
@@ -691,24 +693,20 @@ async function applyUnledgeredMigration(
 async function runSchemaScopedStages(
 	query: PgQuery,
 	planned: PlannedReviewedMigration[],
-	manifestLength: number,
+	manifest: readonly { name: string; sql: string }[],
 	context: Omit<SchemaApplyContext, "lock" | "query">,
 	lock: SchemaLockHandle,
 ): Promise<RolloutResult> {
-	await query(
-		`CREATE TABLE IF NOT EXISTS core_copy_migrations (
-			name text PRIMARY KEY,
-			applied_at timestamptz NOT NULL DEFAULT now()
-		)`,
-		[],
-	);
-	const applied = await query(`SELECT name FROM core_copy_migrations`, []);
-	const done = new Set(applied.rows.map((row) => String(row.name)));
+	await prepareLedger(query);
+	const ledger = await readLedger(query);
+	const history = checkHistory(ledger, manifest);
+	const done = new Set(ledger.keys());
 	const result: RolloutResult = {
 		scoped: true,
 		applied: [],
 		alreadyApplied: 0,
-		total: manifestLength,
+		total: manifest.length,
+		history,
 		migrations: [],
 	};
 	const executionContext: SchemaApplyContext = { ...context, query, lock };
@@ -730,11 +728,10 @@ async function runSchemaScopedStages(
 export async function applySchemaScoped(
 	query: PgQuery,
 	only: string[],
-	options: RolloutOptions = {},
+	options: ScopedRolloutOptions,
 ): Promise<RolloutResult> {
-	const manifest = options.migrations ?? CORE_COPY_MIGRATIONS;
-	const reviewedRegistry =
-		options.reviewedMigrations ?? REVIEWED_ADDITIVE_MIGRATIONS;
+	const manifest = options.migrations;
+	const reviewedRegistry = options.reviewedMigrations;
 
 	// Preflight every requested migration (allowlist, immutable SHA-256 digest,
 	// and statement classification) before acquiring any lock or running any DDL.
@@ -752,8 +749,7 @@ export async function applySchemaScoped(
 	return withSchemaRolloutLock(
 		query,
 		"scoped",
-		(lock) =>
-			runSchemaScopedStages(query, planned, manifest.length, context, lock),
+		(lock) => runSchemaScopedStages(query, planned, manifest, context, lock),
 		{ leaseTtlMs: options.leaseTtlMs },
 	);
 }

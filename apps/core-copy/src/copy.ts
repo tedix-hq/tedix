@@ -21,10 +21,18 @@ import {
 	type DeltaPhase,
 	type DeltaProgress,
 } from "./store.ts";
-import { applySchemaScoped, type RolloutOptions } from "./schema-apply.ts";
-import { DEFERRED_BUNDLED_MIGRATIONS, RolloutError } from "./schema-rollout.ts";
-import { migrationSha256 } from "./schema-statements.ts";
-import { withSchemaRolloutLock } from "./schema-rollout-lock.ts";
+import { RolloutError } from "../../../scripts/db/pg-migrations/errors.ts";
+import {
+	applyMigrations,
+	type ApplyMigrationsOptions,
+} from "../../../scripts/db/pg-migrations/runner.ts";
+import {
+	applySchemaScoped,
+	type RolloutOptions,
+} from "../../../scripts/db/pg-migrations/scoped.ts";
+import type { ReviewedAdditiveMigration } from "../../../scripts/db/pg-migrations/statements.ts";
+import { DEFERRED_BUNDLED_MIGRATIONS } from "./schema-rollout.ts";
+import { REVIEWED_ADDITIVE_MIGRATIONS } from "./schema-reviewed-migrations.ts";
 
 type Row = Record<string, unknown>;
 type Scalar = string | number | null;
@@ -88,20 +96,18 @@ export function isD1Overloaded(error: unknown): boolean {
 }
 
 /**
- * Applies packages/db/drizzle-pg migrations in order and records each applied
- * name in core_copy_migrations. Already-applied names are skipped, so repeat
- * calls are idempotent. Statements run in file order; a failure mid-migration
- * leaves the ledger untouched and the next call retries that migration.
+ * Ship's schema step (POST /schema) and the self-host install: applies
+ * packages/db/drizzle-pg migrations through the Postgres migration runner in
+ * scripts/db/pg-migrations with this release's manifest, deferred registry
+ * and reviewed additive registry.
  *
- * Both ordinary and scoped paths serialize on the same Hyperdrive-compatible
- * Postgres lease. Ordinary apply refuses to run while any deferred bundled
- * migration (such as a pending migration with unrelated drops) is unapplied
- * unless explicitly authorized via `allowDeferred`.
- *
- * With `only`, the call instead takes the guarded additive route in
- * schema-apply.ts: only explicitly reviewed migrations bound to immutable
- * SHA-256 digests, serialized, catalog-validated on both apply and replay, and
- * the ledger records just the names actually applied.
+ * Without `only`, runner.ts applies pending migrations in name order, each
+ * atomically with its digest-bearing ledger row (step by step for
+ * CONCURRENTLY files), and refuses while a deferred migration is pending
+ * unless `allowDeferred`, `deferredOnly` or `regularOnly` says otherwise.
+ * With `only`, scoped.ts takes the guarded additive route: only reviewed
+ * migrations pinned by SHA-256, catalog-validated on apply and replay.
+ * Both serialize on the same Hyperdrive-compatible Postgres lease.
  */
 export async function applySchema(
 	query: PgQuery,
@@ -115,6 +121,12 @@ export async function applySchema(
 		 * ones pending; never executes a deferred migration.
 		 */
 		regularOnly?: boolean;
+		/** Test seam: the certified migration manifest. */
+		migrations?: readonly { name: string; sql: string }[];
+		/** Test seam: the reviewed additive registry. */
+		reviewedMigrations?: Readonly<Record<string, ReviewedAdditiveMigration>>;
+		/** Test seam: interrupt an ordinary run at a named point. */
+		fault?: ApplyMigrationsOptions["fault"];
 	} & RolloutOptions = {},
 ) {
 	const modes = [
@@ -129,152 +141,23 @@ export async function applySchema(
 			400,
 		);
 	}
+	const migrations = options.migrations ?? CORE_COPY_MIGRATIONS;
 	if (options.only !== undefined)
-		return applySchemaScoped(query, options.only, options);
-
-	const authorizedDeferred = new Set<string>();
-	if (options.deferredOnly !== undefined) {
-		if (options.deferredOnly.length === 0)
-			throw new RolloutError(
-				'"deferredOnly" must name at least one deferred migration',
-				400,
-			);
-		for (const name of options.deferredOnly) {
-			if (!DEFERRED_BUNDLED_MIGRATIONS[name])
-				throw new RolloutError(
-					`"deferredOnly" names no deferred bundled migration: ${name}`,
-					400,
-				);
-			authorizedDeferred.add(name);
-		}
-	}
-	if (options.allowDeferred !== undefined) {
-		if (
-			!Array.isArray(options.allowDeferred) ||
-			options.allowDeferred.length === 0
-		) {
-			throw new RolloutError(
-				'"allowDeferred" must name at least one deferred migration',
-				400,
-			);
-		}
-		for (const name of options.allowDeferred) {
-			if (!DEFERRED_BUNDLED_MIGRATIONS[name]) {
-				throw new RolloutError(
-					`"allowDeferred" names no deferred bundled migration: ${name}`,
-					400,
-				);
-			}
-			authorizedDeferred.add(name);
-		}
-	}
-
-	const manifest = options.migrations ?? CORE_COPY_MIGRATIONS;
-	return withSchemaRolloutLock(
-		query,
-		"ordinary",
-		async (lock) => {
-			await query(
-				`CREATE TABLE IF NOT EXISTS core_copy_migrations (
-					name text PRIMARY KEY,
-					applied_at timestamptz NOT NULL DEFAULT now()
-				)`,
-				[],
-			);
-			const applied = await query(`SELECT name FROM core_copy_migrations`, []);
-			const done = new Set(applied.rows.map((row) => String(row.name)));
-			let pending = manifest.filter((m) => !done.has(m.name));
-			if (options.deferredOnly !== undefined) {
-				// Run only the named deferred migrations, and only when no regular
-				// migration is waiting, so nothing runs out of order.
-				const regular = pending.filter(
-					(m) => !DEFERRED_BUNDLED_MIGRATIONS[m.name],
-				);
-				if (regular.length > 0)
-					throw new RolloutError(
-						`"deferredOnly" refused because regular migration(s) are pending: ${regular.map((m) => m.name).join(", ")}`,
-						409,
-					);
-				const notPending = [...authorizedDeferred].filter(
-					(name) => !pending.some((m) => m.name === name),
-				);
-				if (notPending.length > 0)
-					throw new RolloutError(
-						`"deferredOnly" names migration(s) that are not pending: ${notPending.join(", ")}`,
-						409,
-					);
-				pending = pending.filter((m) => authorizedDeferred.has(m.name));
-			}
-
-			// regularOnly: deferred migrations stay pending and are reported, never run.
-			let heldDeferred: string[] = [];
-			if (options.regularOnly) {
-				heldDeferred = pending
-					.filter((m) => Boolean(DEFERRED_BUNDLED_MIGRATIONS[m.name]))
-					.map((m) => m.name);
-				pending = pending.filter((m) => !DEFERRED_BUNDLED_MIGRATIONS[m.name]);
-			}
-
-			const blockedDeferred = pending.filter(
-				(m) =>
-					Boolean(DEFERRED_BUNDLED_MIGRATIONS[m.name]) &&
-					!authorizedDeferred.has(m.name),
-			);
-			if (blockedDeferred.length > 0) {
-				const names = blockedDeferred.map((m) => m.name).join(", ");
-				throw new RolloutError(
-					`Ordinary schema apply refused because deferred bundled migration(s) are pending: ${names}. ` +
-						`Use {"only": [...]} for reviewed additive migrations or explicitly authorize via {"allowDeferred": [...]}`,
-					409,
-				);
-			}
-			for (const migration of pending) {
-				const deferred = DEFERRED_BUNDLED_MIGRATIONS[migration.name];
-				if (!deferred) continue;
-				const actualSha = migrationSha256(migration.sql);
-				if (actualSha !== deferred.sha256) {
-					throw new RolloutError(
-						`Deferred migration ${migration.name} digest mismatch ` +
-							`(actual: ${actualSha}; expected: ${deferred.sha256})`,
-						409,
-					);
-				}
-			}
-
-			const ran: string[] = [];
-			for (const migration of pending) {
-				await lock.renew();
-				for (const statement of migration.sql
-					.split(/-->\s*statement-breakpoint/)
-					.map((part) => part.trim())
-					.filter(Boolean)) {
-					try {
-						await query(statement, []);
-					} catch (error) {
-						const message =
-							error instanceof Error ? error.message : String(error);
-						throw new Error(
-							`Migration ${migration.name} failed: ${message}\n${statement.slice(0, 200)}`,
-						);
-					}
-				}
-				await lock.renew();
-				await query(
-					`INSERT INTO core_copy_migrations (name) VALUES ($1)
-					ON CONFLICT (name) DO NOTHING`,
-					[migration.name],
-				);
-				ran.push(migration.name);
-			}
-			return {
-				applied: ran,
-				alreadyApplied: manifest.length - ran.length - heldDeferred.length,
-				total: manifest.length,
-				...(options.regularOnly ? { deferredPending: heldDeferred } : {}),
-			};
-		},
-		{ leaseTtlMs: options.leaseTtlMs },
-	);
+		return applySchemaScoped(query, options.only, {
+			...options,
+			migrations,
+			reviewedMigrations:
+				options.reviewedMigrations ?? REVIEWED_ADDITIVE_MIGRATIONS,
+		});
+	return applyMigrations(query, {
+		migrations,
+		deferred: DEFERRED_BUNDLED_MIGRATIONS,
+		allowDeferred: options.allowDeferred,
+		deferredOnly: options.deferredOnly,
+		regularOnly: options.regularOnly,
+		leaseTtlMs: options.leaseTtlMs,
+		fault: options.fault,
+	});
 }
 
 function blankedRead(ports: CopyPorts, table: CoreCopyTable) {

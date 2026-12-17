@@ -163,10 +163,31 @@ it loads no environment files and has no connection credentials. Keep this
 history separate from the D1 migrations. Its first migration represents the
 scaffold, including the outstanding lane reviews above, not a production cutover.
 
-The Postgres ledger is `core_copy_migrations`: the core-copy Worker's
-`applySchema` (POST `/schema`) applies pending `drizzle-pg` migrations in name
-order and records each applied name there. An operator calls it; no deploy
-step does, so apply a Postgres migration before deploying code that needs it. The tool-metadata publication fence
+The Postgres ledger is `core_copy_migrations`: the migration runner in
+`scripts/db/pg-migrations` (Ship calls it through the core-copy Worker's POST
+`/schema`; the self-host install calls it directly) applies pending
+`drizzle-pg` migrations in name order and records each name with the SHA-256
+of its file. Ship applies them before it deploys the API that needs them.
+How the runner applies a file:
+
+- A plain file runs in one transaction together with its ledger row.
+- A file that is one `BEGIN; … COMMIT;` block runs the same way: the runner
+  uses that block as its transaction.
+- A file with `CREATE INDEX CONCURRENTLY` or `DROP INDEX CONCURRENTLY` runs
+  step by step. Give each such statement its own `--> statement-breakpoint`
+  chunk. Other chunks commit with a row in `core_copy_migration_steps`, so a
+  rerun skips finished steps. The runner records the start of each concurrent
+  index build and checks the index in PostgreSQL before recording completion.
+  A file whose chunks must commit separately (add
+  a constraint `NOT VALID`, then `VALIDATE` it) also runs step by step when
+  its deferred entry in `apps/core-copy/src/schema-rollout.ts` sets
+  `commitPerChunk`.
+- The runner refuses other shapes, such as several transactions in one file,
+  `CONCURRENTLY` inside a `BEGIN` block, or `VACUUM`.
+
+Never edit an applied migration: the runner refuses to run when a recorded
+digest no longer matches its file. Rows recorded before digests existed have
+no digest and are reported as `unverifiedHistorical`. The tool-metadata publication fence
 reads that ledger through `readMigrationPublicationRevision` in
 `src/queries/migration-inspection.ts`, which returns the D1
 `tedix_drizzle_migrations` head on D1 and the `core_copy_migrations` head on

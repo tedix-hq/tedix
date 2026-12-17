@@ -10,6 +10,7 @@
  * two relations at once, eliminating multi-table lock-order deadlocks.
  */
 import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import { isRetryableLockError } from "../../../scripts/db/pg-migrations/errors.ts";
 
 export type CaptureAction = "attach" | "detach";
 
@@ -43,14 +44,6 @@ const DEFAULT_RETRY_DELAY_MS = 150;
 const defaultWait = (ms: number) =>
 	new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export function isRetryableLockError(error: unknown): boolean {
-	if (!error || typeof error !== "object") return false;
-	const code = (error as { code?: unknown }).code;
-	if (code === "55P03" || code === "40P01") return true;
-	const message = error instanceof Error ? error.message : String(error ?? "");
-	return /lock timeout|deadlock detected/i.test(message);
-}
-
 function targetListQuery(action: CaptureAction): string {
 	if (action === "attach") {
 		return `SELECT n.nspname AS schema_name, c.relname AS table_name
@@ -59,7 +52,7 @@ function targetListQuery(action: CaptureAction): string {
 		WHERE n.nspname IN ('public', 'catalog')
 			AND c.relkind IN ('r', 'p')
 			AND NOT c.relispartition
-			AND c.relname NOT IN ('cutover_changes', 'core_copy_migrations', 'core_copy_schema_locks')
+			AND c.relname NOT IN ('cutover_changes', 'core_copy_migrations', 'core_copy_migration_steps', 'core_copy_schema_locks')
 		ORDER BY n.nspname, c.relname`;
 	}
 	return `SELECT n.nspname AS schema_name, c.relname AS table_name

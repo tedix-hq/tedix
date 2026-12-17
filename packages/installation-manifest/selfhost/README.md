@@ -100,10 +100,15 @@ bun scripts/selfhost/install-schema.ts install --database-url "$CORE_DATABASE_UR
 bun scripts/selfhost/install-schema.ts check   --database-url "$CORE_DATABASE_URL"
 ```
 
-`install` applies `packages/db/drizzle-pg` through core-copy's `applySchema`,
-the code behind Ship's schema step. It takes the same rollout lock, records
-each migration in `core_copy_migrations`, and skips ones already recorded, so
-running it again is safe. `check` runs the API's own gate (`postgresSchemaIssue`
+`install` applies `packages/db/drizzle-pg` through the Postgres migration
+runner in `scripts/db/pg-migrations`, the code behind Ship's schema step. It
+takes the same rollout lock, records each migration and the SHA-256 of its
+file in `core_copy_migrations`, and skips ones already recorded. Each
+migration commits together with its ledger row; a migration that builds
+indexes `CONCURRENTLY` records each finished step. If an install stops
+partway, run `install` again: it continues from the first unfinished
+migration or step. It refuses to run when a recorded migration file has
+changed since it was applied. `check` runs the API's own gate (`postgresSchemaIssue`
 in `apps/api/src/core-schema.ts`) and exits 3 when the API would answer
 `503 schema_behind`. `--seed` adds one fictional organization
 (`org_selfhost_demo`). Run `install` before starting a newer API.

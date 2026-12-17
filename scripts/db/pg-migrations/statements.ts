@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
-import { RolloutError } from "./schema-rollout.ts";
+import type { PgQuery } from "../core-copy.ts";
+import { RolloutError } from "./errors.ts";
 
 export interface ReviewedIndexKeyExpectation {
 	pos: number;
@@ -165,7 +165,7 @@ export function splitStatements(sql: string): string[] {
 		.filter((part) => part.length > 0);
 }
 
-function parseCreateIndexHead(statement: string): ParsedIndexHead {
+export function parseCreateIndexHead(statement: string): ParsedIndexHead {
 	const trimmed = statement.trim();
 	const head = new RegExp(
 		`^create\\s+(unique\\s+)?index\\s+(concurrently\\s+)?` +

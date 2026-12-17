@@ -1,8 +1,6 @@
 import type { PgQuery } from "../../../scripts/db/core-copy.ts";
-import {
-	MEMORY_RECALL_VECTOR_MIGRATION,
-	RolloutError,
-} from "./schema-rollout.ts";
+import { RolloutError } from "../../../scripts/db/pg-migrations/errors.ts";
+import { MEMORY_RECALL_VECTOR_MIGRATION } from "./schema-rollout.ts";
 
 export async function backfillMemoryRecallVector(
 	query: PgQuery,

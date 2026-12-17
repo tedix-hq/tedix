@@ -4,9 +4,12 @@
  *   bun scripts/selfhost/install-schema.ts install --database-url <url> [--at <commit>] [--seed] [--allow-deferred a,b]
  *   bun scripts/selfhost/install-schema.ts check   --database-url <url> [--at <commit>]
  *
- * `install` applies packages/db/drizzle-pg through core-copy's `applySchema`,
- * the code behind Ship's schema step, so the ledger (`core_copy_migrations`),
- * the rollout lock and the deferred-migration rule are the production ones.
+ * `install` applies packages/db/drizzle-pg through the Postgres migration
+ * runner (scripts/db/pg-migrations/runner.ts), the code behind Ship's schema
+ * step, so the ledger (`core_copy_migrations`, with each file's SHA-256), the
+ * rollout lock, the deferred-migration rule and the history check are the
+ * production ones. Each migration commits with its ledger row, so an
+ * interrupted install resumes by running `install` again.
  * `check` runs the API's own gate (`postgresSchemaIssue`, apps/api/src/core-schema.ts)
  * and exits 3 when the API would answer 503 `schema_behind`.
  * `--at <commit>` uses that commit's migration list and required-migration
@@ -21,9 +24,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { applySchema } from "../../apps/core-copy/src/copy.ts";
 import { hyperdriveQuery } from "../../apps/core-copy/src/hyperdrive-query.ts";
 import { DEFERRED_BUNDLED_MIGRATIONS } from "../../apps/core-copy/src/schema-rollout.ts";
+import { applyMigrations } from "../db/pg-migrations/runner.ts";
 
 const SEED_ORGANIZATION = {
 	id: "org_selfhost_demo",
@@ -81,10 +84,14 @@ async function install(
 			(name) => DEFERRED_BUNDLED_MIGRATIONS[name],
 		);
 		const allowDeferred = allow ?? (fresh ? deferred : []);
-		const result = await applySchema(query, {
+		const result = await applyMigrations(query, {
 			migrations: CORE_COPY_MIGRATIONS,
+			deferred: DEFERRED_BUNDLED_MIGRATIONS,
 			...(allowDeferred.length ? { allowDeferred } : {}),
 		});
+		const modes: Record<string, number> = {};
+		for (const { mode } of result.receipts)
+			modes[mode] = (modes[mode] ?? 0) + 1;
 		console.log(
 			JSON.stringify({
 				event: "schema_installed",
@@ -93,6 +100,9 @@ async function install(
 				alreadyApplied: result.alreadyApplied,
 				total: result.total,
 				head: CORE_COPY_MIGRATIONS.at(-1)?.name,
+				modes,
+				verifiedHistory: result.history.verified,
+				unverifiedHistorical: result.history.unverifiedHistorical.length,
 			}),
 		);
 		if (seed) {

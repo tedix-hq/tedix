@@ -1,0 +1,316 @@
+/**
+ * Plans how one drizzle-pg migration file runs. A lexer splits the file into
+ * top-level statements (single-quoted, E'' and dollar-quoted strings, quoted
+ * identifiers and comments never split a statement), grouped by drizzle's
+ * `--> statement-breakpoint` comments, and the plan picks one of three modes:
+ *
+ * - transactional: no transaction control and nothing that must run outside a
+ *   transaction. The runner applies the whole file and its ledger row in one
+ *   transaction.
+ * - transaction-owning: the file is exactly one BEGIN … COMMIT block. The
+ *   runner adopts that block as its own transaction, so the ledger row commits
+ *   with it.
+ * - stepwise: the file holds CREATE/DROP INDEX CONCURRENTLY, which PostgreSQL
+ *   refuses inside a transaction. Each such statement must be alone in its
+ *   chunk; every other chunk commits atomically with a step row. A reviewed
+ *   file that must commit chunk by chunk (NOT VALID, then VALIDATE) is planned
+ *   stepwise through `commitPerChunk`.
+ *
+ * Any other shape (VACUUM, several transactions in one file, CONCURRENTLY
+ * mixed into a chunk or a BEGIN block) is refused before any lock or DDL.
+ */
+import { RolloutError } from "./errors.ts";
+
+export interface ScriptStatement {
+	/** Original text, without the terminating semicolon. */
+	text: string;
+	/**
+	 * The statement with comments and string contents removed, unquoted words
+	 * lowercased and quoted identifiers kept as written.
+	 */
+	code: string;
+}
+
+/** Statements in breakpoint order; empty chunks are dropped. */
+export function splitScript(sql: string): ScriptStatement[][] {
+	const chunks: ScriptStatement[][] = [];
+	let chunk: ScriptStatement[] = [];
+	// Index of the statement's first character outside comments, or -1.
+	let start = -1;
+	let code = "";
+	const flushStatement = (end: number) => {
+		const normalized = code.replace(/\s+/g, " ").trim();
+		if (normalized.length > 0 && start !== -1)
+			chunk.push({ text: sql.slice(start, end).trim(), code: normalized });
+		code = "";
+		start = -1;
+	};
+	const flushChunk = () => {
+		if (chunk.length > 0) chunks.push(chunk);
+		chunk = [];
+	};
+	const isIdent = (ch: string | undefined) =>
+		ch !== undefined && /[A-Za-z0-9_$]/.test(ch);
+	const begin = (at: number) => {
+		if (start === -1) start = at;
+	};
+
+	let i = 0;
+	while (i < sql.length) {
+		const ch = sql[i]!;
+		const next = sql[i + 1];
+		if (ch === "-" && next === "-") {
+			const end = sql.indexOf("\n", i);
+			const stop = end === -1 ? sql.length : end;
+			if (/^-->\s*statement-breakpoint/.test(sql.slice(i, stop))) {
+				flushStatement(i);
+				flushChunk();
+			}
+			code += " ";
+			i = stop;
+			continue;
+		}
+		if (ch === "/" && next === "*") {
+			let depth = 1;
+			let j = i + 2;
+			while (j < sql.length && depth > 0) {
+				if (sql[j] === "/" && sql[j + 1] === "*") {
+					depth += 1;
+					j += 2;
+				} else if (sql[j] === "*" && sql[j + 1] === "/") {
+					depth -= 1;
+					j += 2;
+				} else j += 1;
+			}
+			if (depth > 0)
+				throw new RolloutError("Unterminated block comment in migration", 400);
+			code += " ";
+			i = j;
+			continue;
+		}
+		if (ch === "'") {
+			begin(i);
+			const escapes =
+				(sql[i - 1] === "E" || sql[i - 1] === "e") && !isIdent(sql[i - 2]);
+			let j = i + 1;
+			for (;;) {
+				if (j >= sql.length)
+					throw new RolloutError("Unterminated string in migration", 400);
+				if (escapes && sql[j] === "\\") {
+					j += 2;
+					continue;
+				}
+				if (sql[j] === "'") {
+					if (sql[j + 1] === "'") {
+						j += 2;
+						continue;
+					}
+					break;
+				}
+				j += 1;
+			}
+			code += "''";
+			i = j + 1;
+			continue;
+		}
+		if (ch === '"') {
+			begin(i);
+			let j = i + 1;
+			for (;;) {
+				if (j >= sql.length)
+					throw new RolloutError(
+						"Unterminated quoted identifier in migration",
+						400,
+					);
+				if (sql[j] === '"') {
+					if (sql[j + 1] === '"') {
+						j += 2;
+						continue;
+					}
+					break;
+				}
+				j += 1;
+			}
+			code += sql.slice(i, j + 1);
+			i = j + 1;
+			continue;
+		}
+		if (ch === "$" && !isIdent(sql[i - 1])) {
+			const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
+			if (tag) {
+				begin(i);
+				const close = sql.indexOf(tag[0], i + tag[0].length);
+				if (close === -1)
+					throw new RolloutError(
+						`Unterminated dollar-quoted string ${tag[0]} in migration`,
+						400,
+					);
+				code += " $$ ";
+				i = close + tag[0].length;
+				continue;
+			}
+		}
+		if (ch === ";") {
+			flushStatement(i);
+			i += 1;
+			continue;
+		}
+		if (!/\s/.test(ch)) begin(i);
+		code += ch.toLowerCase();
+		i += 1;
+	}
+	flushStatement(sql.length);
+	flushChunk();
+	return chunks;
+}
+
+const TRANSACTION_CONTROL =
+	/^(begin|start transaction|commit|end|rollback|abort|savepoint|release|prepare transaction)\b/;
+const OPENS_TRANSACTION = /^(begin|start transaction)( transaction| work)?$/;
+const CLOSES_TRANSACTION = /^(commit|end)( transaction| work)?$/;
+const CONCURRENT_INDEX =
+	/^(create (unique )?index concurrently|drop index concurrently)\b/;
+/** Statements PostgreSQL runs only outside a transaction, with no recovery rule here. */
+const OUTSIDE_TRANSACTION =
+	/^(vacuum|create database|drop database|alter database .* set tablespace|alter system|create tablespace|drop tablespace|reindex\b.*\bconcurrently\b|alter table .* detach partition .* concurrently\b)/;
+
+export type StepwiseStep =
+	| { kind: "transactional"; statements: string[] }
+	| {
+			kind: "create-index-concurrently";
+			statement: string;
+			/** Index name; PostgreSQL creates it in the table's schema. */
+			name: string;
+			/** The table as the statement names it, for to_regclass(). */
+			table: string;
+			ifNotExists: boolean;
+	  }
+	| {
+			kind: "drop-index-concurrently";
+			statement: string;
+			/** The index as the statement names it, for to_regclass(). */
+			target: string;
+	  };
+
+export type MigrationPlan =
+	| { mode: "transactional"; chunks: string[][] }
+	| { mode: "transaction-owning"; chunks: string[][] }
+	| { mode: "stepwise"; steps: StepwiseStep[] };
+
+/** Joins statements so a trailing line comment can never swallow a separator. */
+export function chunkText(statements: string[]): string {
+	return statements.map((statement) => `${statement}\n;`).join("\n");
+}
+
+const NAME = `(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_$]*)`;
+const QUALIFIED = `${NAME}(?: ?\\. ?${NAME})?`;
+const CREATE_CONCURRENTLY = new RegExp(
+	`^create (?:unique )?index concurrently (if not exists )?(${NAME}) on (?:only )?(${QUALIFIED})[ (]`,
+);
+const DROP_CONCURRENTLY = new RegExp(
+	`^drop index concurrently (?:if exists )?(${QUALIFIED})(?: (?:cascade|restrict))?$`,
+);
+
+/** The identifier's value: quotes removed, or as PostgreSQL folded it. */
+export function unquoteIdentifier(name: string): string {
+	return name.startsWith('"') ? name.slice(1, -1).replaceAll('""', '"') : name;
+}
+
+function concurrentStep(
+	migration: string,
+	statement: ScriptStatement,
+): StepwiseStep {
+	const create = CREATE_CONCURRENTLY.exec(statement.code);
+	if (create)
+		return {
+			kind: "create-index-concurrently",
+			statement: statement.text,
+			name: unquoteIdentifier(create[2]!),
+			table: create[3]!.replaceAll(" ", ""),
+			ifNotExists: create[1] !== undefined,
+		};
+	const drop = DROP_CONCURRENTLY.exec(statement.code);
+	if (drop)
+		return {
+			kind: "drop-index-concurrently",
+			statement: statement.text,
+			target: drop[1]!.replaceAll(" ", ""),
+		};
+	throw new RolloutError(
+		`Migration ${migration} has a CONCURRENTLY statement the runner cannot read: ` +
+			statement.text.slice(0, 160),
+		400,
+	);
+}
+
+export function planMigration(
+	name: string,
+	sql: string,
+	options: { commitPerChunk?: boolean } = {},
+): MigrationPlan {
+	const chunks = splitScript(sql);
+	const statements = chunks.flat();
+	if (statements.length === 0)
+		throw new RolloutError(`Migration ${name} contains no statements`, 400);
+	const outside = statements.find(({ code }) => OUTSIDE_TRANSACTION.test(code));
+	if (outside)
+		throw new RolloutError(
+			`Migration ${name} runs a statement that must stay outside a transaction ` +
+				`and has no recovery rule in the runner: ${outside.text.slice(0, 160)}`,
+			400,
+		);
+	const control = statements.filter(({ code }) =>
+		TRANSACTION_CONTROL.test(code),
+	);
+	const concurrent = statements.filter(({ code }) =>
+		CONCURRENT_INDEX.test(code),
+	);
+
+	if (control.length > 0) {
+		const first = statements[0]!;
+		const last = statements.at(-1)!;
+		if (
+			concurrent.length > 0 ||
+			control.length !== 2 ||
+			!OPENS_TRANSACTION.test(first.code) ||
+			!CLOSES_TRANSACTION.test(last.code)
+		)
+			throw new RolloutError(
+				`Migration ${name} controls transactions but is not one BEGIN … COMMIT ` +
+					`block without CONCURRENTLY statements; the runner cannot apply it atomically`,
+				400,
+			);
+		const inner = chunks
+			.map((chunk) =>
+				chunk
+					.filter((statement) => statement !== first && statement !== last)
+					.map(({ text }) => text),
+			)
+			.filter((chunk) => chunk.length > 0);
+		if (inner.length === 0)
+			throw new RolloutError(`Migration ${name} contains no statements`, 400);
+		return { mode: "transaction-owning", chunks: inner };
+	}
+
+	if (concurrent.length === 0 && !options.commitPerChunk)
+		return {
+			mode: "transactional",
+			chunks: chunks.map((chunk) => chunk.map(({ text }) => text)),
+		};
+
+	const steps: StepwiseStep[] = chunks.map((chunk) => {
+		const concurrentStatement = chunk.find(({ code }) =>
+			CONCURRENT_INDEX.test(code),
+		);
+		if (!concurrentStatement)
+			return { kind: "transactional", statements: chunk.map((s) => s.text) };
+		if (chunk.length !== 1)
+			throw new RolloutError(
+				`Migration ${name} mixes a CONCURRENTLY statement with other statements ` +
+					`in one chunk; give it its own statement-breakpoint`,
+				400,
+			);
+		return concurrentStep(name, concurrentStatement);
+	});
+	return { mode: "stepwise", steps };
+}

@@ -40,16 +40,19 @@ import {
 	releaseSchemaRolloutLock,
 	SCHEMA_LOCK_NAME,
 	withSchemaRolloutLock,
-} from "./schema-rollout-lock.ts";
+} from "../../../scripts/db/pg-migrations/lock.ts";
+import { RolloutError } from "../../../scripts/db/pg-migrations/errors.ts";
 import {
 	API_KEY_JSONB_GUARDS_MIGRATION,
 	DEFERRED_BUNDLED_MIGRATIONS,
 	MEMORY_RECALL_VECTOR_MIGRATION,
 	parseSchemaRequestBody,
 	RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
-	RolloutError,
 } from "./schema-rollout.ts";
-import { classifyStatement, migrationSha256 } from "./schema-statements.ts";
+import {
+	classifyStatement,
+	migrationSha256,
+} from "../../../scripts/db/pg-migrations/statements.ts";
 
 const noWait = () => Promise.resolve();
 

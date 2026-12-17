@@ -1,11 +1,5 @@
-export class RolloutError extends Error {
-	constructor(
-		message: string,
-		readonly status: number = 500,
-	) {
-		super(message);
-	}
-}
+import type { DeferredMigration } from "../../../scripts/db/pg-migrations/runner.ts";
+import { RolloutError } from "../../../scripts/db/pg-migrations/errors.ts";
 
 export type SchemaRequestOptions =
 	| {
@@ -78,19 +72,6 @@ export function parseSchemaRequestBody(rawBody: string): SchemaRequestOptions {
 	);
 }
 
-export interface DeferredBundledMigration {
-	name: string;
-	sha256: string;
-	reason: string;
-	/**
-	 * The migration removes database objects the previous release still uses,
-	 * so it runs only after the replacement code is live. Ship releases the
-	 * Workers first and files an owner decision. Without this flag, a pending
-	 * deferred migration holds the release.
-	 */
-	afterRelease?: true;
-}
-
 export const MEMORY_RECALL_VECTOR_MIGRATION =
 	"20261129200100_memory-recall-vector";
 export const MEMORY_RECALL_VECTOR_DIGEST =
@@ -110,7 +91,7 @@ export const RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION =
  * running accidentally during a guarded additive rollout.
  */
 export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
-	Record<string, DeferredBundledMigration>
+	Record<string, DeferredMigration>
 > = Object.freeze({
 	"20261129062012_work_items_delegation_root_index": Object.freeze({
 		name: "20261129062012_work_items_delegation_root_index",
@@ -157,6 +138,7 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		name: API_KEY_JSONB_GUARDS_MIGRATION,
 		sha256: "ceb9cf33a98bc3cbdc97f05739371e49c1bafc9dfbc73a3c4c083c21df536cee",
 		reason: "Repair API-key metadata spill and validate the CHECK after review",
+		commitPerChunk: true,
 	}),
 	[LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION]: Object.freeze({
 		name: LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,

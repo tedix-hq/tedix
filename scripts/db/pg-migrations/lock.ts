@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
-import { RolloutError } from "./schema-rollout.ts";
+import type { PgQuery } from "../core-copy.ts";
+import { RolloutError } from "./errors.ts";
 
 export interface SchemaLockReleaseOptions {
 	ownerId: string;

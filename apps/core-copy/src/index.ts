@@ -11,11 +11,11 @@ import {
 	parseSchemaLockReleaseBody,
 	releaseSchemaRolloutLock,
 	type SchemaLockReleaseOptions,
-} from "./schema-rollout-lock.ts";
+} from "../../../scripts/db/pg-migrations/lock.ts";
+import { RolloutError } from "../../../scripts/db/pg-migrations/errors.ts";
 import {
 	parseSchemaRequestBody,
 	RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
-	RolloutError,
 	type SchemaRequestOptions,
 } from "./schema-rollout.ts";
 import {
