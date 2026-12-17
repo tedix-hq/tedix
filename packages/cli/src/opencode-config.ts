@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
 	copyFileSync,
+	createWriteStream,
 	existsSync,
 	mkdirSync,
 	readFileSync,
@@ -10,6 +11,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { laneChildEnv } from "./lane-child-env";
@@ -20,6 +22,7 @@ import { withFileLockSync } from "./local-file-lock";
 /** The published plugin repository, the same source Claude Code and Codex install from. */
 const PLUGIN_ARCHIVE =
 	"https://codeload.github.com/tedix-hq/tedix-plugins/tar.gz/refs/heads/main";
+const PLUGIN_ARCHIVE_MAX_BYTES = 50 * 1024 * 1024;
 
 export function opencodeConfigDirectory(env = process.env) {
 	return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode");
@@ -167,26 +170,49 @@ async function installPlugin(
 	}
 }
 
-async function downloadPublishedPlugin(target: string) {
-	const response = await fetch(PLUGIN_ARCHIVE, {
+export async function downloadPublishedPlugin(
+	target: string,
+	fetchArchive: (url: string, init: RequestInit) => Promise<Response> = fetch,
+) {
+	const response = await fetchArchive(PLUGIN_ARCHIVE, {
+		redirect: "error",
 		signal: AbortSignal.timeout(120_000),
 	});
-	if (!response.ok)
+	if (!response.ok) {
+		await response.body?.cancel().catch(() => {});
 		throw new Error(
 			`Could not download the Tedix plugin (HTTP ${response.status})`,
 		);
+	}
+	if (!response.body) throw new Error("The Tedix plugin download was empty");
+
 	const archive = join(target, ".download.tar.gz");
-	writeFileSync(archive, new Uint8Array(await response.arrayBuffer()));
-	const tar = spawnSync(
-		"tar",
-		["-xzf", archive, "-C", target, "--strip-components=1"],
-		{ encoding: "utf8", timeout: 120_000 },
-	);
-	rmSync(archive, { force: true });
-	if (tar.status !== 0)
-		throw new Error(
-			`Could not unpack the Tedix plugin: ${(tar.stderr || tar.error?.message || "").trim()}`,
+	try {
+		await pipeline(
+			response.body,
+			async function* (chunks) {
+				let bytes = 0;
+				for await (const chunk of chunks) {
+					bytes += chunk.byteLength;
+					if (bytes > PLUGIN_ARCHIVE_MAX_BYTES)
+						throw new Error("The Tedix plugin archive exceeds 50 MiB");
+					yield chunk;
+				}
+			},
+			createWriteStream(archive),
 		);
+		const tar = spawnSync(
+			"tar",
+			["-xzf", archive, "-C", target, "--strip-components=1"],
+			{ encoding: "utf8", timeout: 120_000 },
+		);
+		if (tar.status !== 0)
+			throw new Error(
+				`Could not unpack the Tedix plugin: ${(tar.stderr || tar.error?.message || "").trim()}`,
+			);
+	} finally {
+		rmSync(archive, { force: true });
+	}
 }
 
 /**
