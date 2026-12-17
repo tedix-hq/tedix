@@ -664,6 +664,18 @@ describe("activity attribution display", () => {
 });
 
 describe("activity review trace evidence", () => {
+	it("forbids recent activity when the caller has no organization", async () => {
+		const context = createContext();
+		delete context.organizationId;
+
+		await expect(
+			createClient(context).getRecentActivity({}),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: "Organization context required. Use an org-scoped token.",
+		});
+	});
+
 	it("summarizes denied MCP security episodes separately from executions", async () => {
 		const dbAll = vi
 			.fn()

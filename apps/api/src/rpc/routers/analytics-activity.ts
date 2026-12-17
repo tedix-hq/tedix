@@ -319,7 +319,7 @@ function analyticsOrgScope(context: BaseContext): string | undefined {
 	const orgId = context.organizationId;
 	if (!orgId) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.FORBIDDEN,
 			"Organization context required. Use an org-scoped token.",
 		);
 	}
