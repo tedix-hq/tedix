@@ -1,6 +1,9 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
+import { SessionsPanel } from "./desktop-sessions-panel";
 import { ThisMacBody } from "./desktop-this-mac";
 
 test("This Mac displays a failed recheck alongside the staged update action", () => {
@@ -27,4 +30,61 @@ test("This Mac displays a failed recheck alongside the staged update action", ()
 	expect(html).toContain("Restart to update");
 	expect(html).toContain("Last update check failed");
 	expect(html).toContain("The release feed could not be reached.");
+});
+
+test("Sessions shows a skeleton while loading and reports rejected capture changes", async () => {
+	const state = {
+		setup: {
+			signedIn: true,
+			tools: [{ executor: "codex", found: "installed" }],
+			steps: { sessions: { working: true } },
+			sessionProjects: [],
+		},
+	} as unknown as PanelState;
+	const setup = vi.fn<DesktopShellApi["setup"]>();
+	const api = { setup } as unknown as DesktopShellApi;
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		act(() => root.render(<SessionsPanel api={api} state={state} />));
+		expect(
+			host.querySelector('[role="status"] [data-slot="skeleton"]'),
+		).not.toBeNull();
+		expect(host.textContent).not.toContain("Reading projects");
+
+		state.setup.steps = {};
+		state.setup.sessionProjects = [
+			{
+				id: "p1",
+				name: "Project One",
+				updatedAt: new Date().toISOString(),
+				on: { codex: true },
+			},
+		];
+		act(() => root.render(<SessionsPanel api={api} state={state} />));
+		const toggle = host.querySelector<HTMLElement>('[role="switch"]')!;
+		const checkbox = host.querySelector<HTMLElement>('[role="checkbox"]')!;
+		const alert = () => host.querySelector('[role="alert"]');
+
+		setup.mockRejectedValue(new Error("Session capture is unavailable."));
+		await act(async () => toggle.click());
+		expect(setup).toHaveBeenLastCalledWith("sessions-off", "*|p1");
+		expect(alert()?.textContent).toBe("Session capture is unavailable.");
+
+		setup.mockRejectedValue(undefined);
+		await act(async () => checkbox.click());
+		expect(setup).toHaveBeenLastCalledWith("sessions-off", "codex|p1");
+		expect(alert()?.textContent).toBe("Could not update session capture.");
+
+		setup.mockResolvedValue(undefined);
+		await act(async () => toggle.click());
+		expect(setup).toHaveBeenLastCalledWith("sessions-off", "*|p1");
+		expect(alert()).toBeNull();
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
 });

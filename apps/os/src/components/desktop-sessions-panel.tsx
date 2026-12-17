@@ -4,6 +4,7 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SettingsRow } from "@/components/kumo/settings-row";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import type {
@@ -13,6 +14,7 @@ import type {
 } from "@/lib/desktop-shell";
 import { EXECUTOR_NAMES, ago } from "@/lib/desktop-panel";
 import { sessionTools } from "@/lib/desktop-panel-runners";
+import { errorMessage } from "@/lib/orpc-error";
 import { PanelToggle } from "./desktop-settings-panel-parts";
 
 /* ------------------------------------------------------------------ */
@@ -30,6 +32,7 @@ export function SessionsPanel({
 	const projects = setup.sessionProjects;
 	const [tab, setTab] = useState<string | undefined>(undefined);
 	const [query, setQuery] = useState("");
+	const [captureError, setCaptureError] = useState<string>();
 	const activeTab = tab && tools.includes(tab) ? tab : tools[0];
 	const ran = Object.entries(setup.steps).find(([key]) =>
 		key.startsWith("sessions"),
@@ -42,13 +45,21 @@ export function SessionsPanel({
 	if (!tools.length)
 		return <Text tone="secondary">No agent was found on this Mac.</Text>;
 	if (!projects.length || !activeTab)
-		return (
+		return ran?.working ? (
+			<div
+				aria-label="Reading projects"
+				className="grid gap-3 px-4 py-4"
+				role="status"
+			>
+				<Skeleton className="h-5 w-3/4" />
+				<Skeleton className="h-5 w-2/3" />
+				<Skeleton className="h-5 w-4/5" />
+			</div>
+		) : (
 			<Text tone="secondary">
-				{ran?.working
-					? "Reading projects…"
-					: ran?.error
-						? `${ran.error} — try Check this Mac again.`
-						: "No projects yet."}
+				{ran?.error
+					? `${ran.error} — try Check this Mac again.`
+					: "No projects yet."}
 			</Text>
 		);
 
@@ -62,14 +73,16 @@ export function SessionsPanel({
 		project.name.toLowerCase().includes(q),
 	);
 	const count = projects.filter(shown).length;
-	const set = (ids: string[], on: boolean) => {
+	const updateCapture = (ids: string[], on: boolean, tool = activeTab) => {
 		if (!ids.length) return;
+		setCaptureError(undefined);
 		void api
-			.setup(
-				on ? "sessions-on" : "sessions-off",
-				`${activeTab}|${ids.join(",")}`,
-			)
-			.catch(() => {});
+			.setup(on ? "sessions-on" : "sessions-off", `${tool}|${ids.join(",")}`)
+			.catch((error) =>
+				setCaptureError(
+					errorMessage(error, "Could not update session capture."),
+				),
+			);
 	};
 	const recent = Date.now() - 30 * DAY_MS;
 	const fresh = matching.filter(
@@ -93,7 +106,7 @@ export function SessionsPanel({
 						</small>
 					</span>
 				}
-				onCheckedChange={(checked) => set([project.id], checked)}
+				onCheckedChange={(checked) => updateCapture([project.id], checked)}
 			/>
 		</div>
 	);
@@ -108,11 +121,7 @@ export function SessionsPanel({
 					checked={anyOn}
 					disabled={Boolean(ran?.working)}
 					label="Show my sessions in Tedix"
-					onChange={(on) =>
-						void api
-							.setup(on ? "sessions-on" : "sessions-off", `*|${all.join(",")}`)
-							.catch(() => {})
-					}
+					onChange={(on) => updateCapture(all, on, "*")}
 				/>
 			</SettingsRow>
 			<div className="grid gap-3 px-4 py-4">
@@ -139,7 +148,7 @@ export function SessionsPanel({
 					<Button
 						disabled={Boolean(ran?.working)}
 						onClick={() =>
-							set(
+							updateCapture(
 								matching.filter((p) => !p.on[activeTab]).map((p) => p.id),
 								true,
 							)
@@ -152,7 +161,7 @@ export function SessionsPanel({
 					<Button
 						disabled={Boolean(ran?.working)}
 						onClick={() =>
-							set(
+							updateCapture(
 								matching.filter((p) => p.on[activeTab]).map((p) => p.id),
 								false,
 							)
@@ -163,6 +172,11 @@ export function SessionsPanel({
 						None
 					</Button>
 				</div>
+				{captureError ? (
+					<div role="alert">
+						<Text tone="error">{captureError}</Text>
+					</div>
+				) : null}
 				<Surface className="max-h-72 overflow-y-auto">
 					{fresh.length > 0 && older.length > 0 ? (
 						<div className="px-4 pt-2 type-tedix-caption font-medium text-kumo-subtle">
