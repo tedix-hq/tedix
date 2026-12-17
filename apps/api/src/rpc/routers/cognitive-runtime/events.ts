@@ -1,5 +1,6 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { sleep } from "@tedix/worker-kit/sleep";
 import { artifactContributionCustody } from "./artifact-contribution-custody";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
@@ -513,6 +514,9 @@ export const recordEventRoute = authed.recordEvent
 				// only re-drive rows already in kernel_wake_queue). Bounded retry
 				// before giving up.
 				for (let lookupAttempt = 0; lookupAttempt < 3; lookupAttempt += 1) {
+					if (lookupAttempt > 0) {
+						await sleep(50 + Math.floor(Math.random() * 50));
+					}
 					try {
 						const directParent = await findDirectKernelParentRun(context.db, {
 							organizationId: tedi.organizationId,
@@ -591,22 +595,25 @@ export const recordEventRoute = authed.recordEvent
 				input.approvalRequestId ??
 				stringFromPayload(nonNullRecord(input.payload)?.approvalRequestId);
 			if (homeConversationId && approvalRequestId) {
-				context.waitUntil?.(
-					notifyKernelChildApprovalBlock(context, {
-						childRunId: input.runId,
-						childOrganizationId: tedi.organizationId,
-						parentOrganizationId: tedi.organizationId,
-						parentConversationId: homeConversationId,
-						approvalRequestId,
-						delegatedTediId: input.tediId,
-						blocked: input.kind === "approval.requested",
-					}).catch((error) => {
-						console.warn(
-							"[cognitiveRuntime.recordEvent] child approval mirror failed",
-							{ exception: safeExceptionTopology(error) },
-						);
-					}),
-				);
+				const notifyPromise = notifyKernelChildApprovalBlock(context, {
+					childRunId: input.runId,
+					childOrganizationId: tedi.organizationId,
+					parentOrganizationId: tedi.organizationId,
+					parentConversationId: homeConversationId,
+					approvalRequestId,
+					delegatedTediId: input.tediId,
+					blocked: input.kind === "approval.requested",
+				}).catch((error) => {
+					console.warn(
+						"[cognitiveRuntime.recordEvent] child approval mirror failed",
+						{ exception: safeExceptionTopology(error) },
+					);
+				});
+				if (context.waitUntil) {
+					context.waitUntil(notifyPromise);
+				} else {
+					await notifyPromise;
+				}
 			}
 		}
 		return finish(event);

@@ -5,6 +5,7 @@ import {
 	decodeRuntimeEventCursor,
 	RuntimeEventCursorSchema,
 } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
+import * as chatDispatch from "@tedix/db/queries/chat-dispatch";
 import { getTediArtifactClaim } from "@tedix/db/queries/cognitive-runtime";
 import {
 	auditEvents,
@@ -2996,6 +2997,38 @@ describe("recordEvent inbox-wake parent-lookup fallback", () => {
 		await Promise.all(wake.context.waitUntilPromises);
 	}
 
+	it("waits before both retries after transient parent lookup failures", async () => {
+		const wake = createWakeContext();
+		await wake.insertParentRun({ childRunId: CHILD_RUN });
+		const lookupParent = chatDispatch.findDirectKernelParentRun;
+		const attemptTimes: number[] = [];
+		const failLookup = async () => {
+			attemptTimes.push(performance.now());
+			throw new Error("temporary parent lookup failure");
+		};
+		const lookup = vi
+			.spyOn(chatDispatch, "findDirectKernelParentRun")
+			.mockImplementationOnce(failLookup)
+			.mockImplementationOnce(failLookup)
+			.mockImplementationOnce((...args) => {
+				attemptTimes.push(performance.now());
+				return lookupParent(...args);
+			});
+
+		try {
+			await recordChildCompletion(wake, CHILD_RUN);
+
+			expect(lookup).toHaveBeenCalledTimes(3);
+			expect(attemptTimes[1]! - attemptTimes[0]!).toBeGreaterThanOrEqual(45);
+			expect(attemptTimes[2]! - attemptTimes[1]!).toBeGreaterThanOrEqual(45);
+			expect(wake.kernel.scheduleWakeAlarm).toEqual([
+				["kernel:conv-home-fallback", CHILD_RUN, "completed"],
+			]);
+		} finally {
+			lookup.mockRestore();
+		}
+	});
+
 	it.each([
 		[
 			"a parent row bound to the child run",
@@ -3102,6 +3135,34 @@ describe("normalizeRuntimeEvent canonical usage promotion", () => {
 });
 
 describe("notifyKernelChildApprovalBlock", () => {
+	it("mirrors an approval.requested event without waitUntil", async () => {
+		mockTedi({ runtimeKind: "agent" });
+		const { context, kernel } = createWakeContext();
+		delete context.waitUntil;
+
+		await createRuntimeClient(context).recordEvent({
+			tediId: TEDI_ID,
+			kind: "approval.requested",
+			conversationId: "agent:main:qa",
+			runId: "child-run-approval",
+			payload: { approvalRequestId: "approval-1" },
+			runtime: {
+				backend: "cloudflare-agents",
+				metadata: { homeConversationId: "home:approval" },
+			},
+			createdAt: "2026-06-20T00:00:00.000Z",
+		});
+
+		expect(kernel.mirrorChildApprovalBlocked).toEqual([
+			{
+				parentConversationId: "home:approval",
+				childRunId: "child-run-approval",
+				approvalRequestId: "approval-1",
+				delegatedTediId: TEDI_ID,
+			},
+		]);
+	});
+
 	it("mirrors and clears delegated approval blocks through KernelDO state", async () => {
 		const { context, kernel } = createWakeContext();
 		const block = {
