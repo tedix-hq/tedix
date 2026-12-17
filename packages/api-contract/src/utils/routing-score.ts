@@ -214,6 +214,96 @@ function shareReason(
 	return `${routeLabel(choice)} held: its model has ${percent(own / total)} of the last ${total} picks, past the ${percent(limit)} limit`;
 }
 
+function pickLadderRoute(
+	ladder: NonNullable<RoutingProfile["escalationLadder"]>,
+	request: NonNullable<Parameters<typeof pickRoute>[0]["escalation"]>,
+	candidates: readonly {
+		choice: ScoredChoice & { expectedSuccess: number };
+		allowancePace: string | null;
+		paced: string | null;
+		hasPacedAllowance: boolean;
+	}[],
+): RoutingScore {
+	const previous = request.previous;
+	const priorStep = previous
+		? ladder.steps.findIndex((step) =>
+				step.some((ref) => routeRefMatches(ref, previous.route)),
+			)
+		: -1;
+	const step = Math.min(
+		Math.max(0, priorStep) +
+			Number(priorStep >= 0 && previous?.modelFailure === true),
+		ladder.steps.length - 1,
+	);
+	const hard = ladder.hardStart;
+	const canStartHard =
+		request.hard &&
+		hard &&
+		(!previous ||
+			(!previous.modelFailure && routeRefMatches(hard, previous.route)));
+	const hardStart = canStartHard
+		? candidates.find(
+				({ choice, hasPacedAllowance, paced }) =>
+					hasPacedAllowance && !paced && routeRefMatches(hard, choice),
+			)
+		: undefined;
+	const allowed = candidates.filter(
+		({ choice, allowancePace }) =>
+			!allowancePace &&
+			ladder.steps[step]!.some((ref) => routeRefMatches(ref, choice)),
+	);
+	const withinShare = allowed.filter(({ paced }) => !paced);
+	const pool = withinShare.length ? withinShare : allowed;
+	const bestSuccess = Math.max(
+		...pool.map(({ choice }) => choice.expectedSuccess),
+	);
+	const comparable = pool.filter(
+		({ choice }) =>
+			choice.expectedSuccess >= bestSuccess - ADAPTIVE_SUCCESS_MARGIN,
+	);
+	let selected = hardStart ?? comparable[0];
+	if (!hardStart && selected) {
+		for (const candidate of comparable) {
+			const price = candidate.choice.expectedCostUsd;
+			const current = selected.choice.expectedCostUsd;
+			if (
+				price !== null &&
+				current !== null &&
+				price / candidate.choice.expectedSuccess <
+					current / selected.choice.expectedSuccess
+			)
+				selected = candidate;
+		}
+	}
+	const label = hardStart
+		? "Hard Work start within its paced allowance"
+		: `Escalation step ${step + 1} of ${ladder.steps.length}`;
+	const why = hardStart
+		? ""
+		: priorStep < 0
+			? " Starting at the first step."
+			: previous?.modelFailure
+				? step > priorStep
+					? " Advanced after an agent-attributed failure."
+					: " The agent-attributed failure was on the last step."
+				: " The prior Attempt did not establish a model-attributable failure.";
+	const choice = selected?.choice;
+	const cost = choice?.expectedCostUsd;
+	return {
+		chosen: choice?.key ?? null,
+		fallback: choice ? null : "no_route",
+		choices: candidates.map((candidate) => ({
+			...candidate.choice,
+			eligible: hardStart ? candidate === hardStart : pool.includes(candidate),
+		})),
+		summary:
+			`${label}: ${choice ? routeLabel(choice) : "no eligible route at this step"}.${why}` +
+			(cost == null || !choice
+				? ""
+				: ` Estimated $${cost.toPrecision(3)} per Attempt with ${percent(choice.expectedSuccess)} expected success.`),
+	};
+}
+
 /**
  * Draw once from each route's Beta posterior. A new route starts from
  * its model family's results, then all results if its family is new.
@@ -232,6 +322,13 @@ export function pickRoute(input: {
 	choices: readonly ScoringChoice[];
 	/** Use the first eligible route in configured order, regardless of outcomes. */
 	preferConfiguredOrder?: boolean;
+	escalation?: {
+		hard: boolean;
+		previous?: {
+			route: Pick<ScoringChoice, "tool" | "model" | "effort">;
+			modelFailure: boolean;
+		};
+	};
 	/** Results on this kind of Work. */
 	outcomes: readonly ScoringOutcome[];
 	/** Broader results for pricing routes with no spend in the matched sample. */
@@ -412,15 +509,25 @@ export function pickRoute(input: {
 		// Key the stream by route so filtering or reordering the menu cannot redraw it.
 		const random = randomStream(`${seed}:route:${choice.key}`);
 		const a = gamma(alpha, random);
+		const allowancePace = paceReason(choice, seed, now);
 		return {
 			choice: scored,
 			draw: a / (a + gamma(beta, random)),
+			allowancePace,
+			hasPacedAllowance:
+				!!choice.pace && Date.parse(choice.pace.resetsAt) > now,
 			paced:
-				paceReason(choice, seed, now) ??
+				allowancePace ??
 				shareReason(choice, recentPicks, profile.maxRouteShare),
 			familyAttempts: family?.attempts ?? 0,
 		};
 	});
+	if (input.escalation && profile.escalationLadder)
+		return pickLadderRoute(
+			profile.escalationLadder,
+			input.escalation,
+			candidates,
+		);
 	const eligible = candidates.filter((candidate) => !candidate.paced);
 	const choices = candidates.map(({ choice, paced }) => ({
 		...choice,

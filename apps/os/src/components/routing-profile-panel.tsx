@@ -219,6 +219,7 @@ function ProfileFields({
 			onSubmit={(event) => {
 				event.preventDefault();
 				const parsed = RoutingProfilePatchSchema.safeParse({
+					escalationLadder: patch?.escalationLadder,
 					...(defaultRoute.tool.trim() && {
 						defaultRoute: {
 							tool: defaultRoute.tool.trim(),
@@ -241,7 +242,11 @@ function ProfileFields({
 				}
 				setError(undefined);
 				onSave(
-					parsed.data.defaultRoute || parsed.data.routes ? parsed.data : null,
+					parsed.data.defaultRoute ||
+						parsed.data.routes ||
+						parsed.data.escalationLadder !== undefined
+						? parsed.data
+						: null,
 				);
 			}}
 		>

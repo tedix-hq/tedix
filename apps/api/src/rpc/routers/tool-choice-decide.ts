@@ -1,3 +1,4 @@
+import { routeRefMatches } from "@tedix/api-contract/utils/routing-profile";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkAttempt, WorkItemKind } from "@tedix/db/schema/work-items";
@@ -100,6 +101,32 @@ function sameModelTokens(
 	};
 }
 
+function recordedRoute(attempt: WorkAttempt | undefined) {
+	const routing = attempt?.metadata.routing;
+	return isRecord(routing) && typeof routing.executor === "string"
+		? {
+				tool: routing.executor,
+				model:
+					typeof routing.configuredModel === "string"
+						? routing.configuredModel
+						: null,
+				effort: typeof routing.effort === "string" ? routing.effort : null,
+			}
+		: null;
+}
+
+function modelFailure(attempt: WorkAttempt) {
+	const metadata = attempt.metadata;
+	return (
+		attempt.outcome === "failed" &&
+		metadata.failureSource === "agent" &&
+		metadata.failureClass !== "environment" &&
+		metadata.failureCategory !== "timeout" &&
+		metadata.agentTurnStarted !== false &&
+		!(isRecord(metadata.routing) && metadata.routing.capacityRefused === true)
+	);
+}
+
 export async function decideTool(
 	input: ChooseWorkToolInput,
 	context: BaseContext,
@@ -111,6 +138,7 @@ export async function decideTool(
 		workItemId,
 		workTier,
 		previous,
+		escalationPrevious,
 		lanePolicy,
 		requiredCapabilities,
 		laneDropped,
@@ -121,6 +149,7 @@ export async function decideTool(
 		workItemId: string | null;
 		workTier: RoutingTier;
 		previous?: WorkAttempt;
+		escalationPrevious?: WorkAttempt;
 		lanePolicy: LaneExecutionPolicy | null;
 		requiredCapabilities: RunnerCapability[] | null;
 		laneDropped: NonNullable<RoutingDecisionDetail["laneDropped"]>;
@@ -167,6 +196,7 @@ export async function decideTool(
 			return fallback;
 		};
 	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
+	const ladder = !askingJev && workItemId ? profile.escalationLadder : null;
 	const viewerUserId =
 		context.authType === "user" ? context.user?.sub : undefined;
 	const until = new Date(now).toISOString();
@@ -388,17 +418,25 @@ export async function decideTool(
 			const subscription =
 				routeProvider(providers, { tool: tool.executor, model: choiceModel })
 					?.provider.kind === "subscription";
+			const hardStart =
+				ladder?.hardStart &&
+				routeRefMatches(ladder.hardStart, {
+					tool: tool.executor,
+					model: choiceModel,
+					effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
+				});
 			const windowMinutes =
 				orgPricing?.basis === "subscription_share"
-					? orgPricing.windowMinutes
-					: subscription
+					? (orgPricing.windowMinutes ?? (hardStart ? 10_080 : undefined))
+					: subscription || hardStart
 						? 10_080
 						: undefined;
 			// Direct providers can report failures without a quota. Keep the
 			// runner's allowance and reset together for direct routes.
 			const direct = tool.executor !== "t3" ? tool.load : undefined;
-			const reading =
-				direct?.resetsAt && direct.allowanceLeftPercent !== null
+			const reading = hardStart
+				? capacity
+				: direct?.resetsAt && direct.allowanceLeftPercent !== null
 					? direct
 					: capacity;
 			const pace =
@@ -488,7 +526,20 @@ export async function decideTool(
 		}),
 	);
 	mark("pricing");
+	const precedingRoute = recordedRoute(escalationPrevious);
 	const scoring = pickRoute({
+		...(ladder && {
+			escalation: {
+				hard: workTier === "hard",
+				...(precedingRoute &&
+					escalationPrevious && {
+						previous: {
+							route: precedingRoute,
+							modelFailure: modelFailure(escalationPrevious),
+						},
+					}),
+			},
+		}),
 		choices: choiceEntries,
 		seed: input.workItemId,
 		title: input.title,
@@ -606,19 +657,9 @@ export async function decideTool(
 		} else if (eligible.length) {
 			reason = "Jev is unavailable under this organization's settings.";
 		}
-	} else if (!input.shadow) {
+	} else if (!input.shadow && !ladder) {
 		const routing = previous?.metadata.routing;
-		const previousRoute =
-			isRecord(routing) && typeof routing.executor === "string"
-				? {
-						tool: routing.executor,
-						model:
-							typeof routing.configuredModel === "string"
-								? routing.configuredModel
-								: null,
-						effort: typeof routing.effort === "string" ? routing.effort : null,
-					}
-				: null;
+		const previousRoute = recordedRoute(previous);
 		const outcome =
 			previous?.outcome ??
 			(previous?.expiresAt && Date.parse(previous.expiresAt) <= now

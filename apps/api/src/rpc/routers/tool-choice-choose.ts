@@ -84,7 +84,7 @@ export const chooseTool = readOs.chooseTool.handler(
 				profileProjectId,
 				profileOwnerId,
 			),
-			workItemId && !input.shadow
+			workItemId
 				? listWorkItemAttempts(context.db, {
 						orgId: organizationId,
 						workItemId,
@@ -103,7 +103,11 @@ export const chooseTool = readOs.chooseTool.handler(
 			workIsCheck,
 			workItemId,
 			workTier,
-			previous: history?.data[0],
+			previous: input.shadow ? undefined : history?.data[0],
+			escalationPrevious:
+				history?.data[0]?.metadata.dispatchVersion === storedVersion
+					? history?.data[0]
+					: undefined,
 			lanePolicy: lanePolicy ?? null,
 			requiredCapabilities: requirements.data ?? null,
 			laneDropped,

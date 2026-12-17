@@ -33,6 +33,48 @@ const routeDescriptions = z.record(
 	z.string().trim().min(1).max(300),
 );
 
+const ladderRoute = RoutingRouteRefSchema.extend({
+	model: RoutingRouteRefSchema.shape.model.unwrap(),
+});
+
+const escalationLadder = z
+	.strictObject({
+		steps: z
+			.array(z.array(ladderRoute).min(1).max(16))
+			.min(2)
+			.max(6)
+			.describe(
+				"Ordered groups of interchangeable routes, starting with the least expensive suitable routes.",
+			),
+		hardStart: ladderRoute
+			.optional()
+			.describe("An allowance-paced route that can start Work marked hard."),
+	})
+	.superRefine(({ steps, hardStart }, context) => {
+		const seen: z.infer<typeof ladderRoute>[] = [];
+		for (const [step, routes] of steps.entries()) {
+			for (const [index, route] of routes.entries()) {
+				if (
+					[...seen, ...(hardStart ? [hardStart] : [])].some(
+						(other) =>
+							other.tool === route.tool &&
+							other.model === route.model &&
+							(other.effort === null ||
+								route.effort === null ||
+								other.effort === route.effort),
+					)
+				) {
+					context.addIssue({
+						code: "custom",
+						path: ["steps", step, index],
+						message: "A route must belong to only one step or the hard start.",
+					});
+				}
+				seen.push(route);
+			}
+		}
+	});
+
 /** The largest share of recent picks one model gets unless the profile says otherwise. */
 export const DEFAULT_MAX_ROUTE_SHARE = 0.5;
 
@@ -54,6 +96,7 @@ export const RoutingProfileSchema = z.strictObject({
 	routes,
 	routeDescriptions: routeDescriptions.optional(),
 	maxRouteShare: maxRouteShare.optional(),
+	escalationLadder: escalationLadder.nullable().optional(),
 });
 export type RoutingProfile = z.infer<typeof RoutingProfileSchema>;
 
@@ -63,6 +106,7 @@ export const RoutingProfilePatchSchema = z.strictObject({
 	routes: routes.optional(),
 	routeDescriptions: routeDescriptions.optional(),
 	maxRouteShare: maxRouteShare.optional(),
+	escalationLadder: escalationLadder.nullable().optional(),
 });
 export type RoutingProfilePatch = z.infer<typeof RoutingProfilePatchSchema>;
 

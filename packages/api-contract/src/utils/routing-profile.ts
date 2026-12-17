@@ -30,6 +30,13 @@ export function applyRoutingProfilePatch(
 			),
 			...routes,
 		],
+		...((patch.escalationLadder !== undefined ||
+			profile.escalationLadder !== undefined) && {
+			escalationLadder:
+				patch.escalationLadder === undefined
+					? profile.escalationLadder
+					: patch.escalationLadder,
+		}),
 		...(patch.routeDescriptions !== undefined && {
 			routeDescriptions: {
 				...profile.routeDescriptions,
@@ -51,19 +58,26 @@ export function readStoredRoutingProfilePatch(
 	value: unknown,
 ): RoutingProfilePatch | null {
 	if (!value || typeof value !== "object") return null;
-	const { defaultRoute, routes, routeDescriptions, maxRouteShare } =
-		value as Record<string, unknown>;
+	const {
+		defaultRoute,
+		routes,
+		routeDescriptions,
+		maxRouteShare,
+		escalationLadder,
+	} = value as Record<string, unknown>;
 	const parsed = RoutingProfilePatchSchema.safeParse({
 		defaultRoute,
 		routes,
 		routeDescriptions,
 		maxRouteShare,
+		escalationLadder,
 	});
 	return parsed.success &&
 		(parsed.data.defaultRoute !== undefined ||
 			parsed.data.routes?.length ||
 			parsed.data.routeDescriptions !== undefined ||
-			parsed.data.maxRouteShare !== undefined)
+			parsed.data.maxRouteShare !== undefined ||
+			parsed.data.escalationLadder !== undefined)
 		? parsed.data
 		: null;
 }

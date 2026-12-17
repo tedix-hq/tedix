@@ -1110,6 +1110,129 @@ it("reserves the hard route for hard Work and prices it on Clef's cold menu", as
 	expect(judge).toHaveBeenCalledTimes(1);
 });
 
+it("starts at the cheaper ladder route and only advances after an agent failure on this Work version", async () => {
+	const { context, sqlite } = routingSetup();
+	const workItemId = "ladder-work";
+	const at = new Date().toISOString();
+	await context.db.insert(workItems).values({
+		id: workItemId,
+		orgId: ORG_1,
+		title: "Example Work",
+		version: 3,
+		admissionSpecRevision: "test",
+		createdAt: at,
+	});
+	const ref = (model: string) => ({ tool: "t3", model, effort: null });
+	const cheap = ref("codex/sol");
+	const alternate = ref("claudeAgent/sonnet");
+	const strong = ref("codex/astra");
+	const hardStart = ref("claudeAgent/fable");
+	await saveRoutingProfile(
+		context.db,
+		ORG_1,
+		{
+			scope: "organization",
+			scopeId: ORG_1,
+		},
+		{
+			escalationLadder: { steps: [[alternate, cheap], [strong]], hardStart },
+		},
+		at,
+	);
+	const choose = (allowance: number | null = null) =>
+		client(context).chooseTool({
+			title: "Example Work",
+			workItemId,
+			workKind: "coding",
+			preferConfiguredOrder: true,
+			tools: [
+				threadTool(
+					[
+						{ model: strong.model, unitCost: 3 },
+						{ model: alternate.model, unitCost: 2 },
+						{ model: cheap.model, unitCost: 1 },
+						{ model: hardStart.model, difficulty: "hard", unitCost: 4 },
+					],
+					{
+						load: load([
+							null,
+							null,
+							null,
+							{
+								provider: "claudeAgent",
+								allowanceLeftPercent: allowance,
+								resetsAt: new Date(Date.now() + 6 * 86_400_000).toISOString(),
+								backoffUntil: null,
+								recentAttempts: 0,
+								fastOrLimitFailureShare: 0,
+							},
+						]),
+					},
+				),
+			],
+		});
+	expect(await choose()).toMatchObject({
+		selectedModel: cheap.model,
+		reason: expect.stringContaining("Escalation step 1 of 2"),
+	});
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	const failed = (
+		attemptNumber: number,
+		dispatchVersion: number,
+		failureSource: string,
+	) =>
+		context.db.insert(workAttempts).values({
+			id: `ladder-attempt-${attemptNumber}`,
+			orgId: ORG_1,
+			workItemId,
+			executorType: "external_agent",
+			executorId: "example",
+			executorSessionId: "example-session",
+			externalSessionKey: `example-${attemptNumber}`,
+			attemptNumber,
+			runtimeState: "finished",
+			outcome: "failed",
+			startedAt: at,
+			heartbeatAt: at,
+			finishedAt: at,
+			metadata: {
+				dispatchVersion,
+				failureSource,
+				routing: { executor: "t3", configuredModel: cheap.model, effort: null },
+			},
+		});
+	await failed(1, 2, "agent");
+	expect((await choose()).selectedModel).toBe(cheap.model);
+	await failed(2, 3, "runner");
+	expect(await choose()).toMatchObject({
+		selectedModel: cheap.model,
+		reason: expect.stringContaining("Escalation step 1 of 2"),
+	});
+	await failed(3, 3, "agent");
+	const escalated = await choose();
+	expect(escalated).toMatchObject({
+		selectedModel: strong.model,
+		reason: expect.stringContaining("Escalation step 2 of 2"),
+	});
+	const [receipt] = await context.db
+		.select()
+		.from(routingDecisions)
+		.where(eq(routingDecisions.id, escalated.decisionId!));
+	expect(receipt?.reason).toBe(escalated.reason);
+
+	await context.db
+		.update(workItems)
+		.set({ metadata: { complexity: "hard" }, version: 4 })
+		.where(eq(workItems.id, workItemId));
+	expect((await choose(0)).selectedModel).toBe(cheap.model);
+	expect(await choose(100)).toMatchObject({
+		selectedModel: hardStart.model,
+		reason: expect.stringContaining(
+			"Hard Work start within its paced allowance",
+		),
+	});
+});
+
 it("prices a Bedrock route with no results of its own at Bedrock rates", async () => {
 	const { env, context } = routingSetup();
 	Object.assign(env, {
