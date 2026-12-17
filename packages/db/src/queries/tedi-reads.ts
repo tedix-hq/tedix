@@ -31,18 +31,19 @@ export async function listPersonalTediIdsOwnedBy(
 	ownerUserId: string,
 	limit: number,
 ): Promise<string[]> {
+	const table = coreTable(db, tedis);
 	const rows = await db
-		.select({ id: tedis.id })
-		.from(tedis)
+		.select({ id: table.id })
+		.from(table)
 		.where(
 			and(
-				eq(tedis.organizationId, organizationId),
-				eq(tedis.scope, "personal"),
-				eq(tedis.ownerUserId, ownerUserId),
-				isNull(tedis.retiredAt),
+				eq(table.organizationId, organizationId),
+				eq(table.scope, "personal"),
+				eq(table.ownerUserId, ownerUserId),
+				isNull(table.retiredAt),
 			),
 		)
-		.orderBy(asc(tedis.createdAt))
+		.orderBy(asc(table.createdAt))
 		.limit(limit);
 	return rows.map((row) => row.id);
 }
