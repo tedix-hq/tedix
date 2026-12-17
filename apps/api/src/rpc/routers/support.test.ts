@@ -213,6 +213,25 @@ describe("Support intake authorization and human publication", () => {
 			hasProject: 1,
 		});
 	});
+	it("returns a conflict when the Support admin publishes a ticket without a draft", async () => {
+		const { client } = await fixture();
+		const receipt = await client().file(await request());
+		await expect(
+			client({
+				organizationId: platform,
+				userId: "admin",
+				user: { sub: "admin" },
+			}).publish({
+				ticketId: receipt.ticketId,
+				expectedVersion: 1,
+				idempotencyKey: "publish",
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "No reviewed draft exists",
+		});
+	});
+
 	it("lets only the designated Support tedi draft, keeps the draft private, and requires the designated human to publish", async () => {
 		const { client, sqlite } = await fixture(),
 			receipt = await client().file(await request());

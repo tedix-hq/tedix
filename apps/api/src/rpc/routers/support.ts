@@ -463,7 +463,7 @@ export const supportContractRouter = {
 		if (row.updateKeys.includes(input.idempotencyKey))
 			return supportReceipt(row);
 		if (!row.draft)
-			throw createError(ErrorCodes.BAD_REQUEST, "No reviewed draft exists");
+			throw createError(ErrorCodes.CONFLICT, "No reviewed draft exists");
 		const now = new Date().toISOString();
 		return supportReceipt(
 			await changeSupportTicket(context, row, {
