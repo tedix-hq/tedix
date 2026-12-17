@@ -312,6 +312,38 @@ function makeKvStore(): {
 	);
 }
 
+// ── 9f. CmSessionGate: oversized TTLs are capped before storage ──────────────
+{
+	const now = 5_000_000;
+	const kv = makeKvStore();
+	const gate = new CmSessionGate(kv, () => now);
+	await gate.authorizeSession("session", "operator", 1e15);
+	await gate.authorizeReplay({
+		sessionKey: "session",
+		codeHash: "hash",
+		sourceExecutionId: "parked",
+		authorizedBy: "operator",
+		ttlMs: 1e15,
+	});
+
+	const sessionGrants = JSON.parse(
+		(await kv.get("cm_session_allowlist")) as string,
+	);
+	const replayGrants = JSON.parse(
+		(await kv.get("cm_execution_replay_grants")) as string,
+	);
+	assert.equal(
+		sessionGrants[0].expiresAt,
+		now + 24 * 60 * 60 * 1000,
+		"session grant expires after 24 hours",
+	);
+	assert.equal(
+		replayGrants[0].expiresAt,
+		now + 60 * 60 * 1000,
+		"replay grant expires after one hour",
+	);
+}
+
 // ── 10. CmSessionGate: revoke removes authorization ──────────────────────────
 {
 	const kv = makeKvStore();

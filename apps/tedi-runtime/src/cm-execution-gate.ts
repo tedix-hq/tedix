@@ -9,15 +9,15 @@
  * Explicit pre-authorization is stored in the DO's durable KV as a JSON array of
  * session grants under `cm_session_allowlist`. Each grant is `{ sessionKey,
  * expiresAt }`: a session_key the operator pre-authorized for execute access,
- * plus a wall-clock expiry. A code-execution grant MUST NOT live forever — it
- * auto-expires after `DEFAULT_SESSION_TTL_MS` unless re-authorized. The
+ * plus a wall-clock expiry. A session grant expires after
+ * `DEFAULT_SESSION_TTL_MS` by default and lasts at most `MAX_SESSION_TTL_MS`. The
  * session_key is the same `sessionKey` / `session_id` already tracked on the DO
  * (`currentTurn.sessionKey`).
  *
  * Approval-drain replay uses a narrower one-shot grant under
  * `cm_execution_replay_grants`. A replay grant is keyed by session + code hash
- * and is consumed before the approved code runs. This keeps human approval tied
- * to the exact parked code while preserving the broader explicit preauth route.
+ * and is consumed before the approved code runs. It lasts at most
+ * `MAX_REPLAY_TTL_MS`, and approval applies only to the exact parked code.
  *
  * The gate is fail-closed: any read error, malformed entry, or expired grant →
  * unauthorized. An entry without an expiry is malformed — a perpetual grant is
@@ -33,6 +33,9 @@ const REPLAY_GRANTS_KEY = "cm_execution_replay_grants";
  */
 export const DEFAULT_SESSION_TTL_MS = 60 * 60 * 1000;
 export const DEFAULT_REPLAY_TTL_MS = 15 * 60 * 1000;
+
+const MAX_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_REPLAY_TTL_MS = 60 * 60 * 1000;
 
 interface SessionGrant {
 	sessionKey: string;
@@ -113,7 +116,9 @@ export class CmSessionGate {
 		if (!sessionKey) return;
 		return serializeStorage(this.storage, async () => {
 			const ttl =
-				Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : DEFAULT_SESSION_TTL_MS;
+				Number.isFinite(ttlMs) && ttlMs > 0
+					? Math.min(ttlMs, MAX_SESSION_TTL_MS)
+					: DEFAULT_SESSION_TTL_MS;
 			const now = this.now();
 			const grants = (await this.readGrants()).filter(
 				(g) => g.sessionKey !== sessionKey && g.expiresAt > now,
@@ -141,9 +146,10 @@ export class CmSessionGate {
 		if (!input.sessionKey || !input.codeHash || !input.sourceExecutionId)
 			return;
 		return serializeStorage(this.storage, async () => {
+			const requestedTtl = input.ttlMs ?? DEFAULT_REPLAY_TTL_MS;
 			const ttl =
-				Number.isFinite(input.ttlMs) && (input.ttlMs ?? 0) > 0
-					? (input.ttlMs as number)
+				Number.isFinite(requestedTtl) && requestedTtl > 0
+					? Math.min(requestedTtl, MAX_REPLAY_TTL_MS)
 					: DEFAULT_REPLAY_TTL_MS;
 			const now = this.now();
 			const grants = (await this.readReplayGrants()).filter(
