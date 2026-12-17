@@ -548,9 +548,10 @@ An unconfirmed result leaves the request open and blocks another execution;
 check the saved receipt and target before preparing a new decision.
 
 New Support drafts create Outbound cards for the configured human admin.
-Automatic filing creates reviews only for uncertain matches. The owner's
-`decision-filing-reviews` setting in the organization's user-config namespace
-controls `enabled` (true), `confidenceBelow` (0.8), and `limit` (10).
+Automatic filing leaves uncertain project matches unfiled and groups them
+into at most one daily digest per user. The `decision-filing-reviews` setting
+in the organization's user-config namespace turns the digest on or off. It is
+on by default; set `enabled` to `false` to turn it off.
 Choosing **No, refile it** returns the request to Unfiled and records the
 correction for the existing learning process. Decisions retain the proposal,
 project, timing, waiting cost and outcome with the person's feedback;
