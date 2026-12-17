@@ -123,6 +123,41 @@ describe("workspace events", () => {
 		).rejects.toThrow();
 	});
 
+	it("bounds each prune and clears the remaining expired events on a later insert", async () => {
+		const { sqlite, db } = fixture();
+		sqlite.exec(`
+			WITH RECURSIVE backlog(n) AS (
+				SELECT 1 UNION ALL SELECT n + 1 FROM backlog WHERE n < 599
+			)
+			INSERT INTO os_workspace_events (organization_id, workspace_id, kind, created_at)
+			SELECT 'org-2', 'ws-2', 'runs',
+				CASE WHEN n = 1 THEN datetime('now') ELSE datetime('now', '-2 days') END
+			FROM backlog;
+		`);
+		const countBacklog = sqlite.prepare(
+			"SELECT count(*) AS count FROM os_workspace_events WHERE workspace_id = 'ws-2'",
+		);
+		const record = () => recordOsWorkspaceEvent(db, { ...ws1, kind: "runs" });
+
+		expect(await record()).toBe(600);
+		expect(countBacklog.get()).toEqual({ count: 99 });
+
+		let cursor = 600;
+		for (let i = 0; i < 99; i++) cursor = await record();
+		expect(cursor).toBe(699);
+		expect(countBacklog.get()).toEqual({ count: 99 });
+
+		expect(await record()).toBe(700);
+		expect(
+			await listOsWorkspaceEventsAfter(db, {
+				organizationId: "org-2",
+				workspaceId: "ws-2",
+				after: 0,
+				limit: 100,
+			}),
+		).toEqual([{ cursor: 1, kind: "runs" }]);
+	});
+
 	it("never fails the change when the hint cannot be written", async () => {
 		const { db } = fixture(false);
 		await expect(

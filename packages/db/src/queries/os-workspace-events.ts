@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { announceCommittedWorkspaceChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
@@ -14,6 +14,7 @@ export type OsWorkspaceEventKind = OsWorkspaceEventRow["kind"];
 const EVENT_RETENTION_MS = 24 * 60 * 60 * 1000;
 /** Pruning rides one insert in this many, so no producer pays for it each time. */
 const PRUNE_EVERY = 100;
+const PRUNE_BATCH_SIZE = 500;
 
 /** `created_at` text in the stored `datetime('now')` format. */
 const storedTime = (ms: number) =>
@@ -70,14 +71,21 @@ export async function recordOsWorkspaceEvent(
 	if (!row) throw new Error("OS workspace event has no owning workspace");
 	announceCommittedWorkspaceChange(params.workspaceId);
 	if (row.cursor % PRUNE_EVERY === 0) {
-		await db
-			.delete(osWorkspaceEvents)
+		const expiredEvents = db
+			.select({ seq: osWorkspaceEvents.seq })
+			.from(osWorkspaceEvents)
 			.where(
 				lt(
 					osWorkspaceEvents.createdAt,
 					storedTime(Date.now() - EVENT_RETENTION_MS),
 				),
-			);
+			)
+			.orderBy(asc(osWorkspaceEvents.createdAt), asc(osWorkspaceEvents.seq))
+			.limit(PRUNE_BATCH_SIZE);
+		await db
+			.delete(osWorkspaceEvents)
+			// bound-params: SQL subquery binds only the cutoff and limit.
+			.where(inArray(osWorkspaceEvents.seq, expiredEvents));
 	}
 	return row.cursor;
 }
