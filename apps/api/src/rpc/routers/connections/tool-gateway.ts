@@ -16,7 +16,7 @@ import {
 	withAuthorization,
 	withConnectionCredentialResolutionAuthority,
 } from "../../orpc-authorization";
-import { resolveServiceBindingOrganizationId } from "../../orpc-forwarded-identity";
+import { resolveServiceBindingOrganizationId } from "../../forwarded-mcp-user";
 import { mcpOrAuthOs } from "./policy-resolution";
 
 /**

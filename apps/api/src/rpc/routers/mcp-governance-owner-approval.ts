@@ -30,7 +30,7 @@ import type { BaseContext } from "../orpc";
 import {
 	readGatewayAgentIdentityHeaders,
 	readGatewayIdentityHeaders,
-} from "../orpc-forwarded-identity";
+} from "../gateway-identity-headers";
 import { assertGatewayOrganization, serviceOs } from "./mcp-governance-context";
 import { resolveTenantToolPolicyForGateway } from "./tenant-policy-resolution";
 import { skillForStart } from "./owner-approval-create";

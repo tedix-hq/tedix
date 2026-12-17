@@ -20,7 +20,7 @@ import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/exte
 import { getToolByIdForOrganization } from "@tedix/db/queries/tools";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import type { BaseContext } from "../orpc";
-import { readGatewayAgentIdentityHeaders } from "../orpc-forwarded-identity";
+import { readGatewayAgentIdentityHeaders } from "../gateway-identity-headers";
 import { assertGatewayOrganization } from "./mcp-governance-context";
 import { currentProbeProfile } from "./profile-mount-identity";
 import { resourceGenerationDigest } from "./native-rpc-mount";

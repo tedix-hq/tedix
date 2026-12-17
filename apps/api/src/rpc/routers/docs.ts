@@ -19,7 +19,8 @@ import {
 	type ErrorCode,
 	ErrorCodes,
 } from "../orpc";
-import { FORWARDED_AUTH_HEADER, withAuth } from "../orpc-forwarded-identity";
+import { FORWARDED_AUTH_HEADER } from "../forwarded-mcp-user";
+import { withAuth } from "../orpc-forwarded-identity";
 import {
 	FirstPartyMcpError,
 	type FirstPartyMcpFetch,

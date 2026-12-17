@@ -8,7 +8,7 @@ import { canonicalDigest } from "../../lib/blueprint-digest";
 import { createError, ErrorCodes } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import { isActiveOwnerOrAdmin } from "../org-membership";
-import { readGatewayAgentIdentityHeaders } from "../orpc-forwarded-identity";
+import { readGatewayAgentIdentityHeaders } from "../gateway-identity-headers";
 import { serviceOs, assertGatewayOrganization } from "./mcp-governance-context";
 import { currentProbeProfile } from "./profile-mount-identity";
 

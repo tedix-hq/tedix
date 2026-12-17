@@ -34,11 +34,9 @@ import {
 	logProcedureCall,
 	skipOutputValidation,
 } from "./orpc";
-import {
-	isExternalAgentWorkloadExchangeCall,
-	resolveMcpServiceBindingAuthorization,
-	withAuth,
-} from "./orpc-forwarded-identity";
+import { isExternalAgentWorkloadExchangeCall } from "./forwarded-mcp-user";
+import { resolveMcpServiceBindingAuthorization } from "./gateway-identity-headers";
+import { withAuth } from "./orpc-forwarded-identity";
 
 const shareAuthMocks = vi.hoisted(() => ({
 	getWorkspaceResource: vi.fn(),
