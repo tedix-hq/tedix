@@ -105,7 +105,7 @@ function testAccountMember(email: string): {
 	descopeUserId: string;
 } {
 	const found = tedixCode(
-		`async () => { const o = await platform.get_my_organization({}); const r = await organizations.list_members({ organizationId: o.organization.id, limit: 100 }); const m = r.data.find(x => x.email === ${JSON.stringify(email)}); return m ? { name: m.name ?? null, role: m.role, descopeUserId: m.descopeUserId } : null }`,
+		`async () => { const o = await organizations.get_context({}); const r = await organizations.list_members({ organizationId: o.organization.id, limit: 100 }); const m = r.data.find(x => x.email === ${JSON.stringify(email)}); return m ? { name: m.name ?? null, role: m.role, descopeUserId: m.descopeUserId } : null }`,
 	) as { name: string | null; role: string; descopeUserId: string } | null;
 	if (!found) return fail(`${email} is not a member of this organization`);
 	expect(
