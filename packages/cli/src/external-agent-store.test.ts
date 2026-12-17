@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	discardExternalAgentCredential,
 	externalAgentProfileSlot,
 	readExternalAgentProfile,
 	readExternalAgentCredential,
@@ -126,6 +127,15 @@ describe("external-agent credential store", () => {
 			Date.now() + 60_000,
 			{ configDir },
 		);
+
+		discardExternalAgentCredential(
+			"tedix",
+			{ configDir },
+			"codex:session-gone",
+		);
+		expect(
+			readExternalAgentCredential("tedix", profile, session, { configDir }),
+		).toBe("cached-token-secret");
 
 		removeExternalAgentSession("tedix", "codex:session-1", { configDir });
 		expect(

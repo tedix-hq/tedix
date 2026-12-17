@@ -454,7 +454,8 @@ export function discardExternalAgentCredential(
 				credentialPath(workspace, credentialBinding(profile, session), options),
 				{ force: true },
 			);
-		else {
+		// A key that is no longer stored has no file of its own; keep the peers'.
+		else if (externalSessionKey === undefined) {
 			const dir = dirname(credentialPath(workspace, "unused", options));
 			rmSync(dir, { recursive: true, force: true });
 		}
