@@ -53,7 +53,12 @@ import {
 	listTraceBundles,
 } from "../../services/harness-persistence";
 import { archiveHarnessEvalResultBody } from "../../services/harness-eval-archive";
-import { archiveTraceBundleBody } from "../../services/trace-bundle-archive";
+import {
+	archiveTraceBundleAfterWrite,
+	archiveTraceBundleBody,
+	moveTraceBundleBodies,
+	traceBundleBodyPlane,
+} from "../../services/trace-bundle-archive";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -398,6 +403,45 @@ export const harnessContractRouter = harnessOs.router({
 		},
 	),
 
+	moveTraceBundleBodies: platformAdmin.moveTraceBundleBodies.handler(
+		async ({ context, input }) => {
+			if (!isPlatformPrincipal(context)) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Platform admin authority required",
+				);
+			}
+			const page = await moveTraceBundleBodies(
+				context.db,
+				context.env.TEDI_R2_BUCKET,
+				context.env,
+				input,
+			);
+			if (page.changed > 0) {
+				const actor = auditActor(context);
+				await emitAuditEvent(context.db, {
+					organizationId: input.organizationId,
+					actorId: actor.actorId,
+					actorType: actor.actorType,
+					action:
+						input.action === "archive"
+							? "harness.trace_bundle_bodies.archived"
+							: "harness.trace_bundle_bodies.restored",
+					resourceType: "harness_trace_bundle",
+					resourceId: input.organizationId,
+					metadata: {
+						...actor.actorMetadata,
+						afterId: input.afterId ?? null,
+						rows: page.rows,
+						changed: page.changed,
+						conflicts: page.conflicts.length,
+					},
+				});
+			}
+			return page;
+		},
+	),
+
 	readKernelTraceBundleFile: platformAdmin.readKernelTraceBundleFile.handler(
 		async ({ context, input }) => {
 			const { bundle, bundleUri, expectedPrefix } = await requireKernelBundle(
@@ -629,6 +673,12 @@ export const harnessContractRouter = harnessOs.router({
 					"Trace bundle ownership conflict",
 				);
 			}
+			await archiveTraceBundleAfterWrite(
+				context.db,
+				context.env.TEDI_R2_BUCKET,
+				context.env,
+				bundle,
+			);
 			return { bundle };
 		}),
 
@@ -646,6 +696,7 @@ export const harnessContractRouter = harnessOs.router({
 				{
 					...input,
 					organizationId: tedi.organizationId,
+					bodyPlane: traceBundleBodyPlane(context.env, tedi.organizationId),
 				},
 			);
 			return { bundles };

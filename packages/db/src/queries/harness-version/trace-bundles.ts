@@ -8,7 +8,20 @@ import type {
 	TraceBundleWorkstation,
 } from "@tedix/api-contract/schemas/harness-version";
 import { TraceBundleWorkstationSchema } from "@tedix/api-contract/schemas/harness-version";
-import { and, desc, eq, getColumns, isNull, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	getColumns,
+	gt,
+	isNotNull,
+	isNull,
+	ne,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
@@ -27,9 +40,17 @@ import {
 } from "./persistence-json";
 import type { HarnessSubjectRef } from "./subjects";
 
+/**
+ * Where an organization's trace bundle bodies are read from. `shared` serves
+ * the core columns even when an R2 copy is indexed; `r2` serves the indexed
+ * copy. The core columns are kept in both cases until the copy is retired.
+ */
+export type TraceBundleBodyPlane = "shared" | "r2";
+
 export interface ListTraceBundlesOptions {
 	tediId: string;
 	organizationId: string;
+	bodyPlane: TraceBundleBodyPlane;
 	bundleId?: string;
 	runId?: string;
 	harnessVersionId?: string;
@@ -53,6 +74,14 @@ export async function listTraceBundles(
 	}
 	if (options.harnessVersionId) {
 		conditions.push(eq(table.harnessVersionId, options.harnessVersionId));
+	}
+	if (options.bodyPlane === "shared") {
+		return db
+			.select()
+			.from(table)
+			.where(and(...conditions))
+			.orderBy(desc(table.createdAt))
+			.limit(options.limit ?? 50);
 	}
 	const rows = await db
 		.select({
@@ -131,6 +160,72 @@ export async function publishTraceBundleArchive(
 				sql`${table.summary} is not distinct from ${snapshot.summary}`,
 				sql`${archiveMetadataText(table)} is not distinct from ${snapshot.metadata}`,
 				sql`${table.outcome} is not distinct from ${snapshot.outcome}`,
+			),
+		)
+		.returning({ id: table.id });
+	return matches.length === 1;
+}
+
+export type TraceBundleBodyPageFilter =
+	| "terminal_unindexed"
+	| "indexed"
+	| "all";
+
+export interface ListOrganizationTraceBundleBodiesParams {
+	organizationId: string;
+	filter: TraceBundleBodyPageFilter;
+	afterId?: string;
+	limit: number;
+}
+
+/** One organization's bundle bodies in id order, for an operator's paced move. */
+export async function listOrganizationTraceBundleBodies(
+	db: DbQueryClient,
+	params: ListOrganizationTraceBundleBodiesParams,
+) {
+	const table = coreTable(db, traceBundles);
+	const conditions: SQL[] = [eq(table.orgId, params.organizationId)];
+	if (params.afterId !== undefined)
+		conditions.push(gt(table.id, params.afterId));
+	if (params.filter === "terminal_unindexed") {
+		conditions.push(
+			isNull(table.archiveBodySha256),
+			isNotNull(table.outcome),
+			ne(table.outcome, "unknown"),
+		);
+	} else if (params.filter === "indexed") {
+		conditions.push(isNotNull(table.archiveBodySha256));
+	}
+	return db
+		.select({
+			id: table.id,
+			tediId: table.tediId,
+			summary: table.summary,
+			metadata: archiveMetadataText(table).as("archive_metadata_text"),
+			outcome: table.outcome,
+			archiveBodySha256: table.archiveBodySha256,
+			archiveBodyBytes: table.archiveBodyBytes,
+		})
+		.from(table)
+		.where(and(...conditions))
+		.orderBy(asc(table.id))
+		.limit(params.limit);
+}
+
+/** Drop the R2 index of one bundle so reads use the core columns again. */
+export async function clearTraceBundleArchive(
+	db: DbQueryClient,
+	scope: TraceBundleArchiveScope,
+	archiveBodySha256: string,
+) {
+	const table = coreTable(db, traceBundles);
+	const matches = await db
+		.update(table)
+		.set({ archiveBodySha256: null, archiveBodyBytes: null })
+		.where(
+			and(
+				traceBundleArchiveScope(table, scope),
+				eq(table.archiveBodySha256, archiveBodySha256),
 			),
 		)
 		.returning({ id: table.id });

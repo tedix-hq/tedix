@@ -601,10 +601,17 @@ describe("harness RPC ownership effects", () => {
 			foreign.listTraceBundles({ ...scope, tediId: "tedi-other" }),
 		).resolves.toEqual({ bundles: [] });
 		expect(get).not.toHaveBeenCalled();
+		await expect(owner.listTraceBundles(scope)).resolves.toMatchObject({
+			bundles: [fixture],
+		});
+		expect(get).not.toHaveBeenCalled();
+		const pilotEnv = userContext.env as { TRACE_BUNDLE_R2_PILOT?: string };
+		pilotEnv.TRACE_BUNDLE_R2_PILOT = "org-target";
 		const { bundles } = await owner.listTraceBundles(scope);
 		expect(get).toHaveBeenCalledExactlyOnceWith(key);
 		expect(bundles).toHaveLength(1);
 		expect(bundles[0]).toMatchObject(fixture);
+		delete pilotEnv.TRACE_BUNDLE_R2_PILOT;
 
 		await owner.recordTraceBundle(fixture);
 		expect(selectPointer.get(scope.bundleId)).toEqual({
@@ -637,6 +644,164 @@ describe("harness RPC ownership effects", () => {
 		expect(selectPointer.get(scope.bundleId)).toEqual({
 			archive_body_sha256: null,
 		});
+	});
+
+	test("moves a pilot organization's trace bundle bodies to R2 with parity and restore", async () => {
+		const { userContext, sqlite } = routeFixture();
+		const previousDb = env.DB;
+		Object.assign(env, { DB: createD1Facade(sqlite) });
+		onTestFinished(() => {
+			Object.assign(env, { DB: previousDb });
+			sqlite.close();
+		});
+		const objects = new Map<string, Uint8Array<ArrayBuffer>>();
+		const get = vi.fn(async (key: string) => {
+			const body = objects.get(key);
+			return body
+				? {
+						size: body.byteLength,
+						arrayBuffer: async () => body.slice().buffer,
+					}
+				: null;
+		});
+		const put = vi.fn(async (key: string, body: Uint8Array<ArrayBuffer>) => {
+			objects.set(key, body.slice());
+		});
+		userContext.env.TEDI_R2_BUCKET = { put, get } as unknown as R2Bucket;
+		const pilotEnv = userContext.env as { TRACE_BUNDLE_R2_PILOT?: string };
+		const owner = createRouterClient(harnessContractRouter, {
+			context: userContext,
+		});
+		const operator = createRouterClient(harnessContractRouter, {
+			context: {
+				...userContext,
+				authType: "apikey",
+				user: undefined,
+				apiKey: {
+					id: "move-operator",
+					name: "Move operator",
+					organizationId: "org-target",
+					scopes: ["platform:admin"],
+				},
+			},
+		});
+		const bundle = (id: string) => ({
+			id,
+			tediId: "tedi-target",
+			runId: `run-${id}`,
+			harnessVersionId: "hv-target",
+			createdAt: "2026-09-22T00:00:00.000Z",
+			outcome: "success" as const,
+			summary: `Summary ${id}`,
+			metadata: { id, nested: { b: 2, a: 1 } },
+		});
+		for (const id of ["b1", "b2", "b3"]) {
+			await owner.recordTraceBundle(bundle(id));
+		}
+		sqlite.exec(`INSERT INTO trace_bundles (id, tedi_id, org_id, run_id, harness_version_id, outcome, summary, created_at)
+			VALUES ('other-1', 'tedi-other', 'org-other', 'run-other', 'hv-other', 'success', 'Other', '2026-09-22T00:00:00.000Z')`);
+		const pointers = () =>
+			sqlite
+				.prepare(
+					"SELECT id, archive_body_sha256 IS NOT NULL AS indexed FROM trace_bundles ORDER BY id",
+				)
+				.all();
+		const org = { organizationId: "org-target" };
+		const parity = async () => {
+			const first = await operator.moveTraceBundleBodies({
+				...org,
+				action: "parity",
+				limit: 2,
+			});
+			expect(first.nextAfterId).toBe("b2");
+			const second = await operator.moveTraceBundleBodies({
+				...org,
+				action: "parity",
+				limit: 2,
+				afterId: "b2",
+				sharedDigest: first.sharedDigest,
+				r2Digest: first.r2Digest,
+			});
+			expect(second.nextAfterId).toBeNull();
+			return {
+				rows: first.rows + second.rows,
+				matched: first.matched + second.matched,
+				unindexed: first.unindexed + second.unindexed,
+				mismatched: [...first.mismatched, ...second.mismatched],
+				missing: [...first.missing, ...second.missing],
+				sharedDigest: second.sharedDigest,
+				r2Digest: second.r2Digest,
+			};
+		};
+
+		await expect(
+			operator.moveTraceBundleBodies({ ...org, action: "archive" }),
+		).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+		const before = await parity();
+		expect(before).toMatchObject({ rows: 3, matched: 0, unindexed: 3 });
+		expect(before.r2Digest).not.toBe(before.sharedDigest);
+
+		pilotEnv.TRACE_BUNDLE_R2_PILOT = "org-target";
+		await expect(
+			operator.moveTraceBundleBodies({ ...org, action: "archive", limit: 2 }),
+		).resolves.toMatchObject({ plane: "r2", rows: 2, changed: 2 });
+		await expect(
+			operator.moveTraceBundleBodies({
+				...org,
+				action: "archive",
+				afterId: "b2",
+			}),
+		).resolves.toMatchObject({ rows: 1, changed: 1, nextAfterId: null });
+		const after = await parity();
+		expect(after).toMatchObject({
+			rows: 3,
+			matched: 3,
+			unindexed: 0,
+			mismatched: [],
+			missing: [],
+		});
+		expect(after.sharedDigest).toBe(before.sharedDigest);
+		expect(after.r2Digest).toBe(after.sharedDigest);
+		expect(
+			[...objects.keys()].every((key) => key.includes("/org-target/")),
+		).toBe(true);
+
+		const [firstKey] = objects.keys();
+		const original = objects.get(firstKey!)!;
+		const corrupt = original.slice();
+		corrupt[0] ^= 1;
+		objects.set(firstKey!, corrupt);
+		expect((await parity()).mismatched).toHaveLength(1);
+		objects.set(firstKey!, original);
+
+		await owner.recordTraceBundle(bundle("b4"));
+		expect(pointers()).toEqual([
+			{ id: "b1", indexed: 1 },
+			{ id: "b2", indexed: 1 },
+			{ id: "b3", indexed: 1 },
+			{ id: "b4", indexed: 1 },
+			{ id: "other-1", indexed: 0 },
+		]);
+		get.mockClear();
+		await expect(
+			owner.listTraceBundles({ tediId: "tedi-target", bundleId: "b4" }),
+		).resolves.toMatchObject({ bundles: [bundle("b4")] });
+		expect(get).toHaveBeenCalledOnce();
+
+		delete pilotEnv.TRACE_BUNDLE_R2_PILOT;
+		await expect(
+			operator.moveTraceBundleBodies({ ...org, action: "restore" }),
+		).resolves.toMatchObject({ plane: "shared", changed: 4, conflicts: [] });
+		expect(pointers().every((row) => row.indexed === 0)).toBe(true);
+		get.mockClear();
+		const { bundles } = await owner.listTraceBundles({ tediId: "tedi-target" });
+		expect(bundles.map((row) => row.summary).sort()).toEqual([
+			"Summary b1",
+			"Summary b2",
+			"Summary b3",
+			"Summary b4",
+		]);
+		expect(get).not.toHaveBeenCalled();
 	});
 
 	test("archives harness eval result bodies in R2 while preserving provenance, subject trace refs, and replay", async () => {

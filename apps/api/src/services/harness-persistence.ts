@@ -180,9 +180,14 @@ export async function listTraceBundles(
 	bucket: R2Bucket,
 	...args: Parameters<typeof listTraceBundleRows>
 ) {
+	const [, options] = args;
 	const bundles: TraceBundle[] = [];
 	for (const row of await listTraceBundleRows(...args)) {
-		const { summary, metadata } = await readTraceBundleBody(bucket, row);
+		const { summary, metadata } = await readTraceBundleBody(
+			bucket,
+			row,
+			options.bodyPlane,
+		);
 		bundles.push(traceBundleRowToContract({ ...row, summary, metadata }));
 	}
 	return bundles;

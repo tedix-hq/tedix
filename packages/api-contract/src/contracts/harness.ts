@@ -24,6 +24,8 @@ import {
 	HarnessEvalSummarySchema,
 	HarnessSubjectTraceBundleSchema,
 	HarnessVersionSchema,
+	MoveTraceBundleBodiesInputSchema,
+	MoveTraceBundleBodiesOutputSchema,
 	PromotionDecisionSchema,
 	TraceBundleSchema,
 } from "../schemas/harness-version";
@@ -418,6 +420,18 @@ export const harnessContract = {
 					bytes: z.number().int().positive(),
 				}),
 			),
+
+		moveTraceBundleBodies: oc
+			.route({
+				method: "POST",
+				path: "/platform/harness/trace-bundle-bodies/moves",
+				summary: "Move one page of an organization's trace bundle bodies",
+				description:
+					"Platform operators archive terminal bodies to R2 for the pilot organization, compare every core body with its R2 copy, or drop the R2 index so reads use core again. The core copy is never removed.",
+				mcp: { audience: "platform" },
+			})
+			.input(MoveTraceBundleBodiesInputSchema)
+			.output(MoveTraceBundleBodiesOutputSchema),
 
 		readKernelTraceBundleFile: oc
 			.route({

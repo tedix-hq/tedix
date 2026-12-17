@@ -225,6 +225,52 @@ export const TraceBundleSchema = z.object({
 });
 export type TraceBundle = z.infer<typeof TraceBundleSchema>;
 
+const Sha256HexSchema = z.string().regex(/^[a-f0-9]{64}$/);
+
+/**
+ * One page of an operator's staged move of an organization's trace bundle
+ * bodies to R2. `archive` copies terminal bodies to R2 and indexes them (pilot
+ * organization only); `parity` compares every core body with its R2 copy;
+ * `restore` drops the R2 index so reads use the core columns again. Pass the
+ * previous page's `nextAfterId` and digests to continue.
+ */
+export const MoveTraceBundleBodiesInputSchema = z.object({
+	organizationId: z.string().min(1),
+	action: z.enum(["archive", "parity", "restore"]),
+	afterId: z.string().min(1).optional(),
+	limit: z.number().int().min(1).max(100).optional(),
+	sharedDigest: Sha256HexSchema.optional(),
+	r2Digest: Sha256HexSchema.optional(),
+});
+export type MoveTraceBundleBodiesInput = z.infer<
+	typeof MoveTraceBundleBodiesInputSchema
+>;
+
+export const MoveTraceBundleBodiesOutputSchema = z.object({
+	organizationId: z.string(),
+	action: MoveTraceBundleBodiesInputSchema.shape.action,
+	/** Where this organization's reads are served from now. */
+	plane: z.enum(["shared", "r2"]),
+	rows: z.number().int().nonnegative(),
+	/** Bodies archived or indexes dropped by this page. */
+	changed: z.number().int().nonnegative(),
+	/** Parity: rows whose R2 copy matches the core body. */
+	matched: z.number().int().nonnegative(),
+	/** Parity: rows with no R2 index. */
+	unindexed: z.number().int().nonnegative(),
+	/** Row ids, at most one page each. */
+	mismatched: z.array(z.string()),
+	missing: z.array(z.string()),
+	conflicts: z.array(z.string()),
+	/** Parity: running digests over (id, body sha256) of core bodies and verified R2 copies. */
+	sharedDigest: Sha256HexSchema.optional(),
+	r2Digest: Sha256HexSchema.optional(),
+	nextAfterId: z.string().nullable(),
+});
+export type MoveTraceBundleBodiesOutput = z.infer<
+	typeof MoveTraceBundleBodiesOutputSchema
+>;
+
 /**
  * Subject-keyed trace bundle for non-tedi harness actors such as the Home
  * Kernel. This mirrors `TraceBundle` without forcing an identity-less actor to
