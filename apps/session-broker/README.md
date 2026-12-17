@@ -21,9 +21,13 @@ Durable Object alarm clears an unexchanged grant at expiry.
 `SessionIntentOwner` holds one ten-minute intent and at most one 30-second,
 single-use session or logout grant. The public Worker accepts a form `POST`
 carrying the fresh `session_token` (the primary credential handoff) or a
-top-level `GET` navigation to `auth.tedix.dev/tedix/session/authorize`, plus
-`/tedix/session/outbound/callback` and `/tedix/session/health`; every other
-path returns `404`.
+top-level `GET` navigation to `auth.tedix.dev/tedix/session/authorize`.
+It also serves `/tedix/session/outbound/callback`, `/tedix/session/health`, and
+`POST /tedix/session/tedi`. Every other path returns `404`.
+
+The tedi console route requires a tedi JWT in the `Authorization: Bearer`
+header and an administrator-owned console grant for that tedi. The API checks
+both before issuing a console session. See [Tedi console sessions](TEDI-CONSOLE.md).
 
 OS, private Docs, the CLI picker, and CMS are bound to their surface-specific
 broker entrypoints. Descope's server-set `DSR` cookie
