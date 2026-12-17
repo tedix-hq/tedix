@@ -145,7 +145,7 @@ export const removeTenantMembershipContract = authedTenantMembershipOs.remove
 		);
 		if (!removal.ok) {
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
+				ErrorCodes.BAD_GATEWAY,
 				removal.error?.errorMessage ??
 					`Failed to remove ${loginId} from tenant ${input.descopeTenantId}`,
 			);
