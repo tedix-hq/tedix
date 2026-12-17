@@ -9,7 +9,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { workRefreshOptions } from "@/lib/work-refresh";
-import { WorkReadFailure } from "./work-surface-primitives";
+import { WorkListSkeleton, WorkReadFailure } from "./work-surface-primitives";
 import {
 	Table,
 	TableBody,
@@ -38,7 +38,6 @@ export function ActivityHarnessScorecard({
 	scopes,
 }: {
 	scopes: (string | undefined)[];
-	now: number;
 }) {
 	useOsFormattingPreferences();
 	const [days, setDays] = useState<7 | 30>(7);
@@ -58,9 +57,20 @@ export function ActivityHarnessScorecard({
 		refetchInterval: 30_000,
 	});
 	const history = query.data?.history;
-	const failed =
-		query.isError || query.failureCount > 0 || (!query.isPending && !history);
-	const window = history?.windows.find((window) => window.days === days);
+	if (query.isPending) {
+		return <WorkListSkeleton label="Loading agent scorecard" />;
+	}
+	if (!history) {
+		return (
+			<WorkReadFailure
+				title="Agent scorecard unavailable"
+				error={query.error ?? new Error("Scorecard history unavailable")}
+				onRetry={() => query.refetch()}
+				retrying={query.isFetching}
+			/>
+		);
+	}
+	const window = history.windows.find((window) => window.days === days);
 	const missingModelCount =
 		window?.rows.filter((row) => !row.model).length ?? 0;
 	return (
@@ -74,21 +84,7 @@ export function ActivityHarnessScorecard({
 					{ value: "30", label: "30 days" },
 				]}
 			/>
-			{failed && (
-				<WorkReadFailure
-					title="Agent scorecard unavailable"
-					error={
-						query.error ??
-						query.failureReason ??
-						new Error("Scorecard history unavailable")
-					}
-					onRetry={() => query.refetch()}
-					retrying={query.isFetching}
-				/>
-			)}
-			{query.isPending || failed ? (
-				<Text tone="secondary">Counting agents…</Text>
-			) : window?.rows.length ? (
+			{window?.rows.length ? (
 				<Table
 					scrollLabel={`Agent scorecard for the last ${days} days`}
 					mobileLayout="stacked"
@@ -190,11 +186,9 @@ export function ActivityHarnessScorecard({
 				Reverts and red CI count exact commits linked by Work trailers; CI
 				coverage is shown and quality can change after landing.
 			</Text>
-			{history && (
-				<Text tone="secondary">
-					Observed {formatDateTime(new Date(history.observedAt))}
-				</Text>
-			)}
+			<Text tone="secondary">
+				Observed {formatDateTime(new Date(history.observedAt))}
+			</Text>
 		</section>
 	);
 }

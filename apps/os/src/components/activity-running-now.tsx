@@ -220,9 +220,7 @@ export function ActivityRunningNow({
 								/>
 							)}
 
-							{scorecard && (
-								<ActivityHarnessScorecard scopes={scopes} now={now.getTime()} />
-							)}
+							{scorecard && <ActivityHarnessScorecard scopes={scopes} />}
 						</CollapsibleDefaultContent>
 					</Collapsible>
 				</CardContent>

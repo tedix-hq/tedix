@@ -4,8 +4,13 @@ import {
 	useQueries,
 } from "@tanstack/react-query";
 import { ActivityFeedConfigSchema } from "@tedix/api-contract/schemas/os-activity-feed";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
+import { osQuery } from "@/lib/os-query-options";
+import { handleLocalRpc } from "../../dev/local-fixtures";
+import { ActivityHarnessScorecard } from "./activity-harness-scorecard";
 import { ActivityRunningNow } from "./activity-running-now";
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
@@ -51,4 +56,73 @@ it("replaces skeleton rows with the retryable failure when one scope fails befor
 	).toContain("Retry");
 	expect(host.textContent).not.toContain("Current activity is unknown.");
 	expect(host.textContent).not.toContain("No work is running here.");
+});
+
+it("keeps the agent scorecard table after a failed refresh and shows only Retry with the error if nothing loaded", async () => {
+	const queryKey = osQuery.workItems.getAgentScorecard.key({
+		type: "query",
+		input: {},
+	});
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const initialRead = Promise.withResolvers<Response>();
+	const response = handleLocalRpc(
+		"/api/rpc/workItems/getAgentScorecard",
+		"POST",
+		{
+			json: {},
+		},
+	);
+	const fetch = vi
+		.fn()
+		.mockReturnValueOnce(initialRead.promise)
+		.mockResolvedValueOnce(Response.json(response?.body))
+		.mockRejectedValueOnce(new Error("Refresh failed"));
+	vi.stubGlobal("fetch", fetch);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const loading = () =>
+		host.querySelector('[aria-label="Loading agent scorecard"]');
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<ActivityHarnessScorecard scopes={[undefined]} />
+				</QueryClientProvider>,
+			);
+		});
+		expect(loading()).not.toBeNull();
+
+		await act(async () => initialRead.reject(new Error("Initial read failed")));
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("Agent scorecard unavailable");
+		});
+		expect(host.querySelector("table")).toBeNull();
+		expect(loading()).toBeNull();
+		expect(host.querySelector('[aria-label="Scorecard period"]')).toBeNull();
+		expect(host.textContent).not.toContain("Runs started in this period");
+		const retry = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Retry",
+		);
+		expect(retry).toBeDefined();
+		await act(async () => retry?.click());
+		await vi.waitFor(() => {
+			expect(host.querySelector("table")?.textContent).toContain("Codex");
+		});
+
+		await act(async () => {
+			await client.refetchQueries({ queryKey, exact: true });
+		});
+		expect(client.getQueryState(queryKey)?.status).toBe("error");
+		expect(host.querySelector("table")?.textContent).toContain("Codex");
+		expect(host.textContent).not.toContain("Agent scorecard unavailable");
+		expect(loading()).toBeNull();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		vi.unstubAllGlobals();
+	}
 });
