@@ -113,15 +113,13 @@ export async function releaseTediRuntimeLease(
 	db: DbClient,
 	params: ReleaseTediRuntimeLeaseParams,
 ): Promise<void> {
+	const leases = coreTable(db, tediRuntimeLeases);
 	const leaseId = `${params.tediId}:${params.name}`;
 	await db
-		.delete(tediRuntimeLeases)
+		.delete(leases)
 		.where(
 			params.owner
-				? and(
-						eq(tediRuntimeLeases.id, leaseId),
-						eq(tediRuntimeLeases.owner, params.owner),
-					)
-				: eq(tediRuntimeLeases.id, leaseId),
+				? and(eq(leases.id, leaseId), eq(leases.owner, params.owner))
+				: eq(leases.id, leaseId),
 		);
 }

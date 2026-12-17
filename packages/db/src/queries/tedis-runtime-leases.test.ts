@@ -7,7 +7,10 @@ import { createD1Facade } from "../test/d1-facade";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { tryAcquireTediRuntimeLease } from "./tedi-runtime-leases";
+import {
+	releaseTediRuntimeLease,
+	tryAcquireTediRuntimeLease,
+} from "./tedi-runtime-leases";
 
 const parent =
 	"CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL); INSERT INTO tedis VALUES ('test-tedi');";
@@ -32,7 +35,7 @@ async function leaseFixture(store: "d1" | "postgres") {
 }
 
 it.each(["d1", "postgres"] as const)(
-	"acquires and takes over expired leases on %s and propagates foreign key errors",
+	"acquires, takes over, and releases leases on %s and propagates foreign key errors",
 	async (store) => {
 		const { db, close } = await leaseFixture(store);
 		try {
@@ -44,6 +47,11 @@ it.each(["d1", "postgres"] as const)(
 			expect(await acquire("second", 1_099)).toBe(false);
 			expect(await acquire("second", 1_100)).toBe(true);
 			expect(await acquire("third", 1_100)).toBe(false);
+
+			await releaseTediRuntimeLease(db, { ...lease, owner: "first" });
+			expect(await acquire("third", 1_100)).toBe(false);
+			await releaseTediRuntimeLease(db, { ...lease, owner: "second" });
+			expect(await acquire("third", 1_100)).toBe(true);
 
 			await expect(
 				tryAcquireTediRuntimeLease(db, {
