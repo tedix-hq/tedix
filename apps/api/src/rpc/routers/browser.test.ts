@@ -111,6 +111,50 @@ describe("browser router", () => {
 		expect(restFetch).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		{ maxResponseChars: undefined, expectedLimit: 20_000 },
+		{ maxResponseChars: 100_000, expectedLimit: 100_000 },
+	])(
+		"caps oversized extractJson results at $expectedLimit characters",
+		async ({ maxResponseChars, expectedLimit }) => {
+			const upstreamResult = { content: "a".repeat(100_001) };
+			const quickAction = vi.fn(async () =>
+				Response.json({ success: true, result: upstreamResult }),
+			) as unknown as CloudflareEnv["BROWSER"]["quickAction"];
+			const client = createClient(quickAction);
+
+			const result = await client.extractJson({
+				url: "https://example.com",
+				prompt: "Extract content",
+				maxResponseChars,
+			});
+
+			const serialized = JSON.stringify(upstreamResult, null, 2);
+			expect(result.response).toEqual({
+				chars: serialized.length,
+				truncated: true,
+				maxResponseChars: expectedLimit,
+			});
+			expect(result.result).toBe(serialized.slice(0, expectedLimit));
+		},
+	);
+
+	it("preserves the structured extractJson result when it fits", async () => {
+		const upstreamResult = { title: "Example" };
+		const quickAction = vi.fn(async () =>
+			Response.json({ success: true, result: upstreamResult }),
+		) as unknown as CloudflareEnv["BROWSER"]["quickAction"];
+		const client = createClient(quickAction);
+
+		const result = await client.extractJson({
+			url: "https://example.com",
+			prompt: "Extract the title",
+		});
+
+		expect(result.result).toEqual(upstreamResult);
+		expect(result.response).toMatchObject({ truncated: false });
+	});
+
 	it("rejects blank and semantically incomplete Markdown envelopes", async () => {
 		const quickAction = vi.fn(async () =>
 			Response.json({ success: true, result: "---\ntitle: Empty\n---\n" }),

@@ -446,11 +446,18 @@ export const extractJson = authed.extractJson
 			},
 			input.engine,
 		);
+		const responseBody = stringifyResult(result);
+		const response = truncateForResponse(responseBody, input.maxResponseChars);
 		return {
 			ok: true as const,
 			url: input.url,
 			...browserRunExecution("json", input.engine),
-			result,
+			result: response.truncated ? response.text : result,
+			response: {
+				chars: response.chars,
+				truncated: response.truncated,
+				maxResponseChars: response.maxResponseChars,
+			},
 			timing: { totalMs: Date.now() - startedAt },
 			source: "cloudflare-browser-run-quick-action" as const,
 		};

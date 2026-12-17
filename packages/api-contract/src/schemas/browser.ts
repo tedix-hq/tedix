@@ -139,7 +139,7 @@ export const BrowserScrapeElementsInputSchema =
 	});
 
 export const BrowserExtractJsonInputSchema =
-	BrowserQuickActionBaseInputSchema.omit({ maxResponseChars: true }).extend({
+	BrowserQuickActionBaseInputSchema.extend({
 		prompt: z
 			.string()
 			.min(1)
@@ -258,7 +258,12 @@ export const BrowserExtractJsonOutputSchema = z.object({
 	ok: z.literal(true),
 	url: z.string(),
 	...BrowserExecutionOutputShape,
-	result: z.unknown(),
+	result: z
+		.unknown()
+		.describe(
+			"Extracted value, or a text preview when response.truncated is true.",
+		),
+	response: BrowserTextResponseSchema,
 	timing: BrowserTimingSchema,
 	source: z.literal("cloudflare-browser-run-quick-action"),
 });
