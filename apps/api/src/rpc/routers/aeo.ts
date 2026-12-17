@@ -23,7 +23,11 @@
 import { implement } from "@orpc/server";
 import { aeoContract } from "@tedix/api-contract/contracts/aeo";
 import { isUserToken } from "@tedix/auth/jwt";
-import { scanAgentReadiness } from "../../services/aeo-agent-readiness";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import {
+	InvalidReadinessUrlError,
+	scanAgentReadiness,
+} from "../../services/aeo-agent-readiness";
 import {
 	DEFAULT_AEO_QUERIES,
 	scoreAeoQuery,
@@ -40,13 +44,20 @@ const authedOs = aeoOs.use(withAuth);
 export const scanHostname = authedOs.scanHostname
 	.use(AUTHZ.appsRead)
 	.use(withOrg)
-	.handler(async ({ input, context }) => {
+	.handler(async ({ input }) => {
 		try {
 			return await scanAgentReadiness(input.url, input.profile);
 		} catch (error) {
+			if (error instanceof InvalidReadinessUrlError) {
+				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+			}
+			console.warn("Agent readiness scan failed", safeExceptionTopology(error));
+			const timedOut =
+				error instanceof Error &&
+				(error.name === "TimeoutError" || error.name === "AbortError");
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`Agent readiness scan failed: ${error instanceof Error ? error.message : String(error)}`,
+				timedOut ? ErrorCodes.SERVICE_UNAVAILABLE : ErrorCodes.BAD_GATEWAY,
+				"Unable to scan the requested URL.",
 			);
 		}
 	});

@@ -1,5 +1,7 @@
 import { validateUrl } from "@tedix/ssrf-guard";
 
+export class InvalidReadinessUrlError extends Error {}
+
 type FetchLike = typeof fetch;
 type Status = "pass" | "fail" | "neutral";
 type Category = "discoverability" | "content" | "bot_access" | "capabilities";
@@ -98,14 +100,14 @@ async function safeEvidenceFetch(
 ): Promise<FetchEvidence> {
 	try {
 		return await evidenceFetch(rawUrl, headers, fetchImpl);
-	} catch (error) {
+	} catch {
 		return {
 			request: { method: "GET", url: rawUrl, headers },
 			response: {
 				url: rawUrl,
 				status: 0,
 				headers: {},
-				bodySnippet: error instanceof Error ? error.message : String(error),
+				bodySnippet: "",
 			},
 		};
 	}
@@ -130,19 +132,22 @@ export async function scanAgentReadiness(
 	profile: "all" | "content",
 	fetchImpl: FetchLike = fetch,
 ) {
+	const unsafeInput = validateUrl(rawUrl);
+	if (unsafeInput) throw new InvalidReadinessUrlError(unsafeInput);
 	const input = new URL(rawUrl);
 	input.hash = "";
-	const unsafeInput = validateUrl(input.toString());
-	if (unsafeInput) throw new Error(unsafeInput);
 	const origin = input.origin;
 	const [home, robots] = await Promise.all([
-		safeEvidenceFetch(input.toString(), { Accept: "text/markdown" }, fetchImpl),
+		evidenceFetch(input.toString(), { Accept: "text/markdown" }, fetchImpl),
 		safeEvidenceFetch(
 			`${origin}/robots.txt`,
 			{ Accept: "text/plain" },
 			fetchImpl,
 		),
 	]);
+	if (home.response.status >= 500) {
+		throw new Error(`Scanned page returned HTTP ${home.response.status}`);
+	}
 	const robotsText = robots.response.bodySnippet;
 	const sitemapUrl =
 		robotsText.match(/^sitemap:\s*(\S+)/im)?.[1] ?? `${origin}/sitemap.xml`;
