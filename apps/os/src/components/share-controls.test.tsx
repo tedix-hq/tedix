@@ -209,6 +209,26 @@ describe("ShareControls", () => {
 		});
 	});
 
+	it("retries a failed link load and disables Retry until it finishes", async () => {
+		const retry = Promise.withResolvers<{ items: OsShareLink[] }>();
+		sharesApi.list
+			.mockRejectedValueOnce(new Error("fetch failed"))
+			.mockReturnValueOnce(retry.promise);
+		const container = await openDialog();
+		const button = findButton(container, "Retry");
+		expect(button.disabled).toBe(false);
+
+		click(button);
+		await flush();
+		expect(sharesApi.list).toHaveBeenCalledTimes(2);
+		expect(findButton(container, "Retry").disabled).toBe(true);
+
+		retry.resolve({ items: [shareFixture()] });
+		await flush();
+		expect(container.querySelector("[data-share-link-current]")).not.toBeNull();
+		expect(container.textContent).not.toContain("Can't load the link");
+	});
+
 	it("creates a new link for the organization, not anyone with the link, by default", async () => {
 		sharesApi.list.mockResolvedValue({ items: [] });
 		sharesApi.create.mockResolvedValue({

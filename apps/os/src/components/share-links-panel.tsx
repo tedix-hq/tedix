@@ -26,6 +26,7 @@ import {
 } from "./share-link-settings";
 import { shareErrorText, shareExpiryLabel, shareStatus } from "./share-status";
 import { Alert } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
@@ -65,6 +66,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 	const queryClient = useQueryClient();
 	const sharesQuery = osSharesQueryOptions({ resourceType, resourceId });
 	const shares = useQuery(sharesQuery);
+	// With no cached data, refetching switches an errored query back to pending.
+	const showLoadError =
+		shares.isError ||
+		(shares.isPending && shares.isFetching && shares.errorUpdatedAt > 0);
 	const invalidate = () =>
 		queryClient.invalidateQueries({ queryKey: sharesQuery.queryKey });
 	const organization =
@@ -205,13 +210,24 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 					onMoreOptions={() => setFormMode({ kind: "create" })}
 				/>
 			) : null}
-			{shares.isPending && (
+			{shares.isPending && !showLoadError && (
 				<LoadingArea className="h-10" size="base" label="Loading link" />
 			)}
-			{shares.isError && (
-				<Text role="label" tone="error" className="m-0">
-					{shareErrorText(shares.error, "Can't load the link right now.")}
-				</Text>
+			{showLoadError && (
+				<div className="flex items-center gap-2">
+					<Text role="label" tone="error" className="m-0">
+						{shareErrorText(shares.error, "Can't load the link right now.")}
+					</Text>
+					<Button
+						type="button"
+						size="sm"
+						variant="ghost"
+						disabled={shares.isFetching}
+						onClick={() => void shares.refetch()}
+					>
+						Retry
+					</Button>
+				</div>
 			)}
 			{link && pending?.shareId === link.id ? (
 				<ShareLinkConfirmation
