@@ -13,9 +13,12 @@ import * as z from "zod/mini";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
+import { errorMessage } from "@/lib/orpc-error";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { isLocalOsHost } from "@/shared/descope-provider";
 import { buildBrokerStartPath } from "@/shared/session-status";
+
+const PREPARE_FAILED = "We could not prepare the sign-in. Try again.";
 
 const searchSchema = z.object({
 	key: z.catch(z.optional(z.string()), undefined),
@@ -34,9 +37,7 @@ async function requestCode(key: string): Promise<string> {
 	} | null;
 	if (response.ok && typeof body?.code === "string") return body.code;
 	throw new Error(
-		typeof body?.error === "string"
-			? body.error
-			: "We could not prepare the sign-in.",
+		typeof body?.error === "string" ? body.error : PREPARE_FAILED,
 	);
 }
 
@@ -91,7 +92,7 @@ function DesktopSignInPage() {
 						{code.error ? (
 							<div role="alert">
 								<Text as="p" role="body" tone="error">
-									{code.error.message}
+									{errorMessage(code.error, PREPARE_FAILED)}
 								</Text>
 							</div>
 						) : null}
