@@ -414,9 +414,14 @@ export const connectionsContract = oc
 			.input(
 				z.object({
 					/** Descope outbound app ID to connect to */
-					appId: z.string().min(1),
+					appId: z.string().min(1).max(200),
 					/** Requested OAuth scopes (space-separated string or array) */
-					scopes: z.union([z.string(), z.array(z.string())]).optional(),
+					scopes: z
+						.union([
+							z.string().max(4096),
+							z.array(z.string().min(1).max(512)).max(100),
+						])
+						.optional(),
 					/** Callback URL after OAuth flow completes */
 					redirectUri: z.url().optional(),
 					/** Who owns the account: the organization (default) or the caller */
