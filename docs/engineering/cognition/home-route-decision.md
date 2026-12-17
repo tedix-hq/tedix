@@ -7,8 +7,10 @@ read_when:
 
 # Home route decision model
 
-Home can ask Clef to choose one of the six route kinds and, for delegation or
-handoff, one target from the current visible roster. This choice does not grant
+Home can ask Clef to choose one of the seven route kinds (`HOME_ROUTE_KINDS`):
+`answer_in_home`, `propose_tool_write`, `delegate_tedi`, `propose_tedi_plan`,
+`suggest_handoff`, `run_workflow` and `ask_human`. For delegation or handoff,
+it also chooses one target from the current visible roster. This choice does not grant
 permission. The existing route guard, dispatch policy, approval, billing and
 cancellation checks still apply.
 
