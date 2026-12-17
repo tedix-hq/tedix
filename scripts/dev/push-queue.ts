@@ -591,8 +591,10 @@ async function main() {
 	let heldLanes = 0;
 	const candidates: CandidateTiming[] = [];
 	let landedSha: string | undefined;
+	let trainRefusal: string | undefined;
 	const finishTrain = (result: TrainResult): never => {
 		if (result.code === 0 && !dryRun) landedSha = result.sha;
+		if (result.code !== 0) trainRefusal = result.message;
 		rmSync(resultFile(resultTicket), { force: true });
 		// Updating this lane's checkout is local bookkeeping after publication.
 		release();
@@ -652,7 +654,12 @@ async function main() {
 		);
 		writePushTicket(commonDir, receipt);
 		process.once("exit", (exitCode) =>
-			writePushTicket(commonDir, { ...receipt, exitCode, landedSha }),
+			writePushTicket(commonDir, {
+				...receipt,
+				exitCode,
+				landedSha,
+				refusal: trainRefusal,
+			}),
 		);
 		console.log(
 			`push: ticket ${ticketName}; check with bun run push --status ${ticketName}.`,

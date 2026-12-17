@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+	existsSync,
 	mkdtempSync,
 	mkdirSync,
 	readFileSync,
@@ -115,6 +116,47 @@ function git(
 		status: result.signal === "SIGKILL" ? TIMED_OUT : result.status,
 		out: result.stdout?.trim() ?? "",
 		err: result.stderr?.trim() ?? "",
+	};
+}
+
+// Git and checkout hooks can print paths, credentials, or arbitrary text.
+// Report known causes without copying that output into the receipt.
+function worktreeFailure({ status, err }: ReturnType<typeof git>) {
+	const locked = /unable to create [^\r\n]+\.lock['"]?: file exists/i.test(err);
+	const busy = /resource temporarily unavailable|device or resource busy/i.test(
+		err,
+	);
+	const causes = [
+		[
+			/no space left on device|disk quota exceeded/i,
+			"the filesystem is out of space or quota",
+		],
+		[
+			/permission denied|operation not permitted|read-only file system/i,
+			"the filesystem denied a write",
+		],
+		[
+			/invalid reference|not a valid object name|bad object/i,
+			"the requested commit could not be resolved",
+		],
+		[
+			/already exists|already registered|already checked out/i,
+			"the worktree path is already in use",
+		],
+		[
+			/unable to checkout|could not check out|index file/i,
+			"Git could not finish the checkout",
+		],
+	] as const;
+	let cause: string =
+		causes.find(([pattern]) => pattern.test(err))?.[1] ??
+		"Git did not report a recognized cause";
+	if (status === TIMED_OUT) cause = "Git timed out";
+	else if (locked) cause = "a Git lock already exists";
+	else if (busy) cause = "a filesystem resource is temporarily busy";
+	return {
+		transient: status === TIMED_OUT || locked || busy,
+		detail: `Git exit status ${status ?? "unavailable"}: ${cause}`,
 	};
 }
 
@@ -429,22 +471,63 @@ export async function runTrain(
 	// Vite cannot load workspace tests from Git's metadata directory.
 	const worktreeRoot = join(commonDir, "..", ".worktrees");
 	mkdirSync(worktreeRoot, { recursive: true });
-	const integration = mkdtempSync(join(worktreeRoot, "push-train-"));
-	const journal = join(commonDir, `${basename(integration)}.json`);
 	let published = false;
 	const trainGit = (cwd: string, args: string[], budget = GIT_TIMEOUT_MS) =>
 		git(cwd, args, undefined, undefined, Math.min(budget, remaining()));
+	const removeIntegration = (path: string) => {
+		// A checkout hook or timeout can leave a registered, locked worktree.
+		// Only remove the fresh directory allocated for this setup attempt.
+		git(
+			cwd,
+			["worktree", "remove", "--force", "--force", path],
+			undefined,
+			undefined,
+			GIT_TIMEOUT_MS,
+		);
+		rmSync(path, { recursive: true, force: true });
+	};
+	const createIntegration = () => {
+		const path = mkdtempSync(join(worktreeRoot, "push-train-"));
+		const result = trainGit(cwd, [
+			"worktree",
+			"add",
+			"--detach",
+			path,
+			tickets[0]!.lane.head,
+		]);
+		if (result.ok) return { path };
+		removeIntegration(path);
+		return { failure: worktreeFailure(result) };
+	};
+	let setup = createIntegration();
+	if (setup.failure?.transient && remaining() > 0) {
+		console.log(
+			`push: integration worktree setup failed (${setup.failure.detail}); retrying once.`,
+		);
+		tickets = tickets.filter((ticket) => {
+			if (!existsSync(ticket.file)) return false;
+			if (laneUnchanged(ticket.lane)) return true;
+			complete(ticket, {
+				code: 1,
+				message: refusalSentence({ reason: "checkout-changed" }),
+			});
+			return false;
+		});
+		if (readmit && tickets.length) tickets = await readmit(tickets);
+		if (!tickets.length) return false;
+		if (remaining() > 0) setup = createIntegration();
+	}
+	if (setup.failure) {
+		for (const ticket of tickets)
+			complete(ticket, {
+				code: 1,
+				message: `Push refused: integration worktree setup failed (${setup.failure.detail}).`,
+			});
+		return false;
+	}
+	const integration = setup.path;
+	const journal = join(commonDir, `${basename(integration)}.json`);
 	try {
-		if (
-			!trainGit(cwd, [
-				"worktree",
-				"add",
-				"--detach",
-				integration,
-				tickets[0]!.lane.head,
-			]).ok
-		)
-			throw new Error("could not create integration worktree");
 		const remote = trainGit(integration, [
 			"remote",
 			"get-url",
@@ -836,14 +919,7 @@ export async function runTrain(
 			});
 		}
 	} finally {
-		git(
-			cwd,
-			["worktree", "remove", "--force", integration],
-			undefined,
-			undefined,
-			GIT_TIMEOUT_MS,
-		);
-		rmSync(integration, { recursive: true, force: true });
+		removeIntegration(integration);
 	}
 	return published;
 }

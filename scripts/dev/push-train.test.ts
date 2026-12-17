@@ -173,6 +173,56 @@ test("suspect lanes are those whose files the failure names exactly", () => {
 });
 
 describe("push train with real repositories and hooks", () => {
+	test("a worktree checkout lock gives a safe refusal and the next train can retry and land", async () => {
+		const f = fixture(2);
+		const worktrees = git(f.repo, "worktree", "list", "--porcelain");
+		const lock = join(f.common, "refs/heads/fixture-private.lock");
+		const unlock = join(f.root, "unlock-on-failure");
+		const hook = join(f.common, "hooks/post-checkout");
+		writeFileSync(lock, "");
+		writeFileSync(
+			hook,
+			`#!/bin/sh
+git update-ref refs/heads/fixture-private HEAD
+status=$?
+if test "$status" -ne 0 && test -f '${unlock}'; then rm '${lock}'; fi
+exit "$status"
+`,
+			{ mode: 0o755 },
+		);
+		expect(await runTrain(f.repo, f.common, f.tickets)).toBe(false);
+		expect(existsSync(join(f.root, "pushes"))).toBe(false);
+		expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(worktrees);
+		for (const ticket of f.tickets) {
+			expect(readResult(ticket.result)).toEqual({
+				code: 1,
+				message:
+					"Push refused: integration worktree setup failed (Git exit status 128: a Git lock already exists).",
+			});
+			expect(git(ticket.lane.cwd, "rev-parse", "HEAD")).toBe(ticket.lane.head);
+			expect(existsSync(ticket.file)).toBe(false);
+			writeFileSync(ticket.file, JSON.stringify(ticket.lane));
+		}
+
+		writeFileSync(unlock, "");
+		const readmissions: TrainTicket[][] = [];
+		expect(
+			await runTrain(f.repo, f.common, f.tickets, undefined, async (batch) => {
+				readmissions.push(batch);
+				return batch;
+			}),
+		).toBe(true);
+		expect(readmissions).toEqual([f.tickets]);
+		expect(f.gates()).toBe(1);
+		expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(worktrees);
+		for (const [index, ticket] of f.tickets.entries()) {
+			expect(readResult(ticket.result)?.code).toBe(0);
+			expect(git(f.repo, "show", `origin/main:file-${index}`)).toBe(
+				String(index),
+			);
+		}
+	});
+
 	test("a failure that names one lane's file pushes the other lanes first", async () => {
 		const f = fixture(4);
 		writeFileSync(join(f.root, "names"), "");

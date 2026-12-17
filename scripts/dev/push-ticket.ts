@@ -17,6 +17,7 @@ export type PushTicket = {
 	dryRun: boolean;
 	exitCode?: number;
 	landedSha?: string;
+	refusal?: string;
 };
 
 export const validPushTicket = (id: string) => /^\d+-[1-9]\d*$/.test(id);
@@ -47,7 +48,8 @@ export function readPushTicket(common: string, id: string): PushTicket | null {
 			typeof ticket.work === "string" &&
 			typeof ticket.session === "string" &&
 			typeof ticket.dryRun === "boolean" &&
-			(ticket.exitCode === undefined || Number.isInteger(ticket.exitCode))
+			(ticket.exitCode === undefined || Number.isInteger(ticket.exitCode)) &&
+			(ticket.refusal === undefined || typeof ticket.refusal === "string")
 			? ticket
 			: null;
 	} catch (error) {
@@ -74,6 +76,7 @@ export function pushTicketState(ticket: PushTicket) {
 }
 
 export function pushTicketRefusal(common: string, ticket: PushTicket): string {
+	if (ticket.refusal) return ticket.refusal.slice(0, 400);
 	const log = pushTicketLog(common, ticket.id);
 	try {
 		const fd = openSync(log, "r");
