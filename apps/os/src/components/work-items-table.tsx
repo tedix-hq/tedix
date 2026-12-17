@@ -42,6 +42,7 @@ import {
 	UpdatedTime,
 	WaitingFor,
 	workColumns,
+	WorkDeliveryEvidence,
 	workItemHref,
 	type RowContext,
 	type WorkItemRow,
@@ -383,6 +384,11 @@ function WorkRow({
 						Waiting for: <WaitingFor item={item} context={context} />
 					</div>
 				)}
+				{context.planned ? null : (
+					<div className="px-4 pb-2">
+						<WorkDeliveryEvidence item={item} />
+					</div>
+				)}
 			</div>
 			<span className="shrink-0 pe-2 pt-3">
 				<RowActionsMenu label={`Actions for ${title}`}>
@@ -500,9 +506,7 @@ export function WorkTable({
 				columns={workColumns(context)}
 				rowKey="id"
 				scrollLabel="Work Items"
-				tableClassName={
-					planned ? "table-fixed min-w-[72rem]" : "table-fixed min-w-[60rem]"
-				}
+				tableClassName={"table-fixed min-w-[72rem]"}
 				rowActions={actions}
 				rowActionsLabel={(item) => `Actions for ${plainWorkText(item.title)}`}
 				collectionItem={(item) => (

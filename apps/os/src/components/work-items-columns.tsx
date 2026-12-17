@@ -427,6 +427,22 @@ export function UpdatedTime({ item }: { item: WorkItemRow }) {
 	);
 }
 
+export function WorkDeliveryEvidence({ item }: { item: WorkItemRow }) {
+	const delivery = item.latestAttempt?.delivery;
+	return (
+		<span className="grid gap-0.5">
+			<Link href={`${workItemHref(item.id)}?tab=evidence`}>View evidence</Link>
+			{delivery?.verifiedAt || delivery?.landedAt ? (
+				<Text as="span" role="caption" tone="secondary">
+					{delivery.verifiedAt
+						? `Verified ${workDate(delivery.verifiedAt)}`
+						: "Landed · Verification pending"}
+				</Text>
+			) : null}
+		</span>
+	);
+}
+
 export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 	return [
 		{
@@ -527,6 +543,18 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 			cellClassName: "text-kumo-subtle tabular-nums",
 			accessor: (item) => <UpdatedTime item={item} />,
 		},
+		...(!context.planned
+			? [
+					{
+						header: "Delivery evidence",
+						width: "10rem",
+						cellClassName: "whitespace-normal",
+						accessor: (item: WorkItemRow) => (
+							<WorkDeliveryEvidence item={item} />
+						),
+					},
+				]
+			: []),
 		{
 			header: "Cost",
 			width: "6.5rem",

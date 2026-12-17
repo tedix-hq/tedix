@@ -1,0 +1,170 @@
+import { useState } from "react";
+import { Button } from "@/components/kumo/button";
+import { Input } from "@/components/kumo/input";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/kumo/popover";
+import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
+import { copyText } from "@/hooks/use-copy-text";
+import { useOsPreferences } from "@/lib/use-os-preferences";
+import {
+	workHomeSearch,
+	workHref,
+	type WorkHomeSearch,
+} from "@/lib/work-home-search";
+import { WorkGroupSelect } from "./work-group-select";
+import { TitleSearch } from "./work-items-filters";
+
+export function WorkViewControls({
+	search,
+	navigate,
+}: {
+	search: WorkHomeSearch;
+	navigate: (search: WorkHomeSearch) => void;
+}) {
+	const { query, save } = useOsPreferences();
+	const [name, setName] = useState("");
+	const [open, setOpen] = useState(false);
+	const preferences = query.data?.preferences;
+	const views = preferences?.workViews ?? [];
+	const changeScope = (next: Partial<WorkHomeSearch>) =>
+		navigate({
+			...search,
+			...next,
+			plan: undefined,
+			proposal: undefined,
+			approval: undefined,
+		});
+	const saveView = () => {
+		const trimmed = name.trim();
+		if (!preferences || !trimmed || views.length >= 30 || save.isPending)
+			return;
+		save.mutate(
+			{
+				...preferences,
+				workViews: [
+					...views,
+					{
+						id: crypto.randomUUID(),
+						name: trimmed,
+						search: workHomeSearch(search),
+					},
+				],
+			},
+			{ onSuccess: () => setName("") },
+		);
+	};
+	return (
+		<div
+			aria-label="Work view controls"
+			role="group"
+			className="flex flex-wrap items-center gap-2"
+		>
+			<WorkGroupSelect
+				value={search.group}
+				onChange={(group) => changeScope({ group })}
+			/>
+			<div className="w-full sm:w-52">
+				<TitleSearch value={search.q} onChange={(q) => changeScope({ q })} />
+			</div>
+			<Button
+				variant="outline"
+				onClick={async () => {
+					if (
+						await copyText(
+							new URL(workHref(search), window.location.origin).href,
+						)
+					) {
+						toast.success("View link copied");
+					} else {
+						toast.warning("Copy the view link from the address bar");
+					}
+				}}
+			>
+				Copy view link
+			</Button>
+			<Popover open={open} onOpenChange={setOpen}>
+				<PopoverTrigger render={<Button variant="outline" />}>
+					Saved views
+				</PopoverTrigger>
+				<PopoverContent align="start" className="grid w-80 gap-3 p-3">
+					{views.length > 0 ? (
+						<ul className="grid max-h-64 gap-1 overflow-y-auto">
+							{views.map((view) => (
+								<li
+									key={view.id}
+									className="flex min-w-0 items-center justify-between gap-2"
+								>
+									<Button
+										variant="ghost"
+										className="min-w-0"
+										onClick={() => {
+											navigate(workHomeSearch(view.search));
+											setOpen(false);
+										}}
+									>
+										<span className="truncate">{view.name}</span>
+									</Button>
+									<Button
+										variant="ghost"
+										size="sm"
+										aria-label={`Remove saved view ${view.name}`}
+										disabled={save.isPending}
+										onClick={() => {
+											if (preferences)
+												save.mutate({
+													...preferences,
+													workViews: views.filter((row) => row.id !== view.id),
+												});
+										}}
+									>
+										Remove
+									</Button>
+								</li>
+							))}
+						</ul>
+					) : null}
+					<form
+						className="grid gap-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							saveView();
+						}}
+					>
+						<Input
+							label="View name"
+							value={name}
+							onChange={(event) => setName(event.target.value)}
+							maxLength={80}
+						/>
+						<Button
+							type="submit"
+							disabled={
+								!preferences ||
+								!name.trim() ||
+								views.length >= 30 ||
+								save.isPending
+							}
+							loading={save.isPending}
+						>
+							Save current view
+						</Button>
+					</form>
+					{views.length >= 30 ? (
+						<Text tone="secondary">Remove a saved view to make room.</Text>
+					) : null}
+					{query.isError || save.isError ? (
+						<Text role="caption" tone="secondary" aria-live="polite">
+							{query.isError
+								? "Saved views could not be loaded."
+								: "The change could not be saved. Try again."}
+						</Text>
+					) : null}
+				</PopoverContent>
+			</Popover>
+		</div>
+	);
+}

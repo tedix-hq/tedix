@@ -15,6 +15,7 @@ import {
 	type PlannedView,
 	PLANNED_WORK_ENTRY,
 	WORK_TABS,
+	workTitleFilter,
 	type WorkHomeSearch,
 	type WorkTab,
 } from "@/lib/work-home-search";
@@ -27,6 +28,7 @@ import {
 	WorkInProgress,
 } from "./work-in-progress";
 import { WorkContinuityPanel } from "./work-continuity-panel";
+import { WorkViewControls } from "./work-view-controls";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 
 const WorkItemsView = lazy(() =>
@@ -66,17 +68,18 @@ function defaultWorkTab(needsYou: {
 }
 
 function plannedViewSelect(
-	plan: PlannedView | undefined,
+	search: WorkHomeSearch,
 	navigate: (search: WorkHomeSearch) => void,
 ) {
 	return (
 		<Select
-			value={plan ?? "work"}
+			value={search.plan ?? "work"}
 			items={PLANNED_LABELS}
 			onValueChange={(value) =>
 				navigate({
+					...search,
 					tab: "planned",
-					...(!value || value === "work" ? {} : { plan: value as PlannedView }),
+					plan: !value || value === "work" ? undefined : (value as PlannedView),
 				})
 			}
 		>
@@ -108,8 +111,9 @@ export function WorkPage({
 	navigate: (search: WorkHomeSearch) => void;
 }) {
 	useOsLocale();
-	const needsYou = useNeedsYouList();
-	const progress = useInProgress();
+	const needsYou = useNeedsYouList(search);
+	const progress = useInProgress(search);
+	const scoped = Boolean(search.group || workTitleFilter(search.q));
 	const tab = search.tab ?? defaultWorkTab(needsYou);
 	const plannedApp = useInstalledApp(
 		PLANNED_WORK_ENTRY,
@@ -117,11 +121,13 @@ export function WorkPage({
 	);
 	useDocumentTitle(tab ? `${TAB_LABELS[tab]} · Work` : "Work");
 	const counts: Partial<Record<WorkTab, string>> = {
-		...(needsYou.ready && needsYou.total > 0
+		...(needsYou.ready && (scoped || needsYou.total > 0)
 			? { "needs-you": `${needsYou.total}${needsYou.more ? "+" : ""}` }
 			: {}),
-		...(progress.rows?.length
-			? { "in-progress": String(progress.rows.length) }
+		...(progress.rows && (scoped || progress.rows.length)
+			? {
+					"in-progress": `${progress.rows.length}${progress.query.data?.truncated ? "+" : ""}`,
+				}
 			: {}),
 	};
 	const segments = (
@@ -132,6 +138,8 @@ export function WorkPage({
 			onValueChange={(value) =>
 				navigate({
 					tab: value,
+					group: search.group,
+					q: search.q,
 					...(search.project ? { project: search.project } : {}),
 					...(search.kind ? { kind: search.kind } : {}),
 				})
@@ -157,7 +165,7 @@ export function WorkPage({
 	const plannedLead = (
 		<div className="flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap">
 			{segments}
-			{plannedViewSelect(search.plan, navigate)}
+			{plannedViewSelect(search, navigate)}
 		</div>
 	);
 	return (
@@ -176,6 +184,7 @@ export function WorkPage({
 					: "What needs you, what is moving, and what is planned."
 			}
 		>
+			<WorkViewControls search={{ ...search, tab }} navigate={navigate} />
 			{tab === "needs-you" ? (
 				<WorkNeedsYou
 					list={needsYou}
@@ -199,11 +208,12 @@ export function WorkPage({
 							plannedWork={{
 								toolbarLead: plannedLead,
 								filters: search,
+								sharedFilters: true,
 								onFiltersChange: (filters) =>
 									navigate({ tab: "planned", ...filters }),
 							}}
 						/>
-						<WorkContinuityPanel />
+						{scoped ? null : <WorkContinuityPanel />}
 					</Suspense>
 				) : (
 					<ListLayout filters={plannedLead}>
@@ -220,6 +230,7 @@ export function WorkPage({
 				<Suspense fallback={<ListLoading />}>
 					<WorkItemsView
 						done
+						sharedFilters
 						toolbarLead={segments}
 						filters={search}
 						onFiltersChange={(filters) => navigate({ tab: "done", ...filters })}

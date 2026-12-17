@@ -24,7 +24,11 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
-import { workTriageQueryOptions } from "@/lib/query-options/work";
+import { workMapQueryOptions } from "@/lib/query-options/work-operations";
+import {
+	workItemListQueryOptions,
+	workTriageQueryOptions,
+} from "@/lib/query-options/work";
 import { relativeTime } from "@/lib/time";
 import { useDeckCount } from "@/lib/use-deck-count";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -38,6 +42,8 @@ import {
 	workHref,
 	type NeedsYouType,
 	type WorkHomeSearch,
+	workGroupScopeFilters,
+	workTitleFilter,
 } from "@/lib/work-home-search";
 import { WorkRoleApp } from "./work-role-app";
 
@@ -98,7 +104,7 @@ const SORT_LABELS = { recent: "Most recent", blocked: "Most Work blocked" };
  * queue (decisions, approvals and questions, the same cards and count as the
  * sidebar badge) plus proposed work for those who may accept it.
  */
-export function useNeedsYouList() {
+export function useNeedsYouList(search: WorkHomeSearch = {}) {
 	const { apps, pending, failed, truncated } = useWorkApps();
 	const installed = apps.find((app) => app.role === "deck");
 	const config = DecisionDeckConfigSchema.safeParse(
@@ -111,10 +117,28 @@ export function useNeedsYouList() {
 	const queue = useDeckCount(config.success ? config.data : undefined);
 	const role = useOsOperationalContext().data?.authority?.role;
 	const mayDecideProposed = role === "owner" || role === "admin";
+	const title = workTitleFilter(search.q)?.toLowerCase();
+	const scoped = Boolean(search.group || title);
+	const groupScope = workGroupScopeFilters(search.group);
+	const group = useQuery({
+		...workMapQueryOptions(12, groupScope),
+		enabled: Boolean(search.group),
+	});
 	const proposed = useQuery({
 		...workTriageQueryOptions(),
-		enabled: mayDecideProposed,
+		enabled: mayDecideProposed && !scoped,
 	});
+	const scopedProposed = useQuery({
+		...workItemListQueryOptions({
+			...groupScope,
+			disposition: "proposed",
+			titleContains: title,
+			limit: 100,
+		}),
+		enabled: mayDecideProposed && scoped,
+	});
+	const proposedRows = scoped ? scopedProposed.data?.data : proposed.data?.data;
+	const proposalsQuery = scoped ? scopedProposed : proposed;
 	const projects = useQuery(projectListQueryOptions(100));
 	const projectNames = useMemo(
 		() => new Map((projects.data?.data ?? []).map((row) => [row.id, row.name])),
@@ -122,7 +146,30 @@ export function useNeedsYouList() {
 	);
 	const rows = useMemo(() => {
 		const list: NeedsYouRow[] = [];
+		const members = new Set(group.data?.items.map((item) => item.id));
 		for (const row of queue.requests) {
+			const blockers = search.group
+				? row.blockedWorkItems?.filter((item) => members.has(item.id))
+				: row.blockedWorkItems;
+			const subject = interactionSubject(row.request);
+			if (
+				search.group &&
+				!members.has(row.workItem?.id ?? "") &&
+				!blockers?.length &&
+				!(
+					row.request.caseId &&
+					search.group === row.request.caseId &&
+					!row.request.workItemId
+				)
+			)
+				continue;
+			if (
+				title &&
+				!subject.toLowerCase().includes(title) &&
+				!row.workItem?.title.toLowerCase().includes(title) &&
+				!blockers?.some((item) => item.title.toLowerCase().includes(title))
+			)
+				continue;
 			const kind = deckInteractionKind(row.request.kind, row.request.metadata);
 			const projectId = row.workItem?.projectId ?? row.request.projectId;
 			const project = projectId ? projectNames.get(projectId) : undefined;
@@ -132,15 +179,17 @@ export function useNeedsYouList() {
 				// Approvals tab (runtime approvals, Work-start proposals), so it is
 				// counted where it can be found.
 				type: kind === "question" ? "questions" : "decisions",
-				title: interactionSubject(row.request),
+				title: subject,
 				// The project says what it is about; who asked only when there is none.
 				detail: project ?? (row.askedBy ? plainAskerName(row.askedBy) : null),
 				at: row.request.requestedAt,
 				href: `/work/interactions/${row.request.id}`,
-				blockedWorkItems: row.blockedWorkItems,
+				blockedWorkItems: blockers?.length ? blockers : undefined,
 			});
 		}
-		for (const row of queue.work)
+		for (const row of queue.work) {
+			if (search.group && !members.has(row.workItem.id)) continue;
+			if (title && !row.workItem.title.toLowerCase().includes(title)) continue;
 			list.push({
 				key: `proposal:${row.proposal.id}`,
 				type: "approvals",
@@ -155,7 +204,13 @@ export function useNeedsYouList() {
 					proposal: row.proposal.id,
 				}),
 			});
-		for (const row of queue.approvals.data?.data ?? [])
+		}
+		for (const row of queue.approvals.data?.data ?? []) {
+			if (
+				search.group ||
+				(title && !row.description.toLowerCase().includes(title))
+			)
+				continue;
 			list.push({
 				key: `approval:${row.id}`,
 				type: "approvals",
@@ -168,7 +223,8 @@ export function useNeedsYouList() {
 					approval: row.id,
 				}),
 			});
-		if (queue.factoryCount > 0)
+		}
+		if (!scoped && queue.factoryCount > 0)
 			list.push({
 				key: "factory-cards",
 				type: "decisions",
@@ -178,7 +234,14 @@ export function useNeedsYouList() {
 				href: workHref({ tab: "needs-you", type: "decisions" }),
 			});
 		if (mayDecideProposed)
-			for (const item of proposed.data?.data ?? [])
+			for (const item of proposedRows ?? []) {
+				const snoozedUntil = item.metadata?.triageSnoozedUntil;
+				if (
+					scoped &&
+					typeof snoozedUntil === "string" &&
+					Date.parse(snoozedUntil) > Date.now()
+				)
+					continue;
 				list.push({
 					key: `proposed:${item.id}`,
 					type: "proposed",
@@ -189,6 +252,7 @@ export function useNeedsYouList() {
 					at: item.createdAt,
 					href: `/work/items/${item.id}`,
 				});
+			}
 		return list.sort(
 			(a, b) =>
 				(b.at ? Date.parse(b.at) : Number.POSITIVE_INFINITY) -
@@ -199,13 +263,18 @@ export function useNeedsYouList() {
 		queue.work,
 		queue.approvals.data,
 		queue.factoryCount,
-		proposed.data,
+		proposedRows,
+		group.data,
+		search.group,
+		title,
+		scoped,
 		mayDecideProposed,
 		projectNames,
 	]);
 	// Without a project the queue lists unfiled proposals; every queue counts.
-	const proposedTotal =
-		mayDecideProposed && proposed.data
+	const proposedTotal = scoped
+		? rows.filter((row) => row.type === "proposed").length
+		: mayDecideProposed && proposed.data
 			? proposed.data.queues.reduce((sum, row) => sum + row.count, 0)
 			: 0;
 	const counts: Record<NeedsYouType, number> = {
@@ -223,15 +292,26 @@ export function useNeedsYouList() {
 		rows,
 		counts,
 		total,
-		more: queue.more,
+		scoped,
+		more:
+			queue.more ||
+			(Boolean(search.group) && group.data?.truncated === true) ||
+			(scoped &&
+				mayDecideProposed &&
+				scopedProposed.data?.pagination.hasMore === true),
 		ready:
 			config.success &&
 			!queue.queuePending &&
-			(!mayDecideProposed || !proposed.isPending),
-		failed: queue.queueFailed || proposed.isError,
+			(!search.group || !group.isPending) &&
+			(!mayDecideProposed || !proposalsQuery.isPending),
+		failed:
+			queue.queueFailed ||
+			(Boolean(search.group) && group.isError) ||
+			(mayDecideProposed && proposalsQuery.isError),
 		retry: () => {
 			void queue.refetch();
-			void proposed.refetch();
+			if (search.group) void group.refetch();
+			if (mayDecideProposed) void proposalsQuery.refetch();
 		},
 	};
 }
@@ -267,8 +347,14 @@ function NeedsYouTable({
 			isEmpty={!rows.length}
 			empty={
 				<ListEmpty
-					title="Nothing needs you"
-					description="Decisions, approvals, questions and proposed work appear here when someone asks you. Check In progress to see what is moving."
+					title={
+						list.scoped ? "No matching work needs you" : "Nothing needs you"
+					}
+					description={
+						list.scoped
+							? "Try another title or work group."
+							: "Decisions, approvals, questions and proposed work appear here when someone asks you. Check In progress to see what is moving."
+					}
 				/>
 			}
 		>
@@ -347,6 +433,12 @@ export function WorkNeedsYou({
 	toolbarLead?: ReactNode;
 }) {
 	const type = search.type;
+	const scopedList = list.scoped
+		? {
+				...list,
+				rows: type ? list.rows.filter((row) => row.type === type) : list.rows,
+			}
+		: undefined;
 	const [sort, setSort] = useState<keyof typeof SORT_LABELS>("recent");
 	const count = (value: number, more = false) =>
 		list.ready ? ` ${value}${more ? "+" : ""}` : "";
@@ -377,6 +469,8 @@ export function WorkNeedsYou({
 						onValueChange={(value) =>
 							navigate({
 								tab: "needs-you",
+								...(search.group ? { group: search.group } : {}),
+								...(search.q ? { q: search.q } : {}),
 								...(!value || value === "all"
 									? {}
 									: { type: value as NeedsYouType }),
@@ -397,7 +491,7 @@ export function WorkNeedsYou({
 							))}
 						</SelectContent>
 					</Select>
-					{type === "approvals" ? (
+					{!scopedList && type === "approvals" ? (
 						<Select
 							value={search.approvals ?? "waiting"}
 							items={approvalsViews}
@@ -447,7 +541,9 @@ export function WorkNeedsYou({
 				</>
 			}
 		>
-			{type === "decisions" ? (
+			{scopedList ? (
+				<NeedsYouTable list={scopedList} sort={sort} />
+			) : type === "decisions" ? (
 				<WorkRoleApp role="deck" />
 			) : type === "approvals" ? (
 				<Suspense fallback={<ListSkeleton rows={4} />}>

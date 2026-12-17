@@ -5,6 +5,10 @@ import { WorkItemPrioritySchema } from "./work-item-record";
 export const WorkMapReadInputSchema = z
 	.object({
 		stalledAfterHours: z.number().int().min(1).max(168).default(12),
+		epicId: z.uuid().optional(),
+		withoutWorkGroup: z.boolean().optional(),
+		titleContains: z.string().min(2).max(200).optional(),
+		projectId: z.uuid().optional(),
 	})
 	.default({ stalledAfterHours: 12 });
 

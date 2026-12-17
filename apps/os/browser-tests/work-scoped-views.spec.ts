@@ -1,0 +1,265 @@
+import assert from "node:assert/strict";
+import { chromium, type Page, type Route } from "playwright";
+import { localCases } from "../dev/local-fixtures/policies";
+import { PROJECTS, WORK_ITEMS } from "../dev/local-fixtures/work";
+import { workMapFixture } from "../dev/work-map-fixture";
+import { startFixtureServer } from "./fixture-server";
+
+const id = (n: number) =>
+	`12345678-1000-4000-8000-${String(n).padStart(12, "0")}`;
+const launch = id(101);
+const maintenance = id(102);
+const sampleCase = localCases()[0]!;
+const groups = [
+	{ ...sampleCase, id: launch, title: "Launch delivery" },
+	{ ...sampleCase, id: maintenance, title: "Maintenance" },
+];
+const now = new Date().toISOString();
+const rows = [
+	["Launch — booking moved", "accepted", launch],
+	["Launch — inventory blocked", "accepted", launch],
+	["Launch — checkout moved", "completed", launch],
+	["Launch — billing moved", "completed", launch],
+	["Launch — cancellation", "cancelled", launch],
+	["Launch — proposed receipt", "proposed", launch],
+	["Private moved work", "accepted", launch],
+	["Private completed moved work", "completed", launch],
+	["Maintenance moved", "accepted", maintenance],
+	["Maintenance — clean logs", "completed", maintenance],
+	["Maintenance — proposed", "proposed", maintenance],
+	["Ungrouped moved", "accepted", null],
+	["Ungrouped — finished", "completed", null],
+	["Launch — mobile blocked", "accepted", launch],
+	["Launch — accessibility", "completed", launch],
+].map(([title, disposition, group], i) => ({
+	...WORK_ITEMS[0]!,
+	id: id(i + 1),
+	title: title!,
+	disposition: disposition!,
+	group,
+	projectId: PROJECTS[i % 2]!.id,
+	projectName: PROJECTS[i % 2]!.name,
+	private: i === 6 || i === 7,
+	latestAttempt:
+		i === 2
+			? {
+					attemptId: id(90),
+					runtimeState: "succeeded",
+					outcome: "succeeded",
+					finishedAt: now,
+					workItemVersion: 1,
+					delivery: { landedAt: now, verifiedAt: now, remaining: null },
+				}
+			: null,
+}));
+
+type Filters = {
+	epicId?: string;
+	withoutWorkGroup?: boolean;
+	titleContains?: string;
+	disposition?: string;
+	excludeDisposition?: string;
+	limit?: number;
+	offset?: number;
+};
+function filtered(input: Filters) {
+	return rows.filter(
+		(row) =>
+			!row.private &&
+			(!input.epicId || row.group === input.epicId) &&
+			(!input.withoutWorkGroup || row.group === null) &&
+			(!input.disposition || row.disposition === input.disposition) &&
+			row.disposition !== input.excludeDisposition &&
+			(!input.titleContains ||
+				row.title.toLowerCase().includes(input.titleContains.toLowerCase())),
+	);
+}
+function input(route: Route): Filters {
+	return route.request().postDataJSON()?.json ?? {};
+}
+const rpc = (route: Route, json: unknown) => route.fulfill({ json: { json } });
+
+async function useFixture(page: Page) {
+	await page.route("**/api/rpc/workItems/listCases", (route) =>
+		rpc(route, { data: groups, nextCursor: null }),
+	);
+	await page.route("**/api/rpc/workItems/list", (route) => {
+		const filters = input(route);
+		const result = filtered(filters);
+		const limit = filters.limit ?? 100;
+		const offset = filters.offset ?? 0;
+		return rpc(route, {
+			data: result
+				.slice(offset, offset + limit)
+				.map(({ group: _group, private: _private, ...row }) => row),
+			pagination: {
+				total: result.length,
+				limit,
+				offset,
+				hasMore: offset + limit < result.length,
+			},
+		});
+	});
+	await page.route("**/api/rpc/workMap/read", (route) => {
+		const map = workMapFixture();
+		const items = filtered(input(route))
+			.filter(
+				(row) =>
+					row.disposition === "accepted" || row.disposition === "proposed",
+			)
+			.map((row) => ({
+				id: row.id,
+				title: row.title,
+				disposition: row.disposition,
+				priority: row.priority,
+				projectId: row.projectId,
+				objectiveId: null,
+				parentId: null,
+				executor: "codex",
+				attemptState: "running",
+				lastEventAt: now,
+				signals: row.title.endsWith("blocked")
+					? [
+							{
+								kind: "held",
+								reason: row.title.includes("inventory")
+									? "Waiting for inventory access."
+									: "Waiting for a test phone.",
+								since: now,
+								actor: { type: "unassigned" },
+							},
+						]
+					: [],
+			}));
+		return rpc(route, { ...map, epics: [], notMoving: [], items });
+	});
+}
+
+const startPath = "/work?tab=planned";
+const server = await startFixtureServer(startPath);
+try {
+	const browser = await chromium.launch({ headless: true });
+	try {
+		const context = await browser.newContext({
+			viewport: { width: 1440, height: 1000 },
+			permissions: ["clipboard-read", "clipboard-write"],
+		});
+		const page = await context.newPage();
+		page.on("pageerror", (error) => console.error("Browser error:", error));
+		page.on("requestfailed", (request) => {
+			if (request.failure()?.errorText !== "net::ERR_ABORTED")
+				console.error(
+					"Browser request failed:",
+					request.url(),
+					request.failure()?.errorText,
+				);
+		});
+		await useFixture(page);
+		const tab = (name: RegExp) =>
+			page
+				.getByRole("group", { name: "Show Work" })
+				.getByRole("button", { name });
+		const rendered = (text: string) =>
+			page.getByText(text, { exact: true }).filter({ visible: true });
+		const visible = (text: string) => rendered(text).waitFor();
+		const absent = (text: string) =>
+			rendered(text).waitFor({ state: "hidden" });
+		const selectGroup = () =>
+			page.getByRole("combobox", { name: "Work group" });
+		const open = async (url: string) => {
+			await page.goto(url, { waitUntil: "commit" });
+			// Match the fixture server's cold-boot budget before timing UI actions.
+			await page.locator(".os-shell").waitFor({ timeout: 240_000 });
+		};
+		try {
+			await open(`${server.origin}${startPath}`);
+			await selectGroup().click();
+		} catch (error) {
+			console.error(
+				"Work page at",
+				page.url(),
+				await page
+					.locator("body")
+					.innerText()
+					.catch(() => ""),
+			);
+			throw error;
+		}
+		await page.getByRole("option", { name: "Launch delivery" }).click();
+		await visible("7 Work Items");
+		await visible("Launch — booking moved");
+		await absent("Private moved work");
+		await absent("Maintenance moved");
+		console.log("Planned group and count verified");
+		await tab(/^In progress, 3/).click();
+		await visible("Waiting for inventory access.");
+		await visible("Launch — booking moved");
+		await absent("Launch — checkout moved");
+		await tab(/^Needs you/).click();
+		await visible("Launch — proposed receipt");
+		await absent("Maintenance — proposed");
+		console.log("In progress and Needs you verified");
+		await tab(/^Done/).click();
+		await visible("3 Work Items");
+		await visible("Launch — accessibility");
+		await absent("Private completed moved work");
+		await page.getByRole("searchbox", { name: "Title contains" }).fill("moved");
+		await visible("2 Work Items");
+		await absent("Launch — accessibility");
+		await page
+			.getByText(/^Verified /)
+			.filter({ visible: true })
+			.waitFor();
+		const delivered = page
+			.getByRole("row")
+			.filter({ hasText: "Launch — checkout moved" });
+		assert.equal(
+			await delivered
+				.getByRole("link", { name: "View evidence" })
+				.getAttribute("href"),
+			`/work/items/${id(3)}?tab=evidence`,
+		);
+		await page.getByRole("button", { name: "Copy view link" }).click();
+		await visible("View link copied");
+		const sharedUrl = await page.evaluate(() => navigator.clipboard.readText());
+		const query = new URL(sharedUrl).searchParams;
+		assert.equal(query.get("tab"), "done");
+		assert.equal(query.get("group"), launch);
+		assert.equal(query.get("q"), "moved");
+		console.log("Done evidence and copied URL verified");
+
+		await page.getByRole("button", { name: "Saved views" }).click();
+		const viewName = `Launch receipts ${crypto.randomUUID().slice(-6)}`;
+		const savedView = page.getByRole("button", { name: viewName, exact: true });
+		await page.getByLabel("View name").fill(viewName);
+		await page.getByRole("button", { name: "Save current view" }).click();
+		await savedView.waitFor();
+		await open(`${server.origin}${startPath}`);
+		await page.getByRole("button", { name: "Saved views" }).click();
+		await savedView.click();
+		await visible("2 Work Items");
+		await tab(/^In progress, 1/).click();
+		await visible("Launch — booking moved");
+		await absent("Launch — mobile blocked");
+		await open(sharedUrl);
+		await visible("2 Work Items");
+		await absent("Private completed moved work");
+		if (process.env.WORK_VIEW_PROOF_PATH)
+			await page.screenshot({ path: process.env.WORK_VIEW_PROOF_PATH });
+		await page.getByRole("button", { name: "Saved views" }).click();
+		await page
+			.getByRole("button", {
+				name: `Remove saved view ${viewName}`,
+				exact: true,
+			})
+			.click();
+		await savedView.waitFor({ state: "hidden" });
+		console.log(
+			"PASS desktop Chromium: 15 items across two projects, 7 visible grouped items in Planned, 3 in progress, 1 proposal, 3 done reduced to 2 by title, private rows omitted, blocker and evidence shown, saved view restored/removed, copied link reopened",
+		);
+	} finally {
+		await browser.close();
+	}
+} finally {
+	await server.stop();
+}

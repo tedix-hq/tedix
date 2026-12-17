@@ -1,3 +1,4 @@
+import { defaultStringifySearch } from "@tanstack/react-router";
 import {
 	WorkExecutorSchema,
 	type WorkExecutor,
@@ -141,24 +142,34 @@ export function workHomeSearch(
 	) as WorkHomeSearch;
 }
 
+export function workGroupScopeFilters(group: WorkHomeSearch["group"]): {
+	epicId?: string;
+	withoutWorkGroup?: boolean;
+} {
+	return group === "none"
+		? { withoutWorkGroup: true }
+		: group
+			? { epicId: group }
+			: {};
+}
+
 export function workListScopeFilters(
 	search: Pick<WorkHomeSearch, "status" | "group" | "project" | "goal">,
 ) {
 	return {
 		...(search.status === "open" ? { openOnly: true } : {}),
-		...(search.group === "none"
-			? { withoutWorkGroup: true }
-			: { epicId: search.group }),
+		...workGroupScopeFilters(search.group),
 		projectId: search.project,
 		goalId: search.goal,
 	};
 }
 
+export function workTitleFilter(q: string | undefined) {
+	const text = q?.trim();
+	return text && text.length >= 2 ? text : undefined;
+}
+
 /** A shareable Work URL for a tab and its narrower view. */
 export function workHref(search: WorkHomeSearch): string {
-	const params = new URLSearchParams();
-	for (const [key, value] of Object.entries(search))
-		if (typeof value === "string") params.set(key, value);
-	const query = params.toString();
-	return query ? `/work?${query}` : "/work";
+	return `/work${defaultStringifySearch(search)}`;
 }

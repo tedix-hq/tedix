@@ -28,7 +28,7 @@ import {
 	workItemPagesQueryOptions,
 	workTriageQueryOptions,
 } from "@/lib/query-options/work";
-import { workListScopeFilters } from "@/lib/work-home-search";
+import { workListScopeFilters, workTitleFilter } from "@/lib/work-home-search";
 import { OS_COPY } from "@/shared/os-copy";
 
 const due = (item: WorkItemRow) => item.deadline || item.dueDate;
@@ -61,16 +61,12 @@ function allWorkQuery(filters: WorkItemsFilters) {
 		executor: filters.executor,
 		...(filters.readiness ? { readiness: filters.readiness } : {}),
 		...(filters.waitingFor ? { waitingFor: filters.waitingFor } : {}),
-		...(titleText(filters) ? { titleContains: titleText(filters) } : {}),
+		...(workTitleFilter(filters.q)
+			? { titleContains: workTitleFilter(filters.q) }
+			: {}),
 		...(filters.priority ? { priority: filters.priority } : {}),
 		...(filters.owner ? { accountableOwnerId: filters.owner } : {}),
 	};
-}
-
-/** Title text filters server-side from 2 characters; one character is too broad. */
-function titleText(filters: Pick<WorkItemsFilters, "q">): string | undefined {
-	const text = filters.q?.trim();
-	return text && text.length >= 2 ? text : undefined;
 }
 
 const DONE_STATUSES = ["completed", "cancelled"] as const;
@@ -79,6 +75,7 @@ export type PlannedWorkNavigation = {
 	filters: WorkItemsFilters;
 	onFiltersChange: (filters: WorkItemsFilters) => void;
 	toolbarLead?: ReactNode;
+	sharedFilters?: boolean;
 };
 
 // An organization can link named capabilities to their setup or reference page.
@@ -117,6 +114,7 @@ export function WorkItemsView({
 	done = false,
 	toolbarLead,
 	capabilityLinks,
+	sharedFilters = false,
 }: {
 	filters: WorkItemsFilters;
 	onFiltersChange: (filters: WorkItemsFilters) => void;
@@ -124,11 +122,11 @@ export function WorkItemsView({
 	/** The page's segmented filter, first in the one toolbar. */
 	toolbarLead?: ReactNode;
 	capabilityLinks?: Record<string, string>;
+	sharedFilters?: boolean;
 }) {
 	const filters = done
 		? {
 				...requested,
-				group: undefined,
 				waitingFor: undefined,
 				status:
 					requested.status === "cancelled"
@@ -147,7 +145,11 @@ export function WorkItemsView({
 		? undefined
 		: pages.data?.pages[0]?.readinessCounts;
 	const showTriage =
-		!done && !filters.status && !filters.group && !filters.goal;
+		!done &&
+		!filters.status &&
+		!filters.group &&
+		!filters.goal &&
+		!workTitleFilter(filters.q);
 	const triage = useQuery({
 		...workTriageQueryOptions(filters.project),
 		enabled: showTriage,
@@ -204,7 +206,7 @@ export function WorkItemsView({
 	const statuses = done ? DONE_STATUSES : WorkItemDispositionSchema.options;
 	const filtered = Boolean(
 		(done ? filters.status === "cancelled" : filters.status) ||
-		titleText(filters) ||
+		workTitleFilter(filters.q) ||
 		filters.priority ||
 		filters.owner ||
 		filters.project ||
@@ -232,9 +234,11 @@ export function WorkItemsView({
 			filters={toolbarLead}
 			toolbar={
 				<div className="grid w-full grid-cols-2 items-center gap-2 lg:ms-auto lg:flex lg:w-auto">
-					<div className="col-span-2 min-w-0 lg:w-52">
-						<TitleSearch value={filters.q} onChange={(q) => change({ q })} />
-					</div>
+					{sharedFilters ? null : (
+						<div className="col-span-2 min-w-0 lg:w-52">
+							<TitleSearch value={filters.q} onChange={(q) => change({ q })} />
+						</div>
+					)}
 					<WorkProjectKindFilters
 						project={filters.project}
 						kind={filters.kind}
@@ -245,6 +249,7 @@ export function WorkItemsView({
 						done={done}
 						statuses={statuses}
 						owners={owners}
+						sharedFilters={sharedFilters}
 						change={change}
 					/>
 				</div>

@@ -217,6 +217,16 @@ export const OsUserPreferencesSchema = z.object({
 		.describe(
 			"Personal feed filters and reactions, scoped by the existing per-user, per-organization preference row; never authorization",
 		),
+	workViews: z
+		.array(
+			z.object({
+				id: z.uuid(),
+				name: z.string().trim().min(1).max(80),
+				search: z.record(z.string().max(40), z.string().max(300)),
+			}),
+		)
+		.max(30)
+		.optional(),
 	decisionCards: DecisionCardPreferencesSchema.optional().describe(
 		"How this person reads decision cards; display only, never authorization",
 	),

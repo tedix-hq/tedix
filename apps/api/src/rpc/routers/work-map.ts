@@ -24,6 +24,10 @@ const readProcedure = os.read
 			orgId: organizationId,
 			now: new Date(now).toISOString(),
 			excludeProjectId,
+			epicId: input.epicId,
+			withoutWorkGroup: input.withoutWorkGroup,
+			titleContains: input.titleContains,
+			projectId: input.projectId,
 		});
 		return buildWorkMap(snapshot, {
 			organizationId,

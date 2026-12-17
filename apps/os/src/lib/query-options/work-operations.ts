@@ -1,3 +1,4 @@
+import { WorkMapReadInputSchema } from "@tedix/api-contract/schemas/work-map";
 import { queryOptions } from "@tanstack/react-query";
 import * as z from "zod";
 import { pollingBackoff } from "@/lib/polling-backoff";
@@ -152,8 +153,14 @@ export const workRunningAttemptsQueryOptions = () =>
 		input: { includeLaneState: false, runtimeStates: ["running"], limit: 100 },
 	});
 
-export const workMapQueryOptions = (stalledAfterHours: number) =>
-	osQuery.workMap.read.queryOptions({ input: { stalledAfterHours } });
+export const workMapQueryOptions = (
+	stalledAfterHours: number,
+	scope: Omit<
+		z.output<typeof WorkMapReadInputSchema>,
+		"stalledAfterHours"
+	> = {},
+) =>
+	osQuery.workMap.read.queryOptions({ input: { stalledAfterHours, ...scope } });
 
 /** Polled every 10s: the board is a glance surface for live local sessions. */
 export const WORK_AGENT_SESSIONS_REFETCH_MS = 10_000;

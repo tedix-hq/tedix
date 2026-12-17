@@ -46,7 +46,7 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { projects } from "../../schema/projects";
-import { workCaseItems } from "../../schema/work-factory";
+import { workGroupFilter } from "./work-group-filter";
 import {
 	type WorkItem,
 	type WorkItemClass,
@@ -290,7 +290,7 @@ export interface ListWorkItemsPageResult {
 	total: number;
 }
 
-function titleSubstringFilter(
+export function titleSubstringFilter(
 	db: DbQueryClient,
 	titleContains: string | undefined,
 ) {
@@ -378,7 +378,6 @@ export async function listWorkItemsPage(
 	const relation = alias(coreTable(db, workItemRelations), "relation");
 	const blocker = alias(storeWorkItems, "blocker");
 	const liveAttempt = alias(coreTable(db, workAttempts), "live_attempt");
-	const caseItems = coreTable(db, workCaseItems);
 	const limit = Math.min(Math.max(Math.trunc(options.limit ?? 50), 1), 100);
 	const offset = Math.max(Math.trunc(options.offset ?? 0), 0);
 	const idPrefix = options.idPrefix?.trim().toLowerCase();
@@ -407,20 +406,7 @@ export async function listWorkItemsPage(
 		options.workItemIds
 			? anyIds(db, storeWorkItems.id, options.workItemIds)
 			: undefined,
-		options.epicId
-			? exists(
-					db
-						.select({ one: sql`1` })
-						.from(caseItems)
-						.where(
-							and(
-								eq(caseItems.orgId, options.orgId),
-								eq(caseItems.caseId, options.epicId),
-								eq(caseItems.workItemId, storeWorkItems.id),
-							),
-						),
-				)
-			: undefined,
+		workGroupFilter(db, options),
 		options.projectId === undefined
 			? undefined
 			: options.projectId === null
@@ -447,19 +433,6 @@ export async function listWorkItemsPage(
 			: undefined,
 		options.openOnly
 			? inArray(storeWorkItems.disposition, ["proposed", "accepted"])
-			: undefined,
-		options.withoutWorkGroup
-			? notExists(
-					db
-						.select({ one: sql`1` })
-						.from(caseItems)
-						.where(
-							and(
-								eq(caseItems.orgId, storeWorkItems.orgId),
-								eq(caseItems.workItemId, storeWorkItems.id),
-							),
-						),
-				)
 			: undefined,
 		options.goalId
 			? or(

@@ -36,6 +36,11 @@ import {
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemsReadinessQueryOptions } from "@/lib/query-options/work";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
+import {
+	workGroupScopeFilters,
+	workTitleFilter,
+	type WorkHomeSearch,
+} from "@/lib/work-home-search";
 import { relativeTime } from "@/lib/time";
 import { WorkRoleApp } from "./work-role-app";
 
@@ -222,9 +227,15 @@ export function inProgressHeadline(
 	return parts.join(" · ");
 }
 
-export function useInProgress() {
+export function useInProgress(search: WorkHomeSearch = {}) {
+	const titleContains = workTitleFilter(search.q);
+	const scoped = Boolean(search.group || titleContains || search.project);
 	const query = useQuery({
-		...workMapQueryOptions(STALLED_AFTER_HOURS),
+		...workMapQueryOptions(STALLED_AFTER_HOURS, {
+			...workGroupScopeFilters(search.group),
+			...(titleContains ? { titleContains } : {}),
+			...(search.project ? { projectId: search.project } : {}),
+		}),
 		refetchInterval: REFRESH_MS,
 		refetchIntervalInBackground: false,
 	});
@@ -263,7 +274,7 @@ export function useInProgress() {
 	const rows = query.data
 		? inProgressRows(query.data, viewer.data?.id, readiness)
 		: undefined;
-	return { query, rows };
+	return { query, rows, scoped };
 }
 
 function GroupTable({
@@ -363,7 +374,7 @@ export function WorkInProgress({
 	/** The Work page's segmented filter, first in the one toolbar. */
 	toolbarLead?: ReactNode;
 }) {
-	const { query, rows } = progress;
+	const { query, rows, scoped } = progress;
 	const names = useWorkPrincipalNames(query.data?.organizationId);
 	return (
 		<ListLayout filters={toolbarLead}>
@@ -381,8 +392,14 @@ export function WorkInProgress({
 			) : rows.length === 0 ? (
 				<WorkEmpty
 					appearance="default"
-					title="Nothing is in progress"
-					description="Accepted work appears here while agents and people work on it."
+					title={
+						scoped ? "No matching work in progress" : "Nothing is in progress"
+					}
+					description={
+						scoped
+							? "Try another title or work group."
+							: "Accepted work appears here while agents and people work on it."
+					}
 				/>
 			) : (
 				GROUPS.map((group) => {
@@ -402,17 +419,21 @@ export function WorkInProgress({
 					Showing the newest work only. Open Planned to see all of it.
 				</Text>
 			) : null}
-			<PageSection aria-labelledby="in-progress-updates">
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle id="in-progress-updates">Latest updates</SectionTitle>
-						<SectionDescription>
-							What agents and people reported, newest first.
-						</SectionDescription>
-					</SectionHeading>
-				</SectionHeader>
-				<WorkRoleApp role="feed" />
-			</PageSection>
+			{scoped ? null : (
+				<PageSection aria-labelledby="in-progress-updates">
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle id="in-progress-updates">
+								Latest updates
+							</SectionTitle>
+							<SectionDescription>
+								What agents and people reported, newest first.
+							</SectionDescription>
+						</SectionHeading>
+					</SectionHeader>
+					<WorkRoleApp role="feed" />
+				</PageSection>
+			)}
 		</ListLayout>
 	);
 }

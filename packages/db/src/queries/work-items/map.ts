@@ -36,6 +36,9 @@ import {
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 
+import { titleSubstringFilter } from "./work-item-reads";
+import { workGroupFilter } from "./work-group-filter";
+
 const WORK_MAP_ITEM_LIMIT = 500;
 
 export async function readWorkMapSnapshot(
@@ -45,6 +48,10 @@ export async function readWorkMapSnapshot(
 		now: string;
 		excludeProjectId?: string;
 		preferProjectId?: string;
+		epicId?: string;
+		withoutWorkGroup?: boolean;
+		titleContains?: string;
+		projectId?: string;
 	},
 ) {
 	const workItems = coreTable(db, d1WorkItems);
@@ -133,6 +140,9 @@ export async function readWorkMapSnapshot(
 					eq(workItems.orgId, p.orgId),
 					inArray(workItems.disposition, ["proposed", "accepted"]),
 					outsideExcludedProject,
+					workGroupFilter(db, p),
+					titleSubstringFilter(db, p.titleContains?.toLowerCase()),
+					p.projectId ? eq(workItems.projectId, p.projectId) : undefined,
 				),
 			)
 			.orderBy(

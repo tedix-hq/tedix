@@ -94,6 +94,17 @@ function cancelLocalProposal(id: string) {
 	};
 }
 
+function matchesWorkGroup(
+	id: string,
+	input?: { epicId?: string; withoutWorkGroup?: boolean },
+) {
+	const groups = LOCAL_CASE_ITEMS.filter((item) => item.workItemId === id);
+	return (
+		(!input?.epicId || groups.some((item) => item.caseId === input.epicId)) &&
+		(!input?.withoutWorkGroup || groups.length === 0)
+	);
+}
+
 export const workHandlers: Record<string, (input: never) => unknown> = {
 	"decisionGraph/getContext": (input: { cardId: string }) =>
 		decisionGraphFixture(input.cardId),
@@ -102,7 +113,48 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		classes: [],
 		summary: "No recent agent decisions.",
 	}),
-	"workMap/read": () => workMapFixture(),
+	"workMap/read": (
+		input:
+			| {
+					epicId?: string;
+					withoutWorkGroup?: boolean;
+					titleContains?: string;
+					projectId?: string;
+			  }
+			| undefined,
+	) => {
+		const map = workMapFixture();
+		if (
+			!input?.epicId &&
+			!input?.withoutWorkGroup &&
+			!input?.titleContains &&
+			!input?.projectId
+		)
+			return map;
+		const items = WORK_ITEMS.filter(
+			(row) =>
+				(row.disposition === "accepted" || row.disposition === "proposed") &&
+				matchesWorkGroup(row.id, input) &&
+				(!input.titleContains ||
+					row.title
+						.toLowerCase()
+						.includes(input.titleContains.toLowerCase())) &&
+				(!input.projectId || input.projectId === row.projectId),
+		).map((row) => ({
+			id: row.id,
+			title: row.title,
+			disposition: row.disposition,
+			priority: row.priority,
+			parentId: row.parentWorkItemId,
+			projectId: row.projectId,
+			objectiveId: row.objectiveId,
+			executor: row.executorId,
+			attemptState: null,
+			lastEventAt: row.createdAt,
+			signals: [],
+		}));
+		return { ...map, items, notMoving: [] };
+	},
 	"workInteractions/listDecidedForYou": () => ({ data: [], nextBefore: null }),
 	"attention/listDeckCards": () => ({
 		cards: [],
@@ -398,6 +450,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					excludeDisposition?: string;
 					openOnly?: boolean;
 					withoutWorkGroup?: boolean;
+					epicId?: string;
 					goalId?: string;
 					workKind?: string;
 					projectId?: string;
@@ -435,8 +488,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					(!input?.openOnly ||
 						row.disposition === "proposed" ||
 						row.disposition === "accepted") &&
-					(!input?.withoutWorkGroup ||
-						!LOCAL_CASE_ITEMS.some((item) => item.workItemId === row.id)) &&
+					matchesWorkGroup(row.id, input) &&
 					(!input?.goalId ||
 						row.objectiveId === input.goalId ||
 						PROJECTS.some(

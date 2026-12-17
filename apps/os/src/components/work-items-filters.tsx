@@ -27,6 +27,7 @@ import {
 	type WorkItemsFilters,
 } from "@/components/work-items-columns";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { WorkGroupSelect } from "./work-group-select";
 import { OS_COPY } from "@/shared/os-copy";
 
 const READINESS_FILTER_LABELS = {
@@ -204,12 +205,14 @@ export function MoreFilters({
 	done,
 	statuses,
 	owners,
+	sharedFilters,
 	change,
 }: {
 	filters: WorkItemsFilters;
 	done: boolean;
 	statuses: readonly WorkItem["disposition"][];
 	owners: Record<string, string>;
+	sharedFilters: boolean;
 	change: (next: Partial<WorkItemsFilters>) => void;
 }) {
 	const [open, setOpen] = useState(false);
@@ -218,7 +221,7 @@ export function MoreFilters({
 		filters.priority,
 		filters.owner,
 		filters.executor,
-		done ? undefined : filters.group,
+		sharedFilters ? undefined : filters.group,
 		done ? undefined : filters.readiness,
 		done ? undefined : filters.waitingFor,
 	].filter(Boolean).length;
@@ -253,17 +256,9 @@ export function MoreFilters({
 					}
 					onChange={(status) => change({ status })}
 				/>
-				{done ? null : (
-					<FilterSelect
-						showLabel
-						label="Work group"
+				{sharedFilters ? null : (
+					<WorkGroupSelect
 						value={filters.group}
-						options={{
-							none: "No work group",
-							...(filters.group && filters.group !== "none"
-								? { [filters.group]: "Selected work group" }
-								: {}),
-						}}
 						onChange={(group) => change({ group })}
 					/>
 				)}
