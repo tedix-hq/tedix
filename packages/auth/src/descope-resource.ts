@@ -136,26 +136,6 @@ export async function loadDescopeResource(
 	return data.resource;
 }
 
-export async function loadDescopeResourceByUri(
-	env: DescopeResourceEnv,
-	uri: string,
-): Promise<DescopeResource> {
-	const response = await descopeManagementFetch(env, {
-		url: resourceUrl(
-			env,
-			`/v1/mgmt/resource/load/uri?uri=${encodeURIComponent(uri)}`,
-		),
-		method: "GET",
-		idempotent: true,
-		errorPrefix: "Descope Resource URI load failed",
-	});
-	const data = (await response.json()) as { resource?: DescopeResource };
-	if (!data.resource?.id) {
-		throw new Error("Descope Resource URI load response missing resource.id");
-	}
-	return data.resource;
-}
-
 export async function loadAllDescopeResources(
 	env: DescopeResourceEnv,
 ): Promise<DescopeResource[]> {

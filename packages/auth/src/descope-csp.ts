@@ -64,12 +64,6 @@ function authOriginOf(baseUrl: string): string {
 	}
 }
 
-export function createCspNonce(): string {
-	const bytes = new Uint8Array(16);
-	crypto.getRandomValues(bytes);
-	return btoa(String.fromCharCode(...bytes));
-}
-
 /**
  * Build the policy for a page that mounts a Descope flow.
  *

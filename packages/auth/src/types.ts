@@ -303,14 +303,6 @@ export function getTenantPermissions(payload: JWTPayload): string[] {
 }
 
 /**
- * Check if a tenant ID represents a personal workspace.
- * Personal tenants use the "personal_" prefix convention.
- */
-export function isPersonalTenant(tenantId: string): boolean {
-	return tenantId.startsWith("personal_");
-}
-
-/**
  * Check if the JWT payload belongs to a platform admin.
  *
  * `platform-admin` is a Descope **project-level** role assignment (not

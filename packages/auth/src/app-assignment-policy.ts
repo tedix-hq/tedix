@@ -174,13 +174,6 @@ export function getMatchingManagedAssignmentRule(
 	return rules.find((rule) => matchesManagedAssignmentRule(rule, tedi)) ?? null;
 }
 
-export function matchesManagedAssignmentConfig(
-	config: NormalizedMcpAppAssignmentConfig,
-	tedi: ManagedAssignmentTedi,
-): boolean {
-	return getMatchingManagedAssignmentRule(config, tedi) !== null;
-}
-
 export function resolveManagedAssignmentForApp(
 	app: ManagedAssignmentApp,
 	tedi: ManagedAssignmentTedi,
