@@ -167,6 +167,30 @@ const internal = (path: string, method = "POST", body?: string) =>
 }
 
 {
+	const agent = tediDo({ env: {} });
+	for (const [path, invalidBody] of [
+		["/__internal/browser/takeover-status", '{"approvalRequestId":"invalid"}'],
+		["/__internal/browser/login-session", '{"action":"invalid"}'],
+	] as const) {
+		for (const [body, error] of [
+			["not-json", "invalid_json"],
+			["null", "invalid_body"],
+			[invalidBody, "invalid_body"],
+		]) {
+			const label = `${path} with ${body}`;
+			const response = await agent.onRequest(internal(path, "POST", body));
+			assert.equal(response.status, 400, label);
+			const data = (await response.json()) as {
+				error: string;
+				message: string;
+			};
+			assert.equal(data.error, error, label);
+			assert.ok(typeof data.message === "string" && data.message.length, label);
+		}
+	}
+}
+
+{
 	const sessionKey = "chat:example";
 	const turns = Array.from({ length: 205 }, (_, index) => ({
 		role: "user",

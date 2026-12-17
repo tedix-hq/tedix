@@ -400,6 +400,29 @@ export interface RuntimeRequestHost {
 	identityValue: (value: string | null | undefined) => string | undefined;
 }
 
+async function parseBrowserRequestBody<T>(
+	request: Request,
+	schema: z.ZodType<T>,
+): Promise<{ data: T } | Response> {
+	let body: unknown;
+	try {
+		body = await request.json();
+	} catch {
+		return Response.json(
+			{ error: "invalid_json", message: "Request body must be valid JSON." },
+			{ status: 400 },
+		);
+	}
+	const input = schema.safeParse(body);
+	if (!input.success) {
+		return Response.json(
+			{ error: "invalid_body", message: z.prettifyError(input.error) },
+			{ status: 400 },
+		);
+	}
+	return input;
+}
+
 export async function handleRuntimeRequest(
 	host: RuntimeRequestHost,
 	request: Request,
@@ -470,12 +493,14 @@ export async function handleRuntimeRequest(
 			return new Response("Method Not Allowed", { status: 405 });
 		if (!(await adminAuthorized()))
 			return new Response("Forbidden", { status: 403 });
-		const input = z
-			.object({ approvalRequestId: z.uuid() })
-			.parse(await request.json());
+		const input = await parseBrowserRequestBody(
+			request,
+			z.object({ approvalRequestId: z.uuid() }),
+		);
+		if (input instanceof Response) return input;
 		return Response.json(
 			await host.browserTakeoverStatus(
-				input.approvalRequestId,
+				input.data.approvalRequestId,
 				host.state.budgets?.browserBudgetDaily ?? 50,
 			),
 		);
@@ -485,10 +510,12 @@ export async function handleRuntimeRequest(
 			return new Response("Method Not Allowed", { status: 405 });
 		if (!(await adminAuthorized()))
 			return new Response("Forbidden", { status: 403 });
-		const input = z
-			.object({ action: z.enum(["status", "end"]) })
-			.parse(await request.json());
-		return Response.json(await host.browserLoginSession(input.action));
+		const input = await parseBrowserRequestBody(
+			request,
+			z.object({ action: z.enum(["status", "end"]) }),
+		);
+		if (input instanceof Response) return input;
+		return Response.json(await host.browserLoginSession(input.data.action));
 	}
 	if (url.pathname === "/__internal/config/refresh") {
 		if (request.method !== "POST")
