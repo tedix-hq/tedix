@@ -12,7 +12,7 @@ import {
 	emptyCell,
 	rewriteFormula,
 	rewriteWorkbookRange,
-} from "./workbook-formulas";
+} from "./workbook-references";
 import {
 	DEFAULT_ROW_HEIGHT,
 	HEADER_HEIGHT,

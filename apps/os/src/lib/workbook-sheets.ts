@@ -1,5 +1,5 @@
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
-import { REFERENCE, sheetName } from "./workbook-formulas";
+import { REFERENCE, sheetName } from "./workbook-references";
 
 export function renameSheet(
 	workbook: OsWorkbook,

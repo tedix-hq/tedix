@@ -4,7 +4,7 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { copyBounds, parseClipboardTable } from "../lib/sheet-grid";
-import { offsetFormula } from "../lib/workbook-formulas";
+import { offsetFormula } from "../lib/workbook-references";
 import {
 	deleteColumns,
 	deleteRows,

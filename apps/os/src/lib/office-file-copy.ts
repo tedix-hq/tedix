@@ -19,7 +19,7 @@ import {
 	canonicalizeOutputContent,
 	projectWorkbook,
 } from "@tedix/api-contract/utils/os-output-content";
-import { columnLabel } from "./workbook-formulas";
+import { columnLabel } from "./workbook-references";
 
 export type EditableCopyKind = "document" | "sheet" | "presentation";
 

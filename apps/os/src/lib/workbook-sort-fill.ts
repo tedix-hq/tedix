@@ -10,7 +10,7 @@ import {
 	columnLabel,
 	emptyCell,
 	offsetFormula,
-} from "./workbook-formulas";
+} from "./workbook-references";
 import type { WorkbookRange } from "./workbook-structure";
 
 /** Expand a one-column sort to the table bounded by empty rows and columns. */
