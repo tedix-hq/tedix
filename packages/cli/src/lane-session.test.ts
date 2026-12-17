@@ -240,7 +240,14 @@ test.each([true, false])(
 	},
 );
 
-test("retries a turn once when the host's session store fails a statement", async () => {
+const providerStartError =
+	"The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.";
+
+test.each([
+	{ first: "session-store error", second: "success" },
+	{ first: "provider startup message", second: "success" },
+	{ first: "provider startup failure", second: "provider startup message" },
+])("retries $first once and settles on $second", async ({ first, second }) => {
 	const events = new AgentEvents();
 	let pending: AgentSessionSnapshot["pending"];
 	const sent: string[] = [];
@@ -251,7 +258,11 @@ test("retries a turn once when the host's session store fails a statement", asyn
 			const turnId = `turn-${sent.length}`;
 			pending = { marker, turnId };
 			events.push({ type: "turn_started", turnId, marker });
-			if (sent.length === 1)
+			const outcome = sent.length === 1 ? first : second;
+			if (
+				outcome === "session-store error" ||
+				outcome === "provider startup failure"
+			)
 				events.push({
 					type: "turn_terminal",
 					turnId,
@@ -260,7 +271,10 @@ test("retries a turn once when the host's session store fails a statement", asyn
 						kind: "fatal",
 						retryable: false,
 						phase: "turn",
-						message: "Failed to execute statement",
+						message:
+							outcome === "session-store error"
+								? "Failed to execute statement"
+								: providerStartError,
 					},
 				});
 			else {
@@ -268,7 +282,7 @@ test("retries a turn once when the host's session store fails a statement", asyn
 					type: "message",
 					turnId,
 					role: "assistant",
-					text: "done",
+					text: outcome === "success" ? "done" : providerStartError,
 					phase: "final",
 				});
 				events.push({ type: "turn_terminal", turnId, status: "completed" });
@@ -290,7 +304,15 @@ test("retries a turn once when the host's session store fails a statement", asyn
 		},
 	};
 	const result = await runSessionTurn(await manage(session), "brief", {});
-	expect(result).toMatchObject({ exit: 0, message: "done" });
+	expect(result).toMatchObject(
+		second === "success"
+			? { exit: 0, message: "done" }
+			: { exit: 1, message: providerStartError },
+	);
 	expect(sent).toHaveLength(2);
-	expect(sent[1]).toContain("Failed to execute statement");
+	expect(sent[1]).toContain(
+		first === "session-store error"
+			? "Failed to execute statement"
+			: "The provider could not start",
+	);
 });

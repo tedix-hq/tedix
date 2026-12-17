@@ -21,6 +21,10 @@ export class AgentStopUnconfirmedError extends AgentTurnUnconfirmedError {}
 const storeFailure = /Failed to execute statement/i;
 const storeFailureRetry =
 	'Your previous turn stopped because the local session store failed a statement ("Failed to execute statement"). Check the checkout and the Work for what is already done, then continue from there without repeating finished work.';
+const providerStartFailure = /^The provider could not start this turn(?:\.|$)/;
+const providerStartRetry =
+	"The provider could not start your previous turn. Retry the preceding request in this session.";
+const retryMarkerPrefix = "[Tedix retry ";
 
 export interface ManagedLaneSession {
 	runtime: AgentRuntime;
@@ -80,7 +84,7 @@ export async function runSessionTurn(
 	let stopped = false;
 	let stalled = false;
 	let waiting = false;
-	let storeRetried = false;
+	let retried = pending?.marker.startsWith(retryMarkerPrefix) ?? false;
 	let message = "";
 	let finalMessage: string | undefined;
 	let stopTimer: ReturnType<typeof setTimeout> | undefined;
@@ -268,44 +272,47 @@ export async function runSessionTurn(
 				break;
 			} else if (event.type === "turn_terminal") {
 				if (event.status === "interrupted") return finishInterrupted();
-				if (event.status === "failed") {
-					if (
-						!storeRetried &&
-						!stopped &&
-						!checkLimits(true) &&
-						!delivery.shouldStop?.() &&
-						storeFailure.test(event.failure.message)
-					) {
-						storeRetried = true;
-						console.error(
-							`[agent] retrying once after: ${event.failure.message.slice(0, 200)}`,
-						);
-						baseTurns += telemetry?.turns ?? 0;
-						baseTokens += telemetry?.usage
-							? telemetry.usage.input + telemetry.usage.output
-							: 0;
-						telemetry = undefined;
-						// Let the failed turn's observer finish before a new turn starts.
-						await sleep(500);
-						for (let wait = 0; session.isIdle && wait < 30; wait++) {
-							if (await runtime.read(session.isIdle)) break;
-							await sleep(1000);
-						}
-						await runtime.startTurn(
-							session,
-							{
-								text: storeFailureRetry,
-								marker: `[Tedix turn ${randomUUID()}]`,
-							},
-							async (snapshot) => save(snapshot),
-						);
-						turnId = session.snapshot().pending?.turnId;
-						if (!turnId) throw new Error("Agent did not confirm the turn ID");
-						continue;
-					}
-					return finishTurn(false, event.failure.message, event.failure);
+				const failure = event.status === "failed" ? event.failure : undefined;
+				// The host can report a startup failure as a final assistant message.
+				const startupFailed = providerStartFailure.test(
+					(failure?.message ?? finalMessage ?? "").trim(),
+				);
+				const resultMessage = failure?.message ?? message;
+				const retryText = startupFailed
+					? providerStartRetry
+					: failure && storeFailure.test(failure.message)
+						? storeFailureRetry
+						: undefined;
+				const finish = () =>
+					finishTurn(!failure && !startupFailed, resultMessage, failure);
+				if (!retryText || retried || stopped || checkStart()) return finish();
+
+				// Let the terminal turn's observer finish before sending again.
+				await sleep(500);
+				for (let wait = 0; session.isIdle && wait < 30; wait++) {
+					if (stopped || checkStart()) return finish();
+					if (await runtime.read(session.isIdle)) break;
+					await sleep(1000);
 				}
-				return finishTurn(true, message);
+				if (stopped || checkStart()) return finish();
+				await delivery.beforeSend?.();
+				if (stopped || checkStart()) return finish();
+				retried = true;
+				console.error(
+					`[agent] retrying once after: ${resultMessage.slice(0, 200)}`,
+				);
+				baseTurns = state.turns;
+				baseTokens = state.tokens;
+				telemetry = undefined;
+				message = "";
+				finalMessage = undefined;
+				await runtime.startTurn(
+					session,
+					{ text: retryText, marker: `${retryMarkerPrefix}${randomUUID()}]` },
+					async (snapshot) => save(snapshot),
+				);
+				turnId = session.snapshot().pending?.turnId;
+				if (!turnId) throw new Error("Agent did not confirm the turn ID");
 			}
 		}
 		if (!(await stopConfirmation.promise))
