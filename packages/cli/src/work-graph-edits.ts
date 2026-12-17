@@ -49,7 +49,7 @@ export async function workParent(
 		return fail(
 			ctx,
 			call.error,
-			`Could not set the parent of ${id}: ${call.error.message}`,
+			`Could not set the parent of ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
 		);
 	return ok(ctx, call.value, () =>
 		console.log(`Set parent of ${id} to ${parentWorkItemId ?? "none"}.`),
@@ -79,7 +79,7 @@ export async function workRelate(
 		return fail(
 			ctx,
 			call.error,
-			`Could not relate ${fromWorkItemId}: ${call.error.message}`,
+			`Could not relate ${fromWorkItemId}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
 		);
 	return ok(ctx, call.value, () =>
 		console.log(
@@ -110,7 +110,7 @@ export async function workUnrelate(
 		return fail(
 			ctx,
 			call.error,
-			`Could not unrelate ${id}: ${call.error.message}`,
+			`Could not unrelate ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
 		);
 	if (isRecord(call.value) && call.value.removed === false) {
 		if (ctx.json) console.log(JSON.stringify(call.value));
