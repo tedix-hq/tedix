@@ -24,6 +24,7 @@ import {
 	listWorkspaceUnreadFeed,
 	listWorkspaceUnreadFeeds,
 	saveWorkspaceReadMarker,
+	saveWorkspaceReadMarkers,
 	WORKSPACE_READ_MARKER_LIMIT,
 	WORKSPACE_UNREAD_ROW_LIMIT,
 	type WorkspaceReadMarker,
@@ -437,16 +438,16 @@ export const workspaceUnreadRouter = os.router({
 			scope.organizationId,
 			[...markers.keys()],
 		);
+		const movedMarkers = new Map<string, WorkspaceReadMarker>();
 		for (const [workspaceId, marker] of markers) {
 			const position = positions.get(workspaceId) ?? 0;
 			if (position <= marker.floor) continue;
-			await saveWorkspaceReadMarker(
-				db,
-				scope,
+			movedMarkers.set(
 				workspaceId,
 				advanceReadMarker(marker, { type: "all" }, position),
 			);
 		}
+		await saveWorkspaceReadMarkers(db, scope, movedMarkers);
 		return { ok: true as const };
 	}),
 });

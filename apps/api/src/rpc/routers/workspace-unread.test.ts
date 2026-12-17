@@ -18,7 +18,10 @@ import {
 	workspaceOutputIndex,
 } from "@tedix/db/schema/workspace-feed";
 import { savePushConfig } from "@tedix/db/queries/web-push";
-import { saveWorkspaceReadMarker } from "@tedix/db/queries/workspace-unread";
+import {
+	listWorkspaceReadMarkers,
+	saveWorkspaceReadMarker,
+} from "@tedix/db/queries/workspace-unread";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
@@ -27,6 +30,7 @@ import {
 	expect,
 	it,
 	onTestFinished,
+	vi,
 } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../test-context";
 import { workspaceUnreadRouter } from "./workspace-unread";
@@ -180,6 +184,31 @@ async function workspaces(db: ReturnType<typeof setup>["db"]) {
 }
 
 describe("workspace unread API", () => {
+	it("marks all moved workspace read markers in one batch and skips a no-op retry", async () => {
+		const { client, db, d1, event } = setup();
+		await workspaces(db);
+		const scope = { organizationId: "org-a", userId: "person-a" };
+		const marker = { floor: 0, chat: 0, chats: {}, files: {} };
+		for (const id of [WS, PRIVATE, "no-activity"])
+			await saveWorkspaceReadMarker(db, scope, id, marker);
+		await event(WS, { kind: "output", actorId: "person-b" });
+		await event(PRIVATE, { kind: "output", actorId: "person-b" });
+		const batch = vi.spyOn(d1, "batch");
+
+		expect(await client().markAllRead({})).toEqual({ ok: true });
+		expect(batch).toHaveBeenCalledTimes(1);
+		expect(batch.mock.calls[0]?.[0]).toHaveLength(2);
+		expect(await listWorkspaceReadMarkers(db, scope)).toEqual(
+			new Map([
+				[WS, { ...marker, floor: 1, chat: 1 }],
+				[PRIVATE, { ...marker, floor: 2, chat: 2 }],
+				["no-activity", marker],
+			]),
+		);
+		expect(await client().markAllRead({})).toEqual({ ok: true });
+		expect(batch).toHaveBeenCalledTimes(1);
+	});
+
 	it("lists 200 workspaces within five D1 statements and denies revoked list and open access", async () => {
 		const { sqlite, d1, db, queries } = setup();
 		const ids = Array.from(

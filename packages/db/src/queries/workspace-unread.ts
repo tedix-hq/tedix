@@ -16,7 +16,7 @@ import {
 	workspaceFeedLedger,
 } from "../schema/workspace-feed";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
-import { upsertUserConfig } from "./user-configs";
+import { buildUpsertUserConfigStatement } from "./user-configs";
 
 /**
  * Everything at or below `floor` is read. All chat is also read up to `chat`,
@@ -132,14 +132,14 @@ export async function getWorkspaceReadMarker(
 	return row ? parseWorkspaceReadMarker(row.value) : null;
 }
 
-export async function saveWorkspaceReadMarker(
+function buildSaveWorkspaceReadMarkerStatement(
 	db: DbQueryClient,
 	scope: WorkspaceUnreadScope,
 	workspaceId: string,
 	marker: WorkspaceReadMarker,
-): Promise<void> {
+) {
 	const chat = Math.max(marker.chat, marker.floor);
-	await upsertUserConfig(db, {
+	return buildUpsertUserConfigStatement(db, {
 		userId: scope.userId,
 		namespace: markerNamespace(scope.organizationId),
 		key: workspaceId,
@@ -150,6 +150,30 @@ export async function saveWorkspaceReadMarker(
 			files: newest(marker.files, marker.floor),
 		},
 	});
+}
+
+export async function saveWorkspaceReadMarker(
+	db: DbQueryClient,
+	scope: WorkspaceUnreadScope,
+	workspaceId: string,
+	marker: WorkspaceReadMarker,
+): Promise<void> {
+	await buildSaveWorkspaceReadMarkerStatement(db, scope, workspaceId, marker);
+}
+
+export async function saveWorkspaceReadMarkers(
+	db: DbQueryClient,
+	scope: WorkspaceUnreadScope,
+	markers: ReadonlyMap<string, WorkspaceReadMarker>,
+): Promise<void> {
+	if (markers.size === 0) return;
+	await db.batch(
+		batchNonEmpty(
+			Array.from(markers, ([workspaceId, marker]) =>
+				buildSaveWorkspaceReadMarkerStatement(db, scope, workspaceId, marker),
+			),
+		),
+	);
 }
 
 /** The newest feed sequence number of each workspace that has one. */
