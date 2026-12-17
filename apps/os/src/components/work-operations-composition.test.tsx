@@ -65,6 +65,7 @@ const { UsageBudgets } = await import("./usage-budgets");
 const { WorkDashboardApp } = await import("./work-dashboard-app");
 const { AgentsApp } = await import("./work-agents-page");
 const { OfficeApp } = await import("./work-office-page");
+const { OfficeSummary, TodayTiles } = await import("./office-summary");
 const { CreditAllowanceApp } = await import("./credit-allowance-app");
 const { ConversationUsageRing } = await import("./chat-usage-line");
 const { TediCodeExecutions } = await import("./tedi-code-executions");
@@ -285,6 +286,45 @@ it("offers Retry, not a denial, when Sessions access cannot be checked", async (
 		await settle();
 		expect(host.textContent).toContain(
 			"Agent sessions are unavailable for this account.",
+		);
+	} finally {
+		await unmount();
+	}
+});
+
+it("shows the same truncated request count in the Office summary and Today tile", async () => {
+	viewport(false);
+	const since = "2026-12-17T00:00:00.000Z";
+	const page = {
+		hasMore: true,
+		data: Array.from({ length: 50 }, () => ({
+			request: {
+				requestedAt: since,
+				metadata: { schema: "tedix.decision-capture.v1" },
+			},
+		})),
+	};
+	const pending = Promise.withResolvers<typeof page>();
+	api.reads["workInteractions.listInbox"] = (input: { states?: string[] }) =>
+		input.states ? { data: [] } : pending.promise;
+	const { host, unmount } = await mount(
+		<>
+			<p>
+				<OfficeSummary since={since} />
+			</p>
+			<TodayTiles since={since} />
+		</>,
+	);
+	try {
+		const summary = host.querySelector("p");
+		expect(
+			summary?.querySelector('[role="status"][aria-busy="true"]'),
+		).not.toBeNull();
+		await act(async () => pending.resolve(page));
+		await settle();
+		expect(summary?.textContent).toContain("of today's 50+ requests");
+		expect(host.querySelector('[aria-label="Today"]')?.textContent).toContain(
+			"50+",
 		);
 	} finally {
 		await unmount();

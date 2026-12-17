@@ -15,27 +15,34 @@ import {
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { officeHasMoreKnocks, isToday } from "@/components/office-knocks";
 
+function formatRequestCount(count: number, more: boolean): string {
+	return `${count}${more ? "+" : ""}`;
+}
+
 export function OfficeSummarySentence({
 	knocks,
+	more,
 	answered,
 	waiting,
 }: {
 	knocks: number;
+	more: boolean;
 	answered: number;
 	waiting: number;
 }) {
-	if (knocks === 0) return <>Quiet so far: no requests today.</>;
+	if (knocks === 0 && !more) return <>Quiet so far: no requests today.</>;
+	const count = formatRequestCount(knocks, more);
 	if (waiting === 0)
 		return (
 			<>
-				Nothing needs you. {answered} of today's {knocks} requests were answered
+				Nothing needs you. {answered} of today's {count} requests were answered
 				for you.
 			</>
 		);
 	return (
 		<>
 			{waiting} {waiting === 1 ? "thing needs" : "things need"} you. {answered}{" "}
-			of today's {knocks} requests were answered for you.
+			of today's {count} requests were answered for you.
 		</>
 	);
 }
@@ -79,7 +86,7 @@ export function useTodayTotals(since: string) {
 }
 
 export function OfficeSummary({ since }: { since: string }) {
-	const { knocks, rows } = useTodayKnocks(since);
+	const { knocks, rows, more } = useTodayKnocks(since);
 	const totals = useTodayTotals(since);
 	if (knocks.isError || totals.acceptance.isError || totals.urgent.isError)
 		return "Review requests and replies from your agents.";
@@ -88,10 +95,18 @@ export function OfficeSummary({ since }: { since: string }) {
 		totals.acceptance.isPending ||
 		totals.urgent.isPending
 	)
-		return "Reading today's requests…";
+		return (
+			<span
+				className="skeleton-line block h-4 w-64 max-w-full rounded-lg bg-kumo-fill"
+				role="status"
+				aria-label="Loading today's requests"
+				aria-busy="true"
+			/>
+		);
 	return (
 		<OfficeSummarySentence
 			knocks={rows.length}
+			more={more}
 			answered={totals.answered}
 			waiting={totals.waiting}
 		/>
@@ -150,7 +165,7 @@ export function TodayTiles({ since }: { since: string }) {
 	return (
 		<div className="grid gap-2">
 			<TodayMetrics
-				knocks={`${rows.length}${more ? "+" : ""}`}
+				knocks={formatRequestCount(rows.length, more)}
 				totals={totals}
 			/>
 			{health.isError ? (
