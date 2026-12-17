@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const billingMocks = vi.hoisted(() => ({
-	settleBillingUsage: vi.fn(),
 	recordWalletUsageCharge: vi.fn(),
 	recordBillingProviderUsage: vi.fn(),
 	recordBillingUsageQuarantines: vi.fn(),
@@ -27,7 +26,6 @@ vi.mock("@tedix/db/queries/billing/provider-usage", () => ({
 	recordBillingUsageQuarantines: billingMocks.recordBillingUsageQuarantines,
 }));
 vi.mock("@tedix/db/queries/billing/settlement", () => ({
-	settleBillingUsage: billingMocks.settleBillingUsage,
 	recordWalletUsageCharge: billingMocks.recordWalletUsageCharge,
 }));
 const storageMocks = vi.hoisted(() => ({
@@ -137,6 +135,20 @@ function fakeDb(
 	return {};
 }
 
+/** A wallet that knows every hold except ids starting with `missing`. */
+const wallet = {
+	wallet: vi.fn(async (_org: string, _route: string, body: unknown) =>
+		(body as { holdId: string }).holdId.startsWith("missing")
+			? { found: false }
+			: {
+					found: true,
+					credits: 3,
+					periodStart: "2026-11-01T00:00:00.000Z",
+					periodEnd: "2026-12-01T00:00:00.000Z",
+				},
+	),
+};
+
 describe("settleUnbilledGatewayCosts", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -145,28 +157,20 @@ describe("settleUnbilledGatewayCosts", () => {
 		);
 	});
 
-	it("quarantines a deterministic monetary failure instead of retrying it", async () => {
-		billingMocks.settleBillingUsage.mockRejectedValueOnce(
-			new Error("Settlement receipt differs from reserved monetary price"),
-		);
-		const result = await settleUnbilledGatewayCosts(
-			fakeDb([{ call: call("monetary-failed", "reserved") }], []) as never,
-		);
-		expect(result).toMatchObject({ failed: 0, quarantined: 1, settled: 0 });
-	});
 	it("quarantines a Postgres foreign key violation reported on cause", async () => {
-		billingMocks.settleBillingUsage.mockRejectedValueOnce(
+		billingMocks.recordWalletUsageCharge.mockRejectedValueOnce(
 			new Error("Failed query: insert into billing_usage_charges", {
 				cause: Object.assign(
 					new Error(
-						'insert or update on table "billing_usage_charges" violates foreign key constraint "billing_usage_charges_account_fk"',
+						'insert or update on table "billing_usage_charges" violates foreign key constraint "billing_usage_charges_period_fk"',
 					),
 					{ code: "23503" },
 				),
 			}),
 		);
 		const result = await settleUnbilledGatewayCosts(
-			fakeDb([{ call: call("gateway-fk", "reservation-fk") }], []) as never,
+			fakeDb([{ call: call("gateway-fk", "hold-fk") }], []) as never,
+			wallet,
 		);
 		expect(result).toMatchObject({ failed: 0, quarantined: 1, settled: 0 });
 		expect(storageMocks.commitScan).toHaveBeenCalledWith(
@@ -184,9 +188,6 @@ describe("settleUnbilledGatewayCosts", () => {
 		]);
 	});
 	it("keeps settling and retries the failed row when a quarantine write rejects", async () => {
-		billingMocks.settleBillingUsage
-			.mockRejectedValueOnce(new Error("Billing account not found"))
-			.mockResolvedValueOnce({ id: "charge-ok" });
 		billingMocks.recordBillingUsageQuarantines.mockRejectedValueOnce(
 			new Error("quarantine write unavailable"),
 		);
@@ -194,11 +195,12 @@ describe("settleUnbilledGatewayCosts", () => {
 		const result = await settleUnbilledGatewayCosts(
 			fakeDb(
 				[
-					{ call: call("gateway-invalid", "reservation-invalid") },
-					{ call: call("gateway-ok", "reservation-ok") },
+					{ call: call("gateway-invalid", "missing-hold") },
+					{ call: call("gateway-ok", "hold-ok") },
 				],
 				[],
 			) as never,
+			wallet,
 		);
 
 		expect(result).toMatchObject({
@@ -207,8 +209,9 @@ describe("settleUnbilledGatewayCosts", () => {
 			quarantined: 0,
 			errorSummaries: [{ signature: "quarantine write unavailable", count: 1 }],
 		});
-		expect(billingMocks.settleBillingUsage).toHaveBeenNthCalledWith(
-			2,
+		expect(
+			billingMocks.recordWalletUsageCharge,
+		).toHaveBeenCalledExactlyOnceWith(
 			expect.anything(),
 			expect.objectContaining({ gatewayLogId: "gateway-ok" }),
 		);
@@ -218,34 +221,21 @@ describe("settleUnbilledGatewayCosts", () => {
 			expect.objectContaining({ failedRowids: [1] }),
 		);
 	});
-	it("settles wallet holds in the wallet and falls back to D1 for pre-wallet reservations", async () => {
-		const wallet = {
-			wallet: vi.fn(async (_org: string, _route: string, body: unknown) =>
-				(body as { holdId: string }).holdId === "wallet-hold"
-					? {
-							found: true,
-							credits: 3,
-							periodStart: "2026-11-01T00:00:00.000Z",
-							periodEnd: "2026-12-01T00:00:00.000Z",
-						}
-					: { found: false },
-			),
-		};
-		billingMocks.settleBillingUsage.mockResolvedValueOnce({ id: "legacy" });
+	it("charges wallet holds and quarantines a hold the wallet does not know", async () => {
 		const result = await settleUnbilledGatewayCosts(
 			fakeDb(
 				[
 					{ call: call("gateway-wallet", "wallet-hold") },
-					{ call: call("gateway-legacy", "d1-reservation") },
+					{ call: call("gateway-unknown", "missing-hold") },
 				],
 				[],
 			) as never,
-			"live",
 			wallet,
 		);
-		expect(result).toMatchObject({ settled: 2, failed: 0 });
-		expect(billingMocks.recordWalletUsageCharge).toHaveBeenCalledTimes(1);
-		expect(billingMocks.recordWalletUsageCharge).toHaveBeenCalledWith(
+		expect(result).toMatchObject({ settled: 1, quarantined: 1, failed: 0 });
+		expect(
+			billingMocks.recordWalletUsageCharge,
+		).toHaveBeenCalledExactlyOnceWith(
 			expect.anything(),
 			expect.objectContaining({
 				holdId: "wallet-hold",
@@ -254,30 +244,33 @@ describe("settleUnbilledGatewayCosts", () => {
 				periodStart: "2026-11-01T00:00:00.000Z",
 			}),
 		);
-		expect(billingMocks.settleBillingUsage).toHaveBeenCalledTimes(1);
-		expect(billingMocks.settleBillingUsage).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ reservationId: "d1-reservation" }),
-		);
+		expect(
+			billingMocks.recordBillingUsageQuarantines.mock.calls[0]?.[1],
+		).toEqual([
+			expect.objectContaining({
+				gatewayLogId: "gateway-unknown",
+				reason: "invalid_attribution",
+			}),
+		]);
 	});
-	it("prioritizes reserved usage, quarantines deterministic rows, and aggregates transient logs", async () => {
-		const current = [
-			{ call: call("gateway-ok", "reservation-ok") },
-			{ call: call("gateway-invalid", "reservation-missing") },
-			{ call: call("gateway-transient-1", "reservation-transient-1") },
-			{ call: call("gateway-transient-2", "reservation-transient-2") },
-		];
-		billingMocks.settleBillingUsage
-			.mockResolvedValueOnce({ id: "charge-ok" })
-			.mockRejectedValueOnce(
-				new Error("Billing reservation not found: reservation-missing"),
-			)
+	it("holds the watermark only for transient failures and aggregates their logs", async () => {
+		billingMocks.recordWalletUsageCharge
+			.mockResolvedValueOnce(undefined)
 			.mockRejectedValueOnce(new Error("D1_ERROR: network unavailable"))
 			.mockRejectedValueOnce(new Error("D1_ERROR: network unavailable"));
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
 		const result = await settleUnbilledGatewayCosts(
-			fakeDb(current, []) as never,
+			fakeDb(
+				[
+					{ call: call("gateway-ok", "hold-ok") },
+					{ call: call("gateway-invalid", "missing-hold") },
+					{ call: call("gateway-transient-1", "hold-transient-1") },
+					{ call: call("gateway-transient-2", "hold-transient-2") },
+				],
+				[],
+			) as never,
+			wallet,
 		);
 
 		expect(result).toEqual({
@@ -290,22 +283,11 @@ describe("settleUnbilledGatewayCosts", () => {
 				{ signature: "D1_ERROR: network unavailable", count: 2 },
 			],
 		});
-		expect(billingMocks.settleBillingUsage).toHaveBeenCalledTimes(4);
-		// Only the transient failures hold the settlement watermark.
 		expect(storageMocks.commitScan).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({ mode: "incremental" }),
 			expect.objectContaining({ failedRowids: [3, 4] }),
 		);
-		expect(billingMocks.recordBillingUsageQuarantines).toHaveBeenCalledTimes(1);
-		expect(
-			billingMocks.recordBillingUsageQuarantines.mock.calls[0]?.[1],
-		).toEqual([
-			expect.objectContaining({
-				gatewayLogId: "gateway-invalid",
-				reason: "invalid_attribution",
-			}),
-		]);
 		error.mockRestore();
 	});
 });
@@ -359,14 +341,14 @@ describe("unpriced gateway settlement holds", () => {
 			const db = providerUnits
 				? fakeDb([], [...unsafe, valid] as never)
 				: fakeDb([...unsafe, valid] as never, []);
-			const result = await settleUnbilledGatewayCosts(db as never);
+			const result = await settleUnbilledGatewayCosts(db as never, wallet);
 			expect(result.quarantined).toBe(unsafe.length);
 			expect(result.failed).toBe(0);
 			const writer = providerUnits
 				? billingMocks.recordBillingProviderUsage
-				: billingMocks.settleBillingUsage;
+				: billingMocks.recordWalletUsageCharge;
 			const other = providerUnits
-				? billingMocks.settleBillingUsage
+				? billingMocks.recordWalletUsageCharge
 				: billingMocks.recordBillingProviderUsage;
 			expect(writer).toHaveBeenCalledExactlyOnceWith(
 				expect.anything(),
@@ -402,6 +384,7 @@ describe("unpriced gateway settlement holds", () => {
 			try {
 				const first = await settleUnbilledGatewayCosts(
 					(providerUnits ? fakeDb([], [held]) : fakeDb([held], [])) as never,
+					wallet,
 				);
 				expect(first).toMatchObject({
 					failed: 1,
@@ -411,9 +394,10 @@ describe("unpriced gateway settlement holds", () => {
 				});
 				const retry = await settleUnbilledGatewayCosts(
 					(providerUnits ? fakeDb([], [held]) : fakeDb([held], [])) as never,
+					wallet,
 				);
 				expect(retry).toMatchObject({ failed: 0, quarantined: 1 });
-				expect(billingMocks.settleBillingUsage).not.toHaveBeenCalled();
+				expect(billingMocks.recordWalletUsageCharge).not.toHaveBeenCalled();
 				expect(billingMocks.recordBillingProviderUsage).not.toHaveBeenCalled();
 			} finally {
 				error.mockRestore();

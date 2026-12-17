@@ -218,7 +218,6 @@ export async function recordRetrievalUsage(
 	if (!usage.sent) {
 		if (admission.billingReservationId)
 			await releaseInferenceReservation({
-				db,
 				wallet: walletRpc(env),
 				request: {
 					organizationId: admission.organizationId,

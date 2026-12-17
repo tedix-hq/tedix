@@ -51,11 +51,6 @@ export interface LegacyAppMetadataReport {
 	syncLogsWithLiveFileMarker: number;
 }
 
-export type LegacyBillingReportRow = Record<
-	string,
-	string | number | boolean | null
-> & { check: string };
-
 /**
  * Counts of stored skill-run, scheduler, submission, harness and approval rows
  * that a fallback still reads (Work 4158787a). Each count decides whether that

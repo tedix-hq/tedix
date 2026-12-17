@@ -18,7 +18,6 @@ import { DatabaseSync } from "node:sqlite";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { configureLogStore, createDbClient } from "@tedix/db/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
-import { setPayAsYouGo } from "@tedix/db/queries/billing/credit-top-ups";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
 import {
 	deleteOrganizationLogPartition,
@@ -240,7 +239,7 @@ async function gunzipLines(bytes: Uint8Array): Promise<string[]> {
 }
 
 it.each(["d1", "postgres"])(
-	"replays an interrupted settled-call archive on %s without changing the ledger or invoice meter",
+	"replays an interrupted settled-call archive on %s without changing the ledger or its charge",
 	async (store) => {
 		const pg = store === "postgres" ? await postgresFixture() : null;
 		const main = pg ? null : createMigratedSqlite();
@@ -284,21 +283,9 @@ it.each(["d1", "postgres"])(
 				stripe_environment, stripe_customer_id, period_start, period_end)
 			VALUES ('fictional-lighthouse', 'test-plan', 'stripe', 'active', 'live', 'cus_fixture',
 				'2026-10-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z');
-			INSERT INTO billing_usage_reservations
-				(id, organization_id, plan_version_id, status, source, provider, model,
-				period_start, period_end, idempotency_key, expires_at)
-			VALUES ('test-reservation', 'fictional-lighthouse', 'test-plan', 'reserved',
-				'kernel', 'workers-ai', 'fixture-model', '2026-10-01T00:00:00.000Z',
-				'2026-11-01T00:00:00.000Z', 'reserve-fixture', '2026-11-01T00:00:00.000Z');
 		`;
 			if (pg) await pg.engine.exec(seed);
 			else main!.exec(seed);
-			await setPayAsYouGo(db, {
-				organizationId,
-				enabled: true,
-				monthlyCapMicros: 1_000_000,
-				now: NOW.toISOString(),
-			});
 			const embeddedAttribution = {
 				appId: "33333333-3333-4333-8333-333333333333",
 				appName: "Example app",
@@ -314,7 +301,7 @@ it.each(["d1", "postgres"])(
 				snapshotAt: NOW.toISOString(),
 				provider: "workers-ai",
 				model: "fixture-model",
-				billingReservationId: "test-reservation",
+				billingReservationId: "test-hold",
 				inputTokens: 25,
 				totalTokens: 25,
 				rawReportedCostUsd: 0.05,
@@ -334,12 +321,9 @@ it.each(["d1", "postgres"])(
 			]);
 			const ledger = () => listOrgCallCostLedger(db, { organizationId });
 			const queue = () => listSettledCallCostsToArchive(db, organizationId, 20);
-			const invoiceMeter = () =>
+			const charges = () =>
 				db.all(sql`
-			SELECT charge.id AS charge_id, meter.idempotency_key
-			FROM billing_usage_charges charge
-			JOIN billing_credit_consumptions consumption ON consumption.source_ref = charge.id
-			JOIN billing_credit_meter_outbox meter ON meter.consumption_id = consumption.id
+			SELECT id AS charge_id, gateway_log_id, credits FROM billing_usage_charges
 		`);
 			const archive = () =>
 				archiveSettledOrgCallCosts(
@@ -349,7 +333,18 @@ it.each(["d1", "postgres"])(
 					organizationId,
 				);
 			const settlement = () =>
-				settleUnbilledGatewayCosts(db, "live", undefined, organizationId);
+				settleUnbilledGatewayCosts(
+					db,
+					{
+						wallet: async () => ({
+							found: true,
+							credits: 5,
+							periodStart: "2026-10-01T00:00:00.000Z",
+							periodEnd: "2026-11-01T00:00:00.000Z",
+						}),
+					},
+					organizationId,
+				);
 			expect(await settlement()).toMatchObject({ settled: 1, quarantined: 1 });
 			const exactRows = await ledger();
 			expect(exactRows.map((row) => row.id)).toEqual([
@@ -359,8 +354,8 @@ it.each(["d1", "postgres"])(
 			expect(exactRows[0]?.embeddedAttribution).toEqual(embeddedAttribution);
 			expect(await queue()).toHaveLength(1);
 
-			const invoiceRows = await invoiceMeter();
-			expect(invoiceRows).toHaveLength(1);
+			const chargeRows = await charges();
+			expect(chargeRows).toHaveLength(1);
 
 			bucket.shortPuts = true;
 			await expect(archive()).rejects.toThrow("archive object not confirmed");
@@ -381,7 +376,7 @@ it.each(["d1", "postgres"])(
 			const [bytes] = bucket.objects.values();
 			const [line] = await gunzipLines(bytes!);
 			expect(JSON.parse(line!)).toEqual(logsRows()[0]);
-			expect(await invoiceMeter()).toEqual(invoiceRows);
+			expect(await charges()).toEqual(chargeRows);
 
 			await fenceOrganizationLogPartition(logsDb, organizationId, []);
 			await deleteOrganizationLogPartition(logsDb, organizationId);

@@ -37,11 +37,6 @@ export const CREDIT_TOP_UP_PACKS = [1_000, 5_000, 10_000, 25_000, 50_000].map(
 	}),
 );
 
-/** Product keys of the retired daily-boost packs, archived on apply. */
-export const RETIRED_PRODUCT_KEY_PREFIX = "inference_capacity_";
-/** Product key of the retired token overage product, archived on apply. */
-export const RETIRED_TOKEN_OVERAGE_PRODUCT_KEY = "token_overage";
-
 /** One plan: its organization fee and the unit prices sold beside it. */
 const StripeBillingPlanSchema = z.strictObject({
 	key,
@@ -84,7 +79,6 @@ export const StripeBillingCatalogSchema = z
 	.superRefine((catalog, ctx) => {
 		const keys = [
 			"pay_as_you_go_credits",
-			RETIRED_TOKEN_OVERAGE_PRODUCT_KEY,
 			...catalog.plans.map((plan) => plan.key),
 			...planUnitPrices(catalog).map((price) => price.productKey),
 			...CREDIT_TOP_UP_PACKS.map((pack) => pack.productKey),
@@ -100,12 +94,7 @@ export const StripeBillingCatalogSchema = z
 				message: "An active-agent volume price needs an active-agent price",
 			});
 		}
-		if (
-			new Set(keys).size !== keys.length ||
-			catalog.plans.some((plan) =>
-				plan.key.startsWith(RETIRED_PRODUCT_KEY_PREFIX),
-			)
-		) {
+		if (new Set(keys).size !== keys.length) {
 			ctx.addIssue({
 				code: "custom",
 				message: "Product keys must be unique, including reserved product keys",

@@ -31,8 +31,6 @@ import {
 	loadBillingCatalog,
 	type PlanUnitPrice,
 	planUnitPrices,
-	RETIRED_PRODUCT_KEY_PREFIX,
-	RETIRED_TOKEN_OVERAGE_PRODUCT_KEY,
 } from "./stripe-catalog";
 
 // Validate the complete operator-owned projection before credentials or network.
@@ -83,8 +81,6 @@ const paygProductKey = "pay_as_you_go_credits";
 const paygLookupKey = "tedix_credits_payg_eur_v1";
 const paygMetadata = { ...managedMetadata, tedix_usage: "credits_payg" };
 const missingPrices: string[] = [];
-/** Resources an apply archives; listed in audit mode. */
-const retirements: string[] = [];
 const requiredWebhookEvents: Stripe.WebhookEndpointCreateParams.EnabledEvent[] =
 	[
 		"checkout.session.completed",
@@ -384,42 +380,6 @@ async function ensurePayAsYouGoPrice(
 	);
 }
 
-/**
- * Archive the retired daily-boost packs and the token overage product: their
- * active prices, then the product. A meter only the token overage price used
- * is deactivated. Nothing is deleted, so past invoices keep their references.
- */
-async function retireLegacyCatalog(creditMeterId: string): Promise<void> {
-	const products = await stripe.products
-		.list({ limit: 100, active: true })
-		.autoPagingToArray({ limit: 10_000 });
-	const retired = products.filter((product) => {
-		const key = product.metadata.tedix_plan_key ?? "";
-		return (
-			key.startsWith(RETIRED_PRODUCT_KEY_PREFIX) ||
-			key === RETIRED_TOKEN_OVERAGE_PRODUCT_KEY
-		);
-	});
-	const legacyMeters = new Set<string>();
-	for (const product of retired) {
-		const prices = await stripe.prices
-			.list({ product: product.id, active: true, limit: 100 })
-			.autoPagingToArray({ limit: 10_000 });
-		for (const price of prices) {
-			const meter = price.recurring?.meter;
-			if (meter && meter !== creditMeterId) legacyMeters.add(meter);
-			retirements.push(`price:${price.id}`);
-			if (apply) await stripe.prices.update(price.id, { active: false });
-		}
-		retirements.push(`product:${product.id}`);
-		if (apply) await stripe.products.update(product.id, { active: false });
-	}
-	for (const meterId of legacyMeters) {
-		retirements.push(`meter:${meterId}`);
-		if (apply) await stripe.billing.meters.deactivate(meterId);
-	}
-}
-
 async function ensureWebhook(): Promise<Stripe.WebhookEndpoint> {
 	const endpoints = await stripe.webhookEndpoints
 		.list({ limit: 100 })
@@ -559,7 +519,6 @@ async function main() {
 			lookupKey: pack.lookupKey,
 		});
 	}
-	await retireLegacyCatalog(meter.id);
 	const webhook = await ensureWebhook();
 	const portal = await ensurePortalConfiguration();
 
@@ -583,7 +542,6 @@ async function main() {
 				unitPriceCatalog,
 				topUpCatalog,
 				missingPrices,
-				[apply ? "retired" : "toRetire"]: retirements,
 			},
 			null,
 			2,

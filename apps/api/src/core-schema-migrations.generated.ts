@@ -134,4 +134,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261217203539_muscle_memory_unique_name",
 	"20261217210354_harness-subject-trace-bundle-archive-index",
 	"20261217213830_granular-tool-scopes",
+	"20261217221522_retire-unreserved-cursors",
 ];

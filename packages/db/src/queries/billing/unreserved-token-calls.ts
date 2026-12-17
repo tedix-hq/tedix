@@ -50,6 +50,13 @@ import {
 } from "./provider-key-spend";
 
 /** Why a call has no hold; the declared reasons come first. */
+/**
+ * UTC day managed inference moved from D1 reservations to wallet holds
+ * (e079543c7f). A bare day compares correctly against both ISO timestamps and
+ * SQLite's `CURRENT_TIMESTAMP` form, so a bound never splits the cutover day.
+ */
+export const WALLET_CUTOVER_DAY = "2026-11-23";
+
 export type UnreservedCallAdmission =
 	| "external"
 	| "disabled"

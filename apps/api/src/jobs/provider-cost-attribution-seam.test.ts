@@ -36,7 +36,7 @@ vi.mock("@tedix/db/queries/platform-job-storage", () => ({
 	listUnrecordedProviderUsageCalls: mocks.units,
 }));
 vi.mock("@tedix/db/queries/billing/settlement", () => ({
-	settleBillingUsage: mocks.settle,
+	recordWalletUsageCharge: mocks.settle,
 }));
 vi.mock("@tedix/db/queries/billing/provider-usage", () => ({
 	recordBillingUsageQuarantines: mocks.quarantine,
@@ -46,7 +46,7 @@ vi.mock("@tedix/db/queries/billing/provider-usage", () => ({
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.units.mockResolvedValue([]);
-	mocks.settle.mockResolvedValue({});
+	mocks.settle.mockResolvedValue(undefined);
 	mocks.quarantine.mockResolvedValue(1);
 });
 
@@ -130,7 +130,14 @@ async function settleMapped(mapped: ReturnType<typeof mapRowToCallCost>) {
 	mocks.pending.mockResolvedValue(
 		mapped.orgId && mapped.billingReservationId ? [mapped as TediCallCost] : [],
 	);
-	return settleUnbilledGatewayCosts({} as never);
+	return settleUnbilledGatewayCosts({} as never, {
+		wallet: async () => ({
+			found: true,
+			credits: 1,
+			periodStart: "2026-11-01T00:00:00.000Z",
+			periodEnd: "2026-12-01T00:00:00.000Z",
+		}),
+	});
 }
 
 describe("issued attribution from forced binding to settlement", () => {
@@ -167,7 +174,7 @@ describe("issued attribution from forced binding to settlement", () => {
 				expect.anything(),
 				expect.objectContaining({
 					organizationId: "org",
-					reservationId: "issued-reservation",
+					holdId: "issued-reservation",
 					providerCostMicros: Math.round(cost * 1000000),
 					metadata: expect.objectContaining({
 						runId: "run",

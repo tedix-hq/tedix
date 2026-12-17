@@ -89,7 +89,6 @@ export async function settleBillingUsage(
 	db: DbClient,
 	input: {
 		stripeEnvironment?: "test" | "live";
-		archiveCallCostId?: string;
 		id: string;
 		organizationId: string;
 		tediId?: string | null;
@@ -324,43 +323,12 @@ export async function settleBillingUsage(
 			and(eq(billingUsageCharges.id, input.id), exists(recordedConsumption)),
 		);
 
-	// Queue the archive in the charge batch so a copy retry never reposts the charge.
-	const archive = input.archiveCallCostId
-		? [
-				db.run(sql`
-			INSERT INTO ${billingCallCostArchiveOutbox} (call_id, organization_id)
-			SELECT cost.id, cost.org_id
-			FROM ${tediCallCosts} AS cost
-			JOIN ${billingUsageCharges} AS charge
-				ON charge.gateway_log_id = cost.gateway_log_id
-				AND charge.organization_id = cost.org_id
-				AND charge.reservation_id = cost.billing_reservation_id
-			JOIN ${billingUsageReservations} AS reservation ON reservation.id = charge.reservation_id
-			WHERE cost.id = ${input.archiveCallCostId} AND charge.id = ${input.id}
-				AND charge.organization_id = ${input.organizationId}
-				AND reservation.status = 'settled'
-				AND cost.tedi_id IS NULL AND cost.usage_kind IS NULL
-				AND cost.usage_unit IS NULL AND cost.usage_quantity IS NULL
-				AND cost.source = 'ai-gateway-log' AND cost.provider = 'workers-ai'
-				AND cost.success = ${booleanValue(db, true)} AND cost.data_quality = 'ok'
-				AND cost.cost_basis = 'gateway_reported'
-				AND cost.raw_reported_cost_usd >= 0
-				AND cost.raw_reported_cost_usd = cost.estimated_cost_usd
-				AND round(cost.estimated_cost_usd * 1000000) = charge.provider_cost_micros
-				AND NOT EXISTS (
-					SELECT 1 FROM ${billingUsageQuarantines} WHERE gateway_log_id = cost.gateway_log_id
-				)
-			ON CONFLICT DO NOTHING
-		`),
-			]
-		: [];
 	await db.batch([
 		insertCharge,
 		updatePeriod,
 		settleReservation,
 		...consume,
 		chargePayAsYouGo,
-		...archive,
 	]);
 	const existing = await findExistingBillingUsageCharge(db, input);
 	if (existing) {
@@ -406,6 +374,8 @@ export async function recordWalletUsageCharge(
 		occurredAt: string;
 		metadata?: Record<string, JsonValue>;
 		now: string;
+		/** Queue this ledger row for the settled-call archive pilot. */
+		archiveCallCostId?: string;
 	},
 ): Promise<void> {
 	const billingUsagePeriods = coreTable(db, schemaBillingUsagePeriods);
@@ -455,5 +425,33 @@ export async function recordWalletUsageCharge(
 				createdAt: input.now,
 			})
 			.onConflictDoNothing(),
+		// Queue the archive in the charge batch so a copy retry never reposts the charge.
+		...(input.archiveCallCostId
+			? [
+					db.run(sql`
+			INSERT INTO ${billingCallCostArchiveOutbox} (call_id, organization_id)
+			SELECT cost.id, cost.org_id
+			FROM ${tediCallCosts} AS cost
+			JOIN ${billingUsageCharges} AS charge
+				ON charge.gateway_log_id = cost.gateway_log_id
+				AND charge.organization_id = cost.org_id
+			WHERE cost.id = ${input.archiveCallCostId} AND charge.id = ${input.id}
+				AND charge.organization_id = ${input.organizationId}
+				AND cost.billing_reservation_id = ${input.holdId}
+				AND cost.tedi_id IS NULL AND cost.usage_kind IS NULL
+				AND cost.usage_unit IS NULL AND cost.usage_quantity IS NULL
+				AND cost.source = 'ai-gateway-log' AND cost.provider = 'workers-ai'
+				AND cost.success = ${booleanValue(db, true)} AND cost.data_quality = 'ok'
+				AND cost.cost_basis = 'gateway_reported'
+				AND cost.raw_reported_cost_usd >= 0
+				AND cost.raw_reported_cost_usd = cost.estimated_cost_usd
+				AND round(cost.estimated_cost_usd * 1000000) = charge.provider_cost_micros
+				AND NOT EXISTS (
+					SELECT 1 FROM ${billingUsageQuarantines} WHERE gateway_log_id = cost.gateway_log_id
+				)
+			ON CONFLICT DO NOTHING
+		`),
+				]
+			: []),
 	]);
 }

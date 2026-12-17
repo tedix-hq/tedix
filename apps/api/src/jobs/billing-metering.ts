@@ -17,10 +17,7 @@ import {
 	recordBillingProviderUsage,
 	recordBillingUsageQuarantines,
 } from "@tedix/db/queries/billing/provider-usage";
-import {
-	recordWalletUsageCharge,
-	settleBillingUsage,
-} from "@tedix/db/queries/billing/settlement";
+import { recordWalletUsageCharge } from "@tedix/db/queries/billing/settlement";
 import type {
 	WalletRpc,
 	WalletSettleHoldResult,
@@ -103,35 +100,11 @@ function isForeignKeyViolation(error: unknown): boolean {
 	return false;
 }
 
+/** A charge whose organization or period does not exist never succeeds on retry. */
 function deterministicSettlementFailure(
 	error: unknown,
-):
-	| "missing_billing_account"
-	| "missing_plan_version"
-	| "invalid_attribution"
-	| null {
-	if (isForeignKeyViolation(error)) return "invalid_attribution";
-	const message = error instanceof Error ? error.message : String(error);
-	if (message.startsWith("Billing account not found")) {
-		return "missing_billing_account";
-	}
-	if (message.startsWith("Billing plan version not found")) {
-		return "missing_plan_version";
-	}
-	if (
-		message.startsWith("Billing reservation not found") ||
-		message.includes("cannot settle from") ||
-		message.includes("reserved pricing tier") ||
-		message.includes("reserved monetary price") ||
-		message.includes("pinned monetary quote") ||
-		message.includes("provider cache counters") ||
-		message.includes("tokens.uncachedInput") ||
-		message.includes("tokens.cacheRead") ||
-		message.includes("tokens.cacheWrite")
-	) {
-		return "invalid_attribution";
-	}
-	return null;
+): "invalid_attribution" | null {
+	return isForeignKeyViolation(error) ? "invalid_attribution" : null;
 }
 
 function settlementErrorSignature(error: unknown): string {
@@ -188,10 +161,14 @@ async function holdUnpricedUsage(
 	]);
 }
 
+/**
+ * Settle each pending Gateway call against its wallet hold. Every billable
+ * token call carries a wallet hold id; a hold the wallet does not know is
+ * quarantined, never charged another way.
+ */
 export async function settleUnbilledGatewayCosts(
 	db: DbClient,
-	stripeEnvironment: StripeEnvironment = "live",
-	wallet?: WalletRpc,
+	wallet: WalletRpc,
 	archivePilotOrganizationId?: string,
 ): Promise<BillingSettlementResult> {
 	const now = new Date().toISOString();
@@ -239,56 +216,34 @@ export async function settleUnbilledGatewayCosts(
 				runId: call.runId,
 				workItemId: call.workItemId,
 			};
-			// Wallet first: a retried call settles the hold once and re-inserts
-			// nothing; a hold the wallet does not know is a pre-wallet D1
-			// reservation and settles the old way.
-			const held =
-				wallet && call.billingReservationId && call.gatewayLogId
-					? ((await wallet.wallet(call.orgId, "settle-hold", {
-							holdId: call.billingReservationId,
-							providerCostMicros,
-						})) as WalletSettleHoldResult)
-					: { found: false as const };
-			if (held.found) {
-				await recordWalletUsageCharge(db, {
-					id: crypto.randomUUID(),
-					organizationId: call.orgId,
-					tediId: call.tediId,
-					holdId: call.billingReservationId!,
-					gatewayLogId: call.gatewayLogId!,
-					provider: call.provider ?? "unknown",
-					model: call.model,
-					source: billingSource(call),
-					inputTokens: call.inputTokens,
-					outputTokens: call.outputTokens,
-					providerCostMicros,
-					credits: held.credits,
-					periodStart: held.periodStart,
-					periodEnd: held.periodEnd,
-					usageQuality,
-					providerCostQuality,
-					meteringReady: call.totalTokens > 0,
-					rateCardVersion: call.rateVersionId ?? "gateway-reported",
-					occurredAt: call.snapshotAt,
-					metadata: {
-						...metadata,
-						runId: held.runId ?? call.runId,
-						reservation: held.metadata,
-					} as never,
-					now,
-				});
-				settled++;
+			// A retried call settles the hold once and re-inserts nothing.
+			const held = (await wallet.wallet(call.orgId, "settle-hold", {
+				holdId: call.billingReservationId!,
+				providerCostMicros,
+			})) as WalletSettleHoldResult;
+			if (!held.found) {
+				quarantined += await recordBillingUsageQuarantines(db, [
+					{
+						gatewayLogId: call.gatewayLogId,
+						organizationId: call.orgId,
+						reason: "invalid_attribution",
+						sourceSnapshotAt: call.snapshotAt,
+						metadata: {
+							billingReservationId: call.billingReservationId,
+							model: call.model,
+							provider: call.provider,
+							error: "Wallet hold not found",
+						},
+						createdAt: now,
+					},
+				]);
 				continue;
 			}
-			await settleBillingUsage(db, {
-				stripeEnvironment,
-				...(call.orgId === archivePilotOrganizationId
-					? { archiveCallCostId: call.id }
-					: {}),
+			await recordWalletUsageCharge(db, {
 				id: crypto.randomUUID(),
 				organizationId: call.orgId,
 				tediId: call.tediId,
-				reservationId: call.billingReservationId,
+				holdId: call.billingReservationId!,
 				gatewayLogId: call.gatewayLogId,
 				provider: call.provider ?? "unknown",
 				model: call.model,
@@ -296,13 +251,23 @@ export async function settleUnbilledGatewayCosts(
 				inputTokens: call.inputTokens,
 				outputTokens: call.outputTokens,
 				providerCostMicros,
+				credits: held.credits,
+				periodStart: held.periodStart,
+				periodEnd: held.periodEnd,
 				usageQuality,
 				providerCostQuality,
 				meteringReady: call.totalTokens > 0,
 				rateCardVersion: call.rateVersionId ?? "gateway-reported",
 				occurredAt: call.snapshotAt,
-				metadata,
+				metadata: {
+					...metadata,
+					runId: held.runId ?? call.runId,
+					reservation: held.metadata,
+				} as never,
 				now,
+				...(call.orgId === archivePilotOrganizationId
+					? { archiveCallCostId: call.id }
+					: {}),
 			});
 			settled++;
 		} catch (error) {

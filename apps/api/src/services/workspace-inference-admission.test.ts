@@ -2,20 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
 	authorizeRuntimeInference: vi.fn(),
-	releaseBillingReservation: vi.fn(),
 }));
 
 vi.mock("./runtime-entitlement-admission", () => ({
 	authorizeRuntimeInference: mocks.authorizeRuntimeInference,
 }));
-vi.mock("@tedix/db/queries/billing/reservations", () => ({
-	releaseBillingReservation: mocks.releaseBillingReservation,
-}));
 
-import {
-	authorizeWorkspaceInference,
-	releaseInferenceReservation,
-} from "./workspace-inference-admission";
+import { authorizeWorkspaceInference } from "./workspace-inference-admission";
 
 const execution = {
 	provider: "workers-ai" as const,
@@ -76,40 +69,5 @@ describe("workspace chat inference admission", () => {
 				}),
 			}),
 		);
-	});
-
-	it("releases an unused hold and reports whether one was held", async () => {
-		mocks.releaseBillingReservation.mockResolvedValueOnce({ id: "r-1" });
-		await expect(
-			releaseInferenceReservation({
-				db: {} as never,
-				request: {
-					organizationId: "org-1",
-					reservationId: "r-1",
-					reason: "provider_request_not_sent",
-				},
-				nowMs: Date.parse("2026-11-19T12:00:00.000Z"),
-			}),
-		).resolves.toEqual({ released: true });
-		expect(mocks.releaseBillingReservation).toHaveBeenCalledWith(
-			{},
-			{
-				reservationId: "r-1",
-				organizationId: "org-1",
-				reason: "provider_request_not_sent",
-				now: "2026-11-19T12:00:00.000Z",
-			},
-		);
-		mocks.releaseBillingReservation.mockResolvedValueOnce(null);
-		await expect(
-			releaseInferenceReservation({
-				db: {} as never,
-				request: {
-					organizationId: "org-1",
-					reservationId: "r-1",
-					reason: "provider_request_failed",
-				},
-			}),
-		).resolves.toEqual({ released: false });
 	});
 });

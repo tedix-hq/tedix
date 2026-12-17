@@ -4,7 +4,7 @@
  * owned by this module.
  */
 
-import { boundWalletRpc } from "../lib/wallet-rpc";
+import { walletRpc } from "../lib/wallet-rpc";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 async function measurePhase<T>(
@@ -155,12 +155,7 @@ export async function runBillingAndGatewayCostTick(
 				}
 			}
 			const settlement = await measurePhase("gateway_settlement", () =>
-				settleUnbilledGatewayCosts(
-					db,
-					stripeEnvironment,
-					boundWalletRpc(env),
-					archiveOrg,
-				),
+				settleUnbilledGatewayCosts(db, walletRpc(env), archiveOrg),
 			);
 			if (
 				settlement.failed > 0 ||

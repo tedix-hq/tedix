@@ -236,15 +236,11 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		input: import("@tedix/api-contract/schemas/runtime-entitlements").ReleaseInferenceReservationInput,
 	): Promise<{ released: boolean }> {
 		return this.withStore(async () => {
-			const [{ ReleaseInferenceReservationInputSchema }, { coreDb }] =
-				await Promise.all([
-					import("@tedix/api-contract/schemas/runtime-entitlements"),
-					import("@tedix/db/core-store/scope"),
-				]);
+			const { ReleaseInferenceReservationInputSchema } =
+				await import("@tedix/api-contract/schemas/runtime-entitlements");
 			const { releaseInferenceReservation } =
 				await import("./services/workspace-inference-admission");
 			return releaseInferenceReservation({
-				db: coreDb(this.env),
 				wallet: (await import("./lib/wallet-rpc")).walletRpc(this.env),
 				request: ReleaseInferenceReservationInputSchema.parse(input),
 			});
