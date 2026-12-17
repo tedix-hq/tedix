@@ -633,6 +633,25 @@ describe("cognitive runtime router invariants", () => {
 		);
 	});
 
+	it("returns CONFLICT when another decision resolves the approval first", async () => {
+		const db = createRuntimeDb();
+		const client = createRuntimeClient(createContext(db));
+		mockPendingApproval();
+		mocks.resolveApprovalRequest.mockResolvedValue(undefined);
+
+		await expect(
+			client.approve({
+				tediId: TEDI_ID,
+				approvalRequestId: "approval-1",
+				approved: true,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+
+		expect(mocks.resolveApprovalRequest).toHaveBeenCalledOnce();
+		expect(db.events).toHaveLength(0);
+		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		["another tedi", { tediId: "tedi-other", orgId: ORG_ID }],
 		["another organization", { tediId: TEDI_ID, orgId: "org-other" }],

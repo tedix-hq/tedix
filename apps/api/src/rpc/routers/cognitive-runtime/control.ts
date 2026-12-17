@@ -648,7 +648,7 @@ export const approveRoute = authed.approve
 		);
 		if (!resolved) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Failed to resolve request. It may have already been resolved.",
 			);
 		}
