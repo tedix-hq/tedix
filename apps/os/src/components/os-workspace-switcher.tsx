@@ -51,6 +51,7 @@ export function OsWorkspaceSwitcher({ children }: { children?: ReactNode }) {
 			currentSlug={tenant.slug}
 			isError={directory.query.isError}
 			isLoading={directory.query.isLoading}
+			onRetry={() => void directory.query.refetch()}
 			onSwitch={surfaceSwitch.switchTo}
 			switchingTo={surfaceSwitch.switchingTo}
 			settingsLink={
@@ -77,6 +78,7 @@ export function OrganizationSwitcherMenu({
 	currentSlug,
 	isError,
 	isLoading,
+	onRetry,
 	onSwitch,
 	settingsLink,
 	switchingTo,
@@ -87,6 +89,7 @@ export function OrganizationSwitcherMenu({
 	currentSlug: string;
 	isError: boolean;
 	isLoading: boolean;
+	onRetry: () => void;
 	onSwitch: (
 		workspace: DirectoryWorkspaceRecord,
 		surface: DirectorySurface,
@@ -127,8 +130,8 @@ export function OrganizationSwitcherMenu({
 							</DropdownMenuItem>
 						) : null}
 						{isError ? (
-							<DropdownMenuItem disabled>
-								Organizations unavailable
+							<DropdownMenuItem onClick={onRetry}>
+								Retry loading organizations
 							</DropdownMenuItem>
 						) : null}
 						{ordered.map((workspace) => (
