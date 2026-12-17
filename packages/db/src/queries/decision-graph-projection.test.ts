@@ -10,7 +10,7 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	getDecisionEdgeForProjection,
 	upsertDecisionEdges,
-} from "./decision-graph";
+} from "./decision-edges";
 import { hydrateCanonicalGraphProjectionRows } from "./graph-projection/hydration";
 import {
 	coalesceGraphProjectionEvents,

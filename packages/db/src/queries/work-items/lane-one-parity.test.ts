@@ -74,13 +74,13 @@ import {
 	prefetchDecisionSources,
 } from "./decision-sources";
 import { decisionActionChangeDetail } from "./decision-action-recheck";
+import { getDeckDecisionContexts } from "../deck-decision-contexts";
 import {
-	upsertDecisionEdges,
-	getDeckDecisionContexts,
-	getDecisionContext,
 	buildCardSourceWorkStatement,
 	terminalWorkItemIds,
-} from "../decision-graph";
+} from "../decision-duplicates";
+import { upsertDecisionEdges } from "../decision-edges";
+import { getDecisionContext } from "../decision-graph";
 
 const at = "2026-11-25T12:00:00.000Z";
 const later = "2026-11-26T08:00:00.000Z";

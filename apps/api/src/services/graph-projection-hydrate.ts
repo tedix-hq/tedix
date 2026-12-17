@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { getDecisionEdgeForProjection } from "@tedix/db/queries/decision-graph";
+import { getDecisionEdgeForProjection } from "@tedix/db/queries/decision-edges";
 import {
 	getProjectionCapability,
 	getProjectionCapabilityLink,

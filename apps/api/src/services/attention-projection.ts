@@ -43,7 +43,7 @@ import { listVisibleWorkspaceSheets } from "../rpc/routers/os-workspace-outputs"
 import { userSettingsContractRouter } from "../rpc/routers/user-settings";
 import { requireOrgId } from "../rpc/org-scope";
 import { getDecisionLearningAndSweep } from "@tedix/db/queries/decision-learning-config";
-import { getDeckDecisionContexts } from "@tedix/db/queries/decision-graph";
+import { getDeckDecisionContexts } from "@tedix/db/queries/deck-decision-contexts";
 import { listDeckSourceStates } from "@tedix/db/queries/work-items/deck-sweep";
 import { withDecisionLearningConfig } from "./decision-learning";
 import { agentDecisionReviewIds } from "@tedix/api-contract/utils/agent-decision-journal";

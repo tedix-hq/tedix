@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { getDeckDecisionContexts } from "@tedix/db/queries/decision-graph";
+import { getDeckDecisionContexts } from "@tedix/db/queries/deck-decision-contexts";
 import {
 	type DecisionGraphReader,
 	enrichDecisionContexts,

@@ -5,7 +5,8 @@ import { decisionEdges } from "../schema/decision-graph";
 import { organizations } from "../schema/organizations";
 import { workItems } from "../schema/work-items";
 import { tableDdl } from "../test/schema-ddl";
-import { getDeckDecisionContexts, upsertDecisionEdges } from "./decision-graph";
+import { getDeckDecisionContexts } from "./deck-decision-contexts";
+import { upsertDecisionEdges } from "./decision-edges";
 
 it("qualifies a full deck within D1's compound SELECT limit", async () => {
 	const d1 = (env as unknown as { DB: D1Database }).DB;

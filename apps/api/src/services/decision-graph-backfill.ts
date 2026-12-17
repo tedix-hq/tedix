@@ -4,7 +4,7 @@ import {
 	type DecisionGraphBackfillCursor,
 } from "@tedix/api-contract/schemas/decision-graph-backfill";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { upsertDecisionEdges } from "@tedix/db/queries/decision-graph";
+import { upsertDecisionEdges } from "@tedix/db/queries/decision-edges";
 import {
 	planDecisionGraphBackfillPage,
 	getDecisionGraphBackfillCheckpoint,

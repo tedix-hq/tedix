@@ -8,7 +8,7 @@ import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import { deckCardExpired } from "@tedix/api-contract/utils/deck-ask";
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
-import { upsertDecisionEdges } from "@tedix/db/queries/decision-graph";
+import { upsertDecisionEdges } from "@tedix/db/queries/decision-edges";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../rpc/org-scope";

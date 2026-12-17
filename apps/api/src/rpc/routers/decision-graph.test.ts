@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { upsertDecisionEdges } from "@tedix/db/queries/decision-graph";
+import { upsertDecisionEdges } from "@tedix/db/queries/decision-edges";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it } from "vite-plus/test";

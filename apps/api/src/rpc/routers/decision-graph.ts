@@ -5,10 +5,8 @@
 
 import { implement } from "@orpc/server";
 import { decisionGraphContract } from "@tedix/api-contract/contracts/decision-graph";
-import {
-	explainChain,
-	getDecisionContext,
-} from "@tedix/db/queries/decision-graph";
+import { explainChain } from "@tedix/db/queries/decision-chain-text";
+import { getDecisionContext } from "@tedix/db/queries/decision-graph";
 import { listDeckSourceObjectives } from "@tedix/db/queries/work-items/deck-sweep";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";

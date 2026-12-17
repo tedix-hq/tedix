@@ -92,7 +92,7 @@ vi.mock("@tedix/db/queries/decision-learning-config", () => ({
 		sweepReceipt: null,
 	})),
 }));
-vi.mock("@tedix/db/queries/decision-graph", () => ({
+vi.mock("@tedix/db/queries/deck-decision-contexts", () => ({
 	getDeckDecisionContexts: mocks.graph,
 }));
 vi.mock("./decision-graph-reads", () => ({

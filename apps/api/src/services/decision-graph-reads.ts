@@ -1,7 +1,7 @@
 /**
  * Graph-backed decision graph reads with D1 fallback.
  *
- * D1 (`@tedix/db/queries/decision-graph`) stays canonical and always answers.
+ * D1 stays canonical and always answers.
  * When the graph database is configured, two bounded Cypher reads add what D1
  * cannot answer cheaply: how many items a card blocks directly or indirectly,
  * and the duplicate community around it. A missing config, an error or a slow
@@ -13,7 +13,7 @@ import {
 	getGraphDbSecrets,
 	runCypherWithParams,
 } from "../integrations/graph-db/client";
-import { terminalWorkItemIds } from "@tedix/db/queries/decision-graph";
+import { terminalWorkItemIds } from "@tedix/db/queries/decision-duplicates";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	blocksReachQuery,

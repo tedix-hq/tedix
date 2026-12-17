@@ -62,7 +62,7 @@ import { listExternalAgentSessionKeys } from "@tedix/db/queries/external-agent-i
 import {
 	type DecisionEdgeInput,
 	upsertDecisionEdges,
-} from "@tedix/db/queries/decision-graph";
+} from "@tedix/db/queries/decision-edges";
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { LearningFeedbackIdempotencyConflictError } from "@tedix/db/queries/learning-feedback-errors";
 import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";

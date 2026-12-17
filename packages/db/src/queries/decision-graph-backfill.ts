@@ -39,7 +39,7 @@ import {
 	workItemRelations,
 	workItems,
 } from "../schema/work-items";
-import type { DecisionEdgeInput } from "./decision-graph";
+import type { DecisionEdgeInput } from "./decision-edges";
 
 type Source = {
 	id: string;

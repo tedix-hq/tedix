@@ -28,7 +28,7 @@ import {
 	DECISION_EDGE_UPSERT_LIMIT,
 	type DecisionEdgeInput,
 	upsertDecisionEdges,
-} from "./decision-graph";
+} from "./decision-edges";
 
 function skipped(source: string) {
 	// Source text and database errors can contain credential material.
