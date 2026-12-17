@@ -268,10 +268,14 @@ it("uses the Gateway for reflection, intake and filing while keeping the observe
 	).toBe('{"projectId":"project-docs"}');
 	expect(run).toHaveBeenCalledTimes(1);
 	expect(JSON.parse(fetch.mock.calls.at(-1)![1].body).input).toBe("portfolio");
-	fetch.mockResolvedValueOnce(new Response("", { status: 503 }));
+	const cancel = vi.fn();
+	fetch.mockResolvedValueOnce(
+		new Response(new ReadableStream({ cancel }), { status: 500 }),
+	);
 	expect(
 		await model("system", "prompt", "agent-session-request-reflector"),
 	).toBeNull();
+	expect(cancel).toHaveBeenCalledOnce();
 	fetch.mockResolvedValueOnce(
 		new Response("private upstream detail", { status: 429 }),
 	);

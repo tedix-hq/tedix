@@ -106,6 +106,7 @@ async function reflectWithGateway(
 			return null;
 		}
 		if (!response.ok) {
+			await response.body?.cancel();
 			if (filing)
 				throw new Error(`Request filing model HTTP ${response.status}`);
 			return null;
