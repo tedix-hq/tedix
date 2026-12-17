@@ -331,7 +331,7 @@ describe("blueprints", () => {
 
 		await expect(
 			c.org1.blueprints.delete({ blueprintId: blueprint.id }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		await expect(
 			c.org2.blueprints.archive({ blueprintId: blueprint.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });

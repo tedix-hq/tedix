@@ -380,7 +380,7 @@ describe("shares.revoke", () => {
 		await expect(h.outputs.outputs.archive({ outputId })).rejects.toMatchObject(
 			{ code: "CONFLICT", cause: { code: "ROW_IN_USE" } },
 		);
-		await rejects(h.outputs.outputs.delete({ outputId }), "BAD_REQUEST");
+		await rejects(h.outputs.outputs.delete({ outputId }), "CONFLICT");
 		// Deleting a still-live link revokes it on the way out; the row is gone
 		// for good, unlike turning the link off.
 		await rejects(h.org2.shares.delete({ shareId }), "NOT_FOUND");

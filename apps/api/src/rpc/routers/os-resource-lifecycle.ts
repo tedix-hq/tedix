@@ -115,7 +115,7 @@ const deleteBlueprint = adminOs.blueprints.delete.handler(
 		const blueprint = await requireBlueprint(context, input.blueprintId);
 		if (blueprint.status !== "archived") {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Archive the Blueprint before permanently deleting it",
 			);
 		}
@@ -144,7 +144,7 @@ const deleteOutput = adminOs.outputs.delete.handler(
 		);
 		if (output.status !== "archived") {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Archive the output before permanently deleting it",
 			);
 		}
@@ -156,7 +156,7 @@ const deleteOutput = adminOs.outputs.delete.handler(
 		);
 		if (proposals.length > 0) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Output has retained collaboration evidence and cannot be permanently deleted",
 			);
 		}
@@ -199,7 +199,7 @@ const deleteGadget = adminOs.gadgets.delete.handler(
 		);
 		if (gadget.status !== "archived") {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Archive the app before permanently deleting it",
 			);
 		}

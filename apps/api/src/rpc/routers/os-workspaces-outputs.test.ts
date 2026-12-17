@@ -1340,6 +1340,14 @@ describe("collaboration proposals", () => {
 		await expect(
 			c.org2.collaboration.get({ proposalId: proposal.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await c.org1.outputs.archive({ outputId: output.id });
+		await expect(
+			c.org1.outputs.delete({ outputId: output.id }),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message:
+				"Output has retained collaboration evidence and cannot be permanently deleted",
+		});
 	});
 
 	it("rejects a merge if a human advanced the immutable base after acceptance", async () => {

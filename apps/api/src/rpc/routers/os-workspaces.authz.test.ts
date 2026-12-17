@@ -585,7 +585,7 @@ describe("os-workspaces verb matrix", () => {
 				workspaceId: seeded.workspaceId,
 				gadgetId: seeded.gadgetId,
 			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
 	it("settings:manage remains sufficient for every verb group", async () => {
