@@ -101,6 +101,28 @@ describe("delegated submission recovery observation", () => {
 			expect.objectContaining({ outcome: "failed" }),
 		);
 	});
+	it.each(["failed", "completed"])(
+		"leaves the submission unsettled when the transition to %s loses the race",
+		async (status) => {
+			state.observation = {
+				readAvailable: true,
+				summary:
+					status === "completed" ? { childRunStatus: "completed" } : null,
+			};
+			state.transition.mockResolvedValueOnce(false);
+
+			await sweep();
+
+			expect(state.transition).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					expectedStatus: "running",
+					patch: expect.objectContaining({ status }),
+				}),
+			);
+			expect(state.settle).not.toHaveBeenCalled();
+		},
+	);
 	it("honors operator abort despite an unavailable child ledger", async () => {
 		state.submission.abortRequestedAt = "2026-01-01T00:00:00.000Z";
 		await sweep();

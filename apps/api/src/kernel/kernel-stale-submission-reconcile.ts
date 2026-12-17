@@ -184,7 +184,7 @@ export async function reconcileStaleSubmissions(
 									// Child completed substantively — settle parent completed.
 									const now = new Date().toISOString();
 									const existingMetadata = runRow.metadata;
-									await (
+									const patched = await (
 										await import("@tedix/db/queries/kernel-do-storage")
 									).transitionKernelRunForRecovery(context.db, {
 										id: submission.runId,
@@ -203,6 +203,7 @@ export async function reconcileStaleSubmissions(
 											},
 										},
 									});
+									if (!patched) continue;
 									await submissionBridge.settleKernelSubmission(context.db, {
 										runId: submission.runId,
 										organizationId,
@@ -308,7 +309,7 @@ export async function reconcileStaleSubmissions(
 						const terminalizeReason = abortDriven
 							? "operator abort honored at recovery"
 							: "runtime crash — kernel DO eviction with no terminal run status before crash-lease expiry";
-						await (
+						const patched = await (
 							await import("@tedix/db/queries/kernel-do-storage")
 						).transitionKernelRunForRecovery(context.db, {
 							id: submission.runId,
@@ -322,6 +323,7 @@ export async function reconcileStaleSubmissions(
 								updatedAt: now,
 							},
 						});
+						if (!patched) continue;
 					}
 					const abortDrivenSettle =
 						isCrashTerminalization && outcome === "canceled";
