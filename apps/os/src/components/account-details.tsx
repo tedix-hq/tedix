@@ -194,6 +194,7 @@ function AccessCheck({
 						size="sm"
 						variant="ghost"
 						disabled={disabled}
+						title={allowed ? undefined : props.deniedReason(row)}
 						onClick={() => props.onSetAccessCheck?.(row, null)}
 					>
 						Use default
