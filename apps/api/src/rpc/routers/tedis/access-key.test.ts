@@ -3,10 +3,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { rotateAccessKeyProcedure } from "./access-key";
 
-const { lookupTedi, createAccessKey } = vi.hoisted(() => ({
-	lookupTedi: vi.fn(),
-	createAccessKey: vi.fn(),
-}));
+const { lookupTedi, createAccessKey, deactivateAccessKey, invalidateConfig } =
+	vi.hoisted(() => ({
+		lookupTedi: vi.fn(),
+		createAccessKey: vi.fn(),
+		deactivateAccessKey: vi.fn(),
+		invalidateConfig: vi.fn(),
+	}));
 
 vi.mock("../../orpc-forwarded-identity", async (original) => ({
 	...(await original<typeof import("../../orpc-forwarded-identity")>()),
@@ -18,12 +21,29 @@ vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: lookupTedi,
 }));
 vi.mock("@tedix/db/queries/tedi-secrets", () => ({
-	getTediSecret: vi.fn().mockResolvedValue(undefined),
+	getTediSecret: async () => ({ encryptedValue: "encrypted-old-key-id" }),
+}));
+vi.mock("@tedix/db/utils/secrets-encryption", () => ({
+	decryptTediSecret: async () => "old-key-id",
 }));
 vi.mock("@tedix/auth/client", () => ({
 	getManagementClient: () => ({
-		management: { accessKey: { create: createAccessKey } },
+		management: {
+			accessKey: { create: createAccessKey, deactivate: deactivateAccessKey },
+		},
 	}),
+}));
+vi.mock("./identity-provisioning", async (original) => ({
+	...(await original<typeof import("./identity-provisioning")>()),
+	storeEncryptedTediSecret: async () => {},
+}));
+vi.mock("@tedix/provisioning", async (original) => ({
+	...(await original<typeof import("@tedix/provisioning")>()),
+	invalidateConfig,
+}));
+vi.mock("../../audit-helpers", async (original) => ({
+	...(await original<typeof import("../../audit-helpers")>()),
+	emitAuditEvent: async () => {},
 }));
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -85,3 +105,47 @@ it("reports a missing Descope identity as a conflict without calling Descope", a
 	});
 	expect(createAccessKey).not.toHaveBeenCalled();
 });
+
+it.each([
+	{ refresh: "throws", oldKeyDeactivated: true },
+	{ refresh: "returns false", oldKeyDeactivated: true },
+	{ refresh: "succeeds", oldKeyDeactivated: false },
+])(
+	"reports when runtime refresh $refresh and oldKeyDeactivated is $oldKeyDeactivated",
+	async ({ refresh, oldKeyDeactivated }) => {
+		lookupTedi.mockResolvedValue({
+			id: TEDI,
+			slug: "test-tedi",
+			descopeUserId: "test-descope-user",
+		});
+		createAccessKey.mockResolvedValue({
+			ok: true,
+			data: { key: { id: "new-key-id" }, cleartext: "test-new-key" },
+		});
+		deactivateAccessKey.mockResolvedValue({ ok: oldKeyDeactivated });
+		const runtimeRefreshed = refresh === "succeeds";
+		invalidateConfig.mockResolvedValue(runtimeRefreshed);
+		if (refresh === "throws") {
+			invalidateConfig.mockRejectedValueOnce(new Error("Refresh unavailable"));
+			vi.spyOn(console, "warn").mockImplementation(() => {});
+		}
+
+		const result = await rotateAccessKey();
+
+		expect(result).toMatchObject({
+			success: true,
+			oldKeyDeactivated,
+			runtimeRefreshed,
+		});
+		expect(invalidateConfig).toHaveBeenCalled();
+		if (runtimeRefreshed) {
+			expect(result.message).toContain("runtime refreshed");
+			expect(result.message).toContain(
+				"Deactivation of the previous key could not be confirmed",
+			);
+		} else {
+			expect(result.message).not.toContain("runtime refreshed");
+			expect(result.message).toContain("next config load");
+		}
+	},
+);

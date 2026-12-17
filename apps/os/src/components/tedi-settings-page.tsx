@@ -315,18 +315,18 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 	} = useStepUpAuth({
 		title: "Confirm access-key rotation",
 		description:
-			"Rotating replaces the tedi identity credential and refreshes runtime configuration.",
+			"Rotating replaces the tedi identity credential and requests a runtime configuration refresh.",
 		onFailure: (message) => toast.error(message),
 	});
 	const rotateAccessKey = useMutation({
 		mutationFn: (token: string) =>
 			getAuthenticatedOsApi(token).tedis.rotateAccessKey({ tediId }),
-		onSuccess: async () => {
+		onSuccess: async ({ message }) => {
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.tediSecrets() }),
 			]);
-			toast.success("Tedi access key rotated and runtime config refreshed");
+			toast.success(message);
 		},
 		onError: (error) =>
 			toast.error(errorMessage(error, "Failed to rotate tedi access key")),

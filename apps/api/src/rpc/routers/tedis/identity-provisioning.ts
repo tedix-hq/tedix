@@ -178,6 +178,5 @@ export async function refreshTediRuntimeSecrets(
 ): Promise<boolean> {
 	const provConfig = getProvisioningConfig(tedi, context.env);
 	if (!provConfig) return false;
-	await invalidateConfig(provConfig).catch(() => false);
-	return true;
+	return invalidateConfig(provConfig);
 }

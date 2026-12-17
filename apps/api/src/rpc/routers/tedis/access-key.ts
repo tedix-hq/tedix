@@ -144,11 +144,16 @@ export const rotateAccessKeyProcedure = authedTedisOs.rotateAccessKey
 			);
 		});
 
+		const runtimeStatus = runtimeRefreshed
+			? "Descope access key rotated and runtime refreshed."
+			: "Descope access key rotated. The runtime will pick up the new key on its next config load.";
+		const oldKeyWarning = rotation.oldKeyDeactivated
+			? ""
+			: " Deactivation of the previous key could not be confirmed.";
+
 		return {
 			success: true,
-			message: rotation.oldKeyDeactivated
-				? "Descope access key rotated and runtime refreshed"
-				: "Descope access key rotated; previous key id was unavailable for automatic deactivation",
+			message: runtimeStatus + oldKeyWarning,
 			descopeKeyId: rotation.descopeKeyId,
 			oldKeyDeactivated: rotation.oldKeyDeactivated,
 			runtimeRefreshed,
