@@ -286,6 +286,21 @@ it("shows review feedback loading until the query resolves without a batch", asy
 	expect(host.querySelector(status)).toBeNull();
 });
 
+it("shows an empty state in the card browser when there are no cards", async () => {
+	const onBack = vi.fn();
+	const browserRoot = (root = createRoot(host));
+	await act(async () =>
+		browserRoot.render(
+			<CardReviewBrowser cards={[]} sources={[]} onBack={onBack} />,
+		),
+	);
+
+	const browser = host.querySelector('section[aria-label="Inspect all cards"]');
+	expect(browser?.querySelector("h2")?.textContent).toBe("No cards yet");
+	await click("Back to waiting");
+	expect(onBack).toHaveBeenCalledOnce();
+});
+
 it("shows the re-score empty state when only a source without cards can replay", async () => {
 	vi.mocked(osApi.userSettings.getContext).mockResolvedValue({
 		authority: { permissions: ["tedis:update"] },

@@ -1,3 +1,4 @@
+import { Empty } from "@/components/kumo/empty";
 import { Text } from "@/components/kumo/text";
 import { useState } from "react";
 import { isOpen, type ReviewCard } from "@tedix/api-contract/utils/card-review";
@@ -66,6 +67,8 @@ export function CardReviewBrowser({
 						</div>
 					))}
 				</dl>
+			) : cards.length === 0 ? (
+				<Empty appearance="quiet" title="No cards yet" />
 			) : (
 				cards.map((item) => (
 					<Button
