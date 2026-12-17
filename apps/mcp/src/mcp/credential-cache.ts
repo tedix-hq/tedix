@@ -31,7 +31,8 @@ function setCachedCredential(
 	credentialFingerprint: string,
 	ttlMs?: number,
 ): void {
-	// Evict oldest entries if at capacity
+	// Overwriting a key must not evict an unrelated entry.
+	credentialTokenCache.delete(key);
 	if (credentialTokenCache.size >= CREDENTIAL_CACHE_MAX_SIZE) {
 		const oldest = credentialTokenCache.keys().next().value;
 		if (oldest) credentialTokenCache.delete(oldest);
@@ -91,16 +92,20 @@ export async function resolveClientCredentialsToken(
 		return { token: null, error: result.error };
 	}
 
-	// Cache with server-reported TTL (minus safety margin), fallback to 5 min
-	const ttlMs = result.token.expiresInSeconds
-		? result.token.expiresInSeconds * 1000 - CLIENT_CREDENTIALS_SAFETY_MARGIN_MS
-		: CREDENTIAL_CACHE_TTL_MS;
-	setCachedCredential(
-		cacheKey,
-		result.token.accessToken,
-		fingerprint,
-		Math.max(ttlMs, 30_000),
-	);
+	// Expire 60 s before the server-reported lifetime, or at half of a lifetime
+	// shorter than two minutes, so a cached bearer never outlives the provider.
+	// Fallback to 5 min when the provider reports no lifetime.
+	const lifetimeMs = result.token.expiresInSeconds
+		? result.token.expiresInSeconds * 1000
+		: null;
+	const ttlMs =
+		lifetimeMs === null
+			? CREDENTIAL_CACHE_TTL_MS
+			: Math.max(
+					lifetimeMs - CLIENT_CREDENTIALS_SAFETY_MARGIN_MS,
+					lifetimeMs / 2,
+				);
+	setCachedCredential(cacheKey, result.token.accessToken, fingerprint, ttlMs);
 
 	return { token: result.token.accessToken };
 }

@@ -51,4 +51,28 @@ describe("resolveClientCredentialsToken", () => {
 		).toEqual({ token: null, error: "Invalid token URL: Blocked host" });
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
+
+	it("never serves a short-lived bearer past the provider's expiry", async () => {
+		vi.useFakeTimers();
+		let minted = 0;
+		const fetchSpy = stubFetch(() =>
+			Response.json({ access_token: `tok-${++minted}`, expires_in: 20 }),
+		);
+		const key = uniqueKey();
+		const resolve = () =>
+			resolveClientCredentialsToken(
+				CRED,
+				TOKEN_URL,
+				"client_credentials",
+				key,
+				false,
+			);
+
+		expect(await resolve()).toEqual({ token: "tok-1" });
+		vi.advanceTimersByTime(5_000);
+		expect(await resolve()).toEqual({ token: "tok-1" });
+		vi.advanceTimersByTime(15_000);
+		expect(await resolve()).toEqual({ token: "tok-2" });
+		expect(fetchSpy).toHaveBeenCalledTimes(2);
+	});
 });
