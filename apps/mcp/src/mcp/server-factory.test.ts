@@ -11,23 +11,30 @@ import {
 	vi,
 } from "vite-plus/test";
 
-const { getApiClient, listByApp, listSummariesByApps, getRunArtifact } =
-	await vi.hoisted(async () => {
-		const { createGatewayLedgerApi } =
-			await import("../../test/gateway-ledger");
-		const listByApp = vi.fn();
-		const listSummariesByApps = vi.fn();
-		const getRunArtifact = vi.fn();
-		return {
-			listByApp,
-			listSummariesByApps,
-			getRunArtifact,
-			getApiClient: vi.fn(() => ({
-				audit: createGatewayLedgerApi(),
-				skills: { listByApp, listSummariesByApps, getRunArtifact },
-			})),
-		};
-	});
+const {
+	getApiClient,
+	getBySlugWithTools,
+	listByApp,
+	listSummariesByApps,
+	getRunArtifact,
+} = await vi.hoisted(async () => {
+	const { createGatewayLedgerApi } = await import("../../test/gateway-ledger");
+	const listByApp = vi.fn();
+	const listSummariesByApps = vi.fn();
+	const getRunArtifact = vi.fn();
+	const getBySlugWithTools = vi.fn();
+	return {
+		listByApp,
+		listSummariesByApps,
+		getRunArtifact,
+		getBySlugWithTools,
+		getApiClient: vi.fn(() => ({
+			audit: createGatewayLedgerApi(),
+			apps: { getBySlugWithTools },
+			skills: { listByApp, listSummariesByApps, getRunArtifact },
+		})),
+	};
+});
 
 vi.mock("./code-run-admission", () => ({
 	admitCodeModeRun: vi.fn(async () => ({ allowed: true })),
@@ -149,6 +156,27 @@ it("rebuilds the projected tool catalog when routing provides a new app snapshot
 	expect(after.app.description).toBe(next.app.description);
 	expect(after.tools).toBe(next.tools);
 	await expect(getAppContext(app.id, app.slug, env, next)).resolves.toBe(after);
+});
+
+it("shares one app context lookup between concurrent cold-cache callers", async () => {
+	const app = { id: "app-cold", slug: "cold", name: "Cold" };
+	const response = { app, tools: [] };
+	const upstream = Promise.withResolvers<typeof response>();
+	const env = createEnv();
+
+	await getBySlugWithTools.withImplementation(
+		() => upstream.promise,
+		async () => {
+			const first = getAppContext(app.id, app.slug, env);
+			const second = getAppContext(app.id, app.slug, env);
+			upstream.resolve(response);
+
+			const [firstContext, secondContext] = await Promise.all([first, second]);
+			expect(getBySlugWithTools).toHaveBeenCalledTimes(1);
+			expect(getBySlugWithTools).toHaveBeenCalledWith({ slug: app.slug });
+			expect(secondContext).toBe(firstContext);
+		},
+	);
 });
 
 describe("extractCallerIdentity — trusted workflow provenance", () => {

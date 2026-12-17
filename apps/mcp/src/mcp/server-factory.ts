@@ -151,6 +151,16 @@ export async function getAppContext(
 		);
 	}
 
+	const joinOptions = {
+		step: "app_context_join",
+		budgetMs: 30_000,
+		resource: appSlug,
+	};
+	const pending = appContextInFlight.get(appId);
+	if (pending) {
+		return joinInFlightLoad(appContextInFlight, appId, pending, joinOptions);
+	}
+
 	const client = getApiClient({
 		serviceFetch: env.API_SERVICE,
 	});
@@ -185,11 +195,12 @@ export async function getAppContext(
 
 	appContextInFlight.set(appId, resolver);
 	try {
-		return await joinInFlightLoad(appContextInFlight, appId, resolver, {
-			step: "app_context_join",
-			budgetMs: 30_000,
-			resource: appSlug,
-		});
+		return await joinInFlightLoad(
+			appContextInFlight,
+			appId,
+			resolver,
+			joinOptions,
+		);
 	} finally {
 		if (appContextInFlight.get(appId) === resolver)
 			appContextInFlight.delete(appId);
