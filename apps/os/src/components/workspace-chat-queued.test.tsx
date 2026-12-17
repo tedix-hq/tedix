@@ -31,6 +31,7 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 	}),
 }));
 import { WorkspaceChat } from "./workspace-chat";
+import { CHAT_FILE_LIMIT } from "./workspace-chat-attach";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -246,5 +247,43 @@ describe("messages sent while the agent works", () => {
 		expect(
 			window.sessionStorage.getItem("tedix.workspace-chat.draft.ws-1.c1"),
 		).toBe("And round to cents");
+	});
+
+	it("Stop restores shared attachments once before applying the file limit", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const files = Array.from({ length: CHAT_FILE_LIMIT + 1 }, (_, index) => ({
+			outputId: `file-${index}`,
+			title: `Invoice ${index}`,
+			revision: 1,
+			revisionId: `revision-${index}`,
+		}));
+		const first = {
+			...message("message.queued", 2, "follow-up-1", "Use euros"),
+			attachments: files.slice(0, 1),
+		};
+		const second = {
+			...message("message.queued", 3, "follow-up-2", "And round to cents"),
+			attachments: files,
+		};
+		act(() => fake.feed([started, first, second]));
+
+		act(() => button("Stop")!.click());
+		act(() =>
+			fake.feed([
+				{ ...first, type: "message.returned", seq: 4 },
+				{ ...second, type: "message.returned", seq: 5 },
+				stoppedTurn,
+			]),
+		);
+
+		const restored = host.querySelectorAll(
+			'[aria-label="Files added to this message"] button[aria-label^="Remove "]',
+		);
+		expect(
+			[...restored].map((chip) => chip.getAttribute("aria-label")),
+		).toEqual(
+			files.slice(0, CHAT_FILE_LIMIT).map((file) => `Remove ${file.title}`),
+		);
 	});
 });

@@ -217,7 +217,7 @@ export function Composer({
 		const text = messages.map((message) => message.text).join("\n\n");
 		setDraft((current) => (current.trim() ? `${text}\n\n${current}` : text));
 		setSelected((files) =>
-			[
+			mergeComposerFiles([
 				...files,
 				...messages
 					.flatMap((message) => message.attachments ?? [])
@@ -229,7 +229,7 @@ export function Composer({
 						title,
 						...(chatOnly ? { chatOnly } : {}),
 					})),
-			].slice(0, 5),
+			]),
 		);
 	});
 	const workingTurnId = activeTurn(state)?.turnId ?? null;
