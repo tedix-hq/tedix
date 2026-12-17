@@ -361,7 +361,10 @@ export function AppAnalyticsPage() {
 						</div>
 						<div>
 							<Text as="p" role="metric" weight="semibold" className="m-0">
-								{summary.avgDurationMs}ms
+								{formatNumber(summary.avgDurationMs, {
+									maximumFractionDigits: 0,
+								})}{" "}
+								ms
 							</Text>
 							<Text as="p" role="label" tone="secondary" className="m-0">
 								Average latency across all event types
