@@ -17,6 +17,7 @@
 		"./schemas/commit-alias-counts": "./src/schemas/commit-alias-counts.ts",
 		"./schemas/d1-retention-archive": "./src/schemas/d1-retention-archive.ts",
 		"./schemas/d1-retention-row-trace": "./src/schemas/d1-retention-row-trace.ts",
+		"./schemas/event-ledger-archive": "./src/schemas/event-ledger-archive.ts",
 		"./schemas/platform-call-cost-parity": "./src/schemas/platform-call-cost-parity.ts",
 		"./schemas/platform-check-verification": "./src/schemas/platform-check-verification.ts",
 		"./schemas/organization-log-retention": "./src/schemas/organization-log-retention.ts",

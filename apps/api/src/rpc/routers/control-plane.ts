@@ -11,6 +11,7 @@ import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import { assertOwnedTedi } from "./control-plane-access";
+import { stageEventLedgerProcedure } from "./control-plane-event-ledgers";
 import { authedOs, controlPlaneOs } from "./control-plane-implementer";
 import {
 	listRuntimeProfilesProcedure,
@@ -216,6 +217,7 @@ export const controlPlaneContractRouter = controlPlaneOs.router({
 	getDescopeRbacDrift: getDescopeRbacDriftProcedure,
 	listPlatformCronHealth: listPlatformCronHealthProcedure,
 	traceRetentionRow: traceRetentionRowProcedure,
+	stageEventLedger: stageEventLedgerProcedure,
 	listRuntimeProfiles: listRuntimeProfilesProcedure,
 	getRuntimeProfile: getRuntimeProfileProcedure,
 	createRuntimeProfile: createRuntimeProfileProcedure,

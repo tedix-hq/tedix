@@ -468,6 +468,19 @@ not yet run):
 
 Append-only history with no retention path yet. Give each a core keep window and a verified-copy move with merged readers.
 
+Staging status (34ac900d): nine tables have a per-organization copy, parity
+and restore pilot with proposed keep floors; see "Event ledger pilot" in
+`d1-log-storage.md`. The reader audit found three rows misclassified here:
+
+- `audit_metadata_refs` is a dictionary without a timestamp. Core audit rows
+  keep referencing it, and each logs store already holds its own copy for the
+  audit rows it receives. It stays in core.
+- `mcp_inbound_client_attempts` is upsert state, one row per organization,
+  server and client, updated on every attempt. It is bounded by client count
+  rather than history and stays in core.
+- `provider_event_deliveries` is a delivery outbox. Only `sent` and
+  `discarded` rows are history; the pilot copies only those.
+
 | table                                 | owner area       | scope             | access                                                                                                                  | atomic partners | retention                        | reason                                                                                                                                              |
 | ------------------------------------- | ---------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `audit_metadata_refs`                 | Database         | organization      | W: —<br>R: d1-retention-copy.ts, audit.ts, analytics-audit.ts                                                           | —               | append-only, no retention policy | Append-only event history (capacity group 'history') with no partition/log retention yet; candidate for the event store with a keep window in core. |

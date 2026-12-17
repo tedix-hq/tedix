@@ -227,6 +227,75 @@ Handoff, in order:
    original ids and history after a partition outage. `deleteOldHealthHistory`
    and catalog merge still act on core only.
 
+## Event ledger pilot
+
+The pilot copies append-only ledgers for one organization at a time. Core
+keeps every source row and remains the authority. The retention engine
+cannot move these tables (`logs_db_unsupported`), and no code path deletes
+from core. Floors are proposals; each owning area confirms its floor before
+anything is retired.
+
+| Table                                 | Age column         | Floor | Copied rows          | Core guard that must survive a delete      |
+| ------------------------------------- | ------------------ | ----: | -------------------- | ------------------------------------------ |
+| `external_agent_workload_token_uses`  | `token_expires_at` |    30 | all                  | `(issuer, jti)` replay key                 |
+| `machine_provider_probe_results`      | `expires_at`       |    30 | all                  | none after expiry                          |
+| `provider_probe_receipts`             | `expires_at`       |    30 | all                  | none after expiry                          |
+| `provider_probe_results`              | `expires_at`       |    30 | all                  | none after expiry                          |
+| `provider_event_deliveries`           | `created_at`       |    30 | `sent`, `discarded`  | none; pending rows stay                    |
+| `skill_usage_events`                  | `created_at`       |    90 | all                  | `(run_id, execution_epoch)` duplicate key  |
+| `tedi_artifact_contribution_receipts` | `created_at`       |    90 | all                  | one receipt per `artifact_id`              |
+| `tedi_cron_executions`                | `started_at`       |    90 | `success`, `failure` | `(tedi_id, fire_key)` re-fire key          |
+| `tedi_email_events`                   | `created_at`       |    90 | all                  | deterministic event id; message `set null` |
+
+Readers that must merge LOGS_DB before any source delete:
+`skill-failure-signals.ts`, `catalog/maintenance.ts`, `knowledge-market.ts`,
+`flywheel/compounding-signals.ts`, `flywheel/pulse.ts`,
+`skill-retrieval-utility.ts`, `strategy-map.ts` and `skill-draft-sweep.ts` for
+usage; `artifact-policy/releases.ts` for contribution receipts;
+`governance-overview.ts`, `legacy-skill-display-reports.ts`,
+`flywheel/cron-darkness.ts` and `flywheel/cron-executions.ts` for cron runs.
+Each guard in the table also needs a replacement that works without the core
+row. The probe, workload, delivery and email tables have no history reader.
+
+Core indexes cover the pilot scan for usage (`organization_id, created_at`)
+and cron (`org_id, started_at`). Run `EXPLAIN` on the core store before a
+copy or parity pass on the other tables; the logs copies carry an
+`(organization, age, id)` index for every table.
+
+Handoff, in order:
+
+1. Database selects the pilot organization, table and UTC cutoff day, and
+   confirms LOGS_DB writer headroom. Capture the recovery point and build.
+2. Ship applies logs migration `0036_event_ledgers.sql` to the writer and
+   every bound partition before the API deploy. Verify the ledger, the tables
+   and their organization purge triggers on each target.
+3. Publish the ownerless system policy `event-ledger-archive-pilot` with
+   `{"event-ledger-archive-pilot":"<pilot organization ID>"}`. Without it,
+   copy and restore are refused. Clearing it is the route switch back.
+4. A platform admin calls `controlPlane.stageEventLedger`
+   (`POST /control-plane/retention/event-ledgers/stage`) with `action`,
+   `table`, `organizationId` and `before` (`YYYY-MM-DD`, exclusive). Pass the
+   returned `next` back as `after` until it is null.
+   - `parity` (read-only, any organization): row counts on each side,
+     `missingInLogs`, `missingInCore`, `divergentRows`, and an order-free
+     SHA-256 content digest per side. Pass `totals` back as `carry`. Run it
+     before the copy, after the copy and after a replay of the copy.
+   - `copy`: refuses a cutoff inside the floor. Copies one page, reads it
+     back from every partition and stops with a conflict on any difference.
+   - `restore`: dry run unless `dryRun` is `false`. Inserts logs rows core
+     lacks, never overwrites one, and reports rows a core guard rejected as
+     `conflictedRows`.
+5. Record migration, deployed build, parity per table, the replay and the
+   restore dry run on the Work Item. Copies and applied restores write an
+   `event_ledger.copy` or `event_ledger.restore` audit event in the
+   organization.
+6. Source retirement is a separate change. It needs the merged readers and
+   guard replacements above, a restore drill that reproduces deleted rows,
+   matching parity afterwards, and Database-owner acceptance on the Work.
+
+Rollback: clear the policy to stop copies. Copies in LOGS_DB are inert until
+a reader merges them; core is unchanged, so nothing needs restoring.
+
 ## Reads
 
 Readers that can see moved rows run the same statement against both stores

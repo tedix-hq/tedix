@@ -17,6 +17,10 @@ import {
 	D1RetentionRowTraceReceiptSchema,
 } from "../schemas/d1-retention-row-trace";
 import {
+	StageEventLedgerInputSchema,
+	StageEventLedgerOutputSchema,
+} from "../schemas/event-ledger-archive";
+import {
 	ControlPlaneDiffEntrySchema,
 	ControlPlaneScopeSchema,
 	ControlPlaneStatusSchema,
@@ -166,6 +170,19 @@ export const controlPlaneContract = oc
 			})
 			.input(D1RetentionRowTraceInputSchema)
 			.output(D1RetentionRowTraceReceiptSchema),
+
+		stageEventLedger: oc
+			.route({
+				method: "POST",
+				path: "/retention/event-ledgers/stage",
+				summary: "Stage one page of an append-only event ledger",
+				description:
+					"Platform admin only. For one organization and table, copy rows past the keep floor to LOGS_DB and verify every column (copy), compare core with every logs partition by row count and content digest (parity), or insert logs rows that core lacks (restore, dry run unless dryRun is false). Copy and restore need the event-ledger-archive-pilot system policy to name the organization. Core rows are never deleted or overwritten.",
+				// The storage migration pilot is run by a platform operator over direct RPC.
+				mcp: { hidden: true },
+			})
+			.input(StageEventLedgerInputSchema)
+			.output(StageEventLedgerOutputSchema),
 
 		// =====================================================================
 		// RUNTIME PROFILES

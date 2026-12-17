@@ -41,6 +41,12 @@
  *   finished catalog sync runs and health checks. Core keeps the catalog
  *   definitions, status authority and every source row; readers merge the
  *   copies by id.
+ * - Event ledgers (`skill_usage_events`, `tedi_cron_executions`,
+ *   `tedi_email_events`, `tedi_artifact_contribution_receipts`,
+ *   `provider_event_deliveries`, the provider probe tables and
+ *   `external_agent_workload_token_uses`): verified copies for one selected
+ *   pilot organization (`queries/event-ledger-archive.ts`). Core keeps every
+ *   source row; these are not movable by the retention engine.
  *
  * Readers merge both stores through `getLogStores()` in `client.ts`. The
  * checked-in DDL under `packages/db/logs-db/migrations` is derived from this
@@ -70,6 +76,17 @@ import { tediCallCosts, tediUsageEvents } from "./tedis";
 import { widgetEvents } from "./analytics";
 import { workflowRunLedger } from "./workflow-runs";
 import { workAttemptSteps } from "./work-items";
+import { skillUsageEvents } from "./cognitive";
+import { tediArtifactContributionReceipts } from "./cognitive-runtime";
+import { tediCronExecutions } from "./cron-executions";
+import { externalAgentWorkloadTokenUses } from "./external-agent-identity";
+import { providerEventDeliveries } from "./provider-events";
+import {
+	machineProviderProbeResults,
+	providerProbeReceipts,
+	providerProbeResults,
+} from "./provider-probe-receipts";
+import { tediEmailEvents } from "./tedi-email";
 import type { AgentSessionEventRow } from "./agent-session-requests";
 import type { appCatalogHealthHistory, appCatalogSyncLogs } from "./catalog";
 
@@ -231,6 +248,15 @@ export const LOGS_DB_TABLES: readonly SQLiteTable[] = [
 	archivedAgentSessionEvents,
 	archivedCatalogSyncLogs,
 	archivedCatalogHealthHistory,
+	externalAgentWorkloadTokenUses,
+	machineProviderProbeResults,
+	providerProbeReceipts,
+	providerProbeResults,
+	providerEventDeliveries,
+	skillUsageEvents,
+	tediArtifactContributionReceipts,
+	tediCronExecutions,
+	tediEmailEvents,
 	logPartition,
 	logDeletionFences,
 	logDeletedSkillRuns,
@@ -244,7 +270,9 @@ export const LOGS_ORGANIZATION_TABLES = LOGS_DB_TABLES.flatMap((table) => {
 			? workAttemptSteps.orgId
 			: table === tediCallCosts
 				? tediCallCosts.orgId
-				: getColumns(table).organizationId;
+				: table === tediCronExecutions
+					? tediCronExecutions.orgId
+					: getColumns(table).organizationId;
 	return column ? [{ table, column }] : [];
 });
 
@@ -335,6 +363,43 @@ export const LOGS_DB_INDEXES: readonly {
 	{
 		table: "tedi_runtime_events",
 		ddl: `CREATE INDEX "idx_tedi_runtime_events_org" ON "tedi_runtime_events" ("organization_id");`,
+	},
+	// Event-ledger pilot pages, parity and restore read (organization, age, id).
+	{
+		table: "external_agent_workload_token_uses",
+		ddl: `CREATE INDEX "idx_event_ledger_workload_token_uses_org_age" ON "external_agent_workload_token_uses" ("organization_id", "token_expires_at", "id");`,
+	},
+	{
+		table: "machine_provider_probe_results",
+		ddl: `CREATE INDEX "idx_event_ledger_machine_probe_results_org_age" ON "machine_provider_probe_results" ("organization_id", "expires_at", "id");`,
+	},
+	{
+		table: "provider_probe_receipts",
+		ddl: `CREATE INDEX "idx_event_ledger_probe_receipts_org_age" ON "provider_probe_receipts" ("organization_id", "expires_at", "id");`,
+	},
+	{
+		table: "provider_probe_results",
+		ddl: `CREATE INDEX "idx_event_ledger_probe_results_org_age" ON "provider_probe_results" ("organization_id", "expires_at", "id");`,
+	},
+	{
+		table: "provider_event_deliveries",
+		ddl: `CREATE INDEX "idx_event_ledger_event_deliveries_org_age" ON "provider_event_deliveries" ("organization_id", "created_at", "id");`,
+	},
+	{
+		table: "skill_usage_events",
+		ddl: `CREATE INDEX "idx_event_ledger_skill_usage_org_age" ON "skill_usage_events" ("organization_id", "created_at", "id");`,
+	},
+	{
+		table: "tedi_artifact_contribution_receipts",
+		ddl: `CREATE INDEX "idx_event_ledger_contribution_receipts_org_age" ON "tedi_artifact_contribution_receipts" ("organization_id", "created_at", "id");`,
+	},
+	{
+		table: "tedi_cron_executions",
+		ddl: `CREATE INDEX "idx_event_ledger_cron_executions_org_age" ON "tedi_cron_executions" ("org_id", "started_at", "id");`,
+	},
+	{
+		table: "tedi_email_events",
+		ddl: `CREATE INDEX "idx_event_ledger_email_events_org_age" ON "tedi_email_events" ("organization_id", "created_at", "id");`,
 	},
 ];
 

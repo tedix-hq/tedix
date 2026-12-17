@@ -449,6 +449,7 @@
 		"./queries/organization-purpose": "./src/queries/organization-purpose.ts",
 		"./queries/principal-identities": "./src/queries/principal-identities.ts",
 		"./queries/embedded-contacts": "./src/queries/embedded-contacts.ts",
+		"./queries/event-ledger-archive": "./src/queries/event-ledger-archive.ts",
 		"./queries/provider-installations": "./src/queries/provider-installations.ts",
 		"./queries/organization-secrets": "./src/queries/organization-secrets.ts",
 		"./queries/os-workspaces/workspaces": "./src/queries/os-workspaces/workspaces.ts",
