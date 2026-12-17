@@ -4,6 +4,7 @@ import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { createOsOutput } from "../../services/os-workspace-outputs";
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import * as gadgetQueries from "@tedix/db/queries/os-workspaces/gadgets";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { createRouterClient } from "@orpc/server";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
@@ -234,6 +235,28 @@ function internalClient({ router, env, context }: Fixture) {
 		}),
 	});
 }
+
+it("returns NOT_FOUND when the app disappears while listing triggers", async () => {
+	const { client } = await fixture({
+		config: {
+			...manifest.config,
+			triggers: [{ id: "inbound", kind: "webhook", method: "receive" }],
+		},
+	});
+	const getOsGadget = gadgetQueries.getOsGadget;
+	const lookup = vi
+		.spyOn(gadgetQueries, "getOsGadget")
+		.mockImplementationOnce(getOsGadget)
+		.mockResolvedValueOnce(null);
+	try {
+		await expect(client.listTriggers(scope)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "App not found",
+		});
+	} finally {
+		lookup.mockRestore();
+	}
+});
 
 describe("workspace app operation discovery and invocation", () => {
 	const operation = {

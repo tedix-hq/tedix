@@ -21,10 +21,11 @@ export const listTriggers = read.listTriggers.handler(
 			getOsGadget(queryDb(context), scope),
 			lastOsAppTriggerRuns(queryDb(context), scope),
 		]);
+		if (!gadget) throw createError(ErrorCodes.NOT_FOUND, "App not found");
 		return {
 			items: (code.config.triggers ?? []).map((trigger) => ({
 				trigger,
-				enabled: appTriggerEnabled(trigger, gadget!.triggerEnabled),
+				enabled: appTriggerEnabled(trigger, gadget.triggerEnabled),
 				lastRunAt:
 					runs.find((run) => run.triggerId === trigger.id)?.lastRunAt ?? null,
 			})),
