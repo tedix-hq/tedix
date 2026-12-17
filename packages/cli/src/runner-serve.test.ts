@@ -14,6 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { serveWork } from "./runner-serve";
+import { tickTakeoverHost } from "./runner-tick";
+import { takeOverRetainedRuns } from "./tick-takeover";
 import { WorkRunner } from "./work-runner";
 import { followUpRefusal } from "./run-steering";
 import { defaultDeps } from "./runner-deps";
@@ -1622,6 +1624,34 @@ describe("structured dispatcher outcomes", () => {
 		expect(f.events.some((e) => e.verb === "approval-audit-list")).toBe(false);
 		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
+});
+
+it("caps orphan recovery blocker and log reasons for a 10 KB error", async () => {
+	const { dispatcher, dir, items } = fixture();
+	const work = items[0]!;
+	saveReceipt(
+		dir,
+		{
+			phase: "admitted",
+			attemptId: "99999999-9999-4999-8999-999999999999",
+			session: "codex:mine",
+			executorKey: "key",
+			admissionState: "admitted",
+		},
+		work,
+	);
+	const host = tickTakeoverHost(dispatcher);
+	const error = new Error("x".repeat(10 * 1024));
+	host.call = async () => {
+		throw error;
+	};
+	const log = spyOn(host, "log");
+
+	const { blockers } = await takeOverRetainedRuns(host);
+
+	const reason = `Error: ${"x".repeat(293)}`;
+	expect(blockers.get(work.id)).toBe(reason);
+	expect(log).toHaveBeenCalledWith("orphan-recovery-deferred", work.id, reason);
 });
 
 it("keeps an orphan hold while a foreign Attempt lease is live", async () => {

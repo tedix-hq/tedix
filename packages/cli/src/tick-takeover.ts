@@ -98,7 +98,7 @@ export async function takeOverRetainedRuns(
 		host.attemptQuota.set(key, samples);
 	}
 	const holdOrphan = (row: Receipt, error: unknown) => {
-		const reason = String(error);
+		const reason = String(error).slice(0, 300);
 		blockers.set(row.itemId, reason);
 		host.log("orphan-recovery-deferred", row.itemId, reason);
 	};
