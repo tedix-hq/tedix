@@ -39,6 +39,15 @@ export function buildQueryString(
 		const format = arrayFormats[key];
 		if (format && Array.isArray(value)) {
 			const items = value.filter((item) => item !== undefined && item !== null);
+			if (
+				items.some(
+					(item) =>
+						Array.isArray(item) || (isRecord(item) && !(item instanceof Date)),
+				)
+			)
+				throw new TypeError(
+					`Query parameter "${key}" with ${format} array format cannot contain objects or nested arrays.`,
+				);
 			if (items.length)
 				params.append(
 					key,

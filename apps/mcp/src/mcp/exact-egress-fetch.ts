@@ -36,9 +36,9 @@ export function exactEgressFetchUrl(
 		return null;
 	const endpoint = config.endpoint;
 	if (!/^[a-zA-Z0-9_\-/.]*$/.test(endpoint)) return null;
-	const query = buildQueryString(args, config.queryArrayFormats);
-	const url = `${config.baseUrl}/${endpoint}${query ? `?${query}` : ""}`;
 	try {
+		const query = buildQueryString(args, config.queryArrayFormats);
+		const url = `${config.baseUrl}/${endpoint}${query ? `?${query}` : ""}`;
 		const parsed = new URL(url);
 		if (
 			parsed.protocol !== "https:" ||
