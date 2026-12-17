@@ -5,7 +5,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
-import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -111,11 +111,12 @@ export function MoveOutputDialog({
 				{workspaces.isPending ? (
 					<LoadingArea className="h-24" label="Loading workspaces" />
 				) : workspaces.isError ? (
-					<Alert variant="destructive">
-						<AlertDescription>
-							{fileActionRefusal(workspaces.error, "list your workspaces")}
-						</AlertDescription>
-					</Alert>
+					<LoadError
+						title="Workspaces are unavailable"
+						help={fileActionRefusal(workspaces.error, "list your workspaces")}
+						onRetry={() => workspaces.refetch()}
+						retrying={workspaces.isFetching}
+					/>
 				) : choices.length === 0 ? (
 					<Text as="p" role="body" tone="secondary">
 						{search.trim()
