@@ -4,20 +4,22 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { copyBounds, parseClipboardTable } from "../lib/sheet-grid";
+import { offsetFormula } from "../lib/workbook-formulas";
 import {
 	deleteColumns,
 	deleteRows,
-	deleteSheet,
-	duplicateSheet,
 	freezePanes,
 	insertColumns,
 	insertRows,
-	moveSheet,
-	offsetFormula,
-	renameSheet,
 	resizeColumn,
-	sortRange,
-} from "../lib/workbook-structure";
+} from "../lib/workbook-rows-columns";
+import { sortRange } from "../lib/workbook-sort-fill";
+import {
+	deleteSheet,
+	duplicateSheet,
+	moveSheet,
+	renameSheet,
+} from "../lib/workbook-sheets";
 import type { Bounds } from "../lib/sheet-grid";
 import type { SheetState } from "./sheet-client";
 import type { SheetClientBridge } from "./sheet-sync";

@@ -171,7 +171,7 @@ class StyleTable {
 	}
 }
 
-// The grid's reference grammar (apps/os/src/lib/workbook-structure.ts): string
+// The grid's reference grammar (apps/os/src/lib/workbook-formulas.ts): string
 // literals stay untouched, and identifiers such as LOG10 are not references.
 const REFERENCE =
 	/("(?:[^"]|"")*")|(?<![\w.])((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Za-z]{1,3}\$?)([1-9]\d*)(?::(\$?[A-Za-z]{1,3}\$?)([1-9]\d*))?(?![\w.(])/g;

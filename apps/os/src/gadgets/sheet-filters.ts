@@ -5,7 +5,7 @@ import {
 	detectFilterRange,
 	filterChoices,
 } from "../lib/sheet-grid";
-import { sortFilter } from "../lib/workbook-structure";
+import { sortFilter } from "../lib/workbook-sort-fill";
 import type { Bounds } from "../lib/sheet-grid";
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { SheetState } from "./sheet-client";

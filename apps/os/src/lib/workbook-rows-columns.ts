@@ -1,0 +1,234 @@
+import {
+	OS_SHEET_MAX_COLUMNS,
+	OS_SHEET_MAX_ROWS,
+} from "@tedix/api-contract/utils/os-output-limits";
+import type {
+	OsWorkbook,
+	OsWorkbookSheet,
+} from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	changeSheet,
+	columnLabel,
+	emptyCell,
+	rewriteFormula,
+	rewriteWorkbookRange,
+} from "./workbook-formulas";
+import {
+	DEFAULT_ROW_HEIGHT,
+	HEADER_HEIGHT,
+	ROW_HEADER_WIDTH,
+} from "./workbook-structure";
+
+function structure(
+	workbook: OsWorkbook,
+	sheetId: string,
+	axis: "row" | "column",
+	at: number,
+	count: number,
+	remove: boolean,
+): OsWorkbook {
+	const sheet = workbook.sheets.find((item) => item.id === sheetId);
+	if (!sheet) return workbook;
+	const size = axis === "row" ? sheet.rows.length : sheet.columns.length;
+	if (
+		!Number.isInteger(at) ||
+		!Number.isInteger(count) ||
+		count < 1 ||
+		at < 0 ||
+		at > size ||
+		(remove && (at + count > size || size - count < 1)) ||
+		(!remove &&
+			size + count >
+				(axis === "row" ? OS_SHEET_MAX_ROWS : OS_SHEET_MAX_COLUMNS))
+	)
+		return workbook;
+	const splice = <T>(items: T[], create: (index: number) => T): T[] => {
+		const next = [...items];
+		next.splice(
+			at,
+			remove ? count : 0,
+			...(!remove ? Array.from({ length: count }, (_, i) => create(i)) : []),
+		);
+		return next;
+	};
+	const freeze = (n: number) =>
+		remove ? n - Math.max(0, Math.min(count, n - at)) : at < n ? n + count : n;
+	const next = changeSheet(workbook, sheetId, (current) =>
+		axis === "row"
+			? {
+					...current,
+					rows: splice(current.rows, () => current.columns.map(emptyCell)),
+					...(current.rowHeights
+						? {
+								rowHeights: splice(
+									current.rows.map(
+										(_, i) => current.rowHeights?.[i] ?? DEFAULT_ROW_HEIGHT,
+									),
+									() => DEFAULT_ROW_HEIGHT,
+								),
+							}
+						: {}),
+					frozenRows: freeze(current.frozenRows),
+				}
+			: {
+					...current,
+					columns: splice(current.columns, (i) => ({
+						id: `column-${crypto.randomUUID()}`,
+						label: columnLabel(at + i),
+						width: 120,
+					})),
+					rows: current.rows.map((row) =>
+						splice(
+							current.columns.map((_, i) => row[i] ?? null),
+							emptyCell,
+						),
+					),
+					frozenColumns: freeze(current.frozenColumns),
+				},
+	);
+	return {
+		...next,
+		sheets: next.sheets.map((owner) => {
+			const charts = owner.charts?.flatMap((chart) => {
+				if (owner.id !== sheetId) return [chart];
+				const range = rewriteWorkbookRange(
+					chart.range,
+					axis,
+					at,
+					count,
+					remove,
+				);
+				return range ? [{ ...chart, range }] : [];
+			});
+			const pivotRange =
+				owner.pivot?.sourceSheetId === sheetId
+					? rewriteWorkbookRange(
+							owner.pivot.sourceRange,
+							axis,
+							at,
+							count,
+							remove,
+						)
+					: owner.pivot?.sourceRange;
+			return {
+				...owner,
+				...(charts ? { charts } : {}),
+				...(owner.pivot && pivotRange
+					? { pivot: { ...owner.pivot, sourceRange: pivotRange } }
+					: owner.pivot
+						? { pivot: undefined }
+						: {}),
+				rows: owner.rows.map((row) =>
+					row.map((cell) =>
+						cell
+							? {
+									...cell,
+									input: rewriteFormula(
+										cell.input,
+										owner,
+										sheet,
+										axis,
+										at,
+										count,
+										remove,
+									),
+								}
+							: null,
+					),
+				),
+			};
+		}),
+	};
+}
+export function insertRows(
+	workbook: OsWorkbook,
+	sheetId: string,
+	at: number,
+	count = 1,
+): OsWorkbook {
+	return structure(workbook, sheetId, "row", at, count, false);
+}
+export function deleteRows(
+	workbook: OsWorkbook,
+	sheetId: string,
+	at: number,
+	count = 1,
+): OsWorkbook {
+	return structure(workbook, sheetId, "row", at, count, true);
+}
+export function insertColumns(
+	workbook: OsWorkbook,
+	sheetId: string,
+	at: number,
+	count = 1,
+): OsWorkbook {
+	return structure(workbook, sheetId, "column", at, count, false);
+}
+export function deleteColumns(
+	workbook: OsWorkbook,
+	sheetId: string,
+	at: number,
+	count = 1,
+): OsWorkbook {
+	return structure(workbook, sheetId, "column", at, count, true);
+}
+
+export function resizeColumn(
+	workbook: OsWorkbook,
+	sheetId: string,
+	column: number,
+	width: number,
+): OsWorkbook {
+	return changeSheet(workbook, sheetId, (sheet) => ({
+		...sheet,
+		columns: sheet.columns.map((item, i) =>
+			i === column
+				? { ...item, width: Math.round(Math.max(36, Math.min(640, width))) }
+				: item,
+		),
+	}));
+}
+export function freezePanes(
+	workbook: OsWorkbook,
+	sheetId: string,
+	rows: number,
+	columns: number,
+): OsWorkbook {
+	return changeSheet(workbook, sheetId, (sheet) => ({
+		...sheet,
+		frozenRows: Math.max(0, Math.min(sheet.rows.length, Math.trunc(rows))),
+		frozenColumns: Math.max(
+			0,
+			Math.min(sheet.columns.length, Math.trunc(columns)),
+		),
+	}));
+}
+export function frozenCellStyle(
+	sheet: OsWorkbookSheet,
+	row: number,
+	column: number,
+): { position?: "sticky"; top?: number; left?: number; zIndex?: number } {
+	const top =
+		row < sheet.frozenRows
+			? HEADER_HEIGHT +
+				Array.from(
+					{ length: row },
+					(_, i) => sheet.rowHeights?.[i] ?? DEFAULT_ROW_HEIGHT,
+				).reduce((a, b) => a + b, 0)
+			: undefined;
+	const left =
+		column < sheet.frozenColumns
+			? ROW_HEADER_WIDTH +
+				sheet.columns
+					.slice(0, column)
+					.reduce((sum, item) => sum + item.width, 0)
+			: undefined;
+	return top !== undefined || left !== undefined
+		? {
+				position: "sticky",
+				top,
+				left,
+				zIndex: top !== undefined && left !== undefined ? 4 : 2,
+			}
+		: {};
+}

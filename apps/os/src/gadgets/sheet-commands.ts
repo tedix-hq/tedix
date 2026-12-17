@@ -16,13 +16,8 @@ import {
 	type Bounds,
 	type Coordinate,
 } from "../lib/sheet-grid";
-import {
-	autoSum,
-	fillRange,
-	insertColumns,
-	insertRows,
-	sortRange,
-} from "../lib/workbook-structure";
+import { insertColumns, insertRows } from "../lib/workbook-rows-columns";
+import { autoSum, fillRange, sortRange } from "../lib/workbook-sort-fill";
 import { refreshPivotSheet } from "../lib/workbook-visuals";
 import type { SheetState } from "./sheet-client";
 import type { createSheetFind } from "./sheet-find";

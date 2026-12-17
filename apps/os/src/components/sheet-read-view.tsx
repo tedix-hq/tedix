@@ -17,9 +17,9 @@ import {
 	type ViewSort,
 	viewRowOrder,
 } from "@/lib/sheet-grid";
+import { frozenCellStyle } from "@/lib/workbook-rows-columns";
 import {
 	DEFAULT_ROW_HEIGHT,
-	frozenCellStyle,
 	HEADER_HEIGHT,
 	ROW_HEADER_WIDTH,
 } from "@/lib/workbook-structure";

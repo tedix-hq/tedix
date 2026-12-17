@@ -10,7 +10,8 @@ import {
 	isErrorValue,
 	type Bounds,
 } from "../lib/sheet-grid";
-import { dragFill, resizeColumn } from "../lib/workbook-structure";
+import { resizeColumn } from "../lib/workbook-rows-columns";
+import { dragFill } from "../lib/workbook-sort-fill";
 import type { SheetState } from "./sheet-client";
 
 /** Grid metrics in CSS pixels. */
