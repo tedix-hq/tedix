@@ -61,6 +61,12 @@ export const ROLE_TEMPLATES_AUDIT: OsAuditRegistry = {
 	apply: entry(actions.roleApplied, "tedi", inputId("tediId")),
 };
 export const ORGANIZATION_SETTINGS_AUDIT: OsAuditRegistry = {
+	configureSso: entry(actions.ssoConfigured, "organization", organizationId),
+	generateSsoSetupLink: entry(
+		actions.ssoSetupLinkCreated,
+		"organization",
+		organizationId,
+	),
 	createApiKey: {
 		...entry(actions.apiKeyCreated, "api_key", ({ output }) =>
 			text((output.apiKey as { id?: unknown } | undefined)?.id),

@@ -65,6 +65,7 @@ const SETTINGS_ORGANIZATION_FILES = [
 	"organization-domains",
 	"organization-residency",
 	"organizations-mcp-authorizations",
+	"organizations-sso",
 ];
 const settingsOrganizationLeaves = Object.fromEntries(
 	SETTINGS_ORGANIZATION_FILES.flatMap((file) => {

@@ -3,11 +3,15 @@ import { getDescopeManagement } from "../../lib/descope-management";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
+import { osAudit } from "../os-audit";
+import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
 import {
 	requireOrganizationAccess,
 	requireAdminOrOwner,
 } from "./organizations-base";
 import { authedOrganizationsOs } from "./organizations-base";
+
+const authed = authedOrganizationsOs.use(osAudit(ORGANIZATION_SETTINGS_AUDIT));
 
 // =============================================================================
 // SSO (DESCOPE S4) PROCEDURES
@@ -78,7 +82,7 @@ async function getOrgWithDescopeTenant(
 	return { tenantId: org.descopeTenantId };
 }
 
-export const getSsoStatusContract = authedOrganizationsOs.getSsoStatus
+export const getSsoStatusContract = authed.getSsoStatus
 	.use(withAuthorization("settings:manage", "platform:admin"))
 	.handler(async ({ input, context }) => {
 		const { tenantId } = await getOrgWithDescopeTenant(
@@ -88,7 +92,7 @@ export const getSsoStatusContract = authedOrganizationsOs.getSsoStatus
 		return loadSsoStatus(context, tenantId);
 	});
 
-export const configureSsoContract = authedOrganizationsOs.configureSso
+export const configureSsoContract = authed.configureSso
 	.use(withAuthorization("settings:manage", "platform:admin"))
 	.handler(async ({ input, context }) => {
 		const { tenantId } = await getOrgWithDescopeTenant(
@@ -139,36 +143,35 @@ export const configureSsoContract = authedOrganizationsOs.configureSso
 		return loadSsoStatus(context, tenantId);
 	});
 
-export const generateSsoSetupLinkContract =
-	authedOrganizationsOs.generateSsoSetupLink
-		.use(withAuthorization("settings:manage", "platform:admin"))
-		.handler(async ({ input, context }) => {
-			const { tenantId } = await getOrgWithDescopeTenant(
-				context,
-				input.organizationId,
+export const generateSsoSetupLinkContract = authed.generateSsoSetupLink
+	.use(withAuthorization("settings:manage", "platform:admin"))
+	.handler(async ({ input, context }) => {
+		const { tenantId } = await getOrgWithDescopeTenant(
+			context,
+			input.organizationId,
+		);
+		const mgmt = getDescopeManagement(context.env);
+		if (!mgmt) {
+			throw createError(
+				ErrorCodes.INTERNAL_SERVER_ERROR,
+				"Descope management API unavailable",
 			);
-			const mgmt = getDescopeManagement(context.env);
-			if (!mgmt) {
-				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
-					"Descope management API unavailable",
-				);
-			}
+		}
 
-			const result = await mgmt.management.tenant.generateSSOConfigurationLink(
-				tenantId,
-				input.expireDuration,
-				undefined,
-				input.email,
-				undefined,
-				// Attributes the link to the acting admin in Descope's audit trail.
-				context.user?.sub,
+		const result = await mgmt.management.tenant.generateSSOConfigurationLink(
+			tenantId,
+			input.expireDuration,
+			undefined,
+			input.email,
+			undefined,
+			// Attributes the link to the acting admin in Descope's audit trail.
+			context.user?.sub,
+		);
+		if (!result.ok || !result.data?.adminSSOConfigurationLink) {
+			throw createError(
+				ErrorCodes.INTERNAL_SERVER_ERROR,
+				result.error?.errorMessage ?? "Failed to generate SSO setup link",
 			);
-			if (!result.ok || !result.data?.adminSSOConfigurationLink) {
-				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
-					result.error?.errorMessage ?? "Failed to generate SSO setup link",
-				);
-			}
-			return { url: result.data.adminSSOConfigurationLink };
-		});
+		}
+		return { url: result.data.adminSSOConfigurationLink };
+	});

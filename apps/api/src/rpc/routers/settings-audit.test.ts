@@ -28,6 +28,27 @@ import {
 	stageHumanMcpConsentContract,
 	revokeHumanMcpConsentContract,
 } from "./organizations-mcp-authorizations";
+import {
+	configureSsoContract,
+	generateSsoSetupLinkContract,
+} from "./organizations-sso";
+
+const setupUrl = "https://sso.example.test/setup?token=private";
+vi.mock("../../lib/descope-management", () => ({
+	getDescopeManagement: () => ({
+		management: {
+			tenant: {
+				getSettings: async () => ({ ok: true, data: {} }),
+				configureSettings: async () => ({ ok: true }),
+				generateSSOConfigurationLink: async () => ({
+					ok: true,
+					data: { adminSSOConfigurationLink: setupUrl },
+				}),
+			},
+		},
+	}),
+}));
+
 const revision = "00000000-0000-4000-8000-000000000099";
 vi.mock("../../lib/human-mcp-sign-ins", () => ({
 	disableHumanMcpAuthorization: vi.fn(
@@ -166,6 +187,59 @@ describe("settings routers persist actor audit rows", () => {
 			sqlite.close();
 		}
 	});
+});
+
+it("audits SSO configuration and setup link creation without storing the URL", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	try {
+		sqlite.exec(schemaDdl(organizations, auditEvents));
+		const db = createDbClient(createD1Facade(sqlite));
+		await db.insert(organizations).values({
+			id: org,
+			name: "Example",
+			slug: "example",
+			descopeTenantId: "example-tenant",
+		});
+		const context = userContext({
+			db,
+			organizationId: org,
+			userId: "person-a",
+			userRole: "owner",
+			permissions: ["settings:manage"],
+		});
+		const client = createRouterClient(
+			{
+				configureSso: configureSsoContract,
+				generateSsoSetupLink: generateSsoSetupLinkContract,
+			},
+			{ context },
+		);
+		await client.configureSso({
+			organizationId: org,
+			settings: { enabled: true },
+		});
+		expect(await client.generateSsoSetupLink({ organizationId: org })).toEqual({
+			url: setupUrl,
+		});
+
+		const rows = await db.select().from(auditEvents);
+		expect(rows.map(({ action }) => action).sort()).toEqual([
+			"organization.sso.configured",
+			"organization.sso.setup_link_created",
+		]);
+		for (const row of rows) {
+			expect(row).toMatchObject({
+				organizationId: org,
+				resourceType: "organization",
+				resourceId: org,
+				actorType: "user",
+				actorId: "person-a",
+			});
+		}
+		expect(JSON.stringify(rows)).not.toContain(setupUrl);
+	} finally {
+		sqlite.close();
+	}
 });
 
 describe("approval settings audit", () => {

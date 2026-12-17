@@ -15,6 +15,8 @@ export const SETTINGS_AUDIT_ACTIONS = {
 	domainBegun: "organization.domain.begun",
 	domainVerified: "organization.domain.verified",
 	domainRemoved: "organization.domain.removed",
+	ssoConfigured: "organization.sso.configured",
+	ssoSetupLinkCreated: "organization.sso.setup_link_created",
 	residencySet: "organization.residency.set",
 	providerPublished: "organization.residency_provider.published",
 	mcpDisabled: "organization.mcp_authorization.disabled",
