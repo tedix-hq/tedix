@@ -276,28 +276,25 @@ const opine = authed.opine
 		);
 
 		// Classify as supporting/contradicting (simple heuristic)
-		const supporting = facts.filter(
-			(f) =>
-				!f.content.toLowerCase().includes("but") &&
-				!f.content.toLowerCase().includes("however"),
-		);
-		const contradicting = facts.filter(
-			(f) =>
-				f.content.toLowerCase().includes("but") ||
-				f.content.toLowerCase().includes("however"),
-		);
+		const contrastMarker = /\b(?:but|however)\b/i;
+		const supporting = facts.filter((f) => !contrastMarker.test(f.content));
+		const contradicting = facts.filter((f) => contrastMarker.test(f.content));
 
 		// Score
 		const total = supporting.length + contradicting.length || 1;
 		const factSupport = supporting.length / total;
-		const factRecency =
-			facts.length > 0
-				? facts.reduce((sum, f) => {
-						const age = Date.now() - new Date(f.createdAt ?? "").getTime();
-						const daysOld = age / (1000 * 60 * 60 * 24);
-						return sum + Math.max(0, 1 - daysOld / 365);
-					}, 0) / facts.length
-				: 0;
+		const now = Date.now();
+		let recencySum = 0;
+		let datedFactCount = 0;
+		for (const fact of facts) {
+			if (fact.createdAt == null) continue;
+			const createdAt = Date.parse(fact.createdAt);
+			if (!Number.isFinite(createdAt)) continue;
+			const daysOld = (now - createdAt) / (1000 * 60 * 60 * 24);
+			recencySum += Math.max(0, 1 - daysOld / 365);
+			datedFactCount += 1;
+		}
+		const factRecency = recencySum / (datedFactCount || 1);
 		const contradictionPenalty = contradicting.length / total;
 		const overall =
 			factSupport * 0.4 +

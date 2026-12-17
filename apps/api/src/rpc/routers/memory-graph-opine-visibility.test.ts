@@ -200,3 +200,49 @@ describe("memoryGraph.opine visibility", () => {
 		expect(seen).not.toContain("other-private");
 	});
 });
+
+describe("memoryGraph.opine scoring", () => {
+	it("counts only whole-word contrast markers and skips unknown dates in recency", async () => {
+		const facts = [
+			fact("support", {
+				content: "This attribute changes the button label.",
+				createdAt: null,
+			}),
+			fact("contrast", {
+				content: "HOWEVER, the change is disabled.",
+				createdAt: new Date().toISOString(),
+			}),
+		];
+		mocks.searchFactsWithVisibility.mockResolvedValueOnce(facts);
+		mocks.getFactById.mockImplementation(
+			async (_db: unknown, _scope: unknown, id: string) =>
+				facts.find((f) => f.id === id),
+		);
+
+		const result = await callOpine(makeContext());
+
+		expect(result).toMatchObject({
+			supportingCount: 1,
+			contradictingCount: 1,
+			opinion: {
+				metadata: {
+					supportingFactIds: ["support"],
+					contradictingFactIds: ["contrast"],
+				},
+			},
+		});
+		expect(result.opinion.confidence).toBeCloseTo(0.6);
+	});
+
+	it("uses zero recency when no fact has a known date", async () => {
+		mocks.searchFactsWithVisibility.mockResolvedValueOnce([FACTS[0]]);
+		mocks.getFactById.mockResolvedValueOnce({ ...FACTS[0], createdAt: null });
+
+		const result = await callOpine(makeContext());
+
+		expect(result.opinion.confidence).toBeCloseTo(0.7);
+		expect(result.opinion.metadata).toMatchObject({
+			confidenceBreakdown: { factRecency: 0 },
+		});
+	});
+});
