@@ -186,6 +186,65 @@ describe("reviewed upstream identity probes", () => {
 		expect(writes).toBe(1);
 	});
 
+	it.each([
+		{ failure: "timeout", expectedStatus: 503 },
+		{ failure: "network", expectedStatus: 503 },
+		{ failure: 408, expectedStatus: 503 },
+		{ failure: 429, expectedStatus: 503 },
+		{ failure: 500, expectedStatus: 503 },
+		{ failure: 403, expectedStatus: 403 },
+		{ failure: "JSON-RPC rejection", expectedStatus: 403 },
+	])(
+		"returns $expectedStatus before dispatch when the identity probe gets $failure",
+		async ({ failure, expectedStatus }) => {
+			const toolCalls: string[] = [];
+			serveUpstream(async (request) => {
+				const rpc = await request.clone().json<{
+					method: string;
+					id: number;
+					params?: { name: string };
+				}>();
+				if (rpc.method !== "tools/call") return serveLegacyV1(request);
+				const name = rpc.params!.name;
+				toolCalls.push(name);
+				if (name !== "identity") return serveLegacyV1(request);
+				if (typeof failure === "number")
+					return new Response(null, { status: failure });
+				if (failure === "timeout") return new Promise<Response>(() => {});
+				if (failure === "network") throw new TypeError("fetch failed");
+				return Response.json({
+					jsonrpc: "2.0",
+					id: rpc.id,
+					error: { code: -32602, message: "Probe refused" },
+				});
+			});
+
+			const result = await callUpstreamMcpTool({
+				url: UPSTREAM_URL,
+				fetcher: globalThis.fetch,
+				headers: { "X-Upstream-Key": "k_1" },
+				modernOnly: false,
+				signal: new AbortController().signal,
+				timeoutMs: 500,
+				toolName: "echo",
+				args: { msg: "must not run" },
+				identityProbe: {
+					profile: {
+						version: 1,
+						operation: "identity",
+						selectors: [["account", "id"]],
+					},
+					binding: "reviewed-org-and-tool",
+					secret: "test-only-secret",
+					expectedDigest: "0".repeat(64),
+					revalidate: async () => true,
+				},
+			});
+			expect(result).toMatchObject({ ok: false, status: expectedStatus });
+			expect(toolCalls).toEqual(["identity"]);
+		},
+	);
+
 	it("reports a network failure as unavailable and a refused probe as a null digest", async () => {
 		const input = {
 			url: UPSTREAM_URL,

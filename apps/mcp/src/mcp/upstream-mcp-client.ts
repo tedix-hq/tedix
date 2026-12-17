@@ -46,6 +46,7 @@ import { type ProviderIdentityProbeProfile } from "./provider-identity-probe";
 import { HEADER_MISMATCH, upstreamFailure } from "./upstream-failure";
 import {
 	IdentityProbeRejected,
+	UpstreamIdentityProbeUnavailable,
 	verifyUpstreamIdentity,
 } from "./upstream-identity-probe";
 import { eraKey, upstreamEras } from "./upstream-era-cache";
@@ -309,7 +310,8 @@ async function callUpstreamMcpToolOnce(
 			} catch (error) {
 				if (
 					error instanceof ProtocolError ||
-					error instanceof IdentityProbeRejected
+					error instanceof IdentityProbeRejected ||
+					error instanceof UpstreamIdentityProbeUnavailable
 				)
 					throw error;
 				break;
@@ -347,6 +349,8 @@ async function callUpstreamMcpToolOnce(
 				status: 403,
 				error: "Provider identity could not be verified for this operation",
 			};
+		if (error instanceof UpstreamIdentityProbeUnavailable)
+			return { ok: false, status: 503, error: error.message };
 		// A JSON-RPC error answering tools/call says nothing about the era.
 		if (stage === "connect" || !(error instanceof ProtocolError)) {
 			upstreamEras.delete(key);

@@ -165,7 +165,7 @@ export async function prepareUpstreamIdentityProbe(input: {
 	}
 }
 
-/** Verify the reviewed provider identity before a call; throws IdentityProbeRejected. */
+/** Verify the reviewed provider identity before a call. */
 export async function verifyUpstreamIdentity(
 	connected: Client,
 	toolName: string,
@@ -196,8 +196,9 @@ export async function verifyUpstreamIdentity(
 				allowInputRequired: false,
 			},
 		);
-	} catch {
-		throw new IdentityProbeRejected();
+	} catch (error) {
+		if (isIdentityProbeRejection(error)) throw new IdentityProbeRejected();
+		throw new UpstreamIdentityProbeUnavailable({ cause: error });
 	}
 	const actual = await providerIdentityDigest({
 		profile,
