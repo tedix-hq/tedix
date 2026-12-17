@@ -8,6 +8,7 @@ import { auditMetadataRefs } from "@tedix/db/schema/audit-metadata-refs";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { expect, it, vi } from "vite-plus/test";
+import { readRecentMcpTelemetry } from "../../services/mcp-telemetry-archive";
 import { hashTelemetryActor } from "../../services/mcp-telemetry-queue";
 import type { BaseContext } from "../orpc";
 import { analyticsContractRouter } from "./analytics";
@@ -135,5 +136,41 @@ it("reads recent Logpush and historical D1 telemetry through the org-scoped read
 		clock.mockRestore();
 		logs.close();
 		main.close();
+	}
+});
+
+it("bounds archive listing and object budgets by the requested end date", async () => {
+	const endDate = "2026-11-30T23:54:00Z";
+	const clock = vi
+		.spyOn(Date, "now")
+		.mockReturnValue(Date.parse("2026-12-01T00:02:00Z"));
+	const prefix = "workers-trace/20261130/";
+	const overlapKey =
+		prefix + "20261130T235900Z_20261130T235901Z_overlap.log.gz";
+	const lateKey = prefix + "20261130T235901Z_20261130T235902Z_late.log.gz";
+	const gzip = gzipSync("");
+	const list = vi.fn(async (): Promise<R2Objects> => ({
+		objects: [
+			{ key: overlapKey, size: gzip.length } as R2Object,
+			{ key: lateKey, size: 17 * 1024 * 1024 } as R2Object,
+		],
+		truncated: false,
+		delimitedPrefixes: [],
+	}));
+	const get = vi.fn(async () => ({ body: new Response(gzip).body }));
+	const env = {
+		MCP_TELEMETRY_ARCHIVE: { list, get },
+	} as unknown as CloudflareEnv;
+	try {
+		await readRecentMcpTelemetry(env, {
+			organizationId: "org-example",
+			endDate,
+		});
+		expect(list.mock.calls).toEqual([
+			[{ prefix, startAfter: prefix + "20261130T234200Z" }],
+		]);
+		expect(get.mock.calls).toEqual([[overlapKey]]);
+	} finally {
+		clock.mockRestore();
 	}
 });

@@ -135,6 +135,7 @@ async function readArchive(
 	if (to < from) return [];
 
 	const startAfter = logpushTimestamp(from - BATCH_OVERLAP_MS);
+	const latestBatchStart = logpushTimestamp(to + BATCH_OVERLAP_MS);
 	const firstDay = Math.floor((from - BATCH_OVERLAP_MS) / DAY_MS) * DAY_MS;
 	const rows = new Map<string, AuditEventRow>();
 	const actorId = filters.actorId
@@ -145,7 +146,7 @@ async function readArchive(
 	let fileCount = 0;
 	let compressedBytes = 0;
 	let uncompressedBytes = 0;
-	for (let day = firstDay; day <= now; day += DAY_MS) {
+	for (let day = firstDay; day <= to; day += DAY_MS) {
 		const prefix = `workers-trace/${logpushTimestamp(day).slice(0, 8)}/`;
 		let cursor: string | undefined;
 		do {
@@ -154,15 +155,18 @@ async function readArchive(
 					? { prefix, cursor }
 					: { prefix, startAfter: prefix + startAfter },
 			);
+			const files: R2Object[] = [];
 			for (const entry of page.objects) {
 				if (!entry.key.endsWith(".log.gz")) continue;
+				const batchStart = /^\d{8}T\d{6}Z(?=_)/.exec(
+					entry.key.slice(prefix.length),
+				)?.[0];
+				if (batchStart && batchStart > latestBatchStart) continue;
 				compressedBytes += entry.size;
 				if (++fileCount > MAX_FILES || compressedBytes > MAX_COMPRESSED_BYTES)
 					throw new Error("Recent MCP archive scan exceeded its object budget");
+				files.push(entry);
 			}
-			const files = page.objects.filter((entry) =>
-				entry.key.endsWith(".log.gz"),
-			);
 			for (let index = 0; index < files.length; index += 4) {
 				await Promise.all(
 					files.slice(index, index + 4).map(async (entry) => {
