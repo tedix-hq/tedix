@@ -38,7 +38,7 @@ export interface PendingAnswer {
 	projectId: string | null;
 }
 
-/** Bytes of answer text one delivery carries by default. */
+/** Character budget for delivered answer text and retrieval hints. */
 export const ANSWERS_LIMIT = 6000;
 
 /** The supervisor and hooks use the same receipts and session mutex. */
@@ -184,6 +184,31 @@ export function questionOf(subject: string): string {
 	);
 }
 
+const ANSWER_PREVIEW_SIZE = 400;
+const READ_ANSWER = "tedix work interaction-get";
+
+function quoteAnswer(answer: PendingAnswer, limit: number): string | undefined {
+	const full = JSON.stringify(answer.body);
+	if (full.length <= limit) return full;
+
+	const hint = ` (truncated; read the full answer with ${READ_ANSWER} ${answer.requestId})`;
+	// Fit the JSON-encoded preview, including any escapes, in the remaining space.
+	let preview: string | undefined;
+	let low = 1;
+	let high = Math.min(answer.body.length - 1, limit - hint.length - 2);
+	while (low <= high) {
+		const length = Math.floor((low + high) / 2);
+		const quoted = JSON.stringify(answer.body.slice(0, length));
+		if (quoted.length + hint.length <= limit) {
+			preview = quoted + hint;
+			low = length + 1;
+		} else {
+			high = length - 1;
+		}
+	}
+	return preview;
+}
+
 /**
  * The text a session receives for the user's own answers, in the delivered
  * reply framing ("The user replied in Tedix OS: …"). It says they are the
@@ -194,22 +219,38 @@ export function answersMessage(
 	answers: PendingAnswer[],
 	limit: number = ANSWERS_LIMIT,
 ): string {
-	const each = Math.max(400, Math.floor(limit / Math.max(answers.length, 1)));
-	const quoted = (answer: PendingAnswer) =>
-		answer.body.length > each
-			? `${JSON.stringify(answer.body.slice(0, each))} (truncated; read the full answer with tedix work interaction-get ${answer.requestId})`
-			: JSON.stringify(answer.body);
-	if (answers.length === 1) {
-		const [answer] = answers as [PendingAnswer];
-		return `The user replied in Tedix OS: ${quoted(answer)}\nThis is the user's own answer (not a tedi draft) to your question ${JSON.stringify(questionOf(answer.subject))}. Act on it as their reply.`;
+	const [first] = answers;
+	if (answers.length === 1 && first) {
+		const quoted =
+			quoteAnswer(first, limit) ??
+			`Read the answer with ${READ_ANSWER} ${first.requestId}.`;
+		return `The user replied in Tedix OS: ${quoted}\nThis is the user's own answer (not a tedi draft) to your question ${JSON.stringify(questionOf(first.subject))}. Act on it as their reply.`;
 	}
-	return [
-		`The user replied in Tedix OS to ${answers.length} of your questions. These are the user's own answers, not tedi drafts; act on each, oldest first:`,
-		...answers.map(
-			(answer, index) =>
-				`${index + 1}. To ${JSON.stringify(questionOf(answer.subject))}: ${quoted(answer)}`,
-		),
-	].join("\n");
+
+	const more = (start: number) => {
+		const remaining = answers.slice(start);
+		return remaining.length
+			? `\nand ${remaining.length} more: read them with ${READ_ANSWER} <id>. IDs, oldest first: ${remaining.map((answer) => answer.requestId).join(", ")}`
+			: "";
+	};
+	const maxQuotes = Math.min(
+		answers.length,
+		Math.floor(limit / ANSWER_PREVIEW_SIZE),
+	);
+	let shown = 0;
+	let lines = "";
+	for (const answer of answers.slice(0, maxQuotes)) {
+		const prefix = `\n${shown + 1}. To ${JSON.stringify(questionOf(answer.subject))}: `;
+		const available = limit - lines.length - more(shown + 1).length;
+		const quoted = quoteAnswer(
+			answer,
+			Math.floor(available / (maxQuotes - shown)) - prefix.length,
+		);
+		if (quoted === undefined) break;
+		lines += prefix + quoted;
+		shown++;
+	}
+	return `The user replied in Tedix OS to ${answers.length} of your questions. These are the user's own answers, not tedi drafts; act on each, oldest first:${lines}${more(shown)}`;
 }
 
 /**
