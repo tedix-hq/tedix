@@ -6,6 +6,7 @@
  */
 
 import { createRouterClient } from "@orpc/server";
+import { CatalogProxyAppToolMutationError } from "@tedix/db/queries/catalog/tool-source-policy";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
@@ -153,6 +154,41 @@ function makeHarness() {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+});
+
+describe("catalog proxy app targets", () => {
+	const message = "Proxy apps inherit tools through aggregateApps.";
+
+	it("rejects a proxy sync target with PRECONDITION_FAILED", async () => {
+		const { client } = makeHarness();
+		mocks.syncCatalogToolsToApp.mockRejectedValueOnce(
+			new CatalogProxyAppToolMutationError(message),
+		);
+
+		await expect(
+			client.syncCatalogToolsToApp({
+				catalogAppId: CATALOG_APP_ID,
+				appId: TARGET_APP_ID,
+				mcpServerUrl: "https://api.peec.ai/mcp",
+				dryRun: false,
+			}),
+		).rejects.toMatchObject({ code: "PRECONDITION_FAILED", message });
+	});
+
+	it("rejects a proxy propagation target with PRECONDITION_FAILED", async () => {
+		const { client } = makeHarness();
+		mocks.propagateTools.mockRejectedValueOnce(
+			new CatalogProxyAppToolMutationError(message),
+		);
+
+		await expect(
+			client.propagateTools({
+				sourceAppId: TARGET_APP_ID,
+				appIds: [FORK_APP_ID],
+				dryRun: false,
+			}),
+		).rejects.toMatchObject({ code: "PRECONDITION_FAILED", message });
+	});
 });
 
 describe("catalog syncCatalogToolsToApp subscription publishes", () => {

@@ -87,7 +87,7 @@ export const propagateToolsCatalog = fleetCatalogOs.propagateTools
 			});
 		} catch (error) {
 			if (error instanceof CatalogProxyAppToolMutationError) {
-				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+				throw createError(ErrorCodes.PRECONDITION_FAILED, error.message);
 			}
 			throw error;
 		}
@@ -134,7 +134,7 @@ export const syncCatalogToolsToAppCatalog = fleetCatalogOs.syncCatalogToolsToApp
 			return result;
 		} catch (error) {
 			if (error instanceof CatalogProxyAppToolMutationError) {
-				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+				throw createError(ErrorCodes.PRECONDITION_FAILED, error.message);
 			}
 			throw error;
 		}
