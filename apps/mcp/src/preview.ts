@@ -162,7 +162,7 @@ export async function handlePreviewRequest(
 			});
 			return textResponse(
 				`Tool "${toolId}" failed with status ${result.status}.`,
-				result.status < 600 ? result.status : 502,
+				result.status < 500 ? result.status : 502,
 			);
 		}
 		structuredContent = handler.buildStructuredContent(result, ctx);
@@ -174,7 +174,7 @@ export async function handlePreviewRequest(
 			error: contentFreeMcpException(error),
 			outcome: "unavailable",
 		});
-		return textResponse("Tool execution failed.", 500);
+		return textResponse("Tool execution failed.", 502);
 	}
 
 	// Derive widget route (same logic as tool-registration.ts)

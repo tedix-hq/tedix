@@ -55,26 +55,30 @@ describe("handlePreviewRequest failures", () => {
 		},
 	);
 
-	it("returns the tool's error status without drawing the widget", async () => {
+	it.each([
+		[403, 403],
+		[500, 502],
+		[503, 502],
+	])("returns %i from the tool as HTTP %i", async (status, expectedStatus) => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		execute.mockResolvedValue({
-			status: 403,
+			status,
 			data: { error: "secret-detail" },
 		});
 		const res = await call("{}");
-		expect(res.status).toBe(403);
+		expect(res.status).toBe(expectedStatus);
 		expect(await res.text()).not.toContain("secret-detail");
 		expect(warn.mock.calls[0]?.[0]).toMatchObject({
 			event: "preview.tool_error_status",
-			status: 403,
+			status,
 		});
 	});
 
-	it("hides a thrown message from the response and the log", async () => {
+	it("returns 502 and hides a thrown message from the response and log", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		execute.mockRejectedValue(new Error("token=abc123"));
 		const res = await call("{}");
-		expect(res.status).toBe(500);
+		expect(res.status).toBe(502);
 		expect(await res.text()).toBe("Tool execution failed.");
 		expect(error.mock.calls[0]?.[0]).toMatchObject({
 			event: "preview.tool_execution_failed",
