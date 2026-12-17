@@ -783,6 +783,70 @@ const overviewProvider = {
 	models: {},
 };
 
+it("explains a failed spend read in the provider row and retries without opening details", async () => {
+	const reason = "Spend service is temporarily unavailable.";
+	const loadSpend = vi
+		.fn()
+		.mockRejectedValueOnce(new Error(reason))
+		.mockResolvedValueOnce({ providers: [] });
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": {
+			current: {
+				revision: 1,
+				policy: {
+					...platformRunnerPolicy,
+					providers: { "key/example": overviewProvider },
+				},
+			},
+		},
+		"dispatcherHealth.getProviderKeySpend": loadSpend,
+		"dispatcherHealth.list": { data: [] },
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"routingMode.get": { canEdit: false },
+		"userSettings.getContext": {},
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			),
+		);
+		const retry = await vi.waitFor(() => {
+			const button = host.querySelector<HTMLButtonElement>(
+				'button[aria-label="Retry loading spend for Example provider"]',
+			);
+			expect(button).not.toBeNull();
+			return button!;
+		});
+		const row = retry.closest("li")!;
+		expect(row.querySelector(`[title="${reason}"]`)?.textContent).toBe(
+			"Spend unavailable",
+		);
+		expect(retry.parentElement).toBe(row);
+
+		await act(async () => retry.click());
+		await vi.waitFor(() => expect(row.textContent).toContain("$0.00"));
+		expect(loadSpend).toHaveBeenCalledTimes(2);
+		expect(row.textContent).not.toContain("Spend unavailable");
+		expect(document.querySelector('[role="dialog"]')).toBeNull();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
 function renderOverview(
 	spendState: Parameters<typeof OverviewTab>[0]["spendState"],
 ) {

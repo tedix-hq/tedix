@@ -11,6 +11,7 @@ import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { formatUsd } from "@/lib/format";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	hasOwnCredential,
 	type ProviderSpend,
@@ -155,13 +156,18 @@ export function ProviderRow({
 	provider: RunnerProvider;
 	status: ProviderStatus;
 	spend: ProviderSpend | undefined;
-	spendState: QueryState;
+	spendState: QueryState & { error: unknown };
 	testing: boolean;
 	canEdit: boolean;
 	busy: boolean;
 	onToggle: (enabled: boolean) => void;
 	actions: ProviderActions;
 }) {
+	const showsSpend = hasOwnCredential(provider);
+	const spendError =
+		showsSpend && spendState.isError
+			? errorMessage(spendState.error, "Could not load provider spend.")
+			: undefined;
 	const limit = provider.monthlySpendLimitUsd;
 	const spendLabel =
 		limit === undefined
@@ -201,16 +207,17 @@ export function ProviderRow({
 						) : (
 							<StatusBadge status={status} />
 						)}
-						{hasOwnCredential(provider) && (
+						{showsSpend && (
 							<Text
 								as="span"
 								role="caption"
 								tone="secondary"
 								className="tabular-nums sm:w-28 sm:text-end"
+								title={spendError}
 							>
 								{spendState.isPending
 									? "Loading spend…"
-									: spendState.isError
+									: spendError
 										? "Spend unavailable"
 										: spendLabel}
 							</Text>
@@ -218,6 +225,19 @@ export function ProviderRow({
 					</span>
 				</span>
 			</button>
+			{spendError && (
+				<Button
+					type="button"
+					size="xs"
+					variant="ghost"
+					aria-label={`Retry loading spend for ${provider.name}`}
+					aria-description={spendError}
+					disabled={spendState.isFetching}
+					onClick={() => void spendState.refetch()}
+				>
+					Retry
+				</Button>
+			)}
 			<Switch
 				aria-label={`Enable ${provider.name}`}
 				checked={provider.enabled}
