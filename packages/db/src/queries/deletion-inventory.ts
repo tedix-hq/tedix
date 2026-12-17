@@ -137,9 +137,11 @@ export async function isOrganizationStorageDeleted(
  * A write or KV read reuses one primary fence check for at most this long.
  * The primary sits a long round trip away and queues reads behind writes, so
  * active isolates refresh the check in the background instead of on requests.
+ * Platform D1 stalls for up to 30 s at a time, so checks stay rare: about one
+ * per organization per hour, shared across isolates through KV.
  */
-export const ORGANIZATION_STORAGE_FENCE_TTL_MS = 600_000;
-const FENCE_REFRESH_AFTER_MS = 300_000;
+export const ORGANIZATION_STORAGE_FENCE_TTL_MS = 7_200_000;
+const FENCE_REFRESH_AFTER_MS = 3_600_000;
 const FENCE_REFRESH_RETRY_MS = 30_000;
 /** Only writes still running after this long hold a ledger row for the purge to wait on. */
 const LONG_WRITE_MS = 30_000;
@@ -147,7 +149,7 @@ const LONG_WRITE_MS = 30_000;
  * The purge starts cleanup this long after its fence. Writes admitted from an
  * isolate's fence check either finish within it or registered a ledger row.
  */
-export const ORGANIZATION_STORAGE_WRITE_GRACE_MS = 720_000;
+export const ORGANIZATION_STORAGE_WRITE_GRACE_MS = 7_320_000;
 const MAX_FENCE_ENTRIES = 1_024;
 type FenceCheck = { deadline: number; refreshAt: number };
 // Sessions are request-scoped; share only plain state per stable D1 binding.
@@ -163,7 +165,7 @@ export interface OrganizationStorageFenceShare {
 }
 const fenceShares = new WeakMap<object, OrganizationStorageFenceShare>();
 const FENCE_SHARE_PREFIX = "organization-storage-fence:v1:";
-const FENCE_REFRESH_JITTER_MS = 60_000;
+const FENCE_REFRESH_JITTER_MS = 600_000;
 
 /**
  * Lets new isolates on this D1 binding reuse a passing check another isolate

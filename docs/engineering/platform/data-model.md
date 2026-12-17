@@ -54,7 +54,7 @@ holds shared platform tables.
   Retrying the same organization reuses its inventory and per-target receipts,
   including WorkspaceDO receipts. KV v2 registers hashed keys by owner; legacy
   v1 entries must expire before KV cleanup can issue its receipt. Cleanup
-  starts twelve minutes after fencing, once writes admitted from isolates'
+  starts two hours after fencing, once writes admitted from isolates'
   cached fence checks have finished or registered. Agent Memory receipts acknowledge the provider's profile
   deletion request; the provider performs physical purge asynchronously.
   Apply platform migrations and logs migration `0023` to every attached logs

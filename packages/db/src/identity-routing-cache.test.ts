@@ -255,7 +255,7 @@ it("refreshes primary storage reads off the request path and rejects KV hits onc
 			sql.includes('from "organization_storage_deletions"'),
 		);
 	// An aging check still admits while one detached query refreshes it.
-	vi.setSystemTime(Date.now() + 331_000);
+	vi.setSystemTime(Date.now() + 4_171_000);
 	const aging = readOrganizationStorageFence(ledger, "org-one")!;
 	expect(aging).toBeGreaterThan(Date.now());
 	expect(readOrganizationStorageFence(ledger, "org-one")).toBe(aging);
@@ -267,7 +267,7 @@ it("refreshes primary storage reads off the request path and rejects KV hits onc
 	expect(fenceReads()).toHaveLength(1);
 
 	ledgerPrepare.mockClear();
-	vi.setSystemTime(Date.now() + 601_000);
+	vi.setSystemTime(Date.now() + 7_201_000);
 	const requestDb = newCoreClient();
 	configureIdentityRoutingCache(requestDb, kv, newLedgerClient());
 	const readInRequest = () =>
@@ -280,7 +280,7 @@ it("refreshes primary storage reads off the request path and rejects KV hits onc
 	expect(
 		[...entries.keys()].filter((key) => key.startsWith("identity-routing:")),
 	).toHaveLength(1);
-	vi.setSystemTime(Date.now() + 601_000);
+	vi.setSystemTime(Date.now() + 7_201_000);
 	load.mockResolvedValueOnce({ id: "source-result" });
 	kv.put.mockClear();
 	ledgerPrepare.mockClear();
@@ -317,7 +317,7 @@ it("lets a new isolate adopt a recent passing fence check without extending it",
 
 	// A copy older than the refresh point is ignored, so the purge fence is seen.
 	await beginOrganizationStorageDeletion(ledger, "org-one");
-	vi.setSystemTime(Date.now() + 200_000);
+	vi.setSystemTime(Date.now() + 3_500_000);
 	expect(await organizationStorageFenceDeadline(isolate(), "org-one")).toBe(0);
 	expect(fenceReads()).toHaveLength(2);
 	expect(kv.put).toHaveBeenCalledTimes(1);

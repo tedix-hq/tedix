@@ -156,11 +156,11 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 		purgeOrganizationStorage(f.context, "purge-org"),
 	).rejects.toThrow("admitted organization storage writes");
 	expect(f.memory.deleteProfile).not.toHaveBeenCalled();
-	// The fill's admission check stays valid in this isolate for ten minutes.
+	// The fill's admission check stays valid in this isolate for two hours.
 	await expect(
 		fencedOrganizationBucket(f.bucket, "purge-org").put(),
 	).resolves.toEqual({});
-	vi.setSystemTime(Date.now() + 601_000);
+	vi.setSystemTime(Date.now() + 7_201_000);
 	await expect(
 		projectCanonicalMemory(
 			f.memory as unknown as AgentMemoryNamespace,

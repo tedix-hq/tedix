@@ -74,7 +74,7 @@ export async function purgeOrganizationStorage(
 		Date.parse(fence.startedAt) + ORGANIZATION_STORAGE_WRITE_GRACE_MS
 	)
 		throw new Error(
-			"Waiting for admitted organization storage writes to finish; retry cleanup after twelve minutes",
+			"Waiting for admitted organization storage writes to finish; retry cleanup after two hours",
 		);
 	await assertOrganizationStorageDrained(ledger, organizationId);
 	for (const target of inventory.sources.flatMap((source) => source.targets)) {
