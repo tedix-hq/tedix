@@ -246,11 +246,8 @@ describe("ArtifactReleaseReview", () => {
 			};
 		});
 		api.revoke.mockResolvedValue({ review: null, decision: {} });
-		api.share.mockResolvedValue({
-			url: "https://artifact.test/release",
-			expiresAt: "later",
-			artifactId: "child-1",
-		});
+		const share = Promise.withResolvers<{ url: string }>();
+		api.share.mockReturnValue(share.promise);
 		Object.defineProperty(navigator, "clipboard", {
 			configurable: true,
 			value: { writeText: api.writeText },
@@ -319,13 +316,23 @@ describe("ArtifactReleaseReview", () => {
 				acknowledgeIncompleteSourceHistory: true,
 			}),
 		);
+		const shareButton =
+			[...container.querySelectorAll("button")].find((button) =>
+				button.textContent?.includes("Get approved link"),
+			) ?? null;
 		await act(async () => {
-			click(
-				[...container.querySelectorAll("button")].find((button) =>
-					button.textContent?.includes("Get approved link"),
-				) ?? null,
-			);
-			await Promise.resolve();
+			click(shareButton);
+			click(shareButton);
+		});
+		expect(api.share).toHaveBeenCalledTimes(1);
+		expect(api.share).toHaveBeenCalledWith({
+			tediId: "tedi-1",
+			artifactId: "child-1",
+		});
+		expect(shareButton?.disabled).toBe(true);
+		expect(shareButton?.getAttribute("aria-busy")).toBe("true");
+		await act(async () => {
+			share.resolve({ url: "https://artifact.test/release" });
 		});
 		await act(async () => {
 			click(container.querySelector('[aria-label="Copy approved link"]'));

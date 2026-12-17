@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LoadingArea } from "@/components/loading-area";
 import { toast } from "@/components/kumo/toast";
 import {
@@ -40,6 +40,8 @@ export function ArtifactReleaseReview({
 	const [attestation, setAttestation] = useState("");
 	const [acknowledged, setAcknowledged] = useState(false);
 	const [decisionPending, setDecisionPending] = useState(false);
+	const [releaseLinkPending, setReleaseLinkPending] = useState(false);
+	const releaseLinkInFlight = useRef(false);
 	const [releaseUrl, setReleaseUrl] = useState<string | null>(null);
 	const operationalContext = useOsOperationalContext();
 	const descopeTenantId =
@@ -163,7 +165,9 @@ export function ArtifactReleaseReview({
 	const createReleaseLink = async (
 		review: NonNullable<typeof query.data>["review"],
 	) => {
-		if (!review?.activeApprovalId) return;
+		if (!review?.activeApprovalId || releaseLinkInFlight.current) return;
+		releaseLinkInFlight.current = true;
+		setReleaseLinkPending(true);
 		try {
 			const result = await osApi.cognitiveRuntime.createArtifactShareLink({
 				tediId,
@@ -172,6 +176,9 @@ export function ArtifactReleaseReview({
 			setReleaseUrl(result.url);
 		} catch (error) {
 			toast.error(errorMessage(error, "Could not create release link"));
+		} finally {
+			releaseLinkInFlight.current = false;
+			setReleaseLinkPending(false);
 		}
 	};
 	if (!open)
@@ -322,6 +329,7 @@ export function ArtifactReleaseReview({
 								<Button
 									variant="outline"
 									disabled={decisionPending}
+									loading={releaseLinkPending}
 									onClick={() => void createReleaseLink(query.data!.review)}
 								>
 									Get approved link
