@@ -94,13 +94,6 @@ function recordSkillSummarySuccess(): void {
 	skillSummaryBreaker.openUntil = 0;
 }
 
-/** Exposed for tests; isolate-local state must not leak between cases. */
-/** @internal */
-export function __resetSkillSummaryBreaker(): void {
-	skillSummaryBreaker.consecutiveTimeouts = 0;
-	skillSummaryBreaker.openUntil = 0;
-}
-
 /**
  * SEP-2549 result-level freshness hint for `resources/read` of skill content:
  * Per-skill `skill://…/SKILL.md` and skill directory template files change on
