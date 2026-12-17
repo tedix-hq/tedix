@@ -301,6 +301,27 @@ const buttonNamed = (root: ParentNode, name: string) =>
 		(button) => button.textContent === name,
 	);
 
+it("renders an unknown recent change in plain language", async () => {
+	const action = "tedi.settings.updated";
+	auditApi.getByResource.mockResolvedValue({
+		data: [
+			{
+				id: "change-1",
+				action,
+				actorType: "service",
+				actorId: "tedix",
+				timestamp: T,
+			},
+		],
+	});
+	const { container } = renderSection();
+	await flush();
+
+	const row = container.querySelector(`[data-change-action="${action}"]`);
+	expect(row?.textContent).toContain("Changed this tedi's settings");
+	expect(row?.textContent).not.toContain(action);
+});
+
 describe("TediAuthority delegation decisions", () => {
 	const DECISION_ID = "bbbbbbbb-0000-4000-8000-000000000001";
 	const pendingDecision = {

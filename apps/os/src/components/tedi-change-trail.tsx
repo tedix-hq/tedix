@@ -73,7 +73,7 @@ export function describeTediChange(event: TrailEvent): string {
 				return "Changed governance: acts without approval";
 			return "Changed governance settings";
 		default:
-			return event.action;
+			return "Changed this tedi's settings";
 	}
 }
 
