@@ -30,6 +30,8 @@ import type { NativeModelCatalog } from "./lane-route-pool";
 import type { RunnerDuty } from "./supervise-runner-records";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 import type { AgentFailure } from "./agent-adapter";
+import { tickGatewayHost } from "./runner-tick";
+import { readGatewayState } from "./tick-gateway-reads";
 const dirs: string[] = [];
 afterEach(() => {
 	for (const path of dirs.splice(0))
@@ -525,6 +527,35 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 	};
 	return { dir, item, control, create, receiptPath, retry, duties, options };
 }
+
+it("saves peer availability and budgets when an agent check throws", async () => {
+	const f = fixture();
+	const runner = f.create();
+	spyOn(runner.deps, "devinAvailability").mockImplementation(async () => {
+		throw new Error("Sandbox status check timed out");
+	});
+	runner.availability.codex = { available: false, reason: "Previous failure" };
+	f.control.budgets.codex = {
+		observedAt: Date.now(),
+		source: "native",
+		remainingPercent: 80,
+	};
+
+	expect(await readGatewayState(tickGatewayHost(runner))).toBe(true);
+	expect(runner.availability.devin).toEqual({
+		available: false,
+		reason: "Agent check failed: Sandbox status check timed out",
+	});
+	expect(runner.availability.codex.available).toBe(true);
+	expect(
+		JSON.parse(readFileSync(join(f.dir, "budgets.state"), "utf8")),
+	).toMatchObject({
+		codex: f.control.budgets.codex,
+	});
+	expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+		"devin: Agent check failed: Sandbox status check timed out",
+	);
+});
 
 it("settles an exhausted OpenCode session-store failure as infrastructure", async () => {
 	const f = fixture();

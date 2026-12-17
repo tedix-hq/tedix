@@ -3,6 +3,7 @@ import { agentTraits } from "./agent-traits";
 import { peerDispatcherIdentityApprovals } from "./dispatcher-health-source";
 import { observeUnavailableRunners } from "./lane-idle";
 import { policyExecutors } from "./lane-routing";
+import { errorMessageText } from "./lane-step-text";
 import { nearLimitFor, withPreviousUsage } from "./scheduler-pacing";
 import type { tickGatewayHost } from "./runner-tick";
 
@@ -51,8 +52,9 @@ export async function readGatewayState(
 		);
 	}
 	const observed = await host.deps.budgets(host.policy, host.ownerEnv);
-	await Promise.all(
-		policyExecutors(host.policy).map(async (executor) => {
+	const executors = policyExecutors(host.policy);
+	const results = await Promise.allSettled(
+		executors.map(async (executor) => {
 			const definition = configuredExecutor(host.policy, executor);
 			const traits = agentTraits(executor);
 			let probe =
@@ -135,6 +137,16 @@ export async function readGatewayState(
 				);
 		}),
 	);
+	for (const [index, result] of results.entries()) {
+		if (result.status === "fulfilled") continue;
+		const executor = executors[index]!;
+		const detail = errorMessageText(result.reason);
+		const reason = detail
+			? `Agent check failed: ${detail}`
+			: "Agent check failed";
+		host.availability[executor] = { available: false, reason };
+		host.log("executor-probe-failed", undefined, `${executor}: ${reason}`);
+	}
 	host.saveBudgets();
 	return true;
 }
