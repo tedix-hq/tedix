@@ -328,6 +328,8 @@ describe("connections authorization-plane composition", () => {
 		"aggregate failure",
 		"discovery rejects",
 		"aggregate non-JSON",
+		"discovery timeout",
+		"aggregate timeout",
 		"success",
 	])(
 		"activates a tenant wrapper binding with strict cache receipts: %s",
@@ -356,6 +358,13 @@ describe("connections authorization-plane composition", () => {
 			const save = vi
 				.spyOn(appRecords, "updateAppMetadata")
 				.mockResolvedValue(undefined);
+			const isTimeout = mode.endsWith(" timeout");
+			const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+			const timeout = isTimeout
+				? vi
+						.spyOn(AbortSignal, "timeout")
+						.mockImplementation(() => realTimeout(20))
+				: undefined;
 			const requests: string[] = [];
 			const context = userContext({
 				permissions: ["apps:update", "integrations:manage"],
@@ -365,17 +374,26 @@ describe("connections authorization-plane composition", () => {
 					fetch: vi.fn(async (request: Request) => {
 						requests.push(request.url);
 						if (mode === "discovery rejects") throw new Error("network down");
+						const isAggregate = request.url.endsWith("/purge-aggregate-cache");
 						if (
-							mode === "aggregate non-JSON" &&
-							request.url.includes("purge-aggregate")
+							mode === (isAggregate ? "aggregate timeout" : "discovery timeout")
 						)
+							return new Promise<Response>((_resolve, reject) => {
+								request.signal.addEventListener(
+									"abort",
+									() => reject(request.signal.reason),
+									{ once: true },
+								);
+							});
+						if (mode === "aggregate non-JSON" && isAggregate)
 							return new Response("<html>bad gateway</html>");
 						return Response.json({
 							ok:
 								mode === "success" ||
 								mode === "aggregate non-JSON" ||
-								(mode === "aggregate failure" &&
-									!request.url.includes("purge-aggregate")),
+								(!isAggregate &&
+									(mode === "aggregate failure" ||
+										mode === "aggregate timeout")),
 						});
 					}),
 				},
@@ -395,6 +413,8 @@ describe("connections authorization-plane composition", () => {
 				else
 					await expect(call).rejects.toMatchObject({
 						code: "SERVICE_UNAVAILABLE",
+						message:
+							"Account binding saved; gateway refresh failed. Retry before using the app.",
 					});
 				expect(save).toHaveBeenCalledWith(
 					context.db,
@@ -407,14 +427,19 @@ describe("connections authorization-plane composition", () => {
 					}),
 				);
 				expect(requests).toEqual(
-					mode === "discovery failure" || mode === "discovery rejects"
+					mode === "discovery failure" ||
+						mode === "discovery rejects" ||
+						mode === "discovery timeout"
 						? ["https://internal/__internal/purge-discovery-cache"]
 						: [
 								"https://internal/__internal/purge-discovery-cache",
 								"https://internal/__internal/purge-aggregate-cache",
 							],
 				);
+				if (timeout)
+					expect(timeout.mock.calls).toEqual(requests.map(() => [10_000]));
 			} finally {
+				timeout?.mockRestore();
 				resources.mockRestore();
 				lookup.mockRestore();
 				appLookup.mockRestore();

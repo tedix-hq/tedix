@@ -124,6 +124,7 @@ export const bindConnectionInstance = authedOs.bindConnectionInstance
 					new Request(`https://internal/__internal/${path}`, {
 						method: "POST",
 						...init,
+						signal: AbortSignal.timeout(10_000),
 					}),
 				);
 				if (
