@@ -31,19 +31,27 @@ function annotationViolation(toolId: string, reason: string): CallToolResult {
 
 /**
  * Parse `expectedAnnotations` carried on a `tools/call` `_meta` envelope.
- * Returns null when the key is absent or malformed.
+ * Returns null when the key is absent and "malformed" for an invalid assertion.
  */
 export function readExpectedAnnotationsFromMeta(
 	meta: Record<string, unknown> | undefined,
-): ExpectedAnnotations | null {
-	if (!meta) return null;
+): ExpectedAnnotations | "malformed" | null {
+	if (!meta || !Object.hasOwn(meta, EXPECTED_ANNOTATIONS_META_KEY)) return null;
 	const raw = meta[EXPECTED_ANNOTATIONS_META_KEY];
-	if (!raw || typeof raw !== "object") return null;
-	const r = raw as Record<string, unknown>;
-	const out: ExpectedAnnotations = {};
-	if (typeof r.destructive === "boolean") out.destructive = r.destructive;
-	if (typeof r.readOnly === "boolean") out.readOnly = r.readOnly;
-	return out;
+	if (!raw || typeof raw !== "object") return "malformed";
+	const prototype = Object.getPrototypeOf(raw);
+	if (prototype !== Object.prototype && prototype !== null) return "malformed";
+
+	const assertion = raw as Record<string, unknown>;
+	for (const key of Reflect.ownKeys(raw)) {
+		if (
+			(key !== "destructive" && key !== "readOnly") ||
+			typeof assertion[key] !== "boolean"
+		) {
+			return "malformed";
+		}
+	}
+	return assertion;
 }
 
 /**
@@ -58,8 +66,11 @@ export function enforceExpectedAnnotations(
 	extra: { _meta?: Record<string, unknown> } | undefined,
 ): CallToolResult | null {
 	const expected = readExpectedAnnotationsFromMeta(extra?._meta);
-	if (!expected) return null;
-	const reason = checkAnnotationAssertion(expected, annotations ?? null);
+	if (expected === null) return null;
+	const reason =
+		expected === "malformed"
+			? "malformed expectedAnnotations"
+			: checkAnnotationAssertion(expected, annotations ?? null);
 	if (!reason) return null;
 
 	// Audit: record the fail-closed denial under the existing governance bus.
@@ -85,7 +96,9 @@ export function enforceExpectedAnnotations(
 				),
 				governance: "annotation_violation",
 				reason,
-				expected: JSON.stringify(expected),
+				...(expected === "malformed"
+					? {}
+					: { expected: JSON.stringify(expected) }),
 				actual: JSON.stringify({
 					destructiveHint: annotations?.destructiveHint ?? false,
 					readOnlyHint: annotations?.readOnlyHint ?? false,

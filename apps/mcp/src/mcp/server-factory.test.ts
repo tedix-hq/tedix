@@ -50,6 +50,8 @@ import {
 import type { CachedAppData } from "./app-context-cache";
 import { extractCallerIdentity } from "./caller-identity";
 import { __resetSkillSnapshotCache } from "./skill-snapshot-cache";
+import * as toolExecution from "./tool-execution";
+import * as analytics from "./utils/analytics";
 // Load the tool registration graph during collection, before timing any calls.
 import "./widget-tool-registration";
 
@@ -268,6 +270,62 @@ function catalogRow(
 		...overrides,
 	} as import("./server-context").AppTool;
 }
+
+it("refuses a tools/call with malformed expectedAnnotations before execution", async () => {
+	const cached = createCachedData();
+	const toolId = "fixture_get_item";
+	cached.tools = [
+		catalogRow({
+			toolId,
+			config: { transport: "rpc", endpoint: "apps/getBySlugWithTools" },
+			annotations: { readOnlyHint: true },
+		}),
+	];
+	const execute = vi
+		.spyOn(toolExecution, "executeTool")
+		.mockImplementation(async () => {
+			throw new Error("malformed call reached tool execution");
+		});
+	const audit = vi.spyOn(analytics, "emitMcpAuditEvent");
+	const server = await buildMcpServer(
+		cached,
+		{ authType: "service" },
+		createEnv(),
+		createExecutionContext(),
+	);
+	try {
+		const { request } = await connectLegacyClient(server);
+		const response = await request("tools/call", {
+			name: toolId,
+			arguments: {},
+			_meta: { "com.tedix/expectedAnnotations": { destructive: "false" } },
+		});
+		expect(response.result).toMatchObject({
+			isError: true,
+			content: [
+				{
+					type: "text",
+					text: `ANNOTATION_VIOLATION: ${toolId} — malformed expectedAnnotations`,
+				},
+			],
+		});
+		expect(execute).not.toHaveBeenCalled();
+		expect(audit).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				toolName: toolId,
+				success: false,
+				errorCode: "ANNOTATION_VIOLATION",
+				metadata: expect.objectContaining({
+					reason: "malformed expectedAnnotations",
+				}),
+			}),
+			expect.any(Function),
+		);
+	} finally {
+		await server.close();
+	}
+});
 
 it.each<{
 	endpoint: string;
