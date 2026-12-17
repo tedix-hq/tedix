@@ -25,16 +25,19 @@ import {
 	readCmsBundleModule,
 } from "@tedix/provisioning/cms-bundle";
 import {
-	CMS_HUMAN_AUTH_MODULE,
-	type CmsHumanAuthorityCarry,
-	hasReviewedCmsHumanAuth,
-	CMS_HUMAN_AUTH_CHUNK_MAX_BYTES,
 	listTenantBundleVersions,
-	planCmsHumanAuthorityCarry,
-	resolveCmsHumanAuthorityCarry,
 	verifyTenantBundleDirectDo,
 	type TenantBundleSourceRevision,
 } from "@tedix/provisioning/cms";
+import {
+	CMS_HUMAN_AUTH_CHUNK_MAX_BYTES,
+	CMS_HUMAN_AUTH_MODULE,
+	CMS_HUMAN_AUTH_MODULE_MAX_BYTES,
+	type CmsHumanAuthorityCarry,
+	hasReviewedCmsHumanAuth,
+	planCmsHumanAuthorityCarry,
+	resolveCmsHumanAuthorityCarry,
+} from "@tedix/provisioning/cms-human-auth";
 import {
 	type ExactCmsActiveSite,
 	withExactCmsSiteRestorePermit,
@@ -266,7 +269,7 @@ export async function inspectCmsHumanAuthActivation(
 		const source = readCmsBundleModule(
 			bundle,
 			CMS_HUMAN_AUTH_MODULE,
-			1024 * 1024,
+			CMS_HUMAN_AUTH_MODULE_MAX_BYTES,
 		);
 		if (source === null)
 			return unavailableHumanAuth("human_auth_module_missing", base);
@@ -470,7 +473,7 @@ async function rollbackCmsTenantBundleUnderPermit(
 				bundle,
 				module,
 				module === CMS_HUMAN_AUTH_MODULE
-					? 1024 * 1024
+					? CMS_HUMAN_AUTH_MODULE_MAX_BYTES
 					: CMS_HUMAN_AUTH_CHUNK_MAX_BYTES,
 			),
 	});

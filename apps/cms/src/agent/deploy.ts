@@ -3,9 +3,9 @@ import { themeReleaseSchema, type ThemeRelease } from "./theme-release";
 import type { CmsSandbox } from "../sandbox";
 import {
 	activateTenantBundleVersion,
-	type CmsHumanAuthorityCarry,
 	listTenantBundleVersions,
 } from "@tedix/provisioning/cms";
+import type { CmsHumanAuthorityCarry } from "@tedix/provisioning/cms-human-auth";
 import {
 	buildSurfaceUrl,
 	platformDomainForEnvironment,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { deprovisionCms, hasReviewedCmsHumanAuth } from "./cms";
+import { deprovisionCms } from "./cms";
+import { hasReviewedCmsHumanAuth } from "./cms-human-auth";
 
 describe("CMS deprovision after a partial attempt", () => {
 	it("purges published static objects before clearing bundle rows", async () => {
