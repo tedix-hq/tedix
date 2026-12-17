@@ -492,6 +492,14 @@ describe("portable Slides canvas", () => {
 		expect(button("more").disabled).toBe(true);
 		expect(button("insert").disabled).toBe(true);
 	});
+	it("shows a plain export failure when the bridge cannot reach the server", async () => {
+		const api = await mount();
+		api.call.mockRejectedValueOnce(new Error("Failed to fetch"));
+		document.querySelector<HTMLButtonElement>('[data-export="pptx"]')!.click();
+		await vi.waitFor(() =>
+			expect(status()).toBe("Could not export this presentation."),
+		);
+	});
 	it("refreshes clean canvases only for the trusted parent and bound output", async () => {
 		const api = await mount();
 		api.external();

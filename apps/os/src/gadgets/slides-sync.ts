@@ -1,4 +1,5 @@
 import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-presentation";
+import { errorMessage } from "@/lib/orpc-error";
 import { lastingSaveFailure } from "../lib/save-failure";
 import { createOutputSync } from "../lib/output-sync";
 import {
@@ -387,7 +388,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		presenter.hidden = true;
 		presentStage.replaceChildren();
 		render();
-		message(reason(error), true);
+		message(errorMessage(error, "Could not open this presentation."), true);
 	}
 	async function load() {
 		state.loading = true;
@@ -748,7 +749,10 @@ export function createSlidesSync(ctx: SlidesContext) {
 			if (DENIED.test(reason(error))) await unavailable(error);
 			else
 				message(
-					`Could not bring in the latest saved changes: ${reason(error)}. Your edits are kept on this device.`,
+					errorMessage(
+						error,
+						"Could not bring in the latest saved changes. Your edits are kept on this device.",
+					),
 					true,
 				);
 		} finally {
@@ -812,7 +816,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 			// The download holds what is saved, so wait for the save in progress.
 			await flush();
 			if (dirty)
-				throw new Error("your latest changes are not saved yet. Try again");
+				throw new Error("Your latest changes are not saved yet. Try again.");
 			if (format === "outline") {
 				const result = await call<{
 					title: string;
@@ -832,7 +836,11 @@ export function createSlidesSync(ctx: SlidesContext) {
 				});
 			message(`${name} is ready`, false, 2400);
 		} catch (error) {
-			message(`Could not export: ${reason(error)}.`, true, 8000);
+			message(
+				errorMessage(error, "Could not export this presentation."),
+				true,
+				8000,
+			);
 		} finally {
 			state.exporting = false;
 			controls();
