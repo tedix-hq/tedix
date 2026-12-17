@@ -306,28 +306,33 @@ export async function settleUnbilledGatewayCosts(
 			});
 			settled++;
 		} catch (error) {
+			let failure = error;
 			const deterministicReason = deterministicSettlementFailure(error);
 			if (deterministicReason) {
-				quarantined += await recordBillingUsageQuarantines(db, [
-					{
-						gatewayLogId: call.gatewayLogId,
-						organizationId: call.orgId,
-						reason: deterministicReason,
-						sourceSnapshotAt: call.snapshotAt,
-						metadata: {
-							billingReservationId: call.billingReservationId,
-							model: call.model,
-							provider: call.provider,
-							error: settlementErrorSignature(error),
+				try {
+					quarantined += await recordBillingUsageQuarantines(db, [
+						{
+							gatewayLogId: call.gatewayLogId,
+							organizationId: call.orgId,
+							reason: deterministicReason,
+							sourceSnapshotAt: call.snapshotAt,
+							metadata: {
+								billingReservationId: call.billingReservationId,
+								model: call.model,
+								provider: call.provider,
+								error: settlementErrorSignature(error),
+							},
+							createdAt: now,
 						},
-						createdAt: now,
-					},
-				]);
-				continue;
+					]);
+					continue;
+				} catch (quarantineError) {
+					failure = quarantineError;
+				}
 			}
 			failed++;
 			failedRowids.push(rowid);
-			const signature = settlementErrorSignature(error);
+			const signature = settlementErrorSignature(failure);
 			errorCounts.set(signature, (errorCounts.get(signature) ?? 0) + 1);
 		}
 	}

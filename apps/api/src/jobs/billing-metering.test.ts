@@ -183,6 +183,41 @@ describe("settleUnbilledGatewayCosts", () => {
 			}),
 		]);
 	});
+	it("keeps settling and retries the failed row when a quarantine write rejects", async () => {
+		billingMocks.settleBillingUsage
+			.mockRejectedValueOnce(new Error("Billing account not found"))
+			.mockResolvedValueOnce({ id: "charge-ok" });
+		billingMocks.recordBillingUsageQuarantines.mockRejectedValueOnce(
+			new Error("quarantine write unavailable"),
+		);
+
+		const result = await settleUnbilledGatewayCosts(
+			fakeDb(
+				[
+					{ call: call("gateway-invalid", "reservation-invalid") },
+					{ call: call("gateway-ok", "reservation-ok") },
+				],
+				[],
+			) as never,
+		);
+
+		expect(result).toMatchObject({
+			settled: 1,
+			failed: 1,
+			quarantined: 0,
+			errorSummaries: [{ signature: "quarantine write unavailable", count: 1 }],
+		});
+		expect(billingMocks.settleBillingUsage).toHaveBeenNthCalledWith(
+			2,
+			expect.anything(),
+			expect.objectContaining({ gatewayLogId: "gateway-ok" }),
+		);
+		expect(storageMocks.commitScan).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining({ failedRowids: [1] }),
+		);
+	});
 	it("settles wallet holds in the wallet and falls back to D1 for pre-wallet reservations", async () => {
 		const wallet = {
 			wallet: vi.fn(async (_org: string, _route: string, body: unknown) =>
