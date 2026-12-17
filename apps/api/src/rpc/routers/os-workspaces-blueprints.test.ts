@@ -373,13 +373,13 @@ describe("blueprints", () => {
 	it("instantiates a published revision as a workspace with pinned provenance", async () => {
 		const { blueprint } = await c.org1.blueprints.create({ name: "Sales Pod" });
 
-		// A draft cannot instantiate.
+		// A draft conflicts with the published-state requirement.
 		await expect(
 			c.org1.blueprints.instantiate({
 				blueprintId: blueprint.id,
 				workspaceName: "Sales EU",
 			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "CONFLICT" });
 
 		await c.org1.blueprints.revise({
 			blueprintId: blueprint.id,

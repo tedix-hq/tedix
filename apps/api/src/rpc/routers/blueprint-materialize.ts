@@ -241,7 +241,7 @@ export const blueprintsInstantiate = publishOs.blueprints.instantiate.handler(
 		const blueprint = await requireBlueprint(context, input.blueprintId);
 		if (blueprint.status !== "published" || !blueprint.currentRevisionId) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Only a published blueprint can be instantiated; publish it first",
 			);
 		}
