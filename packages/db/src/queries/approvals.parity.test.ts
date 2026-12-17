@@ -10,7 +10,7 @@ import { organizations } from "../schema/organizations";
 import { tedis } from "../schema/tedis";
 import { apps } from "../schema/apps";
 import { appTools, type ToolReviewPendingDefinition } from "../schema/tools";
-import { auditEvents } from "../schema/audit-events";
+import { auditDeliveryOutbox, auditEvents } from "../schema/audit-events";
 import { decisionEdges } from "../schema/decision-graph";
 import {
 	tediApprovalRequests,
@@ -24,8 +24,10 @@ import {
 	createApprovalRequest,
 	createApprovalRequestWithAudit,
 	resolveApprovalRequest,
+	resolveKernelPolicyApproval,
 	expireStaleApprovals,
 } from "./approvals";
+import { withAuditDelivery } from "./audit-delivery-context";
 import {
 	findHomeMachineWriteGrant,
 	getApprovalRequestsByIds,
@@ -126,6 +128,9 @@ for (const store of ["d1", "postgres"] as const) {
 				sqlite.exec(
 					"CREATE TRIGGER reject_audit BEFORE INSERT ON audit_events WHEN NEW.resource_id='audit-rollback' BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END;",
 				);
+				sqlite.exec(
+					"CREATE TRIGGER reject_policy_audit BEFORE INSERT ON audit_delivery_outbox WHEN NEW.resource_id='policy-audit-rollback' BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END;",
+				);
 			} else {
 				const fixture = await createPGliteFacade();
 				db = fixture.db;
@@ -137,7 +142,7 @@ for (const store of ["d1", "postgres"] as const) {
 				}))
 					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 				await fixture.engine.exec(
-					"CREATE FUNCTION reject_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.resource_id='audit-rollback' THEN RAISE EXCEPTION 'fixture audit failure'; END IF; RETURN NEW; END; $$; CREATE TRIGGER reject_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_audit();",
+					"CREATE FUNCTION reject_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.resource_id IN ('audit-rollback', 'policy-audit-rollback') THEN RAISE EXCEPTION 'fixture audit failure'; END IF; RETURN NEW; END; $$; CREATE TRIGGER reject_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_audit();",
 				);
 			}
 			for (const orgId of ["org", "other"]) {
@@ -288,6 +293,57 @@ for (const store of ["d1", "postgres"] as const) {
 				status: "pending",
 			});
 			expect(await resolutionEdges("audit-rollback")).toEqual([]);
+		});
+
+		it("records a kernel policy audit only for the winning tenant-scoped resolution", async () => {
+			const resolve = (id: string, organizationId = "org") => {
+				const apply = () =>
+					resolveKernelPolicyApproval(db, {
+						id,
+						organizationId,
+						resolution: "Trusted tool",
+						metadata: { resolverProvenance: "policy", homeRunId: "run" },
+					});
+				return store === "d1" ? withAuditDelivery({}, apply) : apply();
+			};
+			const audit =
+				store === "d1" ? auditDeliveryOutbox : coreTable(db, auditEvents);
+			const audits = (id: string) =>
+				db.select().from(audit).where(eq(audit.resourceId, id));
+			await insert(request("policy-audit-rollback"), request("policy-audit"));
+
+			await expect(resolve("policy-audit-rollback")).rejects.toThrow();
+			expect(
+				await getApprovalRequestById(db, "policy-audit-rollback"),
+			).toMatchObject({ status: "pending", resolvedBy: null });
+			expect(await audits("policy-audit-rollback")).toEqual([]);
+			expect(await resolutionEdges("policy-audit-rollback")).toEqual([]);
+
+			expect(await resolve("policy-audit", "other")).toBeUndefined();
+			expect(await getApprovalRequestById(db, "policy-audit")).toMatchObject({
+				status: "pending",
+			});
+			expect(await audits("policy-audit")).toEqual([]);
+
+			expect(await resolve("policy-audit")).toMatchObject({
+				status: "approved",
+				resolvedBy: "policy",
+			});
+			expect(await resolve("policy-audit")).toBeUndefined();
+			expect(await audits("policy-audit")).toEqual([
+				expect.objectContaining({
+					organizationId: "org",
+					actorId: "policy",
+					action: "approval.approved",
+					metadata: {
+						resolverProvenance: "policy",
+						homeRunId: "run",
+						actionType: "custom",
+						tediId: "tedi",
+					},
+				}),
+			]);
+			expect(await resolutionEdges("policy-audit")).toHaveLength(2);
 		});
 
 		it("finds an agent's open card for a tool on its Work and moves it to a later Attempt", async () => {

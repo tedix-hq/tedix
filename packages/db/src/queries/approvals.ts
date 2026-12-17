@@ -262,10 +262,38 @@ export async function ensureSkillDraftPromotionApprovalRequest(
 	return { request: existing, created: false };
 }
 
-export async function resolveApprovalRequest(
+interface ResolveKernelPolicyApprovalParams {
+	id: string;
+	organizationId: string;
+	resolution: string;
+	metadata: Record<string, JsonValue>;
+}
+
+export function resolveKernelPolicyApproval(
+	db: DbClient,
+	input: ResolveKernelPolicyApprovalParams,
+): Promise<TediApprovalRequest | undefined> {
+	return resolveApproval(
+		db,
+		input.id,
+		{ status: "approved", resolvedBy: "policy", resolution: input.resolution },
+		input,
+	);
+}
+
+export function resolveApprovalRequest(
 	db: DbClient,
 	id: string,
 	params: ResolveApprovalRequestParams,
+): Promise<TediApprovalRequest | undefined> {
+	return resolveApproval(db, id, params);
+}
+
+async function resolveApproval(
+	db: DbClient,
+	id: string,
+	params: ResolveApprovalRequestParams,
+	policyAudit?: ResolveKernelPolicyApprovalParams,
 ): Promise<TediApprovalRequest | undefined> {
 	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const resolvedAt = new Date().toISOString();
@@ -273,6 +301,8 @@ export async function resolveApprovalRequest(
 		eq(tediApprovalRequests.id, id),
 		eq(tediApprovalRequests.status, "pending"),
 	];
+	if (policyAudit)
+		conditions.push(eq(tediApprovalRequests.orgId, policyAudit.organizationId));
 	if (params.expectedProposal) {
 		const { orgId, payload } = params.expectedProposal;
 		conditions.push(
@@ -289,6 +319,7 @@ export async function resolveApprovalRequest(
 		id,
 		params,
 		resolvedAt,
+		policyAudit?.organizationId,
 	);
 	if (!policyGate.allowed) return policyGate.pending;
 	conditions.push(...policyGate.conditions);
@@ -362,13 +393,20 @@ export async function resolveApprovalRequest(
 			),
 		);
 	if (coreStore(db) === "postgres") {
-		return resolvePostgresApproval(db, update, params, {
-			id,
-			decisionId,
-			resolvedAt,
-			note:
-				params.resolution ?? `${params.status}: ${approval?.description ?? ""}`,
-		});
+		return resolvePostgresApproval(
+			db,
+			update,
+			params,
+			{
+				id,
+				decisionId,
+				resolvedAt,
+				note:
+					params.resolution ??
+					`${params.status}: ${approval?.description ?? ""}`,
+			},
+			policyAudit,
+		);
 	}
 	const edges =
 		params.status === "cancelled"
@@ -382,6 +420,14 @@ export async function resolveApprovalRequest(
 							`${params.status}: ${approval?.description ?? ""}`,
 					}),
 				];
+	if (policyAudit) {
+		const [rows] = await db.batch([
+			update,
+			buildKernelPolicyAuditStatement(db, decisionId, resolvedAt, policyAudit),
+			...edges,
+		]);
+		return rows[0];
+	}
 	const results = params.delegatedApproval
 		? (
 				await db.batch([
@@ -436,6 +482,7 @@ async function resolvePostgresApproval(
 	update: SQLWrapper,
 	params: ResolveApprovalRequestParams,
 	p: { id: string; decisionId: string; resolvedAt: string; note: string },
+	policyAudit?: ResolveKernelPolicyApprovalParams,
 ) {
 	const table = coreTable(db, d1TediApprovalRequests);
 	const edges = coreTable(db, d1DecisionEdges);
@@ -459,45 +506,61 @@ async function resolvePostgresApproval(
 			.getSQL(),
 	);
 	const auditTable = auditWriteTable(db);
-	const audited = params.delegatedApproval
+	const audited = policyAudit
 		? [
 				db.$with("audited", { id: auditTable.id }).as(
-					db
-						.insert(auditTable)
-						.select(
-							db
-								.select({
-									id: sql<string>`${p.decisionId}`.as("id"),
-									organizationId: resolved.orgId,
-									actorId: sql<string>`${params.delegatedApproval.actorId}`.as(
-										"actor_id",
-									),
-									actorType:
-										sql<string>`${params.delegatedApproval.actorType}`.as(
-											"actor_type",
-										),
-									action: sql<string>`'approval_request.delegated_decision'`.as(
-										"action",
-									),
-									resourceType: sql<string>`'approval_request'`.as(
-										"resource_type",
-									),
-									resourceId: resolved.id,
-									metadata: jsonParameter(db, {
-										status: params.status,
-										receipt: params.delegatedApproval,
-									}).as("metadata"),
-									timestamp: sql<Date>`${p.resolvedAt}::timestamptz`.as(
-										"timestamp",
-									),
-								})
-								.from(resolved),
-						)
+					buildKernelPolicyAuditStatement(
+						db,
+						p.decisionId,
+						p.resolvedAt,
+						policyAudit,
+						resolved as unknown as typeof d1TediApprovalRequests,
+					)
 						.returning({ id: auditTable.id })
 						.getSQL(),
 				),
 			]
-		: [];
+		: params.delegatedApproval
+			? [
+					db.$with("audited", { id: auditTable.id }).as(
+						db
+							.insert(auditTable)
+							.select(
+								db
+									.select({
+										id: sql<string>`${p.decisionId}`.as("id"),
+										organizationId: resolved.orgId,
+										actorId:
+											sql<string>`${params.delegatedApproval.actorId}`.as(
+												"actor_id",
+											),
+										actorType:
+											sql<string>`${params.delegatedApproval.actorType}`.as(
+												"actor_type",
+											),
+										action:
+											sql<string>`'approval_request.delegated_decision'`.as(
+												"action",
+											),
+										resourceType: sql<string>`'approval_request'`.as(
+											"resource_type",
+										),
+										resourceId: resolved.id,
+										metadata: jsonParameter(db, {
+											status: params.status,
+											receipt: params.delegatedApproval,
+										}).as("metadata"),
+										timestamp: sql<Date>`${p.resolvedAt}::timestamptz`.as(
+											"timestamp",
+										),
+									})
+									.from(resolved),
+							)
+							.returning({ id: auditTable.id })
+							.getSQL(),
+					),
+				]
+			: [];
 	const [rows] = await db.batch([
 		db
 			.with(resolved, recordedEdges, ...audited)
@@ -507,7 +570,52 @@ async function resolvePostgresApproval(
 	return rows[0];
 }
 
-/** Must immediately follow the approval CAS: changes() fences even same-time retries. */
+function buildKernelPolicyAuditStatement(
+	db: DbClient,
+	decisionId: string,
+	resolvedAt: string,
+	audit: ResolveKernelPolicyApprovalParams,
+	resolved?: typeof d1TediApprovalRequests,
+) {
+	const approval = resolved ?? coreTable(db, d1TediApprovalRequests);
+	const metadata = jsonParameter(db, audit.metadata);
+	return db.insert(auditWriteTable(db)).select(
+		db
+			.select({
+				id: sql<string>`${decisionId}`.as("id"),
+				organizationId: approval.orgId,
+				actorId: sql<string>`'policy'`.as("actor_id"),
+				actorType: sql<string>`'service'`.as("actor_type"),
+				action: sql<string>`'approval.approved'`.as("action"),
+				resourceType: sql<string>`'approval_request'`.as("resource_type"),
+				resourceId: approval.id,
+				metadata: (resolved
+					? sql<
+							Record<string, JsonValue>
+						>`${metadata} || jsonb_build_object('actionType', ${approval.actionType}, 'tediId', ${approval.tediId})`
+					: sql<
+							Record<string, JsonValue>
+						>`json_set(${metadata}, '$.actionType', ${approval.actionType}, '$.tediId', ${approval.tediId})`
+				).as("metadata"),
+				timestamp: (resolved
+					? sql<Date>`${resolvedAt}::timestamptz`
+					: sql<Date>`${Math.floor(Date.parse(resolvedAt) / 1000)}`
+				).as("timestamp"),
+			})
+			.from(approval)
+			.where(
+				resolved
+					? undefined
+					: and(
+							eq(approval.id, audit.id),
+							eq(approval.orgId, audit.organizationId),
+							sql`changes() = 1`,
+						),
+			),
+	);
+}
+
+/** On D1, follow the CAS or its conditional one-row policy audit without intervening writes. */
 function buildApprovalResolutionEdgesStatement(
 	db: DbClient,
 	p: { id: string; resolvedAt: string; note: string },

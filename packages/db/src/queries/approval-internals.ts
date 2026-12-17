@@ -58,13 +58,14 @@ export async function runtimePolicyResolutionGate(
 	id: string,
 	params: ResolveApprovalRequestParams,
 	resolvedAt: string,
+	organizationId?: string,
 ) {
 	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const conditions: ReturnType<typeof approvalPolicyRevisionFence>[] = [];
 	let policyRevision: number | undefined;
 	const policyApproval =
 		params.status === "approved"
-			? await getApprovalRequestById(db, id)
+			? await getApprovalRequestById(db, id, organizationId)
 			: undefined;
 	if (params.status === "approved") {
 		if (

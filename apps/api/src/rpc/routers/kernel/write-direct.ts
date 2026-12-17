@@ -5,12 +5,9 @@ import { type KernelWriteApprovalDecision } from "@tedix/api-contract/utils/kern
 import {
 	admitKernelAutoWrite,
 	type CreateApprovalRequestParams,
-	resolveApprovalRequest,
+	resolveKernelPolicyApproval,
 } from "@tedix/db/queries/approvals";
-import {
-	insertAuditEvent,
-	type InsertAuditEventParams,
-} from "@tedix/db/queries/audit";
+import type { InsertAuditEventParams } from "@tedix/db/queries/audit";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";
@@ -147,33 +144,10 @@ export async function autoResolveKernelWriteApproval(
 	finalStatus: TediRunStatus | null;
 	assistantEvent: KernelRuntimeEvent | null;
 } | null> {
-	// Canonical exactly-once latch: pending→approved conditional update. A row
-	// that is not pending (human already resolved, cancelled, expired) loses here.
-	const resolved = await resolveApprovalRequest(
-		context.db,
-		input.approvalRequestId,
-		{
-			status: "approved",
-			resolvedBy: "policy",
-			resolution: input.decision.reason.slice(0, 200),
-		},
-	);
-	if (!resolved) {
-		console.warn(
-			"[kernelRuntime] kernel write auto-resolve: approval not pending",
-			{ approvalRequestId: input.approvalRequestId },
-		);
-		return null;
-	}
-	// Symmetric audit event (mirrors respondApproval's `approval.${status}`),
-	// stamped with policy provenance so the trail shows WHO/WHY auto-approved.
-	await insertAuditEvent(context.db, {
+	const resolved = await resolveKernelPolicyApproval(context.db, {
+		id: input.approvalRequestId,
 		organizationId: input.organizationId,
-		actorId: "policy",
-		actorType: "service",
-		action: "approval.approved",
-		resourceType: "approval_request",
-		resourceId: input.approvalRequestId,
+		resolution: input.decision.reason.slice(0, 200),
 		metadata: {
 			source: "kernelRuntime.autoResolveKernelWrite",
 			resolverProvenance: "policy",
@@ -181,10 +155,15 @@ export async function autoResolveKernelWriteApproval(
 			autoResolveReason: input.decision.reason.slice(0, 200),
 			homeRunId: input.runId,
 			conversationId: input.conversationId,
-			actionType: resolved.actionType,
-			tediId: resolved.tediId,
 		},
 	});
+	if (!resolved) {
+		console.warn(
+			"[kernelRuntime] kernel write auto-resolve: approval unavailable",
+			{ approvalRequestId: input.approvalRequestId },
+		);
+		return null;
+	}
 	let assistantEvent: KernelRuntimeEvent | null = null;
 	// Execute through the canonical settle hook (run-claim guarded, exactly-once).
 	const outcome = await settleHomeToolWriteApproval(context, {
