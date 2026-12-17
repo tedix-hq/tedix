@@ -32,7 +32,7 @@ import {
 	LIST_SKILLS_SCHEMA,
 	READ_RESOURCE_SCHEMA,
 	READ_SKILL_SCHEMA,
-} from "./aggregate-tedis-skill-workflows";
+} from "./skill-read-schemas";
 
 const EMPTY_SCHEMA: ToolInputJsonSchema = {
 	type: "object",

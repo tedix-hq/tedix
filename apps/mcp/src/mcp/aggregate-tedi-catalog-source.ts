@@ -16,10 +16,8 @@ import { PAYMENT_TOOLS } from "./aggregate-tedis-payments";
 import { PROJECT_TOOLS } from "./aggregate-tedis-projects";
 import { ROLE_TEMPLATE_TOOLS } from "./aggregate-tedis-role-templates";
 import { READ_ONLY, type TediToolSpec } from "./aggregate-tedis-shared";
-import {
-	SKILL_WORKFLOW_OUTPUT_SCHEMAS,
-	SKILL_WORKFLOW_TOOLS,
-} from "./aggregate-tedis-skill-workflows";
+import { SKILL_WORKFLOW_TOOLS } from "./aggregate-tedis-skill-workflows";
+import { SKILL_WORKFLOW_OUTPUT_SCHEMAS } from "./skill-workflow-output-schemas";
 import { WORK_ITEM_TOOLS } from "./aggregate-tedis-work-items";
 import { WORKSPACE_TOOLS } from "./aggregate-tedis-workspace";
 import { COMPUTER_TOOLS } from "./aggregate-tedis-computer";
