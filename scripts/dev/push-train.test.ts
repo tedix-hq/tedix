@@ -173,6 +173,37 @@ test("suspect lanes are those whose files the failure names exactly", () => {
 });
 
 describe("push train with real repositories and hooks", () => {
+	test("a checkout deadline refuses every lane and retains its commit", async () => {
+		const f = fixture(3);
+		const worktrees = git(f.repo, "worktree", "list", "--porcelain");
+		writeFileSync(
+			join(f.common, "hooks/post-checkout"),
+			"#!/bin/sh\nsleep 30\n",
+			{ mode: 0o755 },
+		);
+		expect(
+			await runTrain(
+				f.repo,
+				f.common,
+				f.tickets,
+				undefined,
+				undefined,
+				Date.now() + 3000,
+			),
+		).toBe(false);
+		expect(existsSync(join(f.root, "pushes"))).toBe(false);
+		expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(worktrees);
+		for (const ticket of f.tickets) {
+			expect(readResult(ticket.result)).toEqual({
+				code: 1,
+				message:
+					"Push refused: integration worktree setup failed (checkout: Git exit status 124: Git timed out).",
+			});
+			expect(git(ticket.lane.cwd, "rev-parse", "HEAD")).toBe(ticket.lane.head);
+			expect(existsSync(ticket.file)).toBe(false);
+		}
+	}, 15_000);
+
 	test("a worktree checkout lock gives a safe refusal and the next train can retry and land", async () => {
 		const f = fixture(2);
 		const worktrees = git(f.repo, "worktree", "list", "--porcelain");
@@ -196,8 +227,9 @@ exit "$status"
 		for (const ticket of f.tickets) {
 			expect(readResult(ticket.result)).toEqual({
 				code: 1,
-				message:
-					"Push refused: integration worktree setup failed (Git exit status 128: a Git lock already exists).",
+				message: expect.stringMatching(
+					/^Push refused: integration worktree setup failed \(checkout: Git exit status \d+: a Git lock already exists\)\.$/,
+				),
 			});
 			expect(git(ticket.lane.cwd, "rev-parse", "HEAD")).toBe(ticket.lane.head);
 			expect(existsSync(ticket.file)).toBe(false);

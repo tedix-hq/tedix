@@ -100,17 +100,23 @@ function git(
 	};
 	if (timeoutMs !== undefined && timeoutMs <= 0)
 		return { ok: false, status: TIMED_OUT, out: "", err: "" };
-	const handlesChildren = ["worktree", "cherry-pick", "reset", "push"].includes(
-		args[0]!,
-	);
+	const handlesChildren = [
+		"worktree",
+		"checkout",
+		"cherry-pick",
+		"reset",
+		"push",
+	].includes(args[0]!);
+	const gitArgs =
+		args[0] === "checkout" ? ["-c", "checkout.workers=4", ...args] : args;
 	const result =
 		timeoutMs === undefined || !handlesChildren
-			? spawnSync("git", args, {
+			? spawnSync("git", gitArgs, {
 					...options,
 					timeout: Math.min(5000, timeoutMs ?? 5000),
 					killSignal: "SIGKILL",
 				})
-			: runBounded(["git", ...args], timeoutMs, options);
+			: runBounded(["git", ...gitArgs], timeoutMs, options);
 	return {
 		ok: result.status === 0,
 		status: result.signal === "SIGKILL" ? TIMED_OUT : result.status,
@@ -488,16 +494,38 @@ export async function runTrain(
 	};
 	const createIntegration = () => {
 		const path = mkdtempSync(join(worktreeRoot, "push-train-"));
-		const result = trainGit(cwd, [
+		const setupDeadline = Date.now() + GIT_TIMEOUT_MS;
+		const load1 = loadavg()[0] ?? 0;
+		const phase = (name: string, dir: string, args: string[]) => {
+			const start = performance.now();
+			const result = trainGit(dir, args, setupDeadline - Date.now());
+			console.log(
+				`push: integration worktree ${name} took ${Math.round(performance.now() - start)} ms (Git exit status ${result.status ?? "unavailable"}, load ${load1.toFixed(1)}).`,
+			);
+			return result;
+		};
+		// Start at the known push base to avoid writing the first lane's
+		// changes only to undo them before the candidate's fresh-main reset.
+		const registration = phase("registration", cwd, [
 			"worktree",
 			"add",
 			"--detach",
+			"--no-checkout",
 			path,
-			tickets[0]!.lane.head,
+			"refs/remotes/origin/main",
 		]);
+		const result = registration.ok
+			? phase("checkout", path, ["checkout", "--force", "--detach", "HEAD"])
+			: registration;
 		if (result.ok) return { path };
 		removeIntegration(path);
-		return { failure: worktreeFailure(result) };
+		const failure = worktreeFailure(result);
+		return {
+			failure: {
+				...failure,
+				detail: `${registration.ok ? "checkout" : "registration"}: ${failure.detail}`,
+			},
+		};
 	};
 	let setup = createIntegration();
 	if (setup.failure?.transient && remaining() > 0) {
