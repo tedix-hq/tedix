@@ -484,6 +484,51 @@ describe("connections authorization-plane composition", () => {
 		});
 	});
 
+	it.each([
+		{ organization: undefined, code: "NOT_FOUND" },
+		{ organization: { id: "org-1", descopeTenantId: null }, code: "CONFLICT" },
+	])(
+		"reports $code for connection calls when the organization or tenant is missing",
+		async ({ organization, code }) => {
+			const orgLookup = vi
+				.spyOn(tedis, "getTediOrganizationId")
+				.mockResolvedValue("org-1");
+			const org = vi
+				.spyOn(organizations, "getOrganizationById")
+				.mockResolvedValue(
+					organization as Awaited<
+						ReturnType<typeof organizations.getOrganizationById>
+					>,
+				);
+			try {
+				const client = createRouterClient(connectionsContractRouter, {
+					context: userContext({
+						permissions: ["tedis:read", "integrations:manage"],
+					}),
+				});
+				const missingTenantMessage =
+					"Organization does not have a Descope tenant configured";
+				await expect(
+					client.getTediConnections({ tediId: TEDI_ID }),
+				).rejects.toMatchObject({
+					code,
+					message: organization
+						? missingTenantMessage
+						: "Organization org-1 not found for tedi",
+				});
+				await expect(
+					client.storeApiKey({ providerId: "example", apiKey: "test-key" }),
+				).rejects.toMatchObject({
+					code,
+					message: missingTenantMessage,
+				});
+			} finally {
+				orgLookup.mockRestore();
+				org.mockRestore();
+			}
+		},
+	);
+
 	it("fails and logs instead of dropping the tedi owner when its lookup rejects", async () => {
 		const orgLookup = vi
 			.spyOn(tedis, "getTediOrganizationId")

@@ -541,7 +541,7 @@ export const storeApiKey = authedOs.storeApiKey
 			const org = await getOrganizationById(context.db, orgId);
 			if (!org?.descopeTenantId) {
 				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
+					org ? ErrorCodes.CONFLICT : ErrorCodes.NOT_FOUND,
 					"Organization does not have a Descope tenant configured",
 				);
 			}

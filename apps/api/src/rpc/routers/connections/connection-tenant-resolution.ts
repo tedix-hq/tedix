@@ -92,13 +92,13 @@ export async function resolveTediTenantId(
 	const org = await getOrganizationById(context.db, tediOrgId);
 	if (!org) {
 		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
+			ErrorCodes.NOT_FOUND,
 			`Organization ${tediOrgId} not found for tedi`,
 		);
 	}
 	if (!org.descopeTenantId) {
 		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
+			ErrorCodes.CONFLICT,
 			"Organization does not have a Descope tenant configured",
 		);
 	}
