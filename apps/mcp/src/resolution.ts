@@ -4,6 +4,7 @@
 
 import type { AppMetadata } from "@tedix/api-contract/schemas/app";
 import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { HostnameInfo } from "./hostname";
 import { getApiClient } from "./lib/api-client";
 import { setBoundedCacheEntry } from "./lib/bounded-cache";
@@ -104,7 +105,6 @@ const APP_RESOLUTION_EPOCH_WAIT_MS = 6_000;
  */
 const APP_RESOLUTION_REFRESH_TIMEOUT_MS = 25_000;
 const APP_RESOLUTION_NEGATIVE_TTL_MS = 5_000;
-const APP_RESOLUTION_WRITE_ATTEMPTS = 2;
 const APP_RESOLUTION_WRITE_RETRY_DELAY_MS = 1_000;
 const MAX_APP_RESOLUTION_CACHE_ENTRIES = 500;
 const appResolutionCache = new Map<string, CachedResolvedApp>();
@@ -140,6 +140,21 @@ function appResolutionEpochR2Key(cacheKey: string): string {
 	return `app-resolution-epoch/v1/${encodeURIComponent(cacheKey)}`;
 }
 
+async function readEpochMarker(
+	object: R2ObjectBody | null,
+): Promise<string | null> {
+	if (!object) return null;
+	const metadataEpoch = object.customMetadata?.epoch;
+	if (metadataEpoch) {
+		void object.body.cancel().catch(() => {});
+		return metadataEpoch;
+	}
+	const value = (await object.json()) as { epoch?: unknown };
+	if (typeof value?.epoch !== "string")
+		throw new Error("Invalid app resolution epoch");
+	return value.epoch;
+}
+
 async function refreshResolutionEpoch(
 	bucket: R2Bucket,
 	cacheKey: string,
@@ -166,19 +181,7 @@ async function refreshResolutionEpoch(
 	try {
 		const object = await bucket.get(appResolutionEpochR2Key(cacheKey));
 		r2HeadersMs = Date.now() - startedAt;
-		let epoch: string | null = null;
-		if (object) {
-			const metadataEpoch = object.customMetadata?.epoch;
-			if (metadataEpoch) {
-				void object.body.cancel().catch(() => {});
-				epoch = metadataEpoch;
-			} else {
-				const value = (await object.json()) as { epoch?: unknown };
-				if (typeof value?.epoch !== "string")
-					throw new Error("Invalid app resolution epoch");
-				epoch = value.epoch;
-			}
-		}
+		const epoch = await readEpochMarker(object);
 		// Update only this read's entry. A purge or replacement detaches it,
 		// so a late R2 response cannot republish an obsolete epoch.
 		entry.epoch = epoch;
@@ -385,54 +388,91 @@ async function writeAppResolutionR2(
 	cacheKey: string,
 	value: ResolvedApp,
 	epoch: string | null,
+	cachedAt: number,
 	ctx: Pick<ExecutionContext, "waitUntil">,
 ): Promise<void> {
 	const bucket = env.AGGREGATE_CACHE;
 	if (!bucket) return;
 	const startedAt = Date.now();
 	let payloadBytes: number | undefined;
-	for (let attempt = 1; ; attempt++) {
-		try {
-			const cachedAt = Date.now();
-			const body = JSON.stringify({ cachedAt, app: value, epoch });
-			payloadBytes = body.length;
-			await runCacheWrite(
-				"app_resolution_l2_write",
-				() =>
-					bucket.put(appResolutionR2Key(cacheKey), body, {
-						httpMetadata: { contentType: "application/json" },
-					}),
-				{ ctx, resource: cacheKey },
-			);
-			return;
-		} catch (error) {
-			// Isolates that resolve the same app together put the same R2 key at
-			// once, and R2 refuses concurrent writes to one key. A single delayed
-			// retry lets the first writer finish; the snapshot is rebuilt per write,
-			// so the retry never stores an older cachedAt.
-			if (attempt < APP_RESOLUTION_WRITE_ATTEMPTS) {
-				await new Promise<void>((resolve) =>
-					setTimeout(
-						resolve,
-						APP_RESOLUTION_WRITE_RETRY_DELAY_MS +
-							Math.random() * APP_RESOLUTION_WRITE_RETRY_DELAY_MS,
-					),
-				);
-				continue;
-			}
-			const errorCode = mcpErrorCode(error);
-			log.warn("App resolution cache write failed", {
-				event: "resolution.cache_write_failed",
-				outcome: "unavailable",
-				...mcpFailureClass(error),
-				...(errorCode && { errorCode }),
-				...(payloadBytes !== undefined && { payloadBytes }),
-				attempt,
-				durationMs: Date.now() - startedAt,
-				error: contentFreeMcpException(error),
-			});
-			return;
-		}
+	let attempt = 1;
+	try {
+		const key = appResolutionR2Key(cacheKey);
+		const appJson = JSON.stringify(value);
+		const contentHash = await sha256Hex(appJson);
+		const epochMetadata = epoch ?? "";
+		await runCacheWrite(
+			"app_resolution_l2_write",
+			async () => {
+				const existing = await bucket.head(key);
+				const metadata = existing?.customMetadata;
+				if (
+					metadata?.epoch === epochMetadata &&
+					(metadata.contentHash === contentHash ||
+						Number(metadata.cachedAt) > cachedAt)
+				)
+					return;
+
+				// Check the marker after reading the ETag so an older refresh cannot
+				// replace a snapshot already published under a newer epoch.
+				const epochIsCurrent = async () =>
+					(await readEpochMarker(
+						await bucket.get(appResolutionEpochR2Key(cacheKey)),
+					)) === epoch;
+				if (!(await epochIsCurrent())) return;
+
+				const body = `{"cachedAt":${cachedAt},"app":${appJson},"epoch":${JSON.stringify(epoch)}}`;
+				payloadBytes = new TextEncoder().encode(body).byteLength;
+				const options: R2PutOptions = {
+					onlyIf: existing
+						? { etagMatches: existing.etag }
+						: new Headers({ "If-None-Match": "*" }),
+					httpMetadata: { contentType: "application/json" },
+					customMetadata: {
+						epoch: epochMetadata,
+						contentHash,
+						cachedAt: String(cachedAt),
+					},
+				};
+
+				for (;;) {
+					try {
+						// A lost precondition returns null; the other writer won.
+						await bucket.put(key, body, options);
+						return;
+					} catch (error) {
+						if (mcpErrorCode(error) !== "10058") throw error;
+						if (attempt === 1) {
+							await new Promise<void>((resolve) =>
+								setTimeout(resolve, APP_RESOLUTION_WRITE_RETRY_DELAY_MS),
+							);
+						}
+						// R2 can throttle concurrent PUTs before checking the
+						// precondition. Recheck the same version before retrying.
+						if (
+							(await bucket.head(key))?.etag !== existing?.etag ||
+							!(await epochIsCurrent())
+						)
+							return;
+						if (attempt === 2) throw error;
+						attempt++;
+					}
+				}
+			},
+			{ ctx, resource: cacheKey },
+		);
+	} catch (error) {
+		const errorCode = mcpErrorCode(error);
+		log.warn("App resolution cache write failed", {
+			event: "resolution.cache_write_failed",
+			outcome: "unavailable",
+			...mcpFailureClass(error),
+			...(errorCode && { errorCode }),
+			...(payloadBytes !== undefined && { payloadBytes }),
+			attempt,
+			durationMs: Date.now() - startedAt,
+			error: contentFreeMcpException(error),
+		});
 	}
 }
 
@@ -638,10 +678,10 @@ async function resolveHostnameSnapshot(
 			(!env.AGGREGATE_CACHE || resolutionEpochs.get(cacheKey)?.epoch === epoch)
 		) {
 			setCachedResolvedApp(cacheKey, resolved, epoch, cachedAt);
-			// Only live, epoch-checked results may reset the R2 snapshot age.
+			// Only live, epoch-checked results may update the R2 snapshot.
 			if (ctx && resolved && live) {
 				ctx.waitUntil(
-					writeAppResolutionR2(env, cacheKey, resolved, epoch, ctx),
+					writeAppResolutionR2(env, cacheKey, resolved, epoch, cachedAt, ctx),
 				);
 			}
 		}

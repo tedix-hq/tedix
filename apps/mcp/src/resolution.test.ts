@@ -23,14 +23,23 @@ function backgroundTasks() {
 		waitUntil(task: Promise<unknown>) {
 			pending.push(task);
 		},
-		drain: () => Promise.all(pending.splice(0)),
+		async drain() {
+			while (pending.length) await Promise.all(pending.splice(0));
+		},
 	};
 }
 
 function memoryBucket() {
 	const objects = new Map<string, string>();
 	const metadata = new Map<string, Record<string, string>>();
+	const head = (key: string) => {
+		const etag = objects.get(key);
+		return etag === undefined
+			? null
+			: { etag, customMetadata: metadata.get(key) };
+	};
 	const bucket = {
+		head: vi.fn(async (key: string) => head(key)),
 		get: vi.fn(async (key: string) => {
 			const body = objects.get(key);
 			if (body === undefined) return null;
@@ -44,17 +53,31 @@ function memoryBucket() {
 				: { json: async () => JSON.parse(body) };
 		}),
 		put: vi.fn(async (key: string, value: string, options?: R2PutOptions) => {
+			const existing = head(key);
+			const condition = options?.onlyIf;
+			if (condition instanceof Headers) {
+				if (condition.get("If-None-Match") === "*" && existing) return null;
+			} else if (
+				condition?.etagMatches !== undefined &&
+				condition.etagMatches !== existing?.etag
+			) {
+				return null;
+			}
 			objects.set(key, value);
-			if (options?.customMetadata) metadata.set(key, options.customMetadata);
+			metadata.set(key, options?.customMetadata ?? {});
+			return head(key);
 		}),
 		delete: async (keys: string[]) => {
-			for (const key of keys) objects.delete(key);
+			for (const key of keys) {
+				objects.delete(key);
+				metadata.delete(key);
+			}
 		},
 	};
 	return { bucket, objects };
 }
 
-it("serves an expired app while one refresh replaces it", async () => {
+it("serves an expired app while one refresh runs and only stores changed content", async () => {
 	vi.useFakeTimers();
 	const host = { type: "subdomain", appSlug: "swr" } as const;
 	const { bucket } = memoryBucket();
@@ -80,6 +103,14 @@ it("serves an expired app while one refresh replaces it", async () => {
 	await ctx.drain();
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "v2" } });
 	expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
+	expect(bucket.put).toHaveBeenCalledTimes(2);
+
+	getBySlugWithTools.mockResolvedValueOnce({ app: { id: "v2" } });
+	await vi.advanceTimersByTimeAsync(61_000);
+	await resolve();
+	await ctx.drain();
+	expect(getBySlugWithTools).toHaveBeenCalledTimes(3);
+	expect(bucket.put).toHaveBeenCalledTimes(2);
 });
 
 it("serves a stale snapshot to a cold isolate and stops using it once a purge rolls the epoch", async () => {
@@ -171,13 +202,16 @@ it("shares the slug snapshot with custom hosts and rejects a reassigned slug", a
 it("rejects a snapshot write that lands after a purge", async () => {
 	vi.useFakeTimers();
 	const host = { type: "subdomain", appSlug: "late-write" } as const;
+	const writeStarted = Promise.withResolvers<void>();
 	const write = Promise.withResolvers<void>();
 	const { bucket, objects } = memoryBucket();
 	const put = bucket.put.getMockImplementation()!;
 	let blockWrites = false;
 	bucket.put.mockImplementation(async (key, value, options) => {
-		if (blockWrites && key.startsWith("app-resolution/v1/"))
+		if (blockWrites && key.startsWith("app-resolution/v1/")) {
+			writeStarted.resolve();
 			await write.promise;
+		}
 		return put(key, value, options);
 	});
 	const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
@@ -196,11 +230,12 @@ it("rejects a snapshot write that lands after a purge", async () => {
 	await vi.advanceTimersByTimeAsync(0);
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "before" } });
 
+	await writeStarted.promise;
 	await purgeAppResolutionCacheKeys(env, ["mcp-subdomain:late-write"]);
 	write.resolve();
 	await ctx.drain();
 	expect(objects.has("app-resolution/v1/mcp-subdomain%3Alate-write")).toBe(
-		true,
+		false,
 	);
 
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "after" } });
@@ -236,54 +271,71 @@ it("logs the class of a failed app lookup without its message", async () => {
 	}
 });
 
-it("retries a refused snapshot write once and names the error when it still fails", async () => {
-	vi.useFakeTimers();
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	try {
-		const refused = () =>
-			new Error(
-				"put: Reduce your concurrent request rate for the same object. (10058)",
-			);
-		const resolveWith = async (slug: string, puts: number) => {
-			const { bucket, objects } = memoryBucket();
+it.each([
+	{
+		scenario: "a peer stored the snapshot",
+		peerWon: true,
+		refusals: 1,
+		writes: 1,
+		failed: false,
+	},
+	{
+		scenario: "the retry succeeds",
+		peerWon: false,
+		refusals: 1,
+		writes: 2,
+		failed: false,
+	},
+	{
+		scenario: "the retry fails",
+		peerWon: false,
+		refusals: 2,
+		writes: 2,
+		failed: true,
+	},
+])(
+	"handles R2 contention when $scenario",
+	async ({ scenario, peerWon, refusals, writes, failed }) => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const { bucket } = memoryBucket();
 			const realPut = bucket.put.getMockImplementation()!;
-			for (let i = 0; i < puts; i++)
-				bucket.put.mockRejectedValueOnce(refused());
-			bucket.put.mockImplementation(realPut);
+			bucket.put.mockImplementation(async (key, body, options) => {
+				if (bucket.put.mock.calls.length > refusals)
+					return realPut(key, body, options);
+				if (peerWon) await realPut(key, body, options);
+				throw new Error(
+					"put: Reduce your concurrent request rate for the same object. (10058)",
+				);
+			});
 			const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
 			const ctx = backgroundTasks();
+			const slug = `write-contention-${scenario.replaceAll(" ", "-")}`;
 			getBySlugWithTools.mockResolvedValueOnce({ app: { id: slug } });
-			const cold = resolveAppFromHostname(
+			await resolveAppFromHostname(
 				{ type: "subdomain", appSlug: slug },
 				env,
 				ctx,
 			);
-			await vi.advanceTimersByTimeAsync(0);
-			await cold;
-			const drained = ctx.drain();
-			await vi.advanceTimersByTimeAsync(3_000);
-			await drained;
-			return objects;
-		};
-		const written = (objects: Map<string, string>) =>
-			[...objects.keys()].some((key) => key.startsWith("app-resolution/"));
-		const failures = () =>
-			warn.mock.calls
+			await ctx.drain();
+
+			expect(bucket.put).toHaveBeenCalledTimes(writes);
+			const failures = warn.mock.calls
 				.map(([fields]) => fields as Record<string, unknown>)
 				.filter((fields) => fields?.event === "resolution.cache_write_failed");
-
-		expect(written(await resolveWith("write-retry", 1))).toBe(true);
-		expect(failures()).toHaveLength(0);
-
-		expect(written(await resolveWith("write-refused", 2))).toBe(false);
-		expect(failures()).toHaveLength(1);
-		expect(failures()[0]).toMatchObject({
-			errorCode: "10058",
-			messageClass: "concurrent request rate",
-			errorClass: "Error",
-			attempt: 2,
-		});
-	} finally {
-		warn.mockRestore();
-	}
-});
+			expect(failures).toEqual(
+				failed
+					? [
+							expect.objectContaining({
+								errorCode: "10058",
+								messageClass: "concurrent request rate",
+								attempt: 2,
+							}),
+						]
+					: [],
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	},
+);
