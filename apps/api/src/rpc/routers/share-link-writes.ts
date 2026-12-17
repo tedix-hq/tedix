@@ -194,7 +194,7 @@ export const sharesUpdate = audienceOs.shares.update.handler(
 		const organizationId = requireOrgId(context);
 		const db = queryDb(context);
 		const { link: current } = await requireAudienceLink(context, input.shareId);
-		if (current.revokedAt)
+		if (current.revokedAt && input.guestSkillReadSlots === undefined)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"This link was deleted. Make a new link instead.",

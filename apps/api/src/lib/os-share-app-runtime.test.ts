@@ -50,6 +50,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { userContext } from "../rpc/test-context";
 import { createOsAppRuntimeRouter } from "../rpc/routers/os-app-runtime";
+import { sharesUpdate } from "../rpc/routers/share-link-writes";
 import {
 	handleGuestAppCall,
 	handleGuestAppChanges,
@@ -829,6 +830,36 @@ describe("owner-approved guest skill reads", () => {
 		}
 		expect(await approvedGuestSkillRead(f.db, scope, "research")).toBeNull();
 	});
+
+	it("rejects a corrupt stored manifest with a typed error", async () => {
+		const f = await researchFixture();
+		await f.db
+			.update(osGadgetRevisions)
+			.set({ manifest: "{}" })
+			.where(eq(osGadgetRevisions.id, revisionId));
+		const update = createRouterClient(sharesUpdate, { context: f.context });
+		await expect(
+			update({ shareId: f.link.id, guestSkillReadSlots: ["research"] }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: "This app cannot grant guest research access",
+		});
+	});
+
+	it.each(["expiresAt", "revokedAt", "disabledAt"] as const)(
+		"returns a conflict when the link has a past %s",
+		async (field) => {
+			const f = await researchFixture();
+			await f.db
+				.update(osShareLinks)
+				.set({ [field]: "2000-01-01T00:00:00.000Z" })
+				.where(eq(osShareLinks.id, f.link.id));
+			const update = createRouterClient(sharesUpdate, { context: f.context });
+			await expect(
+				update({ shareId: f.link.id, guestSkillReadSlots: ["research"] }),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+		},
+	);
 
 	it("rejects non-owner approval, non-read slots and other resource kinds", async () => {
 		const f = await researchFixture();

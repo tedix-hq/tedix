@@ -139,14 +139,20 @@ export async function prepareGuestSkillReadGrants(
 		link.resourceType !== "gadget" ||
 		link.role !== "use" ||
 		link.access !== "anyone_with_link" ||
-		link.policyMaxRole === "viewer" ||
+		link.policyMaxRole === "viewer"
+	)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Guest research access requires an anyone-with-link app use link",
+		);
+	if (
 		link.revokedAt ||
 		link.disabledAt ||
 		(link.expiresAt && Date.parse(link.expiresAt) <= Date.now())
 	)
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"Guest research access requires an active anyone-with-link app use link",
+			ErrorCodes.CONFLICT,
+			"Guest research access requires an active link",
 		);
 	const app = await getOsGadget(context.db, {
 		organizationId: link.organizationId,
@@ -169,12 +175,19 @@ export async function prepareGuestSkillReadGrants(
 		revision.gadgetId !== app.id
 	)
 		throw createError(ErrorCodes.NOT_FOUND, "App revision not found");
-	const manifest = OsGadgetManifestSchema.parse(JSON.parse(revision.manifest));
-	if (!isAppRuntimeManifest(manifest))
+	let storedManifest: unknown;
+	try {
+		storedManifest = JSON.parse(revision.manifest);
+	} catch {
+		storedManifest = null;
+	}
+	const parsed = OsGadgetManifestSchema.safeParse(storedManifest);
+	if (!parsed.success || !isAppRuntimeManifest(parsed.data))
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
 			"This app cannot grant guest research access",
 		);
+	const manifest = parsed.data;
 	const resources = await listOsWorkspaceResources(context.db, {
 		organizationId: link.organizationId,
 		workspaceId: app.workspaceId,
