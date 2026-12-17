@@ -11,7 +11,7 @@ import { type OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-
 import { getOsBlueprintRevision } from "@tedix/db/queries/os-workspaces/blueprints";
 import type { OsBlueprintRevisionRow } from "@tedix/db/schema/os-workspaces";
 import { resolveOsBlueprintPreflight } from "../../services/os-blueprint-preflight";
-import * as workspaceResources from "./os-workspace-resources";
+import { verifyWorkspaceResourceSelection } from "./os-workspace-resource-selection";
 import { queryDb } from "./workspace-request-context";
 import { requireBlueprint } from "./workspace-guards";
 import { AUTHZ } from "../orpc-authorization";
@@ -36,11 +36,10 @@ export async function verifiedBlueprintResourceBindings(
 ) {
 	return Promise.all(
 		bindings.map(async (binding) => {
-			const verified =
-				await workspaceResources.verifyWorkspaceResourceSelection(
-					context,
-					binding.selection,
-				);
+			const verified = await verifyWorkspaceResourceSelection(
+				context,
+				binding.selection,
+			);
 			const requirement = definition.requirements?.resources?.find(
 				(requirement) => requirement.slot === binding.slot,
 			);

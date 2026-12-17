@@ -21,7 +21,8 @@ import {
 	installBlueprintPortableAssets,
 	linkBlueprintPortableAssets,
 } from "../../services/os-blueprint-portable-assets";
-import * as workspaceResources from "./os-workspace-resources";
+import { verifyWorkspaceResourceSelection } from "./os-workspace-resource-selection";
+import { mapWorkspaceResource } from "./os-workspace-resources";
 import {
 	mapBlueprint,
 	mapBlueprintRevision,
@@ -111,11 +112,10 @@ export async function materializeBlueprintWorkspace(
 	const codeRows = [];
 	const resourceRows = await Promise.all(
 		resourceBindings.map(async (binding) => {
-			const verified =
-				await workspaceResources.verifyWorkspaceResourceSelection(
-					context,
-					binding.selection,
-				);
+			const verified = await verifyWorkspaceResourceSelection(
+				context,
+				binding.selection,
+			);
 			return {
 				...accountability,
 				id: crypto.randomUUID(),
@@ -219,7 +219,7 @@ export async function materializeBlueprintWorkspace(
 		),
 		preflight,
 		installed,
-		resources: result.resources.map(workspaceResources.mapWorkspaceResource),
+		resources: result.resources.map(mapWorkspaceResource),
 		gadgets: result.gadgets.map((gadgetRow) => {
 			const gadgetRevision = revisionsByGadget.get(gadgetRow.id);
 			if (!gadgetRevision) {
