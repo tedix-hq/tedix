@@ -79,4 +79,39 @@ describe("workspace feed owner store", () => {
 		store.apply([output(1, "a", 2), output(2, "a", 1)]);
 		expect(store.currentOutputs().map((row) => row.revision)).toEqual([2]);
 	});
+
+	test("bounds non-finite limits and compares the same window of a larger index", () => {
+		const store = new FeedOwnerStore(storage());
+		const ledger = Array.from({ length: 600 }, (_, index) => {
+			const seq = index + 1;
+			return {
+				...output(seq, `output-${seq}`, 1),
+				at: new Date(Date.UTC(2026, 10, 30, 10, 0, seq)).toISOString(),
+			};
+		});
+		store.apply(ledger);
+		const coreRows = ledger
+			.map((event) => ({
+				outputId: event.id,
+				revision: event.revision,
+				revisionId: event.changeRecordId,
+				outputKind: "document" as const,
+				title: event.id,
+				status: "active" as const,
+				searchText: "",
+				updatedAt: event.at,
+			}))
+			.reverse();
+
+		expect(store.currentOutputs(Number.NaN)).toEqual(coreRows.slice(0, 500));
+		expect(store.currentOutputs(2.9)).toEqual(coreRows.slice(0, 2));
+		expect(store.readout(0, 600, coreRows)).toMatchObject({
+			parity: true,
+			differences: [],
+		});
+		expect(store.readout(0, 600, coreRows.slice(0, 499))).toMatchObject({
+			parity: false,
+			differences: ["output-101"],
+		});
+	});
 });

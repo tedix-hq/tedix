@@ -3,6 +3,8 @@ import { searchTextOf } from "@tedix/db/queries/workspace-feed/projection";
 import type { WorkspaceOutputIndexRow } from "@tedix/db/schema/workspace-feed";
 import type { WorkspaceStorage } from "./runtime";
 
+const DEFAULT_OUTPUT_LIMIT = 500;
+
 export type FeedOwnerOutcome = "applied" | "duplicate" | "gap";
 
 /** What one organization-level search row needs; nothing else leaves the object. */
@@ -146,11 +148,14 @@ export class FeedOwnerStore {
 	}
 
 	/** Current outputs in library order, bounded, for the organization's search rows. */
-	currentOutputs(limit = 500): FeedOwnerOutputSummary[] {
+	currentOutputs(limit = DEFAULT_OUTPUT_LIMIT): FeedOwnerOutputSummary[] {
+		const normalizedLimit = Number.isFinite(limit)
+			? Math.min(Math.max(Math.trunc(limit), 1), 1_000)
+			: DEFAULT_OUTPUT_LIMIT;
 		return this.storage
 			.exec<IndexRow>(
 				"SELECT output_id, revision, revision_id, output_kind, title, status, search_text, updated_at FROM feed_owner_output_index WHERE is_current = 1 ORDER BY updated_at DESC, output_id DESC LIMIT ?",
-				Math.min(Math.max(limit, 1), 1_000),
+				normalizedLimit,
 			)
 			.map((row) => ({
 				outputId: row.output_id,
@@ -172,14 +177,18 @@ export class FeedOwnerStore {
 	readout(
 		startedAtSeq: number,
 		coreCursor: number,
-		coreRows: readonly WorkspaceOutputIndexRow[],
+		coreRows: readonly Pick<
+			WorkspaceOutputIndexRow,
+			keyof FeedOwnerOutputSummary
+		>[],
 	): FeedOwnerReadout {
 		const outputs = this.currentOutputs();
+		const boundedCoreRows = coreRows.slice(0, DEFAULT_OUTPUT_LIMIT);
 		const differences: string[] = [];
-		const length = Math.max(outputs.length, coreRows.length);
+		const length = Math.max(outputs.length, boundedCoreRows.length);
 		for (let index = 0; index < length; index += 1) {
 			const own = outputs[index];
-			const core = coreRows[index];
+			const core = boundedCoreRows[index];
 			if (
 				!own ||
 				!core ||
