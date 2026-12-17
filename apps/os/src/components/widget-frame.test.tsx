@@ -62,6 +62,7 @@ import {
 	extractWidgetResource,
 	WidgetFrame,
 } from "./widget-frame";
+import { readWidgetProxyResponse } from "./widget-proxy-response";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -170,6 +171,18 @@ describe("extractWidgetResource", () => {
 });
 
 describe("WidgetFrame", () => {
+	it("shows the HTTP status when the widget endpoint returns an HTML error page", async () => {
+		fetchMock.mockResolvedValueOnce(
+			new Response("<html>Bad Gateway</html>", {
+				status: 502,
+				headers: { "Content-Type": "text/html" },
+			}),
+		);
+		await renderFrame();
+
+		expect(container.textContent).toContain("502");
+	});
+
 	it("shows a plain message and refetches the same widget when retried", async () => {
 		fetchMock
 			.mockRejectedValueOnce(new TypeError("Failed to fetch"))
@@ -292,4 +305,10 @@ describe("WidgetFrame", () => {
 		});
 		expect(onFollowUp).toHaveBeenCalledTimes(1);
 	});
+});
+
+it("accepts a successful widget proxy response containing JSON null", async () => {
+	await expect(
+		readWidgetProxyResponse(Response.json(null)),
+	).resolves.toBeNull();
 });

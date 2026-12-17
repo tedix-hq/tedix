@@ -5,8 +5,13 @@ export async function readWidgetProxyResponse<T = unknown>(
 	response: Response,
 ): Promise<T> {
 	// A host that does not serve views answers with a page, not JSON.
-	const payload = await response.json().catch(() => null);
-	if (payload === null) throw new Error("This view could not be loaded.");
+	const payload = await response.json().catch(() => {
+		throw new Error(
+			response.ok
+				? "This view could not be loaded."
+				: `This view could not be loaded (${response.status}).`,
+		);
+	});
 	if (response.ok) return payload as T;
 	const error = payload?.error;
 	const rpc = error?.rpc;
