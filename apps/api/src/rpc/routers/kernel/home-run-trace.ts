@@ -13,6 +13,7 @@ import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
 import { listHarnessSubjectTraceBundles } from "../../../services/harness-persistence";
+import { traceBundleBodyPlane } from "../../../services/trace-bundle-archive";
 import { readPersonalHomePage } from "../../../kernel/personal-home-pilot";
 import type { BaseContext } from "../../orpc";
 import { readChildRunEvidenceRows } from "./child-run-reads";
@@ -340,12 +341,17 @@ export async function assembleHomeRunTrace(
 					limit: SYNTHESIS_SCAN_LIMIT,
 				})
 			: Promise.resolve([]);
-	const anchorPromise = listHarnessSubjectTraceBundles(context.db, {
-		subjectKind: "kernel",
-		subjectId: `kernel:${row.organizationId}`,
-		runId: row.id,
-		limit: 1,
-	});
+	const anchorPromise = listHarnessSubjectTraceBundles(
+		context.env.TEDI_R2_BUCKET,
+		context.db,
+		{
+			subjectKind: "kernel",
+			subjectId: `kernel:${row.organizationId}`,
+			bodyPlane: traceBundleBodyPlane(context.env, row.organizationId),
+			runId: row.id,
+			limit: 1,
+		},
+	);
 	const workstationReferencesPromise = listHomeRunWorkstationReferences(
 		context.db,
 		{

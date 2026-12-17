@@ -228,14 +228,23 @@ export type TraceBundle = z.infer<typeof TraceBundleSchema>;
 const Sha256HexSchema = z.string().regex(/^[a-f0-9]{64}$/);
 
 /**
- * One page of an operator's staged move of an organization's trace bundle
- * bodies to R2. `archive` copies terminal bodies to R2 and indexes them (pilot
- * organization only); `parity` compares every core body with its R2 copy;
- * `restore` drops the R2 index so reads use the core columns again. Pass the
- * previous page's `nextAfterId` and digests to continue.
+ * One page of an operator's staged move of one organization's large bodies in
+ * one core table to R2. `archive` copies bodies to R2 (pilot organization
+ * only); `parity` compares every core body with its R2 copy; `restore` drops
+ * the R2 index so reads use the core columns again. Code blobs are
+ * content-addressed and have no index: their reads leave R2 when the pilot
+ * switch is removed. Pass the previous page's `nextAfterId` (a code blob's
+ * sha256) and digests to continue.
  */
 export const MoveTraceBundleBodiesInputSchema = z.object({
 	organizationId: z.string().min(1),
+	table: z
+		.enum([
+			"trace_bundles",
+			"harness_subject_trace_bundles",
+			"os_gadget_code_blobs",
+		])
+		.default("trace_bundles"),
 	action: z.enum(["archive", "parity", "restore"]),
 	afterId: z.string().min(1).optional(),
 	limit: z.number().int().min(1).max(100).optional(),
@@ -248,6 +257,7 @@ export type MoveTraceBundleBodiesInput = z.infer<
 
 export const MoveTraceBundleBodiesOutputSchema = z.object({
 	organizationId: z.string(),
+	table: MoveTraceBundleBodiesInputSchema.shape.table.unwrap(),
 	action: MoveTraceBundleBodiesInputSchema.shape.action,
 	/** Where this organization's reads are served from now. */
 	plane: z.enum(["shared", "r2"]),

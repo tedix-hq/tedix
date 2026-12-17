@@ -59,6 +59,8 @@ import {
 	moveTraceBundleBodies,
 	traceBundleBodyPlane,
 } from "../../services/trace-bundle-archive";
+import { moveGadgetCodeBlobs } from "../../services/gadget-code-archive";
+import { moveHarnessSubjectTraceBundleBodies } from "../../services/harness-subject-trace-bundle-archive";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -109,12 +111,16 @@ async function requireKernelBundle(
 			"Platform admin authority required",
 		);
 	}
-	const bundles = await listHarnessSubjectTraceBundles(context.db, {
-		subjectKind: "kernel",
-		subjectId: kernelHarnessSubjectId(organizationId),
-		runId,
-		limit: 1,
-	});
+	const bundles = await listHarnessSubjectTraceBundles(
+		context.env.TEDI_R2_BUCKET,
+		context.db,
+		{
+			subjectKind: "kernel",
+			subjectId: kernelHarnessSubjectId(organizationId),
+			runId,
+			limit: 1,
+		},
+	);
 	const bundle = bundles[0];
 	if (!bundle?.bundleUri) {
 		throw createError(ErrorCodes.NOT_FOUND, "Kernel trace bundle not found");
@@ -411,13 +417,21 @@ export const harnessContractRouter = harnessOs.router({
 					"Platform admin authority required",
 				);
 			}
-			const page = await moveTraceBundleBodies(
+			const move =
+				input.table === "harness_subject_trace_bundles"
+					? moveHarnessSubjectTraceBundleBodies
+					: input.table === "os_gadget_code_blobs"
+						? moveGadgetCodeBlobs
+						: moveTraceBundleBodies;
+			const page = await move(
 				context.db,
-				context.env.TEDI_R2_BUCKET,
+				input.table === "os_gadget_code_blobs"
+					? context.env.R2_BUCKET
+					: context.env.TEDI_R2_BUCKET,
 				context.env,
 				input,
 			);
-			if (page.changed > 0) {
+			if (page.changed > 0 || input.action === "parity") {
 				const actor = auditActor(context);
 				await emitAuditEvent(context.db, {
 					organizationId: input.organizationId,
@@ -426,15 +440,26 @@ export const harnessContractRouter = harnessOs.router({
 					action:
 						input.action === "archive"
 							? "harness.trace_bundle_bodies.archived"
-							: "harness.trace_bundle_bodies.restored",
+							: input.action === "restore"
+								? "harness.trace_bundle_bodies.restored"
+								: "harness.trace_bundle_bodies.parity_checked",
 					resourceType: "harness_trace_bundle",
 					resourceId: input.organizationId,
 					metadata: {
 						...actor.actorMetadata,
+						table: input.table,
+						plane: page.plane,
 						afterId: input.afterId ?? null,
 						rows: page.rows,
 						changed: page.changed,
+						matched: page.matched,
+						unindexed: page.unindexed,
+						mismatched: page.mismatched.length,
+						missing: page.missing.length,
 						conflicts: page.conflicts.length,
+						sharedDigest: page.sharedDigest ?? null,
+						r2Digest: page.r2Digest ?? null,
+						nextAfterId: page.nextAfterId,
 					},
 				});
 			}
@@ -712,17 +737,22 @@ export const harnessContractRouter = harnessOs.router({
 					"Organization admin access required for kernel trace sizes",
 				);
 			}
-			const bundles = await listHarnessSubjectTraceBundles(context.db, {
-				...subject,
-				runId: input.runId,
-				harnessVersionId: input.harnessVersionId,
-				limit: input.includeSize
-					? Math.min(
-							input.limit ?? DEFAULT_KERNEL_TRACE_LIMIT,
-							MAX_SIZED_KERNEL_TRACES,
-						)
-					: input.limit,
-			});
+			const bundles = await listHarnessSubjectTraceBundles(
+				context.env.TEDI_R2_BUCKET,
+				context.db,
+				{
+					...subject,
+					bodyPlane: traceBundleBodyPlane(context.env, context.organizationId),
+					runId: input.runId,
+					harnessVersionId: input.harnessVersionId,
+					limit: input.includeSize
+						? Math.min(
+								input.limit ?? DEFAULT_KERNEL_TRACE_LIMIT,
+								MAX_SIZED_KERNEL_TRACES,
+							)
+						: input.limit,
+				},
+			);
 			if (!input.includeSize || !context.organizationId) return { bundles };
 			const organizationId = context.organizationId;
 			return {

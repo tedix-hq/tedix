@@ -35,6 +35,7 @@ import type {
 	TraceBundleRow,
 } from "@tedix/db/schema/harness-versions";
 import { readHarnessEvalResultBody } from "./harness-eval-archive";
+import { readHarnessSubjectTraceBundleBody } from "./harness-subject-trace-bundle-archive";
 import { readTraceBundleBody } from "./trace-bundle-archive";
 
 function jsonObject(
@@ -127,12 +128,17 @@ function traceBundleRowToContract(row: TraceBundleRow): TraceBundle {
 function harnessSubjectTraceBundleRowToContract(
 	row: HarnessSubjectTraceBundleRow,
 ): HarnessSubjectTraceBundle {
+	const {
+		archiveBodySha256: _digest,
+		archiveBodyBytes: _bytes,
+		...trace
+	} = row;
 	const metadata = jsonObject(
 		row.metadata,
 		"harness_subject_trace_bundles.metadata",
 	);
 	return {
-		...row,
+		...trace,
 		orgId: row.orgId ?? undefined,
 		conversationId: row.conversationId ?? undefined,
 		outcome: row.outcome ?? undefined,
@@ -194,11 +200,22 @@ export async function listTraceBundles(
 }
 
 export async function listHarnessSubjectTraceBundles(
+	bucket: R2Bucket,
 	...args: Parameters<typeof listHarnessSubjectTraceBundleRows>
 ) {
-	return (await listHarnessSubjectTraceBundleRows(...args)).map(
-		harnessSubjectTraceBundleRowToContract,
-	);
+	const [, options] = args;
+	const bundles: HarnessSubjectTraceBundle[] = [];
+	for (const row of await listHarnessSubjectTraceBundleRows(...args)) {
+		const { summary, metadata } = await readHarnessSubjectTraceBundleBody(
+			bucket,
+			row,
+			options.bodyPlane ?? "shared",
+		);
+		bundles.push(
+			harnessSubjectTraceBundleRowToContract({ ...row, summary, metadata }),
+		);
+	}
+	return bundles;
 }
 
 export async function listEvalResults(

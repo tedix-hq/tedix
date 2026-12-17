@@ -425,9 +425,10 @@ export const harnessContract = {
 			.route({
 				method: "POST",
 				path: "/platform/harness/trace-bundle-bodies/moves",
-				summary: "Move one page of an organization's trace bundle bodies",
+				summary:
+					"Move one page of an organization's trace bundle or app code bodies",
 				description:
-					"Platform operators archive terminal bodies to R2 for the pilot organization, compare every core body with its R2 copy, or drop the R2 index so reads use core again. The core copy is never removed.",
+					"Platform operators archive bodies of trace_bundles, harness_subject_trace_bundles or os_gadget_code_blobs to R2 for that table's pilot organization, compare every core body with its R2 copy, or drop the R2 index so reads use core again. The core copy is never removed.",
 				mcp: { audience: "platform" },
 			})
 			.input(MoveTraceBundleBodiesInputSchema)

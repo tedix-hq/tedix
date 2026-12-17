@@ -268,6 +268,8 @@ export const harnessSubjectTraceBundles = sqliteTable(
 		metadata: text("metadata", { mode: "json" }).$type<
 			Record<string, JsonValue>
 		>(),
+		archiveBodySha256: text("archive_body_sha256"),
+		archiveBodyBytes: integer("archive_body_bytes"),
 		createdAt: text("created_at")
 			.notNull()
 			.default(sql`(CURRENT_TIMESTAMP)`),

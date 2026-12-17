@@ -52,6 +52,7 @@ import { requireOrgId } from "../rpc/org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { hasTedisWriteAuthorization } from "../rpc/orpc-authorization";
 import { HOME_MAIN_CONVERSATION_ID } from "../rpc/routers/kernel/conversation-index";
+import { deleteConversationHarnessSubjectTraceBundleArchives } from "./harness-subject-trace-bundle-archive";
 import { cleanupExactKernelToolResults } from "./kernel-tool-result-retention";
 import { requireWorkspaceCollaboratorAccess } from "./workspace-collaborator-access";
 import {
@@ -582,6 +583,7 @@ async function purgeConversations(run: PurgeRun, tally: KindTally) {
 				});
 				tally.deleted += eligible.length;
 				await cleanupToolResults(run, purged.evictedToolResults);
+				await cleanupSubjectTraceBundleCopies(run, organizationId, eligible);
 			} catch (error) {
 				if (isDatabaseBusy(error)) {
 					for (const id of eligible) tally.withdraw(id);
@@ -626,6 +628,28 @@ async function cleanupToolResults(
 		rows: rows.slice(0, affordable),
 	}).catch((error) => {
 		console.warn("[OsArchivedPurge] tool result cleanup failed", {
+			purgeId: run.purgeId,
+			exception: safeExceptionTopology(error),
+		});
+	});
+}
+
+async function cleanupSubjectTraceBundleCopies(
+	run: PurgeRun,
+	organizationId: string,
+	conversationIds: string[],
+) {
+	const bucket = run.context.env.TEDI_R2_BUCKET;
+	if (!bucket) return;
+	let affordable = 0;
+	while (affordable < conversationIds.length && run.budget.take(1))
+		affordable++;
+	await deleteConversationHarnessSubjectTraceBundleArchives(
+		bucket,
+		organizationId,
+		conversationIds.slice(0, affordable),
+	).catch((error) => {
+		console.warn("[OsArchivedPurge] trace bundle copy cleanup failed", {
 			purgeId: run.purgeId,
 			exception: safeExceptionTopology(error),
 		});

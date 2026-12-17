@@ -232,10 +232,136 @@ export async function clearTraceBundleArchive(
 	return matches.length === 1;
 }
 
+export type HarnessSubjectTraceBundleArchiveScope = {
+	organizationId: string;
+	bundleId: string;
+};
+
+function harnessSubjectTraceBundleArchiveScope(
+	table: typeof harnessSubjectTraceBundles,
+	scope: HarnessSubjectTraceBundleArchiveScope,
+) {
+	return and(
+		eq(table.id, scope.bundleId),
+		eq(table.orgId, scope.organizationId),
+	);
+}
+
+function subjectArchiveMetadataText(table: typeof harnessSubjectTraceBundles) {
+	return sql<string | null>`cast(${table.metadata} as text)`;
+}
+
+export async function getHarnessSubjectTraceBundleForArchive(
+	db: DbQueryClient,
+	scope: HarnessSubjectTraceBundleArchiveScope,
+) {
+	const table = coreTable(db, harnessSubjectTraceBundles);
+	return (
+		await db
+			.select({
+				subjectKind: table.subjectKind,
+				subjectId: table.subjectId,
+				conversationId: table.conversationId,
+				summary: table.summary,
+				metadata: subjectArchiveMetadataText(table).as("archive_metadata_text"),
+				outcome: table.outcome,
+			})
+			.from(table)
+			.where(harnessSubjectTraceBundleArchiveScope(table, scope))
+			.limit(1)
+	)[0];
+}
+
+/** Index a verified R2 copy, only if the body is still the one copied. */
+export async function publishHarnessSubjectTraceBundleArchive(
+	db: DbQueryClient,
+	scope: HarnessSubjectTraceBundleArchiveScope,
+	snapshot: NonNullable<
+		Awaited<ReturnType<typeof getHarnessSubjectTraceBundleForArchive>>
+	>,
+	pointer: Pick<
+		HarnessSubjectTraceBundleRow,
+		"archiveBodySha256" | "archiveBodyBytes"
+	>,
+) {
+	const table = coreTable(db, harnessSubjectTraceBundles);
+	const matches = await db
+		.update(table)
+		.set(pointer)
+		.where(
+			and(
+				harnessSubjectTraceBundleArchiveScope(table, scope),
+				sql`${table.summary} is not distinct from ${snapshot.summary}`,
+				sql`${subjectArchiveMetadataText(table)} is not distinct from ${snapshot.metadata}`,
+				sql`${table.outcome} is not distinct from ${snapshot.outcome}`,
+			),
+		)
+		.returning({ id: table.id });
+	return matches.length === 1;
+}
+
+/** One organization's subject bundle bodies in id order, for an operator's paced move. */
+export async function listOrganizationHarnessSubjectTraceBundleBodies(
+	db: DbQueryClient,
+	params: ListOrganizationTraceBundleBodiesParams,
+) {
+	const table = coreTable(db, harnessSubjectTraceBundles);
+	const conditions: SQL[] = [eq(table.orgId, params.organizationId)];
+	if (params.afterId !== undefined)
+		conditions.push(gt(table.id, params.afterId));
+	if (params.filter === "terminal_unindexed") {
+		conditions.push(
+			isNull(table.archiveBodySha256),
+			isNotNull(table.outcome),
+			ne(table.outcome, "unknown"),
+		);
+	} else if (params.filter === "indexed") {
+		conditions.push(isNotNull(table.archiveBodySha256));
+	}
+	return db
+		.select({
+			id: table.id,
+			subjectKind: table.subjectKind,
+			subjectId: table.subjectId,
+			conversationId: table.conversationId,
+			summary: table.summary,
+			metadata: subjectArchiveMetadataText(table).as("archive_metadata_text"),
+			outcome: table.outcome,
+			archiveBodySha256: table.archiveBodySha256,
+			archiveBodyBytes: table.archiveBodyBytes,
+		})
+		.from(table)
+		.where(and(...conditions))
+		.orderBy(asc(table.id))
+		.limit(params.limit);
+}
+
+/** Drop the R2 index of one subject bundle so reads use the core columns again. */
+export async function clearHarnessSubjectTraceBundleArchive(
+	db: DbQueryClient,
+	scope: HarnessSubjectTraceBundleArchiveScope,
+	archiveBodySha256: string,
+) {
+	const table = coreTable(db, harnessSubjectTraceBundles);
+	const matches = await db
+		.update(table)
+		.set({ archiveBodySha256: null, archiveBodyBytes: null })
+		.where(
+			and(
+				harnessSubjectTraceBundleArchiveScope(table, scope),
+				eq(table.archiveBodySha256, archiveBodySha256),
+			),
+		)
+		.returning({ id: table.id });
+	return matches.length === 1;
+}
+
 export interface ListHarnessSubjectTraceBundlesOptions extends HarnessSubjectRef {
 	runId?: string;
 	harnessVersionId?: string;
 	limit?: number;
+	/** `r2` omits the core body of indexed rows; the caller reads the R2 copy. */
+	bodyPlane?: TraceBundleBodyPlane;
 }
 
 export async function listHarnessSubjectTraceBundles(
@@ -254,8 +380,24 @@ export async function listHarnessSubjectTraceBundles(
 			eq(harnessSubjectTraceBundles.harnessVersionId, options.harnessVersionId),
 		);
 	}
+	const table = harnessSubjectTraceBundles;
+	const columns =
+		options.bodyPlane === "r2"
+			? {
+					...getColumns(table),
+					summary: sql<
+						string | null
+					>`case when ${table.archiveBodySha256} is null then ${table.summary} end`.as(
+						"summary",
+					),
+					metadata:
+						sql`case when ${table.archiveBodySha256} is null then ${table.metadata} end`
+							.mapWith(table.metadata)
+							.as("metadata"),
+				}
+			: getColumns(table);
 	const rows = await db
-		.select()
+		.select(columns)
 		.from(harnessSubjectTraceBundles)
 		.where(and(...conditions))
 		.orderBy(desc(harnessSubjectTraceBundles.createdAt))
@@ -271,7 +413,12 @@ export async function clearHarnessSubjectTraceBundleUri(
 ): Promise<void> {
 	await db
 		.update(harnessSubjectTraceBundles)
-		.set({ bundleUri: null, metadata: safeJsonObject(metadata) })
+		.set({
+			bundleUri: null,
+			metadata: safeJsonObject(metadata),
+			archiveBodySha256: null,
+			archiveBodyBytes: null,
+		})
 		.where(eq(harnessSubjectTraceBundles.id, id));
 }
 
@@ -576,6 +723,14 @@ export async function recordHarnessSubjectTraceBundle(
 		return;
 	}
 
+	const summary = existing.summary ?? bundle.summary ?? null;
+	const metadata = mergeTraceBundleMetadata(
+		existing.metadata,
+		traceBundleMetadata(bundle.metadata, bundle.workstation),
+	);
+	const bodyChanged =
+		summary !== existing.summary ||
+		JSON.stringify(metadata) !== JSON.stringify(existing.metadata);
 	await db
 		.update(harnessSubjectTraceBundles)
 		.set({
@@ -591,12 +746,11 @@ export async function recordHarnessSubjectTraceBundle(
 			harnessVersionId: existing.harnessVersionId || bundle.harnessVersionId,
 			evalResultId: existing.evalResultId ?? bundle.evalResultId ?? null,
 			bundleUri: existing.bundleUri ?? bundle.bundleUri ?? null,
-			summary: existing.summary ?? bundle.summary ?? null,
+			summary,
 			outcome: existing.outcome ?? bundle.outcome ?? null,
-			metadata: mergeTraceBundleMetadata(
-				existing.metadata,
-				traceBundleMetadata(bundle.metadata, bundle.workstation),
-			),
+			metadata,
+			// An R2 copy of the previous body no longer matches.
+			...(bodyChanged && { archiveBodySha256: null, archiveBodyBytes: null }),
 		})
 		.where(eq(harnessSubjectTraceBundles.id, bundle.id));
 }

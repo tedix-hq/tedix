@@ -1,7 +1,6 @@
 import { upgradeStaleOutputEditor } from "../../services/os-output-editor";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
-	getOsGadgetCode,
 	getOsGadgetCodeHash,
 	getOsGadgetRevision,
 } from "@tedix/db/queries/os-workspaces/gadget-revisions";
@@ -10,6 +9,7 @@ import {
 	searchOsWorkspaceApps,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { osGadgetCodeSha256 } from "@tedix/db/queries/os-workspaces/gadget-code";
+import { readOsGadgetCode } from "../../services/gadget-code-archive";
 import { mapGadget, mapGadgetRevision } from "./workspace-mappers";
 import { queryDb } from "./workspace-request-context";
 import { requireGadget, requireWorkspace } from "./workspace-guards";
@@ -130,7 +130,12 @@ export const gadgetsGetCode = readOs.gadgets.getCode.handler(
 					},
 				};
 		}
-		const row = await getOsGadgetCode(db, scope);
+		const row = await readOsGadgetCode(
+			db,
+			context.env.R2_BUCKET,
+			context.env,
+			scope,
+		);
 		if (!row) return { code: null };
 		return {
 			manifest: mapGadgetRevision(revision).manifest,

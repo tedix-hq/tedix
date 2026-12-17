@@ -21,13 +21,13 @@ type TraceBundleBody = Pick<TraceBundleRow, "summary" | "metadata">;
 type ArchiveSnapshot = NonNullable<
 	Awaited<ReturnType<typeof getTraceBundleForArchive>>
 >;
-const MAX_BODY_BYTES = 1024 * 1024;
+export const MAX_BODY_BYTES = 1024 * 1024;
 const digestPattern = /^[a-f0-9]{64}$/;
 
 /**
  * The organization named in `TRACE_BUNDLE_R2_PILOT` reads and writes its
- * trace bundle bodies through R2; every other organization reads the core
- * columns. Removing the variable is the rollback.
+ * trace bundle and subject trace bundle bodies through R2; every other
+ * organization reads the core columns. Removing the variable is the rollback.
  */
 export function traceBundleBodyPlane(
 	env: object,
@@ -69,7 +69,11 @@ function archiveBody(
 	);
 }
 
-async function verifyBody(object: R2ObjectBody, sha256: string, size: number) {
+export async function verifyBody(
+	object: R2ObjectBody,
+	sha256: string,
+	size: number,
+) {
 	if (object.size !== size || size > MAX_BODY_BYTES) {
 		throw new Error("Trace bundle archive length mismatch");
 	}
@@ -195,9 +199,12 @@ export async function archiveTraceBundleAfterWrite(
 	}
 }
 
-const DEFAULT_MOVE_PAGE = 50;
+export const DEFAULT_MOVE_PAGE = 50;
 
-async function chainDigest(previous: string | undefined, lines: string[]) {
+export async function chainDigest(
+	previous: string | undefined,
+	lines: string[],
+) {
 	if (lines.length === 0) return previous ?? (await sha256Hex(""));
 	return sha256Hex(`${previous ?? ""}${lines.join("")}`);
 }
@@ -234,6 +241,7 @@ export async function moveTraceBundleBodies(
 	});
 	const result: MoveTraceBundleBodiesOutput = {
 		organizationId,
+		table: "trace_bundles",
 		action,
 		plane,
 		rows: rows.length,

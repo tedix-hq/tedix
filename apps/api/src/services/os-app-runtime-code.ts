@@ -5,6 +5,7 @@
  * router) and share-link guests (os-share-app-runtime) decide the caller and
  * role first, then both come here.
  */
+import { env } from "cloudflare:workers";
 import { serviceBindingFetch } from "@tedix/api-client/internal";
 import { z } from "zod";
 import {
@@ -24,13 +25,11 @@ import {
 	createOsGadgetExecution,
 	settleOsAppCallExecution,
 } from "@tedix/db/queries/os-workspaces/executions";
-import {
-	getOsGadgetCode,
-	getOsGadgetRevision,
-} from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import { createError, ErrorCodes, type ErrorCode } from "../rpc/orpc";
+import { readOsGadgetCode } from "./gadget-code-archive";
 
 /**
  * A published revision's manifest without its code. Code rows are written
@@ -65,7 +64,7 @@ export async function loadAppRuntimeRevision(
 		scope,
 		revisionId,
 	);
-	const row = await getOsGadgetCode(db, {
+	const row = await readOsGadgetCode(db, env.R2_BUCKET, env, {
 		organizationId: scope.organizationId,
 		revisionId,
 	});

@@ -17,6 +17,7 @@ import {
 	recordObservedLearningInteraction,
 } from "../../../services/learning-interaction-recorder";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { deleteConversationHarnessSubjectTraceBundleArchives } from "../../../services/harness-subject-trace-bundle-archive";
 import { purgeKernelConversation } from "@tedix/db/queries/kernel-conversations";
 import { cleanupExactKernelToolResults } from "../../../services/kernel-tool-result-retention";
 import { clearConversationSessionPolicies } from "@tedix/db/queries/conversation-session-policies";
@@ -167,6 +168,11 @@ export const deleteConversationRoute = authed.deleteConversation
 			bucket: context.env.TEDI_R2_BUCKET,
 			rows: purged.evictedToolResults,
 		});
+		await deleteConversationHarnessSubjectTraceBundleArchives(
+			context.env.TEDI_R2_BUCKET,
+			organizationId,
+			[input.conversationId],
+		);
 
 		// Preserve only a content-free compliance receipt outside the purged
 		// conversation ledger. This proves who performed the destructive action

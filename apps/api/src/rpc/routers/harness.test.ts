@@ -19,6 +19,10 @@ import {
 	traceBundles,
 } from "@tedix/db/schema/harness-versions";
 import { organizations } from "@tedix/db/schema/organizations";
+import {
+	osGadgetCode,
+	osGadgetCodeBlobs,
+} from "@tedix/db/schema/os-workspaces";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -34,6 +38,9 @@ import {
 	stampHarnessEvalRecorder,
 } from "./harness";
 import { KERNEL_TRACE_BUNDLE_FILE_NAMES } from "./kernel/kernel-trace-bundle-writer";
+import { readOsGadgetCode } from "../../services/gadget-code-archive";
+import { deleteConversationHarnessSubjectTraceBundleArchives } from "../../services/harness-subject-trace-bundle-archive";
+import { osGadgetCodeSha256 } from "@tedix/db/queries/os-workspaces/gadget-code";
 
 const targetTedi = { id: "tedi-target", organizationId: "org-target" };
 const context = (overrides: Partial<BaseContext>): BaseContext =>
@@ -53,6 +60,8 @@ function routeFixture() {
 			harnessEvalRuns,
 			harnessSubjectTraceBundles,
 			traceBundles,
+			osGadgetCode,
+			osGadgetCodeBlobs,
 			auditEvents,
 			organizationStorageDeletions,
 			organizationStorageWrites,
@@ -801,6 +810,221 @@ describe("harness RPC ownership effects", () => {
 			"Summary b3",
 			"Summary b4",
 		]);
+		expect(get).not.toHaveBeenCalled();
+	});
+
+	test("moves a pilot organization's subject trace bundle bodies to R2 with parity and restore", async () => {
+		const { userContext, sqlite } = routeFixture();
+		const previousDb = env.DB;
+		Object.assign(env, { DB: createD1Facade(sqlite) });
+		onTestFinished(() => {
+			Object.assign(env, { DB: previousDb });
+			sqlite.close();
+		});
+		const objects = new Map<string, Uint8Array<ArrayBuffer>>();
+		const get = vi.fn(async (key: string) => {
+			const body = objects.get(key);
+			return body
+				? {
+						size: body.byteLength,
+						arrayBuffer: async () => body.slice().buffer,
+					}
+				: null;
+		});
+		const put = vi.fn(async (key: string, body: Uint8Array<ArrayBuffer>) => {
+			objects.set(key, body.slice());
+		});
+		const bucket = {
+			put,
+			get,
+			list: async ({ prefix }: { prefix: string }) => ({
+				objects: [...objects.keys()]
+					.filter((key) => key.startsWith(prefix))
+					.map((key) => ({ key })),
+				truncated: false,
+			}),
+			delete: async (keys: string[]) => {
+				for (const key of keys) objects.delete(key);
+			},
+		} as unknown as R2Bucket;
+		userContext.env.TEDI_R2_BUCKET = bucket;
+		const pilotEnv = userContext.env as { TRACE_BUNDLE_R2_PILOT?: string };
+		sqlite.exec(`INSERT INTO harness_subject_trace_bundles (
+				id, subject_kind, subject_id, org_id, conversation_id, run_id, harness_version_id, created_at, outcome, summary, metadata
+			) VALUES
+				('s1', 'kernel', 'kernel:org-target', 'org-target', 'conv-1', 's1', 'v', '2026-09-24', 'success', 'Summary s1', '{"b":2,"a":1}'),
+				('s2', 'kernel', 'kernel:org-target', 'org-target', 'conv-2', 's2', 'v', '2026-09-23', 'failure', 'Summary s2', NULL),
+				('s3', 'kernel', 'kernel:org-target', 'org-target', NULL, 's3', 'v', '2026-09-22', NULL, 'Running', NULL),
+				('o1', 'kernel', 'kernel:org-other', 'org-other', NULL, 'o1', 'v', '2026-09-22', 'success', 'Other', NULL)`);
+		const owner = createRouterClient(harnessContractRouter, {
+			context: userContext,
+		});
+		const operator = createRouterClient(harnessContractRouter, {
+			context: {
+				...userContext,
+				authType: "apikey",
+				user: undefined,
+				apiKey: {
+					id: "move-operator",
+					name: "Move operator",
+					organizationId: "org-target",
+					scopes: ["platform:admin"],
+				},
+			},
+		});
+		const move = (
+			action: "archive" | "parity" | "restore",
+			extra: { afterId?: string } = {},
+		) =>
+			operator.moveTraceBundleBodies({
+				organizationId: "org-target",
+				table: "harness_subject_trace_bundles",
+				action,
+				...extra,
+			});
+
+		await expect(move("archive")).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+		});
+		const before = await move("parity");
+		expect(before).toMatchObject({ rows: 3, matched: 0, unindexed: 3 });
+
+		pilotEnv.TRACE_BUNDLE_R2_PILOT = "org-target";
+		await expect(move("archive")).resolves.toMatchObject({
+			table: "harness_subject_trace_bundles",
+			plane: "r2",
+			rows: 2,
+			changed: 2,
+		});
+		const after = await move("parity");
+		expect(after).toMatchObject({ rows: 3, matched: 2, unindexed: 1 });
+		expect(after.sharedDigest).toBe(before.sharedDigest);
+		sqlite.exec(
+			"UPDATE harness_subject_trace_bundles SET summary = NULL, metadata = NULL WHERE id = 's1'",
+		);
+		get.mockClear();
+		const { bundles } = await owner.listKernelTraceBundles({});
+		expect(bundles.find((row) => row.id === "s1")).toMatchObject({
+			summary: "Summary s1",
+			metadata: { a: 1, b: 2 },
+		});
+		expect(get).toHaveBeenCalledTimes(2);
+		sqlite.exec(
+			`UPDATE harness_subject_trace_bundles SET summary = 'Summary s1', metadata = '{"b":2,"a":1}' WHERE id = 's1'`,
+		);
+
+		delete pilotEnv.TRACE_BUNDLE_R2_PILOT;
+		await expect(move("restore")).resolves.toMatchObject({
+			plane: "shared",
+			changed: 2,
+			conflicts: [],
+		});
+		await expect(move("parity")).resolves.toMatchObject({
+			matched: 0,
+			unindexed: 3,
+			sharedDigest: before.sharedDigest,
+		});
+		get.mockClear();
+		await owner.listKernelTraceBundles({});
+		expect(get).not.toHaveBeenCalled();
+
+		await deleteConversationHarnessSubjectTraceBundleArchives(
+			bucket,
+			"org-target",
+			["conv-1"],
+		);
+		expect([...objects.keys()]).toHaveLength(1);
+		expect([...objects.keys()][0]).toContain("/org-target/conv-2/");
+	});
+
+	test("copies a pilot organization's app code blobs to R2 and reads the verified copy", async () => {
+		const { userContext, sqlite, db } = routeFixture();
+		const previousDb = env.DB;
+		Object.assign(env, { DB: createD1Facade(sqlite) });
+		onTestFinished(() => {
+			Object.assign(env, { DB: previousDb });
+			sqlite.close();
+		});
+		const objects = new Map<string, string>();
+		const get = vi.fn(async (key: string) => {
+			const body = objects.get(key);
+			return body === undefined ? null : { text: async () => body };
+		});
+		const put = vi.fn(async (key: string, body: string) => {
+			objects.set(key, body);
+		});
+		const bucket = { get, put } as unknown as R2Bucket;
+		userContext.env.R2_BUCKET = bucket;
+		const pilotEnv = userContext.env as { GADGET_CODE_R2_PILOT?: string };
+		const files = JSON.stringify({ "client.js": "export default 1" });
+		const sha = await osGadgetCodeSha256(files);
+		sqlite.exec(`PRAGMA foreign_keys = OFF;
+			INSERT INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES
+				('org-target', '${sha}', '${files}', 16, 'now'),
+				('org-other', '${sha}', '${files}', 16, 'now');
+			INSERT INTO os_gadget_code (revision_id, organization_id, gadget_id, files, code_length, files_sha256, created_at) VALUES
+				('rev-1', 'org-target', 'gd-1', '', 16, '${sha}', 'now')`);
+		const operator = createRouterClient(harnessContractRouter, {
+			context: {
+				...userContext,
+				authType: "apikey",
+				user: undefined,
+				apiKey: {
+					id: "move-operator",
+					name: "Move operator",
+					organizationId: "org-target",
+					scopes: ["platform:admin"],
+				},
+			},
+		});
+		const move = (action: "archive" | "parity" | "restore") =>
+			operator.moveTraceBundleBodies({
+				organizationId: "org-target",
+				table: "os_gadget_code_blobs",
+				action,
+			});
+		const scope = { organizationId: "org-target", revisionId: "rev-1" };
+
+		await expect(move("archive")).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+		});
+		await expect(move("restore")).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+		});
+		const before = await move("parity");
+		expect(before).toMatchObject({ rows: 1, matched: 0, unindexed: 1 });
+
+		pilotEnv.GADGET_CODE_R2_PILOT = "org-target";
+		await expect(move("archive")).resolves.toMatchObject({
+			plane: "r2",
+			rows: 1,
+			changed: 1,
+		});
+		const after = await move("parity");
+		expect(after).toMatchObject({ matched: 1, unindexed: 0, mismatched: [] });
+		expect(after.r2Digest).toBe(after.sharedDigest);
+		expect([...objects.keys()]).toEqual([
+			`os-gadget-code-blobs/v1/org-target/${sha}.json`,
+		]);
+
+		// The pilot read serves the R2 copy, not the core files.
+		sqlite.exec(
+			"UPDATE os_gadget_code_blobs SET files = 'core' WHERE organization_id = 'org-target'",
+		);
+		await expect(
+			readOsGadgetCode(db, bucket, userContext.env, scope),
+		).resolves.toMatchObject({ gadgetId: "gd-1", files, filesSha256: sha });
+		// A copy that does not match its hash is never served.
+		objects.set([...objects.keys()][0]!, "tampered");
+		await expect(
+			readOsGadgetCode(db, bucket, userContext.env, scope),
+		).resolves.toMatchObject({ files: "core" });
+
+		delete pilotEnv.GADGET_CODE_R2_PILOT;
+		get.mockClear();
+		await expect(
+			readOsGadgetCode(db, bucket, userContext.env, scope),
+		).resolves.toMatchObject({ files: "core" });
 		expect(get).not.toHaveBeenCalled();
 	});
 

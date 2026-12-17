@@ -138,12 +138,18 @@ export async function getOsGadgetCodeHash(
 	db: DbQueryClient,
 	params: { organizationId: string; revisionId: string },
 ): Promise<
-	| { filesSha256: string | null; codeLength: number; createdAt: string }
+	| {
+			gadgetId: string;
+			filesSha256: string | null;
+			codeLength: number;
+			createdAt: string;
+	  }
 	| undefined
 > {
 	const osGadgetCode = coreTable(db, d1OsGadgetCode);
 	const [row] = await db
 		.select({
+			gadgetId: osGadgetCode.gadgetId,
 			filesSha256: osGadgetCode.filesSha256,
 			codeLength: osGadgetCode.codeLength,
 			createdAt: osGadgetCode.createdAt,

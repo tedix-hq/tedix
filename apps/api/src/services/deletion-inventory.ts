@@ -35,6 +35,8 @@ import {
 	tediTraceBundleArchivePrefix,
 	traceBundleArchivePrefix,
 } from "./trace-bundle-archive";
+import { gadgetCodeArchivePrefix } from "./gadget-code-archive";
+import { harnessSubjectTraceBundleArchivePrefix } from "./harness-subject-trace-bundle-archive";
 import {
 	deleteObjectWorkspaceDocuments,
 	organizationWorkspaceDeletionScopes,
@@ -379,6 +381,11 @@ export function inventoryOwnerDeletion(
 				{
 					kind: "r2-prefix",
 					binding: "TEDI_R2_BUCKET",
+					prefix: harnessSubjectTraceBundleArchivePrefix(organizationId),
+				},
+				{
+					kind: "r2-prefix",
+					binding: "TEDI_R2_BUCKET",
 					prefix: harnessEvalResultArchivePrefix(organizationId),
 				},
 				{
@@ -397,6 +404,7 @@ export function inventoryOwnerDeletion(
 					`os-sheet-blocks/v2/${organizationId}/`,
 					`os-output-assets/v1/${organizationId}/`,
 					`os-gadget-executions/v1/${encodeURIComponent(organizationId)}/`,
+					gadgetCodeArchivePrefix(organizationId),
 					`audit-exports/v1/${organizationId}/`,
 				].map((prefix) => ({
 					kind: "r2-prefix" as const,

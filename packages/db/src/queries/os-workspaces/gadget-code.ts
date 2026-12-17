@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -112,6 +112,31 @@ export function buildOsGadgetRevisionCodeStatements(
 	return params.guardD1PreviousWrite
 		? ([statements[1], statements[0]] as const)
 		: statements;
+}
+
+/** One organization's code blobs in hash order, for an operator's paced move to R2. */
+export async function listOrganizationOsGadgetCodeBlobs(
+	db: DbQueryClient,
+	params: { organizationId: string; afterSha256?: string; limit: number },
+) {
+	const osGadgetCodeBlobs = coreTable(db, d1OsGadgetCodeBlobs);
+	return db
+		.select({
+			sha256: osGadgetCodeBlobs.sha256,
+			files: osGadgetCodeBlobs.files,
+			codeLength: osGadgetCodeBlobs.codeLength,
+		})
+		.from(osGadgetCodeBlobs)
+		.where(
+			and(
+				eq(osGadgetCodeBlobs.organizationId, params.organizationId),
+				params.afterSha256 === undefined
+					? undefined
+					: gt(osGadgetCodeBlobs.sha256, params.afterSha256),
+			),
+		)
+		.orderBy(asc(osGadgetCodeBlobs.sha256))
+		.limit(params.limit);
 }
 
 /**

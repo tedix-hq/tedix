@@ -2524,6 +2524,10 @@
 		{
 			"name": "20261217203538_muscle_memory_unique_name/migration.sql",
 			"sha256": "9ae1fbd1d2feba743486f0cb2875849ba5d81457e5e390d6de39f785fded41fe"
+		},
+		{
+			"name": "20261217210353_harness-subject-trace-bundle-archive-index/migration.sql",
+			"sha256": "3bb3ebceef97f3003b8fa6d1a717fe9eb8664dc356d78d65ab12afe20baa3638"
 		}
 	]
 }

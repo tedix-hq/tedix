@@ -4598,6 +4598,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"summary": "value",
 			"outcome": "value",
 			"metadata": "json",
+			"archive_body_sha256": "value",
+			"archive_body_bytes": "value",
 			"created_at": "value"
 		}
 	},

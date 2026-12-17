@@ -520,6 +520,27 @@ the R2 copy is indexed by `archive_body_sha256` and `archive_body_bytes`.
 - Retirement of the core columns is a separate change that needs the
   Database owner's approval on Work fe15f4fb.
 
+`harness_subject_trace_bundles` and `os_gadget_code_blobs` use the same
+operation with `table` set to the table name.
+
+- `harness_subject_trace_bundles` follows `trace_bundles`: the same
+  `TRACE_BUNDLE_R2_PILOT` switch, R2 index columns, `archive`, `parity` and
+  `restore`. Copies live under one prefix per conversation, so a conversation
+  purge also deletes its copies. A later write that changes the body clears
+  the index, and the next `archive` page copies it again. New bundles are
+  copied by the next `archive` page, not at write time.
+- `os_gadget_code_blobs` rows are keyed by the sha256 of their files, so the
+  core row already names its R2 copy (`os-gadget-code-blobs/v1/<org>/<sha256>.json`
+  in `R2_BUCKET`) and needs no index. The blob row stays in the same core
+  batch as its `os_gadget_code` and `os_gadget_revisions` rows. For the
+  organization named in `GADGET_CODE_R2_PILOT`, the API's code reads
+  (`loadAppRuntimeRevision` and `gadgets.getCode`) serve the R2 copy only
+  after checking it against that hash. With no copy yet, the read uses core
+  and then copies it. `archive` copies, `parity` compares, and removing the
+  variable is the restore. Workspace and tedi-runtime readers still read
+  core. When the core files are retired, the R2 copy must be written and
+  verified before the row is cleared.
+
 | table                           | owner area   | scope             | access                                                                                                             | atomic partners                                 | retention                        | reason                                                                                                                                                                                                                                       |
 | ------------------------------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agent_session_events`          | Database     | organization+user | W: —<br>R: agent-session-turn-reads.ts                                                                             | —                                               | append-only, no retention policy | Large body/bundle payload; keep a small core row (ids, hash, R2 key) and store the body in R2.                                                                                                                                               |
