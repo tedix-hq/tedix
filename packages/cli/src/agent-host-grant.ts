@@ -265,7 +265,6 @@ async function hostStores(
 				if (entry.isFile() && entry.name.endsWith(".json"))
 					addFile(join(entry.parentPath, entry.name));
 	} else {
-		addFile(join(data, "opencode", "mcp-auth.json"));
 		const directory = join(data, "opencode");
 		if (existsSync(directory)) {
 			const { Database } = await import("bun:sqlite");
@@ -285,8 +284,6 @@ async function hostStores(
 							"SELECT id, value FROM credential WHERE integration_id = ? AND active = 1",
 						)
 						.all(integration);
-					// OpenCode 2 uses its active database credential, not a legacy file.
-					if (activeOnly && rows.length) stores.length = 0;
 					for (const row of rows) {
 						stores.push({
 							read: () => {

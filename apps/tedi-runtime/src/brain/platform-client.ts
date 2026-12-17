@@ -1,3 +1,4 @@
+import { formatTraceparent } from "@tedix/mcp-shared/trace-context";
 /**
  * PlatformClient — Tedix oRPC API contract + HTTP implementation.
  *
@@ -540,18 +541,10 @@ export class HttpPlatformClient implements PlatformClient {
 		const headers = await this.getHeaders();
 		signal?.throwIfAborted();
 		const procedurePath = procedure.replace(/\./g, "/");
-		// Episode trace (P0.2): when the runtime has bound the active turn's id via
-		// setEpisodeTrace(), propagate it as X-Trace-Id so apps/api stamps every
-		// cognitive write (decision/skill/memory) with the SAME id as the turn's
-		// other runtime events — making one tedi turn replayable as one episode.
-		// Fall back to a per-call random id only when no turn is bound (preserves
-		// prior behavior for out-of-turn calls).
-		if (this.episodeTrace) {
-			headers["X-Trace-Id"] = this.episodeTrace;
-			headers["X-Tedix-Trace-Id"] = this.episodeTrace;
-		} else {
-			headers["X-Tedix-Trace-Id"] = randomUUID();
-		}
+		// Keep cognitive writes on the active turn's trace.
+		headers.traceparent =
+			(this.episodeTrace && formatTraceparent(this.episodeTrace)) ||
+			formatTraceparent(randomUUID())!;
 
 		return callRpc<T>([router, ...procedurePath.split("/")], input, {
 			apiUrl: this.apiBaseUrl,

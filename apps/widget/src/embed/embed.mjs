@@ -426,9 +426,7 @@ import {
 				? translation.conversationStarters
 				: Array.isArray(options.conversationStarters)
 					? options.conversationStarters
-					: Array.isArray(options.prompts)
-						? options.prompts
-						: []
+					: []
 		)
 			.filter((prompt) => typeof prompt === "string" && prompt.trim())
 			.map((prompt) => prompt.trim().slice(0, 240))

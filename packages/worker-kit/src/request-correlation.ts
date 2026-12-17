@@ -2,17 +2,25 @@ const TRACE_ID =
 	/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 
 /** Correlation is diagnostic only. Never retain arbitrary header content. */
-export function requestTraceId(headers: Headers): string {
-	const parent = /^00-([a-f0-9]{32})-[a-f0-9]{16}-[a-f0-9]{2}$/.exec(
-		headers.get("traceparent") ?? "",
+export function traceIdFromHeaders(headers: Headers): string | undefined {
+	const parent = /^00-([a-f0-9]{32})-(?!0{16})[a-f0-9]{16}-[a-f0-9]{2}$/.exec(
+		headers.get("traceparent")?.trim().toLowerCase() ?? "",
 	)?.[1];
-	const parentId =
-		parent && !/^0+$/.test(parent)
-			? parent.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5")
-			: undefined;
-	const inbound =
-		parentId ?? headers.get("X-Tedix-Trace-Id") ?? headers.get("X-Trace-Id");
-	return inbound && TRACE_ID.test(inbound) ? inbound : crypto.randomUUID();
+	return parent && !/^0+$/.test(parent)
+		? parent.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5")
+		: undefined;
+}
+
+export function requestTraceId(headers: Headers): string {
+	return traceIdFromHeaders(headers) ?? crypto.randomUUID();
+}
+
+function setTraceparent(headers: Headers, traceId: string) {
+	const span = crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+	headers.set(
+		"traceparent",
+		`00-${traceId.replaceAll("-", "").toLowerCase()}-${span}-01`,
+	);
 }
 
 export function correlatedRequest(request: Request): {
@@ -20,9 +28,9 @@ export function correlatedRequest(request: Request): {
 	traceId: string;
 } {
 	const headers = new Headers(request.headers);
-	const traceId = requestTraceId(headers);
-	headers.set("X-Tedix-Trace-Id", traceId);
-	headers.set("X-Trace-Id", traceId);
+	const inbound = traceIdFromHeaders(headers);
+	const traceId = inbound ?? crypto.randomUUID();
+	if (!inbound) setTraceparent(headers, traceId);
 	return { request: new Request(request, { headers }), traceId };
 }
 
@@ -34,10 +42,8 @@ export async function correlatedErrorResponse(
 ): Promise<Response> {
 	if (response.status < 400) return response;
 	const headers = new Headers(response.headers);
-	const existingTraceId = headers.get("X-Tedix-Trace-Id");
-	if (existingTraceId && TRACE_ID.test(existingTraceId))
-		traceId = existingTraceId;
-	headers.set("X-Tedix-Trace-Id", traceId);
+	traceId = traceIdFromHeaders(headers) ?? traceId;
+	setTraceparent(headers, traceId);
 	headers.delete("content-length");
 	if (
 		includeOrpcData &&
@@ -48,7 +54,7 @@ export async function correlatedErrorResponse(
 			if (body && typeof body === "object" && !Array.isArray(body)) {
 				if (typeof body.traceId === "string" && TRACE_ID.test(body.traceId)) {
 					traceId = body.traceId;
-					headers.set("X-Tedix-Trace-Id", traceId);
+					setTraceparent(headers, traceId);
 				}
 				const envelope = body.json as Record<string, unknown> | undefined;
 				if (

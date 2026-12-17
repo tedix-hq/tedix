@@ -147,7 +147,8 @@ describe("artifact gateway", () => {
 						"X-Tedix-Tedi-Id": "tedi-secret",
 						"X-Tedix-Tedi-Scopes": "admin",
 						"X-Tedix-Tenant-Id": "tenant-secret",
-						"X-Trace-Id": "trace-safe",
+						traceparent:
+							"00-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa-0123456789abcdef-01",
 					},
 				}),
 				gateway(async (request) => {
@@ -173,7 +174,9 @@ describe("artifact gateway", () => {
 			]) {
 				expect(forwarded?.headers.has(name)).toBe(false);
 			}
-			expect(forwarded?.headers.get("X-Trace-Id")).toBe("trace-safe");
+			expect(forwarded?.headers.get("traceparent")).toBe(
+				"00-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa-0123456789abcdef-01",
+			);
 		},
 	);
 

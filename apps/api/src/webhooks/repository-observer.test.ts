@@ -1,4 +1,8 @@
 import {
+	formatTraceparent,
+	inboundTraceIdFromHeaders,
+} from "@tedix/mcp-shared/trace-context";
+import {
 	afterEach,
 	beforeEach,
 	describe,
@@ -272,7 +276,7 @@ describe("authenticated observer HTTP error boundary", () => {
 				headers: {
 					Authorization: `Bearer ${token}`,
 					"Content-Type": "application/json",
-					"X-Tedix-Trace-Id": traceId,
+					traceparent: formatTraceparent(traceId)!,
 				},
 				body: JSON.stringify(body),
 			},
@@ -283,7 +287,7 @@ describe("authenticated observer HTTP error boundary", () => {
 		const response = await notify();
 		expect(response.status).toBe(202);
 		expect(await response.json()).toEqual(receipt);
-		expect(response.headers.get("X-Tedix-Trace-Id")).toBe(traceId);
+		expect(inboundTraceIdFromHeaders(response.headers)).toBe(traceId);
 		expect(verifyGithubActionsWorkloadToken).toHaveBeenCalledWith(token, {
 			expectedAudience: "tedix:repository-observer",
 			expectedSubject: "repo:example/product:ref:refs/heads/main",
@@ -311,7 +315,7 @@ describe("authenticated observer HTTP error boundary", () => {
 			expect(await response.json()).toEqual({
 				error: "Internal Server Error",
 			});
-			expect(response.headers.get("X-Tedix-Trace-Id")).toBe(traceId);
+			expect(inboundTraceIdFromHeaders(response.headers)).toBe(traceId);
 			expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
 				"PRIVATE",
 			);

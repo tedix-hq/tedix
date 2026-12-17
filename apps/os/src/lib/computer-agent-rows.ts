@@ -68,10 +68,7 @@ function sessionProvider(attempt: WorkAttemptProjection["attempt"]) {
 	};
 }
 
-/**
- * A host report owns its sessions. Running Attempts enrich them and provide
- * a fallback for older reports. Tasks without a named session stay visible.
- */
+/** Running Attempts fill the gap between a session starting and the next host report. */
 export function computerAgentRows(
 	group: RunnerMachineGroup,
 	running: readonly WorkAttemptProjection[],
@@ -116,10 +113,6 @@ export function computerAgentRows(
 		}
 	}
 
-	const legacyHosts = hosts.filter(
-		(lane) => !lane.duty?.activity?.hostedSessions,
-	);
-	const unplaced: HostedSession[] = [];
 	// Sessions the host report does not count yet; they never reduce its
 	// unlisted-task count, so a later report that counts them is not doubled.
 	const uncounted = new Set<HostedSession>();
@@ -141,7 +134,6 @@ export function computerAgentRows(
 			),
 		);
 		if (host) owned.get(host)!.push(session);
-		else if (legacyHosts.length > 0) unplaced.push(session);
 		else {
 			const fallback =
 				hosts.find((lane) => lane.executor === source.executor) ?? hosts[0];
@@ -150,20 +142,6 @@ export function computerAgentRows(
 				owned.get(fallback)!.push(session);
 			}
 		}
-	}
-	// Older reports list at most three task IDs and no sessions, so an
-	// unlisted session may belong to any of them. It still runs on this
-	// computer: show it, and count it against one host's unlisted tasks so
-	// the host's leftover row does not count it again.
-	for (const lane of legacyHosts) {
-		const room =
-			laneTaskCount(lane) - (lane.duty?.activity?.current.length ?? 0);
-		if (room > 0) owned.get(lane)!.push(...unplaced.splice(0, room));
-	}
-	// A report that has not caught up with a session cannot count it either.
-	if (unplaced.length > 0) {
-		for (const session of unplaced) uncounted.add(session);
-		owned.get(legacyHosts[0]!)!.push(...unplaced);
 	}
 
 	type Entry =

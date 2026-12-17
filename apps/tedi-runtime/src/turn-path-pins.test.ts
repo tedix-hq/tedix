@@ -71,7 +71,7 @@ import {
 				"Content-Type": "application/json",
 				"Mcp-Method": "tools/call",
 				"Mcp-Name": "run_tedi_turn",
-				"X-Trace-Id": "trace-2",
+				traceparent: "00-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa-0123456789abcdef-01",
 				"Mcp-Protocol-Version": "2026-07-28",
 				[TEDI_MCP_AUTH_CONTEXT_HEADER]: encodeTediMcpCaller({
 					method: "service",
@@ -106,7 +106,7 @@ import {
 	);
 	assert.equal(mcp.status, 200, await mcp.clone().text());
 	assert.equal(durable[1]?.text, "hello from mcp");
-	assert.equal(durable[1]?.traceId, "trace-2");
+	assert.equal(durable[1]?.traceId, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
 	assert.equal(durable[1]?.gatewayAttributionRunId, "skill-run-1");
 }
 

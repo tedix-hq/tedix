@@ -1,3 +1,4 @@
+import { parseTraceparentTraceId } from "@tedix/mcp-shared/trace-context";
 import { emitDispatchReadPhase } from "./dispatch-read-trace";
 import { appendFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -94,7 +95,7 @@ export function gatewayTrafficFetch(
 		const headers = new Headers(
 			init?.headers ?? (input instanceof Request ? input.headers : undefined),
 		);
-		const traceId = headers.get("x-trace-id");
+		const traceId = parseTraceparentTraceId(headers.get("traceparent"));
 		emitDispatchReadPhase("http-sent", { traceId });
 		return fetcher(input, init).then(
 			(response) => {

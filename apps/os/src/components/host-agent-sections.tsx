@@ -14,13 +14,9 @@ import {
 import { Text } from "./kumo/text";
 import { useNewestStep } from "./host-agent-updates";
 
-export const MISSING_CLI_REPORT = Symbol();
-const MISSING_CLI_REPORT_TOOLTIP =
-	"this machine runs an older CLI that does not report this";
-
 export type TableSectionRow = {
 	id: string;
-	cells: (ReactNode | typeof MISSING_CLI_REPORT)[];
+	cells: ReactNode[];
 };
 
 export function TableSection({
@@ -61,13 +57,8 @@ export function TableSection({
 											key={columns[index]}
 											label={columns[index]}
 											className="whitespace-normal"
-											title={
-												cell === MISSING_CLI_REPORT
-													? MISSING_CLI_REPORT_TOOLTIP
-													: undefined
-											}
 										>
-											{cell === MISSING_CLI_REPORT ? null : cell}
+											{cell}
 										</TableCell>
 									))}
 								</TableRow>

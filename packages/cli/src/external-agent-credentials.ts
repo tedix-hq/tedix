@@ -81,11 +81,7 @@ function findStoredSession(
 	return matches[0];
 }
 
-/**
- * The profile slot holding this session, else the slot its harness would use.
- * A bare TEDIX_AGENT_SESSION id resolves under the detected harness, so it may
- * name a session stored in the shared slot rather than its harness slot.
- */
+/** A bare session ID can also name a session in the shared workspace profile. */
 export function sessionProfile(
 	workspace: string,
 	sessionKey: string | undefined,
@@ -336,7 +332,7 @@ async function issueSessionCredential(
 	// Heartbeats must not queue behind the dispatcher's renewal, which may be
 	// waiting out an exchange rate-limit window for this same session.
 	if (
-		cached?.validUntil !== undefined &&
+		cached &&
 		options.reuseValidCredentialForMs !== undefined &&
 		cached.validUntil - Date.now() > options.reuseValidCredentialForMs
 	)

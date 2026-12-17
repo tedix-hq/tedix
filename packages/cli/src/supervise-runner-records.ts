@@ -131,17 +131,6 @@ export function enrolledRunnerKey(
 	return derived;
 }
 
-/**
- * The key a lane kept before the workspace joined it. `moveDispatcherLane`
- * moves a lane's saved state from this folder name to `runnerKey`'s.
- */
-export function workspacelessRunnerKey(
-	runner: Pick<RunnerDuty, "organization" | "executor"> &
-		Partial<Pick<RunnerDuty, "project" | "repo">>,
-) {
-	return laneHash(`${runner.organization}:${laneScope(runner)}`);
-}
-
 /** Repository Work can use duties sharing the matching checkout. Otherwise a
  * project-specific duty takes precedence over organization-wide duties. */
 export function runnersForWork(

@@ -52,13 +52,8 @@ export function parseTraceparentTraceId(
 	const m = TRACEPARENT_RE.exec(traceparent.trim().toLowerCase());
 	if (!m) return null;
 	const traceId = m[1]!;
-	if (traceId === "0".repeat(32)) return null;
+	if (traceId === "0".repeat(32) || m[2] === "0".repeat(16)) return null;
 	return hex32ToUuid(traceId);
-}
-
-function nonBlankHeader(headers: Headers, name: string): string | undefined {
-	const value = headers.get(name)?.trim();
-	return value ? value : undefined;
 }
 
 /**
@@ -69,11 +64,7 @@ function nonBlankHeader(headers: Headers, name: string): string | undefined {
 export function inboundTraceIdFromHeaders(
 	headers: Headers,
 ): string | undefined {
-	return (
-		parseTraceparentTraceId(headers.get("traceparent")) ??
-		nonBlankHeader(headers, "x-trace-id") ??
-		nonBlankHeader(headers, "x-tedix-trace-id")
-	);
+	return parseTraceparentTraceId(headers.get("traceparent")) ?? undefined;
 }
 
 /** Extract the MCP SEP-414 trace metadata object from one JSON-RPC request. */
@@ -114,9 +105,7 @@ export function formatTraceparent(
 
 /**
  * Resolve the inbound traceId, preferring (in order): the W3C `traceparent`
- * header, the MCP SEP-414 `params._meta.traceparent`, the legacy `X-Trace-Id`
- * header, then a freshly generated UUID. Keeps `X-Trace-Id` as a
- * backwards-compatible source.
+ * header, the MCP SEP-414 `params._meta.traceparent`, then a fresh UUID.
  */
 export function resolveInboundTraceId(
 	headers: Headers,
@@ -128,8 +117,6 @@ export function resolveInboundTraceId(
 		typeof mcpMeta?.traceparent === "string" ? mcpMeta.traceparent : undefined;
 	const fromMcpMeta = parseTraceparentTraceId(metaTraceparent);
 	if (fromMcpMeta) return fromMcpMeta;
-	const xTrace = nonBlankHeader(headers, "x-trace-id");
-	if (xTrace) return xTrace;
 	return crypto.randomUUID();
 }
 

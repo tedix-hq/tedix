@@ -13,7 +13,7 @@ product configuration is an example, not an installation inventory.
 ## Correlate a report
 
 Open **Details** beside a failed Activity or Decisions read and copy its support reference.
-API and MCP HTTP errors carry `X-Tedix-Trace-Id`; oRPC errors also carry
+API and MCP HTTP errors carry the trace ID in the second field of `traceparent`; oRPC errors also carry
 `json.data.traceId`. MCP tool failures carry `_meta["com.tedix/traceId"]`, including
 failures transported with HTTP 200. Search Workers logs for that identifier. Generated
 references are diagnostic metadata and confer no access. Input headers are

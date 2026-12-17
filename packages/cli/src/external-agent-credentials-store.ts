@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
 	chmodSync,
-	existsSync,
 	mkdirSync,
 	readFileSync,
 	renameSync,
@@ -9,14 +8,10 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { CLI_VERSION, IS_STANDALONE_BUILD } from "./shared";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	type CachedAgentCredential,
-	credentialUsableUntil,
 	type ExternalAgentStoreOptions,
-	MINIMUM_SESSION_STORE_CLI_VERSION,
-	requireSessionStoreVersion,
 	resolveStoreDir,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
@@ -42,7 +37,7 @@ export function readCredential(
 	options?: ExternalAgentStoreOptions,
 ): CachedAgentCredential | undefined {
 	const credential = readStoredCredential(workspace, binding, options);
-	return credential && credentialUsableUntil(credential) > Date.now()
+	return credential && credential.validUntil > Date.now()
 		? credential
 		: undefined;
 }
@@ -74,19 +69,17 @@ export function readStoredCredential(
 		!Number.isFinite(value.expiresAt)
 	)
 		throw new Error("Invalid session credential file");
-	if (typeof value.minimumCliVersion !== "string")
-		throw new Error("Missing session credential CLI version");
-	requireSessionStoreVersion(value.minimumCliVersion);
-	const credential: CachedAgentCredential = {
+	if (
+		typeof value.validUntil !== "number" ||
+		!Number.isFinite(value.validUntil)
+	)
+		return undefined;
+	return {
 		binding,
 		accessToken: value.accessToken,
 		expiresAt: value.expiresAt,
-		...(typeof value.validUntil === "number" &&
-		Number.isFinite(value.validUntil)
-			? { validUntil: value.validUntil }
-			: {}),
+		validUntil: value.validUntil,
 	};
-	return credential;
 }
 
 export function writeCredential(
@@ -104,9 +97,6 @@ export function writeCredential(
 			temp,
 			JSON.stringify({
 				version: 1,
-				minimumCliVersion: IS_STANDALONE_BUILD
-					? MINIMUM_SESSION_STORE_CLI_VERSION
-					: CLI_VERSION,
 				...credential,
 			}),
 			{ mode: 0o600, flag: "wx" },
@@ -115,58 +105,6 @@ export function writeCredential(
 	} finally {
 		rmSync(temp, { force: true });
 	}
-}
-
-/** Never reuse or copy legacy tokens. Keep unexpired entries for older readers. */
-export function pruneCompanionCredentials(
-	options?: ExternalAgentStoreOptions,
-): number {
-	const path = join(
-		resolveStoreDir(options),
-		"external-agent-credentials.json",
-	);
-	if (!existsSync(path)) return 0;
-	let value: unknown;
-	try {
-		value = JSON.parse(readFileSync(path, "utf8"));
-	} catch {
-		throw new Error(
-			"Could not read the companion credential file for expiry cleanup",
-		);
-	}
-	if (!isRecord(value)) throw new Error("Invalid companion credential file");
-	const retained: Record<string, Record<string, unknown>> = {};
-	let count = 0;
-	for (const [slot, entries] of Object.entries(value)) {
-		if (!isRecord(entries))
-			throw new Error("Invalid companion credential entries");
-		for (const [binding, entry] of Object.entries(entries)) {
-			if (
-				!isRecord(entry) ||
-				typeof entry.expiresAt !== "number" ||
-				!Number.isFinite(entry.expiresAt)
-			)
-				throw new Error("Invalid companion credential expiry");
-			if (entry.expiresAt > Date.now()) {
-				(retained[slot] ??= {})[binding] = entry;
-				count++;
-			}
-		}
-	}
-	if (count === 0) rmSync(path);
-	else {
-		const temp = `${path}.${randomUUID()}.tmp`;
-		try {
-			writeFileSync(temp, JSON.stringify(retained), {
-				mode: 0o600,
-				flag: "wx",
-			});
-			renameSync(temp, path);
-		} finally {
-			rmSync(temp, { force: true });
-		}
-	}
-	return count;
 }
 
 // Credential secrets stay outside profile/session objects exposed by status commands.

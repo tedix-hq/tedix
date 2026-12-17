@@ -183,7 +183,7 @@ export interface ToolExecutionContext<TConfig = unknown> {
 	/** Unique request ID for tracing */
 	requestId: string;
 
-	/** Per-request trace ID for cross-layer correlation (propagated via X-Trace-Id header) */
+	/** Per-request trace ID propagated via traceparent. */
 	traceId?: string;
 
 	/** Optional W3C tracestate chain preserved for outbound MCP hops. */

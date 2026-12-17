@@ -1,3 +1,4 @@
+import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
 import {
 	type WorkstationBootstrapReadiness,
 	type WorkstationCapability,
@@ -337,7 +338,7 @@ async function callWorkstation(
 	const traceId =
 		typeof input.traceId === "string" && input.traceId.trim()
 			? input.traceId.trim()
-			: null;
+			: undefined;
 	try {
 		const response = await env.TEDI_SERVICE.fetch(
 			new Request(`https://tedi/api/admin/workstation/${path}`, {
@@ -350,7 +351,7 @@ async function callWorkstation(
 					"X-Tedix-Host": tediHostForSlug(identity.slug, env),
 					"X-Tedix-Org-Id": identity.orgId ?? "",
 					"X-Tedix-Tedi-Id": identity.tediId,
-					...(traceId ? { "X-Trace-Id": traceId } : {}),
+					...outboundTraceMeta(traceId),
 					[WORKSTATION_HEADER]: "true",
 					...(path === "process/start" && options.conversationProvenance
 						? {

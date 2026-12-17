@@ -18,10 +18,7 @@ import {
 	memory,
 	resetsIn,
 } from "./host-agent-updates";
-import {
-	MISSING_CLI_REPORT,
-	type TableSectionRow,
-} from "./host-agent-sections";
+import type { TableSectionRow } from "./host-agent-sections";
 
 const pauseLabels = {
 	budget: "Quota pause",
@@ -121,9 +118,9 @@ export function machineRows(
 				lanes.length
 					? `${lanes.filter((lane) => lane.running).length}/${lanes.length} runners running`
 					: "No runner has reported recently",
-				cliVersion ?? MISSING_CLI_REPORT,
+				cliVersion,
 				<time dateTime={lastReport}>{absoluteTime(lastReport)}</time>,
-				writeEnabled == null ? MISSING_CLI_REPORT : writeEnabled ? "On" : "Off",
+				writeEnabled == null ? null : writeEnabled ? "On" : "Off",
 				memory(machine?.availableMemoryBytes),
 				memory(machine?.minAvailableMemoryBytes),
 				machine?.holdReason || laneHolds.length ? (

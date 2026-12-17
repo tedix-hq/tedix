@@ -1,3 +1,4 @@
+import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
 import { OrgIdParamSchema } from "@tedix/api-contract/schemas/common";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
@@ -346,7 +347,7 @@ export async function buildRpcToolRequest(
 		const value = metaString(ctx.requestMeta, metaKey);
 		if (value) headers[headerName] = value.slice(0, 512);
 	}
-	if (ctx.traceId) headers["X-Tedix-Trace-Id"] = ctx.traceId;
+	Object.assign(headers, outboundTraceMeta(ctx.traceId));
 	if (ctx.executionId) {
 		headers["X-Tedix-Mcp-Execution-Id"] = ctx.executionId;
 	}

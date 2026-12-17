@@ -91,8 +91,7 @@ export const WorkMapLaneSchema = z.object({
 	reportedAt: z.iso.datetime().nullable(),
 	ageSeconds: z.number().int().min(0).nullable(),
 	downAfterSeconds: z.number().int().positive(),
-	/** False when inferred from runner reports by a CLI without its own heartbeat. */
-	heartbeat: z.boolean(),
+	heartbeat: z.literal(true),
 });
 export type WorkMapLane = z.infer<typeof WorkMapLaneSchema>;
 

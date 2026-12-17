@@ -132,34 +132,6 @@ it("keeps valid assistant steps when an aborted or streaming step lacks tokens",
 	]);
 });
 
-it("still reads OpenCode 1 step usage from a marked export", () => {
-	const marker = "legacy-turn";
-	const tag = `<!-- tedix-turn:${Buffer.from(marker).toString("base64url")} -->`;
-	const exported = {
-		info: { id },
-		messages: [
-			{ info: { role: "user" }, parts: [{ type: "text", text: tag }] },
-			{
-				info: { role: "assistant", modelID: "legacy-model" },
-				parts: [
-					{ type: "step-start" },
-					{ type: "step-finish", tokens: { input: 10, output: 3 } },
-				],
-			},
-		],
-	};
-	expect(openCodeExportUsage(exported, id, marker)).toEqual([
-		{
-			model: "legacy-model",
-			input: 10,
-			output: 3,
-			cached: 0,
-			cacheWrite: 0,
-			reasoning: 0,
-		},
-	]);
-});
-
 function fixture() {
 	const dir = mkdtempSync(join(tmpdir(), "opencode-lane-test-"));
 	dirs.push(dir);
@@ -181,7 +153,7 @@ function openCodeAgent(dir: string, turn: string) {
 			`if (process.argv[2] !== 'acp') {
   const path = ${JSON.stringify(join(dir, "export"))};
   const fs = require('node:fs');
-  if (process.argv[2] !== 'export' || !fs.existsSync(path)) process.exit(1);
+  if (process.argv[2] !== 'session' || process.argv[3] !== 'export' || !fs.existsSync(path)) process.exit(1);
   process.stdout.write(fs.readFileSync(path));
   process.exit(0);
 }

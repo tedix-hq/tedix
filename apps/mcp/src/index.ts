@@ -46,6 +46,7 @@ import {
 import { extractMcpToolCallName } from "./mcp-access";
 import {
 	requestTraceId,
+	traceIdFromHeaders,
 	correlatedErrorResponse,
 } from "@tedix/worker-kit/request-correlation";
 import {
@@ -381,7 +382,7 @@ async function fetchWithCorrelation(
 		// Scanner probes (/, /robots.txt, unknown /.well-known/ paths) hit no route.
 		log.debug("[MCP] unmatched route", {
 			event: "tedix.mcp.unmatched_route",
-			traceId: response.headers.get("X-Tedix-Trace-Id") ?? undefined,
+			traceId: traceIdFromHeaders(response.headers),
 			httpStatus: response.status,
 			method,
 			route: routeLabel,
@@ -390,7 +391,7 @@ async function fetchWithCorrelation(
 	} else if (expiredTokenChallenge) {
 		log.info("[MCP] expired token; client asked to refresh", {
 			event: "tedix.mcp.token_refresh_challenge",
-			traceId: response.headers.get("X-Tedix-Trace-Id") ?? undefined,
+			traceId: traceIdFromHeaders(response.headers),
 			httpStatus: response.status,
 			method,
 			route: routeLabel,
@@ -400,7 +401,7 @@ async function fetchWithCorrelation(
 		const serverError = response.status >= 500;
 		const fields = {
 			event: "tedix.mcp.error",
-			traceId: response.headers.get("X-Tedix-Trace-Id") ?? undefined,
+			traceId: traceIdFromHeaders(response.headers),
 			httpStatus: response.status,
 			method,
 			route: routeLabel,

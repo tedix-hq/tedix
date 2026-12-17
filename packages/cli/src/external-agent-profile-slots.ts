@@ -7,17 +7,13 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { CLI_VERSION, IS_STANDALONE_BUILD } from "./shared";
 import { resolveCliSelectors } from "./organization-target";
 import { beginFileLock } from "./local-file-lock";
 import {
 	type CachedAgentCredential,
-	credentialUsableUntil,
 	type ExternalAgentStore,
 	type ExternalAgentStoreOptions,
-	MINIMUM_SESSION_STORE_CLI_VERSION,
 	type PendingBootstrapApproval,
-	requireSessionStoreVersion,
 	resolveStoreDir,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
@@ -25,7 +21,6 @@ import {
 import {
 	credentialBinding,
 	credentialPath,
-	pruneCompanionCredentials,
 	readCredential,
 	readStoredCredential,
 	writeCredential,
@@ -92,37 +87,6 @@ export function storedSessionByKey(
 	return session?.externalSessionKey === key ? session : undefined;
 }
 
-/**
- * Store slot holding the principal a harness session acts as on a workspace.
- *
- * A machine principal (`local-<user>-<host>`) serves every harness. A legacy
- * principal named for one harness (`codex-gtm-…`) serves only that family, so
- * another harness gets its own principal in a `<workspace>#<family>` slot
- * instead of borrowing it, even for a session an older CLI stored there.
- *
- * A lane store holds only the slot its dispatcher copied, so a harness slot
- * with no shared profile beside it is still that harness's slot.
- */
-function slotServesSession(
-	slot: string,
-	principalKey: string,
-	aliases: Record<string, string> | undefined,
-	sessionKey: string | undefined,
-): boolean {
-	if (!principalServesSession(principalKey, sessionKey)) return false;
-	const family = sessionKey?.includes(":")
-		? harnessFamily(sessionKey)
-		: undefined;
-	if (!family) return true;
-	const slotFamily =
-		profileSlotFamily(slot) ??
-		Object.entries(aliases ?? {})
-			.find(([, target]) => target === slot)?.[0]
-			?.split("@")[0]
-			?.split("#")[1];
-	return !slotFamily || slotFamily === family;
-}
-
 export function externalAgentProfileSlot(
 	workspace: string,
 	sessionKey?: string,
@@ -133,27 +97,15 @@ export function externalAgentProfileSlot(
 		workspace,
 		organization: options?.organization,
 	});
-	const principals = Object.entries(store.workspaces).filter(
-		([slot, profile]) =>
-			slot.startsWith(`${workspace}@principal-`) &&
-			slotServesSession(slot, profile.key, store.profileAliases, sessionKey) &&
-			(!organization || profileNamesOrganization(profile, organization)),
-	);
-	const matching = Object.entries(store.workspaces).filter(
+	const candidates = Object.entries(store.workspaces).filter(
 		([slot, profile]) =>
 			profileSlotWorkspace(slot) === workspace &&
-			slotServesSession(slot, profile.key, store.profileAliases, sessionKey) &&
-			(!organization || profileNamesOrganization(profile, organization)) &&
-			sessionKey &&
-			storedSessionByKey(profile, sessionKey),
+			principalServesSession(profile.key, sessionKey) &&
+			(!organization || profileNamesOrganization(profile, organization)),
 	);
-	const exact = matching.filter(
-		([, profile]) =>
-			sessionKey &&
-			storedSessionByKey(profile, sessionKey)?.externalSessionKey ===
-				sessionKey,
+	const recorded = candidates.filter(
+		([, profile]) => sessionKey && storedSessionByKey(profile, sessionKey),
 	);
-	const recorded = exact.length ? exact : matching;
 	if (recorded.length > 1) {
 		const selected = recorded.filter(
 			([, profile]) => profile.key === options?.principalKey,
@@ -164,43 +116,23 @@ export function externalAgentProfileSlot(
 		);
 	}
 	if (recorded.length === 1) return recorded[0]![0];
-	const shared = store.workspaces[workspace];
+	const slot = organizationProfileSlot(
+		workspace,
+		store.workspaces,
+		organization,
+	);
+	if (candidates.some(([name]) => name === slot)) return slot;
+	const principals = candidates.filter(([name]) =>
+		name.startsWith(`${workspace}@principal-`),
+	);
+	if (principals.length === 1) return principals[0]![0];
+	// A dedicated principal cannot be borrowed by another harness.
 	if (
-		principals.length === 1 &&
-		(!shared ||
-			!principalServesSession(shared.key, sessionKey) ||
-			(organization && !profileNamesOrganization(shared, organization)))
+		store.workspaces[slot] &&
+		!principalServesSession(store.workspaces[slot].key, sessionKey)
 	)
-		return principals[0]![0];
-	const workspaces = { ...store.workspaces };
-	for (const [alias, target] of Object.entries(store.profileAliases ?? {}))
-		workspaces[alias] = workspaces[target]!;
-	const family = sessionKey?.includes(":")
-		? harnessFamily(sessionKey)
-		: undefined;
-	let slot = workspace;
-	if (family) {
-		const shared = workspaces[workspace];
-		const own = `${workspace}#${family}`;
-		if (!shared) slot = workspaces[own] ? own : workspace;
-		else if (!principalServesSession(shared.key, sessionKey)) slot = own;
-	}
-	let selected = organizationProfileSlot(slot, workspaces, organization);
-	if (slot !== workspace && organization && !workspaces[selected]) {
-		// The harness has no profile for this organization. A principal enrolled
-		// for it under the shared slot is used when it serves this session.
-		const serves = (name: string) =>
-			workspaces[name] &&
-			profileNamesOrganization(workspaces[name], organization) &&
-			principalServesSession(workspaces[name].key, sessionKey);
-		const shared = organizationProfileSlot(workspace, workspaces, organization);
-		const own = Object.keys(workspaces).find(
-			(name) => name.startsWith(`${slot}@`) && serves(name),
-		);
-		if (own) selected = own;
-		else if (serves(shared)) selected = shared;
-	}
-	return store.profileAliases?.[selected] ?? selected;
+		return `${slot}@machine`;
+	return slot;
 }
 
 /**
@@ -246,45 +178,9 @@ export function profileNamesOrganization(
 	);
 }
 
-/** The workspace a profile slot belongs to: `connect#claude@org_x` is `connect`. */
+/** The workspace a profile slot belongs to: `connect@org_x` is `connect`. */
 export function profileSlotWorkspace(slot: string): string {
-	return slot.split(/[#@]/)[0]!;
-}
-
-/** The harness family a slot is named for: `connect#claude@org_x` is `claude`. */
-export function profileSlotFamily(slot: string): string | undefined {
-	return slot.split("@")[0]!.split("#")[1];
-}
-
-/**
- * The key a session acts under. An older CLI stored some sessions under a
- * shared principal named for another harness, and the server binds a key to
- * its principal for good, so such a session gets a successor key of its own
- * for its own principal: the same harness and a UUID derived from the old key,
- * so it stays stable and remains a valid `Agent-Session` trailer. Every other
- * key is returned as is.
- */
-export function ownHarnessSessionKey(
-	sessionKey: string,
-	options?: ExternalAgentStoreOptions,
-): string {
-	const family = sessionKey.includes(":")
-		? harnessFamily(sessionKey)
-		: undefined;
-	if (!family) return sessionKey;
-	const borrowed = Object.entries(readStore(options).workspaces).some(
-		([slot, profile]) =>
-			!slot.includes("#") &&
-			storedSessionByKey(profile, sessionKey) &&
-			!principalServesSession(profile.key, sessionKey),
-	);
-	if (!borrowed) return sessionKey;
-	const hex = createHash("sha256")
-		.update(`successor\0${sessionKey}`)
-		.digest("hex");
-	const variant = ((Number.parseInt(hex[16]!, 16) & 3) | 8).toString(16);
-	const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-	return `${sessionKey.slice(0, sessionKey.indexOf(":"))}:${uuid}`;
+	return slot.split("@")[0]!;
 }
 
 export function readBootstrapApproval(
@@ -322,9 +218,7 @@ export function readExternalAgentProfile(
 	options?: ExternalAgentStoreOptions,
 ): StoredExternalAgentProfile | null {
 	const store = readStore(options);
-	return (
-		store.workspaces[store.profileAliases?.[workspace] ?? workspace] ?? null
-	);
+	return store.workspaces[workspace] ?? null;
 }
 
 export function writeExternalAgentProfile(
@@ -333,12 +227,6 @@ export function writeExternalAgentProfile(
 	options?: ExternalAgentStoreOptions,
 ): void {
 	mutateStore(options, (store) => {
-		workspace = store.profileAliases?.[workspace] ?? workspace;
-		if (store.minimumCliVersion && profileSlotFamily(workspace)) {
-			const target = `${profileSlotWorkspace(workspace)}@principal-${profile.principalId}`;
-			(store.profileAliases ??= {})[workspace] = target;
-			workspace = target;
-		}
 		const current = store.workspaces[workspace];
 		assertProfileIdentity(current, profile);
 		store.workspaces[workspace] = {
@@ -356,7 +244,6 @@ export function writeExternalAgentSession(
 	options?: ExternalAgentStoreOptions,
 ): StoredExternalAgentProfile {
 	return mutateStore(options, (store) => {
-		workspace = store.profileAliases?.[workspace] ?? workspace;
 		const current = store.workspaces[workspace];
 		if (!current)
 			throw new Error(
@@ -408,7 +295,6 @@ export function externalAgentSessionWorkspaces(
 				Object.values(profile.sessions).some(
 					(session) => session.externalSessionKey.split(":").at(-1) === key,
 				));
-		// A harness or organization slot (`connect#claude@org_x`) belongs to its workspace.
 		const name = profileSlotWorkspace(workspace);
 		if (match && !found.includes(name)) found.push(name);
 	}
@@ -421,7 +307,6 @@ export function removeExternalAgentSession(
 	options?: ExternalAgentStoreOptions,
 ): void {
 	mutateStore(options, (store) => {
-		workspace = store.profileAliases?.[workspace] ?? workspace;
 		const profile = store.workspaces[workspace];
 		const session = profile && storedSessionByKey(profile, externalSessionKey);
 		if (!profile || !session) return;
@@ -443,7 +328,6 @@ export function discardExternalAgentCredential(
 	externalSessionKey?: string,
 ): void {
 	mutateStore(options, (store) => {
-		workspace = store.profileAliases?.[workspace] ?? workspace;
 		const profile = store.workspaces[workspace];
 		const session =
 			externalSessionKey && profile
@@ -532,7 +416,6 @@ export function readExternalAgentCredentialEntry(
 	options?: ExternalAgentStoreOptions,
 ): CachedAgentCredential | undefined {
 	const store = readStore(options);
-	workspace = store.profileAliases?.[workspace] ?? workspace;
 	const binding = credentialBinding(profile, session);
 	const cached = readCredential(workspace, binding, options);
 	const current = store.workspaces[workspace];
@@ -543,7 +426,7 @@ export function readExternalAgentCredentialEntry(
 		currentSession &&
 		credentialBinding(current, currentSession) ===
 			credentialBinding(profile, session) &&
-		credentialUsableUntil(cached) > Date.now() &&
+		cached.validUntil > Date.now() &&
 		cached.binding === credentialBinding(profile, session)
 		? cached
 		: undefined;
@@ -556,14 +439,12 @@ export function readExternalAgentCredentialUsableUntil(
 	session: StoredExternalAgentSession,
 	options?: ExternalAgentStoreOptions,
 ): number | undefined {
-	const store = readStore(options);
-	workspace = store.profileAliases?.[workspace] ?? workspace;
 	const cached = readStoredCredential(
 		workspace,
 		credentialBinding(profile, session),
 		options,
 	);
-	return cached && credentialUsableUntil(cached);
+	return cached?.validUntil;
 }
 
 const LANE_RENEWAL_ATTEMPT_FILE = "lane-renewal-attempted-at";
@@ -614,7 +495,6 @@ export function writeExternalAgentCredential(
 	// current profile and session, so a concurrent profile change leaves this
 	// file unused rather than wrong.
 	const store = readStore(options);
-	workspace = store.profileAliases?.[workspace] ?? workspace;
 	const current = store.workspaces[workspace];
 	const currentSession =
 		current && storedSessionByKey(current, session.externalSessionKey);
@@ -626,54 +506,14 @@ export function writeExternalAgentCredential(
 		credentialBinding(current, currentSession) !== binding
 	)
 		return;
-	const validUntil = options?.validUntil;
 	writeCredential(
 		workspace,
 		{
 			binding,
 			accessToken,
 			expiresAt,
-			...(validUntil === undefined ? {} : { validUntil }),
+			validUntil: options?.validUntil ?? expiresAt,
 		},
 		options,
 	);
-}
-
-/** Run only after every runner has installed the compatible reader. No enrollment
- * secrets or session keys change, and legacy tokens are allowed to expire. */
-export function migrateExternalAgentStore(
-	options?: ExternalAgentStoreOptions,
-): { companionCredentials: number; harnessFamilySlots: number } {
-	if (!options?.configDir) {
-		if (!IS_STANDALONE_BUILD)
-			throw new Error(
-				"Use the released, installed CLI to migrate the host store; source checkouts cannot migrate it.",
-			);
-		requireSessionStoreVersion();
-	}
-	return mutateStore(options, (store) => {
-		store.profileAliases ??= {};
-		for (const [slot, profile] of Object.entries(store.workspaces)) {
-			if (!profileSlotFamily(slot)) continue;
-			const target = `${profileSlotWorkspace(slot)}@principal-${profile.principalId}`;
-			const existing = store.workspaces[target];
-			assertProfileIdentity(existing, profile);
-			store.workspaces[target] = {
-				...profile,
-				sessions: { ...existing?.sessions, ...profile.sessions },
-			};
-			store.profileAliases[slot] = target;
-			delete store.workspaces[slot];
-		}
-		store.version = 2;
-		store.minimumCliVersion = options?.configDir
-			? CLI_VERSION
-			: MINIMUM_SESSION_STORE_CLI_VERSION;
-		return {
-			companionCredentials: pruneCompanionCredentials(options),
-			harnessFamilySlots: Object.keys(store.workspaces).filter(
-				profileSlotFamily,
-			).length,
-		};
-	});
 }

@@ -101,7 +101,7 @@ export function ComputerCard({
 	);
 	const routingRevisions = Array.from(
 		new Set(
-			(runningDispatchers.length > 0 ? runningDispatchers : group.runners)
+			runningDispatchers
 				.map((runner) => runner.duty?.appliedRoutingRevision)
 				.filter((revision) => revision !== undefined),
 		),

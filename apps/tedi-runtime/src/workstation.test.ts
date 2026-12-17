@@ -1,3 +1,4 @@
+import { inboundTraceIdFromHeaders } from "@tedix/mcp-shared/trace-context";
 import { strict as assert } from "node:assert";
 import {
 	cancelWorkstationProcess,
@@ -434,7 +435,7 @@ const workstationProcessStartResponse = (await startWorkstationProcess(
 		sessionKind: "test-runner",
 		timeoutMs: 90_000,
 		traceBundleId: "trace-bundle-1",
-		traceId: "trace-1",
+		traceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 		workItemId: "work-item-1",
 		workstationId: "workstation-shared",
 	},
@@ -449,8 +450,8 @@ assert.equal(
 	"https://tedi/api/admin/workstation/process/start",
 );
 assert.equal(
-	workstationProcessStartRequest.headers.get("X-Trace-Id"),
-	"trace-1",
+	inboundTraceIdFromHeaders(workstationProcessStartRequest.headers),
+	"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 );
 assert.deepEqual(await workstationProcessStartRequest.json(), {
 	command: "bun run test:run",
@@ -464,7 +465,7 @@ assert.deepEqual(await workstationProcessStartRequest.json(), {
 	sessionKind: "test-runner",
 	timeoutMs: 90_000,
 	traceBundleId: "trace-bundle-1",
-	traceId: "trace-1",
+	traceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 	workItemId: "work-item-1",
 	workstationId: "workstation-shared",
 });
@@ -535,7 +536,7 @@ const workstationProcessReadResponse = (await readWorkstationProcess(
 		sessionKind: "test-runner",
 		tailBytes: 8192,
 		traceBundleId: "trace-bundle-1",
-		traceId: "trace-1",
+		traceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 		workItemId: "work-item-1",
 		workstationId: "workstation-shared",
 	},
@@ -550,8 +551,8 @@ assert.equal(
 	"https://tedi/api/admin/workstation/process/status",
 );
 assert.equal(
-	workstationProcessReadRequest.headers.get("X-Trace-Id"),
-	"trace-1",
+	inboundTraceIdFromHeaders(workstationProcessReadRequest.headers),
+	"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 );
 assert.deepEqual(await workstationProcessReadRequest.json(), {
 	kernelRunId: "kernel-run-1",
@@ -562,7 +563,7 @@ assert.deepEqual(await workstationProcessReadRequest.json(), {
 	sessionKind: "test-runner",
 	tailBytes: 8192,
 	traceBundleId: "trace-bundle-1",
-	traceId: "trace-1",
+	traceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 	workItemId: "work-item-1",
 	workstationId: "workstation-shared",
 });
@@ -596,7 +597,7 @@ const workstationProcessCancelResponse = (await cancelWorkstationProcess(
 		sessionId: "session-test-1",
 		sessionKind: "test-runner",
 		traceBundleId: "trace-bundle-1",
-		traceId: "trace-1",
+		traceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 		workItemId: "work-item-1",
 		workstationId: "workstation-shared",
 	},
@@ -611,8 +612,8 @@ assert.equal(
 	"https://tedi/api/admin/workstation/process/cancel",
 );
 assert.equal(
-	workstationProcessCancelRequest.headers.get("X-Trace-Id"),
-	"trace-1",
+	inboundTraceIdFromHeaders(workstationProcessCancelRequest.headers),
+	"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 );
 assert.deepEqual(await workstationProcessCancelRequest.json(), {
 	kernelRunId: "kernel-run-1",
@@ -622,7 +623,7 @@ assert.deepEqual(await workstationProcessCancelRequest.json(), {
 	sessionId: "session-test-1",
 	sessionKind: "test-runner",
 	traceBundleId: "trace-bundle-1",
-	traceId: "trace-1",
+	traceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 	workItemId: "work-item-1",
 	workstationId: "workstation-shared",
 });

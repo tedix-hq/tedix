@@ -104,7 +104,7 @@ and `reason` for stateless MCP callers. See [Skills](../cognition/skills.md).
 ## Trace Context
 
 Inbound calls resolve a trace id from W3C `traceparent`, then MCP
-`params._meta.traceparent`, then `X-Trace-Id`, else a new UUID
+`params._meta.traceparent`, else a new UUID
 (`@tedix/mcp-shared/trace-context`). Episode joins use the non-generating
 parser so records attach to an existing episode. `tedi_runtime_events` and
 `kernel_runtime_events` carry an indexed `trace_id`.

@@ -115,7 +115,7 @@ describe("the home", () => {
 		expect(stream.input.text).toBe("Explain this page");
 	});
 
-	it("bounds translated starters and still accepts legacy host prompts", async () => {
+	it("bounds translated starters", async () => {
 		const translated = await bootWidget({
 			options: {
 				locale: "de-AT",
@@ -128,12 +128,6 @@ describe("the home", () => {
 		expect(
 			translated.$$(".tedix-prompt").map((node) => node.textContent),
 		).toEqual(Array(6).fill("x".repeat(240)));
-		const legacy = await bootWidget({
-			options: { prompts: ["Legacy prompt"] },
-		});
-		expect(legacy.$$(".tedix-prompt").map((node) => node.textContent)).toEqual([
-			"Legacy prompt",
-		]);
 	});
 
 	it("offers translated suggestions independently of the host path", async () => {

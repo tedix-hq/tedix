@@ -29,6 +29,21 @@ afterEach(() => {
 });
 
 describe("external-agent credential store", () => {
+	test("refuses to overwrite an unmigrated host store", () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		const path = join(configDir, "external-agents.json");
+		const original = JSON.stringify({
+			version: 1,
+			workspaces: { peer: concurrentProfile() },
+		});
+		writeFileSync(path, original);
+		expect(() =>
+			writeExternalAgentProfile("connect", concurrentProfile(), { configDir }),
+		).toThrow();
+		expect(readFileSync(path, "utf8")).toBe(original);
+	});
+
 	test("round-trips a profile and hardens the secret file to 0600", () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);

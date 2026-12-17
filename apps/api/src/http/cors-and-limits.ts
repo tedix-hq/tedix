@@ -1,3 +1,4 @@
+import { formatTraceparent } from "@tedix/mcp-shared/trace-context";
 import type { Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -29,7 +30,7 @@ export function registerCorsAndLimits(app: Hono<{ Bindings: CloudflareEnv }>) {
 	app.use("*", async (c, next) => {
 		const { request, traceId } = correlatedServiceRequest(c.req.raw);
 		c.req.raw = request;
-		c.header("X-Tedix-Trace-Id", traceId);
+		c.header("traceparent", formatTraceparent(traceId)!);
 		await next();
 		c.res = await correlatedErrorResponse(c.res, traceId);
 		if (c.res.status < 400) return;

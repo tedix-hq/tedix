@@ -87,7 +87,7 @@ describe("buildWorkMap", () => {
 							reportedBy: null,
 							rulesSkillId: null,
 						},
-					],
+					].flatMap((runner) => [runner, { ...runner, lane: "supervisor" }]),
 				},
 				{ organizationId: "org_a", now: NOW, stalledAfterHours: 12 },
 			);
@@ -124,7 +124,10 @@ describe("buildWorkMap", () => {
 				{
 					...empty,
 					items: [item("a", { executor: "t3", lastEventAt: at(86_400 * 2) })],
-					heartbeats,
+					heartbeats: heartbeats.flatMap((runner) => [
+						runner,
+						{ ...runner, lane: "supervisor" },
+					]),
 				},
 				{ organizationId: "org_a", now: NOW, stalledAfterHours: 12 },
 			).items[0]?.signals.find((signal) => signal.kind === "stalled")?.reason;

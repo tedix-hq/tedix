@@ -181,10 +181,7 @@ export class McpClientManager {
 			typeof context?.traceId === "string" ? context.traceId.trim() : "";
 		if (!traceId) return { headers: {}, meta: { ...extraMeta } };
 		const meta = outboundTraceMeta(traceId, context?.tracestate ?? undefined);
-		const headers: Record<string, string> = {
-			"X-Trace-Id": traceId,
-			"X-Tedix-Trace-Id": traceId,
-		};
+		const headers: Record<string, string> = {};
 		if (meta[TRACEPARENT_META_KEY]) {
 			headers.traceparent = meta[TRACEPARENT_META_KEY];
 		}

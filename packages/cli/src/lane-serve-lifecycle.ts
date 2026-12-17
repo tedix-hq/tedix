@@ -11,7 +11,6 @@ import { policyExecutors, readRoutingPolicy } from "./lane-routing";
 import { beginFileLock } from "./local-file-lock";
 import {
 	enrolledRunnerKey,
-	workspacelessRunnerKey,
 	readRunnerDuties,
 	runnerKey,
 } from "./supervise-runner-records";
@@ -24,7 +23,6 @@ import {
 	RUNNER_UPDATE_EXIT_CODE,
 } from "./supervise-runners";
 import { supervisorLog } from "./supervise-drivers";
-import { moveDispatcherLane } from "./storage-migrate";
 import { serveMachineTools } from "./lane-machine-tools";
 import { CLI_VERSION } from "./shared";
 import { installLaneService } from "./lane-service";
@@ -201,33 +199,8 @@ export async function runServeLifecycle(
 	const key = enrolledRunnerKey(process.env, { ...lane, workspace });
 	const configDirectory =
 		process.env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
-	// A lane enrolled before the workspace joined its key keeps its runs,
-	// receipts and lock by moving them to the new folder name.
-	const moved: string[] = [];
-	try {
-		moveDispatcherLane(
-			configDirectory,
-			workspacelessRunnerKey(lane),
-			key,
-			(line) => moved.push(line),
-		);
-	} catch {
-		// A lane that cannot move its old folder starts beside it.
-	}
 	const directory = join(configDirectory, "dispatchers", key);
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
-	for (const line of moved)
-		try {
-			appendFileSync(
-				join(directory, "dispatcher.log"),
-				`${JSON.stringify({
-					at: new Date().toISOString(),
-					event: "runner-directory-moved",
-					reason: line,
-				})}\n`,
-				{ mode: 0o600 },
-			);
-		} catch {}
 	const locks: ReturnType<typeof beginFileLock>[] = [];
 	let dispatcher: WorkRunner | undefined;
 	let stopping = false;

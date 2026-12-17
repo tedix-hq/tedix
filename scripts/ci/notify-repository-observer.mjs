@@ -79,15 +79,15 @@ export function pushObservation(
  * @param {Response} response
  */
 function references(response) {
-	const traceId = response.headers.get("X-Tedix-Trace-Id") ?? "";
+	const traceId =
+		/^00-((?!0{32})[a-f0-9]{32})-(?!0{16})[a-f0-9]{16}-[a-f0-9]{2}$/i
+			.exec(response.headers.get("traceparent") ?? "")?.[1]
+			?.toLowerCase()
+			.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 	const cfRay = response.headers.get("CF-Ray") ?? "";
 	// Match worker-kit correlation semantics without logging arbitrary header text.
 	const found = [
-		/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(
-			traceId,
-		)
-			? `traceId=${traceId}`
-			: "",
+		traceId ? `traceId=${traceId}` : "",
 		/^[a-f0-9]{16}(?:-[a-z]{3})?$/i.test(cfRay) ? `cfRay=${cfRay}` : "",
 	]
 		.filter(Boolean)

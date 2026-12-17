@@ -82,27 +82,15 @@ interface StartExternalAgentOptions {
 	notice?: (message: string) => void;
 }
 
-/**
- * A machine principal is shared across harnesses. A workspace with a legacy
- * harness-specific principal can also have slots named for other harnesses
- * (see `externalAgentProfileSlot`).
- */
-export function defaultLocalPrincipalKey(harness?: string): string {
-	const family = harness
-		?.toLowerCase()
-		.replace(/[^a-z0-9_-]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.slice(0, 80)
-		.replace(/-+$/, "");
-	return [family, "local", localExternalAgentMachineKey()]
-		.filter(Boolean)
-		.join("-");
+/** A machine principal is shared across harnesses. */
+export function defaultLocalPrincipalKey(): string {
+	return `local-${localExternalAgentMachineKey()}`;
 }
 
-export function localPrincipalDisplayName(harness?: string): string {
+export function localPrincipalDisplayName(): string {
 	const user = safeUsername();
 	const host = hostname();
-	return `Local ${harness ? `${harness} agents` : "coding agents"} (${user || "user"}@${host || "machine"})`;
+	return `Local coding agents (${user || "user"}@${host || "machine"})`;
 }
 
 /**
@@ -335,7 +323,7 @@ export async function startExternalAgentSession(
 	return { profile: started.profile, session: started.session };
 }
 
-/** Enroll this machine's principal for one harness family without opening an Agent-Session. */
+/** Enroll this machine's principal without opening an Agent-Session. */
 export async function enrollExternalAgentPrincipal(
 	options: StartExternalAgentOptions,
 ): Promise<{
@@ -456,15 +444,9 @@ async function startExternalAgentSessionLocked(
 				"A signed-in owner is required for first-time external-agent bootstrap.",
 			);
 		}
-		const localHarness =
-			slot === options.workspace
-				? undefined
-				: (tuple?.harness ?? options.harness);
-		const agentKey =
-			options.agentKey?.trim() || defaultLocalPrincipalKey(localHarness);
+		const agentKey = options.agentKey?.trim() || defaultLocalPrincipalKey();
 		const explicitDisplayName = options.displayName?.trim();
-		const displayName =
-			explicitDisplayName || localPrincipalDisplayName(localHarness);
+		const displayName = explicitDisplayName || localPrincipalDisplayName();
 		if (!/^[a-z0-9][a-z0-9_-]{0,119}$/i.test(agentKey)) {
 			throw new Error(
 				"--agent-key must be 1-120 letters, digits, underscores, or hyphens.",

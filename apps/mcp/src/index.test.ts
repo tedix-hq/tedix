@@ -1,3 +1,4 @@
+import { inboundTraceIdFromHeaders } from "@tedix/mcp-shared/trace-context";
 import {
 	Client,
 	StreamableHTTPClientTransport,
@@ -92,7 +93,7 @@ it("logs the route and tool for a rejected MCP call without exposing its inputs"
 			component: "mcp.router",
 			message: "[MCP] request failed",
 			event: "tedix.mcp.error",
-			traceId: response.headers.get("X-Tedix-Trace-Id"),
+			traceId: inboundTraceIdFromHeaders(response.headers),
 			httpStatus: 400,
 			method: "POST",
 			route: "/mcp",

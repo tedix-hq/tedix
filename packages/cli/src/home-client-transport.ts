@@ -67,30 +67,14 @@ export function createCliRequestTrace(
 	const validParent = (value: unknown): string | undefined => {
 		if (typeof value !== "string") return undefined;
 		const parent = value.trim().toLowerCase();
-		return parseTraceparentTraceId(parent) &&
-			parent.split("-")[2] !== "0000000000000000"
-			? parent
-			: undefined;
+		return parseTraceparentTraceId(parent) ? parent : undefined;
 	};
 	const parent =
 		validParent(headers.get("traceparent")) ?? validParent(meta.traceparent);
-	const legacyId = headers.get("x-trace-id") ?? headers.get("x-tedix-trace-id");
-	const legacyParent =
-		legacyId &&
-		/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(
-			legacyId,
-		)
-			? formatTraceparent(legacyId)
-			: null;
-	const traceId =
-		(parent && parseTraceparentTraceId(parent)) ||
-		parseTraceparentTraceId(legacyParent) ||
-		crypto.randomUUID();
+	const traceId = parseTraceparentTraceId(parent) ?? crypto.randomUUID();
 	const traceparent = parent ?? formatTraceparent(traceId)!;
 	const tracestate = resolveInboundTracestate(headers, meta);
 	headers.set("traceparent", traceparent);
-	headers.set("x-trace-id", traceId);
-	headers.set("x-tedix-trace-id", traceId);
 	if (tracestate) headers.set("tracestate", tracestate);
 	return {
 		traceId,

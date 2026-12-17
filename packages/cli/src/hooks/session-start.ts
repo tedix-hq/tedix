@@ -109,8 +109,6 @@ async function sessionStart(deps: HookDeps): Promise<void> {
 		const parsed = hostEvent(deps.stdin, env, EVENT_LIMIT);
 		session = parsed.session;
 		event = parsed.event;
-		// Older installed plugins still invoke this hook at Stop.
-		if (event.hook_event_name === "Stop") return;
 		promptEvent = event.hook_event_name === "UserPromptSubmit";
 		const source = parsed.event.source;
 		sourceEvent =

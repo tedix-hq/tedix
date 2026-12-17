@@ -12,8 +12,7 @@ const HUMAN_JSON = ["human", "json"] as const;
 export const RUNNER_COMMANDS: readonly TopLevelCommandSpec[] = [
 	{
 		name: "agent",
-		argHint:
-			"<enroll|start|status|checkpoint|finish|reconcile|rename|migrate-store>",
+		argHint: "<enroll|start|status|checkpoint|finish|reconcile|rename>",
 		surface: "mixed",
 		summary: "Manage a governed external Agent-Session",
 		mutability: "mixed",

@@ -25,7 +25,7 @@ export async function resolveMcpRequestTrace(
 ) {
 	// Prefer inbound W3C trace context (HTTP header first, then SEP-414
 	// `params._meta.traceparent`) so a caller's distributed trace continues through
-	// Tedix; fall back to legacy `X-Trace-Id`, then a fresh UUID.
+	// Tedix; otherwise start a new trace.
 	const inboundEnvelope =
 		request.method === "POST" &&
 		(request.headers.get("Content-Type") ?? "").includes("application/json")

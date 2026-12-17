@@ -11399,16 +11399,6 @@
 							"additionalProperties": false
 						}
 					},
-					"mentionedTediIds": {
-						"description": "Legacy selection without text ranges. When present, this list replaces name matching; use pickedMentions for mixed drafts.",
-						"maxItems": 3,
-						"type": "array",
-						"items": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 200
-						}
-					},
 					"observation": {
 						"description": "Explicit credential-derived observation. Ordinary comments and metadata never earn independent credit.",
 						"type": "object",
@@ -11446,7 +11436,8 @@
 						"maxLength": 200
 					}
 				},
-				"required": ["id", "body"]
+				"required": ["id", "body"],
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": false

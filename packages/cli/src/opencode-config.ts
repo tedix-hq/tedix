@@ -37,7 +37,7 @@ export function opencodePluginHome(env = process.env) {
 	);
 }
 
-/** OpenCode 2 loads only plugin directories; OpenCode 1 resolves its index.js. */
+/** OpenCode loads the plugin directory. */
 export function opencodePluginEntry(env = process.env) {
 	return join(opencodePluginHome(env), ".opencode-plugin");
 }

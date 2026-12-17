@@ -1,3 +1,4 @@
+import { traceIdFromHeaders } from "@tedix/worker-kit/request-correlation";
 import type { Context } from "hono";
 import type { AppEnv, TediConfig } from "../../../types";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
@@ -629,15 +630,7 @@ export async function workstationSessionSelectionForRequest(
 }
 
 export function traceIdFromRequest(c: Context<AppEnv>): string | null {
-	const direct =
-		c.req.header("X-Trace-Id") ??
-		c.req.header("X-Tedix-Trace-Id") ??
-		c.req.header("trace-id");
-	if (direct?.trim()) return direct.trim();
-
-	const traceparent = c.req.header("traceparent")?.trim();
-	const traceId = traceparent?.split("-")[1];
-	return traceId && /^[a-f0-9]{32}$/i.test(traceId) ? traceId : null;
+	return traceIdFromHeaders(c.req.raw.headers) ?? null;
 }
 
 export function processEventType(

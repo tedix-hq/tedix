@@ -6,7 +6,6 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_IDENTITY_ENV, IS_STANDALONE_BUILD } from "./shared";
 import { startRetention } from "./storage";
-import { migrateStorage } from "./storage-migrate";
 import { HostAgent, HOST_AGENT_INTERVAL_MS, hostAgentRead } from "./host-agent";
 import { holdAwake } from "./supervise-awake";
 import {
@@ -27,7 +26,6 @@ import {
 import { readRunnersPause } from "./runners-pause";
 import { parseLogsArgs, runLogs } from "./supervise-logs";
 import { MachineToolsDuty } from "./supervise-machine-tools";
-import { hasRetainedRunners } from "./supervise-runner-records";
 import { RunnerDuties } from "./supervise-runners";
 import {
 	changeRunner,
@@ -151,12 +149,6 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		console.error("Another tedix host-agent is already running.");
 		return once ? 0 : 1;
 	}
-	// A runner may have outlived the previous supervisor and still use these folders.
-	if (!once && !hasRetainedRunners(env))
-		migrateStorage({
-			env,
-			say: (line) => console.log(`tedix supervise: storage: ${line}`),
-		});
 	const runners = once ? undefined : new RunnerDuties({ env });
 	const machineTools = once ? undefined : new MachineToolsDuty({ env });
 	const hostAgent = new HostAgent({

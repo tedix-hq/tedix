@@ -773,7 +773,7 @@ export const workItemsContract = oc
 			})
 			.input(
 				z
-					.object({
+					.strictObject({
 						id: z.uuid(),
 						body: z.string().min(1).max(10000),
 						pickedMentions: z
@@ -782,13 +782,6 @@ export const workItemsContract = oc
 							.optional()
 							.describe(
 								"Picker selections, ordered by start. Offsets are UTF-16 indices into body, with end exclusive. Omit tediId for a person. Only text outside these ranges is matched by name.",
-							),
-						mentionedTediIds: z
-							.array(z.string().min(1).max(200))
-							.max(3)
-							.optional()
-							.describe(
-								"Legacy selection without text ranges. When present, this list replaces name matching; use pickedMentions for mixed drafts.",
 							),
 						observation: z
 							.object({
@@ -836,16 +829,15 @@ export const workItemsContract = oc
 						},
 					)
 					.refine(
-						({ body, pickedMentions, mentionedTediIds }) =>
+						({ body, pickedMentions }) =>
 							pickedMentions === undefined ||
-							(mentionedTediIds === undefined &&
-								pickedMentions.every(
-									({ start, end }, index) =>
-										start >= (pickedMentions[index - 1]?.end ?? 0) &&
-										end > start + 1 &&
-										end <= body.length &&
-										body[start] === "@",
-								)),
+							pickedMentions.every(
+								({ start, end }, index) =>
+									start >= (pickedMentions[index - 1]?.end ?? 0) &&
+									end > start + 1 &&
+									end <= body.length &&
+									body[start] === "@",
+							),
 						{
 							path: ["pickedMentions"],
 							message: "Invalid picked mention ranges",

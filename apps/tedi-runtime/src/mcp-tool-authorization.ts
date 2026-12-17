@@ -1,3 +1,4 @@
+import { inboundTraceIdFromHeaders } from "@tedix/mcp-shared/trace-context";
 import {
 	isTediMcpToolReadOnly,
 	requiredTediMcpToolScope,
@@ -9,17 +10,7 @@ import { canCallTediMcpTool, type TediMcpCaller } from "./mcp-authorization";
 import type { AgentMcpTools } from "./mcp-mount";
 
 export function requestTraceId(request: Request): string | undefined {
-	const explicit = request.headers.get("X-Trace-Id")?.trim();
-	if (explicit) return explicit;
-	const traceparent = request.headers.get("traceparent")?.trim();
-	if (!traceparent) return undefined;
-	const match = /^00-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/i.exec(
-		traceparent,
-	);
-	if (!match) return undefined;
-	const hex = match[1]!.toLowerCase();
-	if (hex === "0".repeat(32)) return undefined;
-	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+	return inboundTraceIdFromHeaders(request.headers);
 }
 
 export function enforceToolAuthorization(

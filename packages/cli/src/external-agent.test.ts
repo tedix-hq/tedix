@@ -480,8 +480,7 @@ describe("one profile shared by parallel harness sessions", () => {
 			createClient: bootstrapClient(code),
 		});
 
-		const own = defaultLocalPrincipalKey("claude-code");
-		expect(own).toStartWith("claude-code-local");
+		const own = defaultLocalPrincipalKey();
 		expect(claude.profile.key).toBe(own);
 		expect(child.profile.key).toBe(own);
 		expect(Object.keys(child.profile.sessions).sort()).toEqual([

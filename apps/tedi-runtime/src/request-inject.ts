@@ -1,3 +1,4 @@
+import { inboundTraceIdFromHeaders } from "@tedix/mcp-shared/trace-context";
 import {
 	assertOriginalExecutionRestriction,
 	resolveTurnExecutionRestriction,
@@ -148,8 +149,7 @@ export async function injectTurn(
 		""
 	).trim();
 	const traceId =
-		(payload.trace_id ?? request.headers.get("X-Trace-Id") ?? "").trim() ||
-		undefined;
+		payload.trace_id?.trim() || inboundTraceIdFromHeaders(request.headers);
 	if (!clientRequestId) {
 		return Response.json(
 			{

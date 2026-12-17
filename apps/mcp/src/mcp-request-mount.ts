@@ -1,3 +1,4 @@
+import { formatTraceparent } from "@tedix/mcp-shared/trace-context";
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { MCP_OAUTH_CLIENT_CREDENTIALS_EXTENSION } from "@tedix/mcp-shared/protocol";
@@ -130,8 +131,8 @@ export async function mountMcpWorkflowTask({
 	);
 	const headers = new Headers(response.headers);
 	headers.set(
-		"X-Tedix-Trace-Id",
-		resolveWorkflowTaskTraceId(request, workflowTaskBody),
+		"traceparent",
+		formatTraceparent(resolveWorkflowTaskTraceId(request, workflowTaskBody))!,
 	);
 	return new Response(response.body, {
 		status: response.status,
@@ -475,7 +476,7 @@ export async function mountMcpRequest({
 		directoryReadHandler,
 	});
 	const headers = new Headers(response.headers);
-	headers.set("X-Tedix-Trace-Id", traceId);
+	headers.set("traceparent", formatTraceparent(traceId)!);
 	if (
 		requestBody?.method === "initialize" &&
 		clientAppsSupported &&

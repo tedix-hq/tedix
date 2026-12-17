@@ -34,8 +34,7 @@ export function openCodeLaneEnv(
  * Every OpenCode process on the Mac shared ~/.local/share/opencode/opencode.db,
  * and concurrent runner sessions failed with "database is locked". A runner
  * run keeps its OpenCode sessions in its own database in the run folder, so
- * run cleanup removes it with the checkout. auth.json and mcp-auth.json stay
- * in the shared data directory; a new database imports them when it opens.
+ * run cleanup removes it with the checkout.
  */
 export function openCodeRunDatabase(checkout: string): string {
 	const directory = join(dirname(checkout), "opencode");

@@ -7,6 +7,7 @@
  * Only activates when app has tediPolicy.enabled = true in mcpConfig.
  */
 
+import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import { LAYOUT_CATALOG_YAML_PROMPT } from "@tedix/api-contract/generated/layout-catalog-prompt";
 import { createMcpLogger } from "../log";
@@ -64,9 +65,7 @@ export async function invokeTediEnrichment(
 		const headers: Record<string, string> = {
 			"X-Service-Binding": "true",
 		};
-		if (request.traceId) {
-			headers["X-Trace-Id"] = request.traceId;
-		}
+		Object.assign(headers, outboundTraceMeta(request.traceId));
 
 		return await callRpc<TediEnrichmentResponse>(
 			"tediInvoke/enrich",

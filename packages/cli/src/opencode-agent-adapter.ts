@@ -17,39 +17,9 @@ export type OpenCodeStallState = "clean" | "settled" | "unknown";
 const STEP_PARTS = new Set(["text", "reasoning", "step-start", "step-finish"]);
 
 /**
- * OpenCode 1 marks a finished assistant message with `time.completed` and a
- * `finish` reason, and closes every `step-start` with a `step-finish`. A held
- * or interrupted model stream has neither. The newest message must also have
- * ended the turn: `tool-calls` means OpenCode was about to run another step.
- */
-function openCode1MessageFinished(
-	info: Record<string, unknown>,
-	parts: unknown[],
-	newest: boolean,
-): boolean {
-	if (
-		!isRecord(info.time) ||
-		typeof info.time.completed !== "number" ||
-		typeof info.finish !== "string" ||
-		info.error !== undefined ||
-		(newest && info.finish === "tool-calls")
-	)
-		return false;
-	let open = 0;
-	for (const part of parts) {
-		if (!isRecord(part)) return false;
-		if (part.type === "step-start") open++;
-		else if (part.type === "step-finish" && --open < 0) return false;
-	}
-	return open === 0;
-}
-
-/**
  * Reads an OpenCode session export to prove the turn that carries this marker
  * has no open work: "clean" used no tool, "settled" finished every tool. Any
- * other part, a tool that is not completed or errored, or an OpenCode 1
- * assistant message that has not finished leaves it "unknown".
- * OpenCode 1 exports `{ info: { role }, parts }`; OpenCode 2 `{ type, content }`.
+ * unrecognized part or unfinished tool leaves it "unknown".
  */
 export function openCodeExportStallState(
 	value: unknown,
@@ -69,28 +39,16 @@ export function openCodeExportStallState(
 	for (let index = value.messages.length - 1; index >= 0; index--) {
 		const message = value.messages[index];
 		if (!isRecord(message)) return "unknown";
-		const role = isRecord(message.info) ? message.info.role : message.type;
-		const parts = message.parts ?? message.content;
-		if (!Array.isArray(parts)) return "unknown";
-		if (role === "user")
+		if (message.type === "user")
 			return answered &&
-				parts.some(
-					(part) =>
-						isRecord(part) &&
-						part.type === "text" &&
-						typeof part.text === "string" &&
-						part.text.includes(tag),
-				)
+				typeof message.text === "string" &&
+				message.text.includes(tag)
 				? usedTool
 					? "settled"
 					: "clean"
 				: "unknown";
-		if (role !== "assistant") return "unknown";
-		if (
-			isRecord(message.info) &&
-			!openCode1MessageFinished(message.info, parts, !answered)
-		)
-			return "unknown";
+		const parts = message.content;
+		if (message.type !== "assistant" || !Array.isArray(parts)) return "unknown";
 		answered = true;
 		for (const part of parts) {
 			if (!isRecord(part)) return "unknown";
@@ -107,13 +65,11 @@ export function openCodeExportStallState(
 	return "unknown";
 }
 
-// OpenCode 2 has `session export`; OpenCode 1 has only the top-level `export`.
 // The background service reads the shared database, so a session kept in a
 // run's own database is exported by a private server.
 const exportCommands = (sessionId: string, database: string | undefined) => [
 	...(database ? [["session", "export", sessionId, "--standalone"]] : []),
 	["session", "export", sessionId],
-	["export", sessionId, "--pure"],
 ];
 
 async function exportSession(
@@ -169,8 +125,7 @@ export function openCodeRetainedUsage(
 	for (let end = messages.length, i = end - 1; i >= 0; i--) {
 		const message = messages[i];
 		if (!isRecord(message)) continue;
-		const role = isRecord(message.info) ? message.info.role : message.type;
-		if (role !== "user") continue;
+		if (message.type !== "user") continue;
 		const window = { ...value, messages: messages.slice(i, end) };
 		end = i;
 		for (const marker of remaining) {
@@ -200,70 +155,41 @@ export function openCodeExportUsage(
 	const samples: NonNullable<AgentTurnTelemetry["usageSamples"]> = [];
 	for (const message of [...value.messages].reverse()) {
 		if (!isRecord(message)) return;
-		const legacy = isRecord(message.info) ? message.info : undefined;
-		const parts = legacy ? (message.parts ?? message.content) : [];
-		if (!Array.isArray(parts)) return;
-		const role = legacy ? legacy.role : message.type;
-		if (role === "user")
-			return (
-				legacy
-					? parts.some(
-							(part) =>
-								isRecord(part) &&
-								part.type === "text" &&
-								typeof part.text === "string" &&
-								part.text.includes(tag),
-						)
-					: typeof message.text === "string" && message.text.includes(tag)
-			)
-				? samples.length
-					? samples.reverse()
-					: undefined
+		if (message.type === "user")
+			return typeof message.text === "string" &&
+				message.text.includes(tag) &&
+				samples.length
+				? samples.reverse()
 				: undefined;
 		// OpenCode 2 interleaves synthetic, system and idle entries with the
 		// turn's assistant messages; only the user prompt ends the turn.
-		if (!legacy && role !== "assistant") continue;
-		if (role !== "assistant") return;
-		// OpenCode 1 stores usage on step-finish parts. OpenCode 2 stores it
-		// on each assistant message, including messages that only call tools.
-		const steps = legacy
-			? parts
-					.filter(isRecord)
-					.filter((part) => part.type === "step-finish")
-					.reverse()
-			: [message];
-		const model = legacy
-			? legacy.modelID
-			: isRecord(message.model)
-				? message.model.id
-				: undefined;
-		for (const step of steps) {
-			const tokens = step.tokens;
-			if (
-				!isRecord(tokens) ||
-				typeof tokens.input !== "number" ||
-				typeof tokens.output !== "number"
-			)
-				continue;
-			const cache = isRecord(tokens.cache) ? tokens.cache : {};
-			const cached = typeof cache.read === "number" ? cache.read : 0;
-			const cacheWrite = typeof cache.write === "number" ? cache.write : 0;
-			const reasoning =
-				typeof tokens.reasoning === "number" ? tokens.reasoning : 0;
-			const sample = LaneTelemetryInputSchema.shape.usageSamples
-				.unwrap()
-				.element.safeParse({
-					model,
-					input: tokens.input + cached + cacheWrite,
-					output: tokens.output + reasoning,
-					cached,
-					cacheWrite,
-					reasoning,
-				});
-			if (!sample.success) continue;
-			samples.push(sample.data);
-			if (samples.length === 10_000) return samples.reverse();
-		}
+		if (message.type !== "assistant") continue;
+		const model = isRecord(message.model) ? message.model.id : undefined;
+		const tokens = message.tokens;
+		if (
+			!isRecord(tokens) ||
+			typeof tokens.input !== "number" ||
+			typeof tokens.output !== "number"
+		)
+			continue;
+		const cache = isRecord(tokens.cache) ? tokens.cache : {};
+		const cached = typeof cache.read === "number" ? cache.read : 0;
+		const cacheWrite = typeof cache.write === "number" ? cache.write : 0;
+		const reasoning =
+			typeof tokens.reasoning === "number" ? tokens.reasoning : 0;
+		const sample = LaneTelemetryInputSchema.shape.usageSamples
+			.unwrap()
+			.element.safeParse({
+				model,
+				input: tokens.input + cached + cacheWrite,
+				output: tokens.output + reasoning,
+				cached,
+				cacheWrite,
+				reasoning,
+			});
+		if (!sample.success) continue;
+		samples.push(sample.data);
+		if (samples.length === 10_000) return samples.reverse();
 	}
 }
 

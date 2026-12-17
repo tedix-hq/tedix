@@ -19,7 +19,6 @@ import {
 import {
 	externalAgentProfileSlot,
 	profileNamesOrganization,
-	profileSlotFamily,
 	readExternalAgentProfile,
 	removeExternalAgentSession,
 	writeExternalAgentProfile,
@@ -277,8 +276,7 @@ export async function renameExternalAgentPrincipal(options: {
 	const profile = own.profile ?? readExternalAgentProfile(slot);
 	if (!profile) throw new Error("No external-agent profile is configured.");
 	const displayName =
-		options.displayName?.trim() ||
-		localPrincipalDisplayName(profileSlotFamily(slot));
+		options.displayName?.trim() || localPrincipalDisplayName();
 	const url = options.mcpUrl ?? profile.mcpUrl;
 	const target = isMultiOrganizationMcpUrl(url)
 		? resolveCliTarget({

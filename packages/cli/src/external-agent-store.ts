@@ -8,7 +8,6 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { CLI_VERSION } from "./shared";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { credentialDirectory } from "./credential-store";
 import { beginFileLock, withFileLockSync } from "./local-file-lock";
@@ -77,27 +76,8 @@ export interface CachedAgentCredential {
 	accessToken: string;
 	/** When to stop reusing this credential and exchange a new one. */
 	expiresAt: number;
-	/** When the gateway stops honoring it; absent in older cache files. */
-	validUntil?: number;
-}
-
-export function credentialUsableUntil(
-	credential: CachedAgentCredential,
-): number {
-	return Math.max(credential.expiresAt, credential.validUntil ?? 0);
-}
-
-export const MINIMUM_SESSION_STORE_CLI_VERSION = "0.41.4";
-
-export class MinimumCliVersionError extends Error {}
-
-export function requireSessionStoreVersion(
-	minimum = MINIMUM_SESSION_STORE_CLI_VERSION,
-): void {
-	if (!Bun.semver.satisfies(CLI_VERSION, `>=${minimum}`))
-		throw new MinimumCliVersionError(
-			`Session credential store requires Tedix CLI ${minimum} or newer; installed version is ${CLI_VERSION}. Upgrade and restart every runner before migrating.`,
-		);
+	/** Hard cutoff for use, including the lane's renewal margin. */
+	validUntil: number;
 }
 
 /**
@@ -113,9 +93,7 @@ export interface PendingBootstrapApproval {
 }
 
 export interface ExternalAgentStore {
-	version: 1 | 2;
-	profileAliases?: Record<string, string>;
-	minimumCliVersion?: string;
+	version: 2;
 	workspaces: Record<string, StoredExternalAgentProfile>;
 	bootstrapApprovals?: Record<string, PendingBootstrapApproval>;
 }

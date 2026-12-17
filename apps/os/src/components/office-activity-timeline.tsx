@@ -118,13 +118,11 @@ const STATES = {
 	ended: "ended",
 } as const;
 
-/** An OpenCode lane answers permission asks itself; older reporters
- * labelled those asks as errors. */
 function hookLine(row: OfficeActivityRow) {
 	if (
 		row.host === "opencode" &&
 		row.trigger === "PermissionRequest" &&
-		(row.reportedState === "error" || row.reportedState === "working")
+		row.reportedState === "working"
 	)
 		return "PermissionRequest · OpenCode runner asked for permission; the runner approves it automatically";
 	return `${row.trigger === "reply_drain" ? "Reply fallback" : row.trigger} · ${REASONS[row.reason]}${row.reportedState ? ` · Session reported ${STATES[row.reportedState]}` : ""}`;

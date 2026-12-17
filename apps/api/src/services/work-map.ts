@@ -10,13 +10,11 @@ import type {
 import { runnerProblemDetail } from "@tedix/api-contract/utils/runner-problem";
 import type { WorkMapSnapshot } from "@tedix/db/queries/work-items/map";
 
-/** The supervisor's own heartbeat row (CLI 0.19.9+), reported every 20 s. */
+/** The supervisor reports its own heartbeat every 20 s. */
 export const SUPERVISOR_LANE = "supervisor";
 /** Two missed 20 s beats plus margin: a stop shows within one minute. */
 export const HEARTBEAT_DOWN_AFTER_SECONDS = 45;
-/** Older CLIs report every two minutes and have no supervisor row. */
-export const LEGACY_LATE_AFTER_SECONDS = 150;
-export const LEGACY_DOWN_AFTER_SECONDS = 300;
+export const RUNNER_DOWN_AFTER_SECONDS = 300;
 
 const NOT_MOVING: ReadonlySet<WorkMapSignal["kind"]> = new Set([
 	"held",
@@ -68,42 +66,23 @@ function buildWorkMapLanes(
 	const lanes: WorkMapLane[] = [];
 	for (const [reporterId, rows] of byReporter) {
 		const own = rows.find((row) => row.lane === SUPERVISOR_LANE);
-		const fast = Boolean(own);
-		const downAfter = fast
-			? HEARTBEAT_DOWN_AFTER_SECONDS
-			: LEGACY_DOWN_AFTER_SECONDS;
-		const lateAfter = fast
-			? HEARTBEAT_DOWN_AFTER_SECONDS
-			: LEGACY_LATE_AFTER_SECONDS;
-		// Without its own row, the supervisor is alive while any report is fresh.
-		const newest = (own ? [own] : rows).reduce<Heartbeat | null>(
-			(best, row) =>
-				!best || Date.parse(row.reportedAt) > Date.parse(best.reportedAt)
-					? row
-					: best,
-			null,
-		)!;
-		const supervisorAge = ageSeconds(newest.reportedAt, now);
-		const supervisorDown = supervisorAge > downAfter;
-		const supervisorLate = !supervisorDown && supervisorAge > lateAfter;
+		if (!own) continue;
+		const supervisorAge = ageSeconds(own.reportedAt, now);
+		const supervisorDown = supervisorAge > HEARTBEAT_DOWN_AFTER_SECONDS;
 		lanes.push({
 			id: `${reporterId}:${SUPERVISOR_LANE}`,
 			reporterId,
 			kind: "supervisor",
 			executor: SUPERVISOR_LANE,
 			lane: SUPERVISOR_LANE,
-			state: supervisorDown ? "down" : supervisorLate ? "late" : "up",
+			state: supervisorDown ? "down" : "up",
 			reason: supervisorDown
 				? "No heartbeat: the supervisor may have stopped or lost its sign-in. Check the machine and run tedix auth status."
-				: supervisorLate
-					? "One heartbeat missed; it is marked down if the next one does not arrive."
-					: fast
-						? "Heartbeat is fresh."
-						: "Fresh, inferred from runner reports: this CLI has no supervisor heartbeat yet, so a stop shows after 5 minutes. Update the CLI for one-minute detection.",
-			reportedAt: iso(newest.reportedAt),
+				: "Heartbeat is fresh.",
+			reportedAt: iso(own.reportedAt),
 			ageSeconds: supervisorAge,
-			downAfterSeconds: downAfter,
-			heartbeat: fast,
+			downAfterSeconds: HEARTBEAT_DOWN_AFTER_SECONDS,
+			heartbeat: true,
 		});
 		for (const row of rows) {
 			if (row.lane === SUPERVISOR_LANE) continue;
@@ -119,7 +98,7 @@ function buildWorkMapLanes(
 			// than the supervisor, and its last report is old news once that stops.
 			const state: WorkMapLane["state"] = supervisorDown
 				? "unknown"
-				: age > LEGACY_DOWN_AFTER_SECONDS
+				: age > RUNNER_DOWN_AFTER_SECONDS
 					? "down"
 					: !row.running && !duty
 						? "stopped"
@@ -147,8 +126,8 @@ function buildWorkMapLanes(
 									: "Reported.") + problem,
 				reportedAt: iso(row.reportedAt),
 				ageSeconds: age,
-				downAfterSeconds: LEGACY_DOWN_AFTER_SECONDS,
-				heartbeat: fast,
+				downAfterSeconds: RUNNER_DOWN_AFTER_SECONDS,
+				heartbeat: true,
 			});
 		}
 	}

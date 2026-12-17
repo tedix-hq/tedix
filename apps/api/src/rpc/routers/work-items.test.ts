@@ -776,13 +776,17 @@ describe("Work Item router collaboration ledgers", () => {
 		const comment = await author.addComment({
 			id,
 			body: "@Harbor Ops, can you review?",
-			mentionedTediIds: ["tedi-nova", "tedi-nova", "private"],
+			pickedMentions: [{ start: 0, end: 11, tediId: "tedi-nova" }],
 		});
 		expect(comment.metadata?.mentionedTediIds).toEqual(["tedi-nova"]);
 		const other = await author.addComment({
 			id,
 			body: "@Harbor Foreign @Harbor Paused @Harbor Retired",
-			mentionedTediIds: ["foreign", "paused", "retired"],
+			pickedMentions: [
+				{ start: 0, end: 15, tediId: "foreign" },
+				{ start: 16, end: 30, tediId: "paused" },
+				{ start: 31, end: 46, tediId: "retired" },
+			],
 		});
 		expect(other.metadata?.mentionedTediIds).toBeUndefined();
 		const mixed = await author.addComment({

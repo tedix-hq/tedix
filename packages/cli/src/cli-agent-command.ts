@@ -1,4 +1,3 @@
-import { migrateExternalAgentStore } from "./external-agent-profile-slots";
 import { resolveStoredLoginAuth } from "./auth-resolve";
 import { readWorkspaceCredentials } from "./credential-store";
 import {
@@ -23,11 +22,6 @@ export async function runAgentCommand(options: CliOptions) {
 		.trim()
 		.split(/\s+/);
 	const { workspace, organization } = resolveCliSelectors(options);
-	if (subcommand === "migrate-store") {
-		const result = migrateExternalAgentStore();
-		console.log(JSON.stringify(result, null, options.json ? 2 : undefined));
-		return;
-	}
 	if (subcommand === "status") {
 		const status = externalAgentStatus(workspace, organization);
 		if (options.json) console.log(JSON.stringify(status, null, 2));
@@ -312,6 +306,6 @@ export async function runAgentCommand(options: CliOptions) {
 		return;
 	}
 	throw new Error(
-		`Unknown agent command "${subcommand}". Usage: tedix agent enroll|start|status|migrate-store|rename|checkpoint|finish|reconcile|end`,
+		`Unknown agent command "${subcommand}". Usage: tedix agent enroll|start|status|rename|checkpoint|finish|reconcile|end`,
 	);
 }

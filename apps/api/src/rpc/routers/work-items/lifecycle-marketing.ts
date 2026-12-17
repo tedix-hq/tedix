@@ -16,7 +16,6 @@ import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { type WorkItemCommentMention } from "@tedix/api-contract/schemas/work-item-comments";
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { mentionedExecutor } from "../../../services/lane-dispatch-plan";
 import { mentionedIds } from "@tedix/api-contract/utils/mentioned-people";
@@ -116,22 +115,10 @@ async function mentionedTedisIn(
 	context: CommentContext,
 	orgId: string,
 	body: string,
-	selectedIds: string[] | undefined,
 	pickedMentions: WorkItemCommentMention[] = [],
 ) {
-	const eligible = (
-		tedi: NonNullable<Awaited<ReturnType<typeof getTediByIdForOrganization>>>,
-	) => mayPickWorkspaceTedi(tedi, context.user?.sub);
-	if (selectedIds) {
-		const selected = await Promise.all(
-			[...new Set(selectedIds)].map((id) =>
-				getTediByIdForOrganization(context.db, id, orgId),
-			),
-		);
-		return selected.filter((tedi) => tedi !== undefined).filter(eligible);
-	}
 	const tedis = (await getTedisByOrganization(context.db, orgId)).filter(
-		eligible,
+		(tedi) => mayPickWorkspaceTedi(tedi, context.user?.sub),
 	);
 	const byId = new Map(tedis.map((tedi) => [tedi.id, tedi]));
 	const pickedIds = new Set<string>();
@@ -339,7 +326,6 @@ export const addCommentProcedure = authOs.addComment.handler(
 							context,
 							workItem.orgId,
 							input.body,
-							input.mentionedTediIds,
 							input.pickedMentions,
 						)
 					: [];

@@ -704,9 +704,6 @@ export async function connectMcpTransport(
 		}
 	}
 
-	if (ctx.traceId) {
-		headers["X-Trace-Id"] = ctx.traceId;
-	}
 	// W3C/SEP-414 trace propagation: one trace context for this outbound hop,
 	// shared by the HTTP headers (HTTP transport) and request `_meta` (SEP-414,
 	// for MCP servers that read trace context from `params._meta`).

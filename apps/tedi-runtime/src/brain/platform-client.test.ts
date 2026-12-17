@@ -1,3 +1,4 @@
+import { inboundTraceIdFromHeaders } from "@tedix/mcp-shared/trace-context";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { HttpPlatformClient } from "./platform-client";
 import * as z from "zod";
@@ -383,9 +384,10 @@ it("isolates a canceled learning request from the cached platform client", async
 		apiAuthMode: "service-binding",
 		tediId: "tedi-1",
 		fetch: (async (_input: unknown, init?: RequestInit) => {
-			const trace = new Headers(init?.headers).get("X-Trace-Id") ?? "none";
+			const trace =
+				inboundTraceIdFromHeaders(new Headers(init?.headers)) ?? "none";
 			seen.push(trace);
-			if (trace === "learning-run") {
+			if (trace === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa") {
 				started();
 				return new Promise<Response>((_resolve, reject) => {
 					init?.signal?.addEventListener(
@@ -402,7 +404,7 @@ it("isolates a canceled learning request from the cached platform client", async
 	});
 	const scoped = client.forRequest({
 		signal: controller.signal,
-		traceId: "learning-run",
+		traceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 	});
 	const pending = scoped.findSkills("first stage");
 	await requestStarted;
@@ -412,7 +414,11 @@ it("isolates a canceled learning request from the cached platform client", async
 		"learning deadline",
 	);
 	await client.findSkills("unrelated foreground request");
-	expect(seen).toEqual(["learning-run", "none"]);
+	expect(seen).toEqual([
+		"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		expect.stringMatching(/^[a-f0-9-]{36}$/),
+	]);
+	expect(seen[1]).not.toBe(seen[0]);
 });
 
 it("forwards runtime skill IDs with service-bound tedi and run attribution", async () => {

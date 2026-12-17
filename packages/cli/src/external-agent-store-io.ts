@@ -17,9 +17,7 @@ import {
 	type ExternalAgentStore,
 	type ExternalAgentStoreOptions,
 	LANE_AGENT_STORE_ENV,
-	MinimumCliVersionError,
 	type PendingBootstrapApproval,
-	requireSessionStoreVersion,
 	resolveStoreDir,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
@@ -27,7 +25,6 @@ import {
 import {
 	credentialBinding,
 	credentialPath,
-	pruneCompanionCredentials,
 } from "./external-agent-credentials-store";
 
 export function externalAgentStorePath(
@@ -120,12 +117,12 @@ export function readStore(
 	options?: ExternalAgentStoreOptions,
 ): ExternalAgentStore {
 	const path = externalAgentStorePath(options);
-	if (!existsSync(path)) return { version: 1, workspaces: {} };
+	if (!existsSync(path)) return { version: 2, workspaces: {} };
 	try {
 		const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
 		if (
 			!isRecord(parsed) ||
-			(parsed.version !== 1 && parsed.version !== 2) ||
+			parsed.version !== 2 ||
 			!isRecord(parsed.workspaces)
 		) {
 			throw new Error("invalid store shape");
@@ -153,31 +150,19 @@ export function readStore(
 					requestedAt: value.requestedAt,
 				};
 			}
-		const profileAliases: Record<string, string> = {};
-		if (isRecord(parsed.profileAliases))
-			for (const [alias, target] of Object.entries(parsed.profileAliases))
-				if (typeof target === "string" && workspaces[target])
-					profileAliases[alias] = target;
-		if (typeof parsed.minimumCliVersion === "string")
-			requireSessionStoreVersion(parsed.minimumCliVersion);
 		return {
 			version: parsed.version,
 			workspaces,
 			bootstrapApprovals,
-			profileAliases,
-			...(typeof parsed.minimumCliVersion === "string"
-				? { minimumCliVersion: parsed.minimumCliVersion }
-				: {}),
 		};
 	} catch (error) {
-		if (error instanceof MinimumCliVersionError) throw error;
 		const code = (error as NodeJS.ErrnoException).code;
 		if (code === "EACCES" || code === "EPERM")
 			throw new Error(
 				`[tedix] Access denied reading ${path}. Sandboxed lanes cannot read the host credential store; use the lane credential the dispatcher provides (${LANE_AGENT_STORE_ENV}).`,
 			);
 		throw new Error(
-			"[tedix] external-agents.json is corrupt or unreadable; repair or remove it before using external-agent auth.",
+			"[tedix] Cannot read external-agents.json. A valid version 2 store is required. Preserve the file and check the host migration.",
 		);
 	}
 }
@@ -213,15 +198,6 @@ export function mutateStore<T>(
 	return withFileLockSync(storeLock(options), () => {
 		const store = readStore(options);
 		pruneIdleSessions(store, options);
-		// Legacy companion cleanup runs here, under the store lock older CLIs
-		// used for that file, so renewals never wait on it.
-		try {
-			pruneCompanionCredentials(options);
-		} catch {
-			console.warn(
-				"[tedix] Legacy credential cleanup failed; run tedix agent migrate-store after upgrading all runners. Session authentication is unaffected.",
-			);
-		}
 		const result = operation(store);
 		writeStore(store, options);
 		return result;
