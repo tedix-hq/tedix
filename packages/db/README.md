@@ -451,34 +451,12 @@ tiers when their policy lacked `declared: true`. The migration runner refuses
 to apply that migration to populated tool tables. Existing installations need
 an operator-managed preservation and recovery plan before upgrading.
 
-For a database where it already ran, obtain a pre-migration copy independently
-of the live database. Do not roll the live database back to recover metadata.
-From that copy and a fresh live read, select only these columns:
-
-```sql
-SELECT id, app_id, tool_id, write_capability, meta, updated_at FROM app_tools;
-```
-
-Save the result arrays as private working buffers, then run from `packages/db`:
-
-```bash
-bun scripts/recover-tool-classes.ts prior-rows.json current-rows.json
-```
-
-This produces a JSON change log and conditional SQL; it makes no database
-calls. It recovers only complete prior classes whose current row exactly
-matches the migration's change. Missing values, changed identities, reviewed
-classes and later edits go into the review list. It never infers a class from
-a tool name. An authorized operator must review the plan, execute approved
-statements and read every target back; a conditional update may affect zero
-rows if another writer moved it. Keep snapshots and recovery evidence out of
-the source repository and remove the private buffers after collection.
-
-When no isolated prior copy exists, an operator can authorize the narrower
-`20261114213503_recover-derived-tool-classes` forward migration. It restores
-the former transport/capability baseline only for unchanged synchronized rows
-with matching annotations and source provenance. It removes the backfill's
-`declared` flag: an inferred baseline must not bypass critical-action checks.
+If the migration already ran, preserve the pre-migration backup and leave the
+live database in place. The `20261114213503_recover-derived-tool-classes`
+forward migration restores the former transport/capability baseline only for
+unchanged synchronized rows with matching annotations and source provenance.
+The migration removes the backfill's `declared` flag so inferred classes still
+go through critical-action checks.
 Curated policy fields, known Notion exceptions, later edits, missing provenance
 and conflicting pre-migration audit samples are excluded for review. This is
 rule-based recovery, not proof of every historical value; source provenance
