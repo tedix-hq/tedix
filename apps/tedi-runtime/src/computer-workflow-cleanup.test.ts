@@ -124,7 +124,9 @@ values.set(`wfctx:${workflowInstanceId}`, {
 });
 const failedController = {
 	selected: async () => null,
-	finish: async () => ({ ok: false, error: providerError }),
+	finish: async () => {
+		throw new Error(providerError);
+	},
 } as unknown as ComputerEnvironmentController;
 const errorCalls: unknown[][] = [];
 const originalError = console.error;
@@ -132,12 +134,14 @@ console.error = (...args: unknown[]) => {
 	errorCalls.push(args);
 };
 try {
-	for (let attempt = 0; attempt < 5; attempt += 1)
+	for (let attempt = 0; attempt < 5; attempt += 1) {
+		assert.ok(values.has(`wfctx:${workflowInstanceId}`));
 		await cleanupComputerWorkflow(
 			storage as unknown as DurableObjectStorage,
 			workflowInstanceId,
 			{ ...deps, computer: () => failedController },
 		);
+	}
 } finally {
 	console.error = originalError;
 }

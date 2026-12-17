@@ -45,7 +45,12 @@ export async function cleanupComputerWorkflow(
 			await deps.defer();
 			return;
 		}
-		const receipt = (await computer.finish(context.runId)) as { ok?: boolean };
+		let receipt: { ok?: boolean };
+		try {
+			receipt = (await computer.finish(context.runId)) as { ok?: boolean };
+		} catch {
+			receipt = { ok: false };
+		}
 		if (receipt.ok !== true) {
 			const attempts = (context.computerCleanupAttempts ?? 0) + 1;
 			console.error({
