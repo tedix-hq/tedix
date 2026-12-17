@@ -17,6 +17,7 @@ import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	skillCatalogQueryOptions,
@@ -171,7 +172,11 @@ export function SkillDuplicateDialog({
 						<Alert variant="destructive">
 							<AlertTitle>The skill could not be duplicated</AlertTitle>
 							<AlertDescription>
-								{loadError ?? (duplicate.error as Error | null)?.message}
+								{loadError ??
+									errorMessage(
+										duplicate.error,
+										"The skill could not be duplicated. Try again.",
+									)}
 							</AlertDescription>
 						</Alert>
 					) : null}
