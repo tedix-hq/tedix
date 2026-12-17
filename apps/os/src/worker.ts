@@ -46,9 +46,11 @@ import {
 	agentSidebarDocument,
 	agentTeamDocument,
 	agentWorkspaceDocument,
+	parseAgentAppFixture,
+} from "./auth/agent-browser-documents";
+import {
 	handleAgentBrowserPage,
 	isAgentPageRequest,
-	parseAgentAppFixture,
 } from "./auth/agent-browser-pages";
 import { handleTediConsole } from "./auth/tedi-console";
 import { resolveOsTenant } from "@/shared/os-tenant";

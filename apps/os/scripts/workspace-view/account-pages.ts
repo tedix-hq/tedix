@@ -7,7 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/mcp-payments";
 import type { Page, Response } from "playwright";
 import * as z from "zod";
-import { agentBillingLedgerPath } from "../../src/auth/agent-browser-pages";
+import { agentBillingLedgerPath } from "../../src/auth/agent-browser-reads";
 import { fetchWithAgent } from "./agent-session";
 
 const billingLedgerReceipt = z.object({
