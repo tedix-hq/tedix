@@ -1,4 +1,4 @@
-import { eq, type SQL, sql } from "drizzle-orm";
+import { eq, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
@@ -54,7 +54,6 @@ import {
 	completeWorkWaitingOnUnrequiredChecks,
 } from "./production-verification";
 import {
-	blockingWorkItem,
 	decideEscalatedWorkReview,
 	recordOverdueWorkReviews,
 	sendBackWorkHandIn,
@@ -540,13 +539,9 @@ describe("Work review on hand-in", () => {
 			disposition: "accepted",
 			metadata: { reviewStep: "check", reviewExcludedSessionId: "session" },
 		});
-		const blockers = await db
-			.select({ id: workItems.id })
-			.from(workItems)
-			.where(
-				sql`${workItems.id} = 'work' AND ${blockingWorkItem(sql`${workItems}`)}`,
-			);
-		expect(blockers).toEqual([]);
+		expect((await readiness(db, "dependent", at))?.gates).toContainEqual(
+			expect.objectContaining({ gate: "dependencies", evaluation: "passed" }),
+		);
 		await db.insert(workAttempts).values([
 			attemptRow("dependent-attempt", "dependent", {
 				executorId: "worker",
@@ -995,29 +990,32 @@ describe("Work review on hand-in", () => {
 			accountableOwnerType: "user",
 			accountableOwnerId: "owner",
 		});
+		await addDependent(db);
 		const result = await handIn(db);
 		expect(result.workItem).toMatchObject({
 			disposition: "accepted",
 			reviewerId: "owner",
 		});
-		const blockers = () =>
-			db
-				.select({ id: workItems.id })
-				.from(workItems)
-				.where(blockingWorkItem(sql`${workItems}`));
-		expect(await blockers()).toEqual([{ id: "work" }]);
+		expect((await readiness(db, "dependent", at))?.gates).toContainEqual(
+			expect.objectContaining({ gate: "dependencies", evaluation: "failed" }),
+		);
+		const completedAt = "2026-10-01T00:02:00.000Z";
 		const approve = (id: string) =>
 			completeWorkItem(db, {
 				orgId: "org",
 				workItemId: "work",
-				completedAt: "2026-10-01T00:02:00.000Z",
+				completedAt,
 				actor: { type: "user", id },
 			});
 		await expect(approve("other")).rejects.toThrow("assigned reviewer");
 		await expect(approve("owner")).resolves.toMatchObject({
 			disposition: "completed",
 		});
-		expect(await blockers()).toEqual([]);
+		expect(
+			(await readiness(db, "dependent", completedAt))?.gates,
+		).toContainEqual(
+			expect.objectContaining({ gate: "dependencies", evaluation: "passed" }),
+		);
 	});
 
 	it("returns a landed hand-in once without releasing dependent Work", async () => {

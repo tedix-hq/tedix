@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { getRunnerChecks } from "../runner-policy";
 import {
 	containsCardSecret,
@@ -457,11 +457,6 @@ export async function sendBackWorkHandIn(
 		);
 	announceCommittedWorkItemChange(item.orgId, item.id);
 	return getScopedWorkItem(db, item.orgId, item.id);
-}
-
-export function blockingWorkItem(item: SQL) {
-	return sql`${item}.disposition NOT IN ('completed', 'cancelled')
-		AND (${item}.handed_in_at IS NULL OR ${item}.review_policy = 'approval')`;
 }
 
 export function workReviewWaitDetail(
