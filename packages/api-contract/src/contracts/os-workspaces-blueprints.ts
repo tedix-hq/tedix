@@ -54,7 +54,13 @@ export const blueprintsContract = oc.router({
 			description:
 				"Snapshots active apps at their current committed revisions, including runtime files, manifests and unbound resource-slot requirements. Each skill linked to the workspace is carried as source (SKILL.md and files at its current revision) so another organization can install it, and the steward gets a tedi template: the steward inherited from the workspace's source blueprint, otherwise the tedi that owns every carried skill. No skill or tedi row id is saved. A sheet an app reads is saved as a declared output with its current columns; its rows are copied only for slots named in seedSheetSlots. Excludes app storage, other outputs and chats. Creates an organization-only draft with revision 1; publishing is separate.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "save_workspace_blueprint",
+				renameFrom: "blueprints_save_workspace",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			workspaceIdInput.extend({
 				name: nameSchema,

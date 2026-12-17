@@ -347,7 +347,11 @@ export const outputsContract = oc.router({
 		),
 	pin: oc
 		.route({
-			mcp: { endpointScope: "mcp:apps.write" },
+			mcp: {
+				tool: "pin_workspace_output",
+				renameFrom: "outputs_pin",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			path: "/outputs/{outputId}/pin",
 			summary: "Pin or unpin a Tedix OS output in its workspace",
@@ -362,7 +366,11 @@ export const outputsContract = oc.router({
 		.output(z.object({ output: OsOutputSchema })),
 	setFolder: oc
 		.route({
-			mcp: { endpointScope: "mcp:apps.write" },
+			mcp: {
+				tool: "set_workspace_output_folder",
+				renameFrom: "outputs_set_folder",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			path: "/outputs/{outputId}/folder",
 			summary: "Place a Tedix OS output in a workspace folder",
@@ -377,7 +385,11 @@ export const outputsContract = oc.router({
 		.output(z.object({ output: OsOutputSchema })),
 	listFolders: oc
 		.route({
-			mcp: { endpointScope: "mcp:apps.read" },
+			mcp: {
+				tool: "list_workspace_output_folders",
+				renameFrom: "outputs_list_folders",
+				endpointScope: "mcp:apps.read",
+			},
 			method: "GET",
 			summary: "List the folder paths in use in a workspace's file list",
 		})
@@ -385,7 +397,11 @@ export const outputsContract = oc.router({
 		.output(z.object({ items: z.array(z.string()) })),
 	renameFolder: oc
 		.route({
-			mcp: { endpointScope: "mcp:apps.write" },
+			mcp: {
+				tool: "rename_workspace_output_folder",
+				renameFrom: "outputs_rename_folder",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			summary: "Rename a workspace file folder",
 			description:
@@ -401,7 +417,11 @@ export const outputsContract = oc.router({
 		.output(z.object({ moved: z.number().int().nonnegative() })),
 	deleteFolder: oc
 		.route({
-			mcp: { endpointScope: "mcp:apps.write" },
+			mcp: {
+				tool: "delete_workspace_output_folder",
+				renameFrom: "outputs_delete_folder",
+				endpointScope: "mcp:apps.write",
+			},
 			method: "POST",
 			summary: "Delete a workspace file folder, keeping its files",
 			description:

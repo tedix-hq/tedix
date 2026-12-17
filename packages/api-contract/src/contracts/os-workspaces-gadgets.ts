@@ -43,7 +43,13 @@ export const gadgetsContract = oc.router({
 			method: "POST",
 			summary: "Attach or explicitly upgrade a workspace output editor app",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "install_workspace_output_editor",
+				renameFrom: "gadgets_install_output_editor",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			z.strictObject({
 				workspaceId: z.string().uuid(),
@@ -64,7 +70,13 @@ export const gadgetsContract = oc.router({
 			method: "POST",
 			summary: "Attach a Doc blueprint app to an existing workspace document",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "install_workspace_document_app",
+				renameFrom: "gadgets_install_document",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			z.strictObject({
 				workspaceId: z.string().uuid(),
@@ -129,7 +141,13 @@ export const gadgetsContract = oc.router({
 		),
 	search: oc
 		.route({ method: "GET", summary: "Search apps in visible workspaces" })
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "search_workspace_apps",
+				renameFrom: "gadgets_search",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(
 			z.strictObject({
 				query: z
@@ -532,7 +550,13 @@ export const executionsContract = oc.router({
 			description:
 				"Resolves the descriptor from the exact app revision pinned by the completed execution, verifies the successful skill-run artifact and its declared media type, and mints a short-lived attachment URL. Source-derived executions are refused because a bearer URL cannot carry viewer-time source authorization.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "export_workspace_app_execution",
+				renameFrom: "executions_export",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			executionIdInput.extend({
 				exportId: OsGadgetExportDescriptorSchema.shape.id,

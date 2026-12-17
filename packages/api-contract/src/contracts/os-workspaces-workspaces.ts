@@ -103,7 +103,11 @@ export const workspacesContract = oc.router({
 		.output(WorkspaceRecoveryDrillResultSchema),
 	conversationCharges: oc
 		.route({
-			mcp: { endpointScope: "mcp:settings.read" },
+			mcp: {
+				tool: "get_workspace_conversation_charges",
+				renameFrom: "workspaces_conversation_charges",
+				endpointScope: "mcp:settings.read",
+			},
 			method: "GET",
 			path: "/workspaces/{workspaceId}/conversation-charges",
 			summary:
@@ -265,7 +269,13 @@ export const workspacesContract = oc.router({
 			description:
 				"Returns the member's private workspace, where their chats with a tedi run and where outputs of chats without a workspace go. With create true it is made once when the member has none; otherwise a member without one gets null.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "get_or_create_personal_workspace",
+				renameFrom: "workspaces_personal",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			z.object({
 				create: z.boolean().default(false),
@@ -297,7 +307,13 @@ export const workspacesContract = oc.router({
 			description:
 				"Makes one of the member's own private workspaces the one their new chats run in and where outputs of chats without a workspace go. It must be active, private and opened by nobody else; once it is shared or archived, the oldest qualifying workspace is used again.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "choose_personal_workspace",
+				renameFrom: "workspaces_choose_personal",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(z.object({ workspaceId: z.uuid() }))
 		.output(z.object({ workspace: OsWorkspaceSchema })),
 	createFromConversation: oc
@@ -308,7 +324,13 @@ export const workspacesContract = oc.router({
 			description:
 				"Creates a workspace from a Home conversation that has none, moves the outputs that conversation created into it (unless they were already placed in another workspace), and links the conversation to it. When one member saves it, the workspace is private to that member. A taken name gets a short suffix.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "create_workspace_from_conversation",
+				renameFrom: "workspaces_create_from_conversation",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			z.object({
 				conversationId: z.string().min(1).max(200),
@@ -657,7 +679,13 @@ export const workspacePreferencesContract = oc.router({
 			description:
 				"Returns presentation-only favorite and recency metadata for the current user. Workspace ownership and lifecycle remain authoritative in os_workspaces.",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "list_os_workspace_preferences",
+				renameFrom: "workspace_preferences_list",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(z.object({}))
 		.output(z.object({ items: z.array(OsWorkspacePreferenceSchema) })),
 	setFavorite: oc
@@ -666,7 +694,13 @@ export const workspacePreferencesContract = oc.router({
 			path: "/workspaces/{workspaceId}/favorite",
 			summary: "Set a personal workspace favorite",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "set_os_workspace_favorite",
+				renameFrom: "workspace_preferences_set_favorite",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(workspaceIdInput.extend({ favorite: z.boolean() }))
 		.output(z.object({ preference: OsWorkspacePreferenceSchema })),
 	touch: oc
@@ -675,7 +709,13 @@ export const workspacePreferencesContract = oc.router({
 			path: "/workspaces/{workspaceId}/touch",
 			summary: "Record a personal workspace visit",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "touch_os_workspace",
+				renameFrom: "workspace_preferences_touch",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(workspaceIdInput)
 		.output(z.object({ preference: OsWorkspacePreferenceSchema })),
 });

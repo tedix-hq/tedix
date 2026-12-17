@@ -39,7 +39,13 @@ export const resourcesContract = oc.router({
 			path: "/workspaces/{workspaceId}/resources/available-connections",
 			summary: "List the signed-in person's connection choices",
 		})
-		.route({ mcp: { scope: "mcp:apps.read" } })
+		.route({
+			mcp: {
+				tool: "list_workspace_connection_choices",
+				renameFrom: "resources_available_connections",
+				scope: "mcp:apps.read",
+			},
+		})
 		.input(workspaceIdInput)
 		.output(z.array(AvailableWorkspaceConnectionSchema)),
 	linkConnections: oc
@@ -48,7 +54,13 @@ export const resourcesContract = oc.router({
 			path: "/workspaces/{workspaceId}/resources/link-connections",
 			summary: "Add selected connected accounts to a workspace",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "link_workspace_connections",
+				renameFrom: "resources_link_connections",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(LinkWorkspaceConnectionsInputSchema)
 		.output(LinkWorkspaceConnectionsResultSchema),
 	requestFileUpload: oc
@@ -316,7 +328,13 @@ export const resourcesContract = oc.router({
 			description:
 				"Creates or reuses one accepted canonical Work Item linked to an active Workspace project. The returned dispatch is submitted through Home/kernel; repository credentials remain in the canonical connection and GitHub App authorities.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "start_workspace_repository_work",
+				renameFrom: "resources_start_repository_work",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			workspaceIdInput
 				.extend({
@@ -368,7 +386,13 @@ export const resourcesContract = oc.router({
 			description:
 				"Preserves the Workspace resource ID and exact provider object while changing its personal or organization connection requirement. Uses expectedUpdatedAt to reject stale edits. Does not move or copy a credential.",
 		})
-		.route({ mcp: { scope: "mcp:apps.write" } })
+		.route({
+			mcp: {
+				tool: "rebind_workspace_connection",
+				renameFrom: "resources_rebind",
+				scope: "mcp:apps.write",
+			},
+		})
 		.input(
 			workspaceIdInput.extend({
 				resourceId: z.string().uuid(),

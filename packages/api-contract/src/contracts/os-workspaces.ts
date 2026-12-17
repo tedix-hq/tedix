@@ -131,7 +131,11 @@ export const osWorkspacesContract = oc
 					method: "DELETE",
 					path: "/schedules/tedis/{tediId}/{id}",
 					summary: "Cancel a scheduled tedi reminder or task",
-					mcp: { scope: "mcp:apps.admin" },
+					mcp: {
+						tool: "cancel_tedi_schedule",
+						renameFrom: "schedules_cancel_tedi",
+						scope: "mcp:apps.admin",
+					},
 				})
 				.input(CancelOsTediScheduleInputSchema)
 				.output(z.strictObject({ removed: z.boolean() })),
@@ -142,7 +146,11 @@ export const osWorkspacesContract = oc
 					summary: "Create a recurring schedule for a tedi",
 					description:
 						"Creates a recurring schedule (kind cron or every) that wakes the tedi with a message in a session, the same way the tedi's own cron tool would, with the same limits: at least one minute apart, no seconds field, and a cap on jobs per tedi. A schedule with the same name is replaced. Recurring schedules stop after 30 days unless expiresAt says otherwise (at most 365 days). Needs permission to update tedis.",
-					mcp: { scope: "mcp:apps.admin" },
+					mcp: {
+						tool: "create_tedi_schedule",
+						renameFrom: "schedules_create_tedi",
+						scope: "mcp:apps.admin",
+					},
 				})
 				.input(CreateOsTediScheduleInputSchema)
 				.output(OsTediScheduleResultSchema),
@@ -153,7 +161,11 @@ export const osWorkspacesContract = oc
 					summary: "Edit a tedi's recurring schedule",
 					description:
 						"Changes the name, timing, message, session or expiry of one schedule shown by list_schedules, with the same limits as schedules_create_tedi. Fields you leave out stay as they are. Policy-managed and chat reminder schedules cannot be edited. Needs permission to update tedis.",
-					mcp: { scope: "mcp:apps.admin" },
+					mcp: {
+						tool: "update_tedi_schedule",
+						renameFrom: "schedules_update_tedi",
+						scope: "mcp:apps.admin",
+					},
 				})
 				.input(UpdateOsTediScheduleInputSchema)
 				.output(OsTediScheduleResultSchema),
@@ -162,7 +174,11 @@ export const osWorkspacesContract = oc
 					method: "DELETE",
 					path: "/schedules/workspaces/{workspaceId}/{id}",
 					summary: "Cancel your scheduled workspace reminder or task",
-					mcp: { scope: "mcp:apps.admin" },
+					mcp: {
+						tool: "cancel_workspace_chat_schedule",
+						renameFrom: "schedules_cancel_chat",
+						scope: "mcp:apps.admin",
+					},
 				})
 				.input(CancelOsChatScheduleInputSchema)
 				.output(z.strictObject({ removed: z.boolean() })),
@@ -188,7 +204,11 @@ export const osWorkspacesContract = oc
 					summary: "Let a scheduled skill read the owner's account, read-only",
 					description:
 						"For a scheduled skill whose item has personalRead, called by the Workspace owner while signed in: picks the owner's connected account for that provider, attaches it to the Workspace as a personal resource when it is not attached yet, and grants the skill's worker read access with the declared read-only tools only. The grant lasts a year unless revoked (personal_resource_delegations revoke). Returns not_connected when the owner has not connected that account.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "grant_schedule_personal_read",
+						renameFrom: "schedules_allow_personal_read",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(
 					workspaceIdInput
@@ -217,7 +237,11 @@ export const osWorkspacesContract = oc
 						"Choose what the Workspace's skills may do with the owner's attached account",
 					description:
 						"Called by the account's owner while signed in, for a personal account attached to the Workspace (a resource with connectionScope user). For every skill the Workspace links under Skills and schedules that declares tools for that account, replaces the owner's grant with one for the chosen level: none revokes it; read covers the declared reviewed read tools; organise adds the declared reviewed organising tools (Gmail: label_thread, unlabel_thread, create_label, create_draft). No level reaches a send, trash, spam or delete tool, and adding the Trash or Spam label is refused on every call. A grant lasts a year unless the level changes or it is revoked.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "set_schedule_personal_access",
+						renameFrom: "schedules_set_personal_access",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(
 					workspaceIdInput
@@ -238,7 +262,11 @@ export const osWorkspacesContract = oc
 					summary: "Run one of the Workspace's skills now",
 					description:
 						"Starts a run of a skill the Workspace links under Skills and schedules, outside its schedule. With no or empty params it runs exactly as its schedule would, with the schedule's params and nothing added. With params, for example a Card review Do it ({cardSheetId, row, kind, action, columns}), the server adds workspaceId and the skill's tediId. The run carries the caller's own active grants for that skill and Workspace. With needs, the run starts only when those grants reach that level; otherwise the result is needs_access and nothing runs.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "run_workspace_skill_now",
+						renameFrom: "schedules_run_now",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(RunWorkspaceSkillNowInputSchema)
 				.output(RunWorkspaceSkillNowResultSchema),
@@ -286,7 +314,11 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/work/offer-projects",
 					summary:
 						"List linked projects where the person can accept a Work offer",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "list_workspace_work_offer_projects",
+						renameFrom: "work_list_offer_projects",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(workspaceIdInput.strict())
 				.output(OsWorkspaceWorkOfferProjectsSchema),
@@ -297,7 +329,11 @@ export const osWorkspacesContract = oc
 					summary: "List canonical Work projects linked to a Workspace",
 					description:
 						"Defines the native Work view scope without copying Work Items, dependencies, or status into the Workspace domain.",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "list_workspace_work_projects",
+						renameFrom: "work_list_projects",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(
 					workspaceIdInput
@@ -320,7 +356,12 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/workspaces/{workspaceId}/work/projects",
 					summary: "Link a canonical Work project to a Workspace",
-					mcp: { endpointScope: true, scope: "mcp:apps.write" },
+					mcp: {
+						tool: "attach_workspace_work_project",
+						renameFrom: "work_attach_project",
+						endpointScope: true,
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(workspaceIdInput.extend({ projectId: z.string().uuid() }))
 				.output(z.object({ link: OsWorkspaceProjectSchema })),
@@ -329,7 +370,11 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/workspaces/{workspaceId}/work/projects/{projectId}/remove",
 					summary: "Remove a Work project from a Workspace view",
-					mcp: { scope: "mcp:apps.admin" },
+					mcp: {
+						tool: "remove_workspace_work_project",
+						renameFrom: "work_remove_project",
+						scope: "mcp:apps.admin",
+					},
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -347,7 +392,11 @@ export const osWorkspacesContract = oc
 					path: "/conversations/turn",
 					summary:
 						"Read one chat turn's status, model and reply by its id, read-only",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "read_workspace_chat_turn",
+						renameFrom: "conversations_read_chat_turn",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(WorkspaceChatTurnReadInputSchema)
 				.output(WorkspaceChatTurnSchema),
@@ -357,7 +406,11 @@ export const osWorkspacesContract = oc
 					path: "/conversations/agent-browser-chat",
 					summary:
 						"Read a verified agent session's test Chat workspace or reply",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "read_agent_browser_chat",
+						renameFrom: "conversations_read_agent_browser_chat",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(AgentBrowserChatReadInputSchema)
 				.output(AgentBrowserChatReadResultSchema),
@@ -366,7 +419,11 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/conversations/agent-browser-chat/messages",
 					summary: "Start a test chat with one message as a verified agent",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "send_agent_browser_message",
+						renameFrom: "conversations_send_agent_browser_message",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(AgentBrowserChatSendInputSchema)
 				.output(AgentBrowserChatTurnSchema),
@@ -376,6 +433,8 @@ export const osWorkspacesContract = oc
 					path: "/conversations/agent-browser-chat/delete",
 					summary: "Delete the verified session's own disposable test chat",
 					mcp: {
+						tool: "delete_agent_browser_chat",
+						renameFrom: "conversations_delete_agent_browser_chat",
 						toolScope: "mcp:apps.write",
 						scopeTool: "delete_agent_browser_chat",
 						scope: "mcp:apps.write",
@@ -402,7 +461,11 @@ export const osWorkspacesContract = oc
 					summary: "Record that a proposed chat move was declined",
 					description:
 						"Saves the declined proposal as the person's placement memory so later proposals improve. Moves nothing.",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "decline_chat_move",
+						renameFrom: "conversations_decline_move",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(DeclineOsConversationMoveInputSchema)
 				.output(z.object({ recorded: z.boolean() })),
@@ -411,7 +474,11 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/conversations/move-targets",
 					summary: "List writable chat destinations",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "list_chat_move_targets",
+						renameFrom: "conversations_move_targets",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(OsConversationAddressSchema.pick({ workspaceId: true }))
 				.output(OsConversationMoveTargetsSchema),
@@ -420,7 +487,11 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/conversations/redirect",
 					summary: "Find where a workspace chat moved",
-					mcp: { scope: "mcp:apps.read" },
+					mcp: {
+						tool: "get_workspace_chat_redirect",
+						renameFrom: "conversations_redirect",
+						scope: "mcp:apps.read",
+					},
 				})
 				.input(OsConversationAddressSchema)
 				.output(
@@ -435,7 +506,11 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/blueprint-update",
 					summary: "Check for an update to one app from its blueprint",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "preview_blueprint_app_update",
+						renameFrom: "collaboration_preview_blueprint_app_update",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(gadgetIdInput)
 				.output(OsBlueprintAppUpdatePreviewSchema),
@@ -444,7 +519,11 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/blueprint-update",
 					summary: "Prepare a draft of an app update from its blueprint",
-					mcp: { scope: "mcp:apps.write" },
+					mcp: {
+						tool: "create_blueprint_app_update",
+						renameFrom: "collaboration_create_blueprint_app_update",
+						scope: "mcp:apps.write",
+					},
 				})
 				.input(gadgetIdInput.extend(OsBlueprintAppUpdateDraftInputSchema.shape))
 				.output(OsBlueprintAppUpdateDraftResultSchema),
