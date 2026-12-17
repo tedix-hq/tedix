@@ -460,10 +460,10 @@ for (const store of ["d1", "postgres"] as const)
 				"meridian-target",
 			]);
 			// A word no eligible fact holds must not become the only term searched
-			// and empty the search. No budget here: a loaded host can time out the
-			// Postgres arm and return nothing for an unrelated reason.
+			// and empty the search. The API passes a budget, which takes a separate
+			// Postgres path; 5 s tolerates fixture load on a busy host.
 			for (const query of ["meridian quasarzzz", "meridian retiredzzz"])
-				expect((await recalled(query)).length).toBeGreaterThan(0);
+				expect((await recalled(query, 5_000)).length).toBeGreaterThan(0);
 			// 450 archived "lantern" facts outrank the one eligible match.
 			expect(await recalled("lantern")).toEqual(["lantern-live"]);
 		});
@@ -591,6 +591,10 @@ for (const store of ["d1", "postgres"] as const)
 				provenance("rules"),
 			);
 			expect(await getRule(db, org, "river", written.id)).toEqual(written);
+			// The private rule's owner can still fetch it directly by ID.
+			expect(await getRule(db, org, "river", "rule-river")).toMatchObject({
+				id: "rule-river",
+			});
 			const page = { limit: 20, offset: 0 };
 			expect(
 				idsOf(
