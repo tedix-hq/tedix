@@ -221,7 +221,18 @@ export async function withTestEmailSession<T>(
 	try {
 		const browser = await chromium.launch();
 		try {
-			const context = await browser.newContext({ serviceWorkers: "block" });
+			// Descope answers a "HeadlessChrome" browser's email link with E062115
+			// and restarts at the Welcome Screen, even for a verified address.
+			// Present the same browser under its ordinary Chrome name.
+			const probe = await browser.newPage();
+			const userAgent = (
+				await probe.evaluate(() => navigator.userAgent)
+			).replace("HeadlessChrome/", "Chrome/");
+			await probe.close();
+			const context = await browser.newContext({
+				serviceWorkers: "block",
+				userAgent,
+			});
 			context.on("response", (response) => {
 				if (!response.url().endsWith("/v1/flow/next")) return;
 				void response
@@ -276,9 +287,11 @@ export async function withTestEmailSession<T>(
 				waitUntil: "domcontentloaded",
 				timeout,
 			});
+			// The broker finishes the session on the host the sign-in started
+			// from, e.g. the organization's host for a signed-out Work page.
 			const deadline = Date.now() + timeout;
 			while (Date.now() < deadline) {
-				const session = await readBrowserSession(page, login.origin);
+				const session = await readBrowserSession(page, start.origin);
 				if (session.authenticated === true) {
 					if (session.user?.email?.toLowerCase() !== inbox.email) {
 						throw new Error("The signed-in identity did not match.");

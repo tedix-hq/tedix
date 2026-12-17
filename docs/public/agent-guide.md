@@ -517,7 +517,9 @@ never the address. Use only the designated test account, never a real person's.
 
 If sign-in fails, the error names the step and any Descope error code. For
 example, `Descope E062115` means Descope treats the test account's address as
-unverified; someone who administers Descope has to fix the account.
+unverified; someone who administers Descope has to fix the account. Descope
+also returns E062115 to a browser that names itself `HeadlessChrome`, so the
+check opens headless Chromium under its ordinary Chrome name.
 
 ### Check a Work request page in headless Playwright
 
