@@ -555,6 +555,7 @@ describe("decision graph", () => {
 		expect(
 			explainChain({ cardId: "c", chain: [], duplicates: [], blocksCount: 0 }),
 		).toBe("No earlier decision or linked Work found.");
+		const currentYear = new Date().getUTCFullYear();
 		const edge = {
 			id: "e",
 			kind: "card_answers" as const,
@@ -564,8 +565,8 @@ describe("decision graph", () => {
 			confidence: 1,
 			evidenceRef: null,
 			note: null,
-			occurredAt: "2026-03-05T12:00:00.000Z",
-			createdAt: "2026-03-05T12:00:00.000Z",
+			occurredAt: `${currentYear}-03-05T12:00:00.000Z`,
+			createdAt: `${currentYear}-03-05T12:00:00.000Z`,
 		};
 		expect(
 			explainChain({
@@ -578,6 +579,18 @@ describe("decision graph", () => {
 		).toBe(
 			"You answered this on 5 Mar → same as 1 other card → 1 item waits on this",
 		);
+		expect(
+			explainChain({
+				cardId: "c",
+				chain: [],
+				priorDecision: {
+					node: edge.to,
+					edge: { ...edge, occurredAt: `${currentYear}-01-01T00:30:00+01:00` },
+				},
+				duplicates: [],
+				blocksCount: 0,
+			}),
+		).toBe(`You answered this on 31 Dec ${currentYear - 1}`);
 		expect(
 			explainChain({
 				cardId: "c",

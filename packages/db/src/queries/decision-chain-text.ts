@@ -18,7 +18,9 @@ const MONTHS = [
 function formatDay(iso: string) {
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return "an earlier date";
-	return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+	const day = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+	const year = date.getUTCFullYear();
+	return year === new Date().getUTCFullYear() ? day : `${day} ${year}`;
 }
 
 function quote(note: string | null | undefined) {
