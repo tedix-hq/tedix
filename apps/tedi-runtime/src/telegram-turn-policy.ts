@@ -19,8 +19,8 @@
  * - `requireMention` (default on) drops a group message that does not mention
  *   the bot; a per-group value overrides the channel value.
  *
- * Allowlist entries match the author's numeric id or `@username`
- * (case-insensitive, leading `@` optional).
+ * Allowlist trust requires an exact match on the author's numeric Telegram
+ * user ID. Non-numeric entries, including usernames, are ignored.
  */
 import type { SurfaceTrust } from "./turn-trust";
 
@@ -73,23 +73,15 @@ export type TelegramTurnDecision =
 const DEFAULT_DM_POLICY: TelegramDmPolicy = "pairing";
 const DEFAULT_GROUP_POLICY: TelegramGroupPolicy = "allowlist";
 
-function normalizeHandle(value: string): string {
-	return value.trim().replace(/^@/, "").toLowerCase();
-}
-
 export function telegramAuthorAllowed(
 	allowFrom: readonly string[] | undefined,
 	author: TelegramTurnAuthor,
 ): boolean {
-	if (!allowFrom?.length) return false;
 	const id = author.userId.trim();
-	const handle = author.userName ? normalizeHandle(author.userName) : "";
-	return allowFrom.some((entry) => {
-		const trimmed = entry.trim();
-		if (!trimmed) return false;
-		if (trimmed === id) return true;
-		return handle !== "" && normalizeHandle(trimmed) === handle;
-	});
+	return (
+		/^\d+$/.test(id) &&
+		(allowFrom?.some((entry) => entry.trim() === id) ?? false)
+	);
 }
 
 export function decideTelegramTurn(

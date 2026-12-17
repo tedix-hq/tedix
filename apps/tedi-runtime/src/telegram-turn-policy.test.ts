@@ -26,10 +26,9 @@ const group = (
 });
 
 // --- allowlist matching ---
-assert.equal(telegramAuthorAllowed(["1001"], alice), true);
-assert.equal(telegramAuthorAllowed(["@alice"], alice), true);
-assert.equal(telegramAuthorAllowed(["ALICE"], alice), true);
-assert.equal(telegramAuthorAllowed(["alice"], mallory), false);
+assert.equal(telegramAuthorAllowed([" 1001 "], alice), true);
+assert.equal(telegramAuthorAllowed(["@1001"], alice), false);
+assert.equal(telegramAuthorAllowed(["alice"], { userId: "alice" }), false);
 assert.equal(telegramAuthorAllowed([], alice), false);
 assert.equal(telegramAuthorAllowed(undefined, alice), false);
 assert.equal(telegramAuthorAllowed(["", " "], alice), false);
@@ -55,13 +54,13 @@ assert.deepEqual(
 	{ accept: true, trust: "untrusted" },
 );
 assert.deepEqual(
-	decideTelegramTurn({ dmPolicy: "allowlist", allowFrom: ["@alice"] }, dm()),
+	decideTelegramTurn({ dmPolicy: "allowlist", allowFrom: ["1001"] }, dm()),
 	{ accept: true, trust: "trusted" },
 );
 assert.deepEqual(
 	decideTelegramTurn(
-		{ dmPolicy: "allowlist", allowFrom: ["@alice"] },
-		dm(mallory),
+		{ dmPolicy: "allowlist", allowFrom: ["1001", "@alice"] },
+		dm({ ...mallory, userName: "Alice" }),
 	),
 	{ accept: true, trust: "untrusted" },
 );
@@ -110,15 +109,15 @@ assert.deepEqual(
 );
 assert.deepEqual(
 	decideTelegramTurn(
-		{ groupPolicy: "allowlist", groupAllowFrom: ["@alice"] },
+		{ groupPolicy: "allowlist", groupAllowFrom: ["1001"] },
 		group(),
 	),
 	{ accept: true, trust: "trusted" },
 );
 assert.deepEqual(
 	decideTelegramTurn(
-		{ groupPolicy: "allowlist", groupAllowFrom: ["@alice"] },
-		group(mallory),
+		{ groupPolicy: "allowlist", groupAllowFrom: ["alice"] },
+		group(),
 	),
 	{ accept: true, trust: "untrusted" },
 );

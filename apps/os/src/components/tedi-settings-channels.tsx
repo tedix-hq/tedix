@@ -84,7 +84,8 @@ const GROUP_POLICY_OPTIONS: ReadonlyArray<{
 	},
 ];
 
-const ALLOW_FROM_HELP = "Telegram user id or @username, one per line.";
+const ALLOW_FROM_HELP =
+	"Enter one numeric Telegram user ID per line. Replace any saved @usernames with user IDs to grant trust.";
 
 function policyHelp<T extends string>(
 	options: ReadonlyArray<{ value: T; help: string }>,
