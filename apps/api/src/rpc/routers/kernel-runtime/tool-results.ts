@@ -1,3 +1,4 @@
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	literalSearch,
 	readKernelToolResult,
@@ -27,9 +28,12 @@ export const readToolResultRoute = authed.readToolResult
 			conversationId: input.conversationId,
 			id: input.resultId,
 			sha256: input.sha256,
-		}).catch(() => {
+		}).catch((error) => {
+			console.error("[Kernel Runtime] Retained result read failed", {
+				exception: safeExceptionTopology(error),
+			});
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
+				ErrorCodes.SERVICE_UNAVAILABLE,
 				"Retained result read failed",
 			);
 		});
