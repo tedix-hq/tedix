@@ -214,6 +214,21 @@ function begin() {
 	return setupAction("run-tasks", "codex", host);
 }
 
+test.each(["null", '["old"]', '"old"', "42", "true"])(
+	"settings treats %s as empty before reading or saving preferences",
+	(contents) => {
+		const path = join(folder, "settings.json");
+		writeFileSync(path, contents);
+		try {
+			expect(settings()).toEqual({});
+			saveSettings({ appearance: "dark" });
+			expect(settings()).toEqual({ appearance: "dark" });
+		} finally {
+			rmSync(path, { force: true });
+		}
+	},
+);
+
 test("a truncated settings temp file leaves the previous settings readable", () => {
 	const path = join(folder, "settings.json");
 	const temp = `${path}.tmp`;

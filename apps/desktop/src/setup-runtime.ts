@@ -47,7 +47,10 @@ interface Settings {
 const settingsFile = () => join(app.getPath("userData"), "settings.json");
 export function settings(): Settings {
 	try {
-		return JSON.parse(readFileSync(settingsFile(), "utf8")) as Settings;
+		const value: unknown = JSON.parse(readFileSync(settingsFile(), "utf8"));
+		if (value === null || typeof value !== "object" || Array.isArray(value))
+			return {};
+		return value as Settings;
 	} catch {
 		return {};
 	}
