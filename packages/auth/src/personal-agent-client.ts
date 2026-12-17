@@ -164,7 +164,10 @@ export interface PersonalAgentClient {
 	readonly clientId: string | undefined;
 	clientMetadata(): Promise<Record<string, unknown>>;
 	jwks(): Promise<{ keys: JWK[] }>;
-	discoverCompany(company: string): Promise<PoppyCompanyDiscovery>;
+	discoverCompany(
+		company: string,
+		signal?: AbortSignal,
+	): Promise<PoppyCompanyDiscovery>;
 	/** `Poppy-Session` and `Poppy-Version` headers for one request. */
 	sessionHeaders(input: {
 		audience: string;
@@ -185,6 +188,7 @@ export interface PersonalAgentClient {
 		sessionId?: string;
 		signed?: boolean;
 		accessToken?: string;
+		signal?: AbortSignal;
 	}): Promise<Response>;
 }
 
@@ -300,10 +304,13 @@ export function createPersonalAgentClient(
 			.sign(key.sessionSigner);
 	}
 
-	async function fetchJson(url: string): Promise<Record<string, unknown>> {
+	async function fetchJson(
+		url: string,
+		signal?: AbortSignal,
+	): Promise<Record<string, unknown>> {
 		const response = await guardedFetch(
 			url,
-			{ headers: { Accept: "application/json" } },
+			{ headers: { Accept: "application/json" }, signal },
 			{
 				allowHttp: options.allowInternalHosts ?? false,
 				allowInternalHosts: options.allowInternalHosts ?? false,
@@ -336,12 +343,12 @@ export function createPersonalAgentClient(
 				keys: [{ ...key.rootJwk, kid: key.rootKid, alg: "ES256", use: "sig" }],
 			};
 		},
-		async discoverCompany(company) {
+		async discoverCompany(company, signal) {
 			const origin = /^https?:\/\//i.test(company)
 				? new URL(company).origin
 				: `https://${company}`;
 			const discoveryUrl = `${origin}/.well-known/poppy.json`;
-			const document = await fetchJson(discoveryUrl);
+			const document = await fetchJson(discoveryUrl, signal);
 			const version = document.protocol_version;
 			if (typeof version !== "string" || !/^1\.\d+$/.test(version))
 				fail("invalid_company");
@@ -451,6 +458,7 @@ export function createPersonalAgentClient(
 				{
 					method,
 					headers,
+					signal: input.signal,
 					...(input.body !== undefined
 						? { body: JSON.stringify(input.body) }
 						: {}),

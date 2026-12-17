@@ -34,6 +34,44 @@ type PoppySurface = (typeof POPPY_SURFACES)[number];
 
 const MAX_COMPANY_CHARS = 253;
 const MAX_RESPONSE_CHARS = 8_000;
+const CALL_TIMEOUT_MS = 30_000;
+
+async function readCallResponse(
+	response: Response,
+	signal: AbortSignal,
+): Promise<string> {
+	signal.throwIfAborted();
+	if (!response.body) return "";
+	const reader = response.body.getReader();
+	const cancel = () => {
+		void reader.cancel().catch(() => undefined);
+	};
+	signal.addEventListener("abort", cancel, { once: true });
+	const decoder = new TextDecoder();
+	let text = "";
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			signal.throwIfAborted();
+			if (done) {
+				text += decoder.decode();
+				break;
+			}
+			// Read enough for one extra UTF-16 code unit (up to three UTF-8 bytes
+			// each), allowing for a BOM and an incomplete final sequence.
+			const bytesNeeded = 3 * (MAX_RESPONSE_CHARS - text.length + 1) + 6;
+			text += decoder.decode(value.subarray(0, bytesNeeded), { stream: true });
+			if (text.length > MAX_RESPONSE_CHARS) break;
+		}
+		return text.length > MAX_RESPONSE_CHARS
+			? `${text.slice(0, MAX_RESPONSE_CHARS)}…`
+			: text;
+	} finally {
+		signal.removeEventListener("abort", cancel);
+		cancel();
+		reader.releaseLock();
+	}
+}
 
 export interface PoppyAgentToolInput {
 	/** `state.poppyAgentEnabled` — off means no tools at all. */
@@ -206,15 +244,18 @@ export function createPoppyAgentAiTools(input: PoppyAgentToolInput): ToolSet {
 		[POPPY_CALL_TOOL_NAME]: tool({
 			description: POPPY_CALL_DESCRIPTION,
 			inputSchema: POPPY_CALL_INPUT_SCHEMA,
-			execute: async ({
-				company,
-				surface,
-				method: requestedMethod,
-				text,
-				body: rawBody,
-				sessionId,
-				conversationId,
-			}) => {
+			execute: async (
+				{
+					company,
+					surface,
+					method: requestedMethod,
+					text,
+					body: rawBody,
+					sessionId,
+					conversationId,
+				},
+				{ abortSignal },
+			) => {
 				const client = await getClient();
 				if (!client) return notConfigured;
 				if (conversationId && surface !== "conversations")
@@ -249,8 +290,13 @@ export function createPoppyAgentAiTools(input: PoppyAgentToolInput): ToolSet {
 						body = defaultBody(surface, text);
 					}
 				}
+				const timeout = AbortSignal.timeout(CALL_TIMEOUT_MS);
+				const signal = abortSignal
+					? AbortSignal.any([abortSignal, timeout])
+					: timeout;
 				try {
-					const discovery = await client.discoverCompany(company);
+					signal.throwIfAborted();
+					const discovery = await client.discoverCompany(company, signal);
 					const listed = surfaceUrl(discovery, surface);
 					// Poppy delivers the company agent's reply on ?wait= (POST) or on
 					// <conversation>/events (GET); the session binds the path, not the query.
@@ -276,12 +322,9 @@ export function createPoppyAgentAiTools(input: PoppyAgentToolInput): ToolSet {
 						identity: identityFor(input),
 						audience: discovery.audience,
 						...(sessionId ? { sessionId } : {}),
+						signal,
 					});
-					const responseText = await response.text();
-					const truncated =
-						responseText.length > MAX_RESPONSE_CHARS
-							? `${responseText.slice(0, MAX_RESPONSE_CHARS)}…`
-							: responseText;
+					const responseText = await readCallResponse(response, signal);
 					return {
 						signed: true as const,
 						status: response.status,
@@ -290,9 +333,14 @@ export function createPoppyAgentAiTools(input: PoppyAgentToolInput): ToolSet {
 						endpoint: surface,
 						path: target.pathname,
 						...(sessionId ? { sessionId } : {}),
-						body: wrapUntrustedInput(truncated, POPPY_CALL_TOOL_NAME),
+						body: wrapUntrustedInput(responseText, POPPY_CALL_TOOL_NAME),
 					};
 				} catch (error) {
+					if (signal.aborted)
+						return {
+							status: "error" as const,
+							code: signal.reason === timeout.reason ? "timeout" : "aborted",
+						};
 					if (error instanceof PersonalAgentClientError)
 						return { status: "error" as const, code: error.code };
 					throw error;

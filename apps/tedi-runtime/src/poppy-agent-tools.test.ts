@@ -5,6 +5,7 @@ import {
 	type PersonalAgentClient,
 } from "@tedix/auth/personal-agent-client";
 import { createPersonalAgentSessionVerifier } from "@tedix/auth/personal-agent-session";
+import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	createPoppyAgentAiTools,
 	POPPY_CALL_TOOL_NAME,
@@ -90,7 +91,7 @@ assert.deepEqual(Object.keys(tools).sort(), [
 
 type ToolExecute = (
 	input: Record<string, unknown>,
-	options: { toolCallId: string; messages: [] },
+	options: { toolCallId: string; messages: []; abortSignal?: AbortSignal },
 ) => Promise<Record<string, unknown>>;
 const run = (name: string, input: Record<string, unknown>) =>
 	(tools[name]!.execute as unknown as ToolExecute)(input, {
@@ -202,4 +203,106 @@ for (const call of calls) {
 	assert.equal(session.clientId, clientId);
 	assert.equal(session.userId, "tedi:amber-otter");
 	assert.equal(session.agentId, "tedi:tedi-1");
+}
+
+function callWithEndpoint(
+	fetchEndpoint: (signal: AbortSignal) => Promise<Response> | Response,
+	abortSignal?: AbortSignal,
+) {
+	const client = createPersonalAgentClient({
+		clientId,
+		signingKey: privateJwk,
+		fetchFn: async (url, init) => {
+			if (url === `${company}/.well-known/poppy.json`)
+				return Response.json(discoveryDocument);
+			assert.equal(url, mcpUrl);
+			assert.ok(init?.signal);
+			return fetchEndpoint(init.signal);
+		},
+	});
+	const tools = createPoppyAgentAiTools({
+		...base,
+		loadClient: async () => client,
+	});
+	return (tools[POPPY_CALL_TOOL_NAME]!.execute as unknown as ToolExecute)(
+		{ company, surface: "mcp" },
+		{ toolCallId: "bounded-call", messages: [], abortSignal },
+	);
+}
+
+{
+	// The stream could deliver 4 MiB; there should only be two reads.
+	const chunk = new Uint8Array(4_096).fill(97);
+	let pulls = 0;
+	let cancelled = false;
+	const body = new ReadableStream<Uint8Array>(
+		{
+			pull(controller) {
+				if (pulls++ === 1_024) controller.close();
+				else controller.enqueue(chunk);
+			},
+			cancel() {
+				cancelled = true;
+			},
+		},
+		{ highWaterMark: 0 },
+	);
+	const result = await callWithEndpoint(() => new Response(body));
+	assert.equal(
+		result.body,
+		wrapUntrustedInput(`${"a".repeat(8_000)}…`, POPPY_CALL_TOOL_NAME),
+	);
+	assert.equal(pulls, 2);
+	assert.equal(cancelled, true);
+}
+
+{
+	// Shorten the real deadline so a hung endpoint doesn't cost 30 s in tests.
+	const timeout = AbortSignal.timeout;
+	const timer = setTimeout(() => {}, 2_000);
+	AbortSignal.timeout = (ms) => {
+		assert.equal(ms, 30_000);
+		return timeout(250);
+	};
+	try {
+		let requested = false;
+		const result = await callWithEndpoint((signal) => {
+			requested = true;
+			return new Promise((_, reject) => {
+				signal.addEventListener("abort", () => reject(signal.reason), {
+					once: true,
+				});
+			});
+		});
+		assert.equal(requested, true);
+		assert.deepEqual(result, { status: "error", code: "timeout" });
+	} finally {
+		AbortSignal.timeout = timeout;
+		clearTimeout(timer);
+	}
+}
+
+{
+	// A response that sends headers but never finishes must also stop on abort.
+	const abort = new AbortController();
+	let cancelled = false;
+	const result = await callWithEndpoint(
+		() =>
+			new Response(
+				new ReadableStream(
+					{
+						pull() {
+							abort.abort();
+						},
+						cancel() {
+							cancelled = true;
+						},
+					},
+					{ highWaterMark: 0 },
+				),
+			),
+		abort.signal,
+	);
+	assert.deepEqual(result, { status: "error", code: "aborted" });
+	assert.equal(cancelled, true);
 }
