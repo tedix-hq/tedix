@@ -113,26 +113,6 @@ export function planAssignmentStatusFromChildStatus(
 	}
 }
 
-export function workItemStatusFromPlanAssignmentStatus(
-	status: HomePlan["assignments"][number]["status"],
-) {
-	switch (status) {
-		case "completed":
-			return "done";
-		case "failed":
-			return "blocked";
-		case "canceled":
-			return "cancelled";
-		case "running":
-			return "in_progress";
-		case "queued":
-		case "approved":
-			return "accepted";
-		case "proposed":
-			return "candidate";
-	}
-}
-
 export async function readChildRunStatusesForRunRows(
 	context: BaseContext,
 	rows: Array<KernelRuntimeRun>,
