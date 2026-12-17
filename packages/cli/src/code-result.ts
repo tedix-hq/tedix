@@ -1,5 +1,6 @@
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { stripControlChars } from "./terminal";
 
 /**
  * Normalize and pretty-print the result of a `tedix code` gateway call.
@@ -74,7 +75,7 @@ function innerFailures(raw: unknown): CodeCallFailure[] {
 export function innerFailureMessage(failures: CodeCallFailure[]): string {
 	const lines = failures.map(
 		(failure) =>
-			`  ${failure.tool}${failure.error ? `: ${failure.error}` : ""}`,
+			`  ${stripControlChars(failure.tool)}${failure.error ? `: ${stripControlChars(failure.error)}` : ""}`,
 	);
 	return [
 		`[tedix] ${failures.length} inner tool call(s) failed, whatever the result above shows:`,
@@ -212,11 +213,11 @@ export type CodeRunner = (source: string) => Promise<unknown>;
 
 /** Page size requested per `discover.read_result` call (chars of JSON). */
 export const CODE_RESULT_HANDLE_PAGE_CHARS = 20_000;
+const CODE_RESULT_HANDLE_MAX_CHARS = 10_000_000;
 
 /**
- * Read a handle-kept result back in full by paging `discover.read_result`.
- * Each page is itself a small `code` call, so the gateway's result budget
- * bounds every hop while the reassembled value is complete.
+ * Read a stored result by paging `discover.read_result`. The gateway bounds
+ * each page, and the CLI caps how much JSON text it accumulates.
  */
 export async function readCodeResultHandle(
 	runCode: CodeRunner,
@@ -225,7 +226,9 @@ export async function readCodeResultHandle(
 ): Promise<unknown> {
 	const limit = Math.max(1, options.pageChars ?? CODE_RESULT_HANDLE_PAGE_CHARS);
 	const maxPages = Math.max(1, options.maxPages ?? 10_000);
+	const displayHandle = stripControlChars(handle);
 	const parts: string[] = [];
+	let totalChars = 0;
 	let offset = 0;
 	for (let page = 0; page < maxPages; page++) {
 		const args = codeModeLiteral({ handle, offset, limit });
@@ -235,7 +238,9 @@ export async function readCodeResultHandle(
 		if (normalized.truncated) {
 			throw new Error(
 				`result handle page at offset ${offset} did not fit the gateway budget${
-					normalized.truncationHint ? `: ${normalized.truncationHint}` : "."
+					normalized.truncationHint
+						? `: ${stripControlChars(normalized.truncationHint)}`
+						: "."
 				}`,
 			);
 		}
@@ -257,9 +262,21 @@ export async function readCodeResultHandle(
 				`discover.read_result returned no text at offset ${offset}`,
 			);
 		}
+		totalChars += pageValue.text.length;
+		if (totalChars > CODE_RESULT_HANDLE_MAX_CHARS) {
+			throw new Error(
+				`result handle ${displayHandle} exceeds the CLI limit of ${CODE_RESULT_HANDLE_MAX_CHARS.toLocaleString("en-US")} JSON characters; narrow the projection or paginate`,
+			);
+		}
 		parts.push(pageValue.text);
 		if (typeof pageValue.nextOffset !== "number") {
-			return JSON.parse(parts.join(""));
+			try {
+				return JSON.parse(parts.join(""));
+			} catch {
+				throw new Error(
+					`result handle ${displayHandle} did not reassemble into valid JSON`,
+				);
+			}
 		}
 		if (pageValue.nextOffset <= offset) {
 			throw new Error(
@@ -269,7 +286,7 @@ export async function readCodeResultHandle(
 		offset = pageValue.nextOffset;
 	}
 	throw new Error(
-		`result handle ${handle} did not complete within ${maxPages} pages`,
+		`result handle ${displayHandle} did not complete within ${maxPages} pages`,
 	);
 }
 
