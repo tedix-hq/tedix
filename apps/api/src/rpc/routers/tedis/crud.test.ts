@@ -4,7 +4,14 @@
  * callers; every other `authType`, including an unresolved one, is refused.
  */
 
+import { DatabaseSync } from "node:sqlite";
+import { call } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import { tedis } from "@tedix/db/schema/tedis";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
+import { apiKeyContext } from "../../test-context";
 import { agentUnreachableCapabilityFieldsTouched } from "./update";
 import {
 	resolveNewTediCapabilityProfile,
@@ -12,7 +19,7 @@ import {
 	resolveNewTediDefaultPolicyPack,
 	resolveTediCreateOrg,
 } from "./create";
-import { resolveTediDeleteAccess } from "./delete";
+import { deleteTediProcedure } from "./delete";
 import updateSource from "./update.ts?raw";
 import deleteSource from "./delete.ts?raw";
 import decommissionSource from "./decommission.ts?raw";
@@ -117,52 +124,52 @@ describe("resolveTediCreateOrg", () => {
 	});
 });
 
-describe("resolveTediDeleteAccess", () => {
-	const CALLER = "11111111-1111-4111-8111-111111111111";
-	const OTHER = "22222222-2222-4222-8222-222222222222";
+describe("tedi delete access", () => {
+	it("returns the same not-found error for foreign and missing IDs", async () => {
+		const tediId = "11111111-1111-4111-8111-111111111111";
+		const missingId = "22222222-2222-4222-8222-222222222222";
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			sqlite.exec("PRAGMA foreign_keys=OFF");
+			sqlite.exec(schemaDdl(tedis));
+			sqlite
+				.prepare(
+					"INSERT INTO tedis (id, organization_id, name, slug, retired_at) VALUES (?, ?, ?, ?, ?)",
+				)
+				.run(tediId, "org-other", "Retired tedi", "retired-tedi", "2026-01-01");
+			const db = createDbClient(createD1Facade(sqlite));
+			const remove = (id: string, organizationId: string, scopes: string[]) =>
+				call(
+					deleteTediProcedure,
+					{ tediId: id },
+					{
+						context: apiKeyContext({ db, organizationId, scopes }),
+					},
+				);
 
-	it("allows an ordinary caller to delete a tedi in their OWN org", () => {
-		expect(
-			resolveTediDeleteAccess({
-				callerOrgId: CALLER,
-				tediOrgId: CALLER,
-				isPlatformPrincipal: false,
-			}),
-		).toEqual({ allowed: true, crossOrg: false });
-	});
+			for (const id of [tediId, missingId]) {
+				await expect(
+					remove(id, "org-caller", ["apps:delete"]),
+				).rejects.toMatchObject({
+					code: "NOT_FOUND",
+					message: "Tedi not found",
+				});
+			}
 
-	// The offboarding counterpart of resolveTediCreateOrg's cross-org create: a
-	// platform admin can tear down a departing customer's tedis without
-	// interactively logging into that customer's workspace.
-	it("lets a platform principal delete a tedi in ANOTHER org", () => {
-		expect(
-			resolveTediDeleteAccess({
-				callerOrgId: CALLER,
-				tediOrgId: OTHER,
-				isPlatformPrincipal: true,
-			}),
-		).toEqual({ allowed: true, crossOrg: true });
-	});
-
-	// Fail-closed: this is the whole reason the guard exists.
-	it("refuses a non-platform caller deleting a tedi in another org", () => {
-		expect(
-			resolveTediDeleteAccess({
-				callerOrgId: CALLER,
-				tediOrgId: OTHER,
-				isPlatformPrincipal: false,
-			}),
-		).toEqual({ allowed: false, crossOrg: true });
-	});
-
-	it("refuses system identity lookup authority for a cross-org delete", () => {
-		expect(
-			resolveTediDeleteAccess({
-				callerOrgId: "system",
-				tediOrgId: OTHER,
-				isPlatformPrincipal: false,
-			}),
-		).toEqual({ allowed: false, crossOrg: true });
+			// An already-retired row tests access without invoking external cleanup.
+			await expect(
+				remove(tediId, "org-other", ["apps:delete"]),
+			).resolves.toMatchObject({
+				success: true,
+			});
+			await expect(
+				remove(tediId, "org-caller", ["apps:delete", "platform:admin"]),
+			).resolves.toMatchObject({
+				success: true,
+			});
+		} finally {
+			sqlite.close();
+		}
 	});
 });
 

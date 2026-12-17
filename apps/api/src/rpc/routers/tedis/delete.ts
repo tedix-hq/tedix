@@ -8,7 +8,10 @@ import {
 } from "@tedix/auth/tedi-identity";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
+import {
+	getTediById,
+	getTediByIdForOrganization,
+} from "@tedix/db/queries/tedi-reads";
 import { retireTedi } from "@tedix/db/queries/tedis";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { assertRowDependentsClear } from "../../row-dependents";
@@ -148,40 +151,8 @@ export async function purgeTediExternalIdentity(
 }
 
 /**
- * May the caller delete a tedi that lives in `tediOrgId`?
- *
- * Same-org delete is the ordinary case and is unchanged. Deleting a tedi in a
- * different org is a cross-org write and requires platform-admin authority —
- * that is what makes tenant OFFBOARDING automatable, mirroring the cross-org
- * `tedis.create` that made ONBOARDING automatable (`resolveTediCreateOrg`).
- * Without it a platform admin had to interactively `tedix login <customer>` to
- * tear a customer's tedis down, so offboarding could not be scripted at all.
- *
- * Authority is checked with `isPlatformPrincipal` (not `isPlatformAdmin`), so
- * API-key/M2M automation and the `platform:admin` CTO tedi count — a tedi's Descope
- * roles are not in its JWT, so a role-only check silently rejects them.
- *
- * Fail-closed: a non-platform caller is still confined to its own org.
- *
- * This deliberately does not relax the shared `requireTediAccess` guard, which
- * ~19 other routers (get/update/runtime/sessions/secrets/...) rely on for org
- * isolation. Only the delete path gains cross-org reach.
- */
-export function resolveTediDeleteAccess(params: {
-	callerOrgId: string;
-	tediOrgId: string;
-	isPlatformPrincipal: boolean;
-}): { allowed: boolean; crossOrg: boolean } {
-	const crossOrg = params.tediOrgId !== params.callerOrgId;
-	if (!crossOrg) return { allowed: true, crossOrg: false };
-	return {
-		allowed: params.isPlatformPrincipal,
-		crossOrg: true,
-	};
-}
-
-/**
- * Load the tedi targeted by a delete and enforce {@link resolveTediDeleteAccess}.
+ * Platform principals can resolve tedis across organizations for offboarding.
+ * Other callers can only resolve a tedi in their own organization.
  *
  * Returns the TEDI's own row — every downstream cleanup step must key off
  * `tedi.organizationId`, never the caller's org, or a cross-org delete would
@@ -192,22 +163,14 @@ export async function requireTediDeleteAccess(
 	tediId: string,
 ) {
 	const callerOrgId = requireOrgId(context);
-	const tedi = await getTediById(context.db, tediId);
+	const tedi = isPlatformPrincipal(context)
+		? await getTediById(context.db, tediId)
+		: await getTediByIdForOrganization(context.db, tediId, callerOrgId);
 	if (!tedi) {
 		throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 	}
 
-	const { allowed, crossOrg } = resolveTediDeleteAccess({
-		callerOrgId,
-		tediOrgId: tedi.organizationId,
-		isPlatformPrincipal: isPlatformPrincipal(context),
-	});
-
-	if (!allowed) {
-		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
-	}
-
-	if (crossOrg) {
+	if (tedi.organizationId !== callerOrgId) {
 		console.log(
 			`[Auth] Cross-org tedi delete: actor=${context.user?.sub ?? context.tediId ?? context.authType} tedi=${tediId} (org=${tedi.organizationId}, caller-org=${callerOrgId})`,
 		);
