@@ -193,13 +193,17 @@ async function flush() {
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	});
 }
-async function mount() {
+async function mount(reviewGadget?: { workspaceId: string; gadgetId: string }) {
 	root ??= createRoot(host);
 	await act(async () =>
 		root!.render(
 			<QueryClientProvider client={client}>
 				<CardFaceContext value={{ presentation: null, confidence: null }}>
-					<CardReviewApp config={config} inDeck />
+					<CardReviewApp
+						config={config}
+						inDeck={!reviewGadget}
+						reviewGadget={reviewGadget}
+					/>
 				</CardFaceContext>
 			</QueryClientProvider>,
 		),
@@ -261,6 +265,24 @@ async function type(selector: string, value: string) {
 		input.dispatchEvent(new Event("input", { bubbles: true }));
 	});
 }
+
+it("shows review feedback loading until the query resolves without a batch", async () => {
+	const request = Promise.withResolvers<{ batch: null; feedback: [] }>();
+	vi.mocked(osApi.osShares.reviews.getForGadget).mockReturnValue(
+		request.promise,
+	);
+	await mount({
+		workspaceId: config.sources[0]!.workspaceId,
+		gadgetId: outputId,
+	});
+
+	const status = '[role="status"][aria-label="Loading review feedback"]';
+	expect(host.querySelector(status)).not.toBeNull();
+
+	request.resolve({ batch: null, feedback: [] });
+	await flush();
+	expect(host.querySelector(status)).toBeNull();
+});
 
 describe("CardReviewApp decision saves", () => {
 	it("retains the current card, unsent changes and feedback after a rejected save", async () => {

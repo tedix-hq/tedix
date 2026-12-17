@@ -9,6 +9,7 @@ import { Input } from "@/components/kumo/input";
 import { LoadError } from "@/components/kumo/alert";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { gadgetReviewQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -57,6 +58,12 @@ export function GadgetReviewFeedback({
 				retrying={review.isFetching}
 				onRetry={() => void review.refetch()}
 			/>
+		);
+	if (review.isPending)
+		return (
+			<div role="status" aria-label="Loading review feedback">
+				<ListSkeleton rows={2} />
+			</div>
 		);
 	const batch = review.data?.batch;
 	if (!batch) return null;
