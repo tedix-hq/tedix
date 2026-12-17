@@ -4,10 +4,8 @@ import {
 } from "@tedix/api-contract/contracts/graph-retrieval-benchmarks";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type { DbClient } from "@tedix/db/client";
-import {
-	getGraphRetrievalBenchmarkRun,
-	listGraphRetrievalBenchmarkResults,
-} from "@tedix/db/queries/graph-retrieval-benchmarks";
+import { listGraphRetrievalBenchmarkResults } from "@tedix/db/queries/benchmark-results";
+import { getGraphRetrievalBenchmarkRun } from "@tedix/db/queries/graph-retrieval-benchmarks";
 import {
 	getGraphRetrievalEvidenceArchive,
 	getGraphRetrievalGraduationEvaluation,

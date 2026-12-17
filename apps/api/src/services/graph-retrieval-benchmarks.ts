@@ -7,17 +7,19 @@ import {
 	matchesCertifiedGraphBenchmarkProjectionSnapshot,
 	scoreGraphRetrievalCase,
 } from "@tedix/db/queries/graph-retrieval-benchmark-scorer";
+import { recordGraphRetrievalBenchmarkResult } from "@tedix/db/queries/benchmark-results";
+import { startGraphRetrievalBenchmarkRunPair } from "@tedix/db/queries/benchmark-runs";
 import {
 	addGraphRetrievalBenchmarkCase,
-	completeEligibleGraphRetrievalBenchmarkRunPair,
 	createGraphRetrievalBenchmarkSuite,
-	getGraphRetrievalBenchmarkRun,
 	getGraphRetrievalBenchmarkSuite,
 	isEligiblePathGraphRetrievalBenchmarkCase,
 	listGraphRetrievalBenchmarkCases,
 	lockGraphRetrievalBenchmarkSuite,
-	recordGraphRetrievalBenchmarkResult,
-	startGraphRetrievalBenchmarkRunPair,
+} from "@tedix/db/queries/benchmark-suites";
+import {
+	completeEligibleGraphRetrievalBenchmarkRunPair,
+	getGraphRetrievalBenchmarkRun,
 } from "@tedix/db/queries/graph-retrieval-benchmarks";
 import {
 	evaluateStoredGraphRetrievalGraduation,

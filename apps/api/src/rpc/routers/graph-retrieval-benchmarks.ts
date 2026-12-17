@@ -3,10 +3,10 @@ import { graphRetrievalBenchmarksContract } from "@tedix/api-contract/contracts/
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { type AuditActorType, insertAuditEvent } from "@tedix/db/queries/audit";
 import {
-	completeGraphRetrievalBenchmarkRun,
 	getGraphRetrievalBenchmarkSuite,
 	listGraphRetrievalBenchmarkCases,
-} from "@tedix/db/queries/graph-retrieval-benchmarks";
+} from "@tedix/db/queries/benchmark-suites";
+import { completeGraphRetrievalBenchmarkRun } from "@tedix/db/queries/graph-retrieval-benchmarks";
 import { getGraphRetrievalGraduationEvaluation } from "@tedix/db/queries/graph-retrieval-evidence-archive";
 import { getLatestGraphRetrievalPairEvaluation } from "@tedix/db/queries/graph-retrieval-runtime";
 import { getRequestOrganizationMembership } from "../org-membership";

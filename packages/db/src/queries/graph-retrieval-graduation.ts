@@ -18,10 +18,8 @@ import {
 	type GraphRetrievalGraduationResult,
 	matchesCertifiedGraphBenchmarkProjectionSnapshot,
 } from "./graph-retrieval-benchmark-scorer";
-import {
-	GraphRetrievalBenchmarkError,
-	listGraphRetrievalBenchmarkResults,
-} from "./graph-retrieval-benchmarks";
+import { listGraphRetrievalBenchmarkResults } from "./benchmark-results";
+import { GraphRetrievalBenchmarkError } from "./benchmark-suites";
 
 export async function evaluateStoredGraphRetrievalGraduation(
 	db: DbClient,

@@ -14,15 +14,17 @@ import {
 	scoreGraphRetrievalCase,
 	validateCanonicalGraphPath,
 } from "./graph-retrieval-benchmark-scorer";
+import { recordGraphRetrievalBenchmarkResult } from "./benchmark-results";
+import { startGraphRetrievalBenchmarkRunPair } from "./benchmark-runs";
 import {
 	addGraphRetrievalBenchmarkCase,
-	completeEligibleGraphRetrievalBenchmarkRunPair,
-	completeGraphRetrievalBenchmarkRun,
 	createGraphRetrievalBenchmarkSuite,
 	type GraphRetrievalBenchmarkError,
 	lockGraphRetrievalBenchmarkSuite,
-	recordGraphRetrievalBenchmarkResult,
-	startGraphRetrievalBenchmarkRunPair,
+} from "./benchmark-suites";
+import {
+	completeEligibleGraphRetrievalBenchmarkRunPair,
+	completeGraphRetrievalBenchmarkRun,
 } from "./graph-retrieval-benchmarks";
 import {
 	evaluateStoredGraphRetrievalGraduation,

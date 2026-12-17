@@ -33,14 +33,16 @@ import {
 	resolveOidcMember,
 } from "./oidc-sessions";
 import { oidcSessions } from "../schema/oidc-sessions";
+import { recordGraphRetrievalBenchmarkResult } from "./benchmark-results";
+import { startGraphRetrievalBenchmarkRunPair } from "./benchmark-runs";
 import {
 	createGraphRetrievalBenchmarkSuite,
 	addGraphRetrievalBenchmarkCase,
 	lockGraphRetrievalBenchmarkSuite,
 	getGraphRetrievalBenchmarkSuite,
-	recordGraphRetrievalBenchmarkResult,
+} from "./benchmark-suites";
+import {
 	completeGraphRetrievalBenchmarkRun,
-	startGraphRetrievalBenchmarkRunPair,
 	completeEligibleGraphRetrievalBenchmarkRunPair,
 } from "./graph-retrieval-benchmarks";
 import {
