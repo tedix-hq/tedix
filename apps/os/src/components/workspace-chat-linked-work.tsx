@@ -5,6 +5,7 @@ import type {
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
@@ -185,9 +186,7 @@ export function WorkOfferCard({
 					Track this as Work
 				</Button>
 			) : linked.isPending ? (
-				<Text role="caption" tone="secondary">
-					Loading projects…
-				</Text>
+				<Skeleton className="h-8" role="status" aria-label="Loading projects" />
 			) : linked.isError ? (
 				<div className="grid gap-2">
 					<Text role="caption">

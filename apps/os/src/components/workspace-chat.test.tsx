@@ -31,8 +31,10 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 	}),
 }));
 import { WorkspaceChat, type WorkspaceChatProps } from "./workspace-chat";
+import { WorkOfferCard } from "./workspace-chat-linked-work";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
 
 (
@@ -156,6 +158,37 @@ function mount(
 }
 
 describe("WorkspaceChat", () => {
+	it("shows a skeleton while the Track as Work card loads projects", () => {
+		const { queryKey } = workspaceWorkOfferProjectsQueryOptions("ws-1");
+		void queryClient.fetchQuery({
+			queryKey,
+			queryFn: () => new Promise(() => {}),
+		});
+		act(() =>
+			root.render(
+				<QueryClientProvider client={queryClient}>
+					<WorkOfferCard
+						draft={{
+							title: "Follow up",
+							brief: "Review notes",
+							doneWhen: "Reviewed",
+						}}
+						workspaceId="ws-1"
+						onTrack={vi.fn()}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		act(() => host.querySelector("button")!.click());
+
+		expect(
+			host.querySelector(
+				'[data-slot="skeleton"][role="status"][aria-label="Loading projects"]',
+			),
+		).not.toBeNull();
+		expect(host.textContent).not.toContain("Loading projects");
+	});
+
 	it("adds catalog facts only to offered models and sends the workspace id", async () => {
 		const fake = fakeClient("c1");
 		const gateway = "gateway/team/chat";
