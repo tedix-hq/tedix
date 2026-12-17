@@ -19,6 +19,7 @@ vi.mock("./m2m-token-audience", () => ({
 	resolveMcpExpectedAudience: mocks.resolveMcpExpectedAudience,
 }));
 vi.mock("./resolution", () => ({
+	buildCorsOrigins: () => [],
 	resolveAppFromHostname: mocks.resolveAppFromHostname,
 }));
 vi.mock("./hostname", () => ({
@@ -33,6 +34,10 @@ import {
 	authorizeInteractionEvent,
 	EventAccessDeniedError,
 } from "./interaction-event-auth";
+import { INTERACTION_REPLY_EVENT } from "./interaction-events";
+import { maybeHandleInteractionEvents } from "./mcp-events-routes";
+import type { ResolvedApp } from "./resolution";
+import { McpSubscriptionDurableObject } from "./subscriptions";
 
 const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
 const REQUEST_ID = "00000000-0000-4000-8000-000000000002";
@@ -150,4 +155,144 @@ describe("Org-scoped poll event authorization", () => {
 			authorizeEventCaller(env, caller, workScopes),
 		).resolves.toMatchObject({ organizationId: ORGANIZATION_ID });
 	});
+});
+
+it("injects retryable event authorization failures only for opted-in test organization requests", async () => {
+	mocks.validateAuth.mockResolvedValue({
+		...auth(),
+		scopes: ["mcp:work.read", "mcp:messaging.read"],
+	});
+	mocks.resolveHumanMcpSelection.mockResolvedValue({
+		ok: true,
+		selection: {
+			organizations: [
+				...selected().organizations,
+				...selected(otherOrg).organizations,
+			],
+		},
+	});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const call = async (
+			method: string,
+			{
+				configured = true,
+				optedIn = true,
+				organizations = [ORGANIZATION_ID],
+			} = {},
+		) => {
+			const storage = { get: async () => undefined, delete: async () => true };
+			const attemptEnv = {
+				...env,
+				...(configured && {
+					MCP_EVENT_AUTHORIZER_TEST_ORG_ID: ORGANIZATION_ID,
+				}),
+				MCP_SUBSCRIPTIONS: {
+					getByName: () => ({
+						fetch: (url: string, init: RequestInit) =>
+							method === "events/stream"
+								? Response.json({ opened: true })
+								: object.fetch(new Request(url, init)),
+					}),
+				},
+			} as unknown as CloudflareEnv;
+			const object = new McpSubscriptionDurableObject(
+				{ storage } as unknown as DurableObjectState,
+				attemptEnv,
+			);
+			const response = await maybeHandleInteractionEvents(
+				new Request(credential.mcpUrl, {
+					method: "POST",
+					headers: {
+						Authorization: credential.authorization,
+						"Content-Type": "application/json",
+						"MCP-Protocol-Version": "2026-07-28",
+						"Mcp-Method": method,
+						...(optedIn && { "X-Tedix-Event-Authorizer-Test": "timeout" }),
+					},
+					body: JSON.stringify({
+						jsonrpc: "2.0",
+						id: 42,
+						method,
+						params: {
+							_meta: {
+								"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+								"io.modelcontextprotocol/clientCapabilities": {},
+							},
+							...(method === "events/stream"
+								? {
+										subscriptions: organizations.map((organization_id) => ({
+											name: "work.item.created",
+											arguments: { organization_id },
+										})),
+									}
+								: {
+										name: INTERACTION_REPLY_EVENT,
+										arguments: {
+											organization_id: organizations[0],
+											request_id: REQUEST_ID,
+										},
+										delivery: {
+											mode: "webhook",
+											url: "https://callback.example/events",
+											secret: `whsec_${btoa("x".repeat(32))}`,
+										},
+									}),
+						},
+					}),
+				}),
+				attemptEnv,
+				true,
+				true,
+				{ app: { id: "app" } } as ResolvedApp,
+			);
+			return { status: response!.status, body: await response!.json() };
+		};
+		for (const method of [
+			"events/stream",
+			"events/subscribe",
+			"events/unsubscribe",
+		]) {
+			expect(await call(method)).toMatchObject({
+				status: 500,
+				body: {
+					id: 42,
+					error: {
+						code: -32603,
+						data: { retryable: true, retryAfterMs: 5000 },
+					},
+				},
+			});
+			mocks.validateAuth.mockResolvedValueOnce(
+				new Response(null, { status: 401 }),
+			);
+			const refusal = await call(method);
+			expect(refusal).toMatchObject({
+				status: 400,
+				body: { id: 42, error: { code: -32024 } },
+			});
+			expect(refusal.body).not.toHaveProperty("error.data");
+		}
+		expect(await call("events/stream", { configured: false })).toMatchObject({
+			body: { opened: true },
+		});
+		expect(await call("events/stream", { optedIn: false })).toMatchObject({
+			body: { opened: true },
+		});
+		for (const organizations of [[otherOrg], [ORGANIZATION_ID, otherOrg]]) {
+			expect(await call("events/stream", { organizations })).toMatchObject({
+				body: { opened: true },
+			});
+		}
+		mocks.getInteraction.mockResolvedValue({
+			request: { orgId: otherOrg, id: REQUEST_ID },
+		});
+		expect(
+			await call("events/unsubscribe", { organizations: [otherOrg] }),
+		).toMatchObject({
+			body: { result: { resultType: "complete" } },
+		});
+	} finally {
+		warn.mockRestore();
+	}
 });

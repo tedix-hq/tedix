@@ -158,3 +158,20 @@ live tenant is out of scope for the local loop.
 `vitest.config.ts` has two projects. `node` runs the unit tests; `workerd`
 runs every `*.workerd.test.ts` inside local workerd, so `test:run`, `test:ci`,
 and the pre-push `vp test related` query all reach it.
+
+### Verify event authorizer outages
+
+Leave `MCP_EVENT_AUTHORIZER_TEST_ORG_ID` unset for normal operation. For a live
+check, set this Worker binding in private release configuration to the verified
+UUID of Tedix Checks (test). With the isolated test caller's authorized OAuth
+grant, send `X-Tedix-Event-Authorizer-Test: timeout` on an `events/stream`
+request whose feeds all target that UUID, or on `events/subscribe` and
+`events/unsubscribe` for one accessible Interaction in that organization.
+The switch simulates the timeout after the live access checks and before
+opening the stream or changing a webhook subscription.
+
+Check for HTTP 500 and JSON-RPC `-32603` with `retryable: true` and
+`retryAfterMs: 5000`. Use a rejected OAuth bearer as a control and check for
+an access-denied code with no retry fields. Capture the deployed SHA from
+`/health` and the response's Cloudflare Ray ID for each request. Clear the
+binding after the check.

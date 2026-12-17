@@ -32,6 +32,24 @@ export class EventAccessDeniedError extends Error {}
 
 const log = createMcpLogger("mcp.events");
 
+class SimulatedEventAuthorizerTimeout extends Error {}
+
+/** Call only with an organization whose live event access has been verified. */
+export function simulateEventAuthorizerTimeout(
+	env: CloudflareEnv,
+	organizationId: string,
+) {
+	// Private release configuration supplies the UUID of Tedix Checks (test).
+	const { MCP_EVENT_AUTHORIZER_TEST_ORG_ID } = env as CloudflareEnv & {
+		MCP_EVENT_AUTHORIZER_TEST_ORG_ID?: string;
+	};
+	if (
+		MCP_EVENT_AUTHORIZER_TEST_ORG_ID &&
+		organizationId === MCP_EVENT_AUTHORIZER_TEST_ORG_ID
+	)
+		throw new SimulatedEventAuthorizerTimeout();
+}
+
 /**
  * Only a real denial asks for fresh human access (-32024); an unreachable or
  * timed-out check is a retryable error, so a client keeps its consent and
@@ -44,7 +62,10 @@ export function eventAuthorizationError(
 	if (error instanceof EventAccessDeniedError)
 		return new InteractionEventError(-32024, deniedMessage);
 	log.warn("Event authorization check unavailable", {
-		event: "mcp_event.authorization_unavailable",
+		event:
+			error instanceof SimulatedEventAuthorizerTimeout
+				? "mcp_event.authorization_test_timeout"
+				: "mcp_event.authorization_unavailable",
 		outcome: "unavailable",
 		error: contentFreeMcpException(error),
 	});
@@ -155,6 +176,7 @@ export async function authorizeEventCaller(
 export async function authorizeInteractionEvent(
 	env: CloudflareEnv,
 	credential: InteractionEventCredential,
+	simulateTimeout = false,
 ): Promise<{ owner: string; expiresAt: number }> {
 	const { client, organizationId, owner, expiresAt } =
 		await authorizeEventCaller(env, credential, ["mcp:messaging.read"]);
@@ -171,5 +193,7 @@ export async function authorizeInteractionEvent(
 		result.request.id !== credential.requestId
 	)
 		throw new EventAccessDeniedError("Interaction scope mismatch");
+	if (simulateTimeout === true)
+		simulateEventAuthorizerTimeout(env, organizationId);
 	return { owner, expiresAt };
 }

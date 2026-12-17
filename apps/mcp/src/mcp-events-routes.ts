@@ -13,6 +13,7 @@ import {
 import {
 	authorizeEventCaller,
 	eventAuthorizationError,
+	simulateEventAuthorizerTimeout,
 } from "./interaction-event-auth";
 import {
 	listUpstreamEventDefinitions,
@@ -158,6 +159,8 @@ export async function maybeHandleInteractionEvents(
 	const method = envelope.body.method;
 	const unsubscribing = method === "events/unsubscribe";
 	const webhookMethod = unsubscribing || method === "events/subscribe";
+	const simulateTimeout =
+		request.headers.get("X-Tedix-Event-Authorizer-Test") === "timeout";
 	const errorResponse = (error: unknown, source?: "subscriptionObject") => {
 		const { code, message, data } = eventErrorPayload(error, source);
 		return jsonRpcEnvelopeErrorResponse(
@@ -207,8 +210,8 @@ export async function maybeHandleInteractionEvents(
 			// Authorize once per feed up front so a rejected grant answers with a
 			// JSON-RPC error instead of a stream that never delivers. The Durable
 			// Object revalidates through pollEvent on every tick.
-			for (const subscription of subscriptions) {
-				try {
+			try {
+				for (const subscription of subscriptions) {
 					await authorizeEventCaller(
 						env,
 						{
@@ -218,12 +221,22 @@ export async function maybeHandleInteractionEvents(
 						},
 						eventReadScopes(subscription.name),
 					);
-				} catch (error) {
-					throw eventAuthorizationError(
-						error,
-						"Current human OAuth access to this organization and event is required",
-					);
 				}
+				const organizationId = subscriptions[0]?.arguments.organization_id;
+				// A mixed-organization stream must remain unaffected.
+				if (
+					simulateTimeout &&
+					organizationId &&
+					subscriptions.every(
+						(feed) => feed.arguments.organization_id === organizationId,
+					)
+				)
+					simulateEventAuthorizerTimeout(env, organizationId);
+			} catch (error) {
+				throw eventAuthorizationError(
+					error,
+					"Current human OAuth access to this organization and event is required",
+				);
 			}
 			const allowedOrigins = getAllowedMcpOrigins(request, env, resolvedApp);
 			const corsOrigin =
@@ -293,7 +306,11 @@ export async function maybeHandleInteractionEvents(
 			{
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ credential: { ...caller, ...target }, params }),
+				body: JSON.stringify({
+					credential: { ...caller, ...target },
+					params,
+					simulateTimeout,
+				}),
 			},
 		);
 		if (!response.ok) throw new Error("Subscription object unavailable");

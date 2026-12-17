@@ -292,6 +292,7 @@ export class InteractionEventSubscriptions {
 	async subscribe(input: {
 		credential: InteractionEventCredential;
 		params: Record<string, unknown>;
+		simulateTimeout?: boolean;
 	}): Promise<Record<string, unknown>> {
 		const { credential, params } = input;
 		if (params.name !== INTERACTION_REPLY_EVENT)
@@ -318,7 +319,11 @@ export class InteractionEventSubscriptions {
 			throw InteractionEventError.invalidParams("Invalid subscription TTL");
 		let authority: Awaited<ReturnType<typeof authorizeInteractionEvent>>;
 		try {
-			authority = await this.dependencies.authorize(this.env, credential);
+			authority = await this.dependencies.authorize(
+				this.env,
+				credential,
+				input.simulateTimeout,
+			);
 		} catch (error) {
 			throw eventAuthorizationError(
 				error,
@@ -424,6 +429,7 @@ export class InteractionEventSubscriptions {
 	async unsubscribe(input: {
 		credential: InteractionEventCredential;
 		params: Record<string, unknown>;
+		simulateTimeout?: boolean;
 	}): Promise<Record<string, unknown>> {
 		if (input.params.name !== INTERACTION_REPLY_EVENT)
 			throw InteractionEventError.unknownEvent();
@@ -438,7 +444,11 @@ export class InteractionEventSubscriptions {
 		);
 		let authority: Awaited<ReturnType<typeof authorizeInteractionEvent>>;
 		try {
-			authority = await this.dependencies.authorize(this.env, input.credential);
+			authority = await this.dependencies.authorize(
+				this.env,
+				input.credential,
+				input.simulateTimeout,
+			);
 		} catch (error) {
 			throw eventAuthorizationError(
 				error,
