@@ -210,6 +210,48 @@ it("opens the original lane ask instead of offering a misleading Yes", async () 
 	expect(host.textContent).not.toContain("Grants access and resumes testing.");
 });
 
+it("shows the default actions when decision options repeat an ID", async () => {
+	client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	const request = {
+		...preview.request,
+		metadata: {
+			decisionCard: {
+				recommendedOptionId: "delivery",
+				options: [
+					{ id: "delivery", label: "Accept Tuesday" },
+					{ id: "delivery", label: "Ask for Friday" },
+				],
+			},
+		},
+	};
+	client.setQueryData(workInteractionDetailQueryOptions(request.id).queryKey, {
+		request,
+		effectiveState: "open",
+		canRespond: true,
+		canCancel: false,
+		responses: { data: [], nextCursor: null, hasMore: false },
+	});
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<WorkInteractionDecisionCard requestId={request.id} />
+			</QueryClientProvider>,
+		),
+	);
+
+	const actions = [
+		...host.querySelectorAll("[data-decision-actions] button"),
+	].map((button) => button.textContent);
+	expect(actions).toContain("Answer");
+	expect(actions).not.toContain("Accept Tuesday");
+	expect(actions).not.toContain("Ask for Friday");
+});
+
 it("exposes row review toggle state and distinguishes correction inputs for repeated labels", async () => {
 	client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },

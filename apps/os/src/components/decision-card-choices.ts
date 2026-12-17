@@ -32,7 +32,12 @@ export const offeredChoices = z.object({
 					}),
 				)
 				.min(2)
-				.max(4),
+				.max(4)
+				.refine(
+					(options) =>
+						new Set(options.map((option) => option.id)).size === options.length,
+					"Decision option IDs must be unique",
+				),
 		})
 		.optional()
 		.catch(undefined),
