@@ -1,6 +1,17 @@
 import { describe, expect, it } from "bun:test";
 import { CATEGORIES, categoryIntro, syncSource } from "./learn-analyze";
 import { decisionLog, extractDecisions } from "./learn-analyze-decisions";
+import { errorLine } from "./learn-analyze-signals";
+
+it("summarizes a 200 KB dotted error line in under 100 ms", () => {
+	const line = "a.".repeat(100_000);
+	const start = performance.now();
+	const summary = errorLine(line);
+	const elapsed = performance.now() - start;
+
+	expect(summary).toStartWith("a.a.a.");
+	expect(elapsed).toBeLessThan(100);
+});
 
 it("counts a repeated model index once in the decision log", async () => {
 	const candidate = {

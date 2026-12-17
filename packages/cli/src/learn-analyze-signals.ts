@@ -110,8 +110,9 @@ export function errorLine(output: string): string {
 		.map((line) => line.trim())
 		.filter((line) => line && !BOILERPLATE.test(line));
 	const line = lines.find((l) => ERRORISH.test(l)) ?? lines[0] ?? "";
+	// Bound redaction work while leaving room beyond the displayed summary.
 	return short(
-		scrub(line)
+		scrub(line.slice(0, 1000))
 			.replace(/https?:\/\/([^/\s]+)\S*/g, "$1")
 			.replace(/(?:~|\.{1,2}|[\w.@-]+)?(?:\/[^\s'"`:,)/]+)+\/?/g, "<path>")
 			.replace(/\b[0-9a-f]{7,}\b/gi, "<id>")
