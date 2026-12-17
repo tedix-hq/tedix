@@ -72,7 +72,9 @@ function PageShell({
 				<PageHeader divided={divided}>
 					<div
 						data-slot="page-header-skeleton"
-						aria-hidden
+						role="status"
+						aria-busy="true"
+						aria-label="Loading page"
 						className="grid min-w-0 gap-2"
 					>
 						<Skeleton className="h-7 w-56 max-w-full" />
@@ -238,7 +240,9 @@ function DetailLayout({
 				{isPending ? (
 					<div
 						data-slot="detail-header-skeleton"
+						role="status"
 						aria-busy="true"
+						aria-label="Loading page"
 						className="flex min-w-0 items-start gap-3"
 					>
 						{leading !== undefined ? (
