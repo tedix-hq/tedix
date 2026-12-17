@@ -605,6 +605,7 @@
 		"./queries/billing/inference-admission": "./src/queries/billing/inference-admission.ts",
 		"./queries/billing/inference-policies": "./src/queries/billing/inference-policies.ts",
 		"./queries/billing/health": "./src/queries/billing/health.ts",
+		"./queries/billing/provider-health": "./src/queries/billing/provider-health.ts",
 		"./queries/billing/unreserved-token-calls": "./src/queries/billing/unreserved-token-calls.ts",
 		"./queries/billing/meter-outbox": "./src/queries/billing/meter-outbox.ts",
 		"./queries/billing/meters": "./src/queries/billing/meters.ts",

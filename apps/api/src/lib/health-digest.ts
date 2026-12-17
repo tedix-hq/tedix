@@ -105,7 +105,7 @@ export async function runPlatformHealthDigest(
 	let pricingQuerySucceeded = false;
 	try {
 		const { getRecentProviderPricingHealth } =
-			await import("@tedix/db/queries/billing/health");
+			await import("@tedix/db/queries/billing/provider-health");
 		const pricing = await getRecentProviderPricingHealth(db, {
 			sinceInclusive: new Date(nowMs - 24 * 60 * 60 * 1000).toISOString(),
 			untilExclusive: nowIso,
@@ -120,7 +120,7 @@ export async function runPlatformHealthDigest(
 	let attributionQuerySucceeded = false;
 	try {
 		const { getRecentProviderAttributionHealth } =
-			await import("@tedix/db/queries/billing/health");
+			await import("@tedix/db/queries/billing/provider-health");
 		const coverage = await getRecentProviderAttributionHealth(db, {
 			sinceInclusive: new Date(nowMs - 24 * 60 * 60 * 1000).toISOString(),
 			untilExclusive: nowIso,

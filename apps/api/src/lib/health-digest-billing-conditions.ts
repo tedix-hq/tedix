@@ -3,7 +3,7 @@
 import type {
 	getRecentProviderAttributionHealth,
 	getRecentProviderPricingHealth,
-} from "@tedix/db/queries/billing/health";
+} from "@tedix/db/queries/billing/provider-health";
 import type {
 	listUnreservedTokenCallGroups,
 	readUnreservedTokenCallTotals,
