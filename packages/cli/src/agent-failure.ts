@@ -57,6 +57,8 @@ export function sessionStatementFailure(
 	)?.[1];
 	return `${emitter} reported: Failed to execute statement. ${cause ?? "The database cause was not reported. Check the host and provider logs for this run."}`;
 }
+export const credentialExpired =
+	/\b(?:(?:credentials?|token|session)[ _-](?:(?:has|have|is|are) )?expired|expired[ _-]?(?:credentials?|token|session))\b/i;
 
 const kinds = new Set<AgentFailureKind>([
 	"auth",

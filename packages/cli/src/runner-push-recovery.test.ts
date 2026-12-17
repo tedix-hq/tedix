@@ -9,6 +9,27 @@ import {
 	until,
 } from "./runner-serve.test-support";
 
+it("settles a session expiry during execution with a safe Work blocker", async () => {
+	const f = fixture();
+	f.items.splice(1);
+	f.control.duringTurn = () => {
+		throw new Error("Session credential has expired: private diagnostics");
+	};
+	const dispatcher = f.restart();
+	await dispatcher.tick();
+	await dispatcher.drain();
+	const settle = f.events.find((event) => event.verb === "settle")!;
+	expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("expired");
+	expect(settle.input?.metadata).toMatchObject({
+		failureCategory: "credential_expired",
+	});
+	const comments = f.events.filter((event) => event.verb === "comment");
+	expect(JSON.stringify(comments)).toContain(
+		"Blocked on an expired credential",
+	);
+	expect(JSON.stringify(comments)).not.toContain("private diagnostics");
+});
+
 describe("push conflict recovery", () => {
 	it.each([
 		{ reason: "conflict", turns: 2, recovered: true },
@@ -315,6 +336,90 @@ describe("push recovery after an agent turn ends", () => {
 				expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
 					refusal,
 				);
+			}
+		},
+	);
+});
+
+describe("push refused for a lapsed lane credential", () => {
+	it.each([true, false])(
+		"retries the push once with a renewed credential (lands: %p)",
+		async (lands) => {
+			const f = fixture();
+			f.items.splice(1);
+			const work = f.items[0]!;
+			work.workKind = "coding";
+			f.deps.provision = (_source, destination) => {
+				mkdirSync(destination, { recursive: true });
+				return destination;
+			};
+			const refusal = refusalSentence({ reason: "run-ended" });
+			f.control.declareCompleted = false;
+			f.control.codexResultFile = JSON.stringify({
+				...completedResult(work),
+				outcome: "incomplete",
+				remaining: refusal,
+			});
+			f.control.unpushedCommits = ["b".repeat(40)];
+			f.control.duringTurn = () => {
+				const start = f.events.find((event) => event.verb === "start")!;
+				f.control.history.data = [
+					{
+						id: "fictional-attempt",
+						externalSessionKey: start.env.TEDIX_AGENT_SESSION,
+						metadata: { dispatchVersion: work.version },
+						expiresAt: new Date(Date.now() + 300000).toISOString(),
+					},
+				];
+			};
+			let pushes = 0;
+			let state: "pending" | "passed" | "failed" = "failed";
+			f.deps.inspectPush = async () => ({
+				id: `ticket-${pushes}`,
+				state,
+				refusal: state === "failed" ? refusal : undefined,
+			});
+			f.control.recoveryPush = async () => {
+				pushes++;
+				state = "pending";
+			};
+			const dispatcher = f.restart();
+			await dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			f.releases[0]!();
+			await dispatcher.drain();
+			expect(pushes).toBe(1);
+			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+
+			state = lands ? "passed" : "failed";
+			if (lands) {
+				f.control.commits = ["c".repeat(40)];
+				f.control.unpushedCommits = [];
+			}
+			const path = join(f.dir, `${work.id}-${work.version}.json`);
+			const receipt = JSON.parse(readFileSync(path, "utf8"));
+			writeFileSync(path, JSON.stringify({ ...receipt, recheckAt: 0 }));
+			const restarted = f.restart();
+			await restarted.tick();
+			await restarted.drain();
+			expect(pushes).toBe(1);
+			const settle = f.events.find((event) => event.verb === "settle")!;
+			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
+				lands ? "landed_unverified" : "expired",
+			);
+			if (!lands) {
+				expect(settle.input?.metadata).toMatchObject({
+					failureCategory: "credential_expired",
+					failureStep: "push",
+				});
+				const comments = f.events
+					.filter((event) => event.verb === "comment")
+					.map((event) => String(event.args));
+				expect(
+					comments.filter((body) =>
+						body.includes("Blocked on an expired lane credential"),
+					),
+				).toHaveLength(1);
 			}
 		},
 	);

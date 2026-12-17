@@ -67,6 +67,7 @@ export function recordRouteResult(
 	if (
 		failed &&
 		(failure?.category === "credential_exchange" ||
+			failure?.category === "credential_expired" ||
 			failure?.category === "provider_process_exited")
 	)
 		return;

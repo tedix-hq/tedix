@@ -41,6 +41,19 @@ import {
 /** Subject of the Interaction an owner comment opens for the live run. */
 const OWNER_UPDATE_SUBJECT = "Acknowledge the owner update before closeout";
 
+/** Push refusals caused only by a lapsed lane credential or ended Attempt. */
+const LAPSED_CREDENTIAL =
+	/run has ended|credential (?:expired|has not been renewed)|lane credential was no longer live/i;
+
+export function lapsedCredentialRefusal(refusal: string | undefined) {
+	return (
+		!!refusal?.startsWith("Push refused:") && LAPSED_CREDENTIAL.test(refusal)
+	);
+}
+
+const LAPSED_CREDENTIAL_BLOCKER =
+	"Blocked on an expired lane credential. The push could not be authorized. The next Attempt can push the retained commits with a fresh session.";
+
 export class RunnerSettlement {
 	constructor(private readonly host: SettlementHost) {}
 
@@ -131,6 +144,67 @@ export class RunnerSettlement {
 				: undefined);
 		this.host.save(path, receipt);
 		return replacement;
+	}
+
+	/** Retry delivery on the next settlement pass with the same Attempt key. */
+	private async postCredentialBlocker(
+		receipt: Receipt,
+		path: string,
+		body: string,
+	) {
+		if (receipt.credentialBlockerPosted) return;
+		try {
+			await this.host.call([
+				"work",
+				"comment",
+				receipt.itemId,
+				"--body",
+				body,
+				"--idempotency-key",
+				`credential-blocker:${receipt.attemptId}`,
+			]);
+			receipt.credentialBlockerPosted = true;
+			this.host.save(path, receipt);
+		} catch (error) {
+			this.host.log(
+				"credential-blocker-deferred",
+				receipt.itemId,
+				String(error),
+			);
+			this.host.save(path, receipt);
+		}
+	}
+
+	/** Queues the retained push; `false` means it was deferred to a later pass. */
+	private async requeuePush(
+		receipt: Receipt,
+		path: string,
+		repo: string,
+		session: string,
+		push: Awaited<ReturnType<SettlementHost["deps"]["inspectPush"]>>,
+	) {
+		try {
+			this.host.save(path, receipt);
+			const replacement = await this.queueRetainedPush(
+				receipt,
+				path,
+				repo,
+				session,
+				push?.id,
+			);
+			return replacement || receipt.missingResultPushRefusal
+				? replacement
+				: push;
+		} catch (error) {
+			if (
+				error instanceof LaneResultRevisionError ||
+				error instanceof LaneResultRefusedError
+			)
+				throw error;
+			this.host.log("landing-deferred", receipt.itemId, String(error));
+			this.host.save(path, receipt);
+			return false;
+		}
 	}
 
 	private recordRouteResult(receipt: Receipt) {
@@ -268,27 +342,42 @@ export class RunnerSettlement {
 				(!push || interruptedPush) &&
 				receipt.missingResultPush === "pending"
 			) {
-				try {
-					this.host.save(path, receipt);
-					const replacement = await this.queueRetainedPush(
-						receipt,
-						path,
-						repo,
-						session,
-						push?.id,
-					);
-					if (replacement || receipt.missingResultPushRefusal)
-						push = replacement;
-				} catch (error) {
-					if (
-						error instanceof LaneResultRevisionError ||
-						error instanceof LaneResultRefusedError
-					)
-						throw error;
-					this.host.log("landing-deferred", receipt.itemId, String(error));
-					this.host.save(path, receipt);
-					return;
-				}
+				const queued = await this.requeuePush(
+					receipt,
+					path,
+					repo,
+					session,
+					push,
+				);
+				if (queued === false) return;
+				push = queued;
+			}
+			// A push refused only because the lane credential lapsed (the turn
+			// ended, or renewal stalled under load) still holds a valid change.
+			// Requeue it once with a renewed credential after checking the
+			// Attempt is live; a second refusal settles as a typed blocker.
+			if (
+				push?.state !== "pending" &&
+				lapsedCredentialRefusal(push?.refusal) &&
+				!receipt.credentialPushRetried
+			) {
+				receipt.credentialPushRetried = true;
+				this.host.log(
+					"landing-credential-retry",
+					receipt.itemId,
+					push!.refusal!,
+				);
+				receipt.missingResultPush = "pending";
+				delete receipt.missingResultPushRefusal;
+				const queued = await this.requeuePush(
+					receipt,
+					path,
+					repo,
+					session,
+					push,
+				);
+				if (queued === false) return;
+				push = queued;
 			}
 		}
 		if (push?.state === "pending") {
@@ -386,6 +475,35 @@ export class RunnerSettlement {
 			delete receipt.failure;
 			receipt.note =
 				`Agent process stopped before reporting a result. The next Attempt can continue in the retained checkout. ${receipt.note ?? ""}`.trim();
+		}
+		if (receipt.outcome === "failed" && lapsedCredentialRefusal(pushRefusal)) {
+			// The change is intact; only authorization lapsed. Settle the Attempt
+			// expired, not failed, so a fresh admitted session can push it.
+			receipt.outcome = "expired";
+			receipt.failure = {
+				category: "credential_expired",
+				step: "push",
+				source: "tedix",
+				detail: LAPSED_CREDENTIAL_BLOCKER,
+			};
+			this.host.log("credential-expired", receipt.itemId, pushRefusal!);
+		}
+		if (
+			receipt.attemptId &&
+			(receipt.outcome === "expired" ||
+				(receipt.outcome === "failed" && !pushRefusal)) &&
+			(receipt.failure?.category === "credential_expired" ||
+				receipt.failure?.category === "provider_auth")
+		) {
+			receipt.outcome = "expired";
+			receipt.note =
+				receipt.failure.step === "push"
+					? LAPSED_CREDENTIAL_BLOCKER
+					: receipt.failure.category === "provider_auth"
+						? "Blocked on provider authentication. The provider rejected sign-in. Retry after access is restored."
+						: "Blocked on an expired credential. Retry with a fresh session.";
+			await this.postCredentialBlocker(receipt, path, receipt.note);
+			if (!receipt.credentialBlockerPosted) return;
 		}
 		if (receipt.outcome === "failed") {
 			if (pushRefusal) {

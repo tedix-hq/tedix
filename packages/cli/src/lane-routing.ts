@@ -4,6 +4,7 @@ import type { T3Status } from "./t3";
 import type { ProviderRecent } from "./lane-tool-load";
 import type { BudgetSnapshot } from "./scheduler-pacing";
 import { agentTraits } from "./agent-traits";
+import { credentialExpired } from "./agent-failure";
 import type {
 	BuiltInLocalExecutorSchema,
 	ConfiguredLocalExecutorSchema,
@@ -205,6 +206,8 @@ export function isProviderAuthFailure(message: string | undefined): boolean {
 	return (
 		typeof message === "string" &&
 		(message.includes(PROVIDER_AUTH_FAILURE_NOTE) ||
+			(credentialExpired.test(message) &&
+				!/^\s*TEDIX_LANE_RESULT\b/m.test(message)) ||
 			/provider[._\- ]?auth(?!or)|\b401\b[^\n]{0,160}\b(?:unauthorized|authentication)|\binvalid_(?:grant|rapt)\b|\breauth/i.test(
 				message,
 			))

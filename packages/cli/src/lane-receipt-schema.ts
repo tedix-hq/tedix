@@ -1,6 +1,6 @@
 import { agentTraits } from "./agent-traits";
 import * as z from "zod";
-import { sessionStatementFailure } from "./agent-failure";
+import { credentialExpired, sessionStatementFailure } from "./agent-failure";
 import { CliReadError } from "./hooks/hook-io";
 import type { LaneDeferral } from "./lane-result";
 
@@ -91,6 +91,7 @@ export interface RunnerFailure {
 		| "acceptance_failed"
 		| "model_context_too_small"
 		| "credential_exchange"
+		| "credential_expired"
 		| "provider_auth"
 		| "provider_route"
 		| "provider_setup"
@@ -114,6 +115,12 @@ export function runnerFailure(
 	model?: string,
 ): RunnerFailure {
 	const message = String(error);
+	if (credentialExpired.test(message))
+		return {
+			category: "credential_expired",
+			step,
+			source: error instanceof CliReadError ? "tedix" : "runner",
+		};
 	const statementFailure =
 		step === "execution" && !(error instanceof CliReadError)
 			? sessionStatementFailure(

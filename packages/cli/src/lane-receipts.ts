@@ -140,6 +140,10 @@ export interface Receipt {
 	/** Persist the push decision before running it so settlement retries only recheck proof. */
 	missingResultPush?: "pending" | "attempted";
 	missingResultPushRefusal?: string;
+	/** The push refused for a lapsed lane credential was requeued once with a renewed one. */
+	credentialPushRetried?: boolean;
+	/** The lapsed-credential blocker is already on the Work. */
+	credentialBlockerPosted?: boolean;
 	waitingForLanding?: string;
 	/** Why the last finished run left `unpushedCommits` off origin/main. */
 	unpushedReason?: string;

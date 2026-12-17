@@ -198,7 +198,7 @@ export type PushRefusal =
 
 /** Reasons that mean the lane's Attempt or credential ended before its turn in the queue. */
 const ENDED_ATTEMPT =
-	/credential expired|no current Attempt|requires a live matching Work Attempt|expired during authorization/;
+	/credential expired|no current Attempt|requires a live matching Work Attempt|expired during authorization|run has ended|not been renewed/;
 const BAD_TRAILERS = /trailer/;
 
 /**

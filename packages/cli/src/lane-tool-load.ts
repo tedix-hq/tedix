@@ -240,7 +240,11 @@ export function readToolLoad(
 				else if (receipt.phase === "preparing") tool.waiting++;
 				const finished = FINISHED.has(receipt.outcome ?? "");
 				const failed = FAILED.has(receipt.outcome ?? "");
-				if (failed && receipt.failure?.category === "credential_exchange")
+				if (
+					failed &&
+					(receipt.failure?.category === "credential_exchange" ||
+						receipt.failure?.category === "credential_expired")
+				)
 					continue;
 				if (finished || failed) {
 					if (now - modifiedAt > RECENT_MS) continue;
