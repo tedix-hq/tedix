@@ -703,6 +703,8 @@ export async function codexFacts(
 /** Fold sub-agent transcripts into the session that started them. */
 export function foldSubagents(all: SessionFacts[]): SessionFacts[] {
 	const byId = new Map<string, SessionFacts>();
+	const commitKey = ({ sha, subject }: SessionFacts["commits"][number]) =>
+		sha ? `sha:${sha}` : `subject:${subject}`;
 	for (const f of all) if (f.kind !== "subagent") byId.set(f.sessionId, f);
 	const out: SessionFacts[] = [];
 	for (const f of all) {
@@ -729,8 +731,13 @@ export function foldSubagents(all: SessionFacts[]): SessionFacts[] {
 		parent.artifacts = merge(parent.artifacts, f.artifacts, 60);
 		parent.urls = merge(parent.urls, f.urls, 80);
 		parent.cliWorkspaces = merge(parent.cliWorkspaces, f.cliWorkspaces, 20);
-		const shas = new Set(parent.commits.map((c) => c.sha));
-		parent.commits.push(...f.commits.filter((c) => !shas.has(c.sha)));
+		const commits = new Set(parent.commits.map(commitKey));
+		for (const commit of f.commits) {
+			const key = commitKey(commit);
+			if (commits.has(key)) continue;
+			commits.add(key);
+			parent.commits.push(commit);
+		}
 		parent.pushes += f.pushes;
 		parent.errors.push(
 			...f.errors.slice(0, Math.max(0, 60 - parent.errors.length)),

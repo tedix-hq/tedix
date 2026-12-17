@@ -2,10 +2,45 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { claudeFacts, foldSubagents } from "./learn-facts";
 import { runProfile } from "./learn-profile";
 import { publicText } from "./learn-profile-digest";
 import { publishDocSource } from "./learn-profile-document";
 import { readAllFacts, readProfileState } from "./learn-profile-state";
+
+it("folds distinct subject-only commits into the parent without duplicates", async () => {
+	const facts = (path: string, subagent: boolean, subjects: string[]) =>
+		claudeFacts(
+			{ harness: "claude-code", path, subagent, bytes: 0, mtimeMs: 0 },
+			[
+				{
+					type: "assistant",
+					sessionId: "parent",
+					message: {
+						content: subjects.map((subject, index) => ({
+							type: "tool_use",
+							id: `commit-${index}`,
+							name: "Bash",
+							input: { command: `git commit -m "${subject}"` },
+						})),
+					},
+				},
+			],
+		);
+	const parent = await facts("/transcripts/parent.jsonl", false, [
+		"Parent fix",
+	]);
+	const child = await facts(
+		"/transcripts/parent/subagents/agent-child.jsonl",
+		true,
+		["Parent fix", "Child fix"],
+	);
+	const [folded] = foldSubagents([parent!, child!]);
+	expect(folded?.commits).toEqual([
+		{ sha: "", subject: "Parent fix" },
+		{ sha: "", subject: "Child fix" },
+	]);
+});
 
 it("finishes the profile when reading the inbox rejects with a string", async () => {
 	const home = mkdtempSync(join(tmpdir(), "tedix-learn-profile-"));
