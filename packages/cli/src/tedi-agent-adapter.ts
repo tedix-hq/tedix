@@ -166,22 +166,28 @@ export function createTediAgentAdapter(provider: {
 						throw new Error("Tedi does not support steering an active turn");
 					busy = true;
 					snapshot.pending = { marker };
-					const accepted = await provider.call("run_tedi_turn", {
-						session_key: snapshot.sessionId,
-						client_request_id: tediRequestId(marker),
-						text,
-					});
-					if (
-						!isRecord(accepted) ||
-						accepted.accepted !== true ||
-						typeof accepted.run_id !== "string" ||
-						!accepted.run_id.endsWith(`:mcp:${tediRequestId(marker)}`)
-					)
-						throw new Error(
-							"Tedi did not return this turn's acceptance receipt",
-						);
-					snapshot.pending = { marker, turnId: accepted.run_id };
-					observe(accepted.run_id, marker);
+					try {
+						const requestId = tediRequestId(marker);
+						const accepted = await provider.call("run_tedi_turn", {
+							session_key: snapshot.sessionId,
+							client_request_id: requestId,
+							text,
+						});
+						if (
+							!isRecord(accepted) ||
+							accepted.accepted !== true ||
+							typeof accepted.run_id !== "string" ||
+							!accepted.run_id.endsWith(`:mcp:${requestId}`)
+						)
+							throw new Error(
+								"Tedi did not return this turn's acceptance receipt",
+							);
+						snapshot.pending = { marker, turnId: accepted.run_id };
+						observe(accepted.run_id, marker);
+					} catch (error) {
+						busy = false;
+						throw error;
+					}
 				},
 				recover,
 				snapshot: () => structuredClone(snapshot),
