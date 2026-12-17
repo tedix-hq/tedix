@@ -93,8 +93,10 @@ export async function auditRationaleCorpus(
 			(categoryDistribution[r.category] || 0) + 1;
 		confidenceSum += r.confidence;
 
-		const created = new Date(r.createdAt).getTime();
-		ageDays.push(Math.round((now - created) / 86_400_000));
+		const age = Math.round(
+			(now - new Date(r.createdAt).getTime()) / 86_400_000,
+		);
+		if (Number.isFinite(age)) ageDays.push(age);
 
 		actionLengths.push(r.action.length);
 		rationaleLengths.push(r.rationale.length);
