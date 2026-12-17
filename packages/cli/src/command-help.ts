@@ -1,7 +1,7 @@
 import { COMMANDS, interactiveSlashCommands } from "./commands";
 import { HUMAN_CONNECT_CONSENT_SCOPES } from "@tedix/mcp-shared/auth/consent-scopes";
 import { CLI_VERSION } from "./shared";
-import { workUsage } from "./work";
+import { workUsage } from "./work-usage";
 import {
 	findTopLevelCommand,
 	TOP_LEVEL_COMMANDS,

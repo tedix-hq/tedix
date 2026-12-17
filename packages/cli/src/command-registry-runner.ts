@@ -2,7 +2,8 @@ import { mcpUsage } from "./mcp-call";
 import { channelUsage } from "./event-channel";
 import { tediUsage, tedisUsage } from "./tedi";
 import { agentUsage, codeUsage } from "./usage";
-import { workUsage, workVerbNames } from "./work";
+import { workVerbNames } from "./work";
+import { workUsage } from "./work-usage";
 import { laneUsage, runnerUsage, sessionUsage, schedulerUsage } from "./lane";
 import type { TopLevelCommandSpec } from "./command-registry";
 
