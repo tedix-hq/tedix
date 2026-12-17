@@ -10,6 +10,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -62,7 +63,11 @@ export function ArchiveUnusedSkillDrafts({
 							recorded uses or active dependencies are skipped.
 						</DialogDescription>
 					</DialogHeader>
-					{preview.isPending && <Text role="body">Checking drafts…</Text>}
+					{preview.isPending && (
+						<div role="status" aria-label="Loading drafts">
+							<ListSkeleton rows={3} rowClassName="h-8" />
+						</div>
+					)}
 					{preview.isError && (
 						<Text as="p" role="body" aria-live="polite">
 							Couldn’t check for unused drafts.
