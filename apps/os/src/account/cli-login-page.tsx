@@ -34,6 +34,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { OrganizationOnboardingForm } from "@/account/organization-launcher-page";
 import { cliWorkspacesDirectoryQueryOptions } from "@/account/query-options";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	buildCliLoginBrokerTarget,
 	buildCliLoginReturnTarget,
@@ -302,12 +303,25 @@ export function CliLoginPage() {
 				title="Could not prepare your organization"
 				description="Tedix Identity could not finish the account setup required by this CLI request."
 			>
-				<Alert variant="destructive">
+				<Alert
+					variant="destructive"
+					action={
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							onClick={onboarding.refetch}
+						>
+							Retry
+						</Button>
+					}
+				>
 					<AlertTitle>Organization setup failed</AlertTitle>
 					<AlertDescription>
-						{onboarding.error instanceof Error
-							? onboarding.error.message
-							: "Refresh to retry the first-run setup."}
+						{errorMessage(
+							onboarding.error,
+							"Tedix could not finish setting up your organization.",
+						)}
 					</AlertDescription>
 				</Alert>
 			</IdentityJourneyFrame>
