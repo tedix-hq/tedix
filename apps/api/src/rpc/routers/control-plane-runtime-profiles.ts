@@ -8,10 +8,15 @@ import {
 	publishRuntimeProfileRevision,
 	rollbackRuntimeProfileRevision,
 } from "@tedix/db/queries/control-plane/revisions";
-import type { RuntimeProfileConfig } from "@tedix/db/schema/control-plane";
+import type {
+	RuntimeProfile,
+	RuntimeProfileConfig,
+} from "@tedix/db/schema/control-plane";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { diffControlPlaneJson } from "../../services/control-plane-revision-diff";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
-import { createError, ErrorCodes } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import { assertRowDependentsClear } from "../row-dependents";
 import {
@@ -23,6 +28,40 @@ import {
 } from "./control-plane-access";
 import { authedOs } from "./control-plane-implementer";
 import { publishedBy, unwrapRevision } from "./control-plane-revision-helpers";
+
+/**
+ * The revision has already been written, so a failed audit write is logged
+ * rather than reported as a failed mutation.
+ */
+async function emitRuntimeProfileAudit(
+	context: BaseContext,
+	organizationId: string,
+	action: string,
+	revision: RuntimeProfile,
+	extra: Record<string, unknown> = {},
+): Promise<void> {
+	const actor = auditActor(context);
+	await emitAuditEvent(context.db, {
+		organizationId,
+		actorId: actor.actorId,
+		actorType: actor.actorType,
+		action,
+		resourceType: "runtime_profile",
+		resourceId: revision.id,
+		metadata: {
+			revisionId: revision.id,
+			version: revision.version,
+			changeSummary: revision.changeSummary ?? null,
+			...extra,
+		},
+		ipAddress: context.headers.get("CF-Connecting-IP"),
+		userAgent: context.headers.get("User-Agent"),
+	}).catch((err) => {
+		console.error(`[ControlPlane] Failed to emit audit event for ${action}`, {
+			exception: safeExceptionTopology(err),
+		});
+	});
+}
 
 export const listRuntimeProfilesProcedure = authedOs.listRuntimeProfiles
 	.use(AUTHZ.settingsRead)
@@ -68,6 +107,12 @@ export const createRuntimeProfileProcedure = authedOs.createRuntimeProfile
 			publishedBy: publishedBy(context),
 			changeSummary: "Initial revision",
 		});
+		await emitRuntimeProfileAudit(
+			context,
+			profile.organizationId ?? orgId,
+			"runtime_profile.created",
+			profile,
+		);
 		return profile;
 	});
 
@@ -108,7 +153,7 @@ export const publishRuntimeProfileRevisionProcedure =
 					},
 					input.acknowledgeDependents,
 				);
-			return unwrapRevision(
+			const revised = unwrapRevision(
 				await publishRuntimeProfileRevision(context.db, {
 					revisionId: input.id,
 					expectedVersion: input.expectedVersion,
@@ -121,6 +166,14 @@ export const publishRuntimeProfileRevisionProcedure =
 				}),
 				"Runtime profile not found",
 			);
+			await emitRuntimeProfileAudit(
+				context,
+				revised.organizationId ?? orgId,
+				"runtime_profile.revised",
+				revised,
+				{ previousRevisionId: input.id },
+			);
+			return revised;
 		});
 
 export const diffRuntimeProfileRevisionsProcedure =
@@ -178,7 +231,7 @@ export const rollbackRuntimeProfileRevisionProcedure =
 				target,
 				"Runtime profile not found",
 			);
-			return unwrapRevision(
+			const rolledBack = unwrapRevision(
 				await rollbackRuntimeProfileRevision(context.db, {
 					organizationId,
 					tediId: input.tediId,
@@ -190,6 +243,18 @@ export const rollbackRuntimeProfileRevisionProcedure =
 				}),
 				"Runtime profile not found",
 			);
+			await emitRuntimeProfileAudit(
+				context,
+				organizationId,
+				"runtime_profile.rolled_back",
+				rolledBack,
+				{
+					previousRevisionId: input.id,
+					restoredFromRevisionId: input.targetRevisionId,
+					tediId: input.tediId,
+				},
+			);
+			return rolledBack;
 		});
 
 export const deleteRuntimeProfileProcedure = authedOs.deleteRuntimeProfile
@@ -213,7 +278,7 @@ export const deleteRuntimeProfileProcedure = authedOs.deleteRuntimeProfile
 			},
 			input.acknowledgeDependents,
 		);
-		unwrapRevision(
+		const archived = unwrapRevision(
 			await publishRuntimeProfileRevision(context.db, {
 				revisionId: input.id,
 				status: "archived",
@@ -221,6 +286,13 @@ export const deleteRuntimeProfileProcedure = authedOs.deleteRuntimeProfile
 				publishedBy: publishedBy(context),
 			}),
 			"Runtime profile not found",
+		);
+		await emitRuntimeProfileAudit(
+			context,
+			archived.organizationId ?? orgId,
+			"runtime_profile.archived",
+			archived,
+			{ previousRevisionId: input.id },
 		);
 		return { success: true as const };
 	});

@@ -207,6 +207,65 @@ describe("control-plane immutable revision API", () => {
 				},
 			],
 		});
+
+		const spare = await client.createRuntimeProfile({
+			name: "Spare",
+			slug: "spare",
+			config: { model: "c" },
+		});
+		expect(await client.deleteRuntimeProfile({ id: spare.id })).toEqual({
+			success: true,
+		});
+		const audits = sqlite
+			.prepare(
+				"SELECT action,actor_id,organization_id,resource_type,resource_id,metadata FROM audit_events ORDER BY rowid",
+			)
+			.all()
+			.map((row) => ({
+				...row,
+				metadata: JSON.parse(String(row.metadata)),
+			}));
+		const archived = (
+			await client.listRuntimeProfileRevisions({ id: spare.id })
+		).data[0]!;
+		const row = (action: string, revision: typeof initial) => ({
+			action,
+			actor_id: "user-1",
+			organization_id: "org-1",
+			resource_type: "runtime_profile",
+			resource_id: revision.id,
+			metadata: expect.objectContaining({
+				revisionId: revision.id,
+				version: revision.version,
+				changeSummary: revision.changeSummary,
+			}),
+		});
+		expect(audits).toEqual([
+			row("runtime_profile.created", initial),
+			row("runtime_profile.revised", second),
+			row("runtime_profile.rolled_back", rollback),
+			row("runtime_profile.created", spare),
+			row("runtime_profile.archived", archived),
+		]);
+		expect(archived).toMatchObject({ status: "archived", version: 2 });
+	});
+
+	it("keeps a runtime profile mutation when its audit write fails", async () => {
+		const { client, sqlite } = setup();
+		sqlite.exec("DROP TABLE audit_events");
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		await expect(
+			client.createRuntimeProfile({
+				name: "Default",
+				slug: "default",
+				config: { model: "a" },
+			}),
+		).resolves.toMatchObject({ version: 1 });
+		expect(errors).toHaveBeenCalledWith(
+			"[ControlPlane] Failed to emit audit event for runtime_profile.created",
+			expect.anything(),
+		);
+		errors.mockRestore();
 	});
 });
 
