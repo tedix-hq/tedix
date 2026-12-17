@@ -44,7 +44,12 @@ export const routingModeContract = oc
 				summary: "List routing decisions for the organization or a Work Item",
 				description:
 					"Returns newest decisions first. Use nextCursor to page. Organization history groups identical decisions within one Work revision by default. Work Item history returns every decision by default. Filters apply before grouping; until is exclusive.",
-				mcp: { kind: "read", scope: "mcp:apps.read" },
+				mcp: {
+					tool: "list_routing_history",
+					renameFrom: "history_routing_mode",
+					kind: "read",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(RoutingHistoryInputSchema)
 			.output(RoutingHistoryResultSchema),
