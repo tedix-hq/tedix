@@ -367,6 +367,26 @@ export class RunnerSettlement {
 			if (!(await recoverLandedCommits(this.host, receipt, path, lease)))
 				return;
 		}
+		// Reconcile any push and landed proof before handing the checkout to a
+		// fresh Attempt. A dead process without a result is an interruption.
+		if (
+			receipt.outcome === "failed" &&
+			receipt.failure?.step === "process_recovery" &&
+			receipt.admissionState === "admitted" &&
+			!receipt.laneResult &&
+			!receipt.held &&
+			!receipt.approvalWait &&
+			!receipt.t3Turn?.stopRequested &&
+			!pushRefusal &&
+			repo &&
+			existsSync(repo)
+		) {
+			receipt.outcome = "expired";
+			receipt.transportInterrupted = true;
+			delete receipt.failure;
+			receipt.note =
+				`Agent process stopped before reporting a result. The next Attempt can continue in the retained checkout. ${receipt.note ?? ""}`.trim();
+		}
 		if (receipt.outcome === "failed") {
 			if (pushRefusal) {
 				receipt.note = `${pushRefusal} ${receipt.note ?? ""}`.slice(0, 1800);

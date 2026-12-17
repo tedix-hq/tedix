@@ -1242,6 +1242,83 @@ describe("dispatcher admission", () => {
 		);
 	});
 
+	it("hands a killed agent's checkout to a fresh Attempt when the old lease is too short to resume", async () => {
+		const f = fixture();
+		const { repo: source, git } = gitFixture();
+		const work = f.items.pop()!;
+		const repo = join(f.dir, "runs", `${work.id}-${work.version}`, "repo");
+		await provisionLaneWorktree(source, repo);
+		const retainedFile = join(repo, "unfinished.txt");
+		writeFileSync(retainedFile, "retained edit\n");
+		const child = spawn(
+			process.execPath,
+			["-e", "setInterval(() => {}, 1000)"],
+			{
+				detached: true,
+				stdio: "ignore",
+			},
+		);
+		const exited = once(child, "exit");
+		child.kill("SIGKILL");
+		expect(await exited).toEqual([null, "SIGKILL"]);
+
+		const attemptId = "99999999-9999-4999-8999-999999999999";
+		const session = "codex:killed-agent";
+		saveReceipt(f.dir, {
+			phase: "running",
+			admissionState: "admitted",
+			attemptId,
+			session,
+			executorKey: "key",
+			pid: child.pid,
+			repo,
+			sourceRepo: source,
+			baseCommit: git(["rev-parse", "HEAD"], repo),
+		});
+		const attempt = {
+			id: attemptId,
+			externalSessionKey: session,
+			metadata: { dispatchVersion: work.version },
+		};
+		f.control.history.data = [
+			{
+				...attempt,
+				outcome: null,
+				expiresAt: new Date(Date.now() + 20_000).toISOString(),
+			},
+		];
+		f.control.heartbeatExpiry = true;
+		f.control.cleanupRemoves = true;
+		const runner = f.restart();
+		runner.options.repo = source;
+		await runner.tick();
+		await runner.drain();
+		const settle = f.events.find(({ verb }) => verb === "settle")!.args;
+		expect(settle[settle.indexOf("--outcome") + 1]).toBe("expired");
+		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).not.toContain(
+			'"event":"run-failed"',
+		);
+
+		f.control.history.data = [
+			{
+				...attempt,
+				outcome: "expired",
+				summary: settle[settle.indexOf("--note") + 1],
+			},
+		];
+		f.items.push(work);
+		await runner.tick();
+		await until(() => f.releases.length === 1);
+		try {
+			expect(readReceipt(f.dir).attemptId).not.toBe(attemptId);
+			expect(f.briefs[0]).toContain(`Reuse the retained worktree ${repo}`);
+			expect(readFileSync(retainedFile, "utf8")).toBe("retained edit\n");
+		} finally {
+			f.releases[0]!();
+			await runner.drain();
+		}
+	});
+
 	it("continues a run whose session was lost in a restart in the same checkout, with its commits", async () => {
 		const f = fixture();
 		f.items.splice(1);
