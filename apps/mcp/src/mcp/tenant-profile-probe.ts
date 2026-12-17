@@ -1,6 +1,7 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getApiClient } from "../lib/api-client";
+import { createMcpLogger } from "../log";
 import { fetchConnectionToken } from "./handler-connection-credentials";
 import { executeMcpTransport } from "./handler-mcp-transport";
 import type { ToolExecutionContext } from "./handler";
@@ -10,6 +11,8 @@ import {
 	tenantPolicyDescriptorDigest,
 	tenantPolicyEffectiveToolDigest,
 } from "./tenant-policy-mount";
+
+const log = createMcpLogger("mcp.tenant_profile_probe");
 
 /** Redeems a user-initiated exact-call receipt; no caller-supplied actor or profile. */
 export async function probeReviewedProviderIdentity(input: {
@@ -156,7 +159,14 @@ export async function probeReviewedProviderIdentity(input: {
 					: {}),
 			});
 		return result.data.accountRevisionDigest;
-	} catch {
+	} catch (error) {
+		log.warn("Reviewed provider identity probe failed", {
+			event: "reviewed_provider_identity_probe.failed",
+			organizationId: input.organizationId,
+			receiptId: input.receiptId,
+			errorClass:
+				error instanceof Error ? error.constructor.name : typeof error,
+		});
 		return null;
 	}
 }

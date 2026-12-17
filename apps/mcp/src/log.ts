@@ -36,6 +36,8 @@ export type McpLogFields = {
 	appSlug: string;
 	/** Organization UUID, matching `McpEvent.organizationId`. */
 	organizationId: string;
+	/** ID of the reviewed provider identity probe receipt. */
+	receiptId: string;
 	/** Descope user ID (`sub`), matching `McpEvent.userId`. */
 	userId: string;
 	/** Tedi ID when the caller resolves to an agent identity. */
