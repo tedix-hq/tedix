@@ -105,7 +105,7 @@ export const gadgetsContract = oc.router({
 					.max(200)
 					.optional()
 					.describe(
-						"Only installed apps with this manifest entry, oldest first",
+						"Only installed apps with this entry, including the runtime versions of Activity and Decisions, oldest first.",
 					),
 				sidebar: OsSidebarPageSchema.optional().describe(
 					"Only apps placed on this sidebar page, oldest first",

@@ -26,6 +26,7 @@ import { Input } from "./kumo/input";
 import { Label } from "./kumo/label";
 import { Link } from "./kumo/link";
 import { SegmentedControl } from "./kumo/segmented-control";
+import { Text } from "./kumo/text";
 
 type Props = { role: "feed" | "deck"; installed?: WorkApp };
 
@@ -74,13 +75,13 @@ function AppearanceForm({
 				const { items } = await osApi.osWorkspaces.gadgets.workApps({
 					limit: 100,
 					organizationOnly: true,
+					entry: defaultWorkApps[role].entry,
 				});
 				target = items.find(({ gadget, currentRevision }) => {
 					const source = workSourceManifest(currentRevision.manifest);
 					return (
 						gadget.workspaceId === workspaceId &&
-						source.navigation?.work === role &&
-						source.entry === defaultWorkApps[role].entry
+						source.navigation?.work === role
 					);
 				});
 				if (!target)
@@ -175,7 +176,11 @@ function AppearanceForm({
 						]}
 					/>
 				)}
-				{save.error && <p role="alert">{errorMessage(save.error)}</p>}
+				{save.error && (
+					<div role="alert">
+						<Text tone="error">{errorMessage(save.error)}</Text>
+					</div>
+				)}
 				<div className="flex items-center justify-between gap-3">
 					{basis && (
 						<Link

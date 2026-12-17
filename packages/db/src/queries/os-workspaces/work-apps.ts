@@ -1,5 +1,7 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
+import { ACTIVITY_FEED_ENTRY } from "@tedix/api-contract/schemas/os-activity-feed";
 import { APP_RUNTIME_ENTRY } from "@tedix/api-contract/schemas/os-app-runtime";
+import { DECISION_DECK_ENTRY } from "@tedix/api-contract/schemas/os-decision-deck";
 import { coreTable } from "../../core-store/client";
 import {
 	containsText,
@@ -49,13 +51,25 @@ export async function listOsWorkApps(
 		coreStore(db) === "postgres"
 			? sql`(${osGadgetRevisions.manifest}::jsonb)`
 			: osGadgetRevisions.manifest;
+	const manifestEntry = jsonRead(db, manifest, ["entry"]);
+	const workRole =
+		entry === ACTIVITY_FEED_ENTRY
+			? "feed"
+			: entry === DECISION_DECK_ENTRY
+				? "deck"
+				: undefined;
+	const workView = jsonRead(db, manifest, ["config", "settings", "workView"]);
+	const runtimeWorkEntry = workRole
+		? and(
+				eq(manifestEntry, APP_RUNTIME_ENTRY),
+				eq(jsonRead(db, manifest, ["navigation", "work"]), workRole),
+				eq(workView, workRole),
+			)
+		: undefined;
 	const projectDashboard = filter.projectDashboards
 		? and(
-				eq(jsonRead(db, manifest, ["entry"]), APP_RUNTIME_ENTRY),
-				eq(
-					jsonRead(db, manifest, ["config", "settings", "workView"]),
-					"dashboard",
-				),
+				eq(manifestEntry, APP_RUNTIME_ENTRY),
+				eq(workView, "dashboard"),
 				eq(
 					jsonRead(db, manifest, ["config", "settings", "scope", "kind"]),
 					"project",
@@ -87,7 +101,7 @@ export async function listOsWorkApps(
 					: undefined,
 				osWorkspaceVisibleToPredicate(viewer, db),
 				projectDashboard,
-				entry ? eq(jsonRead(db, manifest, ["entry"]), entry) : undefined,
+				entry ? or(eq(manifestEntry, entry), runtimeWorkEntry) : undefined,
 				!filter.projectDashboards && (sidebar || !entry)
 					? eq(osGadgets.hasWorkNavigation, true)
 					: undefined,

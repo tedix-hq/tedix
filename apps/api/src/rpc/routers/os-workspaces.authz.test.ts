@@ -1,4 +1,5 @@
 import { projects } from "@tedix/db/schema/projects";
+import { validateAppSourceFixture } from "../../../test/app-source-validation-fixture";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import blueprint from "../../../../os/dev/demo-pack/work-blueprint.json";
 import { policyPacks } from "@tedix/db/schema/control-plane";
@@ -12,6 +13,8 @@ import { policyPacks } from "@tedix/db/schema/control-plane";
 
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
+import { workSourceManifest } from "@tedix/api-contract/assets/work-view-blueprint";
+import { ACTIVITY_FEED_ENTRY } from "@tedix/api-contract/schemas/os-activity-feed";
 import * as workspaceQueries from "@tedix/db/queries/os-workspaces/workspaces";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import {
@@ -210,6 +213,73 @@ describe("os-workspaces verb matrix", () => {
 				organizationId: "org-2",
 			} as never),
 		).rejects.toThrow();
+	});
+
+	it("finds and revises the installed Activity app after 100 other Work apps", async () => {
+		const env = createEnv();
+		env.TEDI_SERVICE = { fetch: validateAppSourceFixture } as Fetcher;
+		const client = userClient(env, ["settings:manage"]);
+		const { workspace } = await client.workspaces.create({
+			name: "Other Work apps",
+			visibility: "org",
+		});
+		for (let index = 0; index < 100; index++) {
+			const { gadget } = await client.gadgets.create({
+				workspaceId: workspace.id,
+				name: `Work app ${index}`,
+			});
+			await client.gadgets.revise({
+				workspaceId: workspace.id,
+				gadgetId: gadget.id,
+				manifest: { entry: "example.ts", navigation: { work: "deck" } },
+			});
+		}
+
+		const { workspaceId } = await client.gadgets.installWorkDefaults({});
+		const page = { limit: 100, organizationOnly: true };
+		const unfiltered = await client.gadgets.workApps(page);
+		expect(unfiltered.truncated).toBe(true);
+		expect(
+			unfiltered.items.every((item) => item.gadget.workspaceId !== workspaceId),
+		).toBe(true);
+
+		const { items } = await client.gadgets.workApps({
+			...page,
+			entry: ACTIVITY_FEED_ENTRY,
+		});
+		expect(items).toHaveLength(1);
+		const { gadget, currentRevision } = items[0]!;
+		expect(gadget.workspaceId).toBe(workspaceId);
+		const { manifest } = currentRevision;
+		expect(manifest.navigation?.work).toBe("feed");
+		const { code } = await client.gadgets.getCode({
+			workspaceId,
+			gadgetId: gadget.id,
+			revisionId: currentRevision.id,
+		});
+		expect(code).toBeDefined();
+		const saved = await client.gadgets.revise({
+			workspaceId,
+			gadgetId: gadget.id,
+			expectedRevision: currentRevision.revision,
+			manifest: {
+				...manifest,
+				config: {
+					...manifest.config,
+					settings: {
+						workView: "feed",
+						workConfig: {
+							...workSourceManifest(manifest).config,
+							pageSize: 15,
+						},
+					},
+				},
+			},
+			files: code!.files,
+		});
+		expect(workSourceManifest(saved.revision.manifest).config?.pageSize).toBe(
+			15,
+		);
 	});
 
 	it("rejects a user with no OS permission from reads and writes", async () => {
