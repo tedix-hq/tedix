@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { verifyMcpRevocationProof } from "./mcp-installation-revocation";
+import {
+	McpRevocationProofError,
+	verifyMcpRevocationProof,
+} from "./mcp-installation-revocation";
 
 describe("installation revocation proof", () => {
 	it("accepts an expired signed installation proof but rejects forged authority", async () => {
@@ -51,9 +54,24 @@ describe("installation revocation proof", () => {
 		});
 		await expect(
 			verify(await sign("https://another.example/mcp")),
-		).rejects.toThrow();
+		).rejects.toBeInstanceOf(McpRevocationProofError);
 		await expect(
 			verify(await sign(audience, (await generateKeyPair("RS256")).privateKey)),
-		).rejects.toThrow();
+		).rejects.toBeInstanceOf(McpRevocationProofError);
+		await expect(verify("not-a-jwt")).rejects.toBeInstanceOf(
+			McpRevocationProofError,
+		);
+		await expect(
+			verifyMcpRevocationProof(
+				env,
+				{
+					accessToken: await sign(),
+					resourceUrl: audience,
+					mcpServerId: "server",
+				},
+				(async () =>
+					new Response(null, { status: 502 })) as unknown as typeof fetch,
+			),
+		).rejects.not.toBeInstanceOf(McpRevocationProofError);
 	});
 });

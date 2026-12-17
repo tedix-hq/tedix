@@ -1,12 +1,16 @@
 import type { z } from "zod";
 import type { RevokeMcpInstallationInputSchema } from "@tedix/api-contract/schemas/mcp-grant";
-import { verifyMcpRevocationProof } from "@tedix/auth/mcp-installation-revocation";
+import {
+	McpRevocationProofError,
+	verifyMcpRevocationProof,
+} from "@tedix/auth/mcp-installation-revocation";
 import type { DbClient } from "@tedix/db/client";
 import {
 	getMcpConsentGrant,
 	getMcpConsentResource,
 	revokeMcpConsentGrant,
 } from "@tedix/db/queries/mcp-consent";
+import { createError, ErrorCodes } from "../rpc/orpc";
 import { forgetHumanMcpProviderFacts } from "./mcp-grant";
 import { releaseUnusedProviderConsent } from "./human-mcp-consent";
 
@@ -21,12 +25,19 @@ export async function revokeMcpInstallation(
 	});
 	const mcpServerId = resource?.metadata?.mcpConfig?.descopeResourceId;
 	if (typeof mcpServerId !== "string" || !mcpServerId)
-		throw new Error("Unknown MCP resource");
+		throw createError(ErrorCodes.NOT_FOUND, "Unknown MCP resource");
 	const proof = await verifyMcpRevocationProof(
 		env,
 		{ ...input, mcpServerId },
 		fetcher,
-	);
+	).catch((error: unknown) => {
+		if (error instanceof McpRevocationProofError)
+			throw createError(
+				ErrorCodes.UNAUTHORIZED,
+				"This agent's sign-in could not be verified.",
+			);
+		throw error;
+	});
 	const key = {
 		descopeUserId: proof.descopeUserId,
 		clientId: proof.clientId,

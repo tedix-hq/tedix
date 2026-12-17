@@ -2,6 +2,14 @@ import { compactVerify, createLocalJWKSet, type JSONWebKeySet } from "jose";
 import { buildDescopeMcpDiscoveryUrl } from "./descope-mcp";
 import { DESCOPE_MANAGEMENT_BASE_URL, type DescopeEnv } from "./types";
 
+/** The signed token is malformed, forged, or not for this installation. */
+export class McpRevocationProofError extends Error {
+	constructor() {
+		super("Invalid installation proof");
+		this.name = "McpRevocationProofError";
+	}
+}
+
 /** Expired access tokens prove only which installation may be revoked, never access. */
 export async function verifyMcpRevocationProof(
 	env: DescopeEnv,
@@ -39,14 +47,21 @@ export async function verifyMcpRevocationProof(
 			throw new Error("OAuth endpoint mismatch");
 	}
 	const keys = (await read(metadata.jwks_uri)) as JSONWebKeySet;
-	const verified = await compactVerify(
-		input.accessToken,
-		createLocalJWKSet(keys),
-		{ algorithms: ["RS256", "PS256", "ES256"] },
-	);
-	const claims = JSON.parse(
-		new TextDecoder().decode(verified.payload),
-	) as Record<string, unknown>;
+	const keySet = createLocalJWKSet(keys);
+	let claims: Record<string, unknown>;
+	try {
+		const verified = await compactVerify(input.accessToken, keySet, {
+			algorithms: ["RS256", "PS256", "ES256"],
+		});
+		claims = JSON.parse(new TextDecoder().decode(verified.payload)) as Record<
+			string,
+			unknown
+		>;
+	} catch {
+		throw new McpRevocationProofError();
+	}
+	if (!claims || typeof claims !== "object")
+		throw new McpRevocationProofError();
 	const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
 	if (
 		claims.iss !== issuer ||
@@ -58,7 +73,7 @@ export async function verifyMcpRevocationProof(
 		) ||
 		!/^[-a-f0-9]{36}$/i.test(String(claims.tedixConsentRevision))
 	)
-		throw new Error("Invalid installation proof");
+		throw new McpRevocationProofError();
 	return {
 		descopeUserId: claims.sub as string,
 		clientId: claims.azp as string,

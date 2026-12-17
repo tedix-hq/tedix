@@ -1,4 +1,5 @@
 /** Human MCP authorizations, multi-org consent and CLI workspace bootstrap procedures. */
+import { ORPCError } from "@orpc/server";
 import { osAudit } from "../os-audit";
 import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
@@ -35,7 +36,7 @@ import {
 } from "../../lib/human-mcp-consent";
 import { verifyHumanMcpGrant } from "../../lib/human-mcp-grant-verify";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
-import { createError, ErrorCodes } from "../orpc";
+import { CLIENT_ERROR_CODES, createError, ErrorCodes } from "../orpc";
 import { withServiceAuth } from "../orpc-forwarded-identity";
 import {
 	gatewayUrl,
@@ -406,7 +407,9 @@ export const revokeMcpInstallationContract =
 						: coreDb(context.env),
 				};
 				return await revokeMcpInstallation(primary.db, context.env, input);
-			} catch {
+			} catch (error) {
+				if (error instanceof ORPCError && CLIENT_ERROR_CODES.has(error.code))
+					throw error;
 				throw createError(
 					ErrorCodes.SERVICE_UNAVAILABLE,
 					"Could not end this agent's sign-in. Its local connection was kept; try Remove again.",

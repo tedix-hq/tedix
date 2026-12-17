@@ -1,8 +1,10 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { RpcCallError } from "@tedix/api-client/internal";
 import { revokeInstallation } from "./revoke-installation";
 
 const rpc = vi.hoisted(() => vi.fn());
-vi.mock("@tedix/api-client/internal", () => ({
+vi.mock("@tedix/api-client/internal", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/api-client/internal")>()),
 	callRpc: rpc,
 	serviceBindingFetch: (binding: unknown) => binding,
 }));
@@ -55,4 +57,40 @@ it("forwards a revocation proof only for the requested resource through the serv
 			)
 		).status,
 	).toBe(503);
+});
+
+it("answers 400 for a malformed body and passes API 4xx through, keeping 503 for outages", async () => {
+	const env = { API_SERVICE: { fetch: vi.fn() } } as unknown as CloudflareEnv;
+	const post = (body: string) =>
+		revokeInstallation(
+			new Request("https://connect.example.test/mcp/revoke", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body,
+			}),
+			env,
+		);
+	const valid = JSON.stringify({
+		accessToken: "proof",
+		refreshToken: "refresh",
+	});
+	for (const body of [
+		"not json",
+		"[]",
+		JSON.stringify({ accessToken: "proof" }),
+	])
+		expect((await post(body)).status).toBe(400);
+	expect(rpc).not.toHaveBeenCalled();
+	for (const status of [401, 404, 429, 500, 502]) {
+		rpc.mockRejectedValueOnce(
+			new RpcCallError(
+				"organizations/revokeMcpInstallation",
+				status,
+				"",
+				"",
+				null,
+			),
+		);
+		expect((await post(valid)).status).toBe(status < 500 ? status : 503);
+	}
 });

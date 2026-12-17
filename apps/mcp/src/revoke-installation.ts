@@ -1,5 +1,22 @@
-import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
+import {
+	callRpc,
+	RpcCallError,
+	serviceBindingFetch,
+} from "@tedix/api-client/internal";
 import { RevokeMcpInstallationInputSchema } from "@tedix/api-contract/schemas/mcp-grant";
+
+const CLIENT_MESSAGES: Record<number, string> = {
+	400: "This request is not valid.",
+	401: "This agent's sign-in could not be verified.",
+	404: "This agent's connection was not found.",
+};
+
+function failure(status: number, error = "This request was refused.") {
+	return Response.json(
+		{ error },
+		{ status, headers: { "Cache-Control": "no-store" } },
+	);
+}
 
 /** Possession of a signed installation token permits ending only that installation. */
 export async function revokeInstallation(
@@ -26,10 +43,18 @@ export async function revokeInstallation(
 			text += decoder.decode(value, { stream: true });
 		}
 		text += decoder.decode();
-		const input = RevokeMcpInstallationInputSchema.parse({
-			...JSON.parse(text),
+		let body: unknown;
+		try {
+			body = JSON.parse(text);
+		} catch {
+			return failure(400, "This request is not valid.");
+		}
+		const parsed = RevokeMcpInstallationInputSchema.safeParse({
+			...(body && typeof body === "object" ? body : {}),
 			resourceUrl: new URL("/mcp", request.url).href,
 		});
+		if (!parsed.success) return failure(400, "This request is not valid.");
+		const input = parsed.data;
 		const result = await callRpc<{ revoked: true }>(
 			"organizations/revokeMcpInstallation",
 			input,
@@ -40,10 +65,16 @@ export async function revokeInstallation(
 			},
 		);
 		return Response.json(result, { headers: { "Cache-Control": "no-store" } });
-	} catch {
-		return Response.json(
-			{ error: "Could not end this agent's sign-in. Try Remove again." },
-			{ status: 503, headers: { "Cache-Control": "no-store" } },
+	} catch (error) {
+		if (
+			error instanceof RpcCallError &&
+			error.status >= 400 &&
+			error.status < 500
+		)
+			return failure(error.status, CLIENT_MESSAGES[error.status]);
+		return failure(
+			503,
+			"Could not end this agent's sign-in. Try Remove again.",
 		);
 	} finally {
 		reader.releaseLock();

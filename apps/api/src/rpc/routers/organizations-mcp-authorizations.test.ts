@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
+import { McpRevocationProofError } from "@tedix/auth/mcp-installation-revocation";
 import { createDbClient } from "@tedix/db/client";
 import { apps } from "@tedix/db/schema/apps";
 import { appCatalog } from "@tedix/db/schema/catalog";
@@ -46,7 +47,10 @@ const mocks = vi.hoisted(() => ({
 	revocationProof: vi.fn(),
 }));
 
-vi.mock("@tedix/auth/mcp-installation-revocation", () => ({
+vi.mock("@tedix/auth/mcp-installation-revocation", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/auth/mcp-installation-revocation")
+	>()),
 	verifyMcpRevocationProof: mocks.revocationProof,
 }));
 
@@ -420,6 +424,29 @@ describe("grant verification across D1 replica lag", () => {
 		).resolves.toMatchObject({
 			allowed: false,
 			reason: "provider_consent_missing",
+		});
+	});
+
+	it("answers 404 for an unknown resource, 401 for an unverifiable token and 503 for a metadata outage when ending an installation", async () => {
+		const { client } = fixture();
+		const request = {
+			resourceUrl: "https://example.test/mcp",
+			accessToken: "signed-install-proof",
+			refreshToken: "refresh",
+		};
+		mocks.resource.mockResolvedValueOnce(null);
+		await expect(client.revokeMcpInstallation(request)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		mocks.revocationProof.mockRejectedValueOnce(new McpRevocationProofError());
+		await expect(client.revokeMcpInstallation(request)).rejects.toMatchObject({
+			code: "UNAUTHORIZED",
+		});
+		mocks.revocationProof.mockRejectedValueOnce(
+			new Error("OAuth metadata unavailable"),
+		);
+		await expect(client.revokeMcpInstallation(request)).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
 		});
 	});
 
