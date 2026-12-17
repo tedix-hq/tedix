@@ -39,7 +39,7 @@ import { NonRetryableError } from "cloudflare:workflows";
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
-import { listInstalledMcpCatalogApps } from "@tedix/db/queries/catalog/health-metrics";
+import { listInstalledMcpCatalogApps } from "@tedix/db/queries/catalog/catalog-health-apps";
 import { getCatalogSnapshotStats } from "@tedix/db/queries/catalog/scheduled-maintenance";
 import {
 	disableOrphanedCatalogApps,

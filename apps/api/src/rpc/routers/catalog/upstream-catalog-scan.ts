@@ -23,7 +23,7 @@ import {
 import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { syncCatalogMcpSkills } from "@tedix/db/queries/catalog/mcp-skills";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/health-metrics";
+import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/catalog-health-apps";
 import { CatalogAppRecord } from "./policy-quality";
 import { readMcpToolSignInRequired } from "../../../lib/mcp-tool-sign-in";
 import {

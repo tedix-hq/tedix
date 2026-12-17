@@ -26,7 +26,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	getCatalogAppsNeedingScan,
 	getCatalogScanBacklogSummary,
-} from "@tedix/db/queries/catalog/health-metrics";
+} from "@tedix/db/queries/catalog/catalog-scan-backlog";
 import { refreshCatalogShadowedVariantsForApps } from "@tedix/db/queries/catalog/vendor-variants";
 import {
 	completeWorkflowRunRecord,

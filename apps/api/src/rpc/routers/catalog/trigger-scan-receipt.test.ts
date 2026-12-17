@@ -13,8 +13,10 @@ const mocks = vi.hoisted(() => ({
 	getCatalogAppsNeedingScan: vi.fn(),
 	getCatalogScanBacklogSummary: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/catalog/health-metrics", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/catalog/health-metrics")>()),
+vi.mock("@tedix/db/queries/catalog/catalog-scan-backlog", async (load) => ({
+	...(await load<
+		typeof import("@tedix/db/queries/catalog/catalog-scan-backlog")
+	>()),
 	...mocks,
 }));
 

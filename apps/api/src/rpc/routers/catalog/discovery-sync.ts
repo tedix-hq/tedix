@@ -29,7 +29,7 @@ import {
 	getCatalogStats,
 	getCatalogSyncStatus,
 } from "@tedix/db/queries/catalog/categories-stats";
-import { getCatalogHealthSummary } from "@tedix/db/queries/catalog/health-metrics";
+import { getCatalogHealthSummary } from "@tedix/db/queries/catalog/catalog-health-summary";
 import { listCatalogBrowsePage } from "@tedix/db/queries/catalog/list-apps";
 import {
 	type CatalogVendorVariantRow,

@@ -25,9 +25,11 @@ vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/apps", () => ({
 	listBaseAppsForCatalogApp: mocks.baseApps,
 }));
-vi.mock("@tedix/db/queries/catalog/health-metrics", () => ({
+vi.mock("@tedix/db/queries/catalog/catalog-scan-backlog", () => ({
 	getCatalogAppsNeedingScan: mocks.apps,
 	getCatalogScanBacklogSummary: mocks.backlog,
+}));
+vi.mock("@tedix/db/queries/catalog/catalog-health-apps", () => ({
 	listInstalledMcpCatalogApps: mocks.installedApps,
 	updateCatalogAppHealthMetrics: vi.fn(),
 }));

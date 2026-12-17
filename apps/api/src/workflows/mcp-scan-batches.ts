@@ -7,7 +7,7 @@ import {
 	saveDriftReport,
 } from "@tedix/db/queries/catalog/drift-reports";
 import { insertCatalogHealthHistory } from "@tedix/db/queries/catalog/health-history";
-import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/health-metrics";
+import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/catalog-health-apps";
 import {
 	syncCatalogMcpPrompts,
 	syncCatalogMcpResources,

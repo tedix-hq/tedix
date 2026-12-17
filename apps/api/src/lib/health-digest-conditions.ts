@@ -371,7 +371,7 @@ export async function collectHealthConditions(
 			{ getCatalogScanBacklogSummary },
 			{ getLatestWorkflowRunRecordsByTypes },
 		] = await Promise.all([
-			import("@tedix/db/queries/catalog/health-metrics"),
+			import("@tedix/db/queries/catalog/catalog-scan-backlog"),
 			import("@tedix/db/queries/workflow-runs"),
 		]);
 		const [backlog, latestRuns] = await Promise.all([

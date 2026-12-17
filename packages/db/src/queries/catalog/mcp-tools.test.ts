@@ -18,7 +18,7 @@ import {
 	syncCatalogMcpResourceTemplates,
 } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
-import { listInstalledMcpCatalogApps } from "./health-metrics";
+import { listInstalledMcpCatalogApps } from "./catalog-health-apps";
 
 const CATALOG_APP_ID = "catalog-dataforseo";
 

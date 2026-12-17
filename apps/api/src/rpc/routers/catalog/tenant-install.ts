@@ -9,7 +9,7 @@ import {
 import {
 	getCatalogAppsNeedingScan,
 	getCatalogScanBacklogSummary,
-} from "@tedix/db/queries/catalog/health-metrics";
+} from "@tedix/db/queries/catalog/catalog-scan-backlog";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { getAppById } from "@tedix/db/queries/app-records";

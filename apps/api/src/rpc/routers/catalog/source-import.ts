@@ -21,7 +21,7 @@ import {
 } from "../../../lib/catalog-internal-scan";
 import { syncCatalogAppFromStore } from "@tedix/db/queries/catalog/upsert-sync";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/health-metrics";
+import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/catalog-health-apps";
 import { fleetCatalogOs } from "./policy-quality";
 import { normalizeToolJsonSchema } from "./catalog-openapi-sync";
 
