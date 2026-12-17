@@ -1,14 +1,11 @@
 import { readIdentityRoutingValue } from "../identity-routing-cache";
-import { normalizeStoredJsonText } from "../utils/json";
 import { coreTable } from "../core-store/client";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
-import { organizations as d1Organizations } from "../schema/organizations";
 import { tedis as d1Tedis } from "../schema/tedis";
 import { chunkForBoundParams } from "../utils/batch";
-import { jsonRead } from "../core-store/dialect";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { OrganizationMember } from "../schema/organization-members";
 
 // ============================================================================
@@ -121,78 +118,6 @@ export async function getActiveMemberByEmail(
 			status: "active",
 		},
 	});
-}
-
-/**
- * One statement for a user's memberships in a bounded set of Descope tenants:
- * non-retired organizations joined to that user's member rows. Callers decide
- * which statuses grant access. Replaces a per-tenant org-then-member lookup on
- * the live MCP grant path. `inboundClientPolicyJson` is the organization's
- * stored inbound OAuth client policy as JSON text with sorted keys, unvalidated.
- */
-export async function getMembershipsByDescopeTenants(
-	db: DbClient,
-	descopeTenantIds: string[],
-	descopeUserId: string,
-): Promise<
-	Array<{
-		organizationId: string;
-		descopeTenantId: string;
-		status: OrganizationMember["status"];
-		inboundClientPolicyJson: string | null;
-	}>
-> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const organizations = coreTable(db, d1Organizations);
-	const tenantIds = [...new Set(descopeTenantIds)];
-	if (tenantIds.length === 0) return [];
-	const rows: Array<{
-		organizationId: string;
-		descopeTenantId: string | null;
-		status: OrganizationMember["status"];
-		inboundClientPolicyJson: string | null;
-	}> = [];
-	// D1 caps bound parameters at 100 per statement.
-	for (const chunk of chunkForBoundParams(tenantIds, 50)) {
-		rows.push(
-			...(await db
-				.select({
-					organizationId: organizations.id,
-					descopeTenantId: organizations.descopeTenantId,
-					status: organizationMembers.status,
-					inboundClientPolicyJson: sql<
-						string | null
-					>`${jsonRead(db, organizations.metadata, ["mcpInboundClientPolicy"])}`,
-				})
-				.from(organizations)
-				.innerJoin(
-					organizationMembers,
-					and(
-						eq(organizationMembers.organizationId, organizations.id),
-						eq(organizationMembers.descopeUserId, descopeUserId),
-					),
-				)
-				.where(
-					and(
-						inArray(organizations.descopeTenantId, chunk),
-						isNull(jsonRead(db, organizations.metadata, ["retiredAt"])),
-					),
-				)),
-		);
-	}
-	return rows.flatMap(({ descopeTenantId, ...row }) =>
-		descopeTenantId
-			? [
-					{
-						...row,
-						descopeTenantId,
-						inboundClientPolicyJson: normalizeStoredJsonText(
-							row.inboundClientPolicyJson,
-						),
-					},
-				]
-			: [],
-	);
 }
 
 /** Resolve membership by the stable Tedix user id, independent of provider. */

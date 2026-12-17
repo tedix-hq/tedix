@@ -22,7 +22,6 @@ import {
 } from "./organization-members";
 import {
 	getMemberByCanonicalUserId,
-	getMembershipsByDescopeTenants,
 	getMemberAccessByUserId,
 	getMemberNameByUserId,
 	listTedisByMemberDescopeUserIds,
@@ -93,7 +92,6 @@ for (const store of ["d1", "postgres"] as const) {
 					slug: "alpha",
 					descopeTenantId: "tenant-a",
 					features: { os: true },
-					metadata: { mcpInboundClientPolicy: { mode: "audit", entries: [] } },
 				},
 				{
 					id: "org-b",
@@ -115,7 +113,7 @@ for (const store of ["d1", "postgres"] as const) {
 			await close?.();
 		});
 
-		it("preserves invitations, tenant filters, JSON policy and owner guards", async () => {
+		it("preserves invitations, tenant filters and owner guards", async () => {
 			const first = await inviteMember(db, "org-a", "First@EXAMPLE.test");
 			const second = await inviteMember(db, "org-a", "second@example.test");
 			expect(first.descopeUserId).not.toBe(second.descopeUserId);
@@ -149,32 +147,14 @@ for (const store of ["d1", "postgres"] as const) {
 				email: "first@example.test",
 			});
 			expect(
-				(
-					await getMembershipsByDescopeTenants(
-						db,
-						["tenant-a", "tenant-b", "tenant-retired"],
-						"subject",
-					)
-				).sort((left, right) =>
-					left.organizationId.localeCompare(right.organizationId),
-				),
-			).toEqual([
-				{
-					organizationId: "org-a",
-					descopeTenantId: "tenant-a",
-					status: "active",
-					inboundClientPolicyJson: '{"entries":[],"mode":"audit"}',
-				},
-				{
-					organizationId: "org-b",
-					descopeTenantId: "tenant-b",
-					status: "deactivated",
-					inboundClientPolicyJson: null,
-				},
-			]);
+				await getMemberAccessByUserId(db, "org-a", "subject"),
+			).toMatchObject({ role: "owner", status: "active" });
 			expect(
 				await getMemberAccessByUserId(db, "org-b", "subject"),
 			).toMatchObject({ status: "deactivated" });
+			expect(
+				await getMemberAccessByUserId(db, "org-b", second.descopeUserId),
+			).toBeUndefined();
 			expect(await getUserOsMemberships(db, "subject")).toEqual([
 				{
 					organizationId: "org-a",

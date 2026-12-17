@@ -82,14 +82,34 @@ vi.mock("@tedix/db/queries/mcp-consent", () => ({
 			mcpServerId: key.mcpServerId,
 		});
 		if (!resource) return null;
-		const members = await import("@tedix/db/queries/member-reads");
-		const memberships = await members.getMembershipsByDescopeTenants(
-			db as never,
-			key.targetOrganization === undefined
-				? key.selectedTenantIds
-				: key.selectedTenantIds.filter((id) => id === key.targetOrganization),
-			key.descopeUserId,
-		);
+		const memberships = [];
+		for (const descopeTenantId of key.selectedTenantIds) {
+			if (
+				key.targetOrganization !== undefined &&
+				descopeTenantId !== key.targetOrganization
+			)
+				continue;
+			const organization = await mocks.getOrganizationByDescopeId(
+				db,
+				descopeTenantId,
+			);
+			if (!organization) continue;
+			const member = await mocks.getMemberByUserId(
+				db,
+				organization.id,
+				key.descopeUserId,
+			);
+			if (member)
+				memberships.push({
+					organizationId: organization.id,
+					descopeTenantId,
+					status: member.status,
+					inboundClientPolicyJson:
+						organization.metadata?.mcpInboundClientPolicy === undefined
+							? null
+							: JSON.stringify(organization.metadata.mcpInboundClientPolicy),
+				});
+		}
 		return {
 			resource,
 			current: await mocks.getMcpConsentGrant(db, key),
@@ -132,34 +152,6 @@ vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
 }));
 vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.getMemberByUserId,
-	// The batched production query, expressed through the per-row mocks so
-	// every organization and member case covers both lookups.
-	getMembershipsByDescopeTenants: async (
-		db: unknown,
-		tenantIds: string[],
-		userId: string,
-	) => {
-		const rows = [];
-		for (const descopeTenantId of tenantIds) {
-			const organization = await mocks.getOrganizationByDescopeId(
-				db,
-				descopeTenantId,
-			);
-			if (!organization) continue;
-			const member = await mocks.getMemberByUserId(db, organization.id, userId);
-			if (member)
-				rows.push({
-					organizationId: organization.id,
-					descopeTenantId,
-					status: member.status,
-					inboundClientPolicyJson:
-						organization.metadata?.mcpInboundClientPolicy === undefined
-							? null
-							: JSON.stringify(organization.metadata.mcpInboundClientPolicy),
-				});
-		}
-		return rows;
-	},
 }));
 vi.mock("@tedix/db/queries/member-memberships", () => ({
 	getOrganizationAggregatorGateways: mocks.getOrganizationAggregatorGateways,
