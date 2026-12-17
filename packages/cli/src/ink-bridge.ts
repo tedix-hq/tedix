@@ -16,6 +16,7 @@
 import type { ConnectionStatus } from "./operator/connection-status";
 import { classifyTurnLiveness } from "./operator/turn-liveness";
 import type { ConversationPoller } from "./conversation-poller";
+import { HomeSubmissionUnresolvedError } from "./home-submission";
 import { nextFrameIndex } from "./ink-live-panel";
 import type {
 	ApprovalPromptState,
@@ -82,7 +83,10 @@ export class InkReplBridge implements ReplController {
 		scope: string;
 		targetLabel: string;
 	}) => Promise<void>;
-	readonly #resolveQuestion: (answer: string) => Promise<void>;
+	readonly #resolveQuestion: (
+		answer: string,
+		onAccepted: () => void,
+	) => Promise<void>;
 
 	// Panel state owned by the bridge (polled from LiveActivityPanel data)
 	readonly #getPanelStates: () => RunState[];
@@ -146,7 +150,7 @@ export class InkReplBridge implements ReplController {
 			scope: string;
 			targetLabel: string;
 		}) => Promise<void>;
-		resolveQuestion?: (answer: string) => Promise<void>;
+		resolveQuestion?: (answer: string, onAccepted: () => void) => Promise<void>;
 	}) {
 		this.#getRegistryCount = opts.getRegistryCount;
 		this.#getRegistryList = opts.getRegistryList;
@@ -384,14 +388,28 @@ export class InkReplBridge implements ReplController {
 			this.#activePrompt?.kind === "question" ? this.#activePrompt.value : null;
 		const trimmed = answer.trim();
 		if (!prompt || prompt.resolving || !trimmed) return;
-		this.#activePrompt = null;
-		this.commitLines("kernel", prompt.prompt.split("\n"));
-		this.commitLines("you", trimmed.split("\n"));
+		const resolving: ActivePrompt = {
+			kind: "question",
+			value: { ...prompt, resolving: true },
+		};
+		this.#activePrompt = resolving;
+		this.#push();
 		try {
-			await this.#resolveQuestion(trimmed);
+			await this.#resolveQuestion(trimmed, () => {
+				if (this.#activePrompt === resolving) this.#activePrompt = null;
+				this.commitLines("kernel", prompt.prompt.split("\n"));
+				this.commitLines("you", trimmed.split("\n"));
+			});
 		} catch (error) {
-			this.commitLines("error", [
-				`Couldn't send that answer — ${error instanceof Error ? error.message : String(error)}. Edit it and try again.`,
+			const ownsPrompt = this.#activePrompt === resolving;
+			if (ownsPrompt) {
+				this.#activePrompt = { kind: "question", value: prompt };
+			}
+			const message = error instanceof Error ? error.message : String(error);
+			this.commitLines(ownsPrompt ? "error" : "system", [
+				error instanceof HomeSubmissionUnresolvedError
+					? message
+					: `Couldn't send that answer — ${message}.${ownsPrompt ? " Edit it and try again." : ""}`,
 			]);
 		}
 	}

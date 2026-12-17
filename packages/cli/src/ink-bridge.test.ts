@@ -33,3 +33,49 @@ test("a rejected Escape cancel reports the run and keeps it pending", async () =
 		bridge.stop();
 	}
 });
+
+test("a rejected answer leaves the question open for a retry", async () => {
+	const answers: string[] = [];
+	const bridge = new InkReplBridge({
+		getRegistryCount: () => 0,
+		getRegistryList: () => [],
+		waitAll: async () => {},
+		dispatch: async () => "handled",
+		getPanelStates: () => [],
+		cancel: async () => {},
+		resolveQuestion: async (answer, onAccepted) => {
+			answers.push(answer);
+			if (answers.length === 1) throw new Error("Connection lost");
+			onAccepted();
+		},
+	});
+	const states: ReplState[] = [];
+	bridge.onUpdate((state) => states.push(state));
+	const prompt = { homeRunId: "run", prompt: "Which date?", options: [] };
+	bridge.showQuestion(prompt);
+
+	const sending = bridge.respondQuestion("Monday");
+	expect(states.at(-1)?.questionPrompt).toEqual({ ...prompt, resolving: true });
+	await bridge.respondQuestion("Duplicate");
+	await sending;
+
+	expect(states.at(-1)?.questionPrompt).toEqual({
+		...prompt,
+		resolving: false,
+	});
+	const transcript = () => states.flatMap((state) => state.pendingCommits);
+	expect(transcript().map((item) => item.speaker)).toEqual(["error"]);
+
+	await bridge.respondQuestion(" Tuesday ");
+
+	expect(states.at(-1)?.questionPrompt).toBeNull();
+	expect(answers).toEqual(["Monday", "Tuesday"]);
+	expect(
+		transcript()
+			.slice(1)
+			.map(({ speaker, lines }) => ({ speaker, lines })),
+	).toEqual([
+		{ speaker: "kernel", lines: ["Which date?"] },
+		{ speaker: "you", lines: ["Tuesday"] },
+	]);
+});

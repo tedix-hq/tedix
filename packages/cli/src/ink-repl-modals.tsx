@@ -283,7 +283,6 @@ export function DecisionPrompt({
 										return;
 									const trimmed = answer.trim();
 									if (!trimmed) return;
-									setQuestionDraft("");
 									void controller.respondQuestion(trimmed);
 								}}
 								isInputActive={() => currentOwner() === "question_editor"}

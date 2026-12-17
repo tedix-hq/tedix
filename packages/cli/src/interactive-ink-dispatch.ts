@@ -39,6 +39,7 @@ import { firstWord } from "./shared";
 export async function dispatchInkLine(
 	state: InkReplState,
 	line: string,
+	onAnswerAccepted?: () => void,
 ): Promise<"exit" | "dispatched" | "handled"> {
 	const {
 		ctx,
@@ -288,6 +289,7 @@ export async function dispatchInkLine(
 			]);
 		}
 	} catch (error) {
+		if (onAnswerAccepted) throw error;
 		if (isAuthError(error)) {
 			bridge.commitLines("error", [
 				"Authentication failed. Run `tedix login` or check your gateway credentials.",
@@ -303,6 +305,8 @@ export async function dispatchInkLine(
 		]);
 		return "handled";
 	}
+
+	onAnswerAccepted?.();
 
 	// Seed the parent output-message id IMMEDIATELY so the poller never
 	// re-surfaces the ack ("On it — delegating…") mid-flight as a duplicate

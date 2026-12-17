@@ -135,11 +135,12 @@ export async function runInteractiveInk(
 		shouldShowThinking: shouldShowInkThinking,
 		thinkingLabelFor: inkThinkingLabel,
 		resolveApproval: (input) => resolveInkApproval(state, input),
-		resolveQuestion: async (answer) => {
-			const result = await dispatchInkLine(state, answer);
+		resolveQuestion: async (answer, onAccepted) => {
+			const result = await dispatchInkLine(state, answer, onAccepted);
 			if (result === "exit") {
 				throw new Error("the session exited before the answer was sent");
 			}
+			if (result === "handled") onAccepted();
 		},
 	});
 	state.bridge = bridge;
