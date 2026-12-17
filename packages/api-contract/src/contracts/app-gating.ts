@@ -30,7 +30,11 @@ export const appGatingContract = oc
 				summary: "Check app eligibility",
 				description:
 					"Check whether an app's requirements are met by the current org. Returns missing requirements with actionable resolution steps.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "check_app_eligibility",
+					renameFrom: "eligibility_app_gating",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(AppIdParamSchema)
 			.output(
@@ -50,7 +54,11 @@ export const appGatingContract = oc
 				summary: "Batch check installed apps eligibility",
 				description:
 					"Check eligibility for all apps installed by the current org. Used by tedi on session start.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "check_installed_app_eligibility",
+					renameFrom: "installed_eligibility",
+					scope: "mcp:apps.read",
+				},
 			})
 			.output(
 				z.array(
@@ -74,7 +82,11 @@ export const appGatingContract = oc
 				summary: "Get eligible runtime tools",
 				description:
 					"Returns flat list of tools available for a tedi session, with availability status and reasons for unavailable tools.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: {
+					tool: "list_eligible_runtime_tools",
+					renameFrom: "runtime_tools",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(z.object({ tediId: z.string() }))
 			.output(z.array(RuntimeToolInfoSchema)),

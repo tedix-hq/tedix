@@ -11,6 +11,19 @@ import type { AppTool } from "./server-context";
 const RETIRED_TOOL_ALIASES: Readonly<
 	Record<string, { current: string; endpoint: string }>
 > = {
+	// Retired app-gating tool names.
+	eligibility_app_gating: {
+		current: "check_app_eligibility",
+		endpoint: "appGating/eligibility",
+	},
+	installed_eligibility: {
+		current: "check_installed_app_eligibility",
+		endpoint: "appGating/installedEligibility",
+	},
+	runtime_tools: {
+		current: "list_eligible_runtime_tools",
+		endpoint: "appGating/runtimeTools",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",
