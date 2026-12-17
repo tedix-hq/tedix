@@ -336,8 +336,9 @@ export async function serveMcp(
 						inputSchema: z.object({
 							code: z
 								.string()
+								.max(200_000)
 								.describe(
-									"JavaScript async arrow function to execute, e.g. `async () => { const txt = await state.readFile({ path: '/notes.md' }); return txt; }`",
+									"JavaScript async arrow function to execute (up to 200,000 characters), e.g. `async () => { const txt = await state.readFile({ path: '/notes.md' }); return txt; }`",
 								),
 						}),
 					},
