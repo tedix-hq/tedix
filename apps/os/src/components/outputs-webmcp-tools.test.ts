@@ -131,3 +131,18 @@ describe("markdown round trip", () => {
 		});
 	});
 });
+
+it("retries the runtime imports after a load fails", async () => {
+	vi.resetModules();
+	const failure = new Error("Could not load the router chunk");
+	vi.doMock("@/router", () => {
+		throw failure;
+	});
+	const { loadRuntime } = await import("@/components/outputs-webmcp-helpers");
+
+	await expect(loadRuntime()).rejects.toMatchObject({ cause: failure });
+
+	const osQueryClient = new QueryClient();
+	vi.doMock("@/router", () => ({ osQueryClient }));
+	await expect(loadRuntime()).resolves.toMatchObject({ osQueryClient });
+});

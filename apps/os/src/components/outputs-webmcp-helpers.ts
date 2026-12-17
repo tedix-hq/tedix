@@ -44,12 +44,17 @@ export function loadRuntime(): Promise<OutputsWebMcpRuntime> {
 		import("@/lib/os-query-options"),
 		import("@/lib/query-options/workspaces"),
 		import("@/router"),
-	]).then(([api, { osQueryKeys }, { outputDetailQueryOptions }, router]) => ({
-		osApi: api.osApi,
-		outputDetailQueryOptions,
-		osQueryKeys,
-		osQueryClient: router.osQueryClient,
-	}));
+	])
+		.then(([api, { osQueryKeys }, { outputDetailQueryOptions }, router]) => ({
+			osApi: api.osApi,
+			outputDetailQueryOptions,
+			osQueryKeys,
+			osQueryClient: router.osQueryClient,
+		}))
+		.catch((error) => {
+			runtimePromise = null;
+			throw error;
+		});
 	return runtimePromise;
 }
 
