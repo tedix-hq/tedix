@@ -25,8 +25,11 @@ export class RepoRateLimitError extends Error {
 	readonly name = "RepoRateLimitError";
 	readonly resetAt: number;
 	constructor(resetAt: number) {
+		const resetDate = new Date(resetAt * 1000);
 		super(
-			`GitHub rate limit exceeded; resets at ${new Date(resetAt * 1000).toISOString()}`,
+			Number.isFinite(resetDate.getTime())
+				? `GitHub rate limit exceeded; resets at ${resetDate.toISOString()}`
+				: "GitHub rate limit exceeded",
 		);
 		this.resetAt = resetAt;
 	}

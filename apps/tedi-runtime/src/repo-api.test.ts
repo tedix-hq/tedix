@@ -369,6 +369,24 @@ for (const [status, message] of [
 	);
 }
 
+{
+	mockFetch(() =>
+		jsonResponse({ message: "API rate limit exceeded" }, 403, {
+			"x-ratelimit-reset": "abc",
+			"x-ratelimit-remaining": "0",
+		}),
+	);
+
+	await assert.rejects(
+		() => loadTree({ owner: OWNER, repo: REPO, ref: REF, token: TOKEN }),
+		(err: unknown) => {
+			assert.ok(err instanceof RepoRateLimitError);
+			assert.equal(err.message, "GitHub rate limit exceeded");
+			return true;
+		},
+	);
+}
+
 // ── 6. loadRepoFilesResult: calls tree + blobs with concurrency, returns content ────
 
 {
