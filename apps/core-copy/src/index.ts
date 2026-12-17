@@ -27,13 +27,13 @@ import {
 	copyStatus,
 	copyTable,
 	cronTick,
-	hyperdriveQuery,
 	resetCopy,
 	startDelta,
 	verifyTable,
 	type CopyPorts,
 } from "./copy.ts";
 import type { Env } from "./env.ts";
+import { hyperdriveQuery } from "./hyperdrive-query.ts";
 import { coreCopyPlan, planTable } from "./plan.ts";
 import { replayChanges } from "./replay.ts";
 import { manageCaptureTriggers, type CaptureResult } from "./capture.ts";

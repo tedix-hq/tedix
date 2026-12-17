@@ -21,7 +21,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { applySchema, hyperdriveQuery } from "../../apps/core-copy/src/copy.ts";
+import { applySchema } from "../../apps/core-copy/src/copy.ts";
+import { hyperdriveQuery } from "../../apps/core-copy/src/hyperdrive-query.ts";
 import { DEFERRED_BUNDLED_MIGRATIONS } from "../../apps/core-copy/src/schema-rollout.ts";
 
 const SEED_ORGANIZATION = {
