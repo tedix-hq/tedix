@@ -5,6 +5,7 @@ import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-revie
 import { isOpen, type ReviewCard } from "@tedix/api-contract/utils/card-review";
 import { Button } from "./kumo/button";
 import { Checkbox } from "./kumo/checkbox";
+import { Empty } from "./kumo/empty";
 import { Link } from "./kumo/link";
 import {
 	Select,
@@ -91,69 +92,78 @@ export function CardRescorePanel({
 					Back to all cards
 				</Button>
 			</div>
-			<p>
-				Choose cards to run through the current scorecard again, including cards
-				already decided.
-			</p>
-			<Select
-				value={sheetId}
-				disabled={pending}
-				onValueChange={(value) => {
-					setSheetId(value ?? "");
-					changeSelection([]);
-				}}
-				items={Object.fromEntries(sheets)}
-			>
-				<SelectTrigger aria-label="Card sheet">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{sheets.map(([id, title]) => (
-						<SelectItem key={id} value={id}>
-							{title}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-			<Checkbox
-				label="Select all cards in this sheet"
-				checked={rows.length > 0 && picked.length === rows.length}
-				disabled={pending || !canRun}
-				onCheckedChange={(checked) =>
-					changeSelection(checked ? rows.map((card) => card.key) : [])
-				}
-			/>
-			{rows.map((card) => (
-				<Checkbox
-					key={card.key}
-					label={`#${card.number} · ${isOpen(card) ? "Open" : "Decided"} · ${card.action || card.sourceText}`}
-					checked={selected.includes(card.key)}
-					disabled={pending || !canRun}
-					onCheckedChange={(checked) =>
-						changeSelection(
-							checked
-								? [...selected, card.key]
-								: selected.filter((key) => key !== card.key),
-						)
-					}
+			{sheets.length === 0 ? (
+				<Empty
+					appearance="quiet"
+					title="None of these cards came from a workflow that can be re-run."
 				/>
-			))}
-			{!canRun && (
-				<p>You need permission to run workflows to re-score cards.</p>
+			) : (
+				<>
+					<p>
+						Choose cards to run through the current scorecard again, including
+						cards already decided.
+					</p>
+					<Select
+						value={sheetId}
+						disabled={pending}
+						onValueChange={(value) => {
+							setSheetId(value ?? "");
+							changeSelection([]);
+						}}
+						items={Object.fromEntries(sheets)}
+					>
+						<SelectTrigger aria-label="Card sheet">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{sheets.map(([id, title]) => (
+								<SelectItem key={id} value={id}>
+									{title}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					<Checkbox
+						label="Select all cards in this sheet"
+						checked={rows.length > 0 && picked.length === rows.length}
+						disabled={pending || !canRun}
+						onCheckedChange={(checked) =>
+							changeSelection(checked ? rows.map((card) => card.key) : [])
+						}
+					/>
+					{rows.map((card) => (
+						<Checkbox
+							key={card.key}
+							label={`#${card.number} · ${isOpen(card) ? "Open" : "Decided"} · ${card.action || card.sourceText}`}
+							checked={selected.includes(card.key)}
+							disabled={pending || !canRun}
+							onCheckedChange={(checked) =>
+								changeSelection(
+									checked
+										? [...selected, card.key]
+										: selected.filter((key) => key !== card.key),
+								)
+							}
+						/>
+					))}
+					{!canRun && (
+						<p>You need permission to run workflows to re-score cards.</p>
+					)}
+					<Button
+						disabled={
+							pending || !canRun || picked.length === 0 || picked.length > 200
+						}
+						onClick={() => void run()}
+					>
+						{pending ? "Starting re-score…" : "Re-score these cards"}
+					</Button>
+					<p role="status">
+						{picked.length} selected
+						{picked.length > 200 ? " · select at most 200 cards per run" : ""}
+					</p>
+					{error && <p role="alert">{error}</p>}
+				</>
 			)}
-			<Button
-				disabled={
-					pending || !canRun || picked.length === 0 || picked.length > 200
-				}
-				onClick={() => void run()}
-			>
-				{pending ? "Starting re-score…" : "Re-score these cards"}
-			</Button>
-			<p role="status">
-				{picked.length} selected
-				{picked.length > 200 ? " · select at most 200 cards per run" : ""}
-			</p>
-			{error && <p role="alert">{error}</p>}
 			{runId && (
 				<p role="status">
 					Re-scoring started.{" "}

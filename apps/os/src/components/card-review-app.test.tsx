@@ -11,10 +11,12 @@ import {
 	vi,
 } from "vite-plus/test";
 import { CardReviewConfigSchema } from "@tedix/api-contract/schemas/os-card-review";
+import { cardsFromSheet } from "@tedix/api-contract/utils/card-review";
 import { DECISION_DECK_EXAMPLES } from "../../dev/decision-deck-fixture";
 import { cardsContent } from "../../dev/local-output-content";
 import { CardFaceContext } from "./deck-presentation-context";
 import { CardReviewApp } from "./card-review-app";
+import { CardReviewBrowser } from "./card-review-browser";
 import { osApi } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
@@ -36,7 +38,7 @@ vi.mock("@/lib/api", () => ({
 			correct: vi.fn(),
 		},
 		userProfile: { getMine: vi.fn() },
-		userSettings: { getPreferences: vi.fn() },
+		userSettings: { getContext: vi.fn(), getPreferences: vi.fn() },
 		attention: { decideDeckCard: vi.fn() },
 		osShares: {
 			reviews: { getForGadget: vi.fn(), saveGadgetFeedback: vi.fn() },
@@ -282,6 +284,59 @@ it("shows review feedback loading until the query resolves without a batch", asy
 	request.resolve({ batch: null, feedback: [] });
 	await flush();
 	expect(host.querySelector(status)).toBeNull();
+});
+
+it("shows the re-score empty state when only a source without cards can replay", async () => {
+	vi.mocked(osApi.userSettings.getContext).mockResolvedValue({
+		authority: { permissions: ["tedis:update"] },
+	} as never);
+	const source = config.sources[0]!;
+	const parsed = cardsFromSheet({
+		source,
+		sourceIndex: 0,
+		outputId,
+		sheetTitle: "Practice cards today",
+		runCreatedAt: new Date().toISOString(),
+		body: sheet,
+	});
+	if (!("cards" in parsed) || parsed.cards.length === 0)
+		throw new Error("Expected practice cards");
+	const replayableSource = {
+		...source,
+		label: "Replayable",
+		cardSheetPrefix: "Replayable cards",
+		replay: {
+			skillId: "practice-rewrite",
+			tediId: "00000000-0000-4000-8000-000000000003",
+			columns: { url: "URL", title: "Title", text: "Source" },
+		},
+	};
+	const browserRoot = (root = createRoot(host));
+	await act(async () =>
+		browserRoot.render(
+			<QueryClientProvider client={client}>
+				<CardReviewBrowser
+					cards={parsed.cards}
+					sources={[source, replayableSource]}
+					onBack={vi.fn()}
+				/>
+			</QueryClientProvider>,
+		),
+	);
+	await click("Re-score cards…");
+
+	const panel = host.querySelector('section[aria-label="Re-score cards"]');
+	expect(panel?.textContent).toContain(
+		"None of these cards came from a workflow that can be re-run.",
+	);
+	expect(
+		panel?.querySelector('[aria-label="Card sheet"], [role="checkbox"]'),
+	).toBeNull();
+	expect(panel?.textContent).not.toMatch(/Re-score these cards|0 selected/);
+	await click("Back to all cards");
+	expect(
+		host.querySelector('section[aria-label="Inspect all cards"]'),
+	).not.toBeNull();
 });
 
 describe("CardReviewApp decision saves", () => {
