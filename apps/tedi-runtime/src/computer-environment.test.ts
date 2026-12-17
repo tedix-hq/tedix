@@ -1549,6 +1549,26 @@ for (const path of ["start-timeout", "wait-timeout"] as const) {
 		},
 		computer("deadline-model"),
 	);
+	const execInputSchema = wrapped.exec!.inputSchema;
+	assert.ok(execInputSchema instanceof z.ZodObject);
+	assert.throws(
+		() => execInputSchema.parse({ command: "x".repeat(100_000) }),
+		z.ZodError,
+	);
+	for (const args of [
+		{ cwd: "x".repeat(4097) },
+		{ env: { EXAMPLE: "x".repeat(8193) } },
+		{
+			env: Object.fromEntries(
+				Array.from({ length: 65 }, (_, index) => [`VAR_${index}`, "x"]),
+			),
+		},
+	]) {
+		assert.throws(
+			() => execInputSchema.parse({ command: "pwd", ...args }),
+			z.ZodError,
+		);
+	}
 	// Facet descriptors persist this same AI SDK JSON Schema conversion.
 	const schema = JSON.parse(
 		JSON.stringify(asSchema(wrapped.exec!.inputSchema as never).jsonSchema),

@@ -35,11 +35,15 @@ const scratchOnly = new Set([
 ]);
 
 const execInputSchema = z.strictObject({
-	command: z.string().min(1),
+	command: z.string().min(1).max(32_000),
 	env: z
-		.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string())
+		.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(8192))
+		.refine(
+			(env) => Object.keys(env).length <= 64,
+			"At most 64 environment entries",
+		)
 		.optional(),
-	cwd: z.string().optional(),
+	cwd: z.string().max(4096).optional(),
 	killAfterMs: z
 		.number()
 		.int()
