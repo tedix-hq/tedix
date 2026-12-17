@@ -32,7 +32,10 @@ vi.mock("./deletion-inventory", async (original) => ({
 }));
 // Reach the storage fence; the inference gate reads core policy this fixture lacks.
 vi.mock("./managed-agent-memory-admission", () => ({
-	managedAgentMemoryInferenceAllowed: vi.fn(async () => true),
+	admitManagedAgentMemoryInference: vi.fn(async () => ({
+		executionId: "purge-test-execution",
+	})),
+	settleManagedAgentMemoryInference: vi.fn(async () => {}),
 }));
 
 function fixture() {

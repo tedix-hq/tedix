@@ -3,7 +3,7 @@ import type { DbQueryClient } from "./query-client";
 import {
 	organizationStorageFenceDeadline,
 	readOrganizationStorageFence,
-	registerIdentityRoutingCacheKey,
+	registerIdentityRoutingCacheKeys,
 	shareOrganizationStorageFenceChecks,
 	withOrganizationStorageWrite,
 } from "./queries/deletion-inventory";
@@ -18,7 +18,7 @@ export interface IdentityRoutingKv {
 	): Promise<unknown>;
 }
 
-type FillState = { until: number };
+type FillState = { active: Set<string>; cooldowns: Map<string, number> };
 
 const bindings = new WeakMap<
 	DbQueryClient,
@@ -27,16 +27,17 @@ const bindings = new WeakMap<
 		ledger: DbQueryClient;
 		waitUntil?: (promise: Promise<void>) => void;
 		requestStorageReads: Map<string, Promise<number>>;
-		filling: Map<string, FillState>;
+		filling: FillState;
 	}
 >();
 // Core clients are request-scoped. Share only plain state through stable binding identities.
-const cacheFills = new WeakMap<IdentityRoutingKv, Map<string, FillState>>();
+const cacheFills = new WeakMap<IdentityRoutingKv, FillState>();
 const FILL_COOLDOWN_MS = 60_000;
 const TTL_SECONDS = 300;
 // A purge deletes KV entries after its write grace (organization-storage-purge.ts).
 // KV reads and storage writes share one isolate fence check that expires within it.
 const MAX_FILL_ENTRIES = 1_024;
+const MAX_ACTIVE_FILLS = 4;
 const snapshots = new AsyncLocalStorage<{
 	db: DbQueryClient;
 	version?: Promise<string | undefined>;
@@ -67,7 +68,7 @@ export function configureIdentityRoutingCache(
 	shareOrganizationStorageFenceChecks(ledger, kv);
 	let filling = cacheFills.get(kv);
 	if (!filling) {
-		filling = new Map();
+		filling = { active: new Set(), cooldowns: new Map() };
 		cacheFills.set(kv, filling);
 	}
 	bindings.set(db, {
@@ -151,13 +152,19 @@ export async function readIdentityRoutingValue<T>(
 	const value = await load();
 	// KV can still miss after a successful put. Return the fresh source value
 	// without repeating the directory writes for this exact generation.
-	if ((filling.get(key)?.until ?? 0) > Date.now()) return value;
+	const { active, cooldowns } = filling;
+	const canFill = () =>
+		active.size < MAX_ACTIVE_FILLS &&
+		!active.has(key) &&
+		(cooldowns.get(key) ?? 0) <= Date.now();
+	// Drop optional fills at capacity. Each admitted fill keeps its own Worker request alive.
+	if (!canFill()) return value;
 	if (
 		value !== undefined &&
 		value !== null &&
 		(valueExpiresAt?.(value) ?? Infinity) > Date.now() &&
 		(await readVersion(db)) === version &&
-		(filling.get(key)?.until ?? 0) <= Date.now()
+		canFill()
 	) {
 		const expiration = Math.ceil(Date.now() / 1000) + TTL_SECONDS;
 		// Eventual KV visibility can cause repeated fills for the same key.
@@ -181,35 +188,34 @@ export async function readIdentityRoutingValue<T>(
 			const put = async (index: number): Promise<void> => {
 				const owner = owners[index];
 				if (!owner) {
-					await kv.put(key, body, { expiration });
-					return;
-				}
-				await withOrganizationStorageWrite(ledger, owner, "kv", async () => {
-					await registerIdentityRoutingCacheKey(
+					await registerIdentityRoutingCacheKeys(
 						ledger,
-						owner,
+						owners,
 						key,
 						directoryExpiresAt,
 					);
-					await put(index + 1);
-				});
+					await kv.put(key, body, { expiration });
+					return;
+				}
+				await withOrganizationStorageWrite(ledger, owner, "kv", () =>
+					put(index + 1),
+				);
 			};
-			// A concurrent miss can use its source result without repeating
-			// admission or awaiting I/O owned by another Worker request.
-			filling.delete(key);
-			const state = { until: Infinity };
-			filling.set(key, state);
-			if (filling.size > MAX_FILL_ENTRIES)
-				filling.delete(filling.keys().next().value!);
-			const fill = put(0).then(
-				() => {
-					state.until = Date.now() + FILL_COOLDOWN_MS;
-				},
-				() => {
+			active.add(key);
+			const fill = put(0)
+				.then(
+					() => {
+						cooldowns.delete(key);
+						cooldowns.set(key, Date.now() + FILL_COOLDOWN_MS);
+						if (cooldowns.size > MAX_FILL_ENTRIES)
+							cooldowns.delete(cooldowns.keys().next().value!);
+					},
 					// A failed fill should not delay the next attempt.
-					if (filling.get(key) === state) filling.delete(key);
-				},
-			);
+					() => {},
+				)
+				.finally(() => {
+					active.delete(key);
+				});
 			// Only the D1 ledger and KV remain. The core client is request-scoped.
 			if (waitUntil) waitUntil(fill);
 			else await fill;

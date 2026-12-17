@@ -23,6 +23,7 @@
  * `orpc.ts` re-exports both symbols, so existing call sites are unaffected.
  */
 
+import { waitUntil as workerWaitUntil } from "cloudflare:workers";
 import {
 	configureIdentityRoutingCache,
 	identityRoutingCacheConfigured,
@@ -309,7 +310,7 @@ export function createContext(
 					env.IDENTITY_ROUTING_KV,
 					// Every fence refresh needs the primary, including after the first read.
 					createDbQueryClient(env.DB),
-					waitUntil,
+					waitUntil ?? workerWaitUntil,
 				);
 			}
 			if (!getLogStores(db)) {

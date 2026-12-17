@@ -364,20 +364,28 @@ export async function recordOrganizationStorageReceipt(
 		.onConflictDoNothing();
 }
 
-export async function registerIdentityRoutingCacheKey(
+export async function registerIdentityRoutingCacheKeys(
 	db: DbQueryClient,
-	organizationId: string,
+	organizationIds: readonly string[],
 	key: string,
 	expiresAt: string,
 ) {
-	await db
-		.insert(cacheKeys)
-		.values({ organizationId, key, expiresAt })
-		.onConflictDoUpdate({
-			target: [cacheKeys.organizationId, cacheKeys.key],
-			set: { expiresAt },
-			setWhere: lt(cacheKeys.expiresAt, expiresAt),
-		});
+	// Three parameters per row plus two for the upsert, below D1's limit of 100.
+	const batchSize = 32;
+	for (let offset = 0; offset < organizationIds.length; offset += batchSize) {
+		await db
+			.insert(cacheKeys)
+			.values(
+				organizationIds
+					.slice(offset, offset + batchSize)
+					.map((organizationId) => ({ organizationId, key, expiresAt })),
+			)
+			.onConflictDoUpdate({
+				target: [cacheKeys.organizationId, cacheKeys.key],
+				set: { expiresAt },
+				setWhere: lt(cacheKeys.expiresAt, expiresAt),
+			});
+	}
 }
 
 /** The cache key directory lives on D1, even when core data is on Postgres. */

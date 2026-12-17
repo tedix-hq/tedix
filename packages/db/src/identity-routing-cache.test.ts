@@ -43,7 +43,7 @@ import {
 	pruneExpiredIdentityRoutingCacheKeys,
 	organizationStorageFenceDeadline,
 	readOrganizationStorageFence,
-	registerIdentityRoutingCacheKey,
+	registerIdentityRoutingCacheKeys,
 	shareOrganizationStorageFenceChecks,
 } from "./queries/deletion-inventory";
 import {
@@ -183,37 +183,37 @@ it("keeps live directory entries and prunes the oldest expired keys in bounded b
 	sqlite.exec(schemaDdl(identityRoutingCacheKeys));
 	const ledger = createDbClient(createD1Facade(sqlite));
 	const now = Date.parse("2026-12-11T20:00:00Z");
-	await registerIdentityRoutingCacheKey(
+	await registerIdentityRoutingCacheKeys(
 		ledger,
-		"org-one",
+		["org-one"],
 		"prunable",
 		"2026-12-11T19:58:00.000Z",
 	);
-	await registerIdentityRoutingCacheKey(
+	await registerIdentityRoutingCacheKeys(
 		ledger,
-		"org-one",
+		["org-one"],
 		"refresh",
 		"2026-12-11T20:04:00.000Z",
 	);
 	const changes = () =>
 		sqlite.prepare("SELECT total_changes() AS count").get()?.count;
 	const before = changes();
-	await registerIdentityRoutingCacheKey(
+	await registerIdentityRoutingCacheKeys(
 		ledger,
-		"org-one",
+		["org-one"],
 		"refresh",
 		"2026-12-11T20:04:00.000Z",
 	);
-	await registerIdentityRoutingCacheKey(
+	await registerIdentityRoutingCacheKeys(
 		ledger,
-		"org-one",
+		["org-one"],
 		"refresh",
 		"2026-12-11T19:58:00.000Z",
 	);
 	expect(changes()).toBe(before);
-	await registerIdentityRoutingCacheKey(
+	await registerIdentityRoutingCacheKeys(
 		ledger,
-		"org-one",
+		["org-one"],
 		"grace",
 		"2026-12-11T19:59:30.000Z",
 	);
@@ -324,7 +324,7 @@ it("lets a new isolate adopt a recent passing fence check without extending it",
 });
 
 it("returns source results while one guarded fill runs through cleanup", async () => {
-	const { kv, ledgerPrepare, newCoreClient, newLedgerClient } =
+	const { kv, ledger, ledgerPrepare, newCoreClient, newLedgerClient } =
 		await fixture("d1");
 	let markStarted!: () => void;
 	let release!: () => void;
@@ -334,20 +334,21 @@ it("returns source results while one guarded fill runs through cleanup", async (
 	const released = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	kv.put.mockImplementationOnce(async () => {
+	kv.put.mockImplementation(async (key) => {
+		if (!key.startsWith("identity-routing:")) return;
 		markStarted();
 		await released;
 	});
-	const value = { id: "org-one" };
+	const value = [{ organizationId: "org-one" }, { organizationId: "org-two" }];
 	const background: Promise<void>[] = [];
-	const read = () => {
+	const read = (scope = "first") => {
 		const db = newCoreClient();
 		configureIdentityRoutingCache(db, kv, newLedgerClient(), (fill) => {
 			background.push(fill);
 		});
 		return readIdentityRoutingValue(
 			db,
-			["organization-id", "org-one"],
+			["shared-routing-test", scope],
 			async () => value,
 		);
 	};
@@ -358,10 +359,15 @@ it("returns source results while one guarded fill runs through cleanup", async (
 		vi.setSystemTime(Date.now() + 61_000);
 		expect(await read()).toEqual(value);
 		expect(background).toHaveLength(1);
-		// The concurrent miss neither repeats admission nor writes the ledger.
+		// Every owner is in the purge directory before KV publication, in one write.
+		const orgOneKeys = await listIdentityRoutingCacheKeys(ledger, "org-one");
+		expect(orgOneKeys).toHaveLength(1);
+		expect(await listIdentityRoutingCacheKeys(ledger, "org-two")).toEqual(
+			orgOneKeys,
+		);
 		expect(
 			ledgerPrepare.mock.calls.filter(([sql]) =>
-				sql.includes('from "organization_storage_deletions"'),
+				sql.startsWith('insert into "identity_routing_cache_keys"'),
 			),
 		).toHaveLength(1);
 		expect(
@@ -369,12 +375,18 @@ it("returns source results while one guarded fill runs through cleanup", async (
 				sql.includes('"organization_storage_writes"'),
 			),
 		).toBe(false);
+		for (const scope of ["second", "third", "fourth", "overflow"])
+			expect(await read(scope)).toEqual(value);
+		expect(background).toHaveLength(4);
 	} finally {
 		release();
 		await Promise.all(background);
 	}
 	expect(await read()).toEqual(value);
-	expect(background).toHaveLength(1);
+	expect(background).toHaveLength(4);
+	expect(await read("overflow")).toEqual(value);
+	expect(background).toHaveLength(5);
+	await Promise.all(background);
 });
 
 for (const store of ["d1", "postgres"] as const)
