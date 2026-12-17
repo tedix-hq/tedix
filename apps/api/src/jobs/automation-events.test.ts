@@ -85,6 +85,33 @@ describe("handleAutomationEventMessage", () => {
 });
 
 describe("consumeAutomationEvents", () => {
+	it("retries a thrown commitment wake and still acks the next wake", async () => {
+		const handler = await import("../services/commitment-wake-queue");
+		using wake = vi
+			.spyOn(handler, "handleCommitmentWakeMessage")
+			.mockRejectedValueOnce(new Error("wake failed"))
+			.mockResolvedValueOnce("ack");
+		const first = {
+			body: { kind: "commitment_wake", id: "first" },
+			ack: vi.fn(),
+			retry: vi.fn(),
+		};
+		const second = {
+			body: { kind: "commitment_wake", id: "second" },
+			ack: vi.fn(),
+			retry: vi.fn(),
+		};
+
+		await consumeAutomationEvents(env, [first, second]);
+
+		expect(wake).toHaveBeenNthCalledWith(1, env, first.body);
+		expect(wake).toHaveBeenNthCalledWith(2, env, second.body);
+		expect(first.retry).toHaveBeenCalledOnce();
+		expect(first.ack).not.toHaveBeenCalled();
+		expect(second.ack).toHaveBeenCalledOnce();
+		expect(second.retry).not.toHaveBeenCalled();
+	});
+
 	it("leaves a deferred wake to the outbox but continues an unfinished page at once", async () => {
 		using sqlite = new DatabaseSync(":memory:");
 		const queueEnv = { DB: createD1Facade(sqlite) } as unknown as CloudflareEnv;

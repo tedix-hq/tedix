@@ -609,7 +609,19 @@ export async function consumeAutomationEvents(
 				message: { id: message.id, attempts: message.attempts },
 			},
 			deps,
-		);
+		).catch((error: unknown) => {
+			console.warn(
+				JSON.stringify({
+					event: "automation_events.retry",
+					receivedKind: normalizeReceivedQueueKind(message.body),
+					messageId: message.id,
+					deliveryAttempt: message.attempts,
+					exception: safeExceptionTopology(error),
+					...safeErrorClassification(error),
+				}),
+			);
+			return "retry" as const;
+		});
 		if (outcome === "ack") message.ack();
 		else message.retry();
 	};
@@ -631,9 +643,9 @@ export async function consumeAutomationEvents(
 			const organizationId = (body as { organizationId?: unknown })
 				.organizationId;
 			if (typeof organizationId !== "string") return settle(message);
-			const tail = (
-				changeRecordTails.get(organizationId) ?? Promise.resolve()
-			).then(() => settle(message));
+			const tail = (changeRecordTails.get(organizationId) ?? Promise.resolve())
+				.catch(() => {})
+				.then(() => settle(message));
 			changeRecordTails.set(organizationId, tail);
 			return tail;
 		}
@@ -643,7 +655,9 @@ export async function consumeAutomationEvents(
 			"kind" in body &&
 			body.kind === "commitment_wake"
 		) {
-			commitmentTail = commitmentTail.then(() => settle(message));
+			commitmentTail = commitmentTail
+				.catch(() => {})
+				.then(() => settle(message));
 			return commitmentTail;
 		}
 		return settle(message);
