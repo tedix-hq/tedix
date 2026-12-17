@@ -10,6 +10,7 @@ import {
 import { AccountFrame } from "@/account/account-frame";
 import { osApi } from "@/lib/api";
 import { OutboundStyleProfile } from "@/components/outbound-card";
+import { errorMessage } from "@/lib/orpc-error";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { resolveOsTenant } from "@/shared/os-tenant";
@@ -52,11 +53,6 @@ function profileInitials(name: string, email: string): string {
 		.join("")
 		.slice(0, 2)
 		.toUpperCase();
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-	if (error instanceof Error && error.message.trim()) return error.message;
-	return fallback;
 }
 
 async function uploadUserAvatar(file: File) {
