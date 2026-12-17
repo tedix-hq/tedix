@@ -82,6 +82,19 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "list_supported_listing_markets",
 		endpoint: "listings/markets",
 	},
+	// Retired organizations tool names.
+	can_create_app: {
+		current: "check_app_creation_eligibility",
+		endpoint: "organizations/canCreateApp",
+	},
+	inventory_organizations_deletion: {
+		current: "record_organization_deletion_inventory",
+		endpoint: "organizations/inventoryDeletion",
+	},
+	is_organizations_slug_available: {
+		current: "check_organization_slug_availability",
+		endpoint: "organizations/isSlugAvailable",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",

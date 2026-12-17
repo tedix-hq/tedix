@@ -578,7 +578,11 @@ export const organizationsContract = oc
 				path: "/slug-check/{slug}",
 				summary: "Check slug availability",
 				description: "Check if an organization slug is available for use",
-				mcp: { tool: "is_organizations_slug_available", audience: "platform" },
+				mcp: {
+					tool: "check_organization_slug_availability",
+					renameFrom: "is_organizations_slug_available",
+					audience: "platform",
+				},
 			})
 			.input(SlugParamSchema)
 			.output(z.object({ available: z.boolean() })),
@@ -685,7 +689,11 @@ export const organizationsContract = oc
 				path: "/{organizationId}/deletion-inventory",
 
 				summary: "Record a read-only organization deletion inventory",
-				mcp: { tool: "inventory_organizations_deletion", audience: "platform" },
+				mcp: {
+					tool: "record_organization_deletion_inventory",
+					renameFrom: "inventory_organizations_deletion",
+					audience: "platform",
+				},
 			})
 			.input(
 				z.object({
@@ -792,7 +800,11 @@ export const organizationsContract = oc
 				summary: "Check app creation eligibility",
 				description:
 					"Check if the organization can create a new app based on limits",
-				mcp: { audience: "platform" },
+				mcp: {
+					tool: "check_app_creation_eligibility",
+					renameFrom: "can_create_app",
+					audience: "platform",
+				},
 			})
 			.input(z.object({ organizationId: z.uuid() }))
 			.output(
