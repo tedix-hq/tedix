@@ -49,6 +49,7 @@ describe("publishDocSource", () => {
 		existing: Record<string, unknown> | null,
 		others: Array<Record<string, unknown>> = [],
 		workspaceId?: string,
+		listReply?: (input: Record<string, unknown>) => unknown,
 	) {
 		const calls: Array<[string, Record<string, unknown>]> = [];
 		const record =
@@ -60,6 +61,7 @@ describe("publishDocSource", () => {
 		const os = {
 			get_os_workspace: record("get", () => ({ ok: false })),
 			list_os_workspaces: record("list", (input) => {
+				if (listReply) return listReply(input);
 				const search = typeof input.search === "string" ? input.search : "";
 				const limit = Number(input.limit ?? 50);
 				const offset = Number(input.offset ?? 0);
@@ -130,5 +132,42 @@ describe("publishDocSource", () => {
 		);
 		await expect(result).resolves.toMatchObject({ workspaceId: "ws-old" });
 		expect(calls.some(([name]) => name === "create")).toBe(false);
+	});
+
+	it("creates a workspace after ten truncated pages without a match", async () => {
+		const { calls, result } = run(null, [], undefined, ({ offset }) => {
+			// Fail promptly if the generated program would keep paginating.
+			expect(Number(offset)).toBeLessThan(2_000);
+			return { items: [{ id: "ws-other" }], truncated: true };
+		});
+		await expect(result).resolves.toEqual({
+			workspaceId: "ws-new",
+			outputId: "out-1",
+			revised: false,
+		});
+		expect(
+			calls
+				.filter(([name]) => name === "list")
+				.map(([, input]) => input.offset),
+		).toEqual(Array.from({ length: 10 }, (_, page) => page * 200));
+		expect(calls.find(([name]) => name === "create")?.[1]).toMatchObject({
+			visibility: "private",
+		});
+	});
+
+	it.each([
+		{ name: "missing", reply: undefined },
+		{
+			name: "failed",
+			reply: { ok: false, error: "List unavailable", truncated: true },
+		},
+		{ name: "empty", reply: { items: [], truncated: true } },
+	])("creates a workspace when the list reply is $name", async ({ reply }) => {
+		const { calls, result } = run(null, [], undefined, ({ offset }) => {
+			expect(offset).toBe(0);
+			return reply;
+		});
+		await expect(result).resolves.toMatchObject({ workspaceId: "ws-new" });
+		expect(calls.map(([name]) => name)).toEqual(["list", "create", "output"]);
 	});
 });
