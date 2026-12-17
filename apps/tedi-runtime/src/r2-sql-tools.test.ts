@@ -113,14 +113,49 @@ try {
 		error: "analytics provider rejected the query",
 	});
 
+	let pulls = 0;
+	let cancelledOversizedBody = false;
 	globalThis.fetch = async () =>
-		responseFor("<html>secret provider body</html>", 503);
+		new Response(
+			new ReadableStream(
+				{
+					pull(stream) {
+						pulls += 1;
+						stream.enqueue(new Uint8Array(512 * 1024));
+						if (pulls === 4) stream.close();
+					},
+					cancel() {
+						cancelledOversizedBody = true;
+					},
+				},
+				{ highWaterMark: 0 },
+			),
+		);
+	assert.deepEqual(await toolFor().execute({ select: ["count(*)"] }, options), {
+		ok: false,
+		configured: true,
+		error: "analytics provider response too large",
+	});
+	assert.equal(pulls, 3);
+	assert.equal(cancelledOversizedBody, true);
+
+	let cancelledErrorBody = false;
+	globalThis.fetch = async () =>
+		new Response(
+			new ReadableStream({
+				cancel() {
+					cancelledErrorBody = true;
+				},
+			}),
+			{ status: 503 },
+		);
 	assert.deepEqual(await toolFor().execute({ select: ["count(*)"] }, options), {
 		ok: false,
 		configured: true,
 		status: 503,
 		error: "analytics provider returned HTTP 503",
 	});
+	assert.equal(cancelledErrorBody, true);
 
 	globalThis.fetch = () => new Promise<Response>(() => {});
 	assert.deepEqual(

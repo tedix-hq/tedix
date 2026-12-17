@@ -20,6 +20,7 @@ interface R2SqlDependencies {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_PROVIDER_RESPONSE_BYTES = 1024 * 1024;
 
 /**
  * `r2_sql_query` tool input. One of three safe modes:
@@ -120,6 +121,7 @@ export function createR2SqlTools(deps: R2SqlDependencies): ToolSet {
 				},
 			);
 			if (!response.ok) {
+				void response.body?.cancel().catch(() => {});
 				return {
 					ok: false,
 					configured: true,
@@ -127,15 +129,30 @@ export function createR2SqlTools(deps: R2SqlDependencies): ToolSet {
 					error: `analytics provider returned HTTP ${response.status}`,
 				};
 			}
+			const reader = response.body?.getReader();
 			let json: unknown;
 			try {
-				json = await response.json();
+				if (!reader) {
+					return failure("analytics provider returned an unreadable response");
+				}
+				const decoder = new TextDecoder();
+				let bytes = 0;
+				let text = "";
+				for (;;) {
+					const chunk = await reader.read();
+					if (chunk.done) break;
+					bytes += chunk.value.byteLength;
+					if (bytes > MAX_PROVIDER_RESPONSE_BYTES) {
+						void reader.cancel().catch(() => {});
+						return failure("analytics provider response too large");
+					}
+					text += decoder.decode(chunk.value, { stream: true });
+				}
+				json = JSON.parse(text + decoder.decode());
 			} catch {
-				return {
-					ok: false,
-					configured: true,
-					error: "analytics provider returned an unreadable response",
-				};
+				return failure("analytics provider returned an unreadable response");
+			} finally {
+				reader?.releaseLock();
 			}
 			if (json === null || typeof json !== "object" || Array.isArray(json)) {
 				return {
