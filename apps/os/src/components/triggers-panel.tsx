@@ -445,26 +445,18 @@ export function TriggersPanel({
 		},
 	});
 
-	// A switched-off trigger of an archived skill can never run again; it is
-	// history, not a trigger anyone can act on.
+	// The schedules query excludes archived skills before counting and paging.
 	const rows = useMemo(
-		() =>
-			sortTriggers(
-				(schedules.data?.schedules ?? []).filter((schedule) => {
-					const definition = definitionsBySkillId[schedule.skillId];
-					return (
-						schedule.enabled ||
-						definition?.kind !== "dynamic_skill" ||
-						definition.lifecycleState !== "archived"
-					);
-				}),
-			),
-		[schedules.data, definitionsBySkillId],
+		() => sortTriggers(schedules.data?.schedules ?? []),
+		[schedules.data],
 	);
 
 	return (
 		<div className="grid gap-3">
-			<SectionEyebrow title="Triggers" count={schedules.data?.total} />
+			<SectionEyebrow
+				title="Triggers"
+				count={schedules.data ? rows.length : undefined}
+			/>
 			{schedules.isPending && <ListSkeleton />}
 			{schedules.isError && (
 				<LoadError
