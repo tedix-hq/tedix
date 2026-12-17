@@ -92,7 +92,7 @@ export async function loadAndAuthorizeDelegationApproval(
 	);
 	if (!pending) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			`Home run ${input.run.id} is not waiting on a delegation approval.`,
 		);
 	}
@@ -101,7 +101,7 @@ export async function loadAndAuthorizeDelegationApproval(
 	);
 	if (resolutionStatus && !input.recordedApproval) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			`Home run ${input.run.id} delegation approval is already "${resolutionStatus}".`,
 		);
 	}

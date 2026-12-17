@@ -249,7 +249,6 @@ describe("delegation approval core", () => {
 	it.each([
 		{
 			name: "a recorded continuation owns the run",
-			code: "CONFLICT",
 			metadata: (m: Record<string, unknown>) => ({
 				...m,
 				homeDelegationResume: {
@@ -258,11 +257,10 @@ describe("delegation approval core", () => {
 				},
 			}),
 		},
-		{ name: "the run is completed", code: "CONFLICT", status: "completed" },
-		{ name: "the run is canceled", code: "CONFLICT", status: "canceled" },
+		{ name: "the run is completed", status: "completed" },
+		{ name: "the run is canceled", status: "canceled" },
 		{
 			name: "the delegation is already approved",
-			code: "BAD_REQUEST",
 			metadata: (m: Record<string, unknown>) => ({
 				...m,
 				homeDelegation: {
@@ -273,12 +271,11 @@ describe("delegation approval core", () => {
 		},
 		{
 			name: "the run has no pending delegation",
-			code: "BAD_REQUEST",
 			metadata: () => ({}),
 		},
 	] as const)(
 		"refuses a decision before every effect when $name",
-		async ({ code, ...change }) => {
+		async (change) => {
 			const f = await fixture();
 			await expect(
 				f.respond({
@@ -290,7 +287,7 @@ describe("delegation approval core", () => {
 							: {}),
 					},
 				}),
-			).rejects.toMatchObject({ code });
+			).rejects.toMatchObject({ code: "CONFLICT" });
 			noEffects(f.writes);
 		},
 	);
