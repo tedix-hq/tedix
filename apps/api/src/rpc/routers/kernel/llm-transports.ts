@@ -11,10 +11,15 @@ import {
 	localModelExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import type { gatewayForModelRef } from "@tedix/api-contract/utils/runner-providers";
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import {
 	bedrockGatewayModel,
 	bedrockGatewayRoute,
 } from "@tedix/workers-ai/bedrock";
+import {
+	type GatewayCallUsage,
+	tapGatewayUsage,
+} from "@tedix/workers-ai/customer-gateway";
 import { workersAiModel } from "@tedix/workers-ai/model";
 import {
 	cloudflareAutoRouterModel,
@@ -27,7 +32,6 @@ import {
 } from "@tedix/workers-ai/vendor-key";
 import type { LanguageModel } from "ai";
 import { recordGatewayUsage } from "../../../services/gateway-usage";
-import { chatCompletionUsage } from "../../../services/tenant-paid-usage";
 import {
 	applyKernelGatewayCredential,
 	applyKernelProviderCredential,
@@ -66,6 +70,7 @@ export function kernelGatewayChatModel(
 		name: "tenant-gateway",
 		baseURL: gateway.baseUrl,
 		supportsStructuredOutputs: true,
+		includeUsage: true,
 		fetch: async (target, init) => {
 			if (String(target) !== url || init?.method !== "POST")
 				throw new Error("Unexpected organization gateway request");
@@ -83,34 +88,35 @@ export function kernelGatewayChatModel(
 				throw new Error("Organization gateway credentials were not admitted");
 			init.signal?.throwIfAborted();
 			const started = Date.now();
-			let response: Response | undefined;
-			try {
-				response = await fetch(url, { ...init, headers, redirect: "manual" });
-				return response;
-			} finally {
-				try {
-					await recordGatewayUsage(env, {
-						organizationId: context.organizationId,
-						executionId: admitted.executionId,
-						usage: response?.ok
-							? chatCompletionUsage(
-									await response
-										.clone()
-										.json()
-										.catch(() => null),
-								)
-							: null,
-						success: response?.ok === true,
-						occurredAt: new Date(started).toISOString(),
-						callDurationMs: Date.now() - started,
-					});
-				} catch (error) {
+			const executionId = admitted.executionId;
+			const record = (usage: GatewayCallUsage | null, success: boolean) => {
+				const write = recordGatewayUsage(env, {
+					organizationId: context.organizationId,
+					executionId,
+					usage,
+					success,
+					occurredAt: new Date(started).toISOString(),
+					callDurationMs: Date.now() - started,
+				}).catch((error) => {
 					console.warn("[kernel] organization gateway usage not recorded", {
-						executionId: admitted.executionId,
+						executionId,
 						error: error instanceof Error ? error.name : "unknown",
 					});
-				}
+				});
+				trackCoreStoreWork(write);
+			};
+			let response: Response;
+			try {
+				response = await fetch(url, { ...init, headers, redirect: "manual" });
+			} catch (error) {
+				record(null, false);
+				throw error;
 			}
+			if (!response.ok) {
+				record(null, false);
+				return response;
+			}
+			return tapGatewayUsage(response, (usage) => record(usage, true));
 		},
 	});
 	return {

@@ -23,7 +23,7 @@ import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { is } from "drizzle-orm";
 import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { DatabaseSync } from "node:sqlite";
-import type { LanguageModel } from "ai";
+import { type LanguageModel, streamText } from "ai";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { kernelGatewayMetadata } from "./gateway-attribution";
 import {
@@ -496,7 +496,7 @@ describe("kernel background payer", () => {
 		},
 	);
 
-	it("runs kernel chat on the organization's gateway as its Providers source, paid by the organization", async () => {
+	it("streams kernel chat from the organization's gateway and records final token usage", async () => {
 		using sqlite = new DatabaseSync(":memory:");
 		sqlite.exec("PRAGMA foreign_keys=OFF");
 		sqlite.exec(
@@ -548,10 +548,18 @@ describe("kernel background payer", () => {
 				estimatedCredits: null,
 			});
 		const admit = vi.spyOn(inferenceAdmission, "authorizeRuntimeInference");
-		const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-			Response.json({
-				choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
-				usage: { prompt_tokens: 5, completion_tokens: 1 },
+		let upstream!: ReadableStreamDefaultController<Uint8Array>;
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				upstream = controller;
+			},
+		});
+		const encoder = new TextEncoder();
+		const sendEvent = (event: unknown) =>
+			upstream.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+		const sent = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(body, {
+				headers: { "content-type": "text/event-stream" },
 			}),
 		);
 		const prompt = [
@@ -571,8 +579,23 @@ describe("kernel background payer", () => {
 				LanguageModel,
 				{ specificationVersion: "v2" }
 			>;
-			const result = await model.doGenerate({ prompt });
-			expect(result.content).toEqual([{ type: "text", text: "ok" }]);
+			const reader = streamText({
+				model: selected!.model,
+				prompt: "hi",
+				maxRetries: 0,
+			}).textStream.getReader();
+			sendEvent({ choices: [{ index: 0, delta: { content: "hello" } }] });
+			expect(await reader.read()).toEqual({ value: "hello", done: false });
+			sendEvent({ choices: [{ index: 0, delta: { content: " world" } }] });
+			expect(await reader.read()).toEqual({ value: " world", done: false });
+			sendEvent({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+			sendEvent({
+				choices: [],
+				usage: { prompt_tokens: 5, completion_tokens: 2 },
+			});
+			upstream.enqueue(encoder.encode("data: [DONE]\n\n"));
+			upstream.close();
+			expect((await reader.read()).done).toBe(true);
 			expect(admit.mock.calls[0]?.[0]).toMatchObject({
 				plane: "organization_kernel",
 				providerSource: {
@@ -595,6 +618,9 @@ describe("kernel background payer", () => {
 			expect(new Headers(init?.headers).get("authorization")).toBe(
 				"Bearer test-credential",
 			);
+			expect(JSON.parse(String(init?.body))).toMatchObject({
+				stream_options: { include_usage: true },
+			});
 			expect(
 				sqlite
 					.prepare(
@@ -610,9 +636,23 @@ describe("kernel background payer", () => {
 					run_id: "run-1",
 				},
 			]);
-			expect(
-				sqlite.prepare("SELECT org_id, cost_reason FROM tedi_call_costs").all(),
-			).toEqual([{ org_id: organizationId, cost_reason: "tenant_paid" }]);
+			await expect
+				.poll(() =>
+					sqlite
+						.prepare(
+							"SELECT org_id, cost_reason, input_tokens, output_tokens, success FROM tedi_call_costs",
+						)
+						.all(),
+				)
+				.toEqual([
+					{
+						org_id: organizationId,
+						cost_reason: "tenant_paid",
+						input_tokens: 5,
+						output_tokens: 2,
+						success: 1,
+					},
+				]);
 
 			// A gateway switched off after selection stops the next call at
 			// admission; no other provider takes it over.
