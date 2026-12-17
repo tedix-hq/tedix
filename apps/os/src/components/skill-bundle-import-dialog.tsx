@@ -57,34 +57,38 @@ function commonRoot(paths: string[]): string | null {
 }
 
 async function readSkillBundle(
-	files: readonly File[],
+	selectedFiles: readonly File[],
 ): Promise<SkillBundleDraft> {
+	const files = selectedFiles
+		.map((file) => ({ file, original: file.webkitRelativePath || file.name }))
+		.filter(
+			({ file, original }) =>
+				![".DS_Store", "Thumbs.db", "desktop.ini"].includes(file.name) &&
+				!/(^|\/)\.git\//.test(original),
+		);
 	if (files.length === 0) throw new Error("Choose a skill folder to import.");
 	if (files.length > SKILL_BUNDLE_MAX_FILES) {
 		throw new Error(
 			`Browser safety limit: select at most ${SKILL_BUNDLE_MAX_FILES} files.`,
 		);
 	}
-	const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+	const totalBytes = files.reduce((sum, { file }) => sum + file.size, 0);
 	if (totalBytes > SKILL_BUNDLE_MAX_TOTAL_BYTES) {
 		throw new Error(
 			"Browser safety limit: the bundle must be 2 MiB or smaller.",
 		);
 	}
-	const originalPaths = files.map(
-		(file) => file.webkitRelativePath || file.name,
-	);
+	const originalPaths = files.map(({ original }) => original);
 	const unsafeOriginal = originalPaths.find(unsafePath);
 	if (unsafeOriginal) throw new Error(`Unsafe bundle path: ${unsafeOriginal}`);
 	const root = commonRoot(originalPaths);
 	const entries = await Promise.all(
-		files.map(async (file, index) => {
+		files.map(async ({ file, original }) => {
 			if (file.size > SKILL_BUNDLE_MAX_FILE_BYTES) {
 				throw new Error(
 					`Browser safety limit: ${file.name} must be 512 KiB or smaller.`,
 				);
 			}
-			const original = originalPaths[index]!;
 			const path = root ? original.slice(root.length + 1) : original;
 			if (unsafePath(path)) throw new Error(`Unsafe bundle path: ${original}`);
 			let content: string;

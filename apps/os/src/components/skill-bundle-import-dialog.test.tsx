@@ -70,16 +70,33 @@ it.each([
 		const input = document.querySelector(
 			'input[aria-label="Skill bundle folder"]',
 		)!;
-		const file = new File(
-			["---\nname: sample-skill\ndescription: Sort sample notes.\n---\n"],
-			"SKILL.md",
-		);
-		Object.defineProperty(input, "files", { value: [file] });
+		const files = [
+			[
+				"SKILL.md",
+				"---\nname: sample-skill\ndescription: Sort sample notes.\n---\n",
+			],
+			["references/notes.md", "Notes for this skill."],
+			[".DS_Store", "\0"],
+			["references/Thumbs.db", "\0"],
+			["desktop.ini", "[.ShellClassInfo]"],
+			[".git/objects/pack", "\0".repeat(2 * 1024 * 1024)],
+		].map(([path, content]) => {
+			const file = new File([content!], path!.split("/").at(-1)!);
+			return Object.defineProperty(file, "webkitRelativePath", {
+				value: `sample-skill/${path}`,
+			});
+		});
+		Object.defineProperty(input, "files", { value: files });
 		await act(async () => {
 			input.dispatchEvent(new Event("change", { bubbles: true }));
 		});
 		await clickButton("Validate bundle");
 		await clickButton("Import draft");
+		const bundle = expect.objectContaining({
+			files: { "references/notes.md": "Notes for this skill." },
+		});
+		expect(skills.validate).toHaveBeenLastCalledWith(bundle);
+		expect(skills.record).toHaveBeenLastCalledWith(bundle);
 
 		await vi.waitFor(() => {
 			const alert = document.querySelector('[role="alert"]');
