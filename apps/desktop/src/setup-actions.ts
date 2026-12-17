@@ -45,6 +45,7 @@ import {
 	installDesktopPlugin,
 	prepareDevinConnection,
 	setVerified,
+	SetupListError,
 	toolFacts,
 	toolRows,
 	TOOLS,
@@ -402,7 +403,8 @@ export async function setupAction(
 							),
 						);
 				}
-			} catch {
+			} catch (error) {
+				if (error instanceof SetupListError) throw error;
 				throw new Error(
 					`Couldn't add Tedix to ${source}. Open the app and check its plugin settings, then try again.`,
 				);

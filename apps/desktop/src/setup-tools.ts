@@ -212,6 +212,37 @@ export const TOOLS: Tool[] = [
 	},
 ];
 
+export class SetupListError extends Error {
+	constructor(tool: string) {
+		super(
+			`Could not read ${tool}'s plugin list. Update ${tool} and try again.`,
+		);
+	}
+}
+
+function readSetupList<Entry extends { name: string }>(
+	output: string,
+	tool: string,
+	key?: "marketplaces",
+): Entry[] {
+	let response: unknown;
+	try {
+		response = JSON.parse(output);
+	} catch {
+		throw new SetupListError(tool);
+	}
+	const entries = key
+		? (response as { marketplaces?: unknown } | null)?.[key]
+		: response;
+	if (
+		!Array.isArray(entries) ||
+		!entries.every((entry) => typeof entry?.name === "string")
+	) {
+		throw new SetupListError(tool);
+	}
+	return entries;
+}
+
 export async function installDesktopPlugin(
 	host: "claude" | "codex",
 	command: string,
@@ -226,11 +257,17 @@ export async function installDesktopPlugin(
 			timeoutMs: 30_000,
 		}),
 	);
-	const response = JSON.parse(output);
-	const entries = host === "codex" ? response.marketplaces : response;
-	const existing = entries.find(
-		(entry: { name?: string }) => entry.name === marketplace,
+	const entries = readSetupList<{
+		name: string;
+		marketplaceSource?: { sourceType?: string; source?: string };
+		source?: string;
+		path?: string;
+	}>(
+		output,
+		host === "codex" ? "Codex" : "Claude Code",
+		host === "codex" ? "marketplaces" : undefined,
 	);
+	const existing = entries.find((entry) => entry.name === marketplace);
 	if (existing) {
 		const source =
 			host === "codex"
@@ -258,11 +295,11 @@ async function hasDevinConnection(command: string): Promise<boolean> {
 	const output = await must(
 		run(command, ["mcp", "list", "--json"], { timeoutMs: 45_000 }),
 	);
-	const servers = JSON.parse(output) as {
+	const servers = readSetupList<{
 		name: string;
 		enabled: boolean;
 		url?: string;
-	}[];
+	}>(output, "Devin");
 	const existing = servers.find((server) => server.name === "tedix");
 	if (existing) {
 		if (existing.url !== CONNECT_URL || !existing.enabled)

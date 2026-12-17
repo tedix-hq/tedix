@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
 import type { SetupHost } from "./setup-actions";
 import type { RunOptions, RunResult } from "./shell";
 import { CONNECT_URL } from "./cli-profiles";
@@ -33,6 +34,7 @@ let sharedLoginInvalidated = false;
 let sharedLoginFenced = false;
 const expiredWorkspaces = new Set<string>();
 const fixtureSignInCode = "a".repeat(90);
+let setupListOutput: string | undefined;
 const shell = await import("./shell");
 mock.module("./shell", () => ({
 	...shell,
@@ -42,8 +44,17 @@ mock.module("./shell", () => ({
 		if (file === "/fixture/devin" && args[0] === "mcp" && args[1] === "list") {
 			return {
 				ok: true,
-				output: JSON.stringify(devinConfigured ? [{ name: "tedix" }] : []),
+				output:
+					setupListOutput ??
+					JSON.stringify(devinConfigured ? [{ name: "tedix" }] : []),
 			};
+		}
+		if (
+			file === "/fixture/codex" &&
+			args.join(" ") === "plugin marketplace list --json" &&
+			setupListOutput !== undefined
+		) {
+			return { ok: true, output: setupListOutput };
 		}
 		calls.push(args);
 		if (args.includes("login")) {
@@ -135,7 +146,11 @@ mock.module("./shell", () => ({
 	},
 }));
 mock.module("electron", () => ({
-	app: { getPath: () => folder, getVersion: () => "1.0.0" },
+	app: {
+		getAppPath: () => folder,
+		getPath: () => folder,
+		getVersion: () => "1.0.0",
+	},
 	nativeImage: {},
 }));
 mock.module("./cli", () => ({
@@ -164,10 +179,11 @@ mock.module("./harness-target", () => ({
 }));
 const { appSignInCode, readSignIn, revokeReplacedSignIns } =
 	await import("./setup-sign-ins");
-const { saveSettings, settings } = await import("./setup-runtime");
+const { saveSettings, settings, steps } = await import("./setup-runtime");
 const { setupAction } = await import("./setup-actions");
 const { refreshSetup, setupState } = await import("./setup-state");
 const { resumeTaskEnrollments } = await import("./setup-tasks");
+const { installDesktopPlugin } = await import("./setup-tools");
 const host: SetupHost = {
 	chooseFolder: async () => {
 		throw new Error("Non-code tasks must not ask for a project folder");
@@ -369,6 +385,39 @@ test("reopening resumes only the signed-in organization's saved enrollment", asy
 	expect(starts).toBe(1);
 	expect(settings().pendingRunnerEnrollments).toEqual([]);
 });
+
+test.each(["not JSON", "{}", '{"marketplaces":[null]}'])(
+	"Codex plugin setup reports malformed list output (%s)",
+	async (output) => {
+		setupListOutput = output;
+		try {
+			await expect(
+				installDesktopPlugin("codex", "/fixture/codex", { timeoutMs: 1000 }),
+			).rejects.toThrow(
+				"Could not read Codex's plugin list. Update Codex and try again.",
+			);
+		} finally {
+			setupListOutput = undefined;
+		}
+	},
+);
+
+test.each(["not JSON", "{}", "[null]"])(
+	"Devin Connect shows the malformed list message (%s)",
+	async (output) => {
+		const key = `${DESKTOP_LINK_TOOL}:devin`;
+		setupListOutput = output;
+		try {
+			await setupAction(DESKTOP_LINK_TOOL, "devin", host);
+			expect(steps[key]?.error).toBe(
+				"Could not read Devin's plugin list. Update Devin and try again.",
+			);
+		} finally {
+			setupListOutput = undefined;
+			delete steps[key];
+		}
+	},
+);
 
 test("passive setup refreshes and unconfigured Devin skip ACP connection probes", async () => {
 	saved.set("example", "org_example");
