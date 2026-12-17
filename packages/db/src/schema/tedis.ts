@@ -699,7 +699,12 @@ export const tediCallCosts = sqliteTable(
 );
 
 export type TediCallCost = typeof tediCallCosts.$inferSelect;
-export type NewTediCallCost = typeof tediCallCosts.$inferInsert;
+export type NewTediCallCost = Omit<
+	typeof tediCallCosts.$inferInsert,
+	"costBasis"
+> & {
+	costBasis?: Exclude<TediCallCost["costBasis"], "legacy_estimate">;
+};
 
 /**
  * Gateway log ingestion cursor — one row per AI Gateway, tracking the last

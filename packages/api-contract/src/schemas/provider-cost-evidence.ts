@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PersistedCostBasisSchema } from "./cost-provenance";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -14,12 +15,7 @@ export const ProviderCostEvidenceProjectionSchema = z.strictObject({
 	basisFactsDigest: digest,
 	sourceSnapshotDigest: digest,
 	effectiveCostBasis: z.literal("reviewed_provider_estimate"),
-	originalCostBasis: z.enum([
-		"gateway_reported",
-		"governed_estimate",
-		"legacy_estimate",
-		"unknown",
-	]),
+	originalCostBasis: PersistedCostBasisSchema,
 	originalCostReason: z.string().nullable(),
 	originalDataQuality: z.enum([
 		"ok",

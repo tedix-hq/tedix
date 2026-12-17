@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
 import { organizations } from "../../schema/organizations";
-import { tediCallCosts, tedis, type NewTediCallCost } from "../../schema/tedis";
+import { tediCallCosts, tedis } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
@@ -42,7 +42,7 @@ async function fixture() {
 		slug: "ledger-helper",
 	});
 	let seq = 0;
-	async function call(patch: Partial<NewTediCallCost> = {}) {
+	async function call(patch: Partial<typeof tediCallCosts.$inferInsert> = {}) {
 		seq += 1;
 		const id = patch.id ?? `call-${String(seq).padStart(3, "0")}`;
 		await db.insert(tediCallCosts).values({

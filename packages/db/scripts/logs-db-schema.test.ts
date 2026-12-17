@@ -68,6 +68,34 @@ describe("logs database migrations", () => {
 		expect(shape(applied)).toEqual(shape(rendered));
 	});
 
+	it("changes the default for new call costs while preserving historical rows and rowids", () => {
+		const migration = "0036_call_cost_basis_default.sql";
+		const db = new DatabaseSync(":memory:");
+		for (const file of readdirSync(MIGRATIONS_DIR).sort()) {
+			if (file === migration) break;
+			db.exec(readFileSync(path.join(MIGRATIONS_DIR, file), "utf8"));
+		}
+		db.exec(`INSERT INTO tedi_call_costs
+			(rowid, id, gateway_log_id, gateway_id, snapshot_at, model, estimated_cost_usd)
+			VALUES (42, 'old', 'old-log', 'gw', '2026-09-20', 'model', 0.125)`);
+		const history = db.prepare("SELECT rowid, * FROM tedi_call_costs").get();
+		expect(history).toMatchObject({ rowid: 42, cost_basis: "legacy_estimate" });
+		db.exec(readFileSync(path.join(MIGRATIONS_DIR, migration), "utf8"));
+		expect(db.prepare("SELECT rowid, * FROM tedi_call_costs").get()).toEqual(
+			history,
+		);
+		db.exec(`INSERT INTO tedi_call_costs
+			(id, gateway_log_id, gateway_id, snapshot_at, model)
+			VALUES ('new', 'new-log', 'gw', '2026-12-17', 'model')`);
+		expect(
+			db
+				.prepare(
+					"SELECT rowid, cost_basis FROM tedi_call_costs WHERE id = 'new'",
+				)
+				.get(),
+		).toEqual({ rowid: 43, cost_basis: "unknown" });
+	});
+
 	it("carries no foreign keys, because the parent tables stay in the main database", () => {
 		const applied = new DatabaseSync(":memory:");
 		for (const file of readdirSync(MIGRATIONS_DIR).sort())

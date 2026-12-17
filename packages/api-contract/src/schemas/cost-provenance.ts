@@ -44,12 +44,9 @@ export const KernelPricingEvidenceSchema = z
 	});
 export type KernelPricingEvidence = z.infer<typeof KernelPricingEvidenceSchema>;
 
-export const PersistedCostBasisSchema = z.enum([
-	"gateway_reported",
-	"governed_estimate",
-	"legacy_estimate",
-	"unknown",
-]);
+export const PersistedCostBasisSchema = z
+	.enum(["gateway_reported", "governed_estimate", "legacy_estimate", "unknown"])
+	.describe("legacy_estimate is read-only history from stored cost evidence.");
 export const CostSummarySchema = z.object({
 	knownSubtotalUsd: z.number().min(0),
 	pricedRowCount: z.number().int().min(0),
