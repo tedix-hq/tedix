@@ -22,6 +22,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	MEMBERS_PAGE_SIZE,
 	membersListQueryOptions,
@@ -221,9 +222,7 @@ export function MemberIdentityDialog({
 				{error ? (
 					<div role="alert">
 						<Text role="label" tone="error">
-							{error instanceof Error
-								? error.message
-								: "Identity could not be saved."}
+							{errorMessage(error, "Identity could not be saved. Try again.")}
 						</Text>
 					</div>
 				) : null}
