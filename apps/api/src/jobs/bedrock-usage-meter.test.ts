@@ -72,6 +72,7 @@ function fakeReader(
 		listModelIds: async () => [MODEL],
 		readUsage: async () => new Map([[MODEL, new Map(Object.entries(buckets))]]),
 		readDailyServiceCost: async () => [],
+		readCredits: async () => [],
 	};
 }
 

@@ -380,7 +380,7 @@ export const runnerProviderSchema = z
 		creditPool: providerCreditPoolSchema
 			.optional()
 			.describe(
-				"Optional vendor credits for this route provider. Refresh the USD balance and its observation time at least daily. Include provider spend so far in the UTC day or Monday-based week when setting a budget. Set awsAccountId on a Bedrock pool to count every call in that account, chats included, from the Bedrock usage meter.",
+				"Optional vendor credits for this route provider. Refresh the USD balance and its observation time at least daily; Tedix refreshes a Bedrock pool with awsAccountId itself. Include provider spend so far in the UTC day or Monday-based week when setting a budget. Set awsAccountId on a Bedrock pool to count every call in that account, chats included, from the Bedrock usage meter.",
 			),
 		/**
 		 * The owner's standing decision for an own key or gateway: a runner

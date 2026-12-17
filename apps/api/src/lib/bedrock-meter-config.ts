@@ -6,7 +6,7 @@ import type { DbClient } from "@tedix/db/client";
 import { getActiveSystemPolicyDefinition } from "@tedix/db/queries/control-plane/system-policy";
 
 export interface BedrockMeterCredentialsEnv {
-	/** Read-only key for CloudWatch metrics and Cost Explorer. */
+	/** Read-only key for CloudWatch metrics, Cost Explorer and AWS Billing credits. */
 	AWS_BEDROCK_METER_ACCESS_KEY_ID?: string;
 	AWS_BEDROCK_METER_SECRET_ACCESS_KEY?: string;
 }

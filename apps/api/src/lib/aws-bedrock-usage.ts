@@ -1,11 +1,12 @@
 /**
  * Read-only AWS usage reads for Bedrock calls that do not pass through the
  * AI Gateway: CloudWatch `AWS/Bedrock` token sums per model, and Cost
- * Explorer's daily billed cost per service.
+ * Explorer's daily billed cost per service, and AWS Billing's credit balances.
  *
  * https://docs.aws.amazon.com/bedrock/latest/userguide/monitoring-runtime-metrics.html
  * https://docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/API_GetMetricData.html
  * https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_GetCostAndUsage.html
+ * https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_billing_GetCredits.html
  */
 import { AwsClient } from "aws4fetch";
 
@@ -44,6 +45,21 @@ export interface BedrockUsageReader {
 		startDay: string;
 		endDay: string;
 	}): Promise<AwsDailyServiceCost[]>;
+	/** Credits the account held during the last year, from AWS Billing. */
+	readCredits(input: { accountId: string; now: Date }): Promise<AwsCredit[]>;
+}
+
+export interface AwsCredit {
+	creditId: string;
+	/** `ENABLED` or `DISABLED`; absent when AWS does not report it. */
+	status: string | null;
+	currency: string;
+	/** Estimated unused balance including open bills, else the last billed balance. */
+	remaining: number;
+	/** Expiry in epoch milliseconds, or null when the credit does not expire. */
+	endsAt: number | null;
+	/** Services the credit pays for; empty means every service. */
+	products: string[];
 }
 
 const METRICS = {
@@ -143,6 +159,13 @@ export function createAwsBedrockUsageReader(credentials: {
 	const costExplorer = new AwsClient({
 		...credentials,
 		service: "ce",
+		region: "us-east-1",
+		retries: 2,
+	});
+	// AWS Billing is global too, signed for us-east-1.
+	const billing = new AwsClient({
+		...credentials,
+		service: "billing",
 		region: "us-east-1",
 		retries: 2,
 	});
@@ -295,6 +318,57 @@ export function createAwsBedrockUsageReader(credentials: {
 				if (!nextPageToken) break;
 			}
 			return days;
+		},
+
+		async readCredits({ accountId, now }) {
+			// GetCredits accepts a start at most one year back.
+			const body = await awsJson(
+				billing,
+				"https://billing.us-east-1.api.aws/",
+				"AWSBilling.GetCredits",
+				"application/x-amz-json-1.0",
+				{
+					accountId,
+					startDate: Math.floor(now.getTime() / 1000) - 364 * 86_400,
+				},
+			);
+			const amount = (value: unknown) => {
+				const raw = (value as { currencyAmount?: unknown } | undefined)
+					?.currencyAmount;
+				const parsed = typeof raw === "string" ? Number(raw) : Number.NaN;
+				// AWS writes credits as negative amounts; the balance is the magnitude.
+				return Number.isFinite(parsed) ? Math.abs(parsed) : null;
+			};
+			return ((body.credits as unknown[] | undefined) ?? []).map((entry) => {
+				const credit = entry as Record<string, unknown>;
+				const estimated = amount(credit.estimatedAmount);
+				const remaining = estimated ?? amount(credit.remainingAmount);
+				const currency = String(
+					(
+						(credit.estimatedAmount ?? credit.remainingAmount) as
+							| { currencyCode?: unknown }
+							| undefined
+					)?.currencyCode ?? "",
+				);
+				if (remaining === null)
+					throw new Error(
+						`AWS credit ${String(credit.creditId)} has no balance`,
+					);
+				return {
+					creditId: String(credit.creditId ?? ""),
+					status:
+						typeof credit.creditStatus === "string"
+							? credit.creditStatus
+							: null,
+					currency,
+					remaining,
+					endsAt:
+						typeof credit.endDate === "number" ? credit.endDate * 1000 : null,
+					products: Array.isArray(credit.applicableProductNames)
+						? credit.applicableProductNames.map(String)
+						: [],
+				};
+			});
 		},
 	};
 }

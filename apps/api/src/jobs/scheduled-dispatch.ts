@@ -558,6 +558,19 @@ const dispatchScheduled = async (
 			);
 		}
 
+		if (fleetEnabled && maintenanceIsDue("provider-credit-refresh", event)) {
+			const { coreDb } = await import("@tedix/db/core-store/scope");
+			const { refreshProviderCreditBalances } =
+				await import("./provider-credit-refresh");
+			await trackPlatformCronPath(env, event, "provider-credit-refresh", () =>
+				refreshProviderCreditBalances(
+					coreDb(env),
+					env,
+					new Date(event.scheduledTime),
+				),
+			);
+		}
+
 		if (fleetEnabled && maintenanceIsDue("routing-calibration", event)) {
 			const { coreQueryDb } = await import("@tedix/db/core-store/scope");
 			const { runRoutingCalibration } = await import("./routing-calibration");

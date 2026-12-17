@@ -287,13 +287,25 @@ current policy when saving a revision. The standard OpenCode entries are
 
 - Set `originalUsd` and `expiresAt` for the grant.
 - Refresh `balance.remainingUsd` and `balance.asOf` from the provider at least
-  once every 24 hours. Use UTC timestamps for the balance and expiry.
+  once every 24 hours. Use UTC timestamps for the balance and expiry. Tedix
+  refreshes a Bedrock pool with `awsAccountId` for you, as described below.
 - To pace spending, set `budget.usd` and `budget.period` to `day` or `week`.
   Include the provider's spend so far in that window as
   `balance.windowSpentUsd`. Windows start at midnight UTC, on Monday for weeks.
 - On a Bedrock pool, set `awsAccountId` to the AWS account the credits pay
   for. Clef then also counts coding chats, such as OpenCode sessions, that call
   Bedrock directly.
+
+Every three hours Tedix checks each Bedrock pool with `awsAccountId`. When
+its balance is at least 12 hours old, Tedix reads the account's remaining
+credits from AWS Billing and this window's spend from the Bedrock usage meter
+and Cost Explorer. It then saves a policy revision that changes only
+`balance`. AWS updates its credit estimate about once a day, so Tedix
+subtracts the last 48 hours of metered spend again rather than show more
+credits than may be left. If a read fails, the last balance stays and the pool
+shows as stale once it is a day old. Your budget, amounts and other settings
+are never changed, and an edit you save at the same time is kept. Other pools,
+such as Azure, still need a manual refresh.
 
 Clef adds recorded metered Work costs since the balance reading to estimate
 how much is left and how fast the pool is being used. With `awsAccountId`, it
