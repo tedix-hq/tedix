@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ReportDispatcherHealthInputSchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { recordDutyStatus } from "./supervise-duty-status";
 import { collectDispatcherHealth } from "./dispatcher-health";
+import { logHealth } from "./dispatcher-health-receipts";
 import {
 	recordDispatcherRoutingRevision,
 	recordDispatcherSkips,
@@ -29,6 +30,27 @@ function lane() {
 }
 
 describe("local dispatcher health", () => {
+	test("recovers the logged admission and repeated failure reason when the saved admission is invalid", () => {
+		const { directory } = lane();
+		const lastAdmissionAt = "2026-12-17T12:00:00.000Z";
+		const reason = "Waiting for disk space";
+		const entries = [
+			{ at: lastAdmissionAt, event: "admitted" },
+			{ at: "2026-12-17T12:01:00.000Z", event: "failed", reason },
+			{ at: "2026-12-17T12:02:00.000Z", event: "failed", reason },
+		];
+		writeFileSync(
+			join(directory, "dispatcher.log"),
+			entries.map((entry) => JSON.stringify(entry)).join("\n"),
+		);
+
+		const now = Date.parse("2026-12-17T12:03:00.000Z");
+		expect(logHealth(directory, now, "garbage")).toEqual({
+			lastAdmissionAt,
+			topReason: { reason, count: 2 },
+		});
+	});
+
 	test("reports applied revisions, including the default, without carrying them across a restart", () => {
 		const { root, directory } = lane();
 		const options = {

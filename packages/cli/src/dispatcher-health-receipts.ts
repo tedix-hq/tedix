@@ -62,7 +62,11 @@ export function logHealth(
 	now: number,
 	lastKnownAdmissionAt?: string,
 ) {
-	let lastAdmissionAt: string | null = lastKnownAdmissionAt ?? null;
+	let lastAdmissionAt =
+		lastKnownAdmissionAt !== undefined &&
+		Number.isFinite(Date.parse(lastKnownAdmissionAt))
+			? lastKnownAdmissionAt
+			: null;
 	const reasons = new Map<string, { count: number; latest: number }>();
 	for (const line of readTail(join(directory, "dispatcher.log")).split("\n")) {
 		if (!line.trim()) continue;
