@@ -37,6 +37,8 @@ export interface RunnerRow {
 	key?: string;
 	version?: string;
 	problem?: string;
+	/** Why the process this runner replaced ended, kept while the new one starts. */
+	previousProblem?: string;
 	/** When this runner last picked up a task, in epoch ms. */
 	lastAdmissionAt?: number;
 	lastSuccessfulAdmissionPassAt?: number;
@@ -210,6 +212,32 @@ export function currentRunnerHealth(
 	if (pid === undefined || health.pid === pid)
 		return { ...health, startedAt: health.startedAt ?? childStartedAt };
 	return { ...health, startedAt: childStartedAt, problem: undefined };
+}
+
+/**
+ * Splits a runner's problems into the current process's own and the cause
+ * kept from the process it replaced. The supervisor keeps an exit reason
+ * until the replacement has run a while, so a problem it recorded before the
+ * current process started describes the earlier process, not this one.
+ */
+export function runnerProblems(
+	duty: { lastProblem?: unknown; problemSince?: unknown } | undefined,
+	health: Pick<RunnerHealthSnapshot, "problem">,
+	row: Pick<RunnerRow, "running" | "startedAt">,
+): Pick<RunnerRow, "problem" | "previousProblem"> {
+	const dutyProblem =
+		typeof duty?.lastProblem === "string" ? duty.lastProblem.trim() : "";
+	if (health.problem) return { problem: health.problem };
+	if (!dutyProblem) return {};
+	const since = parseTimestamp(duty?.problemSince);
+	if (
+		row.running &&
+		row.startedAt !== undefined &&
+		since !== undefined &&
+		since <= row.startedAt
+	)
+		return { previousProblem: dutyProblem };
+	return { problem: dutyProblem };
 }
 
 /**
@@ -532,12 +560,14 @@ export async function loadStatus(localOnly: boolean): Promise<Status> {
 		row.pid = pid;
 		row.healthPid = health.pid;
 		if (!row.enabled) continue;
-		const dutyProblem = duties.find(
-			(duty) => duty.id === item.runner,
-		)?.lastProblem;
-		if (typeof dutyProblem === "string" && dutyProblem.trim())
-			row.problem = dutyProblem.trim();
-		else if (health.problem) row.problem = health.problem;
+		Object.assign(
+			row,
+			runnerProblems(
+				duties.find((duty) => duty.id === item.runner),
+				health,
+				row,
+			),
+		);
 		for (const task of await readActiveRuns(folder))
 			status.activeTasks.push({
 				...task,

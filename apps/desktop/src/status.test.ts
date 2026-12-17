@@ -15,6 +15,7 @@ import {
 	readActiveRuns,
 	readRunnerHealth,
 	resolveRunnerOnlineStatus,
+	runnerProblems,
 } from "./status";
 
 test("loadStatus returns when the version and runner-list children hang", async () => {
@@ -261,6 +262,33 @@ test("a replacement runner ignores the replaced process's start time and problem
 		currentRunnerHealth(old, 1, { pid: 1, startedAt: spawned }),
 		old,
 	);
+});
+
+test("a replacement runner keeps the supervisor's earlier exit only as the previous cause", () => {
+	const spawned = Date.parse("2026-11-28T10:05:00.000Z");
+	const exited = {
+		lastProblem: "Runner exited with code 1",
+		problemSince: "2026-11-28T10:04:58.000Z",
+	};
+	const row = { running: true, startedAt: spawned };
+	assert.deepEqual(runnerProblems(exited, {}, row), {
+		previousProblem: "Runner exited with code 1",
+	});
+	assert.deepEqual(
+		runnerProblems(exited, { problem: "Codex is not signed in." }, row),
+		{ problem: "Codex is not signed in." },
+	);
+	assert.deepEqual(
+		runnerProblems(
+			{ lastProblem: "overdue", problemSince: "2026-11-28T10:09:00.000Z" },
+			{},
+			row,
+		),
+		{ problem: "overdue" },
+	);
+	assert.deepEqual(runnerProblems(exited, {}, { ...row, running: false }), {
+		problem: "Runner exited with code 1",
+	});
 });
 
 test("localReporterId matches CLI dispatcherReporterId and separates hosts and config roots", () => {

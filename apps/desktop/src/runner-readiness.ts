@@ -63,6 +63,9 @@ export function runnerReadiness({
 	if (!pending.length) return { state: "ready" };
 	const failing = pending.find((runner) => runner.problem);
 	if (failing) return { state: "attention", problem: failing.problem };
+	const previous =
+		pending.find((runner) => runner.previousProblem)?.previousProblem ??
+		lastFailure;
 	const late = pending.some(
 		(runner) =>
 			now - Math.max(runner.startedAt ?? 0, supervisorStartedAt) >=
@@ -72,11 +75,11 @@ export function runnerReadiness({
 		return {
 			state: "attention",
 			problem:
-				lastFailure ??
+				previous ??
 				"A runner has not completed its first task check. Its log is in ~/.tedix/supervisor.log.",
 		};
 	return {
 		state: "starting",
-		problem: lastFailure && `Starting again after: ${lastFailure}`,
+		problem: previous && `Starting again after: ${previous}`,
 	};
 }

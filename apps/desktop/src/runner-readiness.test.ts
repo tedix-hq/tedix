@@ -100,6 +100,19 @@ test("retrying keeps the supervisor's exit, and starting again keeps it too", ()
 		}).problem ?? "",
 		/^Starting again after: tedix supervise ended \(exit 1\)/,
 	);
+	const replaced = runner({ previousProblem: "Runner exited with code 1" });
+	assert.deepEqual(runnerReadiness({ ...base, runners: [replaced] }), {
+		state: "starting",
+		problem: "Starting again after: Runner exited with code 1",
+	});
+	assert.deepEqual(
+		runnerReadiness({
+			...base,
+			now: now + RUNNER_STARTUP_GRACE_MS,
+			runners: [replaced],
+		}),
+		{ state: "attention", problem: "Runner exited with code 1" },
+	);
 });
 
 test("pause wins over every failure, and a stopped supervisor needs action", () => {
