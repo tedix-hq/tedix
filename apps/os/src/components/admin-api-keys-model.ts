@@ -82,28 +82,73 @@ export function apiKeyExpirationDateLabel(
 export const CREATE_API_KEY_STEP_UP_INTENT = "admin-api-keys:create";
 export const ROTATE_API_KEY_STEP_UP_INTENT = "admin-api-keys:rotate";
 
+/** Inverse of `apiKeyExpirationDateToIso`: the selected calendar day. */
+export function apiKeyExpirationIsoToDate(
+	iso: string | undefined,
+): Date | undefined {
+	if (!iso) return undefined;
+	const value = new Date(iso);
+	if (Number.isNaN(value.getTime())) return undefined;
+	return new Date(
+		value.getUTCFullYear(),
+		value.getUTCMonth(),
+		value.getUTCDate(),
+	);
+}
+
+export function isRotationScheduleDays(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
+/** Create input without the organization; survives a step-up redirect. */
 export interface CreateKeyDraft {
 	name: string;
-	description: string;
+	description?: string;
 	environment: "test" | "live";
 	scopes: ApiKeyScope[];
+	expiresAt?: string;
+	ipAllowlist: string[];
+	rotationScheduleDays?: number;
 }
 
 export function parseCreateKeyDraft(payload: unknown): CreateKeyDraft | null {
 	if (!payload || typeof payload !== "object") return null;
 	const draft = payload as Partial<CreateKeyDraft>;
-	if (typeof draft.name !== "string" || draft.name.trim() === "") return null;
+	const name = typeof draft.name === "string" ? draft.name.trim() : "";
+	if (name === "") return null;
 	if (draft.environment !== "test" && draft.environment !== "live") return null;
 	if (!Array.isArray(draft.scopes)) return null;
 	const scopes = draft.scopes.filter((scope): scope is ApiKeyScope =>
 		(TENANT_DELEGABLE_API_KEY_SCOPES as readonly string[]).includes(scope),
 	);
 	if (scopes.length === 0) return null;
+	// Refuse rather than drop a restriction the person chose before step-up.
+	if (
+		draft.expiresAt !== undefined &&
+		apiKeyExpirationIsoToDate(draft.expiresAt) === undefined
+	)
+		return null;
+	if (
+		draft.ipAllowlist !== undefined &&
+		(!Array.isArray(draft.ipAllowlist) ||
+			!draft.ipAllowlist.every((range) => typeof range === "string"))
+	)
+		return null;
+	if (
+		draft.rotationScheduleDays !== undefined &&
+		!isRotationScheduleDays(draft.rotationScheduleDays)
+	)
+		return null;
+	const description =
+		typeof draft.description === "string" ? draft.description.trim() : "";
 	return {
-		name: draft.name,
-		description: typeof draft.description === "string" ? draft.description : "",
+		name,
+		description: description || undefined,
 		environment: draft.environment,
 		scopes,
+		expiresAt: draft.expiresAt,
+		ipAllowlist: draft.ipAllowlist ?? [],
+		rotationScheduleDays: draft.rotationScheduleDays,
 	};
 }
 

@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
 	stepUpHooks: [] as Array<Record<string, unknown>>,
 	stepUpIntents: [] as unknown[],
 	webMcpFactories: [] as Array<() => unknown>,
+	createResume: null as unknown,
 }));
 vi.mock("@/lib/api", () => {
 	const client = (label: string, path: string[]): unknown =>
@@ -53,7 +54,16 @@ vi.mock("@/lib/step-up-auth", () => ({
 			StepUpDialog: () => null,
 		};
 	},
-	useStepUpResume: () => ({ intent: null, failure: null }),
+	useStepUpResume: (options: {
+		key: string;
+		parse: (payload: unknown) => unknown;
+	}) => ({
+		intent:
+			options.key === "admin-api-keys:create" && h.createResume
+				? options.parse(h.createResume)
+				: null,
+		failure: null,
+	}),
 }));
 vi.mock("@/lib/webmcp/use-webmcp-tools", () => ({
 	useWebMcpTools: (_namespace: string, factory: () => unknown) => {
@@ -89,6 +99,7 @@ afterEach(() => {
 	h.stepUpHooks.length = 0;
 	h.stepUpIntents.length = 0;
 	h.webMcpFactories.length = 0;
+	h.createResume = null;
 	document.body.replaceChildren();
 });
 
@@ -141,6 +152,18 @@ async function mount() {
 		[...document.body.querySelectorAll<HTMLButtonElement>("button")].find(
 			(candidate) => candidate.textContent?.trim() === text,
 		);
+	const type = async (dialog: HTMLElement, field: string, value: string) => {
+		const input = dialog.querySelector<HTMLInputElement>(
+			`input[name="${field}"]`,
+		)!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input, value);
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	};
 	const click = async (element: HTMLElement | undefined) => {
 		if (!element) throw new Error("missing control");
 		await act(async () => {
@@ -149,7 +172,7 @@ async function mount() {
 				await new Promise((resolve) => setTimeout(resolve, 0));
 		});
 	};
-	return { host, button, click };
+	return { host, button, click, type };
 }
 
 async function openMenu(page: Awaited<ReturnType<typeof mount>>, item: string) {
@@ -201,6 +224,53 @@ describe("API key creation", () => {
 		)!;
 		await page.click(reveal);
 		expect(document.body.textContent).toContain("sk_live_raw");
+	});
+
+	it("trims padded fields and refuses fractional rotation days", async () => {
+		const page = await mount();
+		await page.click(page.button("Create key"));
+		const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+		await page.type(dialog, "name", "  CI  ");
+		await page.type(dialog, "description", "   ");
+		await page.type(dialog, "rotationScheduleDays", "1.5");
+		await page.click(page.button("Continue to summary"));
+		expect(dialog.textContent).toContain(
+			"Use a whole number of days, at least 1.",
+		);
+		await page.type(dialog, "rotationScheduleDays", "30");
+		await page.click(page.button("Continue to summary"));
+		await page.click(page.button("Create token"));
+		const input = h.calls.find(
+			(call) => call.path === "organizations.createApiKey",
+		)!.input as Record<string, unknown>;
+		expect(input).toMatchObject({ name: "CI", rotationScheduleDays: 30 });
+		expect(input.description).toBeUndefined();
+	});
+
+	it("creates a resumed key with the expiry, IP allowlist and rotation entered before step-up", async () => {
+		const draft = {
+			name: "CI",
+			environment: "live",
+			scopes: ["apps:read"],
+			expiresAt: "2027-03-31T23:59:59.999Z",
+			ipAllowlist: ["192.0.2.10/32"],
+			rotationScheduleDays: 90,
+		};
+		h.createResume = draft;
+		await mount();
+		const hook = h.stepUpHooks.findLast(
+			(candidate) => candidate.intentKey === CREATE_API_KEY_STEP_UP_INTENT,
+		)!;
+		expect(hook.autoResume).toBe(true);
+		await act(async () => {
+			(hook.onResume as (token: string) => void)("su-token");
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		const created = h.calls.find(
+			(call) => call.path === "organizations.createApiKey",
+		)!;
+		expect(created.client).toBe("direct:su-token");
+		expect(created.input).toMatchObject({ organizationId: ORG, ...draft });
 	});
 });
 

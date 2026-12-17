@@ -22,9 +22,11 @@ import {
 	API_KEY_ENVIRONMENT_LABELS,
 	apiKeyExpirationDateLabel,
 	apiKeyExpirationDateToIso,
+	apiKeyExpirationIsoToDate,
 	CREATE_API_KEY_STEP_UP_INTENT,
 	type CreateKeyDraft,
 	DEFAULT_KEY_SCOPES,
+	isRotationScheduleDays,
 } from "@/components/admin-api-keys-model";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -70,8 +72,27 @@ const apiKeyFormSchema = z.object({
 	ipAllowlist: z.array(z.string()),
 	rotationScheduleDays: z
 		.string()
-		.refine((value) => !value || Number(value) >= 1, "Use at least 1 day."),
+		.trim()
+		.refine(
+			(value) => !value || isRotationScheduleDays(Number(value)),
+			"Use a whole number of days, at least 1.",
+		),
 });
+
+type ApiKeyFormValues = z.infer<typeof apiKeyFormSchema>;
+
+function createKeyDraft(value: ApiKeyFormValues): CreateKeyDraft {
+	const rotation = value.rotationScheduleDays.trim();
+	return {
+		name: value.name.trim(),
+		description: value.description.trim() || undefined,
+		environment: value.environment,
+		scopes: value.scopes,
+		expiresAt: apiKeyExpirationDateToIso(value.expirationDate),
+		ipAllowlist: value.ipAllowlist,
+		rotationScheduleDays: rotation ? Number(rotation) : undefined,
+	};
+}
 
 export function CreateKeyDialog({
 	descopeTenantId,
@@ -99,7 +120,9 @@ export function CreateKeyDialog({
 		onFailure: (message) => setStepUpFailure(message),
 		intentKey: CREATE_API_KEY_STEP_UP_INTENT,
 		autoResume: resume !== null,
-		onResume: (steppedUpToken) => mutation.mutate({ steppedUpToken }),
+		onResume: (steppedUpToken) => {
+			if (resume) mutation.mutate({ steppedUpToken, input: resume });
+		},
 	});
 
 	const form = useZodForm({
@@ -109,9 +132,9 @@ export function CreateKeyDialog({
 			description: draft?.description ?? "",
 			environment: draft?.environment ?? "test",
 			scopes: draft ? [...draft.scopes] : [...DEFAULT_KEY_SCOPES],
-			expirationDate: undefined,
-			ipAllowlist: [] as string[],
-			rotationScheduleDays: "",
+			expirationDate: apiKeyExpirationIsoToDate(resume?.expiresAt),
+			ipAllowlist: resume ? [...resume.ipAllowlist] : ([] as string[]),
+			rotationScheduleDays: resume?.rotationScheduleDays?.toString() ?? "",
 		},
 		validateOn: "submit",
 		onSubmit: ({ value }) => {
@@ -120,29 +143,26 @@ export function CreateKeyDialog({
 				return;
 			}
 			setStepUpFailure(null);
-			requireStepUp((steppedUpToken) => mutation.mutate({ steppedUpToken }), {
-				name: value.name,
-				description: value.description,
-				environment: value.environment,
-				scopes: value.scopes,
-			} satisfies CreateKeyDraft);
+			const input = createKeyDraft(value);
+			requireStepUp(
+				(steppedUpToken) => mutation.mutate({ steppedUpToken, input }),
+				input,
+			);
 		},
 	});
 	const values = useStore(form.store, (state) => state.values);
 
 	const mutation = useMutation({
-		mutationFn: ({ steppedUpToken }: { steppedUpToken: string }) =>
+		mutationFn: ({
+			steppedUpToken,
+			input,
+		}: {
+			steppedUpToken: string;
+			input: CreateKeyDraft;
+		}) =>
 			getAuthenticatedOsApi(steppedUpToken).organizations.createApiKey({
 				organizationId,
-				name: values.name,
-				description: values.description || undefined,
-				environment: values.environment,
-				scopes: values.scopes,
-				ipAllowlist: values.ipAllowlist,
-				expiresAt: apiKeyExpirationDateToIso(values.expirationDate),
-				rotationScheduleDays: values.rotationScheduleDays
-					? Number(values.rotationScheduleDays)
-					: undefined,
+				...input,
 			}),
 		onSuccess: (result) => onCreated(result.rawKey, result.apiKey.name),
 	});
