@@ -53,7 +53,7 @@ export const rotateAccessKeyProcedure = authedTedisOs.rotateAccessKey
 
 		if (!tedi.descopeUserId) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"This tedi does not have a Descope identity yet",
 			);
 		}
@@ -73,12 +73,24 @@ export const rotateAccessKeyProcedure = authedTedisOs.rotateAccessKey
 		}
 
 		const descopeClient = getManagementClient(context.env);
-		const rotation = await rotateTediAccessKey(descopeClient, {
-			slug: tedi.slug ?? tedi.id,
-			descopeUserId: tedi.descopeUserId,
-			oldKeyId,
-			tediId: tedi.id,
-		});
+		let rotation: Awaited<ReturnType<typeof rotateTediAccessKey>>;
+		try {
+			rotation = await rotateTediAccessKey(descopeClient, {
+				slug: tedi.slug ?? tedi.id,
+				descopeUserId: tedi.descopeUserId,
+				oldKeyId,
+				tediId: tedi.id,
+			});
+		} catch (error) {
+			console.warn(
+				`[Tedis] Descope access key rotation failed for ${tedi.id}`,
+				{ exception: safeExceptionTopology(error) },
+			);
+			throw createError(
+				ErrorCodes.BAD_GATEWAY,
+				"Descope access key rotation failed",
+			);
+		}
 
 		await storeEncryptedTediSecret(
 			masterKey,
