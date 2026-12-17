@@ -18,7 +18,7 @@ import {
 	getTenantId,
 	type JWTPayload,
 } from "@tedix/auth/types";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { bindBrowserAgentSeat } from "./browser-agent-seat";
 import {
 	getOrganizationByDescopeId,

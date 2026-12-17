@@ -31,9 +31,9 @@ vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
 	getAppBySlugForOrg: mocks.getAppBySlugForOrg,
 }));
 
-vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/member-memberships", async (importOriginal) => ({
 	...(await importOriginal<
-		typeof import("@tedix/db/queries/organization-members")
+		typeof import("@tedix/db/queries/member-memberships")
 	>()),
 	getOrganizationAggregatorGateways: mocks.getOrganizationAggregatorGateways,
 }));

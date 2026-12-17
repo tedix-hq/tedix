@@ -32,7 +32,7 @@ vi.mock("../mcp-governance", () => ({ mcpGovernanceContractRouter: {} }));
 vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	getKernelRuntimeRun: mocks.home,
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.member,
 }));
 vi.mock("../work-items-principal", () => ({ assertTediAccess: mocks.tedi }));

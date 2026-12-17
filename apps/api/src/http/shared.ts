@@ -51,7 +51,7 @@ export async function resolveMediaRouteOrgId(
 	if (isCrossTenantOverride) {
 		if (!payload.sub) return undefined;
 		const { getMemberAccessByUserId } =
-			await import("@tedix/db/queries/organization-members");
+			await import("@tedix/db/queries/member-reads");
 		const member = await getMemberAccessByUserId(db, org.id, payload.sub);
 		if (member?.status !== "active") return undefined;
 	}

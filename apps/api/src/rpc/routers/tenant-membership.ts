@@ -17,10 +17,8 @@ import { tenantMembershipContract } from "@tedix/api-contract/contracts/tenant-m
 import type { TenantMembership } from "@tedix/api-contract/schemas/tenant-membership";
 import type { getManagementClient } from "@tedix/auth/client";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import {
-	getMemberByUserId,
-	removeMember,
-} from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
+import { removeMember } from "@tedix/db/queries/organization-members";
 import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { AUTHZ } from "../orpc-authorization";

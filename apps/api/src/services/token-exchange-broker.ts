@@ -28,7 +28,7 @@ import {
 	buildInsertAuditEventStatement,
 	insertAuditEvent,
 } from "@tedix/db/queries/audit";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	buildInsertTokenExchangeGrantStatement,

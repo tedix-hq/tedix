@@ -7,7 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specification-policy";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import {
 	getOsWorkspaceProject,

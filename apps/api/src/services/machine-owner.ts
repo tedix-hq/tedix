@@ -1,5 +1,5 @@
 import { listMachineOwners } from "@tedix/db/queries/machines";
-import { getMemberByCanonicalUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import type { BaseContext } from "../rpc/orpc";
 
 type Deps = Pick<BaseContext, "db">;

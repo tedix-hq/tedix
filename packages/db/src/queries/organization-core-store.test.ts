@@ -13,7 +13,25 @@ import { workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
-import * as members from "./organization-members";
+import {
+	inviteMember,
+	acceptInvite,
+	updateMember,
+	updateMemberRole,
+	addMember,
+} from "./organization-members";
+import {
+	getMemberByCanonicalUserId,
+	getMembershipsByDescopeTenants,
+	getMemberAccessByUserId,
+	getMemberNameByUserId,
+	listTedisByMemberDescopeUserIds,
+} from "./member-reads";
+import {
+	getUserOsMemberships,
+	getUserOrganizationMemberships,
+	getOrganizationAggregatorGateways,
+} from "./member-memberships";
 import * as domains from "./organization-domains";
 import * as purpose from "./organization-purpose";
 import * as secrets from "./organization-secrets";
@@ -98,50 +116,41 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 
 		it("preserves invitations, tenant filters, JSON policy and owner guards", async () => {
-			const first = await members.inviteMember(
-				db,
-				"org-a",
-				"First@EXAMPLE.test",
-			);
-			const second = await members.inviteMember(
-				db,
-				"org-a",
-				"second@example.test",
-			);
+			const first = await inviteMember(db, "org-a", "First@EXAMPLE.test");
+			const second = await inviteMember(db, "org-a", "second@example.test");
 			expect(first.descopeUserId).not.toBe(second.descopeUserId);
 			expect(
-				(await members.acceptInvite(db, first.id, "subject", { name: "First" }))
-					.status,
+				(await acceptInvite(db, first.id, "subject", { name: "First" })).status,
 			).toBe("active");
-			await members.updateMember(db, first.id, {
+			await updateMember(db, first.id, {
 				userId: "person",
 				role: "owner",
 				customPermissions: ["apps:read"],
 			});
 			expect(
-				(await members.getMemberByCanonicalUserId(db, "org-a", "person"))
+				(await getMemberByCanonicalUserId(db, "org-a", "person"))
 					?.customPermissions,
 			).toEqual(["apps:read"]);
 			expect(
-				await members.updateMemberRole(db, "org-a", first.id, "member"),
+				await updateMemberRole(db, "org-a", first.id, "member"),
 			).toBeUndefined();
 			expect(
-				await members.updateMemberRole(db, "org-b", first.id, "admin"),
+				await updateMemberRole(db, "org-b", first.id, "admin"),
 			).toBeUndefined();
-			await members.addMember(db, {
+			await addMember(db, {
 				organizationId: "org-b",
 				descopeUserId: "subject",
 				email: "first@example.test",
 				status: "deactivated",
 			});
-			await members.addMember(db, {
+			await addMember(db, {
 				organizationId: "retired",
 				descopeUserId: "subject",
 				email: "first@example.test",
 			});
 			expect(
 				(
-					await members.getMembershipsByDescopeTenants(
+					await getMembershipsByDescopeTenants(
 						db,
 						["tenant-a", "tenant-b", "tenant-retired"],
 						"subject",
@@ -164,9 +173,9 @@ for (const store of ["d1", "postgres"] as const) {
 				},
 			]);
 			expect(
-				await members.getMemberAccessByUserId(db, "org-b", "subject"),
+				await getMemberAccessByUserId(db, "org-b", "subject"),
 			).toMatchObject({ status: "deactivated" });
-			expect(await members.getUserOsMemberships(db, "subject")).toEqual([
+			expect(await getUserOsMemberships(db, "subject")).toEqual([
 				{
 					organizationId: "org-a",
 					organizationName: "Alpha",
@@ -174,12 +183,10 @@ for (const store of ["d1", "postgres"] as const) {
 					organizationLogoUrl: null,
 				},
 			]);
-			expect(
-				await members.getUserOrganizationMemberships(db, "subject"),
-			).toHaveLength(2);
-			expect(await members.getMemberNameByUserId(db, "org-a", "subject")).toBe(
-				"First",
+			expect(await getUserOrganizationMemberships(db, "subject")).toHaveLength(
+				2,
 			);
+			expect(await getMemberNameByUserId(db, "org-a", "subject")).toBe("First");
 		});
 
 		it("filters gateway JSON booleans and keeps only live tedis", async () => {
@@ -205,7 +212,7 @@ for (const store of ["d1", "postgres"] as const) {
 				},
 			]);
 			expect(
-				await members.getOrganizationAggregatorGateways(db, ["org-a", "org-b"]),
+				await getOrganizationAggregatorGateways(db, ["org-a", "org-b"]),
 			).toEqual(
 				new Map([["org-a", { slug: "alpha-unified", customMcpDomain: null }]]),
 			);
@@ -227,7 +234,7 @@ for (const store of ["d1", "postgres"] as const) {
 				},
 			]);
 			expect(
-				await members.listTedisByMemberDescopeUserIds(db, "org-a", [
+				await listTedisByMemberDescopeUserIds(db, "org-a", [
 					"tedi-subject",
 					"retired-subject",
 				]),

@@ -2,9 +2,9 @@ import { assertDescopeOk } from "@tedix/auth/descope";
 import {
 	AlreadyActiveMemberError,
 	acceptInvite,
-	getMemberById,
 	inviteMember as inviteMemberD1,
 } from "@tedix/db/queries/organization-members";
+import { getMemberById } from "@tedix/db/queries/member-reads";
 import { getDescopeManagement } from "../../lib/descope-management";
 import {
 	assertCanAssignRole,

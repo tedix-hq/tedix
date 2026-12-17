@@ -16,7 +16,7 @@ import {
 	type Objective,
 	tediObjectivesContract,
 } from "@tedix/api-contract/contracts/tedi-objectives";
-import { getMemberByCanonicalUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import { getPurposeCharterById } from "@tedix/db/queries/organization-purpose";
 import {
 	createObjective,

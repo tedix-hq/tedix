@@ -26,7 +26,7 @@ const { lookup, membership, fetcher } = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: lookup,
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: membership,
 }));
 // Fixtures represent the owning auth layer's verified context; real RBAC and

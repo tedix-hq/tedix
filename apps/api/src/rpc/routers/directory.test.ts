@@ -21,12 +21,15 @@ const mocks = vi.hoisted(() => ({
 	getOrganizationSurfaceSignals: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/member-memberships", async (importOriginal) => ({
 	...(await importOriginal<
-		typeof import("@tedix/db/queries/organization-members")
+		typeof import("@tedix/db/queries/member-memberships")
 	>()),
 	getUserOrganizationMemberships: mocks.getUserOrganizationMemberships,
 	getOrganizationAggregatorGateways: mocks.getOrganizationAggregatorGateways,
+}));
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByUserId: mocks.getMemberByUserId,
 }));
 

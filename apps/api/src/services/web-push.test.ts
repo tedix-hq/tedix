@@ -32,8 +32,10 @@ vi.mock("@tedix/db/queries/kernel-conversations", () => ({
 vi.mock("@tedix/db/queries/os-workspaces/projects", () => ({
 	listOsWorkspaceProjects: vi.fn(async () => [{ projectId: "project-a" }]),
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.member,
+}));
+vi.mock("@tedix/db/queries/member-memberships", () => ({
 	getMembersByOrganization: mocks.members,
 }));
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({

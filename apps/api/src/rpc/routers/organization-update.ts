@@ -6,7 +6,7 @@ import { assertDescopeOk } from "@tedix/auth/descope";
 import { getDescopeManagement } from "../../lib/descope-management";
 import { validateEmbeddedTediSelection } from "../../services/embedded-tedi-selection";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
+import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import {
 	isSlugAvailable as checkSlugAvailable,
 	getOrganizationById,

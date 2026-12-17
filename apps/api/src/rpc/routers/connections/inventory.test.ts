@@ -55,10 +55,8 @@ vi.mock("@tedix/db/queries/connection-providers", async (original) => ({
 vi.mock("@tedix/db/queries/connection-instances", () => ({
 	listConnectionInstances: mocks.instances,
 }));
-vi.mock("@tedix/db/queries/organization-members", async (original) => ({
-	...(await original<
-		typeof import("@tedix/db/queries/organization-members")
-	>()),
+vi.mock("@tedix/db/queries/member-memberships", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/member-memberships")>()),
 	getUserOrganizationMemberships: vi.fn(async () => [
 		{
 			organizationId: "org-1",

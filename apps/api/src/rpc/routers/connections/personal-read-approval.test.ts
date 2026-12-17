@@ -40,7 +40,7 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 			? undefined
 			: { label: id, tokenSub: id, tokenIds: ["vault-slot"] },
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: async () => ({ status: "active", userId: "owner-id" }),
 }));
 vi.mock("@tedix/db/queries/tools", () => ({

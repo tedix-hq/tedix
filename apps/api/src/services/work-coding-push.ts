@@ -22,7 +22,7 @@ import {
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-reads";
 import {
 	hasVisiblePushConversation,
 	listPushConfigs,

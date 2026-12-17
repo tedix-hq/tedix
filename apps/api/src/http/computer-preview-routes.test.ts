@@ -12,7 +12,7 @@ vi.mock("@tedix/auth/jwt", async (original) => ({
 	),
 }));
 vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: () => ({}) }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberAccessByUserId: vi.fn(async (_db, orgId: string) =>
 		orgId === "own-org" ? { status: "active", role: "owner" } : null,
 	),

@@ -47,7 +47,7 @@ vi.mock("@tedix/db/queries/tools", async (load) => ({
 	...(await load<object>()),
 	getToolByIdForOrganization: mocks.tool,
 }));
-vi.mock("@tedix/db/queries/organization-members", async (load) => ({
+vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	...(await load<object>()),
 	getMemberByUserId: mocks.member,
 }));

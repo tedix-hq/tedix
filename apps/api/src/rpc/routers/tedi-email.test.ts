@@ -63,7 +63,7 @@ vi.mock("@tedix/db/queries/tedi-email/messages", async (importOriginal) => ({
 	findUniqueInboundTediEmailMessageIdentityByHeader: queries.byHeader,
 	countRecentInboundTediEmailMessages: queries.recentCount,
 }));
-vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	getActiveMemberByEmail: queries.member,
 }));

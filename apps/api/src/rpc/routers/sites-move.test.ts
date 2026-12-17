@@ -51,7 +51,7 @@ vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationById: mocks.getOrganizationById,
 	getOrganizationFeatures: mocks.getOrganizationFeatures,
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-memberships", () => ({
 	getOrganizationAggregatorGateways: mocks.getGateways,
 }));
 vi.mock("@tedix/db/queries/docs-sites/sites", () => ({

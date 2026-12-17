@@ -26,7 +26,7 @@ import {
 } from "@tedix/db/queries/api-keys";
 import { enqueueApiKeyUsage } from "../services/request-write-queue";
 import { hashApiKey, matchesIpOrCidr } from "@tedix/db/schema/api-keys";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import {
 	getOrganizationByDescopeId,
 	getOrganizationByExternalIdentity,

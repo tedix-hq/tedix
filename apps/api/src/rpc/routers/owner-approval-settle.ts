@@ -1,7 +1,7 @@
 import { TenantToolPolicyBoundDescriptorSchema } from "@tedix/api-contract/schemas/tenant-tool-policy";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approval-execution";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
 import { canonicalDigest, canonicalJson } from "../../lib/blueprint-digest";
 import { mayDecideWorkspaceConnection } from "../../services/os-app-connection";

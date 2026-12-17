@@ -12,7 +12,7 @@ vi.mock("@tedix/auth/connections", async (importOriginal) => ({
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationById: async () => ({ descopeTenantId: "tenant" }),
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-memberships", () => ({
 	getMembersByOrganization: async () => [],
 }));
 vi.mock("@tedix/db/utils/secrets-encryption", () => ({

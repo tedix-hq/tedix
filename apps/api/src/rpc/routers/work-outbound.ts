@@ -27,7 +27,7 @@ import {
 	outboundApprovalHistory,
 } from "@tedix/db/queries/work-items/outbound";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-import { getMemberByCanonicalUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
 import {
 	getUserConfig,

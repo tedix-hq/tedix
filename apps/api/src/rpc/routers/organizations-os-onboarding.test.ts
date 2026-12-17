@@ -73,11 +73,14 @@ vi.mock("../../lib/tedi-provisioning", () => ({
 	autoProvisionFirstTedi: mocks.autoProvisionFirstTedi,
 }));
 
-vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/organization-members")
-	>()),
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByUserId: mocks.getMemberByUserId,
+}));
+vi.mock("@tedix/db/queries/member-memberships", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/member-memberships")
+	>()),
 	getOrganizationAggregatorGateways: mocks.getOrganizationAggregatorGateways,
 }));
 

@@ -9,7 +9,7 @@ import {
 	OsUserPreferencesSchema,
 } from "@tedix/api-contract/schemas/user-settings";
 import { projectDeckCards } from "@tedix/api-contract/utils/deck-projection";
-import { getMemberByCanonicalUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import {
 	getUserConfig,
 	upsertUserConfig,

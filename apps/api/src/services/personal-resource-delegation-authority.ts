@@ -10,7 +10,7 @@ import type { CreatePersonalResourceDelegation } from "@tedix/api-contract/schem
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import {

@@ -21,7 +21,7 @@ vi.mock("@tedix/db/query-client", () => ({ createDbQueryClient: () => ({}) }));
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationByDescopeId: async () => ({ id: "local-org" }),
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberAccessByUserId: mocks.member,
 }));
 vi.mock("./services/workspace-output-storage", () => ({

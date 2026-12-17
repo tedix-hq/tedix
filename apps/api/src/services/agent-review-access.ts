@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/client";
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-reads";
 import { getProjectById } from "@tedix/db/queries/projects";
 import { hasProjectWorkItemReference } from "@tedix/db/queries/work-items/project-access";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";

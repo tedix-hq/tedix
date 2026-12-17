@@ -89,7 +89,7 @@ vi.mock("@tedix/db/queries/connection-instances", async (load) => ({
 	getConnectionInstance: mocks.account,
 	listConnectionInstances: mocks.ownAccounts,
 }));
-vi.mock("@tedix/db/queries/organization-members", async (load) => ({
+vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	...(await load<object>()),
 	getMemberByUserId: mocks.member,
 	getMemberAccessByUserId: mocks.membership,

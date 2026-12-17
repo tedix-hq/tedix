@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 	member: vi.fn(),
 	settle: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.member,
 }));
 vi.mock("@tedix/db/queries/kernel-run-reads", () => ({

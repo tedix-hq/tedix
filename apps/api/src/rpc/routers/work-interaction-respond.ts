@@ -25,7 +25,7 @@ import {
 	latestCardChangeRequest,
 	listCardRevisions,
 } from "@tedix/db/queries/work-items/card-revisions";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { expireWorkInteraction } from "@tedix/db/queries/work-items/interaction-expiry";

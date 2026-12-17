@@ -1,7 +1,7 @@
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-reads";
 import type { BaseContext } from "./context";
 
 /** Reuse the persisted row only when it matches the requested lookup key. */

@@ -21,10 +21,8 @@ const storage = vi.hoisted(() => ({
 	builders: vi.fn(),
 	agents: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/organization-members")
-	>()),
+vi.mock("@tedix/db/queries/member-seats", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-seats")>()),
 	countActiveBuilderSeats: storage.builders,
 }));
 vi.mock("@tedix/db/queries/billing/active-agents", async (importOriginal) => ({

@@ -18,7 +18,7 @@ import {
 	listOsWorkspaceOrganizationMemberRoles,
 	type OsWorkspacePermissionRows,
 } from "./os-collaborators";
-import { getMemberAccessByUserId } from "./organization-members";
+import { getMemberAccessByUserId } from "./member-reads";
 import { readAuthContextCacheVersion } from "./auth-context-cache";
 import {
 	computeEffectiveRoles,

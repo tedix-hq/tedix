@@ -21,7 +21,7 @@ vi.mock("@tedix/db/queries/tedi-reads", async (load) => ({
 vi.mock("@tedix/db/queries/audit", () => ({
 	insertAuditEvent: mocks.insertAuditEvent,
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: vi.fn(async () => ({ status: "active", role: "owner" })),
 }));
 vi.mock("@tedix/db/queries/skill-runs/reports", async (load) => ({

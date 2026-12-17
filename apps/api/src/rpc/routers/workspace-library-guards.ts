@@ -3,7 +3,7 @@ import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { type OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, userHoldsPermission } from "../orpc-authorization";

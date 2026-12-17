@@ -68,6 +68,9 @@ vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/organization-members")
 	>()),
 	addMember: mocks.addMember,
+}));
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByUserId: mocks.getMemberByUserId,
 }));
 vi.mock("@tedix/db/queries/users", async (importOriginal) => ({

@@ -1,4 +1,4 @@
-import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
+import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { coreDb } from "@tedix/db/core-store/scope";
 import type { WorkspaceEnv } from "./env";
 

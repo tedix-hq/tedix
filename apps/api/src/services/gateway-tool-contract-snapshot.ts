@@ -1,7 +1,7 @@
 import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import type { DbClient } from "@tedix/db/client";
 import { getAppsBySlugsWithTools } from "@tedix/db/queries/app-records";
-import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
+import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { listOrganizations } from "@tedix/db/queries/organizations";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 

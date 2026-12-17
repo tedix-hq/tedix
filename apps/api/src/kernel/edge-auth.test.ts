@@ -22,7 +22,7 @@ vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationByDescopeId: mocks.org,
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.member,
 	getMemberByCanonicalUserId: vi.fn(),
 }));

@@ -30,7 +30,7 @@ import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-reads";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import {
 	deleteRoutingModeSetting,

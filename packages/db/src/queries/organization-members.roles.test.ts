@@ -6,11 +6,9 @@ import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import {
-	countActiveBuilderSeats,
-	getMemberById,
-	updateMemberRole,
-} from "./organization-members";
+import { countActiveBuilderSeats } from "./member-seats";
+import { getMemberById } from "./member-reads";
+import { updateMemberRole } from "./organization-members";
 
 const ORG = "org-roles";
 let sqlite: DatabaseSync;

@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
 	client: vi.fn(),
 	run: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.member,
 }));
 vi.mock("@orpc/server", () => ({ createRouterClient: mocks.client }));

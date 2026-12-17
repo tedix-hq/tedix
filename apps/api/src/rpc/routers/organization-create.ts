@@ -6,10 +6,8 @@ import type { CreateOrganizationInput } from "@tedix/api-contract/schemas/organi
 import { descopeIssuer } from "@tedix/auth/principal-identity";
 import type { JWTPayload } from "@tedix/auth/types";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import {
-	addMember,
-	getMemberByUserId,
-} from "@tedix/db/queries/organization-members";
+import { addMember } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import {
 	bindOrganizationExternalIdentity,
 	isSlugAvailable as checkSlugAvailable,

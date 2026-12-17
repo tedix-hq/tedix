@@ -17,7 +17,7 @@ export async function hasActiveVoiceMembership(
 			{ getMemberByUserId, getMemberByCanonicalUserId },
 		] = await Promise.all([
 			import("@tedix/db/core-store/scope"),
-			import("@tedix/db/queries/organization-members"),
+			import("@tedix/db/queries/member-reads"),
 		]);
 		return await withCoreStore(env, async () => {
 			const db = coreDb(env);

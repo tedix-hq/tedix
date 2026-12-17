@@ -69,10 +69,8 @@ vi.mock("@tedix/db/queries/mcp-consent", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/mcp-consent")>()),
 	getMcpConsentResource: mocks.resource,
 }));
-vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/organization-members")
-	>()),
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMembershipsByDescopeTenants: async () => [
 		{
 			organizationId: "00000000-0000-4000-8000-000000000001",
@@ -81,6 +79,11 @@ vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
 			inboundClientPolicyJson: null,
 		},
 	],
+}));
+vi.mock("@tedix/db/queries/member-memberships", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/member-memberships")
+	>()),
 	getOrganizationAggregatorGateways: async () =>
 		new Map([["00000000-0000-4000-8000-000000000001", { slug: "example" }]]),
 }));

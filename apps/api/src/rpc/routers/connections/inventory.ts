@@ -17,7 +17,7 @@ import type {
 import { AUTHZ } from "../../orpc-authorization";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { getUserOrganizationMemberships } from "@tedix/db/queries/organization-members";
+import { getUserOrganizationMemberships } from "@tedix/db/queries/member-memberships";
 import { listPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import { readPersonalConnectionPolicies } from "@tedix/db/queries/personal-connection-grants";
 import {

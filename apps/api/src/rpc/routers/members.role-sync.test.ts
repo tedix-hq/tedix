@@ -16,11 +16,14 @@ const mocks = vi.hoisted(() => ({
 	removeMember: vi.fn(),
 }));
 
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
+	getMemberByIdForOrganization: mocks.getMemberById,
+}));
 vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/organization-members")
 	>()),
-	getMemberByIdForOrganization: mocks.getMemberById,
 	removeMember: mocks.removeMember,
 	updateMemberRole: mocks.updateMemberRole,
 }));

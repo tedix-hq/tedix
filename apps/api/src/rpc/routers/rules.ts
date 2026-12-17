@@ -3,7 +3,7 @@ import type { MemoryRevision } from "@tedix/agent-governance/types";
 import { rulesContract } from "@tedix/api-contract/contracts/rules";
 import type { Rule } from "@tedix/api-contract/schemas/rules";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { getMemberByCanonicalUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import { getRule, listRules } from "@tedix/db/queries/memory-graph/rules";
 import {
 	OrganizationMemoryAdapter,

@@ -7,7 +7,7 @@ import { getTediById } from "@tedix/db/queries/tedi-reads";
 import {
 	getMemberAccessByUserId,
 	getMemberByCanonicalUserId,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-reads";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";

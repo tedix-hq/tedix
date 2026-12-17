@@ -5,7 +5,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	getMemberByUserId,
 	getMemberByCanonicalUserId,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-reads";
 
 import {
 	pendingFilingLessons,

@@ -1,6 +1,6 @@
 import type { ArtifactReleaseReview } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 import { parseOwnedReadObservations } from "@tedix/mcp-shared/read-observation-receipt";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getTediArtifact } from "@tedix/db/queries/cognitive-runtime";
 import { getTediRuntimeEventById } from "@tedix/db/queries/tedi-runtime-events";
 import { isTediConversationDeleted } from "@tedix/db/queries/tedi-conversations";

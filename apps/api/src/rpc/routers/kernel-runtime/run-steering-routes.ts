@@ -3,7 +3,7 @@ import { steeringWithdrawalEventId } from "@tedix/db/queries/kernel-runtime-stee
 import { insertKernelRuntimeEvent } from "../kernel/run-store";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { deriveApprovalAuthority } from "../kernel/context-app-capabilities";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { ensureHomeConversationAccess } from "../kernel/run-store";

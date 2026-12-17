@@ -19,7 +19,7 @@ vi.mock("@tedix/db/queries/apps", async (original) => ({
 	getAppsByOrganization: gatewayMocks.records,
 	getAppBySlug: gatewayMocks.appBySlug,
 }));
-vi.mock("@tedix/db/queries/organization-members", async (original) => ({
+vi.mock("@tedix/db/queries/member-memberships", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getOrganizationAggregatorGateways: gatewayMocks.gateways,
 }));

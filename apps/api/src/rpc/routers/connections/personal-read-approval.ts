@@ -15,7 +15,7 @@ import {
 } from "@tedix/db/queries/owner-tool-approval-execution";
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";

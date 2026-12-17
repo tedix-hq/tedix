@@ -6,7 +6,7 @@ import { extractJwtScopes } from "@tedix/auth/types";
 import { extractTokenFromCookie } from "@tedix/auth/utils";
 import { recordApprovalExecutionReceipt } from "@tedix/db/queries/approval-simulations";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import {
 	continueOwnerToolApprovalExecution,

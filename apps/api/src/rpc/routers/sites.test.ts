@@ -76,7 +76,7 @@ vi.mock("@tedix/db/queries/apps", () => mocks);
 vi.mock("@tedix/db/queries/cms-deprovision-operations", partial);
 vi.mock("@tedix/db/queries/cms-domain-claims", () => mocks);
 vi.mock("@tedix/db/queries/cms-sites", () => mocks);
-vi.mock("@tedix/db/queries/organization-members", () => mocks);
+vi.mock("@tedix/db/queries/member-memberships", () => mocks);
 vi.mock("@tedix/db/queries/organizations", () => mocks);
 vi.mock("@tedix/db/queries/site-versions", () => mocks);
 vi.mock("@tedix/db/queries/tenant-bundles", () => mocks);

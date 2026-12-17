@@ -6,7 +6,7 @@ import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-iden
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-reads";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import {
 	assertTediAccess,

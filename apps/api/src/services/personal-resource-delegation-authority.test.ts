@@ -5,7 +5,7 @@ import * as tools from "@tedix/db/queries/tools";
 import { fetchTediToken } from "../rpc/routers/connections/credentials-tedi";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as accounts from "@tedix/db/queries/connection-instances";
-import * as members from "@tedix/db/queries/organization-members";
+import * as members from "@tedix/db/queries/member-reads";
 import * as resources from "@tedix/db/queries/os-workspaces/resources";
 import * as workspaces from "@tedix/db/queries/os-workspaces/workspaces";
 import * as tedis from "@tedix/db/queries/tedi-reads";

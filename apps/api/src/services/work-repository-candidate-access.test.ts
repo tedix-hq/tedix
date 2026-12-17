@@ -28,7 +28,7 @@ vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 vi.mock("@tedix/db/queries/work-items/attempt-repository", () => ({
 	getWorkAttemptRepositoryAdmission: mocks.admission,
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberAccessByUserId: mocks.member,
 	getMemberByCanonicalUserId: mocks.canonicalMember,
 }));

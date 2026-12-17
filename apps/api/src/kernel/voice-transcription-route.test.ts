@@ -12,7 +12,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { suspendBrowserAgentSeat } from "@tedix/db/queries/organization-members";
+import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

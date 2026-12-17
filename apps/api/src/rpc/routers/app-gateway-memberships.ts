@@ -4,7 +4,7 @@ import type { DbClient } from "@tedix/db/client";
 import { aggregateAppEntryMatches } from "@tedix/db/queries/aggregate-app-links";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { setAppGatewayMembership } from "@tedix/db/queries/app-gateway-membership";
-import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
+import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";

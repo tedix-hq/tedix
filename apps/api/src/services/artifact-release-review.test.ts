@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
 	sha256Hex: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.getMember,
 }));
 vi.mock("@tedix/db/queries/cognitive-runtime", () => ({

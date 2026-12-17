@@ -10,7 +10,7 @@
 import { createInitializedWorkspace } from "./workspace-document-owner";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { getMemberNameByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberNameByUserId } from "@tedix/db/queries/member-reads";
 import {
 	createOsWorkspace,
 	getOsWorkspaceByName,

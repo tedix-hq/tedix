@@ -21,7 +21,7 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 		tokenSub: "subject",
 	}),
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberAccessByUserId: chat.member,
 }));
 vi.mock("@tedix/db/queries/os-workspace-access", () => ({

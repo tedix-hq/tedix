@@ -663,7 +663,7 @@ async function resolveVaultToken(
 		const { getOrganizationById } =
 			await import("@tedix/db/queries/organizations");
 		const { getMembersByOrganization } =
-			await import("@tedix/db/queries/organization-members");
+			await import("@tedix/db/queries/member-memberships");
 
 		const descopeClient = getManagementClient({
 			DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,

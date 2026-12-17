@@ -11,7 +11,7 @@ import {
 	getConnectionProviderByDescopeAppId,
 	getConnectionProviderIssuerPin,
 } from "@tedix/db/queries/connection-providers";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { assertOrganizationConnectionResourceArguments } from "../../../services/connection-resource-policy";
 import {

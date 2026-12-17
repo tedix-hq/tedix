@@ -1,7 +1,7 @@
 import {
 	getMemberByUserId,
 	getMemberByCanonicalUserId,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-reads";
 import { getOsShareGrantApprover } from "@tedix/db/queries/os-shares";
 import { workspaceSkillCollaboration } from "./workspace-skill-collaboration";
 import {

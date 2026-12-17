@@ -61,10 +61,8 @@ vi.mock(
 			mocks.listActiveSkillPersonalResourceDelegations,
 	}),
 );
-vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/organization-members")
-	>()),
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByUserId: mocks.getMemberByUserId,
 }));
 vi.mock("../../services/tedi-mcp-access", async (importOriginal) => ({

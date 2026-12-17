@@ -3,7 +3,7 @@ import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "../../../../../packages/db/src/test/d1-facade";
-import * as members from "@tedix/db/queries/organization-members";
+import * as members from "@tedix/db/queries/member-reads";
 import * as accounts from "@tedix/db/queries/connection-instances";
 import * as resources from "@tedix/db/queries/os-workspaces/resources";
 import * as workspaces from "@tedix/db/queries/os-workspaces/workspaces";

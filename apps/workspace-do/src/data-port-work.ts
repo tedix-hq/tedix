@@ -33,7 +33,7 @@ import type { Project } from "@tedix/db/schema/projects";
 import { listFactoryHealth } from "@tedix/db/queries/factories/health";
 import { factoryTimestampMs } from "@tedix/db/queries/factories/verdict";
 import { listWorkflowRunEpochEvidence } from "@tedix/db/queries/skill-run-epochs";
-import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specification-policy";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";

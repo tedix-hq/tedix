@@ -23,7 +23,7 @@ vi.mock("../services/default-connection-reference", async (original) => ({
 	>()),
 	readDefaultRepositoryCredential: mocks.defaultCredential,
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.member,
 }));
 vi.mock("./conversation-access", () => ({

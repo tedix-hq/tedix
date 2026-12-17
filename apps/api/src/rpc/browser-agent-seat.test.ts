@@ -2,7 +2,7 @@ import { call, os } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { createDbClient } from "@tedix/db/client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { suspendBrowserAgentSeat } from "@tedix/db/queries/organization-members";
+import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
 import { organizations } from "@tedix/db/schema/organizations";
 import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

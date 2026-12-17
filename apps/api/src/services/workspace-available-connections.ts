@@ -6,7 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/workspace-available-connections";
 import { readConnectionsOverview } from "../rpc/routers/connections/inventory";
 import { createContext, type BaseContext } from "../rpc/context";
-import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 

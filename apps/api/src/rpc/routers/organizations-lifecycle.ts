@@ -17,10 +17,12 @@ import { deleteApp, getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { deleteMcpServerRegistration } from "../../lib/provider-facts-cache";
 import {
 	addMember,
-	getMemberByCanonicalUserId,
-	getMemberByUserId,
 	updateMember,
 } from "@tedix/db/queries/organization-members";
+import {
+	getMemberByCanonicalUserId,
+	getMemberByUserId,
+} from "@tedix/db/queries/member-reads";
 import {
 	bindOrganizationExternalIdentity,
 	createOrganization,

@@ -44,7 +44,7 @@ import {
 	listMachineDevices,
 	revokeMachineDevice,
 } from "@tedix/db/queries/machine-devices";
-import { getMemberNameByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberNameByUserId } from "@tedix/db/queries/member-reads";
 import { reviewHomeMachineWrite } from "../../services/home-machine-write";
 import {
 	disconnectMachineDevice,

@@ -6,7 +6,7 @@ import { decisionSourcesReview } from "@tedix/db/queries/work-items/decision-sou
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { outboundRouter } from "./work-outbound";
 import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";

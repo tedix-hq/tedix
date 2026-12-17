@@ -10,7 +10,7 @@ import { getManagementClient } from "@tedix/auth/client";
 import { getAssignedAppRoles } from "@tedix/auth/fga";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { listActiveSkillPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import {
 	listInFlightSkillRuns,

@@ -57,7 +57,7 @@ vi.mock("@tedix/db/queries/approval-simulations", async (load) => ({
 	...(await load<object>()),
 	recordApprovalExecutionReceipt: mocks.recordApprovalExecutionReceipt,
 }));
-vi.mock("@tedix/db/queries/organization-members", async (load) => ({
+vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	...(await load<object>()),
 	getMemberByUserId: mocks.getMemberByUserId,
 }));

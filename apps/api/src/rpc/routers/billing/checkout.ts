@@ -12,7 +12,7 @@ import {
 	getActiveBillingPlanByKey,
 	getBillingEntitlement,
 } from "@tedix/db/queries/billing/plans";
-import { countActiveBuilderSeats } from "@tedix/db/queries/organization-members";
+import { countActiveBuilderSeats } from "@tedix/db/queries/member-seats";
 import {
 	buildBillingSettingsUrl,
 	requireOsReturnUrl,

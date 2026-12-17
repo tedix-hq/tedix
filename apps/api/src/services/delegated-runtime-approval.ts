@@ -6,7 +6,7 @@ import {
 	delegatedApprover,
 	independentApprovalActor,
 } from "@tedix/db/queries/work-items/delegated-approvals";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor-owner-tool";

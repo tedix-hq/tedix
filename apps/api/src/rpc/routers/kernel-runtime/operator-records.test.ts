@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 vi.mock("@tedix/db/queries/personal-request-consent", () => ({
 	getPersonalRequestConsent: mocks.consent,
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.member,
 }));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({

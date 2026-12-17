@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: () => ({}) }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: async () => ({ status: "active", userId: "user-1" }),
 }));
 vi.mock("@tedix/db/queries/os-workspace-access", () => ({

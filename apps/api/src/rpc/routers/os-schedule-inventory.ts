@@ -9,7 +9,7 @@ import type {
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { listTriggeredRuntimeApps } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
 import {

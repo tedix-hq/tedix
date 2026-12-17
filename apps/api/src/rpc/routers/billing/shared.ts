@@ -20,7 +20,7 @@ import {
 	listMemberCreditTopUps,
 } from "@tedix/db/queries/billing/credit-limits";
 import { getBillingEntitlement } from "@tedix/db/queries/billing/plans";
-import { getMembersByOrganization } from "@tedix/db/queries/organization-members";
+import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
 import { type BaseContext } from "../../orpc";

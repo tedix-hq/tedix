@@ -13,7 +13,7 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 vi.mock("@tedix/db/queries/projects", () => ({
 	getProjectById: mocks.project,
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByCanonicalUserId: mocks.member,
 	getMemberByUserId: mocks.member,
 }));

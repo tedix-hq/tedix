@@ -7,10 +7,8 @@ import {
 } from "@tedix/api-contract/schemas/work-proposal-triage";
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
-import {
-	getMemberByCanonicalUserId,
-	getMembersByOrganization,
-} from "@tedix/db/queries/organization-members";
+import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
+import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { getObjectiveById } from "@tedix/db/queries/tedi-objectives";

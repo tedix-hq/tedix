@@ -3,7 +3,7 @@ import {
 	StewardCloseoutTargetsSchema,
 	type StewardCloseoutTargets,
 } from "@tedix/api-contract/schemas/steward-closeout";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { createJevContextRanker } from "./jev-context-ranking";

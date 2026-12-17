@@ -60,10 +60,8 @@ vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
 	getPersonalOrganization: personalAuthMocks.getPersonalOrganization,
 }));
 
-vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/organization-members")
-	>()),
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByUserId: personalAuthMocks.getMemberByUserId,
 	getMemberByCanonicalUserId: personalAuthMocks.getMemberByCanonicalUserId,
 }));

@@ -7,7 +7,7 @@ import {
 	WorkspacePublishAppDraftSchema,
 } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { workspaceHighestApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";

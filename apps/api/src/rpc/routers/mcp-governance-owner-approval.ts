@@ -8,7 +8,7 @@ import {
 	findPendingOwnerToolApproval,
 	getApprovalAnchor,
 } from "@tedix/db/queries/owner-tool-approval-execution";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import {

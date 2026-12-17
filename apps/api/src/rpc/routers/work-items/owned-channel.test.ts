@@ -13,10 +13,8 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", async (original) => ({
 	>()),
 	getWorkItemById: mocks.item,
 }));
-vi.mock("@tedix/db/queries/organization-members", async (original) => ({
-	...(await original<
-		typeof import("@tedix/db/queries/organization-members")
-	>()),
+vi.mock("@tedix/db/queries/member-reads", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByCanonicalUserId: mocks.member,
 	getMemberByUserId: mocks.member,
 }));

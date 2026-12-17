@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 	create: vi.fn(),
 	get: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organization-members", async (load) => ({
+vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	...(await load<object>()),
 	getMemberByUserId: mocks.member,
 }));

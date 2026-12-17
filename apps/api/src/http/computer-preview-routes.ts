@@ -88,7 +88,7 @@ async function authorizeBrowser(c: PreviewContext, orgId: string) {
 	if (!user) return null;
 	const { coreDb } = await import("@tedix/db/core-store/scope");
 	const { getMemberAccessByUserId } =
-		await import("@tedix/db/queries/organization-members");
+		await import("@tedix/db/queries/member-reads");
 	const member = await getMemberAccessByUserId(coreDb(c.env), orgId, user.sub);
 	return member?.status === "active" &&
 		(member.role === "owner" || member.role === "admin")

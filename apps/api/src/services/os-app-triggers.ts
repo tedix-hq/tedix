@@ -33,7 +33,7 @@ import { ROLE_PERMISSION_GRANTS, type Role } from "@tedix/auth/rbac";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { type DbQueryClient } from "@tedix/db/query-client";
 import { agentReviewProjectId } from "./agent-review-config";
-import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { getOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import {
 	getOsGadget,

@@ -64,8 +64,7 @@ export async function requireLayoutOwner(
 			ErrorCodes.FORBIDDEN,
 			"A personal layout requires its human owner or their own active personal tedi",
 		);
-	const { getMemberByUserId } =
-		await import("@tedix/db/queries/organization-members");
+	const { getMemberByUserId } = await import("@tedix/db/queries/member-reads");
 	const member = await getMemberByUserId(context.db, organizationId, subject);
 	if (member?.status !== "active" || !member.userId)
 		throw createError(

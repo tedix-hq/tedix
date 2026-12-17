@@ -12,7 +12,7 @@ import * as conversationCapabilityQueries from "@tedix/db/queries/conversation-c
 import * as skillCrudQueries from "@tedix/db/queries/cognitive/skill-crud";
 import * as tediQueries from "@tedix/db/queries/tedi-roster";
 import * as workItemQueries from "@tedix/db/queries/work-items/work-item-reads";
-import * as memberQueries from "@tedix/db/queries/organization-members";
+import * as memberQueries from "@tedix/db/queries/member-reads";
 import * as rationaleQueries from "@tedix/db/queries/rationale-records";
 import { kernelRuntimeEvents, memoryFacts, workItems } from "@tedix/db/schema";
 import type { MemoryFact } from "@tedix/db/schema/memory-graph";

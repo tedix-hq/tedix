@@ -13,7 +13,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const member = vi.hoisted(() => vi.fn());
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByCanonicalUserId: member,
 	getMemberByUserId: member,
 }));

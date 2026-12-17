@@ -8,7 +8,7 @@
  */
 
 import type { DbClient } from "@tedix/db/client";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 
 export interface OpenWorkRequest {

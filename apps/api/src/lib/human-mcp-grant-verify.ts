@@ -6,10 +6,8 @@ import type {
 import { searchDescopeMcpServerClients } from "@tedix/auth/aih-client";
 import { getManagementClient } from "@tedix/auth/client";
 import type { DbClient } from "@tedix/db/client";
-import {
-	getMembershipsByDescopeTenants,
-	getOrganizationAggregatorGateways,
-} from "@tedix/db/queries/organization-members";
+import { getMembershipsByDescopeTenants } from "@tedix/db/queries/member-reads";
+import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import {
 	type getMcpConsentResource,
 	listMcpConsentGrants,

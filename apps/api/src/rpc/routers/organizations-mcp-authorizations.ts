@@ -3,7 +3,7 @@ import { osAudit } from "../os-audit";
 import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { createDbSession } from "@tedix/db/client";
-import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
+import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import {
 	getMcpConsentResource,
 	listMcpConsentGrantClientsForTenant,

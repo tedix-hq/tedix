@@ -9,7 +9,7 @@
 
 import { implement } from "@orpc/server";
 import { tediEmailContract } from "@tedix/api-contract/contracts/tedi-email";
-import { getActiveMemberByEmail } from "@tedix/db/queries/organization-members";
+import { getActiveMemberByEmail } from "@tedix/db/queries/member-reads";
 import { getActiveTediEmailAddressByAddress } from "@tedix/db/queries/tedi-email/addresses";
 import { ingestInboundTediEmail } from "@tedix/db/queries/tedi-email/delivery";
 import { recordTediEmailOutcome } from "@tedix/db/queries/tedi-email/events";

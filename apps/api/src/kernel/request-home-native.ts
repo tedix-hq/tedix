@@ -7,7 +7,7 @@ import {
 	listSubmissionsByRun,
 	listAttemptsBySubmission,
 } from "@tedix/db/queries/runtime-submissions/read-models";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import {
 	getKernelRequest,
 	projectKernelRequestOnHomeRun,

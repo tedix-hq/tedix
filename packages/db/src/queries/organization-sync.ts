@@ -19,13 +19,8 @@ import type {
 } from "../schema/organization-members";
 import type { Organization } from "../schema/organizations";
 import type { User } from "../schema/users";
-import {
-	acceptInvite,
-	addMember,
-	getMemberByCanonicalUserId,
-	getMemberByUserId,
-	updateMember,
-} from "./organization-members";
+import { acceptInvite, addMember, updateMember } from "./organization-members";
+import { getMemberByCanonicalUserId, getMemberByUserId } from "./member-reads";
 import {
 	createOrganization,
 	bindOrganizationExternalIdentity,

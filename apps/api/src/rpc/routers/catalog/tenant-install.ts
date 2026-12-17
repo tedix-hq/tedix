@@ -11,7 +11,7 @@ import {
 	getCatalogScanBacklogSummary,
 } from "@tedix/db/queries/catalog/health-metrics";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
+import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { getAppById } from "@tedix/db/queries/app-records";
 import { installFromCatalog } from "@tedix/db/queries/catalog/install";
 import { InstallTenantMcpAppInputSchema } from "@tedix/api-contract/schemas/catalog-install";

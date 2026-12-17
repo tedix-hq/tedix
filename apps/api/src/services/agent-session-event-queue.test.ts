@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
 const owner = { organizationId: "org-example", userId: "user-ada" };
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/query-client", () => ({ createDbQueryClient: () => ({}) }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByCanonicalUserId: async (_db: unknown, org: string, user: string) =>
 		org === "org-example" && user === "user-ada"
 			? {

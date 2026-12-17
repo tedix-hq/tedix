@@ -25,10 +25,8 @@ const members = vi.hoisted(
 		>(),
 );
 
-vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/organization-members")
-	>()),
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByCanonicalUserId: vi.fn(
 		async (_db: unknown, organizationId: string, userId: string) =>
 			members.get(`${organizationId}:${userId}`),

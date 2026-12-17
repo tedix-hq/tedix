@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-reads";
 import type { BaseContext } from "./context";
 import type { BrowserAgentSeat } from "@tedix/api-contract/schemas/browser-agent-seat";
 

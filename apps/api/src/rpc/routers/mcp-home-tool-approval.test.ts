@@ -18,7 +18,7 @@ vi.mock("@tedix/db/queries/owner-tool-approval-execution", async (load) => ({
 	...(await load<object>()),
 	consumeHomeToolApprovalCall: mocks.consume,
 }));
-vi.mock("@tedix/db/queries/organization-members", async (load) => ({
+vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	...(await load<object>()),
 	getMemberByUserId: mocks.member,
 }));

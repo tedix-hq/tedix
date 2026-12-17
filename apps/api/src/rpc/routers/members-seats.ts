@@ -1,9 +1,9 @@
 import { assertDescopeOk } from "@tedix/auth/descope";
+import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";
 import {
-	getMemberByIdForOrganization,
 	setMemberIdentity,
 	suspendBrowserAgentSeat,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-seats";
 import { getDescopeManagement } from "../../lib/descope-management";
 import {
 	assertCanManageTarget,

@@ -14,7 +14,7 @@ import {
 import {
 	getMemberByUserId,
 	getMemberByCanonicalUserId,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-reads";
 import { AUTHZ } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 import { type BaseContext } from "../orpc";

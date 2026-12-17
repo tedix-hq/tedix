@@ -2,7 +2,7 @@ import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { SensitiveDataEgressApprovalSchema } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import { PLATFORM_APPROVAL_TRANSPORT } from "@tedix/api-contract/schemas/work-platform-approval";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { findAgentApprovalWork } from "@tedix/db/queries/work-items/attempt-reads";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
 import { getOrganizationById } from "@tedix/db/queries/organizations";

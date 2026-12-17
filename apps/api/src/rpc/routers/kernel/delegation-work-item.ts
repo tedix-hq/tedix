@@ -23,7 +23,7 @@ import {
 import { recordGivenWorkRiskApproval } from "@tedix/db/queries/work-items/risk-approvals";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import type { WorkItem } from "@tedix/db/schema/work-items";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { findRequestContextProjectId } from "@tedix/db/queries/projects";
 import {
 	findWorkItemsBlockedBy,

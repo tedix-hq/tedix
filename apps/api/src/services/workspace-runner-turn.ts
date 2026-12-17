@@ -15,7 +15,7 @@ import {
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { listMachines, listMachineOwners } from "@tedix/db/queries/machines";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";

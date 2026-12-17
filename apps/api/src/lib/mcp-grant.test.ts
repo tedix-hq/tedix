@@ -82,7 +82,7 @@ vi.mock("@tedix/db/queries/mcp-consent", () => ({
 			mcpServerId: key.mcpServerId,
 		});
 		if (!resource) return null;
-		const members = await import("@tedix/db/queries/organization-members");
+		const members = await import("@tedix/db/queries/member-reads");
 		const memberships = await members.getMembershipsByDescopeTenants(
 			db as never,
 			key.targetOrganization === undefined
@@ -130,7 +130,7 @@ vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
 	).isOrganizationOffboarding,
 	getOrganizationByDescopeId: mocks.getOrganizationByDescopeId,
 }));
-vi.mock("@tedix/db/queries/organization-members", () => ({
+vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.getMemberByUserId,
 	// The batched production query, expressed through the per-row mocks so
 	// every organization and member case covers both lookups.
@@ -160,6 +160,8 @@ vi.mock("@tedix/db/queries/organization-members", () => ({
 		}
 		return rows;
 	},
+}));
+vi.mock("@tedix/db/queries/member-memberships", () => ({
 	getOrganizationAggregatorGateways: mocks.getOrganizationAggregatorGateways,
 }));
 vi.mock("@tedix/auth/client", () => ({

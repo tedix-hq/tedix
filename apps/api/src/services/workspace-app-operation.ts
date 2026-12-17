@@ -5,7 +5,7 @@ import {
 	WorkspaceListAppOperationsSchema,
 	WorkspaceRunAppOperationSchema,
 } from "@tedix/api-contract/schemas/workspace-app-operation";
-import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { createContext } from "../rpc/context";
 
 /**

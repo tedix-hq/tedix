@@ -33,7 +33,7 @@ import {
 	recordApiKeyUsageBatch,
 } from "./queries/api-keys";
 import { getOrganizationById } from "./queries/organizations";
-import { getMemberByUserId } from "./queries/organization-members";
+import { getMemberByUserId } from "./queries/member-reads";
 import { getAppBySlugForOrg } from "./queries/apps";
 import { resolvePrincipalIdentity } from "./queries/principal-identities";
 import { readIdentityRoutingCacheVersion } from "./queries/auth-context-cache";

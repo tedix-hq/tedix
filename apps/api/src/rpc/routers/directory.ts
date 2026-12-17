@@ -6,7 +6,7 @@ import type { JWTPayload } from "@tedix/auth/types";
 import {
 	getOrganizationAggregatorGateways,
 	getUserOrganizationMemberships,
-} from "@tedix/db/queries/organization-members";
+} from "@tedix/db/queries/member-memberships";
 import {
 	getOrganizationById,
 	isOrganizationOffboarding,

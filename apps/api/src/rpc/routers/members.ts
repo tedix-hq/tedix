@@ -11,9 +11,11 @@ import {
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	getMemberByIdForOrganization,
-	getMembersByOrganization,
 	listMemberRepresentatives,
 	listTedisByMemberDescopeUserIds,
+} from "@tedix/db/queries/member-reads";
+import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
+import {
 	removeMember as removeMemberD1,
 	setMemberPermissions as setMemberPermissionsD1,
 	updateMemberRole as updateMemberRoleD1,

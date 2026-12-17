@@ -31,10 +31,8 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "@tedix/db/client";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import {
-	getMemberByUserId,
-	getMembersByOrganization,
-} from "@tedix/db/queries/organization-members";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
+import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
 import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor-owner-tool";
 import { sendOpsAlert } from "./ops-alert-egress";
 

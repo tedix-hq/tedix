@@ -65,7 +65,7 @@ vi.mock("@tedix/db/queries/audit", async (load) => ({
 	...(await load<object>()),
 	insertAuditEvent: mocks.audit,
 }));
-vi.mock("@tedix/db/queries/organization-members", async (load) => ({
+vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	...(await load<object>()),
 	getMemberByUserId: mocks.member,
 }));

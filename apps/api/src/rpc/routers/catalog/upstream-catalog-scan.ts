@@ -78,7 +78,7 @@ export async function resolveCatalogScanHeaders(
 			const { fetchConnectionToken, fetchTenantConnectionToken } =
 				await import("@tedix/auth/connections");
 			const { getMembersByOrganization } =
-				await import("@tedix/db/queries/organization-members");
+				await import("@tedix/db/queries/member-memberships");
 			const { getOrganizationById } =
 				await import("@tedix/db/queries/organizations");
 			const descopeClient = getManagementClient({

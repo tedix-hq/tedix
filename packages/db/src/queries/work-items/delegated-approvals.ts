@@ -12,7 +12,7 @@ import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approv
 import type { DbQueryClient } from "../../query-client";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import { getMemberByCanonicalUserId } from "../organization-members";
+import { getMemberByCanonicalUserId } from "../member-reads";
 import { getOrganizationById } from "../organizations";
 import { prefixedColumns } from "../../utils/select";
 import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";

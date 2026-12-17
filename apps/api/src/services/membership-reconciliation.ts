@@ -1,7 +1,7 @@
 import type { MembershipDivergence } from "@tedix/api-contract/schemas/organization";
 import { assertDescopeOk } from "@tedix/auth/descope";
 import type { DbClient } from "@tedix/db/client";
-import { getMembersByOrganization } from "@tedix/db/queries/organization-members";
+import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
 import type { getDescopeManagement } from "../lib/descope-management";
 import { createError, ErrorCodes } from "../rpc/orpc";
 
