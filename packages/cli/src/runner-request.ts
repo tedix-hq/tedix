@@ -16,8 +16,8 @@ import { selectAuto } from "./runner-reassignment";
 
 /**
  * Starts the Work Item a person asked for in chat when its request arrives,
- * also in the middle of a pass, and without waiting in the call queue. An
- * expired run goes through the normal admission checks for retained Work.
+ * also in the middle of a pass, and without waiting in the call queue. A
+ * failed or expired run goes through the normal admission checks for retained Work.
  * On shutdown or update, return false so the request stays in the folder
  * for the replacement runner.
  */
@@ -96,7 +96,7 @@ export async function startRequestedWork(
 			if (
 				item &&
 				record?.phase === "deferred" &&
-				record.outcome === "expired"
+				(record.outcome === "expired" || record.outcome === "failed")
 			) {
 				await runner.routing.refresh();
 				if (runner.policy.startupCredits)
