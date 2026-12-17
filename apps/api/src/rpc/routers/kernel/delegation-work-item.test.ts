@@ -184,23 +184,49 @@ describe("delegation Work Item heartbeats", () => {
 	// A settled or replaced attempt rejects its stale fence, and that refusal
 	// must never take down run progress reporting.
 	it("does not renew execution authority or touch attempt storage", async () => {
+		// The Work Item has an active Attempt for this child run, so a renewal
+		// path would find something to update.
+		const attempts = [
+			{ id: "attempt-1", runId: "child-9", runtimeState: "running" },
+		];
+		let limitCall = 0;
 		const selectChain = {
 			from: () => selectChain,
 			where: () => selectChain,
 			orderBy: () => selectChain,
-			limit: () => Promise.resolve([]),
+			limit: () =>
+				Promise.resolve(
+					limitCall++ === 0
+						? []
+						: limitCall === 2
+							? [{ id: "wi-42" }]
+							: attempts,
+				),
+			then: (resolve: (value: unknown[]) => unknown) =>
+				Promise.resolve(attempts).then(resolve),
 		};
+		const inserted: unknown[] = [];
+		const attemptWrites: unknown[] = [];
 		const context = {
 			db: {
+				batch: (queries: PromiseLike<unknown>[]) => Promise.all(queries),
 				select: () => selectChain,
 				insert: () => ({
-					values: () => ({
-						onConflictDoNothing: () => ({
-							returning: () => Promise.resolve([{ id: "comment-1" }]),
-						}),
-					}),
+					values: (value: unknown) => {
+						inserted.push(value);
+						return {
+							onConflictDoNothing: () => ({
+								returning: () => Promise.resolve([{ id: "comment-1" }]),
+							}),
+						};
+					},
 				}),
-				update: () => {
+				update: (table: unknown) => {
+					attemptWrites.push(table);
+					throw new Error("stale lease");
+				},
+				delete: (table: unknown) => {
+					attemptWrites.push(table);
 					throw new Error("stale lease");
 				},
 			},
@@ -217,6 +243,12 @@ describe("delegation Work Item heartbeats", () => {
 				workItemId: "wi-42",
 			}),
 		).resolves.toBeUndefined();
+		expect(attemptWrites).toEqual([]);
+		expect(inserted).toContainEqual(
+			expect.objectContaining({
+				id: "wi-42:heartbeat:2026-08-03T21:05:00.000Z",
+			}),
+		);
 	});
 });
 
