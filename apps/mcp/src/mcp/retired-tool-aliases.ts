@@ -325,6 +325,11 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "list_personal_agent_value",
 		endpoint: "personalAgentInbound/value",
 	},
+	// Retired rationale-records tool names.
+	chain_rationale_records: {
+		current: "get_rationale_chain",
+		endpoint: "rationaleRecords/chain",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",

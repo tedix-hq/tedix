@@ -163,7 +163,11 @@ export const rationaleRecordsContract = oc
 				summary: "Get rationale chain",
 				description:
 					"Get the recent decision chain for a tedi, showing patterns and reasoning evolution.",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: {
+					tool: "get_rationale_chain",
+					renameFrom: "chain_rationale_records",
+					scope: "mcp:memory.read",
+				},
 			})
 			.input(
 				z.object({
