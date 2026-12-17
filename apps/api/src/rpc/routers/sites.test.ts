@@ -707,6 +707,16 @@ describe("tenant CMS domain claims", () => {
 		mocks.deleteCmsCustomHostname.mockResolvedValue(true);
 	});
 
+	it("reports unavailable provisioning when CMS hostname bindings are unset", async () => {
+		await expect(
+			client(false, {} as CloudflareEnv).beginCmsDomain(domainInput),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			message: "CMS custom-domain provisioning is not configured",
+		});
+		expect(mocks.reserveCmsDomainClaim).not.toHaveBeenCalled();
+	});
+
 	it("requires content administration, the entitlement and an owned site", async () => {
 		await expect(
 			client(false, cmsResourceEnv(), ["apps:read"]).beginCmsDomain(

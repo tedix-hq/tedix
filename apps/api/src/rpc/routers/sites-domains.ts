@@ -71,7 +71,7 @@ async function requireCmsDomainSite(
 		);
 	if (!context.env.CF_CMS_HOSTNAMES_TOKEN || !context.env.CF_CMS_SAAS_ZONE_ID)
 		throw createError(
-			ErrorCodes.BAD_GATEWAY,
+			ErrorCodes.SERVICE_UNAVAILABLE,
 			"CMS custom-domain provisioning is not configured",
 		);
 	return site;
