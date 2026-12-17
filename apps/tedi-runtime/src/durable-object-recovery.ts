@@ -21,9 +21,10 @@ const DURABLE_OBJECT_TURN_RESET_PATTERNS = [
 	/exceeded (?:its )?memory limit/i,
 	/out of memory/i,
 	/\bisolate\b.*\b(?:evicted|reset|exceeded)/i,
-	/durable object.*(?:reset|internal error)/i,
+	/\bdurable object (?:was |has been )?reset\b/i,
+	/internal error in durable object\b/i,
 	/^(?:SQL query failed: )?Connection closed: this Durable Object instance is no longer active\./i,
-	/storage.*(?:reset|reset because)/i,
+	/durable object storage.*reset/i,
 ];
 
 const RUNTIME_LOSS_TRANSIENT_PATTERNS = [

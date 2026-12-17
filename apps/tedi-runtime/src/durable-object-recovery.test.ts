@@ -71,6 +71,7 @@ for (const message of [
 	"Worker exceeded memory limit",
 	"out of memory",
 	"internal error: durable object was reset",
+	"Internal error in Durable Object storage caused object to be reset; reference = abc123",
 	// Research delegation that died after 22 minutes of native reads.
 	"Attempt failed due to internal workflows error",
 	// Delegated turns that were mid-step when a deploy retired the parent.
@@ -93,6 +94,8 @@ for (const message of [
 	"empty_assistant_message",
 	"tool failed after an external write",
 	"Connection closed by the provider",
+	"R2 storage request failed: connection reset",
+	"KV storage read failed: connection reset by peer",
 ]) {
 	assert.equal(
 		isTransientWorkflowRedriveError(new Error(message)),
