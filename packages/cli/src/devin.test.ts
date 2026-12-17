@@ -14,6 +14,16 @@ import { devinCliCommand, devinPermissionProfile } from "./devin-config";
 import { withTaskBudget, type LaneLimitState } from "./lane-limits";
 import { runSessionProcess } from "./session-run";
 import { devinPermissionBlock } from "./hooks/devin-permission";
+import { devinDeclaredSuccess } from "./lane-run-devin";
+
+test("Devin success requires a Work result envelope", () => {
+	expect(
+		devinDeclaredSuccess('TEDIX_LANE_RESULT {"outcome":"succeeded"}'),
+	).toBe(false);
+	expect(
+		devinDeclaredSuccess('TEDIX_WORK_RESULT {"outcome":"succeeded"}'),
+	).toBe(true);
+});
 
 const directories: string[] = [];
 const originalPath = process.env.PATH;

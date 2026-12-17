@@ -5,13 +5,15 @@ import type { resolveCliSelectors } from "./organization-target";
 import { transientReadFailure } from "./read-retry";
 import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
 
+const workResultPrefix = "TEDIX_WORK_RESULT ";
+
 /** Whether a Devin delivery turn ended with a result envelope saying it succeeded. */
 export function devinDeclaredSuccess(message: string): boolean {
+	const last = message.trim().split("\n").at(-1) ?? "";
+	if (!last.startsWith(workResultPrefix)) return false;
 	try {
 		return (
-			JSON.parse(
-				message.trim().split("\n").at(-1)!.slice("TEDIX_WORK_RESULT ".length),
-			).outcome === "succeeded"
+			JSON.parse(last.slice(workResultPrefix.length)).outcome === "succeeded"
 		);
 	} catch {
 		return false;
@@ -22,8 +24,7 @@ export function devinDeclaredSuccess(message: string): boolean {
 export function devinDeclaredExchange(message: string): boolean {
 	const last = message.trim().split("\n").at(-1) ?? "";
 	return (
-		last.startsWith("TEDIX_WORK_RESULT ") ||
-		last.startsWith("TEDIX_WORK_VERIFIED ")
+		last.startsWith(workResultPrefix) || last.startsWith("TEDIX_WORK_VERIFIED ")
 	);
 }
 
