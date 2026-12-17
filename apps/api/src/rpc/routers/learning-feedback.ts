@@ -23,7 +23,7 @@ import {
 	validateLearningMeasurementPair,
 } from "@tedix/db/queries/learning-measurements";
 import { LearningFeedbackIdempotencyConflictError } from "@tedix/db/queries/learning-feedback-errors";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	attributeLearningFeedback,
@@ -168,14 +168,12 @@ async function resolveAccessibleTediId(
 			"Cannot record feedback for another tedi",
 		);
 	}
-	const tedi = await getTediById(context.db, tediId);
+	const tedi = await getTediByIdForOrganization(
+		context.db,
+		tediId,
+		requireOrgId(context),
+	);
 	if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-	if (tedi.organizationId !== requireOrgId(context)) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Tedi belongs to another organization",
-		);
-	}
 	return tediId;
 }
 

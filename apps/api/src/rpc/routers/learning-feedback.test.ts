@@ -196,6 +196,50 @@ describe("learning feedback identity and scope", () => {
 	});
 });
 
+it("returns the same error for out-of-organization and nonexistent tedis", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	try {
+		sqlite.exec(schemaDdl(organizations, tedis, learningInteractionEvents));
+		sqlite.exec("PRAGMA foreign_keys = OFF");
+		const db = createDbClient(createD1Facade(sqlite));
+		await db.insert(tedis).values([
+			{
+				id: "local-tedi",
+				organizationId: "org-1",
+				name: "Local",
+				slug: "local",
+			},
+			{
+				id: "other-tedi",
+				organizationId: "org-2",
+				name: "Other",
+				slug: "other",
+			},
+		]);
+		const client = createRouterClient(learningFeedbackContractRouter, {
+			context: userContext({
+				db,
+				organizationId: "org-1",
+				permissions: ["tedis:read"],
+			}),
+		});
+
+		await expect(
+			client.listInteractions({ tediId: "local-tedi" }),
+		).resolves.toEqual({
+			events: [],
+		});
+		for (const tediId of ["other-tedi", crypto.randomUUID()]) {
+			await expect(client.listInteractions({ tediId })).rejects.toMatchObject({
+				code: "NOT_FOUND",
+				message: "Tedi not found",
+			});
+		}
+	} finally {
+		sqlite.close();
+	}
+});
+
 it("records the first routing once per organization/person/card and rejects machines", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
