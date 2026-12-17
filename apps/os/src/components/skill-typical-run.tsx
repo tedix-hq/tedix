@@ -10,12 +10,32 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { formatCount, formatPercent } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { formatDurationMs } from "@/lib/time";
 
 const WINDOW_DAYS = 30;
+
+function TypicalRunSkeleton() {
+	return (
+		<div role="status" aria-label="Loading typical run">
+			<MetricGrid aria-hidden="true" columns={3}>
+				{[0, 1, 2].map((index) => (
+					<div
+						key={index}
+						data-slot="metric-item"
+						className="grid min-w-0 content-start gap-2 bg-kumo-base px-4 py-3"
+					>
+						<Skeleton className="h-4 w-20" />
+						<Skeleton className="h-6 w-16" />
+					</div>
+				))}
+			</MetricGrid>
+		</div>
+	);
+}
 
 /** Outside-view estimate of a typical run, from this tedi's past episodes. */
 export function SkillTypicalRun({ skill }: { skill: SkillEntry }) {
@@ -47,9 +67,7 @@ export function SkillTypicalRun({ skill }: { skill: SkillEntry }) {
 				</SectionHeading>
 			</SectionHeader>
 			{estimate.isPending ? (
-				<Text role="body" tone="secondary" className="m-0">
-					Reading past episodes…
-				</Text>
+				<TypicalRunSkeleton />
 			) : estimate.isError ? (
 				<Alert
 					variant="destructive"

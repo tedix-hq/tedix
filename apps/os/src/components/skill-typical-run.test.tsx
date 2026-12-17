@@ -82,3 +82,34 @@ it.each([
 		}
 	},
 );
+
+it("shows metric-shaped skeletons while the estimate is pending", async () => {
+	fetchEstimate.mockReset();
+	fetchEstimate.mockReturnValue(new Promise(() => {}));
+	const client = new QueryClient();
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<SkillTypicalRun
+						skill={{ tediId: "tedi-1", slug: "digest" } as SkillEntry}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		expect(container.textContent).not.toContain("Reading past episodes");
+		expect(
+			container.querySelectorAll('[data-slot="metric-item"]'),
+		).toHaveLength(3);
+		expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(
+			6,
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		container.remove();
+	}
+});
