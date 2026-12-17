@@ -29,6 +29,11 @@ const RETIRED_TOOL_ALIASES: Readonly<
 		current: "check_app_slug_availability",
 		endpoint: "apps/isSlugAvailable",
 	},
+	// Retired billing tool names.
+	top_up_member: {
+		current: "increase_member_credit_cap",
+		endpoint: "billing/topUpMember",
+	},
 	// Memory graph names used by released clients and stored workflows.
 	expertise_memory_graph: {
 		current: "get_memory_expertise",

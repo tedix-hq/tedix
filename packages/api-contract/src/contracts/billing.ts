@@ -379,7 +379,12 @@ export const billingContract = oc
 				summary: "Top up a member's monthly cap",
 				description:
 					"Organization owner/admin: grant one member extra credits for the rest of the current billing period, on top of their cap. Each grant is recorded with who made it.",
-				mcp: { endpointScope: true, scope: "mcp:settings.admin" },
+				mcp: {
+					tool: "increase_member_credit_cap",
+					renameFrom: "top_up_member",
+					endpointScope: true,
+					scope: "mcp:settings.admin",
+				},
 			})
 			.input(TopUpMemberCreditsInputSchema)
 			.output(BillingCreditsSchema),
