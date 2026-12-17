@@ -38,9 +38,9 @@ const BODY = {
 	workstationId: "ws_test",
 };
 
-function request(overrides: Record<string, unknown> = {}) {
+function request(body: unknown = BODY) {
 	return new Request("https://tedi/internal/workstation/github/authorize", {
-		body: JSON.stringify({ ...BODY, ...overrides }),
+		body: JSON.stringify(body),
 		headers: {
 			"Content-Type": "application/json",
 			"X-Service-Binding": "true",
@@ -108,6 +108,25 @@ describe("GitHub credential authority", () => {
 			orgId: "org_test",
 			workItemId: "work_test",
 		});
+	});
+
+	it.each([
+		["null", null, "invalid_request"],
+		["a string", "invalid", "invalid_request"],
+		["an array", [], "invalid_request"],
+		["missing leaseId", { ...BODY, leaseId: undefined }, "correlation_missing"],
+	])("rejects a malformed request body (%s)", async (_label, body, reason) => {
+		const response = await githubCredentialAuthority.request(
+			request(body),
+			undefined,
+			{
+				DB: {} as D1Database,
+				ENVIRONMENT: "test",
+			} as never,
+		);
+
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({ authorized: false, reason });
 	});
 
 	it("fails closed when the admitted attempt fence is no longer authoritative", async () => {

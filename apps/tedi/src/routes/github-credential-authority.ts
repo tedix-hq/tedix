@@ -78,12 +78,16 @@ githubCredentialAuthority.post(
 		if (!coreStoreReady(c.env))
 			return c.json({ authorized: false, reason: "database_unavailable" }, 503);
 
-		let input: AuthorityRequest;
+		let body: unknown;
 		try {
-			input = (await c.req.json()) as AuthorityRequest;
+			body = await c.req.json();
 		} catch {
 			return c.json({ authorized: false, reason: "invalid_request" }, 400);
 		}
+		if (body === null || typeof body !== "object" || Array.isArray(body))
+			return c.json({ authorized: false, reason: "invalid_request" }, 400);
+
+		const input = body as AuthorityRequest;
 		const attemptId = requiredString(input.attemptId);
 		const installationId = positiveInteger(input.installationId);
 		const leaseId = requiredString(input.leaseId);
@@ -104,7 +108,7 @@ githubCredentialAuthority.post(
 			!workItemId ||
 			!workstationId
 		)
-			return c.json({ authorized: false, reason: "correlation_missing" }, 403);
+			return c.json({ authorized: false, reason: "correlation_missing" }, 400);
 
 		const db = coreDb(c.env);
 		const [organization, tedi, bundle] = await Promise.all([
