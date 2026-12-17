@@ -317,3 +317,41 @@ it("reads both ledgers singly, in order, with a pause between D1 statements", as
 		rowCount: 1,
 	});
 });
+
+it("aborts the in-flight archive fetch and reports a ledger HTTP 403", async () => {
+	const archiveAborted = vi.fn();
+	vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+		if (init?.method === "POST") return new Response(null, { status: 403 });
+		const signal = init?.signal;
+		return new Promise<Response>((_resolve, reject) => {
+			signal?.addEventListener(
+				"abort",
+				() => {
+					archiveAborted();
+					reject(signal.reason);
+				},
+				{ once: true },
+			);
+		});
+	});
+	const { readMigrationEvidence } =
+		await import("../../../services/d1-migration-evidence");
+	await expect(
+		readMigrationEvidence({
+			policy: {
+				checkWorkItemId: ids.check,
+				archiveWorkItemId: ids.archiveWork,
+				archiveEvidenceId: ids.archiveEvidence,
+				archiveSha256: sha256(archiveBytes),
+				accountId: account,
+				databaseId: ids.database,
+				d1CredentialRef: "d1",
+				r2CredentialRef: "r2",
+			},
+			archivePath: "/r2/buckets/example-archive/objects/x",
+			d1Token: "d1-reader",
+			r2Token: "r2-reader",
+		}),
+	).rejects.toThrow("Cloudflare read failed (HTTP 403)");
+	expect(archiveAborted).toHaveBeenCalledOnce();
+});

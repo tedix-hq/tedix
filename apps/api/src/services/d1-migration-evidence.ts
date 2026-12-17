@@ -49,7 +49,7 @@ async function providerBytes(url: string, init: RequestInit) {
 	const response = await fetch(url, { ...init, redirect: "manual" });
 	if (response.status !== 200 || !response.body) {
 		await response.body?.cancel();
-		throw new Error("Cloudflare read failed");
+		throw new Error(`Cloudflare read failed (HTTP ${response.status})`);
 	}
 	const bytes = await readBytesCapped(response, MAX_BODY_BYTES);
 	if (bytes === null)
@@ -116,15 +116,19 @@ export async function readMigrationEvidence(params: {
 		const current = await readLedger(TABLES[1]);
 		return { d1_migrations: legacy, tedix_drizzle_migrations: current };
 	};
+	const archiveAbort = new AbortController();
 	const [ledgers, archiveBytes] = await Promise.all([
-		readLedgers(),
+		readLedgers().catch((error) => {
+			archiveAbort.abort(error);
+			throw error;
+		}),
 		providerBytes(`${account}${archivePath}`, {
 			method: "GET",
 			headers: {
 				Authorization: `Bearer ${r2Token}`,
 				"cf-r2-jurisdiction": "eu",
 			},
-			signal,
+			signal: AbortSignal.any([signal, archiveAbort.signal]),
 		}),
 	]);
 	return {
