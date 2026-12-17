@@ -31,6 +31,29 @@ export interface ScriptStatement {
 	code: string;
 }
 
+/** End of the comment starting at `i` (nested block comments included), or -1. */
+function commentEnd(sql: string, i: number): number {
+	if (sql[i] === "-" && sql[i + 1] === "-") {
+		const end = sql.indexOf("\n", i);
+		return end === -1 ? sql.length : end;
+	}
+	if (sql[i] !== "/" || sql[i + 1] !== "*") return -1;
+	let depth = 1;
+	let j = i + 2;
+	while (j < sql.length && depth > 0) {
+		if (sql[j] === "/" && sql[j + 1] === "*") {
+			depth += 1;
+			j += 2;
+		} else if (sql[j] === "*" && sql[j + 1] === "/") {
+			depth -= 1;
+			j += 2;
+		} else j += 1;
+	}
+	if (depth > 0)
+		throw new RolloutError("Unterminated block comment in migration", 400);
+	return j;
+}
+
 /** Statements in breakpoint order; empty chunks are dropped. */
 export function splitScript(sql: string): ScriptStatement[][] {
 	const chunks: ScriptStatement[][] = [];
@@ -39,7 +62,7 @@ export function splitScript(sql: string): ScriptStatement[][] {
 	let start = -1;
 	let code = "";
 	const flushStatement = (end: number) => {
-		const normalized = code.replace(/\s+/g, " ").trim();
+		const normalized = code.trim();
 		if (normalized.length > 0 && start !== -1)
 			chunk.push({ text: sql.slice(start, end).trim(), code: normalized });
 		code = "";
@@ -54,38 +77,22 @@ export function splitScript(sql: string): ScriptStatement[][] {
 	const begin = (at: number) => {
 		if (start === -1) start = at;
 	};
+	// Whitespace outside quoted identifiers collapses to one space.
+	const space = () => {
+		if (!code.endsWith(" ")) code += " ";
+	};
 
 	let i = 0;
 	while (i < sql.length) {
 		const ch = sql[i]!;
-		const next = sql[i + 1];
-		if (ch === "-" && next === "-") {
-			const end = sql.indexOf("\n", i);
-			const stop = end === -1 ? sql.length : end;
-			if (/^-->\s*statement-breakpoint/.test(sql.slice(i, stop))) {
+		const comment = commentEnd(sql, i);
+		if (comment !== -1) {
+			if (/^-->\s*statement-breakpoint/.test(sql.slice(i, comment))) {
 				flushStatement(i);
 				flushChunk();
 			}
-			code += " ";
-			i = stop;
-			continue;
-		}
-		if (ch === "/" && next === "*") {
-			let depth = 1;
-			let j = i + 2;
-			while (j < sql.length && depth > 0) {
-				if (sql[j] === "/" && sql[j + 1] === "*") {
-					depth += 1;
-					j += 2;
-				} else if (sql[j] === "*" && sql[j + 1] === "/") {
-					depth -= 1;
-					j += 2;
-				} else j += 1;
-			}
-			if (depth > 0)
-				throw new RolloutError("Unterminated block comment in migration", 400);
-			code += " ";
-			i = j;
+			space();
+			i = comment;
 			continue;
 		}
 		if (ch === "'") {
@@ -145,7 +152,8 @@ export function splitScript(sql: string): ScriptStatement[][] {
 						`Unterminated dollar-quoted string ${tag[0]} in migration`,
 						400,
 					);
-				code += " $$ ";
+				space();
+				code += "$$ ";
 				i = close + tag[0].length;
 				continue;
 			}
@@ -155,8 +163,11 @@ export function splitScript(sql: string): ScriptStatement[][] {
 			i += 1;
 			continue;
 		}
-		if (!/\s/.test(ch)) begin(i);
-		code += ch.toLowerCase();
+		if (/\s/.test(ch)) space();
+		else {
+			begin(i);
+			code += ch.toLowerCase();
+		}
 		i += 1;
 	}
 	flushStatement(sql.length);
@@ -219,27 +230,45 @@ export function unquoteIdentifier(name: string): string {
 	return name.startsWith('"') ? name.slice(1, -1).replaceAll('""', '"') : name;
 }
 
-const HEAD_TOKEN = /^\s*([A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")+")/;
+const QUALIFIED_PARTS = new RegExp(`^(${NAME})(?: ?\\. ?(${NAME}))?$`);
+
+/** A matched qualified name without the spaces the lexer kept around its dot. */
+function qualifiedName(name: string): string {
+	const [, first, second] = QUALIFIED_PARTS.exec(name)!;
+	return second === undefined ? first! : `${first}.${second}`;
+}
+
+const HEAD_TOKEN = /^(?:[A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")+")/;
+
+/** Index past the whitespace and comments starting at `i`. */
+function skipGap(sql: string, i: number): number {
+	for (;;) {
+		while (i < sql.length && /\s/.test(sql[i]!)) i += 1;
+		const end = commentEnd(sql, i);
+		if (end === -1) return i;
+		i = end;
+	}
+}
 
 /**
  * Reads the original text of a CREATE INDEX CONCURRENTLY statement up to its
- * table name and returns what follows, or undefined when the head holds
- * anything else (a comment, say).
+ * table name, skipping comments as the lexer does, and returns what follows.
  */
 function createIndexTail(
 	text: string,
 ): { unique: boolean; tail: string } | undefined {
-	let rest = text;
+	let at = 0;
 	const take = () => {
-		const token = HEAD_TOKEN.exec(rest);
+		const start = skipGap(text, at);
+		const token = HEAD_TOKEN.exec(text.slice(start));
 		if (!token) return undefined;
-		rest = rest.slice(token[0].length);
-		return token[1]!;
+		at = start + token[0].length;
+		return token[0];
 	};
 	const keyword = (word: string) => {
-		const saved = rest;
+		const saved = at;
 		if (take()?.toLowerCase() === word) return true;
-		rest = saved;
+		at = saved;
 		return false;
 	};
 	if (!keyword("create")) return undefined;
@@ -249,12 +278,12 @@ function createIndexTail(
 	if (take() === undefined || !keyword("on")) return undefined;
 	keyword("only");
 	if (take() === undefined) return undefined;
-	const dot = /^\s*\.\s*/.exec(rest);
-	if (dot) {
-		rest = rest.slice(dot[0].length);
+	const dot = skipGap(text, at);
+	if (text[dot] === ".") {
+		at = dot + 1;
 		if (take() === undefined) return undefined;
 	}
-	return /^[\s(]/.test(rest) ? { unique, tail: rest } : undefined;
+	return { unique, tail: ` ${text.slice(at)}` };
 }
 
 function concurrentStep(
@@ -268,7 +297,7 @@ function concurrentStep(
 			kind: "create-index-concurrently",
 			statement: statement.text,
 			name: unquoteIdentifier(create[2]!),
-			table: create[3]!.replaceAll(" ", ""),
+			table: qualifiedName(create[3]!),
 			ifNotExists: create[1] !== undefined,
 			...head,
 		};
@@ -277,7 +306,7 @@ function concurrentStep(
 		return {
 			kind: "drop-index-concurrently",
 			statement: statement.text,
-			target: drop[1]!.replaceAll(" ", ""),
+			target: qualifiedName(drop[1]!),
 		};
 	throw new RolloutError(
 		`Migration ${migration} has a CONCURRENTLY statement the runner cannot read: ` +

@@ -342,4 +342,49 @@ describe("Postgres migration runner", () => {
 			]);
 		});
 	});
+
+	test("reads concurrent indexes with comments in the head and USING in quoted names", async () => {
+		const migrations: MigrationFile[] = [
+			{
+				name: "0001_checked",
+				sql: [
+					`CREATE TABLE "odd  USING t" (value text)`,
+					`CREATE UNIQUE INDEX /* reviewed */ CONCURRENTLY checked_idx ON -- table\n"odd  USING t" /* keys */ (value)`,
+					`CREATE INDEX CONCURRENTLY "checked USING uniq" ON "odd  USING t" USING hash (value)`,
+				].join(`;${BREAK}`),
+			},
+		];
+		await withPg(async (engine) => {
+			const query = pgliteQuery(engine);
+			let interrupted = 0;
+			// Each build is interrupted once before its receipt, so the retry
+			// must recognize the index it finds from the catalog definition.
+			const interrupt = options((point) => {
+				if (point.stage === "before-index-receipt" && interrupted++ < 2)
+					throw new Error("injected");
+			}, migrations);
+			for (let run = 0; run < 2; run += 1)
+				await expect(applyMigrations(query, interrupt)).rejects.toThrow(
+					"injected",
+				);
+			const resumed = await applyMigrations(query, interrupt);
+			expect(resumed.applied).toEqual(["0001_checked"]);
+			expect(
+				(
+					await engine.query(`SELECT c.relname, pg_get_indexdef(c.oid) AS def
+						FROM pg_class c WHERE c.relkind = 'i' AND c.relname LIKE 'checked%'
+						ORDER BY c.relname`)
+				).rows,
+			).toEqual([
+				{
+					relname: "checked USING uniq",
+					def: `CREATE INDEX "checked USING uniq" ON public."odd  USING t" USING hash (value)`,
+				},
+				{
+					relname: "checked_idx",
+					def: `CREATE UNIQUE INDEX checked_idx ON public."odd  USING t" USING btree (value)`,
+				},
+			]);
+		});
+	});
 });

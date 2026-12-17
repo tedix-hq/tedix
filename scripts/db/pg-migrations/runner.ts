@@ -271,10 +271,17 @@ const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const PROBE_TABLE = "core_copy_index_probe";
 const PROBE_INDEX = "core_copy_index_probe_idx";
 
-/** pg_get_indexdef from USING on; the index and table names come before it. */
+/**
+ * pg_get_indexdef from its USING on; the index and table names come before
+ * it, and a quoted name may itself contain " USING ".
+ */
 function indexBody(def: string): string {
-	const at = def.indexOf(" USING ");
-	return at === -1 ? def : def.slice(at);
+	let quoted = false;
+	for (let i = 0; i < def.length; i += 1) {
+		if (def[i] === '"') quoted = !quoted;
+		else if (!quoted && def.startsWith(" USING ", i)) return def.slice(i);
+	}
+	return def;
 }
 
 /**
