@@ -138,10 +138,22 @@ export interface PanelApi {
 	/** Tells the app how tall the question is, so the window fits it. */
 	questionSize(height: number): Promise<void>;
 	/** For the New Chat launcher only. */
-	newChat(text: string): Promise<void>;
+	newChat(text: string): Promise<NewChatOutcome | undefined>;
 	openLocalChat(): Promise<void>;
 	closeInputBar(): Promise<void>;
 }
+
+/**
+ * What became of a New Chat from the menu bar. Only `sent` and `filled`
+ * put the text in Tedix; any other outcome leaves it with the launcher.
+ */
+export type NewChatOutcome =
+	| "sent"
+	| "filled"
+	| "sign-in"
+	| "no message field"
+	| "page error"
+	| "no window";
 
 /**
  * What the update entry at the bottom left of the main window shows.

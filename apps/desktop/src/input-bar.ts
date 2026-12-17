@@ -19,7 +19,16 @@ form.addEventListener("submit", (event) => {
 	if (!text) return;
 	message.value = "";
 	send.disabled = true;
-	void tedixShell.newChat(text);
+	void tedixShell
+		.newChat(text)
+		.catch(() => undefined)
+		.then((outcome) => {
+			if (outcome === "sent" || outcome === "filled") return;
+			// Keep anything typed since; otherwise the text waits here to send again.
+			if (message.value) return;
+			message.value = text;
+			send.disabled = false;
+		});
 });
 document.addEventListener("keydown", (event) => {
 	if (event.key === "Escape") void tedixShell.closeInputBar();

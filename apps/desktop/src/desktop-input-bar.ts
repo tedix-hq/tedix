@@ -7,6 +7,7 @@ import {
 	screen,
 	type WebPreferences,
 } from "electron";
+import type { NewChatOutcome } from "./api";
 import { osOrigin, windowState } from "./desktop-windows";
 import { readHotkeyPrefs, registerHotkey } from "./hotkey";
 import { log } from "./log";
@@ -128,12 +129,16 @@ export function createDesktopInputBar({
 	 * Starts a new chat in the Tedix window with `text`: opens a new chat,
 	 * waits for its message field, fills it in and sends it. When the page
 	 * cannot send yet, the text stays in the field for the person to send.
+	 * Any outcome but `sent` or `filled` leaves the text with the bar.
 	 */
-	async function newChat(text: string): Promise<void> {
+	async function newChat(text: string): Promise<NewChatOutcome> {
 		inputBar?.hide();
 		showMain();
 		const view = windowState.os;
-		if (!view || view.webContents.isDestroyed()) return;
+		if (!view || view.webContents.isDestroyed()) {
+			log("chat: new chat from the menu bar (no window)");
+			return "no window";
+		}
 		const current = URL.parse(view.webContents.getURL());
 		const origin =
 			current && isOsHost(current.host) ? current.origin : osOrigin();
@@ -142,7 +147,7 @@ export function createDesktopInputBar({
 		} catch {
 			/* A redirect, such as to the sign-in, ends the load early. */
 		}
-		const outcome = await view.webContents
+		const outcome: NewChatOutcome = await view.webContents
 			.executeJavaScript(
 				`(async (text) => {
 					const wait = () => new Promise((resolve) => setTimeout(resolve, 200));
@@ -171,7 +176,8 @@ export function createDesktopInputBar({
 				})(${JSON.stringify(text)})`,
 			)
 			.catch(() => "page error");
-		log(`chat: new chat from the menu bar (${String(outcome)})`);
+		log(`chat: new chat from the menu bar (${outcome})`);
+		return outcome;
 	}
 
 	return {
