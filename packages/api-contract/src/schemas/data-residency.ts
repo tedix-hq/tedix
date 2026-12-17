@@ -72,6 +72,11 @@ export function modelInputModality(
 			const record = value as Record<string, unknown>;
 			return (
 				["image", "input_image", "image_url"].includes(String(record.type)) ||
+				[record.inlineData, record.fileData].some((part) =>
+					String(
+						(part as { mimeType?: unknown } | undefined)?.mimeType,
+					).startsWith("image/"),
+				) ||
 				Object.values(record).some(hasImage)
 			);
 		};

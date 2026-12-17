@@ -2,6 +2,11 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
 import {
+	VENDOR_KEY_ORIGINS,
+	type VendorKeyProvider,
+} from "@tedix/api-contract/schemas/provider-execution";
+import type { RecordGatewayUsageInput } from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
 	assertProviderDispatchReady,
 	type ProviderBeforeDispatch,
 } from "./gateway-transport";
@@ -123,14 +128,14 @@ export function nativeProviderUsage(
  */
 export function tapGatewayUsage(
 	response: Response,
-	onDone: (usage: GatewayCallUsage | null) => void,
+	onDone: (usage: GatewayCallUsage | null) => void | Promise<void>,
 	readUsage: (
 		body: unknown,
 		previous: GatewayCallUsage | null,
 	) => GatewayCallUsage | null = chatCompletionsUsage,
 ): Response {
 	if (!response.body) {
-		onDone(null);
+		void onDone(null);
 		return response;
 	}
 	const stream = (response.headers.get("content-type") ?? "").includes(
@@ -150,10 +155,10 @@ export function tapGatewayUsage(
 	};
 	const reader = response.body.getReader();
 	let done = false;
-	const finish = () => {
+	const finish = async () => {
 		if (done) return;
 		done = true;
-		onDone(usage);
+		await onDone(usage);
 	};
 	const body = new ReadableStream<Uint8Array>({
 		async pull(controller) {
@@ -161,14 +166,14 @@ export function tapGatewayUsage(
 			try {
 				result = await reader.read();
 			} catch (cause) {
-				finish();
+				await finish();
 				controller.error(cause);
 				return;
 			}
 			if (result.done) {
 				buffer += decoder.decode();
 				readLine(buffer.trim());
-				finish();
+				await finish();
 				controller.close();
 				return;
 			}
@@ -180,7 +185,7 @@ export function tapGatewayUsage(
 			for (const line of lines) readLine(line.trim());
 		},
 		async cancel(reason) {
-			finish();
+			await finish();
 			await reader.cancel(reason);
 		},
 	});
@@ -189,6 +194,65 @@ export function tapGatewayUsage(
 		statusText: response.statusText,
 		headers: response.headers,
 	});
+}
+
+/** Send an admitted native vendor request and report the usage carried by its reply. */
+export async function fetchDirectVendorKey(
+	request: Request,
+	vendor: VendorKeyProvider,
+	record: (
+		usage: Omit<RecordGatewayUsageInput, "organizationId" | "executionId">,
+	) => void | Promise<void>,
+): Promise<Response> {
+	if (new URL(request.url).origin !== VENDOR_KEY_ORIGINS[vendor])
+		throw new Error("Vendor request does not match its admitted origin");
+	for (const name of [...request.headers.keys()])
+		if (name.startsWith("cf-aig-")) request.headers.delete(name);
+	const started = Date.now();
+	const report = (usage: GatewayCallUsage | null, success: boolean) =>
+		record({
+			usage,
+			success,
+			occurredAt: new Date(started).toISOString(),
+			callDurationMs: Date.now() - started,
+		});
+	let response: Response;
+	try {
+		response = await fetch(new Request(request, { redirect: "manual" }));
+	} catch (error) {
+		await report(null, false);
+		throw error;
+	}
+	if (!response.ok) {
+		await report(null, false);
+		return response;
+	}
+	return tapGatewayUsage(
+		response,
+		(usage) => report(usage, true),
+		(body, previous) => {
+			if (vendor !== "google-ai-studio")
+				return nativeProviderUsage(vendor, body, previous);
+			const usage = (body as { usageMetadata?: Record<string, unknown> } | null)
+				?.usageMetadata;
+			if (!usage) return previous;
+			const candidates = count(usage.candidatesTokenCount);
+			const thoughts = count(usage.thoughtsTokenCount);
+			return {
+				inputTokens:
+					count(usage.promptTokenCount) ?? previous?.inputTokens ?? null,
+				outputTokens:
+					candidates !== null || thoughts !== null
+						? (candidates ?? 0) + (thoughts ?? 0)
+						: (previous?.outputTokens ?? null),
+				cacheReadTokens:
+					count(usage.cachedContentTokenCount) ??
+					previous?.cacheReadTokens ??
+					0,
+				cacheWriteTokens: 0,
+			};
+		},
+	);
 }
 
 /** One admitted call: the key to send and where its usage goes. */

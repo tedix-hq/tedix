@@ -1166,8 +1166,8 @@ const ownKeyChats = [
 		refusal: "own Amazon Bedrock key",
 	},
 	{
-		provider: "Gemini",
-		env: workersEnv,
+		provider: "Gemini direct",
+		env: {},
 		modelId: "google/gemini-3.8-flash",
 		ownKey: false,
 		respond: geminiResponse,
@@ -1181,11 +1181,13 @@ const ownKeyChats = [
 		execution: {
 			provider: "google-ai-studio",
 			requestModel: "gemini-3.8-flash",
+			transportKind: "direct-https",
 		},
-		url: "https://gateway.ai.cloudflare.com/v1/fixture-account/fixture-gateway/google-ai-studio/v1beta/models/gemini-3.8-flash:streamGenerateContent",
+		url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent",
 		expectHeaders: (headers: Headers) => {
 			expect(headers.get("x-goog-api-key")).toBe("fixture-google-org-key");
-			expect(headers.get("cf-aig-collect-log")).toBe("true");
+			expect(headers.get("cf-aig-collect-log")).toBeNull();
+			expect(headers.get("cf-aig-authorization")).toBeNull();
 		},
 	},
 	{
@@ -1240,6 +1242,9 @@ test.each(ownKeyChats)(
 		});
 		const usage: unknown[] = [];
 		const admitted = admission(row.paid);
+		admitted.port.recordGatewayUsage = async (input) => {
+			usage.push(input);
+		};
 		admitted.port.recordProviderKeyUsage = async (input) => {
 			usage.push(input);
 		};
@@ -1266,6 +1271,15 @@ test.each(ownKeyChats)(
 					JSON.parse(sent.headers.get("cf-aig-metadata")!).attribution,
 				)?.executionId,
 			).toBe(EXECUTION_ID);
+		}
+		if (row.provider === "Gemini direct") {
+			expect(usage).toEqual([
+				expect.objectContaining({
+					executionId: EXECUTION_ID,
+					success: true,
+					usage: expect.objectContaining({ inputTokens: 9, outputTokens: 2 }),
+				}),
+			]);
 		}
 		if (row.provider === "Workers AI") {
 			// Offered with no Tedix binding or gateway, unlike a Tedix-paid entry.

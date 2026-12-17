@@ -290,8 +290,13 @@ export async function authorizeRuntimeInference(
 				: input.request.metadata?.residencyModality === "text"
 					? "text"
 					: "unknown";
+		const directVendorKey =
+			identity.transportKind === "direct-https" &&
+			(identity.provider === "anthropic" ||
+				identity.provider === "openai" ||
+				identity.provider === "google-ai-studio");
 		let residency =
-			identity.provider === "tenant" || pinnedKey
+			identity.provider === "tenant" || pinnedKey || directVendorKey
 				? null
 				: await authorizeDataResidency({
 						db: residencyDb,
@@ -339,7 +344,7 @@ export async function authorizeRuntimeInference(
 			});
 		if (providerKey?.kind === "denied") return providerKey.response;
 		const ownKey = providerKey?.kind === "key" ? providerKey : null;
-		if (pinnedKey && !ownKey)
+		if ((pinnedKey || directVendorKey) && !ownKey)
 			return {
 				allowed: false,
 				code: "provider_key_unavailable",
@@ -561,7 +566,7 @@ export async function authorizeRuntimeInference(
 		}
 		enterPhase("final_execution_and_residency_reads");
 		const residencyRead = (
-			identity.provider === "tenant"
+			identity.provider === "tenant" || directVendorKey
 				? Promise.resolve(null)
 				: authorizeDataResidency({
 						db: residencyDb,

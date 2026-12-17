@@ -2,11 +2,9 @@ import type { Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
-import {
-	vendorKeyExecutionIdentity,
-	type VendorKeyProvider,
-} from "@tedix/api-contract/schemas/provider-execution";
-import { resolveAiGatewayTransport } from "@tedix/workers-ai/gateway-transport";
+import type { VendorKeyProvider } from "@tedix/api-contract/schemas/provider-execution";
+import { fetchDirectVendorKey } from "@tedix/workers-ai/customer-gateway";
+import { resolveVendorKeyRoute } from "@tedix/workers-ai/gateway-transport";
 import {
 	admittedProviderFetch,
 	type InferenceAdmissionPort,
@@ -24,28 +22,6 @@ const anthropicMessages = anthropicMessagesApi();
 const openaiResponses = openAIResponsesApi();
 const googleGenerativeAI = googleGenerativeAIApi();
 
-/** Tedix's AI Gateway route to Anthropic, OpenAI or the Gemini API, when the gateway is configured. */
-export function vendorKeyTransport(
-	env: WorkspaceModelEnv,
-	vendor: VendorKeyProvider,
-) {
-	const gateway = configured(env.AI_GATEWAY_LLM_ID);
-	const account = configured(env.AI_GATEWAY_ACCOUNT_ID);
-	const transport =
-		gateway && account
-			? resolveAiGatewayTransport(
-					{
-						...env,
-						AI_GATEWAY_ACCOUNT_ID: account,
-						CF_AI_GATEWAY_TOKEN: configured(env.CF_AI_GATEWAY_TOKEN),
-					},
-					gateway,
-					vendor,
-				)
-			: null;
-	return transport && { transport, gateway: gateway!, account: account! };
-}
-
 /**
  * An Anthropic, OpenAI or Gemini model on the organization's own key
  * (Settings > Providers). Admission hands the key out per call and refuses a
@@ -60,19 +36,18 @@ export function createVendorKeyModel(
 	modelId: string,
 	supportsImages = false,
 ): ModelPort {
-	const route = vendorKeyTransport(env, vendor);
-	if (!route)
-		throw new Error(
-			`${vendor} chat requires Tedix's AI Gateway to be configured`,
-		);
-	const { transport } = route;
-	const execution = vendorKeyExecutionIdentity({
-		provider: vendor,
-		model: modelId,
-		gatewayAccountId: route.account,
-		gatewayId: route.gateway,
-		transportKind: transport.kind,
-	});
+	const route = resolveVendorKeyRoute(
+		{
+			...env,
+			AI_GATEWAY_ACCOUNT_ID: configured(env.AI_GATEWAY_ACCOUNT_ID),
+			AI_GATEWAY_LLM_ID: configured(env.AI_GATEWAY_LLM_ID),
+			CF_AI_GATEWAY_TOKEN: configured(env.CF_AI_GATEWAY_TOKEN),
+		},
+		vendor,
+		modelId,
+	);
+	if (!route) throw new Error(`${vendor} has an invalid vendor model route`);
+	const { transport, execution, providerRoot } = route;
 	const common = {
 		id: modelId,
 		name: modelId,
@@ -82,7 +57,13 @@ export function createVendorKeyModel(
 		reasoning: false,
 		contextWindow: 200_000,
 		maxTokens: 16_000,
-		headers: { "cf-aig-authorization": `Bearer ${transport.authorization}` },
+		...(transport
+			? {
+					headers: {
+						"cf-aig-authorization": `Bearer ${transport.authorization}`,
+					},
+				}
+			: {}),
 	} as const;
 	const model =
 		vendor === "anthropic"
@@ -90,7 +71,7 @@ export function createVendorKeyModel(
 					...common,
 					api: "anthropic-messages",
 					// The gateway's anthropic root is api.anthropic.com.
-					baseUrl: transport.providerRoot,
+					baseUrl: providerRoot,
 				} as Model<"anthropic-messages">)
 			: vendor === "google-ai-studio"
 				? ({
@@ -98,13 +79,13 @@ export function createVendorKeyModel(
 						api: "google-generative-ai",
 						// The gateway's google-ai-studio root is
 						// generativelanguage.googleapis.com.
-						baseUrl: `${transport.providerRoot}/v1beta`,
+						baseUrl: `${providerRoot}/v1beta`,
 					} as Model<"google-generative-ai">)
 				: ({
 						...common,
 						api: "openai-responses",
 						// The gateway's openai root is api.openai.com/v1.
-						baseUrl: transport.providerRoot,
+						baseUrl: providerRoot,
 					} as Model<"openai-responses">);
 	const api =
 		vendor === "anthropic"
@@ -160,14 +141,31 @@ export function createVendorKeyModel(
 						request.headers.delete("x-api-key");
 						request.headers.delete("api-key");
 						request.headers.delete("x-goog-api-key");
-						request.headers.set("cf-aig-collect-log", "true");
+
 						return admittedProviderFetch({
 							admission,
 							call,
 							execution,
 							request,
 							maxOutputTokens: maxTokens,
-							send: (admitted) => transport.fetch(admitted),
+							classifyResidencyModality: true,
+							send: (admitted, { executionId }) =>
+								transport
+									? transport.fetch(admitted)
+									: fetchDirectVendorKey(admitted, vendor, (usage) => {
+											return admission
+												.recordGatewayUsage({
+													...usage,
+													organizationId: call.organizationId,
+													executionId,
+												})
+												.catch(() => {
+													console.warn(
+														"[workspace-chat] direct vendor usage not recorded",
+														{ executionId },
+													);
+												});
+										}),
 							onRefused: (error) => {
 								refusal = error;
 							},

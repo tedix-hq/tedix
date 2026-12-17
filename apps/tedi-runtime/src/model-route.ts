@@ -14,8 +14,8 @@ import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport
 import {
 	isVendorKeyModelProvider,
 	type VendorKeyModelProvider,
-	vendorKeyGatewayModel,
-	vendorKeyGatewayRoute,
+	vendorKeyModel,
+	vendorKeyRoute,
 } from "@tedix/workers-ai/vendor-key";
 import { workersAiGatewayTransport } from "@tedix/workers-ai/transport";
 import { cloudflareAutoRouterModel } from "@tedix/workers-ai/model-select";
@@ -120,13 +120,9 @@ export function resolveModelRoute(
 		};
 	}
 	if (isVendorKeyModelProvider(parsed.provider)) {
-		const route = vendorKeyGatewayRoute(
-			environment,
-			parsed.provider,
-			parsed.modelId,
-		);
+		const route = vendorKeyRoute(environment, parsed.provider, parsed.modelId);
 		if (!route)
-			throw new Error(`${parsed.provider} requires authenticated AI Gateway`);
+			throw new Error(`${parsed.provider} has an invalid vendor model route`);
 		return {
 			apiType: parsed.provider,
 			baseUrl: route.baseURL,
@@ -237,8 +233,8 @@ export function modelForRoute(
 	}
 	if (isVendorKeyModelProvider(route.apiType)) {
 		const env = route.environment;
-		return vendorKeyGatewayModel(
-			vendorKeyGatewayRoute(env, route.apiType, route.modelId)!,
+		return vendorKeyModel(
+			vendorKeyRoute(env, route.apiType, route.modelId)!,
 			async (request) => {
 				assertAiRequestSize(request.body, env.TEDI_MAX_AI_REQUEST_BYTES);
 				const signal = aiGatewayRequestSignal(
@@ -257,7 +253,18 @@ export function modelForRoute(
 					beforeDispatch: admitted.beforeDispatch,
 					applyProviderCredential: admitted.applyProviderCredential,
 					hasKey:
-						admitted.restricted && Boolean(admitted.receipt.providerKeyId),
+						admitted.restricted &&
+						Boolean(admitted.receipt.providerKeyId) &&
+						admitted.execution.transportKind ===
+							request.execution.transportKind &&
+						admitted.execution.provider === request.execution.provider &&
+						admitted.execution.requestModel === request.execution.requestModel,
+					recordDirectUsage: (usage) =>
+						recordGatewayUsage(env, {
+							...usage,
+							organizationId: metadata?.orgId ?? "",
+							executionId: admitted.receipt.executionId,
+						}),
 				};
 			},
 		);

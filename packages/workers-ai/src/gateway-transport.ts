@@ -1,5 +1,8 @@
 import {
 	AutoRoutingIdentitySchema,
+	VENDOR_KEY_ORIGINS,
+	vendorKeyExecutionIdentity,
+	type VendorKeyProvider,
 	type AutoRoutingIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 /**
@@ -510,6 +513,36 @@ export function resolveBedrockGateway(env: BedrockEnv) {
 	return transport
 		? { transport, gatewayId, gatewayAccountId, account, region }
 		: null;
+}
+
+/** Resolve an own-key vendor destination using the same native API on either transport. */
+export function resolveVendorKeyRoute(
+	env: AiGatewayTransportEnv & { AI_GATEWAY_LLM_ID?: string },
+	vendor: VendorKeyProvider,
+	model: string,
+) {
+	// Gemini places the model in the request path, so accept only one model name.
+	if (
+		vendor === "google-ai-studio" &&
+		!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(model)
+	)
+		return null;
+	const id = env.AI_GATEWAY_LLM_ID?.trim();
+	const accountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
+	const transport =
+		id && accountId ? resolveAiGatewayTransport(env, id, vendor) : null;
+	const execution = vendorKeyExecutionIdentity({
+		provider: vendor,
+		model,
+		gateway:
+			transport && id && accountId
+				? { id, accountId, kind: transport.kind }
+				: undefined,
+	});
+	const providerRoot =
+		transport?.providerRoot ??
+		VENDOR_KEY_ORIGINS[vendor] + (vendor === "openai" ? "/v1" : "");
+	return { transport, execution, providerRoot };
 }
 
 /**

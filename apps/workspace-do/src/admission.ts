@@ -7,6 +7,7 @@
  * with the actual cost. A call that never reached the provider, or that the
  * provider refused, releases its hold at once.
  */
+import { modelInputModality } from "@tedix/api-contract/schemas/data-residency";
 import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import {
 	workersAiKeyChatUrl,
@@ -270,10 +271,14 @@ export async function admittedProviderFetch(input: {
 	request: Request;
 	maxOutputTokens: number;
 	imageCount?: number;
+	classifyResidencyModality?: boolean;
 	send: (request: Request, admitted: AdmittedCall) => Promise<Response>;
 	onRefused: (error: InferenceRefusedError) => void;
 }): Promise<Response> {
 	const body = await input.request.clone().text();
+	const modality = input.classifyResidencyModality
+		? modelInputModality(body)
+		: undefined;
 	const decision = await input.admission.authorize({
 		organizationId: input.call.organizationId,
 		workspaceId: input.call.workspaceId,
@@ -281,7 +286,11 @@ export async function admittedProviderFetch(input: {
 		tediId: input.call.tediId ?? null,
 		userId: input.call.userId ?? null,
 		execution: input.execution,
-		...(input.imageCount ? { residencyModality: "image" as const } : {}),
+		residencyModality: input.imageCount
+			? "image"
+			: modality === "unknown"
+				? undefined
+				: modality,
 		estimatedInputTokens: estimatedInputTokens(body, input.imageCount ?? 0),
 		estimatedOutputTokens: Math.min(
 			2_000_000,
@@ -365,12 +374,20 @@ export async function admittedProviderFetch(input: {
 		applyAiGatewayCustomCost(headers, decision.providerRate);
 	}
 	let url = input.request.url;
+	const vendorKey =
+		input.execution.provider === "anthropic" ||
+		input.execution.provider === "openai" ||
+		input.execution.provider === "google-ai-studio";
 	if (
-		(input.execution.provider === "anthropic" ||
-			input.execution.provider === "openai" ||
-			input.execution.provider === "google-ai-studio" ||
-			gateway) &&
-		!decision.providerKeyId
+		(gateway && !decision.providerKeyId) ||
+		(vendorKey &&
+			(!decision.providerKeyId ||
+				!decision.providerApiKey ||
+				decision.providerExecution?.provider !== input.execution.provider ||
+				decision.providerExecution.requestModel !==
+					input.execution.requestModel ||
+				decision.providerExecution.transportKind !==
+					input.execution.transportKind))
 	) {
 		await release("provider_request_not_sent");
 		throw new Error(

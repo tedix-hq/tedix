@@ -2,13 +2,14 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogle } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
-import {
-	vendorKeyExecutionIdentity,
-	type ProviderExecutionIdentity,
+import type {
+	ProviderExecutionIdentity,
+	VendorKeyProvider,
 } from "@tedix/api-contract/schemas/provider-execution";
+import { fetchDirectVendorKey } from "./customer-gateway";
 import {
 	assertProviderDispatchReady,
-	resolveAiGatewayTransport,
+	resolveVendorKeyRoute,
 	type AiGatewayTransportEnv,
 	type ProviderBeforeDispatch,
 } from "./gateway-transport";
@@ -27,37 +28,24 @@ export function isVendorKeyModelProvider(
 	return VENDOR_KEY_MODEL_PROVIDERS.some((vendor) => vendor === provider);
 }
 
-/** Admission supplies the organization's own key for each call through AI Gateway. */
-export function vendorKeyGatewayRoute(
+/** Admission supplies the organization's own key for each call. */
+export function vendorKeyRoute(
 	env: AiGatewayTransportEnv & { AI_GATEWAY_LLM_ID?: string },
 	provider: VendorKeyModelProvider,
 	model: string,
 ) {
-	const gatewayId = env.AI_GATEWAY_LLM_ID?.trim();
-	const gatewayAccountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
-	if (!gatewayId || !gatewayAccountId) return null;
-	// Gemini places the model in the request path, so accept only one model name.
-	if (provider === "google" && !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(model))
-		return null;
-	const vendor = provider === "google" ? "google-ai-studio" : provider;
-	const transport = resolveAiGatewayTransport(env, gatewayId, vendor);
-	if (!transport) return null;
-	const execution = vendorKeyExecutionIdentity({
-		provider: vendor,
-		model,
-		gatewayAccountId,
-		gatewayId,
-		transportKind: transport.kind,
-	});
-	// The gateway already includes /v1 for OpenAI.
+	const vendor: VendorKeyProvider =
+		provider === "google" ? "google-ai-studio" : provider;
+	const route = resolveVendorKeyRoute(env, vendor, model);
+	if (!route) return null;
 	const baseURL =
-		transport.providerRoot +
+		route.providerRoot +
 		(provider === "google" ? "/v1beta" : provider === "anthropic" ? "/v1" : "");
-	return { provider, transport, execution, baseURL };
+	return { ...route, provider, vendor, baseURL };
 }
 
-export function vendorKeyGatewayModel(
-	route: NonNullable<ReturnType<typeof vendorKeyGatewayRoute>>,
+export function vendorKeyModel(
+	route: NonNullable<ReturnType<typeof vendorKeyRoute>>,
 	authorize: (input: {
 		execution: ProviderExecutionIdentity;
 		body: string;
@@ -70,9 +58,10 @@ export function vendorKeyGatewayModel(
 		applyProviderCredential: (headers: Headers) => void;
 		/** Whether admission handed out the organization's key. */
 		hasKey: boolean;
+		recordDirectUsage?: Parameters<typeof fetchDirectVendorKey>[2];
 	}>,
 ) {
-	const { provider, baseURL, execution, transport } = route;
+	const { provider, vendor, baseURL, execution, transport } = route;
 	const model = execution.requestModel;
 	const endpoints =
 		provider === "google"
@@ -108,12 +97,21 @@ export function vendorKeyGatewayModel(
 			if (name.startsWith("cf-aig-")) headers.delete(name);
 		}
 		admitted.applyProviderCredential(headers);
-		headers.set("cf-aig-authorization", `Bearer ${transport.authorization}`);
-		headers.set("cf-aig-metadata", admitted.metadata);
-		headers.set("cf-aig-collect-log", "true");
 		assertProviderDispatchReady(admitted.beforeDispatch);
 		const signal = admitted.signal ?? init.signal;
 		signal?.throwIfAborted();
+		if (!transport) {
+			if (!admitted.recordDirectUsage)
+				throw new Error("Direct vendor usage recorder was not admitted");
+			return fetchDirectVendorKey(
+				new Request(url, { ...init, headers, signal }),
+				vendor,
+				admitted.recordDirectUsage,
+			);
+		}
+		headers.set("cf-aig-authorization", `Bearer ${transport.authorization}`);
+		headers.set("cf-aig-metadata", admitted.metadata);
+		headers.set("cf-aig-collect-log", "true");
 		return transport.fetch(url, {
 			...init,
 			headers,

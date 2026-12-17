@@ -335,12 +335,21 @@ describe("kernel background payer", () => {
 	} satisfies NonNullable<OrganizationRunnerPolicy["providers"]>;
 
 	it.each([
-		{ preference: googleRef, providerId: "key/google", denied: false },
-		{ preference: undefined, providerId: "gateway/test", denied: false },
-		{ preference: googleRef, providerId: "key/google", denied: true },
+		{ preference: googleRef, providerId: "key/google", denial: null },
+		{ preference: undefined, providerId: "gateway/test", denial: null },
+		{
+			preference: googleRef,
+			providerId: "key/google",
+			denial: "provider_key_unavailable",
+		},
+		{
+			preference: googleRef,
+			providerId: "key/google",
+			denial: "provider_spend_limit_reached",
+		},
 	])(
-		"admits $providerId with preference $preference (denied: $denied)",
-		async ({ preference, providerId, denied }) => {
+		"admits $providerId with preference $preference (denial: $denial)",
+		async ({ preference, providerId, denial }) => {
 			using sqlite = new DatabaseSync(":memory:");
 			sqlite.exec("PRAGMA foreign_keys=OFF");
 			sqlite.exec(
@@ -353,13 +362,22 @@ describe("kernel background payer", () => {
 			);
 			const DB = createD1Facade(sqlite);
 			const env = {
-				...AZURE_ENV,
 				DB,
 				TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 				SECRETS_MASTER_KEY: btoa("a".repeat(32)),
 			};
 			const google = providerId === "key/google";
-			for (const name of denied
+			const sourceProviders =
+				denial === "provider_spend_limit_reached"
+					? {
+							...providers,
+							"key/google": {
+								...providers["key/google"],
+								monthlySpendLimitUsd: 0,
+							},
+						}
+					: providers;
+			for (const name of denial === "provider_key_unavailable"
 				? ["TEST_GATEWAY_KEY"]
 				: ["TEST_GATEWAY_KEY", "TEST_GOOGLE_KEY"]) {
 				await createOrgSecret(createDbClient(DB), {
@@ -374,11 +392,14 @@ describe("kernel background payer", () => {
 			}
 			const policy: OrganizationRunnerPolicy = {
 				...platformRunnerPolicy,
-				tedixCredits: preference && !denied ? "off" : undefined,
+				tedixCredits:
+					preference && denial !== "provider_key_unavailable"
+						? "off"
+						: undefined,
 				providerFallback: "tedix_included",
 				backgroundModelRef: preference,
 				sourceOrder: ["gateway/test", "key/google"],
-				providers,
+				providers: sourceProviders,
 			};
 			vi.spyOn(publishedCatalog, "getPublishedModelCatalog").mockResolvedValue({
 				...catalog,
@@ -439,11 +460,11 @@ describe("kernel background payer", () => {
 						"SELECT id, organization_id, provider, provider_key_id, settlement_mode, billing_reservation_id FROM provider_execution_attempts",
 					)
 					.all();
-				if (denied) {
+				if (denial) {
 					expect(admit).toHaveBeenCalledOnce();
 					await expect(admit.mock.results[0]?.value).resolves.toMatchObject({
 						allowed: false,
-						code: "provider_key_unavailable",
+						code: denial,
 					});
 					expect(text).toBeNull();
 					expect(onModelRef).not.toHaveBeenCalled();
@@ -460,11 +481,20 @@ describe("kernel background payer", () => {
 					expect.objectContaining({ tenantPaid: true }),
 				);
 				expect(sent).toHaveBeenCalledOnce();
-				expect(String(sent.mock.calls[0]?.[0])).toContain(
+				const [target, init] = sent.mock.calls[0]!;
+				const outbound = new Request(target, init);
+				expect(outbound.url).toBe(
 					google
-						? "/google-ai-studio/v1beta/models/gemini-test:generateContent"
+						? "https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent"
 						: "https://gateway.example.com/v1/chat/completions",
 				);
+				if (google) {
+					expect(outbound.headers.get("x-goog-api-key")).toBe(
+						"test-credential",
+					);
+					expect(outbound.headers.has("cf-aig-authorization")).toBe(false);
+					expect(outbound.redirect).toBe("manual");
+				}
 				expect(executions).toEqual([
 					{
 						id: expect.any(String),
@@ -475,21 +505,21 @@ describe("kernel background payer", () => {
 						billing_reservation_id: null,
 					},
 				]);
-				if (!google)
-					expect(
-						sqlite
-							.prepare(
-								"SELECT org_id, cost_reason, input_tokens, output_tokens FROM tedi_call_costs",
-							)
-							.all(),
-					).toEqual([
-						{
-							org_id: organizationId,
-							cost_reason: "tenant_paid",
-							input_tokens: 5,
-							output_tokens: 1,
-						},
-					]);
+				expect(
+					sqlite
+						.prepare(
+							"SELECT org_id, provider, cost_reason, input_tokens, output_tokens FROM tedi_call_costs",
+						)
+						.all(),
+				).toEqual([
+					{
+						org_id: organizationId,
+						provider: google ? "google-ai-studio" : "tenant",
+						cost_reason: "tenant_paid",
+						input_tokens: 5,
+						output_tokens: 1,
+					},
+				]);
 			} finally {
 				vi.restoreAllMocks();
 			}

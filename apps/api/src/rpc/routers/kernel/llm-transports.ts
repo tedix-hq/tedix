@@ -26,10 +26,7 @@ import {
 	selectWorkersAiModel,
 } from "@tedix/workers-ai/model-select";
 import { usingWorkersAiGateway } from "@tedix/workers-ai/transport";
-import {
-	vendorKeyGatewayModel,
-	vendorKeyGatewayRoute,
-} from "@tedix/workers-ai/vendor-key";
+import { vendorKeyModel, vendorKeyRoute } from "@tedix/workers-ai/vendor-key";
 import type { LanguageModel } from "ai";
 import { recordGatewayUsage } from "../../../services/gateway-usage";
 import {
@@ -37,6 +34,7 @@ import {
 	applyKernelProviderCredential,
 	kernelBedrockOwnKey,
 	kernelRegionalExecution,
+	kernelOwnKeyExecution,
 	reserveKernelBilling,
 } from "./billing-reservation";
 import {
@@ -131,23 +129,45 @@ export function kernelGatewayChatModel(
 export function kernelVendorKeyModel(
 	env: KernelEnv,
 	gatewayContext: KernelGatewayContext,
-	provider: Parameters<typeof vendorKeyGatewayRoute>[1],
+	provider: Parameters<typeof vendorKeyRoute>[1],
 	modelId: string,
 ): KernelTransport | null {
-	const route = vendorKeyGatewayRoute(env, provider, modelId);
+	const route = vendorKeyRoute(env, provider, modelId);
 	if (!route) return null;
-	const model = vendorKeyGatewayModel(route, async ({ execution, body }) => {
+	const model = vendorKeyModel(route, async ({ execution, body }) => {
 		const admitted = await reserveKernelBilling(env, {
 			context: gatewayContext,
 			execution,
 			body,
 		});
+		const final = kernelOwnKeyExecution(admitted);
+		const executionId = admitted.executionId;
+		const { organizationId } = gatewayContext;
 		return {
 			metadata: JSON.stringify(kernelGatewayMetadata(admitted)),
 			applyProviderCredential: (headers) => {
 				applyKernelProviderCredential(admitted, headers);
 			},
-			hasKey: Boolean(kernelRegionalExecution(admitted)),
+			hasKey:
+				final?.provider === execution.provider &&
+				final.requestModel === execution.requestModel &&
+				final.transportKind === execution.transportKind,
+			recordDirectUsage:
+				executionId && organizationId
+					? (usage) =>
+							recordGatewayUsage(env, {
+								...usage,
+								organizationId,
+								executionId,
+							})
+								.catch((error) => {
+									console.warn("[kernel] direct vendor usage not recorded", {
+										executionId,
+										error: error instanceof Error ? error.name : "unknown",
+									});
+								})
+								.then(() => undefined)
+					: undefined,
 		};
 	});
 	return { model, pricingIdentity: route.execution };

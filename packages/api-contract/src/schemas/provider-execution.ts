@@ -265,11 +265,13 @@ export const ProviderExecutionIdentitySchema = z
 				value.providerOrigin !== VENDOR_KEY_ORIGINS[value.provider] ||
 				value.deployment !== value.requestModel ||
 				value.apiKind !== VENDOR_KEY_API_KINDS[value.provider] ||
-				!["gateway-https", "gateway-binding"].includes(value.transportKind)
+				(value.transportKind === "direct-https"
+					? value.gatewayAccountId !== null || value.gatewayId !== null
+					: !["gateway-https", "gateway-binding"].includes(value.transportKind))
 			)
 				ctx.addIssue({
 					code: "custom",
-					message: `${value.provider} execution requires its gateway route and model`,
+					message: `${value.provider} execution requires its vendor endpoint and model`,
 				});
 		} else if (value.provider === "local-openai") {
 			const origin = localModelUrl(value.providerOrigin ?? undefined);
@@ -376,21 +378,22 @@ const VENDOR_KEY_API_KINDS = {
 } as const;
 export type VendorKeyProvider = keyof typeof VENDOR_KEY_ORIGINS;
 
-/** A chat call to Anthropic, OpenAI or the Gemini API through Tedix's AI Gateway. */
+/** A chat call to Anthropic, OpenAI or the Gemini API on the organization's own key. */
 export function vendorKeyExecutionIdentity(input: {
 	provider: VendorKeyProvider;
 	model: string;
-	gatewayAccountId: string;
-	gatewayId: string;
-	transportKind: "binding" | "https";
+	gateway?: { accountId: string; id: string; kind: "binding" | "https" };
 }): ProviderExecutionIdentity {
 	return ProviderExecutionIdentitySchema.parse({
 		provider: input.provider,
 		requestModel: input.model,
-		gatewayAccountId: input.gatewayAccountId,
-		gatewayId: input.gatewayId,
-		transportKind:
-			input.transportKind === "binding" ? "gateway-binding" : "gateway-https",
+		gatewayAccountId: input.gateway?.accountId ?? null,
+		gatewayId: input.gateway?.id ?? null,
+		transportKind: input.gateway
+			? input.gateway.kind === "binding"
+				? "gateway-binding"
+				: "gateway-https"
+			: "direct-https",
 		apiKind: VENDOR_KEY_API_KINDS[input.provider],
 		providerResource: null,
 		providerOrigin: VENDOR_KEY_ORIGINS[input.provider],

@@ -27,6 +27,10 @@ const providerCredentials = new WeakMap<
 export function kernelRegionalExecution(context: KernelGatewayContext) {
 	return providerCredentials.get(context)?.execution;
 }
+export function kernelOwnKeyExecution(context: KernelGatewayContext) {
+	const credential = providerCredentials.get(context);
+	return credential?.ownKey ? credential.execution : undefined;
+}
 export function applyKernelGatewayCredential(
 	context: KernelGatewayContext,
 	headers: Headers,

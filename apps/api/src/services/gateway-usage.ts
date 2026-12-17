@@ -79,8 +79,8 @@ export async function estimateGatewayCost(
 }
 
 /**
- * Record one call to an organization's own gateway (Settings > Providers >
- * Your gateway). Only an admitted gateway execution of that organization
+ * Record one direct call on an organization's own gateway or native vendor key.
+ * Only an admitted execution of that organization
  * records, and only once. The estimate uses models.dev prices when available
  * and the gateway model's saved prices otherwise.
  */
@@ -94,14 +94,22 @@ export async function recordGatewayUsage(
 	if (
 		!execution ||
 		execution.organizationId !== input.organizationId ||
-		execution.provider !== "tenant" ||
 		execution.settlementMode !== "external" ||
 		!execution.providerOrigin ||
 		!execution.deployment
 	)
 		return { recorded: false };
-	const providerId = gatewayProviderOfRef(execution.requestModel);
-	if (!providerId) return { recorded: false };
+	const providerId =
+		execution.provider === "tenant"
+			? gatewayProviderOfRef(execution.requestModel)
+			: null;
+	const directVendorKey =
+		(execution.provider === "anthropic" ||
+			execution.provider === "openai" ||
+			execution.provider === "google-ai-studio") &&
+		execution.transportKind === "direct-https" &&
+		Boolean(execution.providerKeyId);
+	if (!providerId && !directVendorKey) return { recorded: false };
 
 	const modelId = execution.deployment;
 	const estimate = input.usage
@@ -111,6 +119,7 @@ export async function recordGatewayUsage(
 				modelId,
 				input.usage,
 				async () => {
+					if (!providerId) return undefined;
 					const providers = await getOrganizationProviders(
 						db,
 						execution.organizationId,
@@ -135,6 +144,7 @@ export async function recordGatewayUsage(
 		occurredAt: input.occurredAt,
 		callDurationMs: input.callDurationMs,
 	});
+	if (directVendorKey) row.provider = execution.provider;
 	if (options) {
 		row.usageKind =
 			options.cmsModality === "image" ? "image_generation" : "text_generation";
@@ -144,7 +154,7 @@ export async function recordGatewayUsage(
 		}
 	}
 	const rows = await insertCallCosts(coreDb(env), [row]);
-	if (options)
+	if (options || directVendorKey)
 		emitCallCostDataPoints(env.D1_REQUESTS, rows.map(callCostAnalyticsEvent));
 	return { recorded: rows.length > 0 };
 }

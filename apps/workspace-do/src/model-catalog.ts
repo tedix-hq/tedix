@@ -20,7 +20,6 @@ import {
 } from "./model-azure";
 import { bedrockKeyTransport } from "./model-bedrock";
 import { configured, type WorkspaceModelEnv } from "./model-support";
-import { vendorKeyTransport } from "./model-vendor-key";
 import { ownKeyWorkersAiEntry, workersAiModels } from "./model-workers-ai";
 
 export interface WorkspaceModelChoice {
@@ -101,11 +100,9 @@ function runnableWorkspaceModelId(
 	runnable: ReadonlySet<string>,
 ): string | null {
 	const vendor =
-		entry.provider === "anthropic" || entry.provider === "openai"
-			? entry.provider
-			: entry.provider === "google"
-				? "google-ai-studio"
-				: null;
+		entry.provider === "anthropic" ||
+		entry.provider === "openai" ||
+		entry.provider === "google";
 	const id =
 		entry.provider === "workers-ai"
 			? entry.modelId
@@ -121,7 +118,7 @@ function runnableWorkspaceModelId(
 		entry.provider === "azure-openai"
 			? azureGatewayRouteConfigured(env)
 			: vendor
-				? Boolean(vendorKeyTransport(env, vendor))
+				? true
 				: entry.provider === "aws-bedrock"
 					? Boolean(bedrockKeyTransport(env))
 					: entry.provider === "gateway"

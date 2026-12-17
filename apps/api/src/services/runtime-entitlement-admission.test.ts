@@ -5,6 +5,8 @@ import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
 	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
 	providerDeploymentScope,
+	vendorKeyExecutionIdentity,
+	type ProviderExecutionIdentity,
 	workersAiKeyExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
@@ -420,7 +422,7 @@ describe("provider execution admission", () => {
 			providerOrigin: origin,
 			deployment,
 		});
-		const euMember = (execution: ReturnType<typeof tenantRoute>) => ({
+		const euMember = (execution: ProviderExecutionIdentity) => ({
 			memberKey: "acme-eu",
 			revision: 1,
 			execution,
@@ -440,6 +442,16 @@ describe("provider execution admission", () => {
 			providerKeyId: "gateway/acme",
 			apiKey: "gateway-key",
 			identity: gateway,
+		});
+		const vendor = vendorKeyExecutionIdentity({
+			provider: "anthropic",
+			model: "fixture",
+		});
+		mocks.providerKey.mockResolvedValue({
+			kind: "key",
+			providerKeyId: "key/anthropic",
+			apiKey: "fixture-key",
+			identity: vendor,
 		});
 		const euOnly = { mode: "eu", revision: 3 };
 		const cases = [
@@ -464,6 +476,16 @@ describe("provider execution admission", () => {
 					}),
 				],
 				execution: gateway,
+				metadata: { residencyModality: "text" },
+				expected: { allowed: false, code: "eu_provider_route_required" },
+			},
+			{
+				name: "a selected direct vendor key at a different endpoint from the EU catalog",
+				residency: euOnly,
+				pool: [
+					euMember({ ...vendor, providerOrigin: "https://llm.eu.example.com" }),
+				],
+				execution: vendor,
 				metadata: { residencyModality: "text" },
 				expected: { allowed: false, code: "eu_provider_route_required" },
 			},
@@ -773,6 +795,107 @@ async function nativeFixture(mode: "managed" | "external" | "disabled") {
 	};
 }
 describe("native admission owning D1 guard", () => {
+	it("runs a direct OpenAI runtime turn and reports usage for the admitted execution", async () => {
+		const f = await nativeFixture("managed");
+		using sqlite = f.sqlite;
+		const modelRef = "openai/fixture";
+		const execution = vendorKeyExecutionIdentity({
+			provider: "openai",
+			model: "fixture",
+		});
+		mocks.providerKey.mockResolvedValue({
+			kind: "key",
+			providerKeyId: "key/openai",
+			apiKey: "fixture-openai-key",
+			identity: execution,
+		});
+		const record = vi.fn();
+		const sent = vi
+			.spyOn(globalThis, "fetch")
+			.mockImplementation(async (target) => {
+				if (String(target) === "https://cloudflare.com/cdn-cgi/trace")
+					return new Response("colo=TEST\n");
+				return Response.json({
+					id: "resp-test",
+					object: "response",
+					created_at: 1,
+					model: "fixture",
+					status: "completed",
+					output: [
+						{
+							type: "message",
+							id: "msg-test",
+							role: "assistant",
+							content: [{ type: "output_text", text: "ok", annotations: [] }],
+						},
+					],
+					usage: { input_tokens: 5, output_tokens: 1, total_tokens: 6 },
+				});
+			});
+		const env = {
+			SECRETS_MASTER_KEY: "secret",
+			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+			API_SERVICE: {
+				fetch: async (target: RequestInfo | URL, init?: RequestInit) => {
+					const request = new Request(target, init);
+					const { json } = await request.json();
+					if (request.url.endsWith("/recordGatewayUsage")) {
+						record(json);
+						return Response.json({ json: { recorded: true } });
+					}
+					expect(request.url).toMatch(/\/authorizeInference$/);
+					return Response.json({
+						json: await authorizeRuntimeInference({
+							...f.input,
+							request: json,
+						}),
+					});
+				},
+			} as Fetcher,
+		};
+		const { model } = selectChatModelForTurn(
+			env,
+			{ modelRef },
+			{ orgId: "org", tediId: "tedi" },
+			undefined,
+			undefined,
+			privateInferenceOriginGuard(zeroOrigin(), () => {}),
+			undefined,
+			undefined,
+			modelCatalogConfig([modelCatalogEntry(modelRef)]),
+		);
+		expect(
+			(await generateText({ model, prompt: "Fixture", maxRetries: 0 })).text,
+		).toBe("ok");
+		const vendorRequests = sent.mock.calls
+			.map(([target]) => target)
+			.filter(
+				(target) => String(target) !== "https://cloudflare.com/cdn-cgi/trace",
+			);
+		expect(vendorRequests).toHaveLength(1);
+		const outbound = vendorRequests[0] as Request;
+		expect(outbound.url).toBe("https://api.openai.com/v1/responses");
+		expect(outbound.headers.get("authorization")).toBe(
+			"Bearer fixture-openai-key",
+		);
+		expect(outbound.headers.has("cf-aig-authorization")).toBe(false);
+		const persisted = sqlite
+			.prepare(
+				"SELECT id, provider_key_id, settlement_mode FROM provider_execution_attempts",
+			)
+			.get();
+		expect(persisted).toMatchObject({
+			provider_key_id: "key/openai",
+			settlement_mode: "external",
+		});
+		expect(record).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				executionId: persisted?.id,
+				usage: expect.objectContaining({ inputTokens: 5, outputTokens: 1 }),
+			}),
+		);
+	});
+
 	it("runs a Bedrock turn on its Providers key and persists the tenant-paid execution without platform AWS settings", async () => {
 		const f = await nativeFixture("managed");
 		using sqlite = f.sqlite;

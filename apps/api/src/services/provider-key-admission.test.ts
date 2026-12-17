@@ -79,9 +79,6 @@ const admit = (identity = tedixBedrock, pin?: string) =>
 const anthropic = vendorKeyExecutionIdentity({
 	provider: "anthropic",
 	model: "claude-sonnet-4-5",
-	gatewayAccountId: "gateway-account",
-	gatewayId: "llm",
-	transportKind: "https",
 });
 
 describe("admitProviderKey", () => {
@@ -363,9 +360,6 @@ describe("admitProviderKey", () => {
 		const gemini = vendorKeyExecutionIdentity({
 			provider: "google-ai-studio",
 			model: "gemini-3.8-flash",
-			gatewayAccountId: "gateway-account",
-			gatewayId: "llm",
-			transportKind: "https",
 		});
 		mocks.providers.mockResolvedValue(
 			platformRunnerPolicy.providers as RunnerProviders,
