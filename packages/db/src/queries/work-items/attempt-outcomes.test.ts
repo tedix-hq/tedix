@@ -13,7 +13,10 @@ import { recordExpiredAttemptCost } from "./expired-attempt-cost";
 import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
 import { readRunnerUsage, sumWorkItemRunCosts } from "./work-cost-queries";
 import { summarizeTaskLabels } from "./task-label-report";
-import { summarizeRoutingOutcomes } from "./routing-outcome-summaries";
+import {
+	summarizeRoutingOutcomes,
+	sumRoutingSpendSince,
+} from "./routing-outcome-summaries";
 import { listRoutingCalibrationAttempts } from "../routing-calibration";
 
 type Db = ReturnType<typeof createDbQueryClient>;
@@ -1057,4 +1060,53 @@ describe("attempt outcome records", () => {
 			await routing(db, { since: "2026-10-01T10:00:00.000Z", until: NOW }),
 		).toEqual([]);
 	});
+});
+
+it("reads only metered tenant spend after the balance and splits out the new budget window", async () => {
+	const { db } = fixture();
+	const finish = "2026-10-02T01:00:00.000Z";
+	const windowStart = "2026-10-02T00:00:00.000Z";
+	const costs = [
+		["already in balance", "org", NOW, "metered_rate", 50],
+		["prior day", "org", LATER, "metered_rate", 2],
+		["current day", "org", finish, "metered_rate", 3],
+		["subscription", "org", finish, "subscription_share", 40],
+		["other tenant", "other", finish, "metered_rate", 100],
+	] as const;
+	await db.insert(workAttemptOutcomes).values(
+		costs.map(([id, orgId, finishedAt, costBasis, usd]) => ({
+			id,
+			attemptId: id,
+			workItemId: id,
+			orgId,
+			workKind: "coding" as const,
+			executorType: "external_agent" as const,
+			attemptNumber: 1,
+			riskLevel: "low" as const,
+			executorId: "test",
+			tool: "t3",
+			model: "azure/gpt",
+			costMicros: usd * 1_000_000,
+			startedAt: NOW,
+			finishedAt,
+			outcome: "succeeded" as const,
+			metadata: { costBasis, routing: { providerKey: "opencode/azure" } },
+		})),
+	);
+	expect(
+		await sumRoutingSpendSince(db, {
+			orgId: "org",
+			since: NOW,
+			until: finish,
+			windowStart,
+		}),
+	).toEqual([
+		{
+			tool: "t3",
+			model: "azure/gpt",
+			provider: "opencode/azure",
+			costUsd: 5,
+			windowUsd: 3,
+		},
+	]);
 });

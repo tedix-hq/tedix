@@ -180,6 +180,38 @@ export function routeProvider(
 	return best;
 }
 
+/** Resolve an explicit credit-funded route namespace on a direct or T3 runner. */
+export function routeCreditPoolId(
+	providers: RunnerProviders,
+	route: {
+		tool: string | null;
+		model: string | null;
+		provider?: string | null;
+	},
+) {
+	if (!route.tool) return undefined;
+	const namespaced =
+		route.tool === "opencode" && route.model
+			? routeProvider(providers, {
+					tool: "t3",
+					model: `opencode/${route.model}`,
+				})
+			: null;
+	if (namespaced?.id.includes("/"))
+		return namespaced.provider.creditPool ? namespaced.id : undefined;
+	const resolved = routeProvider(providers, {
+		tool: route.tool,
+		model: route.model,
+	});
+	if (resolved?.id.includes("/"))
+		return resolved.provider.creditPool ? resolved.id : undefined;
+	// Settled T3 attempts can carry the full namespace beside a bare model.
+	const key = route.provider;
+	if (key && Object.hasOwn(providers, key) && providers[key]?.creditPool)
+		return key;
+	return resolved?.provider.creditPool ? resolved.id : undefined;
+}
+
 const escapeRegExp = (text: string) =>
 	text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

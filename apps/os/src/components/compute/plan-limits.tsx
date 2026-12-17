@@ -111,6 +111,38 @@ export function PlanLimits({ usage }: { usage: AgentUsage }) {
 					</div>
 				</div>
 			)}
+			{usage.providerCreditPools?.map((pool) => (
+				<div key={pool.id} className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
+					<h2 className="type-tedix-section font-semibold">
+						{pool.name} credits
+					</h2>
+					<div className="grid gap-1 type-tedix-body">
+						<span>
+							{pool.remainingUsd === null
+								? "Spendable balance unavailable"
+								: `${formatUsd(pool.remainingUsd)} of ${formatUsd(pool.originalUsd)} estimated remaining`}
+							{" · "}Expires {formatDateTime(Date.parse(pool.expiresAt))}
+						</span>
+						{pool.budget && (
+							<span>
+								{pool.windowSpentUsd === null
+									? "Spend estimate unavailable"
+									: `${formatUsd(pool.windowSpentUsd)} estimated spent`}
+								{" · "}
+								{formatUsd(pool.budget.usd)} per UTC {pool.budget.period}
+								{pool.windowElapsed !== null &&
+									` · ${formatPercent(pool.windowElapsed)} of the ${pool.budget.period} elapsed`}
+							</span>
+						)}
+						<span className="type-tedix-caption text-kumo-subtle">
+							{pool.asOf
+								? `Balance read ${formatDateTime(Date.parse(pool.asOf))}`
+								: "No balance reading"}
+							{pool.constraint !== "available" && ` · ${pool.constraint}`}
+						</span>
+					</div>
+				</div>
+			))}
 			{displayedPlans.map(([name, ...keys]) => {
 				const reading = keys
 					.flatMap((key) => usage.limits[key] ?? [])

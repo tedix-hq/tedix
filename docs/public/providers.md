@@ -278,6 +278,27 @@ The row shows this month's spend against the limit. The
 provider's **Usage** tab breaks it down by day and by model. Tedix estimates
 the cost from public prices, so your vendor's bill is the final figure.
 
+## Pace vendor credits for coding Work
+
+An organization owner can set `creditPool` on each provider entry in the
+runner policy using `tedix work runner-policy-set`. Keep the rest of the
+current policy when saving a revision. The standard OpenCode entries are
+`opencode/amazon-bedrock` and `opencode/azure`.
+
+- Set `originalUsd` and `expiresAt` for the grant.
+- Refresh `balance.remainingUsd` and `balance.asOf` from the provider at least
+  once every 24 hours. Use UTC timestamps for the balance and expiry.
+- To pace spending, set `budget.usd` and `budget.period` to `day` or `week`.
+  Include the provider's spend so far in that window as
+  `balance.windowSpentUsd`. Windows start at midnight UTC, on Monday for weeks.
+
+Clef adds recorded metered Work costs since the balance reading to estimate
+how much is left and how fast the pool is being used. Vendor charges outside
+those Work runs are reflected when you refresh the balance. Clef holds a
+configured route when the pool runs ahead of its budget, runs out, expires,
+or lacks a current balance. Open **Usage → Limits** to see each pool's
+estimated spend against its budget and when its balance was read.
+
 ## Choose the background model
 
 **Background model** picks the model for small jobs such as chat titles,

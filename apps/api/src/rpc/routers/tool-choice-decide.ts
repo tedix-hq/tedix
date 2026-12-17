@@ -1,4 +1,6 @@
 import { routeRefMatches } from "@tedix/api-contract/utils/routing-profile";
+import { readProviderCreditUsage } from "../../services/provider-credit-usage";
+import { creditPoolReading } from "@tedix/api-contract/utils/credit-pool-pacing";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkAttempt, WorkItemKind } from "@tedix/db/schema/work-items";
@@ -22,6 +24,7 @@ import {
 	vendorModelName,
 } from "@tedix/api-contract/utils/routing-route";
 import {
+	routeCreditPoolId,
 	routeOffered,
 	routeProvider,
 } from "@tedix/api-contract/utils/runner-providers";
@@ -215,8 +218,22 @@ export async function decideTool(
 				});
 	// The policy reads need nothing from the outcomes, so they load alongside
 	// them: one after the other they once took 1.8 s + 1.4 s.
+	const providerPolicy = readOrganizationProviders(context, organizationId);
+	const creditReads = byEvidenceDeadline(
+		"creditPools",
+		providerPolicy.then((providers) =>
+			readProviderCreditUsage(
+				context,
+				organizationId,
+				providers,
+				now,
+				evidenceBudgetMs(),
+			),
+		),
+		[],
+	);
 	const policyReads = Promise.all([
-		readOrganizationProviders(context, organizationId),
+		providerPolicy,
 		readOrganizationAttemptPricing(context, organizationId),
 		// A calibration the store cannot read leaves the estimates uncorrected.
 		input.workKind
@@ -296,6 +313,9 @@ export async function decideTool(
 	const evidence = featureEvidence({ features, all: outcomes, matched });
 	const [providers, attemptPricing, calibration, recentPicks] =
 		await policyReads;
+	const creditPools = new Map(
+		(await creditReads).map((pool) => [pool.id, pool]),
+	);
 	mark("policy");
 	const choices = new Map(
 		await Promise.all(
@@ -406,6 +426,23 @@ export async function decideTool(
 					? undefined
 					: tool.executor);
 			const choiceModel = settings?.model ?? null;
+			const creditId = routeCreditPoolId(providers, {
+				tool: tool.executor,
+				model: choiceModel,
+				provider,
+			});
+			const creditProvider = creditId ? providers[creditId] : undefined;
+			const creditPool =
+				creditId && creditProvider?.creditPool
+					? (creditPools.get(creditId) ??
+						creditPoolReading(
+							creditId,
+							creditProvider.name,
+							creditProvider.creditPool,
+							now,
+							null,
+						))
+					: undefined;
 			const bareChoiceModel =
 				tool.executor === "t3" && choiceModel?.includes("/")
 					? choiceModel.slice(choiceModel.indexOf("/") + 1)
@@ -536,6 +573,7 @@ export async function decideTool(
 				model: choiceModel,
 				effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
 				provider: provider ?? null,
+				creditPool,
 				pace,
 				...(allowance ? { allowance } : {}),
 				...(unitCost !== undefined ? { unitCost } : {}),
@@ -591,7 +629,7 @@ export async function decideTool(
 	let jevReceipt: RoutingDecisionDetail["jev"];
 	if (askingJev) {
 		picked = null;
-		const eligible = scoring.choices;
+		const eligible = scoring.choices.filter((choice) => !choice.creditHold);
 		const tenant = eligible.length
 			? await getOrganizationById(context.db, organizationId)
 			: null;
@@ -703,6 +741,7 @@ export async function decideTool(
 			previousRoute &&
 			scoring.choices.find(
 				(choice) =>
+					!choice.creditHold &&
 					choice.tool === previousRoute.tool &&
 					choice.model === previousRoute.model &&
 					choice.effort === previousRoute.effort,
@@ -826,6 +865,16 @@ export async function decideTool(
 	}
 	mark("judgment");
 	const timings = { steps, judgment: judgmentOutcome, cut };
+	const holds = [
+		...new Set(
+			scoring.choices.flatMap(({ creditHold }) =>
+				creditHold ? [creditHold] : [],
+			),
+		),
+	];
+	for (const hold of holds.reverse()) {
+		if (!reason.includes(hold)) reason = `${hold}. ${reason}`;
+	}
 	reason = reason.slice(0, 500);
 	const option = picked ? choices.get(picked) : undefined;
 	const routeReason = (probability: number | null): RouteReason => ({

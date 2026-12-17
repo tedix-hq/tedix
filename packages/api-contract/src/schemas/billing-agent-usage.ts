@@ -5,6 +5,7 @@
 
 import * as z from "zod";
 import { CreditFxRateSchema } from "./billing";
+import { creditPoolReadingSchema } from "./runner-providers";
 import { RunnerPlanUsageSchema } from "./runner-plan-usage";
 
 export const AGENT_USAGE_ENTRY = "tedix:app/usage";
@@ -145,6 +146,7 @@ export const AgentUsageSchema = z.object({
 		})
 		.optional(),
 	limits: z.record(z.string(), RunnerPlanUsageSchema),
+	providerCreditPools: z.array(creditPoolReadingSchema).optional(),
 	planMovement: z
 		.array(
 			z.object({

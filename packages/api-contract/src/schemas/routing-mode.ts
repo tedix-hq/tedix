@@ -1,3 +1,4 @@
+import { creditPoolReadingSchema } from "./runner-providers";
 import * as z from "zod";
 import { routingTierSchema } from "./runner-routing";
 import { TaskFeatureEvidenceSchema, TaskFeaturesSchema } from "./task-features";
@@ -249,6 +250,8 @@ export const ScoredRoutingChoiceSchema = z.object({
 			summary: z.string().max(300).nullable(),
 		})
 		.optional(),
+	creditPool: creditPoolReadingSchema.optional(),
+	creditHold: z.string().optional(),
 	// Older receipts from the scored pick also carry these.
 	frontier: z.boolean().optional(),
 	weightedAttempts: z.number().nonnegative().optional(),

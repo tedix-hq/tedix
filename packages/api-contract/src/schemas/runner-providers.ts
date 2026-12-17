@@ -289,6 +289,72 @@ export const importOpenCodeGatewaysInputSchema = z.strictObject({
 		.max(OPENCODE_IMPORT_MAX_GATEWAYS),
 });
 
+const poolUsd = z.number().nonnegative().max(10_000_000);
+export const providerCreditPoolSchema = z
+	.strictObject({
+		originalUsd: poolUsd.positive(),
+		expiresAt: z.iso.datetime(),
+		budget: z
+			.strictObject({
+				period: z.enum(["day", "week"]),
+				usd: poolUsd.positive(),
+			})
+			.optional(),
+		balance: z
+			.strictObject({
+				asOf: z.iso.datetime(),
+				remainingUsd: poolUsd,
+				/** Provider-reported spend since the start of the UTC budget window. */
+				windowSpentUsd: poolUsd.optional(),
+			})
+			.optional(),
+	})
+	.superRefine((pool, ctx) => {
+		if (pool.balance && pool.balance.remainingUsd > pool.originalUsd)
+			ctx.addIssue({
+				code: "custom",
+				path: ["balance", "remainingUsd"],
+				message: "Remaining credits exceed the original amount",
+			});
+		if (
+			pool.budget &&
+			pool.balance &&
+			pool.balance.windowSpentUsd === undefined
+		)
+			ctx.addIssue({
+				code: "custom",
+				path: ["balance", "windowSpentUsd"],
+				message: "A budget needs spend in the balance's UTC window",
+			});
+	});
+
+export type ProviderCreditPool = z.infer<typeof providerCreditPoolSchema>;
+
+export const creditPoolReadingSchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	asOf: z.iso.datetime().nullable(),
+	expiresAt: z.iso.datetime(),
+	originalUsd: poolUsd,
+	remainingUsd: poolUsd.nullable(),
+	budget: providerCreditPoolSchema.shape.budget,
+	windowSpentUsd: z.number().nonnegative().nullable(),
+	windowElapsed: z.number().min(0).max(1).nullable(),
+	constraint: z.enum([
+		"missing balance",
+		"future balance",
+		"stale balance",
+		"expired",
+		"spend unavailable",
+		"balance exhausted",
+		"budget exhausted",
+		"ahead of budget",
+		"available",
+	]),
+});
+
+export type CreditPoolReading = z.infer<typeof creditPoolReadingSchema>;
+
 /**
  * One provider instance ("codex", "claudeAgent", "opencode/azure"), used by
  * coding routes and, through `chatProviders`, by chat. Secrets are
@@ -303,6 +369,11 @@ export const runnerProviderSchema = z
 		billing: z.string().trim().min(1).max(200),
 		/** Spend this provider may use in a month, in US dollars. */
 		monthlySpendLimitUsd: z.number().positive().max(10_000_000).optional(),
+		creditPool: providerCreditPoolSchema
+			.optional()
+			.describe(
+				"Optional vendor credits for this route provider. Refresh the USD balance and its observation time at least daily. Include provider spend so far in the UTC day or Monday-based week when setting a budget.",
+			),
 		/**
 		 * The owner's standing decision for an own key or gateway: a runner
 		 * holding a live Attempt routed here gets its credential without asking

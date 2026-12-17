@@ -3,6 +3,7 @@ import {
 	and,
 	eq,
 	getTableName,
+	gt,
 	gte,
 	lte,
 	notInArray,
@@ -406,4 +407,49 @@ function compareNullable(a: string | null, b: string | null) {
 	if (a === null) return 1;
 	if (b === null) return -1;
 	return a < b ? -1 : 1;
+}
+
+/** Recorded metered spend after a provider balance observation. The cost of
+ * an attempt that crosses the observation is conservatively counted in full. */
+export async function sumRoutingSpendSince(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		since: string;
+		until: string;
+		windowStart: string;
+		budgetMs?: number;
+	},
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const provider = jsonRead(db, outcomes.metadata, ["routing", "providerKey"]);
+	const cost = observedCostMicros(db, outcomes);
+	const query = db
+		.select({
+			tool: outcomes.tool,
+			model: outcomes.model,
+			provider: sql<string | null>`${provider}`.as("credit_provider"),
+			costUsd: sql<number>`coalesce(sum(${cost}), 0) / 1000000.0`
+				.mapWith(Number)
+				.as("credit_cost"),
+			windowUsd:
+				sql<number>`coalesce(sum(case when ${outcomes.finishedAt} >= ${params.windowStart} then ${cost} else 0 end), 0) / 1000000.0`
+					.mapWith(Number)
+					.as("credit_window_cost"),
+		})
+		.from(outcomes)
+		.where(
+			and(
+				eq(outcomes.orgId, params.orgId),
+				gt(outcomes.finishedAt, params.since),
+				lte(outcomes.finishedAt, params.until),
+				sql`${jsonRead(db, outcomes.metadata, ["costBasis"])} = 'metered_rate'`,
+			),
+		)
+		.groupBy(
+			outcomes.tool,
+			outcomes.model,
+			sql`${sql.identifier("credit_provider")}`,
+		);
+	return withinStatementBudget(db, query, params.budgetMs);
 }

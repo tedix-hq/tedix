@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
+import { creditPoolReading } from "./credit-pool-pacing";
+import { platformRunnerPolicy } from "../schemas/runner-policy";
+import { routeCreditPoolId, effectiveProviders } from "./runner-providers";
 import type { RoutingScore } from "./routing-score";
 import {
 	pickRoute,
@@ -311,4 +314,101 @@ describe("menu order against picks", () => {
 			],
 		});
 	});
+});
+
+it("replays subscription overflow independently across Bedrock and Azure credit pools", () => {
+	const now = Date.parse("2026-12-16T12:00:00Z");
+	const asOf = "2026-12-16T11:00:00Z";
+	const bedrockId = "opencode/amazon-bedrock";
+	const azureId = "opencode/azure";
+	const providers = { ...effectiveProviders(platformRunnerPolicy) };
+	const balance = { asOf, remainingUsd: 90, windowSpentUsd: 0 };
+	providers[bedrockId] = {
+		...providers[bedrockId]!,
+		creditPool: {
+			originalUsd: 100,
+			expiresAt: "2026-12-31T00:00:00Z",
+			budget: { period: "day", usd: 20 },
+			balance,
+		},
+	};
+	providers[azureId] = {
+		...providers[azureId]!,
+		creditPool: {
+			originalUsd: 300,
+			expiresAt: "2027-01-30T00:00:00Z",
+			budget: { period: "week", usd: 35 },
+			balance: { ...balance, remainingUsd: 240 },
+		},
+	};
+	const plan = {
+		key: "plan",
+		tool: "codex",
+		model: null,
+		effort: null,
+		pace: {
+			allowanceLeftPercent: 0,
+			resetsAt: "2026-12-17T00:00:00Z",
+			windowMinutes: 10_080,
+		},
+	};
+	const replay = (
+		bedrockBurn: number,
+		azureBurn: number,
+		includePlan = true,
+	) => {
+		const routes = [
+			{ key: "bedrock", tool: "t3", model: `${bedrockId}/opus`, effort: null },
+			{ key: "azure", tool: "opencode", model: "azure/gpt", effort: null },
+		].map((route, i) => {
+			const id = routeCreditPoolId(providers, route)!;
+			const provider = providers[id]!;
+			const usd = i ? azureBurn : bedrockBurn;
+			return {
+				...route,
+				creditPool: creditPoolReading(
+					id,
+					provider.name,
+					provider.creditPool!,
+					now,
+					{ sinceBalanceUsd: usd, inWindowUsd: usd },
+				),
+			};
+		});
+		return pickRoute({
+			choices: includePlan ? [plan, ...routes] : routes,
+			outcomes: [],
+			providers,
+			now,
+			preferConfiguredOrder: true,
+		});
+	};
+	const bedrock = replay(0, 0);
+	expect(bedrock.chosen).toBe("bedrock");
+	expect(bedrock.choices[0]?.eligible).toBe(false);
+	const azure = replay(12, 0);
+	expect(azure.chosen).toBe("azure");
+	expect(azure.summary).toContain(
+		`Amazon Bedrock credit pool ahead of budget (balance ${asOf})`,
+	);
+	expect(replay(0, 20).chosen).toBe("bedrock");
+	expect(replay(12, 20, false).chosen).toBeNull();
+
+	providers[bedrockId]!.creditPool!.balance = {
+		...balance,
+		asOf: "2026-12-15T11:00:00Z",
+	};
+	delete providers[azureId]!.creditPool!.balance;
+	const unknown = replay(0, 0, false);
+	expect(unknown.chosen).toBeNull();
+	expect(
+		unknown.choices.map(({ creditPool }) => [
+			creditPool?.constraint,
+			creditPool?.asOf,
+			creditPool?.remainingUsd,
+		]),
+	).toEqual([
+		["stale balance", "2026-12-15T11:00:00Z", null],
+		["missing balance", null, null],
+	]);
 });

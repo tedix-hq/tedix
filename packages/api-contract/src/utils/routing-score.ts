@@ -3,6 +3,8 @@ import type {
 	AllowanceWindowForecast,
 	RouteAllowanceState,
 } from "../schemas/allowance-forecast";
+import type { CreditPoolReading } from "../schemas/runner-providers";
+import { describeCreditPool } from "./credit-pool-pacing";
 import { ADAPTIVE_SUCCESS_MARGIN } from "./routing-mode";
 import {
 	offeredRouteIdentity,
@@ -63,6 +65,7 @@ export interface ScoringChoice {
 	unitCost?: number | null;
 	/** Whether the route spends metered credits or a subscription plan's allowance. */
 	costBasis?: "metered_rate" | "subscription_share";
+	creditPool?: CreditPoolReading;
 	pace?: {
 		allowanceLeftPercent: number;
 		resetsAt: string;
@@ -245,6 +248,7 @@ function pickLadderRoute(
 		allowancePace: string | null;
 		paced: string | null;
 		hasPacedAllowance: boolean;
+		creditHold?: string;
 	}[],
 ): RoutingScore {
 	const previous = request.previous;
@@ -266,13 +270,17 @@ function pickLadderRoute(
 			(!previous.modelFailure && routeRefMatches(hard, previous.route)));
 	const hardStart = canStartHard
 		? candidates.find(
-				({ choice, hasPacedAllowance, paced }) =>
-					hasPacedAllowance && !paced && routeRefMatches(hard, choice),
+				({ choice, hasPacedAllowance, paced, creditHold }) =>
+					hasPacedAllowance &&
+					!paced &&
+					!creditHold &&
+					routeRefMatches(hard, choice),
 			)
 		: undefined;
 	const allowed = candidates.filter(
-		({ choice, allowancePace }) =>
+		({ choice, allowancePace, creditHold }) =>
 			!allowancePace &&
+			!creditHold &&
 			ladder.steps[step]!.some((ref) => routeRefMatches(ref, choice)),
 	);
 	const withinShare = allowed.filter(({ paced }) => !paced);
@@ -535,12 +543,32 @@ export function pickRoute(input: {
 			costSource: pricedAttempts ? "measured" : "none",
 			measured: attempts > 0,
 		} satisfies ScoredChoice;
+		const pool = choice.creditPool;
+		const cost = scored.expectedCostUsd;
+		const creditHold =
+			pool &&
+			(pool.constraint !== "available"
+				? describeCreditPool(pool)
+				: cost !== null &&
+					  pool.remainingUsd !== null &&
+					  cost > pool.remainingUsd
+					? describeCreditPool(pool, "balance below estimated run cost")
+					: pool.budget &&
+						  cost !== null &&
+						  pool.windowSpentUsd !== null &&
+						  cost > pool.budget.usd - pool.windowSpentUsd
+						? describeCreditPool(
+								pool,
+								"budget headroom below estimated run cost",
+							)
+						: undefined);
 		// Key the stream by route so filtering or reordering the menu cannot redraw it.
 		const random = randomStream(`${seed}:route:${choice.key}`);
 		const a = gamma(alpha, random);
 		const allowancePace = paceReason(choice, seed, now);
 		return {
-			choice: scored,
+			choice: { ...scored, creditPool: pool, creditHold },
+			creditHold,
 			draw: a / (a + gamma(beta, random)),
 			allowancePace,
 			hasPacedAllowance:
@@ -553,38 +581,50 @@ export function pickRoute(input: {
 			allowance: choice.allowance,
 		};
 	});
+	const runnableWithCredit = candidates.filter(
+		(candidate) => !candidate.creditHold,
+	);
+	const eligible = runnableWithCredit.filter((candidate) => !candidate.paced);
+	const creditHolds = [
+		...new Set(
+			candidates.flatMap(({ creditHold }) => (creditHold ? [creditHold] : [])),
+		),
+	];
+	const choices = candidates.map(
+		({ choice, paced, allowance, creditHold }) => ({
+			...choice,
+			eligible: !creditHold && (!paced || !eligible.length),
+			...(input.allowancePacing && allowance
+				? {
+						allowance: {
+							state: allowance.state ?? "unreported",
+							summary: allowance.summary,
+						},
+					}
+				: {}),
+		}),
+	);
+	if (!runnableWithCredit.length)
+		return {
+			chosen: null,
+			fallback: "no_route",
+			choices,
+			summary:
+				(creditHolds.length
+					? `No route can run now. ${creditHolds.join(". ")}.`
+					: input.choices.length
+						? "No route can run now: the routing profile switches off every offered route."
+						: "No route can run now.") +
+				(disabled.length
+					? ` Disabled by routing profile: ${disabled.map(routeLabel).join(", ")}.`
+					: ""),
+		};
 	if (input.escalation && profile.escalationLadder)
 		return pickLadderRoute(
 			profile.escalationLadder,
 			input.escalation,
 			candidates,
 		);
-	const eligible = candidates.filter((candidate) => !candidate.paced);
-	const choices = candidates.map(({ choice, paced, allowance }) => ({
-		...choice,
-		eligible: !paced || !eligible.length,
-		...(input.allowancePacing && allowance
-			? {
-					allowance: {
-						state: allowance.state ?? "unreported",
-						summary: allowance.summary,
-					},
-				}
-			: {}),
-	}));
-	if (!choices.length)
-		return {
-			chosen: null,
-			fallback: "no_route",
-			choices,
-			summary:
-				(input.choices.length
-					? "No route can run now: the routing profile switches off every offered route."
-					: "No route can run now.") +
-				(disabled.length
-					? ` Disabled by routing profile: ${disabled.map(routeLabel).join(", ")}.`
-					: ""),
-		};
 	type Candidate = (typeof candidates)[number];
 	const cheaper = (best: Candidate, candidate: Candidate) => {
 		const price = candidate.choice.expectedCostPerLandedUsd;
@@ -615,16 +655,21 @@ export function pickRoute(input: {
 			sampled,
 		);
 	};
-	if (input.allowancePacing)
+	if (input.allowancePacing) {
+		const pacing = allowancePick(runnableWithCredit);
 		return {
 			basis: all.attempts ? "sampled" : "default_route",
-			...allowancePick(candidates),
+			...pacing,
+			summary:
+				(creditHolds.length ? `${creditHolds.join(". ")}. ` : "") +
+				pacing.summary,
 			choices,
 		};
-	const original = select(candidates);
+	}
+	const original = select(runnableWithCredit);
 	const pick = input.preferConfiguredOrder
-		? (eligible[0] ?? candidates[0]!)
-		: eligible.length && eligible.length < candidates.length
+		? (eligible[0] ?? runnableWithCredit[0]!)
+		: eligible.length && eligible.length < runnableWithCredit.length
 			? select(eligible)
 			: original;
 	const { choice, familyAttempts } = pick;
@@ -679,7 +724,9 @@ export function pickRoute(input: {
 		chosen: choice.key,
 		fallback: null,
 		choices,
-		summary: `${fullSummary}${/\.$/.test(fullSummary) ? "" : "."} ${describeLandedCosts(choices)}`,
+		summary:
+			(creditHolds.length ? `${creditHolds.join(". ")}. ` : "") +
+			`${fullSummary}${/\.$/.test(fullSummary) ? "" : "."} ${describeLandedCosts(choices)}`,
 	};
 }
 

@@ -20,7 +20,11 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
 import { summarizeAgentUsage } from "../../../lib/agent-usage-summary";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
-import { readOrganizationAttemptPricing } from "../../../services/lane-telemetry";
+import { readProviderCreditUsage } from "../../../services/provider-credit-usage";
+import {
+	readOrganizationAttemptPricing,
+	readOrganizationProviders,
+} from "../../../services/lane-telemetry";
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
@@ -165,6 +169,7 @@ export const getAgentUsageContract = os.getAgentUsage
 			cloudflare,
 			bedrockGroups,
 			outcomes,
+			providerCreditPools,
 		] = await Promise.all([
 			readOrganizationAttemptPricing(context, orgId).then((attemptPricing) =>
 				readRunnerUsage(context.db, {
@@ -209,6 +214,9 @@ export const getAgentUsageContract = os.getAgentUsage
 				limit: 1000,
 				includeProjectCosts: true,
 			}),
+			readOrganizationProviders(context, orgId).then((providers) =>
+				readProviderCreditUsage(context, orgId, providers, now),
+			),
 		]);
 		const bedrock = {
 			calls: 0,
@@ -301,5 +309,6 @@ export const getAgentUsageContract = os.getAgentUsage
 			bedrock: bedrock.calls > 0 ? bedrock : undefined,
 			cloudflare,
 			limits: Object.fromEntries(limits),
+			providerCreditPools,
 		};
 	});
