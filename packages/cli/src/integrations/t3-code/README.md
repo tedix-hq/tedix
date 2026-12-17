@@ -39,8 +39,9 @@ cheaper one in the final rule. Work supplies `metadata.complexity`, Priority
 and its deadline. Rules may filter by `priorities` and `dueWithinMinutes`.
 Set up one route per eligible provider instance. Tedix reads subscription
 windows from the local T3 server, skips exhausted instances, and shows
-unknown headroom for providers that omit quota data. An unknown provider
-can run according to the configured route order. Provider limit errors
+unknown headroom for providers that omit quota data. A subscription route with
+an unknown or stale reading does not count as spare allowance; Clef prefers
+routes whose allowance fits the day's forecast pace, then credits. Provider limit errors
 put that instance in backoff.
 
 Use `metadata.runnerCapabilities` to name requirements. Declare

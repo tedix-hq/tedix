@@ -1,0 +1,149 @@
+import { describe, expect, it } from "bun:test";
+import {
+	forecastWindows,
+	planForecast,
+	routeAllowance,
+	windowAppliesToModel,
+} from "./allowance-forecast";
+import type { BudgetSnapshot } from "./scheduler-pacing";
+
+const HOUR = 3_600_000;
+const now = Date.parse("2026-12-17T00:00:00Z");
+const policy = {
+	signalMaxAgeMs: 300_000,
+	nearLimitPercentByExecutor: { claudeAgent: 3 },
+	paceReservePercent: { claudeAgent: 0 },
+};
+
+/** A plan reading now, `days` before reset, with a reading `hoursAgo` earlier for the recent burn. */
+function reading(
+	usedPercent: number,
+	days: number,
+	earlier?: { usedPercent: number; hoursAgo: number },
+	extra: BudgetSnapshot["windows"] = [],
+	observedAt = now,
+): BudgetSnapshot {
+	const resetAt = now + days * 24 * HOUR;
+	const weekly = (used: number) => ({
+		name: "Weekly",
+		usedPercent: used,
+		resetAt,
+		durationMinutes: 10_080,
+	});
+	return {
+		observedAt,
+		source: "native",
+		plan: "Claude Ultra",
+		windows: [weekly(usedPercent), ...extra],
+		...(earlier && {
+			previousUsage: {
+				observedAt: observedAt - earlier.hoursAgo * HOUR,
+				source: "native",
+				plan: "Claude Ultra",
+				// The provider reports the same reset a few hundred ms apart.
+				windows: [{ ...weekly(earlier.usedPercent), resetAt: resetAt - 400 }],
+			},
+		}),
+	};
+}
+
+const weekly = (budget: BudgetSnapshot) =>
+	forecastWindows(policy, "claudeAgent", budget, now, "t3")[0]!;
+
+describe("subscription allowance forecast", () => {
+	it("carries a quiet day's unused allowance forward", () => {
+		// Same demand, 1 point per hour over the last 6 hours, three days before reset.
+		const busy = weekly(reading(70, 3, { usedPercent: 64, hoursAgo: 6 }));
+		const afterQuietDay = weekly(
+			reading(40, 3, { usedPercent: 34, hoursAgo: 6 }),
+		);
+		expect(busy.state).toBe("ahead_of_pace");
+		expect(busy.daysShort).toBeGreaterThan(0);
+		expect(afterQuietDay.state).toBe("within_pace");
+		expect(afterQuietDay.todaySharePercent).toBeGreaterThan(
+			busy.todaySharePercent,
+		);
+	});
+
+	it("puts a spike ahead of pace without spending later days' share", () => {
+		const spike = weekly(reading(50, 4, { usedPercent: 38, hoursAgo: 2 }));
+		expect(spike.state).toBe("ahead_of_pace");
+		expect(spike.burnBasis).toBe("blended");
+		// Credits took the overflow; a calmer reading the next day still has a share each day.
+		const later = weekly(reading(52, 3, { usedPercent: 51, hoursAgo: 3 }));
+		expect(later.state).toBe("within_pace");
+		expect(later.daysShort).toBe(0);
+		expect(later.todaySharePercent).toBeGreaterThan(10);
+		expect(later.projectedLeftAtResetPercent).toBeGreaterThan(3);
+	});
+
+	it("marks allowance that would expire near reset", () => {
+		const expiring = weekly(reading(60, 0.5, { usedPercent: 59, hoursAgo: 4 }));
+		expect(expiring.state).toBe("expiring");
+		expect(expiring.projectedLeftAtResetPercent).toBeGreaterThan(30);
+	});
+
+	it("never counts a stale or missing reading as spare allowance", () => {
+		const stale = reading(10, 4, undefined, [], now - 2 * HOUR);
+		expect(planForecast(policy, "claudeAgent", stale, now).state).toBe("stale");
+		expect(
+			routeAllowance(
+				policy,
+				"claudeAgent",
+				stale,
+				now,
+				"t3",
+				"claude-opus-5-5",
+				undefined,
+				undefined,
+			)?.summary,
+		).toContain("does not count as spare allowance");
+		expect(planForecast(policy, "claudeAgent", undefined, now).state).toBe(
+			"missing",
+		);
+		expect(
+			planForecast(
+				policy,
+				"claudeAgent",
+				{ ...reading(10, 4), source: "error" },
+				now,
+			).state,
+		).toBe("stale");
+	});
+
+	it("applies a model's own window only to that model, and the shared window to every model", () => {
+		expect(windowAppliesToModel("Weekly · Fable", "claude-fable-5-2")).toBe(
+			true,
+		);
+		expect(windowAppliesToModel("Weekly · Fable", "claude-opus-5-5")).toBe(
+			false,
+		);
+		expect(windowAppliesToModel("Weekly", "claude-fable-5-2")).toBe(true);
+		const budget = reading(40, 3, { usedPercent: 39, hoursAgo: 3 }, [
+			{
+				name: "Weekly · Fable",
+				usedPercent: 90,
+				resetAt: now + 3 * 24 * HOUR,
+				durationMinutes: 10_080,
+			},
+		]);
+		const allowance = (model: string) =>
+			routeAllowance(
+				policy,
+				"claudeAgent",
+				budget,
+				now,
+				"t3",
+				model,
+				undefined,
+				undefined,
+			);
+		expect(allowance("claude-opus-5-5")?.state).toBe("within_pace");
+		const fable = allowance("claude-fable-5-2");
+		expect(fable?.windows.map(({ window }) => window)).toEqual([
+			"Weekly",
+			"Weekly · Fable",
+		]);
+		expect(fable?.state).toBe("ahead_of_pace");
+	});
+});

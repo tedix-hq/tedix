@@ -4,6 +4,7 @@
  */
 
 import * as z from "zod";
+import { RouteAllowanceSchema } from "./allowance-forecast";
 import { LocalExecutorSchema } from "./local-executor";
 import { ResolvedRoutingModeSchema, RoutingScoreSchema } from "./routing-mode";
 import { DecisionModelSchema } from "./jev";
@@ -63,6 +64,9 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 										backoffUntil: z.iso.datetime().nullable(),
 										recentAttempts: z.number().int().nonnegative(),
 										fastOrLimitFailureShare: z.number().min(0).max(1),
+										allowance: RouteAllowanceSchema.optional().describe(
+											"The route's subscription forecast to reset, or its startup credits",
+										),
 									})
 									.nullable(),
 							)
@@ -102,6 +106,12 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		.optional()
 		.describe(
 			"Choose the first eligible route in the runner's configured order instead of ranking routes by outcomes or cost.",
+		),
+	allowancePacing: z
+		.boolean()
+		.optional()
+		.describe(
+			"Among comparable routes, use subscription allowance within its forecast daily pace first, then credits, instead of configured order or share limits.",
 		),
 	stepUp: z
 		.boolean()

@@ -242,6 +242,13 @@ export const ScoredRoutingChoiceSchema = z.object({
 	calibrationOffset: z.number().min(-1).max(1).optional(),
 	/** Eligible after allowance pacing, including when every route would be paced. */
 	eligible: z.boolean().optional(),
+	/** The runner's allowance forecast for this route, when allowance pacing chose. */
+	allowance: z
+		.object({
+			state: z.string().max(40),
+			summary: z.string().max(300).nullable(),
+		})
+		.optional(),
 	// Older receipts from the scored pick also carry these.
 	frontier: z.boolean().optional(),
 	weightedAttempts: z.number().nonnegative().optional(),
@@ -267,6 +274,8 @@ export const RoutingScoreSchema = z.object({
 		.nullable(),
 	choices: z.array(ScoredRoutingChoiceSchema).max(64),
 	summary: z.string(),
+	/** Subscription windows within pace while allowance pacing picked a credit route. */
+	subscriptionHeadroomSkipped: z.array(z.string().max(200)).max(16).optional(),
 	// Older receipts from the scored pick also carry these.
 	importance: z.enum(["routine", "important", "critical"]).optional(),
 	bar: z.number().min(0).max(1).optional(),

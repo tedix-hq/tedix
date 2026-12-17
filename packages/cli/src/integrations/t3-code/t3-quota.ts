@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { windowAppliesToModel } from "../../allowance-forecast";
 import { quotaSnapshot } from "../../native-plan-limits";
 import { withPreviousUsage, type BudgetSnapshot } from "../../scheduler-pacing";
 import type { T3Config, T3ThreadState } from "./t3-schemas";
@@ -28,6 +29,7 @@ export function t3Headroom(
 		const reset = Date.parse(window.resetsAt ?? "");
 		return (
 			(!window.modelIds || window.modelIds.includes(model)) &&
+			windowAppliesToModel(window.label ?? window.name ?? "", model) &&
 			(!window.providerIds ||
 				window.providerIds.includes(provider.instanceId)) &&
 			(Number.isFinite(reset) ? reset > now : now - checkedAt <= maxAgeMs)
@@ -84,7 +86,12 @@ export function t3Quota(
 		usage.windows
 			.filter(
 				(window) =>
-					(reporting || !window.modelIds || window.modelIds.includes(model)) &&
+					(reporting ||
+						((!window.modelIds || window.modelIds.includes(model)) &&
+							windowAppliesToModel(
+								window.label ?? window.name ?? "",
+								model,
+							))) &&
 					(!window.providerIds ||
 						window.providerIds.includes(provider.instanceId)),
 			)

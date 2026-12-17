@@ -41,10 +41,32 @@ import {
 	loadNote,
 } from "./lane-dispatch-skips";
 import { readReadinessProjection } from "./lane-dispatch-gateway";
+import { recordCreditUseWithHeadroom } from "./allowance-credit-use";
 import type { WorkRunner } from "./work-runner";
 
 const ROUTING_RETRY_MINUTES = [5, 15, 60] as const;
 const REFUSED_MOVE = /\bNOT_READY\b|not startable|\bCONFLICT\b/i;
+
+/** Drop allowance forecasts for an API that does not accept them. */
+function withoutAllowance<T extends { load?: { providerCapacity?: unknown } }>(
+	tools: readonly T[],
+) {
+	return tools.map((tool) =>
+		Array.isArray(tool.load?.providerCapacity)
+			? {
+					...tool,
+					load: {
+						...tool.load,
+						providerCapacity: tool.load.providerCapacity.map((entry) => {
+							if (!isRecord(entry)) return entry;
+							const { allowance: _allowance, ...rest } = entry;
+							return rest;
+						}),
+					},
+				}
+			: tool,
+	);
+}
 
 type RoutingHold = {
 	menu: string;
@@ -93,6 +115,9 @@ export class RunnerToolChoice {
 
 	/** Work revisions already told that every tool for them is unavailable. */
 	private limitNotes?: Set<string>;
+
+	/** Until then the API predates allowance pacing, so ask with configured order. */
+	private legacyChooseToolUntil = 0;
 
 	canChooseSettings(item: DispatchItem, policy: RoutingPolicy) {
 		return (
@@ -645,8 +670,8 @@ export class RunnerToolChoice {
 			return null;
 		}
 		const ask = async ({ tools = live.tools, shadow = false } = {}) => {
-			try {
-				return await this.host.call<ChooseWorkToolResult>([
+			const request = (legacy: boolean) =>
+				this.host.call<ChooseWorkToolResult>([
 					"work",
 					"choose-tool",
 					"--input",
@@ -660,16 +685,28 @@ export class RunnerToolChoice {
 						riskLevel: routingLabels(item).risk,
 						priority: item.priority,
 						size: typeof metadata.size === "string" ? metadata.size : undefined,
-						preferConfiguredOrder: true,
+						...(legacy
+							? { preferConfiguredOrder: true }
+							: { allowancePacing: true }),
 						tags: Array.isArray(metadata.tags)
 							? metadata.tags
 									.filter((tag): tag is string => typeof tag === "string")
 									.slice(0, 20)
 							: [],
-						tools,
+						tools: legacy ? withoutAllowance(tools) : tools,
 						...(shadow ? { shadow: true } : {}),
 					}),
 				]);
+			try {
+				if (Date.now() >= this.legacyChooseToolUntil)
+					try {
+						return await request(false);
+					} catch (error) {
+						// An API from before allowance pacing rejects its fields.
+						if (!/unrecognized|allowance/i.test(String(error))) throw error;
+						this.legacyChooseToolUntil = Date.now() + 60 * 60_000;
+					}
+				return await request(true);
 			} catch (error) {
 				this.host.log(
 					"tool-choice",
@@ -867,6 +904,15 @@ export class RunnerToolChoice {
 			decider,
 			reason,
 		};
+		const skippedHeadroom = answer.scoring?.subscriptionHeadroomSkipped;
+		if (skippedHeadroom?.length)
+			recordCreditUseWithHeadroom(this.host.directory, now, {
+				windows: skippedHeadroom,
+				costUsd:
+					answer.scoring?.choices.find(
+						(choice) => choice.key === answer.chosenKey,
+					)?.expectedCostUsd ?? 0,
+			});
 		const receipt = {
 			workVersion: item.version,
 			...(failedAttemptId ? { afterAttemptId: failedAttemptId } : {}),

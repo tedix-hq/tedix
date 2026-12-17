@@ -1,4 +1,8 @@
 import * as z from "zod";
+import {
+	CreditUseWithHeadroomSchema,
+	PlanAllowanceForecastSchema,
+} from "./allowance-forecast";
 import { RunnerPlanUsageSchema } from "./runner-plan-usage";
 import { WorkItemPrioritySchema } from "./work-item-record";
 import { MachineNameSchema, ReportedMachineToolsSchema } from "./machines";
@@ -394,6 +398,12 @@ export const SupervisorDutyHealthSchema = z.object({
 	planUsage: z
 		.record(z.string().min(1).max(64), RunnerPlanUsageSchema)
 		.optional(),
+	/** Each plan's forecast to reset: allowance left at reset and days short, with the reading's age. */
+	allowanceForecast: z
+		.record(z.string().min(1).max(64), PlanAllowanceForecastSchema)
+		.optional(),
+	/** Credit picks made while a subscription window had spendable allowance. */
+	creditUseWithHeadroom: CreditUseWithHeadroomSchema.optional(),
 	/** The host app's own name, reported by a lane that runs an agent host. */
 	hostAppName: HostAppNameSchema.optional(),
 	/** Sent on the supervisor's own heartbeat row. */

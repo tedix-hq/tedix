@@ -90,6 +90,7 @@
 		"./schemas/models-dev": "./src/schemas/models-dev.ts",
 		"./utils/models-dev": "./src/utils/models-dev.ts",
 		"./schemas/runner-plan-usage": "./src/schemas/runner-plan-usage.ts",
+		"./schemas/allowance-forecast": "./src/schemas/allowance-forecast.ts",
 		"./schemas/routing-mode": "./src/schemas/routing-mode.ts",
 		"./schemas/task-features": "./src/schemas/task-features.ts",
 		"./schemas/routing-profile": "./src/schemas/routing-profile.ts",

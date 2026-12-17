@@ -23,7 +23,10 @@ import {
 	readSource,
 	safeReason,
 } from "./dispatcher-health-source";
+import { creditUseWithHeadroom } from "./allowance-credit-use";
+import { planForecast } from "./allowance-forecast";
 import { runnerPlanUsage } from "./lane-budget";
+import { defaultRoutingPolicy, parseRoutingPolicy } from "./lane-routing";
 import type { ExecutorBudgets } from "./scheduler-pacing";
 import {
 	readDutyStatuses,
@@ -124,6 +127,14 @@ export function collectDispatcherHealth(
 		NonNullable<SupervisorDutyHealth["planUsage"]>
 	>();
 	const problemStarts = new Map<string, string>();
+	const forecastsByLane = new Map<
+		string,
+		NonNullable<SupervisorDutyHealth["allowanceForecast"]>
+	>();
+	const creditUseByLane = new Map<
+		string,
+		NonNullable<SupervisorDutyHealth["creditUseWithHeadroom"]>
+	>();
 	for (const name of existsSync(root) ? readdirSync(root) : []) {
 		const directory = join(root, name);
 		try {
@@ -164,9 +175,35 @@ export function collectDispatcherHealth(
 					);
 					if (Object.keys(planUsage).length)
 						planUsageByLane.set(name, planUsage);
+					let policy = defaultRoutingPolicy;
+					try {
+						policy = parseRoutingPolicy(
+							readFileSync(join(directory, "lane-routing.json"), "utf8"),
+						);
+					} catch {
+						/* Forecast with default reserves until the policy is cached. */
+					}
+					const forecasts = Object.fromEntries(
+						Object.entries(budgets).flatMap(([executor, budget]) =>
+							budget?.windows?.length
+								? [
+										[
+											executor,
+											planForecast(policy, executor, budget, now),
+										] as const,
+									]
+								: [],
+						),
+					);
+					if (Object.keys(forecasts).length)
+						forecastsByLane.set(name, forecasts);
 				} catch {
 					/* The dispatcher may not have sampled usage yet. */
 				}
+			}
+			if (running) {
+				const creditUse = creditUseWithHeadroom(directory, now);
+				if (creditUse.picks) creditUseByLane.set(name, creditUse);
 			}
 			if (source.admissionPass?.since)
 				problemStarts.set(name, source.admissionPass.since);
@@ -250,6 +287,8 @@ export function collectDispatcherHealth(
 						skips: skips.get(row.id),
 						appliedRoutingRevision: routingRevisions.get(row.id),
 						planUsage: planUsageByLane.get(row.id),
+						allowanceForecast: forecastsByLane.get(row.id),
+						creditUseWithHeadroom: creditUseByLane.get(row.id),
 						...(providersByLane.has(row.id)
 							? { providers: providersByLane.get(row.id) }
 							: {}),

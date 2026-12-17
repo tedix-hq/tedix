@@ -110,7 +110,7 @@ export interface WeeklyPace {
 	canReduce: boolean;
 }
 
-type PacePolicy = Partial<
+export type PacePolicy = Partial<
 	Pick<
 		RoutingPolicy,
 		| "paceReservePercent"
@@ -321,7 +321,10 @@ function windowCadence(window: UsageWindow) {
 	return "unknown";
 }
 
-function weeklyWindows(budget: BudgetSnapshot, now: number): ResetWindow[] {
+export function weeklyWindows(
+	budget: BudgetSnapshot,
+	now: number,
+): ResetWindow[] {
 	// Old receipts may have only a percentage and a reset. Treat them as
 	// unnamed readings, but never infer a cadence from a status warning.
 	const reported = budget.windows ?? [];
@@ -385,7 +388,8 @@ export function freshWeeklySubscriptionUse(
 		: undefined;
 }
 
-function pacedWindows(
+/** The weekly reserve kept for interactive use, before any taper toward reset. */
+export function paceReserve(
 	policy: PacePolicy,
 	id: string,
 	budget: BudgetSnapshot | undefined,
@@ -398,6 +402,16 @@ function pacedWindows(
 		configured > 0 && subscriptionUse
 			? Math.min(15, Math.max(10, subscriptionUse.interactivePercent))
 			: configured;
+	return { reserve, subscriptionUse };
+}
+
+function pacedWindows(
+	policy: PacePolicy,
+	id: string,
+	budget: BudgetSnapshot | undefined,
+	now: number,
+) {
+	const { reserve, subscriptionUse } = paceReserve(policy, id, budget, now);
 	return {
 		reserve,
 		subscriptionUse,

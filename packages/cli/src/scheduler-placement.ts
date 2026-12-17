@@ -25,7 +25,9 @@ import {
 	type RoutingTier,
 } from "@tedix/api-contract/schemas/runner-routing";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
+import type { RouteAllowance } from "@tedix/api-contract/schemas/allowance-forecast";
 import { agentCapabilities } from "./agent-adapters";
+import { routeAllowance } from "./allowance-forecast";
 import { agentTraits } from "./agent-traits";
 import { LANE_PROMPT_CONTEXT_TOKENS } from "./local-model-servers";
 import type { ProviderRecent } from "./lane-tool-load";
@@ -157,6 +159,7 @@ function routingProviderCapacity(
 	backoffUntil: number,
 	recent: ProviderRecent | undefined,
 	now: number,
+	routeAllowance?: RouteAllowance,
 ) {
 	const resetAt = Math.min(
 		...[quota?.resetAt, ...(quota?.windows ?? []).map((w) => w.resetAt)].filter(
@@ -173,6 +176,7 @@ function routingProviderCapacity(
 		fastOrLimitFailureShare: recent?.attempts
 			? recent.failedFastOrOnLimit / recent.attempts
 			: 0,
+		...(routeAllowance ? { allowance: routeAllowance } : {}),
 	};
 }
 
@@ -575,6 +579,8 @@ export function routeLocalWork(
 			fresh && (budget?.resetAt ?? Infinity) > now ? budget : undefined;
 		let allowanceLeft = quota?.remainingPercent;
 		let backoffUntil = budget?.backoffUntil ?? 0;
+		let paceId: string = route.executor;
+		let t3Model: string | undefined;
 		if (traits.hostedMultiProvider) {
 			if (work.requiresRepository === false) {
 				rejected.push("t3: needs a registered Git project");
@@ -601,6 +607,8 @@ export function routeLocalWork(
 			// with its own backoff and failure record ("opencode/azure").
 			const providerKey = t3ProviderKey(selected.provider, selected.model);
 			providerId = providerKey;
+			paceId = selected.provider;
+			t3Model = selected.model;
 			const provider = probe.t3?.providers.find(
 				(row) => row.id === selected.provider,
 			);
@@ -778,6 +786,16 @@ export function routeLocalWork(
 						backoffUntil,
 						recent,
 						now,
+						routeAllowance(
+							policy,
+							paceId,
+							traits.hostedMultiProvider ? quota : budget,
+							now,
+							route.executor,
+							traits.hostedMultiProvider ? t3Model : model,
+							creditPace,
+							credit,
+						),
 					)
 				: undefined,
 			recent,

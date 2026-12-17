@@ -999,17 +999,17 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 	expect(f.control.admittedSession).toBe(`t3:${threadId}`);
 
 	expect(
-		f.control.toolChoices.map(({ preferConfiguredOrder, shadow, tools }) => ({
-			preferConfiguredOrder,
+		f.control.toolChoices.map(({ allowancePacing, shadow, tools }) => ({
+			allowancePacing,
 			shadow: shadow === true,
 			models: tools
 				.find((tool) => tool.executor === executor)
 				?.menu?.map(({ model }) => model),
 		})),
 	).toEqual([
-		{ preferConfiguredOrder: true, shadow: false, models: [sonnet, azure] },
+		{ allowancePacing: true, shadow: false, models: [sonnet, azure] },
 		{
-			preferConfiguredOrder: true,
+			allowancePacing: true,
 			shadow: true,
 			models: [sonnet, azure, opus],
 		},

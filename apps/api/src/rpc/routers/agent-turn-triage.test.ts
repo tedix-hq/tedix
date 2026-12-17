@@ -1233,6 +1233,77 @@ it("starts at the cheaper ladder route and only advances after an agent failure 
 	});
 });
 
+it("paces subscription allowance ahead of credits and treats a missing reading as no headroom", async () => {
+	const { context } = routingSetup();
+	const judge = vi.mocked(executeJevJudgment);
+	judge.mockClear();
+	const bedrock = "opencode/amazon-bedrock/us.anthropic.claude-opus-5-5";
+	const plan = "claudeAgent/claude-opus-5-5";
+	const capacity = (provider: string) => ({
+		provider,
+		allowanceLeftPercent: null,
+		resetsAt: null,
+		backoffUntil: null,
+		recentAttempts: 0,
+		fastOrLimitFailureShare: 0,
+	});
+	const forecast = (state: "within_pace" | "ahead_of_pace") => ({
+		state,
+		observedAt: new Date().toISOString(),
+		windows: [
+			{
+				window: "Weekly",
+				state,
+				usedPercent: 54,
+				resetsAt: new Date(Date.now() + 4 * 86_400_000).toISOString(),
+				reservePercent: 3,
+				todaySharePercent: 10.4,
+				forecastTodayPercent: state === "within_pace" ? 9.4 : 19,
+				burnPercentPerHour: state === "within_pace" ? 0.39 : 0.8,
+				burnBasis: "blended" as const,
+				projectedLeftAtResetPercent: state === "within_pace" ? 6.9 : 0,
+				daysShort: state === "within_pace" ? 0 : 1.9,
+				modelSpecific: false,
+			},
+		],
+		summary: `Weekly ${state.replace("_", " ")}`,
+	});
+	const choose = (allowance?: ReturnType<typeof forecast>) =>
+		client(context).chooseTool({
+			title: "Example Work",
+			allowancePacing: true,
+			tools: [
+				threadTool([{ model: bedrock }, { model: plan }], {
+					load: load([
+						capacity("opencode/amazon-bedrock"),
+						{ ...capacity("claudeAgent"), ...(allowance && { allowance }) },
+					]),
+				}),
+			],
+		});
+	expect(await choose(forecast("within_pace"))).toMatchObject({
+		selectedModel: plan,
+		reason: expect.stringContaining(
+			"subscription allowance is within today's forecast pace",
+		),
+	});
+	const ahead = await choose(forecast("ahead_of_pace"));
+	expect(ahead.selectedModel).toBe(bedrock);
+	const missing = await choose();
+	expect(missing).toMatchObject({
+		selectedModel: bedrock,
+		scoring: {
+			choices: expect.arrayContaining([
+				expect.objectContaining({
+					model: plan,
+					allowance: expect.objectContaining({ state: "missing" }),
+				}),
+			]),
+		},
+	});
+	expect(judge).not.toHaveBeenCalled();
+});
+
 it("prices a Bedrock route with no results of its own at Bedrock rates", async () => {
 	const { env, context } = routingSetup();
 	Object.assign(env, {

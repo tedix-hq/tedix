@@ -12,6 +12,7 @@ import {
 	type LaneExecutionPolicy,
 } from "@tedix/api-contract/schemas/lane-execution";
 import {
+	type ChoiceAllowance,
 	describeRouteResults,
 	pickRoute,
 	routeLabel,
@@ -509,6 +510,26 @@ export async function decideTool(
 					}
 				}
 			}
+			const reported = capacity?.allowance;
+			const allowance: ChoiceAllowance | undefined = input.allowancePacing
+				? reported && reported.state.startsWith("credits_") !== subscription
+					? {
+							subscription,
+							plan: provider ?? tool.executor,
+							state: reported.state,
+							summary: reported.summary,
+							windows: reported.windows,
+						}
+					: {
+							subscription,
+							plan: provider ?? tool.executor,
+							state: subscription ? "missing" : null,
+							summary: subscription
+								? "No allowance reading, so it does not count as spare allowance"
+								: null,
+							windows: [],
+						}
+				: undefined;
 			return {
 				key,
 				tool: tool.executor,
@@ -516,6 +537,7 @@ export async function decideTool(
 				effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
 				provider: provider ?? null,
 				pace,
+				...(allowance ? { allowance } : {}),
 				...(unitCost !== undefined ? { unitCost } : {}),
 				...(orgPricing?.basis === "subscription_share" || subscription
 					? { costBasis: "subscription_share" as const }
@@ -551,6 +573,7 @@ export async function decideTool(
 		calibration,
 		recentPicks,
 		preferConfiguredOrder: input.preferConfiguredOrder,
+		allowancePacing: input.allowancePacing,
 	});
 	mark("scoring");
 	const decider = askingJev ? "Jev" : "Clef";
@@ -558,7 +581,8 @@ export async function decideTool(
 	let picked = scoring.chosen;
 	let probabilities: Record<string, number> | null = null;
 	let reason = scoring.summary;
-	if (input.preferConfiguredOrder && refused.length) {
+	const fixedPick = input.preferConfiguredOrder || input.allowancePacing;
+	if (fixedPick && refused.length) {
 		reason += ` Skipped unavailable routes: ${refused
 			.slice(0, 4)
 			.map(({ route, why }) => `${route}: ${why}`)
@@ -691,10 +715,10 @@ export async function decideTool(
 			? []
 			: scoring.choices.filter((choice) => choice.eligible !== false);
 		// A lone runnable route needs no judgment: Choice requires at least two options.
-		if (retained && !input.preferConfiguredOrder) {
+		if (retained && !fixedPick) {
 			picked = retained.key;
 			reason = `Keeping ${routeLabel(retained)} for this retry.`;
-		} else if (coldChoices.length >= 2 && !input.preferConfiguredOrder) {
+		} else if (coldChoices.length >= 2 && !fixedPick) {
 			model = CLEF_FLASH_MODEL;
 			const routeBySlug = new Map<string, (typeof scoring.choices)[number]>();
 			const criteria = Object.fromEntries(

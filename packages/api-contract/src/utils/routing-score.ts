@@ -1,4 +1,8 @@
 import type * as z from "zod";
+import type {
+	AllowanceWindowForecast,
+	RouteAllowanceState,
+} from "../schemas/allowance-forecast";
 import { ADAPTIVE_SUCCESS_MARGIN } from "./routing-mode";
 import {
 	offeredRouteIdentity,
@@ -64,6 +68,25 @@ export interface ScoringChoice {
 		resetsAt: string;
 		windowMinutes: number;
 	};
+	/** The runner's allowance forecast; subscription routes without one count as missing. */
+	allowance?: ChoiceAllowance;
+}
+
+/** A route's allowance as the picker weighs it. */
+export interface ChoiceAllowance {
+	subscription: boolean;
+	/** Names the plan in briefings, such as "claudeAgent". */
+	plan?: string;
+	state: RouteAllowanceState | null;
+	summary: string | null;
+	windows: readonly Pick<
+		AllowanceWindowForecast,
+		| "window"
+		| "state"
+		| "todaySharePercent"
+		| "forecastTodayPercent"
+		| "modelSpecific"
+	>[];
 }
 
 /** Recorded results for one tool, model and effort on a kind of Work. */
@@ -329,6 +352,12 @@ export function pickRoute(input: {
 			modelFailure: boolean;
 		};
 	};
+	/**
+	 * Among routes within the success margin of the best, use subscription
+	 * allowance within its forecast pace, then credits. Replaces configured
+	 * order, allowance draws and share limits.
+	 */
+	allowancePacing?: boolean;
 	/** Results on this kind of Work. */
 	outcomes: readonly ScoringOutcome[];
 	/** Broader results for pricing routes with no spend in the matched sample. */
@@ -516,10 +545,12 @@ export function pickRoute(input: {
 			allowancePace,
 			hasPacedAllowance:
 				!!choice.pace && Date.parse(choice.pace.resetsAt) > now,
-			paced:
-				allowancePace ??
-				shareReason(choice, recentPicks, profile.maxRouteShare),
+			paced: input.allowancePacing
+				? null
+				: (allowancePace ??
+					shareReason(choice, recentPicks, profile.maxRouteShare)),
 			familyAttempts: family?.attempts ?? 0,
+			allowance: choice.allowance,
 		};
 	});
 	if (input.escalation && profile.escalationLadder)
@@ -529,9 +560,17 @@ export function pickRoute(input: {
 			candidates,
 		);
 	const eligible = candidates.filter((candidate) => !candidate.paced);
-	const choices = candidates.map(({ choice, paced }) => ({
+	const choices = candidates.map(({ choice, paced, allowance }) => ({
 		...choice,
 		eligible: !paced || !eligible.length,
+		...(input.allowancePacing && allowance
+			? {
+					allowance: {
+						state: allowance.state ?? "unreported",
+						summary: allowance.summary,
+					},
+				}
+			: {}),
 	}));
 	if (!choices.length)
 		return {
@@ -576,6 +615,12 @@ export function pickRoute(input: {
 			sampled,
 		);
 	};
+	if (input.allowancePacing)
+		return {
+			basis: all.attempts ? "sampled" : "default_route",
+			...allowancePick(candidates),
+			choices,
+		};
 	const original = select(candidates);
 	const pick = input.preferConfiguredOrder
 		? (eligible[0] ?? candidates[0]!)
@@ -679,4 +724,131 @@ export function describeLandedCosts(
 	});
 	const more = ranked.length - parts.length;
 	return `Cost per landed Work: ${parts.join("; ")}${more > 0 ? `; ${more} more` : ""}.`;
+}
+
+type AllowanceCandidate = {
+	choice: Pick<
+		ScoredChoice,
+		| "key"
+		| "tool"
+		| "model"
+		| "effort"
+		| "expectedCostUsd"
+		| "expectedCostPerLandedUsd"
+	> & { expectedSuccess: number };
+	allowance?: ChoiceAllowance;
+};
+
+/**
+ * Lower tiers win among comparable routes: subscription allowance that would
+ * expire, then allowance within today's pace, then credits. A subscription
+ * reading that is stale, missing or ahead of pace never counts as spare.
+ */
+function allowanceTier(allowance: ChoiceAllowance | undefined) {
+	if (allowance?.subscription)
+		return allowance.state === "expiring"
+			? 0
+			: allowance.state === "within_pace"
+				? 1
+				: 5;
+	return allowance?.state === "credits_available"
+		? 2
+		: allowance?.state === "credits_ahead_of_pace"
+			? 4
+			: 3;
+}
+
+const TIER_REASON = [
+	"its subscription allowance would otherwise expire unused at reset",
+	"its subscription allowance is within today's forecast pace",
+	"no comparable subscription route has allowance within today's pace, so it uses credits within their pace at the lowest cost per landed Work",
+	"no comparable subscription route has allowance within today's pace, so it uses credits (balance not reported)",
+	"no comparable subscription route has allowance within today's pace; its credits run ahead of their pace",
+	"no comparable route has spendable subscription allowance or credits",
+];
+
+/** Points of today's share left after the forecast; larger is safer. */
+function todaySlack(allowance: ChoiceAllowance | undefined) {
+	return Math.min(
+		...(allowance?.windows ?? []).map(
+			(window) => window.todaySharePercent - (window.forecastTodayPercent ?? 0),
+		),
+	);
+}
+
+const dedicatedSpare = (allowance: ChoiceAllowance | undefined) =>
+	allowance?.windows.some(
+		(window) =>
+			window.modelSpecific &&
+			(window.state === "within_pace" || window.state === "expiring"),
+	) ?? false;
+
+const costPerLanded = ({ choice }: AllowanceCandidate) =>
+	choice.expectedCostPerLandedUsd ?? Number.POSITIVE_INFINITY;
+
+function allowancePick(candidates: readonly AllowanceCandidate[]) {
+	const best = Math.max(
+		...candidates.map(({ choice }) => choice.expectedSuccess),
+	);
+	const floor = best - ADAPTIVE_SUCCESS_MARGIN;
+	const comparable = candidates.filter(
+		({ choice }) => choice.expectedSuccess >= floor,
+	);
+	const rank = (left: AllowanceCandidate, right: AllowanceCandidate) => {
+		const tier = allowanceTier(left.allowance);
+		return (
+			tier - allowanceTier(right.allowance) ||
+			(tier <= 1
+				? Number(dedicatedSpare(right.allowance)) -
+						Number(dedicatedSpare(left.allowance)) ||
+					todaySlack(right.allowance) - todaySlack(left.allowance)
+				: tier <= 4
+					? costPerLanded(left) - costPerLanded(right)
+					: 0) ||
+			right.choice.expectedSuccess - left.choice.expectedSuccess
+		);
+	};
+	const pick = [...comparable].sort(rank)[0]!;
+	const tier = allowanceTier(pick.allowance);
+	const spare =
+		pick.allowance?.subscription === true
+			? []
+			: candidates.filter(({ allowance }) => allowanceTier(allowance) <= 1);
+	const skippedHeadroom = [
+		...new Set(
+			spare.flatMap(({ choice, allowance }) =>
+				(allowance?.windows ?? [])
+					.filter(
+						(window) =>
+							window.state === "within_pace" || window.state === "expiring",
+					)
+					.map((window) =>
+						`${allowance?.plan ?? choice.tool} ${window.window}`.slice(0, 200),
+					),
+			),
+		),
+	];
+	const others = candidates
+		.filter((candidate) => candidate !== pick)
+		.slice(0, 4)
+		.map(({ choice, allowance }) =>
+			choice.expectedSuccess < floor
+				? `${routeLabel(choice)}: ${percent(choice.expectedSuccess)} expected success, below ${percent(floor)}`
+				: `${routeLabel(choice)}: ${allowance?.subscription ? (allowance.state ?? "missing").replaceAll("_", " ") : allowance?.state === "credits_available" ? "credits" : allowance?.state === "credits_ahead_of_pace" ? "credits ahead of pace" : "credits, balance not reported"}`,
+		);
+	const price = pick.choice.expectedCostUsd;
+	const detail = pick.allowance?.summary
+		? ` (${pick.allowance.summary.slice(0, 200)})`
+		: "";
+	return {
+		chosen: pick.choice.key,
+		fallback: null,
+		summary:
+			`Allowance pacing chose ${routeLabel(pick.choice)}: ${TIER_REASON[tier]}${detail}.` +
+			(price === null ? "" : ` About $${price.toPrecision(3)} per run.`) +
+			(others.length ? ` Others: ${others.join("; ")}.` : ""),
+		...(skippedHeadroom.length
+			? { subscriptionHeadroomSkipped: skippedHeadroom.slice(0, 16) }
+			: {}),
+	} as const;
 }
