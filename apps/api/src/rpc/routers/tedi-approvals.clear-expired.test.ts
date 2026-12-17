@@ -1,88 +1,84 @@
 import { createRouterClient } from "@orpc/server";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BaseContext } from "../orpc";
-
-/**
- * "Clear expired" closes requests whose window has passed, for the caller's
- * organization only. Nothing was approved, so nothing runs.
- */
-
-const mocks = vi.hoisted(() => ({
-	expireStaleApprovals: vi.fn(),
-	insertAuditEvent: vi.fn(),
-}));
-
-vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/approvals")>()),
-	expireStaleApprovals: mocks.expireStaleApprovals,
-}));
-vi.mock("@tedix/db/queries/audit", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/audit")>()),
-	insertAuditEvent: mocks.insertAuditEvent,
-}));
-
+import { createDbClient } from "@tedix/db/client";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { createApprovalRequest } from "@tedix/db/queries/approvals";
+import { searchAuditEvents } from "@tedix/db/queries/audit";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { describe, expect, it } from "vite-plus/test";
+import { apiKeyContext } from "../test-context";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 
-function createContext(organizationId: string | undefined): BaseContext {
-	return {
-		authType: "apikey",
-		apiKey: {
-			id: "api-key-1",
-			name: "test",
+function setup(organizationId: string | null = "org-1") {
+	const db = createDbClient(
+		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	);
+	const client = createRouterClient(tediApprovalsContractRouter, {
+		context: apiKeyContext({
+			db,
 			organizationId,
-			scopes: ["*"],
-		},
-		db: {} as BaseContext["db"],
-		env: { ENVIRONMENT: "test" } as CloudflareEnv,
-		headers: new Headers(),
-		...(organizationId ? { organizationId } : {}),
-		rateLimiter: {
-			limit: vi.fn(async () => ({ success: true })),
-		} as unknown as RateLimit,
-		url: new URL("https://api.tedix.test/rpc/tedi-approvals/clear-expired"),
-		user: undefined,
-	} as BaseContext;
+			keyId: "api-key-1",
+			scopes: ["mcp:memory.admin"],
+		}),
+	});
+	return { db, client };
 }
 
-beforeEach(() => {
-	mocks.expireStaleApprovals.mockReset();
-	mocks.insertAuditEvent.mockReset();
-});
-
 describe("tediApprovals.clearExpired", () => {
-	it("expires only the caller organization's overdue requests and audits it", async () => {
-		mocks.expireStaleApprovals.mockResolvedValue(3);
-		const client = createRouterClient(tediApprovalsContractRouter, {
-			context: createContext("org-1"),
+	it("attributes overdue approvals and their audit event to the API key", async () => {
+		const { db, client } = setup();
+		const overdue = "2000-01-02T00:00:00.000Z";
+		const approvals = [
+			{ id: "overdue", orgId: "org-1", expiresAt: overdue },
+			{ id: "other-org", orgId: "org-2", expiresAt: overdue },
+			{
+				id: "still-open",
+				orgId: "org-1",
+				expiresAt: "9999-01-01T00:00:00.000Z",
+			},
+		];
+		for (const approval of approvals) {
+			await createApprovalRequest(db, {
+				...approval,
+				tediId: "tedi-1",
+				actionType: "mcp.tool_call",
+				description: "Test approval",
+				payload: {},
+				createdAt: "2000-01-01T00:00:00.000Z",
+			});
+		}
+
+		await expect(client.clearExpired({})).resolves.toEqual({ cleared: 1 });
+		await expect(getApprovalRequestById(db, "overdue")).resolves.toMatchObject({
+			status: "expired",
+			resolvedBy: "api-key-1",
 		});
-		await expect(client.clearExpired({})).resolves.toEqual({ cleared: 3 });
-		expect(mocks.expireStaleApprovals).toHaveBeenCalledWith(expect.anything(), {
-			organizationId: "org-1",
-			resolvedBy: "apikey",
-		});
-		expect(mocks.insertAuditEvent).toHaveBeenCalledWith(
-			expect.anything(),
+		for (const id of ["other-org", "still-open"]) {
+			await expect(getApprovalRequestById(db, id)).resolves.toMatchObject({
+				status: "pending",
+			});
+		}
+		const { data } = await searchAuditEvents(db, { organizationId: "org-1" });
+		expect(data).toEqual([
 			expect.objectContaining({
-				organizationId: "org-1",
 				action: "approval.expired",
+				actorId: "api-key-1",
+				actorType: "api_key",
 			}),
-		);
+		]);
 	});
 
 	it("records no audit event when nothing was overdue", async () => {
-		mocks.expireStaleApprovals.mockResolvedValue(0);
-		const client = createRouterClient(tediApprovalsContractRouter, {
-			context: createContext("org-1"),
-		});
+		const { db, client } = setup();
 		await expect(client.clearExpired({})).resolves.toEqual({ cleared: 0 });
-		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
+		const { data } = await searchAuditEvents(db, { organizationId: "org-1" });
+		expect(data).toEqual([]);
 	});
 
 	it("refuses a caller without an organization", async () => {
-		const client = createRouterClient(tediApprovalsContractRouter, {
-			context: createContext(undefined),
+		const { client } = setup(null);
+		await expect(client.clearExpired({})).rejects.toMatchObject({
+			code: "FORBIDDEN",
 		});
-		await expect(client.clearExpired({})).rejects.toThrow();
-		expect(mocks.expireStaleApprovals).not.toHaveBeenCalled();
 	});
 });

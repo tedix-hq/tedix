@@ -43,6 +43,7 @@ import { getRequestOrganizationMembership } from "../org-membership";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { auditActor } from "../audit-helpers";
 import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";
 import { assertOsWorkspaceVisible } from "../../services/os-workspace-visibility";
 import {
@@ -657,7 +658,7 @@ const clearExpiredProcedure = authedOs.clearExpired
 	.use(AUTHZ.osApprove)
 	.handler(async ({ context }) => {
 		const orgId = requireOrgId(context, "clearing expired approvals");
-		const actorId = context.user?.sub ?? context.authType ?? "unknown";
+		const { actorId, actorType } = auditActor(context);
 		const cleared = await expireStaleApprovals(context.db, {
 			organizationId: orgId,
 			resolvedBy: actorId,
@@ -666,7 +667,7 @@ const clearExpiredProcedure = authedOs.clearExpired
 			await insertAuditEvent(context.db, {
 				organizationId: orgId,
 				actorId,
-				actorType: "user",
+				actorType,
 				action: runtimeApprovalAuditAction({ status: "expired" }),
 				resourceType: "approval_request",
 				resourceId: orgId,
