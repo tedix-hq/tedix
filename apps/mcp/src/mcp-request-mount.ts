@@ -1,8 +1,9 @@
-import { formatTraceparent } from "@tedix/mcp-shared/trace-context";
+import { ProtocolErrorCode } from "@modelcontextprotocol/server";
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { MCP_OAUTH_CLIENT_CREDENTIALS_EXTENSION } from "@tedix/mcp-shared/protocol";
 import { createMcpServer } from "@tedix/mcp-shared/server";
+import { formatTraceparent } from "@tedix/mcp-shared/trace-context";
 import {
 	mountMcp,
 	type McpCompletionRequest,
@@ -65,6 +66,7 @@ import {
 } from "./mcp/server-factory";
 import { sidebarAppToolMeta } from "./mcp/sidebar-app";
 import type { ResolvedApp } from "./resolution";
+import { countToolCall } from "./tool-call-counts";
 
 export function resolveMcpResponseOrigin(
 	request: Request,
@@ -454,11 +456,23 @@ export async function mountMcpRequest({
 		},
 		resultTransform: (exchange) => {
 			const response = listTransform(exchange);
-			if (
-				exchange.request.method !== "tools/call" ||
-				!("result" in response) ||
-				!isRecord(response.result)
-			)
+			if (exchange.request.method !== "tools/call") return response;
+			if ("error" in response) {
+				// Unresolved calls never reach registered-tool telemetry. A mount
+				// without any registered tools has no tools/call handler at all.
+				const name = exchange.request.params?.name;
+				const { code, message } = response.error;
+				if (
+					typeof name === "string" &&
+					(code === ProtocolErrorCode.MethodNotFound ||
+						(code === ProtocolErrorCode.InvalidParams &&
+							message === `Tool ${name} not found`))
+				) {
+					countToolCall(env, ctx, "(unknown)");
+				}
+				return response;
+			}
+			if (!("result" in response) || !isRecord(response.result))
 				return response;
 			return {
 				...response,

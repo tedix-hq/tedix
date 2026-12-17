@@ -1,8 +1,52 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 
+import {
+	createExecutionContext,
+	SELF,
+	waitOnExecutionContext,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { SELF } from "cloudflare:test";
 import { expect, it } from "vite-plus/test";
+import worker from "./index";
+import { toolCallCountStub } from "./tool-call-counts";
+
+it("reports 100 unresolved MCP tool calls under one counter", async () => {
+	const day = new Date().toISOString().slice(0, 10);
+	for (let index = 0; index < 100; index++) {
+		const ctx = createExecutionContext();
+		const name = `missing_${crypto.randomUUID()}`;
+		const response = await worker.fetch(
+			new Request("https://cancel-fixture.mcp.tedix.dev/mcp", {
+				method: "POST",
+				headers: {
+					Accept: "application/json, text/event-stream",
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: index,
+					method: "tools/call",
+					params: { name },
+				}),
+			}),
+			env as unknown as CloudflareEnv,
+			ctx,
+		);
+		expect(await response.json()).toMatchObject({
+			error: { code: -32602, message: `Tool ${name} not found` },
+		});
+		await waitOnExecutionContext(ctx);
+	}
+	const report = await toolCallCountStub(
+		env as unknown as CloudflareEnv,
+		day,
+	).fetch("https://counter/tool-counts/report");
+	expect(report.status).toBe(200);
+	expect(await report.json()).toMatchObject({
+		counterCount: 1,
+		rows: [{ toolName: "(unknown)", calls: 100 }],
+	});
+});
 
 it("enforces counter route methods without changing the count", async () => {
 	const binding = env.MCP_SUBSCRIPTIONS;
