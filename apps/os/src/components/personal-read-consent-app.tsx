@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer } from "react";
 import type { z } from "zod";
 import type { PersonalReadConsentConfigSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Card, CardContent } from "@/components/kumo/card";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import {
 	workspaceResourcesQueryOptions,
@@ -108,11 +110,20 @@ export function PersonalReadConsentApp({
 						here.
 					</Text>
 				)}
-				{(allow.error || grants.error) && (
+				{grants.isError ? (
+					<LoadError
+						title={errorMessage(
+							allow.error ?? grants.error,
+							"Couldn't load your read-only access.",
+						)}
+						onRetry={() => grants.refetch()}
+						retrying={grants.isFetching}
+					/>
+				) : allow.isError ? (
 					<Text role="label" tone="error">
-						{(allow.error || grants.error)?.message}
+						{errorMessage(allow.error, "Couldn't allow read-only access.")}
 					</Text>
-				)}
+				) : null}
 			</CardContent>
 		</Card>
 	);

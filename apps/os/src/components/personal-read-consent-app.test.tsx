@@ -77,3 +77,29 @@ it("grants both declared providers only after the person clicks", async () => {
 		await view.close();
 	}
 });
+
+it("retries a failed grants read and restores the allow button", async () => {
+	mocks.list.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+	const view = await mount();
+	try {
+		const allow = view.node.querySelector("button")!;
+		const alert = view.node.querySelector('[role="alert"]');
+		const retry = alert?.querySelector("button");
+		expect(alert?.textContent).toContain(
+			"Couldn't load your read-only access.",
+		);
+		expect(view.node.textContent).not.toContain("Failed to fetch");
+		expect(allow.disabled).toBe(true);
+		expect(retry?.textContent).toBe("Retry");
+
+		await act(async () => retry!.click());
+		await settle();
+
+		expect(mocks.list).toHaveBeenCalledTimes(2);
+		expect(mocks.allow).not.toHaveBeenCalled();
+		expect(view.node.querySelector('[role="alert"]')).toBeNull();
+		expect(allow.disabled).toBe(false);
+	} finally {
+		await view.close();
+	}
+});
