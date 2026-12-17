@@ -313,6 +313,24 @@ test("SSE consumes exact terminal answer and fails closed without a terminal rec
 	);
 });
 
+test("malformed Telegram SSE rejects and cancels the stream", async () => {
+	let cancelled = false;
+	const stream = new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(new TextEncoder().encode("data: {bad\n\n"));
+		},
+		cancel() {
+			cancelled = true;
+			throw new Error("cancellation failed");
+		},
+	});
+	await assert.rejects(consumeTelegramTurnStream(new Response(stream)), {
+		message: "Telegram turn stream frame malformed",
+	});
+	assert.equal(cancelled, true);
+	assert.equal(stream.locked, false);
+});
+
 function maintenanceFixture() {
 	const storage = new Storage();
 	const rows = new Map<string, any>();

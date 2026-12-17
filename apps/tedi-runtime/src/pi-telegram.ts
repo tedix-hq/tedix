@@ -586,11 +586,16 @@ export async function consumeTelegramTurnStream(
 			.map((line) => line.slice(5).trimStart())
 			.join("\n");
 		if (!data) return;
-		const event = JSON.parse(data) as {
+		let event: {
 			kind?: string;
 			text?: string;
 			message?: string;
 		};
+		try {
+			event = JSON.parse(data);
+		} catch {
+			throw new Error("Telegram turn stream frame malformed");
+		}
 		if (event.kind === "error")
 			throw new Error(event.message ?? "Telegram turn failed");
 		if (event.kind === "delta" && typeof event.text === "string")
@@ -615,6 +620,9 @@ export async function consumeTelegramTurnStream(
 		if (answer === undefined)
 			throw new Error("Telegram turn ended without owned terminal answer");
 		return answer;
+	} catch (error) {
+		await reader.cancel().catch(() => {});
+		throw error;
 	} finally {
 		reader.releaseLock();
 	}
