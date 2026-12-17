@@ -10,12 +10,14 @@ import {
 import { REQUEST_READ_ATTEMPTS, requestedRun } from "./lane-dispatch-calls";
 import { alive } from "./lane-processes";
 import type { WorkRunner } from "./work-runner";
+import { tickAdmissionHost } from "./runner-tick";
+import { admitListedWork } from "./tick-admission";
 import { selectAuto } from "./runner-reassignment";
 
 /**
  * Starts the Work Item a person asked for in chat when its request arrives,
  * also in the middle of a pass, and without waiting in the call queue. An
- * item this runner already knows, or may not take now, is left to the pass.
+ * expired run goes through the normal admission checks for retained Work.
  * On shutdown or update, return false so the request stays in the folder
  * for the replacement runner.
  */
@@ -91,6 +93,24 @@ export async function startRequestedWork(
 				item && existsSync(runner.path(item))
 					? readReceipt(runner.path(item))
 					: undefined;
+			if (
+				item &&
+				record?.phase === "deferred" &&
+				record.outcome === "expired"
+			) {
+				await runner.routing.refresh();
+				if (runner.policy.startupCredits)
+					runner.offers.refreshCreditSpend(receipts, Date.now());
+				await admitListedWork(tickAdmissionHost(runner), {
+					requested: item,
+					skips: new Map(),
+					observedAt: new Date().toISOString(),
+					retained: receipts,
+					blockers,
+					diskHold: runner.admission.diskHoldReason(),
+				});
+				return !runner.admissionClosed;
+			}
 			// A record of a start that failed before any Attempt was asked for
 			// protects nothing, so the request starts it again now, as the pass
 			// would on reaching it.

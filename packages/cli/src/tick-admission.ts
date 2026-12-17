@@ -69,12 +69,14 @@ export async function admitListedWork(
 		retained,
 		blockers,
 		diskHold,
+		requested,
 	}: {
 		skips: Map<string, DispatcherSkipObservation>;
 		observedAt: string;
 		retained: Receipt[];
 		blockers: Map<string, string>;
 		diskHold: string | null | undefined;
+		requested?: DispatchItem;
 	},
 ) {
 	const observeSkip = (
@@ -120,11 +122,11 @@ export async function admitListedWork(
 		(preflightFailed ? "The executor preflight check failed" : null);
 	const admissionPause = laneHold ?? machine.holdReason;
 	const healthSource = existsSync(join(host.directory, "health-source.json"));
-	recordDispatcherHold(host.directory, laneHold);
+	if (!requested) recordDispatcherHold(host.directory, laneHold);
 	// Owner-answer reads and previously unready starts must wait until the
 	// whole list is walked, so they cannot delay fresh starts on later pages.
-	const rechecks: DispatchItem[] = [];
-	let recheckRound = false;
+	const rechecks: DispatchItem[] = requested ? [requested] : [];
+	let recheckRound = !!requested;
 	const listed = new Set<string>();
 	let itemFailures = 0;
 	const acceptedProject = await host.acceptedProject();
@@ -800,6 +802,8 @@ export async function admitListedWork(
 						continue;
 					}
 				}
+				// A request and the regular pass can finish routing the same item.
+				if (host.running.has(item.id)) continue;
 				const task = host.admission
 					.execute(item, previous, undefined, reads)
 					.catch((error) => host.log("failed", item.id, String(error)))
@@ -843,7 +847,7 @@ export async function admitListedWork(
 		if (!page.data.length)
 			throw new Error("Dispatch pagination made no progress");
 	}
-	if (!admissionPause && !host.stopping) {
+	if (!requested && !admissionPause && !host.stopping) {
 		for (const itemId of host.revisionSkips.keys())
 			if (!listed.has(itemId)) host.revisionSkips.delete(itemId);
 	}

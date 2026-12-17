@@ -672,6 +672,29 @@ describe("dispatcher admission", () => {
 			clock.mockRestore();
 		}
 	}, 15_000);
+	it("rechecks an expired Attempt on request and respects a retained hold", async () => {
+		const f = fixture();
+		f.control.releaseTurnsImmediately = true;
+		const work = f.items[0]!;
+		const expired = {
+			phase: "deferred",
+			admissionState: "admitted",
+			attemptId: "99999999-9999-4999-8999-999999999999",
+			outcome: "expired",
+			session: "codex:previous",
+			executorKey: "key",
+		};
+		const starts = () =>
+			f.events.filter((e) => e.verb === "start" && e.args[4] === "work");
+		saveReceipt(f.dir, { ...expired, held: true });
+		await f.dispatcher.startRequested(work.id);
+		await f.dispatcher.drain();
+		expect(starts()).toHaveLength(0);
+		saveReceipt(f.dir, expired);
+		await f.dispatcher.startRequested(work.id);
+		await f.dispatcher.drain();
+		expect(starts()).toHaveLength(1);
+	});
 	it.each(["poll", "direct"])(
 		"admits only matching cross-project repository Work through %s",
 		async (entry) => {
