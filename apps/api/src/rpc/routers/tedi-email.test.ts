@@ -292,15 +292,21 @@ describe("inbound email mailbox acknowledgement", () => {
 			ingressDecision: "deliver",
 		});
 
-		queries.address.mockResolvedValue(worker());
+		queries.address.mockResolvedValue(
+			worker({ allowedSenders: ["@Trusted.Example", "Ada@Example.com"] }),
+		);
 		queries.recentCount.mockResolvedValue(21);
 		await expect(service().inboundEmail(input)).resolves.toMatchObject({
 			senderTrust: "untrusted",
 			ingressDecision: "quarantine",
 		});
-		expect(queries.recentCount).toHaveBeenCalledWith(
+		expect(queries.recentCount).toHaveBeenLastCalledWith(
 			expect.anything(),
-			expect.objectContaining({ tediId: "tedi-1", organizationId: "org-1" }),
+			expect.objectContaining({
+				tediId: "tedi-1",
+				organizationId: "org-1",
+				excludeFromAddrs: ["@trusted.example", "ada@example.com"],
+			}),
 		);
 	});
 

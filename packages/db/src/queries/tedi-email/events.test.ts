@@ -150,7 +150,7 @@ describe("recent inbound volume for sender rate limiting", () => {
 			new Date(now - minutesAgo * 60_000).toISOString();
 		insert.run("a", "t-a", "tedi-1", "inbound", "x@spam.example", at(1));
 		insert.run("b", "t-b", "tedi-1", "inbound", "y@spam.example", at(5));
-		insert.run("c", "t-c", "tedi-1", "inbound", "ada@example.com", at(2));
+		insert.run("c", "t-c", "tedi-1", "inbound", "Ada@Example.COM", at(2));
 		insert.run("d", "t-d", "tedi-1", "inbound", "z@spam.example", at(30));
 		insert.run("e", "t-e", "tedi-1", "outbound", "tedi@tedix.tech", at(1));
 		insert.run("f", "t-f", "tedi-2", "inbound", "x@spam.example", at(1));
@@ -170,5 +170,41 @@ describe("recent inbound volume for sender rate limiting", () => {
 				excludeFromAddrs: ["ada@example.com"],
 			}),
 		).resolves.toBe(2);
+	});
+
+	it("excludes 20 recent messages from an allowed domain at the end of the allowlist", async () => {
+		const { db, sqlite } = fixture();
+		const insert = sqlite.prepare(`
+			INSERT INTO tedi_email_messages
+			(id, thread_id, organization_id, tedi_id, direction, from_addr, received_at)
+			VALUES (?, 'thread-1', 'org-1', 'tedi-1', 'inbound', ?, '2026-01-01T00:01:00Z')
+		`);
+		for (let index = 0; index < 20; index++) {
+			insert.run(`message-${index}`, "x@trusted.example");
+		}
+		const longDomain = `${"a".repeat(55)}.example`;
+		const params = {
+			tediId: "tedi-1",
+			organizationId: "org-1",
+			sinceIso: "2026-01-01T00:00:00Z",
+			excludeFromAddrs: [
+				...Array.from(
+					{ length: 197 },
+					(_, index) => `sender-${index}@example.com`,
+				),
+				"@other_domain.example",
+				`@${longDomain}`,
+				"@Trusted.Example",
+			],
+		};
+		await expect(countRecentInboundTediEmailMessages(db, params)).resolves.toBe(
+			0,
+		);
+		insert.run("subdomain", "x@sub.trusted.example");
+		insert.run("wildcard-lookalike", "x@other-domain.example");
+		insert.run("long-domain", `x@${longDomain}`);
+		await expect(countRecentInboundTediEmailMessages(db, params)).resolves.toBe(
+			2,
+		);
 	});
 });

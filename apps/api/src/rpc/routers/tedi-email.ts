@@ -168,9 +168,7 @@ const inboundEmail = serviceAuthed.inboundEmail.handler(
 						sinceIso: new Date(
 							Date.now() - INBOUND_EMAIL_POLICY.untrustedRateWindowMs,
 						).toISOString(),
-						excludeFromAddrs: policy.allowedSenders.filter(
-							(entry) => !entry.startsWith("@"),
-						),
+						excludeFromAddrs: policy.allowedSenders,
 					})
 				: 0;
 		const ingressDecision = decideIngress({

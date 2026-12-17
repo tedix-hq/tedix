@@ -2,8 +2,9 @@
  * Tedi Email Query Helpers
  */
 
-import { and, eq, gte, notInArray, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { coreStore } from "../../core-store/dialect";
 import {
 	type TediEmailAttachment,
 	tediEmailAttachments,
@@ -134,9 +135,8 @@ export async function findUniqueInboundTediEmailMessageIdentityByHeader(
 }
 
 /**
- * Inbound messages received by one tedi since `sinceIso`, excluding senders in
- * `excludeFromAddrs`. Callers pass the recipient's known trusted correspondents
- * so the result approximates untrusted inbound volume for rate limiting.
+ * Inbound messages received by one tedi since `sinceIso`, excluding allowlisted
+ * addresses and `@domain` suffixes for an estimate of untrusted volume.
  */
 export async function countRecentInboundTediEmailMessages(
 	db: DbClient,
@@ -147,7 +147,18 @@ export async function countRecentInboundTediEmailMessages(
 		excludeFromAddrs?: string[];
 	},
 ): Promise<number> {
-	const exclude = [...new Set(input.excludeFromAddrs ?? [])].slice(0, 50);
+	const exclude = [
+		...new Set(input.excludeFromAddrs?.map((entry) => entry.toLowerCase())),
+	];
+	// Bind the entire allowlist as one value to stay within D1's parameter limit.
+	const entries = JSON.stringify(exclude);
+	const allowedSenders =
+		coreStore(db) === "postgres"
+			? sql`jsonb_array_elements_text(${entries}::text::jsonb) AS sender(value)`
+			: sql`json_each(${entries}) AS sender`;
+	const from = sql`lower(${tediEmailMessages.fromAddr})`;
+	// Compare literal suffixes because D1 caps LIKE patterns at 50 bytes.
+	const suffix = sql`substr(${from}, length(${from}) - length(sender.value) + 1)`;
 	const rows = await db
 		.select({ total: sql<number>`count(*)` })
 		.from(tediEmailMessages)
@@ -157,9 +168,15 @@ export async function countRecentInboundTediEmailMessages(
 				eq(tediEmailMessages.organizationId, input.organizationId),
 				eq(tediEmailMessages.direction, "inbound"),
 				gte(tediEmailMessages.receivedAt, input.sinceIso),
-				...(exclude.length
-					? [notInArray(tediEmailMessages.fromAddr, exclude)]
-					: []),
+				exclude.length
+					? sql`NOT EXISTS (
+						SELECT 1 FROM ${allowedSenders}
+						WHERE CASE WHEN substr(sender.value, 1, 1) = '@'
+							THEN ${suffix} = sender.value
+							ELSE ${from} = sender.value
+						END
+					)`
+					: undefined,
 			),
 		);
 	return Number(rows[0]?.total ?? 0);
