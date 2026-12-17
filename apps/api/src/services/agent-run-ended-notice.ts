@@ -23,7 +23,6 @@ type NoticeWork = Pick<
 	| "provenance"
 	| "stewardType"
 	| "stewardId"
-	| "executorId"
 >;
 type NoticeAttempt = Pick<
 	WorkAttempt,
@@ -150,58 +149,6 @@ function launcherTediChat(
 	if (!fromTediChat && !conversationId.toLowerCase().startsWith("agent:"))
 		return null;
 	return { tediId: work.stewardId, conversationId };
-}
-
-/**
- * The message that wakes the launching tedi when its run asks a question,
- * so a run that needs input reaches it live instead of waiting for a
- * supervision round. Null for a Work Item no tedi chat started.
- */
-export function agentRunQuestionMessage(
-	work: NoticeWork,
-	attemptId: string,
-	seq: number,
-): AgentRunEndedMessage | null {
-	const chat = launcherTediChat(work);
-	if (!chat) return null;
-	return {
-		...chat,
-		idempotencyKey: `agent-run-question:${attemptId}:${seq}`,
-		content: `[System: the agent run for "${work.title}", which you started from this chat, is waiting for an answer. Read the question with read_agent_run, ask the person if it is theirs to answer, and pass their own answer on with send_agent_run_message. Never answer for them.] Task: /work/items/${work.id}`,
-	};
-}
-
-/** Wakes the launching tedi about a question; never throws. */
-export async function notifyAgentRunQuestion(
-	context: BaseContext,
-	work: NoticeWork,
-	step: { attemptId: string; seq: number },
-	enqueue: Enqueue = enqueueTediMessage,
-): Promise<"sent" | "skipped" | "failed"> {
-	const message = agentRunQuestionMessage(work, step.attemptId, step.seq);
-	const origin = message ? null : workspaceOrigin(work);
-	if (!message && !origin) return "skipped";
-	try {
-		const internal = buildInternalServiceBindingContext(context, work.orgId);
-		const result = message
-			? await enqueue(internal, message)
-			: await sendWorkspaceReport(internal, work, origin!.workspaceId, {
-					kind: "question",
-					conversationId: origin!.conversationId,
-					workItemId: work.id,
-					attemptId: step.attemptId,
-					seq: step.seq,
-					title: work.title,
-					executor: work.executorId ?? "agent",
-				});
-		return result.status === "failed" ? "failed" : "sent";
-	} catch (error) {
-		console.warn("[agent-run-question] could not message the chat", {
-			attemptId: step.attemptId,
-			exception: safeExceptionTopology(error),
-		});
-		return "failed";
-	}
 }
 
 /**
