@@ -201,9 +201,13 @@ async function rulesSheet(
 		title: source.rules.sheetTitle,
 	});
 	if (!sheet) return null;
-	const content = OsOutputContentSchema.safeParse(
-		JSON.parse(sheet.revision.content),
-	);
+	let revisionContent: unknown;
+	try {
+		revisionContent = JSON.parse(sheet.revision.content);
+	} catch {
+		return null;
+	}
+	const content = OsOutputContentSchema.safeParse(revisionContent);
 	if (!content.success || content.data.kind !== "sheet") return null;
 	return { sheet, content: content.data, rules: source.rules };
 }
