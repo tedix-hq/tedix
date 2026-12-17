@@ -1,4 +1,10 @@
+import { createRouterClient } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import { upsertTediSecret } from "@tedix/db/queries/tedi-secrets";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
+import type { BaseContext } from "../orpc";
 import {
 	TEDI_ACCESS_CASES,
 	TEDI_ACCESS_TARGET,
@@ -9,12 +15,23 @@ import {
 	tediAccessContext,
 } from "../tedi-access-test-cases";
 import { requireTediAccess } from "../tedi-access";
-import { TEDI_SECRETS_TEDI_ACCESS } from "./tedi-secrets";
+import {
+	TEDI_SECRETS_TEDI_ACCESS,
+	tediSecretsContractRouter,
+} from "./tedi-secrets";
+
+const DELETE_TARGET = {
+	...TEDI_ACCESS_TARGET,
+	id: "11111111-1111-4111-8111-111111111111",
+};
 
 vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: lookupTediAccessTarget,
-	getTediByIdForOrganization: lookupTediAccessTargetForOrganization,
+	getTediByIdForOrganization: (db: unknown, tediId: string, orgId: string) =>
+		tediId === DELETE_TARGET.id && orgId === DELETE_TARGET.organizationId
+			? DELETE_TARGET
+			: lookupTediAccessTargetForOrganization(db, tediId, orgId),
 }));
 
 /**
@@ -71,4 +88,44 @@ describe("tedi-secrets requireTediAccess matrix", () => {
 			await expect(call).rejects.toMatchObject({ code: outcome });
 		}
 	});
+});
+
+it("returns the same not-found error for another tedi's secret and a missing secret", async () => {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	try {
+		const db = createDbClient(createD1Facade(sqlite));
+		const otherSecret = await upsertTediSecret(
+			db,
+			"other-tedi",
+			"TOKEN",
+			"test-ciphertext",
+			null,
+			null,
+		);
+		const client = createRouterClient(tediSecretsContractRouter, {
+			context: tediAccessContext({
+				db,
+				env: {} as BaseContext["env"],
+				authType: "apikey",
+				organizationId: DELETE_TARGET.organizationId,
+				apiKey: {
+					id: "test-key",
+					name: "test",
+					organizationId: DELETE_TARGET.organizationId,
+					scopes: ["tools:write"],
+				},
+			}),
+		});
+		const expected = {
+			code: "NOT_FOUND",
+			message: "Secret not found",
+		};
+		for (const secretId of [otherSecret.id, crypto.randomUUID()]) {
+			await expect(
+				client.delete({ tediId: DELETE_TARGET.id, secretId }),
+			).rejects.toMatchObject(expected);
+		}
+	} finally {
+		sqlite.close();
+	}
 });

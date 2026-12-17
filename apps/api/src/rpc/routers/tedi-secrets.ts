@@ -312,14 +312,12 @@ export const deleteTediSecretProcedure = authedOs.delete
 			TEDI_SECRETS_TEDI_ACCESS,
 		);
 
-		// Verify secret belongs to this tedi
-		const existing = await getTediSecretById(context.db, input.secretId);
+		const existing = await getTediSecretById(
+			context.db,
+			input.secretId,
+			tedi.id,
+		);
 		if (!existing) throw createError(ErrorCodes.NOT_FOUND, "Secret not found");
-		if (existing.tediId !== input.tediId)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Secret does not belong to this tedi",
-			);
 		if (
 			existing.name === TELEGRAM_SECRET_NAME &&
 			isTelegramSecretPilotTarget(context.env, tedi.organizationId, tedi.id)
@@ -329,7 +327,7 @@ export const deleteTediSecretProcedure = authedOs.delete
 				"Use the Telegram pilot retire step to remove the shared copy",
 			);
 
-		const deleted = await deleteTediSecretQuery(context.db, input.secretId);
+		const deleted = await deleteTediSecretQuery(context.db, existing.id);
 		if (deleted)
 			await auditTediSecret(context, tedi, "tedi.secret.deleted", {
 				name: existing.name,

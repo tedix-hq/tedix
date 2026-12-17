@@ -78,12 +78,18 @@ export async function getTediSecret(
 export async function getTediSecretById(
 	db: DbClient,
 	secretId: string,
+	tediId?: string,
 ): Promise<TediSecret | undefined> {
 	const tediSecrets = coreTable(db, schemaTediSecrets);
 	const rows = await db
 		.select()
 		.from(tediSecrets)
-		.where(eq(tediSecrets.id, secretId))
+		.where(
+			and(
+				eq(tediSecrets.id, secretId),
+				tediId === undefined ? undefined : eq(tediSecrets.tediId, tediId),
+			),
+		)
 		.limit(1);
 
 	return rows[0];
