@@ -12,7 +12,8 @@ export function MemorySimilarDecisions({ decisionId }: { decisionId: string }) {
 			input: { decisionId, topK: 5 },
 		}),
 	);
-	const unavailable = similar.isError || similar.data?.meta?.degraded;
+	const degraded = similar.isSuccess && similar.data.meta?.degraded;
+	const unavailable = similar.isError || degraded;
 	const decisions = unavailable ? [] : (similar.data?.decisions ?? []);
 
 	return (
@@ -28,6 +29,11 @@ export function MemorySimilarDecisions({ decisionId }: { decisionId: string }) {
 			{unavailable && (
 				<LoadError
 					title="Similar decisions are unavailable"
+					help={
+						degraded
+							? "The decision index is temporarily unavailable. Try again shortly."
+							: undefined
+					}
 					error={similar.error}
 					onRetry={() => void similar.refetch()}
 					retrying={similar.isFetching}
