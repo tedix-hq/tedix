@@ -485,6 +485,7 @@ const resolveSessionAuth = authed.resolveSessionAuth.handler(
 			);
 		}
 		const params = { ...input, now: new Date().toISOString() };
+		const lookupStartedAt = performance.now();
 		let resolved = await resolveAuthorizedExternalAgentMcpSession(
 			context.db,
 			params,
@@ -497,6 +498,9 @@ const resolveSessionAuth = authed.resolveSessionAuth.handler(
 				params,
 			);
 		}
+		context.serverTiming?.push(
+			`agent-session-lookup;dur=${(performance.now() - lookupStartedAt).toFixed(1)}`,
+		);
 		if (!resolved) {
 			throw createError(
 				ErrorCodes.NOT_FOUND,
@@ -505,6 +509,7 @@ const resolveSessionAuth = authed.resolveSessionAuth.handler(
 		}
 		let credentialScopes = resolved.credential.scopes;
 		if (input.clientRecordId.startsWith("session:")) {
+			const scopeCheckStartedAt = performance.now();
 			const server = await loadMcpServerRegistration(
 				requireAihEnv(context.env),
 				resolved.credential.mcpServerId,
@@ -515,6 +520,9 @@ const resolveSessionAuth = authed.resolveSessionAuth.handler(
 			);
 			credentialScopes = (credentialScopes ?? []).filter((scope) =>
 				approved.has(scope),
+			);
+			context.serverTiming?.push(
+				`agent-session-scopes;dur=${(performance.now() - scopeCheckStartedAt).toFixed(1)}`,
 			);
 		}
 		const organizationId = resolved.principal.organizationId;

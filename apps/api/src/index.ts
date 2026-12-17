@@ -90,17 +90,18 @@ function isWorkAttemptHeartbeat(method: string, pathname: string) {
 }
 
 /**
- * Gateway skill reads whose handlers await every query and start no
- * background work. Their Postgres client closes once tracked work settles,
- * without the grace for untracked work: that 250 ms was most of each call's
- * Worker wall time (p50 310 ms with a 33 ms handler, 15 Dec). The MCP grant
- * check runs on nearly every Connect request; its only deferred write goes
- * through the tracked `waitUntil`.
+ * Gateway reads whose handlers await every query and schedule background work
+ * only through the tracked context. Their Postgres client closes once tracked
+ * work settles, without the grace for untracked work: that 250 ms was most of
+ * each call's Worker wall time (skills p50 310 ms with a 33 ms handler;
+ * session auth p50 357 ms, 15 Dec). The MCP grant check runs on nearly every
+ * Connect request; its only deferred write goes through the tracked `waitUntil`.
  */
 const NO_CLOSE_GRACE_RPC_PATHS: ReadonlySet<string> = new Set([
 	"/rpc/organizations/verifyMultiOrgMcpGrant",
 	"/rpc/skills/listByApp",
 	"/rpc/skills/listSummariesByApps",
+	"/rpc/externalAgentIdentity/resolveSessionAuth",
 ]);
 
 async function serveFetch(
@@ -378,7 +379,8 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			// Catalog details, Tedi reads and runtime events schedule background work
 			// only through the tracked context.
 			firstQueryTimingStart !== undefined ||
-				isWorkAttemptHeartbeat(request.method, pathname)
+				isWorkAttemptHeartbeat(request.method, pathname) ||
+				NO_CLOSE_GRACE_RPC_PATHS.has(pathname)
 				? 0
 				: TRACKED_CLOSE_DELAY_MS,
 			`internal ${request.method} ${pathname}`,

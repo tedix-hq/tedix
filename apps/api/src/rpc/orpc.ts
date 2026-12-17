@@ -248,6 +248,8 @@ export async function logProcedureCall(options: {
 	const { context, path, next } = options;
 	const isDev = context.env.ENVIRONMENT === "development";
 	const route = path.join(".");
+	const measuresSessionAuth =
+		route === "externalAgentIdentity.resolveSessionAuth";
 	const start = Date.now();
 	const before = context.dbMetrics ? { ...context.dbMetrics } : undefined;
 	const correlation = requestCorrelation(context.headers);
@@ -258,6 +260,7 @@ export async function logProcedureCall(options: {
 			procedure: route,
 			durationMs: Date.now() - start,
 			...correlation,
+			...(measuresSessionAuth && { serverTiming: context.serverTiming }),
 			...(current && before
 				? {
 						d1Queries: current.queries - before.queries,
@@ -268,7 +271,10 @@ export async function logProcedureCall(options: {
 				: {}),
 		};
 	};
-	const sampled = !isDev && Boolean(context.dbMetrics) && Math.random() < 0.01;
+	const sampled =
+		!isDev &&
+		(measuresSessionAuth || Boolean(context.dbMetrics)) &&
+		Math.random() < 0.01;
 	if (isDev) console.log(`[oRPC] ${route} - Started`);
 
 	try {

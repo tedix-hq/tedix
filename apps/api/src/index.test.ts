@@ -328,6 +328,50 @@ describe("version-bound public API release manifest", () => {
 });
 
 describe("Postgres schema readiness", () => {
+	it.each([McpEntrypoint, InternalEntrypoint])(
+		"closes the %p session auth scope when tracked work settles",
+		async (Entrypoint) => {
+			const env = {
+				CORE_STORE: "postgres",
+				CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
+			} as CloudflareEnv;
+			const pending: Promise<unknown>[] = [];
+			const ctx = {
+				waitUntil: (promise: Promise<unknown>) => pending.push(promise),
+			} as ExecutionContext;
+			const entrypoint = new Entrypoint(ctx, env);
+			await entrypoint.fetch(new Request("https://api/health"));
+			await Promise.all(pending.splice(0));
+			const work = Promise.withResolvers<void>();
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+			h.appBackground = work.promise;
+			try {
+				const response = await entrypoint.fetch(
+					new Request(
+						"https://api/rpc/externalAgentIdentity/resolveSessionAuth",
+						{
+							method: "POST",
+						},
+					),
+				);
+				expect(await response.text()).toBe("from worker-app");
+				expect(pending).toHaveLength(2);
+				let closed = false;
+				const cleanup = pending.at(-1)!.then(() => (closed = true));
+				await vi.advanceTimersByTimeAsync(0);
+				expect(closed).toBe(false);
+				work.resolve();
+				await vi.advanceTimersByTimeAsync(0);
+				expect(closed).toBe(true);
+				await cleanup;
+			} finally {
+				work.resolve();
+				h.appBackground = undefined;
+				vi.useRealTimers();
+			}
+		},
+	);
+
 	async function freshPostgresWorker() {
 		vi.resetModules();
 		h.readAppliedPostgresMigrations.mockClear();
