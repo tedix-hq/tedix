@@ -59,25 +59,21 @@ const link = authed.link
 				"Manual mode requires sourceFactId, targetFactId, and relationType",
 			);
 		}
-		// Verify both facts belong to the requesting organization
+		const eligibility = { orgId, tediId: context.tediId };
 		const sourceFact = await getFactById(
 			context.db,
 			{ organizationId: orgId },
 			input.sourceFactId,
 		);
-		if (!sourceFact)
+		if (!sourceFact || !isMemorySearchFactEligible(sourceFact, eligibility))
 			throw createError(ErrorCodes.NOT_FOUND, "Source fact not found");
-		if (sourceFact.organizationId !== orgId)
-			throw createError(ErrorCodes.UNAUTHORIZED, "Not your fact");
 		const targetFact = await getFactById(
 			context.db,
 			{ organizationId: orgId },
 			input.targetFactId,
 		);
-		if (!targetFact)
+		if (!targetFact || !isMemorySearchFactEligible(targetFact, eligibility))
 			throw createError(ErrorCodes.NOT_FOUND, "Target fact not found");
-		if (targetFact.organizationId !== orgId)
-			throw createError(ErrorCodes.UNAUTHORIZED, "Not your fact");
 		const MAX_EDGES_PER_FACT = 20;
 		const edgeCount = await countEdgesForFact(
 			context.db,

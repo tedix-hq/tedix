@@ -30,7 +30,7 @@ import {
 	rollbackRevision,
 	promote,
 } from "./memory-graph/review-lifecycle";
-import { opine } from "./memory-graph/review-reasoning";
+import { link, opine } from "./memory-graph/review-reasoning";
 import { gapsDetect, gapsList, gapsResolve } from "./memory-graph/gaps-health";
 import { optimizeBacklog } from "./memory-graph/graph-optimize";
 import { describe, expect, it } from "vite-plus/test";
@@ -38,6 +38,89 @@ import {
 	resolveMemoryFactOwnership,
 	resolveMemoryFactReviewUpdates,
 } from "./memory-graph/memory-fact-review";
+
+it("only links facts visible to the calling tedi", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	sqlite.exec(schemaDdl(memoryFacts, memoryEdges));
+	const db = createDbClient(createD1Facade(sqlite));
+	const organizationId = "00000000-0000-4000-8000-000000000501";
+	await db.insert(memoryFacts).values([
+		{
+			id: "own-fact",
+			organizationId,
+			tediId: "calling-tedi",
+			content: "A private fact owned by the caller.",
+			factType: "technical",
+			visibility: "private",
+			reviewStatus: "confirmed",
+		},
+		{
+			id: "other-fact",
+			organizationId,
+			tediId: "other-tedi",
+			content: "A private fact owned by another tedi.",
+			factType: "technical",
+			visibility: "private",
+			reviewStatus: "confirmed",
+		},
+		{
+			id: "org-fact",
+			organizationId,
+			content: "A fact visible to the organization.",
+			factType: "technical",
+			visibility: "org",
+			reviewStatus: "confirmed",
+		},
+	]);
+	const client = createRouterClient(link, {
+		context: {
+			db,
+			organizationId,
+			tediId: "calling-tedi",
+			authType: "user",
+			userId: "operator",
+			user: { sub: "operator", permissions: ["tedis:update"] },
+			headers: new Headers(),
+			env: { ENVIRONMENT: "test" } as CloudflareEnv,
+			url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+		} as BaseContext,
+	});
+
+	for (const hiddenFactId of ["other-fact", "missing-fact"]) {
+		await expect(
+			client({
+				sourceFactId: hiddenFactId,
+				targetFactId: "org-fact",
+				relationType: "related_to",
+			}),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "Source fact not found",
+		});
+		await expect(
+			client({
+				sourceFactId: "org-fact",
+				targetFactId: hiddenFactId,
+				relationType: "related_to",
+			}),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "Target fact not found",
+		});
+	}
+	expect(await db.select().from(memoryEdges)).toEqual([]);
+	await expect(
+		client({
+			sourceFactId: "own-fact",
+			targetFactId: "org-fact",
+			relationType: "related_to",
+		}),
+	).resolves.toMatchObject({
+		edges: [{ sourceFactId: "own-fact", targetFactId: "org-fact" }],
+	});
+});
 
 it("validates list limits for memory gaps and the optimization backlog", async () => {
 	const sqlite = new DatabaseSync(":memory:");
