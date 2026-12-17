@@ -6,7 +6,10 @@ import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../../orpc";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { assertWorkOperatorGrant } from "./operator-policy";
+import {
+	assertWorkOperatorGrant,
+	workItemOperatorAuthor,
+} from "./operator-policy";
 import { getByIdProcedure } from "./work-item-get";
 import {
 	workItemAcceptanceActor,
@@ -74,6 +77,20 @@ function authorize(
 }
 
 describe("project member Work operators", () => {
+	it("hides Work from another organization in the operator check", async () => {
+		const { context, item, setGrant } = await fixture();
+		setGrant();
+		await expect(
+			workItemOperatorAuthor(
+				{ ...context, organizationId: "other" },
+				item,
+				"acceptance",
+			),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "Work Item not found",
+		});
+	});
 	it.each(lifecycleActions)(
 		"requires explicit %s authority and attributes the member's own identity",
 		async (action) => {
@@ -125,7 +142,10 @@ describe("project member Work operators", () => {
 		if (boundary === "malformed grant") setGrant({ ...grant, actions: ["*"] });
 		for (const action of lifecycleActions)
 			await expect(authorize(context, item, action)).rejects.toMatchObject({
-				code: "FORBIDDEN",
+				code:
+					boundary === "other organization" && action === "acceptance"
+						? "NOT_FOUND"
+						: "FORBIDDEN",
 			});
 	});
 	it.each(["owner", "admin"])(

@@ -20,7 +20,7 @@ export async function workItemOperatorAuthor(
 	readProject?: Project | null,
 ): Promise<string> {
 	if (item.orgId !== requireOrgId(context))
-		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this Work Item");
+		throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
 	const membership = await verifiedActiveUserMembership(context, item.orgId);
 	if (membership.role === "owner" || membership.role === "admin")
 		return membership.userId;
