@@ -50,6 +50,7 @@ decision with the work.
 - [Open, version, share and export files in Files](./files.md)
 - [Organize goals, projects and tasks](./how-work-is-organized.md)
 - [Track a result with work groups](./work-groups.md)
+- [Catch up on work and results in the Focus feed](./focus-feed.md)
 - [Catch up on requests and unread updates in the Inbox](./inbox.md)
 - [Manage web push and Mac task notifications](./notifications.md)
 - [Answer questions and review decisions in Needs you](./needs-you.md)
