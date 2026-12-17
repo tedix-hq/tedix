@@ -1,8 +1,32 @@
 import { expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runPoppyCommand } from "./poppy";
+
+test("poppy keygen rejects an invalid client ID without writing a key", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "tedix-poppy-"));
+	const keyFile = join(directory, "agent.jwk");
+
+	try {
+		await expect(
+			runPoppyCommand({
+				json: false,
+				positionals: ["keygen"],
+				poppy: { keyFile, clientId: "http://bad" },
+			}),
+		).rejects.toThrow("Poppy client error: invalid_request");
+		expect(existsSync(keyFile)).toBe(false);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
 
 test("poppy keygen creates a private key and refuses to replace it", async () => {
 	const directory = mkdtempSync(join(tmpdir(), "tedix-poppy-"));

@@ -147,11 +147,17 @@ export async function runPoppyCommand(
 			case "keygen": {
 				const keyFile = poppy.keyFile?.trim();
 				if (!keyFile) fail("keygen needs --key-file <path>.");
-				if (poppy.clientId === undefined)
+				const clientId = poppy.clientId?.trim();
+				if (!clientId)
 					fail(
 						"keygen needs --client-id <url> for the public metadata document.",
 					);
 				const privateJwk = await generatePersonalAgentSigningKey();
+				const client = createPersonalAgentClient({
+					clientId,
+					signingKey: privateJwk,
+					...(poppy.clientName ? { clientName: poppy.clientName } : {}),
+				});
 				try {
 					writeFileSync(keyFile, `${JSON.stringify(privateJwk, null, 2)}\n`, {
 						flag: "wx",
@@ -162,16 +168,11 @@ export async function runPoppyCommand(
 						fail(`Agent key file "${keyFile}" already exists.`);
 					throw error;
 				}
-				const client = createPersonalAgentClient({
-					clientId: poppy.clientId,
-					signingKey: privateJwk,
-					...(poppy.clientName ? { clientName: poppy.clientName } : {}),
-				});
 				const out = {
 					keyFile,
 					metadata: await client.clientMetadata(),
 					jwks: await client.jwks(),
-					hosting: `Serve metadata at ${poppy.clientId} and jwks at the jwks_uri (same host).`,
+					hosting: `Serve metadata at ${clientId} and jwks at the jwks_uri (same host).`,
 				};
 				print(out);
 				return 0;
