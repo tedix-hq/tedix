@@ -394,7 +394,7 @@ export const workspacesDecideBlueprintUpgrade =
 
 			if (report.upToDate) {
 				throw createError(
-					ErrorCodes.BAD_REQUEST,
+					ErrorCodes.CONFLICT,
 					"The workspace is already pinned to this revision; record a stay_pinned decision to note the review instead",
 				);
 			}

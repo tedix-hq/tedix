@@ -2431,7 +2431,7 @@ describe("blueprint upgrade preview and decision", () => {
 				decision: "apply",
 				candidateRevisionId: seeded.candidateRevisionId,
 			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "CONFLICT" });
 
 		// Check the rollback reference persisted on the workspace.
 		const row = (await c.env.DB.prepare(
