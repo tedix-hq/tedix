@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { laneCommand } from "./lane-command";
+import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { boardErrorFromValue } from "./work-native";
 
@@ -22,6 +23,7 @@ export interface LocalBranchProof extends LocalBranchArtifact {
 export class LaneLocalBranchProofReadError extends Error {}
 
 const MAX_BRANCH_COMMITS = 50;
+const MAX_EVIDENCE_PAGES = 40;
 
 async function gitOutput(repo: string, args: string[]): Promise<string> {
 	const result = await laneCommand("git", ["-C", repo, ...args], {
@@ -106,14 +108,16 @@ export async function localBranchProof(
 			reason: `the branch must add 1 to ${MAX_BRANCH_COMMITS} commits to its base`,
 		};
 	for (const sha of commits) {
-		const [committed, ...trailers] = (
-			(await read([
-				"show",
-				"-s",
-				"--format=%cI%n%(trailers:only,unfold)",
-				sha,
-			])) ?? ""
-		).split("\n");
+		const details = await read([
+			"show",
+			"-s",
+			"--format=%cI%n%(trailers:only,unfold)",
+			sha,
+		]);
+		const [committed = "", ...trailers] = details?.split("\n") ?? [];
+		const committedAt = Date.parse(committed);
+		if (!Number.isFinite(committedAt))
+			return { reason: `could not read commit ${sha.slice(0, 12)}` };
 		const work = trailers.filter((line) => /^Work-Item:/i.test(line));
 		const sessions = trailers.filter((line) => /^Agent-Session:/i.test(line));
 		const session = sessions[0]?.slice("Agent-Session:".length).trim();
@@ -122,53 +126,66 @@ export async function localBranchProof(
 			work[0] !== `Work-Item: ${input.workItemId}` ||
 			sessions.length !== 1 ||
 			!session ||
-			!(await input.verifySession(session, sha, Date.parse(committed!)))
+			!(await input.verifySession(session, sha, committedAt))
 		)
 			return {
 				reason: `commit ${sha.slice(0, 12)} lacks this Work's admitted custody`,
 			};
 	}
-	let ledger: unknown;
-	try {
-		ledger = await input.call([
-			"work",
-			"evidence",
-			input.workItemId,
-			"--limit",
-			"100",
-		]);
-		const error = boardErrorFromValue(ledger);
-		if (error) throw new Error(error.message);
-	} catch (error) {
-		throw new LaneLocalBranchProofReadError(String(error));
-	}
-	if (!isRecord(ledger) || !Array.isArray(ledger.data))
-		throw new LaneLocalBranchProofReadError(
-			"Test evidence ledger is unavailable",
+	let cursor: string | undefined;
+	for (let page = 0; page < MAX_EVIDENCE_PAGES; page++) {
+		let ledger: unknown;
+		try {
+			ledger = await input.call([
+				"work",
+				"evidence",
+				input.workItemId,
+				"--limit",
+				"100",
+				...(cursor ? ["--cursor", cursor] : []),
+			]);
+			const error = boardErrorFromValue(ledger);
+			if (error) throw new Error(error.message);
+		} catch (error) {
+			throw new LaneLocalBranchProofReadError(String(error));
+		}
+		if (!isRecord(ledger) || !Array.isArray(ledger.data))
+			throw new LaneLocalBranchProofReadError(
+				"Test evidence ledger is unavailable",
+			);
+		const evidence = ledger.data.find(
+			(row) =>
+				isRecord(row) &&
+				z.uuid().safeParse(row.id).success &&
+				row.kind === "test_report" &&
+				row.attemptId === input.attemptId &&
+				typeof row.uri === "string" &&
+				row.uri !== "" &&
+				row.disposition !== "rejected" &&
+				row.disposition !== "superseded",
 		);
-	const evidence = ledger.data.find(
-		(row) =>
-			isRecord(row) &&
-			z.uuid().safeParse(row.id).success &&
-			row.kind === "test_report" &&
-			row.attemptId === input.attemptId &&
-			typeof row.uri === "string" &&
-			row.uri !== "" &&
-			row.disposition !== "rejected" &&
-			row.disposition !== "superseded",
-	);
-	if (!evidence) {
-		if (ledger.nextCursor !== null)
+		if (evidence)
+			return {
+				...artifact,
+				commitSha,
+				commitShas: commits,
+				evidenceId: evidence.id,
+				evidenceUri: evidence.uri,
+			};
+		if (ledger.nextCursor === null)
+			return {
+				reason: "no test_report evidence was submitted by this Attempt",
+			};
+		const nextCursor = WorkFactoryProjectionCursorSchema.safeParse(
+			ledger.nextCursor,
+		);
+		if (!nextCursor.success)
 			throw new LaneLocalBranchProofReadError(
 				"Complete test evidence ledger is unavailable",
 			);
-		return { reason: "no test_report evidence was submitted by this Attempt" };
+		cursor = JSON.stringify(nextCursor.data);
 	}
-	return {
-		...artifact,
-		commitSha,
-		commitShas: commits,
-		evidenceId: evidence.id,
-		evidenceUri: evidence.uri,
-	};
+	throw new LaneLocalBranchProofReadError(
+		"Complete test evidence ledger is unavailable",
+	);
 }

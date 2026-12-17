@@ -57,6 +57,7 @@ const trailers = `\n\nWork-Item: ${workItemId}\nAgent-Session: ${session}`;
 
 it.each([
 	"proven",
+	"provenOnSecondPage",
 	"otherWork",
 	"foreignCommit",
 	"otherAttempt",
@@ -71,6 +72,9 @@ it.each([
 			: `change${trailers}`,
 	);
 	const verified: string[] = [];
+	const evidenceArgs = ["work", "evidence", workItemId, "--limit", "100"];
+	const nextCursor = { at: "2026-01-01T00:00:00.000Z", id: evidenceId };
+	let evidenceReads = 0;
 	const result = localBranchProof(
 		{ branch, baseCommit: base },
 		{
@@ -85,13 +89,16 @@ it.each([
 				return true;
 			},
 			call: async (args) => {
-				expect(args).toEqual([
-					"work",
-					"evidence",
-					workItemId,
-					"--limit",
-					"100",
-				]);
+				evidenceReads++;
+				if (scenario === "provenOnSecondPage" && evidenceReads === 1) {
+					expect(args).toEqual(evidenceArgs);
+					return { data: [], nextCursor };
+				}
+				expect(args).toEqual(
+					scenario === "provenOnSecondPage"
+						? [...evidenceArgs, "--cursor", JSON.stringify(nextCursor)]
+						: evidenceArgs,
+				);
 				return {
 					data:
 						scenario === "ledgerTruncated"
@@ -116,7 +123,7 @@ it.each([
 		return;
 	}
 	const proof = await result;
-	if (scenario === "proven") {
+	if (scenario === "proven" || scenario === "provenOnSecondPage") {
 		expect(proof).toEqual({
 			branch,
 			baseCommit: base,
@@ -126,10 +133,46 @@ it.each([
 			evidenceUri: "artifact://fictional-test-report",
 		});
 		expect(verified).toEqual([tip]);
+		expect(evidenceReads).toBe(scenario === "provenOnSecondPage" ? 2 : 1);
 	} else {
 		expect(proof).toEqual({ reason: expect.any(String) });
 	}
 });
+
+it.each(["git failure", "invalid date"])(
+	"reports an unreadable commit: %s",
+	async (scenario) => {
+		const { repo, git, commit, base } = checkout();
+		const tip = commit("change.txt", `change${trailers}`);
+		const proof = await localBranchProof(
+			{ branch, baseCommit: base },
+			{
+				repo,
+				workItemId,
+				attemptId,
+				commitSha: tip,
+				verifySession: async () => {
+					throw new Error(
+						"unreadable commits should not be checked for custody",
+					);
+				},
+				call: async () => {
+					throw new Error(
+						"unreadable commits should not reach the evidence ledger",
+					);
+				},
+			},
+			(args) => {
+				if (args[0] !== "show") return git(...args);
+				if (scenario === "git failure") throw new Error("git show failed");
+				return `not a date\n${trailers.trimStart()}`;
+			},
+		);
+		expect(proof).toEqual({
+			reason: `could not read commit ${tip.slice(0, 12)}`,
+		});
+	},
+);
 
 it.each(["../main", "-x"])("refuses branch name %p", (name) => {
 	expect(
