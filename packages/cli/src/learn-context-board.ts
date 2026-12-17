@@ -214,7 +214,14 @@ export async function matchBoard(
 				throw new Error("the board match returned no matches");
 			Object.assign(job.projects ? open : closed, result.matches);
 			out.me ??= result.me ?? null;
-			Object.assign(out.scanned, result.scanned);
+			if (job.projects) {
+				Object.assign(out.scanned, result.scanned);
+			} else {
+				out.scanned.completed =
+					(out.scanned.completed ?? 0) + result.scanned.completed;
+				out.scanned.cancelled =
+					(out.scanned.cancelled ?? 0) + result.scanned.cancelled;
+			}
 		});
 	}
 	for (const c of candidates) {

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type OrganizationTarget } from "./agent-context-targets";
 import { runContext } from "./learn-context";
-import { boardMatchSource } from "./learn-context-board";
+import { boardMatchSource, matchBoard } from "./learn-context-board";
+import type { Candidate } from "./learn-context-candidates";
 import { statePath, writeState } from "./learn-context-notes";
 import { runReview } from "./learn-review";
 const TARGET: OrganizationTarget = {
@@ -184,6 +185,48 @@ const PROJECTS = [
 		description: null,
 	},
 ];
+
+it("sums scanned finished Work across three jobs for six candidates", async () => {
+	const board = new Board(PROJECTS);
+	const candidates = [
+		"invoice",
+		"pricing",
+		"search",
+		"export",
+		"login",
+		"theme",
+	].map((title): Candidate => ({
+		key: title,
+		title,
+		kind: "task",
+		confidence: 1,
+		sessions: [],
+		from: T(1),
+		to: T(1),
+		goal: false,
+	}));
+	board.items = [
+		...candidates.map(({ title }) => ({
+			id: `completed-${title}`,
+			title,
+			disposition: "completed",
+		})),
+		{ id: "cancelled", title: "invoice", disposition: "cancelled" },
+		{ id: "proposed", title: "invoice", disposition: "proposed" },
+		{ id: "accepted", title: "pricing", disposition: "accepted" },
+	];
+
+	const { scanned } = await matchBoard(candidates, (source) =>
+		board.run(source),
+	);
+	expect(scanned).toEqual({
+		completed: 6,
+		cancelled: 1,
+		proposed: 1,
+		accepted: 1,
+		projects: PROJECTS.length,
+	});
+});
 
 describe("context and review", () => {
 	const rows: Record<string, any[]> = {
