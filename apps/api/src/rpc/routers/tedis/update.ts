@@ -11,7 +11,7 @@ import { updateTedi } from "@tedix/db/queries/tedis";
 import { invalidateKernelContextCache } from "../../../kernel/context-cache";
 import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import { invalidateConfig } from "@tedix/provisioning";
-import { isTediCapabilityDowngrade } from "../../../lib/tedi-aih-client-sync";
+import { isTediCapabilityDowngrade } from "../../../lib/tedi-aih-client-scopes";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import {
 	AUTHZ,
