@@ -1,11 +1,13 @@
 import { errorMessage } from "@/lib/orpc-error";
-import { useEffect, useState } from "react";
+import { Activity, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
 import { AppCodeEditor } from "@/components/app-code-editor-lazy";
+import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -145,41 +147,76 @@ export function AppCodeDraftEditor({
 	const queryClient = useQueryClient();
 	const access = useQuery(workspaceOpenQueryOptions(workspaceId, gadgetId));
 	const [base] = useState({ revisionId, content });
+	if (access.isPending)
+		return (
+			<Skeleton
+				className="m-4 min-h-40 flex-1"
+				role="status"
+				aria-label="Loading app editor access"
+			/>
+		);
+	const loadError = access.isError && (
+		<Alert
+			className="m-4"
+			variant="destructive"
+			title="Could not load app editor access"
+			description={errorMessage(access.error)}
+			action={
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					disabled={access.isFetching}
+					onClick={() => void access.refetch()}
+				>
+					{access.isFetching ? "Trying again…" : "Retry"}
+				</Button>
+			}
+		/>
+	);
 	if (access.data?.capability.role !== "build")
 		return (
-			<div className="canvas-code-file" data-app-draft-editor>
-				<div className="canvas-code-file-header">
-					<code className="canvas-code-file-name">{selectedFile}</code>
+			loadError || (
+				<div className="canvas-code-file" data-app-draft-editor>
+					<div className="canvas-code-file-header">
+						<code className="canvas-code-file-name">{selectedFile}</code>
+					</div>
+					<AppCodeEditor
+						path={selectedFile}
+						value={
+							selectedFile === "manifest.json"
+								? JSON.stringify(content.manifest, null, 2)
+								: (content.files[selectedFile] ?? "")
+						}
+						readOnly
+					/>
 				</div>
-				<AppCodeEditor
-					path={selectedFile}
-					value={
-						selectedFile === "manifest.json"
-							? JSON.stringify(content.manifest, null, 2)
-							: (content.files[selectedFile] ?? "")
-					}
-					readOnly
-				/>
-			</div>
+			)
 		);
 	return (
-		<AppDraftEditor
-			manifest={JSON.stringify(base.content.manifest, null, 2)}
-			files={base.content.files}
-			selectedFile={selectedFile}
-			onTextsChange={onTextsChange}
-			onSave={async (draft) => {
-				await osApi.osAppRuntime.saveDraft({
-					workspaceId,
-					gadgetId,
-					expectedRevisionId: base.revisionId,
-					content: draft,
-				});
-				await queryClient.invalidateQueries({
-					queryKey: osQueryKeys.collaborationProposals(),
-				});
-				onSaved();
-			}}
-		/>
+		<>
+			{loadError}
+			{/* Keep unsaved edits if a background access check fails. */}
+			<Activity mode={access.isError ? "hidden" : "visible"}>
+				<AppDraftEditor
+					manifest={JSON.stringify(base.content.manifest, null, 2)}
+					files={base.content.files}
+					selectedFile={selectedFile}
+					onTextsChange={onTextsChange}
+					onSave={async (draft) => {
+						await osApi.osAppRuntime.saveDraft({
+							workspaceId,
+							gadgetId,
+							expectedRevisionId: base.revisionId,
+							content: draft,
+						});
+						await queryClient.invalidateQueries({
+							queryKey: osQueryKeys.collaborationProposals(),
+						});
+						onSaved();
+					}}
+				/>
+			</Activity>
+		</>
 	);
 }
