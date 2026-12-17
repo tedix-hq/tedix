@@ -7,7 +7,7 @@ import {
 	finishExternalAgentSession,
 } from "./external-agent";
 import { resolveExternalAgentAuth } from "./external-agent-credentials";
-import { mintAihClientToken } from "./external-agent-gateway";
+import { callGatewayTool, mintAihClientToken } from "./external-agent-gateway";
 import { exchangeSession } from "./external-agent-session-exchange";
 import {
 	defaultLocalPrincipalKey,
@@ -160,6 +160,41 @@ describe("external-agent identity token errors", () => {
 				new AbortController().signal,
 			),
 		).rejects.toThrow(/returned no usable access token\. Try again later\.$/);
+	});
+});
+
+describe("external-agent gateway errors", () => {
+	test.each([
+		[{ ok: false, error: { message: "denied" } }, "denied"],
+		[
+			{ status: 403, error: { code: "DENIED", message: 403 } },
+			'{"code":"DENIED","message":403}',
+		],
+		[{ ok: false, error: "denied" }, "denied"],
+		[{ ok: false, message: "denied" }, "denied"],
+		[
+			{ ok: false, error: null, message: null },
+			"external.example was rejected",
+		],
+	])("throws a readable error for %j", async (result, message) => {
+		const client = {
+			runCode: async () => ({ result }),
+			close: async () => {},
+		};
+		await expect(
+			callGatewayTool(client, "external", "example", {}),
+		).rejects.toThrow(new Error(message));
+	});
+
+	test("bounds the JSON fallback", async () => {
+		const error = { code: "DENIED", details: "x".repeat(1000) };
+		const client = {
+			runCode: async () => ({ result: { ok: false, error } }),
+			close: async () => {},
+		};
+		await expect(
+			callGatewayTool(client, "external", "example", {}),
+		).rejects.toThrow(new Error(JSON.stringify(error).slice(0, 400)));
 	});
 });
 

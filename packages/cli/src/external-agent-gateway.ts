@@ -174,13 +174,15 @@ export async function callGatewayTool<T>(
 			(typeof normalized.value.status === "number" &&
 				normalized.value.status >= 400))
 	) {
-		throw new Error(
-			String(
-				normalized.value.error ??
-					normalized.value.message ??
-					`${namespace}.${tool} was rejected`,
-			),
-		);
+		const fallback = `${namespace}.${tool} was rejected`;
+		const error =
+			normalized.value.error ?? normalized.value.message ?? fallback;
+		if (isRecord(error) && typeof error.message === "string") {
+			throw new Error(error.message);
+		}
+		const message =
+			typeof error === "string" ? error : JSON.stringify(error)?.slice(0, 400);
+		throw new Error(message ?? fallback);
 	}
 	return normalized.value as T;
 }
