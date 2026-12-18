@@ -113,4 +113,43 @@ describe("graph projection drain engine", () => {
 		// A coordination failure must never consume an event's poison budget.
 		expect(queryMocks.recordGraphProjectionFailure).not.toHaveBeenCalled();
 	});
+
+	it("logs only safe metadata if finalizing a coordination failure throws", async () => {
+		serveBatches([[outbox(1)]]);
+		queryMocks.renewGraphProjectionLease.mockResolvedValue(false);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const run = await runGraphProjectionDrain(
+				engineInput({
+					onAbort: async () => {
+						throw new Error("D1_ERROR: query with private parameters", {
+							cause: new Error("database is locked: private database details"),
+						});
+					},
+				}),
+			);
+
+			expect(run.stop).toEqual({ kind: "lease_lost", phase: "project" });
+			expect(warn.mock.calls).toStrictEqual([
+				[
+					"Failed to finalize graph projection lease after a coordination failure",
+					{
+						exception: { type: "Error", cause: { type: "Error" } },
+						messageClass: ["D1_ERROR"],
+						httpStatus: undefined,
+						causeChain: [
+							{
+								messageClass: ["database is locked"],
+								numericCode: undefined,
+								httpStatus: undefined,
+								sqlState: undefined,
+							},
+						],
+					},
+				],
+			]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
 });

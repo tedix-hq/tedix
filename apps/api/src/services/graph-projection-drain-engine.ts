@@ -34,6 +34,10 @@ import {
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
 import type { SyncEvent } from "../integrations/graph-db/types";
 import {
+	safeErrorClassification,
+	safeExceptionTopology,
+} from "../lib/safe-log-metadata";
+import {
 	type DurableGraphProjectionWriteResult,
 	runFencedGraphProjectionWrite,
 } from "./graph-projection-batch-execution";
@@ -444,7 +448,10 @@ async function abortForCoordination(
 	} catch (abortError) {
 		console.warn(
 			"Failed to finalize graph projection lease after a coordination failure",
-			abortError,
+			{
+				exception: safeExceptionTopology(abortError),
+				...safeErrorClassification(abortError),
+			},
 		);
 	}
 	return stop;
