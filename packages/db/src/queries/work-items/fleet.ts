@@ -21,6 +21,7 @@ const countMap = (rows: CountRow[]) =>
 	Object.fromEntries(rows.map((row) => [row.key, row.count]));
 const sum = (rows: Array<{ count: number }>) =>
 	rows.reduce((total, row) => total + row.count, 0);
+const FLEET_ROW_LIMIT = 5000;
 
 export async function getWorkFleetProjection(
 	db: DbQueryClient,
@@ -43,8 +44,8 @@ export async function getWorkFleetProjection(
 		latestRejectedRows,
 		approvalRows,
 		interactionRows,
-		resourceRows,
-		budgetRows,
+		resourcePage,
+		budgetPage,
 	] = await db.batch([
 		db
 			.select({
@@ -187,7 +188,8 @@ export async function getWorkFleetProjection(
 					eq(workResourcePools.enabled, true),
 				),
 			)
-			.limit(5000),
+			.orderBy(workResourcePools.id)
+			.limit(FLEET_ROW_LIMIT + 1),
 		db
 			.select({
 				scopeType: workBudgetEnvelopes.scopeType,
@@ -210,8 +212,12 @@ export async function getWorkFleetProjection(
 					ne(workBudgetEnvelopes.currency, CREDIT_BUDGET_CURRENCY),
 				),
 			)
-			.limit(5000),
+			.orderBy(workBudgetEnvelopes.id)
+			.limit(FLEET_ROW_LIMIT + 1),
 	]);
+	// The extra row signals overflow and does not contribute to the summary.
+	const resourceRows = resourcePage.slice(0, FLEET_ROW_LIMIT);
+	const budgetRows = budgetPage.slice(0, FLEET_ROW_LIMIT);
 	const workBy = countMap(workItemRows);
 	const attemptBy = countMap(attemptRows);
 	const admissionBy = countMap(admissionRows);
@@ -358,6 +364,7 @@ export async function getWorkFleetProjection(
 			overdue: interactionRows.reduce((n, row) => n + row.overdue, 0),
 		},
 		resources: {
+			truncated: resourcePage.length > FLEET_ROW_LIMIT,
 			poolCount: resourceRows.length,
 			totalCapacity: resourceRows.reduce((n, row) => n + row.capacity, 0),
 			activeReserved: resourceRows.reduce(
@@ -369,6 +376,7 @@ export async function getWorkFleetProjection(
 			saturatedResourceKeys: saturated.map((row) => row.resourceKey),
 		},
 		budgets: {
+			truncated: budgetPage.length > FLEET_ROW_LIMIT,
 			envelopeCount: budgetRows.length,
 			byScope: {
 				organization: scope("organization"),

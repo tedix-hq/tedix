@@ -66,6 +66,7 @@ export const WorkFleetControlTowerSchema = z.strictObject({
 		overdue: CountSchema,
 	}),
 	resources: z.strictObject({
+		truncated: z.boolean(),
 		poolCount: CountSchema,
 		totalCapacity: CountSchema,
 		activeReserved: CountSchema,
@@ -74,6 +75,7 @@ export const WorkFleetControlTowerSchema = z.strictObject({
 		saturatedResourceKeys: z.array(z.string()),
 	}),
 	budgets: z.strictObject({
+		truncated: z.boolean(),
 		envelopeCount: CountSchema,
 		byScope: z.strictObject({
 			organization: BudgetScopeProjectionSchema,
