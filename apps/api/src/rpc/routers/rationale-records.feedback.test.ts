@@ -4,7 +4,7 @@ import {
 	feedbackSignalsFromEvidence,
 	parseEvidencePayload,
 } from "../../services/brain-feedback";
-import { isIdempotentRationaleCompletion } from "./rationale-records";
+import { isIdempotentRationaleCompletion } from "./rationale-records-policy";
 
 describe("rationale record memory feedback", () => {
 	test("parses stringified evidence before deciding whether facts are present", () => {
