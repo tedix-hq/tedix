@@ -108,6 +108,7 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 						) : rollup.isError && !rollup.data ? (
 							<WorkReadFailure
 								title="Progress unavailable"
+								error={rollup.error}
 								onRetry={rollup.refetch}
 								retrying={rollup.isFetching}
 							/>
