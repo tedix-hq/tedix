@@ -911,6 +911,46 @@ describe("invited email codes", () => {
 		},
 	);
 
+	it.each(["background", "awaited"] as const)(
+		"logs a %s transport failure once and returns the uniform reply",
+		async (delivery) => {
+			const t = await setup("workspace");
+			t.send.mockImplementationOnce(async ({ text }) => {
+				throw new Error(t.input.email, { cause: new TypeError(text) });
+			});
+			const waitUntil = vi.fn<(work: Promise<unknown>) => void>();
+			const log = vi.spyOn(console, "error").mockImplementation(() => {});
+			try {
+				const response = await requestOsShareEmailCode(
+					t.env,
+					t.db,
+					t.input,
+					delivery === "background" ? waitUntil : undefined,
+				);
+				if (delivery === "background") {
+					expect(waitUntil).toHaveBeenCalledTimes(1);
+					await waitUntil.mock.calls[0]![0];
+				}
+				expect(response.status).toBe(200);
+				expect(await response.json()).toEqual({
+					message: "If this email is invited, we sent a code",
+				});
+				expect(t.send).toHaveBeenCalledTimes(1);
+				expect(log.mock.calls).toEqual([
+					[
+						{
+							component: "os-share-email-code",
+							event: "deliver_failed",
+							exception: { type: "Error", cause: { type: "TypeError" } },
+						},
+					],
+				]);
+			} finally {
+				log.mockRestore();
+			}
+		},
+	);
+
 	it("returns identical replies for wrong email, unknown link, wrong host and rate limits", async () => {
 		const t = await setup();
 		const expected = await (await t.request()).text();

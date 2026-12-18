@@ -48,8 +48,10 @@ interface MinimalEmailEnv {
 export async function sendTransactionalEmail(
 	env: MinimalEmailEnv,
 	params: TransactionalEmailParams,
+	{ throwOnFailure = false } = {},
 ): Promise<TransactionalEmailResult> {
 	if (!env.EMAIL) {
+		if (throwOnFailure) throw new Error("EMAIL binding unavailable");
 		return {
 			ok: false,
 			sent: false,
@@ -57,12 +59,13 @@ export async function sendTransactionalEmail(
 			provider: "cloudflare",
 		};
 	}
-	return sendViaCloudflare(env.EMAIL, params);
+	return sendViaCloudflare(env.EMAIL, params, throwOnFailure);
 }
 
 async function sendViaCloudflare(
 	emailBinding: SendEmail,
 	params: TransactionalEmailParams,
+	throwOnFailure: boolean,
 ): Promise<TransactionalEmailResult> {
 	const text = params.text ?? stripHtml(params.html ?? "");
 	try {
@@ -90,6 +93,7 @@ async function sendViaCloudflare(
 			provider: "cloudflare",
 		};
 	} catch (err) {
+		if (throwOnFailure) throw err;
 		console.error(`[email] Cloudflare Email Service send failed`, {
 			exception: safeExceptionTopology(err),
 		});

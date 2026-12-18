@@ -16,6 +16,7 @@ import { z } from "zod";
 import { sendTransactionalEmail } from "./email";
 import { isActive, recipientMayOpen } from "./os-share-guest-access";
 import { openOsShareSession } from "./os-share-redemption";
+import { safeExceptionTopology } from "./safe-log-metadata";
 import { getOsOutput } from "../services/workspace-output-storage";
 
 type EmailEnv = Pick<
@@ -108,42 +109,56 @@ export async function requestOsShareEmailCode(
 	});
 	// Email transport latency must not reveal whether this email is invited.
 	const deliver = async () => {
-		const sender = z.email().safeParse(env.SHARE_EMAIL_FROM);
-		if (!sender.success) {
-			console.error("[os-share-email-code] SHARE_EMAIL_FROM is not configured");
-			return;
-		}
-		if (reserved && (await isOsShareEmailInvited(db, link.id, email))) {
-			const workspaceId =
-				link.resourceType === "workspace"
-					? link.resourceId
-					: link.resourceType === "gadget"
-						? (
-								await getOsGadget(db, {
-									organizationId: link.organizationId,
-									gadgetId: link.resourceId,
-								})
-							)?.workspaceId
-						: (
-								await getOsOutput(db, {
-									organizationId: link.organizationId,
-									outputId: link.resourceId,
-								})
-							)?.workspaceId;
-			const workspace = workspaceId
-				? await getOsWorkspace(db, {
-						organizationId: link.organizationId,
-						workspaceId,
-					})
-				: null;
-			const sharer =
-				(await getOsShareCreatorName(db, link, { personOnly: true })) ??
-				link.organizationName;
-			await sendTransactionalEmail(env, {
-				from: { email: sender.data, name: "Tedix" },
-				to: [{ email }],
-				subject: `Your code for ${workspace?.name ?? "a shared document"}`,
-				text: `${sharer} shared ${workspace?.name ?? "a document"} with you.\n\nYour code is ${code}.\n\nIt expires in 10 minutes. You do not need a Tedix account. If you did not request this code, ignore this email.`,
+		try {
+			const sender = z.email().safeParse(env.SHARE_EMAIL_FROM);
+			if (!sender.success) {
+				console.error(
+					"[os-share-email-code] SHARE_EMAIL_FROM is not configured",
+				);
+				return;
+			}
+			if (reserved && (await isOsShareEmailInvited(db, link.id, email))) {
+				const workspaceId =
+					link.resourceType === "workspace"
+						? link.resourceId
+						: link.resourceType === "gadget"
+							? (
+									await getOsGadget(db, {
+										organizationId: link.organizationId,
+										gadgetId: link.resourceId,
+									})
+								)?.workspaceId
+							: (
+									await getOsOutput(db, {
+										organizationId: link.organizationId,
+										outputId: link.resourceId,
+									})
+								)?.workspaceId;
+				const workspace = workspaceId
+					? await getOsWorkspace(db, {
+							organizationId: link.organizationId,
+							workspaceId,
+						})
+					: null;
+				const sharer =
+					(await getOsShareCreatorName(db, link, { personOnly: true })) ??
+					link.organizationName;
+				await sendTransactionalEmail(
+					env,
+					{
+						from: { email: sender.data, name: "Tedix" },
+						to: [{ email }],
+						subject: `Your code for ${workspace?.name ?? "a shared document"}`,
+						text: `${sharer} shared ${workspace?.name ?? "a document"} with you.\n\nYour code is ${code}.\n\nIt expires in 10 minutes. You do not need a Tedix account. If you did not request this code, ignore this email.`,
+					},
+					{ throwOnFailure: true },
+				);
+			}
+		} catch (error) {
+			console.error({
+				component: "os-share-email-code",
+				event: "deliver_failed",
+				exception: safeExceptionTopology(error),
 			});
 		}
 	};
