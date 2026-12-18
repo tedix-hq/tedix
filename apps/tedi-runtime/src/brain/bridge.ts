@@ -34,6 +34,7 @@ const TYPE_TO_FACT_TYPE: Record<string, string> = {
 	episode: "episode",
 };
 
+const MAX_OBSERVATION_LEARNS_PER_CYCLE = 5;
 const MAX_ENTITY_LEARNS_PER_CYCLE = 5;
 
 const ENTITY_TYPE_TO_DOMAIN: Record<EntityType, string> = {
@@ -120,6 +121,7 @@ export interface BridgeMetrics {
 	prioritySkipped: number;
 	procedureSkipped: number;
 	offTopicSkipped: number;
+	capSkipped: number;
 	failed: number;
 	entitiesBridged: number;
 }
@@ -203,10 +205,14 @@ export async function bridgeObservations(
 	let procedureSkipped = 0;
 	let offTopicSkipped = 0;
 
-	const eligible: Observation[] = [];
+	const eligible: Array<{
+		obs: Observation;
+		priorityIndex: number;
+		sourceIndex: number;
+	}> = [];
 	for (const obs of observations) {
-		const obsIndex = priorityOrder.indexOf(obs.priority);
-		if (obsIndex > minIndex) {
+		const priorityIndex = priorityOrder.indexOf(obs.priority);
+		if (priorityIndex > minIndex) {
 			prioritySkipped++;
 			continue;
 		}
@@ -231,7 +237,7 @@ export async function bridgeObservations(
 			);
 			continue;
 		}
-		eligible.push(obs);
+		eligible.push({ obs, priorityIndex, sourceIndex: eligible.length });
 	}
 
 	if (eligible.length === 0) {
@@ -244,14 +250,21 @@ export async function bridgeObservations(
 			prioritySkipped,
 			procedureSkipped,
 			offTopicSkipped,
+			capSkipped: 0,
 			failed: 0,
 			entitiesBridged: 0,
 		});
 		return 0;
 	}
 
+	if (eligible.length > MAX_OBSERVATION_LEARNS_PER_CYCLE) {
+		eligible.sort((a, b) => a.priorityIndex - b.priorityIndex);
+	}
+	const selected = eligible.slice(0, MAX_OBSERVATION_LEARNS_PER_CYCLE);
+	const capSkipped = eligible.length - selected.length;
+
 	const results = await Promise.allSettled(
-		eligible.map((obs, index) => {
+		selected.map(({ obs, sourceIndex }) => {
 			const summary = obs.content;
 			const content =
 				obs.details.length > 0
@@ -263,7 +276,7 @@ export async function bridgeObservations(
 				content,
 				factType: TYPE_TO_FACT_TYPE[obs.type] ?? "technical",
 				confidence: PRIORITY_CONFIDENCE[obs.priority] ?? 0.7,
-				source: `observation://${obs.date}/${obs.time}/${index}`,
+				source: `observation://${obs.date}/${obs.time}/${sourceIndex}`,
 				memoryScope: "tedi",
 				usePolicy: "can_use_as_evidence",
 				reviewStatus: "pending",
@@ -290,8 +303,9 @@ export async function bridgeObservations(
 		if (result.status === "fulfilled") {
 			bridged++;
 			if (result.value.deduplicated === true) apiDeduplicated++;
-			bridgedObservations.push(eligible[i]!);
-			await dedup.add(observationHash(eligible[i]!));
+			const { obs } = selected[i]!;
+			bridgedObservations.push(obs);
+			await dedup.add(observationHash(obs));
 		} else {
 			logger.error(
 				`[brain-bridge] observation write error: ${describeLearnFailure(result.reason, learningBudgetSignal)}`,
@@ -302,7 +316,7 @@ export async function bridgeObservations(
 
 	if (bridged > 0) {
 		logger.log(
-			`[brain-bridge] Bridged ${bridged}/${eligible.length} observations to platform brain`,
+			`[brain-bridge] Bridged ${bridged}/${selected.length} observations to platform brain`,
 		);
 	}
 
@@ -334,7 +348,8 @@ export async function bridgeObservations(
 		prioritySkipped,
 		procedureSkipped,
 		offTopicSkipped,
-		failed: eligible.length - bridged,
+		capSkipped,
+		failed: selected.length - bridged,
 		entitiesBridged: entityBridged,
 	});
 

@@ -155,6 +155,49 @@ describe("bridgeObservations", () => {
 		},
 	);
 
+	it("caps observation writes, selecting higher priorities before earlier lower ones", async () => {
+		const low = observation({ priority: "low", content: "Low preference" });
+		const medium = Array.from({ length: 5 }, (_, index) =>
+			observation({
+				priority: "medium",
+				content: `Medium preference ${index}`,
+			}),
+		);
+		const high = observation({ content: "High preference" });
+		const memoryLearn = vi.fn(async ({ summary }: { summary: string }) => {
+			if (summary === high.content) throw new Error("unavailable");
+			return {};
+		});
+		const dedup = makeDedupStore();
+		const onMetrics = vi.fn();
+
+		const bridged = await bridgeObservations({
+			observations: [low, ...medium, high],
+			minPriority: "low",
+			platform: { memoryLearn } as unknown as PlatformClient,
+			dedup,
+			logger: { log: vi.fn(), error: vi.fn() },
+			onMetrics,
+		});
+
+		expect(memoryLearn).toHaveBeenCalledTimes(5);
+		expect(memoryLearn.mock.calls.map(([input]) => input.summary)).toEqual([
+			high.content,
+			...medium.slice(0, 4).map((obs) => obs.content),
+		]);
+		expect(bridged).toBe(4);
+		expect(onMetrics).toHaveBeenCalledWith(
+			expect.objectContaining({
+				total: 7,
+				bridged: 4,
+				failed: 1,
+				capSkipped: 2,
+			}),
+		);
+		expect(await dedup.has(observationHash(medium[0]!))).toBe(true);
+		expect(await dedup.has(observationHash(medium[4]!))).toBe(false);
+	});
+
 	it("does not learn controlled-turn procedure observations", async () => {
 		const platform = {
 			memoryLearn: vi.fn(async () => ({})),
@@ -318,6 +361,7 @@ describe("bridge metrics conservation", () => {
 			prioritySkipped: 1,
 			procedureSkipped: 1,
 			offTopicSkipped: 1,
+			capSkipped: 0,
 			entitiesBridged: 1,
 		});
 		expect(metrics.total).toBe(
@@ -326,7 +370,8 @@ describe("bridge metrics conservation", () => {
 				metrics.deduped +
 				metrics.prioritySkipped +
 				metrics.procedureSkipped +
-				metrics.offTopicSkipped,
+				metrics.offTopicSkipped +
+				metrics.capSkipped,
 		);
 	});
 
@@ -355,6 +400,7 @@ describe("bridge metrics conservation", () => {
 				total: observations.length,
 				bridged: 0,
 				prioritySkipped: observations.length,
+				capSkipped: 0,
 			});
 			expect(platform.memoryLearn).not.toHaveBeenCalled();
 		},
