@@ -12,25 +12,22 @@ import {
 import type { Source } from "@tedix/db/schema/catalog";
 import { isDurableObjectResetError } from "../lib/durable-object-reset";
 import {
-	mapCategory,
-	mapConnectorType,
-	mapDistributionChannel,
-	mapDeveloperType,
-	mapReviewStatus,
-	mapAppStatus,
-	mapAuthTypes,
+	transformChatGPTActionsEntry,
+	transformChatGPTAppsListEntry,
+	transformConnector,
+} from "./catalog-sync-chatgpt-metadata";
+import {
+	transformClaudeEntry,
+	transformClaudeServerEntry,
+} from "./catalog-sync-claude-metadata";
+import {
+	isChatGPTActionsFormat,
+	isChatGPTAppsListFormat,
 	isChatGPTFormat,
 	isClaudeFormat,
-	isChatGPTAppsListFormat,
-	isChatGPTActionsFormat,
 	isClaudeServersFormat,
-	transformClaudeEntry,
-	transformChatGPTAppsListEntry,
-	transformChatGPTActionsEntry,
-	transformClaudeServerEntry,
-	type RawConnector,
 	type RawClaudeServerEntry,
-} from "./catalog-sync-transform";
+} from "./catalog-sync-formats";
 
 const BATCH_SIZE = 50;
 
@@ -432,86 +429,6 @@ export async function processAndSyncUploadData(
 		failed: transformErrors.length + syncErrors.length,
 		errors: [...transformErrors, ...syncErrors].slice(0, 10),
 		sourceAppIds: apps.map((a) => a.sourceAppId),
-	};
-}
-
-/**
- * Transform a single ChatGPT connector to common format
- * Note: rawData is omitted to avoid D1 SQLITE_TOOBIG errors
- */
-export function transformConnector(
-	connector: RawConnector,
-): SyncCatalogAppInput {
-	const labels = connector.labels || {};
-
-	return {
-		source: "chatgpt" as Source,
-		sourceAppId: connector.id,
-		sourceCreatedAt: connector.created_at ?? null,
-		name: connector.name,
-		description: connector.description,
-		modelDescription: connector.model_description,
-		baseUrl: connector.base_url,
-		connectorType: mapConnectorType(connector.connector_type),
-		distributionChannel: mapDistributionChannel(connector.distribution_channel),
-		developerType: mapDeveloperType(connector.developer_type),
-		status: mapAppStatus(connector.status),
-		category: mapCategory(connector.branding?.category || null),
-		developer:
-			connector.branding?.developer ||
-			connector.app_metadata?.developer ||
-			null,
-		website: connector.branding?.website,
-		privacyPolicy: connector.branding?.privacy_policy,
-		termsOfService: connector.branding?.terms_of_service,
-		logoUrl: connector.logo_url,
-		logoUrlDark: connector.logo_url_dark,
-		service: connector.service,
-		version: connector.app_metadata?.version || null,
-		versionId: connector.app_metadata?.version_id || null,
-		versionNotes: connector.app_metadata?.version_notes || null,
-		seoDescription: connector.app_metadata?.seo_description || null,
-		screenshots: connector.app_metadata?.screenshots || null,
-		categories: connector.app_metadata?.categories || null,
-		subCategories: connector.app_metadata?.sub_categories || null,
-		hasWrites: labels.writes === "true" || labels.consequential === "true",
-		hasInteractive: labels.interactive === "true",
-		hasFileSearch:
-			labels.file_search === "true" || labels.retrievable === "true",
-		hasDeepResearch: labels.deep_research === "true",
-		hasSync: labels.sync === "true",
-		authTypes: mapAuthTypes(connector.supported_auth),
-		authRequired:
-			(connector.supported_auth?.length ?? 0) > 0 &&
-			!connector.supported_auth?.some((a) => a.type === "NONE"),
-		reviewStatus: mapReviewStatus(
-			connector.app_metadata?.review?.status || null,
-		),
-		supportsFullActions: connector.supports_full_actions,
-		scores: {
-			implementsRetrievable:
-				connector.conformance?.implements_retrievable ?? null,
-			retrievableReason:
-				connector.conformance?.reason_if_not_retrievable ?? null,
-		},
-		safetyStatus: connector.policy_info?.safety_status ?? null,
-		isDiscoverable: connector.branding?.is_discoverable_app ?? true,
-		keywordsForDiscovery: connector.keywords_for_discovery ?? null,
-		keywordsForTriggering: connector.keywords_for_triggering ?? null,
-		systemHints: {
-			tierLevel: connector.tier_level ?? null,
-		},
-		// Generate ChatGPT store URL: https://chatgpt.com/apps/{slug}/{connectorId}
-		storeUrl: connector.id
-			? `https://chatgpt.com/apps/${encodeURIComponent(
-					(connector.name || "app")
-						.toLowerCase()
-						.replace(/[^a-z0-9]+/g, "-")
-						.replace(/^-|-$/g, ""),
-				)}/${connector.id}`
-			: null,
-		// Omit rawData to avoid D1 size limits
-		rawData: null,
 	};
 }
 
