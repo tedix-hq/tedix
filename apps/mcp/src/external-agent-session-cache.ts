@@ -24,12 +24,14 @@ const entries = new Map<string, Entry>();
  * again in the background; a definite refusal (revoked, inactive or
  * mismatched session) drops it, so the next request is refused. Without a
  * usable answer the caller waits for the check, which keeps running after a
- * timed-out request and fills the cache for its retry.
+ * timed-out request and fills the cache for its retry; `onLive` is called
+ * first, so the caller can give that wait a longer budget.
  */
 export function readExternalAgentSessionAuth<T>(
 	key: string,
 	load: () => Promise<T>,
 	waitUntil: (promise: Promise<unknown>) => void,
+	onLive?: () => void,
 ): Promise<T> {
 	const now = Date.now();
 	const entry = entries.get(key);
@@ -49,6 +51,7 @@ export function readExternalAgentSessionAuth<T>(
 		}
 		return Promise.resolve(entry.value as T);
 	}
+	onLive?.();
 	if (pending) return pending as Promise<T>;
 	const started = check(key, load);
 	waitUntil(started.catch(() => {}));

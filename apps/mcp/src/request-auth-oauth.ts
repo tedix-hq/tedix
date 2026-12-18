@@ -6,6 +6,7 @@ import {
 } from "./human-mcp-grant";
 import {
 	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
+	PRE_TOOL_REFUSAL_RESERVE_MS,
 	type requestPhaseTimings,
 } from "./mcp/phase-timings";
 import type { McpAccessDenialReason } from "./mcp/security-decision";
@@ -19,9 +20,6 @@ import {
 	resolveTediProfileAuth,
 	tediProfileFailureResponse,
 } from "./tedi-profile-auth";
-
-/** Time left for the grant refusal to reach the caller before the pre-tool deadline refuses the call. */
-const PRE_TOOL_REFUSAL_RESERVE_MS = 250;
 
 export async function authenticateRequestOAuth({
 	request,

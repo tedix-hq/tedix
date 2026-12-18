@@ -291,7 +291,10 @@ header, else its JSON `error` code) and `serverHost`.
 `wrapToolCallTelemetry` refuses to run a tool for a call already refused, so a
 retry never repeats it. Any new path that runs a `tools/call` without going
 through that mount or wrapper must call `reachTool()` first. The
-external-agent session check also has its own 3 s budget. The human grant check
+external-agent session check also has its own 3 s budget; one with no cached
+answer, which must wait for apps/api, gets up to 7.5 s and extends the deadline
+to `PRE_TOOL_LIVE_GRANT_DEADLINE_MS`, capped to the time left before it less
+250 ms (a new API isolate answered it in 4 to 5 s on 18 Dec). The human grant check
 (15 s otherwise) is capped to the time left before that deadline, less 250 ms
 (`preToolBudgetMs`), so a slow grant answers a retryable 503
 `grant_check_timeout` instead of running into the deadline (`after_auth_client`,

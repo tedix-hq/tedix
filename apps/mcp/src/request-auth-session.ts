@@ -8,7 +8,11 @@ import {
 import type { MultiOrgMcpSelection } from "./human-mcp-grant";
 import { gatewayReadBinding } from "./lib/gateway-read-cache";
 import { withStepBudget } from "./lib/step-budget";
-import type { requestPhaseTimings } from "./mcp/phase-timings";
+import {
+	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
+	PRE_TOOL_REFUSAL_RESERVE_MS,
+	type requestPhaseTimings,
+} from "./mcp/phase-timings";
 import type { ResolvedApp } from "./resolution-types";
 
 /**
@@ -17,6 +21,27 @@ import type { ResolvedApp } from "./resolution-types";
  * the API, which has answered in over 20 s while its database was saturated.
  */
 const EXTERNAL_AGENT_SESSION_BUDGET_MS = 3_000;
+/**
+ * Budget for a check with no cached answer, which must wait for apps/api. A
+ * new API isolate answered it in 4 to 5 s on 18 Dec while it loaded, so 3 s
+ * refused the first calls of new sessions. A tools/call also extends its
+ * pre-tool deadline to {@link PRE_TOOL_LIVE_GRANT_DEADLINE_MS} and caps this
+ * budget to the time left before it.
+ */
+const EXTERNAL_AGENT_SESSION_LIVE_BUDGET_MS = 7_500;
+
+function liveSessionBudgetMs(
+	phaseTimings: ReturnType<typeof requestPhaseTimings>,
+): number {
+	if (phaseTimings.preToolBudgetMs() === undefined)
+		return EXTERNAL_AGENT_SESSION_LIVE_BUDGET_MS;
+	phaseTimings.extendDeadline(PRE_TOOL_LIVE_GRANT_DEADLINE_MS);
+	return Math.min(
+		EXTERNAL_AGENT_SESSION_LIVE_BUDGET_MS,
+		phaseTimings.preToolBudgetMs(PRE_TOOL_REFUSAL_RESERVE_MS) ??
+			EXTERNAL_AGENT_SESSION_LIVE_BUDGET_MS,
+	);
+}
 
 export async function authenticateExternalAgentSession({
 	headers,
@@ -53,41 +78,46 @@ export async function authenticateExternalAgentSession({
 		ReturnType<typeof resolveExternalAgentSessionAuth>
 	>;
 	try {
-		externalAgent = await phaseTimings.step("external_agent_session", () =>
-			withStepBudget(
-				"external_agent_session_auth",
-				EXTERNAL_AGENT_SESSION_BUDGET_MS,
-				readExternalAgentSessionAuth(
-					JSON.stringify([
-						externalAgentIdentity.organizationId,
-						externalAgentIdentity.principalId,
-						externalAgentIdentity.sessionId,
+		externalAgent = await phaseTimings.step("external_agent_session", () => {
+			let budgetMs = EXTERNAL_AGENT_SESSION_BUDGET_MS;
+			const check = readExternalAgentSessionAuth(
+				JSON.stringify([
+					externalAgentIdentity.organizationId,
+					externalAgentIdentity.principalId,
+					externalAgentIdentity.sessionId,
+					clientRecordId,
+					[...scopes].sort(),
+					connectGateway,
+					includeTenantPolicyPresence,
+				]),
+				() =>
+					resolveExternalAgentSessionAuth(
+						{
+							...env,
+							API_SERVICE: clientRecordId.startsWith("session:")
+								? env.API_SERVICE
+								: (gatewayReadBinding(env.API_SERVICE) as Fetcher),
+						},
+						externalAgentIdentity,
 						clientRecordId,
-						[...scopes].sort(),
+						scopes,
+						false,
 						connectGateway,
 						includeTenantPolicyPresence,
-					]),
-					() =>
-						resolveExternalAgentSessionAuth(
-							{
-								...env,
-								API_SERVICE: clientRecordId.startsWith("session:")
-									? env.API_SERVICE
-									: (gatewayReadBinding(env.API_SERVICE) as Fetcher),
-							},
-							externalAgentIdentity,
-							clientRecordId,
-							scopes,
-							false,
-							connectGateway,
-							includeTenantPolicyPresence,
-						),
-					(promise) => ctx.waitUntil(promise),
-				),
+					),
+				(promise) => ctx.waitUntil(promise),
+				() => {
+					budgetMs = liveSessionBudgetMs(phaseTimings);
+				},
+			);
+			return withStepBudget(
+				"external_agent_session_auth",
+				budgetMs,
+				check,
 				undefined,
 				"warn",
-			),
-		);
+			);
+		});
 	} catch (error) {
 		recordExternalAgentValidation({
 			env,

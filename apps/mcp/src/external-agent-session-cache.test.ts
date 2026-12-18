@@ -24,23 +24,26 @@ describe("readExternalAgentSessionAuth", () => {
 	});
 	afterEach(() => vi.useRealTimers());
 
-	it("serves a checked session at once and refuses it after a background check finds it revoked", async () => {
+	it("waits live only without a checked session, serves one at once, and refuses it after a background check finds it revoked", async () => {
 		const load = vi.fn().mockResolvedValueOnce({ session: "s1" });
+		const onLive = vi.fn();
 		await expect(
 			Promise.all([
-				readExternalAgentSessionAuth("k", load, waitUntil),
-				readExternalAgentSessionAuth("k", load, waitUntil),
+				readExternalAgentSessionAuth("k", load, waitUntil, onLive),
+				readExternalAgentSessionAuth("k", load, waitUntil, onLive),
 			]),
 		).resolves.toEqual([{ session: "s1" }, { session: "s1" }]);
 		expect(load).toHaveBeenCalledTimes(1);
+		expect(onLive).toHaveBeenCalledTimes(2);
 
 		vi.advanceTimersByTime(EXTERNAL_AGENT_SESSION_REVALIDATE_MS);
 		load.mockRejectedValueOnce(
 			Object.assign(new Error("not found"), { status: 404 }),
 		);
 		await expect(
-			readExternalAgentSessionAuth("k", load, waitUntil),
+			readExternalAgentSessionAuth("k", load, waitUntil, onLive),
 		).resolves.toEqual({ session: "s1" });
+		expect(onLive).toHaveBeenCalledTimes(2);
 		await settleBackground();
 		expect(load).toHaveBeenCalledTimes(2);
 

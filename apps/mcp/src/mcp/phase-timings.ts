@@ -30,6 +30,8 @@ export const PRE_TOOL_COLD_CATALOG_DEADLINE_MS = 12_000;
  * loaded, so the 4 s deadline refused routine calls that would have passed.
  */
 export const PRE_TOOL_LIVE_GRANT_DEADLINE_MS = 8000;
+/** Time left for an auth-stage refusal to reach the caller before the pre-tool deadline refuses the call. */
+export const PRE_TOOL_REFUSAL_RESERVE_MS = 250;
 const MAX_STEPS = 24;
 const REPORTED_STEPS = 8;
 
