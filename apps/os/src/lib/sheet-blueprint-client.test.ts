@@ -488,6 +488,18 @@ describe("Portable Sheet grid", () => {
 		expect(app.saved().rows[0]![0]).toBe(9);
 	});
 
+	it("displays #VALUE! when a DATE argument cannot be converted to a finite number", async () => {
+		await editor();
+		edit("A1", '=DATE("x",1,1)');
+		edit("B1", '=DATE(2026,"x",1)');
+		edit("C1", '=DATE(2026,1,"x")');
+		await vi.waitFor(() => {
+			expect(display("A1")).toBe("#VALUE!");
+			expect(display("B1")).toBe("#VALUE!");
+			expect(display("C1")).toBe("#VALUE!");
+		});
+	});
+
 	it("ignores delayed calculations from older edits and saves the latest formula values", async () => {
 		const app = await editor(),
 			original = app.call.getMockImplementation()!;

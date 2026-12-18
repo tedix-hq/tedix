@@ -388,10 +388,16 @@ export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 	NA: () => error("#N/A"),
 	DATE: ([y, m, d]) => {
 		let year = Number(y);
+		const month = Number(m);
+		const day = Number(d);
+		if (
+			!Number.isFinite(year) ||
+			!Number.isFinite(month) ||
+			!Number.isFinite(day)
+		)
+			return error("#VALUE!");
 		if (year >= 0 && year < 1900) year += 1900;
-		return spreadsheetSerial(
-			new Date(Date.UTC(year, Number(m) - 1, Number(d))),
-		);
+		return spreadsheetSerial(new Date(Date.UTC(year, month - 1, day)));
 	},
 	EDATE: ([start, months]) => {
 		const serial = Number(start);
