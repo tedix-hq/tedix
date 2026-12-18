@@ -296,10 +296,10 @@ function ChartTooltipContent({
 								indicator === "dot" && "items-center",
 							)}
 						>
-							{formatter && item?.value !== undefined && item.name ? (
+							{formatter && item.value !== undefined ? (
 								formatter(
 									item.value,
-									item.name,
+									item.name ?? "",
 									item,
 									index,
 									item.payload ?? {},
@@ -342,7 +342,7 @@ function ChartTooltipContent({
 												{itemConfig?.label || item.name}
 											</span>
 										</div>
-										{item.value && (
+										{item.value !== undefined && (
 											<span className="font-medium font-mono text-foreground tabular-nums">
 												{item.value.toLocaleString()}
 											</span>
