@@ -80,3 +80,24 @@ describe("retained repository authorization", () => {
 		expect(mocks.read).not.toHaveBeenCalled();
 	});
 });
+
+it("logs unexpected repository read failures once and returns BAD_GATEWAY", async () => {
+	mocks.read.mockRejectedValueOnce(
+		new Error("repository read failed", {
+			cause: new TypeError("underlying failure details"),
+		}),
+	);
+	const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		await expect(reviewAttemptRepository(args())).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "Repository review is unavailable",
+		});
+		expect(logError).toHaveBeenCalledExactlyOnceWith(
+			"[work.repository_review] read failed",
+			{ exception: { type: "Error", cause: { type: "TypeError" } } },
+		);
+	} finally {
+		logError.mockRestore();
+	}
+});

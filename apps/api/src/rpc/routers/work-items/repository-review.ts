@@ -1,4 +1,5 @@
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import {
@@ -42,6 +43,9 @@ export async function reviewAttemptRepository({ input, context }: ReviewArgs) {
 	} catch (error) {
 		if (error instanceof RepositoryReviewUnavailable)
 			throw createError(ErrorCodes.CONFLICT, error.message);
+		console.error("[work.repository_review] read failed", {
+			exception: safeExceptionTopology(error),
+		});
 		throw createError(
 			ErrorCodes.BAD_GATEWAY,
 			"Repository review is unavailable",
