@@ -98,10 +98,7 @@ export async function performRebindIsolate(
 
 	const updated = await updateTedi(context.db, tedi.id, { isolateAgentId });
 	if (!updated) {
-		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
-			"Failed to rebind Agent-runtime tedi",
-		);
+		throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 	}
 
 	console.log(
