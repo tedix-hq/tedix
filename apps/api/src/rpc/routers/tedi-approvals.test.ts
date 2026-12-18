@@ -384,6 +384,15 @@ describe("a tedi deciding its own approval request", () => {
 	});
 });
 
+it("records the API key actor type for gadget approvals", () => {
+	expect(
+		resolveApprovalPrincipal(
+			{ authType: "apikey", apiKey: { id: "key-1" } as BaseContext["apiKey"] },
+			{ payload: {}, actionType: "os_gadget_execution" },
+		),
+	).toBe("apikey:key-1");
+});
+
 describe("embedded host approval principal", () => {
 	it("preserves trusted host-user provenance for ordinary approvals", () => {
 		expect(

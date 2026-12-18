@@ -123,7 +123,12 @@ function dispatchActor(
 	context: GadgetApprovalSettlementContext,
 	approval?: TediApprovalRequest,
 ): string {
-	if (approval?.resolvedBy) return `user:${approval.resolvedBy}`;
+	const resolvedBy = approval?.resolvedBy;
+	if (resolvedBy === "policy") return "policy:policy";
+	if (resolvedBy) {
+		if (/^[a-z][a-z0-9_-]*:.+/i.test(resolvedBy)) return resolvedBy;
+		return `user:${resolvedBy}`;
+	}
 	if (context.authType === "user" && context.user?.sub) {
 		return `user:${context.user.sub}`;
 	}

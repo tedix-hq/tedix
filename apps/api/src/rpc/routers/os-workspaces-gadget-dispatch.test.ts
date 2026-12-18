@@ -1057,7 +1057,14 @@ describe("governed gadget dispatch", () => {
 		expect(dispatches).toHaveLength(0);
 	});
 
-	it("parks a needs_approval run and the approval settlement resumes it automatically once", async () => {
+	const actors = [
+		["user:abc", "user:abc"],
+		["approver-1", "user:approver-1"],
+		["tedi:reviewer", "tedi:reviewer"],
+		["apikey:key-1", "apikey:key-1"],
+		["policy", "policy:policy"],
+	];
+	it.each(actors)("%s dispatches as %s", async (resolvedBy, createdBy) => {
 		const { env, dispatches } = governedEnv();
 		const client = governedClient(env);
 		const seeded = await seedRunnableGadget(client);
@@ -1119,7 +1126,7 @@ describe("governed gadget dispatch", () => {
 			createdAt: "2026-08-17T00:00:00.000Z",
 			expiresAt: "2026-08-20T00:00:00.000Z",
 			resolvedAt: "2026-08-17T00:01:00.000Z",
-			resolvedBy: "approver-1",
+			resolvedBy,
 			resolution: "Approved in Activity",
 			workflowId: `approval-${approvalRequestId}`,
 		} as const;
@@ -1138,7 +1145,7 @@ describe("governed gadget dispatch", () => {
 		expect(dispatches).toHaveLength(1);
 		expect(dispatches[0]).toMatchObject({
 			runId: parked.execution.id,
-			createdBy: "user:approver-1",
+			createdBy,
 			tediId: TEDI_ID,
 			params: { query: "newest" },
 			idempotencyKey: `gadget-approval:${approvalRequestId}:${parked.execution.id}`,

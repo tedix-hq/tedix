@@ -496,7 +496,12 @@ export function resolveApprovalPrincipal(
 	if (context.gatewayEndUserId) return `user:${context.gatewayEndUserId}`;
 	if (context.authType === "tedi" && context.tediId)
 		return `tedi:${context.tediId}`;
-	if (context.authType === "apikey" && context.apiKey) return context.apiKey.id;
+	if (context.authType === "apikey" && context.apiKey) {
+		const keyId = context.apiKey.id;
+		return request.actionType === "os_gadget_execution"
+			? `apikey:${keyId}`
+			: keyId;
+	}
 	return context.user?.sub ?? context.authType ?? "unknown";
 }
 
