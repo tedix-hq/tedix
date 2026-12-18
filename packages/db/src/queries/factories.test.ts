@@ -468,6 +468,47 @@ describe("loadFactoryBuildState", () => {
 			healthWorkItemId: null,
 		});
 	});
+
+	it("loads only the selected skill's schedule when an archived skill holds the factory slug", async () => {
+		const db = seed();
+		await db
+			.update(skillEntries)
+			.set({ slug: "docs-2" })
+			.where(sql`${skillEntries.id} = 'sk-docs'`);
+		await db.insert(skillEntries).values({
+			id: "sk-docs-archived",
+			organizationId: ORG,
+			tediId: "tedi-nova",
+			title: "Archived docs factory",
+			slug: "docs",
+			lifecycleState: "archived",
+			revision: 3,
+			content: "",
+		});
+		await db.insert(skillSchedules).values({
+			id: "s-docs-archived",
+			organizationId: ORG,
+			skillId: "sk-docs-archived",
+			tediId: "tedi-nova",
+			cron: "0 0 * * *",
+			nextFireAt: "2026-10-16T00:00:00.000Z",
+			params: {},
+		});
+
+		const params = { orgId: ORG, slug: "docs", projectKey: "DOCS" };
+		expect(await loadFactoryBuildState(db, params)).toMatchObject({
+			skill: { id: "sk-docs" },
+			schedule: { cron: "17 6 * * *", enabled: true },
+		});
+
+		await db
+			.delete(skillSchedules)
+			.where(sql`${skillSchedules.skillId} = 'sk-docs'`);
+		expect(await loadFactoryBuildState(db, params)).toMatchObject({
+			skill: { id: "sk-docs" },
+			schedule: null,
+		});
+	});
 });
 
 describe("factory run context", () => {

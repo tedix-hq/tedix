@@ -242,16 +242,16 @@ export async function loadFactoryBuildState(
 		"skillId",
 	]);
 	const { orgId, slug } = params;
-	// The bound skill id wins over the slug: a lane created while an archived
-	// skill held the slug got a suffixed slug, and must still be found.
+	// Include the bound skill ID so a lane with a suffixed slug can still
+	// be found when an archived skill holds the requested slug.
 	const boundSkill = db
 		.select({ skillId: sql<string>`${bindingSkillId}`.as("bound_skill_id") })
 		.from(projects)
 		.where(and(eq(projects.orgId, orgId), eq(bindingSlug, slug)));
-	const [skillRows, scheduleRows, boundRows, keyedRows, healthRows] =
-		await db.batch([
-			db
-				.select({
+	const [skillRows, boundRows, keyedRows, healthRows] = await db.batch([
+		db
+			.select({
+				skill: {
 					id: skillEntries.id,
 					slug: skillEntries.slug,
 					title: skillEntries.title,
@@ -259,72 +259,61 @@ export async function loadFactoryBuildState(
 					lifecycleState: skillEntries.lifecycleState,
 					revision: skillEntries.revision,
 					content: skillEntries.content,
-				})
-				.from(skillEntries)
-				.where(
-					and(
-						eq(skillEntries.organizationId, orgId),
-						ne(skillEntries.lifecycleState, "archived"),
-						or(
-							// bound-params: a SQL subquery, not a bound list.
-							inArray(skillEntries.id, boundSkill),
-							eq(skillEntries.slug, slug),
-						),
-					),
-				)
-				.orderBy(desc(skillEntries.revision), desc(skillEntries.createdAt))
-				.limit(1),
-			db
-				.select({
+				},
+				schedule: {
 					cron: skillSchedules.cron,
 					enabled: skillSchedules.enabled,
 					nextFireAt: skillSchedules.nextFireAt,
-				})
-				.from(skillSchedules)
-				.innerJoin(
-					skillEntries,
-					and(
-						eq(skillEntries.id, skillSchedules.skillId),
-						eq(skillEntries.organizationId, skillSchedules.organizationId),
+				},
+			})
+			.from(skillEntries)
+			.leftJoin(
+				skillSchedules,
+				and(
+					eq(skillSchedules.skillId, skillEntries.id),
+					eq(skillSchedules.organizationId, skillEntries.organizationId),
+				),
+			)
+			.where(
+				and(
+					eq(skillEntries.organizationId, orgId),
+					ne(skillEntries.lifecycleState, "archived"),
+					or(
+						// bound-params: a SQL subquery, not a bound list.
+						inArray(skillEntries.id, boundSkill),
+						eq(skillEntries.slug, slug),
 					),
-				)
-				.where(
-					and(
-						eq(skillSchedules.organizationId, orgId),
-						or(
-							// bound-params: a SQL subquery, not a bound list.
-							inArray(skillEntries.id, boundSkill),
-							eq(skillEntries.slug, slug),
-						),
-					),
-				)
-				.limit(1),
-			db
-				.select()
-				.from(projects)
-				.where(and(eq(projects.orgId, orgId), eq(bindingSlug, slug)))
-				.limit(1),
-			db
-				.select()
-				.from(projects)
-				.where(
-					and(eq(projects.orgId, orgId), eq(projects.key, params.projectKey)),
-				)
-				.limit(1),
-			db
-				.select({ id: workItems.id })
-				.from(workItems)
-				.where(
-					and(
-						eq(workItems.orgId, orgId),
-						eq(workItems.sourceIntentId, factoryHealthIntentId(slug)),
-					),
-				)
-				.limit(1),
-		]);
-	const schedule = scheduleRows[0];
+				),
+			)
+			.orderBy(desc(skillEntries.revision), desc(skillEntries.createdAt))
+			.limit(1),
+		db
+			.select()
+			.from(projects)
+			.where(and(eq(projects.orgId, orgId), eq(bindingSlug, slug)))
+			.limit(1),
+		db
+			.select()
+			.from(projects)
+			.where(
+				and(eq(projects.orgId, orgId), eq(projects.key, params.projectKey)),
+			)
+			.limit(1),
+		db
+			.select({ id: workItems.id })
+			.from(workItems)
+			.where(
+				and(
+					eq(workItems.orgId, orgId),
+					eq(workItems.sourceIntentId, factoryHealthIntentId(slug)),
+				),
+			)
+			.limit(1),
+	]);
+	const selected = skillRows[0];
+	const schedule = selected?.schedule;
 	return {
-		skill: skillRows[0] ?? null,
+		skill: selected?.skill ?? null,
 		schedule: schedule
 			? {
 					cron: schedule.cron,
