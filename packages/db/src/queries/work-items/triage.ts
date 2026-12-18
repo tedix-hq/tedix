@@ -90,7 +90,7 @@ export async function markWorkItemDuplicate(
 ): Promise<WorkItem> {
 	if (params.duplicateOfWorkItemId === params.workItemId)
 		throw new WorkFactoryError(
-			"NOT_READY",
+			"INVALID_INPUT",
 			"A Work Item cannot duplicate itself",
 		);
 	const original = await getScopedWorkItem(
@@ -137,12 +137,13 @@ export async function snoozeProposedWorkItem(
 		(!Number.isFinite(untilMs) || untilMs <= Date.parse(at))
 	)
 		throw new WorkFactoryError(
-			"NOT_READY",
+			"INVALID_INPUT",
 			"A snooze must end at a future time",
 		);
 	// Canonical UTC text, so the queue can compare wake times as strings.
 	const until = untilMs === null ? null : new Date(untilMs).toISOString();
 	const prior = await getScopedWorkItem(db, params.orgId, params.workItemId);
+	const expectedVersion = params.expectedWorkItemVersion ?? prior.version;
 	const workItems = coreTable(db, d1WorkItems);
 	const metadata = (
 		until
@@ -162,7 +163,7 @@ export async function snoozeProposedWorkItem(
 			and(
 				eq(workItems.orgId, params.orgId),
 				eq(workItems.id, params.workItemId),
-				eq(workItems.version, params.expectedWorkItemVersion ?? prior.version),
+				eq(workItems.version, expectedVersion),
 				eq(workItems.disposition, "proposed"),
 			),
 		)
@@ -179,11 +180,22 @@ export async function snoozeProposedWorkItem(
 	});
 	const [rows] = await db.batch([update, event]);
 	const item = rows[0];
-	if (!item)
+	if (!item) {
+		const current = await getScopedWorkItem(
+			db,
+			params.orgId,
+			params.workItemId,
+		);
+		if (current.disposition === "proposed")
+			throw new WorkFactoryError(
+				"NOT_READY",
+				`Work changed before it could be snoozed: version ${current.version}, expected ${expectedVersion}. Read it again`,
+			);
 		throw new WorkFactoryError(
 			"NOT_READY",
 			"Only proposed work can be snoozed",
 		);
+	}
 	return normalizeWorkItemRow(item);
 }
 

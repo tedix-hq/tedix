@@ -104,7 +104,7 @@ it("marks a duplicate by recording the relation and cancelling together", async 
 			workItemId: "copy",
 			duplicateOfWorkItemId: "copy",
 		}),
-	).rejects.toThrow(/cannot duplicate itself/);
+	).rejects.toMatchObject({ code: "INVALID_INPUT" });
 	await expect(
 		markWorkItemDuplicate(db, {
 			...base,
@@ -173,8 +173,12 @@ it("snoozes a proposal out of its queue until the wake time, and wakes it early"
 	seed("running", { disposition: "accepted" });
 	const base = { orgId: ORG, actor, at: NOW };
 	await expect(
-		snoozeProposedWorkItem(db, { ...base, workItemId: "later", until: NOW }),
-	).rejects.toThrow(/future time/);
+		snoozeProposedWorkItem(db, {
+			...base,
+			workItemId: "later",
+			until: "2026-11-14T12:00:00.000Z",
+		}),
+	).rejects.toMatchObject({ code: "INVALID_INPUT" });
 	await expect(
 		snoozeProposedWorkItem(db, {
 			...base,
@@ -189,6 +193,19 @@ it("snoozes a proposal out of its queue until the wake time, and wakes it early"
 	});
 	expect(snoozed.disposition).toBe("proposed");
 	expect(snoozed.metadata).toEqual({ triageSnoozedUntil: LATER });
+	await expect(
+		snoozeProposedWorkItem(db, {
+			...base,
+			workItemId: "later",
+			until: null,
+			expectedWorkItemVersion: snoozed.version - 1,
+		}),
+	).rejects.toMatchObject({
+		code: "NOT_READY",
+		message: expect.stringContaining(
+			`version ${snoozed.version}, expected ${snoozed.version - 1}`,
+		),
+	});
 	const queue = (now: string) =>
 		listTriageQueue(db, { orgId: ORG, projectId: null, now });
 	expect((await queue(NOW)).total).toBe(0);
