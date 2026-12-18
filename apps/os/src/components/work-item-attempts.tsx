@@ -5,6 +5,7 @@ import {
 } from "@/components/work-surface-primitives";
 import { useQuery } from "@tanstack/react-query";
 import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
+import { LoadError } from "@/components/kumo/alert";
 import { Link } from "@/components/kumo/link";
 import {
 	Collapsible,
@@ -14,6 +15,7 @@ import {
 import { attemptCommits } from "@/components/agent-run-card";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { SectionCollection } from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import {
 	formatPercent,
@@ -226,12 +228,22 @@ const ROUTING_MODE_SOURCE_COPY: Record<RoutingModeSource, string> = {
 /** Which routing mode the next run of this Work Item uses, and where it comes from. */
 export function WorkItemRoutingMode({ itemId }: { itemId: string }) {
 	const resolved = useQuery(workItemRoutingModeQueryOptions(itemId));
-	if (resolved.isPending) return null;
+	if (resolved.isPending)
+		return (
+			<Skeleton
+				role="status"
+				aria-label="Loading routing mode"
+				className="h-5 w-48 max-w-full"
+			/>
+		);
 	if (resolved.isError)
 		return (
-			<Text as="p" tone="secondary">
-				The routing mode for this Work Item could not be loaded.
-			</Text>
+			<LoadError
+				title="Routing mode could not be loaded"
+				error={resolved.error}
+				onRetry={resolved.refetch}
+				retrying={resolved.isFetching}
+			/>
 		);
 	const { mode, source, economySuccessFloor } = resolved.data;
 	const pinned = source === "work_item";
