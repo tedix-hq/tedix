@@ -515,15 +515,30 @@ describe("fixed disposable CMS restore drill", () => {
 				h.setMediaPresent(true);
 				h.events.push("media-restored");
 			});
+		const cancelPostBody = vi.fn();
+		const cancelMissingBody = vi.fn();
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async (url: string) =>
-				url.includes("/posts/")
-					? new Response("Native taxonomy archive proof")
-					: h.mediaPresent
-						? new Response(bytes, { status: 200 })
-						: new Response("missing", { status: 404 }),
-			),
+			vi.fn(async (url: string, init: RequestInit) => {
+				expect(init.signal).toBeInstanceOf(AbortSignal);
+				if (url.includes("/posts/")) {
+					const encoder = new TextEncoder();
+					return new Response(
+						new ReadableStream({
+							start(controller) {
+								controller.enqueue(encoder.encode("Native taxonomy "));
+								controller.enqueue(encoder.encode("archive proof"));
+								controller.enqueue(new Uint8Array(64 * 1024));
+							},
+							cancel: cancelPostBody,
+						}),
+					);
+				}
+				if (h.mediaPresent) return new Response(bytes, { status: 200 });
+				return new Response(new ReadableStream({ cancel: cancelMissingBody }), {
+					status: 404,
+				});
+			}),
 		);
 		const result = await runCmsSiteRestoreDrill(
 			h.env as never,
@@ -532,6 +547,8 @@ describe("fixed disposable CMS restore drill", () => {
 			{},
 		);
 		expect(result).toEqual({ status: "verified", evidence: "fresh" });
+		expect(cancelPostBody).toHaveBeenCalledTimes(5);
+		expect(cancelMissingBody).toHaveBeenCalledTimes(4);
 		expect(h.receipt?.phase).toBe("verified");
 		expect(h.sentinel).toBe("absent");
 		expect(h.mediaPresent).toBe(true);

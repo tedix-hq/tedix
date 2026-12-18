@@ -1,4 +1,5 @@
 import { withCmsCoreStore, withCmsCoreStoreSteps } from "./core-store";
+import { readTextPrefix } from "@tedix/worker-kit/capped-body";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
 	WorkflowEntrypoint,
@@ -23,6 +24,8 @@ import type { Env } from "./env";
  * so live CMS record IDs stay in recovery storage rather than source. */
 export const CMS_SITE_DRILL_CONFIG_KEY = "recovery/site-drills/config.json";
 const PROOF_POST_PATH = "/posts/native-taxonomy-archive-proof/";
+const PROOF_POST_PREFIX_BYTES = 64 * 1024;
+const PUBLIC_ROUTE_TIMEOUT_MS = 15_000;
 
 /** instanceId pins the configured drill's single Workflow run; rotate it with
  * each fresh drill site so a completed instance cannot silently gate a rerun. */
@@ -229,11 +232,14 @@ function mediaUrl(origin: string, key: string, phase: string): string {
 async function assertPublicPost(origin: string): Promise<void> {
 	const response = await fetch(`${origin}${PROOF_POST_PATH}`, {
 		headers: { "Cache-Control": "no-cache" },
+		signal: AbortSignal.timeout(PUBLIC_ROUTE_TIMEOUT_MS),
 	});
-	if (
-		!response.ok ||
-		!(await response.text()).includes("Native taxonomy archive proof")
-	)
+	if (!response.ok) {
+		void response.body?.cancel().catch(() => undefined);
+		throw new Error("CMS site restore drill native public post failed");
+	}
+	const prefix = await readTextPrefix(response, PROOF_POST_PREFIX_BYTES);
+	if (!prefix.includes("Native taxonomy archive proof"))
 		throw new Error("CMS site restore drill native public post failed");
 }
 
@@ -245,18 +251,22 @@ async function assertPublicMedia(
 ): Promise<void> {
 	const response = await fetch(mediaUrl(origin, record.key, phase), {
 		headers: { "Cache-Control": "no-cache" },
+		signal: AbortSignal.timeout(PUBLIC_ROUTE_TIMEOUT_MS),
 	});
 	if (!present) {
+		void response.body?.cancel().catch(() => undefined);
 		if (response.status !== 404)
 			throw new Error(
 				"CMS site restore drill missing media route still serves",
 			);
 		return;
 	}
-	if (!response.ok)
+	if (!response.ok) {
+		void response.body?.cancel().catch(() => undefined);
 		throw new Error(
 			`CMS site restore drill media route failed: ${response.status}`,
 		);
+	}
 	if (!response.body)
 		throw new Error("CMS site restore drill public media body missing");
 	const hash = createHash("sha256");
