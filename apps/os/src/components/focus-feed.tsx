@@ -4,6 +4,7 @@ import { useCardSourceFilter } from "./use-card-source-filter";
 import { OS_COPY } from "@/shared/os-copy";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { WorkReadNotice } from "@/components/work-read-region";
+import { ListSkeleton } from "@/components/list-skeleton";
 import {
 	Fragment,
 	useCallback,
@@ -978,7 +979,9 @@ export function FocusFeed({
 				)}
 			</div>
 			{loading && !failed && !items.length && (
-				<Text>{OS_COPY.feed.timeline.opening}</Text>
+				<div role="status" aria-label={OS_COPY.feed.timeline.opening}>
+					<ListSkeleton />
+				</div>
 			)}
 			{!loading && !failed && !visible.length && timeline && (
 				<div role="status">
