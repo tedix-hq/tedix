@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import {
 	type ExternalAgentSessionExchangeOutput,
 	ExternalAgentSessionExchangeOutputSchema,
@@ -279,9 +280,9 @@ async function exchangeSessionRequest(
 			// retrying the identical idempotent session tuple until the existing
 			// overall exchange deadline aborts the controller; a fixed retry count
 			// failed healthy concurrent clients whenever issuance took >1.75s.
-			await new Promise((resolve) =>
-				setTimeout(resolve, Math.min(250 * 2 ** busyRetries, 2_000)),
-			);
+			await sleep(Math.min(250 * 2 ** busyRetries, 2_000), undefined, {
+				signal,
+			});
 			busyRetries += 1;
 			continue;
 		}
@@ -295,9 +296,7 @@ async function exchangeSessionRequest(
 		) {
 			const baseMs = 1_000 * 2 ** unavailableRetries;
 			unavailableRetries += 1;
-			await new Promise((resolve) =>
-				setTimeout(resolve, baseMs + Math.random() * baseMs),
-			);
+			await sleep(baseMs + Math.random() * baseMs, undefined, { signal });
 			continue;
 		}
 		// This refusal comes before issuance. The shared queue waits until the
@@ -313,7 +312,7 @@ async function exchangeSessionRequest(
 		// Preserve the existing single retry for compensated server failures.
 		if (response.status >= 500 && serverRetries < 1) {
 			serverRetries += 1;
-			await new Promise((resolve) => setTimeout(resolve, 250));
+			await sleep(250, undefined, { signal });
 			continue;
 		}
 		break;

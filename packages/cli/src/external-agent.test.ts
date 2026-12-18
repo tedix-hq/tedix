@@ -8,7 +8,11 @@ import {
 } from "./external-agent";
 import { resolveExternalAgentAuth } from "./external-agent-credentials";
 import { callGatewayTool, mintAihClientToken } from "./external-agent-gateway";
-import { exchangeSession } from "./external-agent-session-exchange";
+import {
+	CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE,
+	exchangeSession,
+	newExchangePhases,
+} from "./external-agent-session-exchange";
 import {
 	defaultLocalPrincipalKey,
 	startExternalAgentSession,
@@ -448,29 +452,75 @@ describe("one profile shared by parallel harness sessions", () => {
 		);
 	});
 
+	const profile = {
+		organizationId: ORG,
+		principalId: PRINCIPAL,
+		key: "local-agent",
+		displayName: "Local agent",
+		aihClient: M2M,
+		scopes: ["mcp:work.read"],
+		mcpUrl: owner.mcpUrl,
+		createdAt: new Date().toISOString(),
+		sessions: {},
+	};
+	const session = {
+		externalSessionKey: "codex:session-1",
+		harness: "codex",
+		harnessVersion: "1.2.3",
+		modelProvider: "openai",
+		modelId: "gpt-5.6",
+		modelVersion: "2026-07-22",
+	};
+
+	test("aborts the pending exchange during a 503 backoff", async () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		process.env.TEDIX_CONFIG_DIR = configDir;
+		const phases = newExchangePhases();
+		const adopted =
+			Promise.withResolvers<Awaited<ReturnType<typeof exchangeSession>>>();
+		let abortedAt = Infinity;
+		let statusAtAbort: number | undefined;
+
+		await expect(
+			exchangeSession(
+				profile,
+				session,
+				{
+					sessionExchangeTimeoutMs: 100,
+					lateIssuanceMs: 100,
+					phases,
+					fetch: m2mFetch(async (_url, init) => {
+						init?.signal?.addEventListener(
+							"abort",
+							() => {
+								abortedAt = performance.now();
+								statusAtAbort = phases.lastStatus;
+							},
+							{ once: true },
+						);
+						return Response.json(
+							{ code: "session_backend_unavailable" },
+							{ status: 503 },
+						);
+					}),
+				},
+				adopted.resolve,
+			),
+		).rejects.toThrow(CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE);
+
+		// The caller's timeout alone doesn't prove the retry timer stopped.
+		await expect(adopted.promise).rejects.toHaveProperty("name", "AbortError");
+		const abortLatency = performance.now() - abortedAt;
+		expect(statusAtAbort).toBe(503);
+		expect(phases.requests).toBe(1);
+		expect(abortLatency).toBeLessThan(100);
+	});
+
 	test("a shared principal cools down both exchanges and retries the same session", async () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);
 		process.env.TEDIX_CONFIG_DIR = configDir;
-		const profile = {
-			organizationId: ORG,
-			principalId: PRINCIPAL,
-			key: "local-agent",
-			displayName: "Local agent",
-			aihClient: M2M,
-			scopes: ["mcp:work.read"],
-			mcpUrl: owner.mcpUrl,
-			createdAt: new Date().toISOString(),
-			sessions: {},
-		};
-		const session = {
-			externalSessionKey: "codex:session-1",
-			harness: "codex",
-			harnessVersion: "1.2.3",
-			modelProvider: "openai",
-			modelId: "gpt-5.6",
-			modelVersion: "2026-07-22",
-		};
 		const start = performance.now();
 		const nextMinute = Math.ceil(Date.now() / 60_000) * 60_000;
 		const clock = spyOn(Date, "now").mockImplementation(
