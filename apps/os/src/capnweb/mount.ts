@@ -125,6 +125,49 @@ export function isSameOriginUpgrade(request: Request): boolean {
 }
 
 /**
+ * capnweb aborts a session with these messages when the TRANSPORT ends, then
+ * hands the abort reason to `onSendError` once per pending call it rejects.
+ * A browser that closes the tab (1001) or disposes its main stub after a
+ * snapshot replay (3000) is a normal disconnect, not a server fault.
+ */
+const PEER_CLOSED = /^Peer closed WebSocket: (\d+)/;
+const TRANSPORT_FAILED = "WebSocket connection failed.";
+
+/**
+ * Log one redacted session failure with safe, queryable fields: `stage` says
+ * where it happened and `errorClass` is the thrown name. Peer disconnects log
+ * at info with the close code only; the close reason is peer-supplied text.
+ */
+function logSessionError(error: Error): void {
+	const errorClass = typeof error.name === "string" ? error.name : "Error";
+	const message = typeof error.message === "string" ? error.message : "";
+	const closed = PEER_CLOSED.exec(message);
+	if (closed) {
+		console.info({
+			message: "capnweb session closed by peer",
+			stage: "peer_closed",
+			errorClass,
+			closeCode: Number(closed[1]),
+		});
+		return;
+	}
+	if (message === TRANSPORT_FAILED) {
+		console.warn({
+			message: "capnweb session transport failed",
+			stage: "transport_failed",
+			errorClass,
+		});
+		return;
+	}
+	console.error({
+		message: "capnweb session error",
+		stage: "call",
+		errorClass,
+		exception: serializeException(error),
+	});
+}
+
+/**
  * Upgrade the request into a Cap'n Web RPC session rooted at a
  * `CapnChatSession` bound to the host tenant and the caller's credentials.
  * Refuses 426 / 403 / 503 before any socket exists.
@@ -213,10 +256,7 @@ export async function mountCapnChat(
 		// generic refusal, with the detail kept in this Worker's logs.
 		onSendError: (error) => {
 			if (error.name === CAPN_REQUEST_ERROR_NAME) return error;
-			console.error({
-				message: "capnweb session error",
-				exception: serializeException(error),
-			});
+			logSessionError(error);
 			return new Error("The connection was interrupted. Please try again.");
 		},
 	});

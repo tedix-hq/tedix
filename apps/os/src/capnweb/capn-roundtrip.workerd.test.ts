@@ -196,6 +196,8 @@ describe("/capn client↔Worker roundtrip over a real WebSocket", () => {
 			);
 			expect(log).toHaveBeenCalledWith({
 				message: "capnweb session error",
+				stage: "call",
+				errorClass: "TypeError",
 				exception: {
 					type: "TypeError",
 					message: "upstream detail",
@@ -210,6 +212,41 @@ describe("/capn client↔Worker roundtrip over a real WebSocket", () => {
 		} finally {
 			log.mockRestore();
 			socket.close();
+		}
+	});
+
+	it("logs a client that disposes its session as a peer close, not an error", async () => {
+		const { root } = await openRealSession((path) => {
+			if (path === "kernelRuntime/readRunSet") return runSet(["run-1"]);
+			return HEAD();
+		});
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const info = vi.spyOn(console, "info").mockImplementation(() => {});
+		try {
+			const conversation = await root.openConversation(CONVERSATION_ID);
+			// A replay still in flight when the browser drops the session.
+			void conversation.snapshot(null).catch(() => {});
+			root[Symbol.dispose]();
+			await until(
+				() =>
+					info.mock.calls.some(
+						([entry]) =>
+							(entry as { message?: unknown })?.message ===
+							"capnweb session closed by peer",
+					),
+				"peer close log",
+				4_000,
+			);
+			expect(info).toHaveBeenCalledWith({
+				message: "capnweb session closed by peer",
+				stage: "peer_closed",
+				errorClass: "Error",
+				closeCode: 3000,
+			});
+			expect(error).not.toHaveBeenCalled();
+		} finally {
+			error.mockRestore();
+			info.mockRestore();
 		}
 	});
 });

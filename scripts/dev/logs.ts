@@ -262,6 +262,15 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					causeChain: source.causeChain,
 				}
 			: {}),
+		...(typeof source.message === "string" &&
+		source.message.startsWith("capnweb session ")
+			? {
+					stage: source.stage,
+					errorClass: source.errorClass,
+					closeCode: source.closeCode,
+					exception: source.exception,
+				}
+			: {}),
 		...(source.event === "mcp_client.sync_connect_failed"
 			? { serverId: source.serverId, errorName: source.errorName }
 			: {}),
