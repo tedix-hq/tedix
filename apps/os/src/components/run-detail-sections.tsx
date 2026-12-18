@@ -229,7 +229,7 @@ function RunEvidenceSection<T>({
 	);
 }
 
-export function RunEvidenceSections({
+export function RunSupportingRecords({
 	inspection,
 	artifacts,
 	rationale,
@@ -249,66 +249,73 @@ export function RunEvidenceSections({
 	const eventGates = partitionEventGates(steps);
 	const gates = [...eventGates.waiting, ...eventGates.resolved];
 	return (
-		<>
-			<RunEvidenceSection
-				title="Tool calls"
-				description="Which tools the run called and what each provider confirmed."
-				items={toolCalls}
-				empty="This run made no tool calls"
-				renderItem={(call) => (
-					<RunToolCallRow
-						key={`${call.path}:${call.executionEpoch}:${call.count}`}
-						call={call}
+		<Collapsible>
+			<CollapsibleDefaultTrigger>
+				Tool calls and supporting records
+			</CollapsibleDefaultTrigger>
+			<CollapsibleDefaultContent>
+				<div className="grid gap-6">
+					<RunEvidenceSection
+						title="Tool calls"
+						description="Which tools the run called and what each provider confirmed."
+						items={toolCalls}
+						empty="This run made no tool calls"
+						renderItem={(call) => (
+							<RunToolCallRow
+								key={`${call.path}:${call.executionEpoch}:${call.count}`}
+								call={call}
+							/>
+						)}
 					/>
-				)}
-			/>
-			<RunEvidenceSection
-				title="Event gates"
-				description="Where the run waited for a response, and what it received."
-				items={gates}
-				empty="This run did not wait for an event"
-				renderItem={(step) => (
-					<RunEventGateRow
-						key={`${step.path}:${step.executionEpoch}:${step.count}`}
-						step={step}
+					<RunEvidenceSection
+						title="Event gates"
+						description="Where the run waited for a response, and what it received."
+						items={gates}
+						empty="This run did not wait for an event"
+						renderItem={(step) => (
+							<RunEventGateRow
+								key={`${step.path}:${step.executionEpoch}:${step.count}`}
+								step={step}
+							/>
+						)}
 					/>
-				)}
-			/>
-			<RunEvidenceSection
-				title="Artifacts"
-				description="Saved output and file integrity records."
-				items={artifacts.data?.artifacts}
-				pending={artifacts.isPending}
-				error={artifacts.isError ? artifacts.error : null}
-				onRetry={artifacts.refetch}
-				retrying={artifacts.isFetching}
-				empty="This run produced no artifacts"
-				renderItem={(artifact) => (
-					<RunArtifactRow
-						key={`${artifact.path}:${artifact.attempt}`}
-						artifact={artifact}
+					<RunEvidenceSection
+						title="Artifacts"
+						description="Saved output and file integrity records."
+						items={artifacts.data?.artifacts}
+						pending={artifacts.isPending}
+						error={artifacts.isError ? artifacts.error : null}
+						onRetry={artifacts.refetch}
+						retrying={artifacts.isFetching}
+						empty="This run produced no artifacts"
+						renderItem={(artifact) => (
+							<RunArtifactRow
+								key={`${artifact.path}:${artifact.attempt}`}
+								artifact={artifact}
+							/>
+						)}
 					/>
-				)}
-			/>
-			<RunEvidenceSection
-				title="Rationale"
-				description="Decisions linked to this run."
-				items={
-					rationale.data &&
-					(rationale.data.data ?? []).filter(
-						(record) => record.runId === run.id,
-					)
-				}
-				pending={rationale.isPending}
-				error={rationale.isError ? rationale.error : null}
-				onRetry={rationale.refetch}
-				retrying={rationale.isFetching}
-				empty="No rationale records reference this run"
-				renderItem={(record) => (
-					<RunRationaleRow key={record.id} record={record} />
-				)}
-			/>
-		</>
+					<RunEvidenceSection
+						title="Rationale"
+						description="Decisions linked to this run."
+						items={
+							rationale.data &&
+							(rationale.data.data ?? []).filter(
+								(record) => record.runId === run.id,
+							)
+						}
+						pending={rationale.isPending}
+						error={rationale.isError ? rationale.error : null}
+						onRetry={rationale.refetch}
+						retrying={rationale.isFetching}
+						empty="No rationale records reference this run"
+						renderItem={(record) => (
+							<RunRationaleRow key={record.id} record={record} />
+						)}
+					/>
+				</div>
+			</CollapsibleDefaultContent>
+		</Collapsible>
 	);
 }
 

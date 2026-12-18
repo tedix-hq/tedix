@@ -1,12 +1,6 @@
-import {
-	ArrowCounterClockwise,
-	Check,
-	Prohibit,
-	X,
-} from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Prohibit } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import type { SkillWorkflowStep } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { useEffect, useRef, useState } from "react";
 import { RunStatusChip } from "@/components/activity-runs";
 import { DetailUnavailable } from "@/components/detail-unavailable";
@@ -23,37 +17,23 @@ import {
 	AlertDialogTrigger,
 } from "@/components/kumo/alert-dialog";
 import { Button } from "@/components/kumo/button";
-import {
-	Collapsible,
-	CollapsibleDefaultTrigger,
-	CollapsibleDefaultContent,
-} from "@/components/kumo/collapsible";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Empty } from "@/components/kumo/empty";
-import { Input } from "@/components/kumo/input";
 import { PageBack } from "@/components/kumo/page";
 import {
 	DetailFact,
 	DetailFacts,
 	DetailLayout,
 } from "@/components/kumo/page-shell";
-import { Text } from "@/components/kumo/text";
-import { partitionEventGates } from "@/components/run-trace";
 import {
 	RunCostsSection,
 	RunErrorAlert,
-	RunEvidenceSections,
+	RunSupportingRecords,
 	RunTechnicalSection,
 	RunWorkItemLink,
 	runCostReading,
 } from "@/components/run-detail-sections";
+import { RunStepGates } from "@/components/run-step-gates";
 import {
 	SkillRunStepsSection,
 	useSkillRunFailedItem,
@@ -91,16 +71,6 @@ import { useTediNames } from "@/lib/use-tedi-names";
  * therefore part of the generated key — it stays a literal so the read and the
  * post-action invalidation address the same cache entry. */
 const RUN_COST_PERIOD = "30d";
-
-function extractGateField(
-	step: SkillWorkflowStep,
-	field: "approvalId" | "eventType",
-): string | null {
-	const data = step.data;
-	if (!data || typeof data !== "object") return null;
-	const value = (data as Record<string, unknown>)[field];
-	return typeof value === "string" && value.length > 0 ? value : null;
-}
 
 export function RunDetailPage() {
 	const { runId } = useParams({
@@ -288,11 +258,6 @@ function RunDetail({ runId }: { runId: string }) {
 		onSettled: onActionSettled,
 	});
 
-	const eventGates = partitionEventGates(inspect.data?.steps ?? []);
-	const waitingGates = eventGates.waiting;
-	const connectionGate = waitingGates.find(
-		(gate) => gate.connectionRecovery,
-	)?.connectionRecovery;
 	const cancelable =
 		run != null && ["queued", "running", "paused"].includes(run.status);
 	const readError = inspect.isError ? (
@@ -474,26 +439,12 @@ function RunDetail({ runId }: { runId: string }) {
 
 			{run.error && <RunErrorAlert error={run.error} />}
 
-			{connectionGate && (
-				<ConnectionRecoveryNotice
-					gate={connectionGate}
-					checking={sendEvent.isPending}
-					onContinue={() =>
-						sendEvent.mutate({
-							type: connectionGate.eventType,
-							payload: {},
-						})
-					}
-				/>
-			)}
-			{waitingGates[0] && !connectionGate && (
-				<RunWaitingGate
-					gate={waitingGates[0]}
-					approveRun={approveRun}
-					rejectRun={rejectRun}
-					sendEvent={sendEvent}
-				/>
-			)}
+			<RunStepGates
+				steps={inspect.data.steps}
+				approveRun={approveRun}
+				rejectRun={rejectRun}
+				sendEvent={sendEvent}
+			/>
 
 			<RunRecordingNotes warnings={inspect.data.warnings} />
 
@@ -507,218 +458,13 @@ function RunDetail({ runId }: { runId: string }) {
 			<SkillRunStepRecordsSection runId={runId} />
 			<SkillRunUsefulnessSection runId={runId} />
 			<RunTimeline runId={runId} />
-			<Collapsible>
-				<CollapsibleDefaultTrigger>
-					Tool calls and supporting records
-				</CollapsibleDefaultTrigger>
-				<CollapsibleDefaultContent>
-					<div className="grid gap-6">
-						<RunEvidenceSections
-							inspection={inspect.data}
-							artifacts={artifacts}
-							rationale={rationale}
-						/>
-					</div>
-				</CollapsibleDefaultContent>
-			</Collapsible>
+			<RunSupportingRecords
+				inspection={inspect.data}
+				artifacts={artifacts}
+				rationale={rationale}
+			/>
 			<RunCostsSection run={run} costs={costs} />
 			<RunTechnicalSection run={run} definitionHealth={definitionHealth} />
 		</DetailLayout>
-	);
-}
-
-function ConnectionRecoveryNotice({
-	gate,
-	checking,
-	onContinue,
-}: {
-	gate: NonNullable<SkillWorkflowStep["connectionRecovery"]>;
-	checking: boolean;
-	onContinue: () => void;
-}) {
-	return (
-		<Card size="sm">
-			<CardHeader>
-				<CardTitle>Reconnect the selected account</CardTitle>
-				<CardDescription>
-					This operation has not run. Earlier completed steps are preserved.
-					Reconnect the same account, then check it before continuing.
-				</CardDescription>
-			</CardHeader>
-			<CardContent>
-				<div className="flex flex-wrap gap-2">
-					<Button
-						render={
-							<Link
-								to={
-									gate.recovery.scope === "user"
-										? "/account/connections"
-										: "/admin/connections"
-								}
-							/>
-						}
-					>
-						Open connections
-					</Button>
-					<Button disabled={checking} onClick={onContinue}>
-						Check connection and continue
-					</Button>
-				</div>
-			</CardContent>
-		</Card>
-	);
-}
-
-function RunWaitingGate({
-	gate,
-	approveRun,
-	rejectRun,
-	sendEvent,
-}: {
-	gate: SkillWorkflowStep;
-	approveRun: { isPending: boolean; mutate: (id: string) => void };
-	rejectRun: { isPending: boolean; mutate: (id: string) => void };
-	sendEvent: {
-		isPending: boolean;
-		mutate: (input: { type: string; payload: Record<string, unknown> }) => void;
-	};
-}) {
-	const [eventTypeInput, setEventTypeInput] = useState<string | null>(null);
-	const [eventPayloadInput, setEventPayloadInput] = useState("{}");
-	const [eventPayloadError, setEventPayloadError] = useState<string | null>(
-		null,
-	);
-	// The approval comes from the gate's own record; nobody types its id.
-	const approvalId = extractGateField(gate, "approvalId") ?? "";
-	const eventType = eventTypeInput ?? extractGateField(gate, "eventType") ?? "";
-
-	return (
-		<Card size="sm">
-			<CardHeader>
-				<CardTitle>
-					Waiting on {extractGateField(gate, "eventType") ?? "an event"} —{" "}
-					{gate.name}
-				</CardTitle>
-				<CardDescription>
-					{approvalId
-						? "Approve or reject this request. The run continues or stops based on your answer."
-						: "Send the event this step is waiting for. Most events need no extra details."}
-				</CardDescription>
-			</CardHeader>
-			<CardContent>
-				{approvalId ? (
-					<div className="flex flex-wrap items-center gap-2">
-						<Button
-							size="sm"
-							icon={<Check size={15} />}
-							disabled={approvalId.length === 0 || approveRun.isPending}
-							onClick={() => approveRun.mutate(approvalId)}
-						>
-							Approve
-						</Button>
-						<Button
-							size="sm"
-							variant="destructive"
-							icon={<X size={15} />}
-							disabled={approvalId.length === 0 || rejectRun.isPending}
-							onClick={() => rejectRun.mutate(approvalId)}
-						>
-							Reject
-						</Button>
-					</div>
-				) : (
-					<div className="grid max-w-xl gap-2">
-						<Input
-							aria-label="Event type"
-							placeholder="event type"
-							value={eventType}
-							onChange={(event) => setEventTypeInput(event.target.value)}
-						/>
-						<Collapsible>
-							<CollapsibleDefaultTrigger>
-								Advanced: extra event details (JSON)
-							</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent>
-								<Input
-									aria-label="Extra event details (JSON object)"
-									placeholder="{}"
-									value={eventPayloadInput}
-									onChange={(event) => {
-										setEventPayloadInput(event.target.value);
-										setEventPayloadError(null);
-									}}
-								/>
-							</CollapsibleDefaultContent>
-						</Collapsible>
-						{eventPayloadError ? (
-							<Text
-								as="p"
-								role="label"
-								tone="error"
-								aria-live="polite"
-								className="m-0"
-							>
-								{eventPayloadError}
-							</Text>
-						) : null}
-						<AlertDialog>
-							<AlertDialogTrigger
-								render={
-									<Button
-										size="sm"
-										className="w-fit"
-										disabled={eventType.length === 0 || sendEvent.isPending}
-									/>
-								}
-							>
-								Review event
-							</AlertDialogTrigger>
-							<AlertDialogContent>
-								<AlertDialogHeader>
-									<AlertDialogTitle>
-										Send this event to the automation?
-									</AlertDialogTitle>
-									<AlertDialogDescription>
-										The event is non-idempotent. Confirm type{" "}
-										<strong>{eventType}</strong> with details{" "}
-										<code>{eventPayloadInput}</code>.
-									</AlertDialogDescription>
-								</AlertDialogHeader>
-								<AlertDialogFooter>
-									<AlertDialogCancel>Go back</AlertDialogCancel>
-									<AlertDialogAction
-										onClick={() => {
-											let parsed: unknown;
-											try {
-												parsed = JSON.parse(eventPayloadInput);
-											} catch {
-												parsed = null;
-											}
-											if (
-												!parsed ||
-												typeof parsed !== "object" ||
-												Array.isArray(parsed)
-											) {
-												setEventPayloadError(
-													"Enter the details as a JSON object.",
-												);
-												return;
-											}
-											setEventPayloadError(null);
-											sendEvent.mutate({
-												type: eventType,
-												payload: parsed as Record<string, unknown>,
-											});
-										}}
-									>
-										Send event
-									</AlertDialogAction>
-								</AlertDialogFooter>
-							</AlertDialogContent>
-						</AlertDialog>
-					</div>
-				)}
-			</CardContent>
-		</Card>
 	);
 }
