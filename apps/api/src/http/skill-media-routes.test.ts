@@ -64,6 +64,62 @@ describe("signed skill-media paths", () => {
 		);
 	});
 
+	it("serves stored rendition bytes on a repeat request for the same width", async () => {
+		const path = "outputs/chart.png";
+		const sourceKey = `run-1/${path}`;
+		getRunArtifact.mockResolvedValue({
+			mimeType: "image/png",
+			contentInline: null,
+			contentR2Key: sourceKey,
+		});
+		const original = new Uint8Array([9, 8, 7, 6]);
+		const rendition = new Uint8Array([1, 2, 3]);
+		const objects = new Map<string, ArrayBuffer>([
+			[sourceKey, original.buffer],
+		]);
+		const input = vi.fn(() => ({
+			transform: () => ({
+				output: async () => ({
+					response: () =>
+						new Response(rendition, {
+							headers: { "Content-Type": "image/webp" },
+						}),
+				}),
+			}),
+		}));
+		const mediaEnv = {
+			...env,
+			IMAGES: { input },
+			SKILL_ARTIFACTS: {
+				head: async () => ({ etag: "source-etag" }),
+				get: async (key: string) => {
+					const bytes = objects.get(key);
+					return bytes ? new Response(bytes) : null;
+				},
+				put: async (key: string, bytes: ArrayBuffer) => {
+					objects.set(key, bytes);
+				},
+			},
+		} as CloudflareEnv;
+		const { url } = await signMediaUrl({
+			baseUrl: "https://media.example.test",
+			secret: env.SECRETS_MASTER_KEY,
+			runId: "run-1",
+			path,
+			nowMs: Date.now(),
+		});
+		const requestUrl = new URL(url);
+		requestUrl.searchParams.set("w", "640");
+
+		for (let request = 0; request < 2; request++) {
+			const response = await app.request(requestUrl, undefined, mediaEnv);
+			expect(response.status).toBe(200);
+			expect(new Uint8Array(await response.arrayBuffer())).toEqual(rendition);
+			expect(response.headers.get("Content-Type")).toBe("image/webp");
+		}
+		expect(input).toHaveBeenCalledTimes(1);
+	});
+
 	it("rejects a changed filename before reading an artifact", async () => {
 		const { url } = await signMediaUrl({
 			baseUrl: "https://media.example.test",

@@ -190,6 +190,12 @@ export async function renderMediaRendition(
 							}
 						: null,
 				);
-	if (!served || !(served.body instanceof ArrayBuffer)) return null;
-	return { bytes: served.body, mimeType: served.contentType };
+	if (!served) return null;
+	return {
+		bytes:
+			served.body instanceof ArrayBuffer
+				? served.body
+				: await new Response(served.body).arrayBuffer(),
+		mimeType: served.contentType,
+	};
 }
