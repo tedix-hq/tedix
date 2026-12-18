@@ -2,8 +2,10 @@ import { createExternalAgentPrincipal } from "@tedix/db/queries/external-agent-i
 import { openExternalAgentSession } from "@tedix/db/queries/external-agent-identity/sessions";
 import { recordExternalAgentMcpCredential } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import { createDbClient } from "@tedix/db/client";
+import * as admissionSpecifications from "@tedix/db/queries/work-items/admission-specifications";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -973,6 +975,72 @@ describe("Independent tedi routine acceptance", () => {
 		expect(f.item().disposition).toBe("proposed");
 	});
 });
+
+it.each(["listInbox", "listAudit"] as const)(
+	"%s returns HTTP 200 and preserves the cursor when a row has no admission specification",
+	async (procedure) => {
+		const { sqlite, context } = fixture();
+		const createdAt = "2026-01-01T00:00:00.000Z";
+		const insertWork = sqlite.prepare(
+			"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,'Example',?,'revision')",
+		);
+		const insertProposal = sqlite.prepare(
+			"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES (?,?,?,1,'risk:high','admission','{}','system','tedix','user','canonical-user-id','Review',?,?)",
+		);
+		const workId = (index: number) =>
+			`10000000-0000-4000-8000-00000000000${index}`;
+		const proposalId = (index: number) =>
+			`20000000-0000-4000-8000-00000000000${index}`;
+		for (const index of [1, 2, 3]) {
+			insertWork.run(workId(index), ORG_ID, createdAt);
+			insertProposal.run(
+				proposalId(index),
+				ORG_ID,
+				workId(index),
+				EXPIRES_AT,
+				createdAt,
+			);
+		}
+
+		const readSpecifications =
+			admissionSpecifications.getWorkAdmissionSpecifications;
+		using missingSpecification = vi
+			.spyOn(admissionSpecifications, "getWorkAdmissionSpecifications")
+			.mockImplementationOnce(async (db, input) => {
+				const specifications = await readSpecifications(db, input);
+				specifications.delete(workId(2));
+				return specifications;
+			});
+
+		const cursor = { at: createdAt, id: proposalId(2) };
+		const handler = new RPCHandler(workApprovalsContractRouter);
+		const first = await handler.handle(
+			new Request(`https://api.tedix.test/rpc/${procedure}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ json: { limit: 2 } }),
+			}),
+			{ prefix: "/rpc", context },
+		);
+		expect(first.response?.status).toBe(200);
+		expect(
+			((await first.response!.json()) as { json: unknown }).json,
+		).toMatchObject({
+			data: [
+				{
+					proposal: { id: proposalId(3) },
+					canDecide: procedure === "listInbox",
+				},
+			],
+			hasMore: true,
+			nextCursor: cursor,
+		});
+		expect(missingSpecification).toHaveBeenCalledOnce();
+		const client = createRouterClient(workApprovalsContractRouter, { context });
+		const second = await client[procedure]({ cursor, limit: 2 });
+		expect(second.data.map((row) => row.proposal.id)).toEqual([proposalId(1)]);
+	},
+);
 
 it("loads the Deck approval inbox in fixed statements per 50 Work Items, preserving admission summaries", async () => {
 	const { client, sqlite, statements, context } = fixture();

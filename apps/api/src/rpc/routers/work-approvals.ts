@@ -116,6 +116,31 @@ function decisionOutput(row: ApprovalDecisionRow) {
 	};
 }
 
+function approvalListRowOutput(
+	row: Awaited<ReturnType<typeof listWorkApprovalInbox>>["data"][number],
+	specifications: Awaited<ReturnType<typeof getWorkAdmissionSpecifications>>,
+) {
+	const admissionSpecification = specifications.get(row.workItem.id);
+	if (!admissionSpecification || row.proposal.expiresAt === null) {
+		console.warn("[work-approval] skipped incomplete list row", {
+			orgId: row.proposal.orgId,
+			workItemId: row.workItem.id,
+			proposalId: row.proposal.id,
+			reason: admissionSpecification
+				? "missing_expiry"
+				: "missing_admission_specification",
+		});
+		return null;
+	}
+	return {
+		proposal: proposalOutput(row.proposal),
+		effectiveStatus: row.effectiveStatus,
+		decision: row.decision.id === null ? null : decisionOutput(row.decision),
+		workItem: row.workItem,
+		admissionSpecification,
+	};
+}
+
 const proposeProcedure = requestOs.propose.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.workItemId);
@@ -368,24 +393,20 @@ const listInboxProcedure = readOs.listInbox.handler(
 			}),
 		]);
 		return {
-			data: page.data.map((row) => {
+			data: page.data.flatMap((row) => {
+				const output = approvalListRowOutput(row, specifications);
+				if (!output) return [];
 				const objective = objectives.get(row.workItem.id);
-				const admissionSpecification = specifications.get(row.workItem.id);
-				if (!admissionSpecification)
-					throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
-				return {
-					proposal: proposalOutput(row.proposal),
-					effectiveStatus: row.effectiveStatus,
-					canDecide:
-						row.effectiveStatus === "pending" &&
-						row.proposal.approverType === actor.type &&
-						row.proposal.approverId === actor.id,
-					decision:
-						row.decision.id === null ? null : decisionOutput(row.decision),
-					workItem: row.workItem,
-					admissionSpecification,
-					...(objective ? { objective } : {}),
-				};
+				return [
+					{
+						...output,
+						canDecide:
+							row.effectiveStatus === "pending" &&
+							row.proposal.approverType === actor.type &&
+							row.proposal.approverId === actor.id,
+						...(objective ? { objective } : {}),
+					},
+				];
 			}),
 			nextCursor: page.nextCursor,
 			hasMore: page.hasMore,
@@ -419,19 +440,9 @@ const listAuditProcedure = readOs.listAudit.handler(
 			workItemIds: page.data.map((row) => row.workItem.id),
 		});
 		return {
-			data: page.data.map((row) => {
-				const admissionSpecification = specifications.get(row.workItem.id);
-				if (!admissionSpecification)
-					throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
-				return {
-					proposal: proposalOutput(row.proposal),
-					effectiveStatus: row.effectiveStatus,
-					canDecide: false,
-					decision:
-						row.decision.id === null ? null : decisionOutput(row.decision),
-					workItem: row.workItem,
-					admissionSpecification,
-				};
+			data: page.data.flatMap((row) => {
+				const output = approvalListRowOutput(row, specifications);
+				return output ? [{ ...output, canDecide: false }] : [];
 			}),
 			nextCursor: page.nextCursor,
 			hasMore: page.hasMore,
