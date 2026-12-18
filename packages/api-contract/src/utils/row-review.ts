@@ -5,7 +5,7 @@ import {
 	type RowReviewRowVerdict,
 	type RowReviewSpec,
 } from "../schemas/os-row-review";
-import type { SheetBody } from "./card-review";
+import type { SheetBody } from "./card-review-sheet";
 import type { JsonValue } from "../schemas/common";
 import { OS_SHEET_MAX_COLUMNS } from "./os-output-limits";
 

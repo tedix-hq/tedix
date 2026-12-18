@@ -7,9 +7,11 @@ import type {
 import type { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import {
 	cardsFromSheet,
+	rowWrite,
+} from "@tedix/api-contract/utils/card-review-sheet";
+import {
 	factoryVerdictLearning,
 	verdictCells,
-	rowWrite,
 } from "@tedix/api-contract/utils/card-review";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 import {

@@ -21,11 +21,13 @@ import {
 import {
 	cardSheetsForSource,
 	cardsFromSheet,
-	factorySourcesFromManifest,
+	type ReviewCard,
+} from "@tedix/api-contract/utils/card-review-sheet";
+import { factorySourcesFromManifest } from "@tedix/api-contract/utils/card-review-manifest";
+import {
 	isOpen,
 	routeFactoryCard,
 	scoredCards,
-	type ReviewCard,
 } from "@tedix/api-contract/utils/card-review";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { workInteractionsContractRouter } from "../rpc/routers/work-interactions";

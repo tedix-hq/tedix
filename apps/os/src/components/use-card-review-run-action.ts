@@ -10,7 +10,7 @@ import type {
 	CardActionKind,
 	CardReviewSource,
 } from "@tedix/api-contract/schemas/os-card-review";
-import type { ReviewCard } from "@tedix/api-contract/utils/card-review";
+import type { ReviewCard } from "@tedix/api-contract/utils/card-review-sheet";
 import {
 	DEFAULT_RESULT_COLUMN,
 	needsOrganise,

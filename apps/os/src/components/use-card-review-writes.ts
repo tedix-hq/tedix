@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-review";
-import type { PendingRule } from "@tedix/api-contract/utils/card-review";
+import type { PendingRule } from "@tedix/api-contract/utils/card-review-sheet";
 import type { CardReviewActionResult } from "@/components/card-review-webmcp-tools";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";

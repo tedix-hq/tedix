@@ -6,12 +6,12 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/kumo/badge";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
+import { cardReviewConfigFromManifest } from "@tedix/api-contract/utils/card-review-manifest";
 import {
-	cardReviewConfigFromManifest,
 	cardSheetsForSource,
 	type SheetBody,
 	sourceParts,
-} from "@tedix/api-contract/utils/card-review";
+} from "@tedix/api-contract/utils/card-review-sheet";
 import {
 	appClientErrorStatusQueryOptions,
 	canvasGadgetDetailQueryOptions,

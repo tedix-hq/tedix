@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { rowWrite } from "@tedix/api-contract/utils/card-review";
+import { rowWrite } from "@tedix/api-contract/utils/card-review-sheet";
 
 it("writes one rectangle that keeps cells between the written columns", () => {
 	const body = {

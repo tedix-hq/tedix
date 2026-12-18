@@ -10,9 +10,9 @@ import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-con
 import {
 	cellText,
 	columnIndex,
-	factorySourcesFromManifest,
 	rowWrite,
-} from "@tedix/api-contract/utils/card-review";
+} from "@tedix/api-contract/utils/card-review-sheet";
+import { factorySourcesFromManifest } from "@tedix/api-contract/utils/card-review-manifest";
 import {
 	factoryWeightSamples,
 	proposeFactoryWeights,

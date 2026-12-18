@@ -16,7 +16,7 @@ import {
 	cellText,
 	columnIndex,
 	type ReviewCard,
-} from "@tedix/api-contract/utils/card-review";
+} from "@tedix/api-contract/utils/card-review-sheet";
 import {
 	credentialCard,
 	CARD_SECRET_MESSAGE,

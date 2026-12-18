@@ -2,7 +2,7 @@ import type {
 	CardActionKind,
 	CardReviewSource,
 } from "../schemas/os-card-review";
-import type { ReviewCard } from "./card-review";
+import type { ReviewCard } from "./card-review-sheet";
 
 /**
  * What a run_skill Do it does with this card: the first configured kind whose

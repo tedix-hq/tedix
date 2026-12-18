@@ -8,9 +8,11 @@ import {
 	cardSheetsForSource,
 	cardsFromSheet,
 	type ReviewCard,
+	type SheetBody,
+} from "@tedix/api-contract/utils/card-review-sheet";
+import {
 	reviewQueue,
 	scoredCards,
-	type SheetBody,
 } from "@tedix/api-contract/utils/card-review";
 
 /**

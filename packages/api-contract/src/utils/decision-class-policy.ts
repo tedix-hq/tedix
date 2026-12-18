@@ -6,7 +6,7 @@ import {
 } from "../schemas/os-decision-deck";
 import type { LearningInteractionEvent } from "../schemas/learning-feedback";
 import type { CardReviewSource } from "../schemas/os-card-review";
-import type { ReviewCard } from "./card-review";
+import type { ReviewCard } from "./card-review-sheet";
 import { unchangedApprovalStreak } from "./decision-class-streak";
 import {
 	type DecisionClassPolicy,

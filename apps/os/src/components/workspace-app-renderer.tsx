@@ -81,7 +81,7 @@ import { Card, CardContent } from "@/components/kumo/card";
 import { Button } from "@/components/kumo/button";
 import { Page } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
-import { cardReviewConfigFromManifest } from "@tedix/api-contract/utils/card-review";
+import { cardReviewConfigFromManifest } from "@tedix/api-contract/utils/card-review-manifest";
 import { type ComponentProps, lazy, Suspense } from "react";
 import { AppLoading } from "@/components/app-loading";
 import { WorkListSkeleton } from "@/components/work-surface-primitives";

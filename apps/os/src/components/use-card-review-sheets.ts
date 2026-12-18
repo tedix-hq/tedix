@@ -9,8 +9,8 @@ import {
 	type PendingRule,
 	type ReviewCard,
 	ruleTextById,
-	scoredCards,
-} from "@tedix/api-contract/utils/card-review";
+} from "@tedix/api-contract/utils/card-review-sheet";
+import { scoredCards } from "@tedix/api-contract/utils/card-review";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import {
 	canvasOutputsQueryOptions,

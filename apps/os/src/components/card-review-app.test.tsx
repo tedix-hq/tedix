@@ -11,7 +11,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { CardReviewConfigSchema } from "@tedix/api-contract/schemas/os-card-review";
-import { cardsFromSheet } from "@tedix/api-contract/utils/card-review";
+import { cardsFromSheet } from "@tedix/api-contract/utils/card-review-sheet";
 import { DECISION_DECK_EXAMPLES } from "../../dev/decision-deck-fixture";
 import { cardsContent } from "../../dev/local-output-content";
 import { CardFaceContext } from "./deck-presentation-context";

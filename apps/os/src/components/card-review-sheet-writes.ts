@@ -3,7 +3,7 @@ import {
 	cellText,
 	columnIndex,
 	rowWrite,
-} from "@tedix/api-contract/utils/card-review";
+} from "@tedix/api-contract/utils/card-review-sheet";
 import { sleep } from "@tedix/worker-kit/sleep";
 import { osApi } from "@/lib/api";
 import { isConflictError } from "@/lib/orpc-error";

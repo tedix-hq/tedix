@@ -1,7 +1,6 @@
 import { useFactoryDelivery } from "./use-factory-delivery";
 import type { DecisionLearningModel } from "@tedix/api-contract/schemas/decision-learning";
 import { workRefreshOptions } from "@/lib/work-refresh";
-import type { ReviewCard } from "@tedix/api-contract/utils/card-review";
 import type {
 	DecisionDeckConfig,
 	DeckRoutingPolicy,
@@ -14,6 +13,9 @@ import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-revie
 import {
 	cardSheetsForSource,
 	cardsFromSheet,
+	type ReviewCard,
+} from "@tedix/api-contract/utils/card-review-sheet";
+import {
 	isOpen,
 	routeFactoryCard,
 	scoredCards,

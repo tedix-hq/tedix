@@ -16,9 +16,11 @@ import {
 import {
 	cardSheetsForSource,
 	cardsFromSheet,
+	type ReviewCard,
+} from "@tedix/api-contract/utils/card-review-sheet";
+import {
 	factoryLearningClass,
 	isOpen,
-	type ReviewCard,
 	scoredCards,
 } from "@tedix/api-contract/utils/card-review";
 import { sentence } from "@tedix/api-contract/utils/activity-feed-text";

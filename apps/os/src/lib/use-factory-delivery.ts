@@ -4,7 +4,7 @@ import type {
 	DecisionDeckConfig,
 	DeckRoutingPolicy,
 } from "@tedix/api-contract/schemas/os-decision-deck";
-import type { ReviewCard } from "@tedix/api-contract/utils/card-review";
+import type { ReviewCard } from "@tedix/api-contract/utils/card-review-sheet";
 import { factoryCardDelivery } from "@tedix/api-contract/utils/decision-class-policy";
 import {
 	factoryClassStandings,

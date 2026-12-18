@@ -6,12 +6,11 @@ import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
+import { isActionLabel, plainWhy } from "@tedix/api-contract/utils/card-review";
 import {
-	isActionLabel,
-	plainWhy,
 	type ReviewCard,
 	sourceParts,
-} from "@tedix/api-contract/utils/card-review";
+} from "@tedix/api-contract/utils/card-review-sheet";
 import { resultParts } from "@tedix/api-contract/utils/card-review-run";
 import { decisionText } from "@/shared/os-copy";
 import { cn } from "@/lib/utils";

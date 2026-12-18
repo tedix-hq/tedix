@@ -5,7 +5,7 @@ import {
 	firstLink,
 	type ReviewCard,
 	type SheetBody,
-} from "@tedix/api-contract/utils/card-review";
+} from "@tedix/api-contract/utils/card-review-sheet";
 
 /** Build replay inputs without changing any sheet cells. */
 export function cardReplayParams(

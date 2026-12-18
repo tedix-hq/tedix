@@ -1,6 +1,6 @@
 import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-review";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import { type SheetBody } from "@tedix/api-contract/utils/card-review";
+import type { SheetBody } from "@tedix/api-contract/utils/card-review-sheet";
 
 export type Cell = string | number | boolean | null;
 export type SheetState = { body: SheetBody; revision: number };

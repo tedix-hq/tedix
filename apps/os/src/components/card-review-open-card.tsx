@@ -1,6 +1,6 @@
 import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-review";
+import type { ReviewCard } from "@tedix/api-contract/utils/card-review-sheet";
 import {
-	type ReviewCard,
 	type Verdict,
 	whyThisCard,
 } from "@tedix/api-contract/utils/card-review";

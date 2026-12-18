@@ -7,10 +7,10 @@ import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-revie
 import {
 	formatReason,
 	plainWhy,
-	type ReviewCard,
 	type Verdict,
 	whyThisCard,
 } from "@tedix/api-contract/utils/card-review";
+import type { ReviewCard } from "@tedix/api-contract/utils/card-review-sheet";
 import type { CardReviewActionResult } from "@/components/card-review-webmcp-tools";
 import { DecisionLearningFeedback } from "@/components/decision-learning-feedback";
 import { FactoryAgentHandoff } from "@/components/factory-agent-handoff";

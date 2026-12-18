@@ -11,8 +11,8 @@ import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation
 import {
 	factoryCardDecisionEnvelope,
 	factoryLearningClass,
-	type ReviewCard,
 } from "./card-review";
+import type { ReviewCard } from "./card-review-sheet";
 import {
 	type DecisionStreakEvent,
 	unchangedApprovalStreak,

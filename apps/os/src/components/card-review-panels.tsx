@@ -18,11 +18,11 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
-import {
-	type PendingRule,
-	plainWhy,
-	type ReviewCard,
-} from "@tedix/api-contract/utils/card-review";
+import type {
+	PendingRule,
+	ReviewCard,
+} from "@tedix/api-contract/utils/card-review-sheet";
+import { plainWhy } from "@tedix/api-contract/utils/card-review";
 import { resultParts } from "@tedix/api-contract/utils/card-review-run";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";

@@ -5,10 +5,10 @@ import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-revie
 import {
 	factoryLearningClass,
 	isOpen,
-	type ReviewCard,
 	reviewQueue,
 	routeFactoryCard,
 } from "@tedix/api-contract/utils/card-review";
+import type { ReviewCard } from "@tedix/api-contract/utils/card-review-sheet";
 import { scoreLearning } from "@tedix/api-contract/utils/decision-learning";
 import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";

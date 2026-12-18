@@ -1,6 +1,9 @@
 import { listPendingFactoryCardRevisions } from "@tedix/db/queries/factory-card-revisions";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { columnIndex, cellText } from "@tedix/api-contract/utils/card-review";
+import {
+	columnIndex,
+	cellText,
+} from "@tedix/api-contract/utils/card-review-sheet";
 import type { OsOutputRevision } from "@tedix/api-contract/schemas/os-output-content";
 import type { BaseContext } from "../rpc/orpc";
 import { requireOrgId } from "../rpc/org-scope";

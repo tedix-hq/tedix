@@ -7,7 +7,7 @@ import { webMcpError, webMcpResult } from "@tedix/webmcp-core/model-context";
 import type {
 	PendingRule,
 	ReviewCard,
-} from "@tedix/api-contract/utils/card-review";
+} from "@tedix/api-contract/utils/card-review-sheet";
 
 /**
  * WebMCP tools for the Card review app (`tedix:app/card-review`), registered

@@ -6,7 +6,7 @@ import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-revie
 import type {
 	MissingColumns,
 	ReviewCard,
-} from "@tedix/api-contract/utils/card-review";
+} from "@tedix/api-contract/utils/card-review-sheet";
 import { FactoryAgentHandoff } from "@/components/factory-agent-handoff";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";

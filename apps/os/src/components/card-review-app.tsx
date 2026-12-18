@@ -23,14 +23,16 @@ import { cardActionKind } from "@tedix/api-contract/utils/card-review-run";
 import {
 	doItLabel,
 	formatReason,
-	type PendingRule,
 	plainWhy,
 	reasonChips,
-	type ReviewCard,
 	snoozeUntil,
 	type Verdict,
 	verdictCells,
 } from "@tedix/api-contract/utils/card-review";
+import type {
+	PendingRule,
+	ReviewCard,
+} from "@tedix/api-contract/utils/card-review-sheet";
 import { workspaceSchedulesQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
 import { dayAndTime } from "@/lib/workspace-schedules";
