@@ -1,5 +1,4 @@
 import { getRequestOrganizationMembership } from "../org-membership";
-import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { implement } from "@orpc/server";
 import { directoryContract } from "@tedix/api-contract/contracts/directory";
 import type { JWTPayload } from "@tedix/auth/types";
@@ -12,7 +11,7 @@ import {
 	isOrganizationOffboarding,
 } from "@tedix/db/queries/organizations";
 import { getOrganizationSurfaceSignals } from "@tedix/db/queries/tenant-directory";
-import { buildSurfaceUrl } from "@tedix/tenant-directory";
+import { buildSurfaceUrl, isSurfaceSlug } from "@tedix/tenant-directory";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization } from "../orpc-authorization";
@@ -65,15 +64,9 @@ type SurfaceRecord = {
 	customDomain?: string;
 };
 
-function osHandoffUrl(org: OrgCore, platformDomain: string): string {
-	const origin = buildSurfaceUrl("os", org.slug, { platformDomain });
-	if (!origin || !org.descopeTenantId) {
-		throw baseErrorConstructors.CONFLICT({
-			message: "os handoff requires a provisioned organization",
-		});
-	}
+function osHandoffUrl(origin: string, tenantId: string): string {
 	const handoff = new URL("/auth/session-broker/start", origin);
-	handoff.searchParams.set("tenant_id", org.descopeTenantId);
+	handoff.searchParams.set("tenant_id", tenantId);
 	handoff.searchParams.set("redirect_to", "/");
 	return handoff.toString();
 }
@@ -94,14 +87,17 @@ function buildWorkspaceRecord(
 
 	// OS — org-level os. No custom-domain path (wildcard subdomain only).
 	{
-		const provisioned = provisionComplete && org.os;
+		const tenantId = org.descopeTenantId;
+		const canonicalUrl =
+			tenantId && org.os && isSurfaceSlug(org.slug)
+				? buildSurfaceUrl("os", org.slug, { platformDomain })
+				: null;
 		surfaces.push({
 			surface: "os",
-			provisioned,
-			canonicalUrl: provisioned
-				? buildSurfaceUrl("os", org.slug, { platformDomain })
-				: null,
-			handoffUrl: provisioned ? osHandoffUrl(org, platformDomain) : null,
+			provisioned: canonicalUrl !== null,
+			canonicalUrl,
+			handoffUrl:
+				canonicalUrl && tenantId ? osHandoffUrl(canonicalUrl, tenantId) : null,
 		});
 	}
 

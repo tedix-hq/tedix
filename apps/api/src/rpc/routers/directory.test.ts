@@ -200,6 +200,49 @@ describe("directory.listMyWorkspaces", () => {
 		expect([...byName.keys()]).toEqual(["os", "mcp"]);
 	});
 
+	it.each(["", "bad slug"])(
+		"keeps both workspaces when one OS slug is unusable (%j)",
+		async (organizationSlug) => {
+			mocks.getUserOrganizationMemberships.mockResolvedValue([
+				membership({ organizationId: ORG_B, organizationSlug }),
+				membership(),
+			]);
+			mocks.getOrganizationSurfaceSignals.mockResolvedValue(
+				new Map([
+					[ORG_A, signals({ os: true })],
+					[ORG_B, signals({ os: true })],
+				]),
+			);
+			mocks.getOrganizationAggregatorGateways.mockResolvedValue(
+				new Map([[ORG_B, { slug: "other-unified", customMcpDomain: null }]]),
+			);
+
+			const { data, pagination } = await createClient(
+				createContext("user-1"),
+			).listMyWorkspaces({});
+
+			expect(pagination.total).toBe(2);
+			expect(data.map(({ org }) => org.organizationId)).toEqual([ORG_B, ORG_A]);
+			const unusable = surfaceMap(data[0]!.surfaces);
+			expect(data[0]!.org.provisionComplete).toBe(true);
+			expect(unusable.get("os")).toMatchObject({
+				provisioned: false,
+				canonicalUrl: null,
+				handoffUrl: null,
+			});
+			expect(unusable.get("mcp")).toMatchObject({
+				provisioned: true,
+				canonicalUrl: "https://other-unified.mcp.tedix.dev/mcp",
+			});
+			expect(surfaceMap(data[1]!.surfaces).get("os")).toMatchObject({
+				provisioned: true,
+				canonicalUrl: "https://acme.os.tedix.dev/",
+				handoffUrl:
+					"https://acme.os.tedix.dev/auth/session-broker/start?tenant_id=T-acme&redirect_to=%2F",
+			});
+		},
+	);
+
 	it("leaves an unsignaled surface unprovisioned with a null url", async () => {
 		mocks.getUserOrganizationMemberships.mockResolvedValue([membership()]);
 		mocks.getOrganizationSurfaceSignals.mockResolvedValue(

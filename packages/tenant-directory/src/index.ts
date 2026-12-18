@@ -112,7 +112,7 @@ export function normalizeSurfaceHostname(hostname: string): string {
 }
 
 /** True when `label` is a routable DNS-legal tenant slug. */
-function isSurfaceSlug(label: string): boolean {
+export function isSurfaceSlug(label: string): boolean {
 	return (
 		label.length >= 1 &&
 		label.length <= MAX_DNS_LABEL_LENGTH &&
