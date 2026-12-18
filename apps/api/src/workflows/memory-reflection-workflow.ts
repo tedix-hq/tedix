@@ -33,10 +33,6 @@ import {
 import { type DbClient } from "@tedix/db/client";
 import { autoLinkFactsWithJev } from "../services/jev-graph-auto-linking";
 import {
-	createEdge,
-	getEdgesForFact,
-} from "@tedix/db/queries/memory-graph/edges";
-import {
 	archiveLowConfidence,
 	decayConfidence,
 	expireProbation,
@@ -196,20 +192,6 @@ async function runOptionalGraphLinking(
 	}
 }
 
-/**
- * Per-domain sample size for the duplicate-detection step. The previous value
- * (20) was effectively a no-op for orgs with thousands of facts. `searchFacts`
- * already orders by `confidence DESC, lastAccessedAt DESC, createdAt DESC`,
- * so doubling the cap surfaces the most relevant facts first while keeping the
- * reflection work bounded and retry-safe.
- */
-
-/**
- * Wall-clock budget for the sequential duplicate scan, held well under the
- * step's 3-minute timeout so the step always RETURNS (with partial results)
- * instead of erroring and discarding every successful step above it.
- */
-
 /** Each durable retry uses current canonical state, never the collected snapshot. */
 export async function reconcileReflectedMemory(input: {
 	step: WorkflowStep;
@@ -351,63 +333,9 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 			},
 		);
 		const tediCapabilitiesDistilled = tediCapabilityDistillResult.written;
-		// Exact source/topic identity is the canonical D1 deduplication boundary.
-		// Cloudflare Agent Memory is a semantic recall projection; its generated
-		// answers never mutate or merge canonical facts.
-		const duplicates: Array<{
-			factId: string;
-			similarTo: string;
-			score: number;
-		}> = [];
 		const duplicatesMerged = 0;
-		// Step 3: Create edges for discovered relationships
-		// Idempotent: skips edges that already exist via getEdgesForFact check.
-		const edgesCreated = await step.do(
-			"create-edges",
-			{ retries: { limit: 2, delay: "3 seconds" }, timeout: "1 minute" },
-			async () => {
-				let created = 0;
-				for (const dup of duplicates) {
-					try {
-						// Check if edge already exists
-						const existing = await getEdgesForFact(
-							db,
-							{ organizationId },
-							dup.factId,
-						);
-						const alreadyLinked = existing.some(
-							(e: { sourceFactId: string; targetFactId: string }) =>
-								(e.sourceFactId === dup.factId &&
-									e.targetFactId === dup.similarTo) ||
-								(e.targetFactId === dup.factId &&
-									e.sourceFactId === dup.similarTo),
-						);
 
-						if (!alreadyLinked) {
-							await createEdge(
-								db,
-								{ organizationId },
-								{
-									id: crypto.randomUUID(),
-									sourceFactId: dup.factId,
-									targetFactId: dup.similarTo,
-									relationType: "related_to",
-									strength: dup.score,
-									context:
-										"Auto-discovered via vector similarity during reflection",
-								},
-							);
-							created++;
-						}
-					} catch {
-						// Edge creation can fail on unique constraint, continue
-					}
-				}
-				return created;
-			},
-		);
-
-		// Step3b: bounded API-owned semantic proposals; lifecycle state is never changed here.
+		// Bounded API-owned semantic proposals; lifecycle state is never changed here.
 		const autoLinkResult = await step.do(
 			"auto-link-domains",
 			{ retries: { limit: 0, delay: "5 seconds" }, timeout: "2 minutes" },
@@ -432,15 +360,7 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 		const confidenceUpdated = await step.do(
 			"decay-confidence",
 			{ retries: { limit: 2, delay: "2 seconds" }, timeout: "30 seconds" },
-			async () => {
-				await decayConfidence(
-					db,
-					{ organizationId: organizationId },
-					0.995,
-					0.1,
-				);
-				return facts.length;
-			},
+			() => decayConfidence(db, { organizationId }, 0.995, 0.1),
 		);
 
 		// Step 5: Archive low-confidence canonical facts
@@ -650,7 +570,6 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 
 		// Step 11: Generate summary
 		const factsCount = facts?.length ?? 0;
-		const dupsCount = duplicates?.length ?? 0;
 		const factsArchived = archiveResult.count;
 		const graphNote =
 			graphSynced > 0 ? ` Synced ${graphSynced} facts to graph DB.` : "";
@@ -661,10 +580,6 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 		const probationNote =
 			probationPromoted > 0 || probationExpireResult.count > 0
 				? ` Probation: promoted ${probationPromoted}, expired ${probationExpireResult.count}.`
-				: "";
-		const mergeNote =
-			duplicatesMerged > 0
-				? ` Merged ${duplicatesMerged} near-duplicate facts.`
 				: "";
 		const autoLinkNote = autoLinkResult.failed
 			? " Automatic graph linking interrupted; partial edge counts unavailable."
@@ -723,9 +638,9 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 
 		const result: ReflectionResult = {
 			factsReviewed: factsCount,
-			duplicatesFound: dupsCount,
+			duplicatesFound: 0,
 			duplicatesMerged,
-			edgesCreated,
+			edgesCreated: 0,
 			autoLinkEdgesCreated: autoLinkResult.edgesCreated,
 			autoLinkDomainsScanned: autoLinkResult.domainsScanned,
 			factsArchived,
@@ -739,7 +654,7 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 			kernelRouteEvalGraded,
 			tediCapabilitiesDistilled,
 			transitions,
-			summary: `Reflection complete. Reviewed ${factsCount} facts. Found ${dupsCount} similar pairs, created ${edgesCreated} new edges.${mergeNote}${autoLinkNote} Decayed confidence on ${confidenceUpdated} facts. Archived ${factsArchived} low-confidence facts.${probationNote}${transitionsNote}${graphNote}${algoNote}${homeNote}${learningFeedNote}${kernelRouteEvalNote}${capabilityNote}${readTrackingNote}`,
+			summary: `Reflection complete. Reviewed ${factsCount} facts.${autoLinkNote} Decayed confidence on ${confidenceUpdated} facts. Archived ${factsArchived} low-confidence facts.${probationNote}${transitionsNote}${graphNote}${algoNote}${homeNote}${learningFeedNote}${kernelRouteEvalNote}${capabilityNote}${readTrackingNote}`,
 		};
 
 		return result;
