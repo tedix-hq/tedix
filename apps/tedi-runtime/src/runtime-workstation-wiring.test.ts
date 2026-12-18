@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { tediDo } from "../test/tedi-do";
+import { memoryStorage, tediDo } from "../test/tedi-do";
+import {
+	computerExecutionWakeKey,
+	type ComputerExecutionWakeRecord,
+} from "./computer-execution-wake";
 
 // Detached reads must never borrow a later turn's authority.
 {
@@ -45,6 +49,49 @@ import { tediDo } from "../test/tedi-do";
 	});
 	await agent.onComputerExecutionWake({ executionId: "collected" });
 }
+
+// Re-arming must leave a future wake after the running schedule is deleted.
+{
+	const record: ComputerExecutionWakeRecord = {
+		attempt: 0,
+		command: "echo done",
+		detachedAt: Date.now(),
+		environment: {
+			cwd: "/home/tedi/workstation",
+			leaseId: "lease-1",
+			preparation: "repository",
+			ready: true,
+		},
+		executionId: "running",
+		sessionKey: "main",
+	};
+	const runningPayload = { executionId: record.executionId };
+	const storage = memoryStorage({
+		[computerExecutionWakeKey(record.executionId)]: record,
+	});
+	const futureWakes: unknown[] = [];
+	const agent = tediDo({
+		ctx: { storage },
+		readWorkstationJobTool: async () => ({ running: true, terminal: false }),
+		async schedule(
+			_delay: number,
+			callback: string,
+			payload: unknown,
+			options?: { idempotent?: boolean },
+		) {
+			assert.equal(callback, "onComputerExecutionWake");
+			// The SDK reuses the running row when callback and payload match.
+			if (
+				options?.idempotent === false ||
+				JSON.stringify(payload) !== JSON.stringify(runningPayload)
+			)
+				futureWakes.push(payload);
+		},
+	});
+	await agent.onComputerExecutionWake(runningPayload);
+	assert.equal(futureWakes.length, 1);
+}
+
 // Concurrent calls share the parent's provisioning lock even across fresh adapters.
 {
 	let active: unknown = null;

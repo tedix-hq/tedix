@@ -278,11 +278,13 @@ export const runtimeComputerExecution = {
 			...record,
 			attempt,
 		});
+		// The SDK deletes the running row after this callback returns. Reusing
+		// that row would leave no wake scheduled.
 		await this.schedule(
 			computerExecutionWakeDelaySeconds(attempt),
 			"onComputerExecutionWake",
 			{ executionId: record.executionId },
-			{ idempotent: true, retry: { maxAttempts: 3 } },
+			{ idempotent: false, retry: { maxAttempts: 3 } },
 		);
 	},
 	async dispatchComputerExecutionWake(
