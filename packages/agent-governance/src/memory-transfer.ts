@@ -36,10 +36,15 @@ export async function importMemory(
 	store: string,
 ): Promise<number> {
 	if (!store.trim()) throw new Error("Memory import needs a source store");
-	const revisions: MemoryRevision[] = bundle
-		.split("\n")
-		.filter((line) => line.trim())
-		.map((line) => JSON.parse(line));
+	const revisions: MemoryRevision[] = [];
+	for (const [index, line] of bundle.split("\n").entries()) {
+		if (!line.trim()) continue;
+		try {
+			revisions.push(JSON.parse(line));
+		} catch {
+			throw new Error(`Invalid memory bundle line ${index + 1}`);
+		}
+	}
 	const heads = new Map<string, number>();
 	const originals = new Map<string, MemoryRevision>();
 	for (const row of revisions) {

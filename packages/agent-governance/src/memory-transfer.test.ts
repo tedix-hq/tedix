@@ -8,6 +8,20 @@ const provenance = {
 	source: { surface: "test" },
 };
 
+test.each([
+	[2, "{oops"],
+	[3, "\n{oops"],
+])("reports malformed JSON on line %i before writing", async (line, tail) => {
+	const source = new InMemoryMemoryAdapter();
+	await source.write({ key: "key", value: "first", provenance });
+	const bundle = (await exportMemory(source)) + tail;
+	const destination = new InMemoryMemoryAdapter();
+	await expect(
+		importMemory(destination, bundle, "source-store"),
+	).rejects.toThrow(`Invalid memory bundle line ${line}`);
+	expect(await destination.list()).toEqual([]);
+});
+
 test("refuses corrupt bundles before writing any revision", async () => {
 	const source = new InMemoryMemoryAdapter();
 	await source.write({ key: "key", value: "first", provenance });
