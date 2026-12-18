@@ -4,6 +4,7 @@ import {
 	app,
 	type BaseWindow,
 	BrowserWindow,
+	clipboard,
 	dialog,
 	type IpcMainInvokeEvent,
 	type MenuItemConstructorOptions,
@@ -21,10 +22,12 @@ import {
 	isOsHost,
 	isOsPage,
 	mainPageAllowed,
+	recoveryPage,
 } from "./navigation";
 import { loginRecoveryState } from "./setup-login-recovery";
 import { saveSettings, settings } from "./setup-runtime";
-import { type AppSignIn, refreshSetup } from "./setup-state";
+import { type AppSignIn, refreshSetup, setupState } from "./setup-state";
+import { readyVersion } from "./update";
 import { defaultBounds, savedBounds, windowFile } from "./window-bounds";
 
 export const windowState: {
@@ -81,6 +84,7 @@ export const windowColour = () =>
 type WindowUpdates = Pick<
 	ReturnType<typeof createDesktopUpdates>,
 	| "checkOnFocus"
+	| "applyUpdate"
 	| "setUpdateButton"
 	| "updateView"
 	| "noteEntry"
@@ -427,6 +431,69 @@ export function createDesktopWindows({
 		let sidebarTimer: ReturnType<typeof setInterval> | undefined;
 		let recovery: ReturnType<typeof setTimeout> | undefined;
 		const crashes: number[] = [];
+		let lastPage: string | undefined;
+		const fallbackPage = () => lastPage ?? `${osOrigin()}/chat`;
+		let recoveryReason: string | undefined;
+		let showingRecovery = false;
+		const showRecovery = async () => {
+			if (showingRecovery || !window.isVisible() || window.isMinimized())
+				return;
+			showingRecovery = true;
+			try {
+				while (
+					recoveryReason &&
+					!windowState.quitting &&
+					!window.isDestroyed()
+				) {
+					const version = readyVersion();
+					const buttons = ["Retry", "Open in browser", "Copy diagnostics"];
+					if (version && updates.updateView().kind === "ready")
+						buttons.push(`Install ${version}`);
+					buttons.push("Cancel");
+					const { response } = await dialog.showMessageBox(window, {
+						type: "info",
+						message: "Couldn’t open Tedix",
+						detail: recoveryReason,
+						buttons,
+						cancelId: buttons.length - 1,
+					});
+					if (!recoveryReason || windowState.quitting || window.isDestroyed())
+						return;
+					if (response === 2) {
+						clipboard.writeText(setupState().report.slice(0, 20_000));
+						continue;
+					}
+					if (response === 0) {
+						crashes.length = 0;
+						recoveryReason = undefined;
+						void view.webContents.loadURL(fallbackPage()).catch(() => {});
+					} else if (response === 1) {
+						void shell.openExternal(fallbackPage()).catch(() => {});
+					} else if (
+						response === 3 &&
+						buttons.length === 5 &&
+						readyVersion() === version
+					) {
+						void updates.applyUpdate();
+					}
+					return;
+				}
+			} finally {
+				showingRecovery = false;
+			}
+		};
+		window.on("show", showRecovery);
+		window.on("restore", showRecovery);
+		view.webContents.on(
+			"did-fail-load",
+			(_event, code, _description, url, main) => {
+				if (!main || code === -3 || windowState.quitting || !isOsPage(url))
+					return;
+				lastPage ??= recoveryPage(url);
+				recoveryReason = `The Tedix page couldn’t load (error ${code}). Check your connection and try again.`;
+				void showRecovery();
+			},
+		);
 		const refreshSidebar = () => {
 			if (view.webContents.isDestroyed() || view.webContents.isCrashed())
 				return;
@@ -461,7 +528,12 @@ export function createDesktopWindows({
 			const now = Date.now();
 			while (crashes.length && now - crashes[0]! >= 60_000) crashes.shift();
 			log(`OS renderer ended (${reason})`);
-			if (crashes.length >= 3) return;
+			if (crashes.length >= 3) {
+				recoveryReason =
+					"The Tedix window stopped responding repeatedly. Retry to reopen the page.";
+				void showRecovery();
+				return;
+			}
 			crashes.push(now);
 			recovery = setTimeout(
 				() => {
@@ -473,7 +545,7 @@ export function createDesktopWindows({
 						!contents.isCrashed()
 					)
 						return;
-					contents.reload();
+					void contents.loadURL(fallbackPage()).catch(() => {});
 				},
 				500 * 2 ** (crashes.length - 1),
 			);
@@ -515,12 +587,21 @@ export function createDesktopWindows({
 		};
 		view.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
 			if (!isMainFrame) return;
+			if (!recoveryReason) lastPage = recoveryPage(url) ?? lastPage;
 			openSetupChecklist(url);
 			taskPageOpened(url);
 		});
 		// Page addresses without anything after `?` or `#`, to trace a sign-in.
 		view.webContents.on("did-navigate", (_event, url, status) => {
 			clearTrayCount();
+			if (status >= 400 && isOsPage(url)) {
+				lastPage ??= recoveryPage(url);
+				recoveryReason = `Tedix couldn’t load the page (HTTP ${status}). Try again in a moment.`;
+				void showRecovery();
+			} else if (status < 400) {
+				lastPage = recoveryPage(url) ?? lastPage;
+				recoveryReason = undefined;
+			}
 			const page = URL.parse(url);
 			log(`page: ${page?.host}${page?.pathname} (${status})`);
 			// A new page has lost the room made for the update entry.

@@ -22,6 +22,7 @@ import {
 import { tell, windowColour, windowState } from "./desktop-windows";
 import { log } from "./log";
 import { isOsPage } from "./navigation";
+import { saveSettings, settings } from "./setup-runtime";
 import { refreshSetup, setupState } from "./setup-state";
 import {
 	discardOutdatedUpdate,
@@ -98,6 +99,29 @@ export function createDesktopUpdates({
 	let applying: string | undefined;
 	/** Why applying an update did not finish. */
 	let failure: string | undefined;
+	const newerApp = desktopChannel === "nightly" ? isNewerNightly : isNewer;
+	let pendingApp = settings().pendingAppUpdate;
+	const recordedAppFailure = () =>
+		pendingApp
+			? `Tedix ${pendingApp.version}: ${pendingApp.reason}`
+			: undefined;
+	function rememberUpdate(next: typeof pendingApp) {
+		pendingApp = next;
+		try {
+			saveSettings({ pendingAppUpdate: next });
+		} catch {
+			log("update: could not save the restart result");
+		}
+	}
+	if (pendingApp) {
+		if (
+			typeof pendingApp.version === "string" &&
+			typeof pendingApp.reason === "string" &&
+			newerApp(pendingApp.version, app.getVersion())
+		)
+			failure = recordedAppFailure();
+		else rememberUpdate(undefined);
+	}
 	/** Why the last download or restart into the downloaded app failed. */
 	let fetchFailure: string | undefined;
 	/** A check failure is actionable only when no verified update is ready. */
@@ -388,19 +412,29 @@ export function createDesktopUpdates({
 	 */
 	function updateNow(): Promise<void> {
 		return working("Updating…", async () => {
-			if (readyVersion()) {
+			const target = readyVersion();
+			if (target) {
 				// The next start reopens this page and looks the same until it has.
 				const page = windowState.os?.webContents.getURL();
-				noteUpdateClick(page && isOsPage(page) ? page : undefined, pageDark);
-				await showRestarting(pageDark);
 				const before = quit.source;
-				quit.source = "an update";
+				rememberUpdate({
+					version: target,
+					reason: "Tedix reopened without installing this version. Try again.",
+				});
 				try {
+					noteUpdateClick(page && isOsPage(page) ? page : undefined, pageDark);
+					await showRestarting(pageDark);
+					quit.source = "an update";
 					await restartToUpdate();
 					// If the app is still running after a minute, restore the controls
 					// and discard the click just as for a failed copy.
 					await new Promise((done) => setTimeout(done, 60_000).unref());
 					throw new Error("Tedix did not restart. Try again.");
+				} catch (error) {
+					const reason =
+						error instanceof Error ? error.message : "Installation failed.";
+					rememberUpdate({ version: target, reason });
+					throw new Error(`Tedix ${target}: ${reason}`, { cause: error });
 				} finally {
 					quit.source = before;
 					takeUpdateClick();
@@ -525,6 +559,7 @@ export function createDesktopUpdates({
 		// After a failed update, a click tries again; runners that stayed down
 		// are started again first.
 		if (failure) {
+			if (pendingApp && !readyVersion()) return checkForUpdates(true);
 			const down = cliProgress().last?.down;
 			failure = undefined;
 			publishUpdate();
@@ -593,6 +628,10 @@ export function createDesktopUpdates({
 				if (!applying && !windowState.quitting) {
 					found = result.kind === "found" ? result.update : undefined;
 					discardOutdatedUpdate(found);
+					const recorded = recordedAppFailure();
+					if (recorded && result.kind !== "unavailable")
+						if (found?.version === pendingApp?.version) failure ??= recorded;
+						else if (failure === recorded) failure = undefined;
 				}
 			} catch (error) {
 				checkProblem = `Could not check for updates: ${error instanceof Error ? error.message : String(error)}. Try again later.`;
@@ -706,8 +745,8 @@ export function createDesktopUpdates({
 		log("update: this start follows a click to update");
 		const newer = desktopChannel === "nightly" ? isNewerNightly : isNewer;
 		if (!clicked.from || !newer(app.getVersion(), clicked.from)) {
-			fetchFailure = "Tedix reopened without installing the update. Try again.";
-			reportUpdateResult(fetchFailure, true);
+			failure ??= "Tedix reopened without installing the update. Try again.";
+			reportUpdateResult(failure, true);
 			publishUpdate();
 		} else {
 			await working("Updating…", async () => {
@@ -819,6 +858,9 @@ export function createDesktopUpdates({
 		},
 		get failure() {
 			return failure;
+		},
+		get recordedAppFailure() {
+			return recordedAppFailure();
 		},
 		get fetchFailure() {
 			return fetchFailure;

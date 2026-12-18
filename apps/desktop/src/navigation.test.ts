@@ -4,9 +4,27 @@ import {
 	isDesktopOauthHandoff,
 	isOsPage,
 	mainPageAllowed,
+	recoveryPage,
 	workLinkPage,
 } from "./navigation";
 import { taskNoticeDestination } from "./task-notifications";
+
+test("recovery restores the organization and task without replaying sign-in data", () => {
+	const org = "https://example.os.tedix.dev";
+	assert.equal(
+		recoveryPage(`${org}/work/items/one?source=test#detail`),
+		`${org}/work/items/one`,
+	);
+	assert.equal(
+		recoveryPage(`${org}/oauth/desktop#authorize=test`),
+		`${org}/chat`,
+	);
+	assert.equal(recoveryPage("https://auth.tedix.dev/login"), undefined);
+	assert.equal(
+		recoveryPage("https://example.os.tedix.dev.example.test/work"),
+		undefined,
+	);
+});
 
 test("only an explicit same-origin account reconnect opens the browser handoff", () => {
 	const from = "https://example.os.tedix.dev/account/settings";

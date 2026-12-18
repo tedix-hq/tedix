@@ -102,7 +102,11 @@ mock.module("./setup-state", () => ({
 	refreshSetup: async () => {},
 	setupState: () => ({ cli }),
 }));
-mock.module("./setup-runtime", () => ({ settings: () => ({}) }));
+const preferences = {};
+mock.module("./setup-runtime", () => ({
+	settings: () => preferences,
+	saveSettings: (change: object) => Object.assign(preferences, change),
+}));
 mock.module("./local-mode", () => ({ reloadLocalTedix: () => false }));
 mock.module("./runners", () => ({
 	runnersPaused: () => false,
@@ -178,16 +182,23 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	await updates.applyUpdate();
 	expect(showRestarting).toHaveBeenCalledTimes(1);
 	expectEntry("failed", "Update Failed · Try Again");
-	expect(updates.failure).toBe("Could not start the installer");
+	expect(updates.failure).toContain("2.0.0: Could not start the installer");
 	await updates.applyUpdate();
 	expect(showRestarting).toHaveBeenCalledTimes(2);
 
 	// Use a fresh controller for a new check after the failed installation.
 	const next = createUpdates(noop);
+	expect(next.failure).toContain("2.0.0: Could not start the installer");
+	release = "2.0.0";
+	await next.checkForUpdates(false);
+	expect(next.updateView().kind).toBe("failed");
 	release = "1.0.0";
 	await next.checkForUpdates(true, true);
 	expect(readyVersion()).toBeUndefined();
 	expect(next.updateView().kind).toBe("hidden");
+	expect(next.recordedAppFailure).toContain(
+		"2.0.0: Could not start the installer",
+	);
 
 	cli = { ...cli, offer: "1.1.0" };
 	cliProblem = "The command-line tool check failed.";

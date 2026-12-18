@@ -6,6 +6,18 @@ export function isOsPage(url: string): boolean {
 	return target?.protocol === "https:" && isOsHost(target.host);
 }
 
+/** Never replay a sign-in handoff or carry its query into the browser. */
+export function recoveryPage(url: string): string | undefined {
+	const page = URL.parse(url);
+	if (!page || !isOsPage(url) || page.username || page.password) return;
+	const path = /^\/(?:chat|workspaces?|work|account\/settings)(?:\/|$)/.test(
+		page.pathname,
+	)
+		? page.pathname
+		: "/chat";
+	return `${page.origin}${path}`;
+}
+
 export function isDesktopOauthHandoff(url: string, from: string): boolean {
 	const target = URL.parse(url);
 	return (

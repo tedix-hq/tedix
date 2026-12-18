@@ -67,6 +67,7 @@ export function createDesktopPanel({
 		| "lastCheck"
 		| "lastCheckAt"
 		| "failure"
+		| "recordedAppFailure"
 		| "fetchFailure"
 		| "checkFailure"
 	>;
@@ -143,7 +144,8 @@ export function createDesktopPanel({
 				cliOffer: updates.cliOffer(),
 				checked: updates.lastCheck,
 				checkedAt: updates.lastCheckAt,
-				updateFailure: updates.failure ?? updates.fetchFailure,
+				updateFailure:
+					updates.failure ?? updates.fetchFailure ?? updates.recordedAppFailure,
 				updateCheckFailure: updates.checkFailure,
 				update: { kind: update.kind, text: update.text },
 				appearance: settings().appearance ?? "system",
