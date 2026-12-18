@@ -14,6 +14,11 @@ const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	status: vi.fn(),
 	activate: vi.fn(),
+	configure: vi.fn(),
+	accounts: vi.fn(async (_input: { scope: string }) => [] as unknown[]),
+	resources: vi.fn(async () => ({ items: [] as unknown[] })),
+	workers: vi.fn(async () => ({ data: [] as unknown[] })),
+	skill: vi.fn(async () => ({ entry: null as unknown })),
 	grants: vi.fn(async () => [] as unknown[]),
 	revoke: vi.fn(),
 }));
@@ -23,13 +28,15 @@ vi.mock("@/lib/api", () => ({
 			list: () => mocks.list(),
 			status: (input: unknown) => mocks.status(input),
 			activate: (input: unknown) => mocks.activate(input),
-			supportedAccounts: async () => [],
+			configure: (input: unknown) => mocks.configure(input),
+			supportedAccounts: (input: { scope: string }) => mocks.accounts(input),
+			listCalendars: async () => ({ calendars: [] }),
 		},
-		osWorkspaces: { resources: { list: async () => ({ items: [] }) } },
-		tedis: { list: async () => ({ data: [] }) },
+		osWorkspaces: { resources: { list: () => mocks.resources() } },
+		tedis: { list: () => mocks.workers() },
 		skills: {
 			listByOrg: async () => ({ entries: [] }),
-			get: async () => ({ entry: null }),
+			get: () => mocks.skill(),
 		},
 		personalResourceDelegations: {
 			list: () => mocks.grants(),
@@ -111,6 +118,99 @@ const configuration = {
 	rollingDays: 30,
 	calendars: [],
 };
+
+it("retries the failed worker list and uses action wording when Save fails", async () => {
+	const calendars = [
+		{ ...resource, providerId: "google", connectionScope: "tenant" },
+		{
+			...resource,
+			id: "55555555-5555-4555-8555-555555555555",
+			providerId: "google",
+			providerResourceId: "second-calendar",
+			name: "Second calendar",
+			connectionScope: "tenant",
+		},
+	];
+	const saved = {
+		...configuration,
+		calendars: calendars.map((calendar) => ({
+			workspaceResourceId: calendar.id,
+			deliveryMode: "push",
+		})),
+	};
+	mocks.list.mockReset().mockResolvedValue([saved]);
+	mocks.status.mockReset().mockResolvedValue({
+		configuration: saved,
+		monitoring: "active",
+		lastReceipt: null,
+	});
+	mocks.resources.mockResolvedValueOnce({ items: calendars });
+	mocks.accounts.mockResolvedValueOnce([]).mockResolvedValueOnce([
+		{
+			adapter: "google",
+			providerId: "google",
+			connectionScope: "tenant",
+			connectionInstanceId: ACCOUNT,
+		},
+	]);
+	mocks.workers
+		.mockClear()
+		.mockRejectedValueOnce(new Error("Failed to fetch"))
+		.mockResolvedValueOnce({
+			data: [{ id: saved.tediId, name: "Calendar worker", status: "active" }],
+		});
+	mocks.skill.mockResolvedValueOnce({
+		entry: {
+			tediId: saved.tediId,
+			revision: saved.skillRevision,
+			lifecycleState: "active",
+			content:
+				"---\ncapabilities:\n  mcp:\n    calendar: [reconcile_calendar_subscription]\n---\n",
+			files: { "scripts/workflow.ts": "export {}" },
+		},
+	});
+	mocks.configure.mockRejectedValueOnce(new Error("Failed to fetch"));
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.appendChild(host);
+	const root = createRoot(host);
+	const button = (label: string) =>
+		Array.from(host.querySelectorAll("button")).find(
+			(candidate) => candidate.textContent === label,
+		);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceCalendarCoordinator workspaceId={WORKSPACE} />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => expect(button("Retry")?.disabled).toBe(false));
+		expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+			"Calendar workers could not be loaded",
+		);
+		expect(button("Save setup")?.disabled).toBe(true);
+
+		await act(async () => button("Retry")!.click());
+		await vi.waitFor(() => expect(button("Save setup")?.disabled).toBe(false));
+		expect(button("Retry")).toBeUndefined();
+		expect(mocks.workers).toHaveBeenCalledTimes(2);
+
+		await act(async () => button("Save setup")!.click());
+		await vi.waitFor(() =>
+			expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+				"This calendar action could not be completed. Try again.",
+			),
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
 
 it.each(["not_installed", "needs_attention"])(
 	"turns on monitoring from %s using the saved review and shows the refreshed status",

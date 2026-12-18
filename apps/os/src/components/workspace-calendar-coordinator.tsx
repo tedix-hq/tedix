@@ -311,6 +311,14 @@ export function WorkspaceCalendarCoordinator({
 							))}
 					</SelectContent>
 				</Select>
+				{tedis.isError && (
+					<LoadError
+						title="Calendar workers could not be loaded"
+						error={tedis.error}
+						onRetry={() => tedis.refetch()}
+						retrying={tedis.isFetching}
+					/>
+				)}
 				<Select
 					value={skillId}
 					onValueChange={(value) => {
@@ -623,7 +631,7 @@ export function WorkspaceCalendarCoordinator({
 						<AlertDescription>
 							{errorMessage(
 								error,
-								"Calendar setup could not be loaded. Try again.",
+								"This calendar action could not be completed. Try again.",
 							)}
 						</AlertDescription>
 					</Alert>
