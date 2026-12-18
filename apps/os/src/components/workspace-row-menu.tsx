@@ -12,7 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	ContextMenu,
@@ -77,6 +77,7 @@ export function WorkspaceRowMenu({
 }) {
 	const navigate = useNavigate();
 	const [dialog, setDialog] = useState<OpenDialog>(null);
+	const actionsButton = useRef<HTMLButtonElement>(null);
 	const close = (open: boolean) => {
 		if (!open) setDialog(null);
 	};
@@ -148,6 +149,7 @@ export function WorkspaceRowMenu({
 							<DropdownMenuTrigger
 								render={
 									<Button
+										ref={actionsButton}
 										aria-label={`Actions for ${workspace.name}`}
 										className={cn("shrink-0", buttonClassName)}
 										size="icon-sm"
@@ -188,15 +190,14 @@ export function WorkspaceRowMenu({
 					onChoose={mute.mute}
 				/>
 			) : null}
-			{dialog === "share" ? (
-				<WorkspaceShareDialog
-					workspaceId={workspace.id}
-					workspaceName={workspace.name}
-					visibility={workspace.visibility}
-					open
-					onOpenChange={close}
-				/>
-			) : null}
+			<WorkspaceShareDialog
+				workspaceId={workspace.id}
+				workspaceName={workspace.name}
+				visibility={workspace.visibility}
+				open={dialog === "share"}
+				opener={showButton ? actionsButton : undefined}
+				onOpenChange={close}
+			/>
 			{dialog === "info" ? (
 				<WorkspaceInfoDialog workspace={workspace} onOpenChange={close} />
 			) : null}

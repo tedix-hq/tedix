@@ -20,7 +20,7 @@ import type {
 } from "@tedix/api-contract/schemas/organization";
 import type { Permission } from "@tedix/auth/rbac";
 import { ArrowsClockwise, UserPlus, Users } from "@phosphor-icons/react";
-import { useContext, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { InviteMemberDialog } from "@/components/invite-member-dialog";
 import { roleLabel } from "@/components/team-member-cells";
 import {
@@ -164,6 +164,8 @@ function TeamMembersPanelBody({
 	const [showInvite, setShowInvite] = useState(false);
 	const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
 	const [memberToAudit, setMemberToAudit] = useState<Member | null>(null);
+	const [accessOpen, setAccessOpen] = useState(false);
+	const accessOpener = useRef<HTMLElement | null>(null);
 	const [memberToIdentify, setMemberToIdentify] = useState<Member | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
 
@@ -197,7 +199,7 @@ function TeamMembersPanelBody({
 			}),
 		onSuccess: async (result) => {
 			await invalidateMembers();
-			setMemberToAudit(null);
+			setAccessOpen(false);
 			setNotice(`Updated permissions for ${result.data.email}`);
 		},
 	});
@@ -331,7 +333,11 @@ function TeamMembersPanelBody({
 						onRoleChange={(memberId, role) =>
 							roleMutation.mutate({ memberId, role })
 						}
-						onAudit={setMemberToAudit}
+						onAudit={(member, trigger) => {
+							accessOpener.current = trigger;
+							setMemberToAudit(member);
+							setAccessOpen(true);
+						}}
 						onIdentify={setMemberToIdentify}
 						onRemove={setMemberToRemove}
 						page={page}
@@ -341,8 +347,9 @@ function TeamMembersPanelBody({
 				</CardContent>
 			</Card>
 
-			{showInvite ? (
+			{canManage ? (
 				<InviteMemberDialog
+					open={showInvite}
 					organizationId={organizationId}
 					onCancel={() => setShowInvite(false)}
 					onSettled={async (members) => {
@@ -363,8 +370,11 @@ function TeamMembersPanelBody({
 				error={permissionsMutation.error}
 				isSaving={permissionsMutation.isPending}
 				member={memberToAudit}
+				open={accessOpen}
+				opener={accessOpener}
 				organizationId={organizationId}
-				onClose={() => {
+				onClose={() => setAccessOpen(false)}
+				onCloseComplete={() => {
 					permissionsMutation.reset();
 					setMemberToAudit(null);
 				}}

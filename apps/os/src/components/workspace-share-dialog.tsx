@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import {
 	Dialog,
+	DialogBody,
 	DialogContent,
 	DialogDescription,
 	DialogHeader,
@@ -9,7 +10,6 @@ import {
 } from "@/components/kumo/dialog";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { TooltipProvider } from "@/components/kumo/tooltip";
-import { SHARE_DIALOG_CLASS } from "@/components/share-controls";
 import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import { WorkspaceAccess } from "./workspace-access-panel";
@@ -26,6 +26,7 @@ export function WorkspaceShareDialog(props: {
 	/** What the dialog opens on: the item when its own Share was pressed. */
 	initialScope?: Scope;
 	open: boolean;
+	opener?: RefObject<HTMLElement | null>;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const item = props.item;
@@ -60,46 +61,48 @@ export function WorkspaceShareDialog(props: {
 	return (
 		<TooltipProvider>
 			<Dialog open={props.open} onOpenChange={props.onOpenChange}>
-				<DialogContent className={SHARE_DIALOG_CLASS} data-share-dialog>
+				<DialogContent data-share-dialog finalFocus={props.opener}>
 					<DialogHeader>
 						<DialogTitle>{title}</DialogTitle>
 						<DialogDescription>
 							Invite people or share a link.
 						</DialogDescription>
 					</DialogHeader>
-					{item ? (
-						<SegmentedControl
-							ariaLabel="What to share"
-							fill
-							value={scope}
-							onValueChange={setScope}
-							options={[
-								{ value: "workspace", label: "This workspace" },
-								{ value: "item", label: `This ${itemNoun}` },
-							]}
-						/>
-					) : null}
-					{scope === "item" && item ? (
-						<ItemLinks
-							workspaceId={props.workspaceId}
-							visibility={props.visibility}
-							item={item}
-							noun={itemNoun}
-							onOpenReview={
-								item.onOpenReview
-									? () => {
-											props.onOpenChange(false);
-											item.onOpenReview?.();
-										}
-									: undefined
-							}
-						/>
-					) : (
-						<WorkspaceAccess
-							workspaceId={props.workspaceId}
-							visibility={props.visibility}
-						/>
-					)}
+					<DialogBody className="space-y-4 pb-4 sm:pb-5">
+						{item ? (
+							<SegmentedControl
+								ariaLabel="What to share"
+								fill
+								value={scope}
+								onValueChange={setScope}
+								options={[
+									{ value: "workspace", label: "This workspace" },
+									{ value: "item", label: `This ${itemNoun}` },
+								]}
+							/>
+						) : null}
+						{scope === "item" && item ? (
+							<ItemLinks
+								workspaceId={props.workspaceId}
+								visibility={props.visibility}
+								item={item}
+								noun={itemNoun}
+								onOpenReview={
+									item.onOpenReview
+										? () => {
+												props.onOpenChange(false);
+												item.onOpenReview?.();
+											}
+										: undefined
+								}
+							/>
+						) : (
+							<WorkspaceAccess
+								workspaceId={props.workspaceId}
+								visibility={props.visibility}
+							/>
+						)}
+					</DialogBody>
 				</DialogContent>
 			</Dialog>
 		</TooltipProvider>

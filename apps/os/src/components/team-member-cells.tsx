@@ -4,6 +4,7 @@ import type {
 } from "@tedix/api-contract/schemas/organization";
 import { ASSIGNABLE_ROLES, ROLE_METADATA } from "@tedix/auth/rbac";
 import { DotsThree, ShieldCheck, Trash } from "@phosphor-icons/react";
+import { useRef } from "react";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -98,15 +99,17 @@ export function MemberActionsMenu({
 }: {
 	member: Member;
 	canEditMember: boolean;
-	onAudit: (member: Member) => void;
+	onAudit: (member: Member, trigger: HTMLElement | null) => void;
 	onIdentify: (member: Member) => void;
 	onRemove: (member: Member) => void;
 }) {
+	const trigger = useRef<HTMLButtonElement>(null);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				render={
 					<Button
+						ref={trigger}
 						aria-label={`Actions for ${member.email}`}
 						size="icon-sm"
 						variant="ghost"
@@ -116,7 +119,7 @@ export function MemberActionsMenu({
 				<DotsThree className="size-4" weight="bold" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end">
-				<DropdownMenuItem onClick={() => onAudit(member)}>
+				<DropdownMenuItem onClick={() => onAudit(member, trigger.current)}>
 					<ShieldCheck className="size-4" />
 					View access
 				</DropdownMenuItem>

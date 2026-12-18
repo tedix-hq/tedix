@@ -11,8 +11,8 @@ import {
 import { Button } from "@/components/kumo/button";
 import {
 	Sheet,
+	SheetBody,
 	SheetContent,
-	SheetDescription,
 	SheetHeader,
 	SheetTitle,
 } from "@/components/kumo/sheet";
@@ -50,21 +50,22 @@ function ChatExecutionSheet({
 				if (!open) onClose();
 			}}
 		>
-			<SheetContent size="md" finalFocus={trigger ? () => trigger : undefined}>
-				<SheetHeader className="flex-row items-start justify-between gap-4">
-					<div className="grid min-w-0 gap-2">
-						<SheetTitle>Response details</SheetTitle>
-						<SheetDescription>
-							What happened during this response.
-						</SheetDescription>
-						{runId ? <HomeRunIdentity runId={runId} /> : null}
-					</div>
+			<SheetContent size="lg" finalFocus={trigger ? () => trigger : undefined}>
+				<SheetHeader>
+					<SheetTitle>Response details</SheetTitle>
 				</SheetHeader>
-				{runId ? (
-					<Suspense fallback={<LoadingArea className="h-32" />}>
-						<ExecutionDetails runId={runId} branchId={branchId} embedded />
-					</Suspense>
-				) : null}
+				<SheetBody>
+					{runId ? (
+						<>
+							<div className="px-4 pb-2 sm:px-6">
+								<HomeRunIdentity runId={runId} />
+							</div>
+							<Suspense fallback={<LoadingArea className="h-32" />}>
+								<ExecutionDetails runId={runId} branchId={branchId} embedded />
+							</Suspense>
+						</>
+					) : null}
+				</SheetBody>
 			</SheetContent>
 		</Sheet>
 	);
@@ -128,9 +129,9 @@ export function ChatExecutionDetailsButton({ runId }: { runId: string }) {
 				/>
 				<TooltipContent>Details</TooltipContent>
 			</Tooltip>
-			{!openDetails && open ? (
+			{!openDetails ? (
 				<ChatExecutionSheet
-					runId={runId}
+					runId={open ? runId : undefined}
 					onClose={() => setOpen(false)}
 					trigger={trigger.current}
 				/>

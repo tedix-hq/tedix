@@ -4,6 +4,7 @@ import type {
 } from "@tedix/api-contract/schemas/organization";
 import { useMutation } from "@tanstack/react-query";
 import {
+	useId,
 	useState,
 	type ClipboardEvent,
 	type ComponentPropsWithoutRef,
@@ -16,6 +17,7 @@ import { Button } from "@/components/kumo/button";
 import { Combobox } from "@/components/kumo/combobox";
 import {
 	Dialog,
+	DialogBody,
 	DialogContent,
 	DialogDescription,
 	DialogFooter,
@@ -91,14 +93,17 @@ async function inviteRecipientsSequentially(
 }
 
 export function InviteMemberDialog({
+	open,
 	organizationId,
 	onSettled,
 	onCancel,
 }: {
+	open: boolean;
 	organizationId: string;
 	onSettled: (members: Member[]) => void | Promise<void>;
 	onCancel: () => void;
 }) {
+	const formId = useId();
 	const [draft, setDraft] = useState("");
 	const [recipients, setRecipients] = useState<string[]>([]);
 	const [role, setRole] = useState<Exclude<MemberRole, "owner">>("member");
@@ -189,135 +194,149 @@ export function InviteMemberDialog({
 	} satisfies ComponentPropsWithoutRef<"input">;
 
 	return (
-		<Dialog open onOpenChange={(open) => !open && !pending && onCancel()}>
-			<DialogContent size="lg">
+		<Dialog
+			open={open}
+			onOpenChange={(next) => !next && !pending && onCancel()}
+			onOpenChangeComplete={(next) => {
+				if (next) return;
+				setDraft("");
+				setRecipients([]);
+				setRole("member");
+				setRecipientErrors({});
+				setComposerError(null);
+				inviteMutation.reset();
+			}}
+		>
+			<DialogContent showCloseButton={false}>
 				<DialogHeader>
-					<DialogTitle>Invite team members</DialogTitle>
+					<DialogTitle>Invite members</DialogTitle>
 					<DialogDescription>
-						Add up to {MAX_INVITE_RECIPIENTS} people and choose the access they
-						should receive when they join this workspace.
+						Invite up to {MAX_INVITE_RECIPIENTS} people with the same role.
 					</DialogDescription>
 				</DialogHeader>
-				<form
-					className="space-y-4"
-					onSubmit={(event) => {
-						event.preventDefault();
-						submit();
-					}}
-				>
-					<div className="grid gap-2">
-						<Label htmlFor="invite-recipients">Email addresses</Label>
-						<Combobox<string, true>
-							multiple
-							open={false}
-							disabled={pending}
-							value={recipients}
-							onValueChange={(next, details) => {
-								if (pending || details.reason === "escape-key") return;
-								setRecipients(next);
-								setRecipientErrors((current) =>
-									Object.fromEntries(
-										Object.entries(current).filter(([email]) =>
-											next.includes(email),
-										),
-									),
-								);
-							}}
-							inputValue={draft}
-							onInputValueChange={(text, details) => {
-								if (details.reason === "input-change") setDraft(text);
-							}}
-						>
-							<Combobox.TriggerMultipleWithInput
-								{...recipientInputProps}
-								placeholder="name@company.com"
+				<DialogBody>
+					<form
+						className="space-y-4"
+						id={formId}
+						onSubmit={(event) => {
+							event.preventDefault();
+							submit();
+						}}
+					>
+						<div className="grid gap-2">
+							<Label htmlFor="invite-recipients">Email addresses</Label>
+							<Combobox<string, true>
+								multiple
+								open={false}
+								disabled={pending}
 								value={recipients}
-								renderItem={(email: string) => (
-									<Combobox.Chip key={email} removeLabel={`Remove ${email}`}>
-										<Text
-											as="span"
-											tone={recipientErrors[email] ? "error" : undefined}
-										>
-											{email}
-										</Text>
-									</Combobox.Chip>
+								onValueChange={(next, details) => {
+									if (pending || details.reason === "escape-key") return;
+									setRecipients(next);
+									setRecipientErrors((current) =>
+										Object.fromEntries(
+											Object.entries(current).filter(([email]) =>
+												next.includes(email),
+											),
+										),
+									);
+								}}
+								inputValue={draft}
+								onInputValueChange={(text, details) => {
+									if (details.reason === "input-change") setDraft(text);
+								}}
+							>
+								<Combobox.TriggerMultipleWithInput
+									{...recipientInputProps}
+									placeholder="name@company.com"
+									value={recipients}
+									renderItem={(email: string) => (
+										<Combobox.Chip key={email} removeLabel={`Remove ${email}`}>
+											<Text
+												as="span"
+												tone={recipientErrors[email] ? "error" : undefined}
+											>
+												{email}
+											</Text>
+										</Combobox.Chip>
+									)}
+								/>
+							</Combobox>
+							<Text
+								as="p"
+								id="invite-recipients-help"
+								role="label"
+								tone="secondary"
+								className="m-0"
+							>
+								Separate addresses with Enter, commas, spaces, or new lines.
+							</Text>
+						</div>
+						<div className="grid gap-2">
+							<Label htmlFor="invite-role">Role</Label>
+							<Select
+								value={role}
+								onValueChange={(value) =>
+									setRole(value as Exclude<MemberRole, "owner">)
+								}
+								disabled={pending}
+							>
+								<SelectTrigger id="invite-role">
+									<SelectValue>{roleLabel(role)}</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{MANAGEABLE_ROLES.map((option) => (
+										<SelectItem key={option} value={option}>
+											{roleLabel(option)}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<Text as="p" role="label" tone="secondary" className="m-0">
+								Admins can manage workspace settings. Members can create and
+								configure resources. Viewers have read-only access.
+							</Text>
+						</div>
+						{composerError ? (
+							<Alert variant="destructive">
+								<AlertTitle>Check the recipients</AlertTitle>
+								<AlertDescription id="invite-recipients-error">
+									{composerError}
+								</AlertDescription>
+							</Alert>
+						) : null}
+						{Object.entries(recipientErrors).map(([email, message]) => (
+							<Alert key={email} variant="destructive">
+								<AlertTitle>{`Invitation not confirmed for ${email}`}</AlertTitle>
+								<AlertDescription>{message}</AlertDescription>
+							</Alert>
+						))}
+						{inviteMutation.isError ? (
+							<Alert
+								variant="destructive"
+								description={errorMessage(
+									inviteMutation.error,
+									"Invitations were sent but the member list could not be refreshed.",
 								)}
 							/>
-						</Combobox>
-						<Text
-							as="p"
-							id="invite-recipients-help"
-							role="label"
-							tone="secondary"
-							className="m-0"
-						>
-							Separate addresses with Enter, commas, spaces, or new lines.
-						</Text>
-					</div>
-					<div className="grid gap-2">
-						<Label htmlFor="invite-role">Role</Label>
-						<Select
-							value={role}
-							onValueChange={(value) =>
-								setRole(value as Exclude<MemberRole, "owner">)
-							}
-							disabled={pending}
-						>
-							<SelectTrigger id="invite-role">
-								<SelectValue>{roleLabel(role)}</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								{MANAGEABLE_ROLES.map((option) => (
-									<SelectItem key={option} value={option}>
-										{roleLabel(option)}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-						<Text as="p" role="label" tone="secondary" className="m-0">
-							Admins can manage workspace settings. Members can create and
-							configure resources. Viewers have read-only access.
-						</Text>
-					</div>
-					{composerError ? (
-						<Alert variant="destructive">
-							<AlertTitle>Check the recipients</AlertTitle>
-							<AlertDescription id="invite-recipients-error">
-								{composerError}
-							</AlertDescription>
-						</Alert>
-					) : null}
-					{Object.entries(recipientErrors).map(([email, message]) => (
-						<Alert key={email} variant="destructive">
-							<AlertTitle>{`Invitation not confirmed for ${email}`}</AlertTitle>
-							<AlertDescription>{message}</AlertDescription>
-						</Alert>
-					))}
-					{inviteMutation.isError ? (
-						<Alert
-							variant="destructive"
-							description={errorMessage(
-								inviteMutation.error,
-								"Invitations were sent but the member list could not be refreshed.",
-							)}
-						/>
-					) : null}
-					<DialogFooter>
-						<Button
-							disabled={pending}
-							onClick={onCancel}
-							type="button"
-							variant="outline"
-						>
-							Cancel
-						</Button>
-						<Button disabled={pending} type="submit">
-							{pending
-								? "Creating…"
-								: `Create ${recipients.length > 1 ? `${recipients.length} invitations` : "invitation"}`}
-						</Button>
-					</DialogFooter>
-				</form>
+						) : null}
+					</form>
+				</DialogBody>
+				<DialogFooter>
+					<Button
+						disabled={pending}
+						onClick={onCancel}
+						type="button"
+						variant="outline"
+					>
+						Cancel
+					</Button>
+					<Button disabled={pending} form={formId} type="submit">
+						{pending
+							? "Creating…"
+							: `Create ${recipients.length > 1 ? `${recipients.length} invitations` : "invitation"}`}
+					</Button>
+				</DialogFooter>
 			</DialogContent>
 		</Dialog>
 	);

@@ -281,7 +281,8 @@ export function UsageBudgets() {
 			{formOpen ? (
 				<ResponsiveFormSurface
 					title={version ? "Edit budget" : "Add a budget"}
-					description={`Choose what the budget applies to, what happens at the limit, and the spending limit in ${unit}.`}
+					description="Choose what to limit and what to do when spending reaches that limit."
+					contentClassName="md:max-w-xl"
 					mobileOpen={formOpen}
 					onMobileOpenChange={(open) => {
 						if (open) setFormOpen(true);
@@ -386,10 +387,14 @@ export function UsageBudgets() {
 								)}
 							</form.Field>
 						) : null}
-						<Button type="submit" disabled={save.isPending}>
+						<MutationError error={save.error} />
+						<Button
+							className="justify-self-start"
+							type="submit"
+							disabled={save.isPending}
+						>
 							{version ? "Save budget" : "Add budget"}
 						</Button>
-						<MutationError error={save.error} />
 					</form>
 				</ResponsiveFormSurface>
 			) : null}

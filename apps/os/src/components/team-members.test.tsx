@@ -74,10 +74,11 @@ it("keeps the invite dialog open and shows an alert when the member list refresh
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await act(async () => {
-			input
-				.closest("form")!
-				.querySelector<HTMLButtonElement>('[type="submit"]')!
-				.click();
+			const submit = input
+				.closest('[role="dialog"]')!
+				.querySelector<HTMLButtonElement>('[type="submit"]')!;
+			expect(submit.getAttribute("form")).toBe(input.closest("form")?.id);
+			input.closest("form")!.requestSubmit();
 		});
 
 		await vi.waitFor(async () => {

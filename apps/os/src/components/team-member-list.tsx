@@ -45,7 +45,7 @@ export function TeamMemberList({
 	identityEmail: string;
 	rolePending: boolean;
 	onRoleChange: (memberId: string, role: MemberRole) => void;
-	onAudit: (member: Member) => void;
+	onAudit: (member: Member, trigger: HTMLElement | null) => void;
 	onIdentify: (member: Member) => void;
 	onRemove: (member: Member) => void;
 	page: number;
