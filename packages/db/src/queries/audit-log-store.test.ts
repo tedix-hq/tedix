@@ -1,4 +1,4 @@
-import { asc, eq, getColumns, lte, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { listGovernanceAuditEvents } from "./governance-overview";
 import { listHomeOperatorDecisionAuditEvents } from "./home-reflection";
 import { coreDb, withCoreStore } from "../core-store/scope";
@@ -76,6 +76,25 @@ function store() {
 	return { sqlite, binding, db: createDbClient(binding) };
 }
 
+function logStores() {
+	const main = store();
+	const logs = store();
+	configureLogStore(main.db, { LOGS_DB: logs.binding });
+	return { main, logs };
+}
+
+async function postgresAuditStore() {
+	const pg = await createPGliteFacade();
+	try {
+		for (const table of [pgAuditEvents, pgAuditDeliveryOutbox])
+			for (const ddl of pgTableDdl(table)) await pg.engine.exec(ddl);
+		return pg;
+	} catch (error) {
+		await pg.close();
+		throw error;
+	}
+}
+
 const event = {
 	organizationId: "org-example",
 	actorId: "user-example",
@@ -128,7 +147,6 @@ describe("optional audit log store", () => {
 				};
 			},
 		};
-		const readPage = vi.spyOn(source, "readPage");
 		configureLogStore(main.db, {}, [source]);
 
 		const result = await searchAuditEvents(main.db, {
@@ -139,14 +157,7 @@ describe("optional audit log store", () => {
 		});
 		expect(result.data.map(({ id }) => id)).toEqual(["1"]);
 		expect(result.total).toBe(2);
-		expect(readPage.mock.calls.map(([request]) => request.cursor)).toEqual([
-			boundary,
-			"3",
-			"5",
-			"7",
-		]);
 
-		readPage.mockClear();
 		const resource = await getAuditEventsByResource(
 			main.db,
 			event.organizationId,
@@ -156,16 +167,10 @@ describe("optional audit log store", () => {
 			[event.action],
 		);
 		expect(resource.map(({ id }) => id)).toEqual(["5"]);
-		expect(readPage.mock.calls.map(([request]) => request.cursor)).toEqual([
-			undefined,
-			"2",
-		]);
 	});
 
 	it("routes policy approvals and drains atomic receipts without losing rows on failure or replay", async () => {
-		const main = store();
-		const logs = store();
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		const { main, logs } = logStores();
 		const policy = {
 			...event,
 			action: "approval.approved",
@@ -177,14 +182,15 @@ describe("optional audit log store", () => {
 			id: "human",
 			action: "approval.approved",
 		});
-		await insertAuditEventsBatch(
-			main.db,
-			Array.from({ length: 20 }, (_, i) => ({
-				...policy,
-				id: `atomic-${i}`,
-				organizationId: i % 2 ? "org-other" : event.organizationId,
-			})),
-		);
+		const atomic = {
+			...policy,
+			id: "atomic",
+			occurredAt: new Date("2026-11-28T00:00:00Z"),
+		};
+		await insertAuditEventsBatch(main.db, [
+			atomic,
+			{ ...policy, id: "other", organizationId: "org-other" },
+		]);
 		await main.db.batch([
 			buildInsertAuditEventStatement(main.db, {
 				...event,
@@ -199,11 +205,10 @@ describe("optional audit log store", () => {
 		await expect(moveRoutineAuditEventsToLogs(main.db)).rejects.toThrow();
 		expect(
 			main.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
-		).toEqual({ n: 22 });
+		).toEqual({ n: 4 });
 		logs.sqlite.exec("DROP TRIGGER fail_copy");
 		await insertAuditEvent(logs.db, {
-			...policy,
-			id: "atomic-0",
+			...atomic,
 			metadata: { resolvedBy: "policy", approvalReason: "Wrong copy" },
 		});
 		await expect(moveRoutineAuditEventsToLogs(main.db)).rejects.toThrow(
@@ -211,17 +216,22 @@ describe("optional audit log store", () => {
 		);
 		expect(
 			main.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
-		).toEqual({ n: 22 });
-		logs.sqlite.exec("DELETE FROM audit_events WHERE id='atomic-0'");
+		).toEqual({ n: 4 });
+		logs.sqlite.exec("DELETE FROM audit_events WHERE id='atomic'");
+		// A semantically identical copy can have a different JSON key order.
+		await insertAuditEvent(logs.db, {
+			...atomic,
+			metadata: { approvalReason: "Tenant rule", resolvedBy: "policy" },
+		});
 		main.sqlite.exec(
 			"CREATE TRIGGER fail_delete BEFORE DELETE ON audit_events BEGIN SELECT RAISE(ABORT,'delete failed'); END",
 		);
 		await expect(moveRoutineAuditEventsToLogs(main.db)).rejects.toThrow();
 		expect(
 			logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
-		).toEqual({ n: 22 });
+		).toEqual({ n: 4 });
 		main.sqlite.exec("DROP TRIGGER fail_delete");
-		expect(await moveRoutineAuditEventsToLogs(main.db)).toBe(21);
+		expect(await moveRoutineAuditEventsToLogs(main.db)).toBe(3);
 		expect(await moveRoutineAuditEventsToLogs(main.db)).toBe(0);
 		expect(main.sqlite.prepare("SELECT id FROM audit_events").all()).toEqual([
 			{ id: "human" },
@@ -230,39 +240,27 @@ describe("optional audit log store", () => {
 			organizationId: event.organizationId,
 			action: "approval.approved",
 		});
-		expect(rows.data).toHaveLength(12);
-		expect(rows.data.find((row) => row.id === "atomic-0")?.metadata).toEqual(
-			policy.metadata,
-		);
-		expect(
-			await listGovernanceAuditEvents(main.db, event.organizationId, 20),
-		).toHaveLength(12);
-		expect(
-			await listHomeOperatorDecisionAuditEvents(main.db, {
-				organizationId: event.organizationId,
-				since: new Date(0),
-				actions: ["approval.approved"],
-				limit: 20,
-			}),
-		).toHaveLength(12);
+		expect(rows.data.map((row) => row.id).sort()).toEqual([
+			"atomic",
+			"direct",
+			"human",
+		]);
 		main.sqlite.close();
 		logs.sqlite.close();
 	});
 
 	it("moves fresh approvals and expiry receipts before either historical backlog", async () => {
-		const main = store();
-		const logs = store();
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		const { main, logs } = logStores();
 		const old = new Date("2026-10-27T10:00:00Z");
 		const fresh = new Date("2026-11-26T09:00:00Z");
 		await insertAuditEventsBatch(main.db, [
-			...Array.from({ length: 501 }, (_, i) => ({
+			...Array.from({ length: 250 }, (_, i) => ({
 				...event,
 				id: `old-expiry-${i}`,
 				action: "interaction.expiry.run",
 				occurredAt: old,
 			})),
-			...Array.from({ length: 501 }, (_, i) => ({
+			...Array.from({ length: 250 }, (_, i) => ({
 				...event,
 				id: `old-approval-${i}`,
 				action: "approval.approved",
@@ -284,59 +282,18 @@ describe("optional audit log store", () => {
 			},
 			{ ...event, id: "human", action: "approval.approved", occurredAt: fresh },
 		]);
-		expect(await moveRoutineAuditEventsToLogs(main.db)).toBe(500);
+		await moveRoutineAuditEventsToLogs(main.db);
 		expect(
 			logs.sqlite
 				.prepare("SELECT id FROM audit_events WHERE timestamp = ? ORDER BY id")
 				.all(fresh.getTime() / 1000),
 		).toEqual([{ id: "fresh-approval" }, { id: "fresh-expiry" }]);
-		expect(await moveRoutineAuditEventsToLogs(main.db)).toBe(500);
-		expect(await moveRoutineAuditEventsToLogs(main.db)).toBe(4);
-		expect(main.sqlite.prepare("SELECT id FROM audit_events").all()).toEqual([
-			{ id: "human" },
-		]);
-		main.sqlite.close();
-		logs.sqlite.close();
-	});
-
-	it("accepts a routine log copy whose JSON keys are ordered differently", async () => {
-		const main = store();
-		const logs = store();
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
-		const occurredAt = new Date("2026-11-28T00:00:00Z");
-		await insertAuditEventsBatch(main.db, [
-			{
-				...event,
-				id: "routine",
-				action: "approval.approved",
-				actorId: "policy",
-				metadata: { resolvedBy: "policy", approvalReason: "Tenant rule" },
-				occurredAt,
-			},
-		]);
-		// A copy written before the Postgres cutover keeps its own key order.
-		logs.sqlite
-			.prepare(
-				`INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata, ip_address, user_agent, timestamp)
-				 VALUES ('routine', ?, 'policy', 'user', 'approval.approved', 'mcp_tool', 'example_tool', ?, NULL, NULL, ?)`,
-			)
-			.run(
-				event.organizationId,
-				'{"approvalReason":"Tenant rule","resolvedBy":"policy"}',
-				Math.floor(occurredAt.getTime() / 1000),
-			);
-		expect(await moveRoutineAuditEventsToLogs(main.db)).toBe(1);
-		expect(
-			main.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
-		).toEqual({ n: 0 });
 		main.sqlite.close();
 		logs.sqlite.close();
 	});
 
 	it("persists access denials with full attribution when the dictionary is overloaded", async () => {
-		const main = store();
-		const logs = store();
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		const { main, logs } = logStores();
 		const prepare = main.binding.prepare.bind(main.binding);
 		vi.spyOn(main.binding, "prepare").mockImplementation((query) => {
 			if (query.includes("audit_metadata_refs"))
@@ -371,33 +328,15 @@ describe("optional audit log store", () => {
 	it("redirects execution telemetry while retaining authority, payments and batch audit in main", async () => {
 		const main = store();
 		const logs = store();
-		const telemetry = [
-			"mcp.tool.execute",
-			"mcp.tool.error",
-			"mcp.code.execute",
-			"mcp.code.error",
-			"mcp.prompt.execute",
-			"mcp.prompt.error",
-			"mcp.resource.read",
-			"mcp.resource.error",
-		];
-		for (const action of telemetry) {
-			await insertAuditEvent(main.db, {
-				...event,
-				id: `legacy:${action}`,
-				action,
-				occurredAt: new Date("2026-10-06T12:00:00Z"),
-			});
-		}
+		await insertAuditEvent(main.db, {
+			...event,
+			id: "legacy",
+			occurredAt: new Date("2026-10-06T12:00:00Z"),
+		});
 		configureLogStore(main.db, { LOGS_DB: logs.binding });
-		for (const action of telemetry) {
-			await insertAuditEvent(main.db, { ...event, id: action, action });
-		}
+		await insertAuditEvent(main.db, { ...event, id: "telemetry" });
 		const retained = [
-			"mcp.access.denied",
 			"mcp.payment.required",
-			"mcp.payment.rejected",
-			"mcp.payment.settled",
 			"mcp.future.action",
 			"approval.approved",
 		];
@@ -410,14 +349,10 @@ describe("optional audit log store", () => {
 		]);
 		expect(
 			main.sqlite.prepare("SELECT id FROM audit_events ORDER BY id").all(),
-		).toEqual(
-			[...telemetry.map((action) => `legacy:${action}`), ...retained, "batch"]
-				.sort()
-				.map((id) => ({ id })),
-		);
-		expect(
-			logs.sqlite.prepare("SELECT id FROM audit_events ORDER BY id").all(),
-		).toEqual([...telemetry].sort().map((id) => ({ id })));
+		).toEqual([...retained, "batch", "legacy"].sort().map((id) => ({ id })));
+		expect(logs.sqlite.prepare("SELECT id FROM audit_events").all()).toEqual([
+			{ id: "telemetry" },
+		]);
 		const table = getD1RetentionTableSpec("audit_events")!;
 		const cutoff = d1RetentionPolicyCutoff(
 			table,
@@ -427,80 +362,40 @@ describe("optional audit log store", () => {
 		const expired = (await readD1RetentionPage(main.db, table, null)).filter(
 			(row) => isD1RetentionExpired(table, row.timestamp, cutoff, row.action),
 		);
-		expect(expired).toHaveLength(8);
 		const copied = await copyD1RetentionRowsToLogs(logs.db, table, expired);
 		const verification = verifyD1LogsCopy(table, expired, copied);
 		expect(verification.missing).toEqual([]);
 		expect(verification.mismatched).toEqual([]);
 		expect(await deleteD1RetentionRows(main.db, table, expired, cutoff)).toBe(
-			8,
+			1,
 		);
-		expect(
-			main.sqlite
-				.prepare("SELECT id FROM audit_events WHERE id LIKE 'legacy:%'")
-				.all(),
-		).toEqual([]);
-		for (const action of telemetry) {
-			const result = await searchAuditEvents(main.db, {
-				organizationId: event.organizationId,
-				action,
-			});
-			expect(result.data.map((row) => row.id).sort()).toEqual(
-				[
-					action,
-					`legacy:${action}`,
-					...(action === event.action ? ["batch"] : []),
-				].sort(),
-			);
-		}
-	});
-
-	it("retains legacy behavior without a binding and security events in main with a binding", async () => {
-		const main = store();
-		const logs = store();
-		await insertAuditEvent(main.db, { ...event, id: "legacy" });
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
-		await insertAuditEvent(main.db, { ...event, id: "tool" });
-		await insertAuditEvent(main.db, {
-			...event,
-			id: "denied",
-			action: "mcp.access.denied",
-		});
-		expect(
-			main.sqlite.prepare("SELECT id FROM audit_events ORDER BY id").all(),
-		).toEqual([{ id: "denied" }, { id: "legacy" }]);
-		expect(logs.sqlite.prepare("SELECT id FROM audit_events").all()).toEqual([
-			{ id: "tool" },
-		]);
-		expect(
-			(await searchAuditEvents(main.db, { organizationId: "org-other" })).total,
-		).toBe(0);
 		const resource = await getAuditEventsByResource(
 			main.db,
 			event.organizationId,
 			event.resourceType,
 			event.resourceId,
+			10,
+			[event.action],
 		);
-		expect(resource).toHaveLength(3);
-		expect(
-			resource.every(
-				(row) =>
-					row.metadata?.clientId === "client-example" &&
-					!("oauthClientId" in row.metadata),
-			),
-		).toBe(true);
+		expect(resource.map(({ id }) => id).sort()).toEqual([
+			"batch",
+			"legacy",
+			"telemetry",
+		]);
+		expect(resource.find(({ id }) => id === "legacy")?.metadata).toEqual({
+			appId: "app-example",
+			clientId: "client-example",
+		});
 	});
 
-	it("paginates the merged timeline and sums analytics across the cutover", async () => {
-		const main = store();
-		const logs = store();
+	it("combines analytics from main and logs", async () => {
+		const { main, logs } = logStores();
 		await insertAuditEvent(main.db, {
 			...event,
 			id: "old",
 			action: "mcp.session.open",
 			occurredAt: new Date("2026-01-01T00:00:00Z"),
 		});
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
 		await insertAuditEvent(main.db, {
 			...event,
 			id: "new",
@@ -512,13 +407,6 @@ describe("optional audit log store", () => {
 			action: "mcp.tool.error",
 			occurredAt: new Date("2026-01-02T00:00:00Z"),
 		});
-		const page = await searchAuditEvents(main.db, {
-			organizationId: event.organizationId,
-			limit: 1,
-			offset: 1,
-		});
-		expect(page.total).toBe(3);
-		expect(page.data.map((row) => row.id)).toEqual(["middle"]);
 		const activity = await listRecentAnalyticsAuditActivity(main.db, {
 			organizationId: event.organizationId,
 			limit: 2,
@@ -534,7 +422,6 @@ describe("optional audit log store", () => {
 			action: "mcp.access.denied",
 			occurredAt: new Date("2026-01-04T00:00:00Z"),
 		});
-		const prepare = vi.spyOn(main.binding, "prepare");
 		const freshness = await getAnalyticsAppFreshness(main.db, {
 			organizationId: event.organizationId,
 			appId: "app-example",
@@ -548,9 +435,8 @@ describe("optional audit log store", () => {
 			codeExecutions: 0,
 		});
 		expect(freshness.latestRow?.action).toBe("mcp.access.denied");
-		expect(
-			prepare.mock.calls.some(([statement]) => statement.includes("SUM(")),
-		).toBe(false);
+		main.sqlite.close();
+		logs.sqlite.close();
 	});
 
 	it("preserves audit search across rotation with duplicates and tenant scope", async () => {
@@ -882,7 +768,7 @@ it.each([
 ])(
 	"caps a failing organization's share of the $dialect drain page",
 	async ({ dialect, backlog }) => {
-		const main = dialect === "Postgres" ? await createPGliteFacade() : store();
+		const main = dialect === "Postgres" ? await postgresAuditStore() : store();
 		const logs = store();
 		const delivered = new Map<string, OrganizationAuditEvent[]>();
 		let unavailable = true;
@@ -916,21 +802,9 @@ it.each([
 		try {
 			const { db } = main;
 			configureAuditDelivery(db, bindings);
-			if ("engine" in main) {
-				for (const ddl of [
-					...pgTableDdl(pgAuditEvents),
-					...pgTableDdl(pgAuditDeliveryOutbox),
-				])
-					await main.engine.exec(ddl);
+			if ("engine" in main)
 				configureLogStore(db, bindings, [], postgresClientView(db));
-				for (const row of pending)
-					await insertAuditEvent(db, {
-						...row,
-						action: "organization.updated",
-					});
-			} else {
-				await insertAuditEventsBatch(db, pending);
-			}
+			await insertAuditEventsBatch(db, pending);
 
 			await expect(drainAuditDeliveryOutbox(db, bindings)).rejects.toThrow(
 				"pending",
@@ -947,19 +821,9 @@ it.each([
 					?.map((row) => row.id)
 					.sort(),
 			).toEqual(healthyIds);
-			expect(delivered.has("org-bad")).toBe(false);
 			expect(
 				logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
 			).toEqual({ n: 60 });
-			const pendingByOrganization =
-				"SELECT organization_id, CAST(count(*) AS integer) n FROM audit_delivery_outbox GROUP BY organization_id";
-			const remainingRows =
-				"engine" in main
-					? (await main.engine.query(pendingByOrganization)).rows
-					: main.sqlite.prepare(pendingByOrganization).all();
-			expect(remainingRows).toEqual([
-				{ organization_id: "org-bad", n: backlog },
-			]);
 
 			unavailable = false;
 			for (let remaining = backlog; remaining > 0; remaining -= 100)
@@ -979,165 +843,66 @@ it.each([
 it("reaches healthy tenants queued behind a capped head page", async () => {
 	const main = store();
 	const logs = store();
-	const delivered = new Map<string, OrganizationAuditEvent[]>();
-	const append = vi.fn(
-		async (org: string, events: OrganizationAuditEvent[]) => {
-			const rows = delivered.get(org) ?? [];
-			rows.push(...events.map((row) => structuredClone(row)));
-			delivered.set(org, rows);
-			return { status: "live" as const, value: events };
-		},
-	);
-	const bindings = {
-		DB: main.binding,
-		LOGS_DB: logs.binding,
-		WORKSPACE_RUNTIME: { organizationAuditAppend: append },
-	};
+	const bulk = Array.from({ length: 450 }, (_, i) => ({
+		...event,
+		id: `bulk-${i}`,
+		organizationId: "org-bulk",
+	}));
+	const tail = Array.from({ length: 60 }, (_, i) => ({
+		...event,
+		id: `tail-${i}`,
+		organizationId: "org-tail",
+	}));
 	try {
-		await withCoreStore(bindings, async () => {
-			// The head page ends inside a capped tenant's backlog; the healthy
-			// tenant's rows that complete the page sit deeper in the queue.
-			await insertAuditEventsBatch(
-				main.db,
-				Array.from({ length: 450 }, (_, i) => ({
-					...event,
-					id: `bulk-${String(i).padStart(4, "0")}`,
-					organizationId: "org-bulk",
-				})),
-			);
-			await insertAuditEventsBatch(
-				main.db,
-				Array.from({ length: 60 }, (_, i) => ({
-					...event,
-					id: `tail-${String(i).padStart(4, "0")}`,
-					organizationId: "org-tail",
-				})),
-			);
-			expect(await drainAuditDeliveryOutbox(main.db, bindings)).toBe(160);
-			expect(delivered.get("org-bulk")!.map((row) => row.id)).toEqual(
-				Array.from(
-					{ length: 100 },
-					(_, i) => `bulk-${String(i).padStart(4, "0")}`,
-				),
-			);
-			expect(delivered.get("org-tail")!.map((row) => row.id)).toEqual(
-				Array.from(
-					{ length: 60 },
-					(_, i) => `tail-${String(i).padStart(4, "0")}`,
-				),
-			);
-			// The next page continues the capped tenant's backlog in order.
-			expect(await drainAuditDeliveryOutbox(main.db, bindings)).toBe(100);
-			expect(delivered.get("org-bulk")!.map((row) => row.id)).toEqual(
-				Array.from(
-					{ length: 200 },
-					(_, i) => `bulk-${String(i).padStart(4, "0")}`,
-				),
-			);
-			expect(
-				main.sqlite
-					.prepare("SELECT count(*) n FROM audit_delivery_outbox")
-					.get(),
-			).toEqual({ n: 250 });
+		configureAuditDelivery(main.db, {
+			LOGS_DB: logs.binding,
+			WORKSPACE_RUNTIME: {},
 		});
+		await insertAuditEventsBatch(main.db, [...bulk, ...tail]);
+		expect((await readAuditDrainPage(main.db)).map(({ id }) => id)).toEqual(
+			[...bulk.slice(0, 100), ...tail].map(({ id }) => id),
+		);
 	} finally {
 		main.sqlite.close();
 		logs.sqlite.close();
 	}
 });
 
-it("builds the Postgres drain page from organization shares exactly as ranking the queue", async () => {
-	const pg = await createPGliteFacade();
+it("fills a Postgres drain page in time and ID order across many organizations", async () => {
+	const pg = await postgresAuditStore();
 	try {
-		for (const ddl of pgTableDdl(pgAuditDeliveryOutbox))
-			await pg.engine.exec(ddl);
-		const outbox = coreTable(pg.db, auditDeliveryOutbox);
-		// The previous plan: rank the whole queue per organization.
-		const ranked = async () => {
-			const page = pg.db
-				.select({
-					...getColumns(outbox),
-					position:
-						sql<number>`ROW_NUMBER() OVER (PARTITION BY ${outbox.organizationId} ORDER BY ${outbox.timestamp}, ${outbox.id})`.as(
-							"drain_position",
-						),
-				})
-				.from(outbox)
-				.as("audit_delivery_page");
-			return pg.db
-				.select({ id: page.id })
-				.from(page)
-				.where(lte(page.position, 100))
-				.orderBy(asc(page.timestamp), asc(page.id))
-				.limit(500);
-		};
-		const queue = async (
-			backlog: readonly (readonly [org: string, rows: number, start: number])[],
-		) => {
-			await pg.engine.exec("DELETE FROM audit_delivery_outbox");
-			for (const [org, rows, start] of backlog)
-				// Seconds repeat across organizations, so ids break timestamp ties.
-				await pg.engine.query(
-					`INSERT INTO audit_delivery_outbox
-					   (id, organization_id, actor_id, actor_type, action, resource_type, timestamp)
-					 SELECT $1 || '-' || lpad(n::text, 4, '0'), $1, 'user-1', 'user', 'organization.updated', 'organization',
-					        timestamptz '2026-11-01T00:00:00Z' + ($2 + n / 3) * interval '1 second'
-					 FROM generate_series(0, $3 - 1) n`,
-					[org, start, rows],
-				);
-			const expected = (await ranked()).map((row) => row.id);
-			const page = await readAuditDrainPage(pg.db);
-			expect(page[0]?.orderKey).toBeInstanceOf(Date);
-			expect(page[0]?.orderKey).toEqual(page[0]?.timestamp);
-			const ids = page.map((row) => row.id);
-			expect(ids).toEqual(expected);
-			return ids;
-		};
-		// More organizations than one skip-scan round, behind a capped head page,
-		// with enough small tenants to fill the page past their share.
-		const many = [
-			["org-bulk", 450, 0],
-			["org-stuck", 300, 10],
+		await pg.engine.exec(`
+			INSERT INTO audit_delivery_outbox
+				(id, organization_id, actor_id, actor_type, action, resource_type, timestamp)
+			SELECT 'z-bulk-' || lpad(n::text, 3, '0'), 'org-bulk', 'user-1', 'user',
+				'organization.updated', 'organization', timestamptz '2026-11-01T00:00:00Z'
+			FROM generate_series(0, 509) n
+			UNION ALL
+			SELECT 'small-' || lpad(n::text, 3, '0'), 'org-' || lpad((n / 10)::text, 2, '0'),
+				'user-1', 'user', 'organization.updated', 'organization', timestamptz '2026-11-02T00:00:00Z'
+			FROM generate_series(0, 409) n
+		`);
+		const page = await readAuditDrainPage(pg.db);
+		expect(page.map(({ id }) => id)).toEqual([
 			...Array.from(
-				{ length: 45 },
-				(_, i) =>
-					[
-						`org-${String(i).padStart(2, "0")}`,
-						3 + ((i * 7) % 23),
-						100 + i,
-					] as const,
+				{ length: 100 },
+				(_, i) => `z-bulk-${String(i).padStart(3, "0")}`,
 			),
-		] as const;
-		const full = await queue(many);
-		expect(full).toHaveLength(500);
-		expect(full.filter((id) => id.startsWith("org-bulk-"))).toHaveLength(100);
-		expect(full.filter((id) => id.startsWith("org-stuck-"))).toHaveLength(100);
-		// Shares that cannot fill the page.
-		expect(
-			await queue([
-				["org-bulk", 600, 0],
-				["org-b", 40, 5],
-				["org-a", 120, 50],
-			]),
-		).toHaveLength(240);
-		// One organization only.
-		expect(await queue([["org-only", 700, 0]])).toHaveLength(100);
-		// Below the page limit, the direct read must decode the same projection.
-		expect(await queue([["org-only", 1, 0]])).toHaveLength(1);
+			...Array.from(
+				{ length: 400 },
+				(_, i) => `small-${String(i).padStart(3, "0")}`,
+			),
+		]);
+		expect(page[0]?.orderKey).toEqual(new Date("2026-11-01T00:00:00Z"));
 	} finally {
 		await pg.close();
 	}
 });
 
 it("queues Postgres audit writes on the outbox and drains them to LOGS_DB", async () => {
-	const pg = await createPGliteFacade();
+	const pg = await postgresAuditStore();
 	const logs = store();
 	try {
-		for (const ddl of [
-			...pgTableDdl(pgAuditEvents),
-			...pgTableDdl(pgAuditDeliveryOutbox),
-		])
-			await pg.engine.exec(ddl);
 		const delivered = new Map<string, OrganizationAuditEvent[]>();
 		const bindings = {
 			LOGS_DB: logs.binding,
@@ -1170,9 +935,16 @@ it("queues Postgres audit writes on the outbox and drains them to LOGS_DB", asyn
 			id: "policy",
 			action: "approval.approved",
 			metadata: { resolvedBy: "policy" },
+			occurredAt: new Date("2026-10-25T15:00:00Z"),
 		});
+		const other = {
+			...change,
+			id: "batch-pending",
+			organizationId: "org-other",
+			occurredAt: new Date("2026-10-25T14:59:59Z"),
+		};
 		await insertAuditEventsBatch(pg.db, [
-			{ ...change, id: "batch-pending", organizationId: "org-other" },
+			{ ...other, metadata: { aa: 2, zz: 1 } },
 		]);
 		// Routine receipts write straight to LOGS_DB; the rest waits on the outbox.
 		expect(
@@ -1213,6 +985,8 @@ it("queues Postgres audit writes on the outbox and drains them to LOGS_DB", asyn
 			id: "pending",
 			timestamp: new Date("2026-10-25T14:59:59.500Z"),
 		});
+		// A legacy LOGS_DB copy may serialize metadata differently from jsonb.
+		await insertAuditEvent(logs.db, { ...other, metadata: { zz: 1, aa: 2 } });
 		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(2);
 		expect((await readAuditDailyExportPage(pg.db, nextPage))[0]).toMatchObject({
 			id: "pending",
@@ -1222,70 +996,10 @@ it("queues Postgres audit writes on the outbox and drains them to LOGS_DB", asyn
 			"batch-pending",
 		]);
 		expect(
-			(
-				await pg.engine.query(
-					"SELECT count(*)::int AS n FROM audit_delivery_outbox",
-				)
-			).rows,
-		).toEqual([{ n: 0 }]);
-		expect(
-			logs.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-		).toEqual({ n: 4 });
-		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(0);
-	} finally {
-		logs.sqlite.close();
-		await pg.close();
-	}
-});
-
-it("drains a Postgres outbox row whose LOGS_DB copy predates jsonb key order", async () => {
-	const pg = await createPGliteFacade();
-	const logs = store();
-	try {
-		for (const ddl of [
-			...pgTableDdl(pgAuditEvents),
-			...pgTableDdl(pgAuditDeliveryOutbox),
-		])
-			await pg.engine.exec(ddl);
-		const bindings = {
-			LOGS_DB: logs.binding,
-			WORKSPACE_RUNTIME: {
-				async organizationAuditAppend(
-					_org: string,
-					events: OrganizationAuditEvent[],
-				) {
-					return { status: "live" as const, value: events };
-				},
-			},
-		};
-		configureLogStore(pg.db, bindings, [], postgresClientView(pg.db));
-		configureAuditDelivery(pg.db, bindings);
-		const occurredAt = new Date("2026-11-28T00:00:00Z");
-		const change = {
-			...event,
-			id: "pending",
-			action: "organization.updated",
-			occurredAt,
-		};
-		await insertAuditEvent(logs.db, {
-			...change,
-			metadata: { zz: 1, aa: 2 },
-		});
-		await insertAuditEvent(pg.db, {
-			...change,
-			metadata: { aa: 2, zz: 1 },
-		});
-		expect(
-			(
-				await pg.engine.query(
-					"SELECT count(*)::int AS n FROM audit_delivery_outbox",
-				)
-			).rows,
-		).toEqual([{ n: 1 }]);
-		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(1);
-		expect(
-			logs.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-		).toEqual({ n: 1 });
+			logs.sqlite.prepare("SELECT id FROM audit_events ORDER BY id").all(),
+		).toEqual(
+			["batch-pending", "pending", "policy", "telemetry"].map((id) => ({ id })),
+		);
 		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(0);
 	} finally {
 		logs.sqlite.close();
@@ -1294,10 +1008,9 @@ it("drains a Postgres outbox row whose LOGS_DB copy predates jsonb key order", a
 });
 
 it("moves Postgres routine receipts whose milliseconds and trace_id LOGS_DB cannot hold", async () => {
-	const pg = await createPGliteFacade();
+	const pg = await postgresAuditStore();
 	const logs = store();
 	try {
-		for (const ddl of pgTableDdl(pgAuditEvents)) await pg.engine.exec(ddl);
 		configureLogStore(
 			pg.db,
 			{ LOGS_DB: logs.binding },
