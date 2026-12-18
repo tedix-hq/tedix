@@ -296,6 +296,7 @@ function InboundConsentSignIn({ onSignedIn }: { onSignedIn: () => void }) {
 	const [password, setPassword] = useState(false);
 	const [context, setContext] = useState<DescopeByosContext | undefined>();
 	const sendCode = async (address: string) => {
+		setContext(undefined);
 		const result = await descope.otp.signIn.email(address);
 		if (result.ok) return true;
 		if (result.error?.errorCode !== "E062108") throw new Error("Code not sent");
@@ -324,7 +325,6 @@ function InboundConsentSignIn({ onSignedIn }: { onSignedIn: () => void }) {
 					interactions={{ email: "email" }}
 					next={async (_interaction, form) => {
 						const address = String(form.email ?? "").trim();
-						setContext(undefined);
 						if (await sendCode(address)) setEmail(address);
 					}}
 				/>
@@ -347,9 +347,11 @@ function InboundConsentSignIn({ onSignedIn }: { onSignedIn: () => void }) {
 			description="Verify your email to continue reviewing this access request."
 		>
 			<TedixByosOtpScreen
+				context={context}
 				interactions={CONSENT_SIGN_IN_OTP_INTERACTIONS}
 				next={async (interaction, form) => {
 					if (interaction === CONSENT_SIGN_IN_OTP_INTERACTIONS.back) {
+						setContext(undefined);
 						setEmail(null);
 						return;
 					}

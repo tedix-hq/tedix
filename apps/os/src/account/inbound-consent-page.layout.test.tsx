@@ -199,6 +199,35 @@ afterEach(() => {
 	window.history.replaceState({}, "", "/");
 });
 
+it("shows the unknown-email error when resending a consent sign-in code", async () => {
+	descopeMock.refresh.mockReset().mockResolvedValue({ ok: false });
+	descopeMock.otp.signIn.email
+		.mockResolvedValueOnce({ ok: true })
+		.mockResolvedValueOnce({ ok: false, error: { errorCode: "E062108" } })
+		.mockResolvedValueOnce({ ok: true });
+	await act(async () => renderConsentPage());
+	const email = container.querySelector<HTMLInputElement>(
+		'input[type="email"]',
+	)!;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)?.set?.call(email, "member@example.test");
+		email.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await clickButton("Continue with email");
+	expect(container.textContent).toContain("Check your email");
+
+	await clickButton("Resend code");
+	expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+		"No Tedix account uses this email address",
+	);
+
+	await clickButton("Resend code");
+	expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
 it("offers a permission check retry without an application ID", async () => {
 	const retryRoleCheck = vi.fn();
 	await act(async () => {
