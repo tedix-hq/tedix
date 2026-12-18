@@ -28,37 +28,40 @@ export async function recordDetachedKernelFailure(
 			},
 		});
 		if (!transitioned) return;
-		await insertKernelRuntimeEvent(context, {
-			organizationId: input.organizationId,
-			conversationId: input.conversationId,
-			runId: input.runId,
-			messageId: input.assistantMessageId,
-			kind: "message.completed",
-			payload: {
-				role: "assistant",
-				content: INTERRUPTION_MESSAGE,
-				channel: "home",
-			},
-			createdAt: now,
-		});
-		await insertKernelRuntimeEvent(context, {
-			organizationId: input.organizationId,
-			conversationId: input.conversationId,
-			runId: input.runId,
-			messageId: input.assistantMessageId,
-			kind: "run.failed",
-			payload: { status: "failed", error: INTERRUPTION_MESSAGE },
-			createdAt: now,
-		});
-		await settleKernelSubmission(context.db, {
-			runId: input.runId,
-			organizationId: input.organizationId,
-			conversationId: input.conversationId,
-			outcome: "failed",
-			error: INTERRUPTION_MESSAGE,
-		});
+		try {
+			await insertKernelRuntimeEvent(context, {
+				organizationId: input.organizationId,
+				conversationId: input.conversationId,
+				runId: input.runId,
+				messageId: input.assistantMessageId,
+				kind: "message.completed",
+				payload: {
+					role: "assistant",
+					content: INTERRUPTION_MESSAGE,
+					channel: "home",
+				},
+				createdAt: now,
+			});
+			await insertKernelRuntimeEvent(context, {
+				organizationId: input.organizationId,
+				conversationId: input.conversationId,
+				runId: input.runId,
+				messageId: input.assistantMessageId,
+				kind: "run.failed",
+				payload: { status: "failed", error: INTERRUPTION_MESSAGE },
+				createdAt: now,
+			});
+		} finally {
+			await settleKernelSubmission(context.db, {
+				runId: input.runId,
+				organizationId: input.organizationId,
+				conversationId: input.conversationId,
+				outcome: "failed",
+				error: INTERRUPTION_MESSAGE,
+			});
+		}
 	} catch (error) {
-		console.warn("[kernel] interrupted turn settlement failed", {
+		console.warn("[kernel] could not fully record interrupted turn", {
 			runId: input.runId,
 			exception: safeExceptionTopology(error),
 		});

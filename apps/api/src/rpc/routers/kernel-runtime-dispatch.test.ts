@@ -556,9 +556,15 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		expect(db.runs[0]?.status).toBe("running");
 	});
 
-	it.each(["running", "completed", "canceled", "requires_approval"] as const)(
-		"settles a late DO rejection only while the run is active (%s), without replay",
-		async (statusAtRejection) => {
+	it.each([
+		["running", false],
+		["running", true],
+		["completed", false],
+		["canceled", false],
+		["requires_approval", false],
+	] as const)(
+		"handles a late DO rejection without replay (status: %s, event inserts fail: %s)",
+		async (statusAtRejection, failEventInserts) => {
 			kernelRuntimeTestHooks.setKernelTurnSoftDeadlineForTest(25);
 			const db = createKernelRuntimeDb();
 			const context = createContext(db) as BaseContext & {
@@ -590,6 +596,9 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 			expect(inlineKernel).not.toHaveBeenCalled();
 			const eventCountAtAck = db.events.length;
 			db.runs[0]!.status = statusAtRejection;
+			if (failEventInserts) {
+				db.controls.kernelEventInsertError = new Error("event insert failed");
+			}
 
 			// A late rejection (after the deadline ack) must not trigger the inline
 			// fallback — the ack already told the caller to poll, and the turn may
@@ -603,19 +612,21 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 			if (statusAtRejection === "running") {
 				expect(db.runs[0]?.status).toBe("failed");
 				expect(db.runs[0]?.progressLabel).toBe("Interrupted");
-				expect(
-					db.events.slice(eventCountAtAck).map((event) => event.kind),
-				).toContain("run.failed");
-				expect(
-					db.events.slice(eventCountAtAck).map((event) => event.kind),
-				).toContain("message.completed");
 				expect(db.submissionSettleCalls).toContainEqual({
 					submissionId: "sub:home-do-late-error-1",
 					outcome: "failed",
 				});
-				expect(JSON.stringify(db.events.slice(eventCountAtAck))).not.toContain(
-					"late durable object failure",
-				);
+				const interruptionEvents = db.events.slice(eventCountAtAck);
+				if (failEventInserts) {
+					expect(interruptionEvents).toHaveLength(0);
+				} else {
+					const kinds = interruptionEvents.map((event) => event.kind);
+					expect(kinds).toContain("run.failed");
+					expect(kinds).toContain("message.completed");
+					expect(JSON.stringify(interruptionEvents)).not.toContain(
+						"late durable object failure",
+					);
+				}
 			} else {
 				expect(db.events).toHaveLength(eventCountAtAck);
 				expect(db.runs[0]?.status).toBe(statusAtRejection);
