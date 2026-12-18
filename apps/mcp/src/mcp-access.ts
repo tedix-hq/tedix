@@ -2,10 +2,7 @@ import { delegatedWorkToolDenied } from "@tedix/auth/delegated-mcp-token";
 import { gatewayAuthError } from "./gateway-auth-error";
 import { hasScope, toolToScope } from "@tedix/mcp-shared/auth/scopes";
 import { collectAdvertisedScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
-import {
-	buildWwwAuthenticate,
-	shouldEnforceTenantMatchForOAuth,
-} from "./auth-helpers";
+import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { type MultiOrgMcpSelection } from "./human-mcp-grant";
 import {
 	extractRequiredScopes,
@@ -34,6 +31,17 @@ import {
  */
 
 const log = createMcpLogger("mcp.router");
+
+function shouldEnforceTenantMatchForOAuth(
+	headers: Pick<Headers, "get">,
+	payload: { entityType?: unknown } | null,
+): boolean {
+	if (headers.get("x-tedix-auth-type") !== "oauth") return false;
+	if (headers.get("x-tedix-auth-credential-mode") === "aih-m2m") {
+		return false;
+	}
+	return payload?.entityType !== "tedi";
+}
 
 // =============================================================================
 // policy-based scope extraction

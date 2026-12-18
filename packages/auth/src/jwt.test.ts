@@ -21,9 +21,7 @@ describe("JWT token type detection", () => {
 	// "not overtly a tedi token," not "affirmatively a human" — the same
 	// failure shape the gate fix itself closed elsewhere. `isM2MToken` assumes
 	// a machine client-credentials token never carries `sub`, but Descope's own
-	// AIH M2M payload shape is not guaranteed to honor that (see
-	// `shouldAttemptAihM2mScopeHydration` in apps/mcp/src/auth-helpers.ts, which
-	// keys off `client_id` + no `email` instead of `sub`). A token shaped like
+	// AIH M2M payload shape is not guaranteed to honor that. A token shaped like
 	// that — `client_id` set, `sub` unexpectedly present, no human `email` —
 	// must not be classified as a user token even though it is not tagged as a
 	// tedi either.

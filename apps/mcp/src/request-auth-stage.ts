@@ -2,7 +2,7 @@ import {
 	applyInboundTrustHeaderHygiene,
 	isServiceBinding,
 } from "@tedix/worker-kit/request-auth";
-import { rejectExpiredJwt } from "./auth-helpers";
+import { rejectExpiredJwt } from "./auth-descope";
 import { extractAppFromHostname, type HostnameInfo } from "./hostname";
 import type { MultiOrgMcpSelection } from "./human-mcp-grant";
 import type { requestPhaseTimings } from "./mcp/phase-timings";

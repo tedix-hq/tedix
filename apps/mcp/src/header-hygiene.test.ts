@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { stripRedundantApiKeyHeader } from "./auth-helpers";
+import { stripRedundantApiKeyHeader } from "./auth-token";
 describe("MCP credential header hygiene", () => {
 	it("forwards the bearer and body without a competing bootstrap header", async () => {
 		const disconnect = new AbortController();

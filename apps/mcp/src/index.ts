@@ -59,7 +59,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-protocol";
 import { walletStub } from "./billing-wallet";
 import { formatGatewayAuthResponse } from "./gateway-auth-error";
-import { stripRedundantApiKeyHeader } from "./auth-helpers";
+import { stripRedundantApiKeyHeader } from "./auth-token";
 import { resolveRequestHostname } from "./hostname";
 import {
 	contentFreeMcpException,

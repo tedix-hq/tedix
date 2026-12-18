@@ -26,8 +26,7 @@ export interface DurableCodeAuthContext {
  *
  * The `email` claim is the discriminator, mirroring the codebase's own
  * established machine-token signal (`client_id` present + `email` absent) used
- * by `shouldAttemptAihM2mScopeHydration` (apps/mcp/src/auth-helpers.ts) and
- * `isUserToken` (packages/auth/src/jwt.ts). This is the same failure class the
+ * by `isUserToken` (packages/auth/src/jwt.ts). This is the same failure class the
  * capability-mutation gate closes: a gate keyed on the
  * absence of an agent signal fails OPEN precisely where that signal is absent
  * for a non-human reason.

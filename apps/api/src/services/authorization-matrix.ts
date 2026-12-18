@@ -98,7 +98,7 @@ export function buildAuthorizationMatrix(
 			"AIH Resource identifies the MCP server audience; concrete object IDs remain downstream authorization inputs.",
 		ingress: {
 			audience:
-				"apps/mcp/src/auth-helpers.ts: resource audience and attested AIH M2M client validation",
+				"apps/mcp/src/auth-descope.ts: resource audience; apps/mcp/src/request-auth-aih-client.ts: attested AIH M2M client validation",
 			scopes:
 				"apps/mcp/src/mcp-access.ts and apps/mcp/src/mcp/tool-registration-policy.ts",
 			api: "apps/api/src/rpc/orpc.ts: human RBAC and machine scopes; object ownership is a separate handler/query check",

@@ -1,4 +1,5 @@
-import { isTrustedBrowserBridge, validateAuth } from "./auth-helpers";
+import { validateAuth } from "./auth-helpers";
+import { isTrustedBrowserBridge } from "./auth-token";
 import { resolveMcpExpectedAudience } from "./m2m-token-audience";
 import { recordMcpAccessDenial } from "./mcp/security-decision";
 import type { ResolvedApp } from "./resolution-types";

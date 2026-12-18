@@ -5,7 +5,7 @@ import {
 	resolveAihM2mTediOrganizationId,
 	type AihM2mClientScopeContext,
 } from "./aih-m2m-scope-context";
-import type { OAuthUserContext } from "./auth-helpers";
+import type { OAuthUserContext } from "./auth-descope";
 import { externalAgentValidationFailureResponse } from "./external-agent-validation";
 import type { MultiOrgMcpSelection } from "./human-mcp-grant";
 import { createMcpLogger } from "./log";

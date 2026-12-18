@@ -571,11 +571,7 @@ export function isM2MToken(payload: JWTPayload): boolean {
 
 /**
  * A `sub` claim alone does not prove a human: Descope's AIH M2M client-
- * credentials tokens are NOT guaranteed to omit `sub` (see
- * `shouldAttemptAihM2mScopeHydration` in apps/mcp/src/auth-helpers.ts, which
- * treats `hasClientId && !hasHumanEmail` — not `sub` presence/absence — as
- * the authoritative "this is a machine client" signal, because Descope's
- * SDK-normalized payload shape for these tokens is not fully self-describing).
+ * credentials tokens are not guaranteed to omit `sub`.
  * A genuine human OAuth token (Descope AIH, e.g. a ChatGPT/Claude Desktop MCP
  * client login) legitimately carries `client_id` too — it identifies the
  * OAuth relying-party application, not a machine principal — so `client_id`

@@ -1,5 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { isTrustedBrowserBridge } from "./auth-helpers";
+import { isTrustedBrowserBridge } from "./auth-token";
 import {
 	extractDirectToolCallArguments,
 	extractRequestedCodeModeNamespaces,

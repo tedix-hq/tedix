@@ -1,4 +1,4 @@
-import type { OAuthUserContext } from "./auth-helpers";
+import type { OAuthUserContext } from "./auth-descope";
 import {
 	humanMcpGrantFailureResponse,
 	resolveHumanMcpSelection,
