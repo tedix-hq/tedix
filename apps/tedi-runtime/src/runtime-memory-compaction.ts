@@ -11,6 +11,7 @@ import {
 import { resolveMaxAiRequestBytes } from "./ai-request-guard";
 import { buildCompactionLedgerPayload } from "./compaction-ledger";
 import { sanitizeTurnKey } from "./ledger-mirror";
+import { ObserverProviderResponseError } from "./llm";
 import { observerCompletion } from "./observer-llm";
 import { summarizeContextEntries } from "./pi-compaction";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
@@ -321,7 +322,10 @@ export async function runCompaction(
 			});
 			if (!summary?.trim()) {
 				summarizerFailure ??= new Error("Compaction summary empty");
-				knownNoCommit = providerReturned;
+				// An error status is an answer too: no completion exists to commit.
+				knownNoCommit =
+					providerReturned ||
+					summarizerFailure instanceof ObserverProviderResponseError;
 				throw new Error(
 					"Compaction model result unknown; reconciliation required",
 				);

@@ -375,6 +375,17 @@ export function fetchAdmittedDirectAzure(
 	});
 }
 
+/** The provider answered with an error status, so it returned no completion. */
+export class ObserverProviderResponseError extends Error {
+	override name = "ObserverProviderResponseError";
+	constructor(
+		message: string,
+		readonly status: number,
+	) {
+		super(message);
+	}
+}
+
 export async function observerCompletion(
 	opts: ObserverCallOptions,
 ): Promise<string> {
@@ -461,8 +472,9 @@ export async function observerCompletion(
 			signal.throwIfAborted();
 			return "";
 		});
-		throw new Error(
+		throw new ObserverProviderResponseError(
 			`Azure OpenAI observer ${deployment}: ${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
+			response.status,
 		);
 	}
 	const data = (await response.json()) as ChatCompletionResponse;

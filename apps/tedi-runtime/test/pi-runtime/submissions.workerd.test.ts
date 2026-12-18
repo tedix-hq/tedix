@@ -12,6 +12,7 @@ import type { PiStorageFixture, PiStorageSnapshot } from "./storage-fixture";
 import type { PiFacetMediaFixture } from "./media-fixture";
 import { PiTurnAccounting } from "../../src/pi-turn-accounting";
 import { BillingAdmissionError } from "../../src/billing-reservation-client";
+import { ObserverProviderResponseError } from "../../src/llm";
 import { readPrivateInferenceOrigin } from "../../src/runtime-inference-origin";
 const bindings = env as unknown as {
 	PI_STORAGE: DurableObjectNamespace<PiStorageFixture>;
@@ -1267,7 +1268,12 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 			),
 		).toMatchObject({ stage: "completed", result: null });
 		warn.mockClear();
-		const knownOutcomes = ["empty-reply", "moved-on", "moved-during-receipt"];
+		const knownOutcomes = [
+			"empty-reply",
+			"provider-error",
+			"moved-on",
+			"moved-during-receipt",
+		];
 		for (const known of knownOutcomes)
 			for (let n = 0; n < 4; n++)
 				parent.sessionRepo.appendTurn({
@@ -1289,11 +1295,23 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 					string,
 					unknown,
 					string,
-					{ onDispatchReady(): void; onReturned(): void },
+					{
+						onDispatchReady(): void;
+						onReturned(): void;
+						onFailure(error: unknown): void;
+					},
 				]
 			) => {
 				knownCalls++;
 				_args[5].onDispatchReady();
+				if (known === "provider-error") {
+					const failure = new ObserverProviderResponseError(
+						"Azure OpenAI observer fixture: 503 Service Unavailable",
+						503,
+					);
+					_args[5].onFailure(failure);
+					throw failure;
+				}
 				_args[5].onReturned();
 				if (known === "empty-reply") return null;
 				// An entry older than the summarized span changes that history.
@@ -1320,6 +1338,8 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 			});
 			try {
 				await parent.onCompactSession(payload);
+				// A settled pass stays quiet on a queue retry.
+				await parent.onCompactSession(payload);
 			} finally {
 				hash.mockRestore();
 			}
@@ -1330,9 +1350,12 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 					.some((entry: { type: string }) => entry.type === "compaction"),
 			).toBe(false);
 		}
-		expect(knownCalls).toBe(3);
-		// Only the empty reply is a failure; a branch that moved on is expected.
-		expect(warned()).toEqual(["tedi.runtime.compaction_failed"]);
+		expect(knownCalls).toBe(4);
+		// An empty reply or error status is a failure; a moved branch is expected.
+		expect(warned()).toEqual([
+			"tedi.runtime.compaction_failed",
+			"tedi.runtime.compaction_failed",
+		]);
 		warn.mockRestore();
 		for (let n = 0; n < 4; n++)
 			parent.sessionRepo.appendTurn({
