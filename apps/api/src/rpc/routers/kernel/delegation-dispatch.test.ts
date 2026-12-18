@@ -4,11 +4,9 @@ import {
 	serializedFanOutChainEdges,
 	shouldSerializeFanOut,
 } from "./delegation-fan-out";
-import {
-	buildDelegationWorkOrder,
-	deriveDelegationContract,
-	renderDelegationWorkOrderMessage,
-} from "./delegation-work-order";
+import { deriveDelegationContract } from "./delegation-contract";
+import { renderDelegationWorkOrderMessage } from "./delegation-request";
+import { buildDelegationWorkOrder } from "./delegation-work-order";
 import {
 	classifyDelegationFailure,
 	decideDelegationDispatch,

@@ -5,10 +5,8 @@ import {
 	isWorkspaceAppRequest,
 } from "./delegation-capabilities";
 import { buildAutoDelegationDispatcher } from "./auto-dispatch";
-import {
-	buildDelegationWorkOrder,
-	renderDelegationWorkOrderMessage,
-} from "./delegation-work-order";
+import { renderDelegationWorkOrderMessage } from "./delegation-request";
+import { buildDelegationWorkOrder } from "./delegation-work-order";
 import { decideDelegationDispatch } from "./delegation-dispatch";
 import { deriveExecutionRequirement } from "./delegation-execution-requirement";
 import type { KernelRouteDecision } from "./route-schema";

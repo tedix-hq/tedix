@@ -1,14 +1,9 @@
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
 import type {
 	DelegationBudget,
-	DelegationContract,
 	DelegationWorkOrder as ContractDelegationWorkOrder,
 } from "@tedix/api-contract/schemas/kernel-delegation";
 import type { StewardCloseoutTargets } from "@tedix/api-contract/schemas/steward-closeout";
-import {
-	verificationFailurePolicyClause,
-	verificationRequirementLines,
-} from "./delegated-stop";
 import {
 	type EarnedDelegationEnforcementMode,
 	selectDelegationAuthorityEnvelope,
@@ -19,11 +14,12 @@ import {
 	isOwnMachineRequest,
 	isWorkspaceAppRequest,
 } from "./delegation-capabilities";
+import { deriveDelegationContract } from "./delegation-contract";
 import {
 	deriveExecutionRequirement,
 	requiresWorkstation,
 } from "./delegation-execution-requirement";
-import type { HomeEffortClass, KernelRouteDecision } from "./route-schema";
+import type { KernelRouteDecision } from "./route-schema";
 import type { TediCapabilityCard } from "./tedi-capabilities";
 
 export type DelegationWorkOrder = ContractDelegationWorkOrder & {
@@ -79,290 +75,6 @@ function boundedList(items: string[], maxItems: number): string[] {
 	}
 	return out;
 }
-
-function stringField(
-	record: Record<string, unknown> | null | undefined,
-	key: string,
-): string | null {
-	const value = record?.[key];
-	return typeof value === "string" && value.trim().length > 0 ? value : null;
-}
-
-// Keep approved execution guidance, but never let an old summary replace the
-// original request. The caller must obtain that request from the Home event.
-export function withOriginalDelegationRequest(
-	workOrder: Record<string, unknown> | null,
-	originalRequest: string,
-): Record<string, unknown> {
-	const stored = stringField(workOrder, "sourceContent");
-	return {
-		...workOrder,
-		sourceContent: stored?.includes(originalRequest)
-			? stored
-			: stored
-				? `${stored}\n\nOriginal request:\n${originalRequest}`
-				: originalRequest,
-	};
-}
-
-function stringListField(
-	record: Record<string, unknown> | null | undefined,
-	key: string,
-): string[] {
-	const value = record?.[key];
-	if (!Array.isArray(value)) return [];
-	return value.filter(
-		(item): item is string =>
-			typeof item === "string" && item.trim().length > 0,
-	);
-}
-
-function recordField(
-	record: Record<string, unknown> | null | undefined,
-	key: string,
-): Record<string, unknown> | null {
-	const value = record?.[key];
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
-// ---------------------------------------------------------------------------
-// Delegation contract — explicit success criteria, budget,
-// deadline, and failure policy on every hand-off. Derived DETERMINISTICALLY
-// here from routeKind/effortClass: the planner LLM never
-// emits contract fields, so the contract cannot drift with planner phrasing.
-// ---------------------------------------------------------------------------
-
-/**
- * Safety backstops leave room for discovery, source reads and recovery within
- * each task class. Explicit caller limits still win below. The native runtime
- * durably enforces counts and deadlines; these are not completion targets.
- */
-const EFFORT_CONTRACT_CAPS: Record<
-	HomeEffortClass,
-	{ maxToolCalls: number; deadlineMs: number; deadlineLabel: string }
-> = {
-	single_read: {
-		maxToolCalls: 12,
-		deadlineMs: 600_000,
-		deadlineLabel: "~10 minutes",
-	},
-	multi_hop_read: {
-		maxToolCalls: 40,
-		deadlineMs: 1_800_000,
-		deadlineLabel: "~30 minutes",
-	},
-	fan_out: {
-		maxToolCalls: 80,
-		deadlineMs: 3_600_000,
-		deadlineLabel: "~60 minutes",
-	},
-	embodied: {
-		maxToolCalls: 160,
-		deadlineMs: 7_200_000,
-		deadlineLabel: "~120 minutes",
-	},
-};
-
-// A null effort class (planner: "genuinely inapplicable") still needs a cap —
-// take the middle read budget, never the widest one.
-const DEFAULT_CONTRACT_EFFORT_CLASS: HomeEffortClass = "multi_hop_read";
-
-export const DELEGATION_FAILURE_POLICY =
-	'fail_closed — if you cannot meet the criteria, say so explicitly and begin the answer with "Partial result:"';
-
-/**
- * Derive the contract + structured budget for a delegation from the route
- * alone. Success criteria are generic and evidence-shaped (read work proves
- * the facts, write-shaped work proves the mutation) — never per-domain, so
- * they stay judgeable by the deterministic grader without domain knowledge.
- */
-export function deriveDelegationContract(route: KernelRouteDecision): {
-	contract: DelegationContract;
-	budget: DelegationBudget;
-} {
-	const caps =
-		EFFORT_CONTRACT_CAPS[route.effortClass ?? DEFAULT_CONTRACT_EFFORT_CLASS];
-	// Write-shaped work (an embodied surface, or an explicit write route) is
-	// judged on proof of the mutation; read work on proof of the facts read.
-	const writeShaped =
-		route.effortClass === "embodied" ||
-		route.routeKind === "propose_tool_write";
-	// Read answers are relayed to the operator, often verbatim: plain-language
-	// sources keep them readable, where raw fact or record ids and a working
-	// preamble made a CFO memory check fail review (Work 97e827c5).
-	const successCriteria = [
-		writeShaped
-			? "every claimed action cites the mutating tool call result that performed it"
-			: "the answer states the specific facts read and names in plain words where each came from (memory, a named document or record, a tool); raw fact or record IDs appear only if the request asks for them",
-		...(writeShaped
-			? []
-			: [
-					"the reply starts with the answer itself, with no working notes or preamble",
-				]),
-		...(route.effortClass === "fan_out"
-			? [
-					"every branch is accounted for in the reply, including branches that returned nothing",
-				]
-			: []),
-		"anything the output contract asks for that is not delivered is named explicitly as missing",
-	];
-	return {
-		contract: {
-			successCriteria,
-			budgetHint: `at most ${caps.maxToolCalls} tool calls; the runtime stops further tool dispatch when exhausted`,
-			deadlineHint: `${caps.deadlineLabel} of wall clock; the runtime aborts active inference and tool transport at the deadline and records a partial result`,
-			failurePolicy: DELEGATION_FAILURE_POLICY,
-		},
-		budget: { maxToolCalls: caps.maxToolCalls, deadlineMs: caps.deadlineMs },
-	};
-}
-
-export function renderDelegationWorkOrderMessage(input: {
-	fallbackContent: string;
-	fallbackWorkOrderId: string;
-	label?: string;
-	workOrder: Record<string, unknown> | null;
-}): string {
-	const workOrder = input.workOrder;
-	const sourceContent =
-		stringField(workOrder, "sourceContent") ?? input.fallbackContent.trim();
-	const workOrderId = stringField(workOrder, "id") ?? input.fallbackWorkOrderId;
-	const objective =
-		stringField(workOrder, "objective") ??
-		`Deliver on this request from the Home operator: "${sourceContent}"`;
-	const outputContract =
-		stringField(workOrder, "outputContract") ??
-		"Return a concise result with the evidence (sources/tool outputs) that supports it.";
-	const workItemId = stringField(workOrder, "workItemId");
-	const targetTediId = stringField(workOrder, "targetTediId");
-	const targetTediLabel = stringField(workOrder, "targetTediLabel");
-	const toolGuidance = stringListField(workOrder, "toolGuidance");
-	const boundaries = stringListField(workOrder, "boundaries");
-	// Rich handoffs: recent trace excerpts (conversation turns / route
-	// rationale) ride as an extra `traceExcerpts` JSON key on the work order, read
-	// defensively here. Absent ⇒ the block is omitted (today's behavior).
-	const traceExcerpts = stringListField(workOrder, "traceExcerpts");
-	// Project validation contract: set only for repository-backed delegations (see
-	// buildDelegationWorkOrder). Read defensively; absent means no block and every
-	// non-project delegation renders exactly as before.
-	const projectValidation = workOrder?.projectValidation === true;
-	// Delegation contract: rides as an extra `contract` JSON key (same pattern as
-	// traceExcerpts — no api-contract schema field). Read defensively; a
-	// historical work order without it renders byte-identically to before.
-	const contract = recordField(workOrder, "contract");
-	const successCriteria = stringListField(contract, "successCriteria");
-	const budgetHint = stringField(contract, "budgetHint");
-	const deadlineHint = stringField(contract, "deadlineHint");
-	const failurePolicy = stringField(contract, "failurePolicy");
-	// Verify command: an operator-supplied exact command the child must run and
-	// quote before it reports (`verifyCommand`, api-contract field). Read
-	// defensively; absent renders byte-identically to before.
-	const verifyCommand = stringField(workOrder, "verifyCommand");
-	// Output-schema task mode (opt-in Tedix result-contract pattern): rides as an
-	// extra `outputSchema` JSON key
-	// (same pattern as contract/traceExcerpts — no api-contract schema field).
-	// Read defensively; a work order without it renders byte-identically to
-	// before this feature existed.
-	const outputSchema = recordField(workOrder, "outputSchema");
-	const label = input.label ?? "DELEGATION";
-
-	const lines: string[] = [
-		`[HOME ${label} WORK ORDER ${workOrderId}]`,
-		...(targetTediId
-			? [
-					`Assigned tedi: ${targetTediLabel ? `${targetTediLabel} (` : ""}${targetTediId}${targetTediLabel ? ")" : ""}. Use this exact tedi id for tedi-scoped reads; do not rediscover your own identity.`,
-				]
-			: []),
-		`Objective: ${objective}`,
-		`Output contract: ${outputContract}`,
-		// Honesty clause: a delegated tedi must not claim a side effect that only
-		// a discovery call preceded, or the kernel repeats the claim as fact.
-		"Honesty contract: only claim an action was performed, created, or scheduled if a tool call in THIS turn actually did it — cite that call's result. Discovery/search does not count as doing. If something remains undone, say exactly what and why.",
-		// Blocked contract: a structured first line lets Home re-route, retry or
-		// ask the person for the missing piece instead of relaying a diagnostic.
-		"Blocked contract: if you cannot proceed because something is not connected, not configured or not allowed, do not improvise around it. Reply with a first line `Blocked (<kind>): <what is missing, in plain words>` where <kind> is missing_repository, missing_access, missing_capability or transient, then one plain sentence on what you tried. Keep tool names, ids and paths out of that first line.",
-	];
-	// Contract block — each line independently conditional so a partially-shaped
-	// contract still renders what it has (and no contract renders nothing).
-	if (successCriteria.length > 0) {
-		lines.push("Success criteria:");
-		for (const item of successCriteria) lines.push(`- ${item}`);
-	}
-	if (budgetHint) lines.push(`Budget: ${budgetHint}`);
-	if (deadlineHint) lines.push(`Deadline: ${deadlineHint}`);
-	if (failurePolicy) lines.push(`Failure policy: ${failurePolicy}`);
-	if (verifyCommand) lines.push(...verificationRequirementLines(verifyCommand));
-	if (workItemId)
-		lines.push(
-			`Work Item: ${workItemId}`,
-			"Home and the native runtime manage admission, heartbeat, settlement and completion of this linked Work Item. Execute under that admission; do not create, start or settle another Attempt for it.",
-		);
-	const capabilityPlan = recordField(workOrder, "capabilityPlan");
-	if (capabilityPlan) {
-		lines.push(
-			`Required capabilities: ${stringListField(capabilityPlan, "requiredCapabilities").join(", ")}.`,
-		);
-		lines.push(
-			`Granted tools (subject to executor policy): ${stringListField(capabilityPlan, "allowedToolIds").join(", ") || "none"}.`,
-		);
-		const missing = stringListField(capabilityPlan, "missingCapabilities");
-		if (
-			stringListField(capabilityPlan, "allowedToolIds").includes(
-				"work.list_attempt_projection",
-			)
-		)
-			lines.push(
-				"Work history: start with list_attempt_projection filtered to the requested project and settled outcomes, using limit 5 and its cursor. Read individual Work items or evidence only for details. A clipped page is incomplete evidence; narrow or paginate it before drawing conclusions.",
-			);
-		if (missing.length)
-			lines.push(
-				`Capability gap: ${missing.join(", ")}; stop and return to Home for rerouting.`,
-			);
-	}
-	if (toolGuidance.length > 0) {
-		lines.push("Tool guidance:");
-		for (const item of toolGuidance) lines.push(`- ${item}`);
-	}
-	if (boundaries.length > 0) {
-		lines.push("Boundaries:");
-		for (const item of boundaries) lines.push(`- ${item}`);
-	}
-	if (traceExcerpts.length > 0) {
-		lines.push("Recent context:");
-		for (const item of traceExcerpts) lines.push(`- ${item}`);
-	}
-	if (projectValidation) {
-		lines.push(
-			"Project validation contract:",
-			"- Before changing code, confirm the workstation deps are ready: require bootstrap.depsReady:true. If false, follow bootstrap.nextAction using bootstrap.installProcessId, then poll readiness until depsReady:true before running tests.",
-			"- Run focused validation from the repo root with the workspace-filter form: bun run --filter @tedix/<pkg> test:run -- <path> (vitest packages accept the `-- <path>` filter; a few packages run a fixed test list, so run that package's tests directly there). There is NO root test:run script; bare `bun run test:run` from the repo root will fail.",
-			"- Only commit/push after that validation is green.",
-		);
-	}
-	if (outputSchema) {
-		lines.push(
-			"Output contract (structured):",
-			"In addition to your prose answer (not instead of it), include a fenced json code block in your final reply whose contents satisfy this exact JSON Schema:",
-			"```json",
-			JSON.stringify(outputSchema, null, 2),
-			"```",
-		);
-	}
-	lines.push(
-		"Source request:",
-		sourceContent,
-		`[END HOME ${label} WORK ORDER]`,
-		"",
-		"Complete the task described in this work order now, then reply with the result that satisfies the output contract.",
-	);
-	return lines.join("\n");
-}
-
-// ---------------------------------------------------------------------------
-// Work order
-// ---------------------------------------------------------------------------
 
 /**
  * Construct the four-field work order from the route decision + the user's
@@ -434,8 +146,7 @@ export function buildDelegationWorkOrder(input: {
 		workpiece?: { kind: "gadget" | "output"; id: string; name: string };
 	} | null;
 }): DelegationWorkOrder {
-	const { route, card, userContent, budget, traceExcerpts, outputSchema } =
-		input;
+	const { route, card, userContent, traceExcerpts, outputSchema } = input;
 	const verifyCommand = input.verifyCommand?.trim()
 		? clamp(input.verifyCommand.trim(), MAX_VERIFY_COMMAND_LEN)
 		: null;
@@ -650,25 +361,10 @@ export function buildDelegationWorkOrder(input: {
 		(isWorkstation || executionRequirement.surface === "managed_job") &&
 		card?.hasRepository === true;
 
-	// Delegation contract: derived deterministically from the route (the planner
-	// contributes only routeKind/effortClass, never contract text). Caller caps
-	// override the derived per-field defaults; derived caps fill the gaps.
-	const derived = deriveDelegationContract(route);
-	const contract: DelegationContract = verifyCommand
-		? {
-				...derived.contract,
-				failurePolicy: `${derived.contract.failurePolicy}; ${verificationFailurePolicyClause()}`,
-			}
-		: derived.contract;
-	const mergedBudget: DelegationBudget = {
-		...derived.budget,
-		...(budget?.maxToolCalls != null
-			? { maxToolCalls: budget.maxToolCalls }
-			: {}),
-		...(budget?.maxTokens != null ? { maxTokens: budget.maxTokens } : {}),
-		...(budget?.maxUsd != null ? { maxUsd: budget.maxUsd } : {}),
-		...(budget?.deadlineMs != null ? { deadlineMs: budget.deadlineMs } : {}),
-	};
+	const { contract, budget } = deriveDelegationContract(route, {
+		budget: input.budget,
+		verifyCommand,
+	});
 
 	return {
 		kind: isWorkstation ? "workstation.attach" : "tedi.delegate",
@@ -686,7 +382,7 @@ export function buildDelegationWorkOrder(input: {
 		// Structured caps for the dispatch path (auto-dispatch threads this into
 		// the child run metadata as delegationBudget/delegationDeadlineMs). Always
 		// present now: derived effort-class caps under any caller-supplied caps.
-		budget: mergedBudget,
+		budget,
 		authorityMode: input.authorityMode ?? "shadow",
 		...(authorityEnvelope ? { authorityEnvelope } : {}),
 		contract,

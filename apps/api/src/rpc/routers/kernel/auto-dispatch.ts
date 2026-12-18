@@ -24,10 +24,10 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
 import {
-	type DelegationWorkOrder,
 	renderDelegationWorkOrderMessage,
 	withOriginalDelegationRequest,
-} from "./delegation-work-order";
+} from "./delegation-request";
+import type { DelegationWorkOrder } from "./delegation-work-order";
 import type { HomeDelegationEvidence } from "./route-response";
 
 export interface AutoDelegationDispatchInput {

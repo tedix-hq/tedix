@@ -15,7 +15,7 @@ import {
 	classifyDelegatedStop,
 	delegationVerifyCommand,
 } from "./delegated-stop";
-import { renderDelegationWorkOrderMessage } from "./delegation-work-order";
+import { renderDelegationWorkOrderMessage } from "./delegation-request";
 import { recordKernelTraceEvidence } from "./kernel-trace-recording";
 import { offsetIso } from "./runtime-shared";
 

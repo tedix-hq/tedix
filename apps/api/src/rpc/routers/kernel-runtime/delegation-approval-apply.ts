@@ -15,7 +15,7 @@ import {
 	recordApprovedHomeDelegationResumeDispatch,
 } from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
-import { renderDelegationWorkOrderMessage } from "../kernel/delegation-work-order";
+import { renderDelegationWorkOrderMessage } from "../kernel/delegation-request";
 import {
 	errorMessage,
 	nonNullRecord,

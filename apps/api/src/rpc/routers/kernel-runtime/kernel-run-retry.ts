@@ -8,7 +8,7 @@ import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	renderDelegationWorkOrderMessage,
 	withOriginalDelegationRequest,
-} from "../kernel/delegation-work-order";
+} from "../kernel/delegation-request";
 import { auditActor } from "../../audit-helpers";
 import {
 	errorMessage,

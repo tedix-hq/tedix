@@ -27,7 +27,7 @@ import { insertWorkItemCommentIfAbsent } from "@tedix/db/queries/kernel-runtime-
 import {
 	renderDelegationWorkOrderMessage,
 	withOriginalDelegationRequest,
-} from "../kernel/delegation-work-order";
+} from "../kernel/delegation-request";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	MAX_DELEGATION_RETRIES,
