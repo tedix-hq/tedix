@@ -358,7 +358,7 @@ export async function insertRuntimeEvent(
 	if (timings) timings.idempotencyReadMs += Date.now() - lookupStartedAt;
 	if (existing) return normalizeRuntimeEvent(existing);
 	throw createError(
-		ErrorCodes.INTERNAL_SERVER_ERROR,
+		ErrorCodes.CONFLICT,
 		"Runtime event insert was ignored and no existing event was found",
 	);
 }

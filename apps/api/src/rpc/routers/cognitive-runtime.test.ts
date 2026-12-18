@@ -517,6 +517,28 @@ describe("cognitive runtime router invariants", () => {
 		});
 	});
 
+	it("returns CONFLICT when another organization holds the runtime event ID", async () => {
+		const db = createRuntimeDb();
+		const client = createRuntimeClient(createContext(db));
+		const id = "taken-runtime-event-id";
+		await db.insert(tediRuntimeEvents).values({
+			id,
+			organizationId: "org-other",
+			tediId: "tedi-other",
+			kind: "message.delta",
+			runtimeBackend: "custom",
+			createdAt: "2026-05-25T08:00:00.000Z",
+		});
+
+		await expect(
+			client.recordEvent({ id, tediId: TEDI_ID, kind: "message.delta" }),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message:
+				"Runtime event insert was ignored and no existing event was found",
+		});
+	});
+
 	it("emits an opaque event cursor and rejects malformed cursors", async () => {
 		const db = createRuntimeDb();
 		const client = createRuntimeClient(createContext(db));
