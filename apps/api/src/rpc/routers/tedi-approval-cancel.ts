@@ -19,7 +19,6 @@ import {
 	signalApprovalWorkflow,
 } from "./kernel/write-approval-settlement";
 import { normalizeApprovalRequest } from "./tedi-approval-payload";
-import { getOrganizationId } from "./tedi-approval-decision";
 
 const approvalsOs = implement(tediApprovalsContract).$context<BaseContext>();
 const authedOs = approvalsOs.use(withAuth);
@@ -37,20 +36,12 @@ export function canCancelOwnApproval(
  */
 export const cancelProcedure = tediOs.cancel.handler(
 	async ({ input, context }) => {
-		const orgId = getOrganizationId(context);
+		const orgId = requireOrgId(context, "cancelling an approval request");
 
-		const existing = await getApprovalRequestById(context.db, input.id);
+		// Another organization's request reads as missing, so its id is not confirmed.
+		const existing = await getApprovalRequestById(context.db, input.id, orgId);
 		if (!existing) {
 			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
-		}
-		// Org-scope guard — mirror `resolveApprovalProcedure`. Without it any authenticated
-		// tedi who learns an approval UUID from another org could cancel it,
-		// closing that org's Home run before its gated write executes (cross-org DoS).
-		if (orgId && existing.orgId !== orgId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Access denied to this approval request",
-			);
 		}
 		if (!canCancelOwnApproval(context.tediId, existing.tediId)) {
 			throw createError(
@@ -68,7 +59,7 @@ export const cancelProcedure = tediOs.cancel.handler(
 		// The ownership check above proves context.tediId equals the requester.
 		const cancelledBy = existing.tediId;
 
-		const cancelled = await resolveApprovalRequest(context.db, input.id, {
+		const cancelled = await resolveApprovalRequest(context.db, existing.id, {
 			status: "cancelled",
 			resolvedBy: cancelledBy,
 			resolution: input.reason
@@ -77,7 +68,7 @@ export const cancelProcedure = tediOs.cancel.handler(
 		});
 		if (cancelled) {
 			await recordObservedLearningInteraction(context, {
-				organizationId: orgId ?? existing.orgId,
+				organizationId: orgId,
 				clientEventId: `approval:${cancelled.id}:cancelled`,
 				signalClass: "governance",
 				eventKind: "undone",
@@ -105,7 +96,7 @@ export const cancelProcedure = tediOs.cancel.handler(
 			actorType: "tedi",
 			action: runtimeApprovalAuditAction({ status: "cancelled" }),
 			resourceType: "approval_request",
-			resourceId: input.id,
+			resourceId: existing.id,
 			metadata: toJsonRecord({
 				tediId: existing.tediId,
 				actionType: existing.actionType,

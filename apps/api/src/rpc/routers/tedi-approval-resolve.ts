@@ -14,6 +14,7 @@ import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
+import { requireOrgId } from "../org-scope";
 import { isWorkPlatformApproval } from "./work-items/platform-approval";
 import {
 	isPilotTediApprovalProposal,
@@ -24,7 +25,6 @@ import {
 	approvalAuditActorType,
 	assertApprovalReviewAuthority,
 	assertApprovalStillPending,
-	getOrganizationId,
 	resolveApprovalPrincipal,
 } from "./tedi-approval-decision";
 import {
@@ -49,28 +49,14 @@ export const resolveApprovalProcedure = authedOs.resolve
 		),
 	)
 	.handler(async ({ input, context }) => {
-		const orgId = getOrganizationId(context);
+		const orgId = requireOrgId(context, "resolving an approval request");
 
-		const observed = await getApprovalRequestById(context.db, input.id);
+		// Another organization's request reads as missing, so its id is not confirmed.
+		const observed = await getApprovalRequestById(context.db, input.id, orgId);
 		if (!observed) {
 			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 		}
-		if (orgId && observed.orgId !== orgId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Access denied to this approval request",
-			);
-		}
 		await assertApprovalReviewAuthority(context, observed);
-		if (
-			observed.actionType === "payment_budget_override" &&
-			orgId !== observed.orgId
-		) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Budget override review requires membership in its organization",
-			);
-		}
 		if (observed.status !== "pending") {
 			if (
 				observed.actionType === "mcp.tool_catalog_change" &&
@@ -240,7 +226,7 @@ export const resolveApprovalProcedure = authedOs.resolve
 			return normalizeApprovalRequest(resolved, context);
 
 		await settleResolvedApproval(context, resolved, {
-			organizationId: orgId ?? existing.orgId,
+			organizationId: orgId,
 			actorId: resolvedBy,
 			actorType:
 				delegated?.actorType ?? approvalAuditActorType(context.authType),

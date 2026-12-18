@@ -93,9 +93,12 @@ it("gives the refresh message for a card superseded while it was open", async ()
 	expect(mocks.resolve).not.toHaveBeenCalled();
 });
 it("does not refresh another organization's card", async () => {
-	mocks.get.mockResolvedValue({ ...request, orgId: "other" });
+	mocks.get.mockImplementation(async (_db, _id, orgId) =>
+		orgId === "other" ? { ...request, orgId: "other" } : undefined,
+	);
 	await expect(
 		client().resolve({ id: request.id, status: "approved" }),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
+	expect(mocks.get).toHaveBeenCalledWith({}, request.id, "org");
 	expect(mocks.refresh).not.toHaveBeenCalled();
 });

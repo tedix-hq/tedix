@@ -62,6 +62,23 @@ beforeEach(() => {
 });
 
 describe("tediApprovals.cancel", () => {
+	it("returns NOT_FOUND for another organization's request", async () => {
+		mocks.getApprovalRequestById.mockImplementation(async (_db, _id, orgId) =>
+			orgId === "org-2"
+				? { ...approval("pending"), orgId: "org-2" }
+				: undefined,
+		);
+		await expect(client().cancel({ id: APPROVAL_ID })).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(mocks.getApprovalRequestById).toHaveBeenCalledWith(
+			expect.anything(),
+			APPROVAL_ID,
+			"org-1",
+		);
+		expect(mocks.resolveApprovalRequest).not.toHaveBeenCalled();
+	});
+
 	it("returns CONFLICT for a request that is no longer pending", async () => {
 		mocks.getApprovalRequestById.mockResolvedValue(approval("approved"));
 		await expect(client().cancel({ id: APPROVAL_ID })).rejects.toMatchObject({
