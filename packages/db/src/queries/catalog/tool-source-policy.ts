@@ -8,6 +8,7 @@ import {
 	EMPTY_TOOL_INPUT_SCHEMA,
 	type ToolExecutionTaskSupport,
 	type ToolIcon,
+	ToolIconSchema,
 	type ToolInputJsonSchema,
 	ToolInputJsonSchemaSchema,
 	type ToolJsonSchema,
@@ -317,7 +318,14 @@ export function normalizeToolTitle(title: unknown): string | null {
 }
 
 export function normalizeToolIcons(icons: unknown): ToolIcon[] | null {
-	return Array.isArray(icons) ? (icons as ToolIcon[]) : null;
+	if (!Array.isArray(icons)) return null;
+
+	const validIcons: ToolIcon[] = [];
+	for (const icon of icons) {
+		const parsed = ToolIconSchema.safeParse(icon);
+		if (parsed.success) validIcons.push(parsed.data);
+	}
+	return validIcons.length > 0 ? validIcons : null;
 }
 
 const TOOL_ANNOTATION_HINT_KEYS = [

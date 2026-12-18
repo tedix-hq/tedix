@@ -8,6 +8,7 @@ import {
 	mcpToolOutputSchema,
 	normalizeMcpInputSchema,
 	normalizeMcpOutputSchema,
+	normalizeToolIcons,
 	ownsCatalogMcpTool,
 	shouldProjectCatalogToolsFromBaseApp,
 	splitToolAnnotations,
@@ -73,6 +74,23 @@ describe("normalizeMcpOutputSchema", () => {
 	it("passes non-object schemas through because outputs may be any JSON", () => {
 		const schema = { type: "array", items: { type: "string" } };
 		expect(normalizeMcpOutputSchema(schema)).toEqual(schema);
+	});
+});
+
+describe("normalizeToolIcons", () => {
+	it("keeps valid icons alongside malformed entries", () => {
+		const icon = { src: "https://example.test/icon.png" };
+		expect(
+			normalizeToolIcons([1, "x", { ...icon, theme: "invalid" }, icon]),
+		).toEqual([icon]);
+	});
+
+	it("returns null when no valid icons remain", () => {
+		expect(normalizeToolIcons([{ src: "" }])).toBeNull();
+		expect(normalizeToolIcons([])).toBeNull();
+		expect(
+			normalizeToolIcons({ src: "https://example.test/icon.png" }),
+		).toBeNull();
 	});
 });
 
