@@ -1,25 +1,35 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	QueryClient,
+	QueryClientProvider,
+	useQuery,
+} from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { toast } from "@/components/kumo/toast";
 import {
+	tediEmailAddressesQueryOptions,
 	tediEmailInboxQueryOptions,
 	tediEmailThreadQueryOptions,
 	tediEmailTrustedRecipientsQueryOptions,
 } from "@/lib/query-options/tedis";
+import { AddressCard } from "./mailbox-address-card";
 import { InboxCard } from "./mailbox-inbox";
 import { TrustedRecipientsCard } from "./mailbox-trusted-recipients";
 import { TediMailboxReply } from "./tedi-mailbox-reply";
 
 const {
+	createAddress,
 	getAttachment,
+	listAddresses,
 	listInbox,
 	listTrustedRecipients,
 	mark,
 	revokeTrustedRecipient,
 } = vi.hoisted(() => ({
+	createAddress: vi.fn(),
 	getAttachment: vi.fn(),
+	listAddresses: vi.fn(),
 	listInbox: vi.fn(),
 	listTrustedRecipients: vi.fn(),
 	mark: vi.fn(),
@@ -34,14 +44,18 @@ vi.mock("@/lib/api", async (original) => {
 			get: (target, key) =>
 				key === "tediEmail"
 					? {
+							createAddress,
 							getAttachment,
+							listAddresses,
 							listInbox,
 							listTrustedRecipients,
 							mark,
 							revokeTrustedRecipient,
 							addTrustedRecipient: actual.osApi.tediEmail.addTrustedRecipient,
+							deleteAddress: actual.osApi.tediEmail.deleteAddress,
 							readThread: actual.osApi.tediEmail.readThread,
 							replyEmail: actual.osApi.tediEmail.replyEmail,
+							updateAddress: actual.osApi.tediEmail.updateAddress,
 						}
 					: Reflect.get(target, key),
 		}),
@@ -56,6 +70,80 @@ vi.mock("@/lib/use-os-preferences", async (original) => ({
 		},
 	}),
 }));
+
+it("recreates a primary mailbox address while keeping the remaining alias", async () => {
+	const tediId = "00000000-0000-4000-8000-000000000001";
+	const alias = {
+		id: "alias",
+		organizationId: "test-org",
+		tediId,
+		address: "worker+invoices@tedix.tech",
+		localPart: "worker+invoices",
+		domain: "tedix.tech",
+		kind: "plus",
+		status: "active",
+	} as const;
+	const primary = {
+		...alias,
+		id: "new-primary",
+		address: "worker@tedix.tech",
+		localPart: "worker",
+		kind: "primary",
+	} as const;
+	listAddresses
+		.mockResolvedValueOnce({ addresses: [alias] })
+		.mockResolvedValueOnce({ addresses: [primary, alias] });
+	createAddress.mockResolvedValueOnce({ address: primary });
+
+	function MailboxAddresses() {
+		const { data } = useQuery(tediEmailAddressesQueryOptions(tediId));
+		return (
+			data && (
+				<AddressCard tediId={tediId} slug="worker" addresses={data.addresses} />
+			)
+		);
+	}
+
+	const client = new QueryClient();
+	const container = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(container);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const findButton = (label: string) =>
+		Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === label,
+		);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<MailboxAddresses />
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(findButton("Enable mailbox")?.disabled).toBe(false);
+		});
+		expect(container.textContent).toContain(alias.address);
+		await act(async () => findButton("Enable mailbox")!.click());
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(findButton("Add plus alias")).toBeDefined();
+		});
+		expect(findButton("Enable mailbox")).toBeUndefined();
+		expect(container.textContent).toContain(primary.address);
+		expect(container.textContent).toContain(alias.address);
+		expect(createAddress).toHaveBeenCalledExactlyOnceWith(
+			{ tediId, address: primary.address, kind: "primary" },
+			expect.anything(),
+		);
+	} finally {
+		await act(async () => root.unmount());
+		container.remove();
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});
 
 it("keeps inbox actions enabled on other threads while an archive is pending", async () => {
 	const tediId = "00000000-0000-4000-8000-000000000001";

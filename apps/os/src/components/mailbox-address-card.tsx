@@ -133,6 +133,22 @@ export function AddressCard({
 	const primaryAddress = slug ? `${slug}@${TEDI_EMAIL_DOMAIN}` : null;
 	const primary = addresses.find((row) => row.kind === "primary") ?? null;
 	const busy = create.isPending || update.isPending || remove.isPending;
+	const enableMailbox = (
+		<Button
+			variant="default"
+			disabled={!primaryAddress || busy}
+			onClick={() => {
+				if (!primaryAddress) return;
+				create.mutate({
+					tediId,
+					address: primaryAddress,
+					kind: "primary",
+				});
+			}}
+		>
+			Enable mailbox
+		</Button>
+	);
 
 	if (addresses.length === 0) {
 		return (
@@ -157,20 +173,7 @@ export function AddressCard({
 									: "The tedi needs a slug before a mailbox can be enabled."}
 							</EmptyDescription>
 						</EmptyHeader>
-						<Button
-							variant="default"
-							disabled={!primaryAddress || busy}
-							onClick={() => {
-								if (!primaryAddress) return;
-								create.mutate({
-									tediId,
-									address: primaryAddress,
-									kind: "primary",
-								});
-							}}
-						>
-							Enable mailbox
-						</Button>
+						{enableMailbox}
 					</Empty>
 				</CardContent>
 			</Card>
@@ -265,6 +268,7 @@ export function AddressCard({
 					))}
 				</Collection>
 
+				{!primary && enableMailbox}
 				{primary && slug && (
 					<div className="space-y-2">
 						{showPlus ? (
