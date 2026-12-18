@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-	organizationModelCatalog,
-	orderedProviders,
-	providerKeyPlan,
-	routeOffered,
-} from "./runner-providers";
+import { organizationModelCatalog } from "./runner-providers";
+import { orderedProviders } from "./runner-provider-order";
+import { providerKeyPlan, routeOffered } from "./runner-provider-resolution";
 import {
 	ModelCatalogConfigSchema,
 	payerFallbackPolicy,

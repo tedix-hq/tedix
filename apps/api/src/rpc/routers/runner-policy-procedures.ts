@@ -1,9 +1,7 @@
 import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import {
-	effectiveProviders,
-	isOwnKeyInstance,
-} from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
+import { isOwnKeyInstance } from "@tedix/api-contract/utils/runner-providers";
 import { listOrgSecrets } from "@tedix/db/queries/organization-secrets";
 import {
 	type OrganizationRunnerPolicy,

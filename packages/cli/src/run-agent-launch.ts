@@ -6,7 +6,7 @@ import {
 	routeModelName,
 	t3ProviderKey,
 } from "@tedix/api-contract/utils/routing-route";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { join } from "node:path";
 import {
 	resumeThenFresh,

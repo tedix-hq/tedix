@@ -11,12 +11,12 @@ import type {
 	AuthorizeRuntimeInferenceInput,
 	AuthorizeRuntimeInferenceResponse,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
+import { gatewayForModelRef } from "@tedix/api-contract/utils/runner-providers";
 import {
-	effectiveProviders,
-	gatewayForModelRef,
 	tedixCreditsOff,
 	tedixFallbackAllowed,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-order";
 import type { DbClient } from "@tedix/db/client";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import type { BedrockEnv } from "@tedix/workers-ai/gateway-transport";

@@ -11,9 +11,9 @@ import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catal
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	effectiveProviders,
-	organizationModelCatalog,
 	servesBackgroundModel,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-resolution";
+import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
 import {
 	azureGatewayConfigured,
 	azureGatewayRouteConfigured,

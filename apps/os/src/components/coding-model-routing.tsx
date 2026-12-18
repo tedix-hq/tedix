@@ -3,7 +3,7 @@ import {
 	TedixCreditsRow,
 } from "./coding-models-provider-row";
 import { BackgroundModelField } from "./coding-models-background";
-import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-providers";
+import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-provider-order";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,

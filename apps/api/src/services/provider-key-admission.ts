@@ -17,11 +17,13 @@ import type { AuthorizeRuntimeInferenceResponse } from "@tedix/api-contract/sche
 import {
 	azureKeyResource,
 	gatewayForModelRef,
-	effectiveProviders,
-	orderedProviders,
 	parseAwsKeySecret,
-	providerKeyPlan,
 } from "@tedix/api-contract/utils/runner-providers";
+import {
+	effectiveProviders,
+	providerKeyPlan,
+} from "@tedix/api-contract/utils/runner-provider-resolution";
+import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import type { DbClient } from "@tedix/db/client";
 import {
 	providerKeySpendAttribution,

@@ -5,11 +5,9 @@ import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-cata
 import type { DbQueryClient } from "../query-client";
 import { getActiveSystemPolicyDefinition } from "./control-plane/system-policy";
 import { getOrganizationRunnerPolicy } from "./runner-policy";
-import {
-	effectiveProviders,
-	orderedProviders,
-	organizationModelCatalog,
-} from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
+import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
+import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
 
 /**
  * The platform's published catalog as published, for validating platform

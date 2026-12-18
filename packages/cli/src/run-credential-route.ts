@@ -1,6 +1,6 @@
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
-	effectiveProviders,
 	gatewayCodingRoute,
 	ownKeyCodingRoute,
 } from "@tedix/api-contract/utils/runner-providers";

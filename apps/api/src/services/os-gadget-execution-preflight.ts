@@ -4,13 +4,15 @@ import {
 	parseModelRef,
 } from "@tedix/api-contract/schemas/model-catalog";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
-	effectiveProviders,
 	gatewayForModelRef,
-	orderedProviders,
 	organizationModelCatalog,
-	tedixCreditsOff,
 } from "@tedix/api-contract/utils/runner-providers";
+import {
+	orderedProviders,
+	tedixCreditsOff,
+} from "@tedix/api-contract/utils/runner-provider-order";
 import type { DbClient } from "@tedix/db/client";
 import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-crud";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";

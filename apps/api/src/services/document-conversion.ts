@@ -35,12 +35,12 @@ import {
 	runtimeInferenceDenialMessage,
 	type RuntimeEntitlementDenialCode,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
-	effectiveProviders,
 	orderedProviders,
 	tedixCreditsOff,
 	tedixFallbackAllowed,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-order";
 import {
 	PROVIDER_DOCUMENT_GATEWAY_ID,
 	TEDIX_DOCUMENT_GATEWAY_ID,

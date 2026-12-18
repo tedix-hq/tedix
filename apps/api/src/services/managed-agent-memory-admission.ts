@@ -1,8 +1,6 @@
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import {
-	effectiveProviders,
-	tedixCreditsOff,
-} from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
+import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-provider-order";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getOrganizationResidencyPolicy } from "@tedix/db/queries/data-residency";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";

@@ -5,12 +5,12 @@ import {
 	type OrganizationRunnerPolicy,
 	type RunnerChecks,
 } from "@tedix/api-contract/schemas/runner-policy";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
-	effectiveProviders,
 	orderedProviders,
 	tedixCreditsOff,
 	withExplicitSourceOrder,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-order";
 import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { organizationSecrets } from "../schema-pg/core";

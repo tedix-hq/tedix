@@ -12,12 +12,12 @@ import {
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	addCustomModel,
-	effectiveProviders,
 	gatewayProviderId,
 	providerKeyId,
 	providerKeyInstanceSecretName,
 	setProviderKey,
 } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { useState } from "react";
 import { osApi } from "@/lib/api";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";

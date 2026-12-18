@@ -1,10 +1,10 @@
 import { offeredInChat } from "@tedix/api-contract/schemas/model-catalog";
 import {
 	effectiveProviders,
-	organizationModelCatalog,
 	servesBackgroundModel,
-	tedixCreditsOff,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-resolution";
+import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
+import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-provider-order";
 import { isLeanContextSession } from "@tedix/api-contract/utils/runtime-identity";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";

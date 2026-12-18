@@ -5,10 +5,8 @@ import {
 	modelsDevProviderFor,
 	modelsDevModelIdForApiKey,
 } from "@tedix/api-contract/utils/models-dev";
-import {
-	gatewayForModelRef,
-	providerKeyFor,
-} from "@tedix/api-contract/utils/runner-providers";
+import { gatewayForModelRef } from "@tedix/api-contract/utils/runner-providers";
+import { providerKeyFor } from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
 	resolveBedrockGateway,
 	type BedrockEnv,

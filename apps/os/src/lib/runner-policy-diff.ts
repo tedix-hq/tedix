@@ -1,5 +1,5 @@
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { PROVIDER_KIND_LABELS, ROUTING_TIERS } from "./runner-policy";
 import {

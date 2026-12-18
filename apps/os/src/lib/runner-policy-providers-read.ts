@@ -12,7 +12,7 @@ import {
 	type RoutingTier,
 	runnerChoiceEffort,
 } from "@tedix/api-contract/schemas/runner-routing";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { type EffortLevel, ROUTING_TIERS } from "./runner-policy";
 
 export interface ProviderDescriptor {

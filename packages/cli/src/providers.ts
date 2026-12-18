@@ -4,10 +4,8 @@ import {
 	testProviderKeyResultSchema,
 	testRunnerGatewayResultSchema,
 } from "@tedix/api-contract/schemas/runner-provider-io";
-import {
-	effectiveProviders,
-	orderedProviders,
-} from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
+import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format-trace-inspect";
 import { parseRunnerPolicyResult } from "./runner-policy-client";

@@ -7,10 +7,12 @@ import type {
 } from "@tedix/api-contract/schemas/skill-media-provider";
 import {
 	effectiveProviders,
-	orderedProviders,
 	providerKeyPlan,
+} from "@tedix/api-contract/utils/runner-provider-resolution";
+import {
+	orderedProviders,
 	tedixCreditsOff,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-order";
 import type { DbClient } from "@tedix/db/client";
 import { OWN_KEY_SKILL_GATEWAY_ID } from "@tedix/db/queries/billing/provider-key-spend";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";

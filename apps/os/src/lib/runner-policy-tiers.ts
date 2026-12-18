@@ -8,7 +8,7 @@ import {
 	type RoutingTier,
 	type RunnerModelChoice,
 } from "@tedix/api-contract/schemas/runner-routing";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import type { EffortLevel } from "./runner-policy";
 import {
 	formatModelLabel,

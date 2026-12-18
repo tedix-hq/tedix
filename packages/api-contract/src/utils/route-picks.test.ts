@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import { creditPoolReading } from "./credit-pool-pacing";
 import { platformRunnerPolicy } from "../schemas/runner-policy";
-import { routeCreditPoolId, effectiveProviders } from "./runner-providers";
+import {
+	routeCreditPoolId,
+	effectiveProviders,
+} from "./runner-provider-resolution";
 import type { RoutingScore } from "./routing-score";
 import {
 	pickRoute,

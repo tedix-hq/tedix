@@ -1,7 +1,7 @@
 import { CheckCircle, PencilSimple, Prohibit } from "@phosphor-icons/react";
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import type { RoutingTier } from "@tedix/api-contract/schemas/runner-routing";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";

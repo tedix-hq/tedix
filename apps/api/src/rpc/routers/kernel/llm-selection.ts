@@ -16,13 +16,17 @@ import type {
 } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	effectiveProviders,
-	gatewayForModelRef,
-	orderedProviders,
-	organizationModelCatalog,
 	providerKeyFor,
+} from "@tedix/api-contract/utils/runner-provider-resolution";
+import {
+	gatewayForModelRef,
+	organizationModelCatalog,
+} from "@tedix/api-contract/utils/runner-providers";
+import {
+	orderedProviders,
 	tedixCreditsOff,
 	tedixFallbackAllowed,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-order";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { withModelFallback } from "@tedix/workers-ai/model-fallback";
 import {

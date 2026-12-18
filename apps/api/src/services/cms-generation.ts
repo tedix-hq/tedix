@@ -4,11 +4,9 @@ import {
 	type CmsGenerationResult,
 } from "@tedix/api-contract/schemas/cms-generation";
 import { gatewayExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
-import {
-	effectiveProviders,
-	gatewayForModelRef,
-	orderedProviders,
-} from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
+import { gatewayForModelRef } from "@tedix/api-contract/utils/runner-providers";
+import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getCmsTemplateOwner } from "@tedix/db/queries/cms-control-plane";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";

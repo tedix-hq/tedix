@@ -9,7 +9,7 @@ import {
 	linkedDesktopCapability,
 } from "@tedix/api-contract/schemas/work-agent-runs";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { t3ProviderKey } from "@tedix/api-contract/utils/routing-route";
 import { hostedAgentAdapters } from "./t3";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

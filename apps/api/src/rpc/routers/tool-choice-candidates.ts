@@ -27,7 +27,7 @@ import {
 	routeCreditPoolId,
 	routeOffered,
 	routeProvider,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-resolution";
 import type { RoutingOutcomeSummary } from "@tedix/db/schema/routing-mode";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {

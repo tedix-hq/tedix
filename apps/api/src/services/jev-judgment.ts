@@ -14,12 +14,12 @@ import {
 } from "@tedix/workers-ai/jev";
 import { buildModelRef } from "@tedix/api-contract/schemas/model-catalog";
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
-	effectiveProviders,
 	orderedProviders,
 	tedixCreditsOff,
 	tedixFallbackAllowed,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-order";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import {
 	recordProviderTransitions,

@@ -2,7 +2,7 @@ import type { WebSearchProvider } from "@tedix/api-contract/schemas/web-search";
 import {
 	tedixCreditsOff,
 	tedixFallbackAllowed,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-order";
 import type { DbClient } from "@tedix/db/client";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";

@@ -1,5 +1,5 @@
 import type { RunnerProviders } from "../schemas/runner-policy";
-import { providerFor, routeGoodAt } from "./runner-providers";
+import { providerFor, routeGoodAt } from "./runner-provider-resolution";
 
 /**
  * One route split into the harness that runs it, the provider that serves

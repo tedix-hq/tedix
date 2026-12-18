@@ -1,6 +1,6 @@
 import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
-	effectiveProviders,
 	gatewayForModelRef,
 	gatewayProviderId,
 } from "@tedix/api-contract/utils/runner-providers";

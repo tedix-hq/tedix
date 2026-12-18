@@ -5,10 +5,8 @@ import {
 	type ModelCatalogProjection,
 	type ModelCatalogTier,
 } from "@tedix/api-contract/schemas/model-catalog-projection";
-import {
-	enabledChatProviders,
-	organizationModelCatalog,
-} from "@tedix/api-contract/utils/runner-providers";
+import { enabledChatProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
+import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
 import type { DbClient } from "@tedix/db/client";
 import { getEffectiveInferencePolicies } from "@tedix/db/queries/billing/inference-policies";
 import {

@@ -1,5 +1,5 @@
 import { type OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { servesBackgroundModel } from "@tedix/api-contract/utils/runner-providers";
+import { servesBackgroundModel } from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
 	Select,
 	SelectContent,

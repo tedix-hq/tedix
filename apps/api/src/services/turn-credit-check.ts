@@ -9,7 +9,7 @@ import {
 	type CheckTurnCreditsInput,
 	type CheckTurnCreditsResponse,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
-import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-providers";
+import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-provider-order";
 import { resolveBillingSettlementMode } from "../lib/billing-settlement-mode";
 
 /**

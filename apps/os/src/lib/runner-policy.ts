@@ -11,7 +11,7 @@ import {
 	type RoutingTier,
 	type RunnerModelChoice,
 } from "@tedix/api-contract/schemas/runner-routing";
-import { orderedProviders } from "@tedix/api-contract/utils/runner-providers";
+import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 
 export const ROUTING_TIERS: readonly RoutingTier[] = [
 	"mechanical",

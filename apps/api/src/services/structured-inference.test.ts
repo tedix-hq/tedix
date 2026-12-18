@@ -3,7 +3,7 @@ import {
 	platformRunnerPolicy,
 	type OrganizationRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import type { NewProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
 import { createRouterClient } from "@orpc/server";

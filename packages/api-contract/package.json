@@ -11,6 +11,8 @@
 		"./utils/runner-problem": "./src/utils/runner-problem.ts",
 		"./utils/gateway-endpoint": "./src/utils/gateway-endpoint.ts",
 		"./utils/runner-providers": "./src/utils/runner-providers.ts",
+		"./utils/runner-provider-order": "./src/utils/runner-provider-order.ts",
+		"./utils/runner-provider-resolution": "./src/utils/runner-provider-resolution.ts",
 		"./utils/agent-memory": "./src/utils/agent-memory.ts",
 		"./utils/work-attempt-run": "./src/utils/work-attempt-run.ts",
 		"./utils/capability-match": "./src/utils/capability-match.ts",

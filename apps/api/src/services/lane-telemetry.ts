@@ -2,7 +2,7 @@ import {
 	effectiveProviders,
 	priceListAccount,
 	priceListCandidates,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-resolution";
 import { organizationModelEnv } from "./unrouted-model-egress";
 import type { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {

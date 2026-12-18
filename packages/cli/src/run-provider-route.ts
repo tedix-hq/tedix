@@ -16,7 +16,7 @@ import {
 	offeredRouteIdentity,
 	t3ProviderKey,
 } from "@tedix/api-contract/utils/routing-route";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { LaneResultSchema } from "./lane-result-schema";
 import { existsSync } from "node:fs";
 import {

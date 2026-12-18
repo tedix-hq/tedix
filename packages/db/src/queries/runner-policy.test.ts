@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vite-plus/test";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { orderedProviders } from "@tedix/api-contract/utils/runner-providers";
+import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	appendRunnerPolicyRevision,

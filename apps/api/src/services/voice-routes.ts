@@ -11,13 +11,13 @@ import { WORKERS_AI_KEY_ORIGIN } from "@tedix/api-contract/schemas/provider-exec
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import type { RuntimeEntitlementDenialCode } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { azureKeyResource } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
-	azureKeyResource,
-	effectiveProviders,
 	orderedProviders,
 	tedixCreditsOff,
 	tedixFallbackAllowed,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-order";
 import {
 	providerKeySpendAttribution,
 	providerKeySpendMonthStart,

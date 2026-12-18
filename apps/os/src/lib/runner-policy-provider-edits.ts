@@ -15,12 +15,14 @@ import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-e
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	effectiveProviders,
-	gatewayForModelRef,
-	orderedProviders,
 	providerKeyFor,
 	routeProvider,
+} from "@tedix/api-contract/utils/runner-provider-resolution";
+import {
+	gatewayForModelRef,
 	withProviders,
 } from "@tedix/api-contract/utils/runner-providers";
+import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import { PROVIDER_TEMPLATES } from "./runner-policy";
 import {
 	formatProviderName,

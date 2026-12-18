@@ -6,9 +6,9 @@ import {
 import type { ProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	effectiveProviders,
-	organizationModelCatalog,
 	servesBackgroundModel,
-} from "@tedix/api-contract/utils/runner-providers";
+} from "@tedix/api-contract/utils/runner-provider-resolution";
+import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";

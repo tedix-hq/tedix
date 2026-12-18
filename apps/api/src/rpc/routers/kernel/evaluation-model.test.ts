@@ -6,7 +6,7 @@ import {
 	platformRunnerPolicy,
 	type OrganizationRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { generateText, jsonSchema } from "ai";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 

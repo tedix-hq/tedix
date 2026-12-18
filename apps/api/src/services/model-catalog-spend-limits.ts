@@ -1,9 +1,7 @@
 import type { ModelCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
-import {
-	gatewayForModelRef,
-	providerKeyCandidates,
-} from "@tedix/api-contract/utils/runner-providers";
+import { gatewayForModelRef } from "@tedix/api-contract/utils/runner-providers";
+import { providerKeyCandidates } from "@tedix/api-contract/utils/runner-provider-resolution";
 import type { DbClient } from "@tedix/db/client";
 import {
 	providerKeySpendAttribution,

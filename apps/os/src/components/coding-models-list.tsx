@@ -7,8 +7,8 @@ import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-provider
 import {
 	addCustomModel,
 	canListProviderKeyModels,
-	orderedProviders,
 } from "@tedix/api-contract/utils/runner-providers";
+import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import { type ReactNode, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";

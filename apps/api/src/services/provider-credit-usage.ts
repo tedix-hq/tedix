@@ -4,7 +4,7 @@ import {
 	creditBudgetWindow,
 	creditPoolReading,
 } from "@tedix/api-contract/utils/credit-pool-pacing";
-import { routeCreditPoolId } from "@tedix/api-contract/utils/runner-providers";
+import { routeCreditPoolId } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { readBedrockMeterSpend } from "@tedix/db/queries/billing/bedrock-usage";
 import { sumRoutingSpendSince } from "@tedix/db/queries/work-items/routing-outcome-summaries";
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
