@@ -40,6 +40,20 @@ describe("OS version checks", () => {
 });
 
 describe("reload input safety", () => {
+	it.each([
+		["input", "readOnly"],
+		["input", "disabled"],
+		["textarea", "readOnly"],
+		["textarea", "disabled"],
+	] as const)("ignores a filled %s when %s is set", (tag, flag) => {
+		const field = document.createElement(tag);
+		field.value = "prefilled value";
+		field[flag] = true;
+		document.body.append(field);
+
+		expect(hasUnsavedOsInput(document)).toBe(false);
+	});
+
 	it("protects restored drafts and edits even after their editor unmounts", () => {
 		dispose.push(trackOsInput(document));
 		expect(hasUnsavedOsInput(document)).toBe(false);

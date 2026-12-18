@@ -35,13 +35,15 @@ export function trackOsInput(doc: Document): () => void {
 
 function holdsInput(element: Element): boolean {
 	if (element instanceof HTMLInputElement) {
+		if (element.readOnly || element.disabled) return false;
 		if (["hidden", "button", "submit", "reset"].includes(element.type))
 			return false;
 		if (["checkbox", "radio"].includes(element.type))
 			return element.checked !== element.defaultChecked;
 		return element.value !== "";
 	}
-	if (element instanceof HTMLTextAreaElement) return element.value !== "";
+	if (element instanceof HTMLTextAreaElement)
+		return !element.readOnly && !element.disabled && element.value !== "";
 	if (element instanceof HTMLSelectElement)
 		return Array.from(element.options).some(
 			(option) => option.selected !== option.defaultSelected,
