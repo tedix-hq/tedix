@@ -204,12 +204,15 @@ export async function readLinkedWorkspaceAccount(
 			throw error;
 		}
 	} catch (error) {
-		// Validation and policy refusals are readable; unexpected failures expose no internals.
+		// Only expected client refusals expose their original message.
 		if (
 			error &&
 			typeof error === "object" &&
 			"code" in error &&
-			error.code === "FORBIDDEN" &&
+			(error.code === ErrorCodes.BAD_REQUEST ||
+				error.code === ErrorCodes.FORBIDDEN ||
+				error.code === ErrorCodes.NOT_FOUND ||
+				error.code === ErrorCodes.CONFLICT) &&
 			"message" in error &&
 			typeof error.message === "string"
 		)

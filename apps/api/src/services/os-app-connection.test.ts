@@ -6,7 +6,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { call } from "@orpc/server";
+import { call, ORPCError } from "@orpc/server";
 import type { WorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { userContext } from "../rpc/test-context";
@@ -1122,6 +1122,17 @@ describe("workspace agent linked account reads", () => {
 		expect(mocks.receipt.mock.calls[0]![1]).toMatchObject({ status: "denied" });
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
+	it.each([
+		["BAD_REQUEST", "Enter a valid date range."],
+		["NOT_FOUND", "The linked calendar no longer exists."],
+		["CONFLICT", "The linked calendar changed. Try again."],
+	])(
+		"returns the connection call's %s refusal message",
+		async (code, message) => {
+			mocks.gateway.mockRejectedValue(new ORPCError(code, { message }));
+			expect(await read()).toEqual({ status: "refused", message });
+		},
+	);
 	it("settles failed reads without exposing internal errors", async () => {
 		mocks.gateway.mockRejectedValue(new Error("private error details"));
 		expect(await read()).toMatchObject({
