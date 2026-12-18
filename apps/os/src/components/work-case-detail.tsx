@@ -74,6 +74,7 @@ import {
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
 import { osApi } from "@/lib/api";
+import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { orpcErrorCode } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { projectPortfolioQueryOptions } from "@/lib/query-options/projects";
@@ -81,6 +82,7 @@ import { workCaseDetailQueryOptions } from "@/lib/query-options/work";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { formatAttemptCostUsd } from "@/lib/work-attempt-telemetry";
 import { WORK_CASE_TABS, type WorkCaseTab } from "@/lib/work-route-search";
 import {
 	MutationError,
@@ -133,6 +135,7 @@ export function WorkCasePage({
 	tab?: WorkCaseTab;
 	onTabChange?: (tab: WorkCaseTab) => void;
 }) {
+	useOsFormattingPreferences();
 	const client = useQueryClient();
 	const itemPaging = useCursorPaging<string>();
 	const detailOptions = workCaseDetailQueryOptions(caseId, itemPaging.cursor);
@@ -284,7 +287,8 @@ export function WorkCasePage({
 				}
 			/>
 		);
-	const record = query.data.workCase;
+	const { workCase: record, runCost } = query.data;
+	const costLabel = formatAttemptCostUsd(runCost?.totalUsd);
 	const itemRows: CaseItemRow[] = query.data.items.data.map((item) => ({
 		id: item.id,
 		workItemId: item.workItemId,
@@ -445,6 +449,17 @@ export function WorkCasePage({
 							record.proofRef
 						)}
 					</DetailFact>
+					{runCost && (
+						<DetailFact label="Run cost">
+							{costLabel
+								? `Estimated cost ${costLabel} across ${formatCount(runCost.runs)} ${runCost.runs === 1 ? "run" : "runs"}`
+								: runCost.runs > 0
+									? "Estimated cost unavailable"
+									: "No runs yet"}
+							{runCost.runs > 0 &&
+								` · ${formatCount(runCost.unreported)} ${runCost.unreported === 1 ? "run" : "runs"} reported no cost`}
+						</DetailFact>
+					)}
 					<DetailFact label="Project">{projectName ?? "No project"}</DetailFact>
 					<DetailFact label="Opened">
 						<time

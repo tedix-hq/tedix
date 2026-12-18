@@ -16,8 +16,10 @@ import {
 	createWorkCase,
 	linkWorkItemToCase,
 	detachWorkItemFromCase,
+	listWorkCaseItems,
 	listWorkItemEpicMemberships,
 	reopenWorkCase,
+	summarizeWorkCaseRunCost,
 	updateWorkCase,
 } from "./cases";
 import { listEpicWorkWaves } from "./progress";
@@ -1143,6 +1145,88 @@ for (const store of ["d1", "postgres"] as const)
 				...blocked,
 				detail: expect.stringContaining(blocked.note),
 			});
+		});
+
+		it("sums epic run costs across attachment pages and counts missing estimates", async () => {
+			const epic = { orgId: "orchard", caseId: "cost-epic" };
+			await createWorkCase(db, {
+				id: epic.caseId,
+				orgId: epic.orgId,
+				title: "Run cost",
+				kind: "delivery",
+				accountableOwnerType: "system",
+				accountableOwnerId: "tedix",
+				openedAt: at,
+				now: at,
+			});
+			const summarize = () => summarizeWorkCaseRunCost(db, epic);
+			expect(await summarize()).toEqual({
+				totalUsd: null,
+				runs: 0,
+				unreported: 0,
+			});
+
+			const seedWork = async (
+				workItemId: string,
+				metadata: Record<string, JsonValue>[],
+			) => {
+				await db.insert(coreTable(db, workItems)).values({
+					id: workItemId,
+					orgId: epic.orgId,
+					title: workItemId,
+					disposition: "accepted",
+					admissionSpecRevision: workItemId,
+					createdAt: at,
+				});
+				for (const [index, entry] of metadata.entries())
+					await start(
+						workItemId,
+						{ n: index + 1 },
+						{
+							runtimeState: "finished",
+							outcome: "succeeded",
+							finishedAt: at,
+							metadata: entry,
+						},
+					);
+			};
+			const attach = (workItemId: string) =>
+				linkWorkItemToCase(db, {
+					...epic,
+					id: workItemId,
+					workItemId,
+					discoveredAt: at,
+				});
+
+			await seedWork("cost-work-a", [
+				{ runnerMetrics: { estimatedCostUsd: 0, costBasis: "unknown" } },
+				{ estimatedCostUsd: "4" },
+			]);
+			await attach("cost-work-a");
+			expect(await summarize()).toEqual({
+				totalUsd: null,
+				runs: 2,
+				unreported: 2,
+			});
+
+			await seedWork("cost-work-b", [
+				{ runnerMetrics: { estimatedCostUsd: 1.25 }, estimatedCostUsd: 8 },
+				{ runnerTelemetry: { estimatedCostUsd: 0.5 } },
+				{ runnerMetrics: { estimatedCostUsd: -2 }, estimatedCostUsd: 0.25 },
+				{ runnerMetrics: { estimatedCostUsd: 0, costBasis: "metered_rate" } },
+			]);
+			await seedWork("cost-unlinked", [{ estimatedCostUsd: 4 }]);
+			await attach("cost-work-b");
+			const page = await listWorkCaseItems(db, { ...epic, limit: 1 });
+			expect(page.data.map((item) => item.workItemId)).toEqual(["cost-work-a"]);
+			expect(await summarize()).toEqual({
+				totalUsd: 2,
+				runs: 6,
+				unreported: 2,
+			});
+			expect(
+				await summarizeWorkCaseRunCost(db, { ...epic, orgId: "river" }),
+			).toEqual({ totalUsd: null, runs: 0, unreported: 0 });
 		});
 
 		it("finds a Work ID prefix ending in 9 under locale collation", async () => {

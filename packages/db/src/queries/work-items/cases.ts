@@ -1,5 +1,5 @@
 import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { anyIds, jsonRead, jsonType } from "../../core-store/dialect";
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
@@ -15,7 +15,10 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workItems as d1WorkItems } from "../../schema/work-items";
+import {
+	workAttempts as d1WorkAttempts,
+	workItems as d1WorkItems,
+} from "../../schema/work-items";
 import { prefixedColumns } from "../../utils/select";
 import {
 	workCaseItems as d1WorkCaseItems,
@@ -439,6 +442,49 @@ export async function countWorkCaseItems(
 		)
 		.groupBy(workCaseItems.caseId);
 	return new Map(rows.map(({ caseId, ...counts }) => [caseId, counts]));
+}
+
+/** Aggregate attempts across all linked Work, independent of attachment paging. */
+export async function summarizeWorkCaseRunCost(
+	db: DbQueryClient,
+	p: { orgId: string; caseId: string },
+) {
+	const links = coreTable(db, d1WorkCaseItems);
+	const attempts = coreTable(db, d1WorkAttempts);
+	const metadata = attempts.metadata;
+	const estimate = (...path: string[]) => {
+		const value = jsonRead(db, metadata, path, "number");
+		return sql`CASE WHEN ${jsonType(db, metadata, path)} = 'number'
+			AND ${value} BETWEEN 0 AND ${Number.MAX_VALUE} THEN ${value} END`;
+	};
+	// Match the Work Item cost display, including legacy estimates and unknown zeroes.
+	const metricsCost = estimate("runnerMetrics", "estimatedCostUsd");
+	const basis = jsonRead(db, metadata, ["runnerMetrics", "costBasis"]);
+	const cost = sql`coalesce(
+		CASE WHEN ${basis} = 'unknown' AND ${metricsCost} = 0 THEN NULL ELSE ${metricsCost} END,
+		${estimate("runnerTelemetry", "estimatedCostUsd")},
+		${estimate("estimatedCostUsd")}
+	)`;
+	const [summary] = await db
+		.select({
+			totalUsd: sql<number | null>`sum(1.0 * ${cost})`
+				.mapWith(Number)
+				.as("total_usd"),
+			runs: sql<number>`count(*)`.mapWith(Number).as("runs"),
+			unreported: sql<number>`count(*) - count(${cost})`
+				.mapWith(Number)
+				.as("unreported"),
+		})
+		.from(links)
+		.innerJoin(
+			attempts,
+			and(
+				eq(attempts.orgId, links.orgId),
+				eq(attempts.workItemId, links.workItemId),
+			),
+		)
+		.where(and(eq(links.orgId, p.orgId), eq(links.caseId, p.caseId)));
+	return summary!;
 }
 
 export async function listWorkCasesForWorkItem(

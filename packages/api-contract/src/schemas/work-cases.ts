@@ -113,6 +113,15 @@ export const WorkCaseNoteSchema = z
 export const WorkCaseDetailSchema = z
 	.object({
 		workCase: WorkCaseSchema,
+		runCost: z
+			.strictObject({
+				totalUsd: z.number().nonnegative().nullable(),
+				runs: z.int().nonnegative(),
+				unreported: z.int().nonnegative(),
+			})
+			.describe(
+				"Cost across all linked Work runs. The total is null if no run reported an estimate.",
+			),
 		timeline: z
 			.array(
 				z.strictObject({

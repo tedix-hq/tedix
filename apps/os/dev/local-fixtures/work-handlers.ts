@@ -208,8 +208,12 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		const workCase = localCases().find((row) => row.id === input.caseId);
 		if (!workCase) throw new RpcError("NOT_FOUND", "Case not found");
 		const links = LOCAL_CASE_ITEMS.filter((row) => row.caseId === input.caseId);
+		const runs = WORK_ATTEMPTS.filter((attempt) =>
+			links.some((link) => link.workItemId === attempt.workItemId),
+		).length;
 		return {
 			workCase,
+			runCost: { totalUsd: null, runs, unreported: runs },
 			notes: [],
 			...(input.includeTimeline && {
 				timeline: WORK_ITEMS.filter((item) =>

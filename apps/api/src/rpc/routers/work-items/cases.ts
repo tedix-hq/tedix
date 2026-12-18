@@ -10,6 +10,7 @@ import {
 	listWorkCaseItems,
 	countWorkCaseItems,
 	listWorkCases,
+	summarizeWorkCaseRunCost,
 	updateWorkCase,
 } from "@tedix/db/queries/work-items/cases";
 import { listEpicWorkWaves } from "@tedix/db/queries/work-items/progress";
@@ -164,19 +165,21 @@ export const getCaseProcedure = caseReadOs.getCase.handler(
 				orgId,
 				caseId: input.caseId,
 			});
-			const [items, timeline] = await Promise.all([
+			const [items, runCost, timeline] = await Promise.all([
 				listWorkCaseItems(context.db, {
 					orgId,
 					caseId: workCase.id,
 					cursor: input.itemCursor,
 					limit: input.itemLimit,
 				}),
+				summarizeWorkCaseRunCost(context.db, { orgId, caseId: workCase.id }),
 				input.includeTimeline
 					? listEpicWorkWaves(context.db, orgId, workCase.id)
 					: undefined,
 			]);
 			return {
 				workCase: caseOutput(workCase),
+				runCost,
 				notes: workCaseNotes(workCase),
 				...(timeline && { timeline }),
 				items: {
