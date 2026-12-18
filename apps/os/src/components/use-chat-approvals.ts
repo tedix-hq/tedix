@@ -8,11 +8,9 @@ import {
 	useState,
 	type RefObject,
 } from "react";
-import {
-	approvalsFromRunSet,
-	approvalsForAuthority,
-	type ApprovalCardData,
-} from "@/components/chat-approval-card";
+import { approvalsForAuthority } from "@/components/chat-approval-authority";
+import type { ApprovalCardData } from "@/components/chat-approval-data";
+import { approvalsFromRunSet } from "@/components/chat-approvals-from-run-set";
 import type { ChatTransportActions } from "@/lib/use-capn-chat";
 import type { ConversationStreamStatus } from "@/lib/conversation-stream";
 import {

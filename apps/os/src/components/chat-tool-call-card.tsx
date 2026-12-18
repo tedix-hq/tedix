@@ -1,4 +1,4 @@
-import { asString } from "./chat-cards";
+import { asString } from "./chat-card-data";
 import {
 	describeToolCall,
 	explainToolRefusal,

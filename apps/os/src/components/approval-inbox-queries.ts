@@ -22,9 +22,9 @@ import { bySoonestExpiry } from "./approval-inbox-filters";
 import { homeApprovalItem, runtimeApprovalItem } from "./approval-inbox-items";
 import {
 	approvalsForAuthority,
-	approvalsFromRunSet,
 	hasOsApprovalAuthority,
-} from "./chat-approval-card";
+} from "./chat-approval-authority";
+import { approvalsFromRunSet } from "./chat-approvals-from-run-set";
 
 const inboxRefreshOptions = {
 	...workRefreshOptions,

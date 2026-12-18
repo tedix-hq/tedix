@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { describe, expect, it } from "vite-plus/test";
-import { approvalsFromRunSet } from "./chat-approval-card";
+import { approvalsFromRunSet } from "./chat-approvals-from-run-set";
 import { contextUsedItems } from "./chat-context-used";
 import { SendFailureBanner } from "./chat-message-parts";
 import { nextIdempotencyKey } from "./chat-transcript";

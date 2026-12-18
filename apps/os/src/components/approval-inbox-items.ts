@@ -16,7 +16,7 @@ import {
 	mcpApprovalContext,
 	payloadText,
 } from "@/lib/mcp-approval-context";
-import type { ApprovalCardData } from "./chat-approval-card";
+import type { ApprovalCardData } from "./chat-approval-data";
 import {
 	machineApprovalData,
 	redactMachineApproval,

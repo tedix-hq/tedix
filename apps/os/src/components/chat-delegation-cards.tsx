@@ -1,9 +1,8 @@
+import { asString, TERMINAL_RUN_STATUSES } from "./chat-card-data";
 import {
-	asString,
 	type CardRunLinkProps,
 	ExecutionLinkChip,
 	RunStatusChip,
-	TERMINAL_RUN_STATUSES,
 } from "./chat-cards";
 import {
 	ArrowCounterClockwise,

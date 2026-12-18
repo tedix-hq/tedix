@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { ApprovalListItem } from "@/components/approval-inbox-items";
 import { ApprovalManifestReview } from "@/components/approval-manifest";
 import { BrowserTakeoverLiveView } from "@/components/browser-takeover-live-view";
-import { resolutionNote } from "@/components/chat-approval-card";
+import { resolutionNote } from "@/components/chat-approval-data";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { CodeBlock } from "@/components/kumo/code";

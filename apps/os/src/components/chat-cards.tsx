@@ -10,6 +10,7 @@ import { Text } from "@/components/kumo/text";
 import { sentenceCase } from "@/lib/format";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
+import { asString } from "./chat-card-data";
 
 // UNTRUSTED TEXT. Every string these cards render that an MCP server or a tool
 // authored — tool name, app slug, arg/result/error preview, approval summary,
@@ -18,10 +19,6 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
 // components are exported and a caller can hand them state built anywhere, so
 // the render is the only point that cannot be bypassed. `ChatMarkdown` is the
 // other half of the same chokepoint for the markdown path.
-
-export function asString(value: unknown): string | null {
-	return typeof value === "string" && value.length > 0 ? value : null;
-}
 
 // Injectable-link seam shared by every run chip. Tests can pass a stub when
 // rendering without a RouterProvider.
@@ -107,9 +104,6 @@ export function ExecutionLinkChip({
 // ---------------------------------------------------------------------------
 // Status chips
 // ---------------------------------------------------------------------------
-
-export const TERMINAL_RUN_STATUSES: ReadonlySet<TediRunStatus> =
-	new Set<TediRunStatus>(["completed", "failed", "canceled"]);
 
 const RUN_STATUS_VARIANTS: Record<TediRunStatus, BadgeVariant> = {
 	queued: "info",
