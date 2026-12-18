@@ -387,10 +387,20 @@ const scratch = {
 const workspace = computerEnvironmentWorkspace(scratch, first);
 await workspace.writeFile("new.js", "new\n");
 assert.equal(await workspace.readFile("new.js"), "new\n");
-assert.equal(
-	await computerRepositoryReader(scratch, first)("repo/new.js"),
-	"new\n",
-);
+const readRepositoryFile = computerRepositoryReader(scratch, first);
+await workspace.writeFile("src/a.ts", "export {};\n");
+assert.equal(await readRepositoryFile("repo/src/a.ts"), "export {};\n");
+assert.equal(await readRepositoryFile("repo/./src//a.ts"), "export {};\n");
+for (const path of [
+	"repo/../x",
+	"repo/src/../x",
+	"repo//src/a.ts",
+	"/src/a.ts",
+])
+	await assert.rejects(
+		readRepositoryFile(path),
+		/relative path without parent-directory segments/,
+	);
 await assert.rejects(
 	computerScratchState(scratch, first).readFile(),
 	/scratch storage/,

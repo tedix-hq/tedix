@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { shellQuote } from "./computer-code-search";
 import type { DurableCodeWorkspace } from "./durable-codemode";
 import type {
@@ -24,8 +25,12 @@ export function computerRepositoryReader(
 				"This computer has no configured repository checkout. Open repository mode before coding a repository.",
 			);
 		const relative = path.startsWith("repo/") ? path.slice(5) : path;
+		if (posix.isAbsolute(relative) || relative.split("/").includes(".."))
+			throw new Error(
+				"Repository reads require a relative path without parent-directory segments.",
+			);
 		return computerEnvironmentWorkspace(scratch, computer).readFile(
-			`${environment.cwd}/${relative}`,
+			`${environment.cwd}/${posix.normalize(relative)}`,
 		);
 	};
 }
