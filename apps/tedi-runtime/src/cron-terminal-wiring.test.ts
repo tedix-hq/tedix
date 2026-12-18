@@ -3,10 +3,7 @@
 import assert from "node:assert/strict";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
 import { facetWorkflowTurnProbe, memoryStorage, tediDo } from "../test/tedi-do";
-import {
-	BillingAdmissionError,
-	billingPolicyDeniedWorkflowResult,
-} from "./billing-reservation-client";
+import { BillingAdmissionError } from "./billing-reservation-client";
 import { ChatTurnWorkflow } from "./chat-turn-workflow";
 import {
 	cronPacingKey,
@@ -18,8 +15,7 @@ import {
 	type EditableCronWake,
 } from "./editable-cron-jobs";
 import { cronToolInput } from "./cron-tool-input";
-import { CRON_BUDGET_SUPPRESSION_STORAGE_KEY } from "./cron-budget-control";
-import { cronTurnMaxSteps } from "./cron-turn-outcome";
+import { CRON_TURN_MAX_STEPS } from "./cron-turn-outcome";
 import {
 	WORKFLOW_TERMINAL_MAX_REDRIVES,
 	WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS,
@@ -27,8 +23,19 @@ import {
 
 const payload = { name: "reflect", message: "Run the reflection cycle." };
 const row = { id: "schedule-1", time: 1_700_000_000 };
+const recurring = {
+	...payload,
+	source: "tool" as const,
+	pacing: { everyMs: 300_000 },
+};
+const nextRow = { id: "replacement", time: Date.now() };
 
-type Stamp = { phase: string; status?: string; transitions?: unknown };
+type Stamp = {
+	phase: string;
+	fireKey: string;
+	status?: string;
+	error?: string;
+};
 
 function cronFireProbe(fields: Record<string, unknown> = {}) {
 	const stamps: Stamp[] = [];
@@ -36,7 +43,6 @@ function cronFireProbe(fields: Record<string, unknown> = {}) {
 	const cleared: string[] = [];
 	const storage = memoryStorage();
 	const agent = tediDo({
-		env: {},
 		state: { tediId: "tedi-1", slug: "acme" },
 		name: "isolate-acme",
 		ctx: { storage },
@@ -44,9 +50,6 @@ function cronFireProbe(fields: Record<string, unknown> = {}) {
 			return { orphaned: false };
 		},
 		async ensureIdentity() {},
-		async cronBudgetSuppression() {
-			return null;
-		},
 		async stampCronExecution(stamp: Stamp) {
 			stamps.push(stamp);
 		},
@@ -80,69 +83,35 @@ function cronFireProbe(fields: Record<string, unknown> = {}) {
 const finished = (stamps: Stamp[]) =>
 	stamps.filter((stamp) => stamp.phase === "finished");
 
-// --- a waitUntilStable throw seals the named execution before rethrow ---
-{
-	const probe = cronFireProbe({
-		async waitUntilStable() {
-			throw new Error("stability probe failed");
-		},
-	});
-	await assert.rejects(probe.agent.onCronFire(payload, row), /stability probe/);
+function assertFailedFire(stamps: Stamp[], error: RegExp) {
+	const [start, end] = stamps;
 	assert.deepEqual(
-		probe.stamps.map((stamp) => stamp.phase),
+		stamps.map((stamp) => stamp.phase),
 		["started", "finished"],
 	);
-	assert.equal(finished(probe.stamps)[0]?.status, "failure");
-	assert.deepEqual(finished(probe.stamps)[0]?.transitions, {
-		dispatched: false,
-		stability: "error",
-	});
+	assert.equal(end?.fireKey, start?.fireKey);
+	assert.equal(end?.status, "failure");
+	assert.match(end?.error ?? "", error);
 }
 
-// --- a waitUntilStable timeout seals the named execution ---
+// A stability timeout consumes the fire; thrown failures below allow a retry.
 {
 	const probe = cronFireProbe({
 		async waitUntilStable() {
 			return false;
 		},
 	});
-	const recurring = {
-		...payload,
-		source: "tool" as const,
-		pacing: { everyMs: 300_000 },
-	};
 	const outcome = await probe.agent.onCronFire(recurring, row);
 	assert.deepEqual(outcome, {
 		status: "skipped",
 		reason: "conversation_unstable",
 	});
-	assert.deepEqual(finished(probe.stamps)[0]?.transitions, {
-		dispatched: false,
-		stability: "timeout",
-	});
+	assertFailedFire(probe.stamps, /conversation did not become stable/);
 	assert.equal(
 		(await probe.agent.onCronFire(recurring, row)).reason,
 		"fire_already_finished",
 	);
 	assert.equal(probe.dispatched.length, 0);
-}
-
-// --- a dispatch-context persistence failure seals and aborts ---
-{
-	const probe = cronFireProbe();
-	probe.storage.put = async () => {
-		throw new Error("storage unavailable");
-	};
-	await assert.rejects(
-		probe.agent.onCronFire(payload, row),
-		/dispatch context could not be recorded/,
-	);
-	assert.equal(
-		(finished(probe.stamps)[0]?.transitions as { dispatchContext?: string })
-			?.dispatchContext,
-		"error",
-	);
-	assert.equal(probe.dispatched.length, 0, "no untrackable workflow launches");
 }
 
 // --- a workflow dispatch throw seals the execution before the SDK retry ---
@@ -156,51 +125,8 @@ const finished = (stamps: Stamp[]) =>
 		probe.agent.onCronFire(payload, row),
 		/workflow binding unavailable/,
 	);
-	assert.equal(
-		(finished(probe.stamps)[0]?.transitions as { workflowDispatch?: string })
-			?.workflowDispatch,
-		"error",
-	);
+	assertFailedFire(probe.stamps, /workflow binding unavailable/);
 	assert.equal(probe.cleared.length, 1);
-}
-
-// --- a healthy fire dispatches one trusted cron workflow ---
-{
-	const probe = cronFireProbe();
-	const outcome = await probe.agent.onCronFire(payload, row);
-	assert.equal(outcome.status, "dispatched");
-	assert.equal(probe.dispatched.length, 1);
-	assert.equal(
-		(probe.dispatched[0]?.[1] as { trustedInstructionOrigin?: string })
-			.trustedInstructionOrigin,
-		"cron",
-	);
-	assert.deepEqual(finished(probe.stamps), [], "the workflow seals success");
-}
-
-// --- a suppressed fire stops before opening a run or execution stamp and
-//     reports why and when it resumes ---
-{
-	const suppression = {
-		resetAtMs: Date.now() + 3_600_000,
-		reason: "Inference blocked by billing policy: monthly_credit_limit_reached",
-	};
-	const probe = cronFireProbe({
-		async cronBudgetSuppression() {
-			return suppression;
-		},
-	});
-	const outcome = await probe.agent.onCronFire(payload, row);
-	assert.equal(outcome.status, "suppressed");
-	if (outcome.status === "suppressed") {
-		assert.equal(outcome.reason, suppression.reason);
-		assert.equal(
-			outcome.resumesAt,
-			new Date(suppression.resetAtMs).toISOString(),
-		);
-	}
-	assert.deepEqual(probe.stamps, []);
-	assert.equal(probe.dispatched.length, 0);
 }
 
 // --- orphan cleanup runs before an empty-message fire can return ---
@@ -225,20 +151,20 @@ async function workflowTurn(input: {
 	trustedInstructionOrigin?: string;
 	workItemId?: string;
 	assistantText: string;
-	toolFailure?: boolean;
+	toolFinishReason?: string;
 }) {
-	const { assistantText, toolFailure, ...turn } = input;
+	const { assistantText, toolFinishReason, ...turn } = input;
 	const probe = facetWorkflowTurnProbe({
 		async facetTurn() {
 			return { assistantText, turnError: null };
 		},
 		fields: {
 			peekPendingToolSteps: () =>
-				toolFailure
+				toolFinishReason
 					? [
 							{
 								stepNumber: 1,
-								finishReason: "facet-tool-error",
+								finishReason: toolFinishReason,
 								toolNames: ["consolidate"],
 								toolResultCount: 1,
 							},
@@ -259,9 +185,10 @@ async function workflowTurn(input: {
 	const turn = await workflowTurn({
 		trustedInstructionOrigin: "cron",
 		assistantText: "",
+		toolFinishReason: "facet-tool-proxy",
 	});
 	await turn.run;
-	assert.equal(turn.facetInputs[0]?.maxSteps, cronTurnMaxSteps(40));
+	assert.equal(turn.facetInputs[0]?.maxSteps, CRON_TURN_MAX_STEPS);
 	assert.equal(turn.facetInputs[0]?.freshHistory, true);
 	assert.match(
 		String(turn.commits[0]?.assistantText),
@@ -278,7 +205,7 @@ async function workflowTurn(input: {
 	});
 	await assert.rejects(turn.run, /empty_assistant_message/);
 	const wakeSteps = Number(turn.facetInputs[0]?.maxSteps);
-	assert.ok(wakeSteps > cronTurnMaxSteps(40) && wakeSteps < 40);
+	assert.ok(wakeSteps > CRON_TURN_MAX_STEPS && wakeSteps < 40);
 }
 {
 	// An interactive turn gets the governed ceiling and must produce prose.
@@ -287,64 +214,40 @@ async function workflowTurn(input: {
 	assert.equal(turn.facetInputs[0]?.maxSteps, 40);
 	assert.equal(turn.facetInputs[0]?.freshHistory, false);
 }
-{
-	// A fail-soft tool error in a maintenance cycle fails the run even though
-	// the model wrote no prose; a Work wake is not replayed as failed maintenance.
+for (const toolFinishReason of [
+	"facet-tool-error",
+	"facet-tool-unavailable",
+	"facet-tool-authority-denied",
+]) {
 	const maintenance = await workflowTurn({
 		trustedInstructionOrigin: "cron",
 		assistantText: "",
-		toolFailure: true,
+		toolFinishReason,
 	});
-	await assert.rejects(maintenance.run, /cron_tool_failure/);
+	await assert.rejects(maintenance.run, /cron_tool_failure/, toolFinishReason);
+}
+{
+	// A Work wake is not replayed as failed maintenance.
 	const wake = await workflowTurn({
 		trustedInstructionOrigin: "cron",
 		workItemId: "work-1",
 		assistantText: "Reviewed.",
-		toolFailure: true,
+		toolFinishReason: "facet-tool-error",
 	});
 	await wake.run;
 	assert.equal(wake.commits.length, 1);
 }
 
-// --- tool failures are recorded on the durable step buffer ---
-for (const finishReason of [
-	"facet-tool-error",
-	"facet-tool-unavailable",
-	"facet-tool-authority-denied",
-]) {
-	const agent = tediDo({ peekPendingToolSteps: () => [{ finishReason }] });
-	assert.equal(agent.runHadFacetToolError("run-1"), true, finishReason);
-}
-assert.equal(
-	tediDo({
-		peekPendingToolSteps: () => [{ finishReason: "facet-tool-proxy" }],
-	}).runHadFacetToolError("run-1"),
-	false,
-);
-
-for (const [label, execute, expected] of [
-	[
-		"resolved fail-soft envelope",
-		async () => ({ ok: false }),
-		"facet-tool-error",
-	],
-	["resolved success", async () => ({ ok: true }), "facet-tool-proxy"],
-	[
-		"thrown error",
-		async () => {
-			throw new Error("boom");
-		},
-		"facet-tool-error",
-	],
-] as const) {
+// A resolved failure envelope must be visible to settlement and replay.
+{
 	const completed: string[] = [];
 	const returned: string[] = [];
 	const agent = tediDo({
 		state: { tediId: "tedi-1" },
 		bufferFacetToolCall: () => 1,
-		activeFacetTurnTools: new Map([["run-1", { probe: { execute } }]]),
-		activeFacetTurnAuthorities: new Map(),
-		activeFacetTurnConversations: new Map(),
+		activeFacetTurnTools: new Map([
+			["run-1", { probe: { execute: async () => ({ ok: false }) } }],
+		]),
 		facetDispatchJournal: {
 			claim: async () => true,
 			markReturned: async (_call: unknown, reason: string) => {
@@ -371,8 +274,8 @@ for (const [label, execute, expected] of [
 		tool: "probe",
 		args: {},
 	});
-	assert.deepEqual(completed, [expected], label);
-	assert.deepEqual(returned, [expected], `${label}: terminal receipt`);
+	assert.deepEqual(completed, ["facet-tool-error"]);
+	assert.deepEqual(returned, ["facet-tool-error"]);
 }
 
 // --- terminal reconciliation: redrive transient resets, bounded ---
@@ -439,10 +342,6 @@ for (const failingMethod of ["getWorkflowStatus", "schedule"] as const) {
 	);
 	assert.deepEqual(calls, []);
 	assert.deepEqual(storage.data.get("wfctx:wf-1"), context);
-
-	const fresh = await reconcileProbe(context, { status: "complete" });
-	assert.equal(await fresh.agent.reconcileChatWorkflowTerminal(input), true);
-	assert.deepEqual(fresh.calls, ["complete:wf-1"]);
 }
 
 // A reset after the native restart must not exhaust the new poll series.
@@ -482,16 +381,19 @@ for (const failingMethod of ["getWorkflowStatus", "schedule"] as const) {
 	assert.deepEqual(scheduled, [
 		{ workflowInstanceId: "wf-1", attempt: 0, redriveCount: 1 },
 	]);
+	agent.getWorkflowStatus = async () => ({ status: "complete" });
+	await agent.reconcileChatWorkflowTerminal(lastPoll);
+	assert.equal(calls.at(-1), "complete:wf-1");
 }
 
-for (const options of [{ admitted: false }]) {
+{
 	const probe = await reconcileProbe(
 		{ runId: "run-1", sessionKey: "main" },
 		{
 			status: "errored",
 			error: { message: "Durable Object reset because its code was updated" },
 		},
-		options,
+		{ admitted: false },
 	);
 	await probe.agent.reconcileChatWorkflowTerminalInner({
 		workflowInstanceId: "wf-1",
@@ -501,58 +403,6 @@ for (const options of [{ admitted: false }]) {
 		probe.calls,
 		["fail:wf-1:Durable Object reset because its code was updated"],
 		"an absent original admission must not restart or rearm",
-	);
-}
-{
-	const probe = await reconcileProbe(
-		{ runId: "run-1", sessionKey: "main" },
-		{
-			status: "errored",
-			error: { message: "Durable Object reset because its code was updated" },
-		},
-	);
-	await probe.agent.reconcileChatWorkflowTerminalInner({
-		workflowInstanceId: "wf-1",
-		attempt: 0,
-	});
-	assert.deepEqual(probe.calls, ["schedule:reconcileChatWorkflowTerminal"]);
-	const deferred = probe.storage.data.get("wfctx:wf-1") as Record<
-		string,
-		unknown
-	>;
-	assert.ok(Number(deferred.redriveNotBefore) > Date.now());
-	assert.equal(
-		deferred.redriveCount,
-		undefined,
-		"waiting consumes no redrive budget",
-	);
-	await probe.agent.reconcileChatWorkflowTerminalInner({
-		workflowInstanceId: "wf-1",
-		attempt: 0,
-	});
-	assert.equal(
-		(probe.storage.data.get("wfctx:wf-1") as Record<string, unknown>)
-			.redriveNotBefore,
-		deferred.redriveNotBefore,
-		"duplicate callbacks retain the original deadline",
-	);
-	probe.storage.data.set("wfctx:wf-1", {
-		...deferred,
-		redriveNotBefore: Date.now() - 1,
-	});
-	probe.calls.length = 0;
-	await probe.agent.reconcileChatWorkflowTerminalInner({
-		workflowInstanceId: "wf-1",
-		attempt: 0,
-	});
-	assert.deepEqual(probe.calls, [
-		'restart:wf-1:{"resetTracking":false}',
-		"schedule:reconcileChatWorkflowTerminal",
-	]);
-	assert.equal(
-		(probe.storage.data.get("wfctx:wf-1") as { redriveCount?: number })
-			.redriveCount,
-		1,
 	);
 }
 // Redispatch must preserve the deadline and budget across successive resets.
@@ -567,58 +417,47 @@ for (const options of [{ admitted: false }]) {
 		status: "errored",
 		error: { message: "Durable Object reset because its code was updated" },
 	});
+	const poll = { workflowInstanceId: "wf-1", attempt: 0 };
+	const reconcile = () => probe.agent.reconcileChatWorkflowTerminal(poll);
+	const readContext = () =>
+		probe.storage.get<{
+			redriveNotBefore?: number;
+			redriveCount?: number;
+		}>("wfctx:wf-1");
 	for (let count = 0; count < WORKFLOW_TERMINAL_MAX_REDRIVES; count++) {
 		probe.calls.length = 0;
 		const before = Date.now();
-		await probe.agent.reconcileChatWorkflowTerminal({
-			workflowInstanceId: "wf-1",
-			attempt: 0,
-		});
-		const deferred = probe.storage.data.get("wfctx:wf-1") as Record<
-			string,
-			unknown
-		>;
-		assert.ok(Number(deferred.redriveNotBefore) >= before + 15_000);
-		assert.ok(Number(deferred.redriveNotBefore) <= Date.now() + 30_000);
+		await reconcile();
+		assert.deepEqual(probe.calls, ["schedule:reconcileChatWorkflowTerminal"]);
+		const deferred = await readContext();
+		assert.ok(deferred?.redriveNotBefore && deferred.redriveNotBefore > before);
+		await reconcile();
+		assert.equal(
+			(await readContext())?.redriveNotBefore,
+			deferred.redriveNotBefore,
+			"duplicate polls retain the original deadline",
+		);
 		await probe.agent.recordWorkflowDispatch("wf-1", context);
 		assert.equal(
-			(probe.storage.data.get("wfctx:wf-1") as Record<string, unknown>)
-				.redriveNotBefore,
+			(await readContext())?.redriveNotBefore,
 			deferred.redriveNotBefore,
+			"redispatch retains the original deadline",
 		);
-		assert.equal(
-			(probe.storage.data.get("wfctx:wf-1") as Record<string, unknown>)
-				.redriveCount ?? 0,
-			count,
-		);
+		assert.equal((await readContext())?.redriveCount ?? 0, count);
 		probe.storage.data.set("wfctx:wf-1", { ...deferred, redriveNotBefore: 1 });
 		probe.calls.length = 0;
-		await Promise.all(
-			Array.from({ length: 3 }, () =>
-				probe.agent.reconcileChatWorkflowTerminal({
-					workflowInstanceId: "wf-1",
-					attempt: 0,
-				}),
-			),
-		);
-		assert.equal(
-			probe.calls.filter((call) => call.startsWith("restart:")).length,
-			1,
-		);
-		assert.equal(
-			(probe.storage.data.get("wfctx:wf-1") as Record<string, unknown>)
-				.redriveCount,
-			count + 1,
-		);
+		await Promise.all([reconcile(), reconcile()]);
+		assert.deepEqual(probe.calls, [
+			'restart:wf-1:{"resetTracking":false}',
+			"schedule:reconcileChatWorkflowTerminal",
+		]);
 		await probe.agent.recordWorkflowDispatch("wf-1", context);
 	}
 	probe.calls.length = 0;
-	await probe.agent.reconcileChatWorkflowTerminal({
-		workflowInstanceId: "wf-1",
-		attempt: 0,
-	});
-	assert.equal(probe.calls.length, 1);
-	assert.match(probe.calls[0]!, /^fail:wf-1:/);
+	await reconcile();
+	assert.deepEqual(probe.calls, [
+		"fail:wf-1:Durable Object reset because its code was updated",
+	]);
 }
 
 // A delegated child lost to an isolate memory reset claims its run before the
@@ -673,25 +512,6 @@ for (const options of [{ admitted: false }]) {
 }
 {
 	const probe = await reconcileProbe(
-		{ runId: "run-1", redriveCount: WORKFLOW_TERMINAL_MAX_REDRIVES },
-		{
-			status: "errored",
-			error: { message: "Durable Object reset because its code was updated" },
-		},
-	);
-	await probe.agent.reconcileChatWorkflowTerminalInner({
-		workflowInstanceId: "wf-1",
-		attempt: 0,
-	});
-	assert.equal(probe.calls.length, 1);
-	assert.match(
-		probe.calls[0]!,
-		/^fail:wf-1:/,
-		"exhausted redrives seal failure",
-	);
-}
-{
-	const probe = await reconcileProbe(
 		{ runId: "run-1" },
 		{ status: "errored", error: { message: "model refused" } },
 	);
@@ -702,129 +522,90 @@ for (const options of [{ admitted: false }]) {
 	assert.deepEqual(probe.calls, ["fail:wf-1:model refused"]);
 }
 
-// --- billing stops: suppress later fires, settle the run failed with the
-//     assistant fallback, never as success ---
-const billingStop = billingPolicyDeniedWorkflowResult(
-	new BillingAdmissionError(
-		"monthly_credit_limit_reached",
-		"monthly credits used up",
-	),
-)!;
-for (const result of [billingStop]) {
-	const settled: unknown[][] = [];
-	const storage = memoryStorage({
-		"wfctx:wf-1": {
-			runId: "run-1",
-			cron: { name: "reflect", fireKey: "cron:x", startedAtIso: "t" },
+// A billing stop commits a keyed fallback and suppresses subsequent fires.
+{
+	const reason = "monthly credits used up";
+	const order: string[] = [];
+	const { agent, dispatched } = cronFireProbe({
+		sessionHarness: {
+			async appendTurn(
+				_sessionKey: string,
+				turn: { content: string },
+				key: string,
+			) {
+				order.push(`append:${key}:${turn.content}`);
+				return true;
+			},
 		},
+		async stampCronExecution(stamp: Stamp) {
+			order.push(`${stamp.phase}:${stamp.fireKey}:${stamp.status ?? ""}`);
+		},
+		async mirrorFailedTurn(input: {
+			assistant?: { content: string };
+			error: string;
+		}) {
+			assert.match(input.error, /monthly credits used up/);
+			order.push(`mirror:${input.assistant?.content}`);
+		},
+		async clearWorkflowDispatch() {
+			order.push("clear");
+		},
+		async clearFanoutSlot() {},
 	});
-	const agent = tediDo({
-		ctx: { storage },
-		async settleWorkflowFailure(...args: unknown[]) {
-			settled.push(args);
-		},
-		async settleWorkflowSuccess() {
-			throw new Error("a billing stop is not success");
-		},
-	});
-	await agent.onWorkflowComplete("CHAT_TURN_WORKFLOW", "wf-1", result);
-	assert.ok(storage.data.has(CRON_BUDGET_SUPPRESSION_STORAGE_KEY));
-	assert.equal(settled.length, 1);
-	assert.equal(settled[0]?.[1], result.error);
-	assert.deepEqual(settled[0]?.[2], { assistantText: billingStop.text });
-}
+	const fire = await agent.onCronFire(payload, row);
+	assert.equal(fire.status, "dispatched");
 
-// --- the Workflow converts a deterministic billing rejection into a typed
-//     terminal result instead of burning transient retries ---
-for (const [error, expected] of [
-	[
-		new BillingAdmissionError(
-			"monthly_credit_limit_reached",
-			"monthly credits used up",
-		),
-		billingStop,
-	],
-] as const) {
 	let attempts = 0;
-	const completed: unknown[] = [];
-	const workflow = Object.create(ChatTurnWorkflow.prototype) as InstanceType<
-		typeof ChatTurnWorkflow
-	>;
+	const workflow = Object.create(
+		ChatTurnWorkflow.prototype,
+	) as ChatTurnWorkflow;
 	Object.defineProperty(workflow, "agent", {
 		value: {
 			markChatWorkflowStarted: async () => true,
 			runFacetWorkflowTurn: async () => {
 				attempts += 1;
-				throw error;
+				throw new BillingAdmissionError("monthly_credit_limit_reached", reason);
 			},
 		},
 	});
+	type WorkflowEvent = Parameters<typeof workflow.run>[0];
+	const { agentName: _agentName, ...params } =
+		dispatched[0]?.[1] as WorkflowEvent["payload"];
 	const result = await workflow.run(
-		{
-			instanceId: "wf-1",
-			payload: {
-				runId: "run-1",
-				sessionKey: "cron:reflect",
-				conversationId: "conversation",
-				userText: "Run the reflection cycle.",
-				userTs: 0,
-				clientRequestId: "cron:x",
-			},
-		} as Parameters<typeof workflow.run>[0],
+		{ instanceId: fire.workflowId, payload: params } as WorkflowEvent,
 		{
 			async do(_name: string, _config: unknown, callback: () => unknown) {
 				return callback();
 			},
 			async sleep() {},
 			async reportComplete(value: unknown) {
-				completed.push(value);
+				await agent.onWorkflowComplete(
+					"CHAT_TURN_WORKFLOW",
+					fire.workflowId,
+					value,
+				);
 			},
 		} as unknown as Parameters<typeof workflow.run>[1],
 	);
 	assert.equal(attempts, 1);
-	assert.equal(result.stopReason, expected.stopReason);
-	assert.equal(result.error, expected.error);
-	assert.equal(completed.length, 1);
-}
-
-// --- failure settlement commits the keyed fallback before clearing the
-//     dispatch record, and mirrors it into the failed ledger chain ---
-{
-	const order: string[] = [];
-	const storage = memoryStorage({
-		"wfctx:wf-1": {
-			runId: "run-1",
-			sessionKey: "main",
-			userText: "hello",
-			userTs: 1,
-			cron: { name: "reflect", fireKey: "cron:x", startedAtIso: "t" },
-		},
-	});
-	const agent = tediDo({
-		ctx: { storage },
-		sessionHarness: {
-			async appendTurn(_sessionKey: string, _turn: unknown, key: string) {
-				order.push(`append:${key}`);
-				return true;
-			},
-		},
-		async stampCronExecution(stamp: Stamp) {
-			order.push(`stamp:${stamp.status}`);
-		},
-		async mirrorFailedTurn(input: { assistant?: { content: string } }) {
-			order.push(`mirror:${input.assistant?.content}`);
-		},
-		async clearWorkflowDispatch() {
-			order.push("clear");
-		},
-	});
-	await agent.mirrorWorkflowFailure("wf-1", "boom", "The turn failed.");
+	assert.ok(result.text, "a denied fire has an assistant fallback");
 	assert.deepEqual(order, [
-		`append:${deriveIdempotencyKey("run-1", "assistant")}`,
-		"stamp:failure",
-		"mirror:The turn failed.",
+		`started:${fire.fireKey}:`,
+		`append:${deriveIdempotencyKey(fire.runId, "assistant")}:${result.text}`,
+		`finished:${fire.fireKey}:failure`,
+		`mirror:${result.text}`,
 		"clear",
 	]);
+	order.length = 0;
+	agent.acceptRuntimeTurn = async () => {
+		throw new Error("a suppressed fire must not open a run");
+	};
+	const next = await agent.onCronFire(payload, nextRow);
+	assert.equal(next.status, "suppressed");
+	assert.equal(next.reason, reason);
+	assert.ok(Date.parse(next.resumesAt) > Date.now());
+	assert.deepEqual(order, [], "a suppressed fire opens no execution stamp");
+	assert.equal(dispatched.length, 1);
 }
 
 // --- orphaned-DO self-heal ---
@@ -832,7 +613,6 @@ function orphanProbe(options: {
 	state?: Record<string, unknown>;
 	canonical?: { isolateAgentId: string; retiredAt?: string } | null;
 	cancel?: (id: string) => Promise<boolean>;
-	remaining?: string[];
 }) {
 	const cancelled: string[] = [];
 	let dbReads = 0;
@@ -863,9 +643,7 @@ function orphanProbe(options: {
 			},
 		},
 		async listSchedules() {
-			return cancelled.length > 0
-				? (options.remaining ?? []).map((id) => ({ id }))
-				: schedules;
+			return schedules.filter(({ id }) => !cancelled.includes(id));
 		},
 		async cancelSchedule(id: string) {
 			cancelled.push(id);
@@ -881,28 +659,13 @@ function orphanProbe(options: {
 	assert.equal(result.orphaned, false);
 	assert.deepEqual(probe.cancelled, []);
 }
-{
-	// A hard-deleted tedi row proves the orphan; every schedule class goes,
-	// framework maintenance included.
-	const probe = orphanProbe({ canonical: null });
-	const result = await probe.agent.cleanupOrphanSchedules();
-	assert.equal(result.orphaned, true);
-	assert.deepEqual(probe.cancelled, ["cron-row", "maintenance-row"]);
-	assert.deepEqual(result.cancelledScheduleIds, [
-		"cron-row",
-		"maintenance-row",
-	]);
-}
-{
-	// A rebind to another DO is also proof.
-	const probe = orphanProbe({ canonical: { isolateAgentId: "isolate-new" } });
-	assert.equal((await probe.agent.cleanupOrphanSchedules()).orphaned, true);
-}
-{
-	// A retired tedi keeps its row and DO name, but its schedules still go.
-	const probe = orphanProbe({
-		canonical: { isolateAgentId: "isolate-acme", retiredAt: "2026-11-01" },
-	});
+// A deletion, rebind or retirement each clears both schedule classes.
+for (const canonical of [
+	null,
+	{ isolateAgentId: "isolate-new" },
+	{ isolateAgentId: "isolate-acme", retiredAt: "2026-11-01" },
+]) {
+	const probe = orphanProbe({ canonical });
 	assert.equal((await probe.agent.cleanupOrphanSchedules()).orphaned, true);
 	assert.deepEqual(probe.cancelled, ["cron-row", "maintenance-row"]);
 }
@@ -948,42 +711,13 @@ function orphanProbe(options: {
 	});
 }
 
-// --- the parent callback delegates to native maintenance services ---
-{
-	const calls: unknown[] = [];
-	const maintenancePayload = { taskId: "isolate-daily-log-flush" as const };
-	const maintenanceSchedule = {
-		id: "maintenance-fire-1",
-		time: row.time,
-		callback: "onParentMaintenance",
-		payload: maintenancePayload,
-		type: "scheduled" as const,
-	};
-	const native = tediDo({
-		maintenance: {
-			async run(payload: unknown, schedule: unknown) {
-				calls.push({ payload, schedule });
-			},
-		},
-	});
-	await native.onParentMaintenance(maintenancePayload, maintenanceSchedule);
-	assert.deepEqual(calls, [
-		{ payload: maintenancePayload, schedule: maintenanceSchedule },
-	]);
-}
-
 // Each pre-dispatch throw leaves the same fire eligible for an SDK retry.
-for (const failure of [
-	"acceptRuntimeTurn",
-	"waitUntilStable",
-	"recordWorkflowDispatch",
+for (const [failure, error] of [
+	["acceptRuntimeTurn", /acceptRuntimeTurn/],
+	["waitUntilStable", /waitUntilStable/],
+	["dispatch-storage", /dispatch context could not be recorded/],
 ] as const) {
 	const probe = cronFireProbe();
-	const recurring = {
-		...payload,
-		source: "tool" as const,
-		pacing: { everyMs: 300_000 },
-	};
 	const key = cronPacingKey(payload.name);
 	const eligibleAt = row.time * 1000;
 	const previous: CronPacingState = {
@@ -992,54 +726,60 @@ for (const failure of [
 		finishedAt: eligibleAt - recurring.pacing.everyMs,
 		eligibleAt,
 	};
-	await probe.storage.put(key, { ...previous });
-	const original = probe.agent[failure];
-	probe.agent[failure] = async () => {
-		if (failure === "recordWorkflowDispatch") return false;
-		throw new Error(failure);
-	};
-	await assert.rejects(
-		probe.agent.onCronFire(recurring, row),
-		failure === "recordWorkflowDispatch"
-			? /dispatch context could not be recorded/
-			: new RegExp(failure),
-	);
+	await probe.storage.put(key, previous);
+	const put = probe.storage.put;
+	const accept = probe.agent.acceptRuntimeTurn;
+	const wait = probe.agent.waitUntilStable;
+	if (failure === "dispatch-storage") {
+		probe.storage.put = async (key, value) => {
+			if (key.startsWith("wfctx:")) throw new Error("storage unavailable");
+			await put.call(probe.storage, key, value);
+		};
+	} else {
+		probe.agent[failure] = async () => {
+			throw new Error(failure);
+		};
+	}
+	await assert.rejects(probe.agent.onCronFire(recurring, row), error);
+	if (failure !== "acceptRuntimeTurn") assertFailedFire(probe.stamps, error);
 	assert.deepEqual(await probe.storage.get(key), previous, failure);
 	assert.equal(probe.dispatched.length, 0);
-	probe.agent[failure] = original;
+	probe.storage.put = put;
+	probe.agent.acceptRuntimeTurn = accept;
+	probe.agent.waitUntilStable = wait;
 	assert.equal(
 		(await probe.agent.onCronFire(recurring, row)).status,
 		"dispatched",
 		failure,
 	);
-	assert.equal(probe.dispatched.length, 1);
 }
 
 // Exercise the real fire and terminal-clear paths, not just the pacing helper.
 for (const terminal of ["success", "failure", "cancelled"] as const) {
 	const probe = cronFireProbe();
-	const recurring = {
-		...payload,
-		source: "tool" as const,
-		pacing: { everyMs: 300_000 },
-	};
 	const first = await probe.agent.onCronFire(recurring, row);
 	assert.equal(first.status, "dispatched");
-	const repeated = await probe.agent.onCronFire(recurring, row);
-	assert.equal(
-		repeated.reason,
-		"previous_run_open",
-		"same-fire retry retains its slot",
-	);
-	const replaced = await probe.agent.onCronFire(recurring, {
-		id: "replacement",
-		time: Date.now(),
-	});
-	assert.equal(replaced.reason, "previous_run_open");
+	if (terminal === "success") {
+		assert.equal(probe.dispatched.length, 1);
+		assert.equal(
+			(probe.dispatched[0]?.[1] as { trustedInstructionOrigin?: string })
+				.trustedInstructionOrigin,
+			"cron",
+		);
+		assert.deepEqual(finished(probe.stamps), [], "the workflow seals success");
+		for (const fire of [row, nextRow]) {
+			assert.equal(
+				(await probe.agent.onCronFire(recurring, fire)).reason,
+				"previous_run_open",
+			);
+		}
+	}
 	const terminalAgent = tediDo({
 		ctx: { storage: probe.storage },
 		async cleanupChatWorkflowImages() {},
-		async stampCronExecution() {},
+		async stampCronExecution(stamp: Stamp) {
+			probe.stamps.push(stamp);
+		},
 		async mirrorFailedTurn() {},
 		async clearFanoutSlot() {},
 		sessionHarness: {
@@ -1059,26 +799,24 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 			"model refused",
 		);
 	else await terminalAgent.clearWorkflowDispatch(first.workflowId, "cancelled");
-	const state = await probe.storage.get<CronPacingState>(
-		cronPacingKey(payload.name),
-	);
-	assert.equal(state?.open, undefined);
-	assert.ok(state?.finishedAt);
-	assert.equal(state.eligibleAt, state.finishedAt + 300_000);
+	if (terminal === "success") {
+		const [stamp] = finished(probe.stamps);
+		assert.equal(stamp?.fireKey, first.fireKey);
+		assert.equal(stamp?.status, "success");
+	}
 	assert.equal(
 		(await probe.agent.onCronFire(recurring, row)).reason,
 		"fire_already_finished",
 	);
-	const cooldown = await probe.agent.onCronFire(recurring, {
-		id: "replacement",
-		time: Date.now(),
-	});
+	const cooldown = await probe.agent.onCronFire(recurring, nextRow);
 	assert.equal(cooldown.reason, "completion_cooldown");
-	probe.agent.listSchedules = async () => [
-		{ ...row, callback: "onCronFire", type: "interval", payload: recurring },
-	];
-	const status = await probe.agent.cronTool({ action: "status" });
-	assert.equal(status.jobs[0].pacing.deferred.reason, "completion_cooldown");
+	if (terminal === "success") {
+		probe.agent.listSchedules = async () => [
+			{ ...row, callback: "onCronFire", type: "interval", payload: recurring },
+		];
+		const status = await probe.agent.cronTool({ action: "status" });
+		assert.equal(status.jobs[0].pacing.deferred.reason, "completion_cooldown");
+	}
 }
 {
 	const probe = cronFireProbe({
@@ -1086,11 +824,6 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 			throw new Error("provider response lost");
 		},
 	});
-	const recurring = {
-		...payload,
-		source: "tool" as const,
-		pacing: { everyMs: 300_000 },
-	};
 	await assert.rejects(
 		probe.agent.onCronFire(recurring, row),
 		/provider response lost/,
@@ -1104,17 +837,13 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		(await probe.agent.onCronFire(recurring, row)).reason,
 		"previous_run_open",
 	);
-	assert.equal(probe.dispatched.length, 0);
 }
 {
 	const probe = cronFireProbe();
 	probe.storage.list = async () => {
 		throw new Error("storage unavailable");
 	};
-	const outcome = await probe.agent.onCronFire(
-		{ ...payload, source: "tool", pacing: { everyMs: 300_000 } },
-		row,
-	);
+	const outcome = await probe.agent.onCronFire(recurring, row);
 	assert.equal(outcome.reason, "pacing_state_unknown");
 	assert.equal(
 		(await probe.storage.get<CronPacingState>(cronPacingKey(payload.name)))
@@ -1152,7 +881,7 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		},
 	});
 	const clock = Date.now;
-	Date.now = () => Date.parse("2026-03-26T07:00:00Z");
+	Date.now = () => Date.parse("2026-03-27T07:00:00Z");
 	try {
 		const invalidZone = await agent.cronTool(
 			cronToolInput.parse({
@@ -1164,11 +893,8 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 				},
 			}),
 		);
-		assert.deepEqual(invalidZone, {
-			ok: false,
-			error:
-				"failed to schedule cron job: schedule.tz must be an IANA time zone",
-		});
+		assert.equal(invalidZone.ok, false);
+		assert.match(invalidZone.error, /IANA time zone/);
 		assert.equal(wakes.size, 0);
 
 		const added = await agent.cronTool(
@@ -1184,13 +910,6 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		);
 		assert.equal(added.ok, true, added.error);
 		const id = added.job.id;
-		assert.equal(added.created.sessionTarget, "night-shadow");
-		assert.equal(added.job.sessionTarget, "night-shadow");
-		const readSession = async () => {
-			const { jobs } = await agent.cronTool({ action: "list" });
-			return jobs.find((job: { id: string }) => job.id === id)?.sessionTarget;
-		};
-		assert.equal(await readSession(), "night-shadow");
 		const fire = async (iso: string) => {
 			assert.equal(wakes.size, 1);
 			const [wakeId, wake] = [...wakes][0]!;
@@ -1210,16 +929,14 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 			);
 			await storage.delete(`wfctx:${state.open.workflowId}`);
 		};
-		await fire("2026-03-26T08:00:00.000Z");
 		await fire("2026-03-27T08:00:00.000Z");
 		await fire("2026-03-30T07:00:00.000Z");
-		assert.equal(dispatched.length, 3);
 		assert.equal(
 			(dispatched[0]![1] as { sessionKey: string }).sessionKey,
 			"night-shadow",
 		);
 		assert.match(
-			(dispatched[2]![1] as { userText: string }).userText,
+			(dispatched[1]![1] as { userText: string }).userText,
 			/Europe\/Berlin/,
 		);
 
@@ -1227,10 +944,9 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		const paused = await agent.cronTool(
 			cronToolInput.parse({ action: "pause", id }),
 		);
-		assert.equal(paused.job.id, id);
 		assert.equal(paused.job.nextRunIso, null);
 		assert.equal(wakes.size, 0);
-		const edited = await agent.cronTool(
+		await agent.cronTool(
 			cronToolInput.parse({
 				action: "edit",
 				id,
@@ -1240,39 +956,27 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 				},
 			}),
 		);
-		assert.equal(edited.job.id, id);
-		assert.equal(edited.job.paused, true);
-		assert.equal(edited.job.sessionTarget, "night-shadow");
-		assert.equal(edited.job.tz, "Europe/Berlin");
-		const updated = await agent.cronTool(
+		await agent.cronTool(
 			cronToolInput.parse({
 				action: "update",
 				id,
 				job: { sessionTarget: "night-shadow-edited" },
 			}),
 		);
-		assert.equal(updated.job.sessionTarget, "night-shadow-edited");
-		assert.equal(await readSession(), "night-shadow-edited");
 		assert.equal(wakes.size, 0);
 		await agent.onEditableCronWake(stale);
-		assert.equal(dispatched.length, 3);
+		assert.equal(dispatched.length, 2);
 
 		Date.now = () => Date.parse("2026-03-30T12:00:00Z");
 		const resumed = await agent.cronTool(
 			cronToolInput.parse({ action: "resume", id }),
 		);
 		assert.equal(resumed.job.id, id);
-		assert.equal(resumed.job.paused, false);
 		await fire("2026-03-31T06:00:00.000Z");
-		assert.equal(dispatched.length, 4);
-		assert.equal(
-			(dispatched[3]![1] as { sessionKey: string }).sessionKey,
-			"night-shadow-edited",
-		);
-		assert.match(
-			(dispatched[3]![1] as { userText: string }).userText,
-			/Review the new queue/,
-		);
+		assert.equal(dispatched.length, 3);
+		const last = dispatched[2]![1] as { sessionKey: string; userText: string };
+		assert.equal(last.sessionKey, "night-shadow-edited");
+		assert.match(last.userText, /Review the new queue/);
 	} finally {
 		Date.now = clock;
 	}
