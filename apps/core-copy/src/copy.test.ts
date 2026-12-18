@@ -506,9 +506,14 @@ describe("core-copy worker", () => {
 			]);
 
 			expect((await applySchema(query, { only })).alreadyApplied).toBe(1);
-			await engine.exec(
-				"ALTER TABLE memory_facts DISABLE TRIGGER memory_facts_set_recall_vector",
-			);
+			await engine.exec(`ALTER TABLE memory_facts DISABLE TRIGGER memory_facts_set_recall_vector;
+				INSERT INTO memory_facts (id, content) VALUES ('e', 'elm'), ('d', 'dune')`);
+			await expect(
+				backfillMemoryRecallVector(query, 2, "c"),
+			).rejects.toMatchObject({
+				status: 500,
+				message: "The recall vector trigger did not populate row d",
+			});
 			await expect(applySchema(query, { only })).rejects.toThrow(
 				/trigger .* differs/,
 			);

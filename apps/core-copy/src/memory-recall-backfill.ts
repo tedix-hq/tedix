@@ -42,10 +42,10 @@ export async function backfillMemoryRecallVector(
 			SELECT id, populated FROM filled ORDER BY id`,
 			after === null ? [limit] : [limit, after],
 		);
-		if (rows.some((row) => row.populated !== true))
+		const unpopulated = rows.find((row) => row.populated !== true);
+		if (unpopulated)
 			throw new RolloutError(
-				"The recall vector trigger did not populate the batch",
-				409,
+				`The recall vector trigger did not populate row ${unpopulated.id}`,
 			);
 
 		await query("COMMIT", []);
