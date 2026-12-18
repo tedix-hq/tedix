@@ -17,9 +17,8 @@ import { isNativeCatalogTool } from "../native-catalog-tools";
  * - `__track_widget_analytics` — internal widget event reporter
  * - `app-info` resource — same identity payload, addressable as a resource
  *
- * Called from `buildMcpServer()` once per request. Skill resources
- * (`list_skills`, `read_skill`, `skill://`) live in their own registration
- * path — see `tool-registration.ts::registerAppSkills`.
+ * Called from `buildMcpServer()` once per request. Skill tools and resources
+ * are registered by `registerAppSkills` in `skill-registration.ts`.
  */
 
 import * as z from "zod";

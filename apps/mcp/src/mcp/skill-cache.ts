@@ -331,9 +331,9 @@ export async function getCachedSkillSummariesForApps(params: {
  * per-app fetch budget ({@link SKILL_SUMMARY_FETCH_TIMEOUT_MS}) plus the shared
  * circuit breaker.
  *
- * `registerAppSkills` (tool-registration.ts) issues `skills.listByApp` /
- * `skills.listByOrg` calls directly — full content, so they cannot ride the
- * summary cache. Without a budget and the breaker, a stalled apps/api skills
+ * `skill-registration-snapshot.ts` reads full content from `skills.listByApp`
+ * and `skills.listByOrg`, which the summary cache doesn't hold. Without a
+ * budget and the breaker, a stalled apps/api skills
  * endpoint would hang every tools/list silently for its full stall, while the
  * budgeted summary paths degrade in 2.5s.
  *
