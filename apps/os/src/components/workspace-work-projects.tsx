@@ -215,7 +215,11 @@ export function WorkspaceWorkProjectManager({
 							label="Loading projects"
 						/>
 					) : !projectResults.isError && !managerProjects.length ? (
-						<Text tone="secondary">No projects match your search.</Text>
+						<Text tone="secondary">
+							{projectSearch.trim()
+								? "No projects match your search."
+								: "No projects yet. Create a project on the Work board to link it here."}
+						</Text>
 					) : null}
 					<Collection appearance="inline" className="max-h-80 overflow-y-auto">
 						{managerProjects.map((project) => {
