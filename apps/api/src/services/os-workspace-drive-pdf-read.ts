@@ -247,6 +247,9 @@ async function resolveDriveToken(
 	resource: OsWorkspaceResourceRow,
 	requiredScopes: string[],
 ): Promise<string | null> {
+	const userId = context.descopeUserId ?? context.user?.sub ?? "";
+	if (resource.connectionScope !== "tenant" && !userId) return null;
+
 	const tenantId = await getOrganizationDescopeTenantId(
 		context.db,
 		resource.organizationId,
@@ -266,7 +269,7 @@ async function resolveDriveToken(
 			: await fetchConnectionTokenByScopes(
 					client,
 					resource.providerId,
-					context.descopeUserId ?? context.user?.sub ?? "",
+					userId,
 					scopes,
 					tenantId,
 				);

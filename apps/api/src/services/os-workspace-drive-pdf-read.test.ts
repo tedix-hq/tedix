@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { getManagementClient } from "@tedix/auth/client";
+import { fetchConnectionTokenByScopes } from "@tedix/auth/connection-token-scopes";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import type { BaseContext } from "../rpc/orpc";
 import { readWorkspaceDrivePdf } from "./os-workspace-drive-pdf-read";
+
+vi.mock("@tedix/auth/client", { spy: true });
+vi.mock("@tedix/auth/connection-token-scopes", { spy: true });
+vi.mock("@tedix/db/queries/organizations", { spy: true });
 
 const resource = {
 	id: "11111111-1111-4111-8111-111111111111",
@@ -163,5 +170,25 @@ describe("Workspace Google Drive PDF read", () => {
 			),
 		).rejects.toThrow("file ID is invalid");
 		expect(resolveToken).not.toHaveBeenCalled();
+	});
+
+	it("refuses a user-scoped PDF read without an identity before querying Descope", async () => {
+		vi.mocked(getOrganizationDescopeTenantId).mockResolvedValueOnce("tenant-1");
+		vi.mocked(getManagementClient).mockReturnValueOnce(
+			{} as ReturnType<typeof getManagementClient>,
+		);
+		vi.mocked(fetchConnectionTokenByScopes).mockResolvedValueOnce(null);
+
+		await expect(
+			readWorkspaceDrivePdf(context, {
+				resource: { ...resource, connectionScope: "user" },
+				requiredScopes: [],
+				pageStart: 1,
+				pageLimit: 1,
+				charOffset: 0,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(getManagementClient).not.toHaveBeenCalled();
+		expect(fetchConnectionTokenByScopes).not.toHaveBeenCalled();
 	});
 });
