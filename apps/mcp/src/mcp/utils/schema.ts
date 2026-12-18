@@ -193,7 +193,8 @@ export function jsonSchemaToInputSchema(
 		if (!result.valid) {
 			if (options.lenient) {
 				console.warn(
-					`[toolInput] "${options.toolId}" args failed schema validation (lenient upstream pass-through): ${result.errorMessage ?? "validation failed"}`,
+					`[toolInput] "${options.toolId}" args failed schema validation (lenient upstream pass-through)`,
+					firstSchemaFailure(result.errorMessage),
 				);
 			} else {
 				return {

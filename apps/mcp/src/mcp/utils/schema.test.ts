@@ -97,6 +97,23 @@ describe("jsonSchemaToInputSchema", () => {
 		},
 	};
 
+	it("passes invalid upstream args through and logs only the failure path and keyword", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const schema = jsonSchemaToInputSchema(pageSizeSchema, {
+			toolId: "upstream_list",
+			lenient: true,
+		});
+		const args = { limit: 5 };
+
+		expect(await schema["~standard"].validate(args)).toEqual({ value: args });
+		expect(warn.mock.calls).toEqual([
+			[
+				'[toolInput] "upstream_list" args failed schema validation (lenient upstream pass-through)',
+				{ path: "#/limit", keyword: "enum" },
+			],
+		]);
+	});
+
 	it("invalid args for a config-driven tool return the SEP-1303 structured tool result on the wire", async () => {
 		// End-to-end through the same seam production uses: D1 JSON Schema →
 		// jsonSchemaToInputSchema → createMcpServer().registerTool → mountMcp.
