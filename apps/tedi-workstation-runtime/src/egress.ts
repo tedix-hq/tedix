@@ -1,321 +1,38 @@
 /**
  * Default-deny egress enforcement for workstation sandbox containers.
  *
- * Pure of the Cloudflare Sandbox SDK so it stays unit-testable in a plain
- * `node` Vitest environment. `src/index.ts` registers `outboundEgressHandler`
- * as the container's catch-all `static outbound` handler. The Tedi edge passes
- * host policy under Tedix-private params (`tedixAllowedHosts` /
- * `tedixDeniedHosts`) so the SDK cannot pre-gate before this handler records
- * durable decisions. Retired public parameter names fail closed.
+ * `WorkstationOutbound` calls this handler for intercepted requests. The
+ * Tedi edge passes host policy under Tedix-private params (`tedixAllowedHosts`
+ * / `tedixDeniedHosts`). Retired public parameter names fail closed.
  */
 
-import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
-import { validateUrl } from "@tedix/ssrf-guard";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import {
+	auditEgressDecision,
+	EGRESS_LOG_PREFIX,
+	logDecision,
+	observeUpstreamFailure,
+} from "./egress-audit";
+import { egressDecisionForRequest } from "./egress-decision";
 import {
 	egressParams,
 	optionalString,
 	type WorkstationEgressEventParams,
-	type WorkstationEgressLoggingMode,
-	type WorkstationInjectedHeader,
 	type WorkstationProxyEgressRoute,
 } from "./egress-params";
-import { WORKSTATION_RUNTIME_EVENT_SHAPE_VERSION } from "./event-shape";
+import { matchedInjectedHeaders } from "./egress-policy";
+import type {
+	EgressDecision,
+	MatchedEgressRoute,
+	WorkstationEgressContext,
+	WorkstationEgressEnv,
+	WorkstationRouteBroker,
+} from "./egress-types";
 
-export type { WorkstationEgressEventParams } from "./egress-params";
-
-type EgressDecisionKind = "allow" | "deny";
-
-type MatchedEgressRoute = {
-	id: string;
-	ref: string;
-	type: "proxy";
-};
-
-type WorkstationApiService = {
-	fetch(request: Request): Promise<Response>;
-};
-
-type WorkstationRouteBroker = {
-	fetch(request: Request): Promise<Response>;
-};
-
-export type WorkstationEgressEnv = {
-	API_SERVICE?: WorkstationApiService;
-	ENVIRONMENT?: string;
-	WORKSTATION_EGRESS_PROXY?: WorkstationRouteBroker;
-};
-
-export type WorkstationEgressContext = {
-	className: string;
-	containerId: string;
-	params?: unknown;
-};
-
-type EgressDecision = {
-	brokerError?: string;
-	brokerStatus?: number;
-	decision: EgressDecisionKind;
-	error?: string;
-	host: string;
-	injectedHeaderCount?: number;
-	method: string;
-	protocol: string;
-	reason: string;
-	route?: MatchedEgressRoute;
-};
-
-type EgressDecisionOptions = {
-	routeBrokerAvailable?: (route: MatchedEgressRoute) => boolean;
-};
-
-/**
- * Stable, greppable prefix for workstation egress decisions. Durable runtime
- * events are emitted when the API service binding and tedi/org context are
- * available, but logs remain the lowest-level fallback. Format:
- *
- *   [workstation-egress] decision=allow|deny host=<host> reason=<code>
- *
- * `reason` codes are stable snake_case tokens (not free text) so they can be
- * counted/grepped directly: private_network, internal_service, blocked_host,
- * protocol, invalid_url, ok.
- */
-const EGRESS_LOG_PREFIX = "[workstation-egress]";
 const WORKSTATION_EGRESS_TRACE_HEADER = "x-tedix-workstation-trace-id";
 const PROXY_ROUTE_BROKER_BINDINGS = {
 	"workstation-egress-proxy": "WORKSTATION_EGRESS_PROXY",
 } as const;
-
-/** Map a validateUrl() message to a stable, greppable reason code. */
-function reasonCode(error: string): string {
-	switch (error) {
-		case "Cannot connect to private networks":
-			return "private_network";
-		case "Cannot connect to internal services":
-			return "internal_service";
-		case "Blocked host":
-			return "blocked_host";
-		case "URL must use HTTPS":
-		case "URL must use HTTP(S)":
-			return "protocol";
-		case "Invalid URL":
-			return "invalid_url";
-		default:
-			return "blocked";
-	}
-}
-
-/** Best-effort hostname for the log line; never throws. */
-function hostOf(rawUrl: string): string {
-	try {
-		return new URL(rawUrl).hostname.toLowerCase() || "unknown";
-	} catch {
-		return "unparseable";
-	}
-}
-
-function protocolOf(rawUrl: string): string {
-	try {
-		return (
-			new URL(rawUrl).protocol.replace(/:$/, "").toLowerCase() || "unknown"
-		);
-	} catch {
-		return "unknown";
-	}
-}
-
-function portOf(rawUrl: string): number | null {
-	try {
-		const url = new URL(rawUrl);
-		if (url.port) return Number(url.port);
-		if (url.protocol === "http:") return 80;
-		if (url.protocol === "https:") return 443;
-		return null;
-	} catch {
-		return null;
-	}
-}
-
-function methodOf(method: string): string {
-	const value = method.trim().toUpperCase();
-	return /^[A-Z]+$/.test(value) ? value.slice(0, 16) : "UNKNOWN";
-}
-
-function cleanHostPattern(value: string): string {
-	return value.trim().toLowerCase();
-}
-
-function simpleGlobMatch(pattern: string, host: string): boolean {
-	const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-	return new RegExp(`^${escaped.replace(/\*/g, ".*")}$`, "i").test(host);
-}
-
-function hostMatches(patterns: readonly string[] | undefined, host: string) {
-	if (!patterns?.length) return false;
-	return patterns
-		.map(cleanHostPattern)
-		.filter(Boolean)
-		.some((pattern) => pattern === host || simpleGlobMatch(pattern, host));
-}
-
-function portMatches(
-	ports: readonly number[] | undefined,
-	port: number | null,
-) {
-	return !ports?.length || (port !== null && ports.includes(port));
-}
-
-// tedi.club is retired as a deploy target but Tedix still owns the zone and
-// its proxied wildcard DNS, so it stays in this deny list — removing a host
-// here grants egress rather than revoking it.
-//
-// Not a copy of @tedix/ssrf-guard: a matching GitHub proxy route can override
-// a `validateUrl` denial. These hosts must never be routable through that
-// override, even when a trusted caller opts into Tedix-host access.
-function isHardBlockedRouteHost(host: string): boolean {
-	return (
-		host === "localhost" ||
-		host === "metadata.google.internal" ||
-		host === "api.tedix.dev" ||
-		host === "api.tedi.club" ||
-		host === "api.tedix.tech" ||
-		host === "mcp.tedix.dev" ||
-		host === "mcp.tedi.club" ||
-		host === "mcp.tedix.tech" ||
-		host === "tedix.dev" ||
-		host === "tedi.club" ||
-		host.endsWith(".tedix.dev") ||
-		host.endsWith(".tedi.club") ||
-		// Dev tunnel zone (subdomains only — the tedix.tech apex is an
-		// external site, not a Tedix service)
-		host.endsWith(".tedix.tech") ||
-		host === "169.254.169.254" ||
-		host === "0.0.0.0" ||
-		host === "2130706433" ||
-		host.startsWith("127.") ||
-		host === "::1"
-	);
-}
-
-function matchedEgressRoute(
-	host: string,
-	port: number | null,
-	policy?: WorkstationEgressEventParams,
-): MatchedEgressRoute | null {
-	if (isHardBlockedRouteHost(host)) return null;
-	for (const route of policy?.proxyRoutes ?? []) {
-		if (!hostMatches(route.hosts, host) || !portMatches(route.ports, port)) {
-			continue;
-		}
-		return {
-			id: route.id,
-			ref: route.proxyRef,
-			type: "proxy",
-		};
-	}
-	return null;
-}
-
-function matchedInjectedHeaders(
-	host: string,
-	policy?: WorkstationEgressEventParams,
-): WorkstationInjectedHeader[] {
-	return (policy?.injectedHeaders ?? []).filter((rule) =>
-		hostMatches(rule.hosts, host),
-	);
-}
-
-function policyDecision(
-	host: string,
-	port: number | null,
-	policy?: WorkstationEgressEventParams,
-	options: EgressDecisionOptions = {},
-): Pick<EgressDecision, "decision" | "reason" | "route"> | null {
-	if (policy?.invalidPolicyReason) {
-		return { decision: "deny", reason: policy.invalidPolicyReason };
-	}
-	if (hostMatches(policy?.deniedHosts, host)) {
-		return { decision: "deny", reason: "blocked_host" };
-	}
-
-	const route = matchedEgressRoute(host, port, policy);
-	if (route) {
-		const routeAvailable = options.routeBrokerAvailable?.(route) === true;
-		if (routeAvailable) {
-			return { decision: "allow", reason: "proxy_route", route };
-		}
-		return { decision: "deny", reason: "proxy_route_unavailable", route };
-	}
-	if (hostMatches(policy?.proxyRequiredHosts, host)) {
-		return { decision: "deny", reason: "proxy_route_required" };
-	}
-
-	const allowedHosts = policy?.allowedHosts
-		?.map(cleanHostPattern)
-		.filter(Boolean);
-	if (!allowedHosts || allowedHosts.length === 0) return null;
-	if (!hostMatches(allowedHosts, host)) {
-		return { decision: "deny", reason: "blocked_host" };
-	}
-	const missingInjection = policy?.headerInjectionFailures?.find((rule) =>
-		hostMatches(rule.hosts, host),
-	);
-	if (missingInjection) {
-		return { decision: "deny", reason: missingInjection.reason };
-	}
-	return null;
-}
-
-export function egressDecisionForRequest(
-	request: Request,
-	policy?: WorkstationEgressEventParams,
-	options: EgressDecisionOptions = {},
-): EgressDecision {
-	const error = validateUrl(request.url, { allowHttp: true });
-	const host = hostOf(request.url);
-	const port = portOf(request.url);
-	const base = {
-		host,
-		method: methodOf(request.method),
-		protocol: protocolOf(request.url),
-	};
-	if (!error) {
-		const policyResult = policyDecision(host, port, policy, options);
-		if (policyResult) return { ...base, ...policyResult };
-	} else {
-		const policyResult = policyDecision(host, port, policy, options);
-		if (policyResult?.route) return { ...base, ...policyResult };
-	}
-	const injectedHeaderCount =
-		!error && policy ? matchedInjectedHeaders(host, policy).length : 0;
-	return {
-		decision: error ? "deny" : "allow",
-		error: error ?? undefined,
-		...(injectedHeaderCount > 0 ? { injectedHeaderCount } : {}),
-		...base,
-		reason: error ? reasonCode(error) : "ok",
-	};
-}
-
-function shouldLogDecision(
-	decision: EgressDecision,
-	mode: WorkstationEgressLoggingMode,
-): boolean {
-	return mode === "all" || decision.decision === "deny";
-}
-
-function logDecision(
-	decision: EgressDecision,
-	mode: WorkstationEgressLoggingMode = "all",
-): void {
-	if (!shouldLogDecision(decision, mode)) return;
-	const message = `${EGRESS_LOG_PREFIX} decision=${decision.decision} host=${decision.host} reason=${decision.reason}`;
-	if (decision.decision === "deny") {
-		console.warn(message);
-		return;
-	}
-	console.log(message);
-}
 
 function blockedResponse(decision: EgressDecision): Response {
 	return new Response(`Egress blocked: ${decision.error ?? "Blocked host"}`, {
@@ -357,64 +74,6 @@ function requestScopedEgressParams(
 		traceId:
 			optionalString(request.headers.get(WORKSTATION_EGRESS_TRACE_HEADER)) ??
 			params.traceId,
-	};
-}
-
-function egressEventPayload(
-	decision: EgressDecision,
-	ctx: WorkstationEgressContext,
-	params: WorkstationEgressEventParams,
-): Record<string, unknown> {
-	const injectedHeaders =
-		decision.decision === "allow"
-			? matchedInjectedHeaders(decision.host, params).map((rule) => ({
-					header: rule.header,
-					secretRef: optionalString(rule.secretRef) ?? null,
-				}))
-			: [];
-	const blockedHeaderInjections =
-		decision.decision === "deny"
-			? (params.headerInjectionFailures ?? [])
-					.filter((rule) => hostMatches(rule.hosts, decision.host))
-					.map((rule) => ({
-						header: rule.header,
-						reason: rule.reason,
-						secretRef: optionalString(rule.secretRef) ?? null,
-					}))
-			: [];
-	return {
-		adapter: "cloudflare-sandbox-workstation",
-		...(blockedHeaderInjections.length > 0 ? { blockedHeaderInjections } : {}),
-		className: ctx.className,
-		containerId: ctx.containerId,
-		decision: decision.decision,
-		...(decision.route
-			? {
-					egressRoute: {
-						id: decision.route.id,
-						ref: decision.route.ref,
-						type: decision.route.type,
-					},
-				}
-			: {}),
-		host: decision.host,
-		...(decision.brokerError ? { brokerError: decision.brokerError } : {}),
-		...(decision.brokerStatus ? { brokerStatus: decision.brokerStatus } : {}),
-		...(injectedHeaders.length > 0 ? { injectedHeaders } : {}),
-		kernelRunId: optionalString(params.kernelRunId) ?? null,
-		leaseId: optionalString(params.leaseId) ?? null,
-		loggingMode: params.loggingMode ?? "all",
-		method: decision.method,
-		profileId: optionalString(params.profileId) ?? null,
-		protocol: decision.protocol,
-		reason: decision.reason,
-		...(decision.injectedHeaderCount
-			? { injectedHeaderCount: decision.injectedHeaderCount }
-			: {}),
-		traceBundleId: optionalString(params.traceBundleId) ?? null,
-		traceId: optionalString(params.traceId) ?? null,
-		workstationId: optionalString(params.workstationId) ?? null,
-		workItemId: optionalString(params.workItemId) ?? null,
 	};
 }
 
@@ -543,196 +202,6 @@ function requestForRouteBroker(
 	return new Request(request, { headers, redirect: "manual" });
 }
 
-type UpstreamFailure = {
-	upstreamStatus: number;
-	authorizationHeaderPresent: boolean;
-	responseHeaders: Record<string, string>;
-};
-
-function upstreamFailure(
-	response: Response,
-	request: Request,
-): UpstreamFailure {
-	const responseHeaders: Record<string, string> = {};
-	const retry = response.headers.get("retry-after");
-	if (
-		retry &&
-		(/^\d{1,6}$/.test(retry) ||
-			(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(
-				retry,
-			) &&
-				new Date(retry).toUTCString() === retry))
-	)
-		responseHeaders["retry-after"] = retry;
-	const server = response.headers.get("server")?.toLowerCase();
-	if (server === "github.com" || server === "cloudflare")
-		responseHeaders.server = server;
-	const githubId = response.headers.get("x-github-request-id");
-	if (githubId && /^[0-9A-F]{4,8}(?::[0-9A-F]{4,12}){3,5}$/i.test(githubId))
-		responseHeaders["x-github-request-id"] = githubId;
-	const ray = response.headers.get("cf-ray");
-	if (ray && /^[0-9a-f]{16}-[A-Z]{3}$/i.test(ray))
-		responseHeaders["cf-ray"] = ray;
-	for (const name of [
-		"x-ratelimit-limit",
-		"x-ratelimit-remaining",
-		"x-ratelimit-reset",
-	]) {
-		const value = response.headers.get(name);
-		if (value && /^\d{1,12}$/.test(value)) responseHeaders[name] = value;
-	}
-	return {
-		upstreamStatus: response.status,
-		authorizationHeaderPresent: request.headers.has("authorization"),
-		responseHeaders,
-	};
-}
-
-function observeUpstreamFailure(
-	response: Response,
-	request: Request,
-	decision: EgressDecision,
-	env: WorkstationEgressEnv | undefined,
-	ctx: WorkstationEgressContext | undefined,
-	params: WorkstationEgressEventParams,
-): void {
-	if (response.status < 400) return;
-	const failure = upstreamFailure(response, request);
-	const correlation: Record<string, string> = {};
-	for (const key of [
-		"leaseId",
-		"tediId",
-		"kernelRunId",
-		"traceId",
-		"workstationId",
-		"workItemId",
-	] as const) {
-		const value = params[key];
-		if (typeof value === "string" && /^[A-Za-z0-9_:.-]{1,256}$/.test(value))
-			correlation[key] = value;
-	}
-	// An allowed request can receive a failed response. This is an observation,
-	// not a policy denial, and must remain visible under deny_only logging.
-	console.warn("[workstation-egress] upstream_response_failed", {
-		decision: "allow",
-		host: decision.host,
-		method: decision.method,
-		...correlation,
-		...failure,
-	});
-	trackAuditWrite(
-		recordEgressDecisionFailSoft(decision, env, ctx, params, failure),
-	);
-}
-
-async function recordEgressDecision(
-	decision: EgressDecision,
-	env: WorkstationEgressEnv | undefined,
-	ctx: WorkstationEgressContext | undefined,
-	params: WorkstationEgressEventParams,
-	failure?: UpstreamFailure,
-): Promise<void> {
-	if (!env?.API_SERVICE || !ctx) return;
-
-	if (!failure && !shouldLogDecision(decision, params.loggingMode ?? "all"))
-		return;
-	const tediId =
-		optionalString(params.tediId) ?? optionalString(ctx.containerId);
-	const organizationId = optionalString(params.organizationId);
-	if (!tediId || !organizationId) return;
-
-	const workstationId =
-		optionalString(params.workstationId) ?? optionalString(ctx.containerId);
-	const kernelRunId = optionalString(params.kernelRunId);
-	const traceBundleId = optionalString(params.traceBundleId);
-	const traceId = optionalString(params.traceId);
-	// 10s bound: the write is detached from the egress hot path (see
-	// trackAuditWrite), so this only guards a hung service binding. A tight
-	// inline bound is routinely exceeded by baseline service-binding latency
-	// and aborts audit writes.
-	await callRpc(
-		"cognitiveRuntime/recordEvent",
-		{
-			id: crypto.randomUUID(),
-			kind: `workstation.egress.${decision.decision}`,
-			payload: {
-				...egressEventPayload(decision, ctx, params),
-				...(failure ? { outcome: "upstream_failed", ...failure } : {}),
-			},
-			...(kernelRunId ? { runId: kernelRunId } : {}),
-			runtime: {
-				backend: "custom",
-				externalId: workstationId,
-				metadata: {
-					adapter: "cloudflare-sandbox-workstation",
-					environment: optionalString(env.ENVIRONMENT) ?? null,
-					eventShapeVersion: WORKSTATION_RUNTIME_EVENT_SHAPE_VERSION,
-					kernelRunId: kernelRunId ?? null,
-					profileId: optionalString(params.profileId) ?? null,
-					traceBundleId: traceBundleId ?? null,
-					traceId: traceId ?? null,
-					workstationId,
-				},
-			},
-			tediId,
-		},
-		{
-			apiUrl: "https://api",
-			fetch: serviceBindingFetch(env.API_SERVICE),
-			headers: {
-				Accept: "application/json",
-				"X-Service-Binding": "true",
-				"X-Tedix-Caller": "tedi-workstation-runtime",
-				"X-Tedix-Org-Id": organizationId,
-				"X-Tedix-Tedi-Id": tediId,
-			},
-			timeoutMs: 10_000,
-		},
-	);
-}
-
-async function recordEgressDecisionFailSoft(
-	decision: EgressDecision,
-	env: WorkstationEgressEnv | undefined,
-	ctx: WorkstationEgressContext | undefined,
-	params: WorkstationEgressEventParams,
-	failure?: UpstreamFailure,
-): Promise<void> {
-	try {
-		await recordEgressDecision(decision, env, ctx, params, failure);
-	} catch (error) {
-		console.warn(`${EGRESS_LOG_PREFIX} durable_event=failed`, {
-			decision: decision.decision,
-			host: decision.host,
-			reason: decision.reason,
-			exception: exceptionTopology(error),
-		});
-	}
-}
-
-// ── Detached audit writes ─────────────────────────────────────────────────────
-// The durable egress audit write must not sit on the egress hot path: awaiting
-// it made every container outbound request pay the service-binding round-trip
-// (up to the timeout) before its response returned. The Sandbox runs in a
-// Durable Object, where detached promises keep running after the request
-// settles (no ExecutionContext.waitUntil is exposed by the SDK's outbound
-// hook), so the write is tracked-and-detached. Audit stays best-effort by
-// design — an eviction mid-write loses at most the in-flight events, the same
-// contract the old inline fail-soft had.
-const pendingAuditWrites = new Set<Promise<void>>();
-
-function trackAuditWrite(write: Promise<void>): void {
-	pendingAuditWrites.add(write);
-	// recordEgressDecisionFailSoft never rejects; settle-cleanup only.
-	void write.finally(() => pendingAuditWrites.delete(write));
-}
-
-/** Await all in-flight egress audit writes (tests; graceful drain points). */
-/** @internal */
-export async function flushEgressAuditWrites(): Promise<void> {
-	await Promise.all(pendingAuditWrites);
-}
-
 /**
  * SSRF guard for the catch-all outbound handler.
  *
@@ -770,10 +239,8 @@ export async function outboundEgressHandler(
 		routeBrokerAvailable: (route) => routeBrokerForRef(env, route) !== null,
 	});
 	const forwarded = requestWithInjectedHeaders(request, decision.host, params);
-	const loggingMode = params.loggingMode ?? "all";
 	if (decision.decision === "deny" || !decision.route) {
-		logDecision(decision, loggingMode);
-		trackAuditWrite(recordEgressDecisionFailSoft(decision, env, ctx, params));
+		auditEgressDecision(decision, env, ctx, params);
 		if (decision.decision === "deny") return blockedResponse(decision);
 		const response = await fetch(forwarded);
 		observeUpstreamFailure(response, forwarded, decision, env, ctx, params);
@@ -785,10 +252,7 @@ export async function outboundEgressHandler(
 			kind: "deny",
 			reason: "route_broker_unavailable",
 		});
-		logDecision(unavailableDecision, loggingMode);
-		trackAuditWrite(
-			recordEgressDecisionFailSoft(unavailableDecision, env, ctx, params),
-		);
+		auditEgressDecision(unavailableDecision, env, ctx, params);
 		return blockedResponse(unavailableDecision);
 	}
 	try {
@@ -805,10 +269,7 @@ export async function outboundEgressHandler(
 					}
 				: { kind: "allow", status: response.status },
 		);
-		logDecision(brokerDecision, loggingMode);
-		trackAuditWrite(
-			recordEgressDecisionFailSoft(brokerDecision, env, ctx, params),
-		);
+		auditEgressDecision(brokerDecision, env, ctx, params);
 		return response;
 	} catch (error) {
 		const exception = exceptionTopology(error);
@@ -821,10 +282,7 @@ export async function outboundEgressHandler(
 			kind: "deny",
 			reason: "route_broker_failed",
 		});
-		logDecision(failedDecision, loggingMode);
-		trackAuditWrite(
-			recordEgressDecisionFailSoft(failedDecision, env, ctx, params),
-		);
+		auditEgressDecision(failedDecision, env, ctx, params);
 		return new Response("Egress route failed", { status: 502 });
 	}
 }

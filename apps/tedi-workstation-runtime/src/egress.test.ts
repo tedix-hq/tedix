@@ -1,13 +1,12 @@
 import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { afterEach, describe, expect, it, type Mock, vi } from "vite-plus/test";
-import {
-	egressDecisionForRequest,
-	flushEgressAuditWrites,
-	outboundEgressHandler,
-	validateOutboundRequest,
-	type WorkstationEgressContext,
-	type WorkstationEgressEnv,
-} from "./egress";
+import { outboundEgressHandler, validateOutboundRequest } from "./egress";
+import { flushEgressAuditWrites } from "./egress-audit";
+import { egressDecisionForRequest } from "./egress-decision";
+import type {
+	WorkstationEgressContext,
+	WorkstationEgressEnv,
+} from "./egress-types";
 
 type ApiServiceFetchMock = Mock<(request: Request) => Promise<Response>>;
 type RouteBrokerFetchMock = Mock<(request: Request) => Promise<Response>>;
