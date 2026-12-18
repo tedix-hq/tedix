@@ -163,6 +163,7 @@ export const CMS_PROXY_MEDIA_SCHEMAS = {
 		input: z.object({
 			mimeType: z
 				.string()
+				.max(200)
 				.optional()
 				.describe("Filter by MIME type prefix (e.g. 'image/')"),
 			folderId: z
@@ -176,7 +177,7 @@ export const CMS_PROXY_MEDIA_SCHEMAS = {
 				.optional()
 				.describe("Include usage count and index coverage on each item"),
 			limit: z.number().int().min(1).max(100).optional(),
-			cursor: z.string().optional(),
+			cursor: z.string().min(1).max(2048).optional(),
 		}),
 		output: ListResponseSchema(MediaItemSchema),
 	},
@@ -295,13 +296,19 @@ export const CMS_PROXY_MEDIA_SCHEMAS = {
 	},
 	media_search: {
 		input: z.object({
-			q: z.string().optional().describe("Native Emdash media search query"),
+			q: z
+				.string()
+				.max(200)
+				.optional()
+				.describe("Native Emdash media search query"),
 			query: z
 				.string()
+				.max(200)
 				.optional()
 				.describe("Alias for q when calling the Site Builder MCP tool"),
 			mimeType: z
 				.string()
+				.max(200)
 				.optional()
 				.describe("MIME prefix filter, e.g. 'image/'"),
 			limit: z
@@ -311,7 +318,12 @@ export const CMS_PROXY_MEDIA_SCHEMAS = {
 				.max(100)
 				.optional()
 				.describe("Max items returned by native Emdash media search"),
-			cursor: z.string().optional().describe("Pagination cursor"),
+			cursor: z
+				.string()
+				.min(1)
+				.max(2048)
+				.optional()
+				.describe("Pagination cursor"),
 		}),
 		output: z
 			.object({
@@ -335,11 +347,12 @@ export const CMS_PROXY_MEDIA_SCHEMAS = {
 			providerId: z.string().describe("Provider ID, e.g. 'unsplash'"),
 			query: z
 				.string()
+				.max(200)
 				.optional()
 				.describe("Search text (provider-defined search semantics)"),
-			mimeType: z.string().optional().describe("MIME prefix filter"),
+			mimeType: z.string().max(200).optional().describe("MIME prefix filter"),
 			limit: z.number().int().positive().max(100).optional(),
-			cursor: z.string().optional(),
+			cursor: z.string().min(1).max(2048).optional(),
 		}),
 		output: ListResponseSchema(MediaProviderItemSchema),
 	},

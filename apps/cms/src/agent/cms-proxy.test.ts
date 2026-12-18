@@ -294,6 +294,35 @@ function registeredTools(ctx: CmsProxyContext): Map<string, Tool> {
 	return tools;
 }
 
+describe("native Emdash media tool input", () => {
+	it.each([
+		{ name: "media_list", args: {}, filters: ["mimeType"] },
+		{ name: "media_search", args: {}, filters: ["q", "query", "mimeType"] },
+		{
+			name: "media_providers_browse",
+			args: { providerId: "unsplash" },
+			filters: ["query", "mimeType"],
+		},
+	])("bounds cursors and filters for $name", ({ name, args, filters }) => {
+		const { inputSchema } = registeredTools(baseContext).get(name)!;
+		expect(inputSchema.safeParse(args).success).toBe(true);
+		expect(
+			inputSchema.safeParse({ ...args, cursor: "c".repeat(2048) }).success,
+		).toBe(true);
+		for (const cursor of ["", "c".repeat(2049), "c".repeat(10 * 1024)]) {
+			expect(inputSchema.safeParse({ ...args, cursor }).success).toBe(false);
+		}
+		for (const filter of filters) {
+			expect(
+				inputSchema.safeParse({ ...args, [filter]: "x".repeat(200) }).success,
+			).toBe(true);
+			expect(
+				inputSchema.safeParse({ ...args, [filter]: "x".repeat(201) }).success,
+			).toBe(false);
+		}
+	});
+});
+
 describe("Emdash site transfer control tools", () => {
 	it("rejects unsupported paging arguments on the binary import bridge", () => {
 		const tools = registeredTools(baseContext);
