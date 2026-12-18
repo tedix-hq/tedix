@@ -11,6 +11,7 @@ import {
 	workItemOperatorAuthor,
 } from "./operator-policy";
 import { getByIdProcedure } from "./work-item-get";
+import { runWorkGraphStewardProcedure } from "./work-graph-reads";
 import {
 	workItemAcceptanceActor,
 	workItemStewardActor,
@@ -502,4 +503,32 @@ describe("project member Work operators", () => {
 			]);
 		},
 	);
+});
+
+describe("work-graph steward apply", () => {
+	const apply = (context: BaseContext) =>
+		runWorkGraphStewardProcedure["~orpc"].handler!({
+			context,
+			input: { apply: true },
+		} as never);
+
+	it("lets an owner apply repairs", async () => {
+		const { context, sqlite } = await fixture();
+		sqlite.prepare("UPDATE organization_members SET role='owner'").run();
+		await expect(apply(context)).resolves.toMatchObject({ applied: true });
+	});
+
+	it("refuses a viewer and an API key without Work write scope", async () => {
+		const { context, sqlite } = await fixture();
+		sqlite.prepare("UPDATE organization_members SET role='viewer'").run();
+		await expect(apply(context)).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			apply({
+				...context,
+				authType: "apikey",
+				user: undefined,
+				apiKey: { scopes: ["mcp:work.read"] },
+			} as BaseContext),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
 });

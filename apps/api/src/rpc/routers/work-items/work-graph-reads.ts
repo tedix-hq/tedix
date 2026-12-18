@@ -9,7 +9,9 @@ import {
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
 import { listWorkItemRelations } from "@tedix/db/queries/work-items/relations";
 import { requireOrgId } from "../../org-scope";
-import { authOs } from "./policy-helpers";
+import { createError, ErrorCodes } from "../../orpc";
+import { hasRequiredScope } from "../../orpc-authorization";
+import { authOs, verifiedWorkFactoryMutator } from "./policy-helpers";
 import { workRelationEdge } from "./work-item-get";
 
 export const getWorkGraphHealthProcedure = authOs.getWorkGraphHealth.handler(
@@ -30,6 +32,14 @@ export const getWorkGraphHealthProcedure = authOs.getWorkGraphHealth.handler(
 export const runWorkGraphStewardProcedure = authOs.runWorkGraphSteward.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context);
+		if (input.apply) {
+			if (!hasRequiredScope(context, "mcp:work.write"))
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Applying work-graph steward repairs requires the mcp:work.write scope",
+				);
+			await verifiedWorkFactoryMutator(context, orgId);
+		}
 		const outcome = await runWorkGraphSteward(context.db, {
 			orgId,
 			now: new Date().toISOString(),
