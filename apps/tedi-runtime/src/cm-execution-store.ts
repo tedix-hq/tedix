@@ -16,7 +16,7 @@
  * the same `execute` code, which consumes the one-shot grant and runs inline.
  * The parked code is never re-run here.
  *
- * Stored results are capped at CM_RESULT_STORE_MAX_CHARS and rows older than
+ * Stored results and errors are capped, and rows older than
  * CM_EXECUTION_RETENTION_MS are deleted by `pruneExpired`.
  */
 
@@ -73,6 +73,9 @@ export interface CmExecutionResolve {
 /** Upper bound on the serialized result kept in DO-SQLite per execution. */
 export const CM_RESULT_STORE_MAX_CHARS = 64 * 1024;
 
+const CM_ERROR_STORE_MAX_BYTES = 4 * 1024;
+const CM_ERROR_TRUNCATION_MARKER = " [truncated]";
+
 /** Rows older than this are deleted by `pruneExpired`. */
 export const CM_EXECUTION_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -92,6 +95,20 @@ export function boundStoredResult(result: unknown): string | null {
 		originalChars: text.length,
 		preview: text.slice(0, CM_RESULT_STORE_MAX_CHARS - 1024),
 	});
+}
+
+function boundStoredError(error?: string): string | null {
+	if (error === undefined) return null;
+	const encoder = new TextEncoder();
+	const buffer = new Uint8Array(CM_ERROR_STORE_MAX_BYTES);
+	if (encoder.encodeInto(error, buffer).read === error.length) return error;
+
+	const preview = buffer.subarray(
+		0,
+		buffer.length - CM_ERROR_TRUNCATION_MARKER.length,
+	);
+	const { read } = encoder.encodeInto(error, preview);
+	return error.slice(0, read) + CM_ERROR_TRUNCATION_MARKER;
 }
 
 /** Simple SHA-256 hex of UTF-8 code (platform-neutral). */
@@ -207,7 +224,7 @@ export class CmExecutionStore {
 			SET status = ${input.status},
 			    resolved_at = ${now},
 			    result = ${resultText},
-			    error = ${input.error ?? null},
+			    error = ${boundStoredError(input.error)},
 			    resolved_by = ${input.resolvedBy}
 			WHERE id = ${input.id}
 		`;
@@ -286,7 +303,7 @@ export class CmExecutionStore {
 			SET status = ${"abandoned"},
 			    resolved_at = ${Date.now()},
 			    resolved_by = ${"operator"},
-			    error = ${reason ?? null}
+			    error = ${boundStoredError(reason)}
 			WHERE id = ${id} AND status = ${"parked"}
 		`;
 	}

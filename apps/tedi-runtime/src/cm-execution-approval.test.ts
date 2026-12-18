@@ -181,6 +181,34 @@ function makeKvStore(): {
 	assert.equal(row.result, null);
 }
 
+// Both terminal writes must fit in DO-SQLite even if the original text doesn't.
+{
+	const store = new CmExecutionStore(makeSqlRunner());
+	const execution = { sessionId: "session-big-error", codeHash: "big-error" };
+	store.markAuthorizedPre({ ...execution, id: "oversized-error" });
+	store.resolve({
+		id: "oversized-error",
+		status: "error",
+		resolvedBy: "policy",
+		error: "x".repeat(3_000_000),
+	});
+	const resolved = store.get("oversized-error");
+	assert.ok(resolved?.error);
+	assert.equal(resolved.status, "error");
+	assert.notEqual(resolved.resolved_at, null);
+	assert.match(resolved.error, /^x+ \[truncated\]$/);
+	assert.ok(Buffer.byteLength(resolved.error) <= 4096);
+
+	store.park({ ...execution, id: "oversized-reason" });
+	store.markAbandoned("oversized-reason", "🙂".repeat(4096));
+	const abandoned = store.get("oversized-reason");
+	assert.ok(abandoned?.error);
+	assert.equal(abandoned.status, "abandoned");
+	assert.notEqual(abandoned.resolved_at, null);
+	assert.match(abandoned.error, /^🙂+ \[truncated\]$/u);
+	assert.ok(Buffer.byteLength(abandoned.error) <= 4096);
+}
+
 // ── 6. CmSessionGate: unauthorized by default ────────────────────────────────
 {
 	const kv = makeKvStore();
