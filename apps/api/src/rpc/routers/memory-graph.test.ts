@@ -126,13 +126,19 @@ it("validates list limits for memory gaps and the optimization backlog; readers 
 	const sqlite = new DatabaseSync(":memory:");
 	onTestFinished(() => sqlite.close());
 	sqlite.exec(
-		schemaDdl(memoryFacts, tediCuriosityQueue, tediOptimizationSignals),
+		schemaDdl(
+			memoryDomains,
+			memoryFacts,
+			tediCuriosityQueue,
+			tediOptimizationSignals,
+		),
 	);
+	const db = createDbClient(createD1Facade(sqlite));
 	const client = createRouterClient(
 		{ gapsDetect, gapsList, optimizeBacklog },
 		{
 			context: {
-				db: createDbClient(createD1Facade(sqlite)),
+				db,
 				organizationId: "00000000-0000-4000-8000-000000000501",
 				authType: "user",
 				userId: "reader",
@@ -163,6 +169,10 @@ it("validates list limits for memory gaps and the optimization backlog; readers 
 			optimizationSignals: [],
 		});
 	}
+	await expect(client.gapsList({ domain: "nonexistent" })).resolves.toEqual({
+		gaps: [],
+	});
+	expect(await db.select().from(memoryDomains)).toEqual([]);
 });
 
 describe("resolveMemoryFactOwnership", () => {

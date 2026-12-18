@@ -8,6 +8,7 @@ import { getMemoryHealthExtended } from "@tedix/db/queries/memory-graph/health";
 import { getMemoryHealthFindings } from "@tedix/db/queries/memory-graph/health-findings";
 import { getGraphClient } from "../../../integrations/graph-db/client";
 import {
+	getDomainByName,
 	getOrCreateDomain,
 	listDomains,
 } from "@tedix/db/queries/memory-graph/domains";
@@ -121,11 +122,12 @@ export const gapsList = authed.gaps.list
 		const orgId = context.organizationId;
 		let domainId: string | undefined;
 		if (input.domain) {
-			const d = await getOrCreateDomain(
+			const d = await getDomainByName(
 				context.db,
 				{ organizationId: orgId },
 				input.domain,
 			);
+			if (!d) return { gaps: [] };
 			domainId = d.id;
 		}
 		const gaps = await listGaps(
