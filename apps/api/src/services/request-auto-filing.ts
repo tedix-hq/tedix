@@ -21,6 +21,7 @@ import {
 } from "@tedix/db/queries/work-items/work-item-reads";
 import type { LedgerModel } from "./agent-session-request-ledger";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	isRunnerLedgerPrompt,
 	isRunnerResumeRequest,
@@ -107,8 +108,8 @@ export async function autoFileRequests(
 		});
 		return true;
 	}
-	for (const row of rows.slice(0, limit)) {
-		if (await discardRunnerResume(row)) continue;
+	async function fileRequest(row: (typeof rows)[number]) {
+		if (await discardRunnerResume(row)) return;
 		const sessionKey = `${row.harness}:${row.sessionKey}`;
 		if (!sessions.has(sessionKey))
 			sessions.set(
@@ -121,7 +122,7 @@ export async function autoFileRequests(
 			);
 		const session = sessions.get(sessionKey);
 		// A runner lane's brief is split into ledger rows that belong to its Work.
-		if (await discardRunnerResume(row, session?.telemetry?.brief)) continue;
+		if (await discardRunnerResume(row, session?.telemetry?.brief)) return;
 		const sourceSession = session
 			? {
 					projectId: session.projectId,
@@ -272,22 +273,10 @@ export async function autoFileRequests(
 							? "Project match is ambiguous"
 							: "Live project choice",
 				});
-		let pick: z.infer<typeof PickSchema>;
-		try {
-			const json = raw
-				?.trim()
-				.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, "$1");
-			pick = PickSchema.parse(JSON.parse(json ?? ""));
-		} catch (error) {
-			const reason = !raw
-				? "model returned no response"
-				: error instanceof z.ZodError
-					? `invalid fields: ${error.issues.map((issue) => issue.path.join(".")).join(", ")}`
-					: raw.trim().startsWith("```")
-						? "model returned a Markdown fence instead of JSON"
-						: "model returned invalid JSON";
-			throw new Error(`Request filing candidate unavailable: ${reason}`);
-		}
+		const json = raw
+			?.trim()
+			.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, "$1");
+		const pick = PickSchema.parse(JSON.parse(json ?? ""));
 		if (novel && (pick.projectId || pick.workItemId))
 			throw new Error("Novel brief cannot choose existing resources");
 		const candidate = projects.find((p) => p.id === pick.projectId);
@@ -335,6 +324,18 @@ export async function autoFileRequests(
 			factoryProposal,
 			workItemId: requestedWork?.id,
 		});
+	}
+	for (const row of rows.slice(0, limit)) {
+		try {
+			await fileRequest(row);
+		} catch (error) {
+			console.warn({
+				event: "request_auto_filing_row_failed",
+				organizationId: owner.organizationId,
+				requestId: row.id,
+				exception: safeExceptionTopology(error),
+			});
+		}
 	}
 	// Retry from durable filing evidence, including after a prior invocation died mid-write.
 	for (const { request: row, metadata } of await pendingFilingWork(

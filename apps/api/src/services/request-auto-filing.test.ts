@@ -89,6 +89,81 @@ describe("automatic filing", () => {
 			accountableOwnerId: owner.userId,
 		});
 	});
+	it("files later requests and sweeps pending Work after an invalid model reply", async () => {
+		const { db, row, model } = await fixture();
+		const malformedRequest = "Propose a new container";
+		const [malformed] = await recordAgentSessionRequests(db, {
+			...owner,
+			harness: "codex",
+			sessionKey: "session-example",
+			sourceKey: "newer-prompt",
+			sourceAt: "2026-10-10T10:01:00.000Z",
+			now,
+			requests: [{ kind: "request", text: malformedRequest }],
+		});
+		const [previouslyFiled] = await recordAgentSessionRequests(db, {
+			...owner,
+			harness: "codex",
+			sessionKey: "session-example",
+			sourceKey: "previously-filed-prompt",
+			sourceAt: now,
+			now,
+			requests: [{ kind: "request", text: "Update the quickstart" }],
+		});
+		await recordRequestFiling(db, {
+			...owner,
+			row: previouslyFiled!,
+			projectId: "project-docs",
+			by: "auto",
+			confidence: 0.9,
+			reason: "Matches the documentation project",
+			actionable: true,
+			now,
+		});
+		const chooseProject = vi.fn<NonNullable<LedgerModel["chooseProject"]>>(
+			async ({ context }) => ({
+				projectId:
+					JSON.parse(context).request.text === malformedRequest
+						? "NONE"
+						: "project-docs",
+				confidence: 0.9,
+				actionable: true,
+			}),
+		);
+		model.chooseProject = chooseProject;
+		vi.mocked(model).mockResolvedValue("invalid JSON");
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await autoFileRequests(db, model, { ...owner, now });
+			expect(warn).toHaveBeenCalledExactlyOnceWith({
+				event: "request_auto_filing_row_failed",
+				organizationId: owner.organizationId,
+				requestId: malformed!.id,
+				exception: { type: "SyntaxError" },
+			});
+		} finally {
+			warn.mockRestore();
+		}
+		expect(chooseProject).toHaveBeenCalledTimes(2);
+		expect(
+			JSON.parse(chooseProject.mock.calls[0]![0].context).request.text,
+		).toBe(malformedRequest);
+		const requests = await listAgentSessionRequests(db, owner);
+		expect(
+			requests.find(({ id }) => id === malformed!.id)?.projectId,
+		).toBeNull();
+		expect(requests.find(({ id }) => id === row.id)?.projectId).toBe(
+			"project-docs",
+		);
+		for (const request of [row, previouslyFiled!]) {
+			expect(
+				await getWorkItemBySourceIntentId(db, {
+					orgId: owner.organizationId,
+					sourceIntentId: `request-filing:${request.id}`,
+				}),
+			).toMatchObject({ disposition: "proposed", projectId: "project-docs" });
+		}
+	});
 	it("retains captured requests after a foreign project choice", async () => {
 		const { db, row, model } = await fixture();
 		model.chooseProject = async () => ({
@@ -96,11 +171,12 @@ describe("automatic filing", () => {
 			confidence: 0.9,
 			actionable: true,
 		});
-		await expect(
-			autoFileRequests(db, model, { ...owner, now }),
-		).rejects.toThrow();
+		await autoFileRequests(db, model, { ...owner, now });
 		expect(await listRequestFilings(db, owner)).toEqual([]);
-		expect((await listAgentSessionRequests(db, owner))[0]?.id).toBe(row.id);
+		expect((await listAgentSessionRequests(db, owner))[0]).toMatchObject({
+			id: row.id,
+			projectId: null,
+		});
 	});
 	it("exposes only active tenant projects and the ledger owner's context", async () => {
 		for (const userId of [owner.userId, "user-grace"]) {
@@ -143,6 +219,7 @@ describe("automatic filing", () => {
 				return { projectId: "project-docs", confidence: 0.9, actionable: true };
 			};
 			await autoFileRequests(db, model, { ...owner, now });
+			expect(await listRequestFilings(db, owner)).toHaveLength(1);
 		}
 	});
 	it("reuses matching Work and rejects foreign or conflicting Work", async () => {
@@ -173,12 +250,14 @@ describe("automatic filing", () => {
 				actionable: true,
 				workItemId: "existing",
 			});
-			if (["foreign", "conflicting"].includes(scenario))
-				await expect(
-					autoFileRequests(db, model, { ...owner, now }),
-				).rejects.toThrow("Unknown filing Work");
-			else {
-				await autoFileRequests(db, model, { ...owner, now });
+			await autoFileRequests(db, model, { ...owner, now });
+			if (["foreign", "conflicting"].includes(scenario)) {
+				expect(await listRequestFilings(db, owner)).toEqual([]);
+				expect((await listAgentSessionRequests(db, owner))[0]).toMatchObject({
+					id: row.id,
+					projectId: null,
+				});
+			} else {
 				expect(
 					(await listRequestFilings(db, owner))[0]?.metadata?.workItemId,
 				).toBe("existing");
