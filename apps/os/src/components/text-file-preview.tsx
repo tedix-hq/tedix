@@ -80,7 +80,7 @@ export function TextFilePreview({
 					tabIndex={0}
 				/>
 			}
-			className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 text-sm"
+			className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
 		>
 			{loaded.text}
 		</Surface>

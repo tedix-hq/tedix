@@ -398,9 +398,9 @@ export function SharedResourceView({
 				</div>
 			</header>
 			{payload.share.note && (
-				<p className="m-0 shrink-0 text-sm text-kumo-subtle">
+				<Text as="p" role="body" tone="secondary" className="m-0 shrink-0">
 					{payload.share.note}
-				</p>
+				</Text>
 			)}
 			{payload.share.policyReason && (
 				<Alert variant="warning" className="shrink-0">
