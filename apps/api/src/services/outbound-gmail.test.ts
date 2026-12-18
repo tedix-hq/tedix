@@ -4,6 +4,7 @@ import {
 	checkSentMailReadAccess,
 	outboundMime,
 	sendOutboundGmail,
+	OutboundGmailNotSentError,
 } from "./outbound-gmail";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -56,6 +57,16 @@ describe("outbound Gmail adapter", () => {
 		);
 		expect(request).toHaveBeenCalledTimes(2);
 		expect(signals).toHaveLength(2);
+	});
+	it("reports an expired login at draft creation as not sent", async () => {
+		const request = vi
+			.fn()
+			.mockResolvedValue(new Response(null, { status: 401 }));
+		vi.stubGlobal("fetch", request);
+		const failure = sendOutboundGmail("fictional-token", "raw");
+		await expect(failure).rejects.toBeInstanceOf(OutboundGmailNotSentError);
+		await expect(failure).rejects.toThrow(/Reconnect this Gmail account/);
+		expect(request).toHaveBeenCalledTimes(1);
 	});
 	it("rejects header injection", () => {
 		expect(() =>

@@ -210,42 +210,53 @@ export function OutboundReviewCard({
 		: [];
 	const decide = async (feedback: DecisionCardFeedback) => {
 		const action = OutboundActionSchema.parse(feedback.action);
-		const result = await osApi.workInteractions.outbound.act({
-			workItemId: record.workItemId,
-			expectedVersion: record.version,
-			action,
-			elapsedMs: Math.min(86400000, Math.max(0, Date.now() - shownAt.current)),
-			...(action === "edit"
-				? {
-						draft: {
-							...state.draft,
-							body: feedback.body,
-							recipient: recipient.trim(),
-							subject: subject.trim(),
-						},
-					}
-				: {}),
-			...([feedback.reason, feedback.feedback].some(Boolean)
-				? {
-						feedback: [feedback.reason, feedback.feedback]
-							.filter(Boolean)
-							.join("\n"),
-					}
-				: {}),
-			...(action === "approve_send" && account
-				? { connectionInstanceId: account }
-				: {}),
-		});
-		await Promise.all([
-			client.invalidateQueries({
-				queryKey: osQuery.workInteractions.key({ type: "query" }),
-			}),
-			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
-			}),
-			client.invalidateQueries({ queryKey: osQuery.learningFeedback.key() }),
-			client.invalidateQueries(workAttentionQueryOptions()),
-		]);
+		const refresh = () =>
+			Promise.all([
+				client.invalidateQueries({
+					queryKey: osQuery.workInteractions.key({ type: "query" }),
+				}),
+				client.invalidateQueries({
+					queryKey: osQuery.workItems.key({ type: "query" }),
+				}),
+				client.invalidateQueries({ queryKey: osQuery.learningFeedback.key() }),
+				client.invalidateQueries(workAttentionQueryOptions()),
+			]);
+		// A refused Gmail send reopens the card at a newer version; reload it either way.
+		const result = await osApi.workInteractions.outbound
+			.act({
+				workItemId: record.workItemId,
+				expectedVersion: record.version,
+				action,
+				elapsedMs: Math.min(
+					86400000,
+					Math.max(0, Date.now() - shownAt.current),
+				),
+				...(action === "edit"
+					? {
+							draft: {
+								...state.draft,
+								body: feedback.body,
+								recipient: recipient.trim(),
+								subject: subject.trim(),
+							},
+						}
+					: {}),
+				...([feedback.reason, feedback.feedback].some(Boolean)
+					? {
+							feedback: [feedback.reason, feedback.feedback]
+								.filter(Boolean)
+								.join("\n"),
+						}
+					: {}),
+				...(action === "approve_send" && account
+					? { connectionInstanceId: account }
+					: {}),
+			})
+			.catch(async (error: unknown) => {
+				await refresh();
+				throw error;
+			});
+		await refresh();
 		if (result.outbound.status === "send_unknown")
 			throw new Error(
 				"We could not confirm this was sent. Check Gmail to see whether it went out; sending is paused so it is not sent twice.",

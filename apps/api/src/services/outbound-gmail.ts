@@ -103,6 +103,19 @@ export function outboundMime(draft: OutboundDraft): string {
 		.replace(/=+$/, "");
 }
 
+/** Gmail failed before the send call, so nothing went out and approval can be retried. */
+export class OutboundGmailNotSentError extends Error {}
+
+function gmailDraftFailure(status?: number): string {
+	if (status === 401)
+		return "Reconnect this Gmail account: Google rejected the expired or revoked login. Nothing was sent.";
+	if (status === 403)
+		return "Reconnect this Gmail account with compose access: Google refused to prepare the email. Nothing was sent.";
+	return status
+		? `Gmail could not prepare the email (HTTP ${status}). Nothing was sent; try again.`
+		: "Gmail did not prepare the email. Nothing was sent; try again.";
+}
+
 /** The returned id is the provider's sent-message receipt, never just a draft id. */
 export async function sendOutboundGmail(
 	token: string,
@@ -112,18 +125,26 @@ export async function sendOutboundGmail(
 		Authorization: `Bearer ${token}`,
 		"Content-Type": "application/json",
 	};
-	const created = await fetch(
-		"https://gmail.googleapis.com/gmail/v1/users/me/drafts",
-		{
-			method: "POST",
-			headers,
-			body: JSON.stringify({ message: { raw } }),
-			signal: AbortSignal.timeout(15_000),
-		},
-	);
-	if (!created.ok) throw new Error("Gmail draft creation failed");
-	const draft = (await created.json()) as { id?: string };
-	if (!draft.id) throw new Error("Gmail draft receipt missing");
+	// A draft is never delivered, so every failure up to the send call is safe to retry.
+	let draft: { id?: string };
+	try {
+		const created = await fetch(
+			"https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+			{
+				method: "POST",
+				headers,
+				body: JSON.stringify({ message: { raw } }),
+				signal: AbortSignal.timeout(15_000),
+			},
+		);
+		if (!created.ok)
+			throw new OutboundGmailNotSentError(gmailDraftFailure(created.status));
+		draft = (await created.json()) as { id?: string };
+	} catch (error) {
+		if (error instanceof OutboundGmailNotSentError) throw error;
+		throw new OutboundGmailNotSentError(gmailDraftFailure(), { cause: error });
+	}
+	if (!draft.id) throw new OutboundGmailNotSentError(gmailDraftFailure());
 	let receipt: { id?: string };
 	try {
 		const sent = await fetch(

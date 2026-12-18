@@ -39,6 +39,7 @@ import {
 	outboundGmailCredential,
 	outboundMime,
 	sendOutboundGmail,
+	OutboundGmailNotSentError,
 	readSentStyleExamples,
 	readOutboundReply,
 	checkSentMailReadAccess,
@@ -609,7 +610,17 @@ export const outboundRouter = os.router({
 					"sent",
 					{ body: state.draft.body, before: state.draft.body, resolves: true },
 				);
-			} catch {
+			} catch (error) {
+				if (error instanceof OutboundGmailNotSentError) {
+					// Nothing reached Gmail's send call: reopen the same decision.
+					await save(
+						context,
+						next,
+						{ ...next.outbound, status: state.status },
+						"send_not_started",
+					);
+					throw createError(ErrorCodes.CONFLICT, error.message);
+				}
 				// A provider may have sent despite a timeout. Never retry automatically.
 				next = await save(
 					context,

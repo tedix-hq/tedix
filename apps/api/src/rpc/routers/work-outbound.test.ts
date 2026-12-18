@@ -423,6 +423,31 @@ describe("outbound authorization and delivery", () => {
 		).rejects.toThrow(/changed/);
 		expect(gmail.send).toHaveBeenCalledTimes(1);
 	});
+	it("reopens the approval when Gmail fails before sending", async () => {
+		const { OutboundGmailNotSentError } =
+			await import("../../services/outbound-gmail");
+		const { client } = fixture();
+		gmail.send.mockRejectedValueOnce(
+			new OutboundGmailNotSentError("Reconnect this Gmail account"),
+		);
+		await expect(
+			client().act({
+				workItemId: WORK,
+				expectedVersion: 1,
+				action: "approve_send",
+				connectionInstanceId: ACCOUNT,
+			}),
+		).rejects.toThrow(/Reconnect this Gmail account/);
+		const reopened = await client().get({ workItemId: WORK });
+		expect(reopened.outbound.status).toBe("waiting_on_you");
+		const retried = await client().act({
+			workItemId: WORK,
+			expectedVersion: reopened.version,
+			action: "approve_send",
+			connectionInstanceId: ACCOUNT,
+		});
+		expect(retried.outbound.status).toBe("sent");
+	});
 	it("restores a saved body as a new revision requiring fresh review", async () => {
 		const { sqlite, client } = fixture();
 		const edited = await client().act({
