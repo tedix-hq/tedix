@@ -80,7 +80,7 @@ describe("bridgeObservations", () => {
 			expect(bridged).toBe(1);
 			expect(error.mock.calls.map(([line]) => line)).toEqual([
 				"[brain-bridge] observation write error: RpcCallError: memory learn RPC returned HTTP 403 (Forbidden); budgetStop=false",
-				"[brain-bridge] observation write error: Error: memory learn RPC timed out; budgetStop=true",
+				"[brain-bridge] observation write error: Error: memory learn RPC timed out; budgetStop=false",
 			]);
 			// A write stopped by the stage deadline is expected, not an error,
 			// and no entity write starts after the deadline.

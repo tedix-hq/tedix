@@ -3,6 +3,9 @@ import type { JevAnswer, JevQuestion } from "@tedix/workers-ai/jev";
 import type { JevJudgmentInput } from "./jev-judgment";
 import type { MemoryJudgmentRoute } from "./jev-memory-policy";
 
+/** Time allowed for billing admission and the wallet hold before the model call. */
+const MEMORY_QUALITY_ADMISSION_ALLOWANCE_MS = 4_000;
+
 export interface MemoryQualityEvidence {
 	fact: string;
 	/** Already authorized source excerpt, not a generated rationale or a source URL. */
@@ -150,12 +153,21 @@ export async function evaluateMemoryQuality(
 	if (!request) return "insufficient_evidence";
 	if (!input.context.organizationId) return "unavailable";
 	const { executeJevJudgment } = await import("./jev-judgment");
-	const result = await executeJevJudgment({
+	// The route timeout covers only the model call; billing admission and the
+	// wallet hold run before it and ignore the signal. Bound the whole judgment
+	// so a stalled admission cannot hold the memory write past its caller's cap.
+	const deadline = AbortSignal.timeout(
+		input.route.timeoutMs + MEMORY_QUALITY_ADMISSION_ALLOWANCE_MS,
+	);
+	const signal = input.signal
+		? AbortSignal.any([input.signal, deadline])
+		: deadline;
+	const judgment = executeJevJudgment({
 		...request,
 		db: input.db,
 		env: input.env,
 		context: input.context,
-		signal: input.signal,
+		signal,
 		onExecutionAttempts: input.onExecutionAttempts,
 		source: "system:memory-quality",
 		billingSource: "system",
@@ -164,5 +176,11 @@ export async function evaluateMemoryQuality(
 		transport: input.route.transport,
 		timeoutMs: input.route.timeoutMs,
 	});
+	judgment.catch(() => {});
+	const stopped = new Promise<null>((resolve) => {
+		if (signal.aborted) resolve(null);
+		else signal.addEventListener("abort", () => resolve(null), { once: true });
+	});
+	const result = await Promise.race([judgment, stopped]);
 	return result ? interpretMemoryQuality(result.answers) : "unavailable";
 }

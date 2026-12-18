@@ -170,7 +170,7 @@ function describeLearnFailure(error: unknown): string {
 		error instanceof Error &&
 		/^RPC memoryGraph\/learn timed out after \d+ms$/.test(error.message)
 	) {
-		return `${type}: memory learn RPC timed out; budgetStop=true`;
+		return `${type}: memory learn RPC timed out; budgetStop=false`;
 	}
 	return `${type}: memory learn failed without a log-safe detail; budgetStop=false`;
 }
