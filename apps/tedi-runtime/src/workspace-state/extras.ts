@@ -246,6 +246,16 @@ function parseJsonPath(query: string): PathToken[] {
 		cursor = cursor.slice(dot);
 		if (cursor.startsWith(".")) cursor = cursor.slice(1);
 	}
+	if (
+		tokens.some(
+			(token) =>
+				token === "__proto__" ||
+				token === "constructor" ||
+				token === "prototype",
+		)
+	) {
+		throw new Error(`JSON path contains a reserved property: ${query}`);
+	}
 	return tokens.filter((token) => token !== "");
 }
 
