@@ -3,10 +3,8 @@ import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { decideAutonomousAction } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { KernelRouteDecisionSchema } from "../kernel/route-schema";
 import { buildDelegationWorkOrder } from "../kernel/delegation-work-order";
-import {
-	decideDelegationDispatch,
-	homeDelegationWordingIsHighRisk,
-} from "../kernel/delegation-dispatch";
+import { homeDelegationWordingIsHighRisk } from "../kernel/delegation-approval-routing";
+import { decideDelegationDispatch } from "../kernel/delegation-dispatch";
 import { resolveEarnedDelegationEnforcement } from "../kernel/dispatch-policy";
 import { getTediCapabilityCards } from "../kernel/tedi-capabilities";
 import { readOrgDispatchPolicyLayer } from "../kernel/tedi-delegation-policy";

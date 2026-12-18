@@ -8,10 +8,10 @@ import { deriveDelegationContract } from "./delegation-contract";
 import { renderDelegationWorkOrderMessage } from "./delegation-request";
 import { buildDelegationWorkOrder } from "./delegation-work-order";
 import {
-	classifyDelegationFailure,
 	decideDelegationDispatch,
 	MAX_DELEGATION_DEPTH,
 } from "./delegation-dispatch";
+import { classifyDelegationFailure } from "./delegation-failure";
 import { deriveExecutionRequirement } from "./delegation-execution-requirement";
 import { hasMatchingDelegationEntrustment } from "./delegation-authority-envelope";
 import type { KernelRouteDecision } from "./route-schema";

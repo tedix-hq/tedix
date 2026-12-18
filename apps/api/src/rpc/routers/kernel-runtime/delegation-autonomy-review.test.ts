@@ -22,6 +22,8 @@ vi.mock("../kernel/delegation-dispatch", () => ({
 		mode: "blocked",
 		reason: "capability gap",
 	}),
+}));
+vi.mock("../kernel/delegation-approval-routing", () => ({
 	homeDelegationWordingIsHighRisk: () => false,
 }));
 vi.mock("@tedix/db/queries/kernel-run-reads", () => ({

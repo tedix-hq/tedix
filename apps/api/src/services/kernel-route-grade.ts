@@ -13,7 +13,7 @@ import { classifyToolCall } from "@tedix/mcp-client-core/tool-liveness";
 import {
 	classifyDelegationFailure,
 	type DelegationFailureClassification,
-} from "../rpc/routers/kernel/delegation-dispatch";
+} from "../rpc/routers/kernel/delegation-failure";
 import {
 	assessClaimVsEvidence,
 	type ChildTurnEvidence,

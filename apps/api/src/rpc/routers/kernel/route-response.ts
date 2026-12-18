@@ -1,5 +1,5 @@
 import type { DelegationWorkOrder } from "./delegation-work-order";
-import type { DispatchDecision } from "./delegation-dispatch";
+import type { DispatchDecision } from "./delegation-dispatch-types";
 import {
 	type HomeDelegationAgentReview,
 	type ResolvedDelegationApprover,
