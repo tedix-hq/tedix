@@ -248,7 +248,8 @@ async function hydrateDelegatedChildResult(
  *
  * First Ctrl-C prints a one-line prompt and reads a single keypress:
  *   [c]ancel / [s]teer / [w]ait
- * Second Ctrl-C within 1 500 ms calls ac.abort() (hard abort).
+ * Second Ctrl-C while the prompt is open, or within 1 500 ms of the first
+ * SIGINT, calls ac.abort() (hard abort).
  *
  * TTY-only. Non-TTY (piped, --json, --no-poll) is a no-op (returns a noop
  * restore function) so the outer onSignal handler remains in control.
@@ -261,6 +262,11 @@ function installTurnInterruptHandler(
 	if (!process.stdout.isTTY || !process.stdin.isTTY) return () => {};
 
 	let lastPressTime = 0;
+	let closePrompt: (() => void) | undefined;
+	const abort = () => {
+		process.stdout.write("\nAborting...\n");
+		ac.abort();
+	};
 
 	const handler = () => {
 		const now = Date.now();
@@ -274,9 +280,8 @@ function installTurnInterruptHandler(
 			hasText: false,
 		});
 
-		if (action === "abort") {
-			process.stdout.write("\nAborting…\n");
-			ac.abort();
+		if (action === "abort" || closePrompt) {
+			abort();
 			return;
 		}
 
@@ -285,6 +290,7 @@ function installTurnInterruptHandler(
 
 		// Switch stdin to raw mode briefly so we can read a single character.
 		const wasRaw = process.stdin.isRaw ?? false;
+		const wasFlowing = process.stdin.readableFlowing;
 		try {
 			process.stdin.setRawMode(true);
 		} catch {
@@ -292,17 +298,13 @@ function installTurnInterruptHandler(
 			process.stdout.write("\n");
 			return;
 		}
-		process.stdin.resume();
-
 		const onKey = (chunk: Buffer) => {
-			process.stdin.removeListener("data", onKey);
-			try {
-				process.stdin.setRawMode(wasRaw);
-			} catch {
-				// ignore
-			}
-
+			closePrompt?.();
 			const key = chunk.toString("utf8").toLowerCase().trim();
+			if (key === "\x03") {
+				abort();
+				return;
+			}
 			process.stdout.write("\n");
 
 			if (key === "c") {
@@ -344,11 +346,25 @@ function installTurnInterruptHandler(
 			// 'w', Esc (\x1b), or anything else → keep waiting (no-op).
 		};
 
+		closePrompt = () => {
+			closePrompt = undefined;
+			process.stdin.removeListener("data", onKey);
+			if (!wasFlowing) process.stdin.pause();
+			try {
+				process.stdin.setRawMode(wasRaw);
+			} catch {
+				// ignore
+			}
+		};
 		process.stdin.once("data", onKey);
+		process.stdin.resume();
 	};
 
 	process.on("SIGINT", handler);
-	return () => process.off("SIGINT", handler);
+	return () => {
+		process.off("SIGINT", handler);
+		closePrompt?.();
+	};
 }
 
 export async function waitForSettlement(
