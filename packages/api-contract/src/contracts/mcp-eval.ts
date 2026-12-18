@@ -15,9 +15,12 @@ import { ModelRefSchema } from "../schemas/model-catalog";
 // =============================================================================
 
 const EvalTestSchema = z.object({
-	title: z.string().describe("Test case name"),
-	prompt: z.string().describe("User prompt to send to the LLM"),
-	expectedTools: z.array(z.string()).describe("Tools expected to be called"),
+	title: z.string().max(200).describe("Test case name"),
+	prompt: z.string().max(4_000).describe("User prompt to send to the LLM"),
+	expectedTools: z
+		.array(z.string().max(200))
+		.max(20)
+		.describe("Tools expected to be called"),
 });
 
 export const RunEvalInputSchema = z.object({
@@ -27,6 +30,7 @@ export const RunEvalInputSchema = z.object({
 	),
 	customTests: z
 		.array(EvalTestSchema)
+		.max(20)
 		.optional()
 		.describe("Custom test cases (if omitted, auto-generates from tool list)"),
 });

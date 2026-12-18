@@ -67,3 +67,58 @@ describe("evaluation model boundary", () => {
 		expect(mocks.workflow).not.toHaveBeenCalled();
 	});
 });
+
+describe("custom evaluation tests", () => {
+	const test = {
+		title: "t".repeat(200),
+		prompt: "p".repeat(4_000),
+		expectedTools: Array<string>(20).fill("x".repeat(200)),
+	};
+
+	it.each([
+		{ limit: "test count", customTests: Array(21).fill(test) },
+		{
+			limit: "title length",
+			customTests: [{ ...test, title: "t".repeat(201) }],
+		},
+		{
+			limit: "prompt length",
+			customTests: [{ ...test, prompt: "p".repeat(4_001) }],
+		},
+		{
+			limit: "expected tool count",
+			customTests: [
+				{ ...test, expectedTools: Array<string>(21).fill("example") },
+			],
+		},
+		{
+			limit: "expected tool name length",
+			customTests: [{ ...test, expectedTools: ["x".repeat(201)] }],
+		},
+	])(
+		"rejects input exceeding the $limit before dispatch",
+		async ({ customTests }) => {
+			await expect(
+				client.run({ appSlug: "sample", customTests }),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+			});
+			expect(mocks.app).not.toHaveBeenCalled();
+			expect(mocks.workflow).not.toHaveBeenCalled();
+		},
+	);
+
+	it("dispatches a suite at the limits", async () => {
+		mocks.admit.mockResolvedValueOnce({ ref: "anthropic/example" });
+		const customTests = Array(20).fill(test);
+
+		await expect(
+			client.run({ appSlug: "sample", customTests }),
+		).resolves.toMatchObject({
+			status: "pending",
+		});
+		expect(mocks.workflow).toHaveBeenCalledWith(
+			expect.objectContaining({ params: { appSlug: "sample", customTests } }),
+		);
+	});
+});
