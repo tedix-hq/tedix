@@ -1,15 +1,5 @@
 import { coreTable } from "../../core-store/client";
-import {
-	and,
-	asc,
-	desc,
-	eq,
-	inArray,
-	isNotNull,
-	isNull,
-	or,
-	sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { chunkForBoundParams } from "../../utils/batch";
 import {
@@ -109,7 +99,10 @@ export async function getRuntimeProfileById(
 
 export async function createRuntimeProfile(
 	db: DbClient,
-	input: Omit<NewRuntimeProfile, "id" | "createdAt" | "updatedAt">,
+	input: Omit<
+		NewRuntimeProfile,
+		"id" | "createdAt" | "updatedAt" | "publishedAt"
+	>,
 ): Promise<RuntimeProfile> {
 	const now = new Date().toISOString();
 	const id = crypto.randomUUID();
@@ -226,7 +219,7 @@ export async function getPolicyPackDefinitionsByIds(
 
 export async function createPolicyPack(
 	db: DbClient,
-	input: Omit<NewPolicyPack, "id" | "createdAt" | "updatedAt">,
+	input: Omit<NewPolicyPack, "id" | "createdAt" | "updatedAt" | "publishedAt">,
 ): Promise<PolicyPack> {
 	const now = new Date().toISOString();
 	const id = crypto.randomUUID();
@@ -267,7 +260,10 @@ export async function getWorkspaceTemplateSetById(
 
 export async function createWorkspaceTemplateSet(
 	db: DbClient,
-	input: Omit<NewWorkspaceTemplateSet, "id" | "createdAt" | "updatedAt">,
+	input: Omit<
+		NewWorkspaceTemplateSet,
+		"id" | "createdAt" | "updatedAt" | "publishedAt"
+	>,
 ): Promise<WorkspaceTemplateSet> {
 	const now = new Date().toISOString();
 	const id = crypto.randomUUID();
@@ -416,7 +412,6 @@ export async function getSystemDefaultRuntimeProfile(
 				eq(runtimeProfiles.scope, "system"),
 				eq(runtimeProfiles.slug, SYSTEM_DEFAULT_SLUG),
 				eq(runtimeProfiles.status, "active"),
-				isNotNull(runtimeProfiles.publishedAt),
 			),
 		)
 		.orderBy(desc(runtimeProfiles.version))
@@ -441,7 +436,6 @@ export async function getSystemDefaultPolicyPack(
 				eq(policyPacks.scope, "system"),
 				eq(policyPacks.slug, SYSTEM_DEFAULT_SLUG),
 				eq(policyPacks.status, "active"),
-				isNotNull(policyPacks.publishedAt),
 				inArray(policyPacks.target, ["tedi", "shared"]),
 			),
 		)
@@ -462,7 +456,6 @@ export async function getSystemDefaultWorkspaceTemplateSet(
 				eq(workspaceTemplateSets.scope, "system"),
 				eq(workspaceTemplateSets.slug, SYSTEM_DEFAULT_SLUG),
 				eq(workspaceTemplateSets.status, "active"),
-				isNotNull(workspaceTemplateSets.publishedAt),
 			),
 		)
 		.orderBy(desc(workspaceTemplateSets.version))

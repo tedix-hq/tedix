@@ -447,17 +447,13 @@ describe("policy revision activation", () => {
 		).toEqual({ n: 0 });
 		expect(runtime.triggerCronSync).not.toHaveBeenCalled();
 	});
-	it.each(["draft", "archived", "app", "unpublished", "foreign"])(
+	it.each(["draft", "archived", "app", "foreign"])(
 		"rejects an ineligible %s revision",
 		async (kind) => {
 			const { client, sqlite } = activationSetup();
 			if (kind === "app")
 				sqlite
 					.prepare("UPDATE policy_packs SET target='app' WHERE id=?")
-					.run(newId);
-			else if (kind === "unpublished")
-				sqlite
-					.prepare("UPDATE policy_packs SET published_at=NULL WHERE id=?")
 					.run(newId);
 			else if (kind === "foreign")
 				sqlite

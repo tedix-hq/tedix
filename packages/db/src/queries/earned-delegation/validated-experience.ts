@@ -39,7 +39,6 @@ function trustedIndependentAttestation(
 		attestation.independenceVerified &&
 		(attestation.principalType === "user" ||
 			attestation.principalType === "certification_service") &&
-		Boolean(observation.evaluatorType && observation.evaluatorId) &&
 		(attestation.principalType !== observation.evaluatorType ||
 			attestation.principalId !== observation.evaluatorId)
 	);
@@ -151,8 +150,6 @@ export function evaluateValidatedExperience(input: {
 			!observation.nonTrivial ||
 			!observation.heldOut ||
 			!observation.evaluationRunId ||
-			!observation.evaluatorType ||
-			!observation.evaluatorId ||
 			!hasCanonicalEvaluationProvenance(observation)
 		)
 			return false;

@@ -208,7 +208,6 @@ export const activatePolicyPackRevisionProcedure =
 			}
 			if (
 				revision.status !== "active" ||
-				!revision.publishedAt ||
 				!["tedi", "shared"].includes(revision.target)
 			) {
 				throw createError(

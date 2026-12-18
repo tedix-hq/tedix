@@ -76,7 +76,7 @@ describe("portable Git read access", () => {
 		try {
 			sqlite
 				.prepare(
-					"INSERT INTO runtime_profiles(id,organization_id,name,slug,config,scope,version) VALUES (?,?,?,?,?,?,?)",
+					"INSERT INTO runtime_profiles(id,organization_id,name,slug,config,scope,version,published_at) VALUES (?,?,?,?,?,?,?,'2026-01-01T00:00:00.000Z')",
 				)
 				.run(
 					"profile-a",

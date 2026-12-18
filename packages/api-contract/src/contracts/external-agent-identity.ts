@@ -19,6 +19,7 @@ import {
 	ExternalAgentReviewAssessmentSchema,
 	ExternalAgentReviewContextSchema,
 	ExternalAgentReviewEvidenceSchema,
+	ExternalAgentSessionKeySchema,
 	ExternalAgentSessionSchema,
 } from "../schemas/external-agent-identity";
 
@@ -37,7 +38,7 @@ export const ExternalAgentSessionExchangeInputSchema = z
 	.object({
 		organizationId: z.uuid(),
 		principalId: z.uuid(),
-		externalSessionKey: z.string().min(1).max(300),
+		externalSessionKey: ExternalAgentSessionKeySchema,
 		harness: z.string().min(1).max(120),
 		harnessVersion: z.string().min(1).max(120),
 		modelProvider: z.string().min(1).max(120),
@@ -334,7 +335,7 @@ export const externalAgentIdentityContract = oc
 						organizationId: z.uuid(),
 						principalId: z.uuid(),
 						subjectToken: z.string().min(1),
-						externalSessionKey: z.string().min(1).max(300),
+						externalSessionKey: ExternalAgentSessionKeySchema,
 						harness: z.string().min(1).max(120),
 						harnessVersion: z.string().min(1).max(120),
 						modelProvider: z.string().min(1).max(120),

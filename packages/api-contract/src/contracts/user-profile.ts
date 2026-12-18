@@ -7,12 +7,7 @@ import { baseErrors } from "../errors";
 import { UserWelcomeStateSchema } from "../schemas/user-settings";
 
 export const UserProfileSchema = z.object({
-	id: z
-		.string()
-		.min(1)
-		.describe(
-			"Opaque canonical Tedix user id; legacy rows may retain a provider subject",
-		),
+	id: z.string().min(1).describe("Opaque canonical Tedix user id"),
 	email: z.email(),
 	name: z
 		.string()

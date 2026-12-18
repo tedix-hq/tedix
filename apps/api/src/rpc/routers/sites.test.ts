@@ -399,7 +399,7 @@ const registration = {
 	name: "Acme Marketing",
 	authoringAppId: cmsSite.authoringAppId,
 	templateSlug: "marketing" as const,
-	customDomain: "landing.acme.test",
+	customDomain: "landing.tedix.dev",
 };
 
 describe("CMS site registration", () => {
@@ -609,13 +609,16 @@ it("exposes version reads and checks only to platform administrators", async () 
 });
 
 describe("CMS canonical domain updates", () => {
-	const customDomain = "example.test";
+	const customDomain = "example.tedix.dev";
 	const input = { siteId: cmsSite.id, customDomain };
 
-	it("requires platform authority, an owned site and an unclaimed hostname", async () => {
+	it("requires platform authority, a platform hostname, an owned site and an unclaimed hostname", async () => {
 		await expect(client().updateCmsDomain(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
+		await expect(
+			client(true).updateCmsDomain({ ...input, customDomain: "example.test" }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		mocks.getCmsSiteByIdForOrganization.mockResolvedValueOnce(null);
 		await expect(client(true).updateCmsDomain(input)).rejects.toMatchObject({
 			code: "NOT_FOUND",
@@ -630,7 +633,7 @@ describe("CMS canonical domain updates", () => {
 		expect(mocks.updateCmsSiteDomain).not.toHaveBeenCalled();
 	});
 	it("writes the owned site's domain and canonical URL together", async () => {
-		const canonicalUrl = "https://example.test";
+		const canonicalUrl = "https://example.tedix.dev";
 		mocks.updateCmsSiteDomain.mockResolvedValue({
 			...cmsSite,
 			customDomain,

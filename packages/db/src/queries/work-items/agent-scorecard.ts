@@ -123,7 +123,7 @@ async function readSessionsForWork(
 
 type WorkSessions = Awaited<ReturnType<typeof readSessionsForWork>>;
 
-/** An Attempt records either the bare host key or `<harness>:<key>`. */
+/** An Attempt records `<harness>:<host session key>`. */
 function sessionsForAttempt(
 	byWork: WorkSessions,
 	attempt: { workItemId: string; externalSessionKey: string | null },
@@ -136,11 +136,7 @@ function sessionsForAttempt(
 	return (byWork.get(attempt.workItemId) ?? []).filter((session) => {
 		const harness =
 			session.harness === "claude-code" ? "claude" : session.harness;
-		if (
-			session.sessionKey !== key &&
-			`${harness}:${session.sessionKey}` !== key
-		)
-			return false;
+		if (`${harness}:${session.sessionKey}` !== key) return false;
 		if (!window) return true;
 		const started = epochSeconds(session.telemetryStartedAt);
 		return (

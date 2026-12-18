@@ -1,6 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
-import { jsonWrite } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	type AgentSessionEventRow,
@@ -9,11 +8,13 @@ import {
 import { type WorkAgentSessionHarness } from "../schema/work-agent-sessions";
 import { unchanged } from "./agent-session-request-helpers";
 import {
+	type AgentSessionEventBodyStore,
 	type AgentSessionRequestOwner,
 	hydrateAgentSessionEventBody,
 } from "./agent-session-requests";
 
 interface AgentSessionLessonReflectionParams extends AgentSessionRequestOwner {
+	eventBodies: AgentSessionEventBodyStore;
 	harness: WorkAgentSessionHarness;
 	sessionKey: string;
 	id: string;
@@ -44,7 +45,7 @@ async function storeAgentSessionReflection(
 		.limit(1);
 	if (!row) return;
 	const body = await hydrateAgentSessionEventBody(row, params);
-	const key = await params.eventBodies!.write(params, {
+	const key = await params.eventBodies.write(params, {
 		body: body.body,
 		activity: body.activity,
 		lessonReflection: {
@@ -112,31 +113,9 @@ export async function recordAgentSessionLessonCoverage(
 	db: DbQueryClient,
 	params: AgentSessionLessonReflectionParams,
 ): Promise<void> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
-	if (params.eventBodies)
-		return storeAgentSessionReflection(db, params, {
-			coverageInputKey: params.inputKey,
-		});
-	await db
-		.update(agentSessionEvents)
-		.set({
-			lessonReflection: jsonWrite(
-				db,
-				agentSessionEvents.lessonReflection,
-				["coverageInputKey"],
-				params.inputKey,
-			),
-		})
-		.where(
-			and(
-				eq(agentSessionEvents.id, params.id),
-				eq(agentSessionEvents.organizationId, params.organizationId),
-				eq(agentSessionEvents.userId, params.userId),
-				eq(agentSessionEvents.harness, params.harness),
-				eq(agentSessionEvents.sessionKey, params.sessionKey),
-				eq(agentSessionEvents.kind, "turn"),
-			),
-		);
+	return storeAgentSessionReflection(db, params, {
+		coverageInputKey: params.inputKey,
+	});
 }
 
 export async function getAgentSessionLessonReflection(
@@ -170,37 +149,10 @@ export async function recordAgentSessionLessonReflection(
 	db: DbQueryClient,
 	params: AgentSessionLessonReflectionParams & { response: string },
 ): Promise<void> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
-	if (params.eventBodies)
-		return storeAgentSessionReflection(db, params, {
-			inputKey: params.inputKey,
-			response: params.response,
-		});
-	await db
-		.update(agentSessionEvents)
-		.set({
-			lessonReflection: jsonWrite(
-				db,
-				jsonWrite(
-					db,
-					agentSessionEvents.lessonReflection,
-					["inputKey"],
-					params.inputKey,
-				),
-				["response"],
-				params.response,
-			),
-		})
-		.where(
-			and(
-				eq(agentSessionEvents.id, params.id),
-				eq(agentSessionEvents.organizationId, params.organizationId),
-				eq(agentSessionEvents.userId, params.userId),
-				eq(agentSessionEvents.harness, params.harness),
-				eq(agentSessionEvents.sessionKey, params.sessionKey),
-				eq(agentSessionEvents.kind, "turn"),
-			),
-		);
+	return storeAgentSessionReflection(db, params, {
+		inputKey: params.inputKey,
+		response: params.response,
+	});
 }
 
 export async function getAgentSessionInferenceReflection(
@@ -238,33 +190,7 @@ export async function recordAgentSessionInferenceReflection(
 		response: string;
 	},
 ): Promise<void> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
-	if (params.eventBodies)
-		return storeAgentSessionReflection(db, params, {
-			[params.phase]: { inputKey: params.inputKey, response: params.response },
-		});
-	const receipt = {
-		inputKey: params.inputKey,
-		response: params.response,
-	};
-	await db
-		.update(agentSessionEvents)
-		.set({
-			lessonReflection: jsonWrite(
-				db,
-				agentSessionEvents.lessonReflection,
-				[params.phase],
-				receipt,
-			),
-		})
-		.where(
-			and(
-				eq(agentSessionEvents.id, params.id),
-				eq(agentSessionEvents.organizationId, params.organizationId),
-				eq(agentSessionEvents.userId, params.userId),
-				eq(agentSessionEvents.harness, params.harness),
-				eq(agentSessionEvents.sessionKey, params.sessionKey),
-				eq(agentSessionEvents.kind, "turn"),
-			),
-		);
+	return storeAgentSessionReflection(db, params, {
+		[params.phase]: { inputKey: params.inputKey, response: params.response },
+	});
 }

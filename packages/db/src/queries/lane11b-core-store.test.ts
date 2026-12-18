@@ -281,6 +281,7 @@ for (const store of stores) {
 					status: "active",
 					version: 1,
 					target: "tedi",
+					publishedAt: "2026-01-01T00:00:00.000Z",
 					definition: { source: "organization" },
 				},
 				{

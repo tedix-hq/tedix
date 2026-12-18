@@ -214,14 +214,7 @@ export const appCatalog = sqliteTable(
 		// Primary Identity
 		// ========================================
 		id: text("id").primaryKey(), // Internal UUID
-		/**
-		 * SEO-friendly URL slug. `.unique()` here only records intent in the
-		 * Drizzle snapshot — no migration ever emitted `app_catalog_slug_unique`,
-		 * so the applied DDL carries just the non-unique `app_catalog_slug_idx`
-		 * and duplicate holders can exist. Resolution orders by the oldest claim
-		 * (`createdAt`, then `id`) and writers claim with conditional UPDATEs
-		 * until the deduplicated unique-index migration lands.
-		 */
+		/** SEO-friendly URL slug; one holder per slug. */
 		slug: text("slug").unique(),
 
 		// ========================================

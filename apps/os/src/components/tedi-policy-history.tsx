@@ -322,7 +322,7 @@ export function TediPolicyHistory({
 						const source = revision.rollbackOfRevisionId
 							? byId.get(revision.rollbackOfRevisionId)
 							: undefined;
-						const time = revision.publishedAt ?? revision.createdAt;
+						const time = revision.publishedAt;
 						return (
 							<Surface
 								key={revision.id}

@@ -408,7 +408,6 @@ describe("new tedi default policy", () => {
 		[
 			[],
 			[{ ...current, status: "draft" }],
-			[{ ...current, publishedAt: null }],
 			[{ ...current, target: "app" }],
 			[{ ...current, scope: "organization" }],
 			[current, current],

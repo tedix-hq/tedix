@@ -719,7 +719,7 @@ describe("obsolete Work interactions", () => {
 			"UPDATE work_interactions SET kind='coordination', target_type='user', target_id='sam', created_at='2026-08-21T05:00:00.000Z'",
 		);
 		const pack = f.sqlite.prepare(
-			"INSERT INTO policy_packs (id,organization_id,name,slug,scope,status,version,definition) VALUES (?,'org','Org',?,'organization','active',?,?)",
+			"INSERT INTO policy_packs (id,organization_id,name,slug,scope,status,version,definition,published_at) VALUES (?,'org','Org',?,'organization','active',?,?,'2026-01-01T00:00:00.000Z')",
 		);
 		const ttl = (coordinationTtlHours: number) =>
 			JSON.stringify({ governancePolicy: { coordinationTtlHours } });
@@ -876,7 +876,7 @@ describe("obsolete Work interactions", () => {
 		expect((await sweep(f)).expired).toBe(1);
 		f.sqlite
 			.prepare(
-				"INSERT INTO policy_packs (id,organization_id,name,slug,scope,status,version,definition) VALUES ('p','org','Org','org','organization','active',1,?)",
+				"INSERT INTO policy_packs (id,organization_id,name,slug,scope,status,version,definition,published_at) VALUES ('p','org','Org','org','organization','active',1,?,'2026-01-01T00:00:00.000Z')",
 			)
 			.run(JSON.stringify({ governancePolicy: { requestTtlHours: 6 } }));
 		expect((await sweep(f, "2026-08-21T12:01:00.000Z")).expired).toBe(3);

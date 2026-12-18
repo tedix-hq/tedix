@@ -881,7 +881,7 @@ async function nativeCompletionFixture(mutation?: string) {
 		INSERT INTO work_items(id,org_id,title,disposition,acceptance_contract,version,admission_spec_revision,created_at) VALUES ('native-coordinator','org','Coordinator','accepted','${CONTRACT}',1,'coordinator-spec','${NOW}');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('native-steward','org','Fictional steward','fictional-steward','active'),('native-reviewer','org','Independent reviewer','fixture-reviewer','active');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,email,role,status) VALUES ('native-owner','org','owner-subject','owner@example.invalid','owner','active');
-		INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition) VALUES ('native-policy','org','Fixture','fixture','active',1,'${JSON.stringify(policy)}');
+		INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition,published_at) VALUES ('native-policy','org','Fixture','fixture','active',1,'${JSON.stringify(policy)}','2026-01-01T00:00:00.000Z');
 		INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ('fictional-agent','org','fixture-source','Fixture source','active','owner_user','owner-subject','user','owner-subject');
 		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,status,started_at,last_seen_at) VALUES ('source-session','org','fictional-agent','source-session-key','codex','fixture','fixture','fixture','fixture','explicit','active','${at}','${at}');
 	`);
@@ -1080,7 +1080,7 @@ it.each(
 	async (kind, mutation) => {
 		const f = await nativeCompletionFixture(mutation);
 		f.sqlite.exec(
-			"INSERT INTO policy_packs(id,name,slug,status,version,definition) VALUES ('native-linked-policy','Linked policy','linked-policy','active',1,'{}')",
+			"INSERT INTO policy_packs(id,name,slug,status,version,definition,published_at) VALUES ('native-linked-policy','Linked policy','linked-policy','active',1,'{}','2026-01-01T00:00:00.000Z')",
 		);
 		if (kind === "tedi definition" || kind === "tedi status") {
 			f.sqlite.exec(

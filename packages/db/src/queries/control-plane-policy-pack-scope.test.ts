@@ -56,6 +56,7 @@ it("lists Postgres policy pack heads with decoded definitions and tenant filteri
 			slug: scope === "system" ? "baseline" : organizationId!,
 			name: id,
 			version,
+			publishedAt: "2026-01-01T00:00:00.000Z",
 			definition: { governancePolicy: { level: "strict" } },
 		});
 		await db
@@ -92,15 +93,15 @@ function setup(): DbClient {
 		INSERT INTO organizations (id, name, slug)
 			VALUES ('org-1', 'First Org', 'first'), ('org-2', 'Second Org', 'second');
 		INSERT INTO policy_packs
-			(id, organization_id, scope, slug, name, status, version, definition, created_at, updated_at)
+			(id, organization_id, scope, slug, name, status, version, definition, created_at, updated_at, published_at)
 		VALUES
-			('pp-1', 'org-1', 'organization', 'revenue-ops', 'Revenue Ops', 'active', 2, '{}', '${NOW}', '${NOW}'),
-			('pp-1-v3', 'org-1', 'organization', 'revenue-ops', 'Revenue Ops', 'active', 3, '{"new":true}', '${NOW}', '${NOW}'),
-			('pp-sys', NULL, 'system', 'baseline', 'Baseline', 'active', 1, '{}', '${NOW}', '${NOW}'),
+			('pp-1', 'org-1', 'organization', 'revenue-ops', 'Revenue Ops', 'active', 2, '{}', '${NOW}', '${NOW}', '${NOW}'),
+			('pp-1-v3', 'org-1', 'organization', 'revenue-ops', 'Revenue Ops', 'active', 3, '{"new":true}', '${NOW}', '${NOW}', '${NOW}'),
+			('pp-sys', NULL, 'system', 'baseline', 'Baseline', 'active', 1, '{}', '${NOW}', '${NOW}', '${NOW}'),
 			-- A system-scoped pack that CARRIES AN OWNER. Nothing in the schema
 			-- forbids it and the platform-admin create path defaults the owner to
 			-- the caller org, so this shape occurs in real data.
-			('pp-sys-owned', 'org-2', 'system', 'secret-guardrails', 'Secret Guardrails', 'active', 1, '{}', '${NOW}', '${NOW}');
+			('pp-sys-owned', 'org-2', 'system', 'secret-guardrails', 'Secret Guardrails', 'active', 1, '{}', '${NOW}', '${NOW}', '${NOW}');
 	`);
 	return createDbClient(createD1Facade(sqlite));
 }

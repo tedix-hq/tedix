@@ -259,7 +259,7 @@ export const runtimeProfiles = sqliteTable(
 			{ onDelete: "restrict" },
 		),
 		changeSummary: text("change_summary"),
-		publishedAt: text("published_at"),
+		publishedAt: text("published_at").notNull(),
 		publishedBy: text("published_by"),
 		config: text("config", { mode: "json" })
 			.$type<RuntimeProfileConfig>()
@@ -312,7 +312,7 @@ export const policyPacks = sqliteTable(
 			{ onDelete: "restrict" },
 		),
 		changeSummary: text("change_summary"),
-		publishedAt: text("published_at"),
+		publishedAt: text("published_at").notNull(),
 		publishedBy: text("published_by"),
 		definition: text("definition", { mode: "json" })
 			.$type<PolicyPackDefinition>()
@@ -359,7 +359,7 @@ export const workspaceTemplateSets = sqliteTable(
 			{ onDelete: "restrict" },
 		),
 		changeSummary: text("change_summary"),
-		publishedAt: text("published_at"),
+		publishedAt: text("published_at").notNull(),
 		publishedBy: text("published_by"),
 		templates: text("templates", { mode: "json" })
 			.$type<WorkspaceTemplateSetDefinition>()

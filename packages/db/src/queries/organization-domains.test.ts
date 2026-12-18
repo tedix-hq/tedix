@@ -26,7 +26,7 @@ function fixture() {
 	sqlite.exec(`CREATE TABLE cms_sites (id TEXT PRIMARY KEY, custom_domain TEXT);
 	INSERT INTO organizations (id,name,slug,features,descope_tenant_id) VALUES
 	('org-a','Alpha','alpha','{"os":true}','tenant-a'), ('org-b','Beta','beta','{"os":true}','tenant-b'), ('disabled','Disabled','disabled','{}',NULL);
-	INSERT INTO cms_sites VALUES ('legacy','legacy.example.com');`);
+	INSERT INTO cms_sites VALUES ('platform','www.tedix.dev');`);
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
 const input = {
@@ -38,7 +38,7 @@ const input = {
 };
 
 describe("organization domain claims on D1", () => {
-	it("reserves globally across CMS, organizations and legacy domains", async () => {
+	it("reserves globally across CMS claims, organizations and platform site hostnames", async () => {
 		const { db } = fixture();
 		expect(await reserveOrganizationDomain(db, input)).toMatchObject({
 			kind: "organization",
@@ -61,9 +61,9 @@ describe("organization domain claims on D1", () => {
 		expect(
 			await reserveOrganizationDomain(db, {
 				...input,
-				id: "legacy",
+				id: "platform",
 				organizationId: "org-b",
-				hostname: "legacy.example.com",
+				hostname: "www.tedix.dev",
 			}),
 		).toBeNull();
 		expect(

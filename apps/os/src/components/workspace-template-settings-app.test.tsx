@@ -35,7 +35,7 @@ function revision(version: number): WorkspaceTemplateSet {
 		supersedesRevisionId: version > 1 ? `template-${version - 1}` : null,
 		rollbackOfRevisionId: null,
 		changeSummary: null,
-		publishedAt: null,
+		publishedAt: "2026-01-01T00:00:00.000Z",
 		publishedBy: null,
 		templates: {},
 		createdAt: null,

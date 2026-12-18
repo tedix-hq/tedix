@@ -250,11 +250,10 @@ export const competencyObservations = sqliteTable(
 		})
 			.notNull()
 			.default("pending"),
-		/** Null only for pre-provenance legacy rows, which cannot earn experience. */
 		evaluatorType: text("evaluator_type", {
 			enum: ["user", "api_key", "certification_service"],
-		}),
-		evaluatorId: text("evaluator_id"),
+		}).notNull(),
+		evaluatorId: text("evaluator_id").notNull(),
 		classificationMethod: text("classification_method").notNull(),
 		evaluationRunId: text("evaluation_run_id"),
 		proofVerifiedAt: text("proof_verified_at"),

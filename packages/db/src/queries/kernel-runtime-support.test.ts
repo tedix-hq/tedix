@@ -26,7 +26,7 @@ describe("getActivePolicyPackDefinition", () => {
 			VALUES
 				('system-v1', NULL, 'System Default', 'system-default', 'system', 'active', 1, 'tedi', '{"version":1}', '2026-01-01T00:00:00.000Z'),
 				('system-v2', NULL, 'System Default', 'system-default', 'system', 'active', 2, 'tedi', '{"version":2}', '2026-02-01T00:00:00.000Z'),
-				('system-v3', NULL, 'System Default', 'system-default', 'system', 'draft', 3, 'tedi', '{"version":3}', NULL);
+				('system-v3', NULL, 'System Default', 'system-default', 'system', 'draft', 3, 'tedi', '{"version":3}', '2026-03-01T00:00:00.000Z');
 		`);
 
 		expect(await getActivePolicyPackDefinition(db, "org-1")).toEqual({
@@ -106,7 +106,7 @@ it("pins organization autonomy to its pack id and version, replacing supplied pr
 	});
 	sqlite
 		.prepare(
-			"INSERT INTO policy_packs (id, organization_id, name, slug, scope, status, version, target, definition) VALUES ('org-policy', 'org-1', 'Org', 'org', 'organization', 'active', 7, 'tedi', ?)",
+			"INSERT INTO policy_packs (id, organization_id, name, slug, scope, status, version, target, definition, published_at) VALUES ('org-policy', 'org-1', 'Org', 'org', 'organization', 'active', 7, 'tedi', ?, '2026-01-01T00:00:00.000Z')",
 		)
 		.run(definition);
 	expect(await getActivePolicyPackDefinition(db, "org-1")).toEqual({

@@ -30,7 +30,7 @@ import {
 } from "./definitions";
 
 describe("system-default resolution follows the published head", () => {
-	it("ignores a draft, an archived row and an unpublished one", async () => {
+	it("ignores a draft and an archived row", async () => {
 		const sqlite = new DatabaseSync(":memory:");
 		sqlite.exec("PRAGMA foreign_keys = ON;");
 		sqlite.exec(
@@ -49,8 +49,7 @@ describe("system-default resolution follows the published head", () => {
 			VALUES
 				('rp-v2', NULL, 'System Default', 'system-default', 'system', 'active', 2, '{}', '2026-02-01T00:00:00.000Z'),
 				('rp-v3', NULL, 'System Default', 'system-default', 'system', 'archived', 3, '{}', '2026-03-01T00:00:00.000Z'),
-				('rp-v4', NULL, 'System Default', 'system-default', 'system', 'draft', 4, '{}', '2026-04-01T00:00:00.000Z'),
-				('rp-v5', NULL, 'System Default', 'system-default', 'system', 'active', 5, '{}', NULL);
+				('rp-v4', NULL, 'System Default', 'system-default', 'system', 'draft', 4, '{}', '2026-04-01T00:00:00.000Z');
 		`);
 		const db = createDbClient(createD1Facade(sqlite));
 

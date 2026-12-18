@@ -116,8 +116,8 @@ function seed() {
 	sqlite.exec(`
 		INSERT INTO organizations(id,name,slug,metadata) VALUES('busy','Busy','busy','{"dispatcherHealth":{"staleAfterMinutes":10}}');
 		INSERT INTO organizations(id,name,slug) VALUES('idle','Idle','idle');
-		INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition) VALUES('pp-old','busy','P','p','active',1,'{}');
-		INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition) VALUES('pp','busy','P','p','active',2,'{"kernelRequestCoordinator":{"enabled":true}}');
+		INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition,published_at) VALUES('pp-old','busy','P','p','active',1,'{}','2026-01-01T00:00:00.000Z');
+		INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition,published_at) VALUES('pp','busy','P','p','active',2,'{"kernelRequestCoordinator":{"enabled":true}}','2026-01-01T00:00:00.000Z');
 		INSERT INTO users(id,email) VALUES('owner','owner@example.com');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m1','busy','owner','owner','owner@example.com','owner','active');
 	`);
@@ -184,7 +184,7 @@ function seed() {
 }
 
 describe("dispatcher health queries", () => {
-	it("round-trips duty status and clears it for a subsequent legacy report", async () => {
+	it("round-trips duty status and clears it for a later report without duty", async () => {
 		const sqlite = seed();
 		const db = createDbQueryClient(createD1Facade(sqlite));
 		const duty = {

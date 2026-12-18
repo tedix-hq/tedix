@@ -251,7 +251,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 						.regex(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/)
 						.optional()
 						.describe(
-							"Omit to use the platform CMS hostname; DNS must be provisioned separately",
+							"A Tedix platform hostname; omit to use the site's CMS hostname. Customer domains use beginCmsDomain.",
 						),
 				})
 				.strict(),
@@ -296,7 +296,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 					.regex(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/)
 					.nullable()
 					.describe(
-						"Provision DNS separately; null restores the platform CMS hostname",
+						"A Tedix platform hostname; null restores the site's CMS hostname. Customer domains use beginCmsDomain.",
 					),
 			}).strict(),
 		)

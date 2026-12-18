@@ -29,7 +29,7 @@ export function recordSkippedInference(
 }
 
 export interface SessionScope {
-	eventBodies?: AgentSessionEventBodyStore;
+	eventBodies: AgentSessionEventBodyStore;
 	organizationId: string;
 	userId: string;
 	harness: WorkAgentSessionHarness;

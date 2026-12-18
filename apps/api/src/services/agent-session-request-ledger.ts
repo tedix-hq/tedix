@@ -291,7 +291,7 @@ export function workersAiLedgerModel(
 export async function acceptAgentSessionEvents(
 	db: DbQueryClient,
 	input: {
-		eventBodies?: AgentSessionEventBodyStore;
+		eventBodies: AgentSessionEventBodyStore;
 		organizationId: string;
 		userId: string;
 		retryFailed?: boolean;
@@ -403,7 +403,7 @@ export async function processAgentSessionEvents(
 	owner: {
 		organizationId: string;
 		userId: string;
-		eventBodies?: AgentSessionEventBodyStore;
+		eventBodies: AgentSessionEventBodyStore;
 	},
 	options: {
 		limit?: number;

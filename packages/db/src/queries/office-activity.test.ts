@@ -331,7 +331,7 @@ describe.each(["d1", "postgres"] as const)(
 				await close();
 			}
 		});
-		it("reads recent canonical events only for the owner's legacy and prefixed Attempt sessions", async () => {
+		it("reads recent canonical events only for the owner's Attempt sessions", async () => {
 			const { db, close } = await fixture(store);
 			const at = "2026-11-25T00:00:00.000Z";
 			const expiresAt = "2026-11-25T01:00:00.000Z";
@@ -364,10 +364,8 @@ describe.each(["d1", "postgres"] as const)(
 					createdById: "ada",
 				});
 				for (const [id, externalSessionKey] of [
-					["bare", "session"],
 					["prefixed", "codex:session"],
 					["wrong", "claude-code:session"],
-					["grace-bare", "grace-session"],
 					["grace-prefixed", "codex:grace-session"],
 				] as const) {
 					await db.insert(coreTable(db, workItems)).values({
@@ -468,7 +466,6 @@ describe.each(["d1", "postgres"] as const)(
 				).toEqual([
 					["settled", "attempt-prefixed", true],
 					["event-prefixed", "attempt-prefixed", true],
-					["event-bare", "attempt-bare", true],
 				]);
 			} finally {
 				await close();

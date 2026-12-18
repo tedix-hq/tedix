@@ -45,8 +45,8 @@ function setup(onPrepare?: (query: string) => void): DbClient {
 	sqlite.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Org', 'org');
 		INSERT INTO runtime_profiles
-			(id, organization_id, name, slug, scope, status, version, config)
-		VALUES ('rp-1', 'org-1', 'Default', 'default', 'organization', 'active', 1, '{"model":"a"}');
+			(id, organization_id, name, slug, scope, status, version, config, published_at)
+		VALUES ('rp-1', 'org-1', 'Default', 'default', 'organization', 'active', 1, '{"model":"a"}', '2026-01-01T00:00:00.000Z');
 		INSERT INTO tedis
 			(id, organization_id, name, slug, runtime_profile_id)
 		VALUES ('tedi-1', 'org-1', 'Tedi', 'tedi', 'rp-1');

@@ -1,3 +1,4 @@
+import { agentSessionEventBodies } from "../../services/agent-session-event-bodies";
 import { workInteractionDeliveries } from "@tedix/db/schema/work-factory";
 import { projects } from "@tedix/db/schema/projects";
 import { workItems } from "@tedix/db/schema/work-items";
@@ -47,11 +48,22 @@ function fixture(
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const queued: unknown[] = [];
 	const facade = createD1Facade(sqlite);
+	const objects = new Map<string, ArrayBuffer>();
+	const bodyBucket = {
+		put: async (key: string, value: ArrayBuffer) => {
+			objects.set(key, value);
+		},
+		get: async (key: string) => {
+			const bytes = objects.get(key);
+			return bytes ? { arrayBuffer: async () => bytes } : null;
+		},
+	};
 	const baseContext = {
 		db: createDbClient(facade),
 		env: {
 			ENVIRONMENT: "test",
 			DB: facade,
+			TEDI_R2_BUCKET: bodyBucket,
 			AI: extra.AI,
 			AUTOMATION_EVENTS: {
 				send: async (body: unknown) => {
@@ -153,6 +165,7 @@ function fixture(
 				{ organizationId = ORG_ID, ...event }: Partial<SessionEvent> = {},
 			) =>
 				recordAgentSessionEvents(db, {
+					eventBodies: agentSessionEventBodies(bodyBucket),
 					organizationId,
 					userId,
 					now: sourceAt,
@@ -472,11 +485,12 @@ describe("stored session event owner read", () => {
 		expect(copied).toEqual({ verifiedRows: 2, nextAfterSequence: null });
 		const archive = await readArchive();
 		expect(archive).toMatchObject([
-			{ body: "ada-old", activity: null },
+			{ body: "", activity: null, bodyR2Key: expect.any(String) },
 			{
 				id: first.data[0]!.id,
-				body: "ada-new",
-				activity: "tool failure digest",
+				body: "",
+				activity: null,
+				bodyR2Key: expect.any(String),
 			},
 		]);
 		await expect(copy(scope)).resolves.toEqual(copied);
@@ -901,11 +915,11 @@ describe("Office operational history", () => {
 			sessionId: report.sessionKey,
 			host: report.harness,
 		});
-		sqlite.exec(`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary) VALUES('${attemptId}','${ORG_ID}','${workItemId}','external_agent','agent','agent-session','${report.sessionKey}','finished','succeeded',1,'${now}','${now}','${now}','secret-result-note');
+		sqlite.exec(`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary) VALUES('${attemptId}','${ORG_ID}','${workItemId}','external_agent','agent','agent-session','${report.harness}:${report.sessionKey}','finished','succeeded',1,'${now}','${now}','${now}','secret-result-note');
 			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES('closure','${ORG_ID}','${workItemId}','work.completed','system','tedix','${now}');
 			INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('agent','${ORG_ID}','agent','Agent','oauth_client','client-1','user','ada');
-			INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('agent-session','${ORG_ID}','agent','${report.sessionKey}','${report.harness}','fixture','fixture','fixture','fixture','explicit','${now}','${now}');
-			INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,creator_session_id,creator_external_session_key,target_type,target_id,created_at,metadata) VALUES('${requestId}','${ORG_ID}','${workItemId}','question','secret-subject','secret-prompt','external_agent','agent','agent-session','${report.sessionKey}','user','ada','${now}','${meta}');
+			INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('agent-session','${ORG_ID}','agent','${report.harness}:${report.sessionKey}','${report.harness}','fixture','fixture','fixture','fixture','explicit','${now}','${now}');
+			INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,creator_session_id,creator_external_session_key,target_type,target_id,created_at,metadata) VALUES('${requestId}','${ORG_ID}','${workItemId}','question','secret-subject','secret-prompt','external_agent','agent','agent-session','${report.harness}:${report.sessionKey}','user','ada','${now}','${meta}');
 			INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES('${responseId}','${ORG_ID}','${requestId}',2,'fence','user','ada','secret-answer','answer',1,'${now}');
 			INSERT INTO work_interaction_deliveries(org_id,response_id,interaction_id,delivered_at,delivered_via,updated_at) VALUES('${ORG_ID}','${responseId}','${requestId}','${now}','hook','${now}');`);
 		const page = await ada.listOperations({});
@@ -919,7 +933,7 @@ describe("Office operational history", () => {
 		).toMatchObject({
 			attemptId,
 			resultRecorded: true,
-			sessionKey: report.sessionKey,
+			sessionKey: `${report.harness}:${report.sessionKey}`,
 		});
 		for (const text of [
 			"secret-result-note",

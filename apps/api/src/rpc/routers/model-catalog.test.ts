@@ -200,8 +200,8 @@ function seedRuntimeProfile(input: {
 }) {
 	sqlite
 		.prepare(
-			`INSERT INTO runtime_profiles (id, organization_id, name, slug, scope, status, version, config)
-			 VALUES (?, ?, ?, ?, ?, 'active', 1, ?)`,
+			`INSERT INTO runtime_profiles (id, organization_id, name, slug, scope, status, version, config, published_at)
+			 VALUES (?, ?, ?, ?, ?, 'active', 1, ?, '2026-01-01T00:00:00.000Z')`,
 		)
 		.run(
 			input.id,

@@ -184,6 +184,11 @@ export const updateCmsDomainProcedure = authedSitesOs.updateCmsDomain
 				ErrorCodes.FORBIDDEN,
 				"Platform administrator required to change provisioned CMS routing",
 			);
+		if (input.customDomain && !isPlatformHostname(input.customDomain))
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Customer domains need a domain claim: use beginCmsDomain and verifyCmsDomain",
+			);
 		const site = await requireCmsSite(context, input.siteId);
 		const existing = input.customDomain
 			? await getCmsSiteByHostname(context.db, input.customDomain)

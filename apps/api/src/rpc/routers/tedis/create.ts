@@ -53,8 +53,7 @@ export function resolveNewTediDefaultPolicyPack(
 			(pack) =>
 				pack.scope === "system" &&
 				pack.slug === "system-default" &&
-				pack.status === "active" &&
-				Boolean(pack.publishedAt),
+				pack.status === "active",
 		)
 		.sort((a, b) => b.version - a.version);
 	const pack = defaults[0];
@@ -62,7 +61,6 @@ export function resolveNewTediDefaultPolicyPack(
 		!pack ||
 		defaults[1]?.version === pack.version ||
 		pack.status !== "active" ||
-		!pack.publishedAt ||
 		!["tedi", "shared"].includes(pack.target)
 	) {
 		throw createError(

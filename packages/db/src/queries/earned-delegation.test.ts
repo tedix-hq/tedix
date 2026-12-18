@@ -433,21 +433,13 @@ describe("earned delegation evidence", () => {
 		expect(score.creditedOpportunities).toBe(0);
 	});
 
-	it("requires evaluator provenance and two independent trusted supporters", () => {
+	it("requires two independent trusted supporters", () => {
 		const row = observation("obs-1");
 		const oneReviewer = evaluateValidatedExperience({
 			observations: [row],
 			attestations: [attestation(row.id, "reviewer-1")],
 		});
-		const legacy = evaluateValidatedExperience({
-			observations: [{ ...row, evaluatorType: null, evaluatorId: null }],
-			attestations: [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			],
-		});
 		expect(oneReviewer.points).toBe(0);
-		expect(legacy.points).toBe(0);
 	});
 
 	it("never credits external execution to a tedi", () => {

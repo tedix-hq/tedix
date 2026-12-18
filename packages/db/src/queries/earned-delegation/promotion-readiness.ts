@@ -44,7 +44,6 @@ function trustedIndependentAttestation(
 		attestation.independenceVerified &&
 		(attestation.principalType === "user" ||
 			attestation.principalType === "certification_service") &&
-		Boolean(observation.evaluatorType && observation.evaluatorId) &&
 		(attestation.principalType !== observation.evaluatorType ||
 			attestation.principalId !== observation.evaluatorId)
 	);
@@ -132,7 +131,6 @@ export function evaluatePromotionReadiness(input: {
 		if (observation.eligibilityStatus !== "eligible") return false;
 		if (!observation.proofVerifiedAt || observation.evidenceRefs.length === 0)
 			return false;
-		if (!observation.evaluatorType || !observation.evaluatorId) return false;
 		if (!hasCanonicalEvaluationProvenance(observation)) return false;
 		if (observation.occurredAt < cutoffIso) return false;
 		if (input.policy.requireNonTrivialWork && !observation.nonTrivial)

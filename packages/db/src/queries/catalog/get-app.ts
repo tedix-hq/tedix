@@ -3,7 +3,7 @@
  * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
-import { and, asc, eq, ne, notExists } from "drizzle-orm";
+import { and, eq, ne, notExists } from "drizzle-orm";
 import { apps as schemaApps } from "../../schema/apps";
 import {
 	appCatalog as schemaAppCatalog,
@@ -14,7 +14,6 @@ import {
 	type NewCatalogStoreListing,
 } from "../../schema/catalog";
 import { coreTable } from "../../core-store/client";
-import { batchNonEmpty } from "../../utils/batch";
 import { catalogNow } from "./clock";
 import {
 	isTemplatedMcpEndpoint,
@@ -39,8 +38,6 @@ export async function getCatalogAppById(
 /**
  * Get a catalog app by slug
  * Used for SEO-friendly URLs (e.g., /marketplace/kleinanzeigen)
- *
- * Order by the oldest claim for D1, which can still contain legacy duplicates.
  */
 export async function getCatalogAppBySlug(
 	db: Database,
@@ -51,7 +48,6 @@ export async function getCatalogAppBySlug(
 		.select()
 		.from(appCatalog)
 		.where(eq(appCatalog.slug, slug))
-		.orderBy(asc(appCatalog.createdAt), asc(appCatalog.id))
 		.limit(1);
 
 	return result[0] ?? null;
@@ -156,17 +152,15 @@ async function domainQualifiedCatalogSlug(
 	const appCatalog = coreTable(db, schemaAppCatalog);
 	const domain = registrableVendorDomain(website);
 	if (!domain) return null;
-	// All holders must be a different vendor; one same-vendor or unknown-domain
-	// holder makes the rows siblings, not namesakes.
-	const holders = await db
+	// A same-vendor or unknown-domain holder makes the rows siblings, not namesakes.
+	const [holder] = await db
 		.select({ website: appCatalog.website })
 		.from(appCatalog)
-		.where(eq(appCatalog.slug, baseSlug));
-	for (const holder of holders) {
-		const holderDomain = registrableVendorDomain(holder.website);
-		if (!holderDomain || holderDomain === domain) return null;
-	}
-	if (holders.length === 0) return null;
+		.where(eq(appCatalog.slug, baseSlug))
+		.limit(1);
+	if (!holder) return null;
+	const holderDomain = registrableVendorDomain(holder.website);
+	if (!holderDomain || holderDomain === domain) return null;
 	return qualifySlugWithDomain(baseSlug, domain);
 }
 
@@ -191,7 +185,7 @@ export function qualifySlugWithDomain(
  * provider, tenant install and Code Mode namespace would otherwise inherit.
  *
  * Returns true only when nothing but `excludeId` still holds `slug` after the
- * retired holders moved; a live holder or one with apps built from it keeps
+ * retired holder moved; a live holder or one with apps built from it keeps
  * the slug and returns false.
  */
 export async function releaseRetiredCatalogSlug(
@@ -200,10 +194,7 @@ export async function releaseRetiredCatalogSlug(
 	excludeId?: string,
 ): Promise<boolean> {
 	const appCatalog = coreTable(db, schemaAppCatalog);
-	// Releasing is all-or-nothing: while duplicates can exist, renaming only the
-	// retired holders would report the slug free although a kept holder still
-	// owns it and its external copies.
-	const holders = await db
+	const [holder] = await db
 		.select({ id: appCatalog.id, status: appCatalog.status })
 		.from(appCatalog)
 		.where(
@@ -211,33 +202,24 @@ export async function releaseRetiredCatalogSlug(
 				eq(appCatalog.slug, slug),
 				excludeId ? ne(appCatalog.id, excludeId) : undefined,
 			),
-		);
-	if (holders.length === 0) return true;
+		)
+		.limit(1);
+	if (!holder) return true;
+	if (holder.status !== "DISABLED") return false;
 	const apps = coreTable(db, schemaApps);
-	const releases: string[] = [];
-	for (const holder of holders) {
-		if (holder.status !== "DISABLED") return false;
-		const [builtFrom] = await db
-			.select({ id: apps.id })
-			.from(apps)
-			.where(eq(apps.catalogAppId, holder.id))
-			.limit(1);
-		if (builtFrom) return false;
-		releases.push(holder.id);
-	}
-	await db.batch(
-		batchNonEmpty(
-			releases.map((id) =>
-				db
-					.update(appCatalog)
-					.set({
-						slug: `${slug}-retired-${id.slice(0, 8)}`,
-						updatedAt: catalogNow(db),
-					})
-					.where(eq(appCatalog.id, id)),
-			),
-		),
-	);
+	const [builtFrom] = await db
+		.select({ id: apps.id })
+		.from(apps)
+		.where(eq(apps.catalogAppId, holder.id))
+		.limit(1);
+	if (builtFrom) return false;
+	await db
+		.update(appCatalog)
+		.set({
+			slug: `${slug}-retired-${holder.id.slice(0, 8)}`,
+			updatedAt: catalogNow(db),
+		})
+		.where(eq(appCatalog.id, holder.id));
 	return true;
 }
 

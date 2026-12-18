@@ -597,7 +597,7 @@ export async function listAgentSessionActivityCoverage(
 			date: sourceDay.as("source_day"),
 			eventCount: sql<number>`count(*)`.mapWith(Number).as("event_count"),
 			activityDigestCount:
-				sql<number>`sum(case when ${events.activity} is not null or ${events.hasActivity} = ${booleanValue(db, true)} then 1 else 0 end)`
+				sql<number>`sum(case when ${events.hasActivity} = ${booleanValue(db, true)} then 1 else 0 end)`
 					.mapWith(Number)
 					.as("activity_digest_count"),
 		})
@@ -642,80 +642,4 @@ export async function getAgentSessionActivitySnapshot(
 		.from(events)
 		.where(where);
 	return row?.snapshotId ?? 0;
-}
-
-/** Archive old reflections, then backfill recent inline bodies; active/failed events stay untouched. */
-export async function listAgentSessionBodiesForRetention(
-	db: DbQueryClient,
-	before: string,
-	limit = 100,
-) {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
-	const pageSize = Math.min(100, Math.max(1, limit));
-	const old = await db
-		.select()
-		.from(agentSessionEvents)
-		.where(
-			and(
-				eq(agentSessionEvents.status, "processed"),
-				isNull(agentSessionEvents.bodyArchivedAt),
-				lt(agentSessionEvents.processedAt, before),
-			),
-		)
-		.orderBy(agentSessionEvents.processedAt, agentSessionEvents.id)
-		.limit(pageSize);
-	if (old.length === pageSize) return old;
-	const recent = await db
-		.select()
-		.from(agentSessionEvents)
-		.where(
-			and(
-				eq(agentSessionEvents.status, "processed"),
-				isNull(agentSessionEvents.bodyArchivedAt),
-				isNull(agentSessionEvents.bodyR2Key),
-				gte(agentSessionEvents.processedAt, before),
-			),
-		)
-		.orderBy(agentSessionEvents.processedAt, agentSessionEvents.id)
-		.limit(pageSize - old.length);
-	return [...old, ...recent];
-}
-
-/** Publish the uploaded snapshot only if no processor/replay changed it meanwhile. */
-export async function archiveAgentSessionEventBody(
-	db: DbQueryClient,
-	row: AgentSessionEventRow,
-	key: string,
-	now: string,
-	archiveReflections = true,
-) {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
-	const rows = await db
-		.update(agentSessionEvents)
-		.set({
-			bodyR2Key: key,
-			body: "",
-			activity: null,
-			lessonReflection: archiveReflections ? null : row.lessonReflection,
-			hasActivity: row.hasActivity || Boolean(row.activity),
-			bodyArchivedAt: archiveReflections ? now : null,
-		})
-		.where(
-			and(
-				eq(agentSessionEvents.id, row.id),
-				eq(agentSessionEvents.organizationId, row.organizationId),
-				eq(agentSessionEvents.userId, row.userId),
-				eq(agentSessionEvents.status, "processed"),
-				isNull(agentSessionEvents.bodyArchivedAt),
-				unchanged(db, agentSessionEvents.processedAt, row.processedAt),
-				unchanged(db, agentSessionEvents.bodyR2Key, row.bodyR2Key),
-				unchanged(
-					db,
-					agentSessionEvents.lessonReflection,
-					row.lessonReflection,
-				),
-			),
-		)
-		.returning({ id: agentSessionEvents.id });
-	return rows.length === 1;
 }

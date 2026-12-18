@@ -23,7 +23,6 @@ function trustedIndependentAttestation(
 		attestation.independenceVerified &&
 		(attestation.principalType === "user" ||
 			attestation.principalType === "certification_service") &&
-		Boolean(observation.evaluatorType && observation.evaluatorId) &&
 		(attestation.principalType !== observation.evaluatorType ||
 			attestation.principalId !== observation.evaluatorId)
 	);
@@ -82,7 +81,6 @@ export function evaluateDelegationYield(input: {
 			observation.evidenceRefs.length > 0 &&
 			observation.nonTrivial &&
 			observation.heldOut &&
-			Boolean(observation.evaluatorType && observation.evaluatorId) &&
 			hasCanonicalEvaluationProvenance(observation),
 	);
 	// One immutable eval run can be recorded more than once. Collapse those rows

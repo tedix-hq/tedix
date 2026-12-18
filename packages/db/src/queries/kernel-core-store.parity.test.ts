@@ -466,6 +466,7 @@ for (const store of ["d1", "postgres"] as const) {
 				name: "Tenant",
 				slug: "tenant",
 				version: 1,
+				publishedAt: now,
 				definition: {
 					governancePolicy: { autonomy: { policyPack: { id: "forged" } } },
 					kernelRequestCoordinator: { enabled: true, workAttemptDelivery: {} },

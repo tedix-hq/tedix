@@ -2,6 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
+import type { AgentSessionEventBodyStore } from "./agent-session-requests";
 import { getAgentSessionRequestPrompts } from "./agent-session-turn-reads";
 
 const ORG = "org-example";
@@ -111,7 +112,7 @@ function fixture() {
 	}
 
 	const insertEvent = sqlite.prepare(
-		"INSERT INTO agent_session_events (id, organization_id, user_id, harness, session_key, kind, body, source_at, source_key, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"INSERT INTO agent_session_events (id, organization_id, user_id, harness, session_key, kind, body, body_r2_key, source_at, source_key, status) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)",
 	);
 	for (const [index, row] of events.entries())
 		insertEvent.run(
@@ -121,11 +122,26 @@ function fixture() {
 			row.harness,
 			row.sessionKey,
 			row.kind,
-			row.body,
+			`body-key-${index}`,
 			row.sourceAt,
 			row.sourceKey,
 			row.status,
 		);
+	const bodies = new Map(
+		events.map((row, index) => [`body-key-${index}`, row.body]),
+	);
+	const eventBodies: AgentSessionEventBodyStore = {
+		async read(_owner, key) {
+			return {
+				body: bodies.get(key)!,
+				activity: null,
+				lessonReflection: null,
+			};
+		},
+		async write() {
+			throw new Error("not written in this test");
+		},
+	};
 	const insertRequest = sqlite.prepare(
 		"INSERT INTO agent_session_requests (id, organization_id, user_id, harness, session_key, kind, text, status, source_at, source_key, status_changed_at) VALUES (?, ?, ?, ?, ?, 'request', 'Example', 'open', ?, ?, ?)",
 	);
@@ -141,7 +157,7 @@ function fixture() {
 			row.sourceAt,
 		);
 	const db = createDbQueryClient(createD1Facade(sqlite));
-	return { db, events, requests };
+	return { db, events, requests, eventBodies };
 }
 
 /** The rule the single statement expressed: newest prompt at or before the request, highest key on a tie. */
@@ -165,13 +181,14 @@ function expectedPrompt(request: RequestRow, events: readonly EventRow[]) {
 }
 
 it("returns the original prompt for every request of the owner", async () => {
-	const { db, events, requests } = fixture();
+	const { db, events, requests, eventBodies } = fixture();
 	const own = requests.filter(
 		(row) => row.organizationId === ORG && row.userId === USER,
 	);
 	// More than one statement's worth of ids, plus rows of another owner.
 	expect(own.length).toBeGreaterThan(50);
 	const prompts = await getAgentSessionRequestPrompts(db, {
+		eventBodies,
 		organizationId: ORG,
 		userId: USER,
 		ids: requests.map((row) => row.id),

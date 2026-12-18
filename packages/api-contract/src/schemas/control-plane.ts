@@ -55,12 +55,7 @@ export const RuntimeProfileSchema = z.object({
 		.describe(
 			"Publication reason when supplied; migrated legacy revisions may have a cutover summary.",
 		),
-	publishedAt: z
-		.string()
-		.nullable()
-		.describe(
-			"Publication timestamp; nullable only for pre-cutover compatibility.",
-		),
+	publishedAt: z.string().describe("Publication timestamp."),
 	publishedBy: z
 		.string()
 		.nullable()
@@ -99,12 +94,7 @@ export const PolicyPackSchema = z.object({
 		.describe(
 			"Publication reason when supplied; migrated legacy revisions may have a cutover summary.",
 		),
-	publishedAt: z
-		.string()
-		.nullable()
-		.describe(
-			"Publication timestamp; nullable only for pre-cutover compatibility.",
-		),
+	publishedAt: z.string().describe("Publication timestamp."),
 	publishedBy: z
 		.string()
 		.nullable()
@@ -142,12 +132,7 @@ export const WorkspaceTemplateSetSchema = z.object({
 		.describe(
 			"Publication reason when supplied; migrated legacy revisions may have a cutover summary.",
 		),
-	publishedAt: z
-		.string()
-		.nullable()
-		.describe(
-			"Publication timestamp; nullable only for pre-cutover compatibility.",
-		),
+	publishedAt: z.string().describe("Publication timestamp."),
 	publishedBy: z
 		.string()
 		.nullable()

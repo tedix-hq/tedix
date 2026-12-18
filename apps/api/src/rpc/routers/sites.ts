@@ -8,6 +8,7 @@ import {
 	siteVersionAlerts,
 } from "../../services/site-versions";
 import { checkCmsTemplateUpstream } from "../../services/cms-template-upstream";
+import { isPlatformHostname } from "../../services/cms-custom-hostnames";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import {
 	aggregateAppEntryMatches,
@@ -304,6 +305,11 @@ export const registerCmsSiteProcedure = authedSitesOs.registerCms
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"Authoring app must belong to this organization and target this CMS site",
+			);
+		if (input.customDomain && !isPlatformHostname(input.customDomain))
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Customer domains need a domain claim: use beginCmsDomain and verifyCmsDomain",
 			);
 		const existing = await getCmsSiteBySlug(context.db, input.slug);
 		const hostnameSite = input.customDomain

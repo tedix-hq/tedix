@@ -418,10 +418,8 @@ export const CompetencyObservationSchema = z
 		learningTransfer: z.boolean().nullable(),
 		evidenceRefs: z.array(z.string().min(1)),
 		eligibilityStatus: z.enum(["pending", "eligible", "ineligible"]),
-		evaluatorType: z
-			.enum(["user", "api_key", "certification_service"])
-			.nullable(),
-		evaluatorId: z.string().nullable(),
+		evaluatorType: z.enum(["user", "api_key", "certification_service"]),
+		evaluatorId: z.string(),
 		classificationMethod: z.string(),
 		evaluationRunId: z.string().nullable(),
 		proofVerifiedAt: IsoDateTimeSchema.nullable(),
@@ -446,24 +444,7 @@ export const CompetencyObservationSchema = z
 				path: ["costCurrency"],
 			});
 		}
-		if (
-			(observation.evaluatorType === null) !==
-			(observation.evaluatorId === null)
-		) {
-			context.addIssue({
-				code: "custom",
-				message: "evaluator type and identity must be present together",
-				path: ["evaluatorId"],
-			});
-		}
 		if (observation.eligibilityStatus !== "eligible") return;
-		if (!observation.evaluatorType || !observation.evaluatorId) {
-			context.addIssue({
-				code: "custom",
-				message: "eligible observations require evaluator provenance",
-				path: ["evaluatorId"],
-			});
-		}
 		if (observation.evidenceRefs.length === 0) {
 			context.addIssue({
 				code: "custom",

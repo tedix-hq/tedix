@@ -27,7 +27,7 @@ export interface ResolvedCapability {
 	/** The exact `policy_packs.id` revision that answered. */
 	revisionId: string;
 	version: number;
-	publishedAt: string | null;
+	publishedAt: string;
 	definition: Record<string, unknown> | null;
 }
 
@@ -65,7 +65,7 @@ function activeHeadQuery(
 					id: string;
 					version: number;
 					status: string;
-					publishedAt: string | null;
+					publishedAt: string;
 					definition: unknown;
 				}[],
 			) => rows[0] ?? null,
@@ -110,7 +110,7 @@ export async function resolveCapability(
 				owner: pack.scope === "system" ? "platform" : "organization",
 				revisionId: pack.id,
 				version: pack.version,
-				publishedAt: pack.publishedAt ?? null,
+				publishedAt: pack.publishedAt,
 				definition: pack.definition as Record<string, unknown> | null,
 			};
 		}
@@ -128,7 +128,7 @@ export async function resolveCapability(
 				owner: "organization",
 				revisionId: orgHead.id,
 				version: orgHead.version,
-				publishedAt: orgHead.publishedAt ?? null,
+				publishedAt: orgHead.publishedAt,
 				definition: orgHead.definition as Record<string, unknown> | null,
 			};
 		}
@@ -143,7 +143,7 @@ export async function resolveCapability(
 			owner: "platform",
 			revisionId: platformHead.id,
 			version: platformHead.version,
-			publishedAt: platformHead.publishedAt ?? null,
+			publishedAt: platformHead.publishedAt,
 			definition: platformHead.definition as Record<string, unknown> | null,
 		};
 	});

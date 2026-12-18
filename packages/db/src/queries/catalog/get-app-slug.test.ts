@@ -15,14 +15,8 @@ import {
 
 /**
  * Catalog slugs are vendor names that every base app, connection provider,
- * tenant install and Code Mode namespace inherits. `app_catalog.slug` carries
- * no physical UNIQUE yet — the applied migration ledger has only
- * `app_catalog_slug_idx` — so duplicate holders are possible, resolution must
- * be deterministic, and slug writes must claim atomically rather than
- * check-then-insert.
- *
- * These tests run on the production migration ledger via createMigratedSqlite
- * so duplicated slugs are actually insertable.
+ * tenant install and Code Mode namespace inherits. One row holds each slug,
+ * and slug writes must claim atomically rather than check-then-insert.
  */
 function migratedDb() {
 	const sqlite = createMigratedSqlite();
@@ -52,18 +46,12 @@ async function insertCatalogApp(
 }
 
 describe("getCatalogAppBySlug", () => {
-	it("resolves a slug shared by two rows to the oldest claim", async () => {
+	it("rejects a second holder of a slug", async () => {
 		const { db } = migratedDb();
-		await insertCatalogApp(db, {
-			id: "later-claim",
-			slug: "mailer",
-			createdAt: "2026-02-01T00:00:00Z",
-		});
-		await insertCatalogApp(db, {
-			id: "first-claim",
-			slug: "mailer",
-			createdAt: "2026-01-01T00:00:00Z",
-		});
+		await insertCatalogApp(db, { id: "first-claim", slug: "mailer" });
+		await expect(
+			insertCatalogApp(db, { id: "second-claim", slug: "mailer" }),
+		).rejects.toThrow();
 		expect((await getCatalogAppBySlug(db, "mailer"))?.id).toBe("first-claim");
 	});
 });
@@ -80,15 +68,10 @@ describe("claimCatalogAppSlug", () => {
 });
 
 describe("releaseRetiredCatalogSlug", () => {
-	it("releases every retired holder before reporting the slug free", async () => {
+	it("moves a retired holder aside before reporting the slug free", async () => {
 		const { db } = migratedDb();
 		await insertCatalogApp(db, {
 			id: "aaa-retired",
-			slug: "mailer",
-			status: "DISABLED",
-		});
-		await insertCatalogApp(db, {
-			id: "bbb-retired",
 			slug: "mailer",
 			status: "DISABLED",
 		});
@@ -96,22 +79,13 @@ describe("releaseRetiredCatalogSlug", () => {
 		expect((await getCatalogAppById(db, "aaa-retired"))?.slug).toBe(
 			"mailer-retired-aaa-reti",
 		);
-		expect((await getCatalogAppById(db, "bbb-retired"))?.slug).toBe(
-			"mailer-retired-bbb-reti",
-		);
 		expect(await getCatalogAppBySlug(db, "mailer")).toBeNull();
 	});
 
-	it("releases nothing when a live holder shares the slug", async () => {
+	it("releases nothing when the holder is live", async () => {
 		const { db } = migratedDb();
-		await insertCatalogApp(db, {
-			id: "retired",
-			slug: "mailer",
-			status: "DISABLED",
-		});
 		await insertCatalogApp(db, { id: "live", slug: "mailer" });
 		expect(await releaseRetiredCatalogSlug(db, "mailer")).toBe(false);
-		expect((await getCatalogAppById(db, "retired"))?.slug).toBe("mailer");
 		expect((await getCatalogAppById(db, "live"))?.slug).toBe("mailer");
 	});
 });
@@ -198,17 +172,12 @@ describe("assignUniqueCatalogAppSlug", () => {
 		expect((await getCatalogAppBySlug(db, "mailer"))?.id).toBe("rival");
 	});
 
-	it("qualifies with the domain only when every holder is a different vendor", async () => {
+	it("qualifies with the domain only when the holder is a different vendor", async () => {
 		const { db } = migratedDb();
 		await insertCatalogApp(db, {
 			id: "breeze-hr",
 			slug: "breeze",
 			website: "https://breeze-hr.example",
-		});
-		await insertCatalogApp(db, {
-			id: "breeze-sec",
-			slug: "breeze",
-			website: "https://breezesec.example",
 		});
 		await insertCatalogApp(db, { id: "breeze-pm" });
 		expect(

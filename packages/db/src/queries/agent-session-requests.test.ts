@@ -13,6 +13,7 @@ import {
 	agentSessionEvents,
 } from "../schema/agent-session-requests";
 import { createD1Facade } from "../test/d1-facade";
+import { createMemoryEventBodies } from "../test/memory-event-bodies";
 import {
 	listAgentSessionRequests,
 	listAgentSessionRequestProjects,
@@ -47,6 +48,7 @@ import {
 } from "./agent-session-reflections";
 
 const ORG = "org-example";
+const eventBodies = createMemoryEventBodies();
 const USER = "user-ada";
 const OTHER_USER = "user-grace";
 const T0 = "2026-10-06T10:00:00.000Z";
@@ -67,6 +69,7 @@ function record(
 ) {
 	return recordAgentSessionRequests(db, {
 		organizationId: ORG,
+		eventBodies,
 		userId: USER,
 		harness: "claude-code",
 		sessionKey: "session-1",
@@ -88,6 +91,7 @@ function list(
 ) {
 	return listAgentSessionRequests(db, {
 		organizationId: ORG,
+		eventBodies,
 		userId: USER,
 		...options,
 	});
@@ -99,6 +103,7 @@ function addEvents(
 	{ organizationId = ORG, userId = USER, now = T0 } = {},
 ) {
 	return recordAgentSessionEvents(db, {
+		eventBodies,
 		organizationId,
 		userId,
 		now,
@@ -121,6 +126,7 @@ function pending(
 ) {
 	return listPendingAgentSessionEvents(db, {
 		organizationId: ORG,
+		eventBodies,
 		userId: USER,
 		now: T1,
 		limit: 10,
@@ -148,6 +154,7 @@ describe("agent session request ledger", () => {
 		const [event] = await db.select().from(agentSessionEvents);
 		const scope = {
 			organizationId: ORG,
+			eventBodies,
 			userId: USER,
 			harness: "claude-code" as const,
 			sessionKey: "session-1",
@@ -210,6 +217,7 @@ describe("agent session request ledger", () => {
 		const amend = (userId: string, evidence: string | null) =>
 			updateAgentSessionRequests(db, {
 				organizationId: ORG,
+				eventBodies,
 				userId,
 				updates: [
 					{
@@ -260,7 +268,12 @@ describe("agent session request ledger", () => {
 			.where(eq(agentSessionRequests.id, second!.id));
 		const ids = [first!.id, second!.id, first!.id];
 		const projects = (userId: string) =>
-			listAgentSessionRequestProjects(db, { organizationId: ORG, userId, ids });
+			listAgentSessionRequestProjects(db, {
+				organizationId: ORG,
+				eventBodies,
+				userId,
+				ids,
+			});
 		expect(await projects(USER)).toEqual(
 			expect.arrayContaining([
 				{ id: first!.id, projectId: null },
@@ -284,6 +297,7 @@ describe("agent session request ledger", () => {
 		]);
 		await updateAgentSessionRequests(db, {
 			organizationId: ORG,
+			eventBodies,
 			userId: USER,
 			updates: [{ id: old.id, status: "done", evidence: "Verified result" }],
 			now: "2026-10-07T00:00:00.000Z",
@@ -301,6 +315,7 @@ describe("agent session request ledger", () => {
 		await record(db, { sessionKey: "session-2", sourceKey: "message-2" });
 		await updateAgentSessionRequests(db, {
 			organizationId: ORG,
+			eventBodies,
 			userId: USER,
 			updates: [{ id: first!.id, status: "done", evidence: "abc1234" }],
 			now: T1,
@@ -363,6 +378,7 @@ it("reads the preceding turn only from the same owner, harness and session, befo
 		);
 	const read = {
 		organizationId: ORG,
+		eventBodies,
 		userId: USER,
 		harness: "claude-code" as const,
 		sessionKey: "chat-a",
@@ -419,6 +435,7 @@ it("retries only the owner's exact failed events and preserves their source", as
 	expect(
 		await retryFailedAgentSessionEvents(db, {
 			organizationId: ORG,
+			eventBodies,
 			userId: USER,
 			sourceKeys: ["failed", "done", "pending"],
 		}),
@@ -426,11 +443,11 @@ it("retries only the owner's exact failed events and preserves their source", as
 	const all = await db.select().from(agentSessionEvents);
 	const own = (r: (typeof all)[number]) =>
 		r.organizationId === ORG && r.userId === USER;
-	expect(all.find((r) => own(r) && r.sourceKey === "failed")).toMatchObject({
-		status: "pending",
-		attempts: 0,
-		body: "Original redacted source",
-	});
+	const retried = all.find((r) => own(r) && r.sourceKey === "failed")!;
+	expect(retried).toMatchObject({ status: "pending", attempts: 0 });
+	expect((await eventBodies.read(retried, retried.bodyR2Key!)).body).toBe(
+		"Original redacted source",
+	);
 	expect(
 		all
 			.filter((r) => r.sourceKey === "failed" && !own(r))
@@ -460,6 +477,7 @@ it("refuses to rewind past a later processed or leased event in that session", a
 	const retry = () =>
 		retryFailedAgentSessionEvents(db, {
 			organizationId: ORG,
+			eventBodies,
 			userId: USER,
 			sourceKeys: ["event-0"],
 		});
@@ -506,6 +524,7 @@ it("recovers original prompts without later goals or another owner's events", as
 	const prompts = (ids: string[]) =>
 		getAgentSessionRequestPrompts(db, {
 			organizationId: ORG,
+			eventBodies,
 			userId: USER,
 			ids,
 		});
@@ -535,7 +554,7 @@ for (const store of ["d1", "postgres"] as const)
 			.insert(coreTable(db, organizations))
 			.values([ORG, "other-org"].map((id) => ({ id, name: id, slug: id })));
 		const events = coreTable(db, agentSessionEvents);
-		const owner = { organizationId: ORG, userId: USER };
+		const owner = { organizationId: ORG, userId: USER, eventBodies };
 		const snapshot = () => getAgentSessionActivitySnapshot(db, owner);
 		const add = (
 			sourceKey: string,
@@ -682,6 +701,7 @@ for (const requestCount of [0, 1])
 		const before = await db.select().from(agentSessionEvents);
 		const options = {
 			organizationId: ORG,
+			eventBodies,
 			userId: USER,
 			harness: "claude-code" as const,
 			sessionKey: "session-1",
@@ -828,6 +848,7 @@ it("seeks past terminal failures but not pending retries or fresh leases in deep
 	expect(
 		await claimAgentSessionEvent(db, {
 			organizationId: ORG,
+			eventBodies,
 			userId: USER,
 			id: head("leased").id,
 			now: T1,

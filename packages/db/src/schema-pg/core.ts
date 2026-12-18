@@ -3113,8 +3113,8 @@ export const competencyObservations = pgTable(
 		learningTransfer: boolean("learning_transfer").notNull(),
 		evidenceRefs: jsonb("evidence_refs").notNull(),
 		eligibilityStatus: text("eligibility_status").notNull().default("pending"),
-		evaluatorType: text("evaluator_type"),
-		evaluatorId: text("evaluator_id"),
+		evaluatorType: text("evaluator_type").notNull(),
+		evaluatorId: text("evaluator_id").notNull(),
 		classificationMethod: text("classification_method").notNull(),
 		evaluationRunId: text("evaluation_run_id"),
 		proofVerifiedAt: text("proof_verified_at"),
@@ -8339,7 +8339,7 @@ export const policyPacks = pgTable(
 		supersedesRevisionId: text("supersedes_revision_id"),
 		rollbackOfRevisionId: text("rollback_of_revision_id"),
 		changeSummary: text("change_summary"),
-		publishedAt: text("published_at"),
+		publishedAt: text("published_at").notNull(),
 		publishedBy: text("published_by"),
 		definition: jsonb("definition").notNull(),
 		createdAt: text("created_at").default(
@@ -9027,7 +9027,7 @@ export const runtimeProfiles = pgTable(
 		supersedesRevisionId: text("supersedes_revision_id"),
 		rollbackOfRevisionId: text("rollback_of_revision_id"),
 		changeSummary: text("change_summary"),
-		publishedAt: text("published_at"),
+		publishedAt: text("published_at").notNull(),
 		publishedBy: text("published_by"),
 		config: jsonb("config").notNull(),
 		createdAt: text("created_at").default(
@@ -14319,7 +14319,7 @@ export const workspaceTemplateSets = pgTable(
 		supersedesRevisionId: text("supersedes_revision_id"),
 		rollbackOfRevisionId: text("rollback_of_revision_id"),
 		changeSummary: text("change_summary"),
-		publishedAt: text("published_at"),
+		publishedAt: text("published_at").notNull(),
 		publishedBy: text("published_by"),
 		templates: jsonb("templates").notNull(),
 		createdAt: text("created_at").default(

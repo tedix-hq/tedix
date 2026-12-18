@@ -216,12 +216,19 @@ export const ExternalAgentPrincipalSummarySchema =
 		lastSeenAt: z.string().nullable(),
 	});
 
+/** Host session key: `<harness>:<host session id>`. */
+export const ExternalAgentSessionKeySchema = z
+	.string()
+	.min(3)
+	.max(300)
+	.regex(/^[^:]+:.+$/, "externalSessionKey must be <harness>:<id>");
+
 export const ExternalAgentSessionSchema = z
 	.object({
 		id: z.uuid(),
 		organizationId: z.uuid(),
 		principalId: z.uuid(),
-		externalSessionKey: z.string().min(1).max(300),
+		externalSessionKey: ExternalAgentSessionKeySchema,
 		harness: z.string().min(1).max(120),
 		harnessVersion: z.string().min(1).max(120),
 		modelProvider: z.string().min(1).max(120),

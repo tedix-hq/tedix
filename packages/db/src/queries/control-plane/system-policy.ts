@@ -53,7 +53,6 @@ export async function getActiveSystemPolicy(db: DbQueryClient, slug: string) {
 		rows[1]?.version === head.version ||
 		head.target !== "shared" ||
 		head.status !== "active" ||
-		!head.publishedAt ||
 		!Number.isFinite(Date.parse(head.publishedAt)) ||
 		!head.publishedBy?.trim()
 	)

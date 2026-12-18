@@ -2544,6 +2544,18 @@
 		{
 			"name": "20261217224412_backfill-organization-os-feature/migration.sql",
 			"sha256": "ab3e1fc60a7795b2e4e41ebd8bfe5ed4397ef56b1d045c870d36af6d7bd6f8b3"
+		},
+		{
+			"name": "20261217232238_tighten-evaluator-and-published-at/migration.sql",
+			"sha256": "2310c24ba9bb9a602c83bdd3f5a56fe0f13622f03cd69a96159c0389f6cc9bf1"
+		},
+		{
+			"name": "20261217232817_app-catalog-unique-slug/migration.sql",
+			"sha256": "026278011921444ef9b29816ce483e82256b1eef699ee12f96c91503e26d5080"
+		},
+		{
+			"name": "20261217234103_prefix-grandfathered-session-keys/migration.sql",
+			"sha256": "69863e61a5f85e37f4115a860b98b8f60a02f9eed091228c6efa5474b19dd83f"
 		}
 	]
 }

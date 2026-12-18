@@ -12,8 +12,8 @@ it("carries an organization's alarm checkpoint across Postgres dispatcher ticks"
 		await engine!.exec(`
 			INSERT INTO organizations(id,name,slug,metadata) VALUES ('org','Org','org',
 				'{"dispatcherHealth":{"alarmIntervalMinutes":30}}');
-			INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition)
-			VALUES ('pack','org','Pack','pack','active',1,'{"kernelRequestCoordinator":{"enabled":true}}');
+			INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition,published_at)
+			VALUES ('pack','org','Pack','pack','active',1,'{"kernelRequestCoordinator":{"enabled":true}}','2026-01-01T00:00:00.000Z');
 			INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,executor_id,dispatch_state)
 			VALUES ('ready','org','Ready','${now}','${now}','accepted','user','owner','codex','ready');
 		`);

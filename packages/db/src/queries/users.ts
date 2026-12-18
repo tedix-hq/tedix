@@ -138,9 +138,8 @@ export async function upsertUser(
 /**
  * Upsert a user through an exact provider identity.
  *
- * Existing rows whose ids were historically Descope subjects keep that stable
- * Tedix id; new users receive UUIDs. Once bound, changing providers never
- * changes the canonical id.
+ * The canonical id comes from the identity's principal mapping; a new user
+ * receives a UUID. Once bound, changing providers never changes the id.
  */
 export async function upsertUserForExternalIdentity(
 	db: DbClient,

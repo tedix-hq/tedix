@@ -35,10 +35,6 @@ import {
 import { runD1Retention } from "../services/d1-retention-archive";
 import { observeCallCostRetention } from "./call-cost-retention-receipt";
 import { retainGadgetExecutionBodies } from "../services/os-gadget-execution-body-store";
-import {
-	agentSessionEventBodies,
-	retainAgentSessionEventBodies,
-} from "../services/agent-session-event-bodies";
 
 /** The logs database binding is optional; its presence is the only switch. */
 export function logsDatabase(env: object): D1Database | undefined {
@@ -157,25 +153,6 @@ async function runD1RetentionArchives(
 			}),
 		);
 	}
-	let sessionBodyRetention: Record<string, number> = {};
-	try {
-		const bodies = await retainAgentSessionEventBodies(
-			coreQueryDb(env),
-			agentSessionEventBodies(env.TEDI_R2_BUCKET),
-			now,
-		);
-		sessionBodyRetention = {
-			agentSessionBodiesMoved: bodies.moved,
-			agentSessionBodyBytesMoved: bodies.inlineBytesMoved,
-		};
-	} catch (error) {
-		// Body storage failure must not suppress the D1 size alerts below.
-		sessionBodyRetention = { agentSessionBodyRetentionFailed: 1 };
-		console.error({
-			event: "agent_session_events.retention_failed",
-			exception: safeExceptionTopology(error),
-		});
-	}
 	const sizes = await runD1SizeCheck(env, now.toISOString());
 	const officeDeleted = await pruneExpiredOfficeSnapshots(
 		coreQueryDb(env),
@@ -205,7 +182,6 @@ async function runD1RetentionArchives(
 		mcpExpiredTasksDeleted: mcpTasks.deletedRows,
 		connectTicketsDeleted: connectTickets.deletedRows,
 		...gadgetBodies,
-		...sessionBodyRetention,
 		...d1RetentionCounts(result),
 		...sizes,
 	};

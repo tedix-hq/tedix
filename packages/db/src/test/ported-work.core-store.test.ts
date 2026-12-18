@@ -170,7 +170,7 @@ for (const store of ["d1", "postgres"] as const)
 				});
 		});
 
-		it("pairs scorecard Attempts with their sessions by either key form and start time", async () => {
+		it("pairs scorecard Attempts with their sessions by key and start time", async () => {
 			const org = "scorecard-org";
 			const at = (time: string) => `2026-11-27T${time}:00.000Z`;
 			await seedOrganization(db, org);
@@ -187,9 +187,9 @@ for (const store of ["d1", "postgres"] as const)
 				})),
 			);
 			for (const [id, workItemId, key, attemptNumber, start, end] of [
-				["att-bare", "wi-a", "bare-key", 1, at("10:00"), at("11:00")],
+				["att-bare", "wi-a", "codex:bare-key", 1, at("10:00"), at("11:00")],
 				["att-prefixed", "wi-a", "claude:cc-key", 2, at("12:00"), null],
-				["att-none", "wi-b", "missing-key", 1, at("10:00"), null],
+				["att-none", "wi-b", "codex:missing-key", 1, at("10:00"), null],
 			] as const) {
 				const executorSessionId = `executor-${id}`;
 				await db.insert(coreTable(db, externalAgentSessions)).values({
@@ -300,7 +300,6 @@ for (const store of ["d1", "postgres"] as const)
 					.sort(),
 			).toEqual([
 				["att-bare", "2026-11-27 10:30:00"],
-				["att-bare", at("11:30")],
 				["att-prefixed", at("12:05")],
 			]);
 		});

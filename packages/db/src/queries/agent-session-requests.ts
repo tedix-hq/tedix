@@ -58,7 +58,8 @@ export async function hydrateAgentSessionEventBody<
 		bodyR2Key: string | null;
 	},
 >(row: T, owner: AgentSessionRequestOwner): Promise<T> {
-	if (!row.bodyR2Key) return row;
+	if (!row.bodyR2Key)
+		throw new Error("Session event body has no stored object");
 	if (!owner.eventBodies)
 		throw new Error("Session event body store unavailable");
 	const body = await owner.eventBodies.read(owner, row.bodyR2Key);
@@ -228,6 +229,7 @@ export async function listAgentSessionRequestProjects(
 }
 
 export interface RecordAgentSessionEventsParams extends AgentSessionRequestOwner {
+	eventBodies: AgentSessionEventBodyStore;
 	events: ReadonlyArray<{
 		harness: WorkAgentSessionHarness;
 		sessionKey: string;
@@ -253,17 +255,13 @@ export async function recordAgentSessionEvents(
 			organizationId: params.organizationId,
 			userId: params.userId,
 			...event,
-			...(params.eventBodies
-				? {
-						bodyR2Key: await params.eventBodies.write(params, {
-							body: event.body,
-							activity: event.activity,
-							lessonReflection: null,
-						}),
-						body: "",
-						activity: null,
-					}
-				: {}),
+			bodyR2Key: await params.eventBodies.write(params, {
+				body: event.body,
+				activity: event.activity,
+				lessonReflection: null,
+			}),
+			body: "",
+			activity: null,
 			hasActivity: Boolean(event.activity),
 			sourceAt: new Date(event.sourceAt).toISOString(),
 			status: "pending" as const,
