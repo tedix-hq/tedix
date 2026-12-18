@@ -10,6 +10,7 @@ import {
 } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
+	getGscAccessToken,
 	GOOGLE_REQUEST_TIMEOUT_MS,
 	gscFetch,
 	requestSiteVerificationToken,
@@ -18,11 +19,27 @@ import {
 } from "./google-search-console";
 import { seoContractRouter } from "./seo";
 
-const mocks = vi.hoisted(() => ({ getAppById: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	fetchTenantToken: vi.fn(),
+	getAppById: vi.fn(),
+	getOrganizationById: vi.fn(),
+}));
 
 vi.mock("@tedix/db/queries/app-records", () => ({
 	getAppById: mocks.getAppById,
 	updateApp: vi.fn(),
+}));
+
+vi.mock("@tedix/db/queries/organizations", () => ({
+	getOrganizationById: mocks.getOrganizationById,
+}));
+
+vi.mock("../../lib/descope-management", () => ({
+	getDescopeManagement: () => ({
+		management: {
+			outboundApplication: { fetchTenantToken: mocks.fetchTenantToken },
+		},
+	}),
 }));
 
 const APP_ID = "019fb001-d4e5-76d0-b9ad-72ce5939392a";
@@ -79,6 +96,41 @@ function tokenThenHang(url: unknown, init?: RequestInit) {
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
+});
+
+describe("Google Search Console tenant token lookup", () => {
+	it.each([
+		{
+			scenario: "vault outage",
+			response: { ok: false, code: 503 },
+			code: "SERVICE_UNAVAILABLE",
+		},
+		{
+			scenario: "missing connection",
+			response: { ok: false, code: 404 },
+			code: "BAD_REQUEST",
+		},
+		{
+			scenario: "failed refresh with a stale token",
+			response: {
+				ok: true,
+				data: {
+					accessToken: "stale-token",
+					lastRefreshError: "refresh failed",
+				},
+			},
+			code: "CONFLICT",
+		},
+	])("reports $scenario as $code", async ({ response, code }) => {
+		mocks.getOrganizationById.mockResolvedValueOnce({
+			descopeTenantId: "tenant-1",
+		});
+		mocks.fetchTenantToken.mockResolvedValueOnce(response);
+
+		await expect(getGscAccessToken(context({}), ORG_ID)).rejects.toMatchObject({
+			code,
+		});
+	});
 });
 
 describe("Google Search Console upstream responses", () => {

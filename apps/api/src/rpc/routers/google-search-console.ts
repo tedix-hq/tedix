@@ -1,8 +1,14 @@
+import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
 import { fetchTenantConnectionToken } from "@tedix/auth/connections";
 import { DESCOPE_DEFAULT_BASE_URL } from "@tedix/auth/types";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getDescopeManagement } from "../../lib/descope-management";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	type BaseContext,
+	createError,
+	createUnavailableError,
+	ErrorCodes,
+} from "../orpc";
 
 export const GSC_BASE = "https://searchconsole.googleapis.com";
 export const WMT_BASE = "https://www.googleapis.com/webmasters/v3";
@@ -161,11 +167,27 @@ export async function getGscAccessToken(
 		},
 		true,
 	);
-	const token = await fetchTenantConnectionToken(
-		client,
-		providerId,
-		org.descopeTenantId,
-	).catch(() => null);
+	let token: Awaited<ReturnType<typeof fetchTenantConnectionToken>>;
+	try {
+		token = await fetchTenantConnectionToken(
+			client,
+			providerId,
+			org.descopeTenantId,
+		);
+	} catch (error) {
+		if (!(error instanceof ConnectionTokenLookupError)) throw error;
+		throw createUnavailableError(
+			"token_vault_lookup_failed",
+			"The Google connection could not be checked right now. Try again later.",
+			error.lookupKind,
+		);
+	}
+	if (token?.reconnectNeeded) {
+		throw createError(
+			ErrorCodes.CONFLICT,
+			`Reconnect Google for provider "${providerId}" in Admin > Connections (/admin/connections).`,
+		);
+	}
 	if (!token?.accessToken) {
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
