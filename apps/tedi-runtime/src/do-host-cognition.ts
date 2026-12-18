@@ -33,7 +33,7 @@ import { type RetrievedSkillMatch } from "@tedix/context-core/skill-retrieval";
 import type { LlmClient } from "./brain/llm-client";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import type { SkillSearchEntry } from "./brain/platform-client-skills";
-import { type CronTemplateLike } from "./cron";
+import type { CronTemplateLike } from "./cron-reconcile";
 import { type CronBudgetSuppression } from "./cron-budget-control";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
 import { type MemoryRecallReport } from "./memory-recall";

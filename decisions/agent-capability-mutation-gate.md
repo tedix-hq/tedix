@@ -72,9 +72,9 @@ The same doctrine covers the other self-modification paths:
   `createFacts()`.
 - **Self-scheduling** — bounded, not gated. Scheduling follow-ups is a core
   runtime capability; the risk is runaway frequency. `cronScheduleCeilingError`
-  and `resolveCronExpiry` (`apps/tedi-runtime/src/cron.ts`) enforce an interval
-  floor, a job cap and a default expiry; policy packs can protect named crons
-  from removal.
+  and `resolveCronExpiry` (`apps/tedi-runtime/src/cron-schedule-policy.ts`)
+  enforce an interval floor, a job cap and a default expiry; policy packs can
+  protect named crons from removal.
 - **Delegation of findings** — approval-gated delegation
   (`apps/api/src/rpc/routers/kernel/delegation-dispatch.ts`) must not be
   auto-promoted for turns no human started. Do not add an environment switch

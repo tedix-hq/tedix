@@ -4,11 +4,8 @@ import { buildCronGovernanceAnalyticsDataPoint } from "@tedix/api-contract/schem
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { ConversationFacet } from "./conversation-facet";
-import {
-	type CronFirePayload,
-	isCronFireExpired,
-	shouldRunTrajectoryMining,
-} from "./cron";
+import type { CronFirePayload } from "./cron-schedule";
+import { isCronFireExpired } from "./cron-schedule-policy";
 import {
 	buildCronExecutionStart,
 	buildCronPreDispatchFailure,
@@ -39,6 +36,24 @@ import type {
 	CronFireOutcome,
 	CronFireRow,
 } from "./runtime-cron";
+
+/** Name of the daily skill-development cognitive cycle (policy-pack template). */
+export const SKILL_DEVELOPMENT_CRON_NAME = "skill-development";
+
+/**
+ * Whether a cron fire should also run the deterministic trajectory miner —
+ * the WS2 consolidation operator that mines recurring successful tool-call
+ * routines from evidence-linked episodes into Skill Workshop draft proposals
+ * (`skills.mineCandidates` via the platform client). Keyed on the
+ * skill-development template name: the miner is the mechanical companion to
+ * that cycle's LLM turn (PMAx — computation separated from interpretation),
+ * so it rides the same fire and the same flywheel-health execution stamp.
+ */
+export function shouldRunTrajectoryMining(
+	payload: Pick<CronFirePayload, "name">,
+): boolean {
+	return (payload?.name ?? "").trim() === SKILL_DEVELOPMENT_CRON_NAME;
+}
 
 /** An open run older than this no longer holds back the next fire. */
 export const CRON_OPEN_RUN_MAX_AGE_MS = 60 * 60 * 1000;
@@ -108,7 +123,7 @@ export async function onCronFire(
 	payload: CronFirePayload,
 	row?: CronFireRow,
 ): Promise<CronFireOutcome> {
-	// Orphaned-DO self-heal (see isOrphanedIsolateDo in cron.ts). A rebind
+	// Orphaned-DO self-heal (see orphan-schedules.ts). A rebind
 	// repoints the tedi's canonical isolate_agent_id to a fresh DO but leaves
 	// THIS DO's alarms firing forever. If this DO is no longer the canonical
 	// one, cancel its schedules and stop — every zombie self-terminates within

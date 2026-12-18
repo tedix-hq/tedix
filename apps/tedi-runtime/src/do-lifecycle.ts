@@ -18,7 +18,7 @@ import type {
 } from "./pi-parent-maintenance";
 import type { Schedule } from "agents";
 import type { AgentEmail } from "agents/email";
-import { type CronFirePayload } from "./cron";
+import type { CronFirePayload } from "./cron-schedule";
 import type { ArtifactsPushReceipt } from "./artifacts-git";
 
 /** Alarm recovery, scheduled callbacks, and maintenance on the parent Durable Object. */

@@ -1,7 +1,48 @@
 import { readRuntimeReplicaFirst } from "./runtime-core-store";
 import { getTediRuntimeCanonicalIsolateId } from "@tedix/db/queries/tedi-runtime-bootstrap";
-import { isOrphanedIsolateDo } from "./cron";
 import type { RuntimeCronHost } from "./runtime-cron";
+
+/**
+ * Whether the DO executing a cron fire is an orphaned (zombie) isolate.
+ *
+ * A rebind (`performRebindIsolate`, apps/api) repoints a tedi's canonical
+ * `isolate_agent_id` to a fresh Durable Object to escape a wedged one — but it
+ * never cancels the old DO's SDK schedules. Cloudflare wakes a DO to run a
+ * pending alarm even when nothing routes to it, so every rebind leaves a full
+ * copy of the tedi's cron fleet firing forever: invisibly (the `cron` tool
+ * routes to the current DO, so `list`/`remove` never see the orphans) and
+ * expensively (each fire is a full agent turn), multiplying a tedi's cron
+ * fires by the number of orphaned DOs.
+ *
+ * The self-heal needs no zombie DO names (unrecoverable — no audit chain, and
+ * `runtime_external_id` is null): on each fire, a DO compares its own name to
+ * the tedi's canonical `isolate_agent_id` in D1. An orphan cancels its own
+ * schedules and stops. Every zombie self-terminates within one fire cycle.
+ *
+ * Fail-safe is the whole point: this decides whether a DO kills its own CRONS,
+ * so a false positive would silently disable the live fleet (watchers, safety
+ * nets, everything). It returns `true` only on a definite mismatch — both ids
+ * present and different — or when a successful canonical lookup proves the
+ * tedi row was deleted. Any ambiguity (missing own name while a row is present,
+ * unknown/empty canonical on a present row, or a failed lookup) returns
+ * `false`: the DO fires normally. The safe failure direction is "an uncertain
+ * orphan keeps firing", never "the live DO dies".
+ */
+export function isOrphanedIsolateDo(
+	ownDoName: string | null | undefined,
+	canonicalIsolateAgentId: string | null | undefined,
+	canonicalTediExists = true,
+): boolean {
+	// A completed canonical lookup that finds no tedi row is definitive deletion,
+	// not ambiguity. The persisted tedi identity is then sufficient proof even
+	// for legacy objects whose PartyServer name was never stored.
+	if (!canonicalTediExists) return true;
+	const own = (ownDoName ?? "").trim();
+	if (!own) return false;
+	const canonical = (canonicalIsolateAgentId ?? "").trim();
+	if (!canonical) return false;
+	return own !== canonical;
+}
 
 /**
  * Whether THIS DO is an orphaned (zombie) isolate — its own DO name is no
@@ -28,11 +69,7 @@ export async function isOrphanedIsolateForCron(
 	// A successful query with no row proves this persisted DO outlived a hard
 	// delete. A present row with no canonical isolate remains ambiguous and
 	// therefore fail-safe (fire normally).
-	return isOrphanedIsolateDo(
-		host.name,
-		row.isolateAgentId,
-		row.exists,
-	);
+	return isOrphanedIsolateDo(host.name, row.isolateAgentId, row.exists);
 }
 
 /**

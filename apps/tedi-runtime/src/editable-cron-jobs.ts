@@ -1,9 +1,9 @@
 import {
 	type CronFirePayload,
-	isCronFireExpired,
 	type ScheduleLike,
 	scheduleToCronJob,
-} from "./cron";
+} from "./cron-schedule";
+import { isCronFireExpired } from "./cron-schedule-policy";
 import { nextLocalCronTime } from "./local-cron-time";
 import type { RuntimeCronHost } from "./runtime-cron";
 

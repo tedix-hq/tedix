@@ -1,5 +1,5 @@
 import { scrubText } from "@tedix/context-core/trace-safety";
-import type { CronFirePayload } from "./cron";
+import type { CronFirePayload } from "./cron-schedule";
 
 export const CRON_STABILITY_TIMEOUT_MS = 30_000;
 

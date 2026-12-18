@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { tediDo } from "../test/tedi-do";
-import type { CronFirePayload } from "./cron";
+import type { CronFirePayload } from "./cron-schedule";
 import { CRON_OPEN_RUN_MAX_AGE_MS, openCronRun } from "./cron-fire";
 
 const existing = {

@@ -185,7 +185,7 @@ export function buildDecisionRightsMatrix(): DecisionRightsRow[] {
 					decide: ["tedi:self (within ceilings)", "human", "apikey"],
 					propose: ["tedi:self"],
 					enforcedBy:
-						"cronScheduleCeilingError() + resolveCronExpiry() — apps/tedi-runtime/src/cron.ts; cronProtectionError() — apps/tedi-runtime/src/do.ts (60s recurring floor, 25-job cap, 30d default/365d max TTL, policy-pack protectedCronNames removal protection, fail-closed on D1 read error)",
+						"cronScheduleCeilingError() + resolveCronExpiry() — apps/tedi-runtime/src/cron-schedule-policy.ts; cronProtectionError() — apps/tedi-runtime/src/policy-pack-crons.ts (60s recurring floor, 25-job cap, 30d default/365d max TTL, policy-pack protectedCronNames removal protection, fail-closed on D1 read error)",
 					status: "bounded",
 					notes:
 						"Deliberately a ceiling, not a human gate: self-scheduling is a core runtime capability; the runaway vector (1s-forever schedules, unbounded job count) is what is closed.",
