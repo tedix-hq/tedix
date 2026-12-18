@@ -43,7 +43,7 @@ type WorkAttemptLedgerRow = {
 	attemptNumber: number;
 } & WorkAttemptActivityFields;
 
-/** Every run on this page of the ledger, with its raw Attempt ID behind copy. */
+/** Every run on this page of the ledger, with a copyable run ID. */
 export function WorkRunsLedger({
 	workItemId,
 	attempts,
@@ -102,7 +102,7 @@ export function WorkRunsLedger({
 								)}
 							</Text>
 							<WorkAttemptActivity attempt={attempt} />
-							<CopyableId value={attempt.id} label="Attempt ID" />
+							<CopyableId value={attempt.id} label="Run ID" />
 						</div>
 						<Badge variant="outline">
 							{sentenceCase(attempt.runtimeState)}

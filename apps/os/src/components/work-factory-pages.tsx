@@ -257,7 +257,7 @@ function WorkItemFacts({
 							Run {latestAttempt.attemptNumber} ·{" "}
 							{attemptOutcomeLabel(latestAttempt)}
 						</span>
-						<CopyableId value={latestAttempt.id} label="Attempt ID" />
+						<CopyableId value={latestAttempt.id} label="Run ID" />
 					</span>
 				) : (
 					<Text as="span" tone="secondary">

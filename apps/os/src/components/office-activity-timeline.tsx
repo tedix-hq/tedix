@@ -100,7 +100,7 @@ function canonicalOfficeLine(row: OfficeCanonicalRow): {
 		case "unknown":
 			return row.source === "reply"
 				? {
-						title: "Reply delivery method is unknown (older receipt)",
+						title: "How the reply was delivered is unknown",
 						outcome: "unknown",
 					}
 				: {
