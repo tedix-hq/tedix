@@ -10,7 +10,10 @@ import {
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 import { fallbackPayerAllowed } from "@tedix/api-contract/schemas/model-fallback";
 import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
-import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
+import type {
+	OrganizationRunnerPolicy,
+	RunnerProviders,
+} from "@tedix/api-contract/schemas/runner-policy";
 import {
 	effectiveProviders,
 	gatewayForModelRef,
@@ -21,7 +24,6 @@ import {
 	tedixFallbackAllowed,
 } from "@tedix/api-contract/utils/runner-providers";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
-import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { withModelFallback } from "@tedix/workers-ai/model-fallback";
 import {
 	isVendorKeyModelProvider,
@@ -65,41 +67,39 @@ export function organizationKeyVendors(
 	);
 }
 
-export async function resolveKernelModel(
+export function resolveKernelModel(
 	env: KernelEnv,
-	store: ReturnType<typeof coreDb>,
 	config: ModelCatalogConfig,
 	override: ModelOverride | { modelRef?: unknown } | null | undefined,
 	gatewayContext: KernelGatewayContext | undefined,
-): Promise<SelectedKernelModel | null> {
+	policy: OrganizationRunnerPolicy | undefined,
+): SelectedKernelModel | null {
 	const ref = (override ?? { modelRef: env.KERNEL_MODEL_REF?.trim() }).modelRef;
+	if (!gatewayContext?.organizationId)
+		return kernelModel(env, override, gatewayContext, config);
+	const providers = effectiveProviders(policy);
+	const catalog = policy
+		? organizationModelCatalog(config, providers, policy)
+		: config;
+	const scoped = {
+		...gatewayContext,
+		organizationId: gatewayContext.organizationId,
+		ownKeyVendors: organizationKeyVendors(providers),
+	};
 	// A model on the organization's own gateway runs only as that Providers
 	// source: admission re-reads the source, its base URL, key and monthly
 	// limit on every call, and no other provider takes over when it fails.
-	if (
-		gatewayContext?.organizationId &&
-		typeof ref === "string" &&
-		gatewayProviderOfRef(ref)
-	) {
-		const policy = await getOrganizationRunnerPolicy(
-			store,
-			gatewayContext.organizationId,
-		);
-		const catalog = organizationModelCatalog(
-			config,
-			effectiveProviders(policy),
-			policy,
-		);
+	if (typeof ref === "string" && gatewayProviderOfRef(ref)) {
 		const [selected] = providerKernelModels(
 			env,
-			{ ...gatewayContext, organizationId: gatewayContext.organizationId },
+			scoped,
 			catalog,
 			catalog.entries.filter((entry) => entry.ref === ref),
 			policy,
 		);
 		return selected ?? null;
 	}
-	return kernelModel(env, override, gatewayContext, config);
+	return kernelModel(env, override, scoped, catalog);
 }
 
 export function* providerKernelModels(
@@ -107,7 +107,7 @@ export function* providerKernelModels(
 	context: KernelGatewayContext & { organizationId: string },
 	catalog: ModelCatalogConfig,
 	entries: ModelCatalogConfig["entries"],
-	policy: Awaited<ReturnType<typeof getOrganizationRunnerPolicy>>,
+	policy: OrganizationRunnerPolicy | undefined,
 ): Generator<SelectedKernelModel & { modelRef: string }> {
 	const providers = effectiveProviders(policy);
 	let afterTenant = false;
@@ -359,13 +359,7 @@ export function selectKernelModel(
 	} else if (registered.provider === "aws-bedrock") {
 		transport = kernelBedrockModel(env, gatewayContext, registered.modelId);
 	} else if (registered.provider === "azure-openai") {
-		transport = kernelAzureModel(
-			env,
-			gatewayContext,
-			registered.modelId,
-			effectiveOverride,
-			catalog,
-		);
+		transport = kernelAzureModel(env, gatewayContext, registered.modelId);
 	}
 	if (!transport) return null;
 	return {

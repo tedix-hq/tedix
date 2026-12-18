@@ -10,16 +10,12 @@ import {
 	servesBackgroundModel,
 } from "@tedix/api-contract/utils/runner-providers";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
-import {
-	getOrganizationProviders,
-	getOrganizationRunnerPolicy,
-} from "@tedix/db/queries/runner-policy";
+import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import type { BedrockEnv } from "@tedix/workers-ai/gateway-transport";
 import type { LanguageModel } from "ai";
 import type { KernelGatewayContext } from "./gateway-attribution";
 import {
-	kernelModel,
 	organizationKeyVendors,
 	providerKernelModels,
 	resolveKernelModel,
@@ -38,14 +34,13 @@ export async function configuredKernelModel(
 ) {
 	if (isD1CoreStore(env) && !env.DB) return null;
 	const store = coreDb(env);
-	const config = await getPublishedModelCatalog(store);
 	const gatewayContext =
 		typeof context === "string" ? { organizationId: context } : context;
-	if (gatewayContext?.organizationId)
-		gatewayContext.ownKeyVendors = organizationKeyVendors(
-			await getOrganizationProviders(store, gatewayContext.organizationId),
-		);
-	return resolveKernelModel(env, store, config, override, gatewayContext);
+	const [config, policy] = await Promise.all([
+		getPublishedModelCatalog(store),
+		getOrganizationRunnerPolicy(store, gatewayContext?.organizationId ?? null),
+	]);
+	return resolveKernelModel(env, config, override, gatewayContext, policy);
 }
 
 /** Select a background route from Providers, without a model fallback after admission. */
@@ -107,21 +102,25 @@ export async function configuredKernelPlanningModel(
 			false,
 		);
 	}
-	if (scoped?.organizationId)
-		scoped.ownKeyVendors = organizationKeyVendors(providers);
 	if (defaultChatModelRef)
 		return resolveKernelModel(
 			env,
-			store,
 			config,
 			{ modelRef: defaultChatModelRef },
 			scoped,
+			policy,
 		);
 	const platformRef = config.defaults?.kernelRouteModelRef;
 	return (
 		(platformRef
-			? kernelModel(env, { modelRef: platformRef }, scoped, config)
-			: null) ?? kernelModel(env, undefined, scoped, config)
+			? resolveKernelModel(
+					env,
+					config,
+					{ modelRef: platformRef },
+					scoped,
+					policy,
+				)
+			: null) ?? resolveKernelModel(env, config, undefined, scoped, policy)
 	);
 }
 

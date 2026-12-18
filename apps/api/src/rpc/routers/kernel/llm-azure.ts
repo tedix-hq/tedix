@@ -3,12 +3,6 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { isLocalDemoProject, isLoopbackUrl } from "@tedix/auth/local-demo";
 import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 import {
-	buildModelRef,
-	resolveModelSelection,
-	type ModelOverride,
-} from "@tedix/api-contract/schemas/model-catalog";
-import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
-import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
 	azureDirectExecutionIdentity,
 	azureExecutionIdentity,
@@ -232,48 +226,30 @@ export function kernelGatewayFetch(
 
 /**
  * Resolve the Azure resource root (no trailing slash, no `/openai` suffix) from
- * either an explicit base URL or a resource name. Without Tedix's own resource
- * the call names the organization-key placeholder: admission replaces it with
- * the resource of the organization's Azure key or refuses the call.
+ * the platform configuration. An organization key can also route without it:
+ * admission replaces the placeholder with the admitted key's resource.
  */
-function resolveAzureBaseUrl(env: KernelEnv): string {
+function resolveAzureBaseUrl(
+	env: KernelEnv,
+	context: KernelGatewayContext,
+): string | null {
 	const explicit = env.AZURE_OPENAI_BASE_URL?.trim();
 	if (explicit) return explicit.replace(/\/+$/, "");
-	const resource =
-		env.AZURE_OPENAI_RESOURCE?.trim() || AZURE_ORGANIZATION_KEY_RESOURCE;
-	return `https://${resource}.openai.azure.com`;
+	const resource = env.AZURE_OPENAI_RESOURCE?.trim();
+	if (resource) return `https://${resource}.openai.azure.com`;
+	return context.ownKeyVendors?.has("azure-openai")
+		? `https://${AZURE_ORGANIZATION_KEY_RESOURCE}.openai.azure.com`
+		: null;
 }
 
 export function kernelAzureModel(
 	env: KernelEnv,
 	gatewayContext: KernelGatewayContext,
-	modelId: string,
-	effectiveOverride: ModelOverride | { modelRef?: unknown },
-	catalog?: ModelCatalogConfig,
+	deployment: string,
 ) {
+	const baseURL = resolveAzureBaseUrl(env, gatewayContext);
 	const gatewayFetch = kernelGatewayFetch(env, gatewayContext);
-	if (!gatewayFetch) return null;
-
-	const baseURL = resolveAzureBaseUrl(env);
-
-	// The registered catalog entry names the deployment; Tedix's own deployment
-	// is only the default for a selection that names none.
-	const envDeployment = env.AZURE_CHAT_DEPLOYMENT?.trim();
-	let deployment = envDeployment || modelId;
-	if (effectiveOverride) {
-		const selection = resolveModelSelection({
-			defaultRef: buildModelRef("azure-openai", deployment),
-			override: effectiveOverride,
-			availableProviders: new Set(["azure-openai"]),
-			catalog: catalog?.entries,
-		});
-		if (
-			selection?.source === "override" &&
-			selection.provider === "azure-openai"
-		) {
-			deployment = selection.modelId;
-		}
-	}
+	if (!baseURL || !gatewayFetch) return null;
 
 	const azure = createAzure({
 		// createAzure requires a non-empty SDK credential even though gatewayFetch

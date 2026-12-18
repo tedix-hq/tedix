@@ -345,18 +345,7 @@ export async function runKernel(args: {
 	if (!model) {
 		console.warn(
 			"[kernel] inactive — configured routing model is unavailable",
-			{
-				hasGatewayAuth: Boolean(
-					env.AI_GATEWAY_ACCOUNT_ID &&
-					env.AI_GATEWAY_LLM_ID &&
-					env.CF_AI_GATEWAY_TOKEN,
-				),
-				hasResourceOrBaseUrl: Boolean(
-					env.AZURE_OPENAI_RESOURCE || env.AZURE_OPENAI_BASE_URL,
-				),
-				hasDeployment: Boolean(env.AZURE_CHAT_DEPLOYMENT),
-				hasWorkersAiBinding: Boolean(env.AI),
-			},
+			{ organizationId },
 		);
 		return null;
 	}

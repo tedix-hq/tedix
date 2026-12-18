@@ -103,8 +103,11 @@ describe("kernelModel provider selection", () => {
 			AZURE_CHAT_DEPLOYMENT: _deployment,
 			...gatewayOnly
 		} = AZURE_ENV;
-		const selected = kernelModel(gatewayOnly, {
-			modelRef: "azure-openai/gpt-6.1-sol",
+		const override = { modelRef: "azure-openai/gpt-6.1-sol" };
+		expect(kernelModel(gatewayOnly, override)).toBeNull();
+		const selected = kernelModel(gatewayOnly, override, {
+			organizationId: "org-1",
+			ownKeyVendors: new Set(["azure-openai"]),
 		});
 		// Admission swaps in the key's resource, or refuses the call.
 		expect(selected?.pricingIdentity).toMatchObject({
