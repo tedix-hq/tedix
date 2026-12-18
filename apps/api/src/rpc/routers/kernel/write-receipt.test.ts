@@ -116,6 +116,28 @@ describe("Home saved-output receipt", () => {
 	);
 });
 
+it("keeps catalog install receipt text and drops link destinations", () => {
+	expect(
+		renderKernelWriteReceipt({
+			toolName: "organizations.install_tenant_mcp_apps",
+			appSlug: "catalog",
+			data: {
+				summary: "**Installation results**\n[Details](http://a)",
+				results: [
+					{ catalogAppName: "[x](http://a)", status: "installed" },
+					{
+						query: "[Missing app](http://a)",
+						status: "not_found",
+						reason: "No **match**. [Try again](http://a)",
+					},
+				],
+			},
+		}),
+	).toBe(
+		"Installation results Details\n- x: installed\n- Missing app: not_found — No match. Try again",
+	);
+});
+
 describe("Home output authoring identity", () => {
 	const revisionId = "8ce30f58-5a86-4e49-aea5-7a2dbccc34ea";
 	const data = {

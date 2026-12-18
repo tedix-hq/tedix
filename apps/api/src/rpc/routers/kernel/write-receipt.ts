@@ -57,12 +57,19 @@ export const OUTPUT_EDIT_RECEIPT_VERBS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** The title is tool-authored text: keep it plain so it cannot become markup. */
-export function plainReceiptTitle(title: string): string {
+export function plainReceiptTitle(title: string, limit = 80): string {
 	return title
 		.replace(/[[\]()<>`*_~#|\\!]/g, "")
 		.replace(/\s+/g, " ")
 		.trim()
-		.slice(0, 80);
+		.slice(0, limit);
+}
+
+function plainCatalogReceiptText(text: string, limit?: number): string {
+	return plainReceiptTitle(
+		text.replace(/\[([^[\]]*)\]\([^)]*\)/g, "$1"),
+		limit,
+	);
 }
 
 export function renderKernelWriteReceipt(input: {
@@ -88,7 +95,7 @@ export function renderKernelWriteReceipt(input: {
 		const data = nonNullRecord(input.data);
 		const summary =
 			typeof data?.summary === "string"
-				? data.summary
+				? plainCatalogReceiptText(data.summary, 500)
 				: "Catalog installation completed.";
 		const results = Array.isArray(data?.results) ? data.results : [];
 		const details = results.slice(0, 10).flatMap((value) => {
@@ -96,15 +103,17 @@ export function renderKernelWriteReceipt(input: {
 			if (!result) return [];
 			const name =
 				typeof result.catalogAppName === "string"
-					? result.catalogAppName
+					? plainCatalogReceiptText(result.catalogAppName)
 					: typeof result.query === "string"
-						? result.query
+						? plainCatalogReceiptText(result.query)
 						: "Catalog app";
 			const status =
 				typeof result.status === "string" ? result.status : "unknown";
 			const reason =
-				typeof result.reason === "string" ? ` — ${result.reason}` : "";
-			return [`- ${name}: ${status}${reason}`];
+				typeof result.reason === "string"
+					? plainCatalogReceiptText(result.reason, 500)
+					: "";
+			return [`- ${name}: ${status}${reason ? ` — ${reason}` : ""}`];
 		});
 		return [summary, ...details].join("\n");
 	}
