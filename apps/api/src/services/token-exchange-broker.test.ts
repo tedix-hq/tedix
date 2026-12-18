@@ -8,6 +8,7 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { exchangeToken } from "@tedix/auth/token-exchange";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/context";
+import { bindExchangedToken } from "../rpc/forwarded-service-binding";
 import { hasRequiredScope } from "../rpc/orpc-authorization";
 
 const ORG = "00000000-0000-4000-8000-0000000000c1";
@@ -150,6 +151,23 @@ describe("token exchange broker", () => {
 });
 
 describe("forwarded exchanged token", () => {
+	it("preserves unexpected verification failures as the cause of service unavailability", async () => {
+		const { db, edge } = setup();
+		const { token } = await brokerInternalExchange(edge(), forTedisGet);
+		const cause = new Error("Token grant store unavailable");
+		vi.spyOn(db, "update").mockImplementationOnce(() => {
+			throw cause;
+		});
+
+		await expect(
+			bindExchangedToken(edge(), token, ["tedis", "get"]),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			message: "Exchanged token verification is temporarily unavailable",
+			cause,
+		});
+	});
+
 	it("admits exactly one call to its procedure and narrows scopes", async () => {
 		const { edge, sqlite } = setup();
 		const { token } = await brokerInternalExchange(edge(), forTedisGet);

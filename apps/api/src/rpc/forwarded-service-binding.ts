@@ -163,6 +163,7 @@ export async function bindExchangedToken(
 		throw createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,
 			"Exchanged token verification is temporarily unavailable",
+			error,
 		);
 	}
 	context.exchangedToken = {
