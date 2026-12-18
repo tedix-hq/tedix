@@ -343,6 +343,45 @@ export async function claimSiteVerification(
 	};
 }
 
+export async function releaseSiteVerification(
+	siteUrl: string,
+	site: VerificationSite,
+	accessToken: string,
+) {
+	const headers = { Authorization: `Bearer ${accessToken}` };
+	try {
+		const listResponse = await googleFetch(
+			`${SV_BASE}/webResource`,
+			{ headers },
+			"siteVerification resource listing",
+		);
+		if (listResponse.ok) {
+			const resources = (await listResponse.json()) as {
+				items?: Array<{ id?: string; site?: { identifier?: string } }>;
+			};
+			const match = resources.items?.find(
+				(resource) =>
+					resource.site?.identifier === siteUrl ||
+					resource.site?.identifier === site.identifier,
+			);
+			if (match?.id) {
+				const response = await googleFetch(
+					`${SV_BASE}/webResource/${encodeURIComponent(match.id)}`,
+					{ method: "DELETE", headers },
+					"siteVerification resource deletion",
+				);
+				return {
+					verificationReleased: response.ok,
+					verificationStatus: response.status,
+				};
+			}
+		}
+	} catch {
+		// Releasing verification is best-effort after property removal.
+	}
+	return { verificationReleased: false, verificationStatus: null };
+}
+
 export async function gscFetch(
 	url: string,
 	accessToken: string,

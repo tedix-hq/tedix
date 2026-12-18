@@ -23,16 +23,17 @@ import {
 	researchKeywords,
 } from "./seo-research-procedures";
 import {
-	configure,
-	deleteGoogleProperty,
 	getIndexingStatus,
-	getStatus,
 	listSitemaps,
 	querySearchAnalytics,
-	registerGoogleProperty,
 	submitSitemap,
-	verifyGoogle,
 } from "./seo-search-console-procedures";
+import {
+	deleteGoogleProperty,
+	registerGoogleProperty,
+	verifyGoogle,
+} from "./seo-search-console-properties";
+import { configure, getStatus } from "./seo-search-console-settings";
 
 export const seoContractRouter = seoOs.router({
 	researchKeywords,
