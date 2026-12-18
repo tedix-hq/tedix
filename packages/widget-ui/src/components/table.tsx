@@ -261,6 +261,16 @@ function getRowKey<T>(
 	return index;
 }
 
+function isNestedInteractiveTarget(event: React.SyntheticEvent): boolean {
+	const control =
+		event.target instanceof Element
+			? event.target.closest(
+					"button, a, input, textarea, select, [role=button]",
+				)
+			: null;
+	return control !== null && control !== event.currentTarget;
+}
+
 // ============================================================================
 // DataTable Component (Layer 2 - with StatefulComponentProps)
 // ============================================================================
@@ -514,12 +524,18 @@ function DataTable<T extends Record<string, unknown>>({
 								key={key}
 								className={cn(isClickable && "cursor-pointer", rowClasses)}
 								onClick={
-									isClickable ? () => onRowClick(row, rowIndex) : undefined
+									isClickable
+										? (e) => {
+												if (isNestedInteractiveTarget(e)) return;
+												onRowClick(row, rowIndex);
+											}
+										: undefined
 								}
 								tabIndex={isClickable ? 0 : undefined}
 								onKeyDown={
 									isClickable
 										? (e) => {
+												if (isNestedInteractiveTarget(e)) return;
 												if (e.key === "Enter" || e.key === " ") {
 													e.preventDefault();
 													onRowClick(row, rowIndex);
