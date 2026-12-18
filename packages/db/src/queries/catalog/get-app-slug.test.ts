@@ -8,10 +8,22 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	assignUniqueCatalogAppSlug,
 	claimCatalogAppSlug,
+	generateSlug,
 	getCatalogAppById,
 	getCatalogAppBySlug,
+	qualifySlugWithDomain,
 	releaseRetiredCatalogSlug,
 } from "./get-app";
+
+it("drops the name separator when it lands at the slug length limit", () => {
+	const prefix = "a".repeat(49);
+	expect(generateSlug(`${prefix} bcd`)).toBe(prefix);
+});
+
+it("drops the domain separator when it lands at the slug length limit", () => {
+	const baseSlug = "a".repeat(49);
+	expect(qualifySlugWithDomain(baseSlug, "vendor.com")).toBe(baseSlug);
+});
 
 /**
  * Catalog slugs are vendor names that every base app, connection provider,

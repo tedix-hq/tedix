@@ -63,8 +63,9 @@ function sanitizeToSlug(input: string): string {
 		.replace(/[^a-z0-9\s-]/g, "") // Remove non-ASCII and special characters
 		.replace(/\s+/g, "-") // Replace spaces with hyphens
 		.replace(/-+/g, "-") // Replace multiple hyphens with single
-		.replace(/^-|-$/g, "") // Remove leading/trailing hyphens
-		.slice(0, 50); // Max 50 chars
+		.replace(/^-/, "")
+		.slice(0, 50)
+		.replace(/-$/, "");
 }
 
 /**
@@ -174,7 +175,8 @@ export function qualifySlugWithDomain(
 	domain: string,
 ): string {
 	const label = sanitizeToSlug(domain.split(".")[0] ?? "");
-	if (label && label !== baseSlug) return `${baseSlug}-${label}`.slice(0, 50);
+	if (label && label !== baseSlug)
+		return `${baseSlug}-${label}`.slice(0, 50).replace(/-+$/, "");
 	return sanitizeToSlug(domain.replaceAll(".", "-"));
 }
 
