@@ -210,18 +210,21 @@ export function registerPreviewTools(
 				}),
 				SANDBOX_LAUNCH_TIMEOUT_MS,
 			);
-			let snapshot = await readCmsPreviewExecStatus(ctx.sandbox, launch.jobId, {
-				command: args.command,
-				timeoutMs: args.timeoutMs,
-			});
+			const readStatus = () =>
+				withSandboxTimeout(
+					ctx,
+					"theme_preview_exec status probe",
+					readCmsPreviewExecStatus(ctx.sandbox, launch.jobId, {
+						command: args.command,
+						timeoutMs: args.timeoutMs,
+					}),
+				);
+			let snapshot = await readStatus();
 			const waitMs = args.waitMs ?? 3000;
 			const deadline = Date.now() + waitMs;
 			while (snapshot.status === "running" && Date.now() < deadline) {
 				await new Promise((resolve) => setTimeout(resolve, 1000));
-				snapshot = await readCmsPreviewExecStatus(ctx.sandbox, launch.jobId, {
-					command: args.command,
-					timeoutMs: args.timeoutMs,
-				});
+				snapshot = await readStatus();
 			}
 			const output = await updateStoredJobReceipt(
 				ctx.storage,
@@ -292,10 +295,14 @@ export function registerPreviewTools(
 				cmsPreviewExecStatusKey(ctx.orgSlug, args.jobId),
 				async (previous) =>
 					previewExecOutput(
-						await readCmsPreviewExecStatus(ctx.sandbox, args.jobId, {
-							command: previous?.command,
-							timeoutMs: args.timeoutMs,
-						}),
+						await withSandboxTimeout(
+							ctx,
+							"theme_preview_exec_status",
+							readCmsPreviewExecStatus(ctx.sandbox, args.jobId, {
+								command: previous?.command,
+								timeoutMs: args.timeoutMs,
+							}),
+						),
 					),
 			);
 			return {
@@ -358,7 +365,11 @@ export function registerPreviewTools(
 				ctx.storage,
 				cmsPreviewExecStatusKey(ctx.orgSlug, args.jobId),
 				async () => {
-					const snapshot = await cancelCmsPreviewExec(ctx.sandbox, args.jobId);
+					const snapshot = await withSandboxTimeout(
+						ctx,
+						"theme_preview_exec_cancel",
+						cancelCmsPreviewExec(ctx.sandbox, args.jobId),
+					);
 					cancellation = snapshot;
 					return previewExecOutput(snapshot);
 				},

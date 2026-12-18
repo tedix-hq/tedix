@@ -2,8 +2,12 @@ import type {
 	NativeProcess as NativeProcess,
 	NativeProcessStatus as ProcessStatus,
 } from "@tedix/container-runtime/sandbox";
+import { createMcpServer } from "@tedix/mcp-shared/server";
+import { mountMcp } from "@tedix/mcp-shared/transport";
 import { describe, it, expect, vi } from "vite-plus/test";
 import type { CmsJobClient } from "../sandbox";
+import { registerPreviewTools } from "./tools-preview";
+import type { SiteBuilderToolContext } from "./tools-shared";
 
 function fixture(
 	options: {
@@ -126,6 +130,73 @@ describe("CMS native preview command", () => {
 		);
 		expect(f.kill).toHaveBeenCalledOnce();
 	});
+	it.each(["theme_preview_exec_status", "theme_preview_exec_cancel"])(
+		"%s returns a sandbox timeout when process status hangs",
+		async (name) => {
+			vi.useFakeTimers();
+			try {
+				const f = fixture();
+				vi.spyOn(f.process, "status").mockReturnValue(new Promise(() => {}));
+				const put = vi.fn();
+				const server = createMcpServer({ name: "cms-preview", version: "1" });
+				registerPreviewTools(server, {
+					orgSlug: "test-site",
+					sandbox: f.sandbox,
+					storage: { get: async () => null, put },
+				} as unknown as SiteBuilderToolContext);
+				const response = mountMcp(
+					server,
+					new Request("https://cms.test/mcp", {
+						method: "POST",
+						headers: {
+							Accept: "application/json, text/event-stream",
+							"Content-Type": "application/json",
+						},
+						body: JSON.stringify({
+							jsonrpc: "2.0",
+							id: 1,
+							method: "tools/call",
+							params: { name, arguments: { jobId: "one" } },
+						}),
+					}),
+				);
+				const result = response.then(async (res) => {
+					const text = await res.text();
+					const payload = res.headers
+						.get("Content-Type")
+						?.includes("text/event-stream")
+						? text
+								.split("\n")
+								.find((line) => line.startsWith("data:"))
+								?.slice(5)
+						: text;
+					return JSON.parse(payload ?? "null");
+				});
+				const onResult = vi.fn();
+				void result.then(onResult);
+				await vi.advanceTimersByTimeAsync(24_999);
+				expect(f.process.status).toHaveBeenCalledOnce();
+				expect(onResult).not.toHaveBeenCalled();
+				await vi.advanceTimersByTimeAsync(1);
+				expect(await result).toMatchObject({
+					result: {
+						isError: true,
+						content: [
+							{
+								type: "text",
+								text: expect.stringContaining(
+									`CMS sandbox operation timed out after 25000ms for org "test-site" during ${name}`,
+								),
+							},
+						],
+					},
+				});
+				expect(put).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
+		},
+	);
 	it("rejects an empty command before dispatch", async () => {
 		const f = fixture();
 		await expect(
