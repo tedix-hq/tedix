@@ -346,7 +346,7 @@ export function WorkstationInspectionPanel({
 									{selected.data.hunks.map((hunk, index) => (
 										<div key={`${hunk.header}:${index}`}>
 											<div className="flex flex-wrap items-center gap-2 bg-kumo-control/40">
-												<pre className="min-w-0 flex-1 overflow-auto px-2 py-1 text-xs">
+												<pre className="min-w-0 flex-1 overflow-auto px-2 py-1 type-tedix-caption">
 													{hunk.header}
 												</pre>
 												{addReference && (
@@ -383,7 +383,7 @@ export function WorkstationInspectionPanel({
 													</DropdownMenu>
 												)}
 											</div>
-											<pre className="max-h-96 overflow-auto text-xs">
+											<pre className="max-h-96 overflow-auto type-tedix-caption">
 												{hunk.lines.map((line, lineIndex) => (
 													<span
 														key={`${lineIndex}:${line.oldLine}:${line.newLine}`}
@@ -420,7 +420,7 @@ export function WorkstationInspectionPanel({
 										Raw fallback
 									</CollapsibleDefaultTrigger>
 									<CollapsibleDefaultContent keepMounted>
-										<pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs">
+										<pre className="max-h-96 overflow-auto whitespace-pre-wrap type-tedix-caption">
 											{decodeWorkstationInspectionText(
 												selected.data.dataBase64,
 											) ?? "Content is not valid UTF-8."}

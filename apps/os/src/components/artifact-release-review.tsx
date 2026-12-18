@@ -222,7 +222,7 @@ export function ArtifactReleaseReview({
 								{query.data.sourcePreview.sourceNotice}
 							</AlertDescription>
 						</Alert>
-						<pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-kumo-line p-3 text-sm">
+						<pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-kumo-line p-3 type-tedix-body">
 							<strong>Original — always private</strong>
 							{"\n"}
 							<small>{query.data.sourcePreview.parentContentDigest}</small>
@@ -271,7 +271,7 @@ export function ArtifactReleaseReview({
 							</Alert>
 						) : null}
 						<div className="grid gap-3 md:grid-cols-2">
-							<pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-kumo-line p-3 text-sm">
+							<pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-kumo-line p-3 type-tedix-body">
 								<strong>Original — always private</strong>
 								{"\n"}
 								<small>{query.data.review.parentContentDigest}</small>
@@ -279,7 +279,7 @@ export function ArtifactReleaseReview({
 								{query.data.review.parentPreview?.text ??
 									"Private original preview unavailable."}
 							</pre>
-							<pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-kumo-line p-3 text-sm">
+							<pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-kumo-line p-3 type-tedix-body">
 								<strong>Redacted copy</strong>
 								{"\n"}
 								<small>{query.data.review.childContentDigest}</small>

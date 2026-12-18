@@ -540,19 +540,19 @@ export function TriggersPanel({
 			    prop is the Tedix type role and shadows it, so these stay plain
 			    elements rather than losing the ARIA announcement. */}
 			{runNow.isError && runToConfirm === null && (
-				<p className="m-0 text-kumo-danger text-sm" role="alert">
+				<p className="m-0 text-kumo-danger type-tedix-body" role="alert">
 					{errorMessage(runNow.error, "The run could not be started.")}
 				</p>
 			)}
 			{runNow.isSuccess && (
-				<p className="m-0 text-kumo-subtle text-sm" role="status">
+				<p className="m-0 text-kumo-subtle type-tedix-body" role="status">
 					{runNow.data.deduplicated
 						? "This run is already going; nothing new started."
 						: "Run started. Follow it in Activity."}
 				</p>
 			)}
 			{update.isError && (
-				<p className="m-0 text-kumo-danger text-sm" role="alert">
+				<p className="m-0 text-kumo-danger type-tedix-body" role="alert">
 					{errorMessage(update.error, "The schedule could not be saved.")}
 				</p>
 			)}
