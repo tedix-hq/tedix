@@ -18,12 +18,9 @@ import type {
 	TakenOverAppChange,
 	WaitingAppChange,
 } from "./data-port";
-import {
-	activeGadget,
-	getAppCode,
-	stagedAppDraft,
-	type AppHost,
-} from "./data-port-apps";
+import { activeGadget, getAppCode } from "./data-port-app-queries";
+import { stagedAppDraft } from "./data-port-app-drafts";
+import type { AppHost } from "./data-port-apps";
 
 const MADE_IN: Record<
 	"user" | "chat" | "run" | "agent_session",
