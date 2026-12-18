@@ -166,12 +166,14 @@ async function sendMessage() {
 		notice.textContent = "Reply complete.";
 	} catch (error) {
 		notice.textContent = stopped ? "Reply stopped." : messageForError(error);
-		if (!prompt.value) prompt.value = text;
-		if (reply.content.textContent)
+		const partialReply = reply.content.textContent;
+		if (partialReply) {
 			reply.name.textContent = `${id} · Interrupted`;
-		else {
+			history.push(turn, { role: "assistant", content: partialReply });
+		} else {
 			reply.row.remove();
 			user.row.remove();
+			if (!prompt.value) prompt.value = text;
 		}
 	} finally {
 		replyText = undefined;
