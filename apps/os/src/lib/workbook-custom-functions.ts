@@ -346,7 +346,8 @@ export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 	PERCENTILE: ([raw, percentile]) => {
 		const values = nums([raw]).sort((a, b) => a - b),
 			p = Number(percentile);
-		if (!values.length || p < 0 || p > 1) return error("#NUM!");
+		if (!values.length || !Number.isFinite(p) || p < 0 || p > 1)
+			return error("#NUM!");
 		const index = (values.length - 1) * p,
 			lo = Math.floor(index);
 		return (
