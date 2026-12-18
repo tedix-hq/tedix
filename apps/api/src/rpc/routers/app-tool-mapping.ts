@@ -1,7 +1,7 @@
 import { autoFixSpec, isNonEmptySpec, validateSpec } from "@json-render/core";
 import type { DbClient } from "@tedix/db/client";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
-import { getToolById } from "@tedix/db/queries/tools";
+import { getToolByIdForOrganization } from "@tedix/db/queries/tools";
 import { requireAppForOrg } from "../app-scope";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -66,7 +66,9 @@ export function readMcpConfig(
  * Map DB tool to contract schema
  * AppToolSchema doesn't include appId field
  */
-export function mapToolToSchema(tool: Awaited<ReturnType<typeof getToolById>>) {
+export function mapToolToSchema(
+	tool: Awaited<ReturnType<typeof getToolByIdForOrganization>>,
+) {
 	if (!tool) {
 		throw createError(ErrorCodes.INTERNAL_SERVER_ERROR, "Tool is null");
 	}
@@ -143,12 +145,12 @@ export async function requireToolForApp(
 ) {
 	const orgId = requireOrgId(context);
 	const app = await requireAppForOrg(db, orgId, appId);
-	const tool = await getToolById(db, toolId);
-	if (!tool) {
+	const tool = await getToolByIdForOrganization(db, {
+		organizationId: orgId,
+		toolId,
+	});
+	if (!tool || tool.appId !== appId) {
 		throw createError(ErrorCodes.NOT_FOUND, "Tool not found");
-	}
-	if (tool.appId !== appId) {
-		throw createError(ErrorCodes.FORBIDDEN, "Tool does not belong to this app");
 	}
 	return { orgId, app, tool };
 }

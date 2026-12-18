@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 	getAdaptersByAppId: vi.fn(),
 	getToolByAppAndToolId: vi.fn(),
 	getToolById: vi.fn(),
+	getToolByIdForOrganization: vi.fn(),
 	listToolsPage: vi.fn(),
 	upsertTool: vi.fn(),
 	deleteTool: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("@tedix/db/queries/adapters", () => ({
 vi.mock("@tedix/db/queries/tools", () => ({
 	getToolByAppAndToolId: mocks.getToolByAppAndToolId,
 	getToolById: mocks.getToolById,
+	getToolByIdForOrganization: mocks.getToolByIdForOrganization,
 	listToolsPage: mocks.listToolsPage,
 	upsertTool: mocks.upsertTool,
 	deleteTool: mocks.deleteTool,
@@ -346,10 +348,41 @@ describe("app-tools held upstream changes", () => {
 	});
 });
 
+describe("app-tools lookup", () => {
+	it.each(["get", "update", "delete", "enable", "disable"] as const)(
+		"%s treats a tool from another app the same as a missing tool",
+		async (procedure) => {
+			const { client, context } = makeHarness();
+			mocks.getToolByIdForOrganization
+				.mockResolvedValueOnce(
+					makeToolRow({ appId: "7b0ffb61-ec4f-4fe0-ae6c-aaf82e6dc6eb" }),
+				)
+				.mockResolvedValueOnce(undefined);
+
+			const input = { appId: APP_ID, toolId: TOOL_UUID };
+			const expectedError = { code: "NOT_FOUND", message: "Tool not found" };
+			await expect(client[procedure](input)).rejects.toMatchObject(
+				expectedError,
+			);
+			await expect(client[procedure](input)).rejects.toMatchObject(
+				expectedError,
+			);
+
+			expect(mocks.getToolByIdForOrganization).toHaveBeenCalledWith(
+				context.db,
+				{
+					organizationId: ORG_ID,
+					toolId: TOOL_UUID,
+				},
+			);
+		},
+	);
+});
+
 describe("app-tools mutation subscription publishes", () => {
 	it("delete publishes tools + resources list_changed for a non-prompt tool", async () => {
 		const { client, flush, published, invalidations } = makeHarness();
-		mocks.getToolById.mockResolvedValue(makeToolRow());
+		mocks.getToolByIdForOrganization.mockResolvedValue(makeToolRow());
 		mocks.deleteTool.mockResolvedValue(undefined);
 
 		await client.delete({ appId: APP_ID, toolId: TOOL_UUID });
