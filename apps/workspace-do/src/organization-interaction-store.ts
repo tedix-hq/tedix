@@ -344,10 +344,13 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 					return { receipt: this.#mirrorApprovalReceipt(sql, receipt) };
 				} catch (error) {
 					if (!(error instanceof WorkControlError)) throw error;
+					const prefix = `${error.code}: `;
 					return {
 						error: {
 							code: error.code,
-							message: error.message.slice(error.code.length + 2),
+							message: error.message.startsWith(prefix)
+								? error.message.slice(prefix.length)
+								: error.message,
 						},
 					};
 				}
