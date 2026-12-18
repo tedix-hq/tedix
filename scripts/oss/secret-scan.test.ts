@@ -254,6 +254,23 @@ describe("public secret scan", () => {
 		).toEqual([3, 5]);
 	});
 
+	test("accepts only the exact OpenCode owner-host session shape", () => {
+		const message = `fix: a
+
+Work-Item: 11111111-1111-4111-8111-111111111111
+Agent-Session: opencode:ses_0123456789abCDEFghijKLMNop:owner-host:0123456789ab`;
+		expect(trailerFindings(message)).toEqual([]);
+		for (const invalid of [
+			message.replace(":0123456789ab", ":0123456789AB"),
+			message.replace(":0123456789ab", ":0123456789a"),
+			message.replace(":owner-host:", ":owner-host-"),
+			message.replace(":owner-host:0123456789ab", ":owner-host"),
+			message.replace("opencode:", "claude-code:"),
+			message + "-review",
+		])
+			expect(trailerFindings(invalid)).toEqual([4]);
+	});
+
 	test("requires both native UUIDs and the exact encoding for a delegated T3 session", () => {
 		const command = "22222222-2222-4222-8222-222222222222";
 		const task = "33333333-3333-4333-8333-333333333333";

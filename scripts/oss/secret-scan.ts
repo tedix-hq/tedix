@@ -647,8 +647,10 @@ const T3_DELEGATED_SESSION = new RegExp(
 	`^[t]3:thread:delegated-task:command%3Amcp%3A${UUID_V4.source}%3Adelegate-task%3A${UUID_V4.source}$`,
 );
 // OpenCode generates ses_ + 12 lowercase hex characters + 14 base62 characters.
+// Its owner-host Agent-Session (session-start hook) adds `:owner-host:` and a
+// 12-hex tuple hash.
 const HARNESS_SESSION =
-	/^(?:[a-z][a-z0-9-]*:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|codex:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:owner-host|devin:[a-z]+-[a-z]+|opencode:ses_[0-9a-f]{12}[0-9A-Za-z]{14})$/;
+	/^(?:[a-z][a-z0-9-]*:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|codex:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:owner-host|devin:[a-z]+-[a-z]+|opencode:ses_[0-9a-f]{12}[0-9A-Za-z]{14}(?::owner-host:[0-9a-f]{12})?)$/;
 
 /**
  * Maintainer trailers are optional, but public history keeps them forever, so
