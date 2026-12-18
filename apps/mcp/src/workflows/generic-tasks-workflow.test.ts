@@ -342,21 +342,20 @@ describe("GenericTasksWorkflow caller-auth replay", () => {
 });
 
 describe("GenericTasksWorkflow dispatch step-split / idempotency", () => {
-	it("does NOT re-dispatch on a re-run after a prior successful dispatch (terminal short-circuit)", async () => {
+	it("keeps the final run set and does not dispatch again when the terminal write retries", async () => {
+		const conversationId = "task-fixture-probe";
+		const runSet = { conversationId, runs: [] };
 		let dispatches = 0;
 		const fetchImpl = vi.fn(async (request: Request) => {
 			if (request.url.includes("/members/listMembers")) {
 				return membersResponse(["user-uuid"]);
 			}
 			dispatches += 1;
-			return new Response(JSON.stringify({ json: { runs: [{ id: "r1" }] } }), {
-				status: 200,
-				headers: { "content-type": "application/json" },
-			});
+			return Response.json({ json: { runSet } });
 		});
 		const taskId = seedTask({
 			inputRequests: {
-				input: { limit: 5 },
+				input: { conversationId, limit: 5 },
 				execConfig: {
 					transport: "rpc",
 					endpoint: "kernelRuntime/readRunSet",
@@ -415,7 +414,7 @@ describe("GenericTasksWorkflow dispatch step-split / idempotency", () => {
 		const afterRetry = rows.find((r) => r.taskId === taskId)!;
 		expect(afterRetry.status).toBe("completed");
 		expect(afterRetry.result).toMatchObject({
-			structuredContent: { runs: [{ id: "r1" }] },
+			structuredContent: { runSet },
 		});
 	});
 });

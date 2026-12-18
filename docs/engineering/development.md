@@ -56,6 +56,25 @@ Also run the affected workspaces' tests and typechecks. A green health command
 is not browser proof: for visible OS changes, check the page and console once
 the Worker is ready.
 
+### Keep fixture probes out of the live approval inbox
+
+Start with a focused local test. Registering a tool changes the catalog even
+if the tool only reads. Trying a duplicate create is still a write request
+even if you expect it to fail. Use these checks instead of submitting either
+probe to the live organization:
+
+```bash
+bun run --cwd apps/mcp test:run src/mcp/utils/register-widget.test.ts src/mcp-result-transform.test.ts src/workflows/generic-tasks-workflow.test.ts
+bun run --cwd apps/api test:run src/rpc/routers/role-templates.test.ts
+```
+
+The MCP tests cover the task handle and the final Home run set using local
+fixtures. The role-template test supplies an existing key in a fictional
+organization and expects `CONFLICT`. Record this as local proof. If the Work
+requires deployed verification and no isolated, authorized surface is
+available, record what remains unverified. Leave live requests and approval
+rules as they are; do not replay a parked probe.
+
 ## When Something Fails
 
 1. Read the startup banner and confirm the lane.
