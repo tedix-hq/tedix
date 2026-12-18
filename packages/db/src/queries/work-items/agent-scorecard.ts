@@ -56,6 +56,33 @@ const epochSeconds = (value: unknown): number | null => {
 };
 
 const SESSION_KEY_CHUNK = 500;
+/** Chunk reads in flight at once: the request-scoped Postgres pool's size. */
+const CHUNK_READS = 3;
+
+/** Run reads with at most `limit` in flight; a queued read waits for a connection. */
+async function runLimited(reads: (() => Promise<void>)[], limit: number) {
+	let next = 0;
+	await Promise.all(
+		Array.from({ length: Math.min(limit, reads.length) }, async () => {
+			while (next < reads.length) await reads[next++]!();
+		}),
+	);
+}
+
+/** Per-phase timing of a scorecard read, reported as each phase settles. */
+export type ScorecardPhase = (phase: string, ms: number, rows: number) => void;
+
+async function timed<T>(
+	onPhase: ScorecardPhase | undefined,
+	phase: string,
+	read: () => Promise<T>,
+	rows: (value: T) => number,
+): Promise<T> {
+	const startedAt = Date.now();
+	const value = await read();
+	onPhase?.(phase, Date.now() - startedAt, rows(value));
+	return value;
+}
 
 /** The session read the scorecard pairs with one chunk of Attempts. */
 export function buildScorecardSessionsQuery(
@@ -107,8 +134,9 @@ export function buildScorecardSessionsQuery(
 /**
  * Look up only candidate sessions using the (organization, harness, session
  * key) index. Work ID alone would scan the organization's sessions per chunk.
+ * Returns one read per chunk; `byWork` holds their sessions once they ran.
  */
-async function readSessionsForWork(
+function sessionReadsForWork(
 	db: DbQueryClient,
 	orgId: string,
 	attempts: { workItemId: string; externalSessionKey: string | null }[],
@@ -131,29 +159,32 @@ async function readSessionsForWork(
 		string,
 		Awaited<ReturnType<typeof buildScorecardSessionsQuery>>
 	>();
+	const reads: (() => Promise<void>)[] = [];
 	for (const [harness, keys] of keysByHarness) {
 		const entries = [...keys];
 		for (let at = 0; at < entries.length; at += SESSION_KEY_CHUNK) {
 			const chunk = entries.slice(at, at + SESSION_KEY_CHUNK);
-			const sessions = await buildScorecardSessionsQuery(
-				db,
-				orgId,
-				harness,
-				chunk.map(([key]) => key),
-				[...new Set(chunk.flatMap(([, ids]) => [...ids]))],
-			);
-			for (const session of sessions) {
-				if (!session.workItemId) continue;
-				const list = byWork.get(session.workItemId) ?? [];
-				list.push(session);
-				byWork.set(session.workItemId, list);
-			}
+			reads.push(async () => {
+				const sessions = await buildScorecardSessionsQuery(
+					db,
+					orgId,
+					harness,
+					chunk.map(([key]) => key),
+					[...new Set(chunk.flatMap(([, ids]) => [...ids]))],
+				);
+				for (const session of sessions) {
+					if (!session.workItemId) continue;
+					const list = byWork.get(session.workItemId) ?? [];
+					list.push(session);
+					byWork.set(session.workItemId, list);
+				}
+			});
 		}
 	}
-	return byWork;
+	return { reads, byWork };
 }
 
-type WorkSessions = Awaited<ReturnType<typeof readSessionsForWork>>;
+type WorkSessions = ReturnType<typeof sessionReadsForWork>["byWork"];
 
 /** An Attempt records `<harness>:<host session key>`. */
 function sessionsForAttempt(
@@ -289,6 +320,7 @@ export async function readAgentScorecardHistory(
 		 * neither reverts, red CI nor human interventions can turn them off.
 		 */
 		qualityEvidence?: boolean;
+		onPhase?: ScorecardPhase;
 	},
 ) {
 	const work = coreTable(db, d1Work);
@@ -329,18 +361,18 @@ export async function readAgentScorecardHistory(
 	// Human interventions: asks a person had to answer, counted per Work
 	// item by the scorecard service against its Attempt windows. Only the
 	// cohort's Work items count.
-	const readAsks = async (workItemIds: string[]) => {
-		const asks: { id: string; workItemId: string | null; createdAt: string }[] =
-			[];
-		for (let at = 0; at < workItemIds.length; at += SESSION_KEY_CHUNK)
-			asks.push(
-				...(await buildScorecardAsksQuery(
-					db,
-					input,
-					workItemIds.slice(at, at + SESSION_KEY_CHUNK),
-				)),
-			);
-		return asks;
+	const askReads = (
+		workItemIds: string[],
+		asks: { id: string; workItemId: string | null; createdAt: string }[],
+	) => {
+		const reads: (() => Promise<void>)[] = [];
+		for (let at = 0; at < workItemIds.length; at += SESSION_KEY_CHUNK) {
+			const chunk = workItemIds.slice(at, at + SESSION_KEY_CHUNK);
+			reads.push(async () => {
+				asks.push(...(await buildScorecardAsksQuery(db, input, chunk)));
+			});
+		}
+		return reads;
 	};
 	const noSession = {
 		sessionId: null,
@@ -350,16 +382,41 @@ export async function readAgentScorecardHistory(
 		outputTokens: null,
 		costUsd: null,
 	};
+	const { onPhase } = input;
 	const [{ rows, asks }, observations] = await Promise.all([
-		buildScorecardHistoryAttemptsQuery(db, input)
+		timed(
+			onPhase,
+			"history_attempts",
+			() => buildScorecardHistoryAttemptsQuery(db, input),
+			(rows) => rows.length,
+		)
 			// Read sessions and asks while the observation read is still running.
 			.then(async (attemptRows) => {
-				const [byWork, asks] = await Promise.all([
-					readSessionsForWork(db, input.orgId, attemptRows),
-					qualityEvidence
-						? readAsks([...new Set(attemptRows.map((row) => row.workItemId))])
-						: [],
-				]);
+				const { reads, byWork } = sessionReadsForWork(
+					db,
+					input.orgId,
+					attemptRows,
+				);
+				const asks: {
+					id: string;
+					workItemId: string | null;
+					createdAt: string;
+				}[] = [];
+				const chunkReads = [
+					...reads,
+					...(qualityEvidence
+						? askReads(
+								[...new Set(attemptRows.map((row) => row.workItemId))],
+								asks,
+							)
+						: []),
+				];
+				await timed(
+					onPhase,
+					"history_sessions_and_asks",
+					() => runLimited(chunkReads, CHUNK_READS),
+					() => chunkReads.length,
+				);
 				const rows = attemptRows.flatMap((attempt) => {
 					const matches = sessionsForAttempt(byWork, attempt, {
 						startedAt: attempt.startedAt,
@@ -378,7 +435,14 @@ export async function readAgentScorecardHistory(
 				});
 				return { rows, asks };
 			}),
-		qualityEvidence ? observationQuery : [],
+		qualityEvidence
+			? timed(
+					onPhase,
+					"history_observations",
+					async () => await observationQuery,
+					(rows) => rows.length,
+				)
+			: [],
 	]);
 	return { rows, observations, interactions: asks };
 }
@@ -527,6 +591,25 @@ export function buildScorecardCodeRunsQuery(
 		);
 }
 
+/**
+ * Gateway calls and ledger charges a scorecard row can count: those of a
+ * listed tedi or of a run one of them owns. Runner lanes make most of an
+ * organization's calls and no tedi row counts them; the service still
+ * attributes and deduplicates what is read.
+ */
+function attributableUsage(
+	db: DbQueryClient,
+	agentIds: string[],
+	runIds: string[],
+	tediId: SQLWrapper,
+	runId: SQLWrapper,
+) {
+	return or(
+		anyIds(db, tediId, agentIds),
+		runIds.length ? anyIds(db, runId, runIds) : undefined,
+	);
+}
+
 /** Lean execution and usage facts; each source retains its own identity. */
 export async function readAgentScorecardActivity(
 	db: DbQueryClient,
@@ -537,6 +620,7 @@ export async function readAgentScorecardActivity(
 		viewerUserId?: string;
 		since: string;
 		now: string;
+		onPhase?: ScorecardPhase;
 	},
 ) {
 	const machines = coreTable(db, d1Machines);
@@ -545,53 +629,75 @@ export async function readAgentScorecardActivity(
 	const charges = coreTable(db, d1Charges);
 	const scope = (workId: SQLWrapper) => activityScope(db, input, workId);
 	const window = (at: SQLWrapper) => activityWindow(db, input, at);
+	const { onPhase } = input;
 	// Only runs of these tedis reach a scorecard row; reading them first lets
 	// the run reads use their tedi indexes instead of scanning the organization.
-	const agents = await db
-		.select({
-			id: tedis.id,
-			name: tedis.displayName,
-			fallbackName: tedis.name,
-		})
-		.from(tedis)
-		.where(
-			and(
-				eq(tedis.organizationId, input.orgId),
-				input.viewerUserId
-					? or(
-							eq(tedis.scope, "organization"),
-							eq(tedis.ownerUserId, input.viewerUserId),
-						)
-					: undefined,
-			),
-		);
+	const agents = await timed(
+		onPhase,
+		"activity_agents",
+		async () =>
+			await db
+				.select({
+					id: tedis.id,
+					name: tedis.displayName,
+					fallbackName: tedis.name,
+				})
+				.from(tedis)
+				.where(
+					and(
+						eq(tedis.organizationId, input.orgId),
+						input.viewerUserId
+							? or(
+									eq(tedis.scope, "organization"),
+									eq(tedis.ownerUserId, input.viewerUserId),
+								)
+							: undefined,
+					),
+				),
+		(rows) => rows.length,
+	);
 	const agentIds = agents.map((agent) => agent.id);
 	// The request-scoped Postgres pool has three connections.
-	const [homeRuns, codeRuns, machineCalls] = await Promise.all([
-		buildScorecardHomeRunsQuery(db, input),
-		agentIds.length ? buildScorecardCodeRunsQuery(db, input, agentIds) : [],
-		input.projectId || input.projectIds || !agentIds.length
-			? []
-			: db
-					.select({
-						id: machines.id,
-						tediId: machines.requestedById,
-						status: machines.status,
-						startedAt: machines.createdAt,
-						finishedAt: machines.finishedAt,
-					})
-					.from(machines)
-					.where(
-						and(
-							eq(machines.orgId, input.orgId),
-							eq(machines.requestedByType, "tedi"),
-							anyIds(db, machines.requestedById, agentIds),
-							window(machines.createdAt),
-						),
-					),
-	]);
-	const [usage, ledger] = await Promise.all([
-		db
+	const [homeRuns, codeRuns, machineCalls] = await timed(
+		onPhase,
+		"activity_runs",
+		() =>
+			Promise.all([
+				buildScorecardHomeRunsQuery(db, input),
+				agentIds.length ? buildScorecardCodeRunsQuery(db, input, agentIds) : [],
+				input.projectId || input.projectIds || !agentIds.length
+					? []
+					: db
+							.select({
+								id: machines.id,
+								tediId: machines.requestedById,
+								status: machines.status,
+								startedAt: machines.createdAt,
+								finishedAt: machines.finishedAt,
+							})
+							.from(machines)
+							.where(
+								and(
+									eq(machines.orgId, input.orgId),
+									eq(machines.requestedByType, "tedi"),
+									anyIds(db, machines.requestedById, agentIds),
+									window(machines.createdAt),
+								),
+							),
+			]),
+		(runs) => runs.reduce((total, list) => total + list.length, 0),
+	);
+	const runIds = [
+		...new Set([
+			...homeRuns.flatMap((run) =>
+				run.childRunId ? [run.id, run.childRunId] : [run.id],
+			),
+			...codeRuns.map((run) => run.id),
+		]),
+	];
+	const ledgerRunId = jsonRead(db, charges.metadata, ["runId"]);
+	const readUsage = async () => {
+		const usage = await db
 			.select({
 				id: costs.gatewayLogId,
 				runId: costs.runId,
@@ -609,15 +715,17 @@ export async function readAgentScorecardActivity(
 					eq(costs.orgId, input.orgId),
 					window(costs.snapshotAt),
 					scope(costs.workItemId),
+					attributableUsage(db, agentIds, runIds, costs.tediId, costs.runId),
 				),
-			),
+			);
+		// A charge counts through its Gateway call too. Ids, not a correlated
+		// subquery: Postgres hashes an OR'ed EXISTS over the whole cost table.
+		const usageIds = usage.map((call) => call.id);
 		// A ledger charge supersedes the matching Gateway row; never add both.
-		db
+		const ledger = await db
 			.select({
 				id: charges.gatewayLogId,
-				runId: sql<
-					string | null
-				>`${jsonRead(db, charges.metadata, ["runId"])}`.as("scorecard_run_id"),
+				runId: sql<string | null>`${ledgerRunId}`.as("scorecard_run_id"),
 				tediId: charges.tediId,
 				model: charges.model,
 				tokens: sql<
@@ -636,20 +744,62 @@ export async function readAgentScorecardActivity(
 					eq(charges.organizationId, input.orgId),
 					window(charges.occurredAt),
 					scope(jsonRead(db, charges.metadata, ["workItemId"])),
+					or(
+						attributableUsage(
+							db,
+							agentIds,
+							runIds,
+							charges.tediId,
+							ledgerRunId,
+						),
+						usageIds.length
+							? anyIds(db, charges.gatewayLogId, usageIds)
+							: undefined,
+					),
 				),
-			),
+			);
+		return [usage, ledger] as const;
+	};
+	// The runner metrics read uses the pool's third connection meanwhile.
+	const readLocalMetrics = async () => {
+		const localAttempts = await timed(
+			onPhase,
+			"activity_attempts",
+			() => buildScorecardActivityAttemptsQuery(db, input),
+			(rows) => rows.length,
+		);
+		const { reads, byWork } = sessionReadsForWork(
+			db,
+			input.orgId,
+			localAttempts,
+		);
+		await timed(
+			onPhase,
+			"activity_sessions",
+			() => runLimited(reads, 1),
+			() => reads.length,
+		);
+		return localAttempts.flatMap((attempt) =>
+			sessionsForAttempt(byWork, attempt).map((session) => ({
+				attemptId: attempt.attemptId,
+				telemetryStartedAt: session.telemetryStartedAt,
+				inputTokens: session.inputTokens,
+				outputTokens: session.outputTokens,
+				costUsd: session.costUsd,
+			})),
+		);
+	};
+	const [[usage, ledger], localMetrics] = await Promise.all([
+		agentIds.length
+			? timed(
+					onPhase,
+					"activity_usage",
+					readUsage,
+					([usage, ledger]) => usage.length + ledger.length,
+				)
+			: [[], []],
+		readLocalMetrics(),
 	]);
-	const localAttempts = await buildScorecardActivityAttemptsQuery(db, input);
-	const byWork = await readSessionsForWork(db, input.orgId, localAttempts);
-	const localMetrics = localAttempts.flatMap((attempt) =>
-		sessionsForAttempt(byWork, attempt).map((session) => ({
-			attemptId: attempt.attemptId,
-			telemetryStartedAt: session.telemetryStartedAt,
-			inputTokens: session.inputTokens,
-			outputTokens: session.outputTokens,
-			costUsd: session.costUsd,
-		})),
-	);
 	return {
 		agents,
 		homeRuns,

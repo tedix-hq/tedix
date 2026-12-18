@@ -279,6 +279,10 @@ export const getAgentScorecardProcedure =
 			projectIds: input.projectIds,
 			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
 			now: new Date(now).toISOString(),
+			// Logged as each read settles, so a request cut off by the MCP
+			// timeout still shows which read held it.
+			onPhase: (phase: string, ms: number, rows: number) =>
+				console.info({ event: "agent_scorecard_read", phase, ms, rows }),
 		};
 		// Each projection can use the request's full connection pool.
 		const activity = await readAgentScorecardActivity(context.db, {

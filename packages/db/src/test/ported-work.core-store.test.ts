@@ -36,7 +36,12 @@ import { kernelRequests } from "../schema/kernel-requests";
 import { organizations } from "../schema/organizations";
 import { osWorkspaces } from "../schema/os-workspaces";
 import { projects } from "../schema/projects";
-import { tedis } from "../schema/tedis";
+import { tediCallCosts, tedis } from "../schema/tedis";
+import { billingPlanVersions } from "../schema/billing";
+import {
+	billingUsageCharges,
+	billingUsagePeriods,
+} from "../schema/billing-usage";
 import { tediApprovalRequests } from "../schema/approvals";
 import { workAttempts, workEvents, workItems } from "../schema/work-items";
 import { workAdmissions, workInteractions } from "../schema/work-factory";
@@ -330,6 +335,83 @@ for (const store of ["d1", "postgres"] as const)
 			).toEqual([
 				["att-bare", "2026-11-27 10:30:00"],
 				["att-prefixed", at("12:05")],
+			]);
+		});
+
+		it("reads only Gateway usage a listed tedi can count", async () => {
+			const org = "scorecard-usage-org";
+			const tediId = "66666666-6666-4666-8666-666666666666";
+			const at = "2026-11-27T10:00:00.000Z";
+			await seedOrganization(db, org);
+			await db
+				.insert(coreTable(db, tedis))
+				.values({ id: tediId, organizationId: org, name: "Ops", slug: "ops" });
+			await db.insert(coreTable(db, billingPlanVersions)).values({
+				id: "scorecard-plan",
+				planKey: "starter",
+				version: 9_001,
+				name: "Scorecard",
+				maxTedis: 10,
+				maxCronJobsPerTedi: 10,
+				maxIterationsPerTask: 10,
+				effectiveAt: "2026-11-01T00:00:00.000Z",
+			});
+			await db.insert(coreTable(db, billingUsagePeriods)).values({
+				id: "scorecard-period",
+				organizationId: org,
+				planVersionId: "scorecard-plan",
+				periodStart: "2026-11-01T00:00:00.000Z",
+				periodEnd: "2026-12-01T00:00:00.000Z",
+			});
+			const call = (gatewayLogId: string, tedi: string | null) => ({
+				id: `call-${gatewayLogId}`,
+				orgId: org,
+				tediId: tedi,
+				gatewayLogId,
+				gatewayId: "llm",
+				model: "m",
+				snapshotAt: at,
+			});
+			// A runner lane's calls name no tedi and no run of one.
+			await db
+				.insert(coreTable(db, tediCallCosts))
+				.values([
+					call("g-tedi", tediId),
+					call("g-via-call", tediId),
+					call("g-lane", null),
+				]);
+			const charge = (gatewayLogId: string, tedi: string | null) => ({
+				id: `charge-${gatewayLogId}`,
+				organizationId: org,
+				tediId: tedi,
+				usagePeriodId: "scorecard-period",
+				gatewayLogId,
+				provider: "p",
+				model: "m",
+				source: "operator" as const,
+				occurredAt: at,
+			});
+			await db
+				.insert(coreTable(db, billingUsageCharges))
+				.values([
+					charge("g-charge", tediId),
+					charge("g-via-call", null),
+					charge("g-lane", null),
+					charge("g-lane-only", null),
+				]);
+			const activity = await readAgentScorecardActivity(db, {
+				orgId: org,
+				since: "2026-11-27T00:00:00.000Z",
+				now: "2026-11-28T00:00:00.000Z",
+			});
+			expect(activity.usage.map((row) => row.id).sort()).toEqual([
+				"g-tedi",
+				"g-via-call",
+			]);
+			// A charge without a tedi still counts through its tedi's Gateway call.
+			expect(activity.ledger.map((row) => row.id).sort()).toEqual([
+				"g-charge",
+				"g-via-call",
 			]);
 		});
 
