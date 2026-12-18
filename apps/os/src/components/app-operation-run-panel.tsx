@@ -17,6 +17,7 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
+import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import {
 	buildOperationInput,
@@ -26,8 +27,11 @@ import {
 } from "@/lib/app-operation-form";
 import { osQuery } from "@/lib/os-query-options";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
+import { appOperationsQueryOptions } from "@/lib/query-options/workspace-apps";
 
 type Asked = { input: Record<string, JsonValue> };
+
+class AppRevisionMismatchError extends Error {}
 
 type Operation = {
 	name: string;
@@ -143,8 +147,8 @@ export function AppOperationRunPanel({
 		mutationFn: async ({ input }: Asked) => {
 			const session = await osApi.osAppRuntime.open({ workspaceId, gadgetId });
 			if (session.revisionId !== revisionId)
-				throw new Error(
-					"This app changed since the list loaded. Reload to see its current operations.",
+				throw new AppRevisionMismatchError(
+					"This app changed since the list loaded. Review the reloaded operations before running one.",
 				);
 			return osApi.osAppRuntime.invokeOperation({
 				workspaceId,
@@ -166,9 +170,17 @@ export function AppOperationRunPanel({
 					}),
 				]);
 		},
-		// A refused input goes back to the form; other failures stay in the dialog to retry.
 		onError: (error) => {
-			if (orpcErrorCode(error) === "BAD_REQUEST") setAsked(null);
+			if (error instanceof AppRevisionMismatchError) {
+				setAsked(null);
+				toast.warning(error.message);
+				void queryClient.invalidateQueries({
+					queryKey: appOperationsQueryOptions(workspaceId, gadgetId).queryKey,
+					exact: true,
+				});
+			} else if (orpcErrorCode(error) === "BAD_REQUEST") {
+				setAsked(null);
+			}
 		},
 	});
 
@@ -192,6 +204,7 @@ export function AppOperationRunPanel({
 				</Button>
 			</div>
 		);
+	const revisionMismatch = run.error instanceof AppRevisionMismatchError;
 	const rejected =
 		run.error && orpcErrorCode(run.error) === "BAD_REQUEST"
 			? errorMessage(run.error)
@@ -244,7 +257,7 @@ export function AppOperationRunPanel({
 						The app rejected this input: {rejected}
 					</AlertDescription>
 				</Alert>
-			) : run.error && !asked ? (
+			) : run.error && !asked && !revisionMismatch ? (
 				<Alert variant="destructive">
 					<AlertDescription>{errorMessage(run.error)}</AlertDescription>
 				</Alert>
@@ -263,7 +276,12 @@ export function AppOperationRunPanel({
 				</div>
 			) : null}
 			<div className="flex gap-2">
-				<Button type="submit" size="sm" loading={run.isPending && !asked}>
+				<Button
+					type="submit"
+					size="sm"
+					disabled={revisionMismatch}
+					loading={run.isPending && !asked}
+				>
 					{operation.effect === "read" ? "Run operation" : "Review and run"}
 				</Button>
 				<Button
@@ -292,7 +310,7 @@ export function AppOperationRunPanel({
 				retryLabel="Try again"
 				destructive={operation.effect === "destructive"}
 				isPending={run.isPending}
-				error={run.error}
+				error={revisionMismatch ? undefined : run.error}
 				onConfirm={() => asked && run.mutate(asked)}
 			>
 				<CodeBlock

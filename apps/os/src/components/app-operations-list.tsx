@@ -100,6 +100,7 @@ export function AppOperationsList({
 											.join(", ")}`}
 							</Text>
 							<AppOperationRunPanel
+								key={query.data.revisionId}
 								workspaceId={workspaceId}
 								gadgetId={gadgetId}
 								revisionId={query.data.revisionId}
