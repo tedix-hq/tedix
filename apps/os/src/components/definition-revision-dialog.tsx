@@ -12,7 +12,7 @@
  */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -77,21 +77,29 @@ type Current = {
 	body: Record<string, unknown>;
 };
 
+type DefinitionRevisionFormProps = {
+	noun: "policy pack" | "runtime profile";
+	bodyLabel: string;
+	current?: Current;
+	submit: (draft: DefinitionDraft) => Promise<unknown>;
+	onClose: () => void;
+};
+
 function DefinitionRevisionForm({
 	noun,
 	bodyLabel,
 	current,
 	submit,
 	onClose,
-}: {
-	noun: "policy pack" | "runtime profile";
-	bodyLabel: string;
-	current?: Current;
-	submit: (draft: DefinitionDraft) => Promise<unknown>;
-	onClose: () => void;
+	formKey,
+	pendingFormKey,
+}: DefinitionRevisionFormProps & {
+	formKey: number;
+	pendingFormKey: RefObject<number | null>;
 }) {
 	const queryClient = useQueryClient();
 	const formId = useId();
+	const nameInput = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState(current?.name ?? "");
 	const [slug, setSlug] = useState("");
 	const [slugEdited, setSlugEdited] = useState(false);
@@ -128,19 +136,26 @@ function DefinitionRevisionForm({
 	const edited = () => {
 		if (!busy) mutation.reset();
 	};
-	const send = () => {
-		if (missing || !parsed.ok) return;
-		mutation.mutate({
-			name: name.trim(),
-			slug: effectiveSlug.trim(),
-			description: description.trim(),
-			body: parsed.value,
-			changeSummary: changeSummary.trim(),
-			archive,
-			acknowledgeDependents: inUse
-				? dependents.map((dependent) => dependent.key)
-				: undefined,
-		});
+	const send = async () => {
+		if (pendingFormKey.current === formKey || missing || !parsed.ok) return;
+		pendingFormKey.current = formKey;
+		try {
+			await mutation.mutateAsync({
+				name: name.trim(),
+				slug: effectiveSlug.trim(),
+				description: description.trim(),
+				body: parsed.value,
+				changeSummary: changeSummary.trim(),
+				archive,
+				acknowledgeDependents: inUse
+					? dependents.map((dependent) => dependent.key)
+					: undefined,
+			});
+		} catch {
+			// The mutation displays the error in this form.
+		} finally {
+			if (pendingFormKey.current === formKey) pendingFormKey.current = null;
+		}
 	};
 
 	const title = current
@@ -149,174 +164,186 @@ function DefinitionRevisionForm({
 	const action = current ? "Publish" : "Create";
 
 	return (
-		<Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-			<DialogContent size="base" showCloseButton={!busy}>
-				<DialogHeader>
-					<DialogTitle>{title}</DialogTitle>
-					<DialogDescription>
-						{current
-							? `Edit what should change. Earlier versions stay as they are, and tedis keep the version they use until someone activates or restores another one. If someone else publishes first, Tedix refuses this one so nothing is overwritten.`
-							: `Name the ${noun} and enter its ${bodyLabel.toLowerCase()} as JSON. It starts as version 1.`}
-					</DialogDescription>
-				</DialogHeader>
-				<form
-					id={formId}
-					className="grid gap-3"
-					onSubmit={(event) => {
-						event.preventDefault();
-						send();
+		<DialogContent size="base" showCloseButton={!busy} initialFocus={nameInput}>
+			<DialogHeader>
+				<DialogTitle>{title}</DialogTitle>
+				<DialogDescription>
+					{current
+						? `Edit what should change. Earlier versions stay as they are, and tedis keep the version they use until someone activates or restores another one. If someone else publishes first, Tedix refuses this one so nothing is overwritten.`
+						: `Name the ${noun} and enter its ${bodyLabel.toLowerCase()} as JSON. It starts as version 1.`}
+				</DialogDescription>
+			</DialogHeader>
+			<form
+				id={formId}
+				className="grid gap-3"
+				onSubmit={(event) => {
+					event.preventDefault();
+					void send();
+				}}
+			>
+				<Input
+					label="Name"
+					ref={nameInput}
+					maxLength={200}
+					value={name}
+					disabled={busy}
+					onChange={(event) => {
+						setName(event.target.value);
+						edited();
 					}}
-				>
+				/>
+				{!current && (
 					<Input
-						label="Name"
-							autoFocus
-							maxLength={200}
-							value={name}
-							disabled={busy}
-							onChange={(event) => {
-								setName(event.target.value);
-								edited();
-							}}
-											/>
-					{!current && (
-						<Input
-							label="Slug"
-								maxLength={200}
-								value={effectiveSlug}
-								disabled={busy}
-								onChange={(event) => {
-									setSlug(event.target.value);
-									setSlugEdited(true);
-									edited();
-								}}
-													/>
-					)}
-					<Input
-						label="Description (optional)"
-							maxLength={500}
-							value={description}
-							disabled={busy}
-							onChange={(event) => {
-								setDescription(event.target.value);
-								edited();
-							}}
-											/>
-					<Textarea
-						label={`${bodyLabel} (JSON)`}
-							rows={10}
-							spellCheck={false}
-							className="font-mono"
-							aria-invalid={!parsed.ok}
-							value={bodyText}
-							disabled={busy}
-							onChange={(event) => {
-								setBodyText(event.target.value);
-								edited();
-							}}
-											/>
-					{current && (
-						<>
-							<Input
-								label="What changed (optional)"
-									maxLength={500}
-									value={changeSummary}
-									disabled={busy}
-									onChange={(event) => {
-										setChangeSummary(event.target.value);
-										edited();
-									}}
-															/>
-							<Checkbox
-								label={`Archive this ${noun} with the new version`}
-								checked={archive}
-								disabled={busy}
-								onCheckedChange={(checked) => {
-									setArchive(checked === true);
-									edited();
-								}}
-							/>
-						</>
-					)}
-				</form>
-				{!parsed.ok && (
-					<Alert variant="destructive">
-						<AlertDescription>{parsed.message}</AlertDescription>
-					</Alert>
+						label="Slug"
+						maxLength={200}
+						value={effectiveSlug}
+						disabled={busy}
+						onChange={(event) => {
+							setSlug(event.target.value);
+							setSlugEdited(true);
+							edited();
+						}}
+					/>
 				)}
-				{inUse ? (
-					<Alert variant="destructive" data-definition-dependents>
-						<AlertTitle>This {noun} is still in use</AlertTitle>
+				<Input
+					label="Description (optional)"
+					maxLength={500}
+					value={description}
+					disabled={busy}
+					onChange={(event) => {
+						setDescription(event.target.value);
+						edited();
+					}}
+				/>
+				<Textarea
+					label={`${bodyLabel} (JSON)`}
+					rows={10}
+					spellCheck={false}
+					className="font-mono"
+					aria-invalid={!parsed.ok}
+					value={bodyText}
+					disabled={busy}
+					onChange={(event) => {
+						setBodyText(event.target.value);
+						edited();
+					}}
+				/>
+				{current && (
+					<>
+						<Input
+							label="What changed (optional)"
+							maxLength={500}
+							value={changeSummary}
+							disabled={busy}
+							onChange={(event) => {
+								setChangeSummary(event.target.value);
+								edited();
+							}}
+						/>
+						<Checkbox
+							label={`Archive this ${noun} with the new version`}
+							checked={archive}
+							disabled={busy}
+							onCheckedChange={(checked) => {
+								setArchive(checked === true);
+								edited();
+							}}
+						/>
+					</>
+				)}
+			</form>
+			{!parsed.ok && (
+				<Alert variant="destructive">
+					<AlertDescription>{parsed.message}</AlertDescription>
+				</Alert>
+			)}
+			{inUse ? (
+				<Alert variant="destructive" data-definition-dependents>
+					<AlertTitle>This {noun} is still in use</AlertTitle>
+					<AlertDescription>
+						<ul className="list-disc pl-4">
+							{dependents.map((dependent) => (
+								<li key={dependent.key}>{dependent.label}</li>
+							))}
+						</ul>
+						<p>Archiving it will stop these uses.</p>
+					</AlertDescription>
+				</Alert>
+			) : (
+				mutation.isError && (
+					<Alert variant="destructive" data-definition-error>
+						<AlertTitle>
+							{current
+								? "The version was not published"
+								: `The ${noun} was not created`}
+						</AlertTitle>
 						<AlertDescription>
-							<ul className="list-disc pl-4">
-								{dependents.map((dependent) => (
-									<li key={dependent.key}>{dependent.label}</li>
-								))}
-							</ul>
-							<p>Archiving it will stop these uses.</p>
+							{errorMessage(mutation.error)}
+							{details.length > 0 && (
+								<ul className="list-disc pl-4">
+									{details.map((detail) => (
+										<li key={detail}>{detail}</li>
+									))}
+								</ul>
+							)}
 						</AlertDescription>
 					</Alert>
-				) : (
-					mutation.isError && (
-						<Alert variant="destructive" data-definition-error>
-							<AlertTitle>
-								{current
-									? "The version was not published"
-									: `The ${noun} was not created`}
-							</AlertTitle>
-							<AlertDescription>
-								{errorMessage(mutation.error)}
-								{details.length > 0 && (
-									<ul className="list-disc pl-4">
-										{details.map((detail) => (
-											<li key={detail}>{detail}</li>
-										))}
-									</ul>
-								)}
-							</AlertDescription>
-						</Alert>
-					)
-				)}
-				<DialogFooter>
-					<Button variant="outline" disabled={busy} onClick={onClose}>
-						Cancel
-					</Button>
-					<Button
-						type="submit"
-						form={formId}
-						variant={inUse ? "destructive" : "default"}
-						loading={busy}
-						disabled={busy || missing !== null}
-						title={missing ?? undefined}
-					>
-						{busy
-							? current
-								? "Publishing…"
-								: "Creating…"
-							: inUse
-								? `${action} anyway`
-								: action}
-					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+				)
+			)}
+			<DialogFooter>
+				<Button variant="outline" disabled={busy} onClick={onClose}>
+					Cancel
+				</Button>
+				<Button
+					type="submit"
+					form={formId}
+					variant={inUse ? "destructive" : "default"}
+					loading={busy}
+					disabled={busy || missing !== null}
+					title={missing ?? undefined}
+				>
+					{busy
+						? current
+							? "Publishing…"
+							: "Creating…"
+						: inUse
+							? `${action} anyway`
+							: action}
+				</Button>
+			</DialogFooter>
+		</DialogContent>
 	);
 }
 
 /**
  * Opens the shared form. Without `current` it creates a new row; with it, it
- * publishes a new version of that row. Mounted only while open, so each
- * opening starts from the current values.
+ * publishes a new version of that row.
  */
 export function DefinitionRevisionDialog({
 	open,
 	...props
-}: {
-	open: boolean;
-	noun: "policy pack" | "runtime profile";
-	bodyLabel: string;
-	current?: Current;
-	submit: (draft: DefinitionDraft) => Promise<unknown>;
-	onClose: () => void;
-}) {
-	return open ? <DefinitionRevisionForm {...props} /> : null;
+}: DefinitionRevisionFormProps & { open: boolean }) {
+	const pendingFormKey = useRef<number | null>(null);
+	const [opening, setOpening] = useState({ open, formKey: 0 });
+	// Reset on the next opening; the outgoing form stays intact during the exit.
+	if (open !== opening.open) {
+		setOpening({ open, formKey: opening.formKey + Number(open) });
+	}
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (!next && pendingFormKey.current !== opening.formKey) {
+					props.onClose();
+				}
+			}}
+		>
+			<DefinitionRevisionForm
+				key={opening.formKey}
+				formKey={opening.formKey}
+				pendingFormKey={pendingFormKey}
+				{...props}
+			/>
+		</Dialog>
+	);
 }

@@ -333,8 +333,11 @@ export function AdminRuntimeProfilesPage() {
 	const profiles = useQuery(runtimeProfilesQueryOptions());
 	const [versions, setVersions] = useState<RuntimeProfile | null>(null);
 	const [versionsOpen, setVersionsOpen] = useState(false);
-	const [creating, setCreating] = useState(false);
-	const [publishing, setPublishing] = useState<RuntimeProfile | null>(null);
+	const [revision, setRevision] = useState<{
+		open: boolean;
+		publishing: RuntimeProfile | null;
+	}>({ open: false, publishing: null });
+	const { publishing } = revision;
 	const [archiveTarget, setArchiveTarget] = useState<RuntimeProfile | null>(
 		null,
 	);
@@ -359,7 +362,9 @@ export function AdminRuntimeProfilesPage() {
 			</DropdownMenuItem>
 			{canEdit(profile) && (
 				<>
-					<DropdownMenuItem onClick={() => setPublishing(profile)}>
+					<DropdownMenuItem
+						onClick={() => setRevision({ open: true, publishing: profile })}
+					>
 						Publish version
 					</DropdownMenuItem>
 					<DropdownMenuItem
@@ -414,7 +419,10 @@ export function AdminRuntimeProfilesPage() {
 							onChange={(event) => setSearch(event.target.value)}
 							containerClassName="w-full lg:max-w-md"
 						/>
-						<Button className="self-start" onClick={() => setCreating(true)}>
+						<Button
+							className="self-start"
+							onClick={() => setRevision({ open: true, publishing: null })}
+						>
 							New runtime profile
 						</Button>
 					</>
@@ -469,33 +477,23 @@ export function AdminRuntimeProfilesPage() {
 				)}
 			</ListLayout>
 			<DefinitionRevisionDialog
-				open={creating}
+				open={revision.open}
 				noun="runtime profile"
 				bodyLabel="Config"
-				onClose={() => setCreating(false)}
-				submit={(draft) =>
-					osApi.controlPlane.createRuntimeProfile({
-						name: draft.name,
-						slug: draft.slug,
-						description: draft.description || undefined,
-						config: draft.body,
-					})
+				current={
+					publishing
+						? {
+								name: publishing.name,
+								description: publishing.description,
+								version: publishing.version,
+								body: publishing.config,
+							}
+						: undefined
 				}
-			/>
-			{publishing && (
-				<DefinitionRevisionDialog
-					open
-					noun="runtime profile"
-					bodyLabel="Config"
-					current={{
-						name: publishing.name,
-						description: publishing.description,
-						version: publishing.version,
-						body: publishing.config,
-					}}
-					onClose={() => setPublishing(null)}
-					submit={(draft) =>
-						osApi.controlPlane
+				onClose={() => setRevision((session) => ({ ...session, open: false }))}
+				submit={(draft) => {
+					if (publishing) {
+						return osApi.controlPlane
 							.publishRuntimeProfileRevision({
 								id: publishing.id,
 								expectedVersion: publishing.version,
@@ -510,10 +508,16 @@ export function AdminRuntimeProfilesPage() {
 								// The new version has a new id; keep its versions open.
 								if (versions?.id === publishing.id) setVersions(revision);
 								return revision;
-							})
+							});
 					}
-				/>
-			)}
+					return osApi.controlPlane.createRuntimeProfile({
+						name: draft.name,
+						slug: draft.slug,
+						description: draft.description || undefined,
+						config: draft.body,
+					});
+				}}
+			/>
 			{archiveTarget && (
 				<ArchiveDefinitionDialog
 					key={archiveTarget.id}

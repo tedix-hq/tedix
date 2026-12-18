@@ -324,8 +324,11 @@ const policyPackColumns: TableColumn<PolicyPack>[] = [
 
 export function AdminPolicyPacksPage() {
 	const packs = useQuery(policyPacksQueryOptions());
-	const [creating, setCreating] = useState(false);
-	const [publishing, setPublishing] = useState<PolicyPack | null>(null);
+	const [revision, setRevision] = useState<{
+		open: boolean;
+		publishing: PolicyPack | null;
+	}>({ open: false, publishing: null });
+	const { publishing } = revision;
 	const [versionsPack, setVersionsPack] = useState<PolicyPack | null>(null);
 	const [versionsOpen, setVersionsOpen] = useState(false);
 	const [archivePack, setArchivePack] = useState<PolicyPack | null>(null);
@@ -352,7 +355,9 @@ export function AdminPolicyPacksPage() {
 					View versions
 				</DropdownMenuItem>
 				{editable ? (
-					<DropdownMenuItem onClick={() => setPublishing(pack)}>
+					<DropdownMenuItem
+						onClick={() => setRevision({ open: true, publishing: pack })}
+					>
 						Publish version
 					</DropdownMenuItem>
 				) : null}
@@ -376,37 +381,29 @@ export function AdminPolicyPacksPage() {
 			title="Policy packs"
 			description="The saved rules that decide what a tedi may do. Create a pack, publish a new version, and activate a version for a tedi."
 			actions={
-				<Button onClick={() => setCreating(true)}>New policy pack</Button>
+				<Button onClick={() => setRevision({ open: true, publishing: null })}>
+					New policy pack
+				</Button>
 			}
 		>
 			<DefinitionRevisionDialog
-				open={creating}
+				open={revision.open}
 				noun="policy pack"
 				bodyLabel="Definition"
-				onClose={() => setCreating(false)}
-				submit={(draft) =>
-					osApi.controlPlane.createPolicyPack({
-						name: draft.name,
-						slug: draft.slug,
-						description: draft.description || undefined,
-						definition: draft.body,
-					})
+				current={
+					publishing
+						? {
+								name: publishing.name,
+								description: publishing.description,
+								version: publishing.version,
+								body: publishing.definition,
+							}
+						: undefined
 				}
-			/>
-			{publishing && (
-				<DefinitionRevisionDialog
-					open
-					noun="policy pack"
-					bodyLabel="Definition"
-					current={{
-						name: publishing.name,
-						description: publishing.description,
-						version: publishing.version,
-						body: publishing.definition,
-					}}
-					onClose={() => setPublishing(null)}
-					submit={(draft) =>
-						osApi.controlPlane.publishPolicyPackRevision({
+				onClose={() => setRevision((session) => ({ ...session, open: false }))}
+				submit={(draft) => {
+					if (publishing) {
+						return osApi.controlPlane.publishPolicyPackRevision({
 							id: publishing.id,
 							expectedVersion: publishing.version,
 							changeSummary: draft.changeSummary || undefined,
@@ -415,10 +412,16 @@ export function AdminPolicyPacksPage() {
 							definition: draft.body,
 							status: draft.archive ? "archived" : undefined,
 							acknowledgeDependents: draft.acknowledgeDependents,
-						})
+						});
 					}
-				/>
-			)}
+					return osApi.controlPlane.createPolicyPack({
+						name: draft.name,
+						slug: draft.slug,
+						description: draft.description || undefined,
+						definition: draft.body,
+					});
+				}}
+			/>
 			<ArchiveDefinitionDialog
 				open={archiveOpen}
 				onOpenChange={setArchiveOpen}
