@@ -188,7 +188,7 @@ export async function loadForYouProjection(
 			context,
 			config.factorySources.map((binding) => binding.source),
 		),
-		import("./agent-decision-journal")
+		import("./agent-decision-journal-reads")
 			.then(({ agentDecisionFeed }) =>
 				agentDecisionFeed(context, requireOrgId(context), now),
 			)

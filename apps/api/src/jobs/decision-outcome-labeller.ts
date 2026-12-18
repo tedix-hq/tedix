@@ -1,7 +1,7 @@
 import { labelDecisionOutcomes } from "../services/decision-instrumentation";
 import { reconcilePersonalAgentOutcomes } from "../services/personal-agent-outbound";
 import { runScheduledDecisionGraphBackfill } from "../services/decision-graph-backfill";
-import { runAgentDecisionMorningReview } from "../services/agent-decision-journal";
+import { runAgentDecisionMorningReview } from "../services/agent-decision-morning-review";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {

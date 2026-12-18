@@ -79,7 +79,7 @@ const recordAgentDecision = decisionGraphOs.recordAgentDecision
 	.use(withAuthorization("tedis:read", "mcp:messaging.write"))
 	.handler(async ({ input, context }) => {
 		const { recordAgentDecision } =
-			await import("../../services/agent-decision-journal");
+			await import("../../services/agent-decision-journal-writes");
 		return recordAgentDecision(context, requireOrgId(context), input);
 	});
 
@@ -88,7 +88,7 @@ const recordAgentDecisionOutcome = decisionGraphOs.recordAgentDecisionOutcome
 	.use(withAuthorization("tedis:read", "mcp:messaging.write"))
 	.handler(async ({ input, context }) => {
 		const { recordAgentDecisionOutcome } =
-			await import("../../services/agent-decision-journal");
+			await import("../../services/agent-decision-journal-writes");
 		return recordAgentDecisionOutcome(context, requireOrgId(context), input);
 	});
 
@@ -97,7 +97,7 @@ const listAgentDecisions = decisionGraphOs.listAgentDecisions
 	.use(AUTHZ.messagingRead)
 	.handler(async ({ input, context }) => {
 		const { listAgentDecisions } =
-			await import("../../services/agent-decision-journal");
+			await import("../../services/agent-decision-journal-reads");
 		return listAgentDecisions(context, requireOrgId(context), input);
 	});
 

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { runAgentDecisionMorningReview } from "../services/agent-decision-journal";
+import { runAgentDecisionMorningReview } from "../services/agent-decision-morning-review";
 import { labelDecisionOutcomes } from "../services/decision-instrumentation";
 import { runDecisionOutcomeLabeller } from "./decision-outcome-labeller";
 
@@ -18,7 +18,7 @@ vi.mock("../services/decision-graph-backfill", () => ({
 		.fn()
 		.mockResolvedValue({ backfillScanned: 3, backfillEdges: 1 }),
 }));
-vi.mock("../services/agent-decision-journal", () => ({
+vi.mock("../services/agent-decision-morning-review", () => ({
 	runAgentDecisionMorningReview: vi
 		.fn()
 		.mockResolvedValue({ agentDecisionReviews: 1 }),

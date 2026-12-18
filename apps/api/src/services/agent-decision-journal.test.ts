@@ -13,10 +13,8 @@ import {
 	type RecordAgentDecisionInput,
 } from "@tedix/api-contract/schemas/agent-decisions";
 import type { BaseContext } from "../rpc/orpc";
-import {
-	agentDecisionFeed,
-	recordAgentDecision,
-} from "./agent-decision-journal";
+import { agentDecisionFeed } from "./agent-decision-journal-reads";
+import { recordAgentDecision } from "./agent-decision-journal-writes";
 
 const ORG = "00000000-0000-4000-8000-0000000000aa";
 const WORK = "00000000-0000-4000-8000-0000000000bb";
