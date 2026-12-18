@@ -15,3 +15,16 @@ it("keeps ordinary project edits from bypassing observer configuration authority
 		projectMetadataForUpdate({ repositoryObserver: config }, { label: "new" }),
 	).toEqual({ repositoryObserver: config, label: "new" });
 });
+
+it("accepts the stored repository observer with reordered keys", () => {
+	const config = { ownerTediId: "owner", repairs: [] };
+	expect(
+		projectMetadataForUpdate(
+			{ repositoryObserver: config },
+			{
+				repositoryObserver: { repairs: [], ownerTediId: "owner" },
+				label: "new",
+			},
+		),
+	).toEqual({ repositoryObserver: config, label: "new" });
+});

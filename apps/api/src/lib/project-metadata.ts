@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 
 /** Generic project edits cannot install, replace or remove standing observer authority. */
 export function projectMetadataForUpdate(
@@ -9,8 +10,8 @@ export function projectMetadataForUpdate(
 	if (incoming === undefined) return undefined;
 	if (
 		Object.hasOwn(incoming, "repositoryObserver") &&
-		JSON.stringify(incoming.repositoryObserver) !==
-			JSON.stringify(existing?.repositoryObserver)
+		stableStringify(incoming.repositoryObserver) !==
+			stableStringify(existing?.repositoryObserver)
 	)
 		throw new ORPCError("FORBIDDEN", {
 			message: "Use configure_repository_observer to change observer authority",
