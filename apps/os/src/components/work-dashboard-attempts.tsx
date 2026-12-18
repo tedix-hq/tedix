@@ -75,11 +75,11 @@ export function RunningWork({
 										<TableCell>
 											{attemptModel(attempt.metadata) ?? "—"}
 										</TableCell>
-										<TableCell className="text-right">
+										<TableCell className="text-right tabular-nums">
 											{attemptUsageSoFar(attempt.metadata) ?? ""}
 										</TableCell>
 										<TableCell
-											className={`text-right ${
+											className={`text-right tabular-nums ${
 												usual !== undefined && minutes > usual * 2
 													? "text-kumo-warning"
 													: ""
@@ -87,7 +87,7 @@ export function RunningWork({
 										>
 											{minutes}
 										</TableCell>
-										<TableCell className="text-right text-kumo-subtle">
+										<TableCell className="text-right text-kumo-subtle tabular-nums">
 											{usual === undefined ? "—" : usual}
 										</TableCell>
 									</TableRow>
@@ -175,9 +175,11 @@ export function EstimateAndActual({
 									<TableCell className="min-w-40 whitespace-normal">
 										<WorkLink id={workItem.id} title={workItem.title} />
 									</TableCell>
-									<TableCell className="text-right">{estimate}</TableCell>
+									<TableCell className="text-right tabular-nums">
+										{estimate}
+									</TableCell>
 									<TableCell
-										className={`text-right ${
+										className={`text-right tabular-nums ${
 											actual > estimate * 2 ? "text-kumo-warning" : ""
 										}`}
 									>
