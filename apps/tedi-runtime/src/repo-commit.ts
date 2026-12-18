@@ -30,7 +30,10 @@ import {
 	RepoUnsafeRefError,
 	RepoStaleRevisionError,
 } from "./repo-errors";
-import { REPO_COMMIT_SUMMARY_PATH_CAP } from "./repo-commit-fence";
+import {
+	parseRepoCommitLedgerChanges,
+	REPO_COMMIT_SUMMARY_PATH_CAP,
+} from "./repo-commit-fence";
 
 export { classifyRepoCommitRisk, REPO_COMMIT_WRITE_KIND };
 
@@ -240,25 +243,11 @@ export async function executeRepoCommitFromLedger(args: {
 }): Promise<RepoCommitExecuteResult> {
 	const { deps, row } = args;
 
-	let changeSet: RepoCommitChangeSet;
-	try {
-		const parsed: unknown = JSON.parse(row.changesJson);
-		if (
-			!parsed ||
-			typeof parsed !== "object" ||
-			!Array.isArray((parsed as Record<string, unknown>).changes)
-		) {
-			return {
-				ok: false,
-				error: "Malformed changesJson in ledger row",
-				code: "invalid_changes_json",
-			};
-		}
-		changeSet = parsed as RepoCommitChangeSet;
-	} catch {
+	const changes = parseRepoCommitLedgerChanges(row.changesJson);
+	if (!changes) {
 		return {
 			ok: false,
-			error: "Failed to parse changesJson",
+			error: "Malformed changesJson in ledger row",
 			code: "invalid_changes_json",
 		};
 	}
@@ -298,7 +287,7 @@ export async function executeRepoCommitFromLedger(args: {
 			baseRef: row.baseRef,
 			branch: row.branch,
 			message: row.message,
-			changes: changeSet.changes,
+			changes,
 			token: pat,
 			revisionExpectation,
 		});

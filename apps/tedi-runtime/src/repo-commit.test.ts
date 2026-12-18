@@ -476,23 +476,36 @@ const SECRET_PAT = ["ghp", "SECRETPAT_MUST_NOT_LEAK_abcdefgh"].join("_");
 
 // 3j. Malformed changesJson → invalid_changes_json
 {
-	const badRow: RepoCommitLedgerRow = {
-		...VALID_ROW,
-		changesJson: "not-json-{{{",
-	};
+	let commitCalls = 0;
 	const deps: RepoCommitDeps = {
 		decryptPat: async () => SECRET_PAT,
 		commitRepoChanges: async () => {
+			commitCalls++;
 			throw new Error("unreachable");
 		},
 		openPullRequest: async () => {
 			throw new Error("unreachable");
 		},
 	};
-	const result = await executeRepoCommitFromLedger({ deps, row: badRow });
-	assert.ok(!result.ok);
-	if (result.ok) throw new Error("unreachable");
-	assert.equal(result.code, "invalid_changes_json");
+	for (const changesJson of [
+		"not-json-{{{",
+		JSON.stringify({ changes: [{ path: 1, content: "x" }] }),
+		JSON.stringify({
+			...JSON.parse(VALID_ROW.changesJson),
+			changes: [
+				{ path: "src/delete.ts", content: null },
+				{ path: "src/foo.ts", content: 1 },
+			],
+		}),
+	]) {
+		const result = await executeRepoCommitFromLedger({
+			deps,
+			row: { ...VALID_ROW, changesJson },
+		});
+		assert.ok(!result.ok);
+		assert.equal(result.code, "invalid_changes_json");
+	}
+	assert.equal(commitCalls, 0);
 }
 
 // ── parseRepoCommitWritePayload caps (defense-in-depth at the parse boundary) ──
