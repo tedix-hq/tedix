@@ -1,6 +1,7 @@
 import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { BaseContext } from "../orpc";
+import { createError, ErrorCodes, type BaseContext } from "../orpc";
+import * as homeConversationAccess from "./kernel/kernel-event-rows";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import {
 	ORG_ID,
@@ -120,6 +121,56 @@ describe("kernel runtime router: conversations", () => {
 				limit: 1,
 			}),
 		).rejects.toThrow(/Access denied/);
+	});
+
+	it("returns the remaining message matches when a conversation disappears during search", async () => {
+		const db = createKernelRuntimeDb();
+		const missing = normalizeKernelConversationInsert({
+			organizationId: ORG_ID,
+			conversationId: "home:missing",
+			origin: "human",
+		});
+		const visible = normalizeKernelConversationInsert({
+			organizationId: ORG_ID,
+			conversationId: "home:visible",
+			workspaceId: "workspace-1",
+			origin: "human",
+		});
+		db.conversationIndexRows.push(missing, visible);
+		for (const { conversationId } of [missing, visible]) {
+			db.events.push(
+				normalizeKernelRuntimeEventInsert({
+					id: `${conversationId}:message`,
+					organizationId: ORG_ID,
+					conversationId,
+					kind: "message.received",
+					delta: "The lighthouse is open.",
+				}),
+			);
+		}
+		const access = vi
+			.spyOn(homeConversationAccess, "ensureHomeConversationAccess")
+			.mockImplementation(async (_context, { conversationId }) => {
+				if (conversationId === missing.conversationId) {
+					throw createError(ErrorCodes.NOT_FOUND, "Conversation not found");
+				}
+				return visible;
+			});
+		try {
+			const client = createKernelRuntimeClient(createContext(db));
+			const page = await client.listConversations({ search: "lighthouse" });
+
+			expect(
+				page.conversations.map(({ id, match }) => ({ id, match })),
+			).toEqual([
+				{ id: visible.conversationId, match: "The lighthouse is open." },
+			]);
+			expect(
+				access.mock.calls.map(([, input]) => input.conversationId),
+			).toEqual([visible.conversationId, missing.conversationId]);
+		} finally {
+			access.mockRestore();
+		}
 	});
 
 	it("serves Home conversations from the durable index once backfilled", async () => {

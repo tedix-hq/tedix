@@ -274,20 +274,25 @@ export async function listKernelConversationsFromIndex(
 					).length
 				)
 					continue;
-				try {
-					await ensureHomeConversationAccess(context, {
-						organizationId: input.organizationId,
-						conversationId: id,
-						required: "read",
-					});
-				} catch (error) {
-					if (
-						error instanceof Error &&
-						"code" in error &&
-						error.code === "FORBIDDEN"
-					)
-						continue;
-					throw error;
+				if (
+					id !== selected?.conversationId &&
+					!authorizedWorkspaceConversations.has(id)
+				) {
+					try {
+						await ensureHomeConversationAccess(context, {
+							organizationId: input.organizationId,
+							conversationId: id,
+							required: "read",
+						});
+					} catch (error) {
+						if (
+							error instanceof Error &&
+							"code" in error &&
+							(error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
+						)
+							continue;
+						throw error;
+					}
 				}
 				matches.set(id, sentence);
 			}
