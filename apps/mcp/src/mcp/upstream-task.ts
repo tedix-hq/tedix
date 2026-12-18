@@ -19,8 +19,12 @@
  * the same way. No token is stored on the row.
  */
 
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { sanitizeUntrustedValue } from "@tedix/mcp-shared/content-sanitize";
 import { McpTaskError, type McpTaskState } from "@tedix/mcp-shared/tasks";
+import { redactByPaths } from "./handlers/path-utils";
+import { readToolConfigExtension } from "./tool-config-extensions";
 import { upstreamTaskCallTarget } from "./upstream-task-call";
 import { stringField, taskStatus } from "./upstream-task-ids";
 import {
@@ -130,7 +134,7 @@ async function callUpstreamTask(
 	taskId: string,
 	method: UpstreamTaskMethod,
 	extraParams?: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
+): Promise<{ result: Record<string, unknown>; config: ToolConfig }> {
 	const { route, config } = await readUpstreamTaskRoute(input, taskId);
 	const { url, headers, fetcher, modernOnly } = await upstreamTaskCallTarget(
 		input,
@@ -157,7 +161,7 @@ async function callUpstreamTask(
 			{ taskId: route.upstreamTaskId, ...extraParams },
 		);
 		if (!outcome.ok) throw taskOutcomeError(taskId, outcome);
-		return outcome.result;
+		return { result: outcome.result, config };
 	} finally {
 		clearTimeout(timer);
 	}
@@ -168,8 +172,20 @@ export async function getUpstreamTaskState(
 	input: UpstreamTaskHandlerInput,
 	taskId: string,
 ): Promise<McpTaskState> {
-	const result = await callUpstreamTask(input, taskId, "tasks/get");
-	return upstreamTaskResultToState(taskId, result);
+	const { result, config } = await callUpstreamTask(input, taskId, "tasks/get");
+	const state = upstreamTaskResultToState(taskId, result);
+	if (state.result) {
+		state.result = sanitizeUntrustedValue(state.result) as Record<
+			string,
+			unknown
+		>;
+		// Mask after sanitizing so HTML stripping leaves the <redacted> marker intact.
+		redactByPaths(
+			state.result,
+			readToolConfigExtension(config, "responseRedact"),
+		);
+	}
+	return state;
 }
 
 /** `tasks/update` (MRTR input responses) for a gateway task id. */

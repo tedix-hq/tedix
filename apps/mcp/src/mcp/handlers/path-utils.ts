@@ -90,6 +90,16 @@ export function redactByPath(obj: Record<string, unknown>, path: string): void {
 	visit(obj, 0);
 }
 
+/** Apply the configured response redaction paths in place. */
+export function redactByPaths(value: unknown, paths: unknown): void {
+	if (!Array.isArray(paths) || value == null || typeof value !== "object")
+		return;
+	for (const path of paths) {
+		if (typeof path === "string")
+			redactByPath(value as Record<string, unknown>, path);
+	}
+}
+
 /**
  * Set a value on a nested object using dot-path notation, creating intermediate objects as needed.
  * e.g., setByPath(obj, "price.formatted", "$9.99") => obj.price.formatted = "$9.99"

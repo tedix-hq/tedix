@@ -8,7 +8,7 @@ import {
 	type DocsFileObservationReceipt,
 } from "@tedix/mcp-shared/read-observation-receipt";
 import { readToolConfigExtension } from "./tool-config-extensions";
-import { getByPath, redactByPath } from "./handlers/path-utils";
+import { getByPath, redactByPaths } from "./handlers/path-utils";
 import type { ToolExecutionContext, RpcToolResult } from "./handler";
 import type { McpTransportConnection } from "./mcp-transport-connect";
 import type { UpstreamCallToolResult } from "./mcp-transport-call";
@@ -130,14 +130,7 @@ export async function shapeMcpTransportResult(
 	// Used to scrub credential leaks from upstream MCP responses (e.g.
 	// firecrawl_browser_list returning tokenized session URLs even for
 	// destroyed sessions).
-	const redactPaths = readToolConfigExtension(config, "responseRedact");
-	if (Array.isArray(redactPaths) && data != null && typeof data === "object") {
-		for (const path of redactPaths) {
-			if (typeof path === "string") {
-				redactByPath(data as Record<string, unknown>, path);
-			}
-		}
-	}
+	redactByPaths(data, readToolConfigExtension(config, "responseRedact"));
 
 	if (
 		usesInternalTediServiceBinding &&

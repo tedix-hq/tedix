@@ -15,6 +15,10 @@ vi.mock("./generic-task-store", async (importOriginal) => {
 });
 
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import {
+	MCP_CLIENT_CAPABILITIES_META_KEY,
+	MCP_TASKS_EXTENSION,
+} from "@tedix/mcp-shared/protocol";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import type { McpTaskState } from "@tedix/mcp-shared/tasks";
 import { mountMcp } from "@tedix/mcp-shared/transport";
@@ -201,6 +205,57 @@ describe("upstream task state", () => {
 });
 
 describe("aggregate tasks/* — upstream routing", () => {
+	it("redacts configured fields and sanitizes text in a completed tasks/get response", async () => {
+		staticAuthSnapshot();
+		serveTaskUpstream({
+			taskState: {
+				taskId: UPSTREAM_TASK_ID,
+				status: "completed",
+				result: { x: { token: "fixture-token", label: "Re\u200Bport" } },
+			},
+		});
+		const taskHandlers = aggregateHandlers({
+			tools: [
+				{
+					toolId: "export_report",
+					config: { ...mcpToolConfig(), responseRedact: ["x.token"] },
+				},
+			],
+		});
+		const response = await mountMcp(
+			createMcpServer({ name: "gateway", version: "1" }),
+			new Request("https://gateway.example.com/mcp", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Accept: "application/json, text/event-stream",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method: "tasks/get",
+					params: {
+						taskId: GATEWAY_TASK_ID,
+						_meta: {
+							[MCP_CLIENT_CAPABILITIES_META_KEY]: {
+								extensions: { [MCP_TASKS_EXTENSION]: {} },
+							},
+						},
+					},
+				}),
+			}),
+			{ route: null, taskHandlers },
+		);
+
+		expect(await response.json()).toMatchObject({
+			result: {
+				taskId: GATEWAY_TASK_ID,
+				status: "completed",
+				result: { x: { token: "<redacted>", label: "Report" } },
+			},
+		});
+	});
+
 	it("loads the owning definition per call and refuses a removed tool before contacting upstream", async () => {
 		staticAuthSnapshot();
 		const { taskHandlers } = serveTaskUpstream({});
