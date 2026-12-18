@@ -1,8 +1,5 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import {
-	computeManagedAssignmentsForTedi,
-	resolveTediScopes,
-} from "@tedix/auth/app-assignment-policy";
+import { computeManagedAssignmentsForTedi } from "@tedix/auth/app-assignment-policy";
 import type { DbClient } from "@tedix/db/client";
 import type {
 	CacheTrace,
@@ -46,6 +43,7 @@ import {
 	type DelegationEntrustmentProjection,
 	loadTediEntrustments,
 } from "./tedi-entrustments";
+import { deriveScopeGroups } from "./tedi-scope-groups";
 
 /** Bounded planner projection. App assignments are configuration hints, not FGA grants. */
 export interface TediCapabilityCard {
@@ -146,65 +144,7 @@ export interface TediCapabilityCard {
 }
 
 const APPS_CAP = 12;
-const SCOPE_GROUPS_CAP = 12;
 const SKILLS_CAP = 12;
-
-/**
- * Coarsen a capability scope into a stable group token. The tedi profile scope
- * set is already coarse (`mcp:tedis`, `mcp:apps`, …) and passes through. A
- * `tedi:<category>.<action>` form (used elsewhere in the scope vocabulary) is
- * folded to `<category>:<action>`. App capability flags (`deploy`, `checkout`,
- * …) pass through as-is.
- */
-function coarsenScope(scope: string): string {
-	const mcpGranular = scope.match(
-		/^(mcp:[a-z0-9-]+)\.(?:read|write|admin)$/,
-	)?.[1];
-	if (mcpGranular) return mcpGranular;
-	const stripped = scope.startsWith("tedi:")
-		? scope.slice("tedi:".length)
-		: scope;
-	return stripped.replace(".", ":");
-}
-
-/**
- * Derive coarse scope groups from the tedi's capability profile scope set plus
- * the capability flags of its assigned apps. Deduped + capped.
- */
-function deriveScopeGroups(
-	mcpCapabilityProfile: string | null,
-	assignedApps: App[],
-): string[] {
-	const groups = new Set<string>();
-
-	for (const scope of resolveTediScopes(mcpCapabilityProfile)) {
-		groups.add(coarsenScope(scope));
-	}
-
-	for (const app of assignedApps) {
-		const caps = app.metadata?.capabilities;
-		if (!caps || typeof caps !== "object") continue;
-		if (typeof caps.vertical === "string" && caps.vertical.length > 0) {
-			groups.add(caps.vertical);
-		}
-		for (const [key, value] of Object.entries(caps)) {
-			if (key === "vertical") continue;
-			if (value === true) {
-				groups.add(key);
-				continue;
-			}
-			if (
-				value &&
-				typeof value === "object" &&
-				(value as { enabled?: unknown }).enabled === true
-			) {
-				groups.add(key);
-			}
-		}
-	}
-
-	return [...groups].slice(0, SCOPE_GROUPS_CAP);
-}
 
 /**
  * Build capability cards from batched, organization-scoped reads.

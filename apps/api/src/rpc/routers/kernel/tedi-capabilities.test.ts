@@ -438,7 +438,7 @@ describe("getTediCapabilityCards", () => {
 		});
 	});
 
-	it("degrades to the thin card (empty skills, no throw) when a batch read fails", async () => {
+	it("preserves scope groups when the skill batch read fails", async () => {
 		const db = makeStubDb({
 			tedis: [
 				{
@@ -455,6 +455,8 @@ describe("getTediCapabilityCards", () => {
 		const cards = await getTediCapabilityCards(db, "org-1");
 		expect(cards).toHaveLength(1);
 		expect(cards[0]!.skills).toEqual([]);
+		expect(cards[0]!.scopeGroups).toContain("mcp:tedis");
+		expect(cards[0]!.scopeGroups).not.toContain("mcp:tedis.read");
 		expect(cards[0]!.availability).toBe("running");
 		expect(cards[0]!.requiresApproval).toBe(true);
 	});
