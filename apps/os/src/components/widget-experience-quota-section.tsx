@@ -40,15 +40,21 @@ export function ExperienceQuotaSection({
 					<Input
 						id={`${ids}-${key}`}
 						type="number"
+						min={1}
+						step={1}
+						inputMode="numeric"
 						aria-label={label}
 						placeholder={String(fallback)}
 						value={quotaFieldValue(draft.turnQuota?.[key])}
-						onChange={(event) =>
-							edit(
-								"turnQuota",
-								withQuotaField(draft.turnQuota, key, event.target.value),
-							)
-						}
+						onChange={(event) => {
+							if (event.currentTarget.validity.badInput) return;
+							const next = withQuotaField(
+								draft.turnQuota,
+								key,
+								event.currentTarget.value,
+							);
+							if (next !== draft.turnQuota) edit("turnQuota", next);
+						}}
 					/>
 					<span className="font-normal text-kumo-subtle type-tedix-body">
 						{help}

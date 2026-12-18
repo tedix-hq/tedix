@@ -145,9 +145,8 @@ export function quotaFieldValue(value: number | undefined): string {
 }
 
 /**
- * Empty clears the field so the platform default applies; a cleared quota
- * drops the whole key. A non-numeric or fractional entry is kept as a failing
- * draft (NaN or the decimal) so the schema blocks publishing with a message.
+ * Ignore invalid edits. Clearing a field restores its platform default;
+ * clearing the last field removes the quota override.
  */
 export function withQuotaField(
 	quota: TurnQuota | undefined,
@@ -155,7 +154,12 @@ export function withQuotaField(
 	raw: string,
 ): TurnQuota | undefined {
 	const next: TurnQuota = { ...quota };
-	if (raw.trim() === "") delete next[key];
-	else next[key] = Number(raw);
-	return Object.keys(next).length === 0 ? undefined : next;
+	if (raw.trim() === "") {
+		delete next[key];
+		return Object.keys(next).length === 0 ? undefined : next;
+	}
+	const value = Number(raw);
+	if (!Number.isInteger(value) || value < 1) return quota;
+	next[key] = value;
+	return next;
 }

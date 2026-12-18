@@ -144,6 +144,27 @@ it("preserves drafts across refresh and failed publish, then reports saved state
 	expect(button("Publish changes").disabled).toBe(true);
 });
 
+it("ignores invalid quota edits and lets a cleared field go back to the default", async () => {
+	const { host, change, button } = await mount();
+	const label = "Turns per visitor per hour";
+	const input = host.querySelector<HTMLInputElement>(
+		`[aria-label="${label}"]`,
+	)!;
+	for (const invalid of ["0", "-3", "1.5"]) {
+		await change(label, invalid);
+		expect(input.value).toBe("");
+	}
+	expect(button("Publish changes").disabled).toBe(true);
+
+	await change(label, "12");
+	await change(label, "1.5");
+	expect(input.value).toBe("12");
+	expect(button("Publish changes").disabled).toBe(false);
+
+	await change(label, "");
+	expect(button("Publish changes").disabled).toBe(true);
+});
+
 it("preserves unrelated fresh fields and rejects observed same-field conflicts", () => {
 	expect(
 		mergeExperienceDraft(
