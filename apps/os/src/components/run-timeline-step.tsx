@@ -208,7 +208,9 @@ export function RunTimelineStep({
 			<MetricGrid columns={2} appearance="bounded">
 				<MetricItem
 					label="Started"
-					value={event.startedAt ? absoluteTime(event.startedAt) : "Unknown"}
+					value={
+						event.startedAt ? absoluteTime(event.startedAt) : "Not recorded"
+					}
 				/>
 				<MetricItem
 					label="Finished"

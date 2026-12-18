@@ -98,7 +98,7 @@ export function RunTimelineChart({
 			<MetricGrid columns={5} appearance="bounded" aria-label="Run summary">
 				<MetricItem
 					label="Elapsed"
-					value={formatDurationMs(elapsed) ?? "Unknown"}
+					value={formatDurationMs(elapsed) ?? "Not recorded"}
 				/>
 				<MetricItem
 					label="Calls succeeded"
