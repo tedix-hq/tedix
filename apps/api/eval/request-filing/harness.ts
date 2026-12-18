@@ -159,8 +159,8 @@ export async function runFilingCase(test: FilingCase): Promise<ArmOutcome[]> {
 		await runArm("baseline", test, baselineCalls, (db) =>
 			baselineAutoFileRequests(db, baselineModel, owner),
 		),
-		await runArm("candidate", test, candidateCalls, (db) =>
-			autoFileRequests(db, candidateModel, owner),
-		),
+		await runArm("candidate", test, candidateCalls, async (db) => {
+			await autoFileRequests(db, candidateModel, owner);
+		}),
 	];
 }

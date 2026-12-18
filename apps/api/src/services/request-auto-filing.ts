@@ -2,6 +2,7 @@ import * as z from "zod";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { type AgentSessionRequestOwner } from "@tedix/db/queries/agent-session-requests";
 import { updateAgentSessionRequests } from "@tedix/db/queries/agent-session-turn-reads";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { attentionProjectBriefs } from "@tedix/db/queries/work-attention";
 import { getWorkAgentSession } from "@tedix/db/queries/work-agent-sessions";
 import {
@@ -73,8 +74,13 @@ export async function autoFileRequests(
 		listSharedFilingExamples(db, owner.organizationId),
 	]);
 	// attentionProjectBriefs returns at most 201 rows; never choose from a partial portfolio.
-	if (projects.length >= 201)
-		throw new Error("Request filing inventory may be truncated");
+	const inventoryTruncated = projects.length >= 201;
+	if (inventoryTruncated) {
+		console.warn("request_filing.inventory_may_be_truncated", {
+			organizationId: owner.organizationId,
+		});
+	}
+	const filingRows = inventoryTruncated ? [] : rows.slice(0, limit);
 	const corrections = [...sharedExamples, ...history]
 		.filter((e) => e.eventKind === "edited")
 		.slice(0, 80)
@@ -325,7 +331,7 @@ export async function autoFileRequests(
 			workItemId: requestedWork?.id,
 		});
 	}
-	for (const row of rows.slice(0, limit)) {
+	for (const row of filingRows) {
 		try {
 			await fileRequest(row);
 		} catch (error) {
@@ -350,19 +356,29 @@ export async function autoFileRequests(
 			continue;
 		const sourceIntentId = `request-filing:${row.id}`;
 		try {
+			const projectId = row.projectId!;
+			const project = projects.find((candidate) => candidate.id === projectId);
+			let objectiveId = project?.objectiveId;
+			if (!project && inventoryTruncated) {
+				const filedProject = await getProjectByIdForOrganization(
+					db,
+					owner.organizationId,
+					projectId,
+				);
+				if (filedProject?.status === "active")
+					objectiveId = filedProject.objectiveId;
+			}
 			await createWorkItem(db, {
 				id: crypto.randomUUID(),
 				orgId: owner.organizationId,
 				title: row.text.slice(0, 160),
 				description: `${row.text}\n\nFiled automatically: ${String(metadata?.reason ?? "")}${metadata?.factoryProposal ? "\nFactory proposal: review the recurring workflow before enabling execution." : ""}`,
-				projectId: row.projectId!,
+				projectId,
 				accountableOwnerType: "user",
 				accountableOwnerId: owner.userId,
 				sourceIntentId,
 				sourceSessionKey: `${row.harness}:${row.sessionKey}`,
-				objectiveId:
-					projects.find((p) => p.id === row.projectId)?.objectiveId ??
-					undefined,
+				objectiveId: objectiveId ?? undefined,
 				provenance: { source: "request-ledger", requestId: row.id },
 				createdAt: owner.now,
 			});
@@ -376,4 +392,5 @@ export async function autoFileRequests(
 				throw error;
 		}
 	}
+	return { inventoryTruncated };
 }

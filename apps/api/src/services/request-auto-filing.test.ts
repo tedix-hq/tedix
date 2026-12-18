@@ -164,6 +164,52 @@ describe("automatic filing", () => {
 			).toMatchObject({ disposition: "proposed", projectId: "project-docs" });
 		}
 	});
+	it("recovers Work from filed rows with 201 projects without filing new rows", async () => {
+		const { db, row, model } = await fixture();
+		for (let index = 0; index < 200; index++) {
+			await db.insert(projects).values({
+				id: `project-${index}`,
+				orgId: owner.organizationId,
+				key: `P${index}`,
+				name: `Project ${index}`,
+				createdAt: now,
+			});
+		}
+		await recordRequestFiling(db, {
+			...owner,
+			row,
+			projectId: "project-docs",
+			by: "auto",
+			confidence: 0.9,
+			reason: "Matches the installation brief",
+			actionable: true,
+			now,
+		});
+		const [unfiled] = await recordAgentSessionRequests(db, {
+			...owner,
+			harness: "codex",
+			sessionKey: "session-example",
+			sourceKey: "next-prompt",
+			sourceAt: now,
+			now,
+			requests: [{ kind: "request", text: "Update the API guide" }],
+		});
+
+		await autoFileRequests(db, model, { ...owner, now });
+		await autoFileRequests(db, model, { ...owner, now });
+
+		expect(model).not.toHaveBeenCalled();
+		expect(model.chooseProject).not.toHaveBeenCalled();
+		expect(
+			(await listAgentSessionRequests(db, owner)).find(
+				(request) => request.id === unfiled!.id,
+			),
+		).toMatchObject({ projectId: null });
+		expect(await listRequestFilings(db, owner)).toHaveLength(1);
+		expect(await db.select().from(workItems)).toMatchObject([
+			{ projectId: "project-docs", sourceIntentId: `request-filing:${row.id}` },
+		]);
+	});
 	it("retains captured requests after a foreign project choice", async () => {
 		const { db, row, model } = await fixture();
 		model.chooseProject = async () => ({

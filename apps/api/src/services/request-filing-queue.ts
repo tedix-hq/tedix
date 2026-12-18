@@ -81,7 +81,7 @@ export async function processRequestFilingQueue(
 		}),
 		owner.organizationId,
 	);
-	await autoFileRequests(
+	const { inventoryTruncated } = await autoFileRequests(
 		db,
 		model,
 		{
@@ -96,7 +96,7 @@ export async function processRequestFilingQueue(
 		await import("./decision-filing-reviews");
 	await materializeFilingReviews(db, owner);
 	if (
-		(await hasUnfiledRequests(db, owner)) ||
+		(!inventoryTruncated && (await hasUnfiledRequests(db, owner))) ||
 		(await pendingFilingLessons(db, owner)).length
 	)
 		await enqueueRequestFiling(env, owner);
