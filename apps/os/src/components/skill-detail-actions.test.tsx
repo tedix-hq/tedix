@@ -1,0 +1,92 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+import { SkillActionDialogs } from "./skill-action-dialogs";
+import { SkillPrimaryAction } from "./skill-primary-action";
+import { useSkillActions } from "./use-skill-actions";
+
+vi.mock("@tanstack/react-router", () => ({
+	Link: () => null,
+	useNavigate: () => vi.fn(),
+	useSearch: () => false,
+}));
+vi.mock("@/lib/api", () => ({ osApi: {} }));
+vi.mock("@/lib/os-query-options", () => ({ osQueryKeys: {} }));
+vi.mock("@/lib/query-options/skills", () => ({
+	skillCatalogQueryOptions: () => ({
+		queryKey: ["skills"],
+		queryFn: async () => ({ entries: [] }),
+	}),
+}));
+vi.mock("@/lib/query-options/tedis", () => ({
+	tediRosterQueryOptions: () => ({
+		queryKey: ["tedis"],
+		queryFn: async () => ({ data: [] }),
+	}),
+}));
+vi.mock("@/lib/tedi-permissions", () => ({
+	useCanManageTedis: () => true,
+}));
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const skill: SkillEntry = {
+	id: "draft",
+	organizationId: "example-org",
+	title: "Draft workflow",
+	content: "Run the example workflow.",
+	revision: 2,
+	lifecycleState: "draft",
+	paceLayer: "innovation",
+	visibility: "org",
+	successCount: 0,
+	failureCount: 0,
+	files: { "scripts/workflow.ts": "export default {}" },
+};
+
+function SkillActionsHarness() {
+	const actions = useSkillActions({
+		skillId: skill.id,
+		skill,
+		usedBy: undefined,
+		draft: null,
+		isDraft: true,
+		isOwnerOrAdmin: true,
+		canTurnBackOn: true,
+	});
+	return (
+		<>
+			<SkillPrimaryAction actions={actions} />
+			<SkillActionDialogs skill={skill} actions={actions} />
+		</>
+	);
+}
+
+it("opens the certification dialog from an executable draft's primary action", async () => {
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	const client = new QueryClient();
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<SkillActionsHarness />
+				</QueryClientProvider>,
+			);
+		});
+		const testRun = [...container.querySelectorAll("button")].find(
+			(button) => button.textContent === "Test run",
+		);
+		expect(testRun).toBeDefined();
+		await act(async () => testRun?.click());
+		const dialog = document.body.querySelector('[role="dialog"]');
+		expect(dialog?.textContent).toContain("Test run of Draft workflow");
+		expect(dialog?.textContent).toContain("Runs revision 2 once as a test");
+	} finally {
+		await act(async () => root.unmount());
+		container.remove();
+	}
+});

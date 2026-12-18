@@ -1,13 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Outlet, useParams, useRouterState } from "@tanstack/react-router";
 import { DetailLayout } from "@/components/kumo/page-shell";
-import {
-	SkillActionDialogs,
-	SkillActionFeedback,
-	SkillActionMenu,
-	SkillPrimaryAction,
-	useSkillActions,
-} from "@/components/skill-detail-actions";
+import { SkillActionDialogs } from "@/components/skill-action-dialogs";
+import { SkillActionFeedback } from "@/components/skill-action-feedback";
+import { SkillActionMenu } from "@/components/skill-action-menu";
 import {
 	SkillDetailSummary,
 	SkillDetailUnavailable,
@@ -20,8 +16,10 @@ import {
 	activeSkillTab,
 	SkillDetailTabs,
 } from "@/components/skill-detail-tabs";
+import { SkillPrimaryAction } from "@/components/skill-primary-action";
 import { RunAgainContext } from "@/components/skill-runs-page";
 import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
+import { useSkillActions } from "@/components/use-skill-actions";
 import { skillDetailQueryOptions } from "@/lib/query-options/skills";
 
 export function SkillDetailPending() {
