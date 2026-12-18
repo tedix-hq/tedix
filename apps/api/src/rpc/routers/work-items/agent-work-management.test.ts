@@ -351,8 +351,7 @@ describe("verified native artifact completion", () => {
 				currentRevisionId: revisionId,
 			});
 			// A stored revision carries the pointer and digest of its body bytes.
-			const storedRevision = async (content: unknown) => {
-				const body = JSON.stringify(content);
+			const storedRevision = async (body: string) => {
 				const contentSha256 = await sha256Hex(body);
 				return {
 					id: revisionId,
@@ -367,11 +366,13 @@ describe("verified native artifact completion", () => {
 			};
 			native.revision.mockResolvedValue(
 				await storedRevision(
-					canonicalizeOutputContent({
-						kind: "sheet",
-						columns: ["Result"],
-						rows: [["Verified"]],
-					}),
+					JSON.stringify(
+						canonicalizeOutputContent({
+							kind: "sheet",
+							columns: ["Result"],
+							rows: [["Verified"]],
+						}),
+					),
 				),
 			);
 			const gadget = { workspaceId, currentRevisionId: revisionId };
@@ -423,8 +424,13 @@ describe("verified native artifact completion", () => {
 					currentRevisionId: "newer",
 				});
 				await refuse(settle());
+				native.revision.mockResolvedValueOnce(await storedRevision("not JSON"));
+				await expect(settle()).rejects.toMatchObject({
+					code: "FORBIDDEN",
+					message: "The native sheet revision must contain a valid sheet.",
+				});
 				native.revision.mockResolvedValueOnce(
-					await storedRevision({ kind: "sheet" }),
+					await storedRevision(JSON.stringify({ kind: "sheet" })),
 				);
 			} else {
 				native.gadget.mockResolvedValueOnce({ ...gadget, status: "removed" });

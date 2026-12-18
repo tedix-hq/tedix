@@ -103,11 +103,16 @@ export async function artifactCloseoutProblem(
 		const { hydrateOutputRevision } =
 			await import("../../../services/os-output-revision-body-store");
 		const hydrated = await hydrateOutputRevision(revision);
-		const content = OsOutputContentSchema.safeParse(
-			JSON.parse(hydrated.content),
-		);
-		if (!content.success || content.data.kind !== "sheet")
-			return "The native sheet revision must contain a valid sheet.";
+		const invalidSheet =
+			"The native sheet revision must contain a valid sheet.";
+		let body: unknown;
+		try {
+			body = JSON.parse(hydrated.content);
+		} catch {
+			return invalidSheet;
+		}
+		const content = OsOutputContentSchema.safeParse(body);
+		if (!content.success || content.data.kind !== "sheet") return invalidSheet;
 		return;
 	}
 
