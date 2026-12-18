@@ -1,5 +1,6 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { RepositoryEventSchema } from "@tedix/api-contract/schemas/repository-observer";
+import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { coreTable } from "../core-store/client";
 import { anyIds, coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
@@ -165,7 +166,7 @@ export async function settleRecoveredRepositoryShipObservations(
 	}).catch((error: unknown) =>
 		console.warn("[production-verification] release pass failed", {
 			orgId: p.orgId,
-			error: error instanceof Error ? error.message : String(error),
+			exception: exceptionTopology(error),
 		}),
 	);
 	return db
