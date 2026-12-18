@@ -13,7 +13,7 @@ import {
 	mirrorTurnToLedger,
 	readLedgerConversation,
 } from "./ledger-mirror";
-import { LEDGER_OUTBOX_REDRIVE_SECONDS } from "./runtime-event-outbox";
+import { LEDGER_OUTBOX_REDRIVE_SECONDS } from "./runtime-event-outbox-queue";
 import {
 	logTediRuntimeDiagnostic,
 	logTediRuntimeFailure,

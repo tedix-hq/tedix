@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import {
+	RuntimeEventOutbox,
+	type RuntimeEventSink,
+} from "./runtime-event-outbox";
+import {
 	LEDGER_OUTBOX_PREFIX,
 	type LedgerOutboxEntry,
 	OBSERVATIONAL_MAX_REDRIVES,
 	OBSERVATIONAL_PENDING_CAP,
-	RuntimeEventOutbox,
-	type RuntimeEventSink,
-} from "./runtime-event-outbox";
+} from "./runtime-event-outbox-queue";
 import {
 	type DerivedRuntimeEventSink,
 	K2PublishError,

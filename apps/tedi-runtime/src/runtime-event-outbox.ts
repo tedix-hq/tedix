@@ -45,42 +45,13 @@ import {
 	type DerivedRuntimeEventSink,
 	K2PublishError,
 } from "./k2-derived-events";
-import { runtimeFailureClasses } from "./runtime-failure-log";
-
-/** DO-storage prefix for ledger events awaiting durable publication. */
-export const LEDGER_OUTBOX_PREFIX = "ledger-outbox:";
-const BLOCKED_PREFIX = "ledger-delivery-blocked:";
-/** DO-storage prefix for tool calls whose completion is not yet durable. */
-export const OPEN_CALL_PREFIX = "ledger-open-call:";
-const OUTBOX_PAGE_SIZE = 8;
-/** Spacing between outbox redrive sweeps (seconds). */
-export const LEDGER_OUTBOX_REDRIVE_SECONDS = 300;
-/** Terminal attempts before an explicit exhausted alert; evidence stays queued. */
-export const LEDGER_OUTBOX_MAX_REDRIVES = 24;
-/**
- * Observational attempts before an explicit exhausted alert. Exhausted rows remain
- * recoverable, retried once per scheduled sweep; terminals remain fenced behind them.
- */
-export const OBSERVATIONAL_MAX_REDRIVES = 6;
-/**
- * Ceiling on optional observations persisted while the API is unreachable.
- * Completed replies bypass this cap. Other overflow events are attempted in the
- * background without their payload in storage. An unresolved-delivery count is persisted
- * before such sends. Unconfirmed sends block terminal publication even after eviction.
- * Those markers require evidence repair before removal; execution must not replay.
- */
-export const OBSERVATIONAL_PENDING_CAP = 256;
-
-export interface LedgerOutboxEntry {
-	event: TediRuntimeEvent;
-	redrives: number;
-	firstDroppedAt: number;
-	/**
-	 * Absent means terminal — entries persisted before the observational lane
-	 * existed carry no class and must keep the long terminal budget.
-	 */
-	class?: "terminal" | "observational";
-}
+import { failureLog } from "./runtime-event-outbox-log";
+import {
+	type LedgerOutboxEntry,
+	OBSERVATIONAL_PENDING_CAP,
+	outboxKey,
+	RuntimeEventOutboxQueue,
+} from "./runtime-event-outbox-queue";
 
 export interface RuntimeEventSink {
 	recordRuntimeEvent(event: TediRuntimeEvent): Promise<unknown>;
@@ -117,51 +88,8 @@ export interface RuntimeEventOutboxRunSnapshot {
 	redriveActive: boolean;
 }
 
-/** Stable storage key; run filtering uses event.runId, never assumes an ID format. */
-export function outboxKey(event: TediRuntimeEvent): string {
-	return `${LEDGER_OUTBOX_PREFIX}${event.id ?? `${event.runId}:${event.sequence ?? 0}`}`;
-}
-
 function isTerminal(event: TediRuntimeEvent): boolean {
 	return ["run.completed", "run.failed", "run.canceled"].includes(event.kind);
-}
-
-/**
- * MCP (`<run>:tool.<n>.<phase>`) and native (`<run>:native-tool.<key>.<phase>`)
- * tool events share one call key. Durable Code Mode calls (`...:call:<seq>:<state>`)
- * legitimately stay open across evictions while paused and are not tracked.
- */
-function toolCallKey(event: TediRuntimeEvent): string | undefined {
-	if (!["tool.started", "tool.completed", "tool.failed"].includes(event.kind))
-		return undefined;
-	return /^(.+)\.(started|completed|failed)$/.exec(event.id ?? "")?.[1];
-}
-
-function interruptedFailure(
-	started: TediRuntimeEvent,
-	call: string,
-): TediRuntimeEvent {
-	const payload = (started.payload ?? {}) as Record<string, unknown>;
-	return {
-		...started,
-		id: `${call}.failed`,
-		kind: "tool.failed",
-		...(started.sequence !== undefined && { sequence: started.sequence + 1 }),
-		payload: {
-			...(payload.surface !== undefined && { surface: payload.surface }),
-			name: payload.name,
-			error:
-				"Interrupted: the runtime restarted before this tool call finished.",
-			interrupted: true,
-		},
-		createdAt: new Date().toISOString(),
-	} as TediRuntimeEvent;
-}
-
-function budgetFor(entry: LedgerOutboxEntry): number {
-	return entry.class === "observational"
-		? OBSERVATIONAL_MAX_REDRIVES
-		: LEDGER_OUTBOX_MAX_REDRIVES;
 }
 
 /** Every queued row that reaches the API logs once, so a failed publish can be matched to its recovery. */
@@ -176,28 +104,6 @@ function logRedriven(entry: LedgerOutboxEntry, via: "flush" | "sweep"): void {
 			redrives: entry.redrives + 1,
 		}),
 	);
-}
-
-/**
- * Cloudflare retired this object (deploy or memory limit) while the write was
- * in flight. Nothing more can be stored or sent from this isolate; the turn is
- * re-entered on a fresh one and durable rows are swept there. Logged apart
- * from genuine storage or API failures so those stay visible.
- */
-const ISOLATE_RESET_CLASSES: ReadonlySet<string> = new Set([
-	"reset because its code was updated",
-	"exceeded its memory limit",
-	"storage caused object to be reset",
-]);
-
-function failureLog(
-	error: unknown,
-	failed: string,
-	interrupted: string,
-): { _tr: string; messageClass?: string[]; exceptionNames?: string[] } {
-	const classes = runtimeFailureClasses(error);
-	const reset = classes.messageClass?.some((c) => ISOLATE_RESET_CLASSES.has(c));
-	return { _tr: reset ? interrupted : failed, ...classes };
 }
 
 function rpcStatus(error: unknown): { status?: number } {
@@ -218,7 +124,7 @@ export class RuntimeEventOutbox {
 	/** One saturation line per episode — an outage would otherwise log per step. */
 	private saturated = false;
 	private hydrated: Promise<void> | undefined;
-	private readonly blockedRuns = new Set<string>();
+	private readonly queue: RuntimeEventOutboxQueue;
 	private redriving: Promise<boolean> | undefined;
 	private readonly runQueues = new Map<string, Promise<unknown>>();
 	private publishDerivedAfterCanonical(event: TediRuntimeEvent): void {
@@ -252,16 +158,13 @@ export class RuntimeEventOutbox {
 	}
 	/** Read-only diagnostic; never redrives, publishes, or exposes event payloads. */
 	async inspectRun(runId: string): Promise<RuntimeEventOutboxRunSnapshot> {
-		const marker = await this.deps.storage.get<{
-			pending: number;
-			unknownDelivery?: boolean;
-		}>(`${BLOCKED_PREFIX}${runId}`);
+		const marker = await this.queue.getBlocker(runId);
 		let observational = 0;
 		let terminal = 0;
 		let oldestPendingAt: number | null = null;
 		let maxRedrives = 0;
 		const kinds: Record<string, number> = {};
-		for await (const [, entry] of this.entries(runId)) {
+		for await (const [, entry] of this.queue.entries(runId)) {
 			if (entry.class === "observational") observational++;
 			else terminal++;
 			kinds[entry.event.kind] = (kinds[entry.event.kind] ?? 0) + 1;
@@ -286,7 +189,7 @@ export class RuntimeEventOutbox {
 				marker?.unknownDelivery ? 1 : 0,
 				marker?.pending ?? 0,
 			),
-			blockedInMemory: this.blockedRuns.has(runId),
+			blockedInMemory: this.queue.isBlockedInMemory(runId),
 			inFlight: [...this.inflightRuns.values()].filter((id) => id === runId)
 				.length,
 			redriveActive: Boolean(this.redriving),
@@ -304,125 +207,19 @@ export class RuntimeEventOutbox {
 		return next;
 	}
 
-	/** Legacy storage keys need not include runId. Scan without caching payloads. */
-	private async *entries(runId?: string) {
-		let startAfter: string | undefined;
-		for (;;) {
-			const page = await this.deps.storage.list<LedgerOutboxEntry>({
-				prefix: LEDGER_OUTBOX_PREFIX,
-				startAfter,
-				limit: OUTBOX_PAGE_SIZE,
-				noCache: true,
-			});
-			for (const [key, entry] of page) {
-				startAfter = key;
-				if (runId === undefined || entry.event.runId === runId)
-					yield [key, entry] as const;
-			}
-			if (page.size < OUTBOX_PAGE_SIZE) return;
-		}
-	}
-
 	/**
 	 * Runs before this isolate persists any observation, so every open-call
 	 * record found here belongs to a discarded isolate.
 	 */
 	private async hydrate(): Promise<void> {
 		this.hydrated ??= (async () => {
-			for await (const [key] of this.entries()) this.persisted.add(key);
-			await this.closeInterruptedCalls();
+			for await (const [key] of this.queue.entries()) this.persisted.add(key);
+			await this.queue.closeInterruptedCalls(this.persisted);
 		})().catch((error) => {
 			this.hydrated = undefined;
 			throw error;
 		});
 		await this.hydrated;
-	}
-
-	private async closeInterruptedCalls(): Promise<void> {
-		for (;;) {
-			const page = await this.deps.storage.list<TediRuntimeEvent>({
-				prefix: OPEN_CALL_PREFIX,
-				limit: OUTBOX_PAGE_SIZE,
-				noCache: true,
-			});
-			for (const [openKey, started] of page) {
-				const call = openKey.slice(OPEN_CALL_PREFIX.length);
-				const [completed, failed] = await Promise.all([
-					this.deps.storage.get(`${LEDGER_OUTBOX_PREFIX}${call}.completed`),
-					this.deps.storage.get(`${LEDGER_OUTBOX_PREFIX}${call}.failed`),
-				]);
-				if (!completed && !failed) {
-					const event = interruptedFailure(started, call);
-					const key = outboxKey(event);
-					await Promise.all([
-						this.deps.storage.put<LedgerOutboxEntry>(
-							key,
-							{
-								event,
-								redrives: 0,
-								firstDroppedAt: Date.now(),
-								class: "observational",
-							},
-							{ noCache: true },
-						),
-						this.deps.storage.delete(openKey),
-					]);
-					this.persisted.add(key);
-					console.warn(
-						JSON.stringify({
-							_tr: "ledger_tool_call_interrupted",
-							tediId: started.tediId,
-							runId: started.runId,
-						}),
-					);
-				} else await this.deps.storage.delete(openKey);
-			}
-			if (page.size < OUTBOX_PAGE_SIZE) return;
-		}
-	}
-
-	private readonly markerQueues = new Map<string, Promise<void>>();
-	/** Reserve lost/unknown delivery before a non-durable send, including eviction. */
-	private async updateBlocked(
-		event: TediRuntimeEvent,
-		delta: 1 | -1,
-	): Promise<void> {
-		const run = event.runId ?? "";
-		const previous = this.markerQueues.get(run) ?? Promise.resolve();
-		const update = previous
-			.catch(() => {})
-			.then(async () => {
-				const key = `${BLOCKED_PREFIX}${run}`;
-				try {
-					const marker = await this.deps.storage.get<{
-						pending: number;
-						unknownDelivery?: boolean;
-					}>(key);
-					const pending = Math.max(0, (marker?.pending ?? 0) + delta);
-					if (pending > 0 || marker?.unknownDelivery)
-						await this.deps.storage.put(key, {
-							...marker,
-							pending,
-							reason: "observational_delivery_unknown",
-							at: Date.now(),
-						});
-					else await this.deps.storage.delete(key);
-				} catch {
-					// No durable proof can be manufactured during a storage failure.
-					this.blockedRuns.add(run);
-					console.error(
-						JSON.stringify({
-							_tr: "ledger_delivery_blocked",
-							runId: run,
-							tediId: event.tediId,
-							reason: "marker_storage_unavailable",
-						}),
-					);
-				}
-			});
-		this.markerQueues.set(run, update);
-		await update;
-		if (this.markerQueues.get(run) === update) this.markerQueues.delete(run);
 	}
 
 	/** Completed replies must survive delivery failure and precede the run terminal. */
@@ -464,7 +261,7 @@ export class RuntimeEventOutbox {
 		try {
 			await platform.recordRuntimeEvent(event);
 			this.publishDerivedAfterCanonical(event);
-			await this.deps.storage.delete(outboxKey(event));
+			await this.queue.remove(outboxKey(event));
 			this.persisted.delete(outboxKey(event));
 		} catch {
 			// The event is durable; schedule its redrive only after the immediate
@@ -473,7 +270,9 @@ export class RuntimeEventOutbox {
 		}
 	}
 
-	constructor(private readonly deps: RuntimeEventOutboxDeps) {}
+	constructor(private readonly deps: RuntimeEventOutboxDeps) {
+		this.queue = new RuntimeEventOutboxQueue(deps.storage);
+	}
 
 	/**
 	 * Observational lane. Returns as soon as the event is durable locally; the
@@ -500,7 +299,7 @@ export class RuntimeEventOutbox {
 		) {
 			this.persisted.add(key); // Reserve before await, across concurrent runs.
 			try {
-				await this.persistEvent(key, event, "observational");
+				await this.queue.persistEvent(key, event, "observational");
 				this.persisted.add(key);
 				durable = true;
 			} catch {
@@ -519,7 +318,7 @@ export class RuntimeEventOutbox {
 			);
 		}
 		if (durable) this.saturated = false;
-		else await this.updateBlocked(event, 1);
+		else await this.queue.updateBlocked(event, 1);
 		this.start(event, key, durable);
 	}
 
@@ -537,90 +336,20 @@ export class RuntimeEventOutbox {
 
 	private async persistTerminal(event: TediRuntimeEvent): Promise<void> {
 		const runId = event.runId ?? "";
-		if (this.blockedRuns.has(runId)) {
+		if (this.queue.isBlockedInMemory(runId)) {
 			// Storage may recover after both an observation and its blocker failed.
-			// Persist the blocker before a terminal can survive this isolate.
-			const previous = this.markerQueues.get(runId) ?? Promise.resolve();
-			const update = previous
-				.catch(() => {})
-				.then(async () => {
-					const markerKey = `${BLOCKED_PREFIX}${runId}`;
-					const marker = await this.deps.storage.get<{ pending: number }>(
-						markerKey,
-					);
-					await this.deps.storage.put(markerKey, {
-						...marker,
-						pending: Math.max(1, marker?.pending ?? 0),
-						unknownDelivery: true,
-						reason: "marker_storage_unavailable",
-						at: Date.now(),
-					});
-				});
-			this.markerQueues.set(runId, update);
-			await update;
-			if (this.markerQueues.get(runId) === update)
-				this.markerQueues.delete(runId);
+			await this.queue.persistBlocker(runId);
 		}
 		const key = outboxKey(event);
-		await this.persistEvent(key, event, "terminal");
+		await this.queue.persistEvent(key, event, "terminal");
 		this.persisted.add(key);
 		if (event.runId) await this.deps.onTerminal?.(event.runId);
-	}
-
-	private async persistEvent(
-		key: string,
-		event: TediRuntimeEvent,
-		lane: "terminal" | "observational",
-	): Promise<void> {
-		try {
-			const call = lane === "observational" ? toolCallKey(event) : undefined;
-			const openKey = call && `${OPEN_CALL_PREFIX}${call}`;
-			// The publisher already holds this payload. Do not keep another
-			// copy in the storage cache after the write lands. Writes issued
-			// without an await between them commit together.
-			await Promise.all([
-				this.deps.storage.put<LedgerOutboxEntry>(
-					key,
-					{ event, redrives: 0, firstDroppedAt: Date.now(), class: lane },
-					{ noCache: true },
-				),
-				openKey &&
-					(event.kind === "tool.started"
-						? this.deps.storage.put(openKey, event, { noCache: true })
-						: this.deps.storage.delete(openKey)),
-			]);
-		} catch (error) {
-			console.warn(
-				JSON.stringify({
-					...failureLog(
-						error,
-						"ledger_outbox_persist_failed",
-						"ledger_outbox_persist_interrupted",
-					),
-					component: "tedi-runtime",
-					tediId: event.tediId,
-					runId: event.runId,
-					kind: event.kind,
-					delivery:
-						lane === "terminal"
-							? "not_queued"
-							: "background_without_durability",
-					exception: exceptionTopology(error),
-				}),
-			);
-			throw error;
-		}
 	}
 
 	/** Recover a missing alarm without publishing evidence on the startup path. */
 	async ensureRedrive(): Promise<void> {
 		await this.hydrate();
-		const pending = await this.deps.storage.list({
-			prefix: LEDGER_OUTBOX_PREFIX,
-			limit: 1,
-			noCache: true,
-		});
-		if (pending.size > 0) await this.deps.scheduleRedrive();
+		if (await this.queue.hasPending()) await this.deps.scheduleRedrive();
 	}
 
 	/**
@@ -646,7 +375,7 @@ export class RuntimeEventOutbox {
 
 		let platform: RuntimeEventSink | null | undefined;
 		let remaining = false;
-		for await (const [key, entry] of this.entries(runId || undefined)) {
+		for await (const [key, entry] of this.queue.entries(runId || undefined)) {
 			// The terminal lane owns its own retry schedule; a flush must not burn
 			// its budget or block a settle behind a degraded API.
 			if (entry.class !== "observational") continue;
@@ -658,7 +387,7 @@ export class RuntimeEventOutbox {
 			try {
 				await platform.recordRuntimeEvent(entry.event);
 				this.publishDerivedAfterCanonical(entry.event);
-				await this.deps.storage.delete(key);
+				await this.queue.remove(key);
 				this.persisted.delete(key);
 				logRedriven(entry, "flush");
 			} catch {
@@ -669,12 +398,7 @@ export class RuntimeEventOutbox {
 			await this.deps.scheduleRedrive();
 			return false;
 		}
-		return runId
-			? !this.blockedRuns.has(runId) &&
-					!(await this.deps.storage.get(`${BLOCKED_PREFIX}${runId}`))
-			: this.blockedRuns.size === 0 &&
-					(await this.deps.storage.list({ prefix: BLOCKED_PREFIX, limit: 1 }))
-						.size === 0;
+		return !(await this.queue.hasBlocker(runId));
 	}
 
 	/**
@@ -703,14 +427,12 @@ export class RuntimeEventOutbox {
 			return true;
 		let platform: RuntimeEventSink | undefined;
 		let remaining = false;
-		for await (const [key, pending] of this.redriveEntries(runId)) {
+		for await (const [key, pending] of this.queue.redriveEntries(runId)) {
 			platform ??= (await this.deps.platform()) ?? undefined;
 			if (!platform) return true;
 			const sink = platform;
 			await this.serialize(pending.event.runId ?? "", async () => {
-				const entry = await this.deps.storage.get<LedgerOutboxEntry>(key, {
-					noCache: true,
-				});
+				const entry = await this.queue.get(key);
 				if (!entry) return;
 				if (
 					entry.class !== "observational" &&
@@ -722,53 +444,16 @@ export class RuntimeEventOutbox {
 				try {
 					await sink.recordRuntimeEvent(entry.event);
 					this.publishDerivedAfterCanonical(entry.event);
-					await this.deps.storage.delete(key);
+					await this.queue.remove(key);
 					this.persisted.delete(key);
 					logRedriven(entry, "sweep");
 				} catch (err) {
-					const redrives = entry.redrives + 1;
-					const budget = budgetFor(entry);
-					if (redrives === budget) {
-						console.error(
-							JSON.stringify({
-								_tr:
-									entry.class === "observational"
-										? "ledger_observational_exhausted"
-										: "ledger_terminal_exhausted",
-								kind: entry.event.kind,
-								tediId: entry.event.tediId,
-								runId: entry.event.runId,
-								redrives,
-								firstDroppedAt: entry.firstDroppedAt,
-								exception: exceptionTopology(err),
-							}),
-						);
-					}
-
-					await this.deps.storage.put<LedgerOutboxEntry>(
-						key,
-						{ ...entry, redrives: Math.min(redrives, budget) },
-						{ noCache: true },
-					);
+					await this.queue.recordFailedRedrive(key, entry, err);
 					remaining = true;
 				}
 			});
 		}
 		return remaining;
-	}
-
-	private async *redriveEntries(runId?: string) {
-		let hasTerminal = false;
-		for await (const row of this.entries(runId)) {
-			if (row[1].class === "observational") yield row;
-			else hasTerminal = true;
-		}
-		// Keep observations ahead of terminals even when they span pages.
-		if (hasTerminal) {
-			for await (const row of this.entries(runId)) {
-				if (row[1].class !== "observational") yield row;
-			}
-		}
 	}
 
 	/** Fire the background publish and register it for `flush`. */
@@ -816,15 +501,10 @@ export class RuntimeEventOutbox {
 			await platform.recordRuntimeEvent(event);
 			this.publishDerivedAfterCanonical(event);
 			if (durable) {
-				await this.deps.storage.delete(key);
+				await this.queue.remove(key);
 				this.persisted.delete(key);
 			} else {
-				const call = toolCallKey(event);
-				if (call && event.kind !== "tool.started")
-					await this.deps.storage
-						.delete(`${OPEN_CALL_PREFIX}${call}`)
-						.catch(() => {});
-				await this.updateBlocked(event, -1);
+				await this.queue.confirmUndurableDelivery(event);
 			}
 		} catch (err) {
 			console.warn(

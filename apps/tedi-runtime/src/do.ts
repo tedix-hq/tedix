@@ -97,10 +97,8 @@ import { buildRunId, readDurableLedgerState } from "./ledger-mirror";
 import { LedgerSequence } from "./ledger-sequence";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
 import { NativeToolLedger } from "./native-tool-ledger";
-import {
-	LEDGER_OUTBOX_REDRIVE_SECONDS,
-	RuntimeEventOutbox,
-} from "./runtime-event-outbox";
+import { RuntimeEventOutbox } from "./runtime-event-outbox";
+import { LEDGER_OUTBOX_REDRIVE_SECONDS } from "./runtime-event-outbox-queue";
 import type { DoRationaleStateStore } from "./rationale-store-do";
 import {
 	DoSkillGuidanceStore,
