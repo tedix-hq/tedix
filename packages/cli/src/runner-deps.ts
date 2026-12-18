@@ -114,7 +114,7 @@ export interface RunnerDeps {
 	/** The local T3 host's threads and projects, tidied after runs end. */
 	t3Threads: {
 		list(view?: "archived"): Promise<T3ThreadRow[]>;
-		archive(threadId: string): Promise<void>;
+		archive: NonNullable<T3Adapter["archiveThread"]>;
 		delete(threadId: string): Promise<void>;
 		listProjects(): Promise<T3ProjectRow[]>;
 		removeProject(projectId: string): Promise<void>;
@@ -277,11 +277,11 @@ export const defaultDeps: RunnerDeps = {
 				throw new Error("This T3 adapter cannot list threads");
 			return host.listThreads(view);
 		},
-		async archive(threadId) {
+		async archive(threadId, turns, claim) {
 			const host = await loadT3();
 			if (!host.archiveThread)
 				throw new Error("This T3 adapter cannot archive threads");
-			await host.archiveThread(threadId);
+			return host.archiveThread(threadId, turns, claim);
 		},
 		async delete(threadId) {
 			const host = await loadT3();

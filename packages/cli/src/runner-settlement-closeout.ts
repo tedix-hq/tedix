@@ -98,6 +98,7 @@ export async function closeoutAttempt(
 	let settled = false;
 	const runnerCostMicros = receiptCostMicros(receipt);
 	const note = settlementNote(receipt);
+	const summary = `Result:\n${unlanded}${note}`.slice(0, 2000).trim();
 	const outcome = settlementOutcome(receipt);
 	const settleArgs = () => [
 		"work",
@@ -106,7 +107,7 @@ export async function closeoutAttempt(
 		"--outcome",
 		outcome,
 		"--note",
-		`Result:\n${unlanded}${note}`.slice(0, 2000),
+		summary,
 		"--input",
 		JSON.stringify({
 			...(settlement ? { settlement } : {}),
@@ -179,6 +180,8 @@ export async function closeoutAttempt(
 				return await closeout();
 			} catch (error) {
 				if (!ownerUpdateRefusal(error)) throw error;
+				delete receipt.oneOffSession;
+				host.save(path, receipt);
 				await acknowledgeLateOwnerUpdates(host, receipt);
 				return await closeout();
 			}
@@ -231,6 +234,23 @@ export async function closeoutAttempt(
 		)
 			recordSettlementRoute(host, receipt);
 		const work = result?.workItem;
+		const attempt = result?.attempt;
+		if (
+			receipt.oneOffSession === receipt.session &&
+			!!receipt.session &&
+			work?.id === receipt.itemId &&
+			work.disposition === "completed" &&
+			work.completedAt &&
+			attempt &&
+			attempt.id === receipt.attemptId &&
+			attempt.externalSessionKey === receipt.session &&
+			attempt.finishedAt &&
+			["succeeded", "landed_unverified"].includes(attempt.outcome ?? "") &&
+			receipt.laneResult &&
+			["completed", "landed_unverified"].includes(receipt.laneResult.outcome) &&
+			attempt.summary === summary
+		)
+			receipt.resultDeliveredFor = attempt.id;
 		const handedInForReview =
 			work?.id === receipt.itemId &&
 			work.disposition === "accepted" &&

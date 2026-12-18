@@ -215,7 +215,7 @@ export function fixture({
 		recall: async (brief) => ({ brief, recall: "", recallStatus: "none" }),
 		t3Threads: {
 			list: async () => [],
-			archive: async () => {},
+			archive: async () => false,
 			delete: async () => {},
 			listProjects: async () => [],
 			removeProject: async () => {},

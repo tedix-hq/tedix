@@ -92,6 +92,12 @@ export interface Receipt {
 		terminal?: LaneAgentTurnResult;
 	};
 	session?: string;
+	/** Session allocated for this Work by the runner, rather than resumed from another Attempt. */
+	oneOffSession?: string;
+	/** The Work board confirmed receipt of the result for this Attempt. */
+	resultDeliveredFor?: string;
+	/** A one-shot automatic archive request must never undo a later manual restore. */
+	sessionArchiveRequested?: true;
 	acpSessionId?: string;
 	model?: string;
 	routing?: Record<string, unknown>;

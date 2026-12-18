@@ -79,7 +79,11 @@ export interface T3Adapter extends AgentAdapter {
 	/** Threads in the requested view; `busy` while a run or request is open. */
 	listThreads?(view?: "archived"): Promise<T3ThreadRow[]>;
 	/** Archive keeps the transcript; an archived thread is done. */
-	archiveThread?(threadId: string): Promise<void>;
+	archiveThread?(
+		threadId: string,
+		turns: readonly T3TurnReceipt[],
+		claim: () => boolean,
+	): Promise<boolean>;
 	/** Deletes a thread and its stored transcript from the T3 host's store. */
 	deleteThread?(threadId: string): Promise<void>;
 	/** Projects, each with the folder it is rooted in. */
@@ -97,6 +101,7 @@ export interface T3ThreadRow {
 	id: string;
 	worktreePath: string | null;
 	busy: boolean;
+	pinned?: boolean;
 	/** When the thread was archived, for threads listed in the archived view. */
 	archivedAt?: string;
 }

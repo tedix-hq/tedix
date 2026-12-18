@@ -320,6 +320,11 @@ export async function launchRunAgent(
 			const blocked = runner.identityApproval(executor);
 			if (blocked && !adopted) throw new RunnerIdentityApprovalError(blocked);
 			receipt.session = adopted?.session ?? `${executor}:${thread.thread.id}`;
+			if (!adopted)
+				receipt.oneOffSession =
+					!resumed || previousSession === heldThread
+						? receipt.session
+						: undefined;
 			const sessionHarness = receipt.session.split(":", 1)[0]!;
 			runner.save(path, receipt);
 			return runner

@@ -149,6 +149,7 @@ export async function prepareAndRun(
 					sessionRecovery: adopted.sessionRecovery,
 					firstTurnPending: adopted.firstTurnPending,
 					session: adopted.session,
+					oneOffSession: adopted.oneOffSession,
 					acpSessionId: adopted.acpSessionId,
 					executorKey: adopted.executorKey,
 					model: adopted.model,

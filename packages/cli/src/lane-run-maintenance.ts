@@ -77,13 +77,7 @@ export class RunMaintenance {
 			this.tasks,
 			this.sizes,
 		);
-		this.sessions = new RunSessionSweep(
-			directory,
-			options.repo,
-			deps.t3Threads,
-			log,
-			runs,
-		);
+		this.sessions = new RunSessionSweep(directory, deps.t3Threads, log, runs);
 	}
 	has(itemId: string) {
 		return this.tasks.has(itemId);
@@ -102,7 +96,7 @@ export class RunMaintenance {
 		this.runsSweepChanged?.add(itemId);
 	}
 	afterPickup(retained: Receipt[], blockers: ReadonlyMap<string, string>) {
-		this.sessions.afterPickup(retained);
+		this.sessions.afterPickup(retained, blockers);
 		// The first pass and every interval afterwards sweep every settled run
 		// and enforce the retained cap; one task keeps cleanup sequential.
 		if (

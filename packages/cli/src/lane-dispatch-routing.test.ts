@@ -192,7 +192,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			unpushedCommits: async () => [],
 			t3Threads: {
 				list: async () => [],
-				archive: async () => {},
+				archive: async () => false,
 				delete: async () => {},
 				listProjects: async () => [],
 				removeProject: async () => {},

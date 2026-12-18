@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
+import type { T3TurnReceipt } from "../../t3";
 import { T3Slow, T3Unavailable } from "./t3-connection";
 import {
 	connection,
@@ -375,10 +376,15 @@ const listedThreadSchema = z.object({
 	activeRunId: runIdSchema.nullable(),
 	pendingRuntimeRequest: z.unknown().nullish(),
 	archivedAt: z.string().nullish(),
+	pinned: z.boolean().nullish(),
+	pinnedAt: z.string().nullish(),
 });
 
 /** Archived threads are returned by a separate snapshot from the live shell. */
-export async function listT3Threads(view?: "archived", strict = false) {
+export async function listT3Threads(
+	view?: "archived",
+	strict = false,
+): Promise<import("../../t3").T3ThreadRow[]> {
 	const endpoint = await t3Endpoint();
 	const rows = z.object({ threads: z.array(z.unknown()) });
 	const threads =
@@ -409,6 +415,7 @@ export async function listT3Threads(view?: "archived", strict = false) {
 			{
 				id: thread.id,
 				worktreePath: thread.worktreePath,
+				pinned: !!(thread.pinned || thread.pinnedAt),
 				...(thread.archivedAt ? { archivedAt: thread.archivedAt } : {}),
 				busy:
 					thread.status === "running" ||
@@ -447,12 +454,76 @@ export async function removeT3Project(projectId: string) {
 
 /**
  * Archive keeps the thread and its transcript (T3 only sets `archivedAt`), so
- * a Work Item's link still opens it. An already archived thread counts as done.
+ * a Work Item's link still opens it.
  */
-export async function archiveT3Thread(threadId: string) {
+export async function archiveT3Thread(
+	threadId: string,
+	turns: readonly T3TurnReceipt[],
+	claim: () => boolean,
+) {
+	const endpoint = await t3Endpoint();
+	const projection = projectionSchema.parse(
+		await t3Rpc(endpoint, "orchestration.getThreadProjection", { threadId }),
+	);
+	const state = z
+		.object({
+			thread: z.object({
+				archived: z.boolean(),
+				status: z.string(),
+				activeRunId: runIdSchema.nullable(),
+				latestRunId: runIdSchema.nullable(),
+				pendingRequestCount: z.number(),
+				parentThreadId: z.string().nullable(),
+				projectId: id,
+				snoozed: z.boolean(),
+			}),
+		})
+		.parse(
+			JSON.parse(
+				await t3Cli([
+					"thread",
+					"show",
+					"--json",
+					"--messages",
+					"0",
+					id.parse(threadId),
+				]),
+			),
+		).thread;
+	// The project list exposes pins, groups and background tasks that show omits.
+	const listedThreads = z
+		.array(z.object({ threadId: listedThreadId }).passthrough())
+		.parse(
+			JSON.parse(
+				await t3Cli(["thread", "list", "--json", "--project", state.projectId]),
+			),
+		);
+	const listed = z
+		.object({
+			status: z.string(),
+			latestRunId: runIdSchema.nullable(),
+			pinned: z.boolean(),
+			group: z.unknown().nullish(),
+			waitingForInput: z.boolean(),
+			blockedOnThreadWait: z.boolean(),
+			pendingBackgroundTasks: z.array(z.unknown()),
+		})
+		.safeParse(listedThreads.find((row) => row.threadId === threadId));
+	if (
+		!listed.success ||
+		listed.data.latestRunId !== state.latestRunId ||
+		listed.data.status !== state.status ||
+		!completedT3MachineThread(
+			{ ...state, ...listed.data },
+			projection.messages,
+			turns,
+		) ||
+		!claim()
+	)
+		return false;
 	try {
 		await t3Rpc(
-			await t3Endpoint(),
+			endpoint,
 			"orchestration.dispatchCommand",
 			{
 				type: "thread.archive",
@@ -463,9 +534,58 @@ export async function archiveT3Thread(threadId: string) {
 		);
 	} catch (error) {
 		if (error instanceof Error && /is already archived/.test(error.message))
-			return;
+			return false;
 		throw error;
 	}
+	return true;
+}
+
+export function completedT3MachineThread(
+	state: {
+		archived: boolean;
+		status: string;
+		activeRunId: string | null;
+		latestRunId: string | null;
+		pendingRequestCount: number;
+		pendingBackgroundTasks: readonly unknown[];
+		pinned: boolean;
+		parentThreadId: string | null;
+		group?: unknown;
+		snoozed: boolean;
+		waitingForInput: boolean;
+		blockedOnThreadWait: boolean;
+	},
+	messages: z.infer<typeof projectionSchema>["messages"],
+	turns: readonly T3TurnReceipt[],
+) {
+	const prompts = messages.filter((message) => message.role === "user");
+	return (
+		!state.archived &&
+		state.pinned === false &&
+		!state.parentThreadId &&
+		!state.group &&
+		!state.snoozed &&
+		state.status === "completed" &&
+		!state.activeRunId &&
+		!state.pendingRequestCount &&
+		!state.waitingForInput &&
+		!state.blockedOnThreadWait &&
+		!state.pendingBackgroundTasks.length &&
+		!!state.latestRunId &&
+		prompts.length > 0 &&
+		prompts.length === turns.length &&
+		prompts.every((prompt, i) => {
+			const turn = turns[i]!;
+			return prompt.runId === turn.runId && prompt.text.endsWith(turn.marker);
+		}) &&
+		prompts.at(-1)?.runId === state.latestRunId &&
+		messages.some(
+			(message) =>
+				message.role === "assistant" &&
+				message.runId === state.latestRunId &&
+				message.text.trim(),
+		)
+	);
 }
 
 /**

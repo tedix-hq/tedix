@@ -1,18 +1,12 @@
-import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, join, sep } from "node:path";
-import { agentProcess } from "./agent-process";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { AgentUnavailable } from "./agent-unavailable";
 import type { Receipt } from "./lane-receipts";
-import { isSettlementOutcome } from "./lane-retry-state";
-import { gitOutput } from "./lane-git";
+import { deliveredOneOffSession } from "./lane-session-archive";
 import type { T3ProjectRow, T3ThreadRow } from "./t3";
 
 /** Archives per sweep; the T3 host's store fails statements under heavy write load. */
 export const T3_ARCHIVE_BATCH = 200;
-
-/** Deletes per sweep; each one rewrites the T3 host's store, which fails statements under write load. */
-const T3_DELETE_BATCH = 25;
 
 function realPath(path: string) {
 	try {
@@ -20,55 +14,6 @@ function realPath(path: string) {
 	} catch {
 		return path;
 	}
-}
-
-/**
- * The Attempt behind this receipt has ended, so its thread is never sent to
- * again: the T3 host starts a fresh thread per Attempt and only a live Attempt adopts
- * its old one. A receipt without an Attempt keeps an unstarted thread for its
- * retry.
- */
-function finished(receipt: Receipt) {
-	return (
-		!!receipt.attemptId &&
-		receipt.admissionState !== "unknown" &&
-		["settled", "deferred", "failed"].includes(receipt.phase) &&
-		isSettlementOutcome(receipt.outcome)
-	);
-}
-
-/**
- * Which of the T3 host's threads belong to runs that have ended.
- *
- * A thread in this runner's `runs/` is archived once no live or preparing
- * run holds its Work and every receipt naming it has ended. Threads from an
- * earlier Attempt of the same Work are no longer on any receipt. A thread in
- * another dispatcher's `runs/` is left to that dispatcher unless its checkout
- * is gone, after which no run can use it.
- */
-export function archivableT3Threads(
-	threads: readonly T3ThreadRow[],
-	context: {
-		directory: string;
-		receipts: readonly Receipt[];
-		holdsWork: (itemId: string) => boolean;
-		exists?: (path: string) => boolean;
-	},
-) {
-	const ended = endedRunFolder(context);
-	const sessions = new Map<string, Receipt[]>();
-	for (const receipt of context.receipts) {
-		if (!receipt.session?.startsWith("t3:")) continue;
-		const id = receipt.session.slice("t3:".length);
-		sessions.set(id, [...(sessions.get(id) ?? []), receipt]);
-	}
-	return threads.filter((thread) => {
-		if (thread.busy || !thread.worktreePath) return false;
-		const run = ended(thread.worktreePath);
-		return run === "own"
-			? (sessions.get(thread.id) ?? []).every(finished)
-			: run === "elsewhere";
-	});
 }
 
 /**
@@ -110,22 +55,54 @@ export function endedRunFolder(context: {
 export async function archiveEndedT3Threads(
 	store: {
 		list(): Promise<T3ThreadRow[]>;
-		archive(threadId: string): Promise<void>;
+		archive(
+			threadId: string,
+			turns: NonNullable<Receipt["usageTurns"]>,
+			claim: () => boolean,
+		): Promise<boolean>;
 	},
-	context: Parameters<typeof archivableT3Threads>[1] & {
+	context: {
+		directory: string;
+		receipts: readonly Receipt[];
+		holdsWork(itemId: string): boolean;
 		refused: Set<string>;
+		claim(row: Receipt): boolean;
 	},
 	batch = T3_ARCHIVE_BATCH,
 ) {
-	const due = archivableT3Threads(await store.list(), context).filter(
-		(thread) => !context.refused.has(thread.id),
-	);
+	const sessions = new Map<string, Receipt | null>();
+	for (const row of context.receipts) {
+		if (!row.session?.startsWith("t3:")) continue;
+		const id = row.session.slice("t3:".length);
+		sessions.set(id, sessions.has(id) ? null : row);
+	}
+	const ended = endedRunFolder(context);
+	const due = (await store.list()).flatMap((thread) => {
+		const row = sessions.get(thread.id);
+		if (
+			!row?.repo ||
+			!deliveredOneOffSession(row) ||
+			thread.busy ||
+			thread.pinned ||
+			!thread.worktreePath ||
+			ended(thread.worktreePath) !== "own" ||
+			realPath(resolve(row.repo)) !== realPath(resolve(thread.worktreePath)) ||
+			context.holdsWork(row.itemId) ||
+			context.refused.has(thread.id)
+		)
+			return [];
+		return [{ thread, row }];
+	});
 	let archived = 0;
 	let tried = 0;
-	for (const thread of due.slice(0, batch)) {
+	for (const { thread, row } of due.slice(0, batch)) {
 		try {
-			await store.archive(thread.id);
-			archived++;
+			if (
+				await store.archive(thread.id, row.usageTurns!, () =>
+					context.claim(row),
+				)
+			)
+				archived++;
 		} catch (error) {
 			if (error instanceof AgentUnavailable) throw error;
 			context.refused.add(thread.id);
@@ -133,96 +110,6 @@ export async function archiveEndedT3Threads(
 		tried++;
 	}
 	return { archived, remaining: due.length - tried };
-}
-
-/** How long an archived runner thread keeps its transcript before it is deleted. */
-export const T3_TRANSCRIPT_KEPT_MS = 3 * 24 * 60 * 60_000;
-
-/**
- * Delete ended runs' threads once they have been archived for `keptMs`.
- * Archiving hides a thread but keeps its transcript, so the T3 host's store grows
- * with every run until the oldest transcripts go. Only threads that
- * `archivableT3Threads` would archive are deleted, so a person's own thread
- * is never touched. A thread T3 refuses is added to `refused`.
- */
-export async function deleteAgedT3Threads(
-	store: {
-		list(view: "archived"): Promise<T3ThreadRow[]>;
-		delete(threadId: string): Promise<void>;
-	},
-	context: Parameters<typeof archivableT3Threads>[1] & {
-		refused: Set<string>;
-	},
-	options: { keptMs?: number; now?: number; batch?: number } = {},
-) {
-	const cutoff =
-		(options.now ?? Date.now()) - (options.keptMs ?? T3_TRANSCRIPT_KEPT_MS);
-	const aged = (await store.list("archived")).filter((thread) => {
-		const at = Date.parse(thread.archivedAt ?? "");
-		return Number.isFinite(at) && at < cutoff;
-	});
-	const due = archivableT3Threads(aged, context).filter(
-		(thread) => !context.refused.has(thread.id),
-	);
-	const batch = options.batch ?? T3_DELETE_BATCH;
-	let deleted = 0;
-	for (const thread of due.slice(0, batch)) {
-		try {
-			await store.delete(thread.id);
-			deleted++;
-		} catch (error) {
-			if (error instanceof AgentUnavailable) throw error;
-			context.refused.add(thread.id);
-		}
-	}
-	return { deleted, remaining: Math.max(0, due.length - batch) };
-}
-
-/** Remove the root-run checkpoint refs once the T3 host confirms their threads are archived. */
-export async function pruneArchivedT3Checkpoints(
-	sourceRepo: string,
-	store: { list(view: "archived"): Promise<T3ThreadRow[]> },
-	context: Parameters<typeof archivableT3Threads>[1],
-) {
-	const namespace = "refs/t3/orchestration-v2/checkpoints/";
-	const refs = await gitOutput(sourceRepo, [
-		"for-each-ref",
-		"--format=%(refname) %(objectname)",
-		namespace,
-	]);
-	if (!refs) return 0;
-
-	const eligible = new Set(
-		archivableT3Threads(await store.list("archived"), context).map(({ id }) => {
-			// The T3 host hashes the URI-encoded root scope ID and base64url-encodes
-			// the first 32 hex characters, rather than encoding the thread ID.
-			const scope = `checkpoint-scope:thread:${encodeURIComponent(id)}:name:root`;
-			const hash = createHash("sha256")
-				.update(scope)
-				.digest("hex")
-				.slice(0, 32);
-			return Buffer.from(hash).toString("base64url");
-		}),
-	);
-	const deletes: string[] = [];
-	for (const row of refs.split("\n")) {
-		const [ref, object] = row.split(" ");
-		if (!ref || !object) continue;
-		const end = ref.indexOf("/", namespace.length);
-		if (end !== -1 && eligible.has(ref.slice(namespace.length, end)))
-			deletes.push(`delete ${ref} ${object}\n`);
-	}
-	if (!deletes.length) return 0;
-	const result = await agentProcess(
-		"git",
-		["-C", sourceRepo, "update-ref", "--no-deref", "--stdin"],
-		{ input: deletes.join(""), timeoutMs: 30_000 },
-	);
-	if (result.error || result.status !== 0)
-		throw new Error(
-			`Could not prune the checkpoint refs of T3 threads: ${result.stderr.trim() || result.error?.message || result.signal}`,
-		);
-	return deletes.length;
 }
 
 /**
