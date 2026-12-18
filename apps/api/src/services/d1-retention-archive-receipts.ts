@@ -94,6 +94,35 @@ async function readArchiveStorage<T>(read: () => Promise<T>): Promise<T> {
 	}
 }
 
+// Leave room for row parsing and cohort hashing within the Worker's memory limit.
+const MAX_DECOMPRESSED_ARCHIVE_BYTES = 16 * 1024 * 1024;
+
+async function readArchiveNdjson(bytes: ArrayBuffer): Promise<string | null> {
+	const reader = new Blob([bytes])
+		.stream()
+		.pipeThrough(new DecompressionStream("gzip"))
+		.getReader();
+	const decoder = new TextDecoder();
+	const chunks: string[] = [];
+	let size = 0;
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			size += value.byteLength;
+			if (size > MAX_DECOMPRESSED_ARCHIVE_BYTES) {
+				await reader.cancel().catch(() => undefined);
+				return null;
+			}
+			chunks.push(decoder.decode(value, { stream: true }));
+		}
+		chunks.push(decoder.decode());
+		return chunks.join("");
+	} finally {
+		reader.releaseLock();
+	}
+}
+
 async function verifyArchive(
 	bucket: Pick<R2Bucket, "get">,
 	receipt: D1RetentionArchiveReceipt,
@@ -108,10 +137,10 @@ async function verifyArchive(
 	let ndjson: string;
 	let ids: unknown[];
 	try {
-		ndjson = await new Response(
-			new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
-		).text();
-		if (!ndjson.endsWith("\n")) return { status: "invalid_rows", sha256 };
+		const text = await readArchiveNdjson(bytes);
+		if (text === null || !text.endsWith("\n"))
+			return { status: "invalid_rows", sha256 };
+		ndjson = text;
 		ids = ndjson
 			.slice(0, -1)
 			.split("\n")

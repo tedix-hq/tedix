@@ -50,7 +50,11 @@ import {
 } from "./d1-retention-archive-receipts";
 import { settleUnbilledGatewayCosts } from "../jobs/billing-metering";
 import { runD1Retention } from "./d1-retention-archive";
-import { archiveSettledOrgCallCosts } from "./d1-retention-archive-chunks";
+import {
+	archiveChunk,
+	archiveSettledOrgCallCosts,
+	publishArchiveReceipts,
+} from "./d1-retention-archive-chunks";
 import { readPlatformCallCostParitySnapshot } from "./platform-call-cost-parity";
 
 // Settlement must never reach the real Stripe client.
@@ -551,6 +555,48 @@ describe("runD1Retention", () => {
 			).receipt,
 		).toBeNull();
 	});
+
+	it.each([
+		[0, "verified"],
+		[1, "invalid_rows"],
+	])(
+		"verifies gzip readback with %i bytes past the 16 MiB limit as %s",
+		async (extraBytes, status) => {
+			const bucket = new MemoryBucket() as unknown as R2Bucket;
+			const org = "fictional-lighthouse";
+			const table = "audit_events";
+			const row = { id: "audit-0", metadata: "é" };
+			// A multibyte character makes the byte count differ from the string length.
+			const size = 16 * 1024 * 1024 + extraBytes;
+			row.metadata += "x".repeat(
+				size - Buffer.byteLength(`${JSON.stringify(row)}\n`),
+			);
+			const archive = await archiveChunk(
+				bucket,
+				org,
+				D1_RETENTION_TABLES[table]!,
+				[row],
+			);
+			await publishArchiveReceipts(bucket, [archive], {
+				runId: `cron-${NOW.getTime()}`,
+				scheduledAt: NOW.toISOString(),
+				build: "fixture-build",
+				table,
+				policy: {
+					mode: "move_to_logs_db",
+					keepDays: 90,
+					maxRowsPerRun: 500,
+					cutoff: 0,
+				},
+			});
+
+			const { readback } = await readD1RetentionArchiveReceipt(bucket, org, {
+				scheduledTime: NOW.getTime(),
+				table,
+			});
+			expect(readback).toMatchObject({ status, sha256: archive.sha256 });
+		},
+	);
 
 	it("archives expired rows to R2 before deleting exactly those rows", async () => {
 		const logs = logsFixture();
