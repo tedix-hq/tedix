@@ -66,6 +66,7 @@ vi.mock("./decision-deck-app", () => ({ DecisionDeckApp: () => null }));
 
 const { UsageBudgets } = await import("./usage-budgets");
 const { WorkDashboardApp } = await import("./work-dashboard-app");
+const { WorkItemPage } = await import("./work-factory-pages");
 const { WorkProjectGoalsPage } = await import("./work-project-goals-page");
 const { AgentsApp } = await import("./work-agents-page");
 const { OfficeApp } = await import("./work-office-page");
@@ -196,6 +197,65 @@ function ChatUsageWithSettlement() {
 		</>
 	);
 }
+
+it("keeps the latest run and next step when the Runs ledger pages back in time", async () => {
+	viewport(false);
+	const itemId = "44444444-4444-4444-8444-444444444444";
+	const at = "2026-12-01T00:00:00Z";
+	api.reads["workItems.getById"] = {
+		workItem: {
+			id: itemId,
+			title: "Work with several runs",
+			disposition: "accepted",
+			workKind: "coding",
+			priority: "normal",
+			createdAt: at,
+		},
+		canComplete: false,
+		comments: [],
+	};
+	const newest = {
+		id: "run-51",
+		attemptNumber: 51,
+		runtimeState: "settled",
+		outcome: "landed_unverified",
+	};
+	const older = {
+		id: "run-1",
+		attemptNumber: 1,
+		runtimeState: "settled",
+		outcome: "failed",
+	};
+	api.reads["workItems.listAttempts"] = ({ cursor }: { cursor?: unknown }) =>
+		cursor
+			? { data: [older], nextCursor: null }
+			: { data: [newest], nextCursor: { at, id: newest.id } };
+
+	const { host, unmount } = await mount(
+		<WorkItemPage itemId={itemId} tab="runs" />,
+	);
+	const summary = () =>
+		host.querySelector('[aria-label="Work Item summary"]')?.textContent;
+
+	try {
+		expect(summary()).toContain("Run 51");
+		expect(summary()).toContain("Verify the accepted Work outcome");
+
+		const next = host.querySelector<HTMLButtonElement>(
+			'button[aria-label="Next page"]',
+		);
+		expect(next?.disabled).toBe(false);
+		await act(async () => next!.click());
+		await settle();
+
+		expect(host.querySelector("#attempt-run-1")).not.toBeNull();
+		expect(host.querySelector("#attempt-run-51")).toBeNull();
+		expect(summary()).toContain("Run 51");
+		expect(summary()).toContain("Verify the accepted Work outcome");
+	} finally {
+		await unmount();
+	}
+});
 
 it("shows the 101st project Work Item on the next page and can return", async () => {
 	viewport(false);

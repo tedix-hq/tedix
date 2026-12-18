@@ -314,10 +314,7 @@ export function WorkItemPage({
 	const canComplete =
 		item?.disposition === "accepted" && detail.data?.canComplete === true;
 	const principalNames = useWorkPrincipalNames(item?.orgId);
-	const latestAttempts = useQuery({
-		...workItemAttemptsQueryOptions(itemId),
-		enabled: item?.disposition === "completed" || canComplete,
-	});
+	const latestAttempts = useQuery(workItemAttemptsQueryOptions(itemId));
 	const latestAttempt = latestAttempts.data?.data[0];
 	const hasActiveAttempt = isLiveAttempt(latestAttempt);
 	const operatorRole = useOsOperationalContext().data?.authority?.role;
@@ -354,10 +351,9 @@ export function WorkItemPage({
 			/>
 		);
 	// With the checklist done, the next step is whatever the run panel says.
-	const newestAttempt = attempts.data?.data[0];
-	const runNextStep = isLiveAttempt(newestAttempt)
+	const runNextStep = isLiveAttempt(latestAttempt)
 		? "Wait for the run in progress to finish"
-		: newestAttempt?.outcome === "landed_unverified"
+		: latestAttempt?.outcome === "landed_unverified"
 			? "Verify the accepted Work outcome"
 			: undefined;
 	const checklistUpdates =
@@ -460,7 +456,7 @@ export function WorkItemPage({
 						detail={detail.data}
 						principalNames={principalNames}
 						nextStep={nextStep}
-						latestAttempt={newestAttempt}
+						latestAttempt={latestAttempt}
 					/>
 				) : null
 			}
@@ -509,9 +505,9 @@ export function WorkItemPage({
 								/>
 							) : null
 						}
-						latestRunOutcome={newestAttempt?.outcome ?? null}
+						latestRunOutcome={latestAttempt?.outcome ?? null}
 						attemptState={
-							attempts.data?.data.find(
+							latestAttempts.data?.data.find(
 								(a) =>
 									a.runtimeState === "running" || a.runtimeState === "retrying",
 							)?.runtimeState
