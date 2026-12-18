@@ -99,13 +99,18 @@ export function normalizePageToolDescriptors(
 		const schema = input.inputSchema;
 		if (!schema || typeof schema !== "object" || Array.isArray(schema))
 			continue;
-		let serialized: string;
+		let serialized: string | undefined;
 		try {
 			serialized = JSON.stringify(schema);
 		} catch {
 			continue;
 		}
-		if (serialized.length > PAGE_TOOL_LIMITS.schemaMaxBytes) continue;
+		if (
+			serialized === undefined ||
+			new TextEncoder().encode(serialized).byteLength >
+				PAGE_TOOL_LIMITS.schemaMaxBytes
+		)
+			continue;
 		if ((schema as Record<string, unknown>).type !== "object") continue;
 		seen.add(name);
 		const hints = annotations(input.annotations);
