@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
 	listAgentRuns: vi.fn(),
 	listSessionStates: vi.fn(),
 	updateSessionState: vi.fn(),
+	deleteSessions: vi.fn(),
 	listArtifacts: vi.fn(),
 	getArtifact: vi.fn(),
 }));
@@ -20,6 +21,7 @@ vi.mock("@/lib/api", () => ({
 			inspectRuntimeRecovery: api.inspectRuntimeRecovery,
 			listSessionStates: api.listSessionStates,
 			updateSessionState: api.updateSessionState,
+			deleteSessions: api.deleteSessions,
 		},
 		cognitiveRuntime: {
 			listArtifacts: api.listArtifacts,
@@ -32,7 +34,7 @@ vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({ data: { authority } }),
 }));
 beforeEach(() => {
-	authority.permissions = ["platform:admin"];
+	authority.permissions = ["platform:admin", "tedis:update"];
 });
 vi.mock("@/components/kumo/link-provider", () => ({
 	OsRouterLink: ({
@@ -328,6 +330,59 @@ it.each(["Pin", "Unpin"])(
 		}
 	},
 );
+
+it("shows a failed rename as an error inside the rename form", async () => {
+	api.listSessionStates.mockResolvedValue({
+		states: [
+			{ sessionKey: "agent:main:planning", title: "Planning", pinnedAt: null },
+		],
+	});
+	api.updateSessionState.mockRejectedValueOnce(
+		new Error("Title is unavailable."),
+	);
+	const { host, cleanup } = await render(<TediSessions tediId={TEDI_ID} />);
+	try {
+		const rename = () =>
+			host.querySelector<HTMLButtonElement>(
+				'button[aria-label="Rename session Planning"]',
+			);
+		await vi.waitFor(() => expect(rename()).not.toBeNull());
+		await act(async () => rename()?.click());
+		await act(async () =>
+			host
+				.querySelector<HTMLButtonElement>('form button[type="submit"]')
+				?.click(),
+		);
+		await vi.waitFor(() =>
+			expect(
+				host.querySelector('form [role="alert"] .text-kumo-danger')
+					?.textContent,
+			).toBe("Title is unavailable."),
+		);
+	} finally {
+		cleanup();
+	}
+});
+
+it("shows a failed older-sessions preview as an error with fallback text", async () => {
+	api.listSessionStates.mockResolvedValue({ states: [] });
+	api.deleteSessions.mockRejectedValueOnce(new Error("Failed to fetch"));
+	const { host, cleanup } = await render(<TediSessions tediId={TEDI_ID} />);
+	try {
+		const group = host.querySelector('[aria-label="Delete older sessions"]');
+		const preview = [...(group?.querySelectorAll("button") ?? [])].find(
+			(button) => button.textContent === "Delete older sessions",
+		);
+		await act(async () => preview?.click());
+		await vi.waitFor(() =>
+			expect(
+				group?.querySelector('[role="alert"] .text-kumo-danger')?.textContent,
+			).toBe("Could not preview older sessions."),
+		);
+	} finally {
+		cleanup();
+	}
+});
 
 it("shows recovery error guidance and details, then retries the same inspection", async () => {
 	const sessionKey = "agent:main:recovery";

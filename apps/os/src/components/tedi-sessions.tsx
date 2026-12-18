@@ -213,7 +213,14 @@ export function TediSessions({ tediId }: { tediId: string }) {
 											Cancel
 										</Button>
 										{rename.isError && (
-											<Text role="label">{errorMessage(rename.error)}</Text>
+											<div role="alert" className="max-w-full break-words">
+												<Text role="label" tone="error">
+													{errorMessage(
+														rename.error,
+														"Could not rename the session.",
+													)}
+												</Text>
+											</div>
 										)}
 									</form>
 								) : (
@@ -320,7 +327,14 @@ export function TediSessions({ tediId }: { tediId: string }) {
 						</Text>
 					)}
 					{preview.isError && (
-						<Text role="label">{errorMessage(preview.error)}</Text>
+						<div role="alert" className="max-w-full break-words">
+							<Text role="label" tone="error">
+								{errorMessage(
+									preview.error,
+									"Could not preview older sessions.",
+								)}
+							</Text>
+						</div>
 					)}
 				</div>
 			)}
