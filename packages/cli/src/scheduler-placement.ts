@@ -1,41 +1,18 @@
-import {
-	capabilityKeys,
-	findMissingCapability,
-} from "@tedix/api-contract/utils/capability-match";
-import { linkedDesktopCapability } from "@tedix/api-contract/schemas/work-agent-runs";
-import {
-	vendorModelName,
-	t3ProviderKey,
-} from "@tedix/api-contract/utils/routing-route";
-import {
-	ConfiguredLocalExecutorSchema,
-	LocalExecutorSchema as executorSchema,
-} from "@tedix/api-contract/schemas/local-executor";
+import { vendorModelName } from "@tedix/api-contract/utils/routing-route";
+import { LocalExecutorSchema as executorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
 	configuredExecutor,
 	executionSettings,
-	effortSchema,
 	parseT3Model,
-	runnerCapabilitySchema,
 	runnerChoiceEffort,
 	type LocalExecutor,
-	type RunnerCapability,
 	type RunnerModelChoice,
 	type RoutingPolicy,
 	type RoutingTier,
 } from "@tedix/api-contract/schemas/runner-routing";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
-import type { RouteAllowance } from "@tedix/api-contract/schemas/allowance-forecast";
-import { agentCapabilities } from "./agent-adapters";
-import { routeAllowance } from "./allowance-forecast";
 import { agentTraits } from "./agent-traits";
-import {
-	localModelGap,
-	localModelServer,
-	pinnedLocalModel,
-	type LocalModelServers,
-} from "./local-model-placement";
-import type { ProviderRecent } from "./lane-tool-load";
+import { pinnedLocalModel } from "./local-model-placement";
 import {
 	balanceTools,
 	LocalExecutorCapacityError,
@@ -48,90 +25,27 @@ import {
 	routingTiers,
 	ruleFor,
 	t3RouteProvider,
-	type RoutingWork,
 } from "./lane-route-pool";
 import {
-	allowanceForRouting,
-	describePace,
-	nearLimitFor,
-	startupCreditKey,
-	startupCreditPace,
-	type AttemptQuotaSample,
-	type BudgetSnapshot,
-	type ExecutorBudgets,
-	type WeeklyPace,
-} from "./scheduler-pacing";
-
-function routeMatchesModel(
-	route: RoutingPolicy["rules"][number]["routes"][number],
-	model: string,
-) {
-	return (
-		route.model === model ||
-		(agentTraits(route.executor).hostedMultiProvider &&
-			route.model &&
-			parseT3Model(route.model).model === model)
-	);
-}
-
-function routingProviderCapacity(
-	provider: string,
-	allowance: number | undefined,
-	quota: BudgetSnapshot | undefined,
-	backoffUntil: number,
-	recent: ProviderRecent | undefined,
-	now: number,
-	routeAllowance?: RouteAllowance,
-) {
-	const resetAt = Math.min(
-		...[quota?.resetAt, ...(quota?.windows ?? []).map((w) => w.resetAt)].filter(
-			(t): t is number => t !== undefined && Number.isFinite(t) && t > now,
-		),
-	);
-	return {
-		provider,
-		allowanceLeftPercent:
-			allowance === undefined ? null : Math.max(0, Math.min(100, allowance)),
-		resetsAt: Number.isFinite(resetAt) ? new Date(resetAt).toISOString() : null,
-		backoffUntil: backoffUntil ? new Date(backoffUntil).toISOString() : null,
-		recentAttempts: recent?.attempts ?? 0,
-		fastOrLimitFailureShare: recent?.attempts
-			? recent.failedFastOrOnLimit / recent.attempts
-			: 0,
-		...(routeAllowance ? { allowance: routeAllowance } : {}),
-	};
-}
+	evaluatePlacementCandidate,
+	routeMatchesModel,
+	type CandidateOptions,
+	type PlacementCandidate,
+	type PlacementWork,
+} from "./scheduler-placement-candidate";
+import { describePace, type ExecutorBudgets } from "./scheduler-pacing";
 
 export function routeLocalWork(
-	work: RoutingWork & {
-		executor: string;
-		/** Work item id for model pins. */
-		id?: string;
-		/**
-		 * The exact executor+model the Work's dispatch plan requires. A
-		 * declared requirement wins over the assigned executor and any local
-		 * workModels pin; the server refuses a session on anything else.
-		 */
-		required?: { executor: string; model: string };
-	},
+	work: PlacementWork,
 	policy: RoutingPolicy,
 	available: Partial<Record<LocalExecutor, ExecutorAvailability>>,
 	budgets: ExecutorBudgets,
 	now = Date.now(),
-	options?: {
+	options?: CandidateOptions & {
 		modelChoice?: RunnerModelChoice;
 		paceFallbackMenu?: readonly RunnerModelChoice[];
 		picks?: Partial<Record<LocalExecutor, number>>;
-		attemptSamples?: (
-			executor: string,
-			model: string | undefined,
-		) => readonly AttemptQuotaSample[];
-		creditDailySpendUsd?: ReadonlyMap<string, number>;
 		providerPicks?: Record<string, number>;
-		providerRecent?: (
-			executor: LocalExecutor,
-			provider: string,
-		) => ProviderRecent | undefined;
 		retry?: {
 			tier: RoutingTier;
 			provider?: string;
@@ -142,12 +56,6 @@ export function routeLocalWork(
 		offer?: "rules" | "all";
 		/** An independent Check prefers another harness among runnable routes. */
 		preferDifferentExecutor?: string;
-		/** A route on one of these servers runs only where it serves the model. */
-		localModels?: LocalModelServers;
-		routeBackoff?: (
-			executor: LocalExecutor,
-			model: string | undefined,
-		) => string | undefined;
 	},
 ) {
 	const rule =
@@ -279,453 +187,46 @@ export function routeLocalWork(
 	// rather than falling through to a spare route.
 	let stayOnTool = false;
 	const rejected: string[] = [];
-	const candidates: {
-		route: (typeof primary)[number];
-		placementCapabilities: RunnerCapability[];
-		skipped: string[];
-		model: string | undefined;
-		headroom?: number;
-		provider?: string;
-		providerCapacity?: ReturnType<typeof routingProviderCapacity>;
-		recent?: ProviderRecent;
-		pace?: WeeklyPace;
-		creditPace?: ReturnType<typeof startupCreditPace>;
-		reduced?: boolean;
-		paceFallbackChoice?: RunnerModelChoice;
-	}[] = [];
+	const candidates: (PlacementCandidate & { skipped: string[] })[] = [];
 	const reduced: typeof candidates = [];
 	const paceBlockedProviders = new Set<string>();
-	const startingModelChoice = modelChoice;
+	const context = {
+		work,
+		policy,
+		rule,
+		available,
+		budgets,
+		now,
+		difficulty,
+		pins,
+		pinnedExecutors,
+		modelChoice,
+		options,
+	};
 	const consider = (
 		route: (typeof primary)[number],
 		isPrimary: boolean,
 		lowerTier = false,
 		paceFallbackChoice?: RunnerModelChoice,
 	) => {
-		const modelChoice = lowerTier ? undefined : startingModelChoice;
-		const traits = agentTraits(route.executor);
-		if (work.excludedExecutors?.includes(route.executor)) {
-			rejected.push(
-				`${route.executor}: reported the current capability blocker`,
-			);
-			return;
-		}
-		const pinned = pins.find((pin) => pin.executor === route.executor)?.model;
-		// A pin to a model this route does not name runs on the pinned model.
-		if (
-			pinned &&
-			(traits.hostedMultiProvider
-				? Boolean(route.model)
-				: traits.providerPrefixedModel) &&
-			!routeMatchesModel(route, pinned)
-		)
-			route = { ...route, model: pinned };
-		if (pins.length && pinned === undefined) {
-			rejected.push(
-				`${route.executor}: Work ${work.id} pins its model to ${pinnedExecutors.join(", ")}`,
-			);
-			return;
-		}
-		const tier =
-			!route.tier && !pins.length && !modelChoice
-				? policy.tools?.[route.executor]?.menu?.find(
-						(choice) => choice.difficulty === difficulty,
-					)
-				: undefined;
-		if (tier) {
-			const { reasoningEffort, effort, ...otherOptions } = route.options ?? {};
-			const options = { ...otherOptions, ...tier.options };
-			route = {
-				...route,
-				model: tier.model,
-				effort: tier.effort,
-				options: Object.keys(options).length ? options : undefined,
-			};
-		}
-		const definition = configuredExecutor(policy, route.executor);
-		if (
-			ConfiguredLocalExecutorSchema.safeParse(route.executor).success &&
-			!definition
-		) {
-			rejected.push(`${route.executor}: no configured executor definition`);
-			return;
-		}
-		const budget = budgets[route.executor];
-		// The direct executor's flat near-limit requires a recent reading.
-		const fresh =
-			budget !== undefined && now - budget.observedAt <= policy.signalMaxAgeMs;
-		const model =
-			modelChoice?.model ??
-			tier?.model ??
-			(traits.hostedMultiProvider && route.model ? route.model : pinned) ??
-			(traits.requiresPolicyWorkspaceModel
-				? policy.tedi
-				: traits.usesPolicyModelOverride
-					? (policy.opencodeModel ??
-						route.model ??
-						rule.routes.find((r) => r.executor === route.executor)?.model)
-					: (route.model ?? definition?.model ?? traits.defaultRoutingModel));
-		const backoff = options?.routeBackoff?.(route.executor, model);
-		if (backoff) {
-			capacityPaused = true;
-			rejected.push(backoff);
-			return;
-		}
-		const probe = available[route.executor];
-		const modelFailure = probe?.modelFailures?.get(model);
-		if (modelFailure) {
-			preflightPaused = true;
-			if (isPrimary) stayOnTool = true;
-			rejected.push(`${route.executor}: ${modelFailure}`);
-			return;
-		}
-		// Another machine may serve this local model; this one leaves it there.
-		const local = localModelServer(route.executor, model, options?.localModels);
-		const localGap = local && localModelGap(local);
-		if (localGap) {
-			capacityPaused = true;
-			rejected.push(localGap);
-			return;
-		}
-		if (!probe?.available) {
-			if (probe?.transient) capacityPaused = true;
-			if (probe?.preflightFailed) preflightPaused = true;
-			if (isPrimary) stayOnTool = true;
-			rejected.push(`${route.executor}: ${probe?.reason ?? "unavailable"}`);
-			return;
-		}
-		if ((budget?.backoffUntil ?? 0) > now) {
-			capacityPaused = true;
-			rejected.push(
-				`${route.executor}: ${budget?.backoffKind === "preparation" ? "native setup" : budget?.backoffKind === "auth" ? "provider sign-in" : "budget"} backoff until ${new Date(budget!.backoffUntil!).toISOString()}`,
-			);
-			return;
-		}
-		const executorAllowance = allowanceForRouting(
-			policy,
-			route.executor,
-			budget,
-			now,
-			undefined,
-			route.executor,
-			options?.attemptSamples?.(route.executor, model),
-		);
-		// Backup credits can absorb a spent included window unless the operator set a floor.
-		const nearLimitLeft =
-			(!traits.planLimits?.backupCredits ||
-				policy.nearLimitPercentByExecutor?.[route.executor] !== undefined) &&
-			fresh
-				? executorAllowance.nearLimitLeft
-				: undefined;
-		if (
-			nearLimitLeft !== undefined &&
-			nearLimitLeft <= nearLimitFor(policy, route.executor)
-		) {
-			capacityPaused = true;
-			rejected.push(
-				`${route.executor}: ${nearLimitLeft}% remaining is at or below the ${nearLimitFor(policy, route.executor)}% near-limit` +
-					(budget?.resetAt !== undefined
-						? ` until ${new Date(budget.resetAt).toISOString()}`
-						: ""),
-			);
-			return;
-		}
-		// T3 providers are paced below, from their own quota.
-		let pace = executorAllowance.pace;
-		const capabilities = new Set([
-			...(route.capabilities ?? []),
-			...((paceFallbackChoice ?? modelChoice ?? tier)?.capabilities ?? []),
-		]);
-		const adapter = agentCapabilities(route.executor);
-		if (adapter) {
-			if (adapter.resume !== "none" && !traits.skipsInterruptedWorkResume)
-				capabilities.add("resume");
-			else capabilities.delete("resume");
-			if (adapter.interrupt) capabilities.add("interrupt");
-			else capabilities.delete("interrupt");
-		}
-		if (work.machine) capabilities.add(`machine:${work.machine}`);
-		if (
-			work.linkedDesktopId &&
-			!traits.remoteTurn &&
-			!traits.hostedMultiProvider &&
-			adapter
-		)
-			capabilities.add(linkedDesktopCapability(work.linkedDesktopId));
-		if (traits.hostedMultiProvider && probe.t3) {
-			capabilities.add(`t3-environment:${probe.t3.environmentId}`);
-			if (probe.t3.capabilities.includes("browser-use"))
-				capabilities.add("browser");
-			else {
-				capabilities.delete("browser-use");
-				capabilities.delete("browser");
-			}
-		}
-		if (capabilities.has("browser-use")) capabilities.add("browser");
-		if (
-			work.requiresBrowser &&
-			!capabilities.has("browser") &&
-			!capabilities.has("computer-use")
-		) {
-			rejected.push(
-				`${route.executor}: has no browser or computer use capability`,
-			);
-			return;
-		}
-		const missing = work.capabilities?.find((need) => !capabilities.has(need));
-		if (missing) {
-			rejected.push(`${route.executor}: lacks required capability ${missing}`);
-			return;
-		}
-		if (work.requiredCapabilities?.length) {
-			const missing = findMissingCapability(
-				work.requiredCapabilities,
-				capabilityKeys(capabilities),
-			);
-			if (missing !== undefined) {
-				rejected.push(
-					`${route.executor}: lacks required capability ${missing}`,
-				);
-				return;
-			}
-		}
-		let headroom: number | undefined;
-		let providerId: string | undefined;
-		let providerName =
-			definition?.provider ??
-			traits.provider ??
-			(traits.providerFromModelPrefix && model?.includes("/")
-				? model.split("/", 1)[0]
-				: undefined);
-		let quota =
-			fresh && (budget?.resetAt ?? Infinity) > now ? budget : undefined;
-		let allowanceLeft = quota?.remainingPercent;
-		let backoffUntil = budget?.backoffUntil ?? 0;
-		let paceId: string = route.executor;
-		let t3Model: string | undefined;
-		if (traits.hostedMultiProvider) {
-			if (work.requiresRepository === false) {
-				rejected.push("t3: needs a registered Git project");
-				return;
-			}
-			let selected: ReturnType<typeof parseT3Model>;
-			try {
-				selected = parseT3Model(model);
-			} catch (error) {
-				if (isPrimary) stayOnTool = true;
-				rejected.push(String(error));
-				return;
-			}
-			if (
-				pinned &&
-				pinned !== selected.model &&
-				pinned !== `${selected.provider}/${selected.model}`
-			) {
-				if (isPrimary) stayOnTool = true;
-				rejected.push(`t3: Work requires model ${pinned}`);
-				return;
-			}
-			// Inside one instance, each model namespace is its own provider
-			// with its own backoff and failure record ("opencode/azure").
-			const providerKey = t3ProviderKey(selected.provider, selected.model);
-			providerId = providerKey;
-			paceId = selected.provider;
-			t3Model = selected.model;
-			const provider = probe.t3?.providers.find(
-				(row) => row.id === selected.provider,
-			);
-			if (!provider?.available) {
-				capacityPaused = true;
-				rejected.push(`t3/${selected.provider}: provider is unavailable`);
-				return;
-			}
-			// An instance-wide backoff (sign-in, setup) holds every provider in it;
-			// a missing account permission holds only its own model route.
-			const backoff = [
-				budget?.providerBackoffs?.[providerKey],
-				budget?.providerBackoffs?.[`${selected.provider}/${selected.model}`],
-				providerKey === selected.provider
-					? undefined
-					: budget?.providerBackoffs?.[selected.provider],
-			].reduce<BudgetSnapshot | undefined>(
-				(latest, row) =>
-					(row?.backoffUntil ?? 0) > (latest?.backoffUntil ?? 0) ? row : latest,
-				undefined,
-			);
-			backoffUntil = backoff?.backoffUntil ?? 0;
-			if (backoffUntil > now) {
-				capacityPaused = true;
-				rejected.push(
-					`t3/${providerKey}: ${backoff?.backoffKind === "auth" ? "provider sign-in" : backoff?.backoffKind === "preparation" ? "native setup" : "budget"} backoff until ${new Date(backoffUntil).toISOString()}`,
-				);
-				return;
-			}
-			headroom = provider.headroom(selected.model, now, policy.signalMaxAgeMs);
-			quota = provider.quota?.(selected.model);
-			allowanceLeft = headroom;
-			providerName = providerId;
-			const allowance = allowanceForRouting(
-				policy,
-				selected.provider,
-				quota,
-				now,
-				headroom,
-				route.executor,
-				options?.attemptSamples?.(route.executor, model),
-			);
-			pace = allowance.pace;
-			const nearLimitLeft = allowance.nearLimitLeft;
-			if (
-				headroom === 0 ||
-				(nearLimitLeft !== undefined &&
-					nearLimitLeft <=
-						nearLimitFor(policy, selected.provider, route.executor))
-			) {
-				capacityPaused = true;
-				rejected.push(
-					`t3/${selected.provider}: ${headroom === 0 ? 0 : nearLimitLeft}% remaining is at or below the near-limit`,
-				);
-				return;
-			}
-		}
-		const recent = providerName
-			? options?.providerRecent?.(route.executor, providerName)
-			: undefined;
-		if (allowanceLeft === undefined)
-			backoffUntil = Math.max(
-				backoffUntil,
-				recent?.fastFailureBackoffUntil ?? 0,
-			);
-		if (backoffUntil > now) {
-			capacityPaused = true;
-			rejected.push(
-				`${route.executor}/${providerName}: repeated fast failures; backoff until ${new Date(backoffUntil).toISOString()}`,
-			);
-			return;
-		}
-		const creditKey = startupCreditKey(route.executor, model);
-		const credit = policy.startupCredits?.[creditKey];
-		const creditPace = credit
-			? startupCreditPace(
-					credit,
-					options?.creditDailySpendUsd?.get(creditKey),
-					now,
-				)
-			: undefined;
-		if (creditPace?.exhausted) {
-			capacityPaused = true;
-			rejected.push(
-				`${creditKey}: startup credits ${creditPace.expiresAt <= now ? "expired" : "are exhausted"}`,
-			);
-			return;
-		}
-		let steppedDown = false;
-		if (pace?.ahead || pace?.forecastAhead || pace?.floorReached) {
-			if (
-				!work.required &&
-				!modelChoice &&
-				!pins.length &&
-				!pace.floorReached &&
-				pace.canReduce
-			) {
-				const effortOrder = ["low", "medium", "high", "xhigh", "max"];
-				if (lowerTier) {
-					steppedDown = true;
-				} else if (providerId) {
-					const key = route.options?.reasoningEffort
-						? "reasoningEffort"
-						: "effort";
-					const current = effortOrder.indexOf(String(route.options?.[key]));
-					const lower = rule.routes.find(
-						(option) =>
-							option.executor === route.executor &&
-							option.model === model &&
-							effortOrder.indexOf(String(option.options?.[key])) ===
-								current - 1,
-					);
-					if (current > 0 && lower?.options) {
-						route = {
-							...route,
-							options: { ...route.options, [key]: lower.options[key]! },
-						};
-						steppedDown = true;
-					}
-				} else if (
-					!definition &&
-					traits.supportsReasoningEffort &&
-					!route.options?.effort &&
-					!route.options?.reasoningEffort
-				) {
-					const { effort } = executionSettings(route.executor, route);
-					const current = effortOrder.indexOf(effort ?? "");
-					if (current > 0) {
-						route = {
-							...route,
-							effort: effortSchema.parse(effortOrder[current - 1]),
-						};
-						steppedDown = true;
-					}
-				}
-			}
-			if (
-				pace.floorReached ||
-				((pace.ahead || pace.forecastAhead) && !steppedDown)
-			) {
-				if (
-					providerId &&
-					!pace.floorReached &&
-					(pace.canReduce || pace.attemptExceedsReserve)
-				)
-					paceBlockedProviders.add(providerId);
-				capacityPaused = true;
-				const reason = pace.floorReached
-					? "at the weekly allowance floor"
-					: pace.attemptExceedsReserve
-						? "estimated Attempt use exceeds weekly headroom"
-						: pace.ahead
-							? "ahead of weekly pace"
-							: "forecast to hit the weekly floor before reset";
-				rejected.push(
-					`${providerId ? `t3/${providerId}` : route.executor}: ${reason}; ${describePace(pace)}`,
-				);
-				return;
-			}
-		}
-		(steppedDown ? reduced : candidates).push({
+		const result = evaluatePlacementCandidate(
 			route,
-			placementCapabilities: runnerCapabilitySchema.options.filter((name) =>
-				capabilities.has(name),
-			),
-			headroom,
-			pace,
-			creditPace,
-			provider: providerId,
-			providerCapacity: providerName
-				? routingProviderCapacity(
-						providerName,
-						allowanceLeft,
-						quota,
-						backoffUntil,
-						recent,
-						now,
-						routeAllowance(
-							policy,
-							paceId,
-							traits.hostedMultiProvider ? quota : budget,
-							now,
-							route.executor,
-							traits.hostedMultiProvider ? t3Model : model,
-							creditPace,
-							credit,
-							options?.attemptSamples?.(route.executor, model),
-						),
-					)
-				: undefined,
-			recent,
-			reduced: steppedDown || lowerTier,
+			context,
+			lowerTier,
 			paceFallbackChoice,
+		);
+		if ("reason" in result) {
+			if (result.capacityPaused) capacityPaused = true;
+			if (result.preflightPaused) preflightPaused = true;
+			if (isPrimary && result.requiresAssignedTool) stayOnTool = true;
+			if (result.paceBlockedProvider)
+				paceBlockedProviders.add(result.paceBlockedProvider);
+			rejected.push(result.reason);
+			return;
+		}
+		(result.steppedDown ? reduced : candidates).push({
+			...result.candidate,
 			skipped: [...rejected],
-			model,
 		});
 	};
 	let preference: (typeof candidates)[number] | undefined;
