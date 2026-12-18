@@ -61,27 +61,35 @@ export function dispatchMessageWorkstation(
 			workOrder: delegationWorkOrder,
 		})
 			.then(async (result) => {
-				if (governancePolicy?.autonomy && delegationWorkItemId)
-					await recordDelegationFyi(context.db, {
-						orgId: organizationId,
-						workItemId: delegationWorkItemId,
-						at: nowIso(),
-						fyi: {
-							classId: "delegation:embodied",
-							homeRunId: runId,
-							childRunId: result.childRunId,
-							tediId: input.delegateToTediId!,
-							tediName: delegateTarget?.slug ?? "tedi",
-							task: turnContent,
-							outcome: result.status,
-						},
-					});
+				if (governancePolicy?.autonomy && delegationWorkItemId) {
+					try {
+						await recordDelegationFyi(context.db, {
+							orgId: organizationId,
+							workItemId: delegationWorkItemId,
+							at: nowIso(),
+							fyi: {
+								classId: "delegation:embodied",
+								homeRunId: runId,
+								childRunId: result.childRunId,
+								tediId: input.delegateToTediId!,
+								tediName: delegateTarget?.slug ?? "tedi",
+								task: turnContent,
+								outcome: result.status,
+							},
+						});
+					} catch (error) {
+						console.warn(
+							"[kernelRuntime] FYI write deferred to terminal reconciliation",
+							{ exception: safeExceptionTopology(error) },
+						);
+					}
+				}
 				return result;
 			})
 			.catch((error) => {
 				console.warn(
 					"[kernelRuntime.enqueueMessage] workstation work order dispatch failed",
-					errorMessage(error),
+					{ exception: safeExceptionTopology(error) },
 				);
 				return null;
 			});
@@ -202,7 +210,7 @@ export async function dispatchMessageDelegate(
 			.catch((error) => {
 				console.warn(
 					"[kernelRuntime.enqueueMessage] delegated child dispatch failed",
-					errorMessage(error),
+					{ exception: safeExceptionTopology(error) },
 				);
 				return {
 					childRunId:
