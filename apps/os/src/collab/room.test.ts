@@ -7,6 +7,7 @@ import {
 	COLLAB_DOC_PATH,
 	type CollabServerFrame,
 	encodeFrame,
+	MAX_MESSAGE_BYTES,
 	parseServerFrame,
 } from "./protocol";
 import {
@@ -21,6 +22,7 @@ import {
 	repositoryCandidateDocKey,
 	repositoryCandidateRoomName,
 } from "@tedix/api-contract/utils/repository-candidate";
+import { WORKSPACE_ROOM_OUTPUT_REVISION_PATH } from "@tedix/api-contract/utils/workspace-room";
 import type { CodeChangeSubmission } from "./ot/wire";
 
 const identity: CollabVerifiedIdentity = {
@@ -211,6 +213,26 @@ describe("CollabRoom upgrade", () => {
 		const room = new CollabRoom(state([]));
 		expect((await room.fetch(upgrade(null))).status).toBe(403);
 	});
+});
+
+describe("CollabRoom internal POST body limits", () => {
+	it.each([
+		[WORKSPACE_ROOM_OUTPUT_REVISION_PATH, 10_000_000],
+		["/__internal/app-draft", MAX_MESSAGE_BYTES + 1],
+	])(
+		"rejects oversized %s requests before reading the body",
+		async (path, length) => {
+			const room = new CollabRoom(state([]));
+			const request = new Request(`https://collab.internal${path}`, {
+				method: "POST",
+				headers: { "Content-Length": String(length) },
+				body: "{}",
+			});
+
+			expect((await room.fetch(request)).status).toBe(413);
+			expect(request.bodyUsed).toBe(false);
+		},
+	);
 });
 
 describe("CollabRoom change stream", () => {

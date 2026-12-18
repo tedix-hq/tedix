@@ -31,6 +31,7 @@ import {
 
 /** How long a confirmed edit permission is reused while someone keeps typing. */
 export const LIVE_EDIT_ACCESS_REUSE_MS = 5_000;
+const MAX_OUTPUT_REVISION_BYTES = 1_024;
 
 type CollabDocumentFrame = Exclude<
 	CollabClientFrame,
@@ -43,8 +44,11 @@ export async function outputRevisionRequest(
 	request: Request,
 ): Promise<Response> {
 	if (request.method !== "POST") return new Response(null, { status: 405 });
+	if (Number(request.headers.get("Content-Length")) > MAX_OUTPUT_REVISION_BYTES)
+		return new Response(null, { status: 413 });
 	const text = await request.text();
-	if (text.length > 1_024) return new Response(null, { status: 413 });
+	if (text.length > MAX_OUTPUT_REVISION_BYTES)
+		return new Response(null, { status: 413 });
 	let body: unknown;
 	try {
 		body = JSON.parse(text);
@@ -62,6 +66,8 @@ export async function appDraftRequest(
 	request: Request,
 ): Promise<Response> {
 	if (request.method !== "POST") return new Response(null, { status: 405 });
+	if (isOversizedMessage(Number(request.headers.get("Content-Length"))))
+		return new Response(null, { status: 413 });
 	const text = await request.text();
 	if (isOversizedMessage(new TextEncoder().encode(text).byteLength))
 		return new Response(null, { status: 413 });
