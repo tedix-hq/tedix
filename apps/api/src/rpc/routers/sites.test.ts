@@ -600,10 +600,14 @@ describe("CMS site creation", () => {
 		mocks.registerCmsSiteWithinQuota.mockResolvedValue(provisioning);
 		const failing = cmsResourceEnv();
 		vi.mocked(failing.CMS.fetch).mockResolvedValue(
-			Response.json({ success: false }, { status: 503 }),
+			Response.json({ success: false, error: "acct-xyz" }, { status: 503 }),
 		);
 		await expect(client(false, failing).createCms(input)).rejects.toMatchObject(
-			{ code: "BAD_GATEWAY" },
+			{
+				code: "BAD_GATEWAY",
+				message: "CMS media provisioning failed; try again",
+				cause: { message: "acct-xyz" },
+			},
 		);
 		expect(mocks.registerCmsSiteWithinQuota).toHaveBeenCalledOnce();
 		expect(mocks.activateCmsSiteAfterMedia).not.toHaveBeenCalled();
@@ -617,6 +621,20 @@ describe("CMS site creation", () => {
 			expect.anything(),
 			siteIdentity,
 		);
+	});
+
+	it("hides provider details when retrying creation of an active site", async () => {
+		mocks.getCmsSiteBySlug.mockResolvedValue(site);
+		mocks.getAppBySlug.mockResolvedValue(authoringApp);
+		const env = cmsResourceEnv();
+		const cause = new Error("acct-xyz");
+		vi.mocked(env.CMS.fetch).mockRejectedValue(cause);
+
+		await expect(client(false, env).createCms(input)).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "CMS media provisioning failed; try again",
+			cause,
+		});
 	});
 
 	it.each([

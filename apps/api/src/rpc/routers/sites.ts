@@ -51,6 +51,7 @@ import { reconcileOrganizationSites } from "../../services/site-reconciliation";
 import {
 	inspectCmsMediaResource,
 	repairCmsMediaResource,
+	type CmsMediaRepairIntent,
 } from "../../services/cms-media-resources";
 import {
 	sitesOs,
@@ -89,20 +90,33 @@ import {
 const STARTER_CMS_SITE_QUOTA =
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.starter.maxCmsSites ?? 1;
 
+async function ensureCmsMedia(
+	env: BaseContext["env"],
+	site: { id: string; slug: string },
+	intent: CmsMediaRepairIntent,
+) {
+	try {
+		return await repairCmsMediaResource(env, site.slug, intent, site.id);
+	} catch (error) {
+		console.error(
+			"cms_media_provisioning_failed",
+			{ siteId: site.id, intent },
+			error,
+		);
+		throw createError(
+			ErrorCodes.BAD_GATEWAY,
+			"CMS media provisioning failed; try again",
+			error,
+		);
+	}
+}
+
 /** Media creation starts only after the exact non-serving site is registered. */
 async function provisionAndActivateCmsSite(
 	context: BaseContext,
 	site: NonNullable<Awaited<ReturnType<typeof getCmsSiteBySlug>>>,
 ) {
-	try {
-		await repairCmsMediaResource(context.env, site.slug, "create", site.id);
-	} catch (error) {
-		throw createError(
-			ErrorCodes.BAD_GATEWAY,
-			`CMS media provisioning failed: ${error instanceof Error ? error.message : String(error)}`,
-			error,
-		);
-	}
+	await ensureCmsMedia(context.env, site, "create");
 	const active = await activateCmsSiteAfterMedia(context.db, {
 		siteId: site.id,
 		slug: site.slug,
@@ -239,17 +253,8 @@ export const createCmsSiteProcedure = authedSitesOs.createCms
 			);
 		if (site.status === "provisioning")
 			site = await provisionAndActivateCmsSite(context, site);
-		else if (site.status === "active") {
-			try {
-				await repairCmsMediaResource(context.env, site.slug, "repair", site.id);
-			} catch (error) {
-				throw createError(
-					ErrorCodes.BAD_GATEWAY,
-					`CMS media repair failed: ${error instanceof Error ? error.message : String(error)}`,
-					error,
-				);
-			}
-		}
+		else if (site.status === "active")
+			await ensureCmsMedia(context.env, site, "repair");
 		await linkCmsAuthoringGateway(
 			context,
 			organizationId,
@@ -606,26 +611,13 @@ export const repairCmsMediaProcedure = authedSitesOs.repairCmsMedia
 			);
 		const site = await getCmsSiteBySlug(context.db, input.slug);
 		if (!site) throw createError(ErrorCodes.NOT_FOUND, "CMS site not found");
-		try {
-			const result = await repairCmsMediaResource(
-				context.env,
-				site.slug,
-				"repair",
-				site.id,
-			);
-			return {
-				siteId: site.id,
-				slug: site.slug,
-				...result,
-				state: "ready" as const,
-			};
-		} catch (error) {
-			throw createError(
-				ErrorCodes.BAD_GATEWAY,
-				`CMS media repair failed: ${error instanceof Error ? error.message : String(error)}`,
-				error,
-			);
-		}
+		const result = await ensureCmsMedia(context.env, site, "repair");
+		return {
+			siteId: site.id,
+			slug: site.slug,
+			...result,
+			state: "ready" as const,
+		};
 	});
 
 /** Bind the authenticated editor to the exact site's live editorial tenant; OS membership is independent. */
