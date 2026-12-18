@@ -51,6 +51,52 @@ describe("public catalog assets", () => {
 		).toBe(404);
 		expect(get).not.toHaveBeenCalled();
 	});
+	it("serves the asset when the rate limiter throws", async () => {
+		const { app, env, limit } = setup();
+		limit.mockRejectedValueOnce(new Error("limiter unavailable"));
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const r = await app.request(
+			"/catalog-assets/app_catalog/logo.png",
+			{},
+			env,
+		);
+		expect(r.status).toBe(200);
+		expect(await r.text()).toBe("logo");
+		warn.mockRestore();
+	});
+	it("retries one transient storage failure", async () => {
+		const { app, env, get } = setup();
+		get.mockRejectedValueOnce(new Error("R2 internal error"));
+		const r = await app.request(
+			"/catalog-assets/app_catalog/logo.png",
+			{},
+			env,
+		);
+		expect(r.status).toBe(200);
+		expect(get).toHaveBeenCalledTimes(2);
+	});
+	it.each(["GET", "HEAD"])(
+		"returns 503 when %s storage reads keep failing",
+		async (method) => {
+			const { app, env, get, head } = setup();
+			get.mockRejectedValue(new Error("R2 internal error"));
+			head.mockRejectedValue(new Error("R2 internal error"));
+			const error = vi.spyOn(console, "error").mockImplementation(() => {});
+			const r = await app.request(
+				"/catalog-assets/app_catalog/logo.png",
+				{ method },
+				env,
+			);
+			expect(r.status).toBe(503);
+			expect(r.headers.get("Retry-After")).toBe("5");
+			expect(error).toHaveBeenCalledWith(
+				expect.objectContaining({
+					event: "catalog_assets.storage_read_failed",
+				}),
+			);
+			error.mockRestore();
+		},
+	);
 	it.each([
 		"os-output-revisions/v1/org/private.gz",
 		"audit-exports/v1/private.jsonl.gz",
