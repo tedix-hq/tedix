@@ -34,7 +34,7 @@ import {
 	buildWorkItemTitlesByShortIdsStatement,
 	matchWorkItemTitlesByShortIds,
 	normalizeWorkItemShortIds,
-} from "@tedix/db/queries/work-items/work-item-reads";
+} from "@tedix/db/queries/work-items/work-item-short-ids";
 import { buildTediDisplayNamesByIdsStatement } from "../tedi-roster";
 import { buildExternalAgentSessionHarnessesByIdsStatement } from "../external-agent-identity/session-state";
 import { buildCardSourceWorkStatement } from "../decision-duplicates";

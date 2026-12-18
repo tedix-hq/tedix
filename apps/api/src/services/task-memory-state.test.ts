@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemsByIds: mocks.work,
+}));
+vi.mock("@tedix/db/queries/work-items/work-item-lists", () => ({
 	listWorkItemsPage: mocks.owned,
 }));
 vi.mock("@tedix/db/queries/work-items/approval-reads", () => ({

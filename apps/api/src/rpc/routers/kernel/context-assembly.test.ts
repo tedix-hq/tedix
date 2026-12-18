@@ -9,7 +9,7 @@ import * as workflowQueries from "@tedix/db/queries/cognitive/skill-catalog";
 import * as appQueries from "@tedix/db/queries/apps";
 import * as skillCrudQueries from "@tedix/db/queries/cognitive/skill-crud";
 import * as tediQueries from "@tedix/db/queries/tedi-roster";
-import * as workItemQueries from "@tedix/db/queries/work-items/work-item-reads";
+import * as workItemQueries from "@tedix/db/queries/work-items/work-item-lists";
 import * as memberQueries from "@tedix/db/queries/member-reads";
 import * as rationaleQueries from "@tedix/db/queries/rationale-records";
 import {

@@ -1,10 +1,8 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { getWorkItemIdForAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { requireActivePrincipal } from "@tedix/db/queries/work-items/factory-validation";
-import {
-	getWorkItemById,
-	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/work-item-reads";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";

@@ -21,7 +21,7 @@ import {
 	listWorkInteractionInbox,
 	listWorkInteractionInboxEnrichment,
 } from "@tedix/db/queries/work-items/interaction-inbox";
-import { listWorkItemTitlesByShortIds } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemTitlesByShortIds } from "@tedix/db/queries/work-items/work-item-short-ids";
 import type * as z from "zod";
 import { requireOrgId } from "../org-scope";
 import type { BaseContext } from "../orpc";

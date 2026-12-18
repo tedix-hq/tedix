@@ -12,10 +12,8 @@ import { startWorkItemAttempt } from "./attempts";
 import { cancelWorkItem } from "./work-item-cancel";
 import { completeWorkItem } from "./work-item-complete";
 import { getGoalLoopWorkItemSnapshot } from "./work-item-create";
-import {
-	getWorkItemBySourceIntentId,
-	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/work-item-reads";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { getWorkItemEvidence, submitWorkItemEvidence } from "./evidence";
 import { rethrowWorkAdmissionWriteError } from "./admission-record";
 import { WorkFactoryError } from "./factory-state";

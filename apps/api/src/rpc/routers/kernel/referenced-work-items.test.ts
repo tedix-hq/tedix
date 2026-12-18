@@ -16,6 +16,8 @@ const dbMocks = vi.hoisted(() => ({
 
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemsByIds: dbMocks.getWorkItemsByIds,
+}));
+vi.mock("@tedix/db/queries/work-items/work-item-lists", () => ({
 	listWorkItemsPage: dbMocks.listWorkItemsPage,
 }));
 

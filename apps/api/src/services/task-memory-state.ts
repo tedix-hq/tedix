@@ -7,10 +7,8 @@ import type {
 	TurnMemory,
 } from "@tedix/api-contract/schemas/turn-memory";
 import { memorySourceReferences } from "@tedix/context-core/memory-freshness";
-import {
-	getWorkItemsByIds,
-	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/work-item-reads";
+import { getWorkItemsByIds } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { listTaskMemoryApprovals } from "@tedix/db/queries/work-items/approval-reads";
 import { getApprovalRequestsByIds } from "@tedix/db/queries/approval-reads";
 import { searchFactsWithVisibility } from "@tedix/db/queries/memory-graph/fact-search";

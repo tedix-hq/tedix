@@ -8,7 +8,7 @@ import {
 	createMigratedStore,
 	type MigratedStoreFixture,
 } from "../../test/migrated-stores";
-import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 
 const TITLES = [
 	"Harvest 100% of apples",

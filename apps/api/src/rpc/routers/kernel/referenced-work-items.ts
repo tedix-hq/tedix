@@ -8,10 +8,8 @@
  */
 
 import type { DbClient } from "@tedix/db/client";
-import {
-	getWorkItemsByIds,
-	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/work-item-reads";
+import { getWorkItemsByIds } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 
 export interface ReferencedWorkItem {

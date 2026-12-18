@@ -9,10 +9,8 @@ import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-at
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { workAdmissions } from "@tedix/db/schema/work-factory";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
-import {
-	getWorkItemById,
-	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/work-item-reads";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { outputRevisionBodyKey } from "../../../services/os-output-revision-body-store";
 import type { BaseContext } from "../../orpc";

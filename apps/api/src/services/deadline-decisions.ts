@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { decisionCardFallbackTitle } from "@tedix/api-contract/utils/decision-card-copy";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import {
 	createWorkInteraction,
 	getWorkInteraction,

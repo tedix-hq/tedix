@@ -14,7 +14,7 @@ import { listGroupVerificationEvidence } from "@tedix/db/queries/work-items/evid
 import { readWorkListReadiness } from "@tedix/db/queries/work-items/list-readiness";
 import { listActiveWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
 import { sumWorkItemRunCosts } from "@tedix/db/queries/work-items/work-run-costs";
-import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { z } from "zod";
 import { createError, ErrorCodes } from "../rpc/orpc";

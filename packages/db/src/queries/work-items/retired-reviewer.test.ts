@@ -2,10 +2,8 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import {
-	getWorkItemById,
-	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/work-item-reads";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 
 it("retains reviewer assignments while omitting their retired stored lease", async () => {

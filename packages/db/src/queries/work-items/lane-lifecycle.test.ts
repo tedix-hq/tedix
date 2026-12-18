@@ -16,7 +16,7 @@ import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-e
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 import { grantLaneAttempt } from "./lane-attempt-grants";
 import { listReadyWork } from "./scheduler";
-import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";

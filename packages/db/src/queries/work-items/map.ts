@@ -36,7 +36,7 @@ import {
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 
-import { titleSubstringFilter } from "./work-item-reads";
+import { titleSubstringFilter } from "./work-item-search";
 import { workGroupFilter } from "./work-group-filter";
 
 const WORK_MAP_ITEM_LIMIT = 500;

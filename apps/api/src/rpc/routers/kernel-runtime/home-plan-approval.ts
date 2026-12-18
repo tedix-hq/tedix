@@ -1,7 +1,7 @@
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
-import { listWorkItems } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItems } from "@tedix/db/queries/work-items/work-item-lists";
 import type {
 	HomePlan,
 	HomePlanAssignmentApprovalResult,

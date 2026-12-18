@@ -18,9 +18,14 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", async (original) => ({
 	...(await original<
 		typeof import("@tedix/db/queries/work-items/work-item-reads")
 	>()),
-	listWorkItemsPage: mocks.listPage,
 	getWorkItemById: mocks.getById,
 	getWorkItemsByIds: mocks.getMany,
+}));
+vi.mock("@tedix/db/queries/work-items/work-item-lists", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/work-items/work-item-lists")
+	>()),
+	listWorkItemsPage: mocks.listPage,
 }));
 vi.mock("@tedix/db/queries/work-item-sources", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/work-item-sources")>()),

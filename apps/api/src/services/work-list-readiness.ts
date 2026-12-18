@@ -1,7 +1,5 @@
-import {
-	listWorkItemsPage,
-	type ListWorkItemsPageOptions,
-} from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
+import { type ListWorkItemsPageOptions } from "@tedix/db/queries/work-items/work-item-list-filters";
 import {
 	groupWorkCapabilityBlockers,
 	readWorkListReadiness,

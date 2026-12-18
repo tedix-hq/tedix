@@ -2,7 +2,7 @@ import { findHomeTurnForKernelRun } from "@tedix/db/queries/os-workspaces/worksp
 import { ensureWorkspaceTediRole } from "../../../services/os-workspace-tedi-role";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { listRecentWorkItemComments } from "@tedix/db/queries/work-items/comments";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";

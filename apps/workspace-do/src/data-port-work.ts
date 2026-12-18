@@ -16,11 +16,11 @@ import {
 } from "@tedix/db/queries/projects";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
-	getWorkItemById,
 	listOpenWorkItemsAcrossProjects,
 	listWorkItemsPage,
-} from "@tedix/db/queries/work-items/work-item-reads";
+} from "@tedix/db/queries/work-items/work-item-lists";
 import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import {

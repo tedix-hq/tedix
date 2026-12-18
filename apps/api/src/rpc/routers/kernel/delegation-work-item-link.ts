@@ -1,5 +1,5 @@
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import { listWorkItems } from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItems } from "@tedix/db/queries/work-items/work-item-lists";
 import type { BaseContext } from "../../orpc";
 import {
 	errorMessage,

@@ -11,10 +11,8 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { coreStore } from "../../core-store/dialect";
 import type { WorkItem, WorkItemReadiness } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
-import {
-	listWorkItemsPage,
-	type ListWorkItemsPageOptions,
-} from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
+import { type ListWorkItemsPageOptions } from "@tedix/db/queries/work-items/work-item-list-filters";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
 
 export interface WorkListReadiness {

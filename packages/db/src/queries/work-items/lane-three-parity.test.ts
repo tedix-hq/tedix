@@ -69,11 +69,13 @@ import {
 	getWorkItemById,
 	getWorkItemsByIds,
 	getWorkItemBySourceIntentId,
-	listWorkItemTitlesByShortIds,
+} from "@tedix/db/queries/work-items/work-item-reads";
+import { listWorkItemTitlesByShortIds } from "@tedix/db/queries/work-items/work-item-short-ids";
+import {
 	listWorkItems,
 	listWorkItemsPage,
 	listOpenWorkItemsAcrossProjects,
-} from "@tedix/db/queries/work-items/work-item-reads";
+} from "@tedix/db/queries/work-items/work-item-lists";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
 import {
 	readWorkVerificationOutcomes,

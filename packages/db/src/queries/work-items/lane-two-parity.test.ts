@@ -33,7 +33,7 @@ import { grantLaneAttempt } from "./lane-attempt-grants";
 import { readWorkListReadiness } from "./list-readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { listReadyWork } from "./scheduler";
-import { listWorkItemsPage } from "./work-item-reads";
+import { listWorkItemsPage } from "./work-item-lists";
 import { appendWorkAttemptSteps } from "./attempt-step-writes";
 import { listWorkAttemptSteps } from "./attempt-step-reads";
 import { sendWorkAttemptMessage } from "./attempt-messages";
