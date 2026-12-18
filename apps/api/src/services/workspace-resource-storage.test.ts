@@ -102,15 +102,26 @@ it("rejects a resource from another workspace at the object boundary", async () 
 	expect(listWorkspaceResourceSummaries(f.tenant, scope)).toEqual([]);
 });
 
-it.each([true])(
-	"preserves editor link guards (object owner: %s)",
-	async (owned) => {
-		const f = await fixture(owned);
+it.each([
+	{
+		metadata: '{"label":"Saved output"}',
+		preserved: { label: "Saved output" },
+	},
+	{ metadata: "not json", preserved: {} },
+	{ metadata: "[]", preserved: {} },
+	{ metadata: '["old"]', preserved: {} },
+	{ metadata: '"old"', preserved: {} },
+	{ metadata: "null", preserved: {} },
+])(
+	"preserves editor link guards and links with metadata $metadata",
+	async ({ metadata, preserved }) => {
+		const f = await fixture(true);
 		const row = await storage.createOsWorkspaceResource(f.db, {
 			...resource,
 			providerId: "tedix",
 			resourceType: "output",
 			slot: "doc",
+			metadata,
 		});
 		await f.db.insert(osGadgets).values({
 			id: "editor",
@@ -149,7 +160,9 @@ it.each([true])(
 		).toEqual({ id: row.id });
 		expect(
 			(await storage.getOsWorkspaceResource(f.db, identity))?.metadata,
-		).toBe('{"gadgetId":"editor","kind":"document"}');
+		).toBe(
+			JSON.stringify({ ...preserved, gadgetId: "editor", kind: "document" }),
+		);
 		const shared = f.sqlite
 			.prepare("SELECT metadata FROM os_workspace_resources")
 			.get();

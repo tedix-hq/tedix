@@ -82,7 +82,6 @@ export async function updateOsWorkspaceResourceMetadata(
 	return objectQuery(db, { operation: "metadata", params }, true);
 }
 
-/** Upload confirmation is idempotent; bytes have already been verified by the caller. */
 /**
  * Saves an uploaded file's row in the workspace store, then its shared copy
  * for list screens. Once the store holds the file, a busy main database must
@@ -201,10 +200,20 @@ export async function linkWorkspaceOutputEditor(
 		resource.status !== "active"
 	)
 		return undefined;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(resource.metadata);
+	} catch {
+		// Unreadable metadata has no fields to preserve.
+	}
+	const metadata =
+		parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+			? parsed
+			: {};
 	const row = await updateOsWorkspaceResourceMetadata(db, {
 		...params,
 		metadata: JSON.stringify({
-			...JSON.parse(resource.metadata),
+			...metadata,
 			gadgetId: params.gadgetId,
 			kind: params.kind,
 		}),
