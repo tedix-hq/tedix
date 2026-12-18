@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ApiClient } from "../lib/api-client";
 import type { ServerContext } from "./server-context";
-import type { SkillDocumentEntry } from "./skill-document";
-import type { McpSkillEntry } from "@tedix/mcp-shared/skills";
 import { __resetSkillSnapshotCache } from "./skill-snapshot-cache";
 import { loadCachedSkillSnapshot } from "./skill-registration-snapshot";
 
@@ -72,5 +70,42 @@ describe("loadCachedSkillSnapshot", () => {
 		expect(calls).toBe(2); // distinct keys → distinct live fetches
 		expect([...a.keys()]).toEqual(["skill-tedi-a"]);
 		expect([...b.keys()]).toEqual(["skill-tedi-b"]);
+	});
+
+	it("keeps the previous snapshot when a stale refresh cannot load app skills", async () => {
+		vi.useFakeTimers();
+		const put = vi.fn(async () => {});
+		vi.stubGlobal("caches", { default: { match: async () => undefined, put } });
+		const listByApp = vi
+			.fn()
+			.mockResolvedValueOnce({
+				skills: [
+					{
+						id: "skill-1",
+						title: "App skill",
+						content: "Saved skill content",
+						successCount: 0,
+						revision: 1,
+					},
+				],
+			})
+			.mockRejectedValueOnce(new Error("apps/api unavailable"))
+			.mockRejectedValueOnce(new Error("apps/api unavailable"))
+			.mockResolvedValue({ skills: [] });
+		const agent = makeAgent({ listByApp });
+		const waitUntil = vi.spyOn(agent.ctx, "waitUntil");
+		const original = await loadCachedSkillSnapshot(agent);
+		expect(original.has("skill-1")).toBe(true);
+
+		await vi.advanceTimersByTimeAsync(120_000);
+		expect(await loadCachedSkillSnapshot(agent)).toEqual(original);
+		await vi.advanceTimersByTimeAsync(1_000);
+		await waitUntil.mock.calls[0]?.[0];
+		expect(listByApp).toHaveBeenCalledTimes(3);
+		expect(put).toHaveBeenCalledTimes(1);
+
+		expect(await loadCachedSkillSnapshot(agent)).toEqual(original);
+		await waitUntil.mock.calls[1]?.[0];
+		expect((await loadCachedSkillSnapshot(agent)).size).toBe(0);
 	});
 });

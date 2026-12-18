@@ -31,11 +31,11 @@ export function skillSnapshotFingerprint(env: ServerContext["env"]): string {
  */
 async function populateSkillIndexFromD1(
 	agent: ServerContext,
-): Promise<Map<string, SkillIndexEntry>> {
+): Promise<{ skillIndex: Map<string, SkillIndexEntry>; loadFailed: boolean }> {
 	const skillIndex = new Map<string, SkillIndexEntry>();
+	let loadFailed = false;
 
-	// Fetch D1 cognitive skills for this app (retry once on failure — D1 cold-start
-	// can timeout, and a failed load leaves the Worker permanently without resources)
+	// Retry fast app-skill load failures once to handle D1 cold starts.
 	const maxAttempts = 2;
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		try {
@@ -52,7 +52,10 @@ async function populateSkillIndexFromD1(
 					}),
 			);
 			// Breaker open: upstream known-unhealthy — serve without skills.
-			if (!d1Result) break;
+			if (!d1Result) {
+				loadFailed = true;
+				break;
+			}
 
 			for (const skill of d1Result.skills ?? []) {
 				skillIndex.set(skill.id, {
@@ -87,8 +90,11 @@ async function populateSkillIndexFromD1(
 				`[MCP] ${isLast ? "Failed" : "Retrying"} D1 skill load (attempt ${attempt}/${maxAttempts}):`,
 				error instanceof Error ? error.message : error,
 			);
-			if (budgetExceeded) break;
-			if (!isLast) await new Promise((r) => setTimeout(r, 1000)); // 1s backoff
+			if (isLast) {
+				loadFailed = true;
+				break;
+			}
+			await new Promise((r) => setTimeout(r, 1000)); // 1s backoff
 		}
 	}
 
@@ -152,7 +158,10 @@ async function populateSkillIndexFromD1(
 								tediId: agent.callerIdentity?.tediId,
 							}),
 					);
-					if (!result) return;
+					if (!result) {
+						loadFailed = true;
+						return;
+					}
 					for (const skill of result.skills ?? []) {
 						if (skillIndex.has(skill.id)) continue;
 						skillIndex.set(skill.id, {
@@ -180,6 +189,7 @@ async function populateSkillIndexFromD1(
 						guidanceCount++;
 					}
 				} catch (error) {
+					loadFailed = true;
 					console.warn(
 						`[MCP] Failed to load guidance skills for ${slug}:`,
 						error instanceof Error ? error.message : error,
@@ -216,6 +226,7 @@ async function populateSkillIndexFromD1(
 					limit: 200,
 				}),
 		);
+		if (!orgResult) loadFailed = true;
 		let orgCount = 0;
 		for (const skill of orgResult?.entries ?? []) {
 			if (skillIndex.has(skill.id)) continue;
@@ -248,20 +259,22 @@ async function populateSkillIndexFromD1(
 			console.log(`[MCP] Loaded ${orgCount} org-library skill(s)`);
 		}
 	} catch (error) {
+		loadFailed = true;
 		console.warn(
 			"[MCP] Failed to load org-library skills:",
 			error instanceof Error ? error.message : error,
 		);
 	}
 
-	return skillIndex;
+	return { skillIndex, loadFailed };
 }
 
 /**
  * The skill snapshot behind an L1+L2 stale-while-revalidate cache
  * (skill-snapshot-cache.ts). On a fresh hit it returns the cached entries with
  * zero D1 I/O; on a stale hit it returns them and schedules one background
- * revalidate; on a miss it runs the live D1 fan-out and writes the cache. The
+ * revalidate; on a miss it serves the live D1 result. Only a complete load is
+ * cached, so a failed revalidate keeps the previous snapshot. The
  * key is org- and tedi-partitioned (skills are personalized per tedi) and busts
  * on deploy. Fail-open: any cache error falls through to the live fan-out.
  */
@@ -297,8 +310,11 @@ export async function loadCachedSkillSnapshot(
 		if (cached.stale && reserveSkillSnapshotRevalidate(cacheKey)) {
 			const job = (async () => {
 				try {
-					const fresh = await populateSkillIndexFromD1(agent);
-					await writeSkillSnapshot(cacheKey, [...fresh.values()]);
+					const { skillIndex: fresh, loadFailed } =
+						await populateSkillIndexFromD1(agent);
+					if (!loadFailed) {
+						await writeSkillSnapshot(cacheKey, [...fresh.values()]);
+					}
 				} catch (error) {
 					console.warn(
 						`[MCP] skill snapshot revalidate failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -312,7 +328,9 @@ export async function loadCachedSkillSnapshot(
 		return skillIndex;
 	}
 
-	const skillIndex = await populateSkillIndexFromD1(agent);
-	await writeSkillSnapshot(cacheKey, [...skillIndex.values()]);
+	const { skillIndex, loadFailed } = await populateSkillIndexFromD1(agent);
+	if (!loadFailed) {
+		await writeSkillSnapshot(cacheKey, [...skillIndex.values()]);
+	}
 	return skillIndex;
 }
