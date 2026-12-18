@@ -7,6 +7,7 @@ import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import { parseSiteUrl } from "@/lib/site-url";
 
 const STATUS_BADGE = {
 	pass: "success",
@@ -24,6 +25,7 @@ export function SiteAgentReadiness({
 	url: string;
 	brand: string;
 }) {
+	const siteUrl = parseSiteUrl(url);
 	const [open, setOpen] = useState<string>();
 	const scan = useMutation({
 		mutationFn: () => osApi.aeo.scanHostname({ url, profile: "all" }),
@@ -35,14 +37,21 @@ export function SiteAgentReadiness({
 		<PageSection>
 			<SectionTitle>Agent readiness</SectionTitle>
 			<Text role="body" tone="secondary">
-				Fetches {new URL(url).host} the way an AI agent would and lists what
-				passes and fails.
+				{siteUrl
+					? `Fetches ${siteUrl.host} the way an AI agent would and lists what passes and fails.`
+					: `Scanning ${url} requires a site URL that starts with http:// or https://.`}
 			</Text>
-			<div>
-				<Button onClick={() => scan.mutate()} disabled={scan.isPending}>
-					{scan.isPending ? "Scanning…" : scan.data ? "Scan again" : "Run scan"}
-				</Button>
-			</div>
+			{siteUrl ? (
+				<div>
+					<Button onClick={() => scan.mutate()} disabled={scan.isPending}>
+						{scan.isPending
+							? "Scanning…"
+							: scan.data
+								? "Scan again"
+								: "Run scan"}
+					</Button>
+				</div>
+			) : null}
 			{scan.isError ? (
 				<LoadError
 					title="Scan failed"

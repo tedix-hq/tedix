@@ -49,6 +49,7 @@ import { SiteDeleteStatus } from "@/components/site-delete-status";
 import { osApi } from "@/lib/api";
 import { sentenceCase, useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
+import { parseSiteUrl } from "@/lib/site-url";
 import { normalizeD1Timestamp, relativeTime, absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { resolveOsTenant } from "@/shared/os-tenant";
@@ -305,6 +306,7 @@ function GitHubDocsForm({ onClose }: { onClose: () => void }) {
 type SiteSummary = z.infer<typeof SiteSummarySchema>;
 
 function SiteIdentity({ site }: { site: SiteSummary }) {
+	const siteUrl = parseSiteUrl(site.url);
 	return (
 		<div className="flex min-w-0 items-start gap-3">
 			<span className="flex h-lh shrink-0 items-center text-kumo-subtle">
@@ -321,15 +323,21 @@ function SiteIdentity({ site }: { site: SiteSummary }) {
 					</KumoLink>
 					{site.type === "docs" ? <Badge variant="outline">Docs</Badge> : null}
 				</div>
-				<KumoLink
-					href={site.url}
-					target="_blank"
-					rel="noreferrer"
-					variant="record"
-					className="break-all text-kumo-subtle type-tedix-control"
-				>
-					{new URL(site.url).host}
-				</KumoLink>
+				{siteUrl ? (
+					<KumoLink
+						href={siteUrl.href}
+						target="_blank"
+						rel="noreferrer"
+						variant="record"
+						className="break-all text-kumo-subtle type-tedix-control"
+					>
+						{siteUrl.host}
+					</KumoLink>
+				) : (
+					<span className="break-all text-kumo-subtle type-tedix-control">
+						{site.url}
+					</span>
+				)}
 			</div>
 		</div>
 	);
@@ -355,16 +363,20 @@ function SiteLastChanged({ site }: { site: SiteSummary }) {
 	);
 }
 
-function SiteRowActions({ site }: { site: SiteSummary }) {
+function siteRowActions(site: SiteSummary) {
+	const siteUrl = parseSiteUrl(site.url);
+	if (!siteUrl && !site.editorUrl) return null;
 	return (
 		<>
-			<DropdownMenuLinkItem
-				href={site.url}
-				target="_blank"
-				rel="noopener noreferrer"
-			>
-				Open site
-			</DropdownMenuLinkItem>
+			{siteUrl ? (
+				<DropdownMenuLinkItem
+					href={siteUrl.href}
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					Open site
+				</DropdownMenuLinkItem>
+			) : null}
 			{site.editorUrl ? (
 				<DropdownMenuLinkItem
 					href={site.editorUrl}
@@ -677,22 +689,27 @@ export function SitesPage() {
 									? "Choose New site to start publishing."
 									: "Ask an organization admin to add a site."
 						}
-						rowActions={(site) => <SiteRowActions site={site} />}
+						rowActions={siteRowActions}
 						rowActionsLabel={(site) => `More actions for ${site.name}`}
-						collectionItem={(site) => (
-							<li className="flex items-start gap-2 p-3">
-								<div className="grid min-w-0 flex-1 gap-2">
-									<SiteIdentity site={site} />
-									<div className="flex flex-wrap items-center gap-2 ps-8 type-tedix-caption text-kumo-subtle">
-										<SiteStatus site={site} />
-										<SiteLastChanged site={site} />
+						collectionItem={(site) => {
+							const actions = siteRowActions(site);
+							return (
+								<li className="flex items-start gap-2 p-3">
+									<div className="grid min-w-0 flex-1 gap-2">
+										<SiteIdentity site={site} />
+										<div className="flex flex-wrap items-center gap-2 ps-8 type-tedix-caption text-kumo-subtle">
+											<SiteStatus site={site} />
+											<SiteLastChanged site={site} />
+										</div>
 									</div>
-								</div>
-								<RowActionsMenu label={`More actions for ${site.name}`}>
-									<SiteRowActions site={site} />
-								</RowActionsMenu>
-							</li>
-						)}
+									{actions ? (
+										<RowActionsMenu label={`More actions for ${site.name}`}>
+											{actions}
+										</RowActionsMenu>
+									) : null}
+								</li>
+							);
+						}}
 					/>
 				) : null}
 			</ListLayout>

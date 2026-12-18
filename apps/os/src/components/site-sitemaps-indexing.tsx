@@ -8,19 +8,15 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
-
-/** URL-prefix property first, then the domain property a DNS TXT record verifies. */
-function propertyCandidates(siteUrl: string) {
-	const url = new URL(siteUrl);
-	return [`${url.origin}/`, `sc-domain:${url.hostname}`];
-}
+import { parseSiteUrl } from "@/lib/site-url";
 
 async function firstThatWorks<T>(
 	run: (property: string) => Promise<T>,
-	siteUrl: string,
+	url: URL,
 ) {
 	let first: unknown;
-	for (const property of propertyCandidates(siteUrl)) {
+	// Try the URL-prefix property first, then the domain property verified by DNS.
+	for (const property of [`${url.origin}/`, `sc-domain:${url.hostname}`]) {
 		try {
 			return await run(property);
 		} catch (error) {
@@ -43,18 +39,46 @@ export function SiteSitemapsIndexing({
 	siteUrl: string;
 	canManage: boolean;
 }) {
+	const url = parseSiteUrl(siteUrl);
+	if (!url) {
+		return (
+			<div className="space-y-3">
+				<Text as="h3" role="body" className="font-medium">
+					Sitemaps
+				</Text>
+				<Text as="p" role="body" tone="secondary">
+					Sitemaps and indexing for {siteUrl} need a site URL that starts with
+					http:// or https://.
+				</Text>
+			</div>
+		);
+	}
+	return (
+		<SitemapsIndexingPanel appId={appId} url={url} canManage={canManage} />
+	);
+}
+
+function SitemapsIndexingPanel({
+	appId,
+	url,
+	canManage,
+}: {
+	appId: string;
+	url: URL;
+	canManage: boolean;
+}) {
 	const queryClient = useQueryClient();
 	const [sitemapUrl, setSitemapUrl] = useState(
-		() => `${new URL(siteUrl).origin}/sitemap-index.xml`,
+		() => `${url.origin}/sitemap-index.xml`,
 	);
-	const [inspectUrl, setInspectUrl] = useState(siteUrl);
+	const [inspectUrl, setInspectUrl] = useState(url.href);
 
 	const sitemaps = useQuery({
 		...osQuery.seo.listSitemaps.queryOptions({ input: { appId } }),
 		queryFn: () =>
 			firstThatWorks(
 				(property) => osApi.seo.listSitemaps({ appId, siteUrl: property }),
-				siteUrl,
+				url,
 			),
 		retry: false,
 	});
@@ -64,7 +88,7 @@ export function SiteSitemapsIndexing({
 			firstThatWorks(
 				(property) =>
 					osApi.seo.submitSitemap({ appId, siteUrl: property, sitemapUrl }),
-				siteUrl,
+				url,
 			),
 		onError: (error) =>
 			toast.error("Could not submit the sitemap", {
@@ -87,7 +111,7 @@ export function SiteSitemapsIndexing({
 						siteUrl: property,
 						urlInspect: inspectUrl.trim(),
 					}),
-				siteUrl,
+				url,
 			),
 		onError: (error) =>
 			toast.error("Could not check the URL", {

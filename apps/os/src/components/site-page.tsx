@@ -47,6 +47,7 @@ import { storeDeprovisionReceipt } from "@/components/site-delete-status";
 import { osApi, osSiteDeprovisionApi } from "@/lib/api";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
+import { parseSiteUrl } from "@/lib/site-url";
 import { absoluteTime, normalizeD1Timestamp } from "@/lib/time";
 import {
 	sitesQueryOptions,
@@ -238,6 +239,21 @@ export function SitePage({ siteId }: { siteId: string }) {
 				) : null}
 			</DetailLayout>
 		);
+	const siteUrl = parseSiteUrl(site.url);
+	const siteHost = siteUrl?.host || site.url;
+	const address = siteUrl ? (
+		<KumoLink
+			href={siteUrl.href}
+			target="_blank"
+			rel="noreferrer"
+			variant="record"
+			className="break-all"
+		>
+			{siteHost}
+		</KumoLink>
+	) : (
+		<span className="break-all">{siteHost}</span>
+	);
 	const proposals = (docs.data?.changes ?? []).filter((change) =>
 		REVIEWABLE_DOCS_CHANGE_STATUSES.includes(change.status),
 	);
@@ -264,13 +280,15 @@ export function SitePage({ siteId }: { siteId: string }) {
 					) : undefined
 				}
 				actions={
-					<Button
-						onClick={() =>
-							window.open(site.url, "_blank", "noopener,noreferrer")
-						}
-					>
-						Visit site
-					</Button>
+					siteUrl ? (
+						<Button
+							onClick={() =>
+								window.open(siteUrl.href, "_blank", "noopener,noreferrer")
+							}
+						>
+							Visit site
+						</Button>
+					) : undefined
 				}
 				menuLabel="More site actions"
 				menu={
@@ -308,15 +326,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 				summary={
 					<DetailFacts>
 						<DetailFact label="Address">
-							<KumoLink
-								href={site.url}
-								target="_blank"
-								rel="noreferrer"
-								variant="record"
-								className="break-all"
-							>
-								{new URL(site.url).host}
-							</KumoLink>
+							{address}
 							{site.type === "docs" && site.activeRevisionId ? (
 								<ClipboardText
 									size="sm"
@@ -627,24 +637,14 @@ export function SitePage({ siteId }: { siteId: string }) {
 							<CmsDomainManager
 								siteId={siteId}
 								canConnect={sites.data.cmsCustomDomainsEnabled}
-								currentAddress={
-									site.status === "active" ? new URL(site.url).host : undefined
-								}
+								currentAddress={site.status === "active" ? siteHost : undefined}
 							/>
 						) : (
 							<>
 								<Text role="body">
 									{site.status === "active" ? "Working" : "Site is not live"}
 								</Text>
-								<KumoLink
-									href={site.url}
-									target="_blank"
-									rel="noreferrer"
-									variant="record"
-									className="break-all"
-								>
-									{new URL(site.url).host}
-								</KumoLink>
+								{address}
 							</>
 						)}
 					</PageSection>
