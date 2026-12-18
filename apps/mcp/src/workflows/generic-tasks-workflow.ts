@@ -659,7 +659,10 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 				},
 			};
 		} catch (error) {
-			if (error instanceof DOMException && error.name === "AbortError") {
+			if (
+				error instanceof DOMException &&
+				(error.name === "AbortError" || error.name === "TimeoutError")
+			) {
 				return {
 					ok: false,
 					error: {

@@ -141,6 +141,30 @@ beforeEach(() => {
 });
 
 describe("GenericTasksWorkflow", () => {
+	it("saves a REST dispatch timeout as a failed task with the timeout message", async () => {
+		const fetchImpl = vi
+			.fn()
+			.mockRejectedValue(
+				new DOMException("The operation timed out.", "TimeoutError"),
+			);
+		const taskId = seedTask({
+			inputRequests: {
+				input: {},
+				execConfig: { transport: "rest", endpoint: "example" },
+			},
+		});
+
+		await makeWorkflow(fetchImpl).run(
+			{ payload: payloadFor(taskId) } as never,
+			step,
+		);
+
+		expect(rows.find((row) => row.taskId === taskId)).toMatchObject({
+			status: "failed",
+			error: { message: "Tool dispatch timed out after 60000ms." },
+		});
+	});
+
 	it("lets a cancel that lands mid-execution win over a late completion", async () => {
 		const fetchImpl = vi.fn(async () => {
 			// Simulate the cancel landing while the dispatch is in flight.
