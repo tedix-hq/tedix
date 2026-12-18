@@ -153,7 +153,7 @@ export function buildTextContent(
 					inner && typeof inner === "object"
 						? JSON.stringify(inner).slice(0, 500)
 						: String(inner);
-				return `Error: ${detail}`;
+				return truncateTextContent(`Error: ${detail}`);
 			}
 			// oRPC-style: { code: "BAD_REQUEST", message: "...", data?: {...} }
 			if ("code" in errorData && "message" in errorData) {
@@ -165,7 +165,9 @@ export function buildTextContent(
 					Object.keys(errorData.data).length > 0
 						? ` — ${JSON.stringify(errorData.data).slice(0, 300)}`
 						: "";
-				return `${errorData.code}: ${errorData.message}${detail}`;
+				return truncateTextContent(
+					`${errorData.code}: ${errorData.message}${detail}`,
+				);
 			}
 		}
 		return `Request failed with status ${result.status}`;

@@ -359,6 +359,27 @@ describe("Home read view", () => {
 	});
 });
 
+it("bounds model-visible text from 100 KB upstream errors", () => {
+	const message = "x".repeat(100_000);
+	const handler = new ToolHandler();
+	const context = ctx({ transport: "rpc", endpoint: "things/list" });
+
+	for (const [data, prefix] of [
+		[{ error: message }, "Error: "],
+		[{ code: "INTERNAL_SERVER_ERROR", message }, "INTERNAL_SERVER_ERROR: "],
+	] as const) {
+		const text = handler.buildTextContent({ status: 500, data }, context);
+		const noteStart = text.indexOf("\n[Truncated:");
+		expect(noteStart).toBe(4000);
+		expect(text.slice(0, noteStart)).toBe(
+			prefix + message.slice(0, 4000 - prefix.length),
+		);
+		expect(text.slice(noteStart)).toMatch(
+			/^\n\[Truncated: showing first 4,000 of [\d,]+ chars\. [^\n]+\]$/,
+		);
+	}
+});
+
 describe("ToolHandler RPC transport logging", () => {
 	afterEach(() => {
 		globalThis.fetch = originalFetch;
