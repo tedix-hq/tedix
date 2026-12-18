@@ -41,6 +41,7 @@ export function useCanvasShortcuts({
 	const wasPaletteOpenRef = useRef(false);
 	useEffect(() => {
 		const togglePalette = (event: KeyboardEvent) => {
+			if (event.isComposing) return;
 			const key = event.key.toLowerCase();
 			if (
 				!event.defaultPrevented &&
@@ -50,6 +51,7 @@ export function useCanvasShortcuts({
 				(key === "k" || key === "p")
 			) {
 				event.preventDefault();
+				if (event.repeat) return;
 				setPaletteOpen((open) => {
 					if (!open) {
 						paletteReturnFocusRef.current =

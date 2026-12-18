@@ -919,6 +919,42 @@ async function commit(container: HTMLElement) {
 	await flush();
 }
 
+it.each([
+	{ key: "k", metaKey: true },
+	{ key: "p", ctrlKey: true },
+])(
+	"toggles quick search once per press of $key and ignores composition",
+	async (shortcut) => {
+		mockLists();
+		renderPage();
+		await flush();
+
+		const palette = () => document.querySelector("[data-mock-command-palette]");
+		const press = (options?: KeyboardEventInit) => {
+			const event = new KeyboardEvent("keydown", {
+				...shortcut,
+				bubbles: true,
+				cancelable: true,
+				...options,
+			});
+			act(() => {
+				(document.activeElement ?? document.body).dispatchEvent(event);
+			});
+			return event.defaultPrevented;
+		};
+
+		expect(press({ isComposing: true })).toBe(false);
+		expect(palette()).toBeNull();
+		expect(press()).toBe(true);
+		await flush();
+		expect(palette()).not.toBeNull();
+		expect(press({ repeat: true })).toBe(true);
+		expect(palette()).not.toBeNull();
+		expect(press()).toBe(true);
+		expect(palette()).toBeNull();
+	},
+);
+
 it("renders the workspace trail and working pane controls in the shell", async () => {
 	mockLists();
 	const { container, topbar, leave } = createPageHarness();
