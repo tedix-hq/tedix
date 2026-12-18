@@ -5,6 +5,7 @@ import {
 
 const VIEW_LIFETIME_MS = 60_000;
 const TARGET_POLL_MS = 250;
+const MAX_TARGET_POLL_MS = 5_000;
 
 /**
  * Observe the browser connection the guest tool actually opens. A quick
@@ -44,10 +45,7 @@ export function observeChatBrowser(
 		},
 		async stop() {
 			controller.abort();
-			if (observing) {
-				await observing;
-				await viewer.show(null).catch(() => undefined);
-			}
+			await observing;
 		},
 	};
 }
@@ -63,6 +61,12 @@ async function watchChatBrowser(
 	let activeUrl: string | undefined;
 	let refreshAt = 0;
 	let previousUrls = new Map<string, string>();
+	let pollDelay = TARGET_POLL_MS;
+	async function clearView() {
+		if (activeTarget === undefined) return;
+		activeTarget = activeHost = activeUrl = undefined;
+		await viewer.show(null);
+	}
 	while (!signal.aborted) {
 		try {
 			const targets = await browser.devtools.listTargets(sessionId);
@@ -75,7 +79,7 @@ async function watchChatBrowser(
 				pages.find((tab) => previousUrls.get(tab.id) !== tab.url) ??
 				pages.find((tab) => tab.id === activeTarget) ??
 				pages[0];
-			if (signal.aborted) return;
+			if (signal.aborted) break;
 			if (target) {
 				const host = new URL(target.url).hostname;
 				const refresh = target.id !== activeTarget || Date.now() >= refreshAt;
@@ -86,11 +90,8 @@ async function watchChatBrowser(
 						guardrails: { mode: "readonly" },
 						expiresInMs: VIEW_LIFETIME_MS,
 					});
-					if (signal.aborted) return;
-					if (view.options.guardrails?.mode !== "readonly") {
-						await viewer.show(null);
-						return;
-					}
+					if (signal.aborted) break;
+					if (view.options.guardrails?.mode !== "readonly") break;
 					activeUrl = GuestBrowserViewSchema.parse({
 						url: view.devtoolsFrontendUrl,
 						host,
@@ -102,18 +103,19 @@ async function watchChatBrowser(
 					activeHost = host;
 					await viewer.show({ url: activeUrl, host });
 				}
-			} else if (activeTarget) {
-				activeTarget = activeHost = activeUrl = undefined;
-				await viewer.show(null);
+			} else {
+				await clearView();
 			}
 			previousUrls = new Map(pages.map((tab) => [tab.id, tab.url]));
+			pollDelay = TARGET_POLL_MS;
 		} catch {
 			// A transient provider or delivery failure must not fail browsing.
 			// Retry without the old link, which may no longer show the right tab.
-			if (signal.aborted) return;
-			activeTarget = activeHost = activeUrl = undefined;
-			await viewer.show(null).catch(() => undefined);
+			if (signal.aborted) break;
+			await clearView().catch(() => undefined);
+			pollDelay = Math.min(pollDelay * 2, MAX_TARGET_POLL_MS);
 		}
-		await scheduler.wait(TARGET_POLL_MS, { signal }).catch(() => undefined);
+		await scheduler.wait(pollDelay, { signal }).catch(() => undefined);
 	}
+	await clearView().catch(() => undefined);
 }
