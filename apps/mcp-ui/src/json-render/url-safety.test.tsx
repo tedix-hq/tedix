@@ -75,16 +75,25 @@ describe("hostile spec URLs never reach a navigable attribute", () => {
 		}
 	});
 
-	it("ContentCard degrades to a non-link wrapper", () => {
-		for (const url of HOSTILE) {
+	it("ContentCard drops rejected thumbnails and uses a non-link wrapper", () => {
+		for (const url of ["javascript:x", ...HOSTILE]) {
 			const html = render(
 				<ContentCardComponent title="Article" url={url} thumbnail={url} />,
 			);
 			assertNoHostileTargets(html);
 			// Not an anchor at all — an <a> with no href still reads as clickable.
 			expect(html.startsWith("<a")).toBe(false);
+			expect(html).not.toMatch(/<img\b/);
 			expect(html).toContain("Article");
 		}
+	});
+
+	it("ContentCard renders an allowed thumbnail", () => {
+		const thumbnail = "https://cdn.example.com/article.png";
+		const html = render(
+			<ContentCardComponent title="Article" thumbnail={thumbnail} />,
+		);
+		expect(html).toContain(`<img src="${thumbnail}"`);
 	});
 
 	it("AnswerBlock drops a hostile source citation URL", () => {

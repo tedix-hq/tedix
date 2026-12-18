@@ -32,6 +32,7 @@ export function ContentCardComponent({
 	const utmParams = useStateValue<UtmParams>("/_utmParams");
 	const openExternal = useWidgetOpenExternal(utmParams);
 	const parsedDate = date ? new Date(date) : null;
+	const thumbnailSrc = safeImageSrc(thumbnail);
 	// A URL the allowlist rejects degrades the card to a plain <div>: not a
 	// link at all, rather than an <a> with a dropped href that still looks
 	// clickable.
@@ -64,9 +65,9 @@ export function ContentCardComponent({
 			}}
 			className="flex gap-4 rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 		>
-			{thumbnail && (
+			{thumbnailSrc && (
 				<img
-					src={safeImageSrc(thumbnail)}
+					src={thumbnailSrc}
 					alt=""
 					className="h-20 w-20 flex-shrink-0 rounded-lg object-cover"
 				/>
