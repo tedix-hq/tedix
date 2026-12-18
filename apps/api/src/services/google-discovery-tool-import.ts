@@ -1,9 +1,4 @@
 import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
-import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import type {
-	ToolInputJsonSchema,
-	ToolJsonSchema,
-} from "@tedix/api-contract/schemas/tools";
 import { deriveToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { DbClient } from "@tedix/db/client";
 import { getAppById, updateApp } from "@tedix/db/queries/app-records";
@@ -17,15 +12,18 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
+import {
+	collectOperations,
+	discoveryUrlFor,
+	fetchDiscoveryDocument,
+	type GoogleDiscoveryServiceConfig,
+} from "./google-discovery-document";
+import {
+	normalizeToolId,
+	projectDiscoveryTool,
+} from "./google-discovery-tool-projection";
 
 type JsonObject = Record<string, unknown>;
-type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-
-export interface GoogleDiscoveryServiceConfig {
-	name: string;
-	version: string;
-	discoveryUrl?: string;
-}
 
 export interface GoogleDiscoveryImportInput {
 	appId: string;
@@ -69,59 +67,6 @@ export interface GoogleDiscoveryImportResult {
 	}>;
 }
 
-export interface GoogleDiscoveryDocument {
-	name?: string;
-	version?: string;
-	revision?: string;
-	rootUrl?: string;
-	baseUrl?: string;
-	servicePath?: string;
-	schemas?: Record<string, JsonObject>;
-	resources?: Record<string, GoogleResource>;
-	methods?: Record<string, GoogleMethod>;
-}
-
-export interface GoogleResource {
-	resources?: Record<string, GoogleResource>;
-	methods?: Record<string, GoogleMethod>;
-}
-
-export interface GoogleMethod {
-	id?: string;
-	path?: string;
-	httpMethod?: string;
-	description?: string;
-	parameters?: Record<string, GoogleParameter>;
-	request?: { $ref?: string };
-	response?: { $ref?: string };
-	scopes?: string[];
-	supportsMediaUpload?: boolean;
-	mediaUpload?: unknown;
-	supportsMediaDownload?: boolean;
-}
-
-export interface GoogleParameter {
-	type?: string;
-	format?: string;
-	description?: string;
-	required?: boolean;
-	repeated?: boolean;
-	enum?: string[];
-	location?: string;
-	default?: unknown;
-}
-
-export interface GoogleOperation {
-	service: string;
-	version: string;
-	revision?: string;
-	methodId: string;
-	httpMethod: HttpMethod;
-	path: string;
-	method: GoogleMethod;
-	doc: GoogleDiscoveryDocument;
-}
-
 const DEFAULT_GOOGLE_SERVICES: GoogleDiscoveryServiceConfig[] = [
 	{ name: "gmail", version: "v1" },
 	{ name: "drive", version: "v3" },
@@ -151,291 +96,6 @@ function readStoredSyncConfig(
 	return isRecord(mcpConfig.googleDiscoverySync)
 		? (mcpConfig.googleDiscoverySync as Partial<GoogleDiscoveryImportInput>)
 		: {};
-}
-
-function discoveryUrlFor(service: GoogleDiscoveryServiceConfig): string {
-	return (
-		service.discoveryUrl ??
-		`https://www.googleapis.com/discovery/v1/apis/${encodeURIComponent(
-			service.name,
-		)}/${encodeURIComponent(service.version)}/rest`
-	);
-}
-
-const GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS = 15_000;
-const MAX_GOOGLE_DISCOVERY_BYTES = 5 * 1024 * 1024;
-
-async function readDiscoveryText(
-	response: Response,
-	label: string,
-): Promise<string> {
-	const declaredBytes = Number(response.headers.get("content-length"));
-	if (
-		Number.isFinite(declaredBytes) &&
-		declaredBytes > MAX_GOOGLE_DISCOVERY_BYTES
-	) {
-		await response.body?.cancel();
-		throw new Error(
-			`Google Discovery document for ${label} is ${declaredBytes} bytes; maximum is ${MAX_GOOGLE_DISCOVERY_BYTES}`,
-		);
-	}
-	const reader = response.body?.getReader();
-	if (!reader) {
-		throw new Error(`Google Discovery response for ${label} has no body`);
-	}
-	const decoder = new TextDecoder();
-	let receivedBytes = 0;
-	let text = "";
-	while (true) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		receivedBytes += value.byteLength;
-		if (receivedBytes > MAX_GOOGLE_DISCOVERY_BYTES) {
-			await reader.cancel();
-			throw new Error(
-				`Google Discovery document for ${label} exceeded ${MAX_GOOGLE_DISCOVERY_BYTES} bytes while downloading`,
-			);
-		}
-		text += decoder.decode(value, { stream: true });
-	}
-	return text + decoder.decode();
-}
-
-async function fetchDiscoveryDocument(
-	service: GoogleDiscoveryServiceConfig,
-): Promise<GoogleDiscoveryDocument> {
-	const label = `${service.name} ${service.version}`;
-	let text: string;
-	try {
-		const response = await fetch(discoveryUrlFor(service), {
-			signal: AbortSignal.timeout(GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS),
-		});
-		if (!response.ok) {
-			throw new Error(
-				`Google Discovery fetch failed for ${label}: HTTP ${response.status}`,
-			);
-		}
-		text = await readDiscoveryText(response, label);
-	} catch (error) {
-		if (
-			error instanceof Error &&
-			(error.name === "TimeoutError" || error.name === "AbortError")
-		) {
-			throw new Error(
-				`Google Discovery fetch timed out for ${label} after ${GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS}ms`,
-			);
-		}
-		throw error;
-	}
-	const body = JSON.parse(text) as unknown;
-	if (!isRecord(body)) {
-		throw new Error(
-			`Google Discovery document must be an object for ${service.name}`,
-		);
-	}
-	return body as GoogleDiscoveryDocument;
-}
-
-function collectOperations(
-	doc: GoogleDiscoveryDocument,
-	service: GoogleDiscoveryServiceConfig,
-): GoogleOperation[] {
-	const operations: GoogleOperation[] = [];
-	const visit = (resource: GoogleResource | GoogleDiscoveryDocument) => {
-		for (const method of Object.values(resource.methods ?? {})) {
-			if (!method.id || !method.path || !method.httpMethod) continue;
-			const httpMethod = method.httpMethod.toUpperCase();
-			if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(httpMethod)) {
-				continue;
-			}
-			operations.push({
-				service: service.name,
-				version: service.version,
-				revision: doc.revision,
-				methodId: method.id,
-				httpMethod: httpMethod as HttpMethod,
-				path: method.path,
-				method,
-				doc,
-			});
-		}
-		for (const child of Object.values(resource.resources ?? {})) {
-			visit(child);
-		}
-	};
-	visit(doc);
-	return operations;
-}
-
-function normalizeToolId(methodId: string): string {
-	return methodId
-		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-		.replace(/[^a-zA-Z0-9]+/g, "_")
-		.replace(/^_+|_+$/g, "")
-		.toLowerCase();
-}
-
-function endpointFromDiscoveryPath(path: string): string {
-	return path.replace(/\{([^}]+)\}/g, ":$1").replace(/^\/+/, "");
-}
-
-function discoverySchemaToJsonSchema(
-	doc: GoogleDiscoveryDocument,
-	schema: unknown,
-	seen = new Set<string>(),
-): JsonObject {
-	if (!isRecord(schema)) return {};
-	const ref = typeof schema.$ref === "string" ? schema.$ref : null;
-	if (ref) {
-		if (seen.has(ref)) return {};
-		const next = doc.schemas?.[ref];
-		return discoverySchemaToJsonSchema(doc, next, new Set([...seen, ref]));
-	}
-
-	const out: JsonObject = {};
-	if (typeof schema.description === "string")
-		out.description = schema.description;
-	if (typeof schema.type === "string") out.type = schema.type;
-	if (typeof schema.format === "string") out.format = schema.format;
-	if (Array.isArray(schema.enum)) out.enum = schema.enum;
-	if (isRecord(schema.items)) {
-		out.items = discoverySchemaToJsonSchema(doc, schema.items, seen);
-	}
-	if (isRecord(schema.properties)) {
-		out.type = "object";
-		out.properties = Object.fromEntries(
-			Object.entries(schema.properties).map(([key, property]) => [
-				key,
-				discoverySchemaToJsonSchema(doc, property, seen),
-			]),
-		);
-	}
-	if (schema.additionalProperties !== undefined) {
-		out.additionalProperties =
-			typeof schema.additionalProperties === "boolean"
-				? schema.additionalProperties
-				: isRecord(schema.additionalProperties)
-					? discoverySchemaToJsonSchema(doc, schema.additionalProperties, seen)
-					: true;
-	}
-	return out;
-}
-
-function parameterSchema(parameter: GoogleParameter): JsonObject {
-	const type = parameter.repeated ? "array" : (parameter.type ?? "string");
-	const itemSchema: JsonObject = {
-		type: parameter.type ?? "string",
-		...(parameter.format ? { format: parameter.format } : {}),
-		...(parameter.enum ? { enum: parameter.enum } : {}),
-	};
-	return {
-		type,
-		...(parameter.description ? { description: parameter.description } : {}),
-		...(parameter.default !== undefined ? { default: parameter.default } : {}),
-		...(parameter.repeated ? { items: itemSchema } : {}),
-		...(!parameter.repeated && parameter.format
-			? { format: parameter.format }
-			: {}),
-		...(!parameter.repeated && parameter.enum ? { enum: parameter.enum } : {}),
-	};
-}
-
-function inputSchemaForOperation(
-	operation: GoogleOperation,
-): ToolInputJsonSchema {
-	const properties: Record<string, JsonObject> = {};
-	const required: string[] = [];
-	const staticParamNames = staticParamsForOperation(operation);
-
-	for (const [name, parameter] of Object.entries(
-		operation.method.parameters ?? {},
-	)) {
-		if (staticParamNames.has(name)) continue;
-		properties[name] = parameterSchema(parameter);
-		if (parameter.required) required.push(name);
-	}
-
-	if (operation.method.request?.$ref) {
-		properties.body = discoverySchemaToJsonSchema(operation.doc, {
-			$ref: operation.method.request.$ref,
-		});
-		required.push("body");
-	}
-
-	return {
-		type: "object",
-		properties,
-		...(required.length > 0 ? { required } : {}),
-		additionalProperties: false,
-	} as ToolInputJsonSchema;
-}
-
-function outputSchemaForOperation(
-	operation: GoogleOperation,
-): ToolJsonSchema | null {
-	const responseRef = operation.method.response?.$ref;
-	if (!responseRef) return null;
-	return discoverySchemaToJsonSchema(operation.doc, {
-		$ref: responseRef,
-	}) as ToolJsonSchema;
-}
-
-function staticParamsForOperation(operation: GoogleOperation): Set<string> {
-	const params = new Set<string>();
-	if (operation.service === "gmail" && operation.method.parameters?.userId) {
-		params.add("userId");
-	}
-	return params;
-}
-
-function baseUrlForDocument(doc: GoogleDiscoveryDocument): string {
-	const rootUrl = doc.rootUrl ?? doc.baseUrl;
-	if (!rootUrl)
-		throw new Error("Google Discovery document missing rootUrl/baseUrl");
-	return rootUrl.replace(/\/+$/, "");
-}
-
-function buildToolConfig(
-	input: Required<Pick<GoogleDiscoveryImportInput, "connectionProviderId">> &
-		Pick<GoogleDiscoveryImportInput, "connectionScope">,
-	operation: GoogleOperation,
-): ToolConfig & JsonObject {
-	const staticParamNames = staticParamsForOperation(operation);
-	const staticParams = Object.fromEntries(
-		[...staticParamNames].map((name) => [
-			name,
-			name === "userId" ? "me" : undefined,
-		]),
-	);
-	return {
-		transport: "external",
-		method: operation.httpMethod,
-		baseUrl: baseUrlForDocument(operation.doc),
-		endpoint: endpointFromDiscoveryPath(operation.path),
-		...(operation.method.request?.$ref
-			? { requestBodyParam: "body", requestContentType: "application/json" }
-			: {}),
-		...(Object.keys(staticParams).length > 0 ? { staticParams } : {}),
-		auth: {
-			type: "connection",
-			connectionId: input.connectionProviderId,
-			scope: input.connectionScope ?? "user",
-			credentialScope: input.connectionScope ?? "user",
-			...(input.connectionScope === "hybrid"
-				? { credentialPreference: "user-first" as const }
-				: {}),
-		},
-		googleDiscovery: {
-			service: operation.service,
-			version: operation.version,
-			revision: operation.revision,
-			methodId: operation.methodId,
-			scopes: operation.method.scopes ?? [],
-			supportsMediaUpload: Boolean(operation.method.supportsMediaUpload),
-			supportsMediaDownload: Boolean(operation.method.supportsMediaDownload),
-			mediaUpload: operation.method.mediaUpload ?? null,
-		},
-	};
 }
 
 function buildSyncMetadata(
@@ -542,14 +202,12 @@ export async function runGoogleDiscoveryToolImport(
 			}
 
 			try {
-				const inputSchema = inputSchemaForOperation(operation);
-				const outputSchema = outputSchemaForOperation(operation);
-				const config = buildToolConfig(
+				const { inputSchema, outputSchema, config } = projectDiscoveryTool(
+					operation,
 					{
 						connectionProviderId: resolved.connectionProviderId!,
 						connectionScope: resolved.connectionScope,
 					},
-					operation,
 				);
 				const annotations = {
 					readOnlyHint: operation.httpMethod === "GET",
@@ -701,6 +359,4 @@ export async function runGoogleDiscoveryToolImport(
 /** @internal */
 export const googleDiscoveryToolImportTestInternals = {
 	requireGoogleConnectionProviderId,
-	GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS,
-	MAX_GOOGLE_DISCOVERY_BYTES,
 };

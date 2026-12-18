@@ -17,6 +17,7 @@ vi.mock("@tedix/db/queries/tools", () => ({
 	deleteTool: vi.fn(async () => undefined),
 }));
 
+import { GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS } from "./google-discovery-document";
 import {
 	googleDiscoveryToolImportTestInternals as internals,
 	runGoogleDiscoveryToolImport,
@@ -83,6 +84,56 @@ describe("google discovery tool import", () => {
 		);
 	});
 
+	it("keeps Gmail's fixed user ID out of the input schema and resolves body references", async () => {
+		const doc = {
+			rootUrl: "https://gmail.googleapis.com/",
+			schemas: { Message: { properties: { raw: { type: "string" } } } },
+			resources: {
+				messages: {
+					methods: {
+						send: {
+							id: "gmail.users.messages.send",
+							httpMethod: "POST",
+							path: "gmail/v1/users/{userId}/messages/send",
+							parameters: { userId: { type: "string", required: true } },
+							request: { $ref: "Message" },
+							response: { $ref: "Message" },
+						},
+					},
+				},
+			},
+		};
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(JSON.stringify(doc))),
+		);
+
+		await runGoogleDiscoveryToolImport({} as never, {
+			appId: "app-google",
+			services: [{ name: "gmail", version: "v1" }],
+			connectionProviderId: "google-gmail",
+			dryRun: false,
+		});
+
+		const messageSchema = {
+			type: "object",
+			properties: { raw: { type: "string" } },
+		};
+		expect(mocks.upsertTool).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				inputSchema: {
+					type: "object",
+					properties: { body: messageSchema },
+					required: ["body"],
+					additionalProperties: false,
+				},
+				outputSchema: messageSchema,
+				config: expect.objectContaining({ staticParams: { userId: "me" } }),
+			}),
+		);
+	});
+
 	it("fails with a timeout error when the discovery URL never responds", async () => {
 		vi.useFakeTimers();
 		try {
@@ -106,9 +157,7 @@ describe("google discovery tool import", () => {
 			const assertion = expect(result).rejects.toThrow(
 				/timed out for acme v1 after 15000ms/,
 			);
-			await vi.advanceTimersByTimeAsync(
-				internals.GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS,
-			);
+			await vi.advanceTimersByTimeAsync(GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS);
 			await assertion;
 		} finally {
 			vi.useRealTimers();
