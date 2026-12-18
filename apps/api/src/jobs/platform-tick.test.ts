@@ -12,6 +12,7 @@ vi.mock("./orphan-workflow-cleanup", () => ({
 		cleanupChecked: 0,
 		cleanupConfirmed: 0,
 		cleanupPending: 0,
+		cleanupSkipped: 0,
 	}),
 }));
 vi.mock("@tedix/db/queries/tedi-runtime-leases", () => ({
@@ -114,6 +115,7 @@ it("retains orphan sweep counts without logging returned error strings", async (
 		cleanupChecked: 0,
 		cleanupConfirmed: 0,
 		cleanupPending: 0,
+		cleanupSkipped: 0,
 	});
 	expect(JSON.stringify(log.mock.calls)).toContain("errors=1");
 	expect(JSON.stringify([log.mock.calls, warn.mock.calls])).not.toContain(

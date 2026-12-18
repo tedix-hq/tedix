@@ -44,6 +44,7 @@ it("uses the exact tenant and terminal cutoff and acknowledges only confirmed na
 		cleanupChecked: 1,
 		cleanupConfirmed: 1,
 		cleanupPending: 0,
+		cleanupSkipped: 0,
 	});
 	expect(mocks.tedi).toHaveBeenCalledWith({}, "tedi-1", "org-1");
 	expect(mocks.stop).toHaveBeenCalledWith(
@@ -55,6 +56,18 @@ it("uses the exact tenant and terminal cutoff and acknowledges only confirmed na
 		},
 	);
 	expect(mocks.confirm).toHaveBeenCalledWith({}, item, "terminated");
+});
+it("counts a lost claim as skipped without stopping or confirming cleanup", async () => {
+	mocks.claim.mockResolvedValue(false);
+
+	expect(await cleanupOrphanWorkflows({} as never, {} as never)).toEqual({
+		cleanupChecked: 1,
+		cleanupConfirmed: 0,
+		cleanupPending: 0,
+		cleanupSkipped: 1,
+	});
+	expect(mocks.stop).not.toHaveBeenCalled();
+	expect(mocks.confirm).not.toHaveBeenCalled();
 });
 it("leaves failed, unsupported, and unverified stops pending for later ticks", async () => {
 	for (const value of [

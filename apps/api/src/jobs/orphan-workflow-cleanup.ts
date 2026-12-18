@@ -16,6 +16,7 @@ export async function cleanupOrphanWorkflows(db: DbClient, env: CloudflareEnv) {
 		cleanupChecked: pending.length,
 		cleanupConfirmed: 0,
 		cleanupPending: 0,
+		cleanupSkipped: 0,
 	};
 	let cursor = 0;
 	await Promise.all(
@@ -24,7 +25,10 @@ export async function cleanupOrphanWorkflows(db: DbClient, env: CloudflareEnv) {
 				const item = pending[cursor++];
 				if (!item) break;
 				try {
-					if (!(await claimOrphanWorkflowCleanup(db, item))) continue;
+					if (!(await claimOrphanWorkflowCleanup(db, item))) {
+						counts.cleanupSkipped++;
+						continue;
+					}
 					const tedi = await getTediByIdForOrganization(
 						db,
 						item.tediId,
