@@ -391,7 +391,7 @@ export function RunReconciliationPanel({
 					— it can never be re-entered or restarted. A retry starts a new run.
 				</Text>
 			)}
-			<ul className="m-0 flex list-none flex-wrap gap-x-6 gap-y-1 p-0 text-kumo-subtle text-xs tabular-nums [&_strong]:font-medium [&_strong]:text-kumo-default">
+			<ul className="type-tedix-label m-0 flex list-none flex-wrap gap-x-6 gap-y-1 p-0 text-kumo-subtle tabular-nums [&_strong]:font-medium [&_strong]:text-kumo-default">
 				<li>
 					Run number <strong>{run.executionEpoch}</strong>
 				</li>
@@ -434,7 +434,7 @@ export function RunReconciliationPanel({
 				</Text>
 			)}
 			{definitionHealth && (
-				<ul className="m-0 flex list-none flex-wrap gap-x-6 gap-y-1 p-0 text-kumo-subtle text-xs tabular-nums [&_strong]:font-medium [&_strong]:text-kumo-default">
+				<ul className="type-tedix-label m-0 flex list-none flex-wrap gap-x-6 gap-y-1 p-0 text-kumo-subtle tabular-nums [&_strong]:font-medium [&_strong]:text-kumo-default">
 					<li>
 						Skill health{" "}
 						<strong>
@@ -459,7 +459,7 @@ export function RunReconciliationPanel({
 				</ul>
 			)}
 			{definitionHealth?.notes.length ? (
-				<ul className="m-0 list-disc pl-4 text-kumo-subtle text-xs">
+				<ul className="type-tedix-caption m-0 list-disc pl-4 text-kumo-subtle">
 					{definitionHealth.notes.map((note) => (
 						<li key={note}>{definitionNoteLabel(note)}</li>
 					))}

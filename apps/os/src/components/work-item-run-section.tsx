@@ -4,6 +4,7 @@ import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { Link } from "@/components/kumo/link";
 import { PageSection } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
 import {
 	Select,
 	SelectContent,
@@ -163,13 +164,13 @@ export function WorkItemRunSection({
 	return (
 		<>
 			{costTotal ? (
-				<p className="m-0 text-sm text-kumo-subtle tabular-nums">
+				<Text as="p" role="label" tone="secondary" className="m-0 tabular-nums">
 					Run cost: {costTotal.label} estimated across {costTotal.runs}{" "}
 					{costTotal.runs === 1 ? "run" : "runs"}
 					{costTotal.unreported > 0
 						? `, at least this much: ${costTotal.unreported} ${costTotal.unreported === 1 ? "run" : "runs"} reported no cost`
 						: ""}
-				</p>
+				</Text>
 			) : null}
 			<WorkItemRunView
 				key={attemptId}

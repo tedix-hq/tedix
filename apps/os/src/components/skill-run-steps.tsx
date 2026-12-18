@@ -166,7 +166,12 @@ export function SkillRunStepsSection({
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<p className="m-0 flex flex-wrap items-center gap-2 text-sm text-kumo-subtle tabular-nums">
+			<Text
+				as="p"
+				role="label"
+				tone="secondary"
+				className="m-0 flex flex-wrap items-center gap-2 tabular-nums"
+			>
 				<span>
 					{lines.length} {lines.length === 1 ? "step" : "steps"} ·{" "}
 					{toolCalls.length}{" "}
@@ -174,7 +179,7 @@ export function SkillRunStepsSection({
 					{took ? ` · took ${took}` : ""} · cost
 				</span>
 				<CostChip reading={cost} subject="Ledger cost attributed to this run" />
-			</p>
+			</Text>
 			{failureItem && !failingKey ? (
 				<Text as="p" role="label" tone="secondary" className="m-0">
 					Tracked in{" "}

@@ -104,7 +104,7 @@ export function WorkItemRunView({
 				<p
 					role="status"
 					data-stale-notification="true"
-					className="m-0 rounded border border-kumo-hairline px-3 py-2 text-kumo-subtle text-sm"
+					className="type-tedix-body m-0 rounded border border-kumo-hairline px-3 py-2 text-kumo-subtle"
 				>
 					This notification is for an earlier or finished run (
 					{focusAttemptId?.slice(0, 8)})
