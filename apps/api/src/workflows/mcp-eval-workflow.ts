@@ -145,7 +145,6 @@ export class McpEvalWorkflow extends WorkflowEntrypoint<
 	async run(event: WorkflowEvent<McpEvalWorkflowParams>, step: WorkflowStep) {
 		step = withCoreStoreSteps(this.env, step);
 		const { appSlug, customTests } = event.payload;
-		const db = coreDb(this.env);
 		const overallStart = Date.now();
 
 		// Step 1: Connect to MCP and list tools
@@ -207,13 +206,18 @@ export class McpEvalWorkflow extends WorkflowEntrypoint<
 
 		// The evaluated app's owning org (apps.organizationId is NOT NULL) --
 		// threaded into the selected model transport below for billing attribution.
-		const evaluatedApp = await getAppBySlug(db, appSlug);
-		const organizationId = evaluatedApp?.organizationId;
-		if (!organizationId) {
-			throw new NonRetryableError(
-				`Cannot bill MCP evaluation for missing app: ${appSlug}`,
-			);
-		}
+		const organizationId = await step.do(
+			"resolve-app-organization",
+			async () => {
+				const evaluatedApp = await getAppBySlug(coreDb(this.env), appSlug);
+				if (!evaluatedApp?.organizationId) {
+					throw new NonRetryableError(
+						`Cannot bill MCP evaluation for missing app: ${appSlug}`,
+					);
+				}
+				return evaluatedApp.organizationId;
+			},
+		);
 
 		// Admit once; every test then re-admits this exact ref, so a route that
 		// is switched off, hidden or capped mid-run fails rather than changes.
