@@ -168,6 +168,7 @@ export async function handleMcpRequest(
 		multiOrgResource,
 		multiOrgSelection: effectiveMultiOrgSelection,
 		requestedToolName,
+		readBody,
 	});
 	phaseTimings.mark("catalog_prepared");
 	const trace = await resolveMcpRequestTrace(request, envelope.readEnvelope);

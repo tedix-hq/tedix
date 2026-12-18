@@ -19,6 +19,7 @@ import {
 	releaseAggregateSchemaCaches,
 } from "./aggregate-surface-cache";
 import type { AggregateAppEntry, InternalAppTool } from "./aggregate-types";
+import { isTrustedBrowserBridge } from "./auth-helpers";
 import {
 	extractDirectToolCallArguments,
 	extractDirectlyCalledCodeModeNamespaces,
@@ -65,6 +66,7 @@ export async function prepareMcpRequestCatalog({
 	multiOrgResource,
 	multiOrgSelection,
 	requestedToolName,
+	readBody,
 }: {
 	request: Request;
 	resolvedApp: ResolvedApp;
@@ -73,6 +75,7 @@ export async function prepareMcpRequestCatalog({
 	multiOrgResource: boolean;
 	multiOrgSelection: MultiOrgMcpSelection | null | undefined;
 	requestedToolName: string | undefined;
+	readBody: McpRequestEnvelope["readBody"];
 }) {
 	// Tool merging builds a per-request copy without mutating the cache.
 	let cachedData = await getAppContext(
@@ -154,9 +157,24 @@ export async function prepareMcpRequestCatalog({
 	// the same built-in tools whatever the organizations hold, so they hydrate
 	// nothing: each client bootstrap otherwise parsed every organization graph
 	// on a cold isolate (4-5 s CPU, exceededMemory, 7 Nov 2026).
+	// OS reads the built-in widget shell from the app that owns its URI.
+	// Its generated layout and data already ride on the chat turn, and any
+	// configured widget for this app can be resolved from its own tools.
+	const widgetRead =
+		!requestedToolName && isTrustedBrowserBridge(request.headers)
+			? await readBody()
+			: null;
+	const ownWidgetPrefix = `ui://widgets/mcp-app/${resolvedApp.app.slug}/r/`;
+	const widgetUri = isRecord(widgetRead?.params) ? widgetRead.params.uri : null;
+	const ownWidgetRead =
+		widgetRead?.method === "resources/read" &&
+		typeof widgetUri === "string" &&
+		widgetUri.startsWith(ownWidgetPrefix) &&
+		/^[a-z0-9-]+\.html$/.test(widgetUri.slice(ownWidgetPrefix.length));
 	const aggregateNamespaces =
-		multiOrgResource &&
-		(requestedToolName === "get_info" || requestedToolName === undefined)
+		ownWidgetRead ||
+		(multiOrgResource &&
+			(requestedToolName === "get_info" || requestedToolName === undefined))
 			? new Set<string>()
 			: (requestedCodeModeNamespaces ??
 				directToolCallNamespaces(

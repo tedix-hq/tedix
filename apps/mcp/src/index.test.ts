@@ -1,4 +1,5 @@
 import { inboundTraceIdFromHeaders } from "@tedix/mcp-shared/trace-context";
+import { bindModernMcpRequest } from "@tedix/mcp-shared/protocol";
 import {
 	Client,
 	StreamableHTTPClientTransport,
@@ -15,6 +16,10 @@ import { McpSubscriptionDurableObject } from "./subscriptions";
 import { resolveAihM2mClientScopeContext } from "./aih-m2m-scope-context";
 import { validateAuth } from "./auth-helpers";
 import { resolveHumanMcpSelection } from "./human-mcp-grant";
+import * as aggregateSurface from "./aggregate-surface";
+// Load the registration graph during collection so the request timing covers
+// serving the resource rather than compiling the server's lazy imports.
+import "./mcp/app-tool-registration";
 
 const { resolveGateway } = vi.hoisted(() => ({ resolveGateway: vi.fn() }));
 
@@ -903,6 +908,87 @@ it("keeps the Work request audit out of a tedi's MCP tool list", async () => {
 		const names = result.tools.map((tool) => tool.name);
 		expect(names).toContain("list_work_interactions");
 		expect(names.includes("list_work_interaction_audit")).toBe(!tedi);
+	}
+});
+
+it("serves the OS chat widget shell on a cold aggregate host", async () => {
+	const aggregate = vi
+		.spyOn(aggregateSurface, "aggregateAndPrefixTools")
+		.mockRejectedValue(new Error("Aggregate catalog is unavailable"));
+	const fetchWidget = vi
+		.spyOn(globalThis, "fetch")
+		.mockImplementation(
+			async () => new Response("<html><body>Widget shell</body></html>"),
+		);
+	const app: Parameters<typeof handleMcpRequest>[1] = {
+		app: {
+			id: "widget-gateway",
+			slug: "widget-gateway",
+			name: "Widget Gateway",
+			domain: null,
+		},
+		metadata: {
+			mcpConfig: {
+				authMode: "authenticated",
+				capabilities: [],
+				enforcePolicies: false,
+				aggregateApps: [{ slug: "provider-app", appId: "provider-app-id" }],
+			},
+		},
+		tools: [],
+	};
+	const uri = "ui://widgets/mcp-app/widget-gateway/r/invoice-follow-up.html";
+	const { headers, params } = bindModernMcpRequest(
+		"resources/read",
+		{ uri },
+		{
+			clientName: "tedix-os-widget-proxy",
+		},
+	);
+	const readWidget = () =>
+		handleMcpRequest(
+			new Request("https://widget-gateway.example.test/mcp", {
+				method: "POST",
+				headers: {
+					Accept: "application/json, text/event-stream",
+					"Content-Type": "application/json",
+					...headers,
+					"X-Service-Binding": "true",
+					"X-Tedix-Browser-Bridge": "true",
+					"x-tedix-auth-type": "oauth",
+					"x-tedix-auth-user-id": "widget-reader",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method: "resources/read",
+					params,
+				}),
+			}),
+			app,
+			createEnv({
+				MCP_UI_URL: "https://widgets.example.test",
+				API_SERVICE: {
+					fetch: async () => Response.json({ json: { skills: [] } }),
+				},
+			}),
+			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+		);
+	try {
+		for (let display = 0; display < 2; display++) {
+			const response = await readWidget();
+			expect(response.status, await response.clone().text()).toBe(200);
+			expect(await response.json()).toMatchObject({
+				result: {
+					contents: [{ uri, text: expect.stringContaining("Widget shell") }],
+				},
+			});
+		}
+		expect(aggregate).not.toHaveBeenCalled();
+		expect(fetchWidget).toHaveBeenCalledTimes(2);
+	} finally {
+		fetchWidget.mockRestore();
+		aggregate.mockRestore();
 	}
 });
 
