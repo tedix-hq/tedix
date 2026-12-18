@@ -119,6 +119,21 @@ function Chip({
 		? "opacity-50 cursor-not-allowed pointer-events-none"
 		: "";
 
+	const defaultTagName = interactive && !disabled ? "button" : "span";
+	const separateDismiss =
+		dismissible && (defaultTagName === "button" || Boolean(render));
+	const dismissButton = dismissible && (
+		<button
+			type="button"
+			onClick={handleDismissClick}
+			disabled={disabled}
+			className="ml-1 opacity-60 transition-opacity hover:opacity-100 disabled:cursor-not-allowed"
+			aria-label="Dismiss"
+		>
+			<X className="h-3 w-3" />
+		</button>
+	);
+
 	const content = (
 		<>
 			{leftIcon && (
@@ -128,24 +143,11 @@ function Chip({
 			{rightIcon && !dismissible && (
 				<span className="ml-1 inline-flex shrink-0">{rightIcon}</span>
 			)}
-			{dismissible && (
-				<button
-					type="button"
-					onClick={handleDismissClick}
-					disabled={disabled}
-					className="ml-1 opacity-60 transition-opacity hover:opacity-100 disabled:cursor-not-allowed"
-					aria-label="Dismiss"
-				>
-					<X className="h-3 w-3" />
-				</button>
-			)}
+			{!separateDismiss && dismissButton}
 		</>
 	);
 
-	// Determine default tag based on interactive state
-	const defaultTagName = interactive && !disabled ? "button" : "span";
-
-	return useRender({
+	const chip = useRender({
 		defaultTagName,
 		props: mergeProps<typeof defaultTagName>(
 			{
@@ -154,13 +156,18 @@ function Chip({
 				"data-disabled": disabled ? "" : undefined,
 				"data-interactive": interactive ? "" : undefined,
 				...(defaultTagName === "button" && { type: "button", disabled }),
-				className: cn(
-					chipVariants({ variant, size }),
-					interactiveClasses,
-					selectedClasses,
-					disabledClasses,
-					className,
-				),
+				className: separateDismiss
+					? cn(
+							"inline-flex h-full items-center rounded-full",
+							interactiveClasses,
+						)
+					: cn(
+							chipVariants({ variant, size }),
+							interactiveClasses,
+							selectedClasses,
+							disabledClasses,
+							className,
+						),
 				children: content,
 			} as React.ComponentProps<typeof defaultTagName>,
 			props as React.ComponentProps<typeof defaultTagName>,
@@ -175,6 +182,22 @@ function Chip({
 			interactive,
 		},
 	});
+
+	return separateDismiss ? (
+		<span
+			className={cn(
+				chipVariants({ variant, size }),
+				selectedClasses,
+				disabledClasses,
+				className,
+			)}
+		>
+			{chip}
+			{dismissButton}
+		</span>
+	) : (
+		chip
+	);
 }
 
 export { Chip, chipVariants };
