@@ -445,7 +445,15 @@ export const runtimeParentTurns = {
 			return receipt;
 		} catch (error) {
 			await this.ctx.storage.put(key, { operation, stage: "uncertain" });
-			logTediRuntimeFailure("tedi.runtime.alarm_telemetry_failed", error);
+			logTediRuntimeFailure(
+				"tedi.runtime.maintenance_effect_failed",
+				error,
+				"warn",
+				{
+					task,
+					operationId: operation.operationId,
+				},
+			);
 			return { ...identity, status: "uncertain", reason: "failed" };
 		}
 	},

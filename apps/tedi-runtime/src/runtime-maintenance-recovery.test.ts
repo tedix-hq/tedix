@@ -79,6 +79,32 @@ await assert.rejects(
 	/original effect changed/,
 );
 
+rows.set(effectKey, { operation, stage: "uncertain" });
+const warnings: unknown[] = [];
+const originalWarn = console.warn;
+console.warn = (entry: unknown) => warnings.push(entry);
+try {
+	const failed = await runtimeParentTurns.runMaintenanceEffects.call(
+		{
+			...host,
+			async onCompileBrainDigest() {
+				throw new Error("Digest compilation failed");
+			},
+		},
+		"isolate-brain-digest",
+		operation,
+	);
+	assert.equal(failed.status, "uncertain");
+} finally {
+	console.warn = originalWarn;
+}
+assert.equal(warnings.length, 1);
+assert.partialDeepStrictEqual(warnings[0], {
+	event: "tedi.runtime.maintenance_effect_failed",
+	task: "isolate-brain-digest",
+	operationId: operation.operationId,
+});
+
 for (const canonical of [false, true]) {
 	let resumed = 0;
 	let poppyRecovered = 0;

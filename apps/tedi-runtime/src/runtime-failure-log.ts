@@ -5,6 +5,7 @@ import type { Report, ReportInfo } from "@earendil-works/pi-durable";
 import type { RuntimeEntitlementDenialCode } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { FacetBudgetStopReason } from "./conversation-facet";
 import type { FacetBudgetName } from "./facet-turn-stop";
+import type { ParentMaintenanceTask } from "./pi-parent-maintenance";
 import type { TurnTriggerKind } from "./turn-trigger";
 
 type RuntimeFailureEvent =
@@ -21,6 +22,7 @@ type RuntimeFailureEvent =
 	| "tedi.runtime.ledger_mirror_queue_failed"
 	| "tedi.runtime.recovery_mirror_failed"
 	| "tedi.runtime.alarm_telemetry_failed"
+	| "tedi.runtime.maintenance_effect_failed"
 	| "tedi.runtime.recovery_telemetry_failed"
 	| "tedi.runtime.startup_recovery_failed"
 	| "tedi.runtime.workflow_terminal_mirror_failed"
@@ -207,6 +209,7 @@ export function logTediRuntimeFailure(
 		  }
 		| { parserCode: (typeof POSTAL_ERROR_CODES)[number] | "unknown" }
 		| { errorName: string; stage: ConversationTurnStage }
+		| { task: ParentMaintenanceTask; operationId: string }
 		| { submissionStatus: string },
 ): void {
 	const retryable =
