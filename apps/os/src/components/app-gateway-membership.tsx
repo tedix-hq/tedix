@@ -84,7 +84,7 @@ export function AppGatewayMembership({
 						{state.gateway && (
 							<Link
 								href={`/apps/${state.gateway.id}/settings`}
-								className="text-sm"
+								className="type-tedix-control"
 							>
 								{state.gateway.name}
 							</Link>

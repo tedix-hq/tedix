@@ -121,7 +121,7 @@ export function AppEditDiff({
 			{changes.map((change) => (
 				<div key={change.path} className="grid min-w-0 gap-1">
 					<div className="flex min-w-0 flex-wrap items-center gap-2">
-						<code className="truncate text-sm" title={change.path}>
+						<code className="truncate type-tedix-label" title={change.path}>
 							{change.path}
 						</code>
 						<Badge variant="secondary">{KIND_LABEL[change.kind]}</Badge>

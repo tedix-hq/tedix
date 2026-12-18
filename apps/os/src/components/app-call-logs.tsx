@@ -198,7 +198,7 @@ export function AppCallLogs({
 				role="log"
 				aria-label="Logs for this run"
 				aria-live={live ? "polite" : "off"}
-				className="max-h-72 min-h-14 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-xs"
+				className="max-h-72 min-h-14 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono type-tedix-caption"
 			>
 				{lines.map((line) => (
 					<div key={line.key}>
