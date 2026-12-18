@@ -228,15 +228,30 @@ export async function upsertWorkstationLeaseBundle(
 	return rowBundleToContract(saved);
 }
 
+async function syncCommittedLease(
+	service: WorkstationLeaseSync | undefined,
+	lease: WorkstationLeaseRow,
+	operation: "join" | "release",
+) {
+	try {
+		await syncLease(service, lease);
+	} catch {
+		console.warn("[workstation] post-commit lease sync failed", {
+			operation,
+			orgId: lease.orgId,
+			leaseId: lease.id,
+		});
+	}
+}
+
 export async function joinWorkstationLease(
 	service: WorkstationLeaseSync | undefined,
 	...args: Parameters<typeof joinWorkstationLeaseRows>
 ) {
 	const result = await joinWorkstationLeaseRows(...args);
-	if (result.ok) await syncLease(service, result.bundle.workstationLease);
-	return result.ok
-		? { ...result, bundle: rowBundleToContract(result.bundle) }
-		: result;
+	if (!result.ok) return result;
+	await syncCommittedLease(service, result.bundle.workstationLease, "join");
+	return { ...result, bundle: rowBundleToContract(result.bundle) };
 }
 
 export async function releaseWorkstationLease(
@@ -244,8 +259,7 @@ export async function releaseWorkstationLease(
 	...args: Parameters<typeof releaseWorkstationLeaseRows>
 ) {
 	const result = await releaseWorkstationLeaseRows(...args);
-	if (result.ok) await syncLease(service, result.bundle.workstationLease);
-	return result.ok
-		? { ...result, bundle: rowBundleToContract(result.bundle) }
-		: result;
+	if (!result.ok) return result;
+	await syncCommittedLease(service, result.bundle.workstationLease, "release");
+	return { ...result, bundle: rowBundleToContract(result.bundle) };
 }
