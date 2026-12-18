@@ -10,7 +10,7 @@ import { assertDescopeOk } from "@tedix/auth/descope";
 import { loadAllDescopeMcpServers } from "@tedix/auth/aih-client";
 import { getDescopeManagement } from "../../lib/descope-management";
 import { deleteAllAppRelations } from "@tedix/auth/fga";
-import { descopeIssuer } from "@tedix/auth/principal-identity";
+import { descopeIssuer } from "@tedix/auth/external-identity";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { deleteApp, getAppMetadataJson } from "@tedix/db/queries/app-records";

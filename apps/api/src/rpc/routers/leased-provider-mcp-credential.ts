@@ -10,7 +10,7 @@ import {
 	searchDescopeMcpServerClients,
 	type McpServerClientRecord,
 } from "@tedix/auth/aih-client";
-import { descopeIssuer } from "@tedix/auth/principal-identity";
+import { descopeIssuer } from "@tedix/auth/external-identity";
 import { DESCOPE_MANAGEMENT_BASE_URL } from "@tedix/auth/types";
 import {
 	forgetMcpServerClients,

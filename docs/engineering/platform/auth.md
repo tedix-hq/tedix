@@ -37,7 +37,7 @@ Tedix principal of class `organization`, `user`, `tedi`, `service`, or
 `external_agent`. The tuple is globally unique; rebinding fails closed and
 revocation keeps the row for audit. Users are global; other classes are
 organization-scoped. Validated JWT paths resolve the mapping after normalizing
-the issuer. New code uses `@tedix/auth/principal-identity` and
+the issuer. New code uses `@tedix/auth/external-identity` and
 `@tedix/db/queries/principal-identities`; do not add provider-id lookups.
 
 Human profile ownership is deliberately asymmetric, not bidirectional sync:

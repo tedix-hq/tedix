@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { descopeIssuer } from "@tedix/auth/principal-identity";
+import { descopeIssuer } from "@tedix/auth/external-identity";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({

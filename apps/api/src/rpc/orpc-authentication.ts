@@ -9,7 +9,7 @@ import {
 	descopeServiceIdentity,
 	descopeProjectUserIdentity,
 	descopeTenantIdentity,
-} from "@tedix/auth/principal-identity";
+} from "@tedix/auth/external-identity";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import { extractTediRuntimeApiScopes } from "@tedix/auth/tedi-identity";
 import {

@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { getManagementClient } from "@tedix/auth/client";
-import { descopeIssuer } from "@tedix/auth/principal-identity";
+import { descopeIssuer } from "@tedix/auth/external-identity";
 import {
 	repairTediIdentity,
 	rotateTediAccessKey,

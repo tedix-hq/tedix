@@ -10,7 +10,7 @@ import { safeExceptionTopology } from "./safe-log-metadata";
 import { computeManagedAssignmentsForTedi } from "@tedix/auth/app-assignment-policy";
 import { getManagementClient } from "@tedix/auth/client";
 import { grantAppObserver, grantAppOperator } from "@tedix/auth/fga";
-import { descopeIssuer } from "@tedix/auth/principal-identity";
+import { descopeIssuer } from "@tedix/auth/external-identity";
 import { createTediIdentity } from "@tedix/auth/tedi-identity";
 import type { DbClient } from "@tedix/db/client";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";

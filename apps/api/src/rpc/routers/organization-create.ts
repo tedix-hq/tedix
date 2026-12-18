@@ -3,7 +3,7 @@ import { assertDescopeOk } from "@tedix/auth/descope";
 import { installDefaultWorkApps } from "../../services/default-work-apps";
 import { getDescopeManagement } from "../../lib/descope-management";
 import type { CreateOrganizationInput } from "@tedix/api-contract/schemas/organization";
-import { descopeIssuer } from "@tedix/auth/principal-identity";
+import { descopeIssuer } from "@tedix/auth/external-identity";
 import type { JWTPayload } from "@tedix/auth/types";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { addMember } from "@tedix/db/queries/organization-members";

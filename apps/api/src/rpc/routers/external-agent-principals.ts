@@ -4,7 +4,7 @@ import {
 	deleteDescopeMcpServerClient,
 	deleteDescopeMcpServerClients,
 } from "@tedix/auth/aih-client";
-import { descopeIssuer } from "@tedix/auth/principal-identity";
+import { descopeIssuer } from "@tedix/auth/external-identity";
 import { DESCOPE_MANAGEMENT_BASE_URL } from "@tedix/auth/types";
 import { extractMcpApprovedScopeNames } from "../../services/descope-mcp-server-reconcile";
 import { MCP_SCOPE_POLICY } from "@tedix/api-contract/utils/mcp-scope-catalog";

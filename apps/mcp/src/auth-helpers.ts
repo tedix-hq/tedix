@@ -23,7 +23,6 @@ import {
 	TokenValidationError,
 	validateToken,
 } from "@tedix/auth/jwt";
-import { type AuthPrincipal, internalPrincipal } from "@tedix/auth/principal";
 import {
 	DESCOPE_MANAGEMENT_BASE_URL,
 	extractJwtScopes,
@@ -32,6 +31,10 @@ import {
 	type JWTPayload,
 } from "@tedix/auth/types";
 import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
+import {
+	type AuthPrincipal,
+	internalPrincipal,
+} from "@tedix/mcp-shared/auth/principal";
 import { CAPABILITY_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { createMcpLogger } from "./log";

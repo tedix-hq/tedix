@@ -3,7 +3,7 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { assertDescopeOk } from "@tedix/auth/descope";
 import { installDefaultWorkApps } from "../../services/default-work-apps";
 import { getDescopeManagement } from "../../lib/descope-management";
-import { descopeProjectUserIdentity } from "@tedix/auth/principal-identity";
+import { descopeProjectUserIdentity } from "@tedix/auth/external-identity";
 import type { JWTPayload } from "@tedix/auth/types";
 import { getTenantId, getTenantRoles } from "@tedix/auth/types";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";

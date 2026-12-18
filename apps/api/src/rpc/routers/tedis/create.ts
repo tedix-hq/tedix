@@ -3,7 +3,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { CreateTediInput } from "@tedix/api-contract/schemas/tedi";
 import { getManagementClient } from "@tedix/auth/client";
 import { createTediIdentity } from "@tedix/auth/tedi-identity";
-import { descopeIssuer } from "@tedix/auth/principal-identity";
+import { descopeIssuer } from "@tedix/auth/external-identity";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import type { RuntimeEntitlement } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
