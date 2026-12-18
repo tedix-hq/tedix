@@ -18,7 +18,6 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
-import { useIsOrganizationGateway } from "@/components/app-gateway-overview";
 import { AppLogo } from "@/components/app-logo";
 import { LoadError } from "@/components/kumo/alert";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
@@ -27,6 +26,7 @@ import { PageBack } from "@/components/kumo/page";
 import { DetailLayout } from "@/components/kumo/page-shell";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { toast } from "@/components/kumo/toast";
+import { useIsOrganizationGateway } from "@/components/use-is-organization-gateway";
 import { copyText } from "@/hooks/use-copy-text";
 import { orpcErrorCode } from "@/lib/orpc-error";
 import { appDetailQueryOptions } from "@/lib/query-options/apps";
