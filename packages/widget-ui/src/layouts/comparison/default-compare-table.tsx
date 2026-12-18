@@ -27,7 +27,13 @@ export function DefaultCompareTable<T extends LayoutItem>({
 		);
 	}
 
-	const bestPrice = Math.min(...items.map((item) => item.price?.amount || 0));
+	let bestPrice = Infinity;
+	for (const item of items) {
+		const amount = item.price?.amount;
+		if (amount != null && Number.isFinite(amount)) {
+			bestPrice = Math.min(bestPrice, amount);
+		}
+	}
 
 	// Helper to get shipping display
 	const getShippingDisplay = (item: T) => {
@@ -133,25 +139,30 @@ export function DefaultCompareTable<T extends LayoutItem>({
 					<tbody>
 						<tr className="border-border border-b">
 							<td className="p-3 font-medium text-sm">Price</td>
-							{items.map((item) => (
-								<motion.td
-									key={item.id}
-									layout
-									layoutId={`compare-price-${item.id}`}
-									transition={LAYOUT_SPRING_TRANSITION}
-									className={cn(
-										"p-3 text-center font-bold",
-										item.price?.amount === bestPrice && "text-success",
-									)}
-								>
-									{formatPrice(item.price?.amount, currency, locale)}
-									{item.price?.amount === bestPrice && (
-										<div className="mt-1 font-normal text-success/80 text-xs">
-											Best Price
-										</div>
-									)}
-								</motion.td>
-							))}
+							{items.map((item) => {
+								const amount = item.price?.amount;
+								const hasPrice = Number.isFinite(amount);
+								const isBestPrice = hasPrice && amount === bestPrice;
+								return (
+									<motion.td
+										key={item.id}
+										layout
+										layoutId={`compare-price-${item.id}`}
+										transition={LAYOUT_SPRING_TRANSITION}
+										className={cn(
+											"p-3 text-center font-bold",
+											isBestPrice && "text-success",
+										)}
+									>
+										{hasPrice ? formatPrice(amount, currency, locale) : "—"}
+										{isBestPrice && (
+											<div className="mt-1 font-normal text-success/80 text-xs">
+												Best Price
+											</div>
+										)}
+									</motion.td>
+								);
+							})}
 						</tr>
 						<tr className="border-border border-b">
 							<td className="p-3 font-medium text-sm">Savings</td>
