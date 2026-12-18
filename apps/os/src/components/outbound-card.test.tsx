@@ -80,6 +80,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
 let root: ReturnType<typeof createRoot> | undefined;
 let host: HTMLDivElement | undefined;
 const connectionId = "22222222-2222-4222-8222-222222222222";
+const gmailAccount = {
+	id: connectionId,
+	label: "Rosa Gmail",
+	readAccess: "unknown",
+} as const;
 afterEach(() => {
 	act(() => root?.unmount());
 	root = undefined;
@@ -146,15 +151,17 @@ it("retries each failed outbound style read without repeating the other", async 
 	expect(readProfile).toHaveBeenCalledTimes(2);
 });
 
-async function mountOutbound() {
+async function mountOutbound(withCachedAccount = true) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 	});
-	client.setQueryData(
-		osQuery.workInteractions.outbound.accounts.queryOptions({ input: {} })
-			.queryKey,
-		[{ id: connectionId, label: "Rosa Gmail", readAccess: "unknown" }],
-	);
+	if (withCachedAccount) {
+		client.setQueryData(
+			osQuery.workInteractions.outbound.accounts.queryOptions({ input: {} })
+				.queryKey,
+			[gmailAccount],
+		);
+	}
 	client.setQueryData(tediRosterQueryOptions(100).queryKey, {
 		data: [],
 		pagination: { total: 0, limit: 100, offset: 0, hasMore: false },
@@ -234,6 +241,32 @@ describe("outbound decisions through the shared card", () => {
 			connectionInstanceId: connectionId,
 			elapsedMs: expect.any(Number),
 		});
+	});
+	it("refetches failed Gmail accounts and fills the open Send dialog", async () => {
+		readAccounts
+			.mockRejectedValueOnce(new Error("Accounts unavailable"))
+			.mockResolvedValueOnce([gmailAccount]);
+		await mountOutbound(false);
+		await pressButton("Send");
+		const dialog = document.querySelector('[role="alertdialog"]')!;
+		await vi.waitFor(() =>
+			expect(dialog.textContent).toContain(
+				"Your Gmail connections could not be loaded.",
+			),
+		);
+		await pressButton("Retry");
+		await act(async () =>
+			dialog
+				.querySelector<HTMLButtonElement>('[aria-label="Your Gmail account"]')!
+				.click(),
+		);
+		await vi.waitFor(() =>
+			expect(document.querySelector('[role="option"]')?.textContent).toContain(
+				gmailAccount.label,
+			),
+		);
+		expect(readAccounts).toHaveBeenCalledTimes(2);
+		expect(actOutbound).not.toHaveBeenCalled();
 	});
 	it("sends free-text feedback as feedback, never as approval", async () => {
 		await mountOutbound();

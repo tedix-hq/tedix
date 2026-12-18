@@ -179,9 +179,13 @@ export function OutboundReviewCard({
 											</SelectContent>
 										</Select>
 										{connections.isError ? (
-											<p role="alert">
-												Your Gmail connections could not be loaded.
-											</p>
+											<LoadError
+												title="Your Gmail connections could not be loaded."
+												onRetry={connections.refetch}
+												retrying={connections.isFetching}
+											/>
+										) : connections.isPending ? (
+											<p role="status">Loading your Gmail connections…</p>
 										) : !accounts.length ? (
 											<p>
 												Connect Gmail and grant compose consent to send here.
